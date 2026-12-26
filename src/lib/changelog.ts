@@ -24,6 +24,221 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.261.0-alpha",
+    date: "2026-12-26",
+    highlights: [
+      "Focus now tells you when a deadline is close and nothing has happened on the project: “Nothing has moved for 12 days”. Your briefing says it too.",
+    ],
+  },
+  {
+    version: "3.260.2-alpha",
+    date: "2026-12-26",
+    highlights: [
+      "Month now shows as many events on a day as fit, and the rest wait behind “+N more”, which is always whole and always works. Before, a small window or larger text squeezed them into slivers.",
+      "Month follows your Text size properly, in the Terminal theme too.",
+    ],
+  },
+  {
+    version: "3.260.1-alpha",
+    date: "2026-12-26",
+    highlights: [
+      "If your vault is on a drive that has stopped answering, PM now opens its window after 15 seconds at most and tells you, instead of never showing up. Try again asks the drive once more, and PM never starts a new vault in the empty folder a drive can leave behind.",
+    ],
+  },
+  {
+    version: "3.260.0-alpha",
+    date: "2026-12-26",
+    highlights: [
+      "In Month, “+8 more” is now a button: click it to see everything on that day, open any event, or jump to the day itself.",
+    ],
+  },
+  {
+    version: "3.259.0-alpha",
+    date: "2026-12-26",
+    highlights: [
+      "Ctrl K (⌘K on a Mac) now does things as well as opening them: type “add task buy milk”, press Enter, and your new task is waiting with its title filled in. Events and people work the same way, “new document” and “new chat” open a blank one, and “back up” takes you to your Backup page.",
+    ],
+  },
+  {
+    version: "3.258.1-alpha",
+    date: "2026-12-26",
+    highlights: [
+      "If you started fresh with PM, without an older Pinboard, two things were wrong and are now right. Uninstalling the Pinboard now offers to keep your notes first, as it does for everybody else, and the Pinboard's dates now show on your Calendar.",
+    ],
+  },
+  {
+    version: "3.258.0-alpha",
+    date: "2026-12-26",
+    highlights: [
+      "Some things stop being true on a known day, like a week in Paris or a membership. A preference can now end on a date: PM stops using it after that day and keeps it under Ended in Teach, ready to bring back.",
+    ],
+  },
+  {
+    version: "3.257.1-alpha",
+    date: "2026-12-26",
+    highlights: [
+      "On a Pinboard timeline linked to a project, renaming a milestone no longer puts its old date back if you have since moved it on the Calendar, and changing the date no longer brings back an old name. The card also catches up as soon as a milestone changes elsewhere. That is Pinboard 1.0.7.",
+    ],
+  },
+  {
+    version: "3.257.0-alpha",
+    date: "2026-12-26",
+    highlights: [
+      'PM can now work out where the addresses in People are, for a map to show. It does that on your computer, by lists of postcodes and towns that you choose to download from GeoNames in the "Map data" window, and sends no address to anyone. While people are on a map, PM streams it no closer than a town unless you say otherwise. Atlas\'s World Map, the only mod that will use this, is still being made, so there are no people to see on a map yet.',
+    ],
+  },
+  {
+    version: "3.256.0-alpha",
+    date: "2026-12-26",
+    highlights: [
+      "Mods can now put their dates on your Calendar. Until now only the Pinboard's showed up; from here on, any mod you install that keeps dates gets its own row in the calendar list, under Mods, to show or hide. Each of these dates says which mod it is from and comes after your own events, and a day shows at most five of them, with one line for the rest. The Pinboard's look as they always did. Click a date to open the mod's tab, if it has one. Pause a mod and its dates step away until you turn it back on.",
+    ],
+  },
+  {
+    version: "3.255.0-alpha",
+    date: "2026-12-26",
+    highlights: [
+      "PM can now back up to a folder you choose, on a USB drive for example: automatically, or when you press Back up now. Choose one in Settings, under Backup. If the drive isn't connected when a backup is due, PM catches up once it's back.",
+      "A backup in a folder is the same encrypted file as anywhere else, and only your passphrase opens it. PM keeps the last few and deletes this vault's older ones there for good; it never touches anything else in the folder.",
+    ],
+  },
+  {
+    version: "3.254.0-alpha",
+    date: "2026-12-26",
+    highlights: [
+      "Drag a milestone to another day on the Calendar, in Day, Week or Month, and its due date in PM changes with it. Undo (or Ctrl+Z) puts it back for a few seconds. It works without a Google account, and a milestone that takes its date from a calendar event tells you so instead of moving.",
+    ],
+  },
+  {
+    version: "3.253.2-alpha",
+    date: "2026-12-26",
+    highlights: [
+      "Under-the-hood tidying: the small records of which of your devices have developer mode on, or have agreed to how mods work, now only count when PM wrote them itself.",
+    ],
+  },
+  {
+    version: "3.253.1-alpha",
+    date: "2026-12-26",
+    highlights: [
+      "A model that runs in Ollama's cloud is no longer described as running on your computer: PM says where it runs in the model lists, the sidebar, chat, error messages, the privacy notes and the On battery settings.",
+      'Usage now says "Not counted" for such a model, because PM has no cost to count for it.',
+    ],
+  },
+  {
+    version: "3.253.0-alpha",
+    date: "2026-12-26",
+    highlights: [
+      "PM can now download an area of the map from OpenFreeMap when you ask for one in its \"Map data\" window, into PM's own folder or one you choose, to look at without the internet and with streaming off. You start this from a map, and Atlas's World Map, the mod that shows one, is still being made, so there is nothing to download yet.",
+    ],
+  },
+  {
+    version: "3.252.0-alpha",
+    date: "2026-12-26",
+    highlights: [
+      "Measure speed now does something with what it finds. A measurement corrects PM's speed figures on that computer: the model you timed shows what it really does, and the others are adjusted to match.",
+      "If the corrected figures point to another model, PM says so and why, under Your local model. It never switches or downloads anything by itself.",
+      "Every measurement says whether PM uses it, and if not, the reason. Only models running in Ollama can correct the figures, and a measurement from another computer never does.",
+    ],
+  },
+  {
+    version: "3.251.0-alpha",
+    date: "2026-12-26",
+    highlights: [
+      "PM keeps working while it makes a backup or an export: you can go on writing, chatting and adding files. Only changes to the vault itself, such as a new passphrase or another place, have to wait until PM has copied it. PM used to freeze meanwhile, for many seconds in a big vault.",
+      "Adding, changing or deleting something during a backup no longer makes the backup fail, or leaves it holding only half of what you did. And if the drive your vault is on comes loose halfway, PM says so instead of saving a backup without your notes.",
+      "You can close the export window while PM exports your data. On every tab PM shows which step it is at, lets you stop it, and tells you when the file is there or what went wrong.",
+      "Before it starts, PM works out how much free space a backup or an export needs, and tells you how much is missing. It needs more than before while it works, because it first makes a copy of your vault in its own folder. That copy is deleted as soon as the file is made, before anything is uploaded.",
+      "When you switch to a restored vault, PM tells you if the backup held documents that it can't show you yet, and how to bring them in. And if a chat's file went missing from your vault and you put it back, the next Rebuild gives it to the chat again.",
+    ],
+  },
+  {
+    version: "3.250.0-alpha",
+    date: "2026-12-26",
+    highlights: [
+      "Chat can now search the web, for the messages you choose. Save your own Brave Search key in Settings → Search, then press Web beside the message box before you send. It turns itself off again after each message, and PM doesn't notice yet when a question needs the web, so that part is up to you.",
+      "What you type in that message goes to Brave with your key, and nothing else does: not your files, not your profile, not the rest of the chat. It goes there even when your chat runs on a model on your own computer. The pages an answer used are listed under it as links, next to your files.",
+      "If the web can't be searched, you still get your answer, with a line under it saying why. Brave charges per search, and PM doesn't count that in its spending.",
+    ],
+  },
+  {
+    version: "3.249.2-alpha",
+    date: "2026-12-26",
+    highlights: [
+      "In a small window with large text, a project's tasks and milestones stack to fit the panel beside the chat, so you can read them again: a task's title used to run down the side one letter at a time.",
+      "The sidebar keeps room for the names of its tabs when you make the window small or the text large, and shades its edge where there is more to scroll to. The models at its foot go below their labels when there is no room beside them.",
+      "Tick boxes and radio buttons fill with your accent colour everywhere, instead of a bright blue in some places.",
+    ],
+  },
+  {
+    version: "3.249.1-alpha",
+    date: "2026-12-26",
+    highlights: [
+      "Under-the-hood tidying: routine updates to two of the building blocks underneath PM. The part that reads and writes zip files, used for your exports and for mods, turns away a mod file with a broken name in it a step earlier, and the part that talks to the desktop on Linux moves to its current version. Nothing changes in how you use PM.",
+    ],
+  },
+  {
+    version: "3.249.0-alpha",
+    date: "2026-12-26",
+    highlights: [
+      'PM can now fetch a map for a mod to draw, a piece at a time from OpenFreeMap. It is off, and PM asks for nothing until you turn it on yourself in a new "Map data" window. Atlas\'s World Map, the mod that uses it, is still being made, so there is nothing to see or turn on yet.',
+    ],
+  },
+  {
+    version: "3.248.0-alpha",
+    date: "2026-12-26",
+    highlights: [
+      "If you run your models in a recent Ollama, PM now holds them to the form of answer it needs when it files documents, suggests tags, picks up preferences or estimates a project. A small model's answer is less often thrown away because PM couldn't read it.",
+      'A preference you state for one situation, such as "short answers at work", is no longer sometimes saved as applying everywhere.',
+      "Importing AI memory keeps the text you pasted when it finds nothing new in it.",
+    ],
+  },
+  {
+    version: "3.247.0-alpha",
+    date: "2026-12-26",
+    highlights: [
+      "You can now time a model on your own computer: Local AI, Your machine, Measure speed. PM asks a model your server already has for three chat-sized answers, which takes about 3 minutes (longer on a slow computer), and shows how many tokens a second it managed.",
+      "PM's own speed figures and its pick don't use your result yet. At Power depth, Copy results puts a plain-text summary on your clipboard, and PM sends it nowhere.",
+      "Reset Local AI now forgets your speed measurements along with the rest of the tab's settings.",
+      "Local AI now says which of your Ollama models run in Ollama's own cloud, instead of on your computer.",
+    ],
+  },
+  {
+    version: "3.246.1-alpha",
+    date: "2026-12-26",
+    highlights: [
+      'A sync you asked for keeps its summary. PM\'s own checks no longer replace it with "nothing new" when they find nothing.',
+      "In a small window with large text, the sidebar no longer loses its tabs, and a project's milestones, dates and tasks can be read and used.",
+      "The line under a folder's subfolders now says so when you have left some of them out.",
+    ],
+  },
+  {
+    version: "3.246.0-alpha",
+    date: "2026-12-26",
+    highlights: [
+      "Link a calendar event to a project: open it and choose, or accept PM's suggestion from its title. The link stays when the event is renamed or moved, can cover every time it repeats, and is kept only in PM, so nothing changes in your calendar.",
+      "A project's page now lists its upcoming meetings, and in Focus a linked meeting today or tomorrow lifts its project above others of the same priority.",
+      "A repeating meeting no longer holds a project at Due soon. A one-off event linked to it, or naming it, still does when the project has no milestones.",
+      "Renaming a project just to change its capital letters now keeps its meetings, milestones and priority under the new spelling.",
+    ],
+  },
+  {
+    version: "3.245.3-alpha",
+    date: "2026-12-26",
+    highlights: [
+      "Red labels, warnings and status chips are easier to read, especially in the light theme.",
+      "Continue after restoring a backup now asks before discarding unsaved writing, and notices in the editor no longer sit against the bottom bar.",
+      "In right-click menus the arrow keys now reach the greyed-out rows, so a screen reader can tell you they are there. Pinboard 1.0.6 has that too, and fixes Shift+Tab in notes on Linux.",
+    ],
+  },
+  {
+    version: "3.245.2-alpha",
+    date: "2026-12-26",
+    highlights: [
+      "PM no longer lets you add a folder that sits inside one it already watches, or that contains one, because its files would come in twice. If you already have a pair like that, Settings → Connectors says so on the inner folder and tells you how to keep one set of copies.",
+      "A USB stick or network drive that comes back under a new number keeps its documents, with their projects and tags: always for files you haven't changed, and usually for the ones you have. If you changed most of them while it was away, those can come back as new documents to sort. And if a different drive turns up in the same place, PM can usually tell, and leaves your first drive's documents alone.",
+    ],
+  },
+  {
     version: "3.245.1-alpha",
     date: "2026-12-26",
     highlights: [

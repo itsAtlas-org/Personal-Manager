@@ -21,6 +21,7 @@ import {
   setLocalModelScanDir,
 } from "../../lib/ipc";
 import type { LocalRole } from "../../lib/localModelState";
+import { rememberServed } from "../../lib/ollamaCloud";
 import { placeThisComputer } from "../../lib/routeSteps";
 import type {
   LocalBetterFit,
@@ -30,6 +31,7 @@ import type {
   LocalRescanCadence,
   LocalServedModel,
 } from "../../lib/types";
+import { powerOf } from "../../lib/powerRoute";
 import { onSettingSaved } from "../../lib/settingsSaved";
 import { subscribeUntilCleanup } from "../../lib/subscribe";
 import { LocalAiCatalog } from "./LocalAiCatalog";
@@ -41,8 +43,10 @@ import { LocalAiPower } from "./LocalAiPower";
 import { LocalAiRoles } from "./LocalAiRoles";
 import { LocalAiStart } from "./LocalAiStart";
 import { recCardId, TUNING_ID, type LocalAiTarget } from "./locate";
+import { defaultModel, inTheCloud, measurable, whyNot } from "./measureWords";
 import { runnerOf, shownPick, steps, type AssignPlan, type ReadinessInput } from "./readiness";
 import { LocateProvider } from "./SectionLink";
+import { useMeasure } from "./useMeasure";
 import { usePull } from "./usePull";
 import { useReleaseSettings } from "./useReleaseSettings";
 import { useRoleTests } from "./useRoleTests";
@@ -58,9 +62,10 @@ import { LocalAiSwitchBar } from "./LocalAiSwitchBar";
  *
  *  This file is the tab, not the sections. It owns exactly what more than one section reads — the
  *  stored config, the live status, the served-model list, the hardware/catalog scan — and the
- *  reloads that refresh them — plus three jobs held here so that every control that starts or shows
- *  one reads the same state: the download (`usePull`), the role tests (`useRoleTests`) and the
- *  release settings (`useReleaseSettings`). Everything that belongs to one section lives with it,
+ *  reloads that refresh them — plus four jobs held here so that every control that starts or shows
+ *  one reads the same state: the download (`usePull`), the role tests (`useRoleTests`), the speed
+ *  measurement (`useMeasure`) and the release settings (`useReleaseSettings`). Everything that
+ *  belongs to one section lives with it,
  *  like the endpoint form. One file per section, rather than one screenful each of a 1,100-line
  *  function, which is what this was.
  *
@@ -75,11 +80,12 @@ import { LocalAiSwitchBar } from "./LocalAiSwitchBar";
  *  different things.
  *
  *  Last comes the "Reset to defaults" footer every settings tab has (#445). Whether the tab is at
- *  its defaults is the backend's answer, not one worked out here: the settings are fourteen stored
- *  rows owned by five modules, plus a keychain entry, and only the backend can say none of them is
+ *  its defaults is the backend's answer, not one worked out here: the settings are eighteen stored
+ *  rows owned by six modules, plus a keychain entry, and only the backend can say none of them is
  *  there. The answer is read again after every write the tab makes — every `set_*` command
- *  announces itself (`onSettingSaved`), and the three that aren't one (Disconnect, Forget token,
- *  accepting a licence) say so through `onSettingsWritten`. A reset then remounts the sections
+ *  announces itself (`onSettingSaved`), and the four that aren't one (Disconnect, Forget token,
+ *  accepting a licence, a finished speed measurement) say so through `onSettingsWritten`. A reset
+ *  then remounts the sections
  *  under a new key, so every section, hook and fold starts again from what is now stored — nothing
  *  can go on showing the server just forgotten — and the start card is back at step 1. */
 export function LocalAiSettings({
@@ -161,10 +167,10 @@ export function LocalAiSettings({
         onReset={reset}
         confirmBody={
           <>
-            Disconnects your model server and forgets its access key, and puts roles, On battery,
-            Model memory, the extra folder, the update check and the licences you agreed to back to
-            their defaults. Your models stay where they are — on your server and on this computer —
-            and so do your cloud key, your chats and the tray icon.
+            Disconnects your model server, forgets its access key and your speed measurements, and
+            puts roles, On battery, Model memory, the extra folder, the update check and the
+            licences you agreed to back to their defaults. Your models stay where they are — on your
+            server and on this computer — and so do your cloud key, your chats and the tray icon.
           </>
         }
       />
@@ -329,6 +335,43 @@ function LocalAiTab({
   });
   const roleTests = useRoleTests(endpointEpoch);
   const release = useReleaseSettings({ status });
+  /** The better-fit suggestion (#437) is a separate, best-effort read: it must never blank the rest of
+   *  the tab, and there being nothing to suggest is the common case. */
+  const refreshBetterFit = useCallback(async () => {
+    try {
+      setBetterFit(await localBetterFitNotice());
+    } catch {
+      /* a suggestion is a nicety — stay quiet if it can't be computed */
+    }
+  }, []);
+  // A result is stored by the backend and read with the recommendations. It can change the figures,
+  // PM's pick and what it suggests, and it takes the tab off its defaults.
+  const measure = useMeasure(endpointEpoch, () => {
+    void refreshRecs();
+    void refreshBetterFit();
+    onSettingsWritten();
+  });
+  const measuring = measure.starting || !!measure.job?.running;
+  const measureModels = measurable(served);
+  const cloudModels = inTheCloud(served);
+  const measureControls = {
+    ...measure,
+    models: measureModels,
+    cloudModels,
+    preferred: defaultModel(measureModels, config?.chat_model, config?.background_model),
+    blocked: whyNot({
+      configRead: config !== null,
+      configured,
+      elsewhere: !!config?.server_elsewhere,
+      servedLoaded,
+      models: measureModels,
+      cloudModels,
+      // The status's own reading, up to half a minute old: the backend reads again when asked.
+      battery: !!status && powerOf(status).source === "battery",
+      testing: roleTests.testing !== null,
+      downloading: pull.pulling !== null,
+    }),
+  };
   // Not before the stored config has been read, like the status poll below: `configured` is false
   // until it has, so a connected user's every visit to the tab sent a probe to three local ports
   // whose answer was then thrown away.
@@ -367,19 +410,12 @@ function LocalAiTab({
       } finally {
         if (!cancelled) setLoading(false);
       }
-      // The better-fit suggestion (#437) is a separate, best-effort read: it must never blank the
-      // rest of the tab, and there being nothing to suggest is the common case.
-      try {
-        const b = await localBetterFitNotice();
-        if (!cancelled) setBetterFit(b);
-      } catch {
-        /* a suggestion is a nicety — stay quiet if it can't be computed */
-      }
+      if (!cancelled) await refreshBetterFit();
     })();
     return () => {
       cancelled = true;
     };
-  }, [setError]);
+  }, [setError, refreshBetterFit]);
 
   // Poll the live status (the backend debounces the actual probe to once / 30s, so this can't hammer
   // the user's server). Always, not only once connected: where each job's requests really go is in
@@ -464,6 +500,11 @@ function LocalAiTab({
     recsBaseline.current = recsKey;
     void refreshRecs();
   }, [recsKey, servedKnown, refreshRecs]);
+
+  // What this tab read is what every other surface goes by (`inOllamaCloud`).
+  useEffect(() => {
+    if (servedLoaded) rememberServed(served);
+  }, [served, servedLoaded]);
 
   /** Acknowledge the better-fit suggestion: it stays quiet until the cadence says to look again.
    *  Clears the dot here and, via the callback, in the sidebar and the settings nav. */
@@ -632,6 +673,7 @@ function LocalAiTab({
           releasing: release.releasing,
           rescan: () => void rescan(),
           rescanning,
+          measuring,
         }}
       />
 
@@ -660,6 +702,7 @@ function LocalAiTab({
         coResidency={recs?.co_residency ?? null}
         anyLocalRoleWithModel={anyLocalRoleWithModel}
         roleTests={roleTests}
+        measuring={measuring}
         onConfigPatch={(patch) => {
           setConfig((c) => (c ? { ...c, ...patch } : c));
           setJustAssigned(true);
@@ -727,6 +770,7 @@ function LocalAiTab({
         rescanning={rescanning}
         onRescan={() => void rescan()}
         error={errors.machine}
+        measure={measureControls}
       />
 
       {/* The licence ask for a restricted model, answered before its download starts. Once, here,

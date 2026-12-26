@@ -3,7 +3,8 @@
 
 //! **ONE-TIME CLEANUP — DELETE THIS MODULE IN THE RELEASE AFTER THE ONE THAT SHIPS IT.**
 //! Tracked as the follow-up card to #651. Everything wired to it (the `orphan_*` commands, their
-//! `ipc.ts` wrappers, `OrphanSweepBanner`, and the `orphan_sweep_dismissed` setting) goes with it.
+//! `ipc.ts` wrappers, `OrphanSweepBanner`, [`never_offer_in`] in a restore's reset, and the
+//! `orphan_sweep_dismissed` setting) goes with it.
 //!
 //! ## What it cleans up
 //!
@@ -29,15 +30,21 @@
 use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
 
-use rusqlite::Connection;
 use tauri::State;
 
 use crate::error::{Error, Result};
 use crate::vault::hold::VaultHold;
 use crate::{db, settings, AppState};
 
-/// Set once the user has approved or dismissed the sweep, so the banner never returns.
+/// Set once the user has approved or dismissed the sweep, so the banner never returns, and in a restored
+/// vault before it is opened ([`never_offer_in`]).
 const DISMISSED_KEY: &str = "orphan_sweep_dismissed";
+
+/// For a vault that comes out of a backup: a file of it that no row names may be a document that was added
+/// while the backup was made, which is not to be offered for deletion.
+pub(crate) fn never_offer_in(restored: &rusqlite::Connection) -> Result<()> {
+    db::set_bool(restored, DISMISSED_KEY, true)
+}
 
 /// Why the sweep will not offer itself. Serialised to the UI, which explains rather than retries.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -137,29 +144,6 @@ pub fn plan_sweep(
     }
 }
 
-/// Every vault-relative path the database accounts for.
-///
-/// All three tables, because a file is a leftover only if NOTHING points at it. `chat_sessions` is
-/// listed alongside `documents` even though a chat also has a document row: if the two ever
-/// disagree, the union keeps the file and the sweep does nothing, which is the direction to be
-/// wrong in. Index-only rows hold an `idx://…` sentinel that matches no real path — harmless here,
-/// since they can only ever fail to match a file that does not exist.
-fn known_paths(conn: &Connection) -> Result<BTreeSet<String>> {
-    let mut known = BTreeSet::new();
-    for sql in [
-        "SELECT vault_path FROM documents",
-        "SELECT vault_path FROM chat_sessions WHERE vault_path IS NOT NULL",
-        "SELECT vault_path FROM photos WHERE vault_path IS NOT NULL",
-    ] {
-        let mut stmt = conn.prepare(sql)?;
-        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
-        for path in rows {
-            known.insert(path?);
-        }
-    }
-    Ok(known)
-}
-
 /// Resolve a vault-relative path under the vault root, refusing anything that could escape it.
 ///
 /// The membership check in [`delete_orphan_files`] already makes traversal unreachable — a `..` path
@@ -198,7 +182,8 @@ fn current_plan(hold: &VaultHold<'_>) -> Result<SweepPlan> {
                 refusal: None,
             });
         }
-        known_paths(&conn)?
+        // An index-only row's path is no file's, so it can only ever fail to match one.
+        crate::ingest::known_paths(&conn)?
         // The guard drops here: the walk below must not hold the database lock (it is
         // non-reentrant, and a vault walk is slow).
     };
@@ -292,6 +277,37 @@ mod tests {
 
     fn files(paths: &[&str]) -> Vec<String> {
         paths.iter().map(|s| s.to_string()).collect()
+    }
+
+    /// A file without a row is a leftover in the vault it was left in. In one that comes out of a backup it
+    /// may be a document that was added while the backup was made, so nothing is offered there.
+    #[test]
+    fn nothing_is_offered_for_deletion_in_a_restored_vault() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::for_tests(dir.path(), &"00".repeat(32));
+        let (folder, _) = state.markdown_io_to_read().unwrap();
+        std::fs::create_dir_all(&folder).unwrap();
+        for name in ["known.md", "added.md"] {
+            std::fs::write(folder.join(name), name).unwrap();
+        }
+        {
+            let conn = state.conn().unwrap();
+            db::set_bool(&conn, settings::ONBOARDING_DONE_KEY, true).unwrap();
+            conn.execute(
+                "INSERT INTO documents(vault_path, title, content_hash) VALUES ('known.md', 't', 'h')",
+                [],
+            )
+            .unwrap();
+        }
+        let offered = || {
+            let hold = state.hold_vault(crate::vault::hold::HeldFor::AMoment);
+            current_plan(&hold.unwrap()).unwrap().orphans
+        };
+        assert_eq!(offered(), ["added.md"]);
+        let vault_id = state.active_vault_id().unwrap();
+        crate::backup::adopt_mods::reset_for_adopt(&state.conn().unwrap(), dir.path(), &vault_id)
+            .unwrap();
+        assert!(offered().is_empty());
     }
 
     #[test]

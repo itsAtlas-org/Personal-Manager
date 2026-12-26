@@ -37,6 +37,10 @@
 // and until a read of the mirror has it (the pending moves, settled by the read mark as deletes
 // are), with another account's copy of it hidden meanwhile. A move of one event, or of one
 // occurrence, comes back with an Undo for a few seconds, which Ctrl+Z presses like a delete's.
+//
+// A milestone dragged to another day (#1362) uses none of that: its date is PM's own, so it goes
+// through one narrow command of PM's, never to Google. It is here for its notice and its Undo, which
+// are the calendar's; its date shows at once, and until a read of the milestones has it.
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
@@ -45,7 +49,9 @@ import {
   deleteCalendarEvent,
   getCalendarEventForEdit,
   getSeriesSummary,
+  listAllMilestones,
   listHeldDeletes,
+  moveMilestone as sendMilestoneDate,
   onCalendarDeleteSettled,
   rescheduleCalendarEvent,
   respondToCalendarEvent,
@@ -61,6 +67,7 @@ import type {
   EditLoad,
   EventPatchDraft,
   GuestNotice,
+  Milestone,
   MilestoneMove,
   MoveRequest,
   MoveTo,
@@ -101,7 +108,8 @@ import {
   type Tone,
 } from "../../../lib/calendarEdit/editReasons";
 import type { Picked } from "../../../lib/calendarEdit/saveChoices";
-import { occurrenceKey } from "../../../lib/calendar-layout";
+import { milestoneOverlayId, occurrenceKey } from "../../../lib/calendar-layout";
+import { formatDateOnly } from "../../../lib/format";
 import {
   ghostEvent,
   prunePending,
@@ -115,9 +123,9 @@ import { isAnyDialogOpen } from "../../../lib/useDialogLayer";
 import { deviceTimeZoneOrNull } from "../../../theme";
 import { whenText } from "../parts/whenText";
 
-/** What an Undo undoes: a held delete, or a write that landed (a move, C16a, or an editor's save,
- *  C16d). */
-export type UndoKind = "delete" | "change";
+/** What an Undo undoes: a held delete, a write that landed (a move, C16a, or an editor's save, C16d),
+ *  or a milestone dragged to another day (#1362). */
+export type UndoKind = "delete" | "change" | "milestone";
 
 /** A line the calendar shows about a write: what happened, and an Undo while one is offered. */
 export interface WriteNotice {
@@ -213,6 +221,17 @@ interface State {
   /** Another account's copies of a moved event to hide, by occurrence key, until that account's own
    *  read has caught up: `except` is the moved row itself, and `until` when the hiding ends anyway. */
   twins: ReadonlyMap<string, Twin>;
+  /** Milestones drawn on another day than the last read of them has (#1362), by milestone id. */
+  milestoneDates: ReadonlyMap<number, MilestoneDate>;
+  /** How many moves of a milestone have ended, landed or not: the milestones are read again on each. */
+  milestoneMoves: number;
+}
+
+/** The day a dragged milestone is drawn on. `mark` is null while its move is on its way; then the
+ *  move's count, and a read that started at or after it has the truth. */
+interface MilestoneDate {
+  day: string;
+  mark: number | null;
 }
 
 /** A moved event's occurrence, hidden on any other row that has it. */
@@ -235,6 +254,8 @@ let state: State = {
   settles: 0,
   moves: new Map(),
   twins: new Map(),
+  milestoneDates: new Map(),
+  milestoneMoves: 0,
 };
 const subscribers = new Set<() => void>();
 let nextNotice = 1;
@@ -559,9 +580,10 @@ export function latestUndo(
   return null;
 }
 
-/** Press an Undo of either kind: a held delete's, or a move's or a save's (C16a, C16d). */
+/** Press an Undo of any kind: a held delete's, a move's or a save's (C16a, C16d), or a milestone's. */
 export function undo(token: string, kind: UndoKind): void {
   if (kind === "change") void undoChange(token);
+  else if (kind === "milestone") void undoMilestoneDrop(token);
   else void undoDelete(token);
 }
 
@@ -694,6 +716,7 @@ function stripUndo(rowId: string) {
     if (n.undoRow === rowId && n.undoToken) {
       undoable.delete(n.undoToken);
       undoableSaves.delete(n.undoToken);
+      undoableDrops.delete(n.undoToken);
       put({ id: n.id, tone: n.tone, text: n.text });
     }
   }
@@ -1375,6 +1398,159 @@ export function moveMilestoneBack(noticeId: number): Promise<boolean> {
       put({ id: noticeId, tone: "error", text: moveBackFailedText(m, why) });
     },
   );
+}
+
+// --- dragging a milestone to another day (#1362) ---
+
+/** How long a dragged milestone's Undo is offered: as long as a moved event's. */
+const MILESTONE_UNDO_MS = 8000;
+
+/** A milestone let go on another day, both `YYYY-MM-DD`. */
+export interface MilestoneDrop {
+  id: number;
+  label: string;
+  from: string;
+  to: string;
+}
+
+/** Drops of milestones an Undo is offered for, by its token. */
+const undoableDrops = new Map<string, MilestoneDrop>();
+let nextDrop = 1;
+
+const milestoneMoving = (id: number) => state.milestoneDates.get(id)?.mark === null;
+
+/** Draw milestone `id` on `day`, until a read of the milestones that starts at or after `mark`. */
+function withMilestoneDay(id: number, day: string, mark: number | null) {
+  return new Map(state.milestoneDates).set(id, { day, mark });
+}
+
+/** Move a milestone's date, drawn on its new day at once and back on its old one if PM refuses. The
+ *  milestones are read again however it ends, so what is then drawn is what PM holds. Why it was
+ *  refused, or null. */
+async function changeMilestoneDay(id: number, from: string, to: string): Promise<string | null> {
+  update({ milestoneDates: withMilestoneDay(id, to, null) });
+  let why: string | null = null;
+  try {
+    await sendMilestoneDate(id, from, to);
+  } catch (e) {
+    why = message(e);
+  }
+  const mark = state.milestoneMoves + 1;
+  update({
+    milestoneDates: withMilestoneDay(id, why === null ? to : from, mark),
+    milestoneMoves: mark,
+  });
+  return why;
+}
+
+/** A milestone was dropped on another day: moved, then said, with an Undo for a few seconds. */
+export async function dropMilestone(drop: MilestoneDrop): Promise<void> {
+  const { id, label, from, to } = drop;
+  if (from === to || milestoneMoving(id)) return;
+  const why = await changeMilestoneDay(id, from, to);
+  if (why !== null) {
+    put({ id: nextNotice++, tone: "error", text: `${quoted(label)} wasn't moved. ${why}` });
+    return;
+  }
+  // One Undo per milestone: an earlier drop's could only be refused now.
+  const row = milestoneOverlayId(id);
+  stripUndo(row);
+  const token = `milestone-drop-${nextDrop++}`;
+  undoableDrops.set(token, drop);
+  const notice: WriteNotice = {
+    id: nextNotice++,
+    tone: "ok",
+    text: `Moved ${quoted(label)} to ${formatDateOnly(to)}.`,
+    undoToken: token,
+    undoLabel: undoMoveLabel(label, null),
+    undoKind: "milestone",
+    undoRow: row,
+  };
+  put(notice);
+  setTimeout(() => {
+    undoableDrops.delete(token);
+    if (state.notices.includes(notice)) {
+      put({ id: notice.id, tone: notice.tone, text: notice.text });
+    }
+  }, MILESTONE_UNDO_MS);
+}
+
+/** Put a dropped milestone back on the day it came from: the same move the other way, so it too is
+ *  refused if the date changed meanwhile. The button goes at once. */
+async function undoMilestoneDrop(token: string): Promise<void> {
+  const shown = state.notices.find((n) => n.undoToken === token);
+  const drop = undoableDrops.get(token);
+  // While another drop of it is on its way, the Undo stays where it is.
+  if (!shown || !drop || milestoneMoving(drop.id)) return;
+  undoableDrops.delete(token);
+  put({ id: shown.id, tone: shown.tone, text: shown.text });
+  const why = await changeMilestoneDay(drop.id, drop.to, drop.from);
+  put(
+    why === null
+      ? {
+          id: shown.id,
+          tone: "ok",
+          text: `Moved ${quoted(drop.label)} back to ${formatDateOnly(drop.from)}.`,
+        }
+      : { id: shown.id, tone: "error", text: `Couldn't move ${quoted(drop.label)} back. ${why}` },
+  );
+}
+
+/** The last milestones read and how many moves had ended when that read began, kept so returning to
+ *  the tab doesn't draw it without them first. */
+let milestonesRead: { rows: Milestone[]; mark: number } = { rows: [], mark: 0 };
+
+/** Every project's milestones for the calendar, each dragged one on the day it was dropped on until
+ *  a read has it; `moving`, the overlay ids of those on their way; and the read to call, which only
+ *  the newest answers. A failed read keeps the last good ones: the overlay isn't critical. */
+export function useMilestones(): {
+  milestones: Milestone[];
+  moving: string[];
+  load: () => Promise<void>;
+} {
+  const { milestoneDates, milestoneMoves } = useSyncExternalStore(subscribe, () => state);
+  const [read, setRead] = useState(() => milestonesRead);
+  const latest = useRef(0);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  const load = useCallback(async () => {
+    const mine = ++latest.current;
+    const mark = state.milestoneMoves;
+    try {
+      const rows = await listAllMilestones();
+      if (!alive.current || mine !== latest.current) return;
+      milestonesRead = { rows, mark };
+      setRead(milestonesRead);
+    } catch {
+      // Kept as they were.
+    }
+  }, []);
+  const movesSeen = useRef(milestoneMoves);
+  useEffect(() => {
+    if (milestoneMoves === movesSeen.current) return;
+    movesSeen.current = milestoneMoves;
+    void load();
+  }, [milestoneMoves, load]);
+  const milestones = useMemo(
+    () =>
+      read.rows.map((m) => {
+        const d = milestoneDates.get(m.id);
+        // A read that started after its move ended has the truth about it.
+        return d && (d.mark === null || d.mark > read.mark) ? { ...m, due_date: d.day } : m;
+      }),
+    [read, milestoneDates],
+  );
+  const moving = useMemo(
+    () =>
+      [...milestoneDates].filter(([, d]) => d.mark === null).map(([id]) => milestoneOverlayId(id)),
+    [milestoneDates],
+  );
+  return { milestones, moving, load };
 }
 
 // --- creating an event (C10) ---

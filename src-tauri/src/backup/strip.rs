@@ -3,14 +3,17 @@
 
 //! The one way a copy of the store leaves this computer (Mods spec D4, §1.11, §1.14).
 //!
-//! A copy is a `VACUUM INTO` snapshot of the live store, and it leaves in three kinds of file: a
-//! `.pmbackup` (typed, scheduled, or pushed to Proton or Google Drive: `commands::backups`), and
-//! the same-machine export zip (`commands::export`). Each of them goes through
-//! [`snapshot_for_leaving`] and nothing else, so what can't leave is decided in one place:
+//! A copy is made of one moment of the live store, page by page, with the vault's files beside it
+//! ([`Copying::copy_into`]), and it leaves in three kinds of file: a `.pmbackup` (typed, scheduled, or
+//! pushed to Proton, Google Drive or a folder: `backup::pack`), and the same-machine export zip
+//! (`commands::export`). Each of them goes through [`copy_for_leaving`] and nothing else, so what can't
+//! leave is decided in one place:
 //!
 //! - **Always out:** `mod_secrets` (the user's typed credentials; they re-enter them after a
 //!   restore, as they do their keychain ones), `mcp_clients` (connected apps' token hashes: a
-//!   device's, never a vault's), `mod_doc_data` and cache-class `mod_kv` (rebuildable), and every
+//!   device's, never a vault's), the key of the map squares kept on this computer
+//!   (`map_data::cache`; the squares are in no backup), `mod_doc_data` and cache-class `mod_kv`
+//!   (rebuildable), and every
 //!   mod installed from a developer's test folder (`installed_from = 'folder'`: nothing a restore
 //!   could install again, and unpublished work), with the rows that hang off it. Such a mod's
 //!   name also sits where its `mods` row can't take it along (no FK, by design): its gifts'
@@ -41,36 +44,48 @@
 //! copy with a `VACUUM`
 //! (`VACUUM INTO` the file that leaves, so the rewrite needs no temporary database: the bundled
 //! SQLCipher keeps those in memory, `SQLITE_TEMP_STORE=2`, and an in-place `VACUUM` of a multi-GB
-//! store would hold a whole copy in RAM). The test reads every decrypted page, free ones included,
-//! to prove the values are gone. If any step fails both files are deleted and the caller gets an
-//! error: a backup that might hold a secret is never written.
+//! store would hold a whole copy in RAM). That rewrite also drops the live store's free pages, which the
+//! first copy still has, with whatever was deleted in them. The tests read every decrypted page, free
+//! ones included, to prove the values are gone. If any step fails both files are deleted and the caller
+//! gets an error: a backup that might hold a secret is never written.
 //!
 //! **Where.** The copies are made in [`WORK_DIR`] under PM's data dir, never the OS temp dir (tmpfs,
 //! which is RAM, on many Linux desktops). That is the store's own disk for a default vault, but not
 //! for a moved or pointed one, whose store is elsewhere: the copies sit beside PM's data folder.
-//! Before the first copy the volume must have room for the run's peak ([`check_space`]): twice the
-//! store for the strip (the first copy and the rewrite), and for a scheduled or cloud backup, whose
-//! archive is packed into the same folder, the rewrite plus the archive, which holds the store again
-//! and the vault's Markdown and sidecars (`packed_beside`), so twice the store plus those. A copy
-//! can't then fill the disk under the user's own saves. (A typed backup packs into the destination
-//! the user chose, and a cloud restore's download is not measured: its size isn't known to the
-//! command.) A run's folder goes when its guard drops, whether it worked or not, and [`sweep_work_dir`] removes at boot what a
-//! crash left (each is an encrypted copy of a store, nothing to keep).
+//! Before the first copy the volume must have room for the run's peak ([`room_needed`]): the vault's files
+//! and twice the store (the first copy and the rewrite, and then the rewrite and the store in the archive),
+//! and those files once more if the archive is written to the same volume, be it into this folder (a
+//! scheduled or cloud backup) or to where the user chose. Some is left over for the user's own saves. An
+//! archive that goes to another volume has to fit there. (A cloud restore's download is not measured: its
+//! size isn't known to the command.)
 //!
-//! **Which key.** The copy is opened with the key the live store was opened with, read from the
-//! open session ([`AppState::session_db_key`]) under the same DB guard as the copy, never from the
-//! keychain: a passphrase vault whose key this account didn't cache is still open, and still backs
+//! **For how long.** The store in a copy is encrypted; the notes in it are as they are in the vault, so
+//! those of a private vault whose files aren't encrypted are readable there. The copy goes as soon as the
+//! archive is made of it ([`clear_copy`]), before an upload begins, and the folder when its guard drops,
+//! whether the run worked or not. PM's exit runs no destructors: a run it couldn't wait for has its copy
+//! taken away there ([`clear_at_exit`]). What a crash left goes at the next start ([`sweep_work_dir`]).
+//!
+//! **Which key.** The copy is made and opened with the key the live store was opened with, read from the
+//! open session ([`AppState::session_db_key`]) under the DB guard that fixed the moment of the copy, never
+//! from the keychain: a passphrase vault whose key this account didn't cache is still open, and still backs
 //! up, and a copy can't be keyed differently from the store it was taken from.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
 
 use rusqlite::{Connection, OptionalExtension};
 
 use super::manifest::BackupMod;
+use super::BackupPhase;
 use crate::db;
 use crate::error::{Error, Result};
+use crate::hardware::Volume;
 use crate::mods::store;
 use crate::secret::Secret;
+use crate::vault::copy::files::BEING_COPIED;
+use crate::vault::copy::{Copied, Copying, Stop};
+use crate::vault::{DB_FILENAME, MARKDOWN_DIRNAME};
+use crate::wipe::remove_retrying;
 use crate::AppState;
 
 /// The folder under PM's data dir where a copy of the store is made, stripped and (for a backup)
@@ -125,7 +140,7 @@ pub(crate) fn work_dir(data_dir: &Path, prefix: &str, job: Job) -> Result<tempfi
 
 /// A failure of making or filling a folder, said as a full disk when it was one ([`no_space`], in
 /// `job`'s words) and returned as it came otherwise.
-fn space_or(e: Error, folder: &Path, job: Job) -> Error {
+pub(crate) fn space_or(e: Error, folder: &Path, job: Job) -> Error {
     if is_disk_full(&e) {
         no_space(folder, job)
     } else {
@@ -134,175 +149,154 @@ fn space_or(e: Error, folder: &Path, job: Job) -> Error {
 }
 
 /// Remove what a backup or export that never finished left in [`WORK_DIR`]: run at boot, when none
-/// can be in flight. Each entry is an encrypted copy of a store (and, for a scheduled or cloud
-/// backup, its packed archive), so nothing is kept. Best-effort; returns how many entries went.
-pub fn sweep_work_dir(data_dir: &Path) -> usize {
+/// can be in flight. Each entry is a copy of a vault, its notes readable if they are so in the vault, or an
+/// archive (packed for the cloud, or downloaded from there), so nothing is kept. Best-effort; returns how
+/// many entries went, and how many are still there.
+pub fn sweep_work_dir(data_dir: &Path) -> (usize, usize) {
     let Ok(entries) = std::fs::read_dir(data_dir.join(WORK_DIR)) else {
-        return 0; // never made, or unreadable: nothing to do now
+        return (0, 0); // never made, or unreadable: nothing to do now
     };
-    let mut removed = 0;
-    for entry in entries.flatten() {
-        let path = entry.path();
-        // `file_type` doesn't follow a symlink, so a link is removed as itself, never its target.
-        let gone = match entry.file_type() {
-            Ok(t) if t.is_dir() => std::fs::remove_dir_all(&path),
-            _ => std::fs::remove_file(&path),
-        };
-        if gone.is_ok() {
-            removed += 1;
-        }
-    }
-    removed
+    let gone = entries
+        .flatten()
+        .map(|entry| remove_retrying(&entry.path()));
+    let (went, stayed): (Vec<bool>, Vec<bool>) = gone.partition(|gone| *gone);
+    (went.len(), stayed.len())
 }
 
-/// A copy that is ready to leave: the mods it holds (for the manifest) and the key it is encrypted
-/// with, which is the live store's (a `.pmbackup` carries it inside its encrypted layer).
+/// Everything in `work`, a run's folder, goes but `keep`: the archive is made, and nothing else is needed of
+/// the copy of the vault. An upload can take an hour, and that isn't how long notes should be readable here.
+/// An error, which says so, if any of it is still there. Blocking.
+pub(crate) fn clear_copy(work: &Path, keep: Option<&Path>) -> Result<()> {
+    let mut all_gone = true;
+    for entry in std::fs::read_dir(work)? {
+        let path = entry?.path();
+        all_gone &= keep == Some(path.as_path()) || remove_retrying(&path);
+    }
+    if all_gone {
+        return Ok(());
+    }
+    Err(Error::Other(format!(
+        "PM couldn't delete the copy of your vault that it worked on, and the notes in it may be readable \
+         ({}). Restart PM, which deletes it",
+        work.display()
+    )))
+}
+
+/// PM is about to end beside a run it couldn't wait for: take its copy away, the notes first, as they may be
+/// readable. The store in it is encrypted, and in use, which only Windows minds: there it stays until the
+/// next start. Best-effort.
+pub(crate) fn clear_at_exit(data_dir: &Path) {
+    let runs = std::fs::read_dir(data_dir.join(WORK_DIR));
+    for run in runs.into_iter().flatten().flatten() {
+        let _ = std::fs::remove_dir_all(run.path().join(MARKDOWN_DIRNAME));
+        let _ = std::fs::remove_file(run.path().join(BEING_COPIED));
+        let _ = std::fs::remove_dir_all(run.path());
+    }
+}
+
+/// The folder to name to a person instead of `folder`: PM's own, for one of a run's, which is gone by the time
+/// it is read about.
+fn as_told(folder: &Path) -> std::path::Display<'_> {
+    folder
+        .ancestors()
+        .find(|at| at.file_name().is_some_and(|name| name == WORK_DIR))
+        .and_then(Path::parent)
+        .unwrap_or(folder)
+        .display()
+}
+
+/// A copy of the vault that is ready to leave, and the mods its store holds (for the manifest).
 #[derive(Debug)]
-pub(crate) struct Stripped {
+pub(crate) struct Leaving {
+    pub copied: Copied,
     pub mods: Vec<BackupMod>,
-    pub key: Secret,
 }
 
-/// Copy the live store into `dest` (a file that doesn't exist yet, in a [`work_dir`]) stripped: the
-/// only way a copy of the store leaves (module doc). `from` is the store the caller read its
-/// metadata and Markdown folder from: the copy is refused if the open store is another's by the
-/// time the copy is taken (a switch, a restore or a join in between), so an archive never pairs one
-/// store's metadata and notes with another's database. The DB lock is held for the
-/// first copy (and the key and vault id read beside it) only; the strip is file work on that copy,
-/// after the lock is released. `packed_beside`: the bytes the archive will hold besides the
-/// database, when it is packed into this same folder (0 when it goes elsewhere, as a typed backup
-/// and an export do). Blocking: call inside `spawn_blocking`.
-pub(crate) fn snapshot_for_leaving(
-    state: &AppState,
-    from: &Origin,
-    dest: &Path,
+/// Copy the whole vault into `folder` (an empty [`work_dir`]) as it may leave, its store stripped: the only
+/// way a copy of the store leaves (module doc). The vault is held for no longer than it is copied
+/// ([`Copying::copy_into`]), so by the strip `copying` has been let go of.
+///
+/// `archive_in`: the folder the archive is going to be written to, which has to have room for it. `report` is
+/// told how far the copy is, and when the strip begins, which can't be stopped part-way and says no more.
+/// Blocking: call inside `spawn_blocking`.
+pub(crate) fn copy_for_leaving(
+    copying: Copying<'_>,
+    folder: &Path,
     keep_content: bool,
-    packed_beside: u64,
-    job: Job,
-) -> Result<Stripped> {
-    snapshot_checked(
-        state,
-        from,
-        dest,
-        keep_content,
-        packed_beside,
-        job,
-        crate::hardware::available_bytes,
-    )
+    archive_in: &Path,
+    report: &mut dyn FnMut(BackupPhase, f32),
+) -> Result<Leaving> {
+    let volume = crate::hardware::volume_of;
+    copy_checked(copying, folder, keep_content, archive_in, report, volume)
 }
 
-/// The store a copy is expected to be of: what its caller read the vault's metadata and Markdown
-/// folder from. A vault id alone isn't enough: a restore keeps the vault id, and its copy sits
-/// beside the store it came from as a second store of the same vault, so the folder says which.
-#[derive(Debug, Clone)]
-pub(crate) struct Origin {
-    pub vault_id: String,
-    pub vault_root: PathBuf,
-}
-
-impl Origin {
-    pub(crate) fn of(vault_id: &str, resolved: &crate::vault::ResolvedVault) -> Self {
-        Self {
-            vault_id: vault_id.to_owned(),
-            vault_root: resolved.vault_root.clone(),
+/// [`copy_for_leaving`] with the look at the disks passed in (`volume`: the one holding a folder, none when
+/// unknown), so a test can make one full.
+fn copy_checked(
+    copying: Copying<'_>,
+    folder: &Path,
+    keep_content: bool,
+    archive_in: &Path,
+    report: &mut dyn FnMut(BackupPhase, f32),
+    volume: impl Fn(&Path) -> Option<Volume>,
+) -> Result<Leaving> {
+    let (state, job) = (copying.hold.state, copying.job());
+    let dest = folder.join(DB_FILENAME);
+    let work = work_path(&dest);
+    let room = |store: u64, files: u64| {
+        let (here, there) = (volume(folder), volume(archive_in));
+        let same = match (&here, &there) {
+            (Some(here), Some(there)) => here.shares_space_with(there),
+            _ => folder == archive_in,
+        };
+        check_space(
+            here,
+            room_needed(store, files, same),
+            Writes::Copy,
+            folder,
+            job,
+        )?;
+        if same {
+            return Ok(());
         }
-    }
-}
-
-/// [`snapshot_for_leaving`] with the free-space read passed in (`free`: free bytes on the volume
-/// holding a folder, none when unknown), so a test can make the volume full.
-fn snapshot_checked(
-    state: &AppState,
-    from: &Origin,
-    dest: &Path,
-    keep_content: bool,
-    packed_beside: u64,
-    job: Job,
-    free: impl Fn(&Path) -> Option<u64>,
-) -> Result<Stripped> {
-    // Before any byte is written, and not under the DB lock held for the copy (reading the volume
-    // is file work): the store's size is read in a lock of its own.
-    let folder = dest.parent().unwrap_or(dest);
-    let size = {
-        let conn = state.conn()?;
-        store_bytes(&conn)?
+        // Both in it as they are, at most: neither may get any smaller.
+        let archive = store.saturating_add(files);
+        check_space(there, archive, Writes::Archive, archive_in, job)
     };
-    check_space(free(folder), size, packed_beside, folder, job)?;
-    snapshot_with(
-        |work| {
-            let conn = state.conn()?;
-            // Under the same guard as the copy, so this is the key the copy is encrypted with and
-            // the vault it is a copy of, whatever opens, switches or rekeys later.
-            let key = state.session_db_key()?;
-            same_store(open_store(state).as_ref(), from, job)?;
-            crate::vault::migrate::vacuum_into(&conn, work)?;
-            Ok(key)
-        },
-        dest,
-        keep_content,
-        job,
-    )
-}
-
-/// The open store's vault id and folder, read from the session (none while no vault is open). Safe
-/// under the DB guard: DB then vault is the order the session is opened in.
-fn open_store(state: &AppState) -> Option<(String, PathBuf)> {
-    let guard = state.vault.lock().ok()?;
-    guard
-        .as_ref()
-        .map(|rt| (rt.cipher.vault_id().to_owned(), rt.vault_root.clone()))
-}
-
-/// Whether the open store is the one the caller began with: the same vault id AND the same folder.
-/// Vault switching doesn't take the backup run's busy flag, so this is the only thing tying the
-/// metadata a backup read to the store it copies; the folder is what tells a restored copy of the
-/// vault (same id) from the store it came from.
-fn same_store(open: Option<&(String, PathBuf)>, expected: &Origin, job: Job) -> Result<()> {
-    match open {
-        Some((id, root)) if *id == expected.vault_id && *root == expected.vault_root => Ok(()),
-        _ => Err(Error::Other(format!(
-            "the vault changed while the {} started; {}",
-            job.run(),
-            job.lead()
-        ))),
+    let copied = copying
+        .copy_into(folder, &work, room, report)
+        .inspect_err(|_| discard(&work))?;
+    report(BackupPhase::Strip, 0.0);
+    let mods = strip_into(&work, &dest, &copied.key, keep_content, job)?;
+    if state.backup_cancel.load(Ordering::SeqCst) {
+        return Err(job.stopped(Stop::Asked));
     }
+    Ok(Leaving { copied, mods })
 }
 
-/// [`snapshot_for_leaving`] with the first copy passed in (it writes the copy at the path it is
-/// given and returns the key it is encrypted with), so a test can supply a bare connection.
-fn snapshot_with(
-    take: impl FnOnce(&Path) -> Result<Secret>,
+/// Make `dest`, the store that leaves, out of the first copy at `work`, which is gone afterwards whatever
+/// happened. Returns the mods in it.
+fn strip_into(
+    work: &Path,
     dest: &Path,
+    key: &Secret,
     keep_content: bool,
     job: Job,
-) -> Result<Stripped> {
-    let work = work_path(dest);
-    let folder = dest.parent().unwrap_or(dest).to_path_buf();
-    let key = match take(&work) {
-        Ok(key) => key,
-        Err(e) => {
-            discard(&work);
-            return Err(space_or(e, &folder, job));
+) -> Result<Vec<BackupMod>> {
+    let stripped = strip_snapshot(work, dest, key.expose(), keep_content);
+    discard(work);
+    stripped.map_err(|e| {
+        // Nothing half-stripped is left to be picked up by mistake.
+        discard(dest);
+        if is_disk_full(&e) {
+            no_space(dest.parent().unwrap_or(dest), job)
+        } else {
+            Error::Other(format!(
+                "{}: PM couldn't take the mods' private data out of the copy of your data ({e})",
+                job.lead()
+            ))
         }
-    };
-    let stripped = strip_snapshot(&work, dest, key.expose(), keep_content);
-    // The stripped working copy never leaves, whatever happened: only `dest` is packed.
-    discard(&work);
-    match stripped {
-        Ok(mods) => Ok(Stripped { mods, key }),
-        Err(e) => {
-            // Nothing half-stripped is left to be picked up by mistake.
-            discard(dest);
-            Err(if is_disk_full(&e) {
-                no_space(&folder, job)
-            } else {
-                Error::Other(format!(
-                    "{}: PM couldn't take the mods' private data out of the copy of your data ({e})",
-                    job.lead()
-                ))
-            })
-        }
-    }
+    })
 }
 
 /// Where the first copy is made and stripped, beside `dest`, which only the rewrite writes.
@@ -337,27 +331,22 @@ fn is_disk_full(e: &Error) -> bool {
 fn no_space(folder: &Path, job: Job) -> Error {
     // A copy of the store is made for a backup and an export; a restore's folder holds the archive
     // downloaded from the cloud, whose size isn't known ahead.
-    let (lead, what, room) = match job {
-        Job::Backup => (
-            "nothing was saved",
-            "the copy of your data",
-            "about twice your database plus your notes",
-        ),
+    let lead = job.lead();
+    let (what, room) = match job {
         Job::Restore => (
-            "nothing was restored",
             "downloading the backup",
             "the whole backup file and what is unpacked from it",
         ),
-        Job::Export => (
-            "the export wasn't finished",
+        // The peak with the archive on the same disk ([`room_needed`]), as this failure can't know better.
+        Job::Backup | Job::Export => (
             "the copy of your data",
-            "about twice your database plus your notes",
+            "up to two copies of your whole vault",
         ),
     };
     Error::Other(format!(
         "{lead}: there isn't enough free disk space for {what}. PM works in its own folder ({}), \
          and needs room there for {room} while it does",
-        folder.display()
+        as_told(folder)
     ))
 }
 
@@ -372,27 +361,59 @@ pub(crate) enum Job {
 }
 
 impl Job {
-    /// What the run is called in a sentence: "the vault changed while the export started".
-    fn run(self) -> &'static str {
-        match self {
-            Job::Backup => "backup",
-            Job::Restore => "restore",
-            Job::Export => "export",
-        }
-    }
-
     /// How a failed run starts its message: what the user is left with.
-    fn lead(self) -> &'static str {
+    pub(crate) fn lead(self) -> &'static str {
         match self {
             Job::Backup => "nothing was saved",
             Job::Restore => "nothing was restored",
             Job::Export => "the export wasn't finished",
         }
     }
+
+    /// What a run says that was stopped before it was done.
+    pub(crate) fn stopped(self, why: Stop) -> Error {
+        let words = match (why, self) {
+            (Stop::Asked, Job::Backup) => "Backup cancelled.",
+            (Stop::Asked, Job::Export) => "Export cancelled.",
+            // Nothing about a restore depends on the vault that is open.
+            (_, Job::Restore) => "Restore cancelled.",
+            (Stop::VaultGone, Job::Backup) => {
+                "Your vault went to PM in another account while it was being backed up, so nothing was \
+                 saved. Back up again when you have it back."
+            }
+            (Stop::VaultGone, Job::Export) => {
+                "Your vault went to PM in another account while it was being exported, so nothing was \
+                 saved. Export it again when you have it back."
+            }
+        };
+        Error::Other(words.into())
+    }
+
+    /// What a run says that a Rebuild keeps from having a store that names every file.
+    pub(crate) fn not_during_a_rebuild(self) -> Error {
+        let again = match self {
+            Job::Export => "Export your data",
+            Job::Backup | Job::Restore => "Back up",
+        };
+        Error::Other(format!(
+            "{}: PM is rebuilding its index. {again} when that has finished.",
+            self.lead()
+        ))
+    }
+
+    /// What to say of a run that `e` ended once it had its copy of the vault, when only the person, or PM's
+    /// exit, tells it to stop ([`Copying::ended_by`] before that).
+    pub(crate) fn ended_by(self, state: &AppState, e: Error) -> Error {
+        if state.backup_cancel.load(Ordering::SeqCst) {
+            self.stopped(Stop::Asked)
+        } else {
+            say_if_disk_full(e, self)
+        }
+    }
 }
 
 /// A write failing because the disk filled is said as that, not as the raw I/O error; any other
-/// failure is returned as it came. For the pack, which writes the archive after the copy's own
+/// failure is returned as it came. For the pack, which writes the archive after the copy's
 /// space check passed (the destination may be another volume, or the disk may have filled with the
 /// user's own saves since), and for the restore's download and unpacking and the export zip, whose
 /// sizes aren't checked ahead.
@@ -423,7 +444,7 @@ pub(crate) fn say_if_disk_full(e: Error, job: Job) -> Error {
 }
 
 /// The live store's size in bytes, from its own page count (no file path needed; an open store).
-fn store_bytes(conn: &Connection) -> Result<u64> {
+pub(crate) fn store_bytes(conn: &Connection) -> Result<u64> {
     // The table-valued pragmas: under SQLCipher `PRAGMA page_size` answers with text.
     let bytes: i64 = conn.query_row(
         "SELECT (SELECT page_count FROM pragma_page_count) * (SELECT page_size FROM pragma_page_size)",
@@ -433,26 +454,65 @@ fn store_bytes(conn: &Connection) -> Result<u64> {
     Ok(u64::try_from(bytes).unwrap_or(0))
 }
 
-/// Refuse before the first copy when the volume of `folder` lacks the run's peak: twice the store,
-/// plus `packed_beside`. Twice the store is the strip's peak (the first copy and the rewrite). A
-/// pack into this folder holds the rewrite and the archive packed from it (the first copy is gone
-/// by then), and the archive is the store again (SQLCipher pages don't compress) plus the Markdown
-/// and sidecars, `packed_beside` (uncompressed size: an upper bound). Without it a default vault,
-/// whose store is on this same disk, fills it and fails the user's own saves for as long as the
-/// copy lasts. `free` unknown (no mount point reported) is not a refusal: the failure path still
-/// says it ([`is_disk_full`]).
+/// What a run needs free, at its peak, on the volume of its folder. That is `files`, the copy of the vault's,
+/// beside twice the store: the first copy and the rewrite in the strip, and after it the rewrite and the
+/// store in the archive (SQLCipher's pages don't compress), if that is on this volume too
+/// (`archive_as_well`). Such an archive also holds the files again (their size as they are: an upper bound).
+///
+/// And some that stays free. A default vault is on this same disk, and the user goes on saving to it, while
+/// the store's `-wal` grows by all that is written for as long as the copy reads it.
+fn room_needed(store: u64, files: u64, archive_as_well: bool) -> u64 {
+    let left_over = (store / 20).max(200_000_000);
+    let files = files.saturating_mul(1 + u64::from(archive_as_well));
+    store
+        .saturating_mul(2)
+        .saturating_add(files)
+        .saturating_add(left_over)
+}
+
+/// What a folder is to have room for, for the words of a refusal.
+#[derive(Clone, Copy)]
+enum Writes {
+    Copy,
+    Archive,
+}
+
+/// Refuse before the first copy when `volume`, which `folder` is on, has less free than `needed`. One that is
+/// unknown ([`crate::hardware::volume_of`]) isn't checked: if it is too full after all, the run fails on that,
+/// and says so ([`is_disk_full`]).
 fn check_space(
-    free: Option<u64>,
-    store_bytes: u64,
-    packed_beside: u64,
+    volume: Option<Volume>,
+    needed: u64,
+    what: Writes,
     folder: &Path,
     job: Job,
 ) -> Result<()> {
-    let needed = store_bytes.saturating_mul(2).saturating_add(packed_beside);
-    match free {
-        Some(free) if free < needed => Err(no_space(folder, job)),
-        _ => Ok(()),
-    }
+    let Some(free) = volume.map(|it| it.free).filter(|free| *free < needed) else {
+        return Ok(());
+    };
+    let (needed, free) = figures(needed, free);
+    let (lead, folder) = (job.lead(), as_told(folder));
+    Err(Error::Other(match what {
+        Writes::Copy => format!(
+            "{lead}: there isn't enough free disk space for the copy of your data. PM works in its own \
+             folder ({folder}), and needs {needed} free on that disk while it does. There is {free}"
+        ),
+        Writes::Archive => format!(
+            "{lead}: there isn't enough free disk space where you want the file ({folder}). It can take up \
+             to {needed}, and there is {free}"
+        ),
+    }))
+}
+
+/// What is needed and what is free, in words, rounded so that the one never reads as the other.
+pub(crate) fn figures(needed: u64, free: u64) -> (String, String) {
+    const TENTH: u64 = 100_000_000;
+    let needed = format!("{:.1} GB", needed.div_ceil(TENTH) as f64 / 10.0);
+    let free = match free / TENTH {
+        0 => "less than 0.1 GB".to_string(),
+        tenths => format!("{:.1} GB", tenths as f64 / 10.0),
+    };
+    (needed, free)
 }
 
 /// Remove a copy and any sidecar SQLite may have made beside it.
@@ -530,8 +590,10 @@ fn leftover(conn: &Connection, keep_content: bool, blanked: &Blanked) -> Result<
     let mut sql = format!(
         "SELECT (SELECT count(*) FROM mod_secrets) + (SELECT count(*) FROM mcp_clients) \
          + (SELECT count(*) FROM mod_doc_data) \
+         + (SELECT count(*) FROM settings WHERE key = '{}') \
          + (SELECT count(*) FROM mods WHERE installed_from = '{}') \
          + (SELECT count(*) FROM mod_kv WHERE class = '{}')",
+        crate::map_data::cache::KEY,
         store::FROM_FOLDER,
         store::KV_CACHE
     );
@@ -674,6 +736,11 @@ fn strip(conn: &Connection, keep_content: bool) -> Result<Blanked> {
     for key in super::missed::LOCAL_KEYS {
         tx.execute("DELETE FROM settings WHERE key = ?1", [key])?;
     }
+    // The key of the map squares kept on this computer, which stay here.
+    tx.execute(
+        "DELETE FROM settings WHERE key = ?1",
+        [crate::map_data::cache::KEY],
+    )?;
     tx.execute("DELETE FROM mod_doc_data", [])?;
     tx.execute(
         &format!("DELETE FROM mod_kv WHERE class = '{}'", store::KV_CACHE),
@@ -999,6 +1066,7 @@ mod tests {
         mcp: String,
         content: String,
         overlay: String,
+        map_key: String,
     }
 
     const SHA: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -1036,6 +1104,7 @@ mod tests {
             mcp: fresh_marker("mcp-token"),
             content: fresh_marker("mod-content"),
             overlay: fresh_marker("overlay"),
+            map_key: fresh_marker("map-key"),
         };
         add_mod(conn, "atlas.board", "catalogue", true, "active");
         add_mod(conn, "friend.tool", "file", false, "paused");
@@ -1085,6 +1154,7 @@ mod tests {
              VALUES ('atlas.board', 'e1', '2026-12-01', ?1)",
             &[&p.overlay],
         );
+        db::set_setting(conn, crate::map_data::cache::KEY, &bulky(&p.map_key)).unwrap();
         p
     }
 
@@ -1093,6 +1163,9 @@ mod tests {
     fn live_state(dir: &Path, key_hex: &str) -> (AppState, Planted) {
         let conn = db::open(&dir.join("live.sqlite"), key_hex).unwrap();
         let planted = plant(&conn);
+        let notes = dir.join("vault-root/vault");
+        std::fs::create_dir_all(&notes).unwrap();
+        std::fs::write(notes.join("d.md"), "The document there is a row for.").unwrap();
         (state_with(dir, conn, Some(key_hex)), planted)
     }
 
@@ -1113,20 +1186,15 @@ mod tests {
         AppState::new(Some(conn), runtime, sidecar, None, None)
     }
 
-    /// [`snapshot_for_leaving`] for the vault `state` has open, as a caller that read its metadata
-    /// from that vault passes it (none open: an id no vault has).
-    fn leave(state: &AppState, dest: &Path, keep_content: bool) -> Result<Stripped> {
-        snapshot_for_leaving(state, &origin_of(state), dest, keep_content, 0, Job::Backup)
+    /// [`copy_for_leaving`] of the vault `state` has open, which nobody stops: its store becomes `dest`, and
+    /// its files come beside it.
+    fn leave(state: &AppState, dest: &Path, keep_content: bool) -> Result<Leaving> {
+        leave_as(state, dest, keep_content, Job::Backup)
     }
 
-    /// The store `state` has open, as a caller that read its metadata from it names it (none open:
-    /// one no store is).
-    fn origin_of(state: &AppState) -> Origin {
-        let (vault_id, vault_root) = open_store(state).unwrap_or_default();
-        Origin {
-            vault_id,
-            vault_root,
-        }
+    fn leave_as(state: &AppState, dest: &Path, keep_content: bool, job: Job) -> Result<Leaving> {
+        let (copying, folder) = (Copying::start(state, job)?, dest.parent().unwrap());
+        copy_for_leaving(copying, folder, keep_content, folder, &mut |_, _| ())
     }
 
     fn snapshot_dir() -> (tempfile::TempDir, PathBuf) {
@@ -1157,6 +1225,7 @@ mod tests {
             ("folder mod content", &p.folder_content),
             ("folder mod secret", &p.folder_secret),
             ("mcp token", &p.mcp),
+            ("map key", &p.map_key),
         ] {
             assert!(contains(&bytes, v), "{what} is in an unstripped snapshot");
         }
@@ -1178,6 +1247,33 @@ mod tests {
         assert!(contains(&bytes, &p.mcp), "and the token");
     }
 
+    /// The first copy is made page by page, so it has the live store's free pages, and what somebody deleted
+    /// is still in them. That copy never leaves.
+    #[test]
+    fn what_was_deleted_in_the_store_does_not_leave_in_a_free_page() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = fresh_key();
+        let (state, p) = live_state(dir.path(), &key);
+        {
+            let conn = state.conn().unwrap();
+            conn.execute_batch("PRAGMA secure_delete = OFF; DELETE FROM mod_kv")
+                .unwrap();
+        }
+        let (_d, first) = snapshot_dir();
+        let copying = Copying::start(&state, Job::Backup).unwrap();
+        let (folder, room) = (first.parent().unwrap(), |_, _| Ok(()));
+        copying
+            .copy_into(folder, &first, room, &mut |_, _| ())
+            .unwrap();
+        assert!(contains(&decrypted_file(&first, &key), &p.content));
+
+        let (_d, dest) = snapshot_dir();
+        leave(&state, &dest, true).unwrap();
+        let bytes = decrypted_file(&dest, &key);
+        assert!(!contains(&bytes, &p.content));
+        assert!(contains(&bytes, &p.overlay), "it is that store");
+    }
+
     #[test]
     fn a_stripped_snapshot_holds_none_of_the_values_in_any_page() {
         let dir = tempfile::tempdir().unwrap();
@@ -1185,9 +1281,9 @@ mod tests {
         let (state, p) = live_state(dir.path(), &key);
         let (_d, dest) = snapshot_dir();
 
-        let Stripped { mods, key: used } = leave(&state, &dest, true).unwrap();
+        let Leaving { copied, mods } = leave(&state, &dest, true).unwrap();
         assert_eq!(
-            used.expose(),
+            copied.key.expose(),
             key,
             "the copy is the open store's, under its key"
         );
@@ -1200,6 +1296,7 @@ mod tests {
             ("a folder mod's content", &p.folder_content),
             ("a folder mod's secret", &p.folder_secret),
             ("a connected app's token", &p.mcp),
+            ("the key of the kept map", &p.map_key),
         ] {
             assert!(!contains(&bytes, v), "{what} reached the file");
         }
@@ -1214,11 +1311,7 @@ mod tests {
         );
         // The one file is the whole snapshot: no WAL or journal beside it, and the working copy
         // the strip ran on is gone.
-        let left: Vec<String> = std::fs::read_dir(dest.parent().unwrap())
-            .unwrap()
-            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-            .collect();
-        assert_eq!(left, ["pm.sqlite"]);
+        assert_eq!(stores_in(&dest), ["pm.sqlite"]);
         // The list is the stripped snapshot's: no folder mod, the others as installed.
         assert_eq!(
             mods,
@@ -1453,29 +1546,29 @@ mod tests {
         assert!(keep_mod_data(&state).unwrap());
     }
 
-    /// Every file in a snapshot's folder: after a failure, none (no copy that might hold a secret).
-    fn files_in(dest: &Path) -> Vec<String> {
+    /// Every file of a store in a copy's folder: after a failure, none (no copy that might hold a secret).
+    fn stores_in(dest: &Path) -> Vec<String> {
         std::fs::read_dir(dest.parent().unwrap())
             .unwrap()
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|name| name.starts_with(DB_FILENAME))
             .collect()
     }
 
     #[test]
     fn a_strip_that_fails_fails_the_snapshot_and_leaves_no_file() {
         let key = fresh_key();
-        // A session whose key isn't the store's can't open the copy.
+        // A session whose key isn't the store's: a copy under that key would be one of another vault.
         let dir = tempfile::tempdir().unwrap();
         let conn = db::open(&dir.path().join("live.sqlite"), &key).unwrap();
         plant(&conn);
         let state = state_with(dir.path(), conn, Some(&fresh_key()));
         let (_d, dest) = snapshot_dir();
-        let err = leave(&state, &dest, true).unwrap_err();
-        assert!(err.to_string().contains("nothing was saved"), "{err}");
-        assert!(
-            files_in(&dest).is_empty(),
-            "no snapshot that might hold a secret is left, nor the working copy"
-        );
+        let err = leave(&state, &dest, true).unwrap_err().to_string();
+        let lead = "nothing was saved: PM couldn't open its database a second time";
+        assert!(err.starts_with(lead), "{err}");
+        assert!(err.contains(db::WRONG_KEY_OR_CORRUPT_MSG), "{err}");
+        assert!(stores_in(&dest).is_empty());
 
         // A store missing one of the tables can't be proved clean either.
         let dir = tempfile::tempdir().unwrap();
@@ -1485,13 +1578,24 @@ mod tests {
             conn.execute_batch("DROP TABLE mcp_clients").unwrap();
         }
         let (_d, dest) = snapshot_dir();
-        let err = leave(&state, &dest, true).unwrap_err();
-        assert!(err.to_string().contains("nothing was saved"), "{err}");
-        assert!(files_in(&dest).is_empty());
+        for (job, lead) in [
+            (Job::Backup, "nothing was saved: PM couldn't take the mods'"),
+            (
+                Job::Export,
+                "the export wasn't finished: PM couldn't take the mods'",
+            ),
+        ] {
+            let err = leave_as(&state, &dest, true, job).unwrap_err();
+            assert!(err.to_string().starts_with(lead), "{err}");
+            assert!(
+                stores_in(&dest).is_empty(),
+                "no snapshot that might hold a secret is left, nor the working copy"
+            );
+        }
     }
 
     #[test]
-    fn the_copy_is_keyed_from_the_open_session_and_says_so_when_there_is_none() {
+    fn the_copy_is_keyed_from_the_open_session() {
         // The copy is opened with the key the live store was opened with, from the session: nothing
         // here has a keychain entry, which is a passphrase vault whose key this account didn't
         // cache (a cache write that failed at unlock, "Forget passphrase", a locked keyring).
@@ -1499,22 +1603,9 @@ mod tests {
         let key = fresh_key();
         let (state, _) = live_state(dir.path(), &key);
         let (_d, dest) = snapshot_dir();
-        let stripped = leave(&state, &dest, true).unwrap();
-        assert_eq!(stripped.key.expose(), key);
-        db::open_snapshot(&dest, stripped.key.expose()).expect("the copy opens with that key");
-
-        // With no session key the store can't be copied, and the words say why: not "locked".
-        let dir = tempfile::tempdir().unwrap();
-        let conn = db::open(&dir.path().join("live.sqlite"), &key).unwrap();
-        let state = state_with(dir.path(), conn, None);
-        let (_d, dest) = snapshot_dir();
-        let err = leave(&state, &dest, true).unwrap_err().to_string();
-        assert!(
-            err.contains("this vault's key isn't available on this device"),
-            "{err}"
-        );
-        assert!(!err.contains("locked"), "{err}");
-        assert!(files_in(&dest).is_empty());
+        let used = leave(&state, &dest, true).unwrap().copied.key;
+        assert_eq!(used.expose(), key);
+        db::open_snapshot(&dest, used.expose()).expect("the copy opens with that key");
     }
 
     #[test]
@@ -1522,7 +1613,7 @@ mod tests {
         // `work_dir` is shared: a restore's download folder is the same one a backup's copy is made
         // in, and the wording was a backup's whichever job hit it ("nothing was saved ... the copy
         // of your data" under a restore that had saved nothing and copied nothing).
-        let folder = Path::new("/somewhere/copies-in-progress");
+        let folder = Path::new("/somewhere/copies-in-progress/pm-restore-1Z7Rd9");
         let full = || Error::Io(std::io::Error::from(std::io::ErrorKind::StorageFull));
         let said = |job| space_or(full(), folder, job).to_string();
         let backup = said(Job::Backup);
@@ -1536,10 +1627,14 @@ mod tests {
         // Each still names the folder and says the disk is what is short.
         for text in [&backup, &restore, &export] {
             assert!(text.contains("isn't enough free disk space"), "{text}");
-            assert!(text.contains("/somewhere/copies-in-progress"), "{text}");
+            assert!(
+                text.contains("/somewhere") && !text.contains("1Z7Rd9"),
+                "{text}"
+            );
         }
         // The space check ahead of a copy speaks the same way; any other failure is not reworded.
-        let short = check_space(Some(1), 1_000, 0, folder, Job::Export).unwrap_err();
+        let full = Some(Volume::for_tests("here", 1));
+        let short = check_space(full, 1_000, Writes::Copy, folder, Job::Export).unwrap_err();
         assert!(short.to_string().starts_with("the export wasn't finished"));
         let other = space_or(
             Error::Other("a vault file is unreadable".into()),
@@ -1552,8 +1647,7 @@ mod tests {
     #[test]
     fn a_restore_s_download_folder_is_made_as_a_restore() {
         // The wording above only reaches a restore if the restore asks for its folder as one:
-        // `restore_scratch_in` is the one place that makes it, and the first two work_dir calls in
-        // the backups file are the two backup runs'.
+        // `restore_scratch_in` is the one place that makes it.
         let backups = production(include_str!("../commands/backups.rs"));
         let scratch = backups
             .split("fn restore_scratch_in(")
@@ -1566,38 +1660,18 @@ mod tests {
         assert!(scratch.contains("Job::Restore"), "{scratch}");
         assert!(!scratch.contains("Job::Backup"), "{scratch}");
         let export = production(include_str!("../commands/export.rs"));
-        assert_eq!(
-            export.matches("Job::Export").count(),
-            3,
-            "work_dir, the snapshot, the zip"
-        );
+        assert!(export.contains("Job::Export") && !export.contains("Job::Backup"));
     }
 
     #[test]
-    fn a_full_disk_is_said_as_one_and_leaves_nothing() {
-        // SQLITE_FULL from the first copy (the live store's `VACUUM INTO`) or the strip's rewrite is
-        // a full disk, not a secret that couldn't be taken out.
-        let (_d, dest) = snapshot_dir();
-        let full = || {
-            Error::Sqlite(rusqlite::Error::SqliteFailure(
-                rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_FULL),
-                None,
-            ))
-        };
-        let err = snapshot_with(
-            |work| {
-                std::fs::write(work, b"a partial copy").unwrap();
-                Err(full())
-            },
-            &dest,
-            true,
-            Job::Backup,
-        )
-        .unwrap_err()
-        .to_string();
+    fn a_full_disk_is_said_as_one() {
+        // SQLITE_FULL from the first copy is a full disk, not a store that can't be copied.
+        let full = Error::Sqlite(rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_FULL),
+            None,
+        ));
+        let err = space_or(full, Path::new("/somewhere"), Job::Backup).to_string();
         assert!(err.contains("isn't enough free disk space"), "{err}");
-        assert!(!err.contains("private data"), "{err}");
-        assert!(files_in(&dest).is_empty(), "the partial copy is gone");
         // The OS's own word for it is the same.
         assert!(is_disk_full(&Error::Io(std::io::Error::from(
             std::io::ErrorKind::StorageFull
@@ -1624,8 +1698,12 @@ mod tests {
             .unwrap()
             .keep();
         std::fs::write(crashed.join("pm.sqlite"), b"x").unwrap();
+        std::fs::create_dir_all(crashed.join("vault/chats")).unwrap();
+        for half_made in ["vault/note.md", "vault/chats/chat.md", "being-copied"] {
+            std::fs::write(crashed.join(half_made), b"what somebody wrote").unwrap();
+        }
         std::fs::write(data.path().join(WORK_DIR).join("stray"), b"x").unwrap();
-        assert_eq!(sweep_work_dir(data.path()), 2);
+        assert_eq!(sweep_work_dir(data.path()), (2, 0));
         assert!(!crashed.exists());
         assert_eq!(
             std::fs::read_dir(data.path().join(WORK_DIR))
@@ -1634,9 +1712,31 @@ mod tests {
             0
         );
         // Nothing to sweep, or no folder at all, is not an error.
-        assert_eq!(sweep_work_dir(data.path()), 0);
+        assert_eq!(sweep_work_dir(data.path()), (0, 0));
         let empty = tempfile::tempdir().unwrap();
-        assert_eq!(sweep_work_dir(empty.path()), 0);
+        assert_eq!(sweep_work_dir(empty.path()), (0, 0));
+    }
+
+    /// What can't be removed is counted, for the log, and the rest goes all the same.
+    #[cfg(unix)]
+    #[test]
+    fn the_sweep_says_what_it_had_to_leave() {
+        use std::os::unix::fs::PermissionsExt;
+        let data = tempfile::tempdir().unwrap();
+        let shut = |folder: &Path, mode: u32| {
+            std::fs::set_permissions(folder, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        let runs = ["pm-backup-", "pm-export-"].map(|prefix| {
+            let run = work_dir(data.path(), prefix, Job::Backup).unwrap().keep();
+            std::fs::create_dir(run.join("vault")).unwrap();
+            std::fs::write(run.join("vault/note.md"), b"x").unwrap();
+            run
+        });
+        shut(&runs[0].join("vault"), 0o500);
+        assert_eq!(sweep_work_dir(data.path()), (1, 1));
+        assert!(runs[0].exists() && !runs[1].exists());
+        shut(&runs[0].join("vault"), 0o700);
+        assert_eq!(sweep_work_dir(data.path()), (1, 0));
     }
 
     #[test]
@@ -1656,59 +1756,152 @@ mod tests {
 
     #[test]
     fn a_copy_that_would_not_fit_is_refused_before_a_byte_is_written() {
-        let folder = Path::new("/somewhere/copies-in-progress");
-        // Twice the store (the strip holds the first copy and the rewrite), exactly, is enough when
-        // nothing else is packed beside it; a byte less is not; an unknown volume is not a no.
-        assert!(check_space(Some(2_000), 1_000, 0, folder, Job::Backup).is_ok());
-        let err = check_space(Some(1_999), 1_000, 0, folder, Job::Backup).unwrap_err();
-        assert!(err.to_string().contains("enough free disk space"), "{err}");
-        assert!(check_space(None, 1_000, 0, folder, Job::Backup).is_ok());
-        assert!(check_space(Some(0), 0, 0, folder, Job::Backup).is_ok());
-        assert!(check_space(Some(u64::MAX - 1), u64::MAX, 0, folder, Job::Backup).is_err());
-        // A pack into this folder also holds the Markdown and sidecars beside the store's pages:
-        // twice the store plus those, exactly, is enough, a byte less is not.
-        assert!(check_space(Some(2_300), 1_000, 300, folder, Job::Backup).is_ok());
-        assert!(check_space(Some(2_299), 1_000, 300, folder, Job::Backup).is_err());
-        assert!(check_space(Some(u64::MAX - 1), 1, u64::MAX, folder, Job::Backup).is_err());
+        const GB: u64 = 1_000_000_000;
+        // Twice the store (the strip holds the first copy and the rewrite) and the vault's files, those once
+        // more in an archive on the same disk, and some left over: more of it beside a big store.
+        const LEFT_OVER: u64 = 200_000_000;
+        assert_eq!(room_needed(GB, 300, false), 2 * GB + 300 + LEFT_OVER);
+        assert_eq!(room_needed(GB, 300, true), 2 * GB + 600 + LEFT_OVER);
+        assert_eq!(room_needed(10 * GB, 0, true), 20 * GB + GB / 2);
+        assert_eq!(room_needed(0, 0, false), LEFT_OVER);
+        assert_eq!(room_needed(u64::MAX, 0, true), u64::MAX);
+        assert_eq!(room_needed(1, u64::MAX, true), u64::MAX);
 
-        // And it is wired in front of the first copy: nothing is made when the volume is too full.
+        // Exactly that much is enough, a byte less is not, and an unknown volume is not a no. Whoever is
+        // refused is told how much it would take, and never that there is as much.
+        let folder = Path::new("/somewhere/copies-in-progress/pm-backup-1Z7Rd9");
+        let check = |free: Option<u64>, needed, what, job| {
+            let volume = free.map(|free| Volume::for_tests("here", free));
+            check_space(volume, needed, what, folder, job).map_err(|e| e.to_string())
+        };
+        let needed = 5 * GB + 1;
+        check(Some(needed), needed, Writes::Copy, Job::Backup).unwrap();
+        check(None, needed, Writes::Copy, Job::Backup).unwrap();
+        assert_eq!(
+            check(Some(needed - 1), needed, Writes::Copy, Job::Backup).unwrap_err(),
+            "nothing was saved: there isn't enough free disk space for the copy of your data. PM works in \
+             its own folder (/somewhere), and needs 5.1 GB free on that disk while it does. There is 5.0 GB"
+        );
+        assert_eq!(
+            check(Some(99_999_999), 3 * GB, Writes::Archive, Job::Export).unwrap_err(),
+            "the export wasn't finished: there isn't enough free disk space where you want the file \
+             (/somewhere). It can take up to 3.0 GB, and there is less than 0.1 GB"
+        );
+
+        // And it is wired in front of the first copy, with the files as they are found, for the disk that PM
+        // works on and the one the archive goes to: not a byte is written when they don't fit.
         let dir = tempfile::tempdir().unwrap();
-        let key = fresh_key();
-        let (state, _) = live_state(dir.path(), &key);
-        let (_d, dest) = snapshot_dir();
-        let vault_id = origin_of(&state);
-        let err = snapshot_checked(&state, &vault_id, &dest, true, 0, Job::Backup, |_| Some(1))
-            .unwrap_err();
-        assert!(err.to_string().contains("enough free disk space"), "{err}");
-        assert!(files_in(&dest).is_empty());
-        assert!(!work_path(&dest).exists());
-        // The Markdown beside the store is counted by the wired call, not only by the pure check:
-        // exactly the store's twice is room for the copy alone, a byte short of it plus 500 is not.
+        let (state, _) = live_state(dir.path(), &fresh_key());
+        let root = dir.path().join("vault-root");
+        std::fs::write(root.join("vault/long.md"), "long ".repeat(500)).unwrap();
+        let len = |name: &str| std::fs::metadata(root.join(name)).unwrap().len();
+        let files = len("vault/long.md") + len("vault/d.md") + len("vault-meta.json");
         let store = store_bytes(&state.conn().unwrap()).unwrap();
-        let err = snapshot_checked(
-            &state,
-            &vault_id,
-            &dest,
-            true,
-            500,
-            Job::Backup,
-            move |_| Some(store * 2 + 499),
-        )
-        .unwrap_err();
-        assert!(err.to_string().contains("enough free disk space"), "{err}");
-        assert!(files_in(&dest).is_empty());
-        // With room it copies.
-        snapshot_checked(
-            &state,
-            &vault_id,
-            &dest,
-            true,
-            500,
-            Job::Backup,
-            move |_| Some(store * 2 + 500),
-        )
-        .unwrap();
-        assert!(dest.exists());
+        let elsewhere = Path::new("/another/place");
+        let (once, twice) = (
+            room_needed(store, files, false),
+            room_needed(store, files, true),
+        );
+        let lots = 100 * GB;
+        for (archive_in, disk, short, enough) in [
+            // For the cloud: in PM's own folder.
+            (None, "here", (twice - 1, twice - 1), (twice, twice)),
+            // To a place the person chose, on the same disk.
+            (
+                Some(elsewhere),
+                "here",
+                (twice - 1, twice - 1),
+                (twice, twice),
+            ),
+            // On another one, either of which can be the one that is too full.
+            (Some(elsewhere), "there", (once - 1, lots), (once, lots)),
+            (
+                Some(elsewhere),
+                "there",
+                (lots, store + files - 1),
+                (lots, store + files),
+            ),
+        ] {
+            let (_d, dest) = snapshot_dir();
+            let folder = dest.parent().unwrap();
+            let archive_in = archive_in.unwrap_or(folder);
+            let copy = |(here, there): (u64, u64)| {
+                let copying = Copying::start(&state, Job::Backup).unwrap();
+                let volume = |of: &Path| {
+                    Some(if of == folder {
+                        Volume::for_tests("here", here)
+                    } else {
+                        Volume::for_tests(disk, there)
+                    })
+                };
+                copy_checked(copying, folder, true, archive_in, &mut |_, _| (), volume)
+            };
+            let err = copy(short).unwrap_err().to_string();
+            assert!(err.contains("enough free disk space"), "{err}");
+            let the_other = short.0 == lots;
+            assert_eq!(err.contains("where you want the file"), the_other, "{err}");
+            assert_eq!(std::fs::read_dir(folder).unwrap().count(), 0);
+            // With room it copies.
+            copy(enough).unwrap();
+            assert!(dest.exists());
+        }
+    }
+
+    /// Once the archive is there nothing else is, whatever it is called; and what can't go is said.
+    #[test]
+    fn a_copy_is_cleared_but_for_its_archive() {
+        let data = tempfile::tempdir().unwrap();
+        let run = work_dir(data.path(), "pm-backup-", Job::Backup).unwrap();
+        let archive = run.path().join("a.pmbackup");
+        for name in [
+            "a.pmbackup",
+            "pm.sqlite",
+            "vault-meta.json",
+            "entities.pmrules",
+        ] {
+            std::fs::write(run.path().join(name), b"x").unwrap();
+        }
+        std::fs::create_dir_all(run.path().join("vault/chats")).unwrap();
+        std::fs::write(run.path().join("vault/chats/chat.md"), b"x").unwrap();
+        clear_copy(run.path(), Some(&archive)).unwrap();
+        let left = std::fs::read_dir(run.path()).unwrap();
+        let left: Vec<PathBuf> = left.map(|it| it.unwrap().path()).collect();
+        assert_eq!(left, [archive]);
+        clear_copy(run.path(), None).unwrap();
+        assert_eq!(std::fs::read_dir(run.path()).unwrap().count(), 0);
+    }
+
+    /// Told to stop while the store is copied, nothing is stripped, and no store is left. The strip itself
+    /// goes on to its end, and then the copy doesn't leave.
+    #[test]
+    fn a_copy_that_is_stopped_does_not_leave() {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, _) = live_state(dir.path(), &fresh_key());
+        for stops_at in [
+            (BackupPhase::Snapshot, 0.0),
+            (BackupPhase::Snapshot, 0.5),
+            (BackupPhase::Strip, 0.0),
+        ] {
+            let (_d, dest) = snapshot_dir();
+            let mut stopped = false;
+            let mut report = |phase, done| {
+                assert!(!stopped, "it went on");
+                // The store is nobody's while it is asked: a hand-off closes it.
+                assert!(state.db.try_lock().is_ok());
+                assert!(!dest.exists());
+                stopped = phase == stops_at.0 && done >= stops_at.1;
+                state.backup_cancel.store(stopped, Ordering::SeqCst);
+                // By then nothing about the vault is held any more.
+                assert_eq!(state.vault_is_held(), phase == BackupPhase::Snapshot);
+            };
+            let (copying, folder) = (Copying::start(&state, Job::Backup), dest.parent().unwrap());
+            let copied = copy_for_leaving(copying.unwrap(), folder, true, folder, &mut report);
+            assert_eq!(copied.unwrap_err().to_string(), "Backup cancelled.");
+            assert!(stopped);
+            let was_stripped = !stores_in(&dest).is_empty();
+            assert_eq!(was_stripped, stops_at.0 == BackupPhase::Strip);
+            state.backup_cancel.store(false, Ordering::SeqCst);
+        }
     }
 
     #[test]
@@ -2032,94 +2225,51 @@ mod tests {
         );
     }
 
+    /// The settings in the vault's folder are the ones that go with the copy, and say which vault it is.
     #[test]
-    fn a_copy_of_another_vaults_store_is_refused() {
-        // Vault switching doesn't take the backup run's busy flag, so a backup that read vault A's
-        // metadata can find vault B's store open when it takes the copy.
+    fn a_copy_with_another_vaults_settings_is_refused() {
         let dir = tempfile::tempdir().unwrap();
-        let key = fresh_key();
-        let (state, _) = live_state(dir.path(), &key);
-        let open = origin_of(&state);
-        assert!(!open.vault_id.is_empty(), "the session has a vault");
+        let (state, _) = live_state(dir.path(), &fresh_key());
+        let root = dir.path().join("vault-root");
+        let own = crate::vault::load_meta(&root).unwrap().unwrap();
+        crate::vault::store_meta(&root, &crate::vault::VaultMeta::new_device()).unwrap();
         let (_d, dest) = snapshot_dir();
-        let other = Origin {
-            vault_id: "some-other-vault".into(),
-            vault_root: open.vault_root.clone(),
-        };
-        let err = snapshot_for_leaving(&state, &other, &dest, true, 0, Job::Backup).unwrap_err();
-        assert!(
-            err.to_string()
-                .contains("the vault changed while the backup started"),
-            "{err}"
-        );
-        assert!(files_in(&dest).is_empty());
-        // The same vault id in another folder is another store: a restored copy keeps the vault id
-        // and can be the open one by the time the copy is taken (a switch takes no busy flag).
-        let restored = Origin {
-            vault_id: open.vault_id.clone(),
-            vault_root: dir.path().join("restored-copy"),
-        };
-        let err = snapshot_for_leaving(&state, &restored, &dest, true, 0, Job::Backup).unwrap_err();
-        assert!(
-            err.to_string()
-                .contains("the vault changed while the backup started"),
-            "{err}"
-        );
-        assert!(files_in(&dest).is_empty());
-        // The same store, the open one by its own id and folder, is copied.
-        snapshot_for_leaving(&state, &open, &dest, true, 0, Job::Backup).unwrap();
-        // No store open at all is another vault too.
-        let live = Some((open.vault_id.clone(), open.vault_root.clone()));
-        assert!(same_store(None, &open, Job::Backup).is_err());
-        assert!(same_store(live.as_ref(), &open, Job::Backup).is_ok());
-        assert!(same_store(live.as_ref(), &other, Job::Backup).is_err());
-        assert!(same_store(live.as_ref(), &restored, Job::Backup).is_err());
+        for (job, lead) in [
+            (Job::Backup, "nothing was saved: "),
+            (Job::Export, "the export wasn't finished: "),
+        ] {
+            let err = leave_as(&state, &dest, true, job).unwrap_err().to_string();
+            assert!(err.starts_with(lead) && !err.contains("backup"), "{err}");
+            let why = "the settings beside it (vault-meta.json) are another vault's. Restart PM";
+            assert!(err.contains(why), "{err}");
+            assert!(stores_in(&dest).is_empty());
+        }
+        crate::vault::store_meta(&root, &own).unwrap();
+        leave(&state, &dest, true).unwrap();
     }
 
     #[test]
     fn an_export_that_cannot_be_copied_says_export_not_backup() {
-        // The strip is shared by the backup and the export, and its two refusals used to say
-        // "backup" for both.
-        let dir = tempfile::tempdir().unwrap();
+        // The copy is shared by the backup and the export, and its refusals used to say "backup" for
+        // both. Here the session's key isn't the store's.
         let key = fresh_key();
-        let (state, _) = live_state(dir.path(), &key);
-        let open = origin_of(&state);
-        let other = Origin {
-            vault_id: "some-other-vault".into(),
-            vault_root: open.vault_root.clone(),
-        };
-        let (_d, dest) = snapshot_dir();
-        let err = snapshot_for_leaving(&state, &other, &dest, true, 0, Job::Export).unwrap_err();
-        assert_eq!(
-            err.to_string(),
-            "the vault changed while the export started; the export wasn't finished"
-        );
-        assert!(files_in(&dest).is_empty());
-        // The backup's own words are as they were.
-        let err = snapshot_for_leaving(&state, &other, &dest, true, 0, Job::Backup).unwrap_err();
-        assert_eq!(
-            err.to_string(),
-            "the vault changed while the backup started; nothing was saved"
-        );
-
-        // A strip that fails: a session whose key isn't the store's can't open the copy.
         let dir = tempfile::tempdir().unwrap();
         let conn = db::open(&dir.path().join("live.sqlite"), &key).unwrap();
         plant(&conn);
         let state = state_with(dir.path(), conn, Some(&fresh_key()));
         let (_d, dest) = snapshot_dir();
-        let err = snapshot_for_leaving(&state, &origin_of(&state), &dest, true, 0, Job::Export)
+        let err = leave_as(&state, &dest, true, Job::Export)
             .unwrap_err()
             .to_string();
         assert!(
-            err.starts_with("the export wasn't finished: PM couldn't take the mods' private data"),
+            err.starts_with("the export wasn't finished: PM couldn't open its database"),
             "{err}"
         );
         assert!(
             !err.contains("backup") && !err.contains("nothing was saved"),
             "{err}"
         );
-        assert!(files_in(&dest).is_empty());
+        assert!(stores_in(&dest).is_empty());
     }
 
     #[test]
@@ -2181,21 +2331,37 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let key = fresh_key();
         let (state, p) = live_state(dir.path(), &key);
-        let root = dir.path().join("vault");
-        std::fs::create_dir_all(&root).unwrap();
-        let meta = crate::vault::ensure_device_meta(&root).unwrap();
         let (_snap_dir, snap) = snapshot_dir();
+        // Which project a calendar event belongs to is written down nowhere else (SYNC-SET.md).
+        let said = "SELECT event_uid || ' ' || event_start || ' ' || ifnull(project_name, 'none') \
+                    FROM event_projects ORDER BY event_uid";
+        let links = |conn: &Connection| -> Vec<String> {
+            let mut stmt = conn.prepare(said).unwrap();
+            let rows = stmt.query_map([], |r| r.get(0)).unwrap();
+            rows.map(|row| row.unwrap()).collect()
+        };
+        let linked = {
+            let conn = state.conn().unwrap();
+            conn.execute_batch(
+                "INSERT OR IGNORE INTO projects(name) VALUES ('Atlas');
+                 INSERT INTO event_projects(event_uid, event_start, project_name) VALUES
+                     ('a@example.org', '', 'Atlas'), ('b@example.org', '2026-12-26', NULL);",
+            )
+            .unwrap();
+            links(&conn)
+        };
+        assert_eq!(linked.len(), 2);
         // The key the archive carries is the one the strip hands back, as the backup sites use it.
-        let Stripped { mods, key: used } = leave(&state, &snap, true).unwrap();
+        let Leaving { copied, mods } = leave(&state, &snap, true).unwrap();
         let archive = dir.path().join("b.pmbackup");
         let cancel = std::sync::atomic::AtomicBool::new(false);
         pack(
             PackInputs {
-                vault_root: root.clone(),
-                db_snapshot: snap,
-                markdown_dir: root.join("vault"),
-                meta,
-                db_key_hex: used,
+                vault_root: copied.vault.vault_root,
+                files: copied.files,
+                db_snapshot: copied.vault.db_path,
+                meta: copied.settings,
+                db_key_hex: copied.key,
                 app_version: "test".into(),
                 created_at: "2026-11-11T00:00:00Z".into(),
                 mods_index: None,
@@ -2230,10 +2396,17 @@ mod tests {
             &p.folder_content,
             &p.folder_secret,
             &p.mcp,
+            &p.map_key,
         ] {
             assert!(!contains(&bytes, v));
         }
         assert!(contains(&bytes, &p.content));
+        // The events' projects are as they were, and stay so when the switch makes the vault this computer's.
+        let restored = db::open(&target.join("pm.sqlite"), &key).unwrap();
+        assert_eq!(links(&restored), linked);
+        let vault_id = &outcome.vault_id;
+        crate::backup::adopt_mods::reset_for_adopt(&restored, dir.path(), vault_id).unwrap();
+        assert_eq!(links(&restored), linked);
     }
 
     // ---- every site that lets a copy leave -------------------------------------------------------
@@ -2254,31 +2427,35 @@ mod tests {
     #[test]
     fn every_site_that_copies_the_store_out_goes_through_the_strip() {
         // The two backup sites (the typed one and the shared run behind scheduled, Proton and Drive
-        // backups) take their snapshot through `snapshot_stripped`, which is the one caller of
-        // `snapshot_for_leaving` in that file; the export calls it directly. None of them calls
+        // backups) have their archive made by `make_archive`, and so by `pack::back_up_open_vault`,
+        // which copies the vault with `copy_for_leaving`; so does the export. None of them calls
         // `vacuum_into` itself.
         let backups = production(include_str!("../commands/backups.rs"));
+        let pack = production(include_str!("pack.rs"));
         let export = production(include_str!("../commands/export.rs"));
         assert_eq!(
-            backups.matches("snapshot_stripped(").count(),
+            backups.matches("make_archive(").count(),
             3,
             "its definition, create_local_backup and run_backup"
         );
-        assert_eq!(backups.matches("snapshot_for_leaving(").count(), 1);
-        assert_eq!(
-            export.matches("snapshot_for_leaving(").count(),
-            1,
-            "export_all_data"
-        );
-        // Each makes its copy in PM's own folder, not the OS temp dir (tmpfs on many desktops).
+        assert_eq!(backups.matches("pack::back_up_open_vault(").count(), 1);
+        assert_eq!(backups.matches("copy_for_leaving(").count(), 0);
+        for (name, src) in [("pack.rs", &pack), ("export.rs", &export)] {
+            assert_eq!(src.matches("copy_for_leaving(").count(), 1, "{name}");
+            // Each makes its copy in PM's own folder, not the OS temp dir (tmpfs on many desktops).
+            assert_eq!(src.matches("strip::work_dir(").count(), 1, "{name}");
+        }
         assert_eq!(
             backups.matches("strip::work_dir(").count(),
-            3,
-            "create_local_backup, run_backup and the cloud restores' download folder"
+            1,
+            "the cloud restores' download folder"
         );
-        assert_eq!(export.matches("strip::work_dir(").count(), 1);
         assert!(!export.contains(".tempdir()"));
-        for (name, src) in [("backups.rs", &backups), ("export.rs", &export)] {
+        for (name, src) in [
+            ("backups.rs", &backups),
+            ("pack.rs", &pack),
+            ("export.rs", &export),
+        ] {
             assert!(
                 !src.contains("vacuum_into("),
                 "{name} snapshots without the strip"
@@ -2311,11 +2488,16 @@ mod tests {
                         .unwrap()
                         .to_string_lossy()
                         .replace('\\', "/");
+                    let text = std::fs::read_to_string(&path).unwrap();
+                    let prod = production(&text);
+                    // The page copy is made in one place, and only the strip asks for it.
+                    let copies = prod.contains("Backup::new(");
+                    assert_eq!(copies, rel == "vault/copy.rs", "{rel} copies the store");
+                    let asks = prod.contains(".copy_into(");
+                    assert_eq!(asks, rel == "backup/strip.rs", "{rel} copies the store");
                     if allowed.contains(&rel.as_str()) {
                         continue;
                     }
-                    let text = std::fs::read_to_string(&path).unwrap();
-                    let prod = production(&text);
                     assert!(
                         !prod.contains("vacuum_into(") && !prod.contains("VACUUM INTO"),
                         "{rel} takes a snapshot of the store: route it through backup::strip"

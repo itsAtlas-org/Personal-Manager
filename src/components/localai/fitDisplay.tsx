@@ -3,6 +3,7 @@
 
 import type { ReactNode } from "react";
 
+import { tintedBadge } from "../../kit/ui/tone";
 import type { LocalFitResult, LocalFitVerdict } from "../../lib/types";
 import { formatGib } from "../../lib/format";
 import { speedShort } from "./speedWords";
@@ -34,10 +35,7 @@ export function TokenChip({ token, children }: { token: string; children: ReactN
   return (
     <span
       className="rounded-[var(--radius-sm)] px-1.5 py-0.5 text-[0.625rem] font-medium"
-      style={{
-        color: `var(${token})`,
-        background: `color-mix(in oklab, var(${token}) 15%, transparent)`,
-      }}
+      style={tintedBadge(token)}
     >
       {children}
     </span>

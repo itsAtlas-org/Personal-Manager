@@ -53,6 +53,51 @@ pub struct UninstallPreview {
     /// first (D9, [`super::uninstall_notes`]). Filled by the command, which holds the app state the
     /// plan needs; `None` for every other mod.
     pub notes: Option<super::uninstall_notes::NotesPlan>,
+    /// What PM kept of the map for this mod, which can go with it. Filled by the command
+    /// ([`draws_the_map_alone`]); `None` for a mod that draws none, and when there is nothing to undo.
+    pub map: Option<MapKept>,
+}
+
+/// PM's own, on this computer (`map_data`): the mod only drew it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MapKept {
+    /// What the squares PM kept take up.
+    pub bytes: u64,
+    /// How many areas the person downloaded, and what those take up, wherever they are kept, with what is
+    /// left of ones that PM doesn't list any more.
+    pub areas: usize,
+    pub area_bytes: u64,
+    /// What the lists that place an address take up.
+    pub list_bytes: u64,
+    /// Whether one of those is on its way, which deleting them stops.
+    pub list_coming: bool,
+    /// Whether PM still asks the map's site for more.
+    pub streaming: bool,
+    /// There is a list of areas PM couldn't read, which goes as well.
+    pub list_unread: bool,
+}
+
+impl MapKept {
+    /// Nothing when there is nothing here and nothing is asked for.
+    pub fn of(
+        bytes: u64,
+        (areas, area_bytes): (usize, u64),
+        (list_bytes, list_coming): (u64, bool),
+        streaming: bool,
+        list_unread: bool,
+    ) -> Option<Self> {
+        let lists = list_bytes > 0 || list_coming || list_unread;
+        (bytes > 0 || areas > 0 || area_bytes > 0 || lists || streaming).then_some(Self {
+            bytes,
+            areas,
+            area_bytes,
+            list_bytes,
+            list_coming,
+            streaming,
+            list_unread,
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -214,7 +259,14 @@ pub fn preview<S: LedgerStore>(ledger: &Ledger<'_, S>, id: &ModId) -> Result<Uni
         stays: stored.stays,
         removed_by_safety_list: stored.reason.as_deref() == Some(store::REASON_BLACKLIST_REMOVED),
         notes: None,
+        map: None,
     })
+}
+
+/// Whether `id` is an installed mod that draws the map and no other installed mod does: what PM kept of
+/// the map is then no use to anyone once it goes.
+pub fn draws_the_map_alone(conn: &Connection, id: &ModId) -> rusqlite::Result<bool> {
+    Ok(listing::installed_asking_for(conn, "map.tiles")? == [id.as_str()])
 }
 
 /// What the page removes from this device's `localStorage` after an uninstall (Mods spec §1.3: the
@@ -259,7 +311,45 @@ pub struct Uninstalled {
     pub files_removed: bool,
     /// `None` unless the user asked for the gifts to go.
     pub gifts_deleted: Option<GiftsDeleted>,
+    /// Whether what PM kept of the map went too, filled by the command; `None` when it wasn't asked for
+    /// or there was none.
+    pub map_deleted: Option<bool>,
+    /// What of the map had to stay, when anything did. Filled by the command too.
+    pub map_left: Option<MapLeft>,
     pub prune: Prune,
+}
+
+/// What PM had to leave of the map, by name: an area's file isn't encrypted, and can be on a drive of the
+/// person's own.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MapLeft {
+    /// Something of what PM keeps by itself, in its own folder.
+    pub kept: bool,
+    /// Areas whose file couldn't be reached or deleted. PM still lists them.
+    pub areas: Vec<String>,
+    /// Files in an area's place that aren't PM's.
+    pub strangers: Vec<String>,
+    /// PM couldn't read all of a list of areas, so files of theirs may be in folders the person chose.
+    pub list_unread: bool,
+}
+
+impl MapLeft {
+    /// Nothing when nothing stayed.
+    pub fn of(left: &crate::map_data::Left) -> Option<Self> {
+        let names = |files: &[std::path::PathBuf]| {
+            files
+                .iter()
+                .map(|file| file.display().to_string())
+                .collect()
+        };
+        (!left.is_nothing()).then(|| Self {
+            kept: left.kept,
+            areas: names(&left.areas),
+            strangers: names(&left.strangers),
+            list_unread: left.list_unread,
+        })
+    }
 }
 
 /// The ids of what the installed `id` made, from the ledger that outlives its row.
@@ -466,6 +556,8 @@ pub fn run<S: LedgerStore>(
         id: id.as_str().to_owned(),
         files_removed: done.files_removed,
         gifts_deleted,
+        map_deleted: None,
+        map_left: None,
         prune: prune_of(id),
     })
 }
@@ -498,6 +590,74 @@ mod tests {
         std::os::unix::fs::symlink(outside.path().join("big"), dir.path().join("mod/file-link"))
             .unwrap();
         assert_eq!(folder_bytes(&dir.path().join("mod")), 7);
+    }
+
+    #[test]
+    fn the_map_goes_with_the_last_mod_that_draws_it_and_only_where_there_is_something_of_it() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE mods(id TEXT, manifest TEXT);")
+            .unwrap();
+        let add = |id: &str, asks: &str| {
+            let manifest = serde_json::json!({"permissions": [
+                {"id": "storage", "why": "Keeps its settings."},
+                {"id": asks, "why": "Draws the map."},
+            ]});
+            conn.execute(
+                "INSERT INTO mods VALUES (?1, ?2)",
+                params![id, manifest.to_string()],
+            )
+            .unwrap();
+        };
+        let alone = |id: &str| draws_the_map_alone(&conn, &ModId::parse(id).unwrap()).unwrap();
+        add("atlas.world-map", "map.tiles");
+        add("acme.notes", "tasks.read");
+        assert!(alone("atlas.world-map"));
+        assert!(!alone("acme.notes"), "it draws no map");
+        assert!(!alone("acme.gone"), "it isn't installed");
+        add("atlas.other-map", "map.tiles");
+        assert!(!alone("atlas.world-map"), "another still needs it");
+        assert_eq!(MapKept::of(0, (0, 0), (0, false), false, false), None);
+        let unread = MapKept::of(0, (0, 0), (0, false), false, true).unwrap();
+        assert!(unread.list_unread);
+        for (bytes, areas, lists, streaming) in [
+            (1, (0, 0), (0, false), false),
+            (0, (0, 0), (0, false), true),
+            (0, (0, 0), (1, false), false),
+            // The first list, still on its way.
+            (0, (0, 0), (0, true), false),
+            // On a drive that isn't there now.
+            (0, (1, 0), (0, false), false),
+            // What is left of one that no list has any more.
+            (0, (0, 1), (0, false), false),
+        ] {
+            assert!(MapKept::of(bytes, areas, lists, streaming, false).is_some());
+        }
+    }
+
+    #[test]
+    fn what_stays_of_the_map_is_named_a_file_that_isnt_pms_too() {
+        use crate::map_data::Left;
+        assert_eq!(MapLeft::of(&Left::default()), None);
+        let stranger = Left {
+            strangers: vec!["maps/b.mbtiles".into()],
+            ..Left::default()
+        };
+        assert_eq!(
+            serde_json::to_value(MapLeft::of(&stranger)).unwrap(),
+            serde_json::json!({
+                "kept": false, "areas": [], "strangers": ["maps/b.mbtiles"], "listUnread": false,
+            })
+        );
+        let unread = Left {
+            list_unread: true,
+            ..Left::default()
+        };
+        assert!(MapLeft::of(&unread).unwrap().list_unread);
+        let area = Left {
+            areas: vec!["drive/a.mbtiles".into()],
+            ..Left::default()
+        };
+        assert_eq!(MapLeft::of(&area).unwrap().areas, ["drive/a.mbtiles"]);
     }
 
     #[test]

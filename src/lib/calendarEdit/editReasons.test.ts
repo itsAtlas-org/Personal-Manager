@@ -504,6 +504,7 @@ describe("a write's warnings", () => {
       "call_pending",
       "call_failed",
       "links_left_behind",
+      "project_link_not_carried",
     ];
     for (const w of all) {
       for (const kind of ["save", "delete"] as const) {
@@ -1105,6 +1106,18 @@ describe("settling a change PM couldn't finish", () => {
     expect(settleText({ outcome: "saved", warnings: ["milestone_not_offered"] }, "Gym")).toEqual({
       tone: "ok",
       text: "Finished the change to “Gym”.",
+    });
+    // A new part that isn't in the event's project has no other notice (#1333): said here, as a Finish
+    // and as a save, and worth a look.
+    const unlinked: WriteOutcome = { outcome: "saved", warnings: ["project_link_not_carried"] };
+    const why = "PM couldn't link the new part to its project. Open it to link it.";
+    expect(settleText(unlinked, "Gym")).toEqual({
+      tone: "warn",
+      text: `Finished the change to “Gym”. ${why}`,
+    });
+    expect(savedNotice("Gym", unlinked, "following", "2026-10-19")).toEqual({
+      tone: "warn",
+      text: `Saved “Gym” from 19-10 on, as a repeating event of its own. ${why} There's no Undo: editing it again changes that part, but won't join it back to the earlier one.`,
     });
     expect(settleText({ outcome: "split_removed" }, "Gym")).toEqual({
       tone: "ok",

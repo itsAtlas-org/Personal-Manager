@@ -4,18 +4,22 @@
 //! Destination-neutral naming, validation, and retention selection for `.pmbackup` archives.
 //!
 //! These are the pure pieces shared by every backup destination (Proton Drive CLI,
-//! Google Drive REST, …): how an archive is named, whether a bare name is safe to splice
+//! Google Drive REST, a folder): how an archive is named, whether a bare name is safe to splice
 //! into a remote/local path, and — given a listing — which archives to trim for keep-last-N
 //! retention. The naming scheme is deliberately identical across destinations, so a vault
 //! backed up to two places carries the same, attributable, chronologically-sortable names.
 
+use chrono::{DateTime, NaiveDateTime, Utc};
 use serde::Serialize;
 
 /// Archive extension, also the retention/listing filter (only PM's own files are touched).
 pub(crate) const ARCHIVE_EXT: &str = ".pmbackup";
 
-/// A backup archive found in a remote folder — surfaced to the UI's restore list. Shared by
-/// every destination (Proton, Google Drive), so the restore picker renders one shape.
+/// How an archive's name says when it was made, in UTC.
+pub(crate) const STAMP: &str = "%Y%m%dT%H%M%SZ";
+
+/// A backup archive found at a destination — surfaced to the UI's restore list. Shared by
+/// every destination (Proton, Google Drive, a folder), so the restore picker renders one shape.
 #[derive(Serialize)]
 pub struct BackupEntry {
     pub name: String,
@@ -51,6 +55,25 @@ pub(crate) fn valid_archive_name(name: &str) -> bool {
         && !name.contains('\\')
         && !name.contains("..")
         && !name.contains('\0')
+}
+
+/// When the archive called `name` was made, if that whole name is one PM gives an archive of the vault whose
+/// [`archive_prefix`] is `prefix`: a real moment, in the one way PM writes it. Stricter than the prefix, for
+/// a folder of the person's own, where whatever is deleted is gone.
+pub(crate) fn own_stamp(name: &str, prefix: &str) -> Option<DateTime<Utc>> {
+    let stamp = name.strip_prefix(prefix)?.strip_suffix(ARCHIVE_EXT)?;
+    let at = NaiveDateTime::parse_from_str(stamp, STAMP).ok()?.and_utc();
+    // The parser takes more than PM writes: a year with a sign, a second 60, which this makes a 59.
+    let at = DateTime::from_timestamp(at.timestamp(), 0)?;
+    (at.format(STAMP).to_string() == stamp).then_some(at)
+}
+
+/// The [`archive_prefix`] of the vault that the archive called `name` is of, if PM gave it that name.
+pub(crate) fn prefix_of(name: &str) -> Option<&str> {
+    let (id, _) = name.strip_prefix("pm-backup-")?.split_once('-')?;
+    let prefix = &name[.."pm-backup-".len() + id.len() + 1];
+    let is_id = !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric());
+    (is_id && own_stamp(name, prefix).is_some()).then_some(prefix)
 }
 
 /// Which archive names to trim to keep only the newest `keep_n`. Pure + testable: names end in a
@@ -106,6 +129,41 @@ mod tests {
         let name = archive_name("v", "20260702T161659Z");
         assert_eq!(name, "pm-backup-v-20260702T161659Z.pmbackup");
         assert!(valid_archive_name(&name));
+    }
+
+    /// The whole name, or it isn't this vault's: what is deleted in a folder goes by this alone.
+    #[test]
+    fn only_the_whole_name_with_a_real_moment_is_this_vaults() {
+        let prefix = archive_prefix("abc-123");
+        let good = "pm-backup-abc123-20260702T161659Z.pmbackup";
+        let at = own_stamp(good, &prefix).unwrap();
+        assert_eq!(at.to_rfc3339(), "2026-07-02T16:16:59+00:00");
+        assert_eq!(prefix_of(good), Some(prefix.as_str()));
+        for name in [
+            "pm-backup-abc1234-20260702T161659Z.pmbackup", // another vault
+            "pm-backup-abc12-20260702T161659Z.pmbackup",
+            "pm-backup-abc123-20260702T161659Z.pmbackup.part",
+            "pm-backup-abc123-20260702T161659Z (1).pmbackup", // a copy somebody made
+            "pm-backup-abc123-20260702T161659Z.pmbackup ",
+            "Pm-backup-abc123-20260702T161659Z.pmbackup",
+            "pm-backup-abc123-20261302T161659Z.pmbackup", // month 13
+            "pm-backup-abc123-20260702T161660Z.pmbackup",
+            "pm-backup-abc123-2026072T161659Z.pmbackup",
+            "pm-backup-abc123-+2026702T161659Z.pmbackup",
+            "pm-backup-abc123-keep.pmbackup",
+            "pm-backup-abc123-.pmbackup",
+            "pm-backup-abc123-my-20260702T161659Z.pmbackup",
+        ] {
+            assert_eq!(own_stamp(name, &prefix), None, "{name}");
+        }
+        for name in [
+            "pm-backup--20260702T161659Z.pmbackup",
+            "pm-backup-20260702T161659Z.pmbackup",
+            "pm-backup-a/b-20260702T161659Z.pmbackup",
+            "notes.pmbackup",
+        ] {
+            assert_eq!(prefix_of(name), None, "{name}");
+        }
     }
 
     #[test]

@@ -26,7 +26,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "nav-calendar": {
     title: "Calendar",
-    body: "One place to see everything from the calendars you've connected (Google, Outlook, iCloud and iCal subscriptions), laid over each other. PM keeps every event they've ever had: the first sync downloads each calendar's whole history, events that ended over a year ago are stored compressed, and months more than a year ahead load as you scroll to them. Switch between Day, Week, Month, Year and Agenda (your tasks on the Runway board, or a dated list of events), jump to today, and choose which calendars show. On a Google account with editing turned on you can do most of what Google Calendar does from here: create events, change, move and delete the ones you can edit, and answer invitations, and every change goes straight to Google. PM also reads these events to answer schedule questions in chat and to flag a project 'Due soon' when an event names it.",
+    body: "One place to see everything from the calendars you've connected (Google, Outlook, iCloud and iCal subscriptions), laid over each other. PM keeps every event they've ever had: the first sync downloads each calendar's whole history, events that ended over a year ago are stored compressed, and months more than a year ahead load as you scroll to them. Switch between Day, Week, Month, Year and Agenda (your tasks on the Runway board, or a dated list of events), jump to today, and choose which calendars show. On a Google account with editing turned on you can do most of what Google Calendar does from here: create events, change, move and delete the ones you can edit, and answer invitations, and every change goes straight to Google. PM also reads these events to answer schedule questions in chat and to flag a project 'Due soon' when an event that doesn't repeat is linked to it or names it.",
   },
   "nav-people": {
     title: "People",
@@ -250,7 +250,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "mods-uninstall": {
     title: "Uninstall a mod",
-    body: "Shows what goes (what the mod saved, its files, its tab) and what stays (the tasks, milestones and notes it made, which are yours). 'Also delete what it made' is off unless you turn it on, and can't be undone. What the mod saved is removed either way and can't be brought back.",
+    body: "Shows what goes (what the mod saved, its files, its tab) and what stays (the tasks, milestones and notes it made, which are yours). 'Also delete what it made' is off unless you turn it on, and can't be undone. What the mod saved is removed either way and can't be brought back. If it draws the map and no other mod does, the parts of it PM fetched, the areas and the lists you downloaded go too and streaming stops, for every vault on this computer, unless you untick it.",
   },
   "conversations-list": {
     title: "Projects & Global chats",
@@ -258,11 +258,11 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "sidebar-models": {
     title: "Models in use",
-    body: "The models PM is currently using — 'Chat' for your conversations and 'Background' for the work PM does on its own (sorting and learning). Each row names whatever will actually answer: if you have pointed that role at a model on your own machine, that is the name you see, and the cloud model behind it becomes the fallback. A row that says 'pick a model' is set to use a model on your own machine and has none right now (Local AI is off, or its model was cleared when you switched it off), so nothing answers it until you pick one. A '+N' badge means N more models behind it in that role's list can answer if the first one can't. 'Local' below them is your own model server's connection. Click to change any of it in Settings. On battery, a row can say 'on battery': PM has moved that role to your cloud model under your On battery setting, and the row names the cloud model answering. 'kept local' means you asked PM to stay on this machine anyway.",
+    body: "The models PM is currently using — 'Chat' for your conversations and 'Background' for the work PM does on its own (sorting and learning). Each row names whatever will actually answer: if you have pointed that role at a model on your own machine, that is the name you see, and the cloud model behind it becomes the fallback. A row that says 'pick a model' is set to use a model on your own machine and has none right now (Local AI is off, or its model was cleared when you switched it off), so nothing answers it until you pick one. A '+N' badge means N more models behind it in that role's list can answer if the first one can't. 'Local' (or 'Ollama') below them is your own model server's connection. Click to change any of it in Settings. On battery, a row can say 'on battery': PM has moved that role to your cloud model under your On battery setting, and the row names the cloud model answering. 'kept local' means you asked PM to stay on this machine anyway. 'Ollama's cloud' means the model runs on Ollama's servers, not here. 'not moved' means you asked PM to leave it there on battery.",
   },
   "sidebar-search": {
     title: "Search",
-    body: "Opens the command palette — a quick-jump to any project, file, past conversation, or calendar event. You can also open it anytime with Ctrl+K (⌘K on a Mac).",
+    body: "Opens the command palette — a quick-jump to any project, file, past conversation, or calendar event. It does things too, such as 'add task buy milk'. You can also open it anytime with Ctrl+K (⌘K on a Mac).",
   },
   "sidebar-new-chat": {
     title: "New chat",
@@ -325,6 +325,14 @@ export const HELP: Record<string, HelpEntry> = {
   "teach-pref-nl": {
     title: "In your own words",
     body: "Type a preference as a plain sentence and PM fills in the fields for you. Check them before saving — nothing is stored until you do.",
+  },
+  "teach-pref-ends": {
+    title: "Ends on",
+    body: "For something that stops being true on a known day, like a week away or a membership. PM uses it up to and including that day, then stops. Leave it empty for no end.",
+  },
+  "teach-pref-ended": {
+    title: "Ended preferences",
+    body: "Their end date has passed, so PM no longer uses them. Nothing is deleted: edit one and give it a new date, or clear the date, to bring it back.",
   },
   "settings-sidebar-placement": {
     title: "Sidebar tabs",
@@ -401,7 +409,7 @@ export const HELP: Record<string, HelpEntry> = {
   // Command palette (Step 5b)
   "command-palette": {
     title: "Command palette",
-    body: "Type to jump anywhere: a project opens its focus view, a file opens its project with the file highlighted, a conversation reopens it, an event opens the Calendar on its day with its details, and 'Go to' jumps to a section. Events are found by title or place, however old, with one entry per repeating event. Use ↑↓ to move, Enter to open, Esc to close.",
+    body: "Type to jump anywhere: a project opens its focus view, a file opens its project with the file highlighted, a conversation reopens it, an event opens the Calendar on its day with its details, and 'Go to' jumps to a section. Events are found by title or place, however old, with one entry per repeating event. It does things too: type 'add task', 'add event' or 'add person' and then a name, and Enter opens the form with it filled in (PM reads no date from it). 'New document', 'New chat' and 'What's new' work the same way, each only where its own button would. 'Back up…' opens Settings at Backup, where you press Back up now yourself. Use ↑↓ to move, Enter to open, Esc to close.",
   },
 
   // Documents view
@@ -584,7 +592,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "chat-sources": {
     title: "Sources",
-    body: "What this answer cites, each with the number it has in the text. Open one to check it. If the answer cites nothing, PM says how many files it looked through instead. Copy, Save as note and the thumbs sit under an answer; right-click it (Shift+F10 on one of them) for the same in a menu.",
+    body: "What this answer cites, each with the number it has in the text. Open one to check it. A web page shows the site it is from and the day PM found it, and opens in your browser: its title is the site's own words, not PM's. If the answer cites nothing, PM says how many files it looked through instead. Copy, Save as note and the thumbs sit under an answer; right-click it (Shift+F10 on one of them) for the same in a menu.",
   },
   // The thumbs named this id since #566; the entry never existed, so hovering them showed nothing.
   "chat-answer-rating": {
@@ -593,7 +601,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "chat-provenance": {
     title: "Which model answered",
-    body: "A small note under an answer naming the model that wrote it and, when PM knows, where it ran: on this computer or in the cloud. 'cloud, on battery' means PM moved the answer to your cloud model because you were on battery.",
+    body: "A small note under an answer naming the model that wrote it and, when PM knows, where it ran: on this computer, in the cloud or in Ollama's cloud. 'cloud, on battery' means PM moved the answer to your cloud model because you were on battery.",
   },
   "chat-prompt-inspect": {
     title: "Prompt sent to the API",
@@ -628,13 +636,26 @@ export const HELP: Record<string, HelpEntry> = {
     body: "What the model worked through before it answered, and how long it took. It's the model's own working, not checked facts, and it can be wrong even when the answer is right. PM stops a model that thinks for more than five minutes without answering, or whose thinking gets stuck repeating itself. On Ollama, if a conversation is too long to leave room to think, PM answers without thinking and says so. None of it is kept: it's gone when you restart PM.",
   },
 
+  "chat-web-toggle": {
+    title: "Web",
+    body: "Searches the web for the message you are writing, and answers from what it finds along with your own files. What you type in that message goes to Brave with your key, and nothing else does: not your files, not the earlier messages and not your profile. It goes there even when your chat runs on a model on this computer. The model that answers gets the results the way it gets your files. Brave gets the first 400 characters or 50 words of a long message, and PM says so when it was cut. The button turns itself off once the message is sent, or put in the queue. PM doesn't notice by itself when a question needs the web. If the search fails, you still get an answer from your files, and a line under it says why. Mods and PM's own background work can't search the web. The button is here only while there is a Brave key in Settings, under Search.",
+  },
+  "chat-web-note": {
+    title: "About the web search",
+    body: "You asked for a web search, and this answer had to do without one or searched for only the start of your message. The line says why. The answer is from your files and what the model knows, unless it cites web pages. The line isn't kept: it's gone when you open the chat again.",
+  },
+
   // Calendar (unified view, card 8; editing #884). Each part of the calendar explains itself on its
   // own element (#884, C20b): the grid, the header, an event's details, the editor, a new event, the
   // which-occurrences question and a delete. The panel can't scroll, so each body stays at most
   // 1,000 characters (help.test.ts).
   "calendar-view": {
     title: "Your calendar",
-    body: "Your connected calendars, merged and coloured by source; an event with its own Google colour has its calendar's down the edge. Changes in Google show within about half a minute. Click an event for its details, or right-click it (Shift+F10) for a menu. With editing on for a Google account (Settings → Connectors), drag an event to move it, or an edge to change its start or end (in the all-day row, its days). Drag it between the all-day row and the hours to make it all-day or timed, or in Month to another day, keeping its time. Esc while dragging puts it back, as does letting go beside or above the calendar. A move asks first which occurrences and whether to email guests, and doesn't happen if Google changed its time meanwhile. After a move, Undo (Ctrl+Z, ⌘Z on a Mac) puts it back for a few seconds. Click or drag on empty time to make an event, across days too; click the all-day row or a day in Month for an all-day one, or drag for several. An event PM can't move says why when you try.",
+    body: "Your connected calendars, merged and coloured by source; one with its own Google colour has its calendar's down the edge. Google changes show within half a minute. Click an event for details, or right-click (Shift+F10) for a menu. With editing on for a Google account (Settings → Connectors), drag an event to move it, or an edge to change its start or end (in the all-day row, its days). Between the all-day row and the hours it becomes all-day or timed; in Month it keeps its time. Drag a milestone to change its date, account or not. Esc while dragging puts it back, as does letting go beside or above the calendar. A move asks first which occurrences and whether to email guests, and doesn't happen if Google changed its time meanwhile. For a few seconds after, Undo (Ctrl+Z, ⌘Z on a Mac) puts it back. Click or drag on empty time to make an event, across days too; click the all-day row or a day in Month for an all-day one, or drag for several. Events and milestones PM can't move say why.",
+  },
+  "calendar-day-list": {
+    title: "Everything on a day",
+    body: "In Month, a day with more on it than it has room for says how many more: click that for everything on the day, over several days first, then all-day, then by time. Click an event to open it, or right-click (Shift+F10) for its menu. The date at the top opens the day in Day. Esc, × or a click outside closes the list.",
   },
   "calendar-header": {
     title: "Move around & choose a view",
@@ -655,7 +676,7 @@ export const HELP: Record<string, HelpEntry> = {
   // In the calendar view only: Focus › Upcoming's details pop-up keeps `focus-agenda`'s help.
   "calendar-event": {
     title: "Event details",
-    body: "An event's details, with its description's formatting from Google (an email link opens your mail app). Edit opens what you can change; Duplicate opens a copy to change before it's created, on any calendar you can create events on; Delete waits a few seconds for Undo (Ctrl+Z, ⌘Z on a Mac). Right-click an event, or press Shift+F10 on it, for these same actions in a menu. On an invitation, choose Yes, No or Maybe (for a repeating one, this occurrence or all of them) and Google tells the organiser; events you've declined are struck through. Remove takes an invitation off your calendar (a repeating one, all of it), and Google tells the organiser you declined. A line at the bottom says what can't be changed and why: on a birthday or an event Gmail added, only what Google allows changes. On a calendar shared with you to view only, it offers to ask the owner for edit access when PM knows who owns it: PM opens an email in your mail app for you to send.",
+    body: "An event's details, with its description's formatting from Google (an email link opens your mail app). Project links it to a project, kept only in PM. Edit opens what you can change; Duplicate opens a copy to change first, on any calendar you can create events on; Delete waits a few seconds for Undo (Ctrl+Z, ⌘Z on a Mac). Right-click an event, or press Shift+F10 on it, for these same actions in a menu. On an invitation, choose Yes, No or Maybe (for a repeating one, this occurrence or all of them) and Google tells the organiser; events you've declined are struck through. Remove takes an invitation off your calendar (a repeating one, all of it), and Google tells the organiser you declined. A line at the bottom says what can't be changed and why: on a birthday or an event Gmail added, only what Google allows changes. On a calendar shared with you to view only, it offers to ask the owner for edit access when PM knows who owns it: PM opens an email in your mail app for you to send.",
   },
   // The description's buttons have their own entry (`calendar-description-format`).
   "calendar-editor": {
@@ -686,7 +707,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "calendar-filter": {
     title: "Which calendars show",
-    body: "Tick the connected calendars you want laid over each other; untick one to hide it here without disconnecting it. Each keeps its own colour so you can tell sources apart. This only changes what's shown — it doesn't stop PM syncing that calendar. The list is in the sidebar; in the pop-out window it's the Calendars button beside Refresh, and a tick in one window shows in the other. Under Personal Manager, Milestones, Tasks and Pinboard put your project deadlines, your planned tasks (on the day you start one, moving on to today until it's done, or on its deadline) and pinboard timeline entries on the calendar too; click a task to edit it.",
+    body: "Tick the connected calendars you want laid over each other; untick one to hide it here without disconnecting it. Each keeps its own colour so you can tell sources apart. This only changes what's shown — it doesn't stop PM syncing that calendar. The list is in the sidebar; in the pop-out window it's the Calendars button beside Refresh, and a tick in one window shows in the other. Under Personal Manager, Milestones, Tasks and Pinboard put your project deadlines, your planned tasks (on the day you start one, moving on to today until it's done, or on its deadline) and pinboard timeline entries on the calendar too; click a task to edit it. The Pinboard's row is there while you have the Pinboard. Any other mod that puts dates on your calendar has a row under Mods, in a colour PM picks. Its dates end with its name and come after your own; click one to open the mod's tab, if it has one. A day shows at most five, and a line for the rest. A paused mod's are away until you turn it back on.",
   },
   "calendar-runway": {
     title: "The Runway",
@@ -705,6 +726,10 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-api-key": {
     title: "OpenRouter API key",
     body: "Powers chat. Stored only in your operating system's keychain — never on disk or in the code. Get one at openrouter.ai/keys. Your own provider keys are under Your own keys.",
+  },
+  "settings-web-search": {
+    title: "Web search",
+    body: "Save a key for Brave's Search API here and a Web button appears beside the message box in chat. You press it for each message that should be searched for. What you type in that message then goes to Brave with your key, and nothing else does, also when your chat runs on a model on this computer. Brave says it keeps a record of searches for at most 90 days, for billing and troubleshooting, unless the law asks for something else. It charges per search, and PM doesn't count these in its spending. The key is kept in your operating system's keychain, and PM never shows it again. The switch hides the button without removing the key.",
   },
   "settings-direct-keys": {
     title: "Your own keys",
@@ -780,11 +805,11 @@ export const HELP: Record<string, HelpEntry> = {
   // The Local AI tab's sections, in the tab's order, each titled with its rail label (sections.ts).
   "settings-localai-start": {
     title: "Your local model",
-    body: "Where your local AI stands, and what to do next. PM picks one model for this computer from its list: the largest that fits entirely on your graphics card with the room PM keeps free, at the context PM sizes it for (32k, or less for a model made for less), and that PM expects to be quick enough for chat — or, without a separate graphics card, the largest that fits your free memory in a build PM's cautious estimate says is quick enough for background work — or one you already have, when nothing in the list that fits is at least 15% larger. Under it are four steps, in order: get a model server, get the model, put it to work, and check it works. Nothing here downloads or changes anything until you press a button, and every button does something you can also do in the sections that follow. Speeds are PM's estimates, not measurements on this computer: on a graphics card, from its memory speed scaled by PM's own tests on one laptop graphics card, and anywhere else a rough guide in either direction.",
+    body: "Where your local AI stands, and what to do next. PM picks one model for this computer from its list: the largest that fits entirely on your graphics card with the room PM keeps free, at the context PM sizes it for (32k, or less for a model made for less), and that PM expects to be quick enough for chat — or, without a separate graphics card, the largest that fits your free memory in a build PM's cautious estimate says is quick enough for background work — or one you already have, when nothing in the list that fits is at least 15% larger. Under it are four steps, in order: get a model server, get the model, put it to work, and check it works. Nothing here downloads or changes anything until you press a button, and every button does something you can also do in the sections that follow. Speeds are PM's estimates unless you've measured on this computer: on a graphics card, from its memory speed scaled by PM's own tests on one laptop graphics card, and anywhere else a rough guide in either direction. A speed you measure here can correct them, and on a graphics card it can change PM's pick, which PM only suggests.",
   },
   "settings-localai-endpoint": {
     title: "Model server",
-    body: "The program that runs models on your computer — Ollama, LM Studio or llama-server, or any server that speaks the OpenAI API. PM connects to one you run; it never installs or starts one. A server on this machine keeps everything on your device. A remote or LAN server receives the chats you route to it, and PM refuses to send a token and chats in the clear to a public address. Disconnecting forgets the address, the token and both models your jobs use, and PM asks first. “Settings PM's numbers assume” has the context and cache settings PM sized its picks for.",
+    body: "The program that runs models on your computer — Ollama, LM Studio or llama-server, or any server that speaks the OpenAI API. PM connects to one you run; it never installs or starts one. A server on this machine keeps everything on your device, unless the model you choose runs in Ollama's cloud. What you type in a message you switch Web on for also goes to Brave. A remote or LAN server receives the chats you route to it, and PM refuses to send a token and chats in the clear to a public address. Disconnecting forgets the address, the token and both models your jobs use, and PM asks first. “Settings PM's numbers assume” has the context and cache settings PM sized its picks for.",
   },
   "settings-localai-roles": {
     title: "Assign roles",
@@ -792,7 +817,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-localai-power": {
     title: "On battery",
-    body: 'When your laptop is on battery and the charge falls to the level you choose, PM can send new requests from your local model to your cloud model instead. That reduces power use by not running inference on your GPU. You choose what moves — chat, background work, or both — and only a role whose list starts with your Local AI row, with a cloud model after it, ever moves. PM waits a minute before acting on any change, comes back to your local model about a minute after you plug in, and asks you before it first moves anything — once for what it asks about, and once more only if something else could move later. A reply that has started always finishes where it began. "Keep using local until I quit PM" keeps your own model for the rest of the session and is never saved. On battery PM can also hand your graphics card\'s memory back after a quiet spell — set in this section — which saves power even when nothing moves to the cloud.',
+    body: "When your laptop is on battery and the charge falls to the level you choose, PM can send new requests from your local model to your cloud model instead. That reduces power use by not running inference on your GPU. You choose what moves — chat, background work, or both — and only a role whose list starts with your Local AI row, with a cloud model after it, ever moves. PM waits a minute before acting on any change, comes back to your local model about a minute after you plug in, and asks you before it first moves anything — once for what it asks about, and once more only if something else could move later. A reply that has started always finishes where it began. \"Keep using local until I quit PM\" (\"Don't move anything until I quit PM\" when a model runs in Ollama's cloud) keeps your own model for the rest of the session and is never saved. On battery PM can also hand your graphics card's memory back after a quiet spell — set in this section — which saves power even when nothing moves to the cloud. A model in Ollama's cloud uses no power here, so moving it saves none.",
   },
   "settings-localai-lifecycle": {
     title: "Model memory",
@@ -800,7 +825,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-localai-models": {
     title: "All models",
-    body: "Every model in PM's list, each sized against your machine: whether it fits, the context it would get, how much memory it needs, and a speed estimate. Speeds are PM's estimates, not measurements — on a graphics card from its memory speed scaled by PM's own tests, and anywhere else a rough guide in either direction. PM can download straight into Ollama on its usual port; for LM Studio and llama-server, each model says how to get it. Local models have no per-use cost, so they don't appear in AI & Models → Usage & cost.",
+    body: "Every model in PM's list, each sized against your machine: whether it fits, the context it would get, how much memory it needs, and a speed estimate. Speeds are PM's estimates unless you've measured on this computer: on a graphics card from its memory speed scaled by PM's own tests, and anywhere else a rough guide in either direction. Measure speed, under Your machine, can correct them. PM can download straight into Ollama on its usual port; for LM Studio and llama-server, each model says how to get it. Local models have no per-use cost, so they don't appear in AI & Models → Usage & cost.",
   },
   "settings-localai-downloaded": {
     title: "Already on this device",
@@ -808,7 +833,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-localai-machine": {
     title: "Your machine",
-    body: "PM reads your memory, processor, and graphics card entirely on this device to work out which local models would run well, and how fast. Nothing about your hardware leaves the machine. PM's pick and every fit are worked out from this, using the memory that was free when the list was last sized.",
+    body: "PM reads your memory, processor, and graphics card entirely on this device to work out which local models would run well, and how fast. PM sends nothing about your hardware to anyone by itself. A speed measurement, with the hardware it was taken on, is kept with your PM data, so your backups and a shared vault include it. PM's pick and every fit are worked out from this, using the memory that was free when the list was last sized. Measure speed times a model your server already has: three chat-sized answers, each after a short rest, on this computer. What it finds corrects PM's speed figures here, when PM can tell which model it was and how it ran, and each result says whether it does. Copy results puts a plain-text summary on your clipboard; PM sends it nowhere.",
   },
   "settings-storage": {
     title: "Storage",
@@ -822,13 +847,21 @@ export const HELP: Record<string, HelpEntry> = {
     title: "Built in",
     body: "Everything PM has downloaded to this device, with sizes. The document engine and the active search model are always needed. Photo text recognition can be removed to free space. It downloads again when you need it, and it installs from here too. Some rows are shared libraries a feature above them depends on: OpenCV, shapely and pyclipper under photo text recognition. Those read 'Installed — in use' with a greyed Remove button and a pill pointing at what to remove first — they're already on your device, just still needed by something. numpy is never offered because the search model shares it. Models you run yourself with Local AI aren't counted here; the Local AI tab lists what is on this computer.",
   },
+  "settings-storage-map": {
+    title: "Map in Storage",
+    body: "The parts of the map PM fetched while you looked at it, and still keeps, the areas you downloaded, and the lists of postcodes and towns that place people on it. The parts are encrypted and go by themselves 30 days after PM fetched them; the areas and the lists stay until you delete them. 'Map data…' opens the window where you can do that, and turn streaming the map on or off.",
+  },
+  "map-data": {
+    title: "Map data",
+    body: "What PM may fetch of the map, and what it keeps. 'Stream the map' is off until you turn it on. While it is on, PM asks OpenFreeMap for each part of the map you look at. OpenFreeMap, and Cloudflare, which carries its traffic, can see your internet address and which parts you ask for. OpenFreeMap says its access logs keep neither, but its error log may. It's for this computer only: a backup or a shared vault never turns it on. PM keeps what it fetched for 30 days, encrypted, and 'Clear' deletes it. You can also download an area, which then works with streaming off and without the internet; with streaming on, PM still asks for what the area doesn't have. A mod that shows the map sees which areas you have and what they are called. PM asks the same two for every square of it, and stops at OpenFreeMap's limit for one download; the rest is another press. An area isn't encrypted, so in a folder you choose anyone who can open that folder can read it. 'Show people at town level only while streaming' is on until you turn it off: while a map shows your people, PM fetches nothing closer than a town for it, also when you open it again, so that OpenFreeMap can't tell where they live. An area you download is fetched as closely as you choose, so take a whole town rather than the streets round somebody's home. 'Place people on the map' has the lists of postcodes and towns PM needs to know where an address is. It works that out on this computer and sends the address to nobody. The lists come from GeoNames, one for each press, and GeoNames can see your internet address and which country's list you ask for. A list places someone by postcode or town, not at the door. A mod can open this window and fill in an area or a country, but only you can turn streaming on or start a download.",
+  },
   "settings-storage-mods": {
     title: "Mods in Storage",
     body: "Each installed mod with the room it takes: its own files, which PM measures, and what it saved in PM's database, which is an estimate. 'Uninstall' runs the same uninstall as the Mods tab: it shows what goes and what stays first, and what the mod made in your tasks, milestones and notes is only deleted if you choose that. A mod from the catalogue can be installed again; a mod from a file or a folder needs its file or folder. What a mod saved can't be brought back.",
   },
   "settings-storage-mods-remove-all": {
     title: "Remove all mods",
-    body: "Uninstalls every mod in the list, one after another, the way 'Uninstall' does for one. Everything they saved goes and can't be brought back. The tasks, milestones and notes they made stay in PM; to delete those too, uninstall the mod on its own and choose 'Also delete what it made'. If one mod can't be removed, it says why and the rest still go.",
+    body: "Uninstalls every mod in the list, one after another, the way 'Uninstall' does for one. Everything they saved goes and can't be brought back. The tasks, milestones and notes they made stay in PM; to delete those too, uninstall the mod on its own and choose 'Also delete what it made'. If one mod can't be removed, it says why and the rest still go. If one of them draws the map, streaming it stops too, and the parts PM kept and the areas and lists you downloaded go, for every vault on this computer.",
   },
   "settings-timezone": {
     title: "Time zone",
@@ -844,11 +877,11 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-usage-via": {
     title: "Which road a call took",
-    body: "'Via' says where each call went: OpenRouter, one of your own keys (OpenAI, Gemini or Anthropic), or a model on this computer. The same model name reached by two roads is two lines, because they are priced differently. Calls from before PM recorded this say 'Before PM recorded this'; PM doesn't guess from the model name. Under a model, 'Cached' is input the provider read from its cache at a lower price, 'thinking' is output spent thinking (billed as output, already in the cost), and 'refused' counts replies the provider's safety system stopped (PM can see this only for Anthropic). Models on this computer cost nothing.",
+    body: "'Via' says where each call went: OpenRouter, one of your own keys (OpenAI, Gemini or Anthropic), or a model on this computer or Ollama's cloud. The same model name reached by two roads is two lines, because they are priced differently. Calls from before PM recorded this say 'Before PM recorded this'; PM doesn't guess from the model name. Under a model, 'Cached' is input the provider read from its cache at a lower price, 'thinking' is output spent thinking (billed as output, already in the cost), and 'refused' counts replies the provider's safety system stopped (PM can see this only for Anthropic). Models on this computer cost nothing.",
   },
   "settings-usage-by-mod": {
     title: "Spend by mod",
-    body: "What each mod's AI requests have used, all time, from the same log as the table above (a mod's requests are in that table too). A mod you have uninstalled keeps its history under 'removed mod'. A dash means nothing it used could be priced yet, and 'No cost' means it only used models on this computer; any figure that leaves something out says 'at least', and so does the total. A mod's monthly limit, in the Mods tab, is counted from its own ledger and can differ a little from this log.",
+    body: "What each mod's AI requests have used, all time, from the same log as the table above (a mod's requests are in that table too). A mod you have uninstalled keeps its history under 'removed mod'. A dash means nothing it used could be priced yet, and 'No cost' means it only used models through Local AI, which PM counts no cost for; any figure that leaves something out says 'at least', and so does the total. A mod's monthly limit, in the Mods tab, is counted from its own ledger and can differ a little from this log.",
   },
   "settings-mods-notice": {
     title: "Mods notice",
@@ -884,7 +917,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "connectors-ics": {
     title: "Calendar subscription (iCal)",
-    body: "Paste a calendar's private 'secret address in iCal format' — no sign-in, no Google Cloud project, and it works even with Advanced Protection. Read-only: it powers your agenda, schedule questions in chat, and the 'Due soon' status when an event names a project. The feed URL is a secret link and lives only in your keychain.",
+    body: "Paste a calendar's private 'secret address in iCal format' — no sign-in, no Google Cloud project, and it works even with Advanced Protection. Read-only: it powers your agenda, schedule questions in chat, and the 'Due soon' status when a one-off event is linked to a project or names it. The feed URL is a secret link and lives only in your keychain.",
   },
   // Apple's iCal group scopes its id (`connectors-ics-apple`); the generic block above keeps the
   // bare key. Without this, subscribing an Apple calendar highlighted in help mode and said nothing.
@@ -897,7 +930,7 @@ export const HELP: Record<string, HelpEntry> = {
   // never be shown. Both providers now have their own entry.
   "settings-calendar-google": {
     title: "Google Calendar",
-    body: "Google sign-in with your own OAuth client. Once connected, pick which calendars to mirror so PM can show your agenda, answer schedule questions in chat, and flip a project to 'Due soon' when an event names it. PM only reads your calendars unless you turn on editing for an account. For a no-sign-in option, use a calendar subscription (iCal) instead; subscriptions are always read-only. Tokens live only in your keychain.",
+    body: "Google sign-in with your own OAuth client. Once connected, pick which calendars to mirror so PM can show your agenda, answer schedule questions in chat, and flip a project to 'Due soon' when a one-off event is linked to it or names it. PM only reads your calendars unless you turn on editing for an account. For a no-sign-in option, use a calendar subscription (iCal) instead; subscriptions are always read-only. Tokens live only in your keychain.",
   },
   "settings-calendar-editing": {
     title: "Calendar editing",
@@ -905,7 +938,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-calendar-microsoft": {
     title: "Outlook Calendar",
-    body: "Read-only Microsoft sign-in with your own app registration — the same one OneDrive uses, so there's nothing extra to set up if you've connected that. Once connected, pick which calendars to mirror so PM can show your agenda, answer schedule questions in chat, and flip a project to 'Due soon' when an event names it. Tokens live only in your keychain.",
+    body: "Read-only Microsoft sign-in with your own app registration — the same one OneDrive uses, so there's nothing extra to set up if you've connected that. Once connected, pick which calendars to mirror so PM can show your agenda, answer schedule questions in chat, and flip a project to 'Due soon' when a one-off event is linked to it or names it. Tokens live only in your keychain.",
   },
   "settings-drive": {
     title: "Google Drive",
@@ -941,7 +974,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-local-folders": {
     title: "Folders on this device",
-    body: "Point PM at folders on your own computer and it indexes the documents inside them, so their contents turn up in search alongside your cloud sources. Nothing is copied — PM only reads each file to index it, and watches the folder to stay current as files change. Each folder shows what it's indexed and when; removing a folder just stops the watching, and what's already indexed stays findable.",
+    body: "Point PM at folders on your own computer and it indexes the documents inside them, so their contents turn up in search alongside your cloud sources. Nothing is copied — PM only reads each file to index it, and watches the folder to stay current as files change. Each folder shows what it's indexed and when; removing a folder just stops the watching, and what's already indexed stays findable. PM won't add a folder that is inside one it already watches, or that contains one, because the files in both would come in twice. The exception is a folder PM always skips, such as a hidden one: you can add that on its own. A subfolder you have unticked doesn't count, because you can tick it again.",
   },
   "settings-local-report": {
     title: "Folder sync results",
@@ -983,7 +1016,11 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-backup": {
     title: "Encrypted backup",
-    body: "Beyond a one-off backup, PM can run them on a schedule and keep the last few for you. Scheduled backups only fire when it's safe and unobtrusive — PM unlocked and idle for a few minutes, a passphrase set, and nothing else syncing. Point it at more than one place (say a folder plus Google Drive) and each backup is packed once and copied to all of them; a destination that can't be reached right then is tried again at the next run, and a line at the top of PM says which one was missed and why. Proton Drive needs Proton's own proton-drive tool; its version shows under Proton Drive, and if it stops working while your connection is fine, get the newest one from Proton. Older backups beyond the number you keep are pruned automatically.",
+    body: "Beyond a one-off backup, PM can run them on a schedule and keep the last few for you. Scheduled backups only fire when it's safe and unobtrusive — PM unlocked and idle for a few minutes, a passphrase set, and nothing else syncing. Point it at more than one place (Proton Drive, Google Drive, and a folder or a USB drive) and each backup is packed once and copied to all of them; a destination that can't be reached right then is tried again at the next run, and a line at the top of PM says which one was missed and why. A drive that wasn't connected doesn't wait that long: PM backs up to it once it's back. And if only your folder got a backup, PM keeps trying Proton Drive and Google Drive until one of them has it too. Proton Drive needs Proton's own proton-drive tool; its version shows under Proton Drive, and if it stops working while your connection is fine, get the newest one from Proton. Older backups beyond the number you keep are removed automatically: Proton Drive and Google Drive put them in their trash, and in a folder they are deleted for good.",
+  },
+  "settings-backup-folder": {
+    title: "Backups in a folder or on a USB drive",
+    body: "Choose a folder and PM saves the same encrypted backups there, on your schedule or when you press Back up now. A folder on the same disk as PM doesn't protect you if that disk fails; a USB drive you put away does. If the drive isn't connected when an automatic backup is due, PM backs up to it once it's back. PM leaves a small file of its own in the folder, .pm-backup-folder, with a random number and nothing about you: that is how it tells your drive from another one at the same place, and without it PM saves nothing there until you choose the folder again. Of your backups in there PM only ever deletes this vault's own, the oldest ones beyond the number you keep, and those are gone for good: a folder has no trash. Whoever has the drive can see a backup's name and size, but can't open it without your backup passphrase. The choice is for this computer only, so it isn't in your backups. Stop using this folder makes PM forget it, and the backups in it stay. The small file stays too, because another vault or computer may know the folder by it; once no PM backs up there any more, you can delete it yourself.",
   },
   "settings-backup-mod-data": {
     title: "Mods in your backups",
@@ -1067,7 +1104,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "focus-sort": {
     title: "Sort your projects",
-    body: "Reorder the list. Smart (the default) keeps the most pressing first — due-soon, then blocked, quick wins, gone-quiet, and so on. Or sort by Deadline (the nearest milestone), Priority (the level you set in Triage), Size, or Recent active (when you last touched the project — including chatting in it or editing its milestones). The ↑/↓ button flips between ascending and descending; your choice is remembered on this device.",
+    body: "Reorder the list. Smart (the default) puts projects that are due soon first, soonest date first. Otherwise it goes by priority. Between two of the same priority, one with a linked meeting today or tomorrow comes first, then the one you worked on last. Or sort by Deadline (the nearest milestone), Priority (the level you set in Triage), Size, or Recent active (when you last touched the project — including chatting in it or editing its milestones). The ↑/↓ button flips between ascending and descending; your choice is remembered on this device.",
   },
   "focus-briefing": {
     title: "Today's briefing",
@@ -1091,15 +1128,15 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "focus-agenda": {
     title: "Upcoming",
-    body: "Your next events from the calendars you connected, read-only. PM also uses these to answer schedule questions in chat and to flag a project 'Due soon' when an event's title names it. Connect or sync in Settings → Connectors.",
+    body: "Your next events from the calendars you connected, read-only. PM also uses these to answer schedule questions in chat. A project with no milestones is 'Due soon' when a one-off event in the next week is linked to it, or names it in its title; open an event to say which project it's for. Connect or sync in Settings → Connectors.",
   },
   "focus-card": {
     title: "Project",
-    body: "One project and its current status. The line beneath shows what drives that status — document count, priority, size, the nearest milestone, blocker, last activity. Click the name to open it; click Triage to set its attributes. Right-click a card (Shift+F10) for Open, Triage, Archive, Merge into… and Delete…, which still ask you to type the name.",
+    body: "One project and its current status. The line beneath shows what drives that status — document count, priority, size, the nearest milestone, blocker, last activity. A 📅 line names its next linked meeting, or the event its status goes by. Click the name to open it; click Triage to set its attributes. Right-click a card (Shift+F10) for Open, Triage, Archive, Merge into… and Delete…, which still ask you to type the name.",
   },
   "focus-status-badge": {
     title: "Status",
-    body: "The one thing this project is telling you. Due soon = a deadline is near. Quick win = small enough to finish fast. Take a look = it's gone quiet. Blocked = waiting on another project. On track = nothing needed now.",
+    body: "The one thing this project is telling you. Due soon = a deadline is near. Quick win = small enough to finish fast. Take a look = it's gone quiet. Blocked = waiting on another project. On track = nothing needed now. A project due within seven days that nothing has happened on for seven or more also says how long nothing has moved.",
   },
   "focus-triage": {
     title: "Triage a project",
@@ -1109,13 +1146,17 @@ export const HELP: Record<string, HelpEntry> = {
     title: "Milestones",
     body: "A project's deadlines — a pitch, a presentation, an internal due date — each with a name and a date. Set how far along each one is with its progress menu; at Done it gets a line through it. The nearest one that isn't done drives the 'Due soon' status; finish it and the next takes over. Reorder with the arrows, remove with ×, which asks first. A milestone linked to a calendar event (📅) takes its date from that event; Unlink, which asks too, makes the date yours to edit. Right-click a milestone (Shift+F10 on its buttons) for the same.",
   },
+  "project-meetings": {
+    title: "Meetings",
+    body: "Upcoming events linked to this project, soonest first; a repeating one shows its next date. Open one for its details, where you can change its project or take it off. Under Might belong here are events in the next three weeks whose title names this project: Link keeps one, and Not this project stops PM suggesting a project for it. PM alone keeps these links, so nothing changes in your calendar.",
+  },
   "project-resize": {
     title: "Resize the panel",
     body: "Drag this edge to make the side panel wider or narrower. The width is a share of the window, so it stays in proportion as you resize the app, and it's remembered on this device.",
   },
   "project-sidebar": {
     title: "Project panel",
-    body: "Everything about the open project, on the right: its milestones and tasks on top and its filed documents below, over a chat that draws on just this project. Drag the left edge to widen it, and the divider between the top and the files to change their split.",
+    body: "Everything about the open project, on the right: its milestones, tasks and meetings on top and its filed documents below, over a chat that draws on just this project. Drag the left edge to widen it, and the divider between the top and the files to change their split.",
   },
   "project-milestones-panel": {
     title: "This project's milestones",

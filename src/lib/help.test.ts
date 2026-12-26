@@ -77,6 +77,17 @@ describe("help registry hygiene", () => {
     expect(HELP["chat-thinking-toggle"].body).toContain("The thinking isn't saved");
   });
 
+  it("explains web search where it is met, and says what goes to Brave in both places", () => {
+    // WebToggle, ChatView and WebSearchSettings point here.
+    expect(HELP["chat-web-note"]).toBeDefined();
+    for (const id of ["chat-web-toggle", "settings-web-search"]) {
+      expect(HELP[id]?.body, id).toMatch(
+        /What you type in that message (then )?goes to Brave with your key, and nothing else does/,
+      );
+      expect(HELP[id].body, id).toContain("runs on a model on this computer");
+    }
+  });
+
   it("promises background work skips thinking only where PM can switch it off", () => {
     // LM Studio and llama-server are sent no switch, so background work there thinks if the server
     // is set up to. An unscoped "background work never thinks" told those users something PM can't
@@ -298,6 +309,7 @@ describe("the calendar's help", () => {
     // The grid: drags and clicks. The details: the ask. The editor: its buttons. A new event: both
     // ways of making one. The which-occurrences question: a delete's too.
     expect(HELP["calendar-view"].body).toMatch(/drag an event to move it/);
+    expect(HELP["calendar-view"].body).toMatch(/Drag a milestone to change its date/);
     expect(HELP["calendar-event"].body).toMatch(/ask the owner for edit access/);
     expect(HELP["calendar-event"].body).toMatch(/when PM knows who owns it/);
     // Only what the copy's calendar list offers (C18 critique C2-L7).

@@ -31,12 +31,13 @@
 
 use std::time::Duration;
 
+use chrono::{NaiveDate, NaiveDateTime, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
 use tauri::{AppHandle, Manager};
 
 use crate::error::{Error, Result};
 use crate::preferences::{self, DraftPreference};
-use crate::{chat, entities, AppState};
+use crate::{chat, clock, entities, AppState};
 
 /// Seed confidence for a chat-extracted record: an explicit statement, but auto-captured and not yet
 /// vouched for by the user — so it lands below 1.0 and unconfirmed, awaiting a "Keep" in Teach.
@@ -54,15 +55,19 @@ const MAX_EXTRACT_PAIRS: usize = 40;
 const LAUNCH_WAIT_TICKS: u32 = 60;
 const LAUNCH_WAIT_SECS: u64 = 5;
 
-/// The user side of every SUBSTANTIVE new turn-pair (trivial acknowledgements/greetings dropped — they
-/// can't carry a stated preference), trimmed and non-empty. The authored user text the extractor scans;
+/// The turn-pairs whose user side goes into the request: every SUBSTANTIVE one that says something
+/// (trivial acknowledgements/greetings dropped — they can't carry a stated preference).
+fn extractable(pairs: &[chat::TurnPair]) -> impl Iterator<Item = &chat::TurnPair> {
+    pairs.iter().filter(|p| {
+        !matches!(chat::triviality(p), chat::Triviality::Trivial) && !p.user.trim().is_empty()
+    })
+}
+
+/// The user side of each [`extractable`] pair, trimmed. The authored user text the extractor scans;
 /// pure, so the gate is unit-tested without a model.
 fn extractable_user_turns(pairs: &[chat::TurnPair]) -> Vec<String> {
-    pairs
-        .iter()
-        .filter(|p| !matches!(chat::triviality(p), chat::Triviality::Trivial))
+    extractable(pairs)
         .map(|p| p.user.trim().to_string())
-        .filter(|u| !u.is_empty())
         .collect()
 }
 
@@ -88,10 +93,23 @@ fn resolve_draft_target(
     }
 }
 
+/// The person's day the newest message the model is shown was written on: what "until Friday"
+/// counts from. A stored time is UTC without saying so; one that can't be read falls back to today.
+fn written_on(pairs: &[chat::TurnPair], zone: chrono_tz::Tz) -> NaiveDate {
+    let at = extractable(pairs)
+        .max_by_key(|p| p.turn_id)
+        .and_then(|p| NaiveDateTime::parse_from_str(&p.at, "%Y-%m-%d %H:%M:%S").ok())
+        .map_or_else(Utc::now, |t| t.and_utc());
+    clock::today_in_at(zone, at)
+}
+
 /// Persist the extracted drafts: resolve each to its target, skip any that already exist (dedup), and
 /// insert the rest as unconfirmed `source='chat'` suggestions — then advance the extraction cursor to
 /// `cursor_to`, all in one transaction so the cursor and the records commit together. Returns how many
 /// records were newly inserted. Pure DB logic — unit-tested without the model.
+///
+/// One said again with another end isn't lost as a duplicate: a suggestion still waiting takes the
+/// new end, and a record the person wrote or kept gets a suggestion beside it, for them to decide.
 fn persist_extraction(
     conn: &mut Connection,
     conversation_id: i64,
@@ -100,18 +118,36 @@ fn persist_extraction(
 ) -> Result<usize> {
     let tx = conn.transaction()?;
     let mut inserted = 0usize;
-    for draft in drafts {
+    for (i, draft) in drafts.iter().enumerate() {
         let (scope, entity_id) = resolve_draft_target(&tx, draft)?;
-        if preferences::pref_exists(
+        // The batch is checked too: a draft already ended is never "already stored".
+        if drafts[..i].contains(draft) {
+            continue;
+        }
+        let twins = preferences::live_twins(
             &tx,
             &scope,
             entity_id,
             draft.condition.as_deref(),
             &draft.value,
-        )? {
-            continue; // already stored (user re-stated it, or a prior sweep captured it)
+        )?;
+        if !twins.is_empty() {
+            // Already stored. Saying it again without an end isn't taking the end away.
+            let Some(ends_on) = draft.ends_on.as_deref() else {
+                continue;
+            };
+            if twins
+                .iter()
+                .any(|t| t.confirmed && t.ends_on.as_deref() == Some(ends_on))
+            {
+                continue;
+            }
+            if let Some(waiting) = twins.iter().find(|t| !t.confirmed) {
+                preferences::set_ends_on(&tx, waiting.id, Some(ends_on))?;
+                continue;
+            }
         }
-        preferences::add_preference(
+        let id = preferences::add_preference(
             &tx,
             &scope,
             entity_id,
@@ -121,6 +157,7 @@ fn persist_extraction(
             SEED_CONFIDENCE,
             false,
         )?;
+        preferences::set_ends_on(&tx, id, draft.ends_on.as_deref())?;
         inserted += 1;
     }
     tx.execute(
@@ -189,10 +226,13 @@ pub(crate) async fn extract_for_session(app: &AppHandle, conversation_id: i64) -
     else {
         return Ok(0);
     };
-    let project_names = {
+    let (project_names, zone) = {
         let state = app.state::<AppState>();
         let conn = state.conn()?;
-        entities::canonical_project_names(&conn)?
+        (
+            entities::canonical_project_names(&conn)?,
+            crate::commands::resolve_zone(&conn),
+        )
     };
 
     // 2b. Size the span to what the answering server can actually read, and re-derive the cursor from
@@ -204,9 +244,13 @@ pub(crate) async fn extract_for_session(app: &AppHandle, conversation_id: i64) -
     let ceiling = crate::llm_gateway::prompt_ceiling_for(app, &route);
     let span_cost = |span: &[chat::TurnPair]| {
         crate::context_budget::est_messages_tokens_upper(
-            preferences::render_chat_extract_request(&extractable_user_turns(span), &project_names)
-                .iter()
-                .map(|m| m.content.as_str()),
+            preferences::render_chat_extract_request(
+                &extractable_user_turns(span),
+                &project_names,
+                written_on(span, zone),
+            )
+            .iter()
+            .map(|m| m.content.as_str()),
         )
     };
     let keep =
@@ -275,10 +319,14 @@ pub(crate) async fn extract_for_session(app: &AppHandle, conversation_id: i64) -
     }
 
     // 3. Extract (async, no lock held). A model/parse failure propagates so the cursor is NOT advanced
-    //    and the turns are retried next time.
-    let messages = preferences::render_chat_extract_request(&user_turns, &project_names);
+    //    and the turns are retried next time. One case it no longer catches: a model held to the shape
+    //    that has lost the text answers `[]`, where unheld it answered in prose. That takes a window
+    //    smaller than the span was cut to, which only an unproven one can be, so the shape stays.
+    let day = written_on(&pairs, zone);
+    let messages = preferences::render_chat_extract_request(&user_turns, &project_names, day);
+    let shape = preferences::chat_extract_shape();
     let crate::llm_gateway::LlmOutcome { completion, meta } =
-        crate::llm_gateway::complete(app, &route, &messages, false).await?;
+        crate::llm_gateway::complete(app, &route, &messages, false, Some(&shape)).await?;
     // The comment above has always claimed a parse failure keeps the cursor put. Only the CALL
     // error did: `parse_chat_preferences` never fails — it is deliberately defensive, so an
     // unreadable reply became an empty Vec, and `persist_extraction` advanced the cursor over those
@@ -307,7 +355,7 @@ pub(crate) async fn extract_for_session(app: &AppHandle, conversation_id: i64) -
                 .unwrap_or("the reply could not be used")
         )));
     };
-    let Some(drafts) = preferences::parse_chat_preferences(text) else {
+    let Some(drafts) = preferences::parse_chat_preferences(text, day) else {
         log_spend()?;
         return Err(Error::Other(
             "couldn't extract preferences — the model's reply held no readable list".into(),
@@ -484,7 +532,137 @@ mod tests {
             project_name: project.map(String::from),
             condition: None,
             value: value.into(),
+            ends_on: None,
         }
+    }
+
+    /// "Until Friday" counts from the person's day the newest message was written on: stored times
+    /// are UTC, so late on the 25th UTC is the 26th in Auckland.
+    #[test]
+    fn the_batch_is_dated_by_its_newest_message_in_the_persons_zone() {
+        let at = |turn_id, at: &str| chat::TurnPair {
+            at: at.into(),
+            ..pair("u", "a", turn_id)
+        };
+        let pairs = [at(2, "2026-12-20 09:00:00"), at(4, "2026-12-25 23:30:00")];
+        let day = |zone| written_on(&pairs, zone).to_string();
+        assert_eq!(day(chrono_tz::Pacific::Auckland), "2026-12-26");
+        assert_eq!(day(chrono_tz::America::Los_Angeles), "2026-12-25");
+    }
+
+    /// A closing "thanks!" days later isn't shown to the model, so it mustn't date the batch.
+    #[test]
+    fn the_batch_is_dated_by_a_message_the_model_is_shown() {
+        let at = |user: &str, turn_id, at: &str| chat::TurnPair {
+            at: at.into(),
+            ..pair(user, "ok", turn_id)
+        };
+        let pairs = [
+            at("until Friday I am in Paris", 2, "2026-12-20 09:00:00"),
+            at("thanks!", 4, "2026-12-25 09:00:00"),
+        ];
+        assert_eq!(
+            written_on(&pairs, chrono_tz::Europe::London).to_string(),
+            "2026-12-20"
+        );
+    }
+
+    /// Each stored row as (value's end, confirmed), oldest first.
+    fn rows(conn: &Connection) -> Vec<(Option<String>, bool)> {
+        conn.prepare("SELECT ends_on, user_confirmed FROM preferences ORDER BY id")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .map(std::result::Result::unwrap)
+            .collect()
+    }
+
+    fn paris(ends_on: Option<&str>) -> DraftPreference {
+        DraftPreference {
+            ends_on: ends_on.map(String::from),
+            ..draft("global", None, "I am in Paris")
+        }
+    }
+
+    fn row(ends_on: Option<&str>, confirmed: bool) -> (Option<String>, bool) {
+        (ends_on.map(String::from), confirmed)
+    }
+
+    #[test]
+    fn a_waiting_suggestion_takes_the_end_it_is_said_again_with() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = open_db(dir.path());
+        let conv = session(&conn, None);
+        let mut say = |ends_on| persist_extraction(&mut conn, conv, &[paris(ends_on)], 2).unwrap();
+
+        assert_eq!(say(None), 1);
+        assert_eq!(say(Some("9999-01-01")), 0);
+        assert_eq!(say(Some("9999-01-05")), 0);
+        assert_eq!(say(None), 0, "saying less takes no end away");
+        assert_eq!(rows(&conn), [row(Some("9999-01-05"), false)]);
+    }
+
+    #[test]
+    fn a_kept_one_said_again_with_another_end_is_suggested_and_keeping_that_leaves_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = open_db(dir.path());
+        let conv = session(&conn, None);
+        let id = preferences::add_preference(
+            &conn,
+            "global",
+            None,
+            None,
+            "I am in Paris",
+            preferences::SOURCE_USER,
+            1.0,
+            true,
+        )
+        .unwrap();
+        preferences::set_ends_on(&conn, id, Some("9999-01-01")).unwrap();
+        let mut say = |ends_on| persist_extraction(&mut conn, conv, &[paris(ends_on)], 2).unwrap();
+
+        assert_eq!(say(None), 0);
+        assert_eq!(say(Some("9999-01-01")), 0, "the same end is nothing new");
+        assert_eq!(say(Some("9999-01-05")), 1);
+        assert_eq!(say(Some("9999-01-07")), 0, "one suggestion, not two");
+        assert_eq!(
+            rows(&conn),
+            [
+                row(Some("9999-01-01"), true),
+                row(Some("9999-01-07"), false)
+            ]
+        );
+
+        let waiting: i64 = conn
+            .query_row(
+                "SELECT id FROM preferences WHERE user_confirmed = 0",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        preferences::confirm_preference(&conn, waiting).unwrap();
+        assert_eq!(rows(&conn), [row(Some("9999-01-07"), true)]);
+        // The one that stayed is the person's own row, and keeping it again changes nothing.
+        preferences::confirm_preference(&conn, id).unwrap();
+        assert_eq!(rows(&conn), [row(Some("9999-01-07"), true)]);
+    }
+
+    #[test]
+    fn persist_keeps_the_end_date_and_an_ended_one_is_captured_once_per_batch() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = open_db(dir.path());
+        let conv = session(&conn, None);
+        let mut paris = draft("global", None, "I am in Paris");
+        paris.ends_on = Some("2000-01-07".into());
+
+        let batch = [paris.clone(), paris.clone()];
+        assert_eq!(persist_extraction(&mut conn, conv, &batch, 2).unwrap(), 1);
+        let ends_on: String = conn
+            .query_row("SELECT ends_on FROM preferences", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(ends_on, "2000-01-07");
+        // It has ended, so saying it again later is a new suggestion.
+        assert_eq!(persist_extraction(&mut conn, conv, &[paris], 4).unwrap(), 1);
     }
 
     #[test]

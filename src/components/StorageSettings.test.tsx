@@ -22,8 +22,11 @@ const installOptionalOcr = vi.fn();
 const getLocalAiSwitch = vi.fn();
 const listOldVaults = vi.fn();
 const deleteOldVault = vi.fn();
+const getMapData = vi.fn();
 vi.mock("../lib/ipc", () => ({
   listStorageComponents: () => listStorageComponents(),
+  getMapData: () => getMapData(),
+  peopleCountries: () => Promise.resolve([]),
   listOldVaults: () => listOldVaults(),
   deleteOldVault: (id: string) => deleteOldVault(id),
   showOldVault: () => Promise.resolve(),
@@ -63,6 +66,7 @@ const report = (...components: StorageComponent[]): StorageReport => ({
   total_bytes: components.reduce((n, c) => n + c.size_bytes, 0),
   components,
   mods: [],
+  map: null,
 });
 
 const ocr = row({});
@@ -99,6 +103,92 @@ beforeEach(() => {
   deleteOldVault.mockReset();
 });
 afterEach(cleanup);
+
+describe("the map", () => {
+  it("has no row for someone who has nothing to do with it", async () => {
+    listStorageComponents.mockResolvedValue(report(ocr));
+    const { container } = render(<StorageSettings onNavigate={() => {}} />);
+    await screen.findByText(ocr.label);
+    expect(container.querySelector("#storage-map")).toBeNull();
+  });
+
+  it("has one with its size, whether it streams, and the way to its own window", async () => {
+    const MB = 1024 * 1024;
+    const kept = {
+      size_bytes: 12 * MB,
+      areas: 0,
+      area_bytes: 0,
+      list_bytes: 0,
+      streaming: true,
+      drawn: true,
+    };
+    listStorageComponents.mockResolvedValue({ ...report(ocr), map: kept });
+    getMapData.mockResolvedValue({
+      streaming: true,
+      keptBytes: kept.size_bytes,
+      keptCapBytes: 200 * 1024 * 1024,
+      keptDays: 30,
+      credit: "An invented town",
+      areas: [],
+      listUnread: false,
+      townLevel: true,
+      lists: [],
+      listComing: null,
+    });
+    const { container } = render(<StorageSettings onNavigate={() => {}} />);
+    await screen.findByText(ocr.label);
+    const box = rowBox(container, "map");
+    expect(box.getByText("12 MB")).toBeTruthy();
+    expect(
+      box.getByText("The parts of the map PM fetched and still keeps. Streaming is on."),
+    ).toBeTruthy();
+    fireEvent.click(box.getByRole("button", { name: "Map data…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Map data" });
+    // What was changed there is in the row once it closes.
+    listStorageComponents.mockResolvedValue({
+      ...report(ocr),
+      map: { ...kept, areas: 2, list_bytes: 3 * MB, size_bytes: 3 * MB, streaming: false },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    expect(
+      await rowBox(container, "map").findByText(
+        "The parts of the map PM fetched and still keeps, 2 areas you downloaded, and the lists that place people on it. Streaming is off.",
+      ),
+    ).toBeTruthy();
+    expect(rowBox(container, "map").getByText("3 MB")).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
+describe("the map's row, once its window has turned everything off", () => {
+  it("stays while the page does, so focus has the button to come back to", async () => {
+    const kept = { size_bytes: 0, streaming: true, drawn: false };
+    listStorageComponents.mockResolvedValue({ ...report(ocr), map: kept });
+    getMapData.mockResolvedValue({
+      streaming: true,
+      keptBytes: 0,
+      keptCapBytes: 200 * 1024 * 1024,
+      keptDays: 30,
+      credit: "An invented town",
+      areas: [],
+      listUnread: false,
+      townLevel: true,
+      lists: [],
+      listComing: null,
+    });
+    const { container } = render(<StorageSettings onNavigate={() => {}} />);
+    await screen.findByText(ocr.label);
+    const opener = rowBox(container, "map").getByRole("button", { name: "Map data…" });
+    opener.focus();
+    fireEvent.click(opener);
+    const dialog = await screen.findByRole("dialog", { name: "Map data" });
+    // Nothing streams and nothing is kept now, so there is nothing to report.
+    listStorageComponents.mockResolvedValue(report(ocr));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    expect(await rowBox(container, "map").findByText(/Streaming is off\./)).toBeTruthy();
+    expect(document.activeElement).toBe(opener);
+  });
+});
 
 describe("old vaults and copies", () => {
   const old = (n: number) => ({

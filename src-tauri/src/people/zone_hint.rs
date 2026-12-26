@@ -25,6 +25,7 @@ use serde_json::Value;
 use super::address_format;
 use super::place::{self, PlacePin};
 use super::{Result, KIND_ADDRESS, KIND_LOCATION};
+use crate::map_data::address::{nation, without_numbers};
 
 /// Which row the hint came from, for the record's "from their home address".
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -63,36 +64,35 @@ impl std::fmt::Debug for ZoneHint {
 }
 
 /// One row that might say where a person is. No `Debug`: it holds their address.
-struct Candidate {
-    detail_id: i64,
-    kind: String,
-    label: String,
-    value: String,
-    parts: Option<Value>,
-    from_date: Option<String>,
-    to_date: Option<String>,
-    pin: Option<PlacePin>,
+pub(super) struct Candidate {
+    pub(super) detail_id: i64,
+    pub(super) kind: String,
+    pub(super) label: String,
+    pub(super) value: String,
+    pub(super) parts: Option<Value>,
+    pub(super) from_date: Option<String>,
+    pub(super) to_date: Option<String>,
+    pub(super) pin: Option<PlacePin>,
 }
 
 /// Whether a "where they are now" entry holds today: it has started and has not ended. A partial
 /// date (`YYYY`, `YYYY-MM`) is compared to the same length of today, so "until 2026" lasts the year.
-fn holds_today(c: &Candidate, today: &str) -> bool {
+pub(super) fn holds_today(c: &Candidate, today: &str) -> bool {
     let so_far = |date: &str| today.get(..date.len()).unwrap_or(today).to_string();
     let started = c.from_date.as_deref().is_none_or(|d| *d <= *so_far(d));
     let ended = c.to_date.as_deref().is_some_and(|d| *d < *so_far(d));
     started && !ended
 }
 
-fn says_something(c: &Candidate) -> bool {
+pub(super) fn says_something(c: &Candidate) -> bool {
     c.pin.is_some() || !c.value.trim().is_empty()
 }
 
-/// The one row that answers, from a person's addresses and places in display order.
-fn choose<'a>(rows: &'a [Candidate], today: &str) -> Option<(&'a Candidate, HintSource)> {
+/// The one "where they are now" entry that holds today, from a person's rows in display order.
+pub(super) fn now_of<'a>(rows: &'a [Candidate], today: &str) -> Option<&'a Candidate> {
     // The newest "since" wins (a new entry is often added under the old one); with no dates, the
     // first in the person's own order.
-    let now = rows
-        .iter()
+    rows.iter()
         .filter(|c| c.kind == KIND_LOCATION && says_something(c) && holds_today(c, today))
         .reduce(|best, c| {
             if c.from_date > best.from_date {
@@ -100,8 +100,12 @@ fn choose<'a>(rows: &'a [Candidate], today: &str) -> Option<(&'a Candidate, Hint
             } else {
                 best
             }
-        });
-    if let Some(c) = now {
+        })
+}
+
+/// The one row that answers, from a person's addresses and places in display order.
+fn choose<'a>(rows: &'a [Candidate], today: &str) -> Option<(&'a Candidate, HintSource)> {
+    if let Some(c) = now_of(rows, today) {
         return Some((c, HintSource::Now));
     }
     let mut addresses = rows
@@ -129,18 +133,9 @@ fn country_in_text(line: &str) -> Option<&'static str> {
 /// The towns that say a line of free text ending in "Georgia" means the country.
 const GEORGIAN_TOWNS: [&str; 4] = ["Tbilisi", "Batumi", "Kutaisi", "Rustavi"];
 
-/// A line without its house numbers and postcodes (every word holding a digit), or `None` when
-/// nothing is left.
-fn without_numbers(line: &str) -> Option<String> {
-    let words: Vec<&str> = line
-        .split_whitespace()
-        .filter(|w| !w.chars().any(|c| c.is_ascii_digit()))
-        .collect();
-    (!words.is_empty()).then(|| words.join(" "))
-}
-
-/// The country and the lines before it, of a row written as one text.
-fn from_text(value: &str) -> (&'static str, Vec<String>) {
+/// The country and the lines before it, as they are, of a row written as one text. A part of the UK is the
+/// country and the last of the lines.
+pub(super) fn lines_of(value: &str) -> (&'static str, Vec<&str>) {
     let mut lines: Vec<&str> = value
         .split([',', '\n'])
         .map(str::trim)
@@ -158,17 +153,24 @@ fn from_text(value: &str) -> (&'static str, Vec<String>) {
                     .filter_map(|l| without_numbers(l))
                     .any(|l| GEORGIAN_TOWNS.iter().any(|t| l.eq_ignore_ascii_case(t)))
         });
-    if country.is_some() {
+    // "Wales" names the country and says which part of it as well, so it stays.
+    if country.is_some() && lines.last().is_some_and(|l| nation(l).is_none()) {
         lines.pop();
     }
+    (country.unwrap_or_default(), lines)
+}
+
+/// The country and the lines before it without their numbers, of a row written as one text.
+fn from_text(value: &str) -> (&'static str, Vec<String>) {
+    let (country, lines) = lines_of(value);
     (
-        country.unwrap_or_default(),
+        country,
         lines.into_iter().filter_map(without_numbers).collect(),
     )
 }
 
 /// The country and the town and region of a row: from its parts where it has them.
-fn written(value: &str, parts: Option<&Value>) -> (&'static str, Vec<String>) {
+pub(super) fn written(value: &str, parts: Option<&Value>) -> (&'static str, Vec<String>) {
     let Some(parts) = parts.and_then(Value::as_object) else {
         return from_text(value);
     };
@@ -179,7 +181,9 @@ fn written(value: &str, parts: Option<&Value>) -> (&'static str, Vec<String>) {
             .map(str::trim)
             .filter(|s| !s.is_empty())
     };
-    let areas: Vec<String> = [part("city"), part("region")]
+    // "Wales" as the country says the region too.
+    let part_of_uk = part("country").filter(|name| nation(name).is_some());
+    let areas: Vec<String> = [part("city"), part("region"), part_of_uk]
         .into_iter()
         .flatten()
         .map(str::to_string)
@@ -200,6 +204,12 @@ fn pin_names_a_zone(pin: &PlacePin) -> bool {
     !matches!(pin.precision.as_str(), "region" | "country")
 }
 
+/// The country a row's pin is in, which goes before the one its text names.
+pub(super) fn pinned_country(c: &Candidate) -> Option<&'static str> {
+    let pin = c.pin.as_ref()?;
+    address_format::by_code(&pin.country_code).map(|row| row.code)
+}
+
 fn hint_of(c: &Candidate, source: HintSource) -> ZoneHint {
     let zone = c
         .pin
@@ -207,12 +217,8 @@ fn hint_of(c: &Candidate, source: HintSource) -> ZoneHint {
         .filter(|p| pin_names_a_zone(p))
         .and_then(|p| crate::location::zone::zone_at(p.lat, p.lon));
     let (mut country, areas) = written(&c.value, c.parts.as_ref());
-    let pinned = c
-        .pin
-        .as_ref()
-        .and_then(|p| address_format::by_code(&p.country_code));
-    if let Some(row) = pinned {
-        country = row.code;
+    if let Some(pinned) = pinned_country(c) {
+        country = pinned;
     }
     ZoneHint {
         source,

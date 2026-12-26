@@ -21,7 +21,10 @@ import { ModFrame, type ModTier } from "./ModFrame";
 import {
   ModPageHooksContext,
   NOTICE_MAX_CHARS,
+  readMapArea,
+  readMapCountry,
   readNotice,
+  readPerson,
   type ModPageHooks,
 } from "./modPageHooks";
 import { PROMPT_GUARD_MS } from "./ModPermissionPrompt";
@@ -643,6 +646,158 @@ describe("ModFrame", () => {
     expect(buffer.byteLength).toBe(0);
     expect(answer.result.ids.buffer).toBe(answer.result.vectors.buffer);
     expect(answer.result.ids.buffer.byteLength).toBe(16 + 2 * 8 + 2 * 3 * 4);
+  });
+
+  it("moves a square of the map to the frame, with the word that says it is one", async () => {
+    // The layout map_calls.rs documents: 2, the length, two reserved, then the square.
+    const buffer = new ArrayBuffer(16 + 5);
+    new DataView(buffer).setUint32(0, 2, true);
+    new DataView(buffer).setUint32(4, 5, true);
+    new Uint8Array(buffer).set([0x1a, 0x03, 0x78, 0x02, 0x07], 16);
+    modCall.mockResolvedValue(buffer);
+    const transferred: unknown[] = [];
+    const post = MessagePort.prototype.postMessage;
+    const spy = vi.spyOn(MessagePort.prototype, "postMessage").mockImplementation(function (
+      this: MessagePort,
+      message: unknown,
+      transfer?: StructuredSerializeOptions,
+    ) {
+      if (Array.isArray(transfer)) transferred.push(...(transfer as unknown[]));
+      post.call(this, message, transfer);
+    });
+    mount();
+    const { port } = connect(await theFrame());
+    const answer = (await ask(port, { id: 4, method: "map.tile", args: { z: 1, x: 0, y: 1 } })) as {
+      ok: boolean;
+      result: { status: string; data: ArrayBuffer };
+    };
+    spy.mockRestore();
+    expect(answer.ok).toBe(true);
+    expect(answer.result.status).toBe("ok");
+    expect(Array.from(new Uint8Array(answer.result.data))).toEqual([0x1a, 0x03, 0x78, 0x02, 0x07]);
+    // Moved, not copied: the one buffer PM lifted the square into has left the page.
+    expect(transferred).toHaveLength(1);
+    expect((transferred[0] as ArrayBuffer).byteLength).toBe(0);
+  });
+
+  describe("ui.openMapData", () => {
+    beforeEach(() => {
+      modCall.mockResolvedValue({ kind: "page", action: "ui.openMapData", args: null });
+    });
+
+    it("opens PM's Map data window, and answers at once with opened", async () => {
+      const openMapData = vi.fn<NonNullable<ModPageHooks["openMapData"]>>(() => true);
+      render(
+        <ModPageHooksContext.Provider value={{ openMapData }}>
+          <ModFrame modId="acme.tool" name="Acme Tool" tier="second" />
+        </ModPageHooksContext.Provider>,
+      );
+      const { port } = connect(await theFrame());
+      expect(await ask(port, { id: 1, method: "ui.openMapData", args: {} })).toEqual({
+        id: 1,
+        ok: true,
+        result: { opened: true },
+      });
+      const from = expect.objectContaining({ modId: "acme.tool" });
+      expect(openMapData.mock.calls).toEqual([[from, undefined]]);
+      // On an area, as the backend passed it on and not as the frame said it.
+      const area = { bounds: [4.5, 52.2, 5.1, 52.4], name: "Amsterdam" };
+      modCall.mockResolvedValue({ kind: "page", action: "ui.openMapData", args: { area } });
+      await ask(port, { id: 2, method: "ui.openMapData", args: { area: { name: "<b>" } } });
+      expect(openMapData).toHaveBeenLastCalledWith(from, area);
+      // Or on the country whose list of postcodes is wanted.
+      modCall.mockResolvedValue({
+        kind: "page",
+        action: "ui.openMapData",
+        args: { country: "NL" },
+      });
+      await ask(port, { id: 4, method: "ui.openMapData", args: { country: "<b>" } });
+      expect(openMapData).toHaveBeenLastCalledWith(from, undefined, "NL");
+      // One PM won't open now is refused as asking too fast, and never said to be open.
+      openMapData.mockReturnValue(false);
+      expect(await ask(port, { id: 3, method: "ui.openMapData", args: {} })).toEqual({
+        id: 3,
+        ok: false,
+        error: {
+          code: MOD_ERRORS.rateLimited,
+          message:
+            "PM can't open the Map data window now: it was just closed, or something else is open.",
+        },
+      });
+    });
+
+    it("takes for an area only what is one", () => {
+      const bounds = [179.5, -17, -179.5, -16];
+      expect(readMapArea(null)).toBeUndefined();
+      expect(readMapArea({ area: { bounds, name: null } })).toEqual({ bounds, name: null });
+      const people = { bounds, name: null, showsPeople: true };
+      expect(readMapArea({ area: people })).toEqual(people);
+      const long = "\u{1F5FA}".repeat(60);
+      expect(readMapArea({ area: { bounds, name: long } })!.name).toBe(long);
+      for (const bad of [
+        {},
+        { area: null },
+        { area: { bounds: [0, 0, 1], name: null } },
+        { area: { bounds: [0, 0, 1, 91], name: null } },
+        { area: { bounds: [0, 0, 1, "1"], name: null } },
+        { area: { bounds, name: long + "x" } },
+        { area: { bounds, name: 7 } },
+      ]) {
+        expect(() => readMapArea(bad), JSON.stringify(bad)).toThrow("not an area");
+      }
+    });
+
+    it("takes for a country only what is one", () => {
+      expect(readMapCountry(null)).toBeUndefined();
+      expect(readMapCountry({ country: "GB" })).toBe("GB");
+      for (const country of [null, "gb", "GBR", "", 7]) {
+        expect(() => readMapCountry({ country }), String(country)).toThrow("not a country");
+      }
+    });
+
+    it("never says it opened where there is no window to open", async () => {
+      mount();
+      const { port } = connect(await theFrame());
+      expect(await ask(port, { id: 1, method: "ui.openMapData", args: {} })).toEqual({
+        id: 1,
+        ok: false,
+        error: { code: MOD_ERRORS.internal, message: INTERNAL_MESSAGE },
+      });
+    });
+  });
+
+  describe("ui.openPerson", () => {
+    const person = "0123456789abcdef0123456789abcdef";
+    beforeEach(() => {
+      modCall.mockResolvedValue({ kind: "page", action: "ui.openPerson", args: { person } });
+    });
+
+    it("opens PM's People tab on the person the backend passed on, and says only that it opened", async () => {
+      const openPerson = vi.fn();
+      render(
+        <ModPageHooksContext.Provider value={{ openPerson }}>
+          <ModFrame modId="acme.tool" name="Acme Tool" tier="second" />
+        </ModPageHooksContext.Provider>,
+      );
+      const { port } = connect(await theFrame());
+      expect(
+        await ask(port, { id: 1, method: "ui.openPerson", args: { person: "f".repeat(32) } }),
+      ).toEqual({ id: 1, ok: true, result: { opened: true } });
+      expect(openPerson.mock.calls).toEqual([[person]]);
+    });
+
+    it("never says it opened where there is no People tab, and never repeats what isn't a person", async () => {
+      mount();
+      const { port } = connect(await theFrame());
+      expect(await ask(port, { id: 1, method: "ui.openPerson", args: { person } })).toEqual({
+        id: 1,
+        ok: false,
+        error: { code: MOD_ERRORS.internal, message: INTERNAL_MESSAGE },
+      });
+      for (const bad of [null, {}, { person: "Ada" }, { person: person.toUpperCase() }]) {
+        expect(() => readPerson(bad)).toThrow(/^ui\.openPerson: not a person$/);
+      }
+    });
   });
 
   it("answers a malformed binary reply as PM's own failure, never as vectors", async () => {

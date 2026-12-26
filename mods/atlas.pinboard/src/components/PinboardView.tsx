@@ -11,6 +11,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type FocusEvent as ReactFocusEvent,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
@@ -23,9 +24,12 @@ import {
 } from "../../../../src/kit/lib/contextMenu";
 import { formatDateOnly } from "../../../../src/kit/lib/format";
 import { runMutation } from "../../../../src/kit/lib/runMutation";
+import { subscribeUntilCleanup } from "../../../../src/kit/lib/subscribe";
+import { useTaskData } from "../../../../src/kit/taskData";
 import {
   addMilestone,
   deleteMilestone,
+  findMilestone,
   importChecklistTasks,
   ingestNote,
   milestoneLabel,
@@ -95,6 +99,7 @@ import {
 import { todayIso } from "../../../../src/kit/lib/dateField";
 import { isDialogOpenOutside } from "../../../../src/kit/lib/useDialogLayer";
 import { isLetterKey } from "../../../../src/kit/lib/letterKey";
+import { isTabKey } from "../../../../src/kit/lib/tabKey";
 import { usePinboard } from "../lib/pinboard/usePinboard";
 import {
   keepsNativeUndo,
@@ -1560,7 +1565,7 @@ export function noteKeyEdit(
   if (e.isComposing) return null;
   const fmt = formatForKey(e);
   if (fmt) return fmt.apply(value, selStart, selEnd);
-  if (e.key === "Tab") return tabEdit(value, selStart, selEnd, e.shiftKey);
+  if (isTabKey(e)) return tabEdit(value, selStart, selEnd, e.shiftKey);
   const plain = !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey;
   if (
     e.key === "Backspace" &&
@@ -2053,6 +2058,8 @@ const TimelineBody = memo(function TimelineBody(props: TimelineBodyProps) {
       <div className="min-h-0 flex-1 overflow-auto">
         {widget.project ? (
           <BoundTimeline
+            // A failed read keeps what is shown, which must not be another project's milestones.
+            key={widget.project}
             project={widget.project}
             view={view}
             showPower={showPower}
@@ -2875,25 +2882,27 @@ function BoundTimeline({
   const [showPast, setShowPast] = useState(readShowPastTimelineItems);
   const [showCompleted, setShowCompleted] = useState(readShowCompletedTimelineItems);
   const today = todayIso();
+  const tasks = useTaskData();
+  // The milestone the keyboard is in: a read must not filter its row away under what is being typed.
+  const [held, setHeld] = useState<number | null>(null);
+  // Only the latest read is drawn: an older one landing late would put old values back.
+  const reads = useRef(0);
 
   const refresh = useCallback(() => {
-    let cancelled = false;
+    const read = ++reads.current;
     listMilestones(project)
-      .then((ms) => !cancelled && setMilestones(ms))
-      .catch(() => !cancelled && setMilestones([]))
-      .finally(() => !cancelled && setLoading(false));
-    return () => {
-      cancelled = true;
-    };
+      .then((ms) => read === reads.current && setMilestones(ms))
+      // A failed read keeps what is shown: emptying the card would drop what is being typed.
+      .catch(() => {})
+      .finally(() => read === reads.current && setLoading(false));
   }, [project]);
 
-  useEffect(() => refresh(), [refresh]);
-
+  // PM's `tasks.changed` (sent for milestones too) and the window regaining focus: the task lists'
+  // own wiring.
   useEffect(() => {
-    const onFocus = () => refresh();
-    window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
-  }, [refresh]);
+    refresh();
+    return subscribeUntilCleanup(() => tasks.onChanged(refresh));
+  }, [refresh, tasks]);
 
   // Earliest→latest by effective date; undated sink to the end.
   const sorted = [...milestones].sort((a, b) => {
@@ -2908,8 +2917,8 @@ function BoundTimeline({
   const hasPast = sorted.some((m) => isPastTimelineDate(msDate(m), today));
   const hasCompleted = sorted.some((m) => m.state === "met");
   const ordered = sorted
-    .filter((m) => showPast || !isPastTimelineDate(msDate(m), today))
-    .filter((m) => showCompleted || m.state !== "met");
+    .filter((m) => m.id === held || showPast || !isPastTimelineDate(msDate(m), today))
+    .filter((m) => m.id === held || showCompleted || m.state !== "met");
 
   async function add() {
     await runMutation(async () => {
@@ -2974,6 +2983,7 @@ function BoundTimeline({
               m={m}
               onChanged={refresh}
               onError={setError}
+              onHold={setHeld}
               showPower={showPower}
             />
           ))}
@@ -2986,6 +2996,7 @@ function BoundTimeline({
               m={m}
               onChanged={refresh}
               onError={setError}
+              onHold={setHeld}
               showPower={showPower}
             />
           ))}
@@ -3032,9 +3043,20 @@ function useMilestoneEditor(
     const effectiveDate = dateOverride ?? date;
     const nextDate = m.calendar_linked ? null : effectiveDate || null;
     const curDate = m.calendar_linked ? null : msDate(m) || null;
-    if (nextLabel === m.label && nextDate === curDate) return true;
+    // What differs from what the card showed is what the person changed.
+    const renamed = label !== m.label && nextLabel !== m.label;
+    const redated = nextDate !== curDate;
+    if (!renamed && !redated) return true;
     return await runMutation(async () => {
-      await updateMilestone(m.id, nextLabel, nextDate);
+      // The call sends both, so the one left alone goes as PM holds it now: it may have been moved or
+      // renamed elsewhere since the card read it. A failed read saves nothing. A milestone that is
+      // gone is sent as the card has it, for PM to answer.
+      const now = await findMilestone(m.id);
+      await updateMilestone(
+        m.id,
+        renamed || !now ? nextLabel : now.label,
+        redated || !now ? nextDate : now.calendar_linked ? null : msDate(now) || null,
+      );
       onChanged();
     }, onError);
   };
@@ -3066,7 +3088,19 @@ interface MilestoneItemProps {
   m: Milestone;
   onChanged: () => void;
   onError: (message: string | null) => void;
+  /** Told which milestone the keyboard is in, and null when it leaves. */
+  onHold: (id: number | null) => void;
   showPower: boolean;
+}
+
+/** The handlers that tell {@link BoundTimeline} the keyboard is in this milestone. */
+function holdProps(id: number, onHold: (id: number | null) => void) {
+  return {
+    onFocus: () => onHold(id),
+    onBlur: (e: ReactFocusEvent) => {
+      if (!e.currentTarget.contains(e.relatedTarget)) onHold(null);
+    },
+  };
 }
 
 /** How full a milestone's dot reads at each status. Progress is shown by FILL along one hue rather
@@ -3110,14 +3144,17 @@ function MilestoneDot({ status }: { status: MilestoneStatus }) {
  *  Status is READ-ONLY here. A four-option dropdown does not fit an 5.5rem column, and shortening
  *  the labels to make it fit would mean the same control reading differently in two places. The
  *  track is the overview; switch the card to list view to change a status. */
-function MilestoneColumn({ m, onChanged, onError, showPower }: MilestoneItemProps) {
+function MilestoneColumn({ m, onChanged, onError, onHold, showPower }: MilestoneItemProps) {
   const { label, setLabel, date, setDate, met, status, persist, remove } = useMilestoneEditor(
     m,
     onChanged,
     onError,
   );
   return (
-    <div className="flex w-[5.5rem] shrink-0 flex-col items-center gap-1 text-center">
+    <div
+      className="flex w-[5.5rem] shrink-0 flex-col items-center gap-1 text-center"
+      {...holdProps(m.id, onHold)}
+    >
       {m.calendar_linked ? (
         <span
           className="flex h-6 items-center font-mono text-[0.5625rem] text-accent-text"
@@ -3137,7 +3174,7 @@ function MilestoneColumn({ m, onChanged, onError, showPower }: MilestoneItemProp
             // effect cannot undo this — roll the field back instead of leaving it showing, and
             // later silently re-committing, a date the backend rejected.
             void persist(iso).then((ok) => {
-              if (!ok) setDate(prev);
+              if (!ok) setDate((shown) => (shown === iso ? prev : shown));
             });
           }}
           ariaLabel="Milestone deadline"
@@ -3176,11 +3213,11 @@ function MilestoneColumn({ m, onChanged, onError, showPower }: MilestoneItemProp
  *  No status dot here. The track view keeps one because it is the marker showing where a milestone
  *  sits on the line and the only place its status is stated; in a list row the dropdown right there
  *  already says it in words, so the dot was a second, vaguer copy of the same fact. */
-function MilestoneRow({ m, onChanged, onError, showPower }: MilestoneItemProps) {
+function MilestoneRow({ m, onChanged, onError, onHold, showPower }: MilestoneItemProps) {
   const { label, setLabel, date, setDate, met, status, persist, setStatus, remove } =
     useMilestoneEditor(m, onChanged, onError);
   return (
-    <div className="flex items-center gap-1">
+    <div className="flex items-center gap-1" {...holdProps(m.id, onHold)}>
       {m.calendar_linked ? (
         <span
           className="flex h-6 w-[6.25rem] shrink-0 items-center gap-0.5 font-mono text-[0.5625rem] text-accent-text"
@@ -3199,7 +3236,7 @@ function MilestoneRow({ m, onChanged, onError, showPower }: MilestoneItemProps) 
             // Same rollback as the column view above: no refetch follows a refusal, so the adopt
             // effect never fires and the field would keep — and re-commit — the rejected date.
             void persist(iso).then((ok) => {
-              if (!ok) setDate(prev);
+              if (!ok) setDate((shown) => (shown === iso ? prev : shown));
             });
           }}
           ariaLabel="Milestone deadline"

@@ -5,10 +5,34 @@
 // it. Plain words; the mod's name is its own text, and so is a deletion problem's sentence (the
 // backend's).
 
-import type { ModUninstalled } from "../../lib/modsTypes";
+import type { MapLeft, ModUninstalled } from "../../lib/modsTypes";
+import { LIST_UNREAD } from "../mapData/areaWords";
 import { quoteName } from "./modText";
 
 export const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** What had to stay of the map, each area's file by its path: it isn't encrypted, and once the mod is gone
+ *  nothing else tells the person of it. Streaming is off by then, whatever became of the files. */
+export function mapLeftWords({ kept, areas, strangers, listUnread }: MapLeft): string {
+  const parts = [];
+  if (kept || areas.length > 0) {
+    parts.push(
+      "PM stopped streaming the map, but couldn't delete all it kept of it. Settings, under Storage, has the rest.",
+    );
+  }
+  if (areas.length > 0) {
+    parts.push(
+      `PM couldn't reach or delete these map area files, which aren't encrypted: ${areas.join(", ")}.`,
+    );
+  }
+  if (strangers.length > 0) {
+    parts.push(
+      `PM left what isn't the file it made: ${strangers.join(", ")}. A map area isn't encrypted, so if you moved yours, delete it yourself.`,
+    );
+  }
+  if (listUnread) parts.push(LIST_UNREAD);
+  return parts.join(" ");
+}
 
 export function uninstallNote(
   name: string,
@@ -31,5 +55,9 @@ export function uninstallNote(
     if (gone.length > 0) parts.push(`Deleted what it made: ${gone.join(", ")}.`);
     if (g.problem) parts.push(`PM couldn't delete everything it made: ${g.problem}`);
   }
-  return { warning: !done.filesRemoved || Boolean(g?.problem), text: parts.join(" ") };
+  if (done.mapLeft) parts.push(mapLeftWords(done.mapLeft));
+  return {
+    warning: !done.filesRemoved || Boolean(g?.problem) || done.mapLeft !== null,
+    text: parts.join(" "),
+  };
 }

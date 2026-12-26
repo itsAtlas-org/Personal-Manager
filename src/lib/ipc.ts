@@ -54,13 +54,17 @@ import type {
   AppLockStatus,
   BackupEntry,
   BackupEvent,
+  BackupFolderStatus,
   BackupMissedNote,
+  BackupPlace,
+  FolderBackups,
   AgendaEvent,
   BackupSchedule,
   BackupState,
   CalendarAccount,
   Attendee,
   CalendarEvent,
+  CalendarOverlay,
   CalendarOverview,
   ChatEvent,
   ChunkSpan,
@@ -142,9 +146,15 @@ import type {
   LocalHardware,
   LocalLlmConfig,
   LocalLlmStatus,
+  LocalMeasure,
   LocalRecommendations,
   LocalRescanCadence,
   LocalServedModel,
+  MapAreaBounds,
+  MapAreaPlace,
+  MapAreaSize,
+  MapAreaZoom,
+  MapDataInfo,
   LocalTestResult,
   LocalTestSnapshot,
   PowerScope,
@@ -175,17 +185,19 @@ import type {
   AnswerRating,
   EventKind,
   Milestone,
-  PinboardEntry,
   MilestoneStatus,
   ChecklistItem,
   ImportResult,
   DupesReport,
   EventGuests,
+  EventProject,
+  EventProjectReach,
   InteractionDraft,
   MeetingAnswer,
   MeetingAnswered,
   MePrompt,
   OwedMeeting,
+  PeopleCountry,
   PeopleGuestMatch,
   PersonRef,
   TimelineCursor,
@@ -213,6 +225,7 @@ import type {
   TaskStackKind,
   TaskStatus,
   PlaintextExportOutcome,
+  ProjectMeetings,
   ProjectOverview,
   ProjectProposalEvent,
   ProjectSize,
@@ -250,6 +263,7 @@ import type {
   SweepPlan,
   TagSummary,
   MilestoneMention,
+  WebSearchState,
   WipeReport,
   WipeSelection,
   CalendarWriteLanded,
@@ -325,6 +339,7 @@ const ASKED_ON_A_TIMER = new Set([
   "list_local_llm_models",
   "active_local_pull",
   "active_local_test",
+  "active_local_measure",
 ]);
 const askedAlready = new Map<string, Promise<unknown>>();
 
@@ -409,6 +424,24 @@ export const recheckDirectKey = (provider: CloudProviderId) =>
 /** Forget a provider's key (opt-in stays on) and return the roles that went back to OpenRouter. */
 export const clearDirectKey = (provider: CloudProviderId) =>
   invoke<RoleMove[]>("clear_direct_key", { provider });
+
+// ---- Web search from chat (commands/web_search.rs) ----
+// The key goes one way, as above. The search itself is part of `sendMessage`, for the one message it was
+// switched on for: nothing here asks Brave anything.
+
+/** Whether there is a Brave key, and whether the composer offers its Web toggle. */
+export const webSearchState = () => invoke<WebSearchState>("web_search_state");
+
+/** Show or hide the composer's Web toggle. The key is kept. */
+export const setWebSearchEnabled = (enabled: boolean) =>
+  invoke<void>("set_web_search_enabled", { enabled });
+
+/** Keep a Brave key. It isn't tried first (a try is a search Brave charges for), and one that can't be
+ *  Brave's is refused with nothing kept. Not a `set_*`, so a refusal never says "Saved". */
+export const saveWebSearchKey = (key: string) => invoke<void>("save_web_search_key", { key });
+
+/** Forget the Brave key. */
+export const clearWebSearchKey = () => invoke<void>("clear_web_search_key");
 
 // ---- A role's ordered list of models (commands/routes.rs) ----
 // Not `set_*`: a refused edit must never show the Settings "Saved" tick, and the editor announces
@@ -861,16 +894,18 @@ export const addPreference = (
   entityId: number | null,
   condition: string | null,
   value: string,
-) => invoke<number>("add_preference", { scope, entityId, condition, value });
+  endsOn: string | null,
+) => invoke<number>("add_preference", { scope, entityId, condition, value, endsOn });
 
-/** Edit a preference's scope/target/condition/value (also marks it confirmed). */
+/** Edit a preference's scope/target/condition/value/end day (also marks it confirmed). */
 export const updatePreference = (
   id: number,
   scope: string,
   entityId: number | null,
   condition: string | null,
   value: string,
-) => invoke<void>("update_preference", { id, scope, entityId, condition, value });
+  endsOn: string | null,
+) => invoke<void>("update_preference", { id, scope, entityId, condition, value, endsOn });
 
 /** Mark an inferred preference as user-confirmed (the Teach-tab "✓ Confirm"). */
 export const confirmPreference = (id: number) => invoke<void>("confirm_preference", { id });
@@ -934,6 +969,9 @@ export function sendMessage(
   /** The entries the card said were already tried for this turn, echoed back on a re-send so the next
    *  card never offers one again. Only an exclusion list; nothing is sent to any of them. */
   tried: EntryRef[] | null = null,
+  /** The composer's Web toggle, for this message only: `content`, as it is, also goes to Brave. The
+   *  backend checks the key and the switch again. */
+  webSearch = false,
 ): Promise<void> {
   const channel = new Channel<ChatEvent>();
   channel.onmessage = onEvent;
@@ -944,6 +982,7 @@ export function sendMessage(
     showThinking,
     routeOverride,
     tried,
+    webSearch,
     onEvent: channel,
   });
 }
@@ -1360,10 +1399,15 @@ export const listMilestones = (project: string) =>
  *  `project_name` for click-to-open). */
 export const listAllMilestones = () => invoke<Milestone[]>("list_all_milestones");
 
-/** The Pinboard's dated entries for the Calendar's overlay: the Pinboard mod's own rows once the
- *  board has moved to it (an empty answer then means no dots), else derived from the stored board.
- *  Read-only; the Calendar's one reader of them. */
-export const calendarPinboardEntries = () => invoke<PinboardEntry[]>("calendar_pinboard_entries");
+/** What the Calendar draws for mods, a group each: the Pinboard's (its own rows, or the board PM still
+ *  holds), then every other installed mod that puts dates on the Calendar. A paused mod has none.
+ *  Read-only, and no mod runs for it. */
+export const calendarOverlays = () => invoke<CalendarOverlay[]>("calendar_overlays");
+
+/** Fires in every window when {@link calendarOverlays} may answer differently: a mod published its
+ *  entries, or was installed, removed, paused or resumed. */
+export const onCalendarOverlaysChanged = (handler: () => void): Promise<UnlistenFn> =>
+  listen("calendar://overlays-changed", () => handler());
 
 /** Add a milestone to a project. A non-null `eventUid` makes it calendar-linked. */
 export const addMilestone = (
@@ -1373,9 +1417,19 @@ export const addMilestone = (
   eventUid: string | null,
 ) => invoke<number>("add_milestone", { project, label, dueDate, eventUid });
 
-/** Edit a milestone's label and (for a PM-native milestone) its date. */
-export const updateMilestone = (id: number, label: string, dueDate: string | null) =>
-  invoke<void>("update_milestone", { id, label, dueDate });
+/** Edit a milestone's label and (for a PM-native milestone) its date. Leave `dueDate` out and the
+ *  date stays as it is; `null` clears it. */
+export const updateMilestone = (id: number, label: string, dueDate?: string | null) =>
+  invoke<void>("update_milestone", {
+    id,
+    label,
+    ...(dueDate !== undefined && { dueDate: { on: dueDate } }),
+  });
+
+/** Move a milestone's own date (`YYYY-MM-DD` both): a drag on the Calendar, and its Undo. Only while
+ *  its date is still `from` and no calendar event gives it; otherwise it throws, nothing written. */
+export const moveMilestone = (id: number, from: string, to: string) =>
+  invoke<void>("move_milestone", { id, from, to });
 
 /** Link a milestone to a calendar event (uid + cached date) or unlink it (null uid).
  *  `onlyIfLinkedTo`: only while it's still linked to that event, so an offer made a while ago never
@@ -2110,6 +2164,29 @@ export const flightEvidence = () => invoke<FlightEvidence>("flight_evidence");
 /** The active PM flags anchored on a calendar event's iCal UID — for the event detail popup. */
 export const eventFlags = (uid: string) => invoke<Flag[]>("event_flags", { uid });
 
+// Which project an event belongs to (#1333). Kept in PM: neither call reads or writes the calendar's
+// provider, so an event on a read-only or iCloud calendar has it too.
+
+/** The event's project, or the one PM guesses. `eventId` is PM's own id for the row. */
+export const eventProject = (eventId: string) => invoke<EventProject>("event_project", { eventId });
+
+/** Say which project the event belongs to (null: none, which also stops the guessing). Resolves to how
+ *  it reads now. */
+export const setEventProject = (
+  eventId: string,
+  project: string | null,
+  reach: EventProjectReach,
+) => invoke<EventProject>("set_event_project", { eventId, project, reach });
+
+/** A project page's meetings: those linked to it, and those PM thinks may belong there. */
+export const projectMeetings = (project: string) =>
+  invoke<ProjectMeetings>("project_meetings", { project });
+
+/** Fire when an event's project may read differently: one was chosen in any window, a change to a
+ *  repeating event carried its project to a new part, or a project was renamed, merged or deleted. */
+export const onEventProjectsChanged = (handler: () => void): Promise<UnlistenFn> =>
+  listen("calendar://projects-changed", () => handler());
+
 // Repeat rules (#884, C11): pure reads for the editor's Repeat row. They change nothing.
 
 /** The repeat menu's ready-made rules for an event starting on `day` (YYYY-MM-DD); none when the day
@@ -2264,8 +2341,11 @@ export const disconnectDrive = (email: string) =>
 /** Sync Drive. `includeSharedWithMe` defaults to true on the backend when omitted — only the
  *  background poller's frequent passes set it false, because that corpus has no delta cursor and has
  *  to be re-walked in full (see lib/connectorPoll.ts). */
-export const syncDrive = (email: string | null, includeSharedWithMe?: boolean) =>
-  invoke<number>("sync_drive", { account: email, includeSharedWithMe });
+export const syncDrive = (
+  email: string | null,
+  includeSharedWithMe?: boolean,
+  scheduled?: boolean,
+) => invoke<number>("sync_drive", { account: email, includeSharedWithMe, scheduled });
 
 /** Re-index ONE Drive account from scratch: forget its delta cursor, then sync — so the pass
  *  re-enumerates everything in scope instead of asking the provider what changed.
@@ -2390,8 +2470,8 @@ export const disconnectOneDrive = (email: string) => invoke<void>("disconnect_on
 
 /** Start syncing one account (or all when `email` is null). Detached in the backend — progress
  *  arrives via the global `onedrive://sync` event (subscribe with {@link onOneDriveSync}). */
-export const syncOneDrive = (email: string | null) =>
-  invoke<number>("sync_onedrive", { account: email });
+export const syncOneDrive = (email: string | null, scheduled?: boolean) =>
+  invoke<number>("sync_onedrive", { account: email, scheduled });
 
 /** Re-index ONE OneDrive account from scratch: forget its delta cursor, then sync — so the pass
  *  re-enumerates everything in scope instead of asking the provider what changed.
@@ -2458,8 +2538,8 @@ export const setLocalExcludes = (key: string, exclude: string[]) =>
 
 /** Start syncing one folder (or all when `folder` is null). Detached in the backend — progress arrives
  *  via the global `local://sync` event (subscribe with {@link onLocalSync}). */
-export const syncLocalFolder = (folder: string | null) =>
-  invoke<number>("sync_local_folder", { folder });
+export const syncLocalFolder = (folder: string | null, scheduled?: boolean) =>
+  invoke<number>("sync_local_folder", { folder, scheduled });
 
 /** The current background local-sync snapshot — used to restore the progress UI on returning to Settings. */
 export const localFolderSyncStatus = () => invoke<LocalFolderSyncState>("local_folder_sync_status");
@@ -2643,6 +2723,67 @@ export const changeOpenAnywhereKey = () => invoke<void>("change_open_anywhere_ke
  *  lock screen: what is taken is gone. */
 export const takeOpenRequest = () => invoke<string | null>("take_open_request");
 
+/** The map PM can show (#1269): whether it streams, the areas the person downloaded, and what else is kept
+ *  of it on this computer. */
+export const getMapData = () => invoke<MapDataInfo>("get_map_data");
+
+/** Turn streaming the map on or off. A refusal to turn it off means only that it couldn't be saved: it is
+ *  off, so ask `getMapData` again. */
+export const setMapStreaming = (on: boolean) => invoke<MapDataInfo>("set_map_streaming", { on });
+
+/** Delete the parts of the map PM kept on this computer. The areas stay. */
+export const clearMapData = () => invoke<MapDataInfo>("clear_map_data");
+
+/** What downloading an area would come to, for each way to do it, the nearest first. Asks nobody. */
+export const sizeMapArea = (bounds: MapAreaBounds) =>
+  invoke<MapAreaSize[]>("size_map_area", { bounds });
+
+/** Have the person choose a folder for map areas in the system's own window. Resolves the folder, to be
+ *  shown, or null when they chose none; PM keeps it itself for {@link downloadMapArea}. */
+export const chooseMapFolder = () => invoke<string | null>("choose_map_folder");
+
+/** Download the first part of an area. Only ever from the person's own press on Download. `elsewhere` keeps
+ *  it in the folder they chose last, and PM's own otherwise. Resolves once it has begun. */
+export const downloadMapArea = (
+  name: string,
+  bounds: MapAreaBounds,
+  maxZoom: MapAreaZoom,
+  elsewhere: boolean,
+) => invoke<MapDataInfo>("download_map_area", { name, bounds, maxZoom, elsewhere });
+
+/** Download the next part of an area that isn't whole: another press. */
+export const downloadNextMapPart = (id: string) =>
+  invoke<MapDataInfo>("download_next_map_part", { id });
+
+/** Stop the download that is going on. What came of it stays. */
+export const stopMapDownload = () => invoke<MapDataInfo>("stop_map_download");
+
+/** Keep an area in PM's own folder after all, not in the one the person chose for it. `shown` as for
+ *  {@link deleteMapArea}. Asks nobody. */
+export const keepMapAreaHere = (id: string, shown: MapAreaPlace) =>
+  invoke<MapDataInfo>("keep_map_area_here", { id, shown });
+
+/** Delete an area and its file. `shown` is the `place` the person was told of: when it stands otherwise by
+ *  then, nothing is deleted, and the refusal says how it does. */
+export const deleteMapArea = (id: string, shown: MapAreaPlace) =>
+  invoke<MapDataInfo>("delete_map_area", { id, shown });
+
+/** Keep streaming to town level for a page that shows people, or let it go as near as streets. A refusal to
+ *  turn it on means only that it couldn't be saved, so ask `getMapData` again. */
+export const setMapTownLevel = (on: boolean) => invoke<MapDataInfo>("set_map_town_level", { on });
+
+/** Download the list of a country's postcodes, or of "towns". Only ever from the person's own press.
+ *  Resolves once it is here, which can take minutes. */
+export const downloadPlaceList = (name: string) =>
+  invoke<MapDataInfo>("download_place_list", { name });
+
+/** Delete one of the lists. */
+export const deletePlaceList = (name: string) => invoke<MapDataInfo>("delete_place_list", { name });
+
+/** The countries whose lists would put somebody on the map, the most people first. Counted on this
+ *  computer, for PM's own window. */
+export const peopleCountries = () => invoke<PeopleCountry[]>("people_countries");
+
 /** Subscribe to `open-anywhere://pending`: something is waiting for {@link takeOpenRequest}. */
 export const onOpenRequested = (handler: () => void): Promise<UnlistenFn> =>
   listen("open-anywhere://pending", () => handler());
@@ -2709,7 +2850,8 @@ export const dataLocations = () => invoke<DataLocations>("data_locations");
 export const openDataFolder = () => invoke<void>("open_data_folder");
 
 /** Bundle the data folder into a single .zip at `destPath` (store snapshot + vault;
- *  the regenerable runtime/ is excluded). The store stays encrypted in the archive. */
+ *  the regenerable runtime/ is excluded). The store stays encrypted in the archive. Resolves when the file
+ *  is there; how far it is goes out on {@link onBackupProgress}, and {@link stopBackup} stops it. */
 export const exportAllData = (destPath: string) => invoke<void>("export_all_data", { destPath });
 
 /** "Remove PM data": erase the selected classes of on-machine data (regenerable runtime, vault +
@@ -2840,19 +2982,18 @@ export const backupToProton = (passphrase: string) =>
 export const restoreFromProton = (name: string, passphrase: string) =>
   invoke<RestoreSummary>("restore_from_proton", { name, passphrase });
 
-/** Back up now to ONE connected destination ("proton" | "gdrive") using the stored passphrase,
- *  pruning to keep-last-N like a scheduled run. Only usable once a passphrase is remembered. */
-export const backupNow = (destination: "proton" | "gdrive") =>
-  invoke<void>("backup_now", { destination });
+/** Back up now to ONE connected destination using the stored passphrase, pruning to keep-last-N like a
+ *  scheduled run. Only usable once a passphrase is remembered. */
+export const backupNow = (destination: BackupPlace) => invoke<void>("backup_now", { destination });
 
 /** This vault's archive-name prefix, so the UI can count THIS vault's archives (vs. any other vault
  *  sharing the account/folder) for the reconciliation banner. */
 export const backupArchivePrefix = () => invoke<string>("backup_archive_prefix");
 
 /** Trim this vault's backups at a destination to keep-last-N now (the banner's "delete oldest").
- *  Recoverable (Proton/Drive trash). Returns what was trimmed and what the destination refused —
- *  see {@link RetentionOutcome}. */
-export const pruneOwnBackups = (destination: "proton" | "gdrive") =>
+ *  Recoverable in the clouds (Proton/Drive trash), for good in a folder. Returns what was trimmed and what
+ *  the destination refused — see {@link RetentionOutcome}. */
+export const pruneOwnBackups = (destination: BackupPlace) =>
   invoke<RetentionOutcome>("prune_own_backups", { destination });
 
 /** The current automatic-backup schedule (cadence + retention + keychain opt-in + last run). */
@@ -2912,6 +3053,35 @@ export const backupToGdrive = (passphrase: string) =>
  *  with a summary. The live vault is untouched until you {@link switchToVault} to it. */
 export const restoreFromGdrive = (name: string, passphrase: string) =>
   invoke<RestoreSummary>("restore_from_gdrive", { name, passphrase });
+
+/** The folder or USB drive backups go to on this computer, and whether it is there now. A drive that
+ *  sleeps can take some seconds to answer. */
+export const backupFolderStatus = () => invoke<BackupFolderStatus>("backup_folder_status");
+
+/** Ask for the folder in the system's own window (opened by Rust: the page never names a path) and use it
+ *  from now on. Null when none was chosen; rejects with why a folder can't be used. */
+export const chooseBackupFolder = () => invoke<BackupFolderStatus | null>("choose_backup_folder");
+
+/** Tick or untick the folder for scheduled runs. Not in {@link setBackupDestinations}: it is this
+ *  computer's choice and not the vault's. */
+export const setBackupFolderEnabled = (enabled: boolean) =>
+  invoke<void>("set_backup_folder_enabled", { enabled });
+
+/** Stop using the folder. The backups in it stay. Can take some seconds, as PM clears up there first. */
+export const forgetBackupFolder = () => invoke<void>("forget_backup_folder");
+
+/** List the encrypted archives in the folder (newest first), and how many of them are surely this vault's. */
+export const listFolderBackups = () => invoke<FolderBackups>("list_folder_backups");
+
+/** Pack an encrypted archive and save it in the folder. Detached; progress on
+ *  `backup://progress` ({@link onBackupProgress}). */
+export const backupToFolder = (passphrase: string) =>
+  invoke<void>("backup_to_folder", { passphrase });
+
+/** Restore an archive from the folder (by name), read where it is; resolves with a summary. The live vault
+ *  is untouched until you {@link switchToVault} to it. */
+export const restoreFromFolder = (name: string, passphrase: string) =>
+  invoke<RestoreSummary>("restore_from_folder", { name, passphrase });
 
 // --- Local AI: Workbench (#296) + the user-configured local endpoint (#297) -------------------
 // Thin wrappers over commands that already exist in the backend (src-tauri/src/local_ai.rs). The
@@ -3014,8 +3184,9 @@ export const clearLocalLlmToken = () => invoke<void>("clear_local_llm_token");
 export const localAiSettingsAreDefault = () => invoke<boolean>("local_ai_settings_are_default");
 
 /** Put the Local AI tab back to its defaults (#445): forget the server and its token, and every
- *  role, On battery, Model memory, extra-folder, update-check and licence setting. Touches no model
- *  on any server or on disk, and neither the cloud key nor any chat. */
+ *  role, On battery, Model memory, extra-folder, update-check and licence setting, and the speed
+ *  measurements (one that is running stops). Touches no model on any server or on disk, and neither
+ *  the cloud key nor any chat. */
 export async function resetLocalAiSettings(): Promise<void> {
   await invoke<void>("reset_local_ai_settings");
   // Not a `set_*` name, so `invoke` doesn't announce it, and settingsSaved.ts leaves a reset to be
@@ -3028,9 +3199,9 @@ export async function resetLocalAiSettings(): Promise<void> {
  *  answer them while it is off, and whether a server or token is still saved. */
 export const getLocalAiSwitch = () => invoke<LocalAiSwitch>("get_local_ai_switch");
 
-/** Switch Local AI on or off. Off empties the chosen local models, stops a download, a test and
- *  background work, hands back the graphics card and leaves every local-routed role with no
- *  provider until a model is picked; the server address and token are kept. Answers with the
+/** Switch Local AI on or off. Off empties the chosen local models, stops a download, a test, a speed
+ *  measurement and background work, hands back the graphics card and leaves every local-routed role
+ *  with no provider until a model is picked; the server address and token are kept. Answers with the
  *  switch as it now stands. Use `lib/localAiSwitch.ts`'s `setLocalAiEnabled`, which also tells
  *  every surface that reads the switch. */
 export const setLocalAiSwitch = (on: boolean) =>
@@ -3049,6 +3220,19 @@ export const testLocalLlm = (role: string) => invoke<LocalTestResult>("test_loca
 
 /** The in-flight or last-finished test, so a remounted view picks it back up. */
 export const activeLocalTest = () => invoke<LocalTestSnapshot | null>("active_local_test");
+
+/** Start timing a model on this computer (#1305): three chat-sized answers, each after a rest. Resolves
+ *  as soon as it has begun, and rejects with the reason, in words for the page, when it can't. How it
+ *  goes is {@link activeLocalMeasure}'s; a result is in {@link localModelRecommendations} once that says
+ *  `done`. */
+export const measureLocalSpeed = (model: string) => invoke<void>("measure_local_speed", { model });
+
+/** The running or last-finished speed measurement, so a remounted view picks it back up. */
+export const activeLocalMeasure = () => invoke<LocalMeasure | null>("active_local_measure");
+
+/** Stop the running speed measurement; nothing of it is kept. Resolves to whether there was one to
+ *  stop: not when its result is already on its way to the store. */
+export const cancelLocalMeasure = () => invoke<boolean>("cancel_local_measure");
 
 /** Fires when the local endpoint's health may have changed — a chat/background call succeeded or
  *  failed (opening/closing a cooldown), or the endpoint was (re)configured or cleared. Payload-less:
@@ -3324,10 +3508,12 @@ export const repairMod = (modId: string) => invoke<Repaired>("repair_mod", { mod
 export const uninstallPreview = (modId: string) =>
   invoke<UninstallPreview>("uninstall_preview", { modId });
 
-/** Uninstall, deleting what the mod made only with `alsoDeleteGifts`. Show the preview first: the mod's
- *  private storage goes with it. The answer says what to prune from `localStorage` (`prune`). */
-export const uninstallMod = (modId: string, alsoDeleteGifts: boolean) =>
-  invoke<ModUninstalled>("uninstall_mod", { modId, alsoDeleteGifts });
+/** Uninstall, deleting what the mod made only with `alsoDeleteGifts`. `alsoDeleteMap` lets go of what PM
+ *  kept of the map and stops streaming it, when this is the last mod that draws one. Show the preview
+ *  first: the mod's private storage goes with it. The answer says what to prune from `localStorage`
+ *  (`prune`). */
+export const uninstallMod = (modId: string, alsoDeleteGifts: boolean, alsoDeleteMap: boolean) =>
+  invoke<ModUninstalled>("uninstall_mod", { modId, alsoDeleteGifts, alsoDeleteMap });
 
 /** The Pinboard's notes as the uninstall dialog would keep them (null for any other mod). */
 export const uninstallNotesPlan = (modId: string) =>

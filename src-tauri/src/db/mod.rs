@@ -513,7 +513,7 @@ pub(crate) fn wipe_step(conn: &Connection, carrying_on: bool, quitting: bool) ->
     if matches!(merged, Ok(true)) {
         return merged;
     }
-    let emptied = empty_wal(conn);
+    let emptied = empty_wal(conn, quitting);
     merged.and(emptied).map(|()| false)
 }
 
@@ -636,11 +636,26 @@ fn much_deleted(conn: &Connection) -> Result<bool> {
     Ok(deleted.saturating_mul(MERGE_SHARE) >= live + deleted)
 }
 
+/// How long quitting lets a copy of the store that was told to stop let go of it: one batch of pages
+/// (`vault::copy`).
+const LET_GO: std::time::Duration = std::time::Duration::from_secs(1);
+
 /// Copy the WAL into the store and cut it to nothing. An error when another connection kept that
-/// from finishing, so the old pages are still there.
-pub(crate) fn empty_wal(conn: &Connection) -> Result<()> {
-    let busy: i64 = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))?;
-    if busy != 0 {
+/// from finishing, so the old pages are still there: a store that is being copied is read for minutes.
+/// Whoever calls this keeps everybody else from the store, so it doesn't wait for that, as any other
+/// statement would, unless there is no next time (`quitting`).
+pub(crate) fn empty_wal(conn: &Connection, quitting: bool) -> Result<()> {
+    let patience: u32 = conn.query_row("PRAGMA busy_timeout", [], |r| r.get(0))?;
+    conn.busy_timeout(if quitting {
+        LET_GO
+    } else {
+        std::time::Duration::ZERO
+    })?;
+    let busy = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| {
+        r.get::<_, i64>(0)
+    });
+    conn.busy_timeout(std::time::Duration::from_millis(patience.into()))?;
+    if busy? != 0 {
         return Err(Error::Other(
             "the store's working file is still in use".into(),
         ));
@@ -707,7 +722,7 @@ fn open_keyed(path: &Path, key: &str) -> Result<Connection> {
     open_keyed_as(path, key, true)
 }
 
-/// Open a SNAPSHOT of the store (a `VACUUM INTO` copy about to leave this machine) to edit it:
+/// Open a SNAPSHOT of the store (a copy about to leave this machine) to make or edit it:
 /// keyed and with foreign keys on like any connection, but with no migration (the copy stays at the
 /// version it was taken at) and without asking for WAL. A snapshot left in WAL would keep part of
 /// its content in a `-wal` file the archive never carries, and the strip's `VACUUM` has to land in
@@ -734,6 +749,28 @@ pub(crate) fn open_to_look(path: &Path, key: &str) -> Result<Connection> {
         // A `-wal` has the last changes in it.
         _ => Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?,
     };
+    conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)?;
+    unlock(&conn, key)?;
+    Ok(conn)
+}
+
+/// Open an encrypted file of PM's own that isn't the store (the map's cache, `map_data::cache`): the same
+/// cipher as the store, and none of its migrations, functions or journal. Don't log what it fails with:
+/// SQLite's words can repeat the statement that holds the key.
+pub(crate) fn open_beside(path: &Path, key: &str) -> Result<Connection> {
+    let conn = Connection::open(path)?;
+    unlock(&conn, key)?;
+    Ok(conn)
+}
+
+/// The store at `path`, which another connection of PM has open and goes on writing to, for reading it over
+/// longer than anybody can be kept from writing (`vault::copy`). It takes the locks every reader takes, so
+/// what it reads is of one moment, and it writes nothing, not even when it is closed last: folding the
+/// `-wal` in is the business of whoever opens the store next. Not [`open_to_look`], which may tell SQLite
+/// that nobody writes.
+pub(crate) fn open_reader(path: &Path, key: &str) -> Result<Connection> {
+    register_sqlite_vec();
+    let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)?;
     unlock(&conn, key)?;
     Ok(conn)
@@ -1583,7 +1620,11 @@ mod tests {
             // `project_milestones`, and every other one at `mods`, which drops after its children.
             // v63: the eleven people tables go before everything, children first: `person_projects`
             // points at `projects` and every other one at `people` or `contact_labels`.
-            "DROP TABLE person_distinct_pairs; \
+            // v70: `event_projects` points at `projects` too.
+            // v71: the one column `preferences` gained.
+            "ALTER TABLE preferences DROP COLUMN ends_on; \
+             DROP TABLE event_projects; \
+             DROP TABLE person_distinct_pairs; \
              DROP TABLE person_projects; \
              DROP TABLE meet_prompt_answers; \
              DROP TABLE interaction_people; \
@@ -1819,7 +1860,11 @@ mod tests {
             // `project_milestones`, and every other one at `mods`, which drops after its children.
             // v63: the eleven people tables go before everything, children first: `person_projects`
             // points at `projects` and every other one at `people` or `contact_labels`.
-            "DROP TABLE person_distinct_pairs; \
+            // v70: `event_projects` points at `projects` too.
+            // v71: the one column `preferences` gained.
+            "ALTER TABLE preferences DROP COLUMN ends_on; \
+             DROP TABLE event_projects; \
+             DROP TABLE person_distinct_pairs; \
              DROP TABLE person_projects; \
              DROP TABLE meet_prompt_answers; \
              DROP TABLE interaction_people; \
@@ -2587,15 +2632,22 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("pm.sqlite");
         let conn = open(&path, KEY).unwrap();
-        conn.busy_timeout(std::time::Duration::ZERO).unwrap();
-        let reader = open_unmigrated(&path, KEY).unwrap();
+        let patience = || -> i64 {
+            conn.query_row("PRAGMA busy_timeout", [], |r| r.get(0))
+                .unwrap()
+        };
+        let as_opened = patience();
+        assert!(as_opened > 0);
+        let reader = open_reader(&path, KEY).unwrap();
         reader
             .execute_batch("BEGIN; SELECT count(*) FROM settings")
             .unwrap();
         set_setting(&conn, "something", "written").unwrap();
-        assert!(empty_wal(&conn).is_err());
+        assert!(empty_wal(&conn, false).is_err());
+        assert!(wal_bytes(&path) > 0);
+        assert_eq!(patience(), as_opened, "everything else goes on waiting");
         reader.execute_batch("COMMIT").unwrap();
-        empty_wal(&conn).unwrap();
+        empty_wal(&conn, false).unwrap();
         assert_eq!(wal_bytes(&path), 0);
     }
 

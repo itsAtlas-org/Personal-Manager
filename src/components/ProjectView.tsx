@@ -30,6 +30,8 @@ import { Button, Callout } from "./ui";
 import { ImportancePicker } from "./ImportancePicker";
 import { LinkedBadge, ProjectPicker, projectsOf } from "./ProjectPicker";
 import { MilestoneList } from "./MilestoneList";
+import { MeetingPopup, ProjectMeetingsPanel, type MeetingsPanelHandle } from "./ProjectMeetings";
+import { useProjectMeetings } from "../lib/useProjectMeetings";
 import { CoreTaskList } from "./tasks/CoreTaskList";
 import { subscribeUntilCleanup } from "../lib/subscribe";
 import { TagEditor } from "./TagEditor";
@@ -243,6 +245,21 @@ export function ProjectView({
       .catch(() => {});
   };
 
+  // The project's meetings, and the one whose details are open.
+  const meetings = useProjectMeetings(project);
+  // Where focus goes when the meeting it was on leaves the panel.
+  const asideRef = useRef<HTMLElement>(null);
+  const focusPanel = () => asideRef.current?.focus();
+  const meetingsPanelRef = useRef<MeetingsPanelHandle>(null);
+  const opened = meetings.open;
+  // As the list has it now; once unlinked and gone from there, as it was clicked.
+  const openEvent =
+    opened &&
+    ([...(meetings.data?.upcoming ?? []), ...(meetings.data?.suggested ?? [])].find(
+      (m) => m.id === opened.meeting.id,
+    ) ??
+      opened.meeting);
+
   // Whether the project has any tasks, for the sidebar layout only (the Tasks panel's TaskList keeps
   // its own live list). Re-read on every task write, from any surface.
   const [hasTasks, setHasTasks] = useState(false);
@@ -257,6 +274,25 @@ export function ProjectView({
     };
     refresh();
     const off = subscribeUntilCleanup(() => onTasksChanged(refresh));
+    return () => {
+      live = false;
+      off();
+    };
+  }, [project]);
+
+  // The milestones too, after any task write: a date moved on the pop-out Calendar says so this way,
+  // and the rows must not keep the old day. A name half typed in a row stays.
+  useEffect(() => {
+    let live = true;
+    const off = subscribeUntilCleanup(() =>
+      onTasksChanged(() => {
+        listMilestones(project)
+          .then((ms) => {
+            if (live) setMilestones(ms);
+          })
+          .catch(() => {});
+      }),
+    );
     return () => {
       live = false;
       off();
@@ -311,6 +347,8 @@ export function ProjectView({
       // The one archive path (it regenerates the briefing, which this button never did).
       await archiveProject(project, !archived);
       setArchived(!archived);
+      // An archived project gets no suggestions, and an unarchived one gets them back.
+      void meetings.refresh();
     } catch (e) {
       chat.setError(String(e));
     } finally {
@@ -385,12 +423,12 @@ export function ProjectView({
       ? idleSince(chat.messages, Date.now())
       : null;
 
-  // Split the sidebar 50-50 (draggable) only when there are actual milestones or tasks to balance
-  // against Files. With neither, Files fills the space — the add-a-milestone and add-a-task controls
-  // (Depth-gated) just sit above it at their natural height, no divider. So an empty project doesn't
-  // waste half the sidebar.
+  // Split the sidebar 50-50 (draggable) only when there are actual milestones, meetings or tasks to
+  // balance against Files. With none, Files fills the space — the add-a-milestone and add-a-task
+  // controls (Depth-gated) just sit above it at their natural height, no divider. So an empty project
+  // doesn't waste half the sidebar.
   const hasMilestones = milestones.length > 0;
-  const hasTopPane = hasMilestones || hasTasks;
+  const hasTopPane = hasMilestones || meetings.any || hasTasks;
   const showAddMilestone = showMeta && !hasTopPane;
 
   const filesPanel = (
@@ -529,11 +567,14 @@ export function ProjectView({
   );
 
   const milestonesPanel = (
-    <div className="px-4 pb-3 pt-3" data-help="project-milestones">
-      <div className="flex items-center justify-between gap-2">
+    // The side padding is a share of a narrow panel (never more than the usual 1rem), so large text in
+    // a small window leaves the rows their width. The same on the tasks below.
+    <div className="px-[min(1rem,6.5%)] pb-3 pt-3" data-help="project-milestones">
+      {/* Wraps, so a narrow panel puts the sort buttons under the heading, not past its edge. */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="font-mono text-xs uppercase tracking-wide text-ink4">Milestones</span>
         {showMeta && milestones.length > 1 && (
-          <div className="flex items-center gap-2 text-[0.625rem] text-ink4">
+          <div className="flex flex-wrap items-center gap-2 text-[0.625rem] text-ink4">
             {msVisibility.controlShown && (
               <label
                 className="flex cursor-pointer items-center gap-1"
@@ -564,7 +605,11 @@ export function ProjectView({
         <MilestoneList
           project={project}
           milestones={displayMilestones}
-          onChanged={refreshMilestones}
+          onChanged={() => {
+            refreshMilestones();
+            // A meeting on a milestone's day isn't listed twice, so this may change with it.
+            void meetings.refresh();
+          }}
           readOnly={!showMeta}
           manualOrder={msSort.key === "manual"}
           hiddenCompleted={msVisibility.hidden}
@@ -575,7 +620,7 @@ export function ProjectView({
 
   // The project's tasks: the same live list the pinboard's Task list shows, scoped to this project.
   const tasksPanel = (
-    <div className="px-4 pb-3 pt-3" data-help="project-tasks">
+    <div className="px-[min(1rem,6.5%)] pb-3 pt-3" data-help="project-tasks">
       <span className="font-mono text-xs uppercase tracking-wide text-ink4">Tasks</span>
       <div className="mt-2">
         <CoreTaskList project={project} />
@@ -636,6 +681,7 @@ export function ProjectView({
             prompts={chat.prompts}
             confidences={chat.confidences}
             providers={chat.providers}
+            webNotes={chat.webNotes}
             showProvenance={!!localAi?.configured}
             streaming={chat.streaming}
             unsavedReply={chat.unsavedReply}
@@ -683,9 +729,9 @@ export function ProjectView({
             disabled={chat.queue.full}
             busy={chat.sending}
             stalled={chat.queue.stalled}
-            onSend={(text) => chat.queue.enqueue(text)}
+            onSend={(text, web) => chat.queue.enqueue(text, web)}
             leftTools={
-              <div className="flex items-center gap-2">
+              <>
                 <ContextMeter
                   conversationId={chat.convId}
                   refreshKey={chat.messages.length}
@@ -693,7 +739,7 @@ export function ProjectView({
                 />
                 <ProviderChip status={localAi} />
                 <ThinkingToggle status={localAi} />
-              </div>
+              </>
             }
             rightTools={
               <RetrievalExplainPanel
@@ -709,6 +755,8 @@ export function ProjectView({
           <CollapseTab side="right" onExpand={expandAside} />
         ) : (
           <aside
+            ref={asideRef}
+            tabIndex={-1}
             style={{ width: asideWidth }}
             className="relative flex shrink-0 flex-col overflow-hidden border-l border-border bg-panel"
             data-help="project-sidebar"
@@ -724,19 +772,38 @@ export function ProjectView({
                 resizing ? "bg-[color-mix(in_oklab,var(--accent)_60%,transparent)]" : ""
               }`}
             />
-            {hasTopPane ? (
-              // Milestones and Tasks (top) + Files (bottom), split by a draggable divider
-              // (hard-pref ratio). An empty half shows only where it can be added to (Standard depth
-              // and up), so a lower depth doesn't carry a bare heading.
-              <div ref={splitRef} className="flex min-h-0 flex-1 flex-col">
+            {/* With something to show: Milestones, Tasks and Meetings (top) + Files (bottom), split
+                by a draggable divider (hard-pref ratio). With nothing yet: the (Depth-gated) add
+                controls at their natural height, Files filling the rest. An empty half shows only
+                where it can be added to (Standard depth and up), so a lower depth doesn't carry a
+                bare heading. One tree for both, each part in its own place: a meeting can arrive
+                with a sync, and nothing being typed here may be remounted by that. */}
+            <div ref={splitRef} className="flex min-h-0 flex-1 flex-col">
+              {(hasTopPane || showAddMilestone) && (
                 <div
-                  style={{ flexBasis: `${topFrac * 100}%` }}
-                  className="min-h-0 shrink-0 grow-0 overflow-y-auto overflow-x-hidden"
-                  data-help="project-milestones-panel"
+                  style={hasTopPane ? { flexBasis: `${topFrac * 100}%` } : undefined}
+                  className={
+                    hasTopPane
+                      ? "min-h-0 shrink-0 grow-0 overflow-y-auto overflow-x-hidden"
+                      : "shrink-0 border-b border-border"
+                  }
+                  data-help={hasTopPane ? "project-milestones-panel" : undefined}
                 >
                   {(hasMilestones || showMeta) && milestonesPanel}
                   {(hasTasks || showMeta) && tasksPanel}
+                  {meetings.any && meetings.data && (
+                    <ProjectMeetingsPanel
+                      ref={meetingsPanelRef}
+                      project={project}
+                      meetings={meetings.data}
+                      refresh={meetings.refresh}
+                      onOpen={meetings.setOpen}
+                      onEmptied={focusPanel}
+                    />
+                  )}
                 </div>
+              )}
+              {hasTopPane && (
                 <div
                   onPointerDown={startSplit}
                   role="separator"
@@ -748,29 +815,33 @@ export function ProjectView({
                     splitting ? "bg-[color-mix(in_oklab,var(--accent)_60%,transparent)]" : ""
                   }`}
                 />
-                <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">{filesPanel}</div>
+              )}
+              <div
+                className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden"
+                data-help={hasTopPane ? undefined : "project-files"}
+              >
+                {filesPanel}
               </div>
-            ) : (
-              // No milestones or tasks yet: the (Depth-gated) add controls sit at their natural
-              // height, Files fills the rest of the sidebar.
-              <div className="flex min-h-0 flex-1 flex-col">
-                {showAddMilestone && (
-                  <div className="shrink-0 border-b border-border">
-                    {milestonesPanel}
-                    {tasksPanel}
-                  </div>
-                )}
-                <div
-                  className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden"
-                  data-help="project-files"
-                >
-                  {filesPanel}
-                </div>
-              </div>
-            )}
+            </div>
           </aside>
         )}
       </div>
+      {opened && openEvent && (
+        <MeetingPopup
+          event={openEvent}
+          anchor={opened.anchor}
+          onClose={() => {
+            meetings.setOpen(null);
+            // Its row may have gone from under the pop-up, and focus would go with it: a suggestion
+            // linked from here is further up the list now, and one unlinked is in neither. With the
+            // whole panel gone, the side panel is what's left.
+            if (opened.from.isConnected) return;
+            const list = meetingsPanelRef.current;
+            if (list) list.focusMeeting(opened.meeting, opened.after);
+            else focusPanel();
+          }}
+        />
+      )}
     </div>
   );
 }

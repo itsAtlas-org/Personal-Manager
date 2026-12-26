@@ -80,8 +80,11 @@ const WORDS: Record<string, string> = {
 /** What a permission's one line leaves open and the person should know before they say yes. Only what PM
  *  itself holds to: `people.places` is refused beside `internet` and `links` (`BESIDE_PEOPLE_PLACES` in
  *  package.rs). "Of its own", because `map.tiles` may stand beside it: PM fetches the squares of the map
- *  the mod looks at. */
+ *  the mod looks at. And what `map.status` tells a mod beside the map itself: an area's name is the
+ *  person's own word for a place they looked at. */
 const NOTES: Record<string, string> = {
+  "map.tiles":
+    "It also sees which areas of the map you downloaded and what they are called, but not where you keep them.",
   "people.places":
     "It can't read phone numbers, emails or notes, and it has no internet access of its own: PM refuses that to any mod that asks for this.",
 };

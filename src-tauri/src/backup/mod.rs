@@ -21,13 +21,16 @@
 //! the header JSON) so it can't be swapped or downgraded without failing auth.
 //!
 //! The compress→encrypt core produces a destination-agnostic archive on disk; where it goes
-//! afterwards is a [`destination::BackupDestination`] — today Proton Drive (via its CLI) or
-//! Google Drive (via the Drive v3 REST API). Naming/validation/retention selection is shared
-//! (`naming`), so both destinations name and trim archives identically.
+//! afterwards is a [`destination::BackupDestination`] — today Proton Drive (via its CLI),
+//! Google Drive (via the Drive v3 REST API) or a folder the person chose (`folder`), on this
+//! computer or on a USB drive. Naming/validation/retention selection is shared (`naming`), so every
+//! destination names and trims archives identically.
 
 pub mod adopt_mods;
 pub mod bundle;
 pub mod destination;
+pub(crate) mod folder;
+pub(crate) mod folder_choice;
 pub mod format;
 pub mod gdrive;
 pub mod manifest;
@@ -40,30 +43,39 @@ pub mod schedule;
 pub mod strip;
 
 use std::io::{self, Read};
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::Serialize;
 
-/// A `Read` adapter that meters bytes for the progress bar and honours the cancel flag.
-/// Wraps each input file during pack, and the archive file during restore. Reports a
-/// monotonic `0.0..=1.0` fraction of `total`, throttled to whole-percent changes so the
-/// UI channel isn't flooded. A set cancel flag surfaces as an `io::Error` that unwinds
-/// the whole pipeline (the command then reports it as cancelled).
-pub(crate) struct ProgressReader<'a, R: Read> {
+/// A `Read` adapter that ends a run once `stop` says so: the next read is an `io::Error` that
+/// unwinds the whole pipeline. Why it stopped is for whoever started the run to say.
+pub(crate) struct StoppableReader<'a, R: Read> {
     pub(crate) inner: R,
+    pub(crate) stop: &'a dyn Fn() -> bool,
+}
+
+impl<R: Read> Read for StoppableReader<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if (self.stop)() {
+            return Err(io::Error::other("cancelled"));
+        }
+        self.inner.read(buf)
+    }
+}
+
+/// A `Read` adapter that meters bytes for the progress bar. Wraps each input file during pack,
+/// and the archive file during restore. Reports a monotonic `0.0..=1.0` fraction of `total`,
+/// throttled to whole-percent changes so the UI channel isn't flooded.
+pub(crate) struct ProgressReader<'a, R: Read> {
+    pub(crate) inner: StoppableReader<'a, R>,
     pub(crate) done: &'a mut u64,
     pub(crate) total: u64,
     pub(crate) last_pct: &'a mut i32,
     pub(crate) phase: BackupPhase,
     pub(crate) report: &'a mut dyn FnMut(BackupPhase, f32),
-    pub(crate) cancel: &'a AtomicBool,
 }
 
 impl<R: Read> Read for ProgressReader<'_, R> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        if self.cancel.load(Ordering::Relaxed) {
-            return Err(io::Error::other("cancelled"));
-        }
         let n = self.inner.read(buf)?;
         *self.done += n as u64;
         // `checked_div` folds in the `total > 0` guard (total is 0 when we can't meter).
@@ -81,14 +93,19 @@ impl<R: Read> Read for ProgressReader<'_, R> {
 
 /// Which stage a backup or restore is in — drives the single progress bar in the UI
 /// (rendered in percent mode, like the Python and OCR downloads).
-#[derive(Debug, Clone, Copy, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BackupPhase {
-    /// `VACUUM INTO` a consistent, encrypted DB snapshot (held briefly under the lock).
+    /// Copy the vault's files and its store, all of one moment ([`crate::vault::copy`]). The vault's key and
+    /// place can't be changed meanwhile, and can from the next phase on. A switch to a restored vault, the
+    /// deletion of a shared one and "Remove PM data" stay refused until the run is over. The export of
+    /// readable documents is this phase from start to end.
     Snapshot,
-    /// Stream the bundle through zstd + the STREAM cipher into the archive.
+    /// Take what must not leave out of the copy of the store ([`strip`]).
+    Strip,
+    /// Stream the bundle through zstd + the STREAM cipher into the archive, or write the export's zip.
     Pack,
-    /// Push the finished archive to the cloud (PR2).
+    /// Push the finished archive to the cloud (PR2), or copy it to the folder the person chose.
     Upload,
     /// Pull an archive from the cloud (PR2).
     Download,
@@ -98,11 +115,13 @@ pub enum BackupPhase {
     Validate,
 }
 
-/// Whether an operation was a backup (out) or a restore (in) — carried on the report.
-#[derive(Debug, Clone, Copy, Serialize)]
+/// Whether an operation was a backup or an export (out) or a restore (in): carried on the report, and on
+/// every event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BackupKind {
     Backup,
+    Export,
     Restore,
 }
 
@@ -114,10 +133,11 @@ pub enum BackupKind {
 /// Revoking and re-granting access, or signing in under a different client, leaves earlier archives
 /// perfectly visible and listable while refusing every write to them. Counting refusals separately
 /// is what lets a pass trim what it can and explain the rest, instead of failing at the first one
-/// and trimming nothing.
+/// and trimming nothing. In a folder it is a file that another program has open, or that PM may not delete.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 pub struct RetentionOutcome {
-    /// Moved to the destination's trash (recoverable, never a hard delete).
+    /// Moved to the cloud's trash (recoverable, never a hard delete). In a folder there is no trash, and
+    /// these are deleted for good.
     pub trashed: usize,
     /// Selected for trimming, but the destination refused PM write access to them.
     pub skipped: usize,
@@ -156,7 +176,7 @@ pub struct BackupReport {
 /// live listing without string-matching a name that is allowed to be reworded.
 #[derive(Debug, Clone, Serialize)]
 pub struct RetentionNote {
-    /// `"proton"` / `"gdrive"` — `BackupDestination::kind()`.
+    /// `"proton"` / `"gdrive"` / `"folder"` — `BackupDestination::kind()`.
     pub kind: String,
     /// Ready-to-show sentence, already naming the destination.
     pub message: String,
@@ -164,6 +184,17 @@ pub struct RetentionNote {
     /// than a transport failure. Only a count fact may be auto-suppressed once a fresh listing
     /// shows the destination back under its limit — a failed trim is not healed by the count.
     pub over_limit: bool,
+}
+
+/// What goes out on `backup://progress`: the event, and what is the same for all of a run
+/// ([`crate::BackupState`], whose fields these are).
+#[derive(Debug, Clone, Serialize)]
+pub struct BackupTold {
+    pub kind: Option<BackupKind>,
+    pub dest: Option<String>,
+    pub stopping: bool,
+    #[serde(flatten)]
+    pub event: BackupEvent,
 }
 
 /// A progress event broadcast on the global `backup://progress` channel. Detached from

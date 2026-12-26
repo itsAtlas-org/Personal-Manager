@@ -14,11 +14,12 @@
 
 use std::net::IpAddr;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use tokio::sync::Notify;
 
+use crate::local_measure::{Ending, MeasureSnapshot};
 use crate::openai_compat::{LocalFailKind, WindowInfo};
 
 // =================================================================================================
@@ -817,6 +818,9 @@ pub struct LocalRuntime {
     /// The last hardware scan (#296), cached until a `force` re-scan. Reset on restart with the rest
     /// of this runtime — hardware rarely changes mid-session, and a stale figure is one click away.
     hardware: Mutex<Option<crate::hardware::Hardware>>,
+    /// The graphics driver's version as last asked, `None` inside when it has none to give. Asked only
+    /// for a computer with a speed measurement to read against it, and again after each scan.
+    gpu_driver: Mutex<Option<Option<String>>>,
     /// The last on-disk model crawl (#449), cached on the same terms as the hardware scan: it walks
     /// real directories, so it is not something to redo on every Workbench repaint.
     disk_models: Mutex<Option<crate::local_disk::DiskScan>>,
@@ -833,6 +837,13 @@ pub struct LocalRuntime {
     /// the single-flight claim: two tests would queue behind each other in the slot, making someone
     /// who clicked once pay for a second cold load.
     test: Mutex<Option<crate::local_ai::TestSnapshot>>,
+    /// The one speed measurement (#1305): in flight, or how the last one ended.
+    ///
+    /// Backend-owned like the test, and refusing one like it: a measurement and a test each hold the
+    /// lane, so either would make the other wait and time the wait. Where both locks are taken,
+    /// `test` is taken first. An `Arc`, so the running job owns its claim ([`MeasureGuard`]), and a job
+    /// that is dropped or panics lets go of it wherever it was.
+    measure: Arc<Mutex<Option<MeasureState>>>,
     /// The On battery latch (#432). A LEAF lock: nothing — not `state.conn()`, not the slot lane,
     /// not the secrets cache — is ever acquired while it is held, and it is never held across an
     /// await or an emit.
@@ -878,6 +889,163 @@ impl Drop for TestGuard<'_> {
             if let Some(snap) = slot.as_mut() {
                 snap.running = false;
             }
+        }
+    }
+}
+
+/// What keeps a measurement from starting.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Busy {
+    Testing,
+    Measuring,
+}
+
+/// Who stopped a measurement, when it wasn't the job itself or a chat.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StopReason {
+    /// The person pressed Cancel.
+    Cancelled,
+    /// The server's address or its token was saved, forgotten or reset.
+    ServerChanged,
+    /// Local AI was switched off.
+    SwitchedOff,
+    /// The person asked for the graphics card back.
+    Released,
+    /// The vault was closed, or another opened: there is nowhere left to keep a result.
+    VaultClosed,
+}
+
+/// Whether a measurement may still be kept. Settled once, by whoever gets there first.
+#[derive(Clone, Copy, Debug, Default)]
+enum Latch {
+    #[default]
+    Open,
+    Stopped(StopReason),
+    /// The job has taken its result to the store. A stop is now too late, and is told so.
+    Closed,
+}
+
+/// How a running measurement is told to stop, and how it says that it no longer can be.
+///
+/// One latch for both, so there is no moment in which a stop has been accepted and the result is kept
+/// all the same: either [`Self::stop`] wins and [`Self::close`] says why, or `close` wins and `stop`
+/// answers that there was nothing left to stop.
+#[derive(Default)]
+pub struct MeasureControl {
+    latch: Mutex<Latch>,
+    stopped: Notify,
+}
+
+impl MeasureControl {
+    /// Stop it, unless it has already closed. The first reason is the one that is kept.
+    fn stop(&self, reason: StopReason) -> bool {
+        let mut latch = self.latch();
+        match *latch {
+            Latch::Closed => return false,
+            Latch::Stopped(_) => {}
+            Latch::Open => *latch = Latch::Stopped(reason),
+        }
+        drop(latch);
+        // `notify_one` keeps a permit, so a stop that lands before the job waits for one is not lost.
+        self.stopped.notify_one();
+        true
+    }
+
+    /// Resolves once it has been stopped, at once if it already was.
+    pub async fn stopped(&self) -> StopReason {
+        loop {
+            if let Latch::Stopped(reason) = *self.latch() {
+                return reason;
+            }
+            self.stopped.notified().await;
+        }
+    }
+
+    /// Take the result to the store: nothing can stop it from here on. Refused when something already
+    /// has. Under the store's guard, so whoever stops a measurement and then takes that guard finds
+    /// either nothing written or everything.
+    pub fn close(&self) -> Result<(), StopReason> {
+        let mut latch = self.latch();
+        if let Latch::Stopped(reason) = *latch {
+            return Err(reason);
+        }
+        *latch = Latch::Closed;
+        Ok(())
+    }
+
+    /// One word behind it, so a poisoned lock is as good as any.
+    fn latch(&self) -> std::sync::MutexGuard<'_, Latch> {
+        self.latch.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+struct MeasureState {
+    snap: MeasureSnapshot,
+    control: Arc<MeasureControl>,
+}
+
+/// The claim on the one measurement: held first by the command that checks whether it can start, then
+/// by the job that runs it. Letting go of it always leaves nothing running. Before [`Self::started`]
+/// that means no measurement at all, since it was refused. After, however the job went, a panic and a
+/// task that is dropped included, it is one that failed, unless [`Self::finish`] said otherwise.
+pub struct MeasureGuard {
+    slot: Arc<Mutex<Option<MeasureState>>>,
+    control: Arc<MeasureControl>,
+    started: bool,
+}
+
+impl MeasureGuard {
+    pub fn control(&self) -> &MeasureControl {
+        &self.control
+    }
+
+    /// Every check has passed, and the job takes it from here.
+    pub fn started(mut self) -> Self {
+        self.started = true;
+        self
+    }
+
+    /// Do something with the snapshot's place, while it is still this measurement's.
+    fn mine(&self, act: impl FnOnce(&mut Option<MeasureState>)) {
+        // A panic that poisoned this lock is exactly when the snapshot must still be put right.
+        let mut slot = self.slot.lock().unwrap_or_else(PoisonError::into_inner);
+        // Once this one has ended, the next may already have the place.
+        let mine = slot
+            .as_ref()
+            .is_some_and(|m| m.snap.running && Arc::ptr_eq(&m.control, &self.control));
+        if mine {
+            act(&mut slot);
+        }
+    }
+
+    /// Change what the page is told, while this is still the running measurement.
+    pub fn update(&self, change: impl FnOnce(&mut MeasureSnapshot)) {
+        self.mine(|slot| {
+            if let Some(state) = slot.as_mut() {
+                change(&mut state.snap);
+            }
+        });
+    }
+
+    /// Say how it ended. In one step with `running`, so no reader finds the one without the other.
+    pub fn finish(self, ending: Ending, detail: Option<String>) {
+        self.update(|snap| {
+            snap.running = false;
+            snap.ending = Some(ending);
+            snap.detail = detail;
+        });
+    }
+}
+
+impl Drop for MeasureGuard {
+    fn drop(&mut self) {
+        if self.started {
+            self.update(|snap| {
+                snap.running = false;
+                snap.ending = Some(Ending::ServerFailed);
+            });
+        } else {
+            self.mine(|slot| *slot = None);
         }
     }
 }
@@ -1162,10 +1330,12 @@ impl LocalRuntime {
             .unwrap_or(false)
     }
 
-    /// Claim the one test slot, recording what is being tested. `None` if one is already running.
+    /// Claim the one test slot, recording what is being tested. `None` if one is already running, or a
+    /// speed measurement is ([`Self::measure_running`] says which).
     pub fn begin_test(&self, role: &str, model: &str) -> Option<TestGuard<'_>> {
         let mut slot = self.test.lock().ok()?;
-        if slot.as_ref().is_some_and(|s| s.running) {
+        // With the test's own lock held, so of a test and a measurement begun at once one is refused.
+        if slot.as_ref().is_some_and(|s| s.running) || self.measure_running() {
             return None;
         }
         *slot = Some(crate::local_ai::TestSnapshot {
@@ -1201,6 +1371,68 @@ impl LocalRuntime {
             if slot.as_ref().is_some_and(|s| !s.running) {
                 *slot = None;
             }
+        }
+    }
+
+    // ---- the one speed measurement (#1305) ----
+
+    fn measures(&self) -> std::sync::MutexGuard<'_, Option<MeasureState>> {
+        self.measure.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Claim the one measurement, of the model called `name`, or say what is in its way.
+    pub fn begin_measure(&self, name: &str) -> Result<MeasureGuard, Busy> {
+        let test = self.test.lock().unwrap_or_else(PoisonError::into_inner);
+        if test.as_ref().is_some_and(|t| t.running) {
+            return Err(Busy::Testing);
+        }
+        let mut slot = self.measures();
+        if slot.as_ref().is_some_and(|m| m.snap.running) {
+            return Err(Busy::Measuring);
+        }
+        let control = Arc::new(MeasureControl::default());
+        *slot = Some(MeasureState {
+            snap: MeasureSnapshot::starting(name),
+            control: Arc::clone(&control),
+        });
+        Ok(MeasureGuard {
+            slot: Arc::clone(&self.measure),
+            control,
+            started: false,
+        })
+    }
+
+    /// The running (or last-finished) measurement, for a view that has just mounted.
+    pub fn active_measure(&self) -> Option<MeasureSnapshot> {
+        self.measures().as_ref().map(|m| m.snap.clone())
+    }
+
+    pub fn measure_running(&self) -> bool {
+        self.measures().as_ref().is_some_and(|m| m.snap.running)
+    }
+
+    /// Stop the running measurement. Returns whether there was one to stop: not when it has already
+    /// taken its result to the store.
+    ///
+    /// Whoever changes what a measurement is about calls this BEFORE taking the store's guard. The
+    /// result is written under that guard, after the latch is asked, so then it is either refused
+    /// here or already written by the time the caller has the store. And once more after the change
+    /// ([`Self::forget_measure`]): a measurement that began in between may have read what it replaced.
+    pub fn stop_measure(&self, reason: StopReason) -> bool {
+        self.measures()
+            .as_ref()
+            .filter(|m| m.snap.running)
+            .is_some_and(|m| m.control.stop(reason))
+    }
+
+    /// What a measurement was about has changed: stop the one that runs, and forget how a finished one
+    /// ended. Called once the change is written. The claim is taken before the server's address is
+    /// read, so a measurement either is stopped here or read the new one.
+    pub fn forget_measure(&self, reason: StopReason) {
+        self.stop_measure(reason);
+        let mut slot = self.measures();
+        if slot.as_ref().is_some_and(|m| !m.snap.running) {
+            *slot = None;
         }
     }
 
@@ -1423,6 +1655,22 @@ impl LocalRuntime {
     pub fn cache_hardware(&self, hw: crate::hardware::Hardware) {
         if let Ok(mut h) = self.hardware.lock() {
             *h = Some(hw);
+        }
+        if let Ok(mut d) = self.gpu_driver.lock() {
+            *d = None;
+        }
+    }
+
+    /// The graphics driver's version since the last scan: `None` when nobody has asked yet, and
+    /// `Some(None)` when it had none to give (poison-tolerant).
+    pub fn cached_gpu_driver(&self) -> Option<Option<String>> {
+        self.gpu_driver.lock().ok()?.clone()
+    }
+
+    /// Store what the graphics driver said its version is (poison-tolerant).
+    pub fn cache_gpu_driver(&self, driver: Option<String>) {
+        if let Ok(mut d) = self.gpu_driver.lock() {
+            *d = Some(driver);
         }
     }
 
@@ -1958,6 +2206,88 @@ mod tests {
             rt.begin_test("chat", "gemma3:4b").is_some(),
             "and another can start"
         );
+    }
+
+    /// Each would time the wait for the other.
+    #[test]
+    fn a_test_and_a_measurement_refuse_each_other() {
+        let rt = LocalRuntime::default();
+        assert!(rt.active_measure().is_none(), "nothing has been measured");
+
+        let test = rt.begin_test("chat", "gemma3:4b").unwrap();
+        assert_eq!(rt.begin_measure("gemma").err(), Some(Busy::Testing));
+        assert!(rt.active_measure().is_none());
+        drop(test);
+
+        let measure = rt.begin_measure("gemma").unwrap().started();
+        assert!(rt.begin_test("chat", "gemma3:4b").is_none());
+        assert_eq!(rt.begin_measure("qwen").err(), Some(Busy::Measuring));
+        assert_eq!(rt.active_measure().unwrap().name, "gemma");
+
+        measure.finish(Ending::Done, None);
+        assert!(rt.begin_test("chat", "gemma3:4b").is_some());
+        assert!(rt.begin_measure("qwen").is_ok());
+    }
+
+    /// However the claim is let go of, nothing is left running: a job that ends says how, one that is
+    /// dropped failed, and one that was refused before it began never was.
+    #[test]
+    fn a_measurements_claim_never_outlives_its_job() {
+        let rt = LocalRuntime::default();
+        let ended = || {
+            let snap = rt.active_measure()?;
+            assert!(!snap.running);
+            snap.ending
+        };
+        drop(rt.begin_measure("gemma").unwrap());
+        assert!(rt.active_measure().is_none(), "refused");
+
+        drop(rt.begin_measure("gemma").unwrap().started());
+        assert_eq!(ended(), Some(Ending::ServerFailed));
+
+        let first = rt.begin_measure("gemma").unwrap().started();
+        first.finish(Ending::TooShort, Some("why".into()));
+        assert_eq!(ended(), Some(Ending::TooShort));
+        assert_eq!(rt.active_measure().unwrap().detail.as_deref(), Some("why"));
+        // Kept for a view that mounts later, until what it was about changes.
+        rt.forget_measure(StopReason::ServerChanged);
+        assert!(rt.active_measure().is_none());
+    }
+
+    /// Of a stop and a result, exactly one wins, and both are told which.
+    #[test]
+    fn a_stop_and_a_result_never_both_win() {
+        let rt = LocalRuntime::default();
+        assert!(!rt.stop_measure(StopReason::Cancelled), "nothing to stop");
+
+        let guard = rt.begin_measure("gemma").unwrap().started();
+        assert!(rt.stop_measure(StopReason::ServerChanged));
+        assert!(rt.stop_measure(StopReason::Cancelled), "it is stopped");
+        assert_eq!(
+            guard.control().close(),
+            Err(StopReason::ServerChanged),
+            "the first reason is the one"
+        );
+        assert!(rt.measure_running(), "until its job has let go");
+        drop(guard);
+
+        let guard = rt.begin_measure("gemma").unwrap().started();
+        assert_eq!(guard.control().close(), Ok(()), "the last stop is not its");
+        assert!(!rt.stop_measure(StopReason::Cancelled), "too late");
+        rt.forget_measure(StopReason::ServerChanged);
+        assert!(rt.measure_running(), "and a running one is not forgotten");
+        guard.finish(Ending::Done, None);
+        assert!(!rt.stop_measure(StopReason::Cancelled), "over");
+
+        for on in 0..200 {
+            let guard = rt.begin_measure("gemma").unwrap().started();
+            let (stopped, closed) = std::thread::scope(|threads| {
+                let stop = threads.spawn(|| rt.stop_measure(StopReason::Cancelled));
+                let close = threads.spawn(|| guard.control().close().is_ok());
+                (stop.join().unwrap(), close.join().unwrap())
+            });
+            assert_ne!(stopped, closed, "{on}");
+        }
     }
 
     /// Residency is a CACHED OBSERVATION with three states, and the third one has to survive.

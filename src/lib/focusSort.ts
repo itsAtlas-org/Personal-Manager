@@ -4,8 +4,8 @@
 // How the Focus tab orders its project list. Pure and dependency-free so the ordering — the thing
 // that decides what you look at first — is unit-tested rather than inferred from a component.
 //
-// "Smart" is the default and the only composite key: it ranks by DUE SOON, then PRIORITY, then LAST
-// ACTIVE. It used to be the status ladder alone, which meant priority was never consulted under
+// "Smart" is the default and the only composite key: it ranks by DUE SOON, then PRIORITY, then a
+// linked MEETING today or tomorrow (#1333), then LAST ACTIVE. It used to be the status ladder alone, which meant priority was never consulted under
 // Smart at all (importance was a separate, mutually exclusive key) and, worse, projects inside the
 // due-soon bucket were ordered ALPHABETICALLY — so something due today could sit below something due
 // next week. Every input the new ordering needs is already on the payload; nothing was added to the
@@ -54,7 +54,17 @@ const SIZE_RANK: Record<string, number> = { quick: 1, standard: 2, large: 3 };
 
 export const SORT_LS_KEY = "pm.focus.sort";
 
-/** The date a deadline-sort ranks on: the governing milestone, else a name-matched calendar event,
+/** The project's next linked meeting, when it's one to prepare for now (the backend says which). */
+function soonMeeting(p: ProjectOverview) {
+  return p.next_meeting?.soon ? p.next_meeting : null;
+}
+
+/** When an event starts, as an instant: an all-day one as its day begins. */
+function startsAt(start: string): number {
+  return Date.parse(start.length === 10 ? `${start}T00:00:00` : start);
+}
+
+/** The date a deadline-sort ranks on: the governing milestone, else the calendar event taken for one,
  *  else a far-future sentinel so undated projects sort last (ascending). */
 export function deadlineKey(p: ProjectOverview): string {
   return (p.governing_milestone?.due_date ?? p.calendar_event?.start ?? "9999-12-31").slice(0, 10);
@@ -84,7 +94,16 @@ export function ascCompare(a: ProjectOverview, b: ProjectOverview, key: SortKey)
       //    direction factor, so "ascending" has to still mean "most pressing first".
       const p = rankImportance(effectiveImportance(b)) - rankImportance(effectiveImportance(a));
       if (p) return p;
-      // 3. Last active, most recent first; a project that has never been touched sinks.
+      // 3. Between equals, a linked meeting today or tomorrow, and of two the earlier. Only here, so
+      //    a meeting never passes a deadline or a priority the user set.
+      const ma = soonMeeting(a);
+      const mb = soonMeeting(b);
+      if (!ma !== !mb) return ma ? -1 : 1;
+      if (ma && mb) {
+        const c = startsAt(ma.start) - startsAt(mb.start);
+        if (c) return c;
+      }
+      // 4. Last active, most recent first; a project that has never been touched sinks.
       return (b.last_activity ?? "").localeCompare(a.last_activity ?? "");
     }
     case "deadline":

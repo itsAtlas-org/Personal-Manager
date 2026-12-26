@@ -101,12 +101,52 @@ struct Component {
 
 #[derive(Serialize)]
 pub struct StorageReport {
-    /// The on-device components' total. The mods' own footprint is in `mods`, kept apart because
-    /// the Storage tab lists them in their own section (spec §1.14) and removes them through the
-    /// mod runtime, not through `remove_storage_component`.
+    /// The on-device components' total, the map's included. The mods' own footprint is in `mods`, kept
+    /// apart because the Storage tab lists them in their own section (spec §1.14) and removes them
+    /// through the mod runtime, not through `remove_storage_component`.
     total_bytes: u64,
     components: Vec<Component>,
     mods: Vec<ModStorage>,
+    map: Option<MapStorage>,
+}
+
+/// What PM keeps of the map on this computer (`map_data`), beside the mods because only a mod draws it.
+/// `None` for whoever has no use for a row about it: nothing kept or downloaded, nothing streamed, no such
+/// mod, and no list PM couldn't read (which the row's window tells of).
+#[derive(Serialize, Debug, Clone, PartialEq, Eq)]
+pub struct MapStorage {
+    /// All of it, the areas included.
+    size_bytes: u64,
+    /// How many areas the person downloaded, one on a drive that isn't there now included, and what they
+    /// take up here, in folders of their own too.
+    areas: usize,
+    area_bytes: u64,
+    /// What the lists of postcodes and towns take up.
+    list_bytes: u64,
+    streaming: bool,
+    /// Whether an installed mod draws it.
+    drawn: bool,
+}
+
+impl MapStorage {
+    fn of(
+        kept_bytes: u64,
+        (areas, area_bytes): (usize, u64),
+        list_bytes: u64,
+        streaming: bool,
+        drawn: bool,
+        list_unread: bool,
+    ) -> Option<Self> {
+        let size_bytes = kept_bytes + area_bytes + list_bytes;
+        (size_bytes > 0 || areas > 0 || streaming || drawn || list_unread).then_some(Self {
+            size_bytes,
+            areas,
+            area_bytes,
+            list_bytes,
+            streaming,
+            drawn,
+        })
+    }
 }
 
 /// One installed mod's footprint, for the Storage tab's Mods section (spec §1.14).
@@ -511,8 +551,9 @@ fn build_report(venv: &Path, embedder: &ModelEntry, ocr_ready: bool) -> StorageR
     StorageReport {
         total_bytes: total,
         components,
-        // The mods are the store's, not the venv's: `list_storage_components` fills them in.
+        // The mods are the store's, not the venv's: `list_storage_components` fills them in, and the map.
         mods: Vec::new(),
+        map: None,
     }
 }
 
@@ -556,7 +597,7 @@ fn do_remove(app: &AppHandle, id: &str, venv: &Path) -> Result<()> {
 pub async fn list_storage_components(app: AppHandle) -> Result<StorageReport> {
     // One short DB read for everything the store holds (the guard is dropped before any file is
     // touched): the embedder, each mod's database share, and the store id that names its folder.
-    let (embedder, mut mods, store_id) = {
+    let (embedder, mut mods, store_id, draws_map) = {
         let state = app.state::<AppState>();
         let conn = state.conn()?;
         // A report that can't list its mods is still a report: the Mods section shows none.
@@ -565,7 +606,9 @@ pub async fn list_storage_components(app: AppHandle) -> Result<StorageReport> {
             Vec::new()
         });
         let store_id = crate::mods::ledger::read_store_id(&conn).ok().flatten();
-        (db::selected_embedder(&conn)?, mods, store_id)
+        let draws_map = crate::mods::tab::listing::installed_asking_for(&conn, "map.tiles")
+            .is_ok_and(|mods| !mods.is_empty());
+        (db::selected_embedder(&conn)?, mods, store_id, draws_map)
     };
     let vault_id = app.state::<AppState>().active_vault_id();
     let data_dir = paths::data_dir(&app)?;
@@ -582,6 +625,16 @@ pub async fn list_storage_components(app: AppHandle) -> Result<StorageReport> {
         }
         let mut report = build_report(&venv, &embedder, ocr_ready);
         report.mods = mods;
+        let map = app.state::<crate::map_data::Map>();
+        report.map = MapStorage::of(
+            map.kept_bytes(),
+            (map.area_count(), map.area_bytes()),
+            map.list_bytes(),
+            map.streaming(),
+            draws_map,
+            map.list_unread(),
+        );
+        report.total_bytes += report.map.as_ref().map_or(0, |map| map.size_bytes);
         report
     })
     .await
@@ -886,6 +939,37 @@ mod tests {
             serde_json::json!({"id": "atlas.board", "name": "atlas.board name", "version": "1.2.3",
                                "folder_bytes": 400, "data_bytes": 16})
         );
+    }
+
+    #[test]
+    fn the_map_has_a_row_only_for_whoever_has_to_do_with_it() {
+        assert_eq!(MapStorage::of(0, (0, 0), 0, false, false, false), None);
+        assert!(MapStorage::of(0, (0, 0), 0, false, false, true).is_some());
+        for (kept, areas, lists, streaming, drawn) in [
+            (1, (0, 0), 0, false, false),
+            (2, (3, 40), 500, false, false),
+            (0, (0, 0), 500, false, false),
+            // An area on a drive that isn't there: it takes up nothing, and there is something to say.
+            (0, (1, 0), 0, false, false),
+            // What is left of areas that no list has any more.
+            (0, (0, 40), 0, false, false),
+            (0, (0, 0), 0, true, false),
+            (0, (0, 0), 0, false, true),
+        ] {
+            let row = MapStorage::of(kept, areas, lists, streaming, drawn, false).unwrap();
+            // The wire shape the TS type mirrors.
+            assert_eq!(
+                serde_json::to_value(row).unwrap(),
+                serde_json::json!({
+                    "size_bytes": kept + areas.1 + lists,
+                    "areas": areas.0,
+                    "area_bytes": areas.1,
+                    "list_bytes": lists,
+                    "streaming": streaming,
+                    "drawn": drawn,
+                })
+            );
+        }
     }
 
     #[test]

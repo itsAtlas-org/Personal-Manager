@@ -47,6 +47,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 
+use crate::connector_sync::StartedBy;
 use crate::error::{Error, Result};
 use crate::vault::hold::spawn_blocking;
 use crate::{connector_sync, db, index_only, ingest, AppState};
@@ -93,8 +94,12 @@ const MAX_COLLECTED_FILES: usize = 100_000;
 /// items are recognised rather than duplicated. Canonicalisation also fixes the on-disk letter case
 /// on Windows/macOS; an un-canonicalisable path (an unmounted root) still yields a stable key.
 pub fn folder_key(root: &Path) -> String {
-    let norm = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
-    ingest::hex_digest(norm.to_string_lossy().as_bytes())[..16].to_string()
+    canonical_key(&std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf()))
+}
+
+/// [`folder_key`] of a path that is canonical already, without asking the disk.
+fn canonical_key(canonical: &Path) -> String {
+    ingest::hex_digest(canonical.to_string_lossy().as_bytes())[..16].to_string()
 }
 
 /// The `connector_sources.id` for a tracked folder — `local:<folderKey>`. Also the prefix every one
@@ -477,7 +482,9 @@ pub struct FilePlan {
     pub came_back: bool,
     /// The path moved (same OS id) → update the stored external ref, keeping classification.
     pub renamed_to: Option<String>,
-    /// The mtime differs from the stored one (or the item is new) → read + hash to decide a re-embed.
+    /// The mtime differs from the stored one, or there is no stored hash to go with it (the item is
+    /// new, or its document has just moved onto this file and PM hasn't read it: a file saved by
+    /// replace can keep the old one's mtime) → read + hash to decide a re-embed.
     pub content_maybe_changed: bool,
 }
 
@@ -498,7 +505,8 @@ pub fn plan_file(
             came_back: k.source_state != ingest::SOURCE_STATE_OK,
             renamed_to: (k.external_ref.as_deref() != Some(current_path))
                 .then(|| current_path.to_string()),
-            content_maybe_changed: k.modified_at.as_deref() != current_modified_at,
+            content_maybe_changed: k.modified_at.as_deref() != current_modified_at
+                || k.content_hash.is_none(),
         },
     }
 }
@@ -528,42 +536,74 @@ pub fn plan_file(
 /// Paths are compared exactly as stored. On a case-insensitive volume a save that changes the
 /// name's letter case is a new path to PM, so its file becomes a second document there (as the
 /// removal arm has always matched paths); on a case-sensitive one two spellings are two files.
-pub fn successor(holders: &[PathHolder], present: impl Fn(&str) -> bool) -> Option<&PathHolder> {
+pub fn successor<'a>(
+    holders: impl IntoIterator<Item = &'a PathHolder>,
+    present: impl Fn(&str) -> bool,
+) -> Option<&'a PathHolder> {
     let rank = |h: &PathHolder| match index_only::SourceState::from_db(&h.source_state) {
         index_only::SourceState::Ok => 0u8,
         index_only::SourceState::Unreachable => 1,
         index_only::SourceState::SourceMissing => 2,
     };
     holders
-        .iter()
+        .into_iter()
         .filter(|h| h.anchor && !present(&h.source_id))
         .min_by_key(|h| (rank(h), h.document_id))
+}
+
+/// The volume an item's file id names (`f<volume>-<file>`, [`encode_file_id`]), or `None` for an id
+/// that names none: a path digest.
+fn volume_of(source_id: &str) -> Option<&str> {
+    let (_, id) = source_id.rsplit_once(':')?;
+    let (volume, file) = id.strip_prefix('f')?.split_once('-')?;
+    (!volume.is_empty() && !file.is_empty()).then_some(volume)
+}
+
+/// Whether two ids name files on different volumes: another drive, or one drive mounted again, since
+/// Linux and macOS number a volume when it is mounted (a USB drive in the order it was plugged in).
+/// Windows' number is written on the drive itself.
+fn other_volume(a: &str, b: &str) -> bool {
+    matches!((volume_of(a), volume_of(b)), (Some(a), Some(b)) if a != b)
+}
+
+/// Each walked file with the documents left behind at its path: the anchors among `holders` stored there
+/// whose own id the walk did not list. A file with none is left out.
+fn left_behind<'a>(
+    files: &'a [LocalFile],
+    holders: &'a [PathHolder],
+) -> Vec<(&'a LocalFile, Vec<&'a PathHolder>)> {
+    let present: std::collections::HashSet<&str> =
+        files.iter().map(|f| f.source_id.as_str()).collect();
+    // By path, so a volume that re-ids every file at once (a new device number) stays linear.
+    let mut at: HashMap<&str, Vec<&PathHolder>> = HashMap::new();
+    for h in holders {
+        if h.anchor && !present.contains(h.source_id.as_str()) {
+            at.entry(h.external_ref.as_str()).or_default().push(h);
+        }
+    }
+    files
+        .iter()
+        .filter_map(|f| Some((f, at.get(f.abs_path.to_string_lossy().as_ref())?.clone())))
+        .collect()
 }
 
 /// The adoptions a walk owes before it reconciles: `(old id, new id)` for each walked file whose id
 /// is not in `known`, at a path one of `holders` is stored at, by [`successor`] with the walk itself
 /// as the presence test. That is how a file replaced while PM was closed keeps its document, instead
-/// of the walk marking the old id missing and ingesting the new one beside it.
+/// of the walk marking the old id missing and ingesting the new one beside it. `may` says whether a
+/// document may move onto the file at its path at all, and is asked before the documents at one path
+/// are ranked: with two drives used in turn at one place, the live document is the other drive's.
 pub fn plan_adoptions(
     files: &[LocalFile],
     known: &HashMap<String, KnownItem>,
     holders: &[PathHolder],
+    may: impl Fn(&PathHolder, &LocalFile) -> bool,
 ) -> Vec<(String, String)> {
-    let present: std::collections::HashSet<&str> =
-        files.iter().map(|f| f.source_id.as_str()).collect();
-    // By path, so a volume that re-ids every file at once (a new device number) stays linear.
-    let mut at: HashMap<&str, Vec<PathHolder>> = HashMap::new();
-    for h in holders {
-        at.entry(h.external_ref.as_str())
-            .or_default()
-            .push(h.clone());
-    }
-    files
-        .iter()
-        .filter(|f| !known.contains_key(&f.source_id))
-        .filter_map(|f| {
-            let here = at.get(f.abs_path.to_string_lossy().as_ref())?;
-            successor(here, |id| present.contains(id))
+    left_behind(files, holders)
+        .into_iter()
+        .filter(|(f, _)| !known.contains_key(&f.source_id))
+        .filter_map(|(f, here)| {
+            successor(here.into_iter().filter(|h| may(h, f)), |_| false)
                 .map(|h| (h.source_id.clone(), f.source_id.clone()))
         })
         .collect()
@@ -812,6 +852,13 @@ pub struct LocalFolder {
     pub present: bool,
     /// Root-relative subfolders excluded from indexing (empty = index the whole folder).
     pub exclude: Vec<String>,
+    /// The key of a tracked folder this one is inside, whether or not that one leaves it out: a pair
+    /// from before [`track_folder`] refused them (#1212). Neither of a pair could be added again.
+    pub inside: Option<String>,
+    /// Whether that folder takes this one's files in as well, so that PM has them twice.
+    pub twice: bool,
+    /// The key of a tracked folder inside this one.
+    pub contains: Option<String>,
 }
 
 /// What a tracked local folder indexes, persisted as JSON in `connector_sources.folder_ids`: the
@@ -824,6 +871,26 @@ pub struct LocalScope {
     /// Root-relative subfolders excluded from indexing (each skips that folder and its subtree).
     #[serde(default)]
     pub exclude: Vec<String>,
+}
+
+/// What a tracked folder is called: its own name, or its path when it has none (the root of a drive).
+fn folder_label(canonical: &Path) -> String {
+    match canonical.file_name() {
+        Some(name) => name.to_string_lossy().to_string(),
+        None => shown_path(&canonical.to_string_lossy()),
+    }
+}
+
+/// A canonical path as a person writes it. Windows puts `\\?\` in front of every one, and `\\?\UNC\` in
+/// front of a network folder's.
+pub(crate) fn shown_path(canonical: &str) -> String {
+    match canonical.strip_prefix(r"\\?\") {
+        Some(rest) => match rest.strip_prefix(r"UNC\") {
+            Some(share) => format!(r"\\{share}"),
+            None => rest.to_string(),
+        },
+        None => canonical.to_string(),
+    }
 }
 
 /// Read a folder's stored scope from the `folder_ids` cell, tolerating the two shapes: the current
@@ -842,20 +909,172 @@ fn parse_scope(raw: &str) -> LocalScope {
     }
 }
 
-/// Register a folder to track (or reactivate one already tracked), returning its stable key. The
-/// scope (root path + any excludes) is stored as JSON in `folder_ids`. Re-adding the same folder
-/// reuses the row and clears any prior failure state, **preserving its existing scope** (the canonical
-/// root can't change for a given key, and its excludes should survive a reconnect). No documents are
-/// touched here — indexing happens on the following sync.
-pub fn add_folder(conn: &Connection, root: &Path) -> Result<String> {
-    let key = folder_key(root);
+// --- one tracked folder inside another (#1212) -----------------------------
+//
+// A document's id names the tracked folder it came through, so a file under two of them is two
+// documents: the outer walk goes into the inner folder too. PM refuses to make such a pair. One from
+// before is left as it is, since nothing says which copy holds the filing that matters, and is named
+// in Settings ([`LocalFolder::inside`]).
+
+/// What the disk says of a folder ([`look`]): `None` when none is there, otherwise its id, if it has one.
+type Look<'a> = dyn Fn(&Path) -> Option<Option<file_id::FileId>> + 'a;
+
+/// A folder's own id on disk, or `None` when no folder is there. It has no id to give when its volume
+/// answers with number 0 for everything, which would make any two folders look like one.
+fn look(dir: &Path) -> Option<Option<file_id::FileId>> {
+    let id = |dir| {
+        file_id::get_file_id(dir).ok().filter(|id| match *id {
+            file_id::FileId::Inode { inode_number, .. } => inode_number != 0,
+            file_id::FileId::LowRes { file_index, .. } => file_index != 0,
+            file_id::FileId::HighRes { file_id, .. } => file_id != 0,
+        })
+    };
+    dir.is_dir().then(|| id(dir))
+}
+
+/// Where a folder is, as the disk has it.
+struct Place {
+    present: bool,
+    /// The folder's canonical path, then every folder it sits in, each with its id.
+    trail: Vec<(PathBuf, Option<file_id::FileId>)>,
+}
+
+/// Where each of `folders` is. A network share that has gone can take a minute to say so, so this never
+/// runs with the DB lock held, asks for each path once, and asks nothing about the folders above one
+/// that isn't there.
+fn places<'a>(folders: impl IntoIterator<Item = &'a Path>, look: &Look) -> Vec<Place> {
+    let mut answers = HashMap::new();
+    let mut ask = |dir: &Path| {
+        *answers
+            .entry(dir.to_path_buf())
+            .or_insert_with(|| look(dir))
+    };
+    let mut out = Vec::new();
+    for folder in folders {
+        let present = ask(folder).is_some();
+        let mut trail = Vec::new();
+        for dir in folder.ancestors() {
+            let id = if present { ask(dir).flatten() } else { None };
+            trail.push((dir.to_path_buf(), id));
+        }
+        out.push(Place { present, trail });
+    }
+    out
+}
+
+/// Where `inner` sits below `outer`: the path from one to the other, empty when they are one folder.
+/// By path, or, for a folder with two paths (a bind mount, another spelling of the letter case), by
+/// the folder's id. Both are canonical, so a link has already become the folder it leads to; a folder
+/// that isn't there now (a drive that is unplugged) is compared by its path alone.
+fn below(inner: &Place, outer: &Place) -> Option<PathBuf> {
+    let (path, id) = outer.trail.first()?;
+    let (top, _) = inner
+        .trail
+        .iter()
+        .find(|(dir, dir_id)| dir == path || (id.is_some() && dir_id == id))?;
+    let (inner, _) = inner.trail.first()?;
+    inner.strip_prefix(top).ok().map(Path::to_path_buf)
+}
+
+/// Whether the walk of `outer`, leaving out `exclude`, goes into `inner`.
+fn takes_in(outer: &Place, inner: &Place, exclude: &[String]) -> bool {
+    below(inner, outer).is_some_and(|rel| walk_enters_dir(&rel, exclude))
+}
+
+/// Why the folder `new` can't be tracked beside those `watched` already, in words for the person, or
+/// `None` when it can. A folder that is tracked already is how one is reconnected, and a folder the
+/// outer one's walk never goes into (a dot-folder, `node_modules`) is taken in once. A subfolder the
+/// outer one leaves out is refused all the same: it can be ticked again later.
+fn nesting_refusal(new: &Path, watched: &[LocalFolder], look: &Look) -> Option<String> {
+    let key = canonical_key(new);
+    if watched.iter().any(|w| w.key == key) {
+        return None;
+    }
+    let paths = watched.iter().map(|w| Path::new(&w.path));
+    let places = places(std::iter::once(new).chain(paths), look);
+    let (new_place, places) = places.split_first()?;
+    let new_label = folder_label(new);
+    watched.iter().zip(places).find_map(|(w, place)| {
+        let path = shown_path(&w.path);
+        // A name two folders share doesn't say which of them is meant.
+        let shared = w.label == new_label
+            || (watched.iter()).any(|other| other.key != w.key && other.label == w.label);
+        let (name, full) = if shared || w.label == path {
+            (&path, format!("“{path}”"))
+        } else {
+            (&w.label, format!("“{}” ({path})", w.label))
+        };
+        if below(new_place, place).is_some_and(|rel| rel.as_os_str().is_empty()) {
+            return Some(format!("PM already watches this folder, as {path}."));
+        }
+        if takes_in(place, new_place, &[]) {
+            // Only a folder PM can read now has the button (`offersSubfolders` on the page).
+            let look_there = if place.present && w.state != "unreachable" {
+                format!(
+                    " If some of its files are missing from PM, look under Choose subfolders on \
+                     “{name}”."
+                )
+            } else {
+                String::new()
+            };
+            return Some(format!(
+                "PM already watches {full}, and this folder is inside it.{look_there}"
+            ));
+        }
+        takes_in(new_place, place, &[]).then(|| {
+            format!(
+                "This folder contains {full}, which PM already watches. To watch all of it, remove \
+                 “{name}” from this list first. Its documents stay in PM, marked “source \
+                 unreachable”, and its files come in again as new documents to sort."
+            )
+        })
+    })
+}
+
+/// Start tracking the folder at `path`, or reconnect it when it is tracked already; returns its key.
+/// What the `add_local_folder` command does, on the app state alone so a test drives it whole.
+pub fn track_folder(state: &AppState, path: &str) -> Result<String> {
+    track_folder_by(state, path, &look)
+}
+
+fn track_folder_by(state: &AppState, path: &str, look: &Look) -> Result<String> {
+    let begun_in = state.store_epoch();
+    // L-5: the path is a webview string (from the native picker, but a compromised webview could
+    // supply any path). Require a real, absolute, well-formed location before we register a root
+    // whose whole subtree we then walk and read.
+    let root = crate::pathguard::sanitize_source(path)?;
+    if !root.is_dir() {
+        return Err(Error::Other("That path isn't a folder we can read.".into()));
+    }
+    // Judged with the lock let go ([`places`]). A folder can be added or removed meanwhile, or another
+    // vault opened, so the answer stands only for the very folders it was given for.
+    let mut judged = Vec::new();
+    loop {
+        let conn = state.conn()?;
+        state.check_same_vault(begun_in)?;
+        let watched = stored_folders(&conn)?;
+        let keys: Vec<String> = watched.iter().map(|w| w.key.clone()).collect();
+        if keys == judged {
+            return add_folder(&conn, &root);
+        }
+        drop(conn);
+        if let Some(why) = nesting_refusal(&root, &watched, look) {
+            return Err(Error::Other(why));
+        }
+        judged = keys;
+    }
+}
+
+/// Register the folder at the `canonical` path to track (or reactivate one already tracked), returning
+/// its stable key. The scope (root path + any excludes) is stored as JSON in `folder_ids`. Re-adding
+/// the same folder reuses the row and clears any prior failure state, **preserving its existing scope**
+/// (the canonical root can't change for a given key, and its excludes should survive a reconnect). No
+/// documents are touched here — indexing happens on the following sync.
+fn add_folder(conn: &Connection, canonical: &Path) -> Result<String> {
+    let key = canonical_key(canonical);
     let id = folder_source_id(&key);
-    let canonical = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
     let path = canonical.to_string_lossy().to_string();
-    let label = canonical
-        .file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_else(|| path.clone());
+    let label = folder_label(canonical);
     let scope_json = serde_json::to_string(&LocalScope {
         root: path,
         exclude: Vec::new(),
@@ -900,8 +1119,45 @@ pub fn set_excludes(conn: &Connection, key: &str, exclude: &[String]) -> Result<
     Ok(())
 }
 
-/// Every tracked local folder, with its live document count and whether its path is currently present.
-pub fn list_folders(conn: &Connection) -> Result<Vec<LocalFolder>> {
+/// Every tracked local folder, with its live document count, whether its path is currently present, and
+/// how it sits to the others.
+pub fn list_folders(state: &AppState) -> Result<Vec<LocalFolder>> {
+    list_folders_by(state, &look)
+}
+
+fn list_folders_by(state: &AppState, look: &Look) -> Result<Vec<LocalFolder>> {
+    // The lock is let go before the disk is asked ([`places`]).
+    let mut folders = {
+        let conn = state.conn()?;
+        stored_folders(&conn)?
+    };
+    let places = places(folders.iter().map(|f| Path::new(&f.path)), look);
+    for (inner, place) in places.iter().enumerate() {
+        folders[inner].present = place.present;
+        for (outer, around) in places.iter().enumerate() {
+            if inner == outer || !takes_in(around, place, &[]) {
+                continue;
+            }
+            // With the outer folder's excludes, so the note goes once the inner one is left out of it.
+            let twice = takes_in(around, place, &folders[outer].exclude);
+            if folders[inner].inside.is_none() || (twice && !folders[inner].twice) {
+                folders[inner].inside = Some(folders[outer].key.clone());
+                folders[inner].twice = twice;
+            }
+            if folders[outer].contains.is_none() {
+                folders[outer].contains = Some(folders[inner].key.clone());
+            }
+        }
+    }
+    for folder in &mut folders {
+        folder.path = shown_path(&folder.path);
+    }
+    Ok(folders)
+}
+
+/// Every tracked local folder as the registry has it: by its canonical path, and with what only the
+/// disk can say (`present`, and how the folders sit to each other) left for [`list_folders`].
+fn stored_folders(conn: &Connection) -> Result<Vec<LocalFolder>> {
     let mut stmt = conn.prepare(
         "SELECT id, label, folder_ids, state, last_synced_at, \
                 (SELECT COUNT(*) FROM documents d \
@@ -924,17 +1180,20 @@ pub fn list_folders(conn: &Connection) -> Result<Vec<LocalFolder>> {
     let mut out = Vec::with_capacity(rows.len());
     for (id, label, raw, state, last_synced_at, indexed) in rows {
         let scope = parse_scope(raw.as_deref().unwrap_or_default());
-        let present = Path::new(&scope.root).is_dir();
         let key = id.strip_prefix("local:").unwrap_or(&id).to_string();
         out.push(LocalFolder {
             key,
             path: scope.root,
-            label,
+            // A whole drive added before [`folder_label`] minded has Windows' prefix in its name.
+            label: shown_path(&label),
             state,
             last_synced_at,
             indexed,
-            present,
+            present: false,
             exclude: scope.exclude,
+            inside: None,
+            twice: false,
+            contains: None,
         });
     }
     Ok(out)
@@ -1150,32 +1409,21 @@ pub fn items_under_dir(
         .collect())
 }
 
-/// Every tracked folder as a lean [`WatchTarget`] (key, root, present) for the live watcher's set
-/// management — no per-folder document count, unlike [`list_folders`], since the watcher polls this.
-pub fn watch_targets(conn: &Connection) -> Result<Vec<WatchTarget>> {
-    let mut stmt = conn.prepare(
-        "SELECT id, folder_ids FROM connector_sources \
-         WHERE provider = ?1 AND service = ?2 ORDER BY created_at",
-    )?;
-    let rows = stmt
-        .query_map(params![PROVIDER, SERVICE], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
-        })?
-        .collect::<std::result::Result<Vec<_>, _>>()?;
-    Ok(rows
-        .into_iter()
-        .map(|(id, raw)| {
-            let key = id.strip_prefix("local:").unwrap_or(&id).to_string();
-            let root = PathBuf::from(parse_scope(raw.as_deref().unwrap_or_default()).root);
-            let present = root.is_dir();
-            WatchTarget { key, root, present }
-        })
-        .collect())
+/// The [`tracked_roots`] as lean [`WatchTarget`]s (key, root, present) for the live watcher's set
+/// management. It polls this every few seconds, so it takes the roots, not the store: asking a network
+/// share that has gone whether a folder is there can take a minute, which the DB lock must not wait for.
+pub fn watch_targets(roots: Vec<LocalRoot>) -> Vec<WatchTarget> {
+    let target = |r: LocalRoot| WatchTarget {
+        present: r.root.is_dir(),
+        key: r.key,
+        root: r.root,
+    };
+    roots.into_iter().map(target).collect()
 }
 
 /// Every tracked folder as a [`LocalRoot`] (key, canonical root, exclude list) — the live watcher's
-/// per-event resolution set. Mirrors [`watch_targets`] but carries excludes, so a create/modify event
-/// can be pruned exactly as the periodic walk prunes it.
+/// per-event resolution set. It carries the excludes, so a create/modify event can be pruned exactly
+/// as the periodic walk prunes it. No per-folder document count, unlike [`list_folders`].
 pub fn tracked_roots(conn: &Connection) -> Result<Vec<LocalRoot>> {
     let mut stmt = conn.prepare(
         "SELECT id, folder_ids FROM connector_sources \
@@ -1341,10 +1589,13 @@ pub struct Adopted {
 }
 
 /// Move a local document onto its file's new OS id (#1211, [`successor`] decides which), in the
-/// caller's transaction, so a pass of adoptions can share one: every place the id is stored moves ([`index_only::rekey_document`]: the row, its
-/// `idx://` path, its location, a flag naming it, the manifest's note), and the change pointer is
-/// cleared so the next reconcile reads the file whatever its mtime (this one, or after a crash the next
-/// walk). The row, and so its project, tags, review state, chunks and citations, stays.
+/// caller's transaction, so a pass of adoptions can share one: every place the id is stored moves
+/// ([`index_only::rekey_document`]: the row, its `idx://` path, its location, a flag naming it, the
+/// manifest's note), and the change pointer is cleared so the next reconcile reads the file whatever
+/// its mtime says ([`plan_file`]; this one, or after a crash the next walk). The row, and so its
+/// project, tags, review state, chunks and citations, stays. So does the modified time: until the file
+/// is read again it is all that tells its drive from another ([`allowed_moves`]), and a sync can be
+/// stopped, or the drive pulled out, before that.
 ///
 /// The id moves rather than a second location being recorded: ext4 and XFS reuse inode numbers, and
 /// a stale id would later claim an unrelated file. `None`, writing nothing, when the old id is not an
@@ -1381,39 +1632,22 @@ pub fn adopt_file_id(conn: &Connection, old: &str, new: &str) -> Result<Option<A
     if !index_only::rekey_document(conn, old, new)? {
         return Ok(None);
     }
-    // The walk's change gate is the modified time, which a file saved by replace can keep (a copy
-    // that preserves it): cleared, so the reconcile reads the file whatever its time says.
-    for sql in [
-        "UPDATE document_locations SET source_modified_at = NULL WHERE source_id = ?1",
-        "UPDATE documents SET source_modified_at = NULL WHERE source_id = ?1",
-    ] {
-        conn.execute(sql, params![new])?;
-    }
     Ok(Some(adopted))
 }
 
 /// Whether the file at `file`'s path is still the one `file` names: the id its path has now is the one
-/// the walk listed or the event read. A save by replace gives the path a new id in between; the old
-/// one then names a file that is gone, and the newer id is the watcher's (or the next walk's).
+/// the walk listed or the event read. A save by replace gives the path a new id in between, and so does
+/// another drive mounted at the same place; the old one then names a file that is gone, and the newer id
+/// is the watcher's (or the next walk's).
+///
+/// Asked before a document moves onto the file ([`adopt_file_id`]): a walk's list, or an event, can be a
+/// save behind by then, and the document would move backwards. Asked before the store is taken, because
+/// a network share that has gone answers late and the window must not wait with it. A file replaced in
+/// the moment between is continued from there: the id the document then has is gone as well.
 fn holds_its_id(file: &LocalFile, root: &Path) -> bool {
     file.source_id
         .rsplit_once(':')
         .is_some_and(|(_, id)| file_identity(&file.abs_path, root) == id)
-}
-
-/// [`adopt_file_id`], only while `file`'s path still holds its id ([`holds_its_id`]). A walk's list, or an
-/// event, can be a save behind by the time the adoption runs, and moving the document onto the id the
-/// path held then would move it backwards, onto a file that is gone.
-fn adopt_if_still(
-    conn: &Connection,
-    old: &str,
-    file: &LocalFile,
-    root: &Path,
-) -> Result<Option<Adopted>> {
-    if !holds_its_id(file, root) {
-        return Ok(None);
-    }
-    adopt_file_id(conn, old, &file.source_id)
 }
 
 /// The content hash an adopted document carries under its new id when its file's text is unchanged,
@@ -1467,16 +1701,285 @@ struct PrePass {
     /// reconcile skips the file (ingesting it would make the pair) and the deletion sweep leaves the
     /// document alone.
     deferred: std::collections::HashSet<String>,
+    /// The sync was stopped before the pre-pass knew what it owes. It moved nothing, and nothing may be
+    /// marked missing on the strength of it.
+    stopped: bool,
 }
 
-/// The walk's pre-pass for path continuity: make the adoptions [`plan_adoptions`] owes, carry them
-/// into the manifest, and return the folder's known set as it now stands. Nothing when the walk was
-/// not `complete`. The store is asked for
-/// holders only when an unknown file sits at a stored path, so a settled folder costs one pass over
-/// the walk in memory.
+/// How much later a file modified at `now` ([`ingest::mtime_secs`]) was modified than PM `stored` when it
+/// read the document, in whole seconds, which is what PM stores. `None` when either is unknown.
+fn later_by(now: Option<i64>, stored: Option<&KnownItem>) -> Option<i64> {
+    let stored = stored?.modified_at.as_deref()?;
+    let stored = chrono::DateTime::parse_from_rfc3339(stored).ok()?;
+    Some(now? - stored.timestamp())
+}
+
+/// The device number an item's file id names, or `None` when it names none that can change. Linux and
+/// macOS give a drive the next free number each time it is mounted, so one drive can come back under
+/// another. Windows' number is written on the drive ([`volume_of`]): another one is another drive.
+fn device_number(source_id: &str) -> Option<&str> {
+    volume_of(source_id).filter(|v| v.starts_with('i'))
+}
+
+/// What a walk found at the paths of the documents PM read under one device number.
+#[derive(Default)]
+struct Found<'a> {
+    /// How many of those documents have a file at their path.
+    documents: usize,
+    /// How much later each of those files was modified than PM stored ([`later_by`]), by its id.
+    later: HashMap<&'a str, Option<i64>>,
+}
+
+/// Which pairs of device numbers, the one documents were read under and the one their paths have now,
+/// are one drive mounted again.
+///
+/// Only the modified times are compared, of the files at the documents' paths, known to PM or not
+/// (`left`, [`left_behind`]). A file with the time PM stored is kept. Two numbers are one drive:
+/// 1. when more files are kept than have another time;
+/// 2. or, on a `complete` walk, when everything fits a drive that was edited elsewhere: no file is older
+///    than PM stored, every document read there still has a file, PM knows no file under the new number
+///    (`settled`), and as many files are kept as are newer. A folder's only document needs none kept:
+///    there is nothing but its path to go by;
+/// 3. but not when another number's documents hold some of the same paths and fit those files better,
+///    or as well while the two differ on them, whether that number is recognised or not. Two sticks used
+///    in turn can share handouts, and then most of what is on either fits both; the paths where each has
+///    a document of its own say which one this is, and when all of those were edited nothing does.
+///
+/// The new number's own documents are weighed as well, a known file by the one it has: a drive put back
+/// whole, or one that PM knows files on, is itself before it is another. Where PM knows no file on it,
+/// they count only when they fit better: the number may have been another drive's until now.
+///
+/// Two numbers whose documents fit every shared path alike are one drive PM read twice, as it did before
+/// #1212. Both stay, and the documents at one path are ranked as any pair is ([`successor`]).
+fn recognised_drives<'a>(
+    left: &[(&'a LocalFile, Vec<&'a PathHolder>)],
+    known: &HashMap<String, KnownItem>,
+    holders: &[PathHolder],
+    settled: &std::collections::HashSet<Option<&str>>,
+    complete: bool,
+) -> std::collections::HashSet<(&'a str, &'a str)> {
+    const KEPT: Option<i64> = Some(0);
+    let mut found: HashMap<(&str, &str), Found> = HashMap::new();
+    for (file, here) in left {
+        let Some(new) = device_number(&file.source_id) else {
+            continue;
+        };
+        let mut documents: Vec<&str> = here.iter().map(|h| h.source_id.as_str()).collect();
+        if !documents.iter().any(|id| other_volume(id, &file.source_id)) {
+            continue;
+        }
+        if known.contains_key(&file.source_id) {
+            documents.push(&file.source_id);
+        }
+        let now = ingest::mtime_secs(&file.abs_path);
+        for id in documents {
+            let Some(old) = device_number(id) else {
+                continue;
+            };
+            let by = later_by(now, known.get(id));
+            let on = found.entry((old, new)).or_default();
+            on.documents += 1;
+            // Of two documents at one path, the one that knows the file speaks for the number.
+            let later = on.later.entry(&file.source_id).or_insert(by);
+            if by == KEPT {
+                *later = by;
+            }
+        }
+    }
+    let read_under = |old| {
+        let on = |h: &&PathHolder| h.anchor && device_number(&h.source_id) == Some(old);
+        holders.iter().filter(on).count()
+    };
+    let only_document = holders.iter().filter(|h| h.anchor).count() == 1;
+
+    let mut same = std::collections::HashSet::new();
+    for (&(old, new), on) in &found {
+        let times = || on.later.values().flatten();
+        let kept = times().filter(|by| **by == 0).count();
+        let newer = times().filter(|by| **by > 0).count();
+        let older = times().count() - kept - newer;
+        let fits_an_edit = || {
+            complete
+                && older == 0
+                && read_under(old) == on.documents
+                && !settled.contains(&Some(new))
+                && (only_document || (kept > 0 && kept >= newer))
+        };
+        if old != new && (kept > newer + older || fits_an_edit()) {
+            same.insert((old, new));
+        }
+    }
+
+    let is_another = |&(old, new): &(&str, &str)| {
+        let mine = &found[&(old, new)].later;
+        found.iter().any(|(&(other, there), theirs)| {
+            if other == old || there != new {
+                return false;
+            }
+            let both = mine
+                .iter()
+                .filter_map(|(file, by)| Some((by, theirs.later.get(file)?)));
+            let (mut kept, mut kept_there, mut differ) = (0, 0, false);
+            for (by, there) in both {
+                kept += usize::from(*by == KEPT);
+                kept_there += usize::from(*there == KEPT);
+                differ |= by != there;
+            }
+            let says_as_much = other != new || settled.contains(&Some(new));
+            kept_there > kept || (kept_there == kept && differ && says_as_much)
+        })
+    };
+    same.iter().filter(|p| !is_another(p)).copied().collect()
+}
+
+/// Which documents may move onto the file now at their path ([`left_behind`]), as `(old id, new id)`;
+/// `None` when the sync was stopped while it read files for the answer. Only a file whose id PM does not
+/// know is given one.
+///
+/// On one volume an id that is gone says its file was replaced, once the walk is `complete`: an absence
+/// it did not see proves nothing (I-09.3). Across two volumes ([`other_volume`]) it says nothing at all.
+/// A drive back under a new device number gives every file a new id, and so does another drive mounted
+/// at the same place, with files of the same names (#1212). There the file has to be recognised:
+/// - its bytes are the ones PM last read. That needs no absence, so it holds on an incomplete walk too;
+/// - or, on a complete walk, its drive is the one PM read ([`recognised_drives`]). A file edited while
+///   the drive was away then keeps its document (Bobby, 2026-12-10);
+/// - or, on an incomplete one, its drive is, the file has the time PM stored, and PM has no bytes to
+///   compare: an earlier move was cut short before the file was read again ([`adopt_file_id`]).
+///
+/// Never the inode: two fresh volumes number their first files alike. A drive that is recognised gets
+/// its own documents and no other's: when two were used in turn at one place, the other's may rank
+/// first, may hold the same bytes, and may have been read under the number this drive has now. One
+/// number can have been both drives' in turn: where it left several documents at one path, those with
+/// the file's time go before the others.
+///
+/// Where a document read on this volume and one read on another are both at the path, the file replaced
+/// this volume's own if PM knows any file here. If it knows none, the number may have been given to
+/// another drive, and this volume's own is asked last, except when PM read the same bytes for it.
+///
+/// An ordinary walk weighs nothing here and asks the disk nothing. Otherwise a stat for each file at a
+/// path another number has a document for, and on a complete walk only the files of a drive that isn't
+/// recognised are read.
+fn allowed_moves<'a>(
+    state: &AppState,
+    files: &'a [LocalFile],
+    known: &HashMap<String, KnownItem>,
+    holders: &'a [PathHolder],
+    complete: bool,
+) -> Option<std::collections::HashSet<(&'a str, &'a str)>> {
+    let left = left_behind(files, holders);
+    // The volumes PM knows a file on, of those the walk listed.
+    let settled: std::collections::HashSet<Option<&str>> = files
+        .iter()
+        .filter(|f| known.contains_key(&f.source_id))
+        .map(|f| volume_of(&f.source_id))
+        .collect();
+    let recognised = recognised_drives(&left, known, holders, &settled, complete);
+    let last_read = |h: &PathHolder| known.get(&h.source_id)?.content_hash.as_deref();
+
+    // Whether a file holds the bytes PM last read for a document, each file read once at most.
+    let mut digests: HashMap<&str, Option<String>> = HashMap::new();
+    let mut same_bytes = |h: &PathHolder, f: &'a LocalFile| -> Option<bool> {
+        let Some(last_read) = last_read(h) else {
+            return Some(false);
+        };
+        let digest = match digests.entry(&f.source_id) {
+            std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
+            std::collections::hash_map::Entry::Vacant(e) => {
+                if stop_asked(state) {
+                    return None;
+                }
+                let bytes = std::fs::read(&f.abs_path).ok();
+                e.insert(bytes.map(|b| ingest::hex_digest(&b)))
+            }
+        };
+        Some(digest.as_deref() == Some(last_read))
+    };
+
+    let mut allowed = std::collections::HashSet::new();
+    for (file, here) in left {
+        if known.contains_key(&file.source_id) {
+            continue;
+        }
+        let (mut across, replaced): (Vec<_>, Vec<_>) = here
+            .into_iter()
+            .partition(|h| other_volume(&h.source_id, &file.source_id));
+        if !replaced.is_empty() && settled.contains(&volume_of(&file.source_id)) {
+            across.clear();
+        }
+        let same_drive = |h: &&'a PathHolder| {
+            let numbers = (device_number(&h.source_id), device_number(&file.source_id));
+            matches!(numbers, (Some(old), Some(new)) if recognised.contains(&(old, new)))
+        };
+        // Asked only when it matters, and once.
+        let now = std::cell::LazyCell::new(|| ingest::mtime_secs(&file.abs_path));
+        let kept_its_time = |h: &&'a PathHolder| later_by(*now, known.get(&h.source_id)) == Some(0);
+        let its_own = across.iter().any(same_drive);
+        if its_own {
+            across.retain(same_drive);
+            if across.len() > 1 && across.iter().any(kept_its_time) {
+                across.retain(kept_its_time);
+            }
+        }
+        let mut moves = Vec::new();
+        for h in across {
+            let unread = || last_read(h).is_none() && kept_its_time(&h);
+            if (its_own && (complete || unread())) || same_bytes(h, file)? {
+                moves.push(h);
+            }
+        }
+        if complete {
+            let same_read = |r: &PathHolder| {
+                last_read(r).is_some() && moves.iter().any(|m| last_read(m) == last_read(r))
+            };
+            let nothing_else = moves.is_empty();
+            let own: Vec<_> = replaced
+                .into_iter()
+                .filter(|r| nothing_else || same_read(r))
+                .collect();
+            moves.extend(own);
+        }
+        allowed.extend(
+            moves
+                .into_iter()
+                .map(|h| (h.source_id.as_str(), file.source_id.as_str())),
+        );
+    }
+    Some(allowed)
+}
+
+/// Make the adoptions of `chunk`, `(old id, new id)` each, in one transaction: what each moved, by its
+/// new id, or `None` when a Rebuild runs and nothing may move. `still_there` says whether a new id's path
+/// still holds it ([`holds_its_id`]), and is asked for the whole chunk before the store is taken.
+fn adopt_chunk(
+    state: &AppState,
+    chunk: &[(String, String)],
+    still_there: impl Fn(&str) -> bool,
+) -> Result<Option<Vec<(String, Adopted)>>> {
+    let there: Vec<_> = chunk.iter().filter(|(_, new)| still_there(new)).collect();
+    let conn = state.conn()?;
+    // Under the lock, so a Rebuild's manifest snapshot (read under it too) is taken either before these
+    // commit, with their re-keys carried, or after this sees it running.
+    if state.rebuild_running() {
+        return Ok(None);
+    }
+    let tx = conn.unchecked_transaction()?;
+    let mut done = Vec::new();
+    for (old, new) in there {
+        if let Some(adopted) = adopt_file_id(&tx, old, new)? {
+            done.push((new.clone(), adopted));
+        }
+    }
+    tx.commit()?;
+    Ok(Some(done))
+}
+
+/// The walk's pre-pass for path continuity: make the adoptions [`plan_adoptions`] owes, of those that
+/// are allowed ([`allowed_moves`]), carry them into the manifest, and return the folder's known set as
+/// it now stands. The store is asked for holders only when an unknown file sits at a stored path, so a
+/// settled folder costs one pass over the walk in memory.
 ///
 /// The walk listed the files a moment ago, so each adoption first checks that the file's path still
-/// holds the id it was listed with ([`adopt_if_still`]). The known set is read again whenever the store
+/// holds the id it was listed with ([`holds_its_id`]). The known set is read again whenever the store
 /// was asked, adopted or not: the watcher may have moved a document since it was loaded, and a stale
 /// set would read that document's new id as a new file and its old one as deleted. Adoptions are
 /// committed in chunks with the lock released between them, carried together, and carried even when a
@@ -1494,6 +1997,7 @@ fn adopt_replaced_files(
         known,
         adopted: HashMap::new(),
         deferred: std::collections::HashSet::new(),
+        stopped: false,
     };
     let owed = {
         let stored: std::collections::HashSet<&str> = pass
@@ -1506,39 +2010,32 @@ fn adopt_replaced_files(
                 && stored.contains(f.abs_path.to_string_lossy().as_ref())
         })
     };
-    // Withheld when the walk was incomplete: an absence it did not see proves nothing (I-09.3).
-    if !complete || !owed {
+    if !owed {
         return Ok(pass);
     }
-    let plan = {
+    let holders = {
         let conn = state.conn()?;
-        plan_adoptions(files, &pass.known, &path_holders(&conn, key, None)?)
+        // Read again with the holders: what PM last read of a file is weighed against the file itself.
+        pass.known = known_items(&conn, key)?;
+        path_holders(&conn, key, None)?
     };
+    // The lock is let go before files are read.
+    let Some(allowed) = allowed_moves(state, files, &pass.known, &holders, complete) else {
+        pass.stopped = true;
+        return Ok(pass);
+    };
+    let plan = plan_adoptions(files, &pass.known, &holders, |h, f| {
+        allowed.contains(&(h.source_id.as_str(), f.source_id.as_str()))
+    });
     let by_id: HashMap<&str, &LocalFile> =
         files.iter().map(|f| (f.source_id.as_str(), f)).collect();
     let mut failed = None;
     for chunk in plan.chunks(ADOPT_CHUNK) {
-        let step = (|| -> Result<Vec<(String, Adopted)>> {
-            let conn = state.conn()?;
-            // Under the lock, so a Rebuild's manifest snapshot (read under it too) is taken either
-            // before these commit, with their re-keys carried, or after this sees it running.
-            if state.rebuild_running() {
-                pass.deferred
-                    .extend(chunk.iter().flat_map(|(o, n)| [o.clone(), n.clone()]));
-                return Ok(Vec::new());
-            }
-            let tx = conn.unchecked_transaction()?;
-            let mut done = Vec::new();
-            for (old, new) in chunk {
-                if let Some(a) = adopt_if_still(&tx, old, by_id[new.as_str()], root)? {
-                    done.push((new.clone(), a));
-                }
-            }
-            tx.commit()?;
-            Ok(done)
-        })();
-        match step {
-            Ok(done) => pass.adopted.extend(done),
+        match adopt_chunk(state, chunk, |new| holds_its_id(by_id[new], root)) {
+            Ok(Some(done)) => pass.adopted.extend(done),
+            Ok(None) => pass
+                .deferred
+                .extend(chunk.iter().flat_map(|(o, n)| [o.clone(), n.clone()])),
             Err(e) => {
                 failed = Some(e);
                 break;
@@ -1648,8 +2145,8 @@ pub(crate) enum Arrival {
     Adopted(Adopted),
     /// No document of the folder continues as this file: ingest it.
     New,
-    /// An id PM does not know at a stored path while a Rebuild runs, or in a folder too large to
-    /// walk on the watcher's route: left to the folder's walk.
+    /// An id PM does not know at a stored path while a Rebuild runs, in a folder too large to walk on
+    /// the watcher's route, or whose document's file was on another volume: left to the folder's walk.
     Deferred,
 }
 
@@ -1724,13 +2221,15 @@ fn folder_locations(conn: &Connection, key: &str) -> Result<i64> {
 ///
 /// The presence test is the folder's own walk, its enumeration and gates, so this route and the walk's
 /// pre-pass agree, and one walk serves every event it post-dates ([`Presence`]). The adoption runs only
-/// while the path still holds the file's id ([`adopt_if_still`]). When it writes nothing because the
+/// while the path still holds the file's id ([`holds_its_id`]). When it writes nothing because the
 /// store moved meanwhile (a walk's pre-pass adopted the document first, perhaps onto an id the path no
 /// longer holds), the state is read again and the decision made once more: the id may be known by now,
 /// or the document may continue from where the walk left it. While a Rebuild runs nothing is adopted:
 /// the Rebuild restores from a snapshot of the manifest, and would bring the old id back as a second
 /// document. An incomplete walk proves no absence (I-09.3): the file is new. A folder too large to walk
-/// here ([`PRESENCE_WALK_MAX`]) leaves the file to its arrival walk, as a Rebuild does.
+/// here ([`PRESENCE_WALK_MAX`]) leaves the file to its arrival walk, as a Rebuild does. So does a
+/// document at the path whose id names another volume: which of them the file continues is weighed over
+/// the whole folder, and may take reading files ([`allowed_moves`]).
 pub(crate) fn plan_arrival(
     state: &AppState,
     folder: &LocalRoot,
@@ -1754,7 +2253,10 @@ pub(crate) fn plan_arrival(
         if !holders.iter().any(|h| h.anchor) {
             return Ok(Arrival::New);
         }
-        if large || state.rebuild_running() {
+        let from_another_volume = holders
+            .iter()
+            .any(|h| h.anchor && other_volume(&h.source_id, &file.source_id));
+        if large || from_another_volume || state.rebuild_running() {
             return Ok(Arrival::Deferred);
         }
         let Some(present) = presence.of(folder, at) else {
@@ -1763,15 +2265,14 @@ pub(crate) fn plan_arrival(
         let Some(holder) = successor(&holders, |id| present.contains(id)) else {
             return Ok(Arrival::New);
         };
-        let conn = state.conn()?;
-        if state.rebuild_running() {
-            return Ok(Arrival::Deferred);
-        }
-        let tx = conn.unchecked_transaction()?;
-        let adopted = adopt_if_still(&tx, &holder.source_id, file, &folder.root)?;
-        tx.commit()?;
-        if let Some(adopted) = adopted {
-            return Ok(Arrival::Adopted(adopted));
+        let owed = [(holder.source_id.clone(), file.source_id.clone())];
+        match adopt_chunk(state, &owed, |_| holds_its_id(file, &folder.root))? {
+            None => return Ok(Arrival::Deferred),
+            Some(done) => {
+                if let Some((_, adopted)) = done.into_iter().next() {
+                    return Ok(Arrival::Adopted(adopted));
+                }
+            }
         }
     }
     let conn = state.conn()?;
@@ -1958,9 +2459,24 @@ pub enum LocalSyncEvent {
         total: usize,
         name: String,
     },
-    Finished {
-        report: LocalSyncReport,
-    },
+    /// `None` = nothing to say, so what is on screen stays ([`connector_sync::settle_report`]).
+    Finished { report: Option<LocalSyncReport> },
+}
+
+impl connector_sync::RunReport for LocalSyncReport {
+    fn adds_nothing_to(&self, shown: Option<&Self>) -> bool {
+        let listed = |i: &LocalSyncIssue| {
+            shown.is_some_and(|s| {
+                s.issues
+                    .iter()
+                    .any(|o| o.name == i.name && o.reason == i.reason)
+            })
+        };
+        self.indexed + self.updated + self.removed == 0
+            && !self.cancelled
+            && self.issues.iter().all(listed)
+            && (!self.issues_truncated || shown.is_some_and(|s| s.issues_truncated))
+    }
 }
 
 // ===== Local-folder indexing (board card 6) =====
@@ -2001,9 +2517,7 @@ fn emit_local_progress(app: &AppHandle, ev: LocalSyncEvent) {
             snap.processed = *processed;
             snap.total = Some(*total);
         }
-        LocalSyncEvent::Finished { report } => {
-            snap.last_report = Some(report.clone());
-        }
+        LocalSyncEvent::Finished { .. } => {}
     });
     let _ = app.emit("local://sync", ev);
 }
@@ -2012,8 +2526,8 @@ fn emit_local_progress(app: &AppHandle, ev: LocalSyncEvent) {
 /// [`crate::cloud_sync`]'s accumulator, and for the same reason: a run is one or more passes, and
 /// reporting only the last would end a run that indexed 50 files by announcing "0 indexed".
 fn accumulate_local_pass(app: &AppHandle, report: LocalSyncReport) {
-    with_local_snap(app, |snap| match snap.last_report.as_mut() {
-        None => snap.last_report = Some(report),
+    with_local_snap(app, |snap| match snap.run_report.as_mut() {
+        None => snap.run_report = Some(report),
         Some(run) => merge_local_pass_into_run(run, report),
     });
 }
@@ -2043,20 +2557,18 @@ fn emit_local_run_finished(app: &AppHandle) {
         // (the E0716 trap the Drive snapshot helper documents).
         let state = app.state::<AppState>();
         let guard = state.local_sync.lock();
-        guard.ok().and_then(|snap| snap.last_report.clone())
+        guard.ok().and_then(|snap| snap.announce.clone())
     };
-    let _ = app.emit(
-        "local://sync",
-        LocalSyncEvent::Finished {
-            report: report.unwrap_or_default(),
-        },
-    );
+    let _ = app.emit("local://sync", LocalSyncEvent::Finished { report });
     crate::duplicates::sweep_arrivals(app);
 }
 
 /// True if the running local-folder sync has been asked to stop.
 fn local_sync_cancelled(app: &AppHandle) -> bool {
-    let state = app.state::<AppState>();
+    stop_asked(app.state::<AppState>().inner())
+}
+
+fn stop_asked(state: &AppState) -> bool {
     // A pass whose vault has gone has nothing to do any more either.
     state.local_sync_cancel.load(Ordering::SeqCst) || state.check_begun_here().is_err()
 }
@@ -2083,7 +2595,11 @@ fn record_local_issue(
 /// request arriving mid-sync folds into one follow-up all-folders pass), detached (progress via the
 /// global `local://sync` event + [`crate::LocalFolderSyncState`]), and crash-resumable (a marker
 /// persisted while running, cleared on the clean exit). Returns the number of items touched.
-pub(crate) async fn local_sync_core(app: &AppHandle, folder: Option<String>) -> Result<usize> {
+pub(crate) async fn local_sync_core(
+    app: &AppHandle,
+    folder: Option<String>,
+    by: StartedBy,
+) -> Result<usize> {
     let st: &AppState = app.state::<AppState>().inner();
     connector_sync::run_detached_sync(
         st,
@@ -2091,6 +2607,7 @@ pub(crate) async fn local_sync_core(app: &AppHandle, folder: Option<String>) -> 
         &st.local_sync_cancel,
         LOCAL_SYNC_PENDING_KEY,
         folder,
+        by,
         // The local connector covers the same ground whichever request a pass is answering, so
         // `req.rerun` is unused here (Drive's Shared-with-me widening is the only reader).
         |req: connector_sync::PassRequest| run_local_sync(app, req.target),
@@ -2204,10 +2721,11 @@ fn gather_folder(state: &AppState, key: &str, walker: &WalkWith<'_>) -> Result<O
     let files = one_path_per_file(files, &known);
     // Path continuity (#1211): a file replaced since the last pass, or while PM was closed, is its
     // document's file under a new id. Before the total is counted and the reconcile runs, so the old
-    // id is not swept as missing and the new one not ingested beside it. Withheld when the walk is
-    // incomplete (I-09.3).
+    // id is not swept as missing and the new one not ingested beside it. On an incomplete walk only
+    // what needs no absence is adopted (I-09.3).
     let pass = adopt_replaced_files(state, key, &root, &files, known, !truncated)?;
-    let plan = plan_walk(&files, &before, &pass.known, &pass.deferred, !truncated);
+    let complete = !truncated && !pass.stopped;
+    let plan = plan_walk(&files, &before, &pass.known, &pass.deferred, complete);
     Ok(Some(FolderWork {
         key: key.to_string(),
         root,
@@ -2483,7 +3001,7 @@ fn walk_after_the_rebuild(app: &AppHandle, keys: Vec<String>) {
             tokio::time::sleep(Duration::from_secs(ARRIVAL_QUIET_SECS)).await;
         }
         for key in keys {
-            let _ = local_sync_core(&app, Some(key)).await;
+            let _ = local_sync_core(&app, Some(key), StartedBy::Pm).await;
         }
     });
 }
@@ -2520,11 +3038,16 @@ async fn reconcile_present_file(
 ) -> Result<PresentOutcome> {
     let path_str = file.abs_path.to_string_lossy().to_string();
 
-    // Current mtime (formatted like ingest) + this item's persisted reducer state.
+    // Current mtime (formatted like ingest) + this item's persisted reducer state. The disk is asked
+    // before the store is taken: a network share that has gone answers late.
     let current_iso = {
+        let path = file.abs_path.clone();
+        let secs = spawn_blocking(move || ingest::mtime_secs(&path))
+            .await
+            .map_err(|e| Error::Other(format!("local stat task panicked: {e}")))?;
         let state = app.state::<AppState>();
         let conn = state.conn()?;
-        ingest::iso_from_mtime(&conn, &file.abs_path).ok()
+        ingest::iso_from_secs(&conn, secs).ok()
     };
     let plan = plan_file(known, &path_str, current_iso.as_deref());
     let cur_state = known.map(|k| k.to_item_state(&file.source_id));
@@ -2641,7 +3164,7 @@ async fn reconcile_present_file(
             Err(e) if crate::cloud_sync::is_refused_photo(&path_str, &e) => Ok(None),
             built => built,
         };
-        match body_step(built, known.is_none(), || holds_its_id(file, root)) {
+        match body_step(built, || holds_its_id(file, root)) {
             BodyStep::Done(outcome) => Ok(outcome),
             BodyStep::Apply(input) => {
                 let dirtied = match apply_local_actions_off_lock(app, actions, Some(input)).await {
@@ -2686,19 +3209,16 @@ enum BodyStep<T> {
     Done(PresentOutcome),
 }
 
-/// Decide [`BodyStep`] from the body `built` for a file (`None`: no text to index), whether the file
-/// is `new` to PM, and whether its path still holds its id, asked only of a new file with a body. A
-/// new file whose path no longer holds its id was replaced again while this ran (#1211): the newer id
-/// is the watcher's or the next walk's, and a document made for this one would be for a file that is
-/// gone. Asked last, after the conversion, to keep that window short. Generic over the body so a test
-/// drives the decision.
-fn body_step<T>(
-    built: Result<Option<T>>,
-    new: bool,
-    holds_its_id: impl FnOnce() -> bool,
-) -> BodyStep<T> {
+/// Decide [`BodyStep`] from the body `built` for a file (`None`: no text to index) and whether its path
+/// still holds its id, asked only when there is a body. When it doesn't, another file came to the path
+/// while this ran, and what was read may be that one's: the file was replaced again (#1211), or another
+/// drive was mounted at the same place (#1212). A document made for a new file would be for one that is
+/// gone, and a known file's would take over the other's text. So nothing is written, the modified time
+/// PM stored included, and the watcher or the next walk reads whatever is there. Asked last, after the
+/// conversion, to keep that window short. Generic over the body so a test drives the decision.
+fn body_step<T>(built: Result<Option<T>>, holds_its_id: impl FnOnce() -> bool) -> BodyStep<T> {
     match built {
-        Ok(Some(_)) if new && !holds_its_id() => BodyStep::Done(PresentOutcome::NoChange),
+        Ok(Some(_)) if !holds_its_id() => BodyStep::Done(PresentOutcome::NoChange),
         Ok(Some(body)) => BodyStep::Apply(body),
         Ok(None) => BodyStep::Done(PresentOutcome::NoText),
         Err(e) => BodyStep::Done(PresentOutcome::Failed(format!(
@@ -3050,7 +3570,7 @@ fn heal_if_due(app: &AppHandle) {
     if due {
         let app2 = app.clone();
         tauri::async_runtime::spawn(async move {
-            let _ = local_sync_core(&app2, None).await;
+            let _ = local_sync_core(&app2, None, StartedBy::Pm).await;
         });
     }
 }
@@ -3136,7 +3656,7 @@ pub fn spawn_local_watcher(app: AppHandle) {
                 // loser of the insert stands down (see `indexed_meanwhile`).
                 let app = app.clone();
                 tauri::async_runtime::spawn(async move {
-                    let _ = local_sync_core(&app, Some(key)).await;
+                    let _ = local_sync_core(&app, Some(key), StartedBy::Pm).await;
                 });
             }
             // While something is owed, wait for the next batch only until the soonest walk is due.
@@ -3189,14 +3709,15 @@ fn manage_local_watches(
         return;
     }
 
-    let targets = {
+    let roots = {
         let state = app.state::<AppState>();
         // Bind the lock Result to a named local before destructuring so its DbGuard temporary drops
         // before `state` does (the E0597 pitfall the Drive snapshot helper documents).
         let conn = state.conn();
         let Ok(conn) = conn else { return };
-        watch_targets(&conn).unwrap_or_default()
+        tracked_roots(&conn).unwrap_or_default()
     };
+    let targets = watch_targets(roots);
     // Drop the retry penalty for anything that left the registry or whose root went away, so a folder
     // that is removed and re-added — or a drive that comes back — is tried again at once.
     failed.retain(|key, _| targets.iter().any(|t| t.key == *key && t.present));
@@ -3249,14 +3770,14 @@ fn manage_local_watches(
     for key in &diff.gone_absent {
         let (app2, key2) = (app.clone(), key.clone());
         tauri::async_runtime::spawn(async move {
-            let _ = local_sync_core(&app2, Some(key2)).await;
+            let _ = local_sync_core(&app2, Some(key2), StartedBy::Pm).await;
         });
     }
     // A fresh unlock, or any newly-watched folder → catch up on changes made while closed/locked/away.
     if !*was_ready || started > 0 {
         let app2 = app.clone();
         tauri::async_runtime::spawn(async move {
-            let _ = local_sync_core(&app2, None).await;
+            let _ = local_sync_core(&app2, None, StartedBy::Pm).await;
         });
     }
     *was_ready = true;
@@ -3756,6 +4277,37 @@ mod tests {
         // The item id is namespaced under its folder's source id, so a SourceFailure fan-out
         // (`source_id LIKE 'local:abc123:%'`) catches it.
         assert!(sid.starts_with(&format!("{}:", folder_source_id("abc123"))));
+    }
+
+    /// A scan with no text in it is met again by every walk. PM's own walk must not answer "Indexed 3"
+    /// with "Indexed 0" because of it, and still says so when an issue is new.
+    #[test]
+    fn pms_own_walk_speaks_up_only_for_a_change_or_a_new_issue() {
+        use connector_sync::RunReport;
+        let report = |indexed: usize, issues: &[&str]| LocalSyncReport {
+            indexed,
+            skipped: issues.len(),
+            issues: issues
+                .iter()
+                .map(|name| LocalSyncIssue {
+                    name: name.to_string(),
+                    reason: "no text".into(),
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let shown = report(3, &["scan.pdf"]);
+        assert!(report(0, &[]).adds_nothing_to(Some(&shown)));
+        assert!(report(0, &[]).adds_nothing_to(None));
+        assert!(report(0, &["scan.pdf"]).adds_nothing_to(Some(&shown)));
+        assert!(!report(0, &["scan.pdf"]).adds_nothing_to(None));
+        assert!(!report(0, &["scan.pdf", "new.pdf"]).adds_nothing_to(Some(&shown)));
+        assert!(!report(1, &["scan.pdf"]).adds_nothing_to(Some(&shown)));
+        let stopped = LocalSyncReport {
+            cancelled: true,
+            ..Default::default()
+        };
+        assert!(!stopped.adds_nothing_to(Some(&shown)));
     }
 
     #[test]
@@ -5285,7 +5837,7 @@ mod tests {
         );
         let (files, truncated) = walk(root, &[]);
         assert!(!truncated);
-        let mut planned = plan_adoptions(&files, &known, &holders);
+        let mut planned = plan_adoptions(&files, &known, &holders, |_, _| true);
         planned.sort();
         let mut expected: Vec<(String, String)> = ["notes.txt", "notes2.txt", "same.txt"]
             .iter()
@@ -5312,7 +5864,7 @@ mod tests {
         std::fs::write(&plan, "# Plan, revised. Invented.\n").unwrap();
         let files = walk(root, &[]).0;
         assert_eq!(
-            plan_adoptions(&files, &known, &holders),
+            plan_adoptions(&files, &known, &holders, |_, _| true),
             vec![(old, id_at(root, &plan))]
         );
     }
@@ -5333,13 +5885,16 @@ mod tests {
             "Revised. Invented.\n",
         );
         let files = walk(root, &[]).0;
-        assert_eq!(plan_adoptions(&files, &known, &holders), vec![]);
+        assert_eq!(
+            plan_adoptions(&files, &known, &holders, |_, _| true),
+            vec![]
+        );
 
         // Once the backup is gone (PM closed meanwhile), the walk adopts after all.
         std::fs::remove_file(root.join("plan (backup).md")).unwrap();
         let files = walk(root, &[]).0;
         assert_eq!(
-            plan_adoptions(&files, &known, &holders)
+            plan_adoptions(&files, &known, &holders, |_, _| true)
                 .into_iter()
                 .map(|(o, _)| o)
                 .collect::<Vec<_>>(),
@@ -5425,9 +5980,15 @@ mod tests {
         let root = dir.path();
         std::fs::rename(root.join("a.md"), root.join("swap.tmp")).unwrap();
         std::fs::rename(root.join("b.md"), root.join("a.md")).unwrap();
-        assert_eq!(plan_adoptions(&walk(root, &[]).0, &known, &holders), vec![]);
+        assert_eq!(
+            plan_adoptions(&walk(root, &[]).0, &known, &holders, |_, _| true),
+            vec![]
+        );
         std::fs::rename(root.join("swap.tmp"), root.join("b.md")).unwrap();
-        assert_eq!(plan_adoptions(&walk(root, &[]).0, &known, &holders), vec![]);
+        assert_eq!(
+            plan_adoptions(&walk(root, &[]).0, &known, &holders, |_, _| true),
+            vec![]
+        );
     }
 
     #[test]
@@ -5445,11 +6006,14 @@ mod tests {
         known.insert(temp_id.clone(), known_at(&temp, "ok"));
         std::fs::rename(&temp, root.join("notes.md")).unwrap();
         let files = walk(root, &[]).0;
-        assert_eq!(plan_adoptions(&files, &known, &holders), vec![]);
+        assert_eq!(
+            plan_adoptions(&files, &known, &holders, |_, _| true),
+            vec![]
+        );
 
         known.remove(&temp_id);
         assert_eq!(
-            plan_adoptions(&files, &known, &holders),
+            plan_adoptions(&files, &known, &holders, |_, _| true),
             vec![(holders[0].source_id.clone(), temp_id)]
         );
     }
@@ -5471,7 +6035,7 @@ mod tests {
         std::fs::write(&plan, "Plan, the new one. Invented.\n").unwrap();
         let files = walk(root, &["drafts".to_string()]).0;
         assert_eq!(
-            plan_adoptions(&files, &known, &holders),
+            plan_adoptions(&files, &known, &holders, |_, _| true),
             vec![(old, id_at(root, &plan))]
         );
         std::fs::rename(
@@ -5480,7 +6044,10 @@ mod tests {
         )
         .unwrap();
         let files = walk(root, &["drafts".to_string()]).0;
-        assert_eq!(plan_adoptions(&files, &known, &holders), vec![]);
+        assert_eq!(
+            plan_adoptions(&files, &known, &holders, |_, _| true),
+            vec![]
+        );
     }
 
     #[test]
@@ -5511,7 +6078,7 @@ mod tests {
                 size: 1,
             })
             .collect();
-        let mut planned = plan_adoptions(&files, &known, &holders);
+        let mut planned = plan_adoptions(&files, &known, &holders, |_, _| true);
         planned.sort();
         assert_eq!(
             planned,
@@ -5530,7 +6097,10 @@ mod tests {
         let known: HashMap<String, KnownItem> =
             [("local:k:pabc".to_string(), known_at(&paths[0], "ok"))].into();
         let holders = vec![holder("local:k:pabc", &paths[0], "ok", 1)];
-        assert_eq!(plan_adoptions(&by_path, &known, &holders), vec![]);
+        assert_eq!(
+            plan_adoptions(&by_path, &known, &holders, |_, _| true),
+            vec![]
+        );
     }
 
     #[test]
@@ -5675,29 +6245,27 @@ mod tests {
         );
         assert_eq!(crate::tags::document_tag_ids(&conn, id).unwrap().len(), 1);
         // The old id is stored nowhere any more; the location moved, with its change pointer
-        // cleared so the reconcile reads the new file even when it kept the old one's mtime.
+        // cleared so the reconcile reads the new file even when it kept the old one's mtime. The
+        // time itself stays, for telling this drive from another until the file is read.
         for table in ["documents", "document_locations"] {
             let sql = format!("SELECT count(*) FROM {table} WHERE source_id = ?1");
             assert_eq!(count(&conn, &sql, &old), 0, "{table}");
         }
         assert_eq!(crate::locations::document_of(&conn, new).unwrap(), Some(id));
         let k = known_item(&conn, new).unwrap().unwrap();
+        let time = "2026-12-10T04:49:54.000Z";
         assert_eq!(
             (
                 k.external_ref.clone(),
-                k.modified_at.clone(),
+                k.modified_at.as_deref(),
                 k.content_hash.clone()
             ),
-            (Some(path.to_string_lossy().to_string()), None, None)
+            (Some(path.to_string_lossy().to_string()), Some(time), None)
         );
-        let plan = plan_file(
-            Some(&k),
-            &path.to_string_lossy(),
-            Some("2026-12-10T04:49:54.000Z"),
-        );
+        let plan = plan_file(Some(&k), &path.to_string_lossy(), Some(time));
         assert_eq!((plan.content_maybe_changed, plan.renamed_to), (true, None));
         // The row's mirror of the pointer is cleared too: `sync_document` only COALESCEs, so left
-        // alone it would carry the replaced file's facts into the manifest and back onto the location
+        // alone it would carry the replaced file's hash into the manifest and back onto the location
         // at a Re-index.
         let mirror: (Option<String>, Option<String>) = conn
             .query_row(
@@ -5706,7 +6274,7 @@ mod tests {
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .unwrap();
-        assert_eq!(mirror, (None, None));
+        assert_eq!(mirror, (Some(time.to_string()), None));
         let ptr: String = conn
             .query_row("SELECT artifact_ptr FROM flags", [], |r| r.get(0))
             .unwrap();
@@ -5980,7 +6548,7 @@ mod tests {
     /// holds on every OS (macOS's temporary folders sit behind a link). Returns its key.
     fn track(state: &AppState, root: &Path) -> String {
         let conn = state.conn().unwrap();
-        let key = add_folder(&conn, root).unwrap();
+        let key = add_folder(&conn, &std::fs::canonicalize(root).unwrap()).unwrap();
         let scope = serde_json::to_string(&LocalScope {
             root: root.to_string_lossy().to_string(),
             exclude: Vec::new(),
@@ -6055,7 +6623,8 @@ mod tests {
             let path = tracked.path().join("notes.txt");
             std::fs::write(&path, TEXT).unwrap();
             let live_id = id_at(tracked.path(), &path);
-            let stale = format!("local:{}:fi0-dead", folder.key);
+            // On the same volume, as the pairs an older build left are.
+            let stale = format!("{}-dead", live_id.rsplit_once('-').unwrap().0);
             let (stale_doc, live_doc) = {
                 let conn = state.conn().unwrap();
                 let stale_doc = filed(&conn, &stale, &path);
@@ -6526,7 +7095,8 @@ mod tests {
         let known = known_now(&state, &key);
         let plan = {
             let conn = state.conn().unwrap();
-            plan_adoptions(&files, &known, &path_holders(&conn, &key, None).unwrap())
+            let holders = path_holders(&conn, &key, None).unwrap();
+            plan_adoptions(&files, &known, &holders, |_, _| true)
         };
         assert_eq!(plan.len(), n);
         {
@@ -6816,10 +7386,10 @@ mod tests {
     }
 
     #[test]
-    fn a_new_file_replaced_again_while_its_body_was_read_stands_down() {
-        // The decision `reconcile_present_file` takes once the body is read: a new file whose path no
+    fn a_file_replaced_again_while_its_body_was_read_stands_down() {
+        // The decision `reconcile_present_file` takes once the body is read: a file whose path no
         // longer holds its id was replaced again meanwhile, and the newer id is the watcher's or the
-        // next walk's (T-2). A known file is never asked: its own id follows it.
+        // next walk's (T-2).
         let asked = std::cell::Cell::new(0);
         let holds = |answer: bool| {
             let asked = &asked;
@@ -6829,34 +7399,65 @@ mod tests {
             }
         };
         assert!(matches!(
-            body_step(Ok(Some(())), true, holds(false)),
+            body_step(Ok(Some(())), holds(false)),
             BodyStep::Done(PresentOutcome::NoChange)
         ));
         assert!(matches!(
-            body_step(Ok(Some(())), true, holds(true)),
+            body_step(Ok(Some(())), holds(true)),
             BodyStep::Apply(())
         ));
         assert_eq!(asked.get(), 2);
         assert!(matches!(
-            body_step(Ok(Some(())), false, holds(false)),
-            BodyStep::Apply(())
-        ));
-        assert!(matches!(
-            body_step::<()>(Ok(None), true, holds(true)),
+            body_step::<()>(Ok(None), holds(true)),
             BodyStep::Done(PresentOutcome::NoText)
         ));
         assert!(matches!(
-            body_step::<()>(Err(Error::Other("unreadable".into())), true, holds(true)),
+            body_step::<()>(Err(Error::Other("unreadable".into())), holds(true)),
             BodyStep::Done(PresentOutcome::Failed(_))
         ));
         assert_eq!(asked.get(), 2);
-        // What it is asked: whether the path still holds the id the file was listed with.
-        let (_store, _state, tracked, path, _, _) = filed_file("notes.txt");
+    }
+
+    #[test]
+    fn a_known_file_never_takes_the_text_of_another_one_that_came_to_its_path() {
+        // As when one stick is swapped for another while PM reads: the document is the first one's,
+        // and the text that was read may be the second one's.
+        let (_store, state, tracked, path, id, _) = filed_file("notes.txt");
         let listed = arriving(&folder_at(tracked.path()), &path);
-        assert!(holds_its_id(&listed, tracked.path()));
+        assert_eq!(listed.source_id, id);
+        let step = || {
+            let read = std::fs::read_to_string(&path).unwrap();
+            body_step(Ok(Some(read)), || holds_its_id(&listed, tracked.path()))
+        };
+        assert!(matches!(step(), BodyStep::Apply(text) if text == TEXT));
         let _held = hold(&path);
-        save_by_replace(&path, "notes.txt.tmp", "Revised. Invented.\n");
-        assert!(!holds_its_id(&listed, tracked.path()));
+        save_by_replace(&path, "other.tmp", "The other stick's. Invented.\n");
+        let known = known_item(&state.conn().unwrap(), &listed.source_id).unwrap();
+        assert!(known.is_some(), "a file PM knows");
+        assert!(matches!(step(), BodyStep::Done(PresentOutcome::NoChange)));
+    }
+
+    #[test]
+    fn adoptions_ask_the_drive_before_they_take_the_store() {
+        // A network share that has gone answers after a long wait, and whatever needs the store
+        // meanwhile, the window's own commands among them, must not wait with it.
+        let (_store, state, tracked, _old, files) = replaced_while_closed(3);
+        let key = folder_key(tracked.path());
+        let known = known_now(&state, &key);
+        let holders = path_holders(&state.conn().unwrap(), &key, None).unwrap();
+        let owed = plan_adoptions(&files, &known, &holders, |_, _| true);
+        let asked = std::cell::Cell::new(0);
+        let done = adopt_chunk(&state, &owed, |new| {
+            assert!(state.db.try_lock().is_ok(), "the store waits for {new}");
+            asked.set(asked.get() + 1);
+            // The second one's path was given another file since.
+            new != owed[1].1
+        })
+        .unwrap()
+        .expect("no Rebuild runs");
+        assert_eq!(asked.get(), 3);
+        let moved: Vec<&String> = done.iter().map(|(new, _)| new).collect();
+        assert_eq!(moved, [&owed[0].1, &owed[2].1]);
     }
 
     #[test]
@@ -7082,5 +7683,1188 @@ mod tests {
         assert!(w.adopted.contains_key(&new), "{:?}", w.adopted.keys());
         assert_eq!(id_of(&state, *doc), new);
         assert_eq!(documents(&state), 3);
+    }
+
+    // --- a drive that comes back under a new device number (#1212) -----------------------------
+    //
+    // The device number is part of the id PM stores, so a document filed under an id that names
+    // another volume is what a renumbered drive looks like to the next real walk. On Windows such an id
+    // is another drive's, and only the bytes count, so the tests that expect a drive to be recognised
+    // run on Linux and macOS alone.
+
+    /// `id` as it was on the volume `volume`, the file on it unchanged.
+    fn on_volume(id: &str, volume: &str) -> String {
+        let (folder, file) = id.rsplit_once(":f").expect("the volume gives ids");
+        let (now, inode) = file.split_once('-').unwrap();
+        format!("{folder}:f{}{volume}-{inode}", &now[..1])
+    }
+
+    const DAY: i64 = 24 * 3_600;
+
+    /// `path` holding `text`, last saved `days` before a fixed moment.
+    fn saved(path: &Path, text: &str, days: i64) {
+        saved_at(path, text, -days * DAY);
+    }
+
+    /// `path` holding `text`, last saved `secs` after that moment.
+    fn saved_at(path: &Path, text: &str, secs: i64) {
+        std::fs::write(path, text).unwrap();
+        let file = std::fs::File::options().write(true).open(path).unwrap();
+        let at = Duration::from_secs((1_790_000_000 + secs) as u64);
+        file.set_modified(std::time::UNIX_EPOCH + at).unwrap();
+    }
+
+    /// Whether each file found in a folder went on with its document, when PM read the files `before`
+    /// on another volume and finds `now` there, on a whole walk: a name, how much later than before it
+    /// was saved, and whether its text changed. A file of `before` that isn't in `now` is gone.
+    #[cfg(unix)]
+    fn went_on(before: &[&str], now: &[(&str, i64, bool)]) -> Vec<bool> {
+        let (_store, state, tracked, key) = drive();
+        let root = tracked.path();
+        let mut docs = HashMap::new();
+        for name in before {
+            let path = root.join(name);
+            saved_at(&path, &format!("{name}. Invented.\n"), 0);
+            docs.insert(*name, read_on(&state, root, &path, "dead1"));
+        }
+        for name in before {
+            match now.iter().find(|(n, ..)| n == name) {
+                None => std::fs::remove_file(root.join(name)).unwrap(),
+                Some((_, later, changed)) => {
+                    let text = if *changed { "Another text" } else { *name };
+                    saved_at(&root.join(name), &format!("{text}. Invented.\n"), *later);
+                }
+            }
+        }
+        let w = sync_from(&state, &key, true);
+        now.iter()
+            .map(|(name, ..)| {
+                let went_on = continued(&state, &w, &root.join(name));
+                assert!(went_on.is_none() || went_on == Some(docs[name]));
+                went_on.is_some()
+            })
+            .collect()
+    }
+
+    /// The file at `path` filed as PM last read it, on the volume `volume`: its own bytes and time.
+    fn read_on(state: &AppState, root: &Path, path: &Path, volume: &str) -> i64 {
+        let id = on_volume(&id_at(root, path), volume);
+        let conn = state.conn().unwrap();
+        let doc = filed(&conn, &id, path);
+        let mut place = crate::locations::list(&conn, doc).unwrap().remove(0);
+        place.source_modified_at = Some(ingest::iso_from_mtime(&conn, path).unwrap());
+        place.source_content_hash = Some(ingest::hex_digest(&std::fs::read(path).unwrap()));
+        crate::locations::record(&conn, doc, &place).unwrap();
+        doc
+    }
+
+    /// [`read_on`], and "Source missing" since: another drive was read whole at the same place.
+    fn missing_on(state: &AppState, root: &Path, path: &Path, volume: &str) -> i64 {
+        let doc = read_on(state, root, path, volume);
+        let id = id_of(state, doc);
+        let conn = state.conn().unwrap();
+        crate::locations::set_state(&conn, &id, index_only::SourceState::SourceMissing).unwrap();
+        doc
+    }
+
+    /// The folder's drive was pulled out while PM ran: every location of the folder says the same.
+    #[cfg(unix)]
+    fn unplug(state: &AppState, key: &str) {
+        let conn = state.conn().unwrap();
+        let away = index_only::SourceState::Unreachable;
+        crate::locations::set_source_state(&conn, &folder_source_id(key), away).unwrap();
+    }
+
+    /// A store, and a tracked folder on a drive.
+    fn drive() -> (tempfile::TempDir, AppState, tempfile::TempDir, String) {
+        let store = tempfile::tempdir().unwrap();
+        let state = route_state(store.path());
+        let tracked = tempfile::tempdir().unwrap();
+        let key = track(&state, tracked.path());
+        (store, state, tracked, key)
+    }
+
+    fn sync_from(state: &AppState, key: &str, complete: bool) -> FolderWork {
+        gather_folder(state, key, &|root, exclude| {
+            let (files, truncated) = walk(root, exclude);
+            (files, truncated || !complete)
+        })
+        .unwrap()
+        .expect("tracked")
+    }
+
+    /// The document the reconcile will take the file at `path` for, or `None` when it goes in as new;
+    /// an old document must have kept its filing.
+    fn continued(state: &AppState, w: &FolderWork, path: &Path) -> Option<i64> {
+        let file = w.files.iter().find(|f| f.abs_path == path).expect("listed");
+        w.known.get(&file.source_id)?;
+        let conn = state.conn().unwrap();
+        let (doc, project, tags): (i64, String, String) = conn
+            .query_row(
+                "SELECT id, project, tags FROM documents WHERE source_id = ?1",
+                [&file.source_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(
+            (project.as_str(), tags.as_str()),
+            ("Birchfield", "[\"garden\"]")
+        );
+        Some(doc)
+    }
+
+    #[test]
+    fn an_id_names_the_volume_its_file_is_on() {
+        for (id, volume) in [
+            ("local:k:fi39-1a2b", Some("i39")),
+            ("local:k:fl5e3a-10", Some("l5e3a")),
+            ("local:k:fh9c5e3a-10", Some("h9c5e3a")),
+            ("local:k:p0123456789abcdef01234567", None),
+            ("local:k:fi39", None),
+            ("local:k:f-1a", None),
+            ("local:k:fi39-", None),
+            ("local:k:", None),
+            ("fi39-1a", None),
+        ] {
+            assert_eq!(volume_of(id), volume, "{id}");
+        }
+        assert!(other_volume("local:k:fi39-1", "local:k:fi3a-1"));
+        assert!(!other_volume("local:k:fi39-1", "local:k:fi39-2"));
+        // An id that names no volume is weighed as it always was.
+        assert!(!other_volume("local:k:fi39-1", "local:k:pabc"));
+    }
+
+    #[test]
+    fn a_renumbered_drive_pm_cannot_read_whole_keeps_the_documents_of_unchanged_files() {
+        // Every id is new and an absence proves nothing (I-09.3), but the same bytes at the same path
+        // do. The second file has a new number of its own too, as exFAT and FAT give one per mount.
+        let (_store, state, tracked, key) = drive();
+        let root = tracked.path();
+        let (a, b) = (root.join("a.txt"), root.join("b.txt"));
+        saved(&a, "Beds. Invented.\n", 9);
+        saved(&b, "Paths. Invented.\n", 9);
+        let doc_a = read_on(&state, root, &a, "dead1");
+        let doc_b = {
+            let conn = state.conn().unwrap();
+            let id = format!(
+                "{}-beef",
+                on_volume(&id_at(root, &b), "dead1")
+                    .rsplit_once('-')
+                    .unwrap()
+                    .0
+            );
+            let doc = filed(&conn, &id, &b);
+            conn.execute(
+                "UPDATE document_locations SET source_content_hash = ?2 WHERE document_id = ?1",
+                params![doc, ingest::hex_digest(&std::fs::read(&b).unwrap())],
+            )
+            .unwrap();
+            doc
+        };
+        let w = sync_from(&state, &key, false);
+        assert_eq!(continued(&state, &w, &a), Some(doc_a));
+        assert_eq!(continued(&state, &w, &b), Some(doc_b));
+        assert_eq!(documents(&state), 2);
+        assert_eq!(w.plan, WalkPlan::default());
+    }
+
+    #[test]
+    fn a_changed_or_never_read_file_on_a_renumbered_drive_pm_cannot_read_whole_is_a_new_one() {
+        let (_store, state, tracked, key) = drive();
+        let root = tracked.path();
+        let (changed, unread) = (root.join("changed.txt"), root.join("unread.txt"));
+        saved(&changed, "Before. Invented.\n", 9);
+        saved(&unread, "Unread. Invented.\n", 9);
+        read_on(&state, root, &changed, "dead1");
+        let doc = read_on(&state, root, &unread, "dead1");
+        {
+            let conn = state.conn().unwrap();
+            conn.execute(
+                "UPDATE document_locations SET source_content_hash = NULL WHERE document_id = ?1",
+                [doc],
+            )
+            .unwrap();
+        }
+        saved(&changed, "After. Invented.\n", 1);
+        let w = sync_from(&state, &key, false);
+        assert!(w.adopted.is_empty());
+        assert_eq!(continued(&state, &w, &changed), None);
+        assert_eq!(continued(&state, &w, &unread), None);
+        assert!(w.plan.sweep.is_empty(), "an incomplete walk marks nothing");
+    }
+
+    #[test]
+    fn another_drive_with_the_same_file_names_takes_over_no_document() {
+        // Read whole, but another drive at the same place: its times are its own. Only the file that
+        // is the same to the byte continues a document.
+        let (_store, state, tracked, key) = drive();
+        let root = tracked.path();
+        let [plan, notes, licence] = ["plan.txt", "notes.txt", "licence.txt"].map(|n| root.join(n));
+        for p in [&plan, &notes, &licence] {
+            saved(p, "The first drive's. Invented.\n", 9);
+        }
+        let first = [&plan, &notes, &licence].map(|p| read_on(&state, root, p, "dead1"));
+        let ids = first.map(|d| id_of(&state, d));
+        saved(&plan, "The other drive's plan. Invented.\n", 3);
+        saved(&notes, "The other drive's notes. Invented.\n", 3);
+        saved(&licence, "The first drive's. Invented.\n", 3);
+
+        let w = sync_from(&state, &key, true);
+        assert_eq!(continued(&state, &w, &plan), None);
+        assert_eq!(continued(&state, &w, &notes), None);
+        assert_eq!(continued(&state, &w, &licence), Some(first[2]));
+        let mut missing = vec![ids[0].clone(), ids[1].clone()];
+        missing.sort();
+        assert_eq!(w.plan.sweep, missing, "the first drive's own go missing");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn two_drives_used_in_turn_at_one_place_each_get_their_own_documents_back() {
+        // The first drive's documents are missing and the other's are live. The first drive returns
+        // under a third number: its documents continue, though a live one ranks first, and though
+        // the other drive's copy of `shared.txt` has the very bytes this one has now.
+        let (_store, state, tracked, key) = drive();
+        let root = tracked.path();
+        let paths = ["plan.txt", "notes.txt", "shared.txt"].map(|n| root.join(n));
+        let mut own = Vec::new();
+        for p in &paths {
+            saved(p, "The first drive's. Invented.\n", 9);
+            own.push(missing_on(&state, root, p, "dead1"));
+        }
+        let mut others = Vec::new();
+        for p in &paths {
+            let shared = p.ends_with("shared.txt");
+            let text = if shared {
+                "Edited on both. Invented.\n"
+            } else {
+                "The other's. Invented.\n"
+            };
+            saved(p, text, 3);
+            others.push(id_of(&state, read_on(&state, root, p, "dead2")));
+        }
+        for p in &paths[..2] {
+            saved(p, "The first drive's. Invented.\n", 9);
+        }
+        saved(&paths[2], "Edited on both. Invented.\n", 1);
+
+        let w = sync_from(&state, &key, true);
+        for (p, doc) in paths.iter().zip(&own) {
+            assert_eq!(continued(&state, &w, p), Some(*doc), "{}", p.display());
+        }
+        others.sort();
+        assert_eq!(w.plan.sweep, others, "the drive that was taken out");
+    }
+
+    #[test]
+    fn a_drive_back_under_the_number_another_one_had_last_gets_its_own_documents_back() {
+        // The other drive's documents then look like files of this volume that were replaced, and they
+        // are the live ones.
+        let (_store, state, tracked, key) = drive();
+        let root = tracked.path();
+        let paths = ["plan.txt", "notes.txt"].map(|n| root.join(n));
+        let mut own = Vec::new();
+        for p in &paths {
+            saved(p, "The first drive's. Invented.\n", 9);
+            own.push(missing_on(&state, root, p, "dead1"));
+        }
+        let mut others = Vec::new();
+        for (i, p) in paths.iter().enumerate() {
+            let this_volume = id_at(root, p).rsplit_once('-').unwrap().0.to_string();
+            let conn = state.conn().unwrap();
+            let id = format!("{this_volume}-beef{i}");
+            filed(&conn, &id, p);
+            others.push(id);
+        }
+        let w = sync_from(&state, &key, true);
+        for (p, doc) in paths.iter().zip(&own) {
+            assert_eq!(continued(&state, &w, p), Some(*doc), "{}", p.display());
+        }
+        assert_eq!(w.plan.sweep, others);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_file_edited_elsewhere_does_not_go_by_the_number_its_drive_came_back_under() {
+        // The same, and the plan was edited. Neither document has its time, and PM knows no file on the
+        // drive yet, so the number says nothing for the other drive's document, live though it is.
+        let (_store, state, tracked, key) = drive();
+        let root = tracked.path();
+        let paths = ["plan.txt", "1.txt", "2.txt"].map(|n| root.join(n));
+        let own = paths.clone().map(|p| {
+            saved(&p, "The first drive's. Invented.\n", 9);
+            missing_on(&state, root, &p, "dead1")
+        });
+        saved(&paths[0], "The other's. Invented.\n", 3);
+        let other = replaced_at(&state, root, &paths[0]);
+        let other = id_of(&state, other);
+        saved(&paths[0], "Edited elsewhere. Invented.\n", 1);
+        let w = sync_from(&state, &key, true);
+        for (p, doc) in paths.iter().zip(own) {
+            assert_eq!(continued(&state, &w, p), Some(doc), "{}", p.display());
+        }
+        assert_eq!(w.plan.sweep, [other]);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_file_edited_while_its_drive_was_away_keeps_its_document_when_the_drive_is_the_same() {
+        // Bobby, 24-12-2026 (and his rule of 10 December): told apart from another drive by the
+        // files whose times didn't move.
+        let (_store, state, tracked, key) = drive();
+        let root = tracked.path();
+        let paths = ["a.txt", "b.txt", "c.txt"].map(|n| root.join(n));
+        let docs = paths.clone().map(|p| {
+            saved(&p, "Before. Invented.\n", 9);
+            read_on(&state, root, &p, "dead1")
+        });
+        saved(&paths[2], "Edited elsewhere. Invented.\n", 1);
+        let w = sync_from(&state, &key, true);
+        for (p, doc) in paths.iter().zip(docs) {
+            assert_eq!(continued(&state, &w, p), Some(doc));
+        }
+        assert_eq!(w.plan, WalkPlan::default());
+        assert_eq!(documents(&state), 3);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_stick_with_one_document_keeps_it_when_it_was_edited_on_another_computer() {
+        assert_eq!(went_on(&["a.txt"], &[("a.txt", DAY, true)]), [true]);
+        // Older than what PM read is no edit.
+        assert_eq!(went_on(&["a.txt"], &[("a.txt", -DAY, true)]), [false]);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_stick_with_two_documents_keeps_both_when_one_was_edited_on_another_computer() {
+        let now = [("a.txt", 0, false), ("b.txt", DAY, true)];
+        assert_eq!(went_on(&["a.txt", "b.txt"], &now), [true, true]);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_stick_whose_every_time_moved_keeps_the_documents_of_unchanged_files() {
+        // FAT stores local time, so a clock change or another time zone moves every file's time.
+        let now = [
+            ("a.txt", 3_600, false),
+            ("b.txt", 3_600, false),
+            ("c.txt", DAY, true),
+        ];
+        let names = ["a.txt", "b.txt", "c.txt"];
+        assert_eq!(went_on(&names, &now), [true, true, false]);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn the_same_bytes_do_not_make_two_drives_one() {
+        // Two sticks with one pack downloaded to each, on two days: those files are the same, the
+        // person's own notes on each are not.
+        let pack = ["1.txt", "2.txt", "3.txt", "notes.txt"];
+        let later = 6 * DAY + 13;
+        let now = [
+            ("1.txt", later, false),
+            ("2.txt", later, false),
+            ("3.txt", later, false),
+            ("notes.txt", later, true),
+        ];
+        assert_eq!(went_on(&pack, &now), [true, true, true, false]);
+        // Nor does one licence with nothing gone and nothing older.
+        assert_eq!(went_on(&pack[2..], &now[2..]), [true, false]);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_drive_that_lacks_a_file_or_holds_an_older_one_is_another_drive() {
+        // One file is the same on both, its time included: a handout copied to each. Alone it says
+        // no more than the one file that differs.
+        let names = ["handout.txt", "plan.txt", "notes.txt"];
+        let handout = ("handout.txt", 0, false);
+        let lacks = [handout, ("plan.txt", DAY, true)];
+        assert_eq!(went_on(&names, &lacks), [true, false]);
+        let older = [handout, ("plan.txt", -DAY, true)];
+        assert_eq!(went_on(&names[..2], &older), [true, false]);
+        // Two that differ outweigh it.
+        let more = [handout, ("plan.txt", DAY, true), ("notes.txt", DAY, true)];
+        assert_eq!(went_on(&names, &more), [true, false, false]);
+    }
+
+    #[test]
+    fn a_drive_and_its_copy_used_in_turn_each_keep_their_own_edited_file() {
+        // The copy is back. It could also be the first drive with `b.txt` edited, but its own document
+        // knows this very file.
+        let (_store, state, tracked, key) = drive();
+        let root = tracked.path();
+        let (a, b) = (root.join("a.txt"), root.join("b.txt"));
+        saved(&a, "On both. Invented.\n", 9);
+        saved(&b, "The first drive's. Invented.\n", 9);
+        read_on(&state, root, &a, "dead1");
+        read_on(&state, root, &b, "dead1");
+        saved(&b, "The copy's. Invented.\n", 3);
+        let own = missing_on(&state, root, &b, "dead2");
+        let w = sync_from(&state, &key, true);
+        assert_eq!(continued(&state, &w, &b), Some(own));
+    }
+
+    #[test]
+    fn files_put_on_a_drive_pm_already_knows_do_not_make_it_another_one() {
+        // The other drive's two documents, and this drive with a file PM knows on it: its copy of
+        // the handout and a list of its own are new here.
+        let (_store, state, tracked, key) = drive();
+        let root = tracked.path();
+        let [handout, list, known] = ["handout.txt", "list.txt", "known.txt"].map(|n| root.join(n));
+        saved(&handout, "On both. Invented.\n", 9);
+        saved(&list, "The other drive's. Invented.\n", 9);
+        missing_on(&state, root, &handout, "dead1");
+        missing_on(&state, root, &list, "dead1");
+        saved(&known, "Known here. Invented.\n", 9);
+        {
+            let conn = state.conn().unwrap();
+            filed(&conn, &id_at(root, &known), &known);
+        }
+        saved(&list, "This drive's. Invented.\n", 1);
+        let w = sync_from(&state, &key, true);
+        assert_eq!(continued(&state, &w, &list), None);
+    }
+
+    #[test]
+    fn the_last_document_left_on_a_drives_old_number_is_not_the_folders_only_one() {
+        // The first drive's other file went on with the second drive's (the same bytes). A third
+        // drive's file at the path of the one left behind is not its.
+        let (_store, state, tracked, key) = drive();
+        let root = tracked.path();
+        let (left, moved) = (root.join("left.txt"), root.join("moved.txt"));
+        saved(&left, "The first drive's. Invented.\n", 9);
+        saved(&moved, "On the first two. Invented.\n", 9);
+        missing_on(&state, root, &left, "dead1");
+        read_on(&state, root, &moved, "dead2");
+        std::fs::remove_file(&moved).unwrap();
+        saved(&left, "The third drive's. Invented.\n", 1);
+        let w = sync_from(&state, &key, true);
+        assert_eq!(continued(&state, &w, &left), None);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_move_cut_short_does_not_cost_the_drive_its_documents_the_next_time() {
+        // The pre-pass moved the documents, and the sync was stopped (or the drive pulled out) before
+        // one file was read again, so PM has no bytes to compare. Under a third number the drive must
+        // still be told from another, in a folder PM can't read whole too.
+        for complete in [true, false] {
+            let (_store, state, tracked, key) = drive();
+            let root = tracked.path();
+            let paths = ["a.txt", "b.txt", "c.txt"].map(|n| root.join(n));
+            let docs = paths.clone().map(|p| {
+                saved(&p, "Kept. Invented.\n", 9);
+                read_on(&state, root, &p, "dead1")
+            });
+            let w = sync_from(&state, &key, complete);
+            assert_eq!(w.adopted.len(), 3);
+            for doc in docs {
+                let now = id_of(&state, doc);
+                let conn = state.conn().unwrap();
+                let next = on_volume(&now, "dead2");
+                assert!(index_only::rekey_document(&conn, &now, &next).unwrap());
+            }
+            saved(&paths[2], "Edited elsewhere. Invented.\n", 1);
+            let w = sync_from(&state, &key, complete);
+            assert_eq!(continued(&state, &w, &paths[0]), Some(docs[0]));
+            assert_eq!(continued(&state, &w, &paths[1]), Some(docs[1]));
+            // An edited file is only its document's once the folder was read whole.
+            let edited = continued(&state, &w, &paths[2]);
+            assert_eq!(edited, complete.then_some(docs[2]));
+        }
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn two_sticks_that_share_handouts_each_get_their_own_files_back() {
+        // The handouts are the same files on both sticks, times included, and their documents went
+        // with the second stick's. When the first comes back under a third number, most of what is on
+        // it fits the second's documents too.
+        let mut wrong = Vec::new();
+        for (unplugged, edited) in [(false, false), (true, false), (false, true), (true, true)] {
+            let (_store, state, tracked, key) = drive();
+            let root = tracked.path();
+            let own = ["plan.txt", "notes.txt"].map(|n| root.join(n));
+            let handouts = ["1.txt", "2.txt", "3.txt"].map(|n| root.join(n));
+            let mut second = Vec::new();
+            for p in &own {
+                saved(p, "The second stick's. Invented.\n", 3);
+                second.push(read_on(&state, root, p, "dead2"));
+            }
+            let first = own.clone().map(|p| {
+                saved(&p, "The first stick's. Invented.\n", 9);
+                missing_on(&state, root, &p, "dead1")
+            });
+            let shared = handouts.clone().map(|p| {
+                saved(&p, "Handout. Invented.\n", 20);
+                read_on(&state, root, &p, "dead2")
+            });
+            if unplugged {
+                unplug(&state, &key);
+            }
+            if edited {
+                saved(&own[1], "The first stick's, edited. Invented.\n", 1);
+            }
+            let mut out: Vec<String> = second.iter().map(|d| id_of(&state, *d)).collect();
+            out.sort();
+
+            let w = sync_from(&state, &key, true);
+            let went_on = own.iter().zip(first).chain(handouts.iter().zip(shared));
+            let kept = went_on
+                .filter(|(p, doc)| continued(&state, &w, p) == Some(*doc))
+                .count();
+            if kept != 5 || w.plan.sweep != out {
+                wrong.push(format!("unplugged: {unplugged}, edited: {edited}: {kept}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:?}");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_much_edited_stick_is_not_taken_for_the_other_one_it_shares_handouts_with() {
+        // Two of its own three files were edited, or all of them, so it isn't recognised. The other
+        // stick's documents fit the handouts, and must not get the edited files.
+        for unedited in [1, 0] {
+            let (_store, state, tracked, key) = drive();
+            let root = tracked.path();
+            let own = ["plan.txt", "notes.txt", "todo.txt"].map(|n| root.join(n));
+            let handouts = ["1.txt", "2.txt", "3.txt", "4.txt"].map(|n| root.join(n));
+            let second = own.clone().map(|p| {
+                saved(&p, "The second stick's. Invented.\n", 3);
+                read_on(&state, root, &p, "dead2")
+            });
+            let first = own.clone().map(|p| {
+                saved(&p, "The first stick's. Invented.\n", 9);
+                missing_on(&state, root, &p, "dead1")
+            });
+            let shared = handouts.clone().map(|p| {
+                saved(&p, "Handout. Invented.\n", 20);
+                read_on(&state, root, &p, "dead2")
+            });
+            for p in &own[unedited..] {
+                saved(p, "Edited elsewhere. Invented.\n", 1);
+            }
+            let left = second.iter().chain(&first[unedited..]);
+            let mut left: Vec<String> = left.map(|d| id_of(&state, *d)).collect();
+            left.sort();
+
+            let w = sync_from(&state, &key, true);
+            for p in &own[unedited..] {
+                assert_eq!(continued(&state, &w, p), None, "{unedited}");
+            }
+            let kept = own[..unedited].iter().zip(first);
+            for (p, doc) in kept.chain(handouts.iter().zip(shared)) {
+                assert_eq!(continued(&state, &w, p), Some(doc), "{unedited}");
+            }
+            assert_eq!(w.plan.sweep, left, "{unedited}");
+        }
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_stick_gets_its_own_files_back_from_a_number_the_other_one_had_too() {
+        // The first stick came back under the number the second one had, so that number has both
+        // sticks' documents at the same paths, the first one's live. Now the second one is back.
+        for unplugged in [false, true] {
+            let (_store, state, tracked, key) = drive();
+            let root = tracked.path();
+            let paths = ["plan.txt", "notes.txt"].map(|n| root.join(n));
+            let first = paths.clone().map(|p| {
+                saved(&p, "The first stick's. Invented.\n", 9);
+                gone_from(&state, root, &p, "dead2")
+            });
+            let second = paths.clone().map(|p| {
+                saved(&p, "The second stick's. Invented.\n", 3);
+                missing_on(&state, root, &p, "dead2")
+            });
+            if unplugged {
+                unplug(&state, &key);
+            }
+            let mut out = first.map(|d| id_of(&state, d));
+            out.sort();
+            let w = sync_from(&state, &key, true);
+            for (p, doc) in paths.iter().zip(second) {
+                assert_eq!(continued(&state, &w, p), Some(doc), "{unplugged}");
+            }
+            assert_eq!(w.plan.sweep, out, "{unplugged}");
+        }
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn handouts_put_on_a_drive_pm_already_knows_do_not_make_it_the_one_they_came_from() {
+        // This drive's plan and notes are known, and differ from the other drive's documents at the
+        // same paths. Handouts from there arrive with their times, and a list of this drive's own at a
+        // path the other one has a document for. However many handouts, and also when the plan and the
+        // notes were edited here since PM read them.
+        for (handouts, edited) in [(2, false), (4, false), (4, true)] {
+            let case = format!("handouts: {handouts}, edited: {edited}");
+            let (_store, state, tracked, key) = drive();
+            let root = tracked.path();
+            let own = ["plan.txt", "notes.txt"].map(|n| root.join(n));
+            let todo = root.join("todo.txt");
+            let handouts: Vec<PathBuf> = (0..handouts)
+                .map(|n| root.join(format!("{n}.txt")))
+                .collect();
+            for p in own.iter().chain([&todo]) {
+                saved(p, "The other drive's. Invented.\n", 9);
+                missing_on(&state, root, p, "dead1");
+            }
+            let shared: Vec<i64> = handouts
+                .iter()
+                .map(|p| {
+                    saved(p, "Handout. Invented.\n", 20);
+                    missing_on(&state, root, p, "dead1")
+                })
+                .collect();
+            for p in &own {
+                saved(p, "This drive's. Invented.\n", 3);
+                read_on(&state, root, p, &this_volume(root, p));
+                if edited {
+                    saved(p, "This drive's, edited. Invented.\n", 2);
+                }
+            }
+            saved(&todo, "This drive's own. Invented.\n", 1);
+            let w = sync_from(&state, &key, true);
+            assert_eq!(continued(&state, &w, &todo), None, "{case}");
+            for (p, doc) in handouts.iter().zip(shared) {
+                assert_eq!(continued(&state, &w, p), Some(doc), "{case}");
+            }
+        }
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn an_edited_file_two_sticks_both_have_a_document_for_is_neithers() {
+        // What is on the stick fits both: the first one's own files and the second one's handouts. The
+        // one file both have a document for was edited, and can't say which of them this is.
+        let (_store, state, tracked, key) = drive();
+        let root = tracked.path();
+        let plan = root.join("plan.txt");
+        for (volume, days, others) in [
+            ("dead2", 3, ["1.txt", "2.txt"]),
+            ("dead1", 9, ["a.txt", "b.txt"]),
+        ] {
+            saved(&plan, &format!("Of {volume}. Invented.\n"), days);
+            read_on(&state, root, &plan, volume);
+            for name in others {
+                saved(&root.join(name), "Unchanged. Invented.\n", 9);
+                read_on(&state, root, &root.join(name), volume);
+            }
+        }
+        saved(&plan, "Edited elsewhere. Invented.\n", 1);
+        let w = sync_from(&state, &key, true);
+        assert_eq!(continued(&state, &w, &plan), None);
+        for name in ["1.txt", "2.txt", "a.txt", "b.txt"] {
+            assert!(continued(&state, &w, &root.join(name)).is_some(), "{name}");
+        }
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_drive_pm_read_under_two_numbers_before_goes_on_with_the_live_documents() {
+        // Before #1212 a drive's documents were made again under each new number, and the older ones
+        // are still there, "Source missing". Both sets are of the same files, so nothing speaks for
+        // one against the other, and an edited file goes on with the live document of the two.
+        let (_store, state, tracked, key) = drive();
+        let root = tracked.path();
+        let paths = ["a.txt", "b.txt", "c.txt"].map(|n| root.join(n));
+        for p in &paths {
+            saved(p, "Kept. Invented.\n", 9);
+            missing_on(&state, root, p, "dead1");
+        }
+        let live = paths.clone().map(|p| read_on(&state, root, &p, "dead2"));
+        saved(&paths[2], "Edited elsewhere. Invented.\n", 1);
+        let w = sync_from(&state, &key, true);
+        for (p, doc) in paths.iter().zip(live) {
+            assert_eq!(continued(&state, &w, p), Some(doc), "{}", p.display());
+        }
+    }
+
+    #[test]
+    fn a_number_written_on_the_drive_names_another_drive_when_it_differs() {
+        // Windows reads the number off the volume itself, so the same drive never has a second one:
+        // only a file with the very bytes PM read moves. Where the number is given out as the drive is
+        // mounted, the edited file is this drive's too. The ids are made up, so this runs on any OS.
+        let store = tempfile::tempdir().unwrap();
+        let state = route_state(store.path());
+        let dir = tempfile::tempdir().unwrap();
+        for (was, is, edited_too) in [
+            ("fi39", "fi3a", true),
+            ("fl5e3a", "fl77b1", false),
+            ("fh9c5e3a", "fh9c77b1", false),
+        ] {
+            let (mut files, mut holders, mut known) = (Vec::new(), Vec::new(), HashMap::new());
+            for (i, name) in ["same.txt", "edited.txt"].iter().enumerate() {
+                let path = dir.path().join(name);
+                saved(&path, "As read. Invented.\n", 9);
+                let old = format!("local:k:{was}-1{i}");
+                let read = std::fs::metadata(&path).unwrap().modified().unwrap();
+                let item = KnownItem {
+                    external_ref: Some(path.to_string_lossy().to_string()),
+                    modified_at: Some(chrono::DateTime::<chrono::Utc>::from(read).to_rfc3339()),
+                    content_hash: Some(ingest::hex_digest(&std::fs::read(&path).unwrap())),
+                    source_state: "ok".to_string(),
+                    summary_indexed: false,
+                };
+                known.insert(old.clone(), item);
+                holders.push(holder(&old, &path, "ok", i as i64));
+                if *name == "edited.txt" {
+                    saved(&path, "Changed. Invented.\n", 1);
+                }
+                files.push(LocalFile {
+                    source_id: format!("local:k:{is}-1{i}"),
+                    size: path.metadata().unwrap().len(),
+                    abs_path: path,
+                    rel_path: name.to_string(),
+                });
+            }
+            let moves = allowed_moves(&state, &files, &known, &holders, true).unwrap();
+            let moved = |i: usize| {
+                let (old, new) = (&holders[i].source_id, &files[i].source_id);
+                moves.contains(&(old.as_str(), new.as_str()))
+            };
+            assert!(moved(0), "{was}");
+            assert_eq!(moved(1), edited_too, "{was}");
+        }
+    }
+
+    /// The number of the volume `path` is on, as [`on_volume`] takes one.
+    fn this_volume(root: &Path, path: &Path) -> String {
+        volume_of(&id_at(root, path)).expect("the volume gives ids")[1..].to_string()
+    }
+
+    /// [`replaced_at`], on the volume the file is on now.
+    fn replaced_at(state: &AppState, root: &Path, path: &Path) -> i64 {
+        gone_from(state, root, path, &this_volume(root, path))
+    }
+
+    /// [`read_on`], of a file of that volume that is gone from there: another one has its path. PM last
+    /// read the bytes and the time that are at the path.
+    fn gone_from(state: &AppState, root: &Path, path: &Path, volume: &str) -> i64 {
+        let doc = read_on(state, root, path, "dead9");
+        let old = id_of(state, doc);
+        let conn = state.conn().unwrap();
+        let place = crate::locations::list(&conn, doc).unwrap().remove(0);
+        let volume = on_volume(&old, volume);
+        let gone = format!("{}-beef{doc}", volume.rsplit_once('-').unwrap().0);
+        assert!(index_only::rekey_document(&conn, &old, &gone).unwrap());
+        conn.execute(
+            "UPDATE document_locations SET source_content_hash = ?2 WHERE source_id = ?1",
+            params![gone, place.source_content_hash],
+        )
+        .unwrap();
+        doc
+    }
+
+    #[test]
+    fn a_file_copied_over_a_document_on_a_drive_pm_knows_continues_that_document() {
+        // The copy kept its time, so it is to the byte and the second what PM read on the other drive.
+        // It still replaced this drive's own file.
+        let (_store, state, tracked, key) = drive();
+        let root = tracked.path();
+        let [copied, known] = ["copied.txt", "known.txt"].map(|n| root.join(n));
+        saved(&copied, "This drive's. Invented.\n", 3);
+        let own = replaced_at(&state, root, &copied);
+        saved(&copied, "The other drive's. Invented.\n", 9);
+        let other = missing_on(&state, root, &copied, "dead1");
+        saved(&known, "Known here. Invented.\n", 9);
+        {
+            let conn = state.conn().unwrap();
+            filed(&conn, &id_at(root, &known), &known);
+        }
+        let w = sync_from(&state, &key, true);
+        assert_eq!(continued(&state, &w, &copied), Some(own));
+        let other = id_of(&state, other);
+        assert!(!w.adopted.values().any(|a| a.from == other));
+    }
+
+    #[test]
+    fn a_folder_whose_files_were_all_replaced_keeps_the_documents_it_has() {
+        // PM knows no file on the volume then, as when another drive is back under this number. The
+        // documents an older number left behind are of the same files, and must not take over.
+        let (_store, state, tracked, key) = drive();
+        let root = tracked.path();
+        let paths = ["a.txt", "b.txt"].map(|n| root.join(n));
+        for p in &paths {
+            saved(p, "Put back with its time. Invented.\n", 9);
+            missing_on(&state, root, p, "dead1");
+        }
+        let own = paths.clone().map(|p| replaced_at(&state, root, &p));
+        let w = sync_from(&state, &key, true);
+        for (p, doc) in paths.iter().zip(own) {
+            assert_eq!(continued(&state, &w, p), Some(doc), "{}", p.display());
+        }
+    }
+
+    #[test]
+    fn a_drive_put_back_whole_keeps_its_own_file_when_most_others_match_another_drives() {
+        // The handouts have the times PM read on the other drive. The plan has the time PM read here.
+        let (_store, state, tracked, key) = drive();
+        let root = tracked.path();
+        let plan = root.join("plan.txt");
+        saved(&plan, "The other drive's. Invented.\n", 9);
+        missing_on(&state, root, &plan, "dead1");
+        for name in ["1.txt", "2.txt", "3.txt"] {
+            saved(&root.join(name), "Handout. Invented.\n", 20);
+            missing_on(&state, root, &root.join(name), "dead1");
+        }
+        saved(&plan, "This drive's. Invented.\n", 3);
+        let own = replaced_at(&state, root, &plan);
+        let w = sync_from(&state, &key, true);
+        assert_eq!(continued(&state, &w, &plan), Some(own));
+    }
+
+    #[test]
+    fn a_sync_stopped_while_it_weighs_a_drive_moves_nothing_and_marks_nothing_missing() {
+        for complete in [true, false] {
+            let (_store, state, tracked, key) = drive();
+            let root = tracked.path();
+            let (path, other) = (root.join("a.txt"), root.join("b.txt"));
+            saved(&path, "Same bytes. Invented.\n", 9);
+            saved(&other, "Before. Invented.\n", 9);
+            let doc = read_on(&state, root, &path, "dead1");
+            read_on(&state, root, &other, "dead1");
+            let old = id_of(&state, doc);
+            // Copied over without its time, so only the bytes can say.
+            saved(&path, "Same bytes. Invented.\n", 2);
+            saved(&other, "After. Invented.\n", 2);
+            state.local_sync_cancel.store(true, Ordering::SeqCst);
+            let w = sync_from(&state, &key, complete);
+            assert!(w.adopted.is_empty());
+            assert_eq!(w.plan, WalkPlan::default(), "complete: {complete}");
+            assert!(!w.plan.owes_a_walk(), "Stop starts nothing of its own");
+            assert_eq!(id_of(&state, doc), old);
+            // The next sync settles it.
+            state.local_sync_cancel.store(false, Ordering::SeqCst);
+            let w = sync_from(&state, &key, complete);
+            assert_eq!(continued(&state, &w, &path), Some(doc));
+        }
+    }
+
+    #[test]
+    fn the_watcher_leaves_a_document_from_another_volume_to_the_folders_walk() {
+        // Whether it may move takes evidence the watcher doesn't gather. Neither moved here nor made
+        // into a second document, and a removal reported for the path marks nothing.
+        for complete in [true, false] {
+            let (_store, state, tracked, _key) = drive();
+            let folder = folder_at(tracked.path());
+            let path = tracked.path().join("notes.txt");
+            saved(&path, "Same bytes. Invented.\n", 9);
+            let doc = read_on(&state, tracked.path(), &path, "dead1");
+            let old = id_of(&state, doc);
+            let mut presence = Presence::with_walker(Box::new(move |root, exclude| {
+                let (files, truncated) = walk(root, exclude);
+                (files, truncated || !complete)
+            }));
+            let file = arriving(&folder, &path);
+            let at = Instant::now();
+            let arrival = plan_arrival(&state, &folder, &file, at, &mut presence).unwrap();
+            assert!(matches!(arrival, Arrival::Deferred), "{arrival:?}");
+            let (first, missing) = plan_removal(&state, &folder, &path, at, &mut presence).unwrap();
+            assert!(matches!(first, Some((_, Arrival::Deferred))), "{first:?}");
+            assert!(missing.is_empty(), "{missing:?}");
+            assert_eq!(id_of(&state, doc), old);
+        }
+    }
+
+    // --- a folder inside or around a watched one (#1212) ---------------------------------------
+
+    /// A store with nothing tracked, and an empty place on disk to make folders in, by its canonical
+    /// path (macOS's temporary folders sit behind a link).
+    fn nesting_ground() -> (tempfile::TempDir, AppState, tempfile::TempDir, PathBuf) {
+        let store = tempfile::tempdir().unwrap();
+        let state = route_state(store.path());
+        let ground = tempfile::tempdir().unwrap();
+        let top = std::fs::canonicalize(ground.path()).unwrap();
+        (store, state, ground, top)
+    }
+
+    fn made(dir: PathBuf) -> PathBuf {
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn try_tracking(state: &AppState, dir: &Path) -> Result<String> {
+        track_folder(state, &dir.to_string_lossy())
+    }
+
+    /// The words `dir` is refused with; it must leave nothing behind in the list.
+    fn refused(state: &AppState, dir: &Path) -> String {
+        let before = tracked_paths(state);
+        let words = try_tracking(state, dir).expect_err("refused").to_string();
+        assert_eq!(tracked_paths(state), before);
+        words
+    }
+
+    fn tracked_paths(state: &AppState) -> Vec<PathBuf> {
+        let conn = state.conn().unwrap();
+        tracked_roots(&conn)
+            .unwrap()
+            .into_iter()
+            .map(|r| r.root)
+            .collect()
+    }
+
+    #[test]
+    fn nesting_a_folder_inside_a_watched_one_is_refused() {
+        let (_store, state, _ground, top) = nesting_ground();
+        let docs = made(top.join("docs"));
+        try_tracking(&state, &docs).unwrap();
+        for inner in [docs.join("work"), docs.join("work").join("2026")] {
+            let words = refused(&state, &made(inner));
+            assert!(words.contains("this folder is inside it"), "{words}");
+            let seen = format!("“docs” ({})", shown_path(&docs.to_string_lossy()));
+            assert!(words.contains(&seen), "{words}");
+        }
+    }
+
+    #[test]
+    fn nesting_words_name_a_folder_by_its_path_when_two_share_a_name() {
+        let (_store, state, _ground, top) = nesting_ground();
+        let outer = made(top.join("docs"));
+        try_tracking(&state, &outer).unwrap();
+        let words = refused(&state, &made(outer.join("docs")));
+        let by_path = format!("“{}”", shown_path(&outer.to_string_lossy()));
+        assert_eq!(words.matches(&by_path).count(), 2, "{words}");
+        assert!(!words.contains("“docs”"), "{words}");
+        // Another watched folder with the outer one's name.
+        try_tracking(&state, &made(top.join("elsewhere").join("docs"))).unwrap();
+        let words = refused(&state, &made(outer.join("work")));
+        assert_eq!(words.matches(&by_path).count(), 2, "{words}");
+    }
+
+    #[test]
+    fn nesting_words_show_a_windows_path_as_it_is_written() {
+        for (canonical, shown) in [
+            (r"\\?\C:\Users\Ramit\docs", r"C:\Users\Ramit\docs"),
+            (r"\\?\UNC\server\share\docs", r"\\server\share\docs"),
+            (r"C:\docs", r"C:\docs"),
+            ("/home/ramit/docs", "/home/ramit/docs"),
+        ] {
+            assert_eq!(shown_path(canonical), shown);
+        }
+    }
+
+    #[test]
+    fn nesting_a_folder_around_a_watched_one_is_refused() {
+        let (_store, state, _ground, top) = nesting_ground();
+        let work = made(top.join("docs").join("work"));
+        try_tracking(&state, &work).unwrap();
+        for outer in [top.join("docs"), top.clone()] {
+            let words = refused(&state, &outer);
+            assert!(words.starts_with("This folder contains “work”"), "{words}");
+        }
+    }
+
+    #[test]
+    fn nesting_a_subfolder_the_outer_one_excludes_is_still_refused() {
+        // It can be ticked again later, which would make the pair.
+        let (_store, state, _ground, top) = nesting_ground();
+        let docs = made(top.join("docs"));
+        let private = made(docs.join("private"));
+        let key = try_tracking(&state, &docs).unwrap();
+        {
+            let conn = state.conn().unwrap();
+            set_excludes(&conn, &key, &["private".to_string()]).unwrap();
+        }
+        assert!(refused(&state, &private).contains("Choose subfolders on “docs”"));
+        // The row has no such button while PM can't read the folder.
+        set_state(&state.conn().unwrap(), &key, "unreachable").unwrap();
+        let words = refused(&state, &private);
+        assert!(words.ends_with("this folder is inside it."), "{words}");
+    }
+
+    #[test]
+    fn nesting_a_watched_folder_that_is_not_there_still_refuses_by_its_path() {
+        // An unplugged drive's folder has no id to compare; its stored path still says where it is.
+        let (_store, state, _ground, top) = nesting_ground();
+        let work = made(top.join("drive").join("work"));
+        try_tracking(&state, &work).unwrap();
+        std::fs::remove_dir(&work).unwrap();
+        let words = refused(&state, &top.join("drive"));
+        assert!(words.starts_with("This folder contains “work”"), "{words}");
+        assert!(words.contains("remove “work” from this list"), "{words}");
+    }
+
+    #[test]
+    fn nesting_neighbours_the_same_folder_again_and_what_the_walk_skips_are_allowed() {
+        let (_store, state, _ground, top) = nesting_ground();
+        let a = made(top.join("a"));
+        let key = try_tracking(&state, &a).unwrap();
+        // The same start is not the same folder.
+        try_tracking(&state, &made(top.join("ab"))).unwrap();
+        // Adding a watched folder again is how it is reconnected.
+        assert_eq!(try_tracking(&state, &a).unwrap(), key);
+        let with_separator = format!("{}{}", a.display(), std::path::MAIN_SEPARATOR);
+        assert_eq!(track_folder(&state, &with_separator).unwrap(), key);
+        // The outer walk never enters these, so nothing is taken in twice, either way round.
+        try_tracking(&state, &made(a.join(".notes"))).unwrap();
+        try_tracking(&state, &made(a.join("node_modules").join("pkg"))).unwrap();
+        let hidden = made(top.join("b").join(".hidden"));
+        try_tracking(&state, &hidden).unwrap();
+        try_tracking(&state, &top.join("b")).unwrap();
+        assert_eq!(tracked_paths(&state).len(), 6);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn nesting_sees_through_a_link() {
+        let (_store, state, _ground, top) = nesting_ground();
+        let docs = made(top.join("docs"));
+        let work = made(docs.join("work"));
+        let elsewhere = made(top.join("elsewhere"));
+        try_tracking(&state, &docs).unwrap();
+        let link = |at: PathBuf, to: &Path| {
+            std::os::unix::fs::symlink(to, &at).unwrap();
+            at
+        };
+        // A link to a subfolder is that subfolder; a link in the folder to somewhere else is not in it,
+        // and the walk never follows one.
+        let words = refused(&state, &link(top.join("shortcut"), &work));
+        assert!(words.contains("this folder is inside it"), "{words}");
+        try_tracking(&state, &link(docs.join("out"), &elsewhere)).unwrap();
+    }
+
+    /// Another path to `dir`, not canonicalised, as a bind mount gives one: the paths differ, and only
+    /// the folder's id says they are one folder. A link on Linux and macOS, the letter case on Windows.
+    fn another_path(dir: &Path) -> PathBuf {
+        #[cfg(unix)]
+        {
+            let link = dir.with_file_name("mount");
+            std::os::unix::fs::symlink(dir, &link).unwrap();
+            link
+        }
+        #[cfg(windows)]
+        {
+            let name = dir.file_name().unwrap().to_string_lossy();
+            dir.with_file_name(name.to_uppercase())
+        }
+    }
+
+    #[test]
+    fn nesting_knows_a_watched_folder_by_its_id_under_another_path() {
+        let (_store, state, _ground, top) = nesting_ground();
+        let docs = made(top.join("docs"));
+        let mount = another_path(&docs);
+        add_folder(&state.conn().unwrap(), &mount).unwrap();
+        let itself = shown_path(&mount.to_string_lossy());
+        assert_eq!(
+            refused(&state, &docs),
+            format!("PM already watches this folder, as {itself}.")
+        );
+        let words = refused(&state, &made(docs.join("work")));
+        assert!(words.contains("this folder is inside it"), "{words}");
+        // The other way round: the watched one is under a path inside the new one's.
+        let words = refused(&state, &top);
+        assert!(words.starts_with("This folder contains"), "{words}");
+        try_tracking(&state, &made(top.join("elsewhere"))).unwrap();
+    }
+
+    #[test]
+    fn nesting_is_worked_out_off_the_lock_and_asks_the_disk_about_a_folder_once() {
+        // A network share that has gone answers after a long wait. Whatever needs the store meanwhile,
+        // the window's own commands among them, must not wait with it.
+        let (_store, state, _ground, top) = nesting_ground();
+        let docs = made(top.join("docs"));
+        let gone = made(top.join("drive").join("gone"));
+        for dir in [&docs, &made(docs.join("work")), &gone] {
+            add_folder(&state.conn().unwrap(), dir).unwrap();
+        }
+        std::fs::remove_dir(&gone).unwrap();
+        let asked = std::cell::RefCell::new(Vec::new());
+        let asking = |dir: &Path| {
+            let free = state.db.try_lock().is_ok();
+            assert!(free, "the store waits for {}", dir.display());
+            asked.borrow_mut().push(dir.to_path_buf());
+            look(dir)
+        };
+        let each_once = || {
+            let mut dirs = asked.take();
+            let all = dirs.len();
+            dirs.sort();
+            dirs.dedup();
+            assert_eq!(dirs.len(), all);
+            // Nothing above a folder that isn't there.
+            assert!(dirs.contains(&gone) && !dirs.contains(&top.join("drive")));
+        };
+        let rows = list_folders_by(&state, &asking).unwrap();
+        let present: Vec<bool> = rows.iter().map(|r| r.present).collect();
+        assert_eq!(present, [true, true, false]);
+        each_once();
+        let new = made(top.join("new"));
+        track_folder_by(&state, &new.to_string_lossy(), &asking).unwrap();
+        each_once();
+    }
+
+    #[test]
+    fn nesting_is_judged_again_when_another_folder_was_added_meanwhile() {
+        // Two can be added at once, each while the other isn't in the list yet.
+        let (_store, state, _ground, top) = nesting_ground();
+        try_tracking(&state, &made(top.join("other"))).unwrap();
+        let docs = made(top.join("docs"));
+        let work = made(docs.join("work"));
+        let first = std::cell::Cell::new(true);
+        let asking = |dir: &Path| {
+            if first.replace(false) {
+                add_folder(&state.conn().unwrap(), &docs).unwrap();
+            }
+            look(dir)
+        };
+        let words = track_folder_by(&state, &work.to_string_lossy(), &asking).expect_err("refused");
+        assert!(words.to_string().contains("this folder is inside it"));
+        assert_eq!(tracked_paths(&state).len(), 2);
+    }
+
+    #[test]
+    #[cfg(any(windows, target_os = "macos"))]
+    fn nesting_another_spelling_of_the_letter_case_is_the_same_folder() {
+        let (_store, state, _ground, top) = nesting_ground();
+        let docs = made(top.join("Docs"));
+        made(docs.join("Work"));
+        if !top.join("docs").is_dir() {
+            return; // a volume that tells the cases apart
+        }
+        try_tracking(&state, &docs).unwrap();
+        refused(&state, &top.join("docs").join("work"));
+        // The folder itself, in the other case, is either the same row again or refused, never a second.
+        let _ = try_tracking(&state, &top.join("docs"));
+        assert_eq!(tracked_paths(&state).len(), 1);
+    }
+
+    #[test]
+    fn nesting_a_pair_from_before_is_named_until_the_outer_one_leaves_the_inner_one_out() {
+        let (_store, state, _ground, top) = nesting_ground();
+        let docs = made(top.join("docs"));
+        // Written straight into the table, as PM did before it refused them.
+        let add = |dir: PathBuf| add_folder(&state.conn().unwrap(), &made(dir)).unwrap();
+        let outer = add(docs.clone());
+        let inner = add(docs.join("work"));
+        let skipped = add(docs.join(".notes"));
+        let row = |key: &str| {
+            let rows = list_folders(&state).unwrap();
+            let row = rows.into_iter().find(|f| f.key == key).unwrap();
+            (row.inside, row.twice, row.contains)
+        };
+        let alone = (None, false, None);
+        assert_eq!(row(&inner), (Some(outer.clone()), true, None));
+        assert_eq!(row(&outer), (None, false, Some(inner.clone())));
+        assert_eq!(row(&skipped), alone);
+
+        // Left out, its files are in once. Neither folder could be added again all the same.
+        set_excludes(&state.conn().unwrap(), &outer, &["work".to_string()]).unwrap();
+        assert_eq!(row(&inner), (Some(outer.clone()), false, None));
+        assert_eq!(row(&outer), (None, false, Some(inner.clone())));
+        // Of two around it, the one that takes its files in is the one to name.
+        let around = add(top.clone());
+        assert_eq!(row(&inner), (Some(around.clone()), true, None));
+
+        for key in [&outer, &around] {
+            remove_folder(&state.conn().unwrap(), key).unwrap();
+        }
+        assert_eq!(row(&inner), alone);
     }
 }

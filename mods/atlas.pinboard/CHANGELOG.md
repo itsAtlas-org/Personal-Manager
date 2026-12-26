@@ -3,6 +3,19 @@
 The Pinboard's own history. Its version is the one in `manifest.json`, separate from PM's (spec D12): a
 change that touches only this folder bumps this version and adds an entry here.
 
+## 1.0.7
+
+- Renaming a milestone on a linked timeline no longer puts its old date back when the date was moved
+  elsewhere in PM, and changing the date no longer puts an old name back.
+- A linked timeline now reads its milestones again as soon as one changes elsewhere in PM.
+
+## 1.0.6
+
+- On Linux, Shift+Tab now works in the Markdown note editor: it outdents a list line and goes back a
+  cell in a table. In either editor, Esc then Shift+Tab leaves the note.
+- The arrow keys now reach the greyed-out rows of a right-click menu, so a screen reader can say they
+  are there. Pressing one still does nothing.
+
 ## 1.0.5
 
 - The keyboard reaches the cards. Tab stops at one card, then what is inside it, and the arrow keys,

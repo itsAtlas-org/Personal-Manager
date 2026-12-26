@@ -8,13 +8,16 @@
 //! the only sign was an old date in Settings. The scheduler writes down what a run left out, and the
 //! app says it on every tab until the destination gets a backup, is unticked, or the note is dismissed.
 //!
-//! One row in `settings`. It is read against the destinations' own last-backup stamps, so nothing else
-//! has to remember to clear it: a backup by hand to the same place answers it too.
+//! For the two clouds that is one row in `settings`. It is read against the destinations' own last-backup
+//! stamps, so nothing else has to remember to clear it: a backup by hand to the same place answers it too.
+//! What is said of the folder ([`OfFolder`]) stands beside the folder, in this computer's own file
+//! (`folder_choice`), and is read against the stamp there. [`current`] puts the two together.
 
 use chrono::{DateTime, Duration, Utc};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
+use super::folder_choice::Choice;
 use super::schedule::{
     last_backup_at_key, setting_bool, Frequency, BACKUP_FREQUENCY_KEY, BACKUP_GDRIVE_ENABLED_KEY,
     BACKUP_PROTON_ENABLED_KEY, LAST_BACKUP_AT_KEY,
@@ -47,15 +50,22 @@ pub enum Why {
     SignedOut,
     /// The tool failed in some other way: no connection, or it is too old.
     ToolFailed,
-    /// Google Drive: this computer has no permission to save there.
+    /// Google Drive or the folder: PM has no permission to save there from this computer.
     NoAccess,
+    /// The folder isn't there, or doesn't answer: a drive that isn't connected.
+    Away,
+    /// There is a folder at its path, and it isn't the one that was chosen: another drive, or the empty place
+    /// of one. PM can't tell which, and waiting may not end it.
+    NotIt,
+    /// The folder's drive has too little room for the backup.
+    NoRoom,
     /// It looked ready, and the backup there failed.
     Failed,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Missed {
-    /// [`crate::backup::destination::BackupDestination::kind`]: `proton` or `gdrive`.
+    /// [`crate::backup::destination::BackupDestination::kind`]: `proton`, `gdrive` or `folder`.
     pub kind: String,
     pub why: Why,
 }
@@ -148,7 +158,9 @@ pub fn record(conn: &Connection, at: DateTime<Utc>, missed: Vec<Missed>) -> Resu
 /// already and this run didn't reach either.
 pub fn stopped(conn: &Connection, at: DateTime<Utc>, left_out: Vec<Missed>) -> Result<bool> {
     let mut missed = left_out;
-    let up = current(conn)?.map(|note| note.missed).unwrap_or_default();
+    let up = of_the_clouds(conn)?
+        .map(|note| note.missed)
+        .unwrap_or_default();
     for m in up {
         if !missed.iter().any(|l| l.kind == m.kind) {
             missed.push(m);
@@ -192,9 +204,117 @@ pub fn still_trying(conn: &Connection, now: DateTime<Utc>, missed: Vec<Missed>) 
     Ok(true)
 }
 
+/// A moment in this computer's own file, written as RFC3339.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct Moment(pub DateTime<Utc>);
+
+impl From<Moment> for String {
+    fn from(moment: Moment) -> Self {
+        moment.0.to_rfc3339()
+    }
+}
+
+impl TryFrom<String> for Moment {
+    type Error = chrono::ParseError;
+
+    fn try_from(text: String) -> std::result::Result<Self, Self::Error> {
+        DateTime::parse_from_rfc3339(&text).map(|at| Self(at.with_timezone(&Utc)))
+    }
+}
+
+/// What is said of the backups that didn't reach the folder. It goes by the clouds' rules, apart from them,
+/// and `last` is always when one did reach it. Each says whether there is something for the window to read
+/// again.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OfFolder {
+    #[serde(default)]
+    note: Option<FolderNote>,
+    /// When PM first tried a backup that is due and got nowhere at all, and when it last did.
+    #[serde(default)]
+    tries: Option<(Moment, Moment)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct FolderNote {
+    at: Moment,
+    why: Why,
+    #[serde(default)]
+    dismissed: bool,
+}
+
+impl OfFolder {
+    /// The note, unless a backup has reached the folder since.
+    fn standing(&mut self, last: Option<Moment>) -> Option<&mut FolderNote> {
+        self.note
+            .as_mut()
+            .filter(|note| last.is_none_or(|last| last <= note.at))
+    }
+
+    fn say(&mut self, at: DateTime<Utc>, why: Why) -> bool {
+        self.note = Some(FolderNote {
+            at: Moment(at),
+            why,
+            dismissed: false,
+        });
+        true
+    }
+
+    /// Another place got its backup, so the run is over ([`record`]).
+    pub fn record(&mut self, at: DateTime<Utc>, why: Why, last: Option<Moment>) -> bool {
+        self.tries = None;
+        match self.standing(last) {
+            Some(note) if !note.dismissed && note.why == why => false,
+            _ => self.say(at, why),
+        }
+    }
+
+    /// No place got one, and PM tries again in a few minutes ([`still_trying`]).
+    pub fn still_trying(&mut self, now: DateTime<Utc>, why: Why, last: Option<Moment>) -> bool {
+        let since = self
+            .tries
+            .and_then(|(since, tried)| going_on(since.0, tried.0, last.map(|last| last.0), now))
+            .unwrap_or(now);
+        self.tries = Some((Moment(since), Moment(now)));
+        now.signed_duration_since(since) >= PATIENCE && self.still_missed(since, why, last)
+    }
+
+    /// A backup that was for the folder alone, to catch up, didn't get there. PM tries again within the hour,
+    /// so a note that was dismissed isn't brought back; one that is up says what is in the way now.
+    pub fn still_missed(&mut self, at: DateTime<Utc>, why: Why, last: Option<Moment>) -> bool {
+        match self.standing(last) {
+            Some(note) => {
+                let news = !note.dismissed && note.why != why;
+                note.why = why;
+                news
+            }
+            None => self.say(at, why),
+        }
+    }
+
+    pub fn dismiss(&mut self) {
+        if let Some(note) = &mut self.note {
+            note.dismissed = true;
+        }
+    }
+}
+
 /// When the tries that got nowhere began, if they are still going on. A backup since then, by hand, ended
 /// them; so did a stretch without a try as long as [`PATIENCE`] (the computer was off, or automatic
 /// backups were). A date ahead of the clock isn't one.
+fn going_on(
+    since: DateTime<Utc>,
+    last_try: DateTime<Utc>,
+    backed_up: Option<DateTime<Utc>>,
+    now: DateTime<Utc>,
+) -> Option<DateTime<Utc>> {
+    let going_on = backed_up.is_none_or(|at| at <= since)
+        && since <= last_try
+        && last_try <= now
+        && now.signed_duration_since(last_try) < PATIENCE;
+    going_on.then_some(since)
+}
+
 fn trying_since(conn: &Connection, now: DateTime<Utc>) -> Result<Option<DateTime<Utc>>> {
     let raw = db::get_setting(conn, BACKUP_TRYING_KEY)?.unwrap_or_default();
     let time = |t: &str| {
@@ -208,17 +328,46 @@ fn trying_since(conn: &Connection, now: DateTime<Utc>) -> Result<Option<DateTime
     else {
         return Ok(None);
     };
-    let backed_up = db::get_setting_time(conn, LAST_BACKUP_AT_KEY).is_some_and(|l| l > since);
-    let going_on = !backed_up
-        && since <= last_try
-        && last_try <= now
-        && now.signed_duration_since(last_try) < PATIENCE;
-    Ok(going_on.then_some(since))
+    let backed_up = db::get_setting_time(conn, LAST_BACKUP_AT_KEY);
+    Ok(going_on(since, last_try, backed_up, now))
 }
 
 /// The note as it still stands: not dismissed, only destinations that are still ticked and have had no
-/// backup since, and nothing at all once automatic backups are off.
-pub fn current(conn: &Connection) -> Result<Option<MissedNote>> {
+/// backup since, and nothing at all once automatic backups are off. `folder` is what this computer's own file
+/// has of the folder.
+pub fn current(conn: &Connection, folder: Option<&Choice>) -> Result<Option<MissedNote>> {
+    let clouds = of_the_clouds(conn)?;
+    let mut folder = folder.filter(|choice| choice.enabled).cloned();
+    let of_folder = folder
+        .as_mut()
+        .and_then(|choice| choice.missed.standing(choice.last_backup_at))
+        .filter(|note| !note.dismissed);
+    let Some(of_folder) = of_folder.filter(|_| is_on(conn).unwrap_or(false)) else {
+        return Ok(clouds);
+    };
+    let mut note = clouds.unwrap_or(MissedNote {
+        at: of_folder.at.into(),
+        missed: Vec::new(),
+    });
+    // One date for both: of the run that was the last to miss something.
+    if Moment::try_from(note.at.clone()).is_ok_and(|at| at < of_folder.at) {
+        note.at = of_folder.at.into();
+    }
+    note.missed.push(Missed {
+        kind: "folder".into(),
+        why: of_folder.why,
+    });
+    Ok(Some(note))
+}
+
+/// Whether there are automatic backups.
+fn is_on(conn: &Connection) -> Result<bool> {
+    let freq = db::get_setting(conn, BACKUP_FREQUENCY_KEY)?.unwrap_or_default();
+    Ok(Frequency::from_setting(&freq) != Frequency::Off)
+}
+
+/// [`current`] without the folder.
+fn of_the_clouds(conn: &Connection) -> Result<Option<MissedNote>> {
     let Some(Stored {
         mut note,
         dismissed: false,
@@ -226,10 +375,7 @@ pub fn current(conn: &Connection) -> Result<Option<MissedNote>> {
     else {
         return Ok(None);
     };
-    let freq = db::get_setting(conn, BACKUP_FREQUENCY_KEY)?.unwrap_or_default();
-    if Frequency::from_setting(&freq) == Frequency::Off
-        || DateTime::parse_from_rfc3339(&note.at).is_err()
-    {
+    if !is_on(conn)? || DateTime::parse_from_rfc3339(&note.at).is_err() {
         return Ok(None);
     }
     let all = std::mem::take(&mut note.missed);
@@ -246,7 +392,7 @@ pub fn current(conn: &Connection) -> Result<Option<MissedNote>> {
     Ok((!note.missed.is_empty()).then_some(note))
 }
 
-/// The person has read it.
+/// The person has read it. What it said of the folder is put away by [`OfFolder::dismiss`].
 pub fn dismiss(conn: &Connection) -> Result<()> {
     let Some(mut row) = stored(conn)? else {
         return Ok(());
@@ -255,7 +401,7 @@ pub fn dismiss(conn: &Connection) -> Result<()> {
     write(conn, &row)
 }
 
-/// When a backup last reached a destination.
+/// When a backup last reached one of the two clouds.
 pub fn stamp(conn: &Connection, kind: &str) -> Option<DateTime<Utc>> {
     db::get_setting_time(conn, &last_backup_at_key(kind))
 }
@@ -273,6 +419,21 @@ mod tests {
         db::set_setting(&conn, BACKUP_FREQUENCY_KEY, "weekly").unwrap();
         db::set_bool(&conn, BACKUP_GDRIVE_ENABLED_KEY, true).unwrap();
         (dir, conn)
+    }
+
+    /// With no folder.
+    fn current(conn: &Connection) -> Result<Option<MissedNote>> {
+        super::current(conn, None)
+    }
+
+    fn a_folder(missed: OfFolder, last: Option<DateTime<Utc>>) -> Choice {
+        Choice {
+            folder: "backups".into(),
+            id: "0".repeat(32),
+            enabled: true,
+            last_backup_at: last.map(Moment),
+            missed,
+        }
     }
 
     fn day(d: u32) -> DateTime<Utc> {
@@ -343,6 +504,85 @@ mod tests {
         assert_eq!(kinds(&conn), Vec::<String>::new());
         db::set_setting(&conn, BACKUP_FREQUENCY_KEY, "weekly").unwrap();
         dismiss(&conn).unwrap();
+        assert_eq!(kinds(&conn), Vec::<String>::new());
+    }
+
+    /// The folder catches up by itself, tried every hour while that fails. What the note says of another place
+    /// is none of that run's business.
+    #[test]
+    fn a_folder_that_catches_up_is_said_once_and_follows_the_reason() {
+        let mut of = OfFolder::default();
+        let why = |of: &mut OfFolder, last| of.standing(last).map(|n| (n.at.0, n.why, n.dismissed));
+        assert!(of.record(day(8), Why::Away, None));
+        assert!(!of.still_missed(day(9), Why::Away, None));
+        assert!(of.still_missed(day(9), Why::NoRoom, None));
+        assert_eq!(why(&mut of, None), Some((day(8), Why::NoRoom, false)));
+        // Dismissed, the hourly tries keep still, whatever they run into. The next whole run doesn't.
+        of.dismiss();
+        assert!(!of.still_missed(day(9), Why::Failed, None));
+        assert!(of.record(day(15), Why::Failed, None));
+        assert!(!of.record(day(22), Why::Failed, None), "still up");
+        // It got there, and the next time it fails is news.
+        let last = Some(Moment(day(23)));
+        assert_eq!(why(&mut of, last), None);
+        assert!(of.still_missed(day(24), Why::Failed, last));
+        assert_eq!(why(&mut of, last), Some((day(24), Why::Failed, false)));
+    }
+
+    /// The only place there is, a drive that is put away, is no news before a day is over.
+    #[test]
+    fn a_folder_that_gets_nowhere_is_said_after_a_day_of_trying() {
+        let mut of = OfFolder::default();
+        let tries = |of: &mut OfFolder, from: DateTime<Utc>, hours: i64, last: Option<Moment>| {
+            let mut said = false;
+            for h in 0..hours {
+                said |= of.still_trying(from + Duration::hours(h), Why::Away, last);
+            }
+            said
+        };
+        assert!(!tries(&mut of, day(8), 24, None));
+        assert!(tries(&mut of, day(9), 1, None));
+        assert!(!tries(&mut of, day(9), 5, None), "said once");
+        of.dismiss();
+        assert!(!tries(&mut of, day(9) + Duration::hours(5), 40, None));
+        // A backup by hand ends it, and the next wait is a day again.
+        let last = Some(Moment(day(11)));
+        assert!(!tries(&mut of, day(12), 24, last));
+        assert!(tries(&mut of, day(13), 1, last));
+    }
+
+    #[test]
+    fn the_folder_is_named_beside_the_clouds_and_only_from_its_own_file() {
+        let (_dir, conn) = open();
+        let gdrive = || missed("gdrive", Why::Failed);
+        let mut of = OfFolder::default();
+        of.record(day(9), Why::NoRoom, None);
+        let folder = a_folder(of, None);
+        let with = |folder: &Choice| super::current(&conn, Some(folder)).unwrap();
+        let alone = with(&folder).unwrap();
+        assert_eq!(alone.at, day(9).to_rfc3339());
+        assert_eq!(alone.missed, [missed("folder", Why::NoRoom)]);
+        record(&conn, day(8), vec![gdrive()]).unwrap();
+        let both = with(&folder).unwrap();
+        assert_eq!(both.at, day(9).to_rfc3339());
+        assert_eq!(both.missed, [gdrive(), missed("folder", Why::NoRoom)]);
+        // Reached since, unticked, dismissed, or another folder: the clouds' part stands by itself.
+        let mut dismissed = folder.clone();
+        dismissed.missed.dismiss();
+        let unticked = Choice {
+            enabled: false,
+            ..folder.clone()
+        };
+        let reached = a_folder(folder.missed.clone(), Some(day(10)));
+        for other in [dismissed, unticked, reached] {
+            assert_eq!(with(&other).unwrap().missed, [gdrive()]);
+        }
+        assert_eq!(kinds(&conn), ["gdrive"]);
+        db::set_setting(&conn, BACKUP_FREQUENCY_KEY, "off").unwrap();
+        assert_eq!(with(&folder), None);
+        // The store never says anything of a folder.
+        db::set_setting(&conn, BACKUP_FREQUENCY_KEY, "weekly").unwrap();
+        record(&conn, day(20), vec![missed("folder", Why::Away)]).unwrap();
         assert_eq!(kinds(&conn), Vec::<String>::new());
     }
 

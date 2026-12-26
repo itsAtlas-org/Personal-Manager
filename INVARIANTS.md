@@ -93,8 +93,8 @@ A move says it too, at the old place and for the whole of the move, and holds a 
 place from before anything is written there (`vault::migrate::LocksOfAMove`). It asks for both once more
 right before the pointer changes, and for the old one right before the vault there is deleted. A place that
 somebody else has by then is left as it is, with their lock on it. A move is refused where there are files of
-a vault already, another copy of this one included, unless its marker says that an earlier move left them
-half-done; and while the store's last writes are still in the file beside it.
+a vault already, another copy of this one and what an earlier move left half-done included
+(`vault::migrate::check_the_way_in`); and while the store's last writes are still in the file beside it.
 
 PM is not closed over a change that is running: a close, a Quit, a log-out that asks (macOS, Windows) waits
 until it is over, the page says so, and PM closes then, also when the log-out was called off meanwhile
@@ -116,8 +116,27 @@ that was cut short had put there itself is written over. Nobody else opens a sha
 says "half-changed", and if that has gone from it, the lock is taken like any other and says it again
 (`recover::keep_the_others_out`). When it can't be told, PM changes nothing of the vault or the backup, opens
 no vault, and says why in its window, with one way out that deletes nothing either
-(`commands::leave_vault_keep_copy`). Nothing about a vault ends a launch. What can take minutes waits until
-there is a window to say so in, and deleting a backup that is done with keeps nobody waiting at all.
+(`commands::leave_vault_keep_copy`). Nothing about a vault ends a launch, or keeps it from its window: before
+all of this, the folder of a vault outside PM's own is asked once whether it answers, for fifteen seconds at
+most, and nothing touches the vault while it doesn't until Try again has asked (`vault::answers`). Only the
+vault this profile uses has to answer. The other place of a move that stopped, or of a change to another
+vault, is asked as well before `vault::recover` looks there, for two seconds at a launch and fifteen from the
+window. While it is silent nothing is deleted at either place of a move, and the vault opens where the pointer
+leads.
+
+**The old place of a move that is done is cleared by the move itself, which has checked every file it copied, or
+by the first launch that finds the vault where it was moved to, which looks through that one first and then once
+more at the old one. Otherwise it is never cleared** (`vault::recover::Do::ClearOldPlace`, `LeaveOldPlace`). If
+it is silent at that launch, or its folder isn't there (a drive that isn't connected), or the vault in use isn't
+surely whole, the person is told where the old copy is, and nothing here speaks of it any more. By the time a
+drive comes back the old copy can be the only whole one.
+The unfinished copy of a move that isn't done is the one thing that is waited for while its place is silent:
+the vault never left the old one. If another change or another vault takes that journal's place, the person is
+told what may be left (`vault::migrate::forget_a_move`).
+
+What a launch and Try again then open is one decision (`vault::settings_to_open`), and neither puts anything into
+a folder a pointer leads to that has no vault in it: that can be the empty place of a drive. What can take minutes
+waits until there is a window to say so in, and deleting a backup that is done with keeps nobody waiting at all.
 
 **No backup is deleted until the vault has been opened with its key and holds every file its store names that
 the backup has** (`vault::kept::settle`). An empty file doesn't count as there if the backup has one with
@@ -204,14 +223,52 @@ gives way, and neither the file it is on nor any after it is added.
 A sync (cloud, folder, calendar) and the model's work on many documents, on what it is told to remember, on
 the projects' details or on the briefing can take hours, and nobody waits for them. They are done in the vault they began in or not at all (`AppState::in_one_vault`): once
 another store is open they are given none (`conn`), so nothing they have is written into it, no cursor of its
-is moved, and the pass ends without a word. The vault it was for syncs again when it is opened next. A thread
+is moved, and the pass ends without a word. The vault it was for syncs again when it is opened next. A speed
+measurement (`local_measure`, minutes) is done the same way, and says that its result wasn't kept. A thread
 such work hands something to is part of it only if it is asked for with `vault::hold::spawn_blocking` or the
 helpers in `blocking`.
 
-A backup and "Export all data" read the files for too long to keep anybody out. They mark the vault before
-they read anything (`mark_vault`), and an archive that a change got into is thrown away before it takes its
-name (`backup::pack::pack_open_vault`, `commands::export_open_vault`), so nothing is uploaded, trimmed or
-counted as a backup for it.
+A backup and an export first copy all of the vault into PM's own folder, under one hold of their own
+(`vault::copy::Copying::copy_into`), so that a key change, a move or another vault never gets into the middle:
+they are refused meanwhile, and told what for. Writing goes on, and the DB guard is held only to fix the
+moment of the store that is copied, milliseconds (all of the copy, where the store's disk can't give it a
+`-wal`). The hold goes with the copying. What is made of the copy after that, the strip, the archive and the
+upload, can take an hour and reads nothing of the vault, so the vault may get another key or place then: the
+archive is of the vault as it was, with the key that opens it.
+
+**What is copied is of one moment: every row has its file, and every file its row.** The files are copied
+first. Then the store's moment is fixed, and the files are looked at again: if none has changed since they
+were copied, and nobody had a hold when the moment was fixed, that is it. PM writes a file before its row and
+takes a row away before its file, so whoever is between the two has a hold or the guard. Otherwise what has
+changed is copied again and another moment is fixed, five times at most. If somebody is at it all the time, an
+import of many files say, there can be a file that is newer than its row or has none yet, which a Rebuild puts
+right. A row without its file takes a document that was added and deleted again between the last two looks, and
+the Documents list drops it. A Rebuild has no hold, and one that changes the search model takes every row out
+and puts them back one by one: while one is running no moment counts, and if it still is at the last look the
+copy is refused. One that is asked for while a Rebuild is running is refused at once
+(`commands::backups::can_be_copied`; an automatic backup isn't begun, and is tried again). A Rebuild that
+stopped part-way has left its mark in the store, so whoever opens the copy finishes it.
+
+A file that has gone is left out; one that can't be read fails the copy.
+So does a vault whose settings have gone, whose folder of notes has, or of whose rows no file is there: a drive
+that was pulled out is not a vault whose notes were all deleted (`vault::copy::files`). Somebody who did delete
+them all runs a Rebuild, after which the store names none of them, chats' files included
+(`ingest::sweep_after_rebuild`; the Documents list's own sweep leaves a chat the name of its file). If a chat's
+file comes back, the next Rebuild gives it to the chat again (`ingest::rebuild_chat`). A Rebuild can't look
+through a folder that isn't there, so whoever deleted the folder itself is told to restart PM first, which makes
+a new one. The archive is made of the list of what was copied, and not of what is in the copy's folder by then: a file that has gone from there, or has another length, fails it
+(`files::open_copied`). The settings in the copy
+have to be the open vault's, and a shared vault's have to ask for the key the store in the copy is under
+(`Copying::check_settings`).
+
+There is one of them at a time, and none beside a restore, the switch to a restored vault, the deletion of a
+shared one or "Remove PM data": each has the slot (`claim_backup_slot`) for all of its run, an upload
+included, and takes it before anything else. A backup is turned away while the vault changes, and between two
+changes that belong together (`HeldFor::copies`). While it copies it gives way to another account that asked
+for the shared vault and to a lock that was lost, and to the end to the person's Stop and PM's exit: it asks
+before every read (`Copying::stop`, then `backup_cancel`), and while it waits for an upload. Only the strip can't
+be stopped, and is looked at before and after; the windows say "Stopping…" until then. An archive that isn't
+finished never takes its name, so nothing is uploaded, trimmed or counted as a backup for it.
 
 **One PM at a time writes a shared vault**, and the lock file says which (`vault::lock`, `lock_session`).
 Opening a store writes to it (migrations, the rules file, repairs), so the lock comes first: every way to
@@ -325,6 +382,10 @@ meeting holds the iCal UID and the occurrence's start, with the title copied bes
 mirror rebuild or a provider re-sync never orphans it. `meet_prompt_answers` keys the same way, and a
 "don't ask about this series" answer stores an empty start so it names the series.
 
+An event's project signs it too (`event_projects`, v70): the UID and an empty start for the whole event or
+series, or the occurrence's slot as flags key one (`flags::occurrence_of`), never a row id or a calendar. A
+change that makes Google give the event a new UID copies the link to it (`event_projects::carry`).
+
 ### I-05 · Flags anchor only on durable ids — **Held**
 
 `flags.anchor_kind` names the identity space (`calendar` → an iCal UID; `milestone` → a milestone
@@ -402,6 +463,11 @@ is a general "which machine is this" identity, and neither should be borrowed as
 settings) introduces **one** module that owns it, and migrates or explicitly leaves alone the two
 existing notions — with a written reason. Do not grow a third.
 
+**For "is this the same computer" in a settings row, that module is `mods::tab::device`** (a random id
+per data folder, and only a one-way `credential` of it in any row, under the record's own domain). The
+speed measurements (#1305) reuse it under `pm-speed-measure-v1`, as the travel check does under its own.
+It names a data folder on a computer and nothing more, so pairing and sync still have to decide.
+
 ---
 
 ## 3. The connector contract
@@ -418,18 +484,35 @@ indexed but answers nothing.
    OS file id, which a save by replace changes; their correspondence is path continuity (#1211): a
    new id at a path a document of the same folder is stored at, whose own id is gone from the
    folder, moves that document onto the new id (`localfolder::successor`, `adopt_file_id`). A known
-   id always follows its own file. Every re-key of an index-only id (this, and Drive's namespace
-   moves) goes through `index_only::rekey_document`, which moves the id everywhere it is stored in
-   the caller's transaction and notes it there for the manifest, so the next manifest write carries
-   it even across a crash (the open renames it in the file before reading the file as truth, and a
-   Rebuild applies it to its snapshot); none is made while a Rebuild runs, by the watcher, a walk,
-   a Drive sync or the open's Drive sweeps.
+   id always follows its own file. The id carries its volume's number, which Linux and macOS give out
+   when a drive is mounted, so between two volumes a gone id says nothing: it may be the same drive
+   mounted again, or another one at the same place. There a document moves only onto a file that is
+   recognised (`localfolder::allowed_moves`, #1212): by the bytes PM last read, or on a complete walk
+   by its drive (`recognised_drives`), when most of its files kept the modified time PM stored, or
+   when what differs is only what editing the drive elsewhere would do, and no other drive's
+   documents fit the same files better, or as well while they differ on them. Files PM already knows
+   on the drive are weighed too. Never by the inode. Windows reads the number off the drive itself, so
+   there another number is another drive, and only the bytes count.
+   The key names the tracked folder too, so a file under two tracked folders would be two documents:
+   a folder inside a tracked one, or one that contains a tracked one, is refused
+   (`localfolder::track_folder`). A folder the outer walk skips by its name (a hidden one, or one of
+   the names PM skips) is indexed once, and is allowed; one left out under Choose subfolders is still
+   refused, since it can be ticked again. Every re-key of an index-only id (this, and
+   Drive's namespace moves) goes through `index_only::rekey_document`, which moves the id everywhere
+   it is stored in the caller's transaction and notes it there for the manifest, so the next manifest
+   write carries it even across a crash (the open renames it in the file before reading the file as
+   truth, and a Rebuild applies it to its snapshot); none is made while a Rebuild runs, by the
+   watcher, a walk, a Drive sync or the open's Drive sweeps.
 2. **A reachability state**, not a deletion. Enumeration that no longer sees an item marks it
    unreachable; it does not delete the row. "We never saw it" and "the user deleted it" are
    different facts and must stay distinguishable.
 3. **A partial-enumeration signal.** A walk that was truncated or hit an error reports the picture
    as incomplete, and an incomplete picture withholds any sweep that would reap rows, and local
-   path continuity, which reads absence the same way. The gap this leaves: in a folder PM can never
+   path continuity, which reads absence the same way. The one move it still makes reads no absence: a
+   file on another volume with the very bytes PM last read at that path (point 1), so a drive back
+   under a new number keeps those documents; or, when an earlier such move was cut short and PM has
+   no bytes to compare, with the time PM stored, on a drive most of whose files have theirs. The gap
+   this leaves: in a folder PM can never
    list completely (a subfolder it may not open; `lost+found` and a Windows volume's `System Volume
    Information` and `$Recycle.Bin` are skipped, and a file it may not read is still listed), the
    walk marks nothing missing (the watcher still marks a path whose file was removed) and a file
@@ -551,7 +634,7 @@ considered against all six:
 | Key-migration re-encrypt | `ingest::convert_markdown` |
 | Photo-originals re-encrypt | `ingest::convert_photo_originals` |
 | Plaintext export ("never locked in") | `ingest::export_plaintext` |
-| Backup tree collection | `backup::pack::collect_tree` |
+| Copy for a backup or an export | `vault::copy::files::durable` |
 | Teardown | `vault::migrate::delete_vault_artifacts` |
 
 **Why.** A walk that misses a subdirectory does not error — it silently excludes those files from
@@ -613,13 +696,25 @@ processed.
 
 A contact is the plainest case. A person's names, notes and a vCard file's text are third parties'
 words, so they are rendered as text (never as Markdown or HTML), and nothing on a model path, in a
-mod or behind the MCP server names `people::` or `commands::people`: the assistant does not see people
-in v1. When a later feature lets it, it gets names, last met and birthdays through a permission
-designed then, never phones, emails or addresses by default. The same goes for what comes back from
+mod or behind the MCP server names `people::` or `commands::people`, but for the one read a map of
+Atlas's own has (I-40): the assistant does not see people in v1. When a later feature lets it, it gets
+names, last met and birthdays through a permission designed then, never phones, emails or addresses by
+default. The same goes for what comes back from
 Google Contacts: a contact's fields are stored and shown as text, a Google reply's body never reaches
 an error, a log or a model, and `scripts/check-contacts-write-fence.mjs` (I-40) is the gate that
 fails the build when a model path, a mod or the MCP server names `people::`, `commands::people`, the
 People API or the sync.
+
+A web result is the most hostile case: anyone can write one, for a question they can guess. PM makes the
+search itself (`websearch.rs`) rather than letting a model's provider do it, so a page's words are PM's to
+clean first. They become `RetrievedChunk`s and reach the model only through `grounding_sources`, fenced
+and labelled like a document, never through a second path into the prompt. PM never opens a page a result
+names. It holds the other way round too, because a search is also something PM **sends**: the query is the
+message as the person typed it, or its beginning, and nothing PM knows, retrieved or worked out is ever
+added to it. `Search::run` takes only that text, `websearch::for_message` is the only way to a `Search`, and
+`send_message` is its only caller. The tests that plant a file, a summary, a profile line and an earlier
+message (`commands/conversations.rs`), and the one that reads the source tree for another caller
+(`websearch_tests.rs`), fail when that changes. A query written by a model would be a new decision.
 
 ### I-19 · `safeUrl` gets the last word on a rendered URL — **Enforced**
 
@@ -1013,36 +1108,50 @@ blacklist.
 ### I-32 · A copy of the store leaves the computer only through the strip, and a restored store is reset before it serves — **Held** (one gate: `backup::strip`'s site scan)
 
 Every file that carries the database off the live store (the typed `.pmbackup`, the scheduled and
-cloud backups that share `run_backup`, and the export zip) takes its snapshot through
-`backup::strip::snapshot_for_leaving`: a `VACUUM INTO` copy, then, on the COPY's own connection,
+cloud backups that share `run_backup`, and the export zip) takes its copy of the vault through
+`backup::strip::copy_for_leaving`: the vault's files, and its store page by page as it is, of one
+moment and while PM goes on writing to both (`vault::copy`, I-43). Then, on the COPY's own connection,
 `secure_delete` on, the deletes of D4 (`mod_secrets`, `mcp_clients`, `mod_doc_data`, cache-class
 `mod_kv`, every `installed_from = 'folder'` mod and the rows hanging off it, and content-class
 `mod_kv` when "Also save mod data in my backups" is off), a folder mod's name taken out of what
 outlives its row (its gifts' `mod_ledger` attribution blanked to "a test mod", its
 `usage_log.mod_id` set to NULL, its overlay out of the calendar's hidden set), then a `VACUUM INTO`
 the file that leaves (no temporary database: the bundled SQLCipher keeps those in RAM) and a check
-of each step on that file, so nothing is left in a page or a free page. A snapshot whose strip
+of each step on that file, so nothing is left in a page or a free page, of what the strip took or of
+what somebody had deleted in the live store (the first copy has its free pages). A copy whose strip
 fails is deleted and the backup fails, with an error; no archive that might hold a secret is
 written. The copies are made under `data_dir/copies-in-progress/` (`strip::WORK_DIR`), on disk,
-never the OS temp dir (tmpfs, RAM, on many Linux desktops); a run's folder goes when it ends, and
-the boot sweep and the wipe take what a crash left. A run creates only that one folder, never the
+never the OS temp dir (tmpfs, RAM, on many Linux desktops). The notes in it are as they are in the vault: those
+of a private vault whose files aren't encrypted can be read there, as they can in the vault itself, and
+for no longer than the archive takes to make. Then all of the copy is deleted (`strip::clear_copy`), before an
+upload begins, and a run that can't delete it fails and says so; only the encrypted archive is there while it
+is sent. However a run ends otherwise, its folder goes with it. PM's exit runs no destructors. It gives a run
+two seconds to stop, and if that isn't enough (the strip can't be stopped) it takes the copy away itself, the
+notes first (`strip::clear_at_exit`, best effort). Windows keeps a file that is in use, so an ordinary quit can
+leave the store there, which is encrypted, until PM next starts. A crash, a kill, a power cut or the updater on Windows, which ends
+PM without its exit, can leave the notes too, until then. The boot sweep takes whatever was left, and logs how
+many folders it couldn't, and so does the wipe. A run creates only that one folder, never the
 data folder itself (a wiped PM creates nothing), and refuses before the first copy when the volume
-has less than twice the store free, plus, for a scheduled or cloud backup (which packs its archive
-into that same folder), the vault's Markdown and sidecars (`pack::beside_db_bytes`); a typed
-backup packs into the destination the user chose and an export zips there, so they count the
-store only. The check is an estimate taken once, before the copy: a pack that still hits a full
-disk says so (`strip::say_if_disk_full`, also for the last zstd frame and the rename, which keep
-the OS error's kind) rather than failing with a raw I/O error. A Proton or Drive restore downloads
+has less free than twice the store plus the vault's other files, those files once more if the archive
+is written to that same volume (into that folder for a scheduled or cloud backup, or to wherever on it the user
+chose), and some for the user's own saves (`strip::room_needed`); an archive that goes to another volume
+has to fit there. The refusal says how much is needed and how much there is. A volume is unknown when PM can't
+tell which one a folder is on, or it doesn't say how big it is (`hardware::volume_of`: some network shares, on
+Windows and a Mac every one). It is then not checked, and never judged by the figures of another disk: a full one
+fails the run, which says so and leaves nothing half-written. The check is an estimate taken once, before the
+copy: a pack that still hits a full disk says so (`strip::say_if_disk_full`, also for the last zstd frame and
+the rename, which keep the OS error's kind) rather than failing with a raw I/O error. A Proton or Drive restore downloads
 its archive into a folder of the same place (`restore_scratch_dir`), for the same reason (not out
-of RAM); that download is NOT space-checked, its size isn't known to the command, and neither is
-the unpacking nor the export zip's write, so a full disk in any of them fails the run, said as a
+of RAM); that download is NOT space-checked, its size isn't known to the command, so a full disk there
+fails the run, as one that fills during an unpacking or a write does, said as a
 full disk (`Job::Restore`, `Job::Export`; the Proton CLI's own stderr is recognised by the OS's
 wording of it). The copy is opened with the key the live store
-was opened with, read from the open session under the same DB guard as the copy, never re-resolved
-from the keychain. A new place that copies the store out calls the same function;
+was opened with, read from the open session under the DB guard that fixes the moment of the copy, never
+re-resolved from the keychain. A new place that copies the store out calls the same function;
 `every_site_that_copies_the_store_out_goes_through_the_strip` fails on any other `vacuum_into` in
 the app outside `vault/migrate.rs` (its rollback copy never leaves the vault folder) and the test
-fixtures. The test reads every page of the stripped file decrypted (free pages included), so a
+fixtures, on a copy made page by page anywhere but in `vault/copy.rs`, and on anybody but the strip who
+asks for that one. The test reads every page of the stripped file decrypted (free pages included), so a
 value left in the file is found where grepping the encrypted bytes could not. A restore's commit
 (`switch_to_vault`) runs `backup::adopt_mods::reset_for_adopt`: developer mode off for EVERY device
 (`devmode::all_devices_off`: an empty per-device record, and the old row written `"false"` for an
@@ -1075,11 +1184,13 @@ restore's reset in it, and on any caller of `all_devices_off` but the restore's.
 private to it): `the_old_dev_mode_row_is_named_only_by_devmode_and_only_to_write_it_off` fails the
 moment any other Rust code names it, or `devmode.rs` uses it in any way but that one `UPDATE`.
 Nothing reads it: not a carry-over, not a migration, not the Dev tab (its value shows redacted).
-The copy is refused when the open store isn't the store the caller
-read its metadata and Markdown folder from (`snapshot_for_leaving`'s `Origin`: the vault id AND the
-vault folder, because a restore keeps the vault id and its copy sits beside the original as a
-second store of one vault; vault switching doesn't take the backup run's busy flag), so an archive
-never pairs one store's metadata and notes with another's database.
+An archive never pairs one vault's settings and notes with another's database: all of a copy is made
+under one hold, a switch takes the slot a backup has (I-43), and the settings that were copied are
+refused if they are another vault's or, in a shared vault, ask for another key than the store in the
+copy is under. In a restored vault PM never offers to delete the files that no row of its store names
+(`orphan_sweep_dismissed`, set by the same reset): a backup from before I-43 held one of anything that was
+added while it was made. The switch says how many documents of PM's there are like that, and that a Rebuild adds
+them (`commands::backups::documents_not_shown`).
 
 **Held to the limit of what the store records.** What names a mod outside the `mods` cascade is
 blanked for every folder mod AND for every unsigned mod whose row is already gone (an uninstalled
@@ -1281,7 +1392,9 @@ the legacy row's SHA-256, and "Use my old board" first copies the mod's board to
 Until `pinboard_moved_sha` is written a project rename or delete keeps rewriting the legacy row's
 bindings (`rekey_pinboard_project`, as before the mod existed); from then on that row is a frozen
 snapshot, the mod's own `projectRefs` take over, and the Calendar reads the mod's `mod_overlay`
-rows with no fallback to the legacy row (SYNC-SET.md, `settings`).
+rows with no fallback to the legacy row (SYNC-SET.md, `settings`). A store with no legacy board (no row,
+or a blank one) owes no move and never records one: there the mod's rows are the board from the start, for
+the Calendar and for the notes an uninstall offers to keep (`pinboard_legacy::live_board`).
 
 Core no longer has a Pinboard (v62 and the swap), so the mod is the only place the board is edited; the
 row stays as a frozen snapshot. **Two writers set the pending key, and only these two:** migration v62 (two
@@ -1454,6 +1567,24 @@ module that builds a model's context without calling a gateway can't slip past t
 `touch_people`, which the project rename uses to move the people linked to it: a timestamp, no
 contact value.)
 
+**A mod has one read, and nothing else of the address book.** `people.places` (#1269) is Atlas's own map
+mods' alone, granted by the person, and gives for each person outside Trash: their id, what PM calls them,
+the addresses that hold today, where they are now, those rows' own ids and labels, since when for the last,
+and for each row its position, as PM worked it out, or the country whose list would give one (`needs`). A
+row's parts and its pin are read for that and not told. No phone, email, note, birthday, photo or other
+detail is in the answer; somebody PM calls by nothing but an email address or a phone number of theirs is
+"No name" there (`people/for_mods.rs`). `mods/api/place_calls.rs` is the only file outside People that may name
+that module; it writes nothing of a person, and it and `for_mods.rs` name nothing that can reach the
+network. What keeps the addresses on this computer:
+- a mod with the permission can hold no other permission that sends anything but which square of the map is
+  looked at (an allow-list, `BESIDE_PEOPLE_PLACES`, held also for its later versions);
+- an address is looked up in lists on this computer (`map_data/geo.rs`), never by asking anyone;
+- its page and the mod are marked before the first person is read, and the map is then streamed to it no
+  nearer than a town until it says it shows nobody (I-44); a name it gives an area is not taken meanwhile;
+- nothing in PM keeps the answer, and a person in Trash or deleted is in none after that
+  (`people.changed` tells the mod to ask again).
+The MCP server has no such tool, and the fence's rule 9 fails the build when another file names the read.
+
 **Why.** Contacts are third parties' personal data. Each step that would let model output edit or
 read someone's address book is small and plausible on its own: a chat helper that imports a wrapper
 "to add a number", a briefing that calls a People command, a model path that builds a People URL and
@@ -1561,6 +1692,126 @@ body quoted in an error "to help", a command that echoes its argument back, a se
 `dav::Client`, never a client of its own. A new command that signs in or out is main-window and vault
 owner, in the tier table. Anything that wants the password for another purpose is a deliberate design
 of its own that changes this entry on purpose.
+
+### I-44 · The map asks nobody anything until the person says so, and where they looked stays on the computer — **Enforced**
+
+`map_data/source.rs` is the only file that knows the map's site (`tiles.openfreemap.org`) and that of the
+lists of places (`download.geonames.org`), and the only way out to either. It asks for nothing, the map
+site's description of itself included, until the person has said so in PM's own window ("Map data"), in
+one of three ways that don't stand in for each other:
+
+- **Streaming**, a switch that is off until they turn it on, for the squares they look at. Turning it off
+  ends what is on its way (`MapData::fetch`). It is this computer's (`data_dir/map.json`), never the
+  store's, so a backup, a restored vault or a shared one can't arrive with it on; a file PM can't read is
+  the switch being off.
+- **Download**, a press for one area they see named and sized (`map_data/download.rs`). It turns no
+  streaming on. One press is one part, within the site's terms for one download: at most 3,000 requests
+  (the site's description is one) and 50 MB (what failed tries brought included), over 4 connections. The
+  next part is another press: nothing goes on by itself, not after a
+  failure and not at the next start. A part asks for no square that is already here.
+- **A list**, a press for one country's postcodes or for the world's towns (`map_data/lists.rs`). GeoNames
+  hears which country's file, never an address: those are looked up in the lists here (`geo.rs`). An
+  address has a position only where they point to one place, or to a town far larger than any other of its
+  name, since a wrong one is worse than none. What they don't have they can't rule out: villages are only
+  in their own country's list, so until that one is here a town may be taken for the only one of its name,
+  and now and then a village is still taken for a namesake in the same region.
+  The window offers the countries the person's own addresses are in, counted on this computer.
+
+**While a mod shows people, streaming goes no nearer than a town** (zoom 10), because the street that is
+looked at would say where somebody lives. Asking for `people.places` marks the page's session, and the mod
+in the vault's store (`mods/api/people_mark.rs`), before anybody is read; where the second can't be written,
+nobody is. From then on a nearer square is `held` for it, one that is on its way or in a queue included
+(`mods/api/map_calls.rs`), and so it is from the start for a page of that mod opened again, which goes back
+to where it was before it has asked for anyone. The page ends that by saying it shows nobody any more
+(`people.done`); one that never says so stays at town level. The mark goes with the mod, and with the
+permission when the person takes it away. The person can lift the rule itself, by a switch in the same
+window; a computer where nobody did, or whose `map.json` can't be read, keeps to towns. What is already
+here, an area or a kept square, is drawn at any zoom.
+
+A mod gives three whole numbers and gets a square back, or a word for why not. It can't name a site, a
+path or a header. It can ask for the window, on an area or a country, which fills in the form there or
+puts that country first, and starts nothing.
+PM takes no address from the site's description but one under its own path, follows no redirect, and dials
+no address that isn't on the public internet.
+
+**Which square was asked for is where somebody looked**, a friend's street as easily as a country, and an
+area's edges and name say the same. So none of them is in a log line, an error or a panic, `Square`,
+`Bounds` and what holds an area have no `Debug`, and the kept squares are encrypted with a key in the store
+(`map_cache_key`, never in a backup). An area is a plain `.mbtiles` file, which other programs can open. In
+a folder the person chose, whoever can open that folder can read it, and the window says so beside the
+choice. The folder is the system's own window's answer, kept in Rust: PM's page only shows it, and a mod
+never learns it. A mod does learn which areas there are and what they are called, and its permission's words
+say so.
+
+**What PM deletes.** "Remove PM data" and uninstalling the last mod that draws the map take the kept
+squares, the areas and the lists away, stopping a download first; clearing takes the kept squares only. In PM's own
+folder an area's file goes by its name. In a folder of the person's, only a file by that name that also
+says inside that it is that area (`mbtiles::is_ours`): anything else there is theirs and stays, and so does
+one PM can't read at that moment. What had to stay is named, with where it is and that it isn't encrypted,
+and never said to be gone: a file that isn't in a chosen folder can be on a drive that was pulled out, and so
+can the beginning of a copy (`Area::place`). Deleting one area does what the question said or nothing: what
+the person was shown goes with their answer, and when PM finds something else it says so
+(`Shelf::delete`). Keeping an area in PM's own folder after all works the same way, since PM forgets the
+chosen folder then (`MapData::keep_here`). A list of areas that can't be read is put aside, not written
+over. For as long as it is there, at a later start too, no file is taken for one that nobody has, and the
+window says that files of areas may be left in folders the person chose (`Shelf::list_unread`). Only
+"Remove PM data" and the uninstall delete it, and they say the same as they do.
+
+A folder the person chose is never waited for with the map's lock held, and nobody waits for one for ever
+(`looks.rs`): what is only shown waits two seconds, and what is to be done or drawn there twenty.
+Turning streaming off and stopping a download wait for none. A folder inside the vault, PM's own data or a folder PM reads documents from is refused
+(`map_data/folders.rs`).
+
+**Why.** A map tells the site it comes from what is looked at. That is the person's to agree to, in
+words that say who hears it, and not something a mod, a restore or a helpful default may agree to for
+them. And a private address book beside a map is a good reason to keep the list of what was looked at
+from lying about in a log.
+
+**Co-signers.** Whatever PM fetches or keeps of the map next goes out through `source.rs`, or through a
+door of its own that is held to the same: nothing before the person asked for it. Tests that count at the
+network edge (`map_data/tests.rs`, `map_data/download_tests.rs`, `map_data/lists_tests.rs`,
+`mods/api/map_tests.rs`, `mods/api/place_tests.rs`), one that reads every source for anything that starts
+a part or fetches a list (`commands/map_data.rs`), one that reads the map's for anything that prints, and
+one in `backup/pack.rs` keep this true. A new call that shows a mod where people are marks its session and
+the mod first, as `people.places` does.
+
+### I-45 · In a backup folder PM touches only its own vault's backups — **Enforced**
+
+Somebody can have PM save its backups in an ordinary folder, on a USB drive for example. That folder is theirs
+and holds whatever else they keep there. `backup/folder.rs` is the only file that writes or deletes anything
+in it:
+
+- An archive is copied beside its place as `<name>.part`, flushed, measured and only then given its name, and
+  that never replaces anything. A stop, an error or a full disk takes the `.part` away. One that a crash left
+  goes before the next is written, or when the folder is given up for another or for none, if it has this
+  vault's own exact name and no other PM is writing it.
+- PM knows the folder by more than its path, which can be there without the drive or with another drive in it.
+  When it is chosen PM leaves `.pm-backup-folder` there: a sentence that says what the file is, and a random id,
+  which is kept beside the path. A folder without that file, or with another id, isn't the one that was chosen:
+  that is asked before anything is written, deleted or listed there. The file is never followed when it is a
+  link, no more than 4 KB of it are read, one that is there already is taken over, and what PM can't read is not
+  replaced (only an empty one is). PM never deletes it, also not when the folder is given up for another or for
+  none: another computer or vault may go by it, even one that hasn't saved there yet, and PM can't know. The
+  person may delete it once no PM backs up there.
+- An older backup is deleted, for good, only after the new one is in its place, and only if it is a plain file
+  whose whole name is one PM gives an archive of this vault, with a real moment that isn't still to come, and
+  it begins as an archive does. PM neither counts nor touches anything else, and the page's count is this one
+  (`folder::own_among`). Stop ends the deleting as well.
+- PM never makes the folder: one that isn't there can be where a drive appears.
+- Nobody waits for it for ever, and nobody waits with the database lock held: a look goes through `looks.rs`,
+  and longer work is watched (`folder::attended`).
+
+Which folder it is belongs to this computer (`data_dir/backup-folder.json`), not to the vault: no backup holds
+it, and the page never gives PM a path, only a name from the folder's own list. When a backup last reached it,
+and what is said of one that didn't, stand there too and never in the store, and are written only while the
+folder is still the one they are about (`folder_choice::update`). No log has its path
+(`folder::Failed::for_the_log`). "Remove PM data" forgets it, names it and leaves the backups in it.
+
+**Why.** A cloud has a trash and a folder has none, so a mistake here can't be undone. And a path in a restored
+or shared vault could mean somebody else's folder on another computer.
+
+**Co-signers.** `backup/folder_tests.rs`, `backup/folder_choice.rs`, `commands/backup_folder.rs`. Whatever else
+PM comes to write in a folder of the person's keeps to the same: whole or not at all, and never over anything.
 
 ---
 

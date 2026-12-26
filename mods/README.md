@@ -65,7 +65,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 | `publisher` | `tier` (`third` for you), `author`, `sourceRepo` (`owner/repo`) and `commit` (40 hex characters; zeros while you are only testing). |
 | `licence` | Always `AGPL-3.0-or-later`. |
 | `permissions` | A list of `{ "id", "why" }`. `why` is shown to the person, in your words. |
-| `contributions` | `nav.tab` (a tab in the sidebar, `{ "label" }`), `calendar.overlay`, `help`. |
+| `contributions` | `nav.tab` (a tab in the sidebar, `{ "label" }`), `calendar.overlay` (dates on PM's Calendar, `{ "label" }`, [below](#putting-dates-on-the-calendar)), `help`. |
 | `data.keys` | The storage keys the mod uses, each `content` (kept and backed up) or `cache` (may be dropped). |
 | `internetHosts`, `secrets` | The sites a mod may reach, and the named key slots (each tied to one site and one header). Only with the `internet` permission. |
 | `entry` | `{ "page": "app/index.html" }`, plus `workers` for scripts the page runs as Workers. |
@@ -94,8 +94,8 @@ A mod can only do what its manifest asks for and the person allows. The ids are 
 | `ai` | Ask an AI model to do things, which can cost money. |
 | `internet` | Send and fetch things from named sites. |
 | `links` | Open web links in the person's browser. |
-| `map.tiles` | PM's own mods only. Show map data that PM downloads or streams once the person chooses it. No call in API 1.1 uses it. |
-| `people.places` | PM's own mods only. Read the names, addresses and current places of the people in the address book. No call in API 1.1 uses it. |
+| `map.tiles` | PM's own mods only. Show map data that PM downloads or streams once the person chooses it, and see which areas they downloaded and what those are called. |
+| `people.places` | PM's own mods only. Read the names, addresses and current places of the people in the address book. |
 
 The last two are for a mod Atlas made and signed: PM refuses anyone else's mod that asks for either,
 as an installed package and as a test folder. And because people's addresses must not leave the
@@ -149,14 +149,54 @@ arrived in and its limits. That table is PM's own answer, so it is not copied he
 
 ### The API version and its window
 
-This PM serves mod API 1.1. The one addition over 1.0 is `reduceMotion` in the theme (`theme.get` and
-`theme.changed`): `true` while PM's own Reduced motion setting is on. An older PM sends no such field,
-so read a missing one as `false`, and keep honouring `prefers-reduced-motion` for the system's
-setting. A mod that works without it keeps `"min": "1.0"`.
+This PM serves mod API 1.3.
+
+- **1.1** added `reduceMotion` to the theme (`theme.get` and `theme.changed`): `true` while PM's own
+  Reduced motion setting is on. An older PM sends no such field, so read a missing one as `false`, and
+  keep honouring `prefers-reduced-motion` for the system's setting. A mod that works without it keeps
+  `"min": "1.0"`.
+- **1.2** added the map (`map.status`, `map.tile`, `ui.openMapData` and `map.changed`, below), for PM's
+  own mods. Nothing changed for any other mod.
+- **1.3** added the people on it (`people.places`, `people.done`, `ui.openPerson` and `people.changed`,
+  below), for PM's own mods too. `map.tile` can now answer `"held"`, `map.status` says which credit the
+  lists of places need, and `ui.openMapData` opens on a country's list.
 
 A mod built for an older major version that is still in the window runs, marked "built for an older
 PM"; one built only for a major before the window is parked until it is updated. Calls marked
 experimental are outside that promise.
+
+### Putting dates on the Calendar
+
+A mod whose manifest declares `calendar.overlay` can put dated entries on PM's Calendar with
+`calendar.overlay.set({ entries: [{ id, date, label }] })`. It needs the `storage` permission and no
+other. The entries you send are the whole set: they replace the ones you sent before, and an empty list
+takes them all away. At most 2,000 entries, each with an `id` of your own (one plain line of at most 200
+characters, used once), a real day as `YYYY-MM-DD`, and a `label` of one line, at most 140 characters.
+PM refuses the whole set when one entry breaks a rule.
+
+What you get:
+
+- **PM draws them,** as all-day entries in every calendar view and in the pop-out Calendar, from what
+  you last sent. Your mod need not be open, and an open Calendar shows a new set at once. Sending the
+  set PM already has changes nothing.
+- **Your name on each.** PM adds the `label` in your manifest to every entry ("Run 5k · Habits"), so it
+  can't be taken for one of the person's events.
+- **At most five entries a day, shared with other mods.** They come after everything of the person's
+  own that day. PM deals the places to the mods in turn, taking each mod's entries in the order you
+  sent them, so put what matters first. What doesn't fit becomes one line, "3 more from mods: Habits
+  (3)", that opens nothing. Mods the person has hidden don't count. The Pinboard's entries are outside
+  this limit.
+- **A row in the calendar list,** under "Mods", named by the `label` in your manifest (at most 40
+  characters), where the person can hide your entries. You are not told whether they have.
+- **A colour PM picks.** It differs from the colours of milestones, tasks and the Pinboard, and from the
+  person's synced calendars while there are enough colours to go round; with many mods or calendars it
+  is shared. It is the same each time PM starts, until the person's calendars, mods or theme change.
+  You can't choose it.
+- **A click opens your tab,** if you have one and the mod is turned on. PM doesn't tell you which entry
+  was clicked. Without a tab, a click does nothing. Entries can't be dragged.
+- **A pause hides them.** While your mod is paused, by the person or by PM, its entries and its row are
+  gone from the Calendar. PM keeps what you sent, so they are back when the pause ends. An uninstall
+  deletes them.
 
 ### Saving before PM takes the page down
 
@@ -167,7 +207,7 @@ at once.
 
 ## Experimental surfaces
 
-Seven surfaces are outside the API's stability promise. They may change in any minor version, and
+Fifteen surfaces are outside the API's stability promise. They may change in any minor version, and
 their error codes may change before PM's first release that includes them, so do not build anything
 lasting on them yet:
 
@@ -180,6 +220,14 @@ lasting on them yet:
 | `documents.search` | `documents.text` | Search the person's documents by meaning. |
 | `calendar.agenda` | `calendar.read` | What is coming up on the calendar. |
 | `calendar.synced` (event) | `calendar.read` | The calendar changed; ask `calendar.agenda` again. |
+| `map.status` | `map.tiles` | What there is to draw a map from: whether streaming is on, the zooms, the areas the person downloaded, the credit to show. |
+| `map.tile` | `map.tiles` | One square of the map, by its numbers. |
+| `ui.openMapData` | `map.tiles` | Open PM's own "Map data" window, on an area to download, on a country's list of postcodes, or on neither. |
+| `map.changed` (event) | `map.tiles` | Streaming was turned on or off, how near it goes changed, an area changed, or the credit did; ask `map.status` again. |
+| `people.places` | `people.places` | Where the people in the address book are: their addresses and where they are now, up to 500 rows a page. |
+| `people.done` | `people.places` | Say that your page shows nobody any more, so that PM may stream streets to it again. |
+| `ui.openPerson` | `people.places` | Show PM's own People tab on somebody. |
+| `people.changed` (event) | `people.places` | The address book, or a list that places an address, changed; ask `people.places` again from the start. |
 
 A key a mod needs is never typed into the mod, and the mod never sees it. The manifest names the slot,
 the one site it goes to and the one header it goes in, and the person types the key into PM's own field (the Mods tab for an installed mod; Settings >
@@ -232,6 +280,61 @@ An event with an empty payload. PM raises it when a calendar sync or change chec
 when a calendar is ticked or unticked, at most about every quarter second. It says nothing about
 what changed: ask `calendar.agenda` again. A change the person makes by hand inside PM does not
 raise it, so also ask again when your tab is shown.
+
+### The map
+
+For PM's own mods. The shapes, the limits and readers that check every answer are in
+`src/kit/mapData.ts`, and `src/kit/fakeMapData.ts` stands in for PM in a mod's tests. In short:
+
+- `map.status()` says whether the person has turned streaming on, the closest zoom, the credit
+  (`attribution`), which must be on screen whenever the map is, and `areas`, the ones the person
+  downloaded: `{ id, name, bounds, maxZoom, state, bytes }` each. Every state but `"missing"` has squares
+  to draw or may have: `"ready"` all of them, `"partial"` and `"downloading"` the ones that are here,
+  the far zooms first. `"missing"` is an area whose file isn't there now, on a drive that is unplugged,
+  say, or can't be used. A mod is never told which folder an area is in.
+- `host.mapTile({ z, x, y })` answers `{ status: "ok", data }` with one vector square in a buffer the
+  frame owns, `"empty"` where there is only bare land, or `"unavailable"` for a square that isn't on this
+  computer while streaming is off. PM looks in the areas first, then in what it kept, and only then asks
+  the site. What it has is still answered with streaming off (an area until the person deletes it, a kept
+  square until it is cleared or 30 days old), so ask for squares whatever `map.status()` says of
+  streaming. A square that couldn't be fetched is an error (`MAP_ERROR` there names the codes). The
+  numbers are all a mod gives: PM knows the site, and asks it for nothing until the person has turned
+  streaming on.
+- At most 12 squares at once and 40 a second (a burst of 80), inside the limits every call shares.
+- `ui.openMapData()` opens PM's "Map data" window, where the person turns streaming on or off and sees
+  their areas. `ui.openMapData({ area: { bounds, name? } })` opens it on an area: PM fills in its form with
+  what the map shows, says what it comes to, and the person presses Download or doesn't. PM shows `name`
+  as plain text of at most 60 characters, and the person can change it. That is the only way to an area,
+  and it works with streaming off, so offer it wherever your map can show a place. Ask for the window on a
+  click, and go on: it doesn't wait for the window to close. For 10 seconds after the person closed the one
+  your mod opened, and while another of PM's dialogs is open, it is refused with `MOD-3001`; one that is
+  open stays as it is. `map.changed` says when to ask `map.status` again: also when an area begins, ends,
+  goes missing or is deleted, and not for each square that comes. While your mod shows people, PM leaves the
+  `name` out, because it could be somebody's and areas aren't encrypted. An area drawn closely round
+  somebody's home tells the site roughly where that is, and a whole town doesn't, so offer the town there;
+  PM's window says so too.
+- `people.places({ cursor? })` answers `{ places, next }`: one row for each address that holds today and for
+  where somebody is now, up to 500 of them, and the cursor of the next page or `null`. A row is `{ person,
+  name, id, kind, label, text, since, position, needs }`. `position` is `{ lat, lon, precision }`, worked out
+  by PM on this computer, or `null` where it can't be or isn't clear, and then `needs` may name the country
+  whose list would help. `ui.openMapData({ country })` opens PM's window on that list; downloading it is the
+  person's press. `name` is `"No name"` for somebody PM knows only by an email address or a phone number.
+- While people are on the map, show the credit for the lists beside the map's own: "Places: GeoNames,
+  CC BY 4.0", and Royal Mail's when the UK's list is here. `map.status()` has the text that applies in
+  `placesAttribution`, or `null` when no list is here.
+- **Once your page has asked for people, PM streams your mod nothing nearer than zoom 10**, because the
+  street on screen would tell the site where somebody lives. A nearer square answers `"held"`,
+  `map.status()` says 10 in `streamMaxZoom`, and `map.changed` tells you when that changes. What is on this
+  computer is still drawn at any zoom. Say so on the map, with a button to PM's window: the person can lift
+  the rule there.
+- **Call `people.done()` when your layer of people goes off**, and once you have let go of what you knew of
+  them. PM remembers that your mod shows people when its page closes, because a map opened again goes back to
+  where it was, which can be somebody's street, before it has asked for anyone. A page that never says it is
+  done stays at zoom 10, in every later tab too. Asking `people.places` again starts it again.
+- Keep nothing `people.places` answered. Ask again on `people.changed`, from the first page, so that
+  somebody who went to Trash goes from the map as well. Names, labels and addresses are other people's
+  words: draw them as plain text.
+- `ui.openPerson({ person })` shows PM's People tab on that person. Ask for it on a click.
 
 ## Connected apps are not mods
 

@@ -67,6 +67,7 @@ import { closeContextMenu } from "../lib/contextMenu";
 import { announceWritten } from "../lib/documentWrites";
 import { dismissLinkFailure } from "../lib/linkFailure";
 import { LinkNotice } from "./LinkNotice";
+import { TONE_MIX, tintedBadge, toneMix, toneSurface } from "../kit/ui/tone";
 
 function doc(over: Partial<Document> = {}): Document {
   return {
@@ -258,5 +259,33 @@ describe("documents written in PM", () => {
     expect(rowOf("Essay")).toBeTruthy();
     expect(rowOf("Notes, again")).toBeTruthy();
     expect(screen.queryByText("Notes")).toBeNull();
+  });
+});
+
+describe("what the tab tints red", () => {
+  // The recipes' words clear 4.5:1 on their own tint (theme/contrast.test.ts); the bare token doesn't.
+  const due = toneSurface("danger");
+
+  it("takes the review banner, the source badge and the warning from the recipes", async () => {
+    data.docs = [doc({ reviewed: false, source_type: "index_only", source_state: "unreachable" })];
+    ipc.sidecarStatus.mockResolvedValue({ state: "error", kind: "packaging_bug", message: "No." });
+    await view();
+
+    const review = document.querySelector<HTMLElement>('[data-help="documents-review-banner"]')!;
+    expect(review.style.color).toBe(due.color);
+    expect(review.style.background).toBe(due.background);
+    expect(review.style.borderColor).toBe(due.borderColor);
+
+    const badge = screen.getByText("Source unreachable");
+    expect(badge.style.color).toBe(tintedBadge("--st-due").color);
+    expect(badge.style.background).toBe(tintedBadge("--st-due").background);
+    expect(badge.style.borderColor).toBe(toneMix("--st-due", TONE_MIX.border));
+
+    const warning = screen.getByText(/looks like a problem with PM itself/).closest("div[style]");
+    expect((warning as HTMLElement).style.color).toBe(due.color);
+    expect((warning as HTMLElement).style.background).toBe(due.background);
+    // It was never announced, and still isn't.
+    expect(warning!.getAttribute("role")).toBeNull();
+    expect(warning!.className).toContain("mb-4");
   });
 });

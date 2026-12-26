@@ -1,0 +1,199 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+
+import {
+  clearWebSearchKey,
+  saveWebSearchKey,
+  setWebSearchEnabled,
+  webSearchState,
+} from "../../lib/ipc";
+import type { WebSearchState } from "../../lib/types";
+import { announceWebSearchChanged } from "../../lib/webSearch";
+import {
+  Button,
+  Callout,
+  Field,
+  Input,
+  SectionInfo,
+  SectionLabel,
+  SettingRow,
+  Toggle,
+} from "../ui";
+
+/** Settings > Search > Web search: the Brave key, and whether the composer offers its Web toggle.
+ *  Switching it on for a message is the composer's alone, so there is no copy of that here.
+ *
+ *  What goes to Brave stands in the open, not in the fold: it is the one thing to know before saving a
+ *  key. What Brave keeps is from its Search API privacy notice, "Updated 3 November 2026", read
+ *  26-12-2026: a record of the queries for at most 90 days, for billing and troubleshooting, "subject
+ *  to Brave's legal obligations". Read it again before changing the sentence. */
+export function WebSearchSettings() {
+  const [state, setState] = useState<WebSearchState | null>(null);
+  const [typed, setTyped] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [said, setSaid] = useState("");
+  const [busy, setBusy] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const load = useCallback(async () => {
+    try {
+      setState(await webSearchState());
+    } catch (e) {
+      setError(String(e));
+    }
+  }, []);
+  useEffect(() => void load(), [load]);
+
+  /** Run one change, then read back what is really there and tell the composer. */
+  async function change(act: () => Promise<void>, done: string): Promise<boolean> {
+    if (busy) return false;
+    setBusy(true);
+    setError(null);
+    setSaid("");
+    try {
+      await act();
+      setSaid(done);
+      return true;
+    } catch (e) {
+      setError(String(e));
+      return false;
+    } finally {
+      await load();
+      announceWebSearchChanged();
+      setBusy(false);
+    }
+  }
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    const key = typed.trim();
+    if (!key) return;
+    // A refused key stays in the field, to be put right.
+    if (await change(() => saveWebSearchKey(key), "✓ Saved to your keychain")) setTyped("");
+  }
+
+  async function remove() {
+    // The button goes with the key, so focus moves on first.
+    inputRef.current?.focus();
+    await change(clearWebSearchKey, "Key removed");
+  }
+
+  const hasKey = state?.key === "present";
+  return (
+    <div
+      id="sec-search-web"
+      data-settings-section
+      className="mt-4 border-t border-border pt-4"
+      data-help="settings-web-search"
+    >
+      <SectionLabel>Web search</SectionLabel>
+      <p className="mt-1 text-xs text-ink3">
+        With a Brave Search key, PM can search the web for a message in chat. You switch it on for
+        each message, with Web beside the message box. What you type in that message then goes to
+        Brave with your key, and nothing else does. It goes there even when your chat runs on a
+        model on this computer.
+      </p>
+
+      {state?.key === "unreadable" && (
+        <Callout tone="warning" body="ink" live={false} className="mt-3">
+          PM can&apos;t read your saved Brave key right now.
+        </Callout>
+      )}
+
+      <form onSubmit={(e) => void save(e)} className="mt-3" noValidate>
+        <Field
+          label="Brave Search API key"
+          description="Brave charges per search. PM doesn't count these in its spending."
+          error={error}
+        >
+          {(cp) => (
+            <Input
+              {...cp}
+              ref={inputRef}
+              type="password"
+              autoComplete="off"
+              value={typed}
+              onChange={(e) => {
+                setTyped(e.target.value);
+                setError(null);
+                setSaid("");
+              }}
+              placeholder={hasKey ? "•••••••• (saved, type to replace)" : "Paste your key"}
+            />
+          )}
+        </Field>
+        <a
+          href="https://brave.com/search/api/"
+          target="_blank"
+          rel="noreferrer"
+          className="mt-1 inline-block text-xs text-ink4 hover:text-ink2"
+        >
+          Get a key at brave.com/search/api →
+        </a>
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <Button type="submit" variant="secondary" aria-disabled={busy ? true : undefined}>
+            Save key
+          </Button>
+          {(hasKey || state?.key === "unreadable") && (
+            <Button
+              type="button"
+              variant="tertiary"
+              aria-label="Remove Brave Search key"
+              aria-disabled={busy ? true : undefined}
+              onClick={() => void remove()}
+            >
+              Remove key
+            </Button>
+          )}
+          {/* Here from the start and empty, so what is put in it is read out. */}
+          <span role="status" className="text-xs font-medium text-st-track">
+            {said}
+          </span>
+        </div>
+      </form>
+
+      {hasKey && (
+        <SettingRow label="Offer Web beside the message box" emphasis="strong">
+          {(a11y) => (
+            <Toggle
+              {...a11y}
+              checked={state.enabled}
+              busy={busy}
+              onChange={(on) => void change(() => setWebSearchEnabled(on), "")}
+            />
+          )}
+        </SettingRow>
+      )}
+
+      <SectionInfo title="About web search">
+        <p>
+          PM gets up to six results back, each with a short excerpt, and gives them to the model
+          along with what it found in your files. It doesn&apos;t open the pages. The ones the
+          answer used are listed under it with the files, as links.
+        </p>
+        <p>
+          PM doesn&apos;t notice by itself when a question needs the web, so switch Web on when you
+          ask about something recent. It turns off again after each message.
+        </p>
+        <p>
+          PM doesn&apos;t tell Brave which language you write in or where you are. Brave then gives
+          results for English, so a question in another language can find less.
+        </p>
+        <p>
+          If a reply fails and you send the message again within five minutes, PM uses what the
+          first search found, so you don&apos;t pay for it twice.
+        </p>
+        <p>
+          Brave says it keeps a record of searches for at most 90 days, for billing and
+          troubleshooting, unless the law asks for something else.
+        </p>
+        <p>
+          PM doesn&apos;t try a key when you save it, because that would be a search you pay for. If
+          Brave doesn&apos;t accept it, the first answer you ask for with Web on says so.
+        </p>
+      </SectionInfo>
+    </div>
+  );
+}

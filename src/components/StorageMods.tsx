@@ -21,7 +21,7 @@ import { formatBytes } from "../lib/format";
 import { useModActions } from "../lib/modActions";
 import { useModRows } from "../lib/modRows";
 import { modSize, modsTotal } from "../lib/modStorage";
-import type { StorageMod } from "../lib/types";
+import type { StorageMap, StorageMod } from "../lib/types";
 import { Button, Callout, ConfirmDialog, SectionInfo } from "./ui";
 import { modText } from "./mods/modText";
 import { removeAllMods, removeAllNote, REMOVE_ALL_KEY } from "./mods/uninstallActions";
@@ -30,9 +30,12 @@ import { plural } from "./mods/uninstallNote";
 
 export function StorageMods({
   mods,
+  map,
   reload,
 }: {
   mods: readonly StorageMod[];
+  /** What PM has of the map, when one of them draws it: that ends with the mod. */
+  map: StorageMap | null;
   /** Read the report again, so the list shows what is really left. */
   reload: () => void;
 }) {
@@ -190,6 +193,16 @@ export function StorageMods({
             milestones and notes they made stay in PM. Mods from the catalogue can be installed
             again; a mod from a file or a folder needs its file or folder again.
           </p>
+          {map !== null && (map.size_bytes > 0 || map.areas > 0 || map.streaming) && (
+            <p>
+              PM also stops streaming the map and deletes what it kept of it
+              {map.list_bytes > 0 &&
+                `${map.areas > 0 ? "," : " and"} the lists of postcodes and towns`}
+              {map.areas > 0 &&
+                ` and ${plural(map.areas, "area", "areas")} you downloaded, wherever you keep ${map.areas === 1 ? "it" : "them"}`}
+              , for every vault on this computer.
+            </p>
+          )}
           {removeAllError && <Callout size="md">{removeAllError}</Callout>}
         </div>
       </ConfirmDialog>

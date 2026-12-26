@@ -11,6 +11,8 @@ import {
   listCalendarEvents,
   listProjectOverviews,
   onCalendarSynced,
+  onEventProjectsChanged,
+  onTasksChanged,
   proposeProjectMetadata,
   resolveFlag,
   routeFocusInput,
@@ -18,6 +20,7 @@ import {
 } from "../lib/ipc";
 import { useArchiveProject } from "../lib/archiveProject";
 import { useDocumentWrites } from "../lib/documentWrites";
+import { subscribeUntilCleanup } from "../lib/subscribe";
 import { projectMenuItems } from "../lib/projectMenu";
 import { openContextMenu, wantsAppMenu } from "../lib/contextMenu";
 import { MilestoneList } from "./MilestoneList";
@@ -245,6 +248,13 @@ export function FocusView({
       unlisten?.();
     };
   }, []);
+
+  // An event was put in a project or taken out of one, here (Upcoming's pop-up) or in another window:
+  // a card's status, meeting line and place in the list can turn on it.
+  useEffect(() => subscribeUntilCleanup(() => onEventProjectsChanged(() => void refresh())), []);
+  // A milestone's date moved on the pop-out Calendar (or a task written anywhere): read the cards
+  // again, so their milestone rows don't keep the old day.
+  useEffect(() => subscribeUntilCleanup(() => onTasksChanged(() => void refresh())), []);
 
   const names = useMemo(() => projects.map((p) => p.name), [projects]);
   // How the project list is ordered. Defaults to "Smart" (status precedence); remembered per-device.
@@ -751,6 +761,14 @@ export function FocusView({
   );
 }
 
+/** The card's next-meeting line: the project's next linked meeting, unless it's the event the
+ *  deadline line already names. */
+function meetingBeside(p: ProjectOverview) {
+  const m = p.next_meeting;
+  const same = m?.summary === p.calendar_event?.summary && m?.start === p.calendar_event?.start;
+  return same ? null : m;
+}
+
 function ProjectCard({
   project,
   otherProjects,
@@ -825,6 +843,14 @@ function ProjectCard({
                   {project.name}
                 </span>
               </div>
+              {/* A near deadline on a project nothing has happened on: at every Depth, as it's what
+                  the card is for then. It takes the place of the "active" date below. */}
+              {project.standing_still != null && (
+                <div className="mt-1 text-xs text-st-due">
+                  Nothing has moved for {project.standing_still} day
+                  {project.standing_still === 1 ? "" : "s"}
+                </div>
+              )}
               {showMeta && (
                 <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-xs text-ink4">
                   <span>
@@ -849,15 +875,22 @@ function ProjectCard({
                     </span>
                   )}
                   {project.blocked_by && <span>blocked by {project.blocked_by}</span>}
-                  {project.last_activity && <span>active {formatDate(project.last_activity)}</span>}
+                  {project.last_activity && project.standing_still == null && (
+                    <span>active {formatDate(project.last_activity)}</span>
+                  )}
                 </div>
               )}
-              {showMeta && project.calendar_event && (
-                <div className="mt-1 break-words text-xs text-accent-text">
-                  📅 {project.calendar_event.summary} ·{" "}
-                  {formatEventWhen(project.calendar_event.start)}
-                </div>
-              )}
+              {/* The event taken for a deadline, then the next linked meeting, which is why a
+                  project can sit above its equals; said once when they're the same event. */}
+              {showMeta &&
+                [project.calendar_event, meetingBeside(project)].map(
+                  (event, i) =>
+                    event && (
+                      <div key={i} className="mt-1 break-words text-xs text-accent-text">
+                        📅 {event.summary} · {formatEventWhen(event.start)}
+                      </div>
+                    ),
+                )}
             </button>
             <button
               onClick={onEdit}
@@ -1206,8 +1239,8 @@ function FocusBox({
         setNote(`Marked done: ${pending.label}`);
         onResolved(); // regenerate the briefing so the resolved flag drops out of it
       } else if (pending.kind === "prefer") {
-        const { scope, entity_id, condition, value } = pending.draft;
-        await addPreference(scope, entity_id, condition, value);
+        const { scope, entity_id, condition, value, ends_on } = pending.draft;
+        await addPreference(scope, entity_id, condition, value, ends_on);
         setNote("Saved — PM will keep that in mind.");
       }
       setPending(null);
@@ -1260,6 +1293,7 @@ function FocusBox({
               Remember: <span className="font-medium text-ink2">“{pending.draft.value}”</span>
               {pending.draft.project_name ? ` · for ${pending.draft.project_name}` : ""}
               {pending.draft.condition ? ` · when ${pending.draft.condition}` : ""}
+              {pending.draft.ends_on ? ` · until ${formatDateOnly(pending.draft.ends_on)}` : ""}
             </>
           }
           confirmLabel="Save"

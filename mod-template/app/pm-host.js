@@ -42,7 +42,9 @@ var PmHost = (function(exports) {
 		"ui.openDocument",
 		"secrets.set",
 		"notify",
-		"ui.openTaskEditor"
+		"ui.openTaskEditor",
+		"ui.openMapData",
+		"ui.openPerson"
 	];
 	/** The events PM tells a frame (`api::events::EVENTS`; a test in events.rs pins this list to the
 	*  backend's). The backend sends only these, and only to a mod that may hear them. */
@@ -58,6 +60,8 @@ var PmHost = (function(exports) {
 		"projects.merged",
 		"projects.deleted",
 		"calendar.synced",
+		"map.changed",
+		"people.changed",
 		"lifecycle.suspend"
 	];
 	/** Method names: what the host API's dotted names look like, bounded. Rust checks each against its
@@ -78,6 +82,10 @@ var PmHost = (function(exports) {
 	*  dimension, reserved); `src-tauri/src/mods/api/embeddings.rs` holds the layout. */
 	var VECTORS_VERSION = 1;
 	var VECTORS_HEADER_BYTES = 16;
+	/** The other layout, told from the first by its first word: a square of the map, behind four u32s (this
+	*  number, the square's length, two reserved); `src-tauri/src/mods/api/map_calls.rs` holds it. */
+	var SQUARE_VERSION = 2;
+	var SQUARE_HEADER_BYTES = 16;
 	/** The layout is little-endian and the views read the machine's byte order, so a big-endian machine
 	*  (none PM runs on) would read garbage: it refuses instead. */
 	var LITTLE_ENDIAN = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
@@ -111,8 +119,46 @@ var PmHost = (function(exports) {
 			vectors: new Float32Array(buffer, VECTORS_HEADER_BYTES + 8 * count, floats)
 		};
 	}
+	/** A square of the map, checked against its own header and lifted out of it into a buffer the frame can
+	*  keep. `null` for anything else, one with nothing in it included (PM says `empty` for that). */
+	function readSquare(buffer) {
+		const size = buffer.byteLength;
+		if (size <= SQUARE_HEADER_BYTES || size > 20971520) return null;
+		const header = new DataView(buffer);
+		const [version, length, ...reserved] = [
+			0,
+			4,
+			8,
+			12
+		].map((at) => header.getUint32(at, true));
+		if (version !== SQUARE_VERSION || reserved.some((word) => word !== 0)) return null;
+		if (length !== size - SQUARE_HEADER_BYTES) return null;
+		return buffer.slice(SQUARE_HEADER_BYTES);
+	}
+	/** Raw bytes from the backend, read by the layout their first word names. */
+	function readBinary(buffer) {
+		if (buffer.byteLength < 4) return null;
+		switch (new DataView(buffer).getUint32(0, true)) {
+			case VECTORS_VERSION: {
+				const vectors = readVectors(buffer);
+				return vectors && {
+					kind: "binary",
+					vectors,
+					buffer
+				};
+			}
+			case SQUARE_VERSION: {
+				const data = readSquare(buffer);
+				return data && {
+					kind: "square",
+					data
+				};
+			}
+			default: return null;
+		}
+	}
 	/** Messages arrive structured-cloned: plain data, with no getters or prototypes of the sender's. */
-	function isRecord$1(value) {
+	function isRecord$2(value) {
 		return typeof value === "object" && value !== null && !Array.isArray(value);
 	}
 	/** A requested height held to PM's bounds; `null` for anything that isn't a finite number. */
@@ -157,21 +203,14 @@ var PmHost = (function(exports) {
 	}
 	var CODE = /^MOD-\d{4}$/;
 	/** The backend's answer, checked: anything not in its shape is PM's own failure, never passed on. Raw
-	*  bytes are the vectors; everything else is the JSON reply. */
+	*  bytes are the vectors or a square of the map; everything else is the JSON reply. */
 	function readReply(data) {
 		const broken = {
 			kind: "error",
 			error: refusal("internal", INTERNAL_MESSAGE)
 		};
-		if (isArrayBuffer(data)) {
-			const vectors = readVectors(data);
-			return vectors ? {
-				kind: "binary",
-				vectors,
-				buffer: data
-			} : broken;
-		}
-		if (!isRecord$1(data)) return broken;
+		if (isArrayBuffer(data)) return readBinary(data) ?? broken;
+		if (!isRecord$2(data)) return broken;
 		switch (data.kind) {
 			case "value": return "value" in data ? {
 				kind: "value",
@@ -192,7 +231,7 @@ var PmHost = (function(exports) {
 			}
 			case "error": {
 				const e = data.error;
-				if (!isRecord$1(e) || typeof e.code !== "string" || !CODE.test(e.code)) return broken;
+				if (!isRecord$2(e) || typeof e.code !== "string" || !CODE.test(e.code)) return broken;
 				if (typeof e.message !== "string") return broken;
 				const error = {
 					code: e.code,
@@ -211,7 +250,7 @@ var PmHost = (function(exports) {
 	/** An event from the backend's channel, checked: a name PM knows and a sequence number. Anything
 	*  else is PM's own failure and is dropped (it can't be acknowledged, so it can't be told of). */
 	function readEvent(raw) {
-		if (!isRecord$1(raw)) return null;
+		if (!isRecord$2(raw)) return null;
 		const { name, seq, payload, missed } = raw;
 		if (typeof name !== "string" || !MOD_EVENTS.includes(name)) return null;
 		if (typeof seq !== "number" || !Number.isSafeInteger(seq) || seq < 1) return null;
@@ -255,6 +294,47 @@ var PmHost = (function(exports) {
 			for (const event of held) this.post(event);
 		}
 	};
+	// src/kit/mapData.ts
+	/** Every call and event, by name. */
+	var MAP_CALL = {
+		status: "map.status",
+		tile: "map.tile",
+		openMapData: "ui.openMapData",
+		places: "people.places",
+		/** No arguments, `{ done: true }`: this page shows nobody any more. Call it when the people's layer goes
+		*  off: until then PM streams this mod's map to town level only, also when it is opened again. */
+		placesDone: "people.done",
+		openPerson: "ui.openPerson"
+	};
+	/** What a bad answer says. Our words only: nothing PM answered is repeated, since an answer about
+	*  people would carry a name or an address into a log. */
+	var MapAnswerError = class extends Error {
+		constructor(what) {
+			super(`PM's answer to ${what} was not what the map expects.`);
+			this.name = "MapAnswerError";
+		}
+	};
+	var isRecord$1 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+	/** `map.tile`'s answer, as it reaches the page. */
+	function readMapTile(value) {
+		const broken = () => new MapAnswerError(MAP_CALL.tile);
+		if (!isRecord$1(value)) throw broken();
+		switch (value.status) {
+			case "ok": {
+				const { data } = value;
+				if (Object.prototype.toString.call(data) !== "[object ArrayBuffer]") throw broken();
+				if (data.byteLength === 0) throw broken();
+				return {
+					status: "ok",
+					data
+				};
+			}
+			case "empty":
+			case "unavailable":
+			case "held": return { status: value.status };
+			default: throw broken();
+		}
+	}
 	// src/kit/host.ts
 	/** Calls the SDK keeps out at once: the backend's own per-mod cap (`MAX_IN_FLIGHT` in limits.rs), and
 	*  half the page's flood line, which counts a call held for a first-use question too. */
@@ -423,6 +503,13 @@ var PmHost = (function(exports) {
 		}
 		async documentVectors(options = {}) {
 			return readDocumentVectors(await this.call("embeddings.documentVectors", options));
+		}
+		async mapTile({ z, x, y }) {
+			return readMapTile(await this.call(MAP_CALL.tile, {
+				z,
+				x,
+				y
+			}));
 		}
 		onEvent(handler) {
 			this.handlers.add(handler);

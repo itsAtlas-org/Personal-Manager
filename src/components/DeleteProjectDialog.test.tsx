@@ -68,4 +68,11 @@ describe("DeleteProjectDialog", () => {
     expect(await screen.findByText(/Its 1 task stays, without a project\./)).toBeTruthy();
     expect(screen.queryByText(/followed one of its milestones/)).toBeNull();
   });
+
+  it("says its meetings stay in the calendar, unlinked", async () => {
+    render(<DeleteProjectDialog project="Atlas" onClose={() => {}} onDeleted={() => {}} />);
+    expect(
+      await screen.findByText(/Its meetings stay in your calendar, no longer linked\./),
+    ).toBeTruthy();
+  });
 });

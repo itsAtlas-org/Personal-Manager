@@ -13,6 +13,7 @@ import { calendarOverview, listArchivedProjects, listProjects, onCalendarSynced 
 import { archivedSet, isArchived } from "../lib/archivedProjects";
 import { shortModel } from "../lib/format";
 import { isThisComputerName } from "../lib/directProviders";
+import { inOllamaCloud, OLLAMA_CLOUD } from "../lib/ollamaCloud";
 import {
   readHidden,
   readRosterOpen,
@@ -32,7 +33,7 @@ import {
 import {
   keptLocalTitle,
   onBatteryRowTitle,
-  POWER_DETAIL,
+  powerDetail,
   powerOf,
   powerTag,
   type PowerTag,
@@ -46,12 +47,14 @@ import {
   sourceColors,
   sourceShapeIndex,
   taskColor,
+  modColors,
 } from "../theme";
 import {
   MILESTONE_CALENDAR_ID,
   PINBOARD_CALENDAR_ID,
   TASK_CALENDAR_ID,
 } from "../lib/calendar-layout";
+import { otherMods, useCalendarOverlays } from "../lib/calendarOverlays";
 import { CalendarSourceList } from "./calendar/CalendarSourceList";
 import { Button, Collapsible, ConfirmDialog, Dialog, NavItem, Select } from "./ui";
 import { globalChats, projectChats } from "../lib/chatNav";
@@ -372,6 +375,7 @@ export function Sidebar({
       unlisten?.();
     };
   }, [view]);
+  const calOverlays = useCalendarOverlays(view === "calendar");
   // The grid writes the same set, and this sidebar is mounted alongside it, so follow the app-wide
   // signal writeHidden emits — otherwise the two lists would disagree until a remount.
   useEffect(() => {
@@ -388,17 +392,25 @@ export function Sidebar({
   // Pure functions of the id SET (sorted internally), so this map provably matches the grid's without
   // any plumbing between them.
   const calColorOf = useMemo(() => {
-    const ids = calOverview?.calendars.map((c) => c.id) ?? [];
+    const calendars = calOverview?.calendars ?? [];
+    const ids = calendars.map((c) => c.id);
     const map = sourceColors(ids, system, accent, colorblind);
+    const mods = modColors(
+      otherMods(calOverlays).map((o) => o.source),
+      calendars,
+      system,
+      accent,
+      colorblind,
+    );
     // The Personal Manager rows take the colours their entries have on the calendar (as
     // CalendarView's `colorOf` does), not the grey fallback for an unknown calendar.
     return (id: string) => {
       if (id === MILESTONE_CALENDAR_ID) return milestoneColor(system);
       if (id === PINBOARD_CALENDAR_ID) return pinboardColor(system);
       if (id === TASK_CALENDAR_ID) return taskColor(system);
-      return map.get(id) ?? "var(--ink4)";
+      return mods.get(id) ?? map.get(id) ?? "var(--ink4)";
     };
-  }, [calOverview, system, accent, colorblind]);
+  }, [calOverview, calOverlays, system, accent, colorblind]);
   const calShapeOf = useMemo(() => {
     const slots = sourceShapeIndex(calOverview?.calendars.map((c) => c.id) ?? []);
     return (id: string) => slots.get(id);
@@ -406,7 +418,9 @@ export function Sidebar({
   return (
     <aside
       style={{ width }}
-      className="relative flex h-full flex-col overflow-hidden border-r border-border bg-panel"
+      // The width is a share of the window, but never less than the tab names need: a floor in rem, so
+      // it follows the text size, where a share of a small window did not (every name cut short).
+      className="relative flex h-full min-w-[8rem] flex-col overflow-hidden border-r border-border bg-panel"
     >
       {/* Right-edge grip: drag to resize; drag all the way to the window edge to snap it shut. */}
       <div
@@ -433,10 +447,14 @@ export function Sidebar({
           onClick={onOpenPalette}
           data-help="sidebar-search"
           title="Search and jump to any project, file, conversation, or calendar event"
-          className="flex w-full items-center justify-between rounded-[var(--radius-sm)] border border-ink4 bg-surface px-3 py-1.5 text-left text-sm text-ink4 hover:text-ink2"
+          // A container, so a narrow sidebar can put the hint away instead of spilling it out.
+          className="@container flex w-full items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-ink4 bg-surface px-3 py-1.5 text-left text-sm text-ink4 hover:text-ink2"
         >
           <span>Search…</span>
-          <span className="ml-2 shrink-0 font-mono text-xs text-ink4">{SHORTCUT_HINT}</span>
+          {/* Out of sight, not removed, so the button's name is the same at every width. */}
+          <span className="sr-only shrink-0 font-mono text-xs text-ink4 @[7.5rem]:not-sr-only">
+            {SHORTCUT_HINT}
+          </span>
         </button>
       </div>
 
@@ -444,8 +462,10 @@ export function Sidebar({
           large text size used to push the footer (What's New / Settings) past the bottom edge, where
           the shell's `overflow-hidden` clipped it and left no way to reach it. `min-h-0` is what lets
           this shrink below its content so the scrollbar appears; the app-wide axis normaliser
-          (installed once in App) covers wheel behaviour, so nothing is wired per-surface here. */}
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden">
+          (installed once in App) covers wheel behaviour, so nothing is wired per-surface here.
+          The floor is about three nav rows: without one, a tall footer (the Calendar tab's list, at
+          a large text size) took the whole height and left no navigation on screen. */}
+      <div className="pm-scroll-shade flex min-h-[7rem] flex-1 flex-col overflow-y-auto overflow-x-hidden">
         <SidebarNav
           view={view}
           onNavigate={onNavigate}
@@ -634,7 +654,10 @@ export function Sidebar({
         />
       )}
 
-      <div className="shrink-0 border-t border-border p-2">
+      {/* The footer gives way when the window is too short for it and the floor above. The calendar
+          list is what shrinks; the rest keeps its size, and the footer itself scrolls only if even
+          that is too tall. */}
+      <div className="flex min-h-0 flex-col overflow-y-auto overflow-x-hidden border-t border-border p-2">
         {/* The calendar roster, above the briefing. Collapsible and capped with its own scroller:
             `calendar_overview` returns EVERY registered calendar for every connected source with no
             `selected` filter, so a couple of Google accounts plus a feed is comfortably 15-25 rows —
@@ -642,7 +665,13 @@ export function Sidebar({
             footer. Unselected calendars are filtered out: they mirror no events and can never show
             one, which is far more conspicuous inline than it was inside a popover. */}
         {view === "calendar" && calOverview && (
-          <div className="mb-1 border-b border-border pb-2" data-help="calendar-filter">
+          <div
+            // Open, its floor is the heading and one row of the list.
+            className={`mb-1 flex flex-col border-b border-border pb-2 ${
+              rosterOpen ? "min-h-[4.75rem]" : "shrink-0"
+            }`}
+            data-help="calendar-filter"
+          >
             {/* Controlled, not `defaultOpen`: this block unmounts whenever you leave the Calendar
                 tab, so an uncontrolled fold reseeded itself open on the way back. The state lives in
                 Sidebar (which never unmounts) AND in localStorage, so the choice survives both a tab
@@ -655,11 +684,16 @@ export function Sidebar({
                 setRosterOpen(o);
                 writeRosterOpen(o);
               }}
+              // Carries the block's height through to the list, which is the part that scrolls. The
+              // heading takes a little more width in a small window, so its count stays beside it and
+              // the list keeps its rows; where the two still don't fit, the count goes below.
+              className="min-h-0 [&>button]:flex-wrap [@media(max-width:50rem)]:[&>button]:-mx-1 [@media(max-width:50rem)]:[&>button]:w-auto [@media(max-width:50rem)]:[&>button]:gap-x-1 [&>div]:min-h-0 [&>div>div]:flex [&>div>div]:min-h-0 [&>div>div]:flex-col"
             >
-              <div className="max-h-64 overflow-y-auto">
+              <div className="max-h-64 min-h-0 overflow-y-auto">
                 <CalendarSourceList
                   accounts={calOverview.accounts}
                   calendars={calOverview.calendars}
+                  overlays={calOverlays}
                   hidden={calHidden}
                   onToggle={toggleCalendar}
                   colorOf={calColorOf}
@@ -680,7 +714,7 @@ export function Sidebar({
           <Briefing
             variant="panel"
             hideWhenEmpty
-            className="mb-1 border-b border-border px-1 pb-2"
+            className="mb-1 shrink-0 border-b border-border px-1 pb-2"
           />
         )}
         {/* The model footer is an optional feature reveal. It follows the Depth preset by default,
@@ -693,7 +727,8 @@ export function Sidebar({
             onClick={onOpenSettings}
             data-help="sidebar-models"
             title="Models in use — click to change"
-            className="mb-1 w-full rounded-[var(--radius-sm)] px-3 py-1.5 text-left hover:bg-surface"
+            // A container, so a row with no room for the model's name beside its label puts it below.
+            className="@container mb-1 w-full shrink-0 rounded-[var(--radius-sm)] px-3 py-1.5 text-left hover:bg-surface [@media(max-height:40rem)]:py-0.5"
           >
             {/* `id` is the OpenRouter list; `local` is what routing will really reach for. The
                 rows used to render `id` unconditionally with no access to routing at all, so a
@@ -732,14 +767,16 @@ export function Sidebar({
         <button
           onClick={onOpenWhatsNew}
           data-help="sidebar-whats-new"
-          className="w-full rounded-[var(--radius-sm)] px-3 py-2 text-left text-sm text-ink3 hover:bg-surface hover:text-ink"
+          // A short window takes the footer's padding in, so the models' second lines don't push
+          // Settings out of sight.
+          className="w-full shrink-0 rounded-[var(--radius-sm)] px-3 py-2 text-left text-sm text-ink3 hover:bg-surface hover:text-ink [@media(max-height:40rem)]:py-1"
         >
           What's New
         </button>
         <button
           onClick={onOpenSettings}
           data-help="sidebar-settings"
-          className="flex w-full items-center gap-2 rounded-[var(--radius-sm)] px-3 py-2 text-left text-sm text-ink3 hover:bg-surface hover:text-ink"
+          className="flex w-full shrink-0 items-center gap-2 rounded-[var(--radius-sm)] px-3 py-2 text-left text-sm text-ink3 hover:bg-surface hover:text-ink [@media(max-height:40rem)]:py-1"
         >
           <span className="min-w-0 flex-1 truncate">Settings</span>
           {/* A better-fitting local model is available (#437). A quiet dot, never a count or a
@@ -761,6 +798,12 @@ export function Sidebar({
 /** The footer rows' label column, one width so the model names line up: ten characters of its
  *  monospace face, which is "Background". */
 const FOOTER_LABEL = "w-[10ch] shrink-0 font-mono text-ink4";
+
+/** A footer row, and its value: beside the label, or on a line of its own where the footer is too
+ *  narrow for both (the value was cut to nothing). */
+const FOOTER_ROW =
+  "flex items-center gap-1.5 text-xs leading-5 @max-[10rem]:-mx-2 @max-[10rem]:flex-wrap @max-[10rem]:leading-4";
+const FOOTER_VALUE = "min-w-0 flex-1 truncate @max-[10rem]:basis-full";
 
 /** One line of the footer model tag: role label, active model, what it is doing, fallback count. */
 function ModelRow({
@@ -798,13 +841,17 @@ function ModelRow({
   // On battery the backend already reports no local model for a moved role, so `shown` is the cloud
   // model answering and `activity` is null — only the title and the chip need to say why.
   const shown = local ?? id;
+  const inCloud = inOllamaCloud(local);
+  // "Loaded" and "not loaded" are about this server's own memory, which a model in Ollama's cloud
+  // never takes.
+  const doing = inCloud && activity !== "answering" ? null : activity;
   const title = awaitingModel
     ? "Nothing answers this until you pick a model. Click to choose one."
     : power === "on_battery"
       ? onBatteryRowTitle(id, parked)
       : local
         ? // "This computer" is this very row, not a cloud fallback beside the model it runs.
-          `${local} — running on Local AI${id && !isThisComputerName(id) ? `; ${id} is the cloud fallback` : ""}`
+          `${local} — ${inCloud ? `runs in ${OLLAMA_CLOUD}, through Local AI` : "running on Local AI"}${id && !isThisComputerName(id) ? `; ${id} is the cloud fallback` : ""}`
         : id
           ? via
             ? viaTitle
@@ -813,12 +860,12 @@ function ModelRow({
             : id
           : "Using the default model";
   return (
-    <div className="flex items-center gap-1.5 text-xs leading-5">
+    <div className={FOOTER_ROW}>
       <span className={FOOTER_LABEL}>{role}</span>
       {/* A role with nothing to answer it never shows the cloud model's name: that would read as
           the cloud answering, which is the one thing the Local AI switch promises it won't do. */}
       <span
-        className={`min-w-0 flex-1 truncate ${awaitingModel ? "text-ink4" : "text-ink3"}`}
+        className={`${FOOTER_VALUE} ${awaitingModel ? "text-ink4" : "text-ink3"}`}
         title={title}
       >
         {awaitingModel ? "pick a model" : shown ? shortModel(shown) : "default"}
@@ -828,28 +875,33 @@ function ModelRow({
           row that used to say only a model name still says only a model name. Answering gets the
           same soft accent chip the fallback count wears; the three resting states stay quiet text,
           because "not loaded" is ordinary and a permanently highlighted footer is noise. */}
-      {activity && (
+      {inCloud && (
+        <span className="shrink-0 text-[0.625rem] text-ink4" title={title}>
+          {OLLAMA_CLOUD}
+        </span>
+      )}
+      {doing && (
         <span
           className={
-            activity === "answering"
+            doing === "answering"
               ? "shrink-0 rounded-[var(--radius-sm)] bg-accent-soft px-1 text-[0.625rem] text-accent-text"
               : "shrink-0 text-[0.625rem] text-ink4"
           }
-          title={ACTIVITY_DETAIL[activity]}
+          title={ACTIVITY_DETAIL[doing]}
         >
-          {ACTIVITY_LABEL[activity]}
+          {ACTIVITY_LABEL[doing]}
         </span>
       )}
       {/* The On battery marks wear the RESTING style: a deliberate policy, never the accent
           "answering" chip and never `--st-look`, which is the failure family's colour. */}
       {power === "on_battery" && (
-        <span className="shrink-0 text-[0.625rem] text-ink4" title={POWER_DETAIL}>
+        <span className="shrink-0 text-[0.625rem] text-ink4" title={powerDetail(parked)}>
           on battery
         </span>
       )}
       {power === "kept_local" && (
         <span className="shrink-0 text-[0.625rem] text-ink4" title={keptLocalTitle(local)}>
-          kept local
+          {inCloud ? "not moved" : "kept local"}
         </span>
       )}
       {/* Only said when the cloud model is what answers: a local model answering needs no route. */}
@@ -882,13 +934,19 @@ function LocalRow({ status }: { status: LocalLlmStatus | null }) {
   const state = localEndpointState(status);
   if (state === null) return null;
   const label = LOCAL_STATE_LABEL[state];
+  // "Local" would be untrue of the models when every one in use runs in Ollama's cloud.
+  const models = [
+    status?.power?.chat.local_model ?? status?.chat_local_model,
+    status?.power?.background.local_model ?? status?.background_local_model,
+  ].filter(Boolean);
+  const cloud = models.length > 0 && models.every((m) => inOllamaCloud(m));
   return (
-    <div className="flex items-center gap-1.5 text-xs leading-5">
-      <span className={FOOTER_LABEL}>Local</span>
+    <div className={FOOTER_ROW}>
+      <span className={FOOTER_LABEL}>{cloud ? "Ollama" : "Local"}</span>
       <span
-        className="min-w-0 flex-1 truncate"
+        className={FOOTER_VALUE}
         style={{ color: `var(${LOCAL_STATE_TOKEN[state]})` }}
-        title="Local model endpoint status — click to manage in Settings"
+        title={`${cloud ? "Model server" : "Local model endpoint"} status — click to manage in Settings`}
       >
         {label}
       </span>

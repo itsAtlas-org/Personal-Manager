@@ -27,6 +27,8 @@ vi.mock("../lib/ipc", () => {
     getPref: vi.fn(async () => null),
     setPref: vi.fn(async () => {}),
     vaultStatus: vi.fn(async () => null),
+    // No meetings: their panel has its own tests (ProjectView.meetings.test.tsx).
+    projectMeetings: vi.fn(async () => ({ upcoming: [], suggested: [] })),
   };
   // Any other command a mounted view asks for answers with an empty list; a subscription (`onX`)
   // answers with an unlisten function.

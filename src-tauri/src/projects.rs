@@ -24,17 +24,25 @@
 
 use rusqlite::{named_params, params, Connection};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use serde_json::json;
+use std::collections::{HashMap, HashSet};
 
 use crate::calendar::{self, CalendarMatch};
 use crate::error::Result;
+use crate::event_projects::{self, Links};
 use crate::milestones::{self, GoverningMilestone, Milestone};
 use crate::openrouter::{self, ChatMessage};
+use crate::reply_shape::{object, ReplyShape};
 
 /// A deadline this many days out (or sooner) reads as "Due soon".
 const DUE_SOON_DAYS: f64 = 7.0;
+/// A linked meeting this many days out (or sooner) lifts its project among equals in Focus's
+/// Smart order: today or tomorrow.
+pub const MEETING_SOON_DAYS: f64 = 1.0;
 /// A project whose newest activity is older than this reads as "Take a look".
 const STALE_DAYS: f64 = 21.0;
+/// Nothing for this long on a project that is due soon reads as standing still.
+const STILL_DAYS: f64 = 7.0;
 /// How many of a project's documents to sample for an attribute proposal, and how
 /// much of each to send — enough to characterise the project, bounded for cost.
 const SAMPLE_DOCS: usize = 6;
@@ -91,6 +99,19 @@ pub fn derive_status(s: &StatusSignals) -> ProjectStatus {
         return ProjectStatus::TakeALook;
     }
     ProjectStatus::OnTrack
+}
+
+/// Whole days since anything happened on a project whose deadline is today or within
+/// [`DUE_SOON_DAYS`], once that is [`STILL_DAYS`] or more: the one case "Due soon" alone makes
+/// look like any other. `None` when either is unknown, and for an overdue deadline, which is
+/// already the loudest thing there is.
+pub fn standing_still(
+    days_until_deadline: Option<f64>,
+    days_since_activity: Option<f64>,
+) -> Option<i64> {
+    let due = days_until_deadline?;
+    let since = days_since_activity?;
+    ((0.0..=DUE_SOON_DAYS).contains(&due) && since >= STILL_DAYS).then_some(since as i64)
 }
 
 /// The signals behind a project's auto-importance tier — kept separate from storage so
@@ -155,6 +176,22 @@ pub fn dependent_counts(edges: &[(String, Option<String>)]) -> HashMap<String, u
     counts
 }
 
+/// Whether a meeting `days_until` the user's today is one to prepare for now: today, tomorrow, or
+/// under way since before. It never changes a status, only the order between equals.
+pub fn meeting_soon(days_until: Option<f64>) -> bool {
+    matches!(days_until, Some(d) if d <= MEETING_SOON_DAYS)
+}
+
+/// The next meeting the user linked to a project (#1333). For its focus card and its place in the
+/// list only: no prompt, mod or MCP tool is told of it.
+#[derive(Clone, Serialize)]
+pub struct NextMeeting {
+    pub summary: String,
+    pub start: String,
+    /// [`meeting_soon`], worked out here so the page never counts days itself.
+    pub soon: bool,
+}
+
 /// One row of the focus view: a project, its derived status, and the raw signals
 /// behind it (so the UI can show the "why" and offer inline editing).
 #[derive(Clone, Serialize)]
@@ -177,17 +214,23 @@ pub struct ProjectOverview {
     /// value "Auto" resolves to. Always populated from signals alone, independent of
     /// `importance`; the frontend falls back to this only when `importance` is `None`.
     pub auto_importance: Option<String>,
-    /// The soonest upcoming calendar event whose title names this project (Step 6) —
-    /// the zero-setup fallback that only kicks in when a project has NO milestones; an
-    /// explicit milestone supersedes it. Populated only in that fallback case so the
-    /// card shows one deadline signal, not two.
+    /// The soonest upcoming one-off event linked to this project, or whose title names it
+    /// (Step 6, #1333) — the fallback deadline that only counts when a project has NO
+    /// milestones; an explicit milestone supersedes it. Populated only in that case so the
+    /// card shows one deadline signal, not two. A repeating event is never one.
     pub calendar_event: Option<CalendarMatch>,
+    /// The soonest upcoming meeting the user linked to this project, repeating or not, with
+    /// milestones or without. A guess from a title never sets it.
+    pub next_meeting: Option<NextMeeting>,
     /// All of this project's milestones, resolved (calendar-linked dates synced),
     /// date-ordered — the project-detail surface and the focus triage panel render this.
     pub milestones: Vec<Milestone>,
     /// The milestone driving the status + card line (nearest unmet), or `None` when the
     /// project has no unmet dated milestone.
     pub governing_milestone: Option<GoverningMilestone>,
+    /// The days nothing has happened, on a project due soon that is [`standing_still`]. Never set
+    /// for the Unsorted inbox, nor for an archived project, which nobody is meant to move.
+    pub standing_still: Option<i64>,
     /// The user archived this project (#1018). Focus shows it in its Archive folder instead of the
     /// list, and [`list_active_overviews`] leaves it out of the briefing and the flag layer. Its
     /// status is still derived, so unarchiving shows exactly what it would have shown.
@@ -334,14 +377,30 @@ pub fn list_overviews(conn: &Connection, today: &str) -> Result<Vec<ProjectOverv
     // one pass — the milestone set is what now drives the status (card 7).
     let mut milestones_by_project = milestones::all_by_project(conn, today)?;
 
-    // Load the upcoming events once (a small set) for the zero-setup fallback: a project
-    // with NO milestones still flips Due-soon from a name-matched calendar event, exactly
-    // as before. Empty when not connected, so the focus view is unchanged without it.
-    let events =
-        calendar::upcoming_events(conn, calendar::AGENDA_DAYS, 250, today).unwrap_or_default();
-    // For the calendar-event Due-soon fallback below: count the delta in the user's zone (as the
-    // milestone path does), not from the raw UTC instant, so the day boundary matches what the user sees.
+    // Event days are counted in the user's zone (as the milestone path does), not from the raw UTC
+    // instant, so the day boundary matches what the user sees.
     let zone = crate::commands::resolve_zone(conn);
+    // What's coming in the agenda's days, without what the user declined (quiet calendars are
+    // already out), soonest first by the user's own day. Empty when not connected, so the focus
+    // view is unchanged without it.
+    let mut coming =
+        calendar::list_upcoming_going(conn, calendar::AGENDA_DAYS, today).unwrap_or_default();
+    coming.sort_by_cached_key(|e| (crate::clock::zone_date_of(&e.start, zone), e.start.clone()));
+    // Which project each counts for, asked once: the user's link first, else the guess from the
+    // title, offered only projects that are neither archived nor the inbox, and never for an
+    // event a milestone uses.
+    let links = Links::load(conn)?;
+    let guessable: Vec<String> = raw
+        .iter()
+        .filter(|(name, .., archived)| !archived && !name.eq_ignore_ascii_case(UNSORTED))
+        .map(|(name, ..)| name.clone())
+        .collect();
+    let milestone_uids: HashSet<String> = milestones_by_project
+        .values()
+        .flatten()
+        .filter_map(|m| m.event_uid.clone())
+        .collect();
+    let counted = event_projects::counted_by_project(&links, &coming, &guessable, &milestone_uids);
 
     let mut out = Vec::new();
     for (
@@ -359,22 +418,34 @@ pub fn list_overviews(conn: &Connection, today: &str) -> Result<Vec<ProjectOverv
         let project_milestones = milestones_by_project.remove(&name).unwrap_or_default();
         let governing_milestone = milestones::governing_info(&project_milestones, today);
 
-        // Milestones supersede the legacy name-match: only when a project has none do we
-        // fall back to a name-matched calendar event for the deadline signal + card chip.
+        // Names match exactly, as `milestones_by_project` does.
+        let its_events = counted
+            .get(name.as_str())
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        let days_to =
+            |start: &str| milestones::days_until(today, &crate::clock::zone_date_of(start, zone));
+
+        // Milestones supersede the calendar: only when a project has none do we fall back to
+        // an event for the deadline signal + card chip. A repeating one is a habit, not a
+        // deadline, and would hold the project at Due soon for ever.
         let (deadline_days, calendar_event) = if project_milestones.is_empty() {
-            let matched = calendar::nearest_match(&name, &events);
+            let due = its_events.iter().find(|c| !c.repeats).map(|c| c.event);
             (
-                matched.and_then(|m| {
-                    milestones::days_until(today, &crate::clock::zone_date_of(&m.event.start, zone))
-                }),
-                matched.map(|m| CalendarMatch {
-                    summary: m.event.summary.clone(),
-                    start: m.event.start.clone(),
+                due.and_then(|e| days_to(&e.start)),
+                due.map(|e| CalendarMatch {
+                    summary: e.summary.clone(),
+                    start: e.start.clone(),
                 }),
             )
         } else {
             (milestones::governing_days(&project_milestones, today), None)
         };
+        let next_meeting = its_events.iter().find(|c| c.linked).map(|c| NextMeeting {
+            summary: c.event.summary.clone(),
+            start: c.event.start.clone(),
+            soon: meeting_soon(days_to(&c.event.start)),
+        });
 
         let status = derive_status(&StatusSignals {
             days_until_deadline: deadline_days,
@@ -390,6 +461,11 @@ pub fn list_overviews(conn: &Connection, today: &str) -> Result<Vec<ProjectOverv
             days_since_activity: dsince,
         })
         .map(str::to_string);
+        let standing_still = if archived || name.eq_ignore_ascii_case(UNSORTED) {
+            None
+        } else {
+            standing_still(deadline_days, dsince)
+        };
         out.push(ProjectOverview {
             name,
             status,
@@ -401,8 +477,10 @@ pub fn list_overviews(conn: &Connection, today: &str) -> Result<Vec<ProjectOverv
             importance,
             auto_importance,
             calendar_event,
+            next_meeting,
             milestones: project_milestones,
             governing_milestone,
+            standing_still,
             archived,
         });
     }
@@ -581,7 +659,7 @@ pub fn set_metadata(
 ///
 /// The audit named four satellites; there are more, and the order is load-bearing because
 /// `foreign_keys` is ON (see `db::open`) and the FK children (`project_milestones`,
-/// `project_activity`, `project_activity_daily`, `person_projects`) reference `projects(name)` `ON DELETE CASCADE` with
+/// `project_activity`, `project_activity_daily`, `person_projects`, `event_projects`) reference `projects(name)` `ON DELETE CASCADE` with
 /// **no** `ON UPDATE`. A naive `UPDATE projects SET name` would orphan them; deleting the old row
 /// first would cascade-wipe them. So: create the destination row, move the children onto it, then
 /// drop the now-childless source.
@@ -619,6 +697,15 @@ pub fn rename_project_satellites(conn: &Connection, old: &str, new: &str) -> Res
         "UPDATE tasks SET project_name = ?2 WHERE project_name = ?1",
         params![old, new],
     )?;
+    //    Calendar events' links too (v70): step 6's cascade would take them otherwise. The project is
+    //    in no unique index there, so a merge of two linked projects can't collide. A merge into the
+    //    inbox is left to that cascade: the inbox is nobody's project, so the events are free again.
+    if !event_projects::is_inbox(new) {
+        conn.execute(
+            "UPDATE event_projects SET project_name = ?2 WHERE project_name = ?1",
+            params![old, new],
+        )?;
+    }
     //    People too (v63). Its key is (person_id, project_name), so on a merge a person linked to
     //    both projects would hit the primary key with a plain UPDATE and fail the whole merge: OR
     //    IGNORE keeps the survivor's row, and the leftover old-name rows go with step 6's cascade
@@ -832,7 +919,8 @@ pub fn delete_project_satellites(conn: &Connection, name: &str) -> Result<()> {
         }
     }
     crate::mods::refs::rewrite_all(conn, &crate::mods::refs::Change::Unbind { name })?;
-    // 5. The triage row last — this is what cascades `project_milestones`.
+    // 5. The triage row last — this is what cascades `project_milestones`, and the links of the
+    //    calendar events in this project (they stay on the calendar, and PM may guess again).
     conn.execute("DELETE FROM projects WHERE name = ?1", params![name])?;
     // 6. The project's own tag (#275). The join cascades from it, so this unlinks the project from
     //    every document at once — including ones homed elsewhere that merely listed it, which no
@@ -923,7 +1011,7 @@ pub async fn propose(
     )>,
 ) {
     let messages = build_messages(project, samples, other_projects);
-    match crate::llm_gateway::complete(app, plan, &messages, false).await {
+    match crate::llm_gateway::complete(app, plan, &messages, false, Some(&reply_shape())).await {
         Ok(crate::llm_gateway::LlmOutcome {
             completion: c,
             meta,
@@ -1002,6 +1090,23 @@ fn build_messages(
              string}.",
         ),
     ]
+}
+
+/// The reply [`build_messages`] asks for. The deadline is any text: [`parse_proposal`] passes on what
+/// it is given, for the person to confirm.
+fn reply_shape() -> ReplyShape {
+    ReplyShape {
+        name: "triage",
+        schema: object(&[
+            (
+                "size",
+                json!({ "enum": ["quick", "standard", "large", null] }),
+            ),
+            ("blocked_by", json!({ "type": ["string", "null"] })),
+            ("deadline", json!({ "type": ["string", "null"] })),
+            ("reasoning", json!({ "type": "string" })),
+        ]),
+    }
 }
 
 /// Parse the model reply into a `ProjectProposal`, tolerating fences/prose by
@@ -1532,6 +1637,21 @@ mod tests {
         assert_eq!(parse_proposal(self_blocked, "Self").blocked_by, None);
     }
 
+    /// The shape a local model is held to is the one the prompt spells out, and reads back.
+    #[test]
+    fn the_reply_shape_is_the_one_the_prompt_asks_for() {
+        use crate::reply_shape::check;
+        check::assert_follows_the_prompt(&reply_shape(), &build_messages("Atlas", &[], &[]));
+        let raw = "{\"size\":\"quick\",\"blocked_by\":\"Infra\",\"deadline\":\"2026-07-01\",\"reasoning\":\"small\"}";
+        check::assert_fits(&reply_shape(), raw);
+        assert_eq!(
+            parse_proposal(raw, "Atlas").blocked_by.as_deref(),
+            Some("Infra")
+        );
+        let unclear = "{\"size\":null,\"blocked_by\":null,\"deadline\":null,\"reasoning\":\"\"}";
+        check::assert_fits(&reply_shape(), unclear);
+    }
+
     /// A model that still emits the retired `parent` key (a stale cached reply, or one that
     /// ignored the prompt) must not resurrect it: `Raw` has no such field, so serde drops it.
     #[test]
@@ -1547,6 +1667,21 @@ mod tests {
     fn parse_falls_back_on_garbage() {
         let p = parse_proposal("no json here", "X");
         assert!(p.size.is_none() && p.blocked_by.is_none());
+    }
+
+    /// Today or tomorrow, a meeting under way since before included; never the day after, and
+    /// never nothing. (How `list_overviews` counts the days is tested in `event_projects`.)
+    #[test]
+    fn a_meeting_is_soon_today_and_tomorrow() {
+        for (days, soon) in [
+            (Some(-1.0), true),
+            (Some(0.0), true),
+            (Some(1.0), true),
+            (Some(2.0), false),
+            (None, false),
+        ] {
+            assert_eq!(meeting_soon(days), soon, "{days:?}");
+        }
     }
 
     // --- list_overviews × milestones integration (card 7) ---
@@ -1948,6 +2083,71 @@ mod tests {
             quiet.last_activity.as_deref().unwrap() > "2020-01-01",
             "the active date should reflect the touch, not the ancient document"
         );
+    }
+
+    // --- a near deadline on a project nothing has moved on ---
+
+    #[test]
+    fn standing_still_needs_a_near_deadline_and_a_week_of_nothing() {
+        for (due, since, expected) in [
+            (Some(0.0), Some(7.0), Some(7)),
+            (Some(7.0), Some(30.0), Some(30)),
+            (Some(7.0), Some(6.0), None),
+            (Some(8.0), Some(30.0), None),
+            (Some(-1.0), Some(30.0), None),
+            (None, Some(30.0), None),
+            (Some(3.0), None, None),
+        ] {
+            assert_eq!(standing_still(due, since), expected, "{due:?} {since:?}");
+        }
+    }
+
+    #[test]
+    fn a_still_project_says_so_until_something_happens() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
+        // Real UTC dates, so they agree with `touch`'s strftime('now').
+        let now = chrono::Utc::now().date_naive();
+        let today = now.format("%Y-%m-%d").to_string();
+        let day = |offset: i64| {
+            (now + chrono::Duration::days(offset))
+                .format("%Y-%m-%d")
+                .to_string()
+        };
+        for (i, project) in ["Atlas", UNSORTED].into_iter().enumerate() {
+            conn.execute(
+                "INSERT INTO documents(vault_path, content_hash, project, last_activity) \
+                 VALUES (?1, ?1, ?2, ?3)",
+                params![format!("v{i}"), project, format!("{}T10:00:00Z", day(-10))],
+            )
+            .unwrap();
+            crate::milestones::add(&conn, project, "pitch", Some(day(3)), None).unwrap();
+        }
+        let still =
+            |name: &str| overview_for(&list_overviews(&conn, &today).unwrap(), name).standing_still;
+        let forget = || {
+            conn.execute("UPDATE projects SET last_touched = NULL", [])
+                .unwrap();
+        };
+        forget();
+        assert_eq!(still("Atlas"), Some(10));
+        assert_eq!(still(UNSORTED), None, "never for the inbox");
+
+        // A task write and a chat message both count through `touch`.
+        touch(&conn, "Atlas").unwrap();
+        assert_eq!(still("Atlas"), None);
+
+        forget();
+        // Its aftermath (a re-read of the views) has nothing to tell here.
+        let _ =
+            crate::milestones::ops::add(&conn, "Atlas", "rehearsal", Some(day(5)), None).unwrap();
+        assert_eq!(still("Atlas"), None, "a milestone edit counts");
+
+        forget();
+        set_archived(&conn, "Atlas", true).unwrap();
+        assert_eq!(still("Atlas"), None, "nobody is meant to move it");
+        set_archived(&conn, "Atlas", false).unwrap();
+        assert_eq!(still("Atlas"), Some(10));
     }
 
     // --- F-05: rename/merge migrates the name-keyed satellites ---

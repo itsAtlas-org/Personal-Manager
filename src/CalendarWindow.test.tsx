@@ -42,7 +42,7 @@ vi.mock("./lib/scrollAxis", () => ({ installAxisScrollNormalizer: () => () => {}
 vi.mock("./components/calendar/CalendarView", () => ({
   CalendarView: (p: {
     onOpenProject: (p: string) => void;
-    onOpenPinboard: () => void;
+    onOpenMod: (view: string) => void;
     onOpenPerson: (uid: string) => void;
     rosterInHeader?: boolean;
   }) => (
@@ -50,7 +50,7 @@ vi.mock("./components/calendar/CalendarView", () => ({
       <p>the calendar</p>
       <p>{p.rosterInHeader ? "list in the header" : "no list in the header"}</p>
       <button onClick={() => p.onOpenProject("Atlas")}>project</button>
-      <button onClick={() => p.onOpenPinboard()}>pinboard</button>
+      <button onClick={() => p.onOpenMod("mod:acme.habits")}>mod</button>
       <button onClick={() => p.onOpenPerson("0123456789abcdef0123456789abcdef")}>person</button>
     </div>
   ),
@@ -91,12 +91,12 @@ describe("CalendarWindow", () => {
     expect(stored.followStoredPrefs).toHaveBeenCalled();
   });
 
-  it("sends a project or the pinboard to the main window", async () => {
+  it("sends a project or a mod's tab to the main window", async () => {
     await mount();
     fireEvent.click(screen.getByRole("button", { name: "project" }));
     expect(ipc.showInMainWindow).toHaveBeenCalledWith({ view: "project", project: "Atlas" });
-    fireEvent.click(screen.getByRole("button", { name: "pinboard" }));
-    expect(ipc.showInMainWindow).toHaveBeenCalledWith({ view: "mod:atlas.pinboard" });
+    fireEvent.click(screen.getByRole("button", { name: "mod" }));
+    expect(ipc.showInMainWindow).toHaveBeenCalledWith({ view: "mod:acme.habits" });
   });
 
   it("sends a person on the meeting card to the main window by their people uid", async () => {

@@ -3,12 +3,12 @@
 
 // The click-to-open detail popup for a calendar event (card 6 follow-up). PM is the calendar
 // aggregator, so this surfaces everything the mirror holds — source calendar, when, busy/free,
-// location, attendees + organiser, conferencing, recurrence, description, and any linked milestone /
-// project / PM flag — plus buttons to open the event in its source calendar or its project, and, on
-// an event the user is invited to (#884, C14b), "Going?" with Yes, No and Maybe. On a calendar
-// shared with the user to view only, the line saying so offers to ask its owner for edit access
-// (C20b): an email PM opens in the mail app for the user to send, never one PM sends. It's an
-// in-place floating panel (the pinboard folder-popup pattern): fixed-position, clamped to the
+// location, attendees + organiser, conferencing, recurrence, description, any linked milestone or PM
+// flag, and the project it belongs to, with the choice of one (EventProject) — plus buttons to open
+// the event in its source calendar or its project, and, on an event the user is invited to (#884,
+// C14b), "Going?" with Yes, No and Maybe. On a calendar shared with the user to view only, the line
+// saying so offers to ask its owner for edit access (C20b): an email PM opens in the mail app for
+// the user to send, never one PM sends. It's an in-place floating panel (the pinboard folder-popup pattern): fixed-position, clamped to the
 // viewport, dismissed by click-outside or Escape. The description is the one piece of untrusted
 // provider text, so it renders only through a sanitising boundary: `<Markdown>`, or, for a Google
 // description with formatting, `RichDescription` (C19b). Its mail links open the mail app with the
@@ -19,8 +19,8 @@
 // clicking another event is how you move between them. See the focus block in the body.
 //
 // Every action here is conditional on the event actually having somewhere to go: "Open in Project"
-// only with a linked milestone, the source link only with an `html_link`. There is deliberately no
-// "Open in Pinboard" — this popup opens for SYNCED events only (CalendarView routes its two
+// only with a linked project or milestone, the source link only with an `html_link`. There is
+// deliberately no "Open in Pinboard" — this popup opens for SYNCED events only (CalendarView routes its two
 // first-party overlays, milestones and pinboard entries, straight to their own destination on click),
 // so that button pointed at the Pinboard from every event that had nothing to do with it.
 
@@ -33,14 +33,12 @@ import {
   useState,
   type MouseEvent as ReactMouseEvent,
   type MutableRefObject,
-  type ReactNode,
 } from "react";
 import type {
   AccessAsk,
   Calendar,
   CalendarEvent,
   Flag,
-  Milestone,
   OwedKnownGuest,
   OwedMeeting,
   Rsvp,
@@ -66,6 +64,8 @@ import { Button, CopyLinkButton, IconButton } from "../../ui";
 import { MeetCard } from "../../people/MeetCard";
 import { Markdown } from "../../../lib/markdown";
 import { RsvpControl } from "../edit/RsvpControl";
+import { EventProject } from "./EventProject";
+import { Field } from "./PopoverField";
 import { RichDescription } from "./RichDescription";
 import { stopLinkAuxClick, useMailLink } from "./useMailLink";
 import { sourceLabel } from "./sourceLabel";
@@ -79,8 +79,8 @@ interface Props {
   calendar: Calendar | null;
   /** The calendar's source colour. */
   color: string;
-  /** A milestone linked to this event (by iCal UID), for the "Open in Project" action. */
-  milestone: Milestone | null;
+  /** Open with the project choice showing and focused (the right-click menu's "Project…"). */
+  pickProject?: boolean;
   onClose: () => void;
   onOpenProject?: (project: string) => void;
   /** Open a person's record (spec 3.1). Given, a guest PM knows from People is a link to their
@@ -183,15 +183,6 @@ function restOfDescription(provider: string | undefined): string {
   }
 }
 
-function Field({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex gap-2 text-xs">
-      <span className="w-20 shrink-0 font-mono uppercase tracking-wide text-ink4">{label}</span>
-      <div className="min-w-0 flex-1 text-ink2">{children}</div>
-    </div>
-  );
-}
-
 /** The reason line of an event on a calendar shared with you to view only, with the ask for edit
  *  access after it (C20b): an inline button that opens an email in the mail app, and a status line
  *  under it saying what came of that. The status line is there, empty, from the start: a live region
@@ -248,7 +239,7 @@ export function CalendarEventPopover({
   anchor,
   calendar,
   color,
-  milestone,
+  pickProject,
   onClose,
   onOpenProject,
   onOpenPerson,
@@ -395,6 +386,18 @@ export function CalendarEventPopover({
     };
   }, [event.id, event.recurring, event.series_id, describeSeries]);
 
+  // The project there is to open (the linked one, else a milestone's), as the Project line reports
+  // it, kept with the event it's of.
+  const [linked, setLinked] = useState<{ id: string; project: string | null } | null>(null);
+  const onLinked = useCallback(
+    (project: string | null) =>
+      setLinked((was) =>
+        was?.id === event.id && was.project === project ? was : { id: event.id, project },
+      ),
+    [event.id],
+  );
+  const openable = linked?.id === event.id ? linked.project : null;
+
   const attendees = event.attendees ?? [];
 
   // Which guests PM knows from People (not in Trash), asked once when the popover opens on an event
@@ -512,6 +515,21 @@ export function CalendarEventPopover({
   // overlay) inherits the naming rule for free by landing here instead.
   const title = event.summary.trim() || "(no title)";
 
+  // What the strip of actions holds; with none of them it isn't drawn.
+  const openInProject = openable && onOpenProject ? () => onOpenProject(openable) : null;
+  const logMeeting =
+    onLogMeeting && eventIsPast(event, new Date()) && !(owedHere && !answeredHere)
+      ? onLogMeeting
+      : null;
+  const hasActions = !!(
+    event.html_link ||
+    openInProject ||
+    logMeeting ||
+    editing?.canDuplicate ||
+    editing?.canEdit ||
+    editing?.canDelete
+  );
+
   return (
     <div
       ref={panelRef}
@@ -522,7 +540,10 @@ export function CalendarEventPopover({
       // Its own help in the calendar view, on the panel rather than the grid's (C20b). Without
       // `editing` (Focus › Upcoming) the help is the agenda's around it.
       data-help={editing ? "calendar-event" : undefined}
-      className="fixed z-50 flex max-h-[75vh] w-[340px] flex-col overflow-hidden rounded-[var(--radius)] border border-border2 bg-panel shadow-2xl focus:outline-none"
+      // Month's "+N more" list (DayListPanel) leaves a press or an Escape here to these details.
+      data-event-details=""
+      // A short window gives it all but the margin it's placed with (MARGIN, twice).
+      className="fixed z-50 flex max-h-[75vh] [@media(max-height:700px)]:max-h-[calc(100vh-16px)] w-[340px] flex-col overflow-hidden rounded-[var(--radius)] border border-border2 bg-panel shadow-2xl focus:outline-none"
       style={{
         left: pos?.left ?? anchor.left,
         top: pos?.top ?? anchor.bottom + 6,
@@ -660,12 +681,13 @@ export function CalendarEventPopover({
           </Field>
         )}
 
-        {milestone && (
-          <Field label="Project">
-            <span className="text-ink">{milestone.project_name}</span>
-            {milestone.label ? <span className="text-ink4"> · {milestone.label}</span> : null}
-          </Field>
-        )}
+        <EventProject
+          key={event.id}
+          event={event}
+          placed={placed}
+          pick={pickProject ? anchor : null}
+          onProject={onLinked}
+        />
 
         {flags.length > 0 && (
           <Field label="Flags">
@@ -735,84 +757,85 @@ export function CalendarEventPopover({
       )}
 
       {/* Actions */}
-      <div className="flex flex-wrap gap-2 border-t border-border px-3 py-2.5">
-        {event.html_link && (
-          <>
-            <Button variant="secondary" size="sm" onClick={() => openSource(event.html_link!)}>
-              {sourceLabel(calendar?.provider)}
+      {hasActions && (
+        <div
+          className="flex flex-wrap gap-2 border-t border-border px-3 py-2.5"
+          data-part="event-actions"
+        >
+          {event.html_link && (
+            <>
+              <Button variant="secondary" size="sm" onClick={() => openSource(event.html_link!)}>
+                {sourceLabel(calendar?.provider)}
+              </Button>
+              <CopyLinkButton url={event.html_link} to="this event" />
+            </>
+          )}
+          {openInProject && (
+            <Button variant="tertiary" size="sm" onClick={openInProject}>
+              Open in Project
             </Button>
-            <CopyLinkButton url={event.html_link} to="this event" />
-          </>
-        )}
-        {milestone && onOpenProject && (
-          <Button
-            variant="tertiary"
-            size="sm"
-            onClick={() => onOpenProject(milestone.project_name)}
-          >
-            Open in Project
-          </Button>
-        )}
-        {onLogMeeting && eventIsPast(event, new Date()) && !(owedHere && !answeredHere) && (
-          <Button
-            variant="secondary"
-            size="sm"
-            data-help="people-meet"
-            onClick={() => {
-              // Focus back to the event's chip first, for the card that opens next to return it there.
-              restoreFocus();
-              onLogMeeting();
-            }}
-          >
-            Log who you met
-          </Button>
-        )}
-        {/* Duplicate first of the event's own actions, taking the row's push to the right from
+          )}
+          {logMeeting && (
+            <Button
+              variant="secondary"
+              size="sm"
+              data-help="people-meet"
+              onClick={() => {
+                // Focus back to the event's chip first, for the card that opens next to return it there.
+                restoreFocus();
+                logMeeting();
+              }}
+            >
+              Log who you met
+            </Button>
+          )}
+          {/* Duplicate first of the event's own actions, taking the row's push to the right from
             whichever comes first (critique C2-L6). */}
-        {editing?.canDuplicate && (
-          <Button
-            variant="tertiary"
-            size="sm"
-            className="ml-auto"
-            onClick={() => {
-              // As Edit below: focus back to the chip, for what opens next to return it there.
-              restoreFocus();
-              editing.onDuplicate();
-            }}
-          >
-            Duplicate
-          </Button>
-        )}
-        {editing?.canEdit && (
-          <Button
-            variant="primary"
-            size="sm"
-            className={editing.canDuplicate ? undefined : "ml-auto"}
-            onClick={() => {
-              // As Delete below: focus back to the chip, for the editor to return it there.
-              restoreFocus();
-              editing.onEdit();
-            }}
-          >
-            Edit
-          </Button>
-        )}
-        {editing?.canDelete && (
-          <Button
-            variant="danger"
-            size="sm"
-            className={editing.canEdit || editing.canDuplicate ? undefined : "ml-auto"}
-            onClick={() => {
-              // Back to the event's chip first, so the delete dialog that opens next returns
-              // focus there when it closes, rather than to this button, which is about to go.
-              restoreFocus();
-              editing.onDelete();
-            }}
-          >
-            {editing.removes ? "Remove" : "Delete"}
-          </Button>
-        )}
-      </div>
+          {editing?.canDuplicate && (
+            <Button
+              variant="tertiary"
+              size="sm"
+              className="ml-auto"
+              onClick={() => {
+                // As Edit below: focus back to the chip, for what opens next to return it there.
+                restoreFocus();
+                editing.onDuplicate();
+              }}
+            >
+              Duplicate
+            </Button>
+          )}
+          {editing?.canEdit && (
+            <Button
+              variant="primary"
+              size="sm"
+              className={editing.canDuplicate ? undefined : "ml-auto"}
+              onClick={() => {
+                // As Delete below: focus back to the chip, for the editor to return it there.
+                restoreFocus();
+                editing.onEdit();
+              }}
+            >
+              Edit
+            </Button>
+          )}
+          {editing?.canDelete && (
+            <Button
+              variant="danger"
+              size="sm"
+              className={editing.canEdit || editing.canDuplicate ? undefined : "ml-auto"}
+              onClick={() => {
+                // Back to the event's chip first, so the delete dialog that opens next returns
+                // focus there when it closes, rather than to this button, which is about to go.
+                restoreFocus();
+                editing.onDelete();
+              }}
+            >
+              {editing.removes ? "Remove" : "Delete"}
+            </Button>
+          )}
+        </div>
+      )}
       {/* Always there with the link (empty, it takes no room), so a screen reader hears it. */}
       {event.html_link && (
         <p

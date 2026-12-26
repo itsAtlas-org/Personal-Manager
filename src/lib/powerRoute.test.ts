@@ -203,13 +203,13 @@ describe("scopeNote", () => {
 
     const partial = power({ background: movable({ blocked: "local_only" }) });
     expect(scopeNote("both", partial)).toBe(
-      "With your setup only chat would move: Background work's list is only This computer, which never uses the cloud.",
+      "With your setup only chat would move: Background work's list is only This computer, with no cloud model after it.",
     );
     expect(scopeNote("background", partial)).toBe(
-      "With your setup this moves nothing: Background work's list is only This computer, which never uses the cloud.",
+      "With your setup this moves nothing: Background work's list is only This computer, with no cloud model after it.",
     );
     expect(scopeNote("background", partial, "Your Local AI server")).toContain(
-      "Background work's list is only Your Local AI server, which never uses the cloud.",
+      "Background work's list is only Your Local AI server, with no cloud model after it.",
     );
 
     const none = power({

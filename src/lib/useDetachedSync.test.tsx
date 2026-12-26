@@ -391,3 +391,26 @@ describe("useDetachedSync", () => {
     await waitFor(() => expect(unlisten).toHaveBeenCalledTimes(1));
   });
 });
+
+describe("a run with nothing to say", () => {
+  it("leaves the report on screen as it is", async () => {
+    const { opts, emit } = makeOpts();
+    const { result } = renderHook(() => useDetachedSync(opts));
+    await waitFor(() => expect(opts.fetchStatus).toHaveBeenCalled());
+    emit({ type: "finished", report: REPORT });
+    emit({ type: "counted", total: 0, target: null });
+    emit({ type: "finished", report: null });
+    expect(result.current.report).toEqual(REPORT);
+    expect(result.current.syncing).toBe(false);
+  });
+
+  it("has the earlier report to show when the view mounted while it was going", async () => {
+    const { opts, emit } = makeOpts({
+      fetchStatus: vi.fn(async () => idle({ running: true, last_report: REPORT })),
+    });
+    const { result } = renderHook(() => useDetachedSync(opts));
+    await waitFor(() => expect(result.current.syncing).toBe(true));
+    emit({ type: "finished", report: null });
+    expect(result.current.report).toEqual(REPORT);
+  });
+});

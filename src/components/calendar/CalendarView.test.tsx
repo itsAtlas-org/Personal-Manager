@@ -47,7 +47,9 @@ const ipc = vi.hoisted(() => ({
   listAllCalendarEvents: vi.fn(),
   loadCalendarMonths: vi.fn(),
   listAllMilestones: vi.fn(),
-  calendarPinboardEntries: vi.fn(),
+  moveMilestone: vi.fn(),
+  calendarOverlays: vi.fn(),
+  onCalendarOverlaysChanged: vi.fn(),
   getPref: vi.fn(),
   setPref: vi.fn(),
   getSettings: vi.fn(),
@@ -66,6 +68,9 @@ const ipc = vi.hoisted(() => ({
   respondToCalendarEvent: vi.fn(),
   getSeriesSummary: vi.fn(),
   eventFlags: vi.fn(),
+  eventProject: vi.fn(),
+  setEventProject: vi.fn(),
+  onEventProjectsChanged: vi.fn(),
   eventGuests: vi.fn(),
   owedMeetings: vi.fn(),
   answerMeeting: vi.fn(),
@@ -304,6 +309,8 @@ let writeLanded: () => void = () => {};
 // The global task list as the backend holds it, and what its "tasks changed" event calls.
 let tasks: Task[] = [];
 let tasksChanged: () => void = () => {};
+/** Fires `calendar://overlays-changed`, as the backend does when a mod publishes, pauses or goes. */
+let overlaysChanged: () => void = () => {};
 
 // jsdom ships no ResizeObserver; the box and the pickers' popovers build one.
 beforeAll(() => {
@@ -340,7 +347,11 @@ beforeEach(() => {
   ipc.loadCalendarMonths.mockResolvedValue(0);
   ipc.listAllMilestones.mockResolvedValue([milestone]);
   ipc.getPref.mockResolvedValue(null);
-  ipc.calendarPinboardEntries.mockResolvedValue([]);
+  ipc.calendarOverlays.mockResolvedValue([]);
+  ipc.onCalendarOverlaysChanged.mockImplementation((cb: () => void) => {
+    overlaysChanged = cb;
+    return Promise.resolve(() => {});
+  });
   ipc.onCalendarSynced.mockResolvedValue(() => {});
   ipc.onCalendarWriteLanded.mockImplementation((cb: () => void) => {
     writeLanded = cb;
@@ -349,6 +360,9 @@ beforeEach(() => {
   ipc.listHeldDeletes.mockResolvedValue([]);
   ipc.onCalendarDeleteSettled.mockResolvedValue(() => {});
   ipc.eventFlags.mockResolvedValue([]);
+  // No answer by default: the details pop-up's Project line has its own tests.
+  ipc.eventProject.mockReturnValue(new Promise(() => {}));
+  ipc.onEventProjectsChanged.mockResolvedValue(() => {});
   ipc.owedMeetings.mockResolvedValue([]);
   ipc.peopleGuestMatches.mockResolvedValue([]);
   // The Repeat row in quick create and the full editor: no ready-made rules, so just its own rows.
@@ -383,13 +397,11 @@ async function mount(
 ) {
   const View = Calendar ?? (await import("./CalendarView")).CalendarView;
   const onOpenProject = vi.fn();
-  const onOpenPinboard = vi.fn();
-  const view = render(
-    <View onOpenProject={onOpenProject} onOpenPinboard={onOpenPinboard} {...props} />,
-  );
+  const onOpenMod = vi.fn();
+  const view = render(<View onOpenProject={onOpenProject} onOpenMod={onOpenMod} {...props} />);
   await screen.findByRole("button", { name: /Standup/ });
   await act(async () => {});
-  return { onOpenProject, onOpenPinboard, unmount: view.unmount, View };
+  return { onOpenProject, onOpenMod, unmount: view.unmount, View };
 }
 
 /** The top bar's add button, whatever it makes in this view ("+ New task" in the Agenda). Quick create
@@ -537,9 +549,10 @@ describe("CalendarView: the whole calendar", () => {
   });
 
   it("opens a read-only search hit's details on its own piece in Week, focused", async () => {
-    // Editing off, so nothing drags and no piece carries the drag's id: the jump finds it anyway.
-    // Week, since jsdom has no layout for Month to lay its days out by.
+    // Editing off and no milestone, so nothing drags and no piece carries the drag's id: the jump
+    // finds it anyway. Week, since jsdom has no layout for Month to lay its days out by.
     localStorage.setItem("pm.calendar.view", "week");
+    ipc.listAllMilestones.mockResolvedValue([]);
     ipc.calendarOverview.mockResolvedValue({ ...overview, editing: { [ME]: "off" } });
     const year = now.getFullYear() - 2;
     const old = row({
@@ -625,6 +638,8 @@ describe("CalendarView: dragging in Week", () => {
     document.querySelectorAll<HTMLElement>(`[data-time-body] [data-event-id="${id}"]`);
   // Yours, and the list says its time can change.
   const movable = row({ can_retime: true });
+  // A milestone drags with editing off too (its own describe, below): none here.
+  beforeEach(() => ipc.listAllMilestones.mockResolvedValue([]));
 
   it("marks the grid for the drag only where events can be dragged", async () => {
     localStorage.setItem("pm.calendar.view", "week");
@@ -692,6 +707,251 @@ describe("CalendarView: dragging in Week", () => {
     await act(async () => {});
     expect(document.querySelector("[data-calendar-grid] .overflow-y-auto")).not.toBeNull();
     expect(document.querySelector("[data-surface]")).toBeNull();
+  });
+});
+
+// #1362: a milestone's overlay drags to another day, which changes its due date in PM. Its own narrow
+// write, never Google's; drawn at once, put back when refused, with the calendar's own Undo.
+describe("CalendarView: dragging a milestone", () => {
+  // The milestones as the backend holds them, and its rule: only from the date it still has.
+  let stored: Milestone[] = [];
+  let restore: (() => void)[] = [];
+  const stub = (on: object, key: string, value: PropertyDescriptor) => {
+    const was = Object.getOwnPropertyDescriptor(on, key);
+    Object.defineProperty(on, key, { configurable: true, ...value });
+    restore.push(() => {
+      if (was) Object.defineProperty(on, key, was);
+      else delete (on as Record<string, unknown>)[key];
+    });
+  };
+  beforeEach(() => {
+    localStorage.setItem("pm.calendar.view", "week");
+    stored = [milestone];
+    ipc.listAllMilestones.mockImplementation(() => Promise.resolve(stored.map((m) => ({ ...m }))));
+    ipc.moveMilestone.mockImplementation((id: number, from: string, to: string) => {
+      const m = stored.find((x) => x.id === id);
+      if (!m || m.due_date !== from || m.event_uid) {
+        return Promise.reject(new Error("Its date was changed somewhere else meanwhile."));
+      }
+      stored = stored.map((x) => (x.id === id ? { ...x, due_date: to } : x));
+      return Promise.resolve();
+    });
+    for (const key of ["setPointerCapture", "releasePointerCapture"]) {
+      stub(HTMLElement.prototype, key, { value: () => {}, writable: true });
+    }
+    stub(HTMLElement.prototype, "hasPointerCapture", { value: () => false, writable: true });
+  });
+  afterEach(() => {
+    for (const undo of restore) undo();
+    restore = [];
+  });
+
+  const place = (el: Element, left: number, top: number, right: number, bottom: number) => {
+    el.getBoundingClientRect = () => new DOMRect(left, top, right - left, bottom - top);
+  };
+  const one = (selector: string) => document.querySelector<HTMLElement>(selector)!;
+  const bar = () => one('[data-event-id="milestone:1"]');
+  /** The Week's days, and where each one's column is: 100 px wide, from x 100, the all-day row at y
+   *  50 to 70 and the hours under it. */
+  const layOutWeek = () => {
+    place(one("[data-calendar-grid]"), 0, 0, 800, 700);
+    place(one('[data-surface="band"]'), 100, 50, 800, 70);
+    place(one("[data-time-body]"), 0, 100, 800, 700);
+    document
+      .querySelectorAll('[data-surface="grid"]')
+      .forEach((c, i) => place(c, 100 + i * 100, 100, 200 + i * 100, 700));
+    const days = one('[data-surface="band"]').dataset.days!.split(",");
+    const from = days.indexOf(today);
+    const to = from === 6 ? 5 : from + 1;
+    return { days, x: (i: number) => 150 + i * 100, from, to, day: days[to] };
+  };
+  const at = (x: number, y: number) => ({
+    pointerId: 1,
+    pointerType: "mouse",
+    button: 0,
+    clientX: x,
+    clientY: y,
+  });
+  const press = (el: Element, x: number, y: number) =>
+    act(() => void fireEvent.pointerDown(el, at(x, y)));
+  const letGo = (x: number, y: number) =>
+    act(async () => void fireEvent.pointerUp(document.body, at(x, y)));
+  /** The pointer moved, and the frame that sees it. */
+  const moveTo = (x: number, y: number) =>
+    act(async () => {
+      fireEvent.pointerMove(document.body, at(x, y));
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    });
+  /** The day the milestone's bar is drawn on in Week. */
+  const drawnOn = (days: string[]) => days[Math.round(parseFloat(bar().style.left) / (100 / 7))];
+  const undoButton = () => screen.queryByRole("button", { name: "Undo moving “Plant bulbs”" });
+
+  it("moves its date along the all-day row, drawn there before PM has saved it, and Undo is the same move back", async () => {
+    let save!: () => void;
+    const write = ipc.moveMilestone.getMockImplementation()!;
+    ipc.moveMilestone.mockImplementationOnce(async (...a: unknown[]) => {
+      await new Promise<void>((r) => (save = r));
+      return write(...a);
+    });
+    const { onOpenProject } = await mount();
+    const { days, x, from, to, day } = layOutWeek();
+    expect(drawnOn(days)).toBe(today);
+    expect(bar().querySelector("[data-edge]")).toBeNull();
+    press(bar(), x(from), 60);
+    await letGo(x(to), 60);
+    expect(ipc.moveMilestone.mock.calls).toEqual([[1, today, day]]);
+    expect(drawnOn(days)).toBe(day);
+    expect(bar().className).toContain("opacity-70");
+    expect(undoButton()).toBeNull();
+    await act(async () => save());
+    expect(drawnOn(days)).toBe(day);
+    expect(bar().className).not.toContain("opacity-70");
+    expect(screen.getByText(`Moved “Plant bulbs” to ${formatDateOnly(day)}.`)).toBeTruthy();
+    // Ctrl+Z, as for an event.
+    await act(async () => void fireEvent.keyDown(document.body, { key: "z", ctrlKey: true }));
+    expect(ipc.moveMilestone.mock.calls[1]).toEqual([1, day, today]);
+    expect(drawnOn(days)).toBe(today);
+    expect(screen.getByText(`Moved “Plant bulbs” back to ${formatDateOnly(today)}.`)).toBeTruthy();
+    expect(undoButton()).toBeNull();
+    expect(onOpenProject).not.toHaveBeenCalled();
+  });
+
+  it("over the hours, that column's day counts, and the ghost is an all-day bar", async () => {
+    await mount();
+    const { x, from, to, day } = layOutWeek();
+    press(bar(), x(from), 60);
+    await moveTo(x(to), 400);
+    expect(one('[data-surface="band"] [data-drag-ghost]').textContent).toContain(
+      formatDateOnly(day),
+    );
+    expect(document.querySelector("[data-time-body] [data-drag-ghost]")).toBeNull();
+    await letGo(x(to), 400);
+    expect(ipc.moveMilestone.mock.calls).toEqual([[1, today, day]]);
+  });
+
+  it("writes nothing on its own day, beside the calendar, or after Escape", async () => {
+    await mount();
+    const { x, from, to } = layOutWeek();
+    press(bar(), x(from), 60);
+    await letGo(x(from) + 20, 300);
+    press(bar(), x(from), 60);
+    await letGo(900, 60);
+    press(bar(), x(from), 60);
+    await moveTo(x(to), 60);
+    act(() => void fireEvent.keyDown(document.body, { key: "Escape" }));
+    await letGo(x(to), 60);
+    expect(ipc.moveMilestone).not.toHaveBeenCalled();
+  });
+
+  it("one an event dates says so by the pointer, and stays", async () => {
+    stored = [{ ...milestone, event_uid: "gone", calendar_linked: true, event_missing: true }];
+    await mount();
+    const { x, from, to } = layOutWeek();
+    press(bar(), x(from), 60);
+    await moveTo(x(to), 60);
+    expect(one("[data-drag-reason]").textContent).toBe(
+      "This date comes from a calendar event. Unlink it on the project's page to move it here.",
+    );
+    expect(document.querySelector("[data-drag-ghost]")).toBeNull();
+    await letGo(x(to), 60);
+    expect(ipc.moveMilestone).not.toHaveBeenCalled();
+  });
+
+  it("says so when its date changed meanwhile, and draws the one it has now", async () => {
+    await mount();
+    const { days, x, from, to } = layOutWeek();
+    const now = days.findIndex((_, i) => i !== from && i !== to);
+    stored = [{ ...milestone, due_date: days[now] }];
+    press(bar(), x(from), 60);
+    await letGo(x(to), 60);
+    expect(
+      screen.getByText(
+        "“Plant bulbs” wasn't moved. Its date was changed somewhere else meanwhile.",
+      ),
+    ).toBeTruthy();
+    expect(drawnOn(days)).toBe(days[now]);
+    expect(undoButton()).toBeNull();
+  });
+
+  it("goes back at once when the write fails, before the milestones are read again", async () => {
+    await mount();
+    const { days, x, from, to } = layOutWeek();
+    ipc.moveMilestone.mockRejectedValueOnce(new Error("The store is locked."));
+    ipc.listAllMilestones.mockReturnValue(new Promise(() => {}));
+    press(bar(), x(from), 60);
+    await letGo(x(to), 60);
+    expect(screen.getByText("“Plant bulbs” wasn't moved. The store is locked.")).toBeTruthy();
+    expect(drawnOn(days)).toBe(today);
+  });
+
+  it("draws the new day of one moved in another window, on PM's word that tasks changed", async () => {
+    await mount();
+    const { days, to, day } = layOutWeek();
+    expect(drawnOn(days)).toBe(today);
+    stored = [{ ...milestone, due_date: days[to] }];
+    await act(async () => tasksChanged());
+    expect(drawnOn(days)).toBe(day);
+  });
+
+  it("a read that began before the move landed doesn't put the old day back", async () => {
+    await mount();
+    const { days, x, from, to, day } = layOutWeek();
+    const old = stored;
+    let answer!: (ms: Milestone[]) => void;
+    ipc.listAllMilestones.mockReturnValueOnce(new Promise<Milestone[]>((r) => (answer = r)));
+    act(() => void window.dispatchEvent(new Event("focus")));
+    // The read the landing starts never answers, so only the early one does.
+    ipc.listAllMilestones.mockReturnValue(new Promise(() => {}));
+    press(bar(), x(from), 60);
+    await letGo(x(to), 60);
+    await act(async () => answer(old));
+    expect(drawnOn(days)).toBe(day);
+  });
+
+  it("drags with no Google account's editing on, when an event still doesn't", async () => {
+    ipc.calendarOverview.mockResolvedValue({ ...overview, editing: { [ME]: "off" } });
+    rows = [row({ start: today, end: dayKey(addDays(startOfDay(new Date()), 1)), all_day: true })];
+    await mount();
+    const { x, from, to, day } = layOutWeek();
+    press(one('[data-event-id="e1"]'), x(from), 60);
+    await moveTo(x(to), 60);
+    expect(document.querySelector("[data-drag-reason], [data-drag-ghost]")).toBeNull();
+    await letGo(x(to), 60);
+    press(bar(), x(from), 60);
+    await letGo(x(to), 60);
+    expect(ipc.moveMilestone.mock.calls).toEqual([[1, today, day]]);
+  });
+
+  it("a met one moves too, and in Month by its cell", async () => {
+    localStorage.setItem("pm.calendar.view", "month");
+    stored = [{ ...milestone, state: "met", status: "done" }];
+    // Month lays its weeks out only once it has a height, and jumps to today's.
+    stub(Element.prototype, "clientHeight", { get: () => 600 });
+    stub(Element.prototype, "scrollHeight", { get: () => 1_000_000 });
+    stub(Element.prototype, "scrollTo", {
+      value(this: Element, o?: ScrollToOptions) {
+        if (o?.top !== undefined) this.scrollTop = o.top;
+      },
+    });
+    const { CalendarView } = await import("./CalendarView");
+    render(<CalendarView />);
+    await waitFor(() => expect(bar()).not.toBeNull());
+    await act(async () => {});
+    const stream = one('[data-surface="month"]');
+    place(one("[data-calendar-grid]"), 0, 0, 700, 600);
+    place(stream, 0, 0, 700, 600);
+    const [y, m, d] = stream.dataset.gridStart!.split("-").map(Number);
+    const start = new Date(y, m - 1, d);
+    const i = Math.round((startOfDay(new Date()).getTime() - start.getTime()) / 86_400_000);
+    const cellY = Math.floor(i / 7) * Number(stream.dataset.weekH) - stream.scrollTop + 20;
+    const col = i % 7;
+    const other = col === 6 ? 5 : col + 1;
+    press(bar(), col * 100 + 50, cellY);
+    await letGo(other * 100 + 50, cellY);
+    const day = dayKey(addDays(start, i - col + other));
+    expect(ipc.moveMilestone.mock.calls).toEqual([[1, today, day]]);
+    expect(stored[0]).toMatchObject({ due_date: day, state: "met", status: "done" });
+    expect(bar().textContent).toContain("✓ Plant bulbs");
   });
 });
 
@@ -2149,16 +2409,35 @@ describe("CalendarView: tasks", () => {
   });
 
   // R1: the Runway heads its columns with what the calendar shows on their days, read-only.
-  // What `calendar_pinboard_entries` answers: the Pinboard's dated entries, ids `<widgetId>:<itemId>`.
-  const pinboard = [{ id: "w1:i1", date: today, label: "Seed order" }];
+  // What `calendar_overlays` answers with the Pinboard alone, its entries' ids `<widgetId>:<itemId>`.
+  const board = (id: string, label: string) => ({
+    source: "pm:pinboard",
+    label: "Pinboard",
+    tab: "Pinboard",
+    entries: [{ id, date: today, label }],
+  });
+  const pinboard = [board("w1:i1", "Seed order")];
+  // Two mods beside it (#1274): one with a tab, and one with none to open.
+  const habits = {
+    source: "mod:acme.habits",
+    label: "Habits",
+    tab: "My habits",
+    entries: [{ id: "h1", date: today, label: "Run 5k" }],
+  };
+  const bins = {
+    source: "mod:acme.bins",
+    label: "Bin days",
+    tab: null,
+    entries: [{ id: "h1", date: today, label: "Recycling" }],
+  };
 
   it("the Runway's columns show the events and pinboard entries, not the task or milestone overlays", async () => {
     localStorage.removeItem("pm.calendar.agendaMode");
     tasks = [task({})];
-    ipc.calendarPinboardEntries.mockResolvedValue(pinboard);
+    ipc.calendarOverlays.mockResolvedValue(pinboard);
     const View = (await import("./CalendarView")).CalendarView;
-    const onOpenPinboard = vi.fn();
-    render(<View onOpenPinboard={onOpenPinboard} />);
+    const onOpenMod = vi.fn();
+    render(<View onOpenMod={onOpenMod} />);
     const todayCol = await screen.findByRole("region", { name: "Today" });
     const strip = await within(todayCol).findByRole("group", { name: "Events, Today" });
     await within(strip).findByRole("button", { name: /Seed order/ });
@@ -2169,14 +2448,14 @@ describe("CalendarView: tasks", () => {
     expect(within(todayCol).getByRole("button", { name: "◆ Plant bulbs · Garden" })).toBeTruthy();
     // A pinboard entry opens the Pinboard, as it does on the grids.
     fireEvent.click(within(strip).getByRole("button", { name: /Seed order/ }));
-    expect(onOpenPinboard).toHaveBeenCalled();
+    expect(onOpenMod).toHaveBeenCalledWith("mod:atlas.pinboard");
   });
 
   it("the Runway's events strip honours the hidden calendars and overlays", async () => {
     localStorage.removeItem("pm.calendar.agendaMode");
     tasks = [task({})];
-    env.hidden = new Set([PERSONAL, "pm:pinboard"]);
-    ipc.calendarPinboardEntries.mockResolvedValue(pinboard);
+    env.hidden = new Set([PERSONAL, "pm:pinboard", "mod:acme.habits"]);
+    ipc.calendarOverlays.mockResolvedValue([...pinboard, habits]);
     const View = (await import("./CalendarView")).CalendarView;
     render(<View />);
     const todayCol = await screen.findByRole("region", { name: "Today" });
@@ -2185,15 +2464,119 @@ describe("CalendarView: tasks", () => {
     expect(within(todayCol).queryByRole("group", { name: "Events, Today" })).toBeNull();
     expect(screen.queryByText("Standup")).toBeNull();
     expect(screen.queryByText("Seed order")).toBeNull();
+    expect(screen.queryByText(/Run 5k/)).toBeNull();
   });
 
-  // K4: the Pinboard's dots come from `calendar_pinboard_entries` alone, in the main window and the
-  // pop-out (the same component), on mount and on the focus refresh.
-  async function mountForPinboard() {
+  it("a mod with forty entries today leaves the person's own events first, and one line for the rest", async () => {
+    const many = Array.from({ length: 40 }, (_, i) => ({ id: `h${i}`, date: today, label: "Run" }));
+    ipc.calendarOverlays.mockResolvedValue([...pinboard, { ...habits, entries: many }]);
+    const todayCol = await mountForPinboard();
+    const strip = await within(todayCol).findByRole("group", { name: "Events, Today" });
+    const titles = within(strip)
+      .getAllByRole("listitem")
+      .map((li) => li.querySelector("[title]")!.getAttribute("title"));
+    expect(titles).toEqual([
+      "Seed order",
+      "Standup",
+      ...Array(5).fill("Run · Habits"),
+      "35 more from mods: Habits (35)",
+    ]);
+    expect(
+      within(strip)
+        .getByText(/35 more/)
+        .closest("button"),
+    ).toBeNull();
+  });
+
+  it("draws every mod's entries, one with a tab to open as a button and one without as plain words", async () => {
+    ipc.calendarOverlays.mockResolvedValue([...pinboard, habits, bins]);
+    const onOpenMod = vi.fn();
+    const todayCol = await mountForPinboard(onOpenMod);
+    fireEvent.click(await within(todayCol).findByRole("button", { name: /Run 5k/ }));
+    expect(onOpenMod.mock.calls).toEqual([["mod:acme.habits"]]);
+    // The two mods use one id for their entries, and each is still its own event.
+    const plain = within(todayCol).getByText("Recycling · Bin days");
+    expect(plain.closest("button")).toBeNull();
+    fireEvent.click(plain);
+    expect(onOpenMod).toHaveBeenCalledTimes(1);
+  });
+
+  // Every other view that draws a day's entry, in both looks. The Year view draws days, not entries,
+  // and the pixel Month needs a measured pane (MonthView.test.tsx has its case).
+  it.each([
+    ["slate", "week"],
+    ["slate", "agenda"],
+    ["terminal", "month"],
+    ["terminal", "week"],
+    ["terminal", "agenda"],
+  ])("%s %s: an entry with nowhere to go is not a button, beside one that is", async (sys, v) => {
+    env.system = sys;
+    localStorage.setItem("pm.calendar.view", v);
+    localStorage.setItem("pm.calendar.agendaMode", "list");
+    ipc.calendarOverlays.mockResolvedValue([habits, bins]);
+    // Nothing else on the day: a Month cell draws only so many chips.
+    rows = [];
+    ipc.listAllMilestones.mockResolvedValue([]);
+    const onOpenMod = vi.fn();
+    const View = (await import("./CalendarView")).CalendarView;
+    render(<View onOpenMod={onOpenMod} />);
+    // Each says whose it is, in every one of these views.
+    await screen.findByText("Recycling · Bin days");
+    expect(screen.getByText("Run 5k · Habits")).toBeTruthy();
+    await act(async () => {});
+    const piece = (id: string) =>
+      document.querySelector<HTMLElement>(`[data-piece-of="mod:${id}:h1"]`)!;
+    const goes = piece("acme.habits");
+    expect(goes.getAttribute("role")).toBe("button");
+    expect(goes.className).toContain("cursor-pointer");
+    const stays = piece("acme.bins");
+    expect(stays.getAttribute("role")).toBeNull();
+    expect(stays.hasAttribute("tabindex")).toBe(false);
+    expect(stays.className).not.toMatch(/cursor-pointer|hover:/);
+    fireEvent.click(stays);
+    expect(onOpenMod).not.toHaveBeenCalled();
+    fireEvent.click(goes);
+    expect(onOpenMod).toHaveBeenCalledWith("mod:acme.habits");
+  });
+
+  it("the pop-out's list has a row for each mod, and a tick hides that mod's entries alone", async () => {
+    ipc.calendarOverlays.mockResolvedValue([...pinboard, habits, bins]);
+    const View = (await import("./CalendarView")).CalendarView;
+    localStorage.removeItem("pm.calendar.agendaMode");
+    render(<View rosterInHeader onOpenMod={vi.fn()} />);
+    const todayCol = await screen.findByRole("region", { name: "Today" });
+    await within(todayCol).findByText("Run 5k · Habits");
+    fireEvent.click(screen.getByRole("button", { name: /^Calendars / }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Habits" }));
+    expect(env.written).toEqual([["mod:acme.habits"]]);
+    expect(within(todayCol).queryByText(/Run 5k/)).toBeNull();
+    expect(within(todayCol).getByText("Recycling · Bin days")).toBeTruthy();
+    expect(within(todayCol).getByText("Seed order")).toBeTruthy();
+  });
+
+  it("reads again when PM says a mod published, was paused or went, with no focus change", async () => {
+    ipc.calendarOverlays.mockResolvedValue([habits]);
+    const todayCol = await mountForPinboard();
+    await within(todayCol).findByText("Run 5k · Habits");
+    ipc.calendarOverlays.mockResolvedValue([
+      { ...habits, entries: [{ id: "h1", date: today, label: "Rest day" }] },
+    ]);
+    await act(async () => overlaysChanged());
+    expect(within(todayCol).getByText("Rest day · Habits")).toBeTruthy();
+    expect(within(todayCol).queryByText(/Run 5k/)).toBeNull();
+    // Paused, or uninstalled: no group, so nothing of it is left.
+    ipc.calendarOverlays.mockResolvedValue([]);
+    await act(async () => overlaysChanged());
+    expect(within(todayCol).queryByText(/Rest day/)).toBeNull();
+  });
+
+  // K4: the mods' dots come from `calendar_overlays` alone, in the main window and the pop-out (the
+  // same component), on mount and on the focus refresh.
+  async function mountForPinboard(onOpenMod?: (view: string) => void) {
     localStorage.removeItem("pm.calendar.agendaMode");
     tasks = [task({})];
     const View = (await import("./CalendarView")).CalendarView;
-    render(<View />);
+    render(<View onOpenMod={onOpenMod ?? vi.fn()} />);
     const todayCol = await screen.findByRole("region", { name: "Today" });
     await within(todayCol).findByText("Draft the deck");
     await act(async () => {});
@@ -2201,7 +2584,7 @@ describe("CalendarView: tasks", () => {
   }
 
   it("reads the Pinboard's dots through the command, never the stored board", async () => {
-    ipc.calendarPinboardEntries.mockResolvedValue(pinboard);
+    ipc.calendarOverlays.mockResolvedValue(pinboard);
     // A stored board the old reader would have drawn: it must be ignored.
     ipc.getPref.mockResolvedValue(
       JSON.stringify({
@@ -2218,33 +2601,31 @@ describe("CalendarView: tasks", () => {
     const todayCol = await mountForPinboard();
     expect(await within(todayCol).findByRole("button", { name: /Seed order/ })).toBeTruthy();
     expect(screen.queryByText("From the old row")).toBeNull();
-    expect(ipc.calendarPinboardEntries).toHaveBeenCalled();
+    expect(ipc.calendarOverlays).toHaveBeenCalled();
     expect(ipc.getPref.mock.calls.map((c) => c[0])).not.toContain("pinboard");
   });
 
   it("an empty answer draws no dots", async () => {
-    ipc.calendarPinboardEntries.mockResolvedValue([]);
+    ipc.calendarOverlays.mockResolvedValue([]);
     await mountForPinboard();
     expect(screen.queryByText("Seed order")).toBeNull();
   });
 
   it("the focus refresh asks the command again, and a failed read keeps the last dots", async () => {
-    ipc.calendarPinboardEntries.mockResolvedValue(pinboard);
+    ipc.calendarOverlays.mockResolvedValue(pinboard);
     const todayCol = await mountForPinboard();
     await within(todayCol).findByRole("button", { name: /Seed order/ });
-    const before = ipc.calendarPinboardEntries.mock.calls.length;
+    const before = ipc.calendarOverlays.mock.calls.length;
 
-    ipc.calendarPinboardEntries.mockResolvedValue([
-      { id: "w1:i9", date: today, label: "Moved by the mod" },
-    ]);
+    ipc.calendarOverlays.mockResolvedValue([board("w1:i9", "Moved by the mod")]);
     await act(async () => {
       window.dispatchEvent(new Event("focus"));
     });
-    expect(ipc.calendarPinboardEntries.mock.calls.length).toBeGreaterThan(before);
+    expect(ipc.calendarOverlays.mock.calls.length).toBeGreaterThan(before);
     await within(todayCol).findByRole("button", { name: /Moved by the mod/ });
     expect(screen.queryByText("Seed order")).toBeNull();
 
-    ipc.calendarPinboardEntries.mockRejectedValue(new Error("locked"));
+    ipc.calendarOverlays.mockRejectedValue(new Error("locked"));
     await act(async () => {
       window.dispatchEvent(new Event("focus"));
     });
@@ -2256,7 +2637,7 @@ describe("CalendarView: tasks", () => {
     expect(popout).toMatch(/from "\.\/components\/calendar\/CalendarView"/);
     expect(popout).not.toMatch(/getPref|calendarEntries|PINBOARD_PREF_KEY/);
     const view = sources["./CalendarView.tsx"];
-    expect(view).toContain("calendarPinboardEntries()");
+    expect(view).toContain("useCalendarOverlays()");
     expect(view).not.toMatch(/PINBOARD_PREF_KEY|getPref\(/);
   });
 });
@@ -3472,7 +3853,7 @@ describe("CalendarView: Event | Task in quick create", () => {
     first.unmount();
     await act(async () => {});
     const View = first.View;
-    render(<View onOpenProject={vi.fn()} onOpenPinboard={vi.fn()} />);
+    render(<View onOpenProject={vi.fn()} onOpenMod={vi.fn()} />);
     const editor = await screen.findByRole("dialog", { name: "New task" });
     expect(screen.queryByRole("button", { name: "+ New event" })).toBeNull();
     fireEvent.click(within(editor).getByRole("button", { name: "Cancel" }));
@@ -3583,7 +3964,8 @@ describe("CalendarView: the event's right-click menu", () => {
       ipc.calendarOverview.mockResolvedValue({ ...overview, editing: { [ME]: "off" } });
       await mount();
       fireEvent.contextMenu(chip());
-      expect(labels()).toEqual(["Open details", "Log who you met"]);
+      // Choosing its project is PM's own, so it stays.
+      expect(labels()).toEqual(["Open details", "Log who you met", "Project…"]);
     } finally {
       vi.useRealTimers();
     }
@@ -3599,6 +3981,25 @@ describe("CalendarView: the event's right-click menu", () => {
     choose("Delete…");
     expect(await screen.findByRole("dialog", { name: "Delete this event?" })).toBeTruthy();
     expect(ipc.deleteCalendarEvent).not.toHaveBeenCalled();
+  });
+
+  it("Project… opens the details with the project choice open and focused", async () => {
+    rows = [{ ...standup, uid: "standup@example.org" }];
+    ipc.eventProject.mockResolvedValue({
+      linkable: true,
+      repeats: false,
+      project: null,
+      only_this: false,
+      dismissed: false,
+      suggestion: null,
+      projects: ["Atlas"],
+    });
+    await mount();
+    fireEvent.contextMenu(chip());
+    choose("Project…");
+    const panel = await screen.findByRole("dialog", { name: "Standup" });
+    await act(async () => {});
+    expect(document.activeElement).toBe(within(panel).getByRole("combobox", { name: "Project" }));
   });
 
   it("opens a milestone chip's project, and a task chip's status as radios", async () => {
@@ -4000,5 +4401,116 @@ describe("CalendarView: this computer's time zone", () => {
       expect(screen.getByTestId("zone-notice").textContent).toContain("arriving in Paris");
       expect(show()).toBeNull();
     });
+  });
+});
+
+describe("Add an event, asked for from the palette", () => {
+  it("opens New event's editor under the title typed, once", async () => {
+    const taken = vi.fn();
+    const { CalendarView } = await import("./CalendarView");
+    render(<CalendarView add={{ title: "Dentist", nonce: 1 }} onAddTaken={taken} />);
+    const editor = await screen.findByRole("dialog", { name: "New event" });
+    expect(within(editor).getByDisplayValue("Dentist")).toBeTruthy();
+    expect(taken).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Add an event, asked for from the palette: when it opens", () => {
+  const editingOff = () => ({ ...overview, editing: { [ME]: "off" } as const });
+  const ask = { title: "Dentist", nonce: 1 };
+
+  /** A visit with editing off, so the overview kept for the next one says nothing takes an event. */
+  async function visitWithEditingOff() {
+    ipc.calendarOverview.mockResolvedValue(editingOff());
+    const { CalendarView } = await import("./CalendarView");
+    render(<CalendarView />);
+    await screen.findByRole("group", { name: "Calendar view" });
+    await act(async () => {});
+    await act(async () => {});
+    cleanup();
+    return CalendarView;
+  }
+
+  it("waits for its own read when the overview kept from before takes no event", async () => {
+    const CalendarView = await visitWithEditingOff();
+    let read: (o: typeof overview) => void = () => {};
+    ipc.calendarOverview.mockReturnValue(new Promise((r) => (read = r)));
+    const taken = vi.fn();
+    render(<CalendarView add={ask} onAddTaken={taken} />);
+    await act(async () => {});
+    expect(taken).not.toHaveBeenCalled();
+    await act(async () => read(overview));
+    const editor = await screen.findByRole("dialog", { name: "New event" });
+    expect(within(editor).getByDisplayValue("Dentist")).toBeTruthy();
+    expect(taken).toHaveBeenCalledTimes(1);
+  });
+
+  it("says why, and drops the request, when the read still takes none", async () => {
+    ipc.calendarOverview.mockResolvedValue(editingOff());
+    const taken = vi.fn();
+    const { CalendarView } = await import("./CalendarView");
+    render(<CalendarView add={ask} onAddTaken={taken} />);
+    expect(await screen.findByText(/^Turn on editing for a Google account/)).toBeTruthy();
+    expect(screen.queryByRole("dialog", { name: "New event" })).toBeNull();
+    expect(taken).toHaveBeenCalledTimes(1);
+  });
+});
+
+// #1375: a day's "+N more" list opens that day in the Day view, from either Month.
+describe("CalendarView: Month's day list", () => {
+  const restore: (() => void)[] = [];
+  const stub = (key: string, value: PropertyDescriptor) => {
+    const was = Object.getOwnPropertyDescriptor(Element.prototype, key);
+    Object.defineProperty(Element.prototype, key, { configurable: true, ...value });
+    restore.push(() => {
+      if (was) Object.defineProperty(Element.prototype, key, was);
+      else delete (Element.prototype as unknown as Record<string, unknown>)[key];
+    });
+  };
+  // Month lays its weeks out only once it has a height.
+  beforeEach(() => {
+    stub("clientHeight", { get: () => 600 });
+    stub("scrollHeight", { get: () => 1_000_000 });
+    stub("scrollTo", {
+      value(this: Element, o?: ScrollToOptions) {
+        if (o?.top !== undefined) this.scrollTop = o.top;
+      },
+    });
+  });
+  afterEach(() => restore.splice(0).forEach((r) => r()));
+
+  it.each(["slate", "terminal"])("%s: the date on the list opens that day", async (system) => {
+    env.system = system;
+    localStorage.setItem("pm.calendar.view", "month");
+    // A day of this month that isn't today, so Day can only have got it from the list.
+    const now = new Date();
+    const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() === 15 ? 16 : 15);
+    rows = [
+      standup,
+      ...[8, 9, 10, 11, 12].map((h) =>
+        row({
+          id: `b${h}`,
+          uid: `b${h}`,
+          summary: `Busy ${h}`,
+          start: `${dayKey(day)}T${pad2(h)}:00:00`,
+          end: `${dayKey(day)}T${pad2(h)}:30:00`,
+        }),
+      ),
+    ];
+    await mount();
+    const name = day.toLocaleDateString(undefined, {
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+    });
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(`more on ${name}$`) }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: `Open ${name} in Day` }));
+    });
+    const weekday = day.toLocaleDateString(undefined, { weekday: "long" });
+    // The header's label: the Terminal's strip says it too.
+    expect(screen.getByTitle("Pick a date").textContent).toBe(`${weekday} ${formatDateLocal(day)}`);
+    expect(localStorage.getItem("pm.calendar.view")).toBe("day");
+    expect(screen.queryByRole("dialog", { name })).toBeNull();
   });
 });

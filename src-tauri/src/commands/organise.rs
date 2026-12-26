@@ -282,7 +282,8 @@ async fn propose_for(
             let ceiling = llm_gateway::prompt_ceiling_for(&app, &plan);
             let sample = retag::sample_titles_within(&backlog_titles, max, ceiling);
             let messages = retag::vocabulary_messages(&sample, max);
-            match llm_gateway::complete(&app, &plan, &messages, false).await {
+            let shape = retag::vocabulary_shape();
+            match llm_gateway::complete(&app, &plan, &messages, false, Some(&shape)).await {
                 Ok(outcome) => {
                     // An unusable reply yields no vocabulary, not a partial one — and the
                     // `!seeded.is_empty()` guard below is what keeps it from being persisted as
@@ -610,7 +611,8 @@ async fn propose_vocabulary_inner(app: &AppHandle, sink: &retag::RetagSink) -> R
     let messages =
         retag::vocabulary_messages(&retag::sample_titles_within(&titles, max, ceiling), max);
     // No cache_prefix: one call per pass, so there is no prefix to reuse.
-    let outcome = llm_gateway::complete(app, &plan, &messages, false).await?;
+    let shape = retag::vocabulary_shape();
+    let outcome = llm_gateway::complete(app, &plan, &messages, false, Some(&shape)).await?;
     let vocabulary = outcome
         .completion
         .usable_text()
@@ -778,7 +780,9 @@ async fn retag_assign(
         let messages = retag::assign_messages(&inputs, vocabulary);
         // cache_prefix: the system message holds only the vocabulary + instructions, identical for
         // every call in the run, so the provider serves it from cache (#509).
-        let assignments = match llm_gateway::complete(app, plan, &messages, true).await {
+        let shape = retag::assign_shape();
+        let reply = llm_gateway::complete(app, plan, &messages, true, Some(&shape)).await;
+        let assignments = match reply {
             Ok(outcome) => {
                 usage_rows.push((
                     outcome

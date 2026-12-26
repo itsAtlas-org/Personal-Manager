@@ -2,7 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, it, expect } from "vitest";
-import { buildWeekRows, chipsShown, MONTH_MAX_BAND_LANES, weekStartMonday } from "./useMonthGrid";
+import {
+  buildWeekRows,
+  chipsShown,
+  dayList,
+  MONTH_MAX_BAND_LANES,
+  weekStartMonday,
+} from "./useMonthGrid";
 import { dayKey, DRAFT_EVENT_ID } from "../../../lib/calendar-layout";
 
 describe("weekStartMonday", () => {
@@ -88,6 +94,24 @@ describe("buildWeekRows (continuous stream)", () => {
     ]);
     const bar = inside.flatMap((w) => w.bands)[0];
     expect([bar.continuesLeft, bar.continuesRight]).toEqual([false, false]);
+  });
+
+  it("lists a day's mod entries after everything of the person's own, timed events included", () => {
+    const day = { ...timed("2026-07-15", ""), end: null, all_day: true };
+    const weeks = buildWeekRows(start, 1, [
+      { ...day, id: "mod", calendar_id: "mod:acme.habits" },
+      { ...day, id: "more", calendar_id: "pm:mods-more" },
+      { ...timed("2026-07-15T18:00:00", "2026-07-15T19:00:00"), id: "dinner" },
+      { ...day, id: "pinboard", calendar_id: "pm:pinboard" },
+      { ...day, id: "holiday" },
+    ]);
+    expect(weeks[0].cells[2].chips.map((e) => e.id)).toEqual([
+      "pinboard",
+      "holiday",
+      "dinner",
+      "mod",
+      "more",
+    ]);
   });
 
   // The new event's ghost (#884, C10c) is never folded into "+N more" as it's typed: past the lane
@@ -249,5 +273,103 @@ describe("chipsShown", () => {
     // Without a ghost, the first that fit.
     expect(ids(chipsShown(day.slice(0, 4), 3))).toEqual(["a", "b", "c"]);
     expect(chipsShown(day, 0)).toEqual([]);
+  });
+});
+
+// What "+N more" lists. Times are local (no Z), so the days hold in any zone.
+describe("dayList", () => {
+  const ev = (id: string, start: string, end: string | null = null) => ({
+    id,
+    calendar_id: "home",
+    summary: id,
+    description: null,
+    location: null,
+    start,
+    end,
+    all_day: start.length === 10,
+    html_link: null,
+    uid: null,
+  });
+  const ids = (list: { id: string }[]) => list.map((e) => e.id);
+  const day = new Date(2026, 9, 13);
+
+  it("lists what runs over days first, then all-day, then timed by start", () => {
+    const events = [
+      ev("late", "2026-10-13T15:00:00", "2026-10-13T16:00:00"),
+      ev("short-run", "2026-10-12", "2026-10-14"),
+      ev("all-day", "2026-10-13", "2026-10-14"),
+      ev("overnight", "2026-10-13T23:00:00", "2026-10-14T01:00:00"),
+      ev("long-run", "2026-10-12", "2026-10-20"),
+      ev("early", "2026-10-13T08:00:00", "2026-10-13T09:00:00"),
+      ev("from-last-night", "2026-10-12T23:00:00", "2026-10-13T01:00:00"),
+    ];
+    expect(ids(dayList(events, day))).toEqual([
+      "long-run",
+      "short-run",
+      "from-last-night",
+      "overnight",
+      "all-day",
+      "early",
+      "late",
+    ]);
+  });
+
+  it("leaves out other days, an all-day end being the day after and a midnight end too", () => {
+    const events = [
+      ev("yesterday", "2026-10-12", "2026-10-13"),
+      ev("until-midnight", "2026-10-12T22:00:00", "2026-10-13T00:00:00"),
+      ev("tomorrow", "2026-10-14T08:00:00"),
+    ];
+    expect(dayList(events, day)).toEqual([]);
+  });
+
+  it("puts the new event's ghost on top of the runs, and mods' dates after the day's own", () => {
+    const events = [
+      { ...ev("mod", "2026-10-13"), calendar_id: "mod:acme.bins" },
+      ev("own", "2026-10-13T08:00:00"),
+      ev("run", "2026-10-11", "2026-10-16"),
+      ev(DRAFT_EVENT_ID, "2026-10-13", "2026-10-15"),
+    ];
+    expect(ids(dayList(events, day))).toEqual([DRAFT_EVENT_ID, "run", "own", "mod"]);
+  });
+});
+
+describe("buildWeekRows: fewer lanes", () => {
+  const band = (id: string) => ({
+    id,
+    calendar_id: "c",
+    summary: id,
+    description: null,
+    location: null,
+    start: "2026-07-14",
+    end: "2026-07-17",
+    all_day: true,
+    html_link: null,
+    uid: null,
+  });
+
+  it("counts the bands past them on every day they cover, and the day's list keeps them", () => {
+    const events = [band("a"), band("b"), band("c")];
+    const [week] = buildWeekRows(new Date(2026, 6, 13), 1, events, undefined, undefined, 1);
+    expect(week.laneCount).toBe(1);
+    expect(week.bands.map((b) => b.ev.id)).toEqual(["a"]);
+    expect(week.cells.map((c) => c.hiddenBands)).toEqual([0, 2, 2, 2, 0, 0, 0]);
+    expect(dayList(events, new Date(2026, 6, 15)).map((e) => e.id)).toEqual(["a", "b", "c"]);
+  });
+
+  it("gives a band a lane that is free in the week, and counts it only where there is none", () => {
+    const events = [
+      { ...band("Conference"), start: "2026-10-12", end: "2026-10-14" },
+      { ...band("Holiday"), start: "2026-10-13", end: "2026-10-31" },
+    ];
+    const weeks = buildWeekRows(new Date(2026, 9, 12), 3, events, undefined, undefined, 1);
+    expect(weeks.map((w) => w.bands.map((b) => [b.ev.id, b.lane]))).toEqual([
+      [["Conference", 0]],
+      [["Holiday", 0]],
+      [["Holiday", 0]],
+    ]);
+    expect(weeks[0].cells.map((c) => c.hiddenBands)).toEqual([0, 1, 1, 1, 1, 1, 1]);
+    expect(weeks[1].cells.map((c) => c.hiddenBands)).toEqual([0, 0, 0, 0, 0, 0, 0]);
+    expect(weeks.map((w) => w.laneCount)).toEqual([1, 1, 1]);
   });
 });

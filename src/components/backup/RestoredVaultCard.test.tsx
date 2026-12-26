@@ -10,6 +10,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { RestoredMod, RestoreSummary, SwitchOutcome } from "../../lib/types";
+import { answerUnsavedAsk, closeEditor, editorShown, newDocument } from "../../lib/docEditor/shown";
 
 const switchToVault = vi.fn();
 
@@ -79,6 +80,8 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  answerUnsavedAsk(false);
+  closeEditor();
   vi.clearAllMocks();
 });
 
@@ -155,6 +158,27 @@ describe("RestoredVaultCard", () => {
     expect(screen.queryByText("Fine")).toBeNull();
     expect(reload).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("Continue asks before it throws away typed text, and reloads only on Discard", async () => {
+    switchToVault.mockResolvedValue(outcome({ warnings: ["something to read"] }));
+    render(<RestoredVaultCard restored={summary([])} setError={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Switch to the restored vault" }));
+    await screen.findByText("something to read");
+    await newDocument();
+    const shown = editorShown();
+    if (shown.state !== "open") throw new Error(shown.state);
+    shown.session.showMarkdown(true);
+    shown.session.setPlain("Not saved");
+
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(reload).not.toHaveBeenCalled();
+    // Keep editing: the question goes and nothing reloads.
+    answerUnsavedAsk(false);
+    expect(reload).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    answerUnsavedAsk(true);
     expect(reload).toHaveBeenCalledTimes(1);
   });
 

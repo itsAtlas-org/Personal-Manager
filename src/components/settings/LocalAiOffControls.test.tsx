@@ -185,6 +185,9 @@ describe("the switch at the top of the Local AI tab", () => {
     fireEvent.click(toggle);
     expect(setLocalAiSwitch).not.toHaveBeenCalled();
     const dialog = screen.getByRole("dialog");
+    expect(dialog.textContent).toMatch(
+      /a download, test or speed measurement that's running stops/,
+    );
     expect(dialog.textContent).toMatch(/Models you downloaded into Ollama stay there/);
     expect(dialog.textContent).toMatch(/Nothing moves to the cloud on its own/);
     expect(dialog.textContent).toMatch(/keeps your server's address and token/);

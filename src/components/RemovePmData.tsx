@@ -107,7 +107,7 @@ const ITEMS: Item[] = [
     key: "vaultAndDb",
     label: "Vault & database",
     detail:
-      "Every document, note, chat and project — plus everything stored in the database: which cloud accounts and folders you've connected, your model choices, and your preferences. This is your Markdown vault and its encrypted store.",
+      "Every document, note, chat and project — plus everything stored in the database: which cloud accounts and folders you've connected, your model choices, and your preferences. This is your Markdown vault and its encrypted store. Any map areas you downloaded go too, wherever you keep them, and so do the lists that place people on the map.",
     consequence:
       "Permanent. Everything you've put into PM — and every connection and setting — is gone unless you have a backup.",
     danger: true,
@@ -467,9 +467,9 @@ export function RemovePmData({ biometricAvailable }: Props) {
           <div className="mt-4 border-t border-border pt-3">
             <p className="text-xs text-ink4">
               <span className="font-medium text-ink3">Encrypted backups</span> aren&apos;t removed
-              here. Any local <span className="font-mono">.pmbackup</span> files and your Proton /
-              Google Drive backups live outside PM — delete those yourself at the destination if you
-              want them gone.
+              here. Any <span className="font-mono">.pmbackup</span> files on this computer or on a
+              USB drive, and your Proton / Google Drive backups, live outside PM. Delete those
+              yourself, where they are, if you want them gone.
             </p>
             {oldVaults && oldVaults.count > 0 && (
               <p className="mt-2 text-xs text-ink4">

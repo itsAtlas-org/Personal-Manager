@@ -11,8 +11,7 @@ import { modText } from "./modText";
 import {
   BOARD_FILE_NOTE,
   MANY_NOTES,
-  OLD_COPY_MOVED,
-  OLD_COPY_NOT_MOVED,
+  OLD_COPY,
   shownTitle,
   type KeepResult,
 } from "./uninstallKeep";
@@ -91,7 +90,7 @@ export function NotesChoices({
           <span>
             Save a copy of my whole board as a file
             <span className="block text-ink3">
-              {BOARD_FILE_NOTE} {plan.source === "mod" ? OLD_COPY_MOVED : OLD_COPY_NOT_MOVED}
+              {BOARD_FILE_NOTE} {OLD_COPY[plan.source]}
             </span>
           </span>
         </label>

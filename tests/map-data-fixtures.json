@@ -1,5 +1,5 @@
 {
-  "about": "The map contract (#1269) by example: what each call takes and answers, what it refuses, and the limits. src/components/mods/mapDataContract.test.ts holds the mod kit to it now (src/kit/mapData.ts and fakeMapData.ts). PM's Rust side reads the same file from the pull requests that serve the calls: map.* with mod API 1.2, people.* with 1.3. The people and the town are invented. A square's bytes can't be written in JSON, so an answer of map.tile says how many there were: byteLength, in place of data.",
+  "about": "The map contract (#1269) by example: what each call takes and answers, what it refuses, and the limits. src/components/mods/mapDataContract.test.ts holds the mod kit to it (src/kit/mapData.ts and fakeMapData.ts). PM's Rust side reads the same file for the calls it serves (src-tauri/src/mods/api/map_tests.rs): map.* since mod API 1.2, people.* from 1.3. The people and the town are invented. A square's bytes can't be written in JSON, so an answer of map.tile says how many there were: byteLength, in place of data.",
   "limits": {
     "minZoom": 0,
     "maxZoom": 14,
@@ -29,6 +29,7 @@
             "maxZoom": 14,
             "schema": "openmaptiles",
             "attribution": "An invented town, not a real map",
+            "placesAttribution": null,
             "areas": []
           },
           {
@@ -38,6 +39,7 @@
             "maxZoom": 14,
             "schema": "openmaptiles",
             "attribution": "An invented town, not a real map",
+            "placesAttribution": "Places: an invented list",
             "areas": [
               {
                 "id": "exampleton",
@@ -423,6 +425,17 @@
             }
           }
         ]
+      }
+    },
+    "people.done": {
+      "permission": "people.places",
+      "args": {
+        "accepted": [{}],
+        "refused": [{ "person": "0a1b2c3d4e5f60718293a4b5c6d7e8f9" }]
+      },
+      "replies": {
+        "accepted": [{ "done": true }],
+        "refused": []
       }
     },
     "ui.openPerson": {

@@ -14,7 +14,7 @@
 import { cleanup, render } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { LocalOnDiskModel, LocalRecommendations } from "../../lib/types";
-import { DownloadedModels } from "./LocalAiDownloaded";
+import { DownloadedModels, LocalAiDownloaded } from "./LocalAiDownloaded";
 import { sectionLabel } from "./sections";
 
 // `useTheme` is stubbed so the section's <Button>s don't need the full ThemeProvider, matching
@@ -99,6 +99,7 @@ function recs(over: Partial<LocalRecommendations> = {}): LocalRecommendations {
     scan_dir: null,
     terms_accepted: [],
     live_available_ram_gb: 20,
+    speed_measurements: [],
     ...over,
   };
 }
@@ -175,6 +176,51 @@ describe("a runner that is installed but empty", () => {
   it("still says no folder at all when no runner is present", () => {
     const { container } = render3({ disk_sources_present: [], disk_found: 0 });
     expect(container.textContent).toContain("No model folder found");
+  });
+});
+
+describe("a model in Ollama's cloud", () => {
+  const row = (id: string) => ({ id }) as LocalRecommendations["installed"][number];
+  const draw = (ids: string[]) =>
+    render(
+      <DownloadedModels
+        recs={recs({
+          on_disk: [],
+          disk_sources_present: ["ollama"],
+          disk_found: 0,
+          installed: ids.map(row),
+          endpoint_inventory: ids.length,
+        })}
+        configured
+        onPickFolder={noop}
+        onClearFolder={noop}
+      />,
+    );
+
+  it("is not counted among what the server has downloaded", () => {
+    const { container } = draw(["qwen2.5:7b", "gpt-oss:120b-cloud"]);
+    expect(container.textContent).toContain("Your server has 1 model downloaded");
+  });
+
+  it("alone, leaves the section saying nothing is downloaded", () => {
+    const { container } = draw(["gpt-oss:120b-cloud"]);
+    expect(container.textContent).toContain("but nothing downloaded into it yet");
+  });
+
+  it("is not in the heading's count", () => {
+    const section = (ids: string[]) =>
+      render(
+        <LocalAiDownloaded
+          recs={recs({ on_disk: [], installed: ids.map(row), endpoint_inventory: ids.length })}
+          loading={false}
+          configured
+          onPickFolder={noop}
+          onClearFolder={noop}
+        />,
+      ).container;
+    expect(section(["qwen2.5:7b", "gpt-oss:120b-cloud"]).textContent).toContain("1 downloaded");
+    cleanup();
+    expect(section(["gpt-oss:120b-cloud"]).textContent).not.toMatch(/\d downloaded/);
   });
 });
 
@@ -311,17 +357,31 @@ describe("each model says how to get it served", () => {
   });
 
   it("says where a model runs from what its speed was worked out from", () => {
-    const onCard = { ...MODEL, fit: { ...MODEL.fit, speed_basis: "gpu_published" as const } };
-    const { container } = render(
-      <DownloadedModels
-        recs={recs({ on_disk: [onCard] })}
-        configured
-        onPickFolder={noop}
-        onClearFolder={noop}
-      />,
-    );
-    expect(container.textContent).toContain("On your graphics card");
-    expect(container.textContent).not.toContain("In system memory");
+    // On every basis, and the same once a measurement corrected the speed: it changes how fast, never
+    // where.
+    const places = ["On your graphics card", "In shared memory", "In system memory"];
+    for (const [speed_basis, where] of [
+      ["gpu_published", places[0]],
+      ["gpu_typical", places[0]],
+      ["shared", places[1]],
+      ["system", places[2]],
+    ] as const)
+      for (const corrected of [{}, { speed_correction: { factor: 1.2, own: true } }]) {
+        const model = { ...MODEL, fit: { ...MODEL.fit, speed_basis, ...corrected } };
+        const { container, unmount } = render(
+          <DownloadedModels
+            recs={recs({ on_disk: [model] })}
+            configured
+            onPickFolder={noop}
+            onClearFolder={noop}
+          />,
+        );
+        for (const place of places)
+          expect(container.textContent?.includes(place), `${speed_basis} ${place}`).toBe(
+            place === where,
+          );
+        unmount();
+      }
   });
 
   it("shows four, and folds the rest rather than scrolling them", () => {

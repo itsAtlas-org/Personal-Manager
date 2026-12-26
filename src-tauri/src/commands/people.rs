@@ -104,6 +104,22 @@ pub fn compose_address(window: tauri::Window, parts: Value) -> Result<String> {
     people::compose_address(&parts)
 }
 
+/// The countries whose postcode lists would put somebody on the map, and how many people each. Counted
+/// here, for PM's own "Map data" window alone: nobody is told, the website the lists come from included.
+#[tauri::command]
+pub async fn people_countries(
+    window: tauri::Window,
+    app: AppHandle,
+) -> Result<Vec<people::InCountry>> {
+    require_people_main_window(&window)?;
+    spawn_blocking_result("countries of the address book", move || {
+        let state = app.state::<AppState>();
+        let conn = state.conn()?;
+        people::countries(&conn)
+    })
+    .await
+}
+
 // --- people (main window) ---------------------------------------------------------------------------------------
 
 /// Add a person. Returns their id.
@@ -1001,6 +1017,7 @@ mod tests {
         ("search_people", Tier::Read),
         ("people_guest_matches", Tier::Read),
         ("compose_address", Tier::Main),
+        ("people_countries", Tier::Main),
         ("create_person", Tier::Main),
         ("update_person", Tier::Main),
         ("trash_people", Tier::Main),
@@ -1058,6 +1075,7 @@ mod tests {
         "count_people_below_label",
         // The composer touches no store at all.
         "compose_address",
+        "people_countries",
         "people_duplicates_snapshot",
         "merge_people_preview",
         // The import's preview and the export write nothing in the store: the file is the write.

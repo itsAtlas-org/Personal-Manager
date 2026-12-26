@@ -57,6 +57,22 @@
   --radius-sm: 9px;
 }
 
+/* The composer's tools have room beside the message box (Composer.tsx): one of them from 60rem of pane,
+ * where a gutter is 5.5rem, and all of them from 84rem, where it is 17.5. */
+@custom-variant tools-beside {
+  @container (min-width: 84rem) {
+    @slot;
+  }
+  @container (min-width: 60rem) {
+    &:not(
+      [data-composer]:has([data-composer-tools] > :nth-child(2)),
+      [data-composer]:has([data-composer-tools] > :nth-child(2)) *
+    ) {
+      @slot;
+    }
+  }
+}
+
 /* Map each token role to a Tailwind v4 utility. `inline` makes the generated utilities
  * compile to var() references, so bg-surface / text-ink / border-border2 / font-head …
  * flip live when applyTheme() rewrites the custom properties on <html>. The default
@@ -138,6 +154,44 @@ body {
  * row you answered has gone: it is no control, and its scroller cuts the ring's sides off. */
 :where(ul, ol, section, div)[tabindex="-1"]:not([role]):focus-visible {
   outline: none;
+}
+
+/* Every tick box and radio button fills with the accent: left alone the engine fills them in its own
+ * bright blue, which the monochrome and Terminal looks have nowhere else. In `base`, so a control
+ * that wants another colour (a destructive one) still says so with a class. */
+@layer base {
+  :where(input[type="checkbox"], input[type="radio"]) {
+    accent-color: var(--accent);
+  }
+}
+
+/* A scroller that says there is more: WebKitGTK's scrollbar floats and fades away, so a list cut off
+ * at its edge looked like a whole one. A soft shade sits at the edge that has more beyond it. The two
+ * `local` covers travel with the content and hide each shade once that end is reached, so a list that
+ * fits shows neither. */
+.pm-scroll-shade {
+  background-image:
+    linear-gradient(var(--panel) 40%, transparent), linear-gradient(transparent, var(--panel) 60%),
+    linear-gradient(color-mix(in oklab, var(--ink4) 30%, transparent), transparent),
+    linear-gradient(transparent, color-mix(in oklab, var(--ink4) 30%, transparent));
+  background-position: top, bottom, top, bottom;
+  background-repeat: no-repeat;
+  background-size:
+    100% 2rem,
+    100% 2rem,
+    100% 0.75rem,
+    100% 0.75rem;
+  background-attachment: local, local, scroll, scroll;
+}
+
+/* A scroller without a scrollbar, for Month and Year: years long, they are scrolled by wheel, touchpad
+ * and keys, and a press on the bar would jump years. In the Terminal's Month it covered the last day. (The second rule is for a macOS that doesn't know
+ * the first.) */
+.pm-no-scrollbar {
+  scrollbar-width: none;
+}
+.pm-no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 /* An empty tick box or radio button keeps an edge you can see. They are drawn by the engine, in a grey

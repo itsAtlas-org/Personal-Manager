@@ -25,7 +25,7 @@ const uninstallExportFiles = vi.fn();
 
 vi.mock("../../lib/ipc", () => ({
   uninstallPreview: (id: string) => uninstallPreview(id),
-  uninstallMod: (id: string, also: boolean) => uninstallMod(id, also),
+  uninstallMod: (id: string, also: boolean, map: boolean) => uninstallMod(id, also, map),
   uninstallNotesPlan: (id: string) => uninstallNotesPlan(id),
   uninstallSaveNote: (id: string, key: string) => uninstallSaveNote(id, key),
   uninstallExportFiles: (id: string, notes: boolean, board: boolean) =>
@@ -52,6 +52,7 @@ const preview = (extra: Partial<UninstallPreview> = {}): UninstallPreview => ({
   stays: { tasks: 0, milestones: 0, documents: 0, keptDocuments: 0 },
   removedBySafetyList: false,
   notes: null,
+  map: null,
   ...extra,
 });
 
@@ -59,6 +60,8 @@ const done = (extra: Partial<ModUninstalled> = {}): ModUninstalled => ({
   id: "acme.tool",
   filesRemoved: true,
   giftsDeleted: null,
+  mapDeleted: null,
+  mapLeft: null,
   prune: { tab: "mod:acme.tool", foldPrefix: "mods.mod.acme.tool" },
   ...extra,
 });
@@ -245,9 +248,104 @@ describe("uninstalling", () => {
     await settled();
     expect(uninstallMod).not.toHaveBeenCalled();
     fireEvent.click(await screen.findByRole("button", { name: "Uninstall" }));
-    await waitFor(() => expect(uninstallMod).toHaveBeenCalledWith("acme.tool", false));
+    await waitFor(() => expect(uninstallMod).toHaveBeenCalledWith("acme.tool", false, false));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(refresh).toHaveBeenCalled();
+  });
+
+  const NO_MAP = {
+    bytes: 0,
+    areas: 0,
+    areaBytes: 0,
+    listBytes: 0,
+    listComing: false,
+    streaming: false,
+    listUnread: false,
+  };
+
+  it("ends the map with the last mod that drew it, unless the person unticks that", async () => {
+    uninstallMod.mockResolvedValue(done({ mapDeleted: true }));
+    uninstallPreview.mockResolvedValue(
+      preview({ map: { ...NO_MAP, bytes: 12 * 1024 ** 2, streaming: true } }),
+    );
+    open();
+    const choice = (await screen.findByRole("checkbox", {
+      name: "Also delete the parts of the map PM kept (12 MB) and stop streaming, for every vault on this computer",
+    })) as HTMLInputElement;
+    expect(choice.checked).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Uninstall" }));
+    await waitFor(() => expect(uninstallMod).toHaveBeenLastCalledWith("acme.tool", false, true));
+    cleanup();
+    resetModActions();
+    open();
+    fireEvent.click(await screen.findByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: "Uninstall" }));
+    await waitFor(() => expect(uninstallMod).toHaveBeenLastCalledWith("acme.tool", false, false));
+  });
+
+  it("offers of the map only what there is to end, and says when some of it stayed", async () => {
+    uninstallPreview.mockResolvedValue(preview({ map: { ...NO_MAP, streaming: true } }));
+    const mapLeft = { kept: false, areas: ["/media/a.mbtiles"], strangers: [], listUnread: false };
+    uninstallMod.mockResolvedValue(done({ mapDeleted: false, mapLeft }));
+    open();
+    expect(
+      await screen.findByRole("checkbox", {
+        name: "Also stop streaming the map, for every vault on this computer",
+      }),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Uninstall" }));
+    const note = await screen.findByText(/couldn't delete all it kept of it/);
+    expect(note.textContent).toContain("aren't encrypted: /media/a.mbtiles.");
+    for (const [map, name] of [
+      [
+        { ...NO_MAP, bytes: 2048 },
+        "Also delete the parts of the map PM kept (2 KB), for every vault on this computer",
+      ],
+      [
+        { ...NO_MAP, areas: 1 },
+        "Also delete the map area you downloaded, wherever you keep it, for every vault on this computer",
+      ],
+      [
+        { ...NO_MAP, areaBytes: 4096 },
+        "Also delete what is left of map areas PM no longer lists (4 KB), for every vault on this computer",
+      ],
+      [
+        { ...NO_MAP, listUnread: true },
+        "Also delete a list of map areas PM couldn't read, for every vault on this computer",
+      ],
+      [
+        { ...NO_MAP, bytes: 2048, areas: 2, areaBytes: 96 * 1024 ** 2, streaming: true },
+        "Also delete the parts of the map PM kept (2 KB) and the 2 map areas you downloaded (96 MB), wherever you keep them, and stop streaming, for every vault on this computer",
+      ],
+      [
+        { ...NO_MAP, listBytes: 3 * 1024 ** 2 },
+        "Also delete the lists of postcodes and towns (3 MB), for every vault on this computer",
+      ],
+      [
+        { ...NO_MAP, listComing: true },
+        "Also delete the lists of postcodes and towns (one is on its way), for every vault on this computer",
+      ],
+      [
+        { ...NO_MAP, listBytes: 3 * 1024 ** 2, listComing: true },
+        "Also delete the lists of postcodes and towns (3 MB, one is on its way), for every vault on this computer",
+      ],
+      [
+        {
+          ...NO_MAP,
+          bytes: 2048,
+          areas: 1,
+          areaBytes: 2048,
+          listBytes: 3 * 1024 ** 2,
+          streaming: true,
+        },
+        "Also delete the parts of the map PM kept (2 KB), the lists of postcodes and towns (3 MB) and the map area you downloaded (2 KB), wherever you keep it, and stop streaming, for every vault on this computer",
+      ],
+    ] as const) {
+      cleanup();
+      uninstallPreview.mockResolvedValue(preview({ map }));
+      open();
+      expect(await screen.findByRole("checkbox", { name })).toBeTruthy();
+    }
   });
 
   it("deletes what it made only when the person ticked the choice", async () => {
@@ -260,7 +358,7 @@ describe("uninstalling", () => {
     open();
     fireEvent.click(await screen.findByRole("checkbox"));
     fireEvent.click(await screen.findByRole("button", { name: "Uninstall" }));
-    await waitFor(() => expect(uninstallMod).toHaveBeenCalledWith("acme.tool", true));
+    await waitFor(() => expect(uninstallMod).toHaveBeenCalledWith("acme.tool", true, false));
     expect(await screen.findByText(/Deleted what it made: 2 tasks\./)).toBeTruthy();
   });
 
@@ -270,7 +368,7 @@ describe("uninstalling", () => {
     open();
     await settled();
     fireEvent.click(await screen.findByRole("button", { name: "Uninstall" }));
-    await waitFor(() => expect(uninstallMod).toHaveBeenCalledWith("acme.tool", false));
+    await waitFor(() => expect(uninstallMod).toHaveBeenCalledWith("acme.tool", false, false));
   });
 
   it("then forgets the mod's tab placement and folds on this device, and nothing else's", async () => {

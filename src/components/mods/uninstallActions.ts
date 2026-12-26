@@ -15,9 +15,9 @@
 import { uninstallMod, uninstallNotesPlan } from "../../lib/ipc";
 import { addModNote, runModAction, type ModActionResult } from "../../lib/modActions";
 import { pruneAfterUninstall } from "../../lib/modFolds";
-import { failureText, type ModUninstalled } from "../../lib/modsTypes";
+import { failureText, type MapLeft, type ModUninstalled } from "../../lib/modsTypes";
 import { modText, quoteName } from "./modText";
-import { plural, uninstallNote } from "./uninstallNote";
+import { mapLeftWords, plural, uninstallNote } from "./uninstallNote";
 
 /** The busy/error key of "Remove all mods". */
 export const REMOVE_ALL_KEY = "mods:remove-all";
@@ -27,6 +27,7 @@ export const REMOVE_ALL_KEY = "mods:remove-all";
  * "was uninstalled" line out of the Mods tab's notes (a caller that says it once for many does).
  * Resolves `{ok: false, error: null}` when that mod already has something going. `kept` is what PM
  * saved first (the Pinboard's notes), already a sentence, said with the "was uninstalled" line.
+ * `alsoDeleteMap` ends what PM did for the last mod that draws a map, and nothing for another mod.
  */
 export function uninstallAction(
   modId: string,
@@ -34,12 +35,13 @@ export function uninstallAction(
   alsoDeleteGifts: boolean,
   quiet = false,
   kept: string | null = null,
+  alsoDeleteMap = false,
 ): Promise<ModActionResult<ModUninstalled>> {
   return runModAction(
     modId,
     "Uninstalling",
     "PM couldn't uninstall this mod.",
-    () => uninstallMod(modId, alsoDeleteGifts),
+    () => uninstallMod(modId, alsoDeleteGifts, alsoDeleteMap),
     (done) => {
       // Before anything is drawn again, and whether or not the caller's screen is still there.
       pruneAfterUninstall(modId, done.prune);
@@ -55,6 +57,8 @@ export interface RemoveAllResult {
   removed: string[];
   /** Mods whose files PM couldn't all delete: they are gone, and PM clears the rest out later. */
   filesLeft: string[];
+  /** What had to stay of the map; null when nothing did. */
+  mapLeft: MapLeft | null;
   /** A mod that stayed, and why. */
   failed: { name: string; error: string }[];
 }
@@ -84,8 +88,12 @@ export function removeAllNote(r: RemoveAllResult): { warning: boolean; text: str
       `PM couldn't delete all the files of ${r.filesLeft.map(quoteName).join(", ")}, and will clear them out itself later.`,
     );
   }
+  if (r.mapLeft) parts.push(mapLeftWords(r.mapLeft));
   if (parts.length === 0) parts.push("There were no mods to remove.");
-  return { warning: r.failed.length > 0 || r.filesLeft.length > 0, text: parts.join(" ") };
+  return {
+    warning: r.failed.length > 0 || r.filesLeft.length > 0 || r.mapLeft !== null,
+    text: parts.join(" "),
+  };
 }
 
 /**
@@ -100,7 +108,7 @@ export function removeAllMods(
     "Removing all mods",
     "PM couldn't remove the mods.",
     async () => {
-      const result: RemoveAllResult = { removed: [], filesLeft: [], failed: [] };
+      const result: RemoveAllResult = { removed: [], filesLeft: [], mapLeft: null, failed: [] };
       for (const m of mods) {
         const name = modText(m.name) || m.id;
         // The Pinboard's board and notes are the person's own words: "Remove all" does not make the
@@ -110,10 +118,13 @@ export function removeAllMods(
           result.failed.push({ name, error: held });
           continue;
         }
-        const r = await uninstallAction(m.id, name, false, true);
+        // The map PM kept for them isn't the person's own work: it goes, as the confirmation says.
+        const r = await uninstallAction(m.id, name, false, true, null, true);
         if (r.ok) {
           result.removed.push(name);
           if (!r.value.filesRemoved) result.filesLeft.push(name);
+          // Only the last mod that draws the map ends it, so there is one answer at most.
+          result.mapLeft = r.value.mapLeft ?? result.mapLeft;
         } else {
           result.failed.push({
             name,

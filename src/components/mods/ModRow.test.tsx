@@ -55,7 +55,15 @@ const refresh = vi.fn(() => Promise.resolve());
 const onUninstall = vi.fn();
 const onTurnOn = vi.fn();
 
-function Row({ row, quiet = false }: { row: ModInfo; quiet?: boolean }): ReactNode {
+function Row({
+  row,
+  quiet = false,
+  inCloud = false,
+}: {
+  row: ModInfo;
+  quiet?: boolean;
+  inCloud?: boolean;
+}): ReactNode {
   return (
     <ModRowsContext.Provider value={{ rows: [row], loaded: true, problem: null, refresh }}>
       <ul>
@@ -65,6 +73,7 @@ function Row({ row, quiet = false }: { row: ModInfo; quiet?: boolean }): ReactNo
           onUninstall={onUninstall}
           onTurnOn={onTurnOn}
           quiet={quiet}
+          localModelInCloud={inCloud}
         />
       </ul>
     </ModRowsContext.Provider>
@@ -614,6 +623,28 @@ describe("what the mod can do", () => {
 });
 
 describe("the monthly AI limit", () => {
+  it("says a model in Ollama's cloud doesn't count, only where background work's model is one", () => {
+    draw(mod({ permissions: [perm("ai", { access: "asks", when: "first-use", class: "money" })] }));
+    expect(document.body.textContent).not.toContain("Ollama's cloud");
+    cleanup();
+    for (const [aiCapUsd, words] of [
+      [null, "A model in Ollama's cloud doesn't count towards a limit."],
+      [2, "and a model in Ollama's cloud doesn't count either."],
+    ] as const) {
+      render(
+        <Row
+          inCloud
+          row={mod({
+            aiCapUsd,
+            permissions: [perm("ai", { access: "asks", when: "first-use", class: "money" })],
+          })}
+        />,
+      );
+      expect(document.body.textContent).toContain(words);
+      cleanup();
+    }
+  });
+
   const withAi = (extra: Partial<ModInfo> = {}) =>
     mod({
       permissions: [perm("ai", { access: "asks", when: "first-use", class: "money" })],

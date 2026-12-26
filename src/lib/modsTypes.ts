@@ -427,6 +427,10 @@ export interface KitLimits {
   linksPerMinute: number;
   linkBurst: number;
   confirmTimeoutMs: number;
+  // The map's squares (API 1.2).
+  mapMaxInFlight: number;
+  mapTilesPerSecond: number;
+  mapTileBurst: number;
 }
 
 /** What `devKitInfo` answers: the Developer kit's rail sections. */
@@ -560,6 +564,25 @@ export interface UninstallPreview {
   /** The Pinboard's notes, for the first-party Pinboard only (null for any other mod): what the
    *  dialog offers to keep first (D9). Read again when the person presses Uninstall. */
   notes: NotesPlan | null;
+  /** What there is of the map to end, when this is the last installed mod that draws one (null for any
+   *  other, and when there is nothing to undo). */
+  map: MapToEnd | null;
+}
+
+export interface MapToEnd {
+  /** What the parts PM kept by itself take up. */
+  bytes: number;
+  /** How many areas the person downloaded, and what those take up, wherever they are kept, with what is left
+   *  of ones that PM doesn't list any more. */
+  areas: number;
+  areaBytes: number;
+  /** What the lists of postcodes and towns take up. */
+  listBytes: number;
+  /** Whether one of those is on its way, which deleting them stops. */
+  listComing: boolean;
+  streaming: boolean;
+  /** There is a list of areas PM couldn't read, which goes as well. */
+  listUnread: boolean;
 }
 
 /** One note, as the uninstall dialog lists it. `title` is the person's own text: React text only. */
@@ -582,8 +605,9 @@ export interface NotesPlan {
   engineReady: boolean;
   /** The stored board's size in bytes, 0 when there is none. */
   boardBytes: number;
-  /** `mod`: the board has moved into the mod. `legacy`: it has not, PM's own copy is the board. */
-  source: "mod" | "legacy";
+  /** `mod`: the board has moved into the mod, and PM keeps the old one. `onlyMod`: there never was
+   *  another. `legacy`: it has not moved, PM's own copy is the board. */
+  source: "mod" | "onlyMod" | "legacy";
 }
 
 /** One note saved as a document. `unchanged`: it was a document already and nothing was embedded. */
@@ -623,7 +647,24 @@ export interface ModUninstalled {
   id: string;
   filesRemoved: boolean;
   giftsDeleted: GiftsDeleted | null;
+  /** Whether what PM kept of the map went too; null when it wasn't asked for, or there was none. */
+  mapDeleted: boolean | null;
+  /** What of the map had to stay; null when nothing did. */
+  mapLeft: MapLeft | null;
   prune: ModPrune;
+}
+
+/** What PM had to leave of the map. The files are named: they aren't encrypted, and can be on a drive of the
+ *  person's own. */
+export interface MapLeft {
+  /** Something of what PM keeps by itself, in its own folder. */
+  kept: boolean;
+  /** Areas whose file couldn't be reached or deleted. PM still lists them. */
+  areas: string[];
+  /** Files in an area's place that aren't PM's. */
+  strangers: string[];
+  /** PM couldn't read all of a list of areas, so files of theirs may be in folders the person chose. */
+  listUnread: boolean;
 }
 
 // ---- The disclaimer and the safety list ---------------------------------------------------------------

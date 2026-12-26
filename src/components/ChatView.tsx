@@ -22,6 +22,7 @@ import type {
   PromptMessage,
   ServedBy,
   ThoughtFold,
+  WebCitation,
 } from "../lib/types";
 import { scrollBehavior, useDepth } from "../theme";
 import { useDevMode } from "../lib/capabilities";
@@ -34,6 +35,7 @@ import { chatMessageMenuItems } from "../lib/chatMessageMenu";
 import { normalizeTag, splitMentions } from "../lib/mentions";
 import { listMilestoneMentions, listTags } from "../lib/ipc";
 import { formatDate, shortModel } from "../lib/format";
+import { inOllamaCloud, namesACloudModel, OLLAMA_CLOUD, useServedList } from "../lib/ollamaCloud";
 import {
   answerFeedback,
   getSettings,
@@ -41,6 +43,7 @@ import {
   recordCitationClick,
   setRetrievalConfidenceThreshold,
 } from "../lib/ipc";
+import { webSourceLink } from "../lib/webSearch";
 import { IconButton, VisuallyHidden } from "./ui";
 import { LiveThinkingBlock, ThinkingBlock } from "./ThinkingBlock";
 
@@ -74,6 +77,9 @@ interface Props {
    *  `done` event) — a reloaded-from-history turn has no entry and shows the model name alone (the
    *  provider is not persisted). */
   providers?: Record<number, ServedBy>;
+  /** Why the web wasn't searched for an answer that asked for it (Web toggle), or not for all of the
+   *  message, keyed by assistant message id: a sentence of PM's. Live-session only, like `providers`. */
+  webNotes?: Record<number, string>;
   /** Show the per-message "via <model> · local/cloud" provenance footer. True only when a local
    *  endpoint is configured, so a cloud-only user sees no change (#297). */
   showProvenance?: boolean;
@@ -239,15 +245,40 @@ function StreamAnnouncer({ streaming }: { streaming: string | null }) {
 /** What stands in for the list under an answer that cited nothing: how much PM looked through, so
  *  "none cited" can't be read as "nothing was searched". */
 function uncitedLine(citations: Citation[]): string {
-  const chats = citations.filter((c) => c.is_chat).length;
-  const files = citations.length - chats;
+  const count = (kind: Citation["kind"], one: string, more: string) => {
+    const n = citations.filter((c) => c.kind === kind).length;
+    return n ? [`${n} ${n === 1 ? one : more}`] : [];
+  };
   const found = [
-    files && `${files} ${files === 1 ? "file" : "files"}`,
-    chats && `${chats} ${chats === 1 ? "chat" : "chats"}`,
-  ]
-    .filter(Boolean)
-    .join(" and ");
-  return `Looked through ${found}, ${citations.length === 1 ? "not cited" : "none cited"}.`;
+    ...count("document", "file", "files"),
+    ...count("chat", "chat", "chats"),
+    ...count("web", "web page", "web pages"),
+  ];
+  const last = found.pop();
+  const all = found.length ? `${found.join(", ")} and ${last}` : last;
+  return `Looked through ${all}, ${citations.length === 1 ? "not cited" : "none cited"}.`;
+}
+
+const SOURCE_LINK =
+  "border-0 bg-transparent p-0 text-left align-baseline text-accent-text underline decoration-dotted underline-offset-2 transition hover:brightness-110 motion-reduce:transition-none";
+
+/** A web page an answer cites: its title, and in plain sight whose page it is, since the title is that
+ *  page's own claim. The link goes to the system browser, like every other (`useExternalLinks`). */
+function WebSource({ source }: { source: WebCitation }) {
+  const link = webSourceLink(source.url);
+  // Nothing PM would link to (`webSourceLink`): the words alone.
+  if (!link) return <>{source.title}</>;
+  return (
+    <>
+      <a href={link.href} target="_blank" rel="noreferrer" className={SOURCE_LINK}>
+        {source.title}
+      </a>{" "}
+      <span>
+        {link.host}
+        {source.fetched_at ? `, ${formatDate(source.fetched_at)}` : ""}
+      </span>
+    </>
+  );
 }
 
 /** The sources an answer cited, under the assistant bubble, each with the number it had in the
@@ -289,31 +320,40 @@ function Sources({
             const i = n - 1;
             const c = citations[i];
             // A chat citation reads "from [chat], DATE" and opens the archived conversation at the
-            // cited turn; a document citation opens that document in the reader (card 7E PR3).
-            const chatLink = c.is_chat && c.conversation_id != null && onOpenChatCitation;
+            // cited turn; a document citation opens that document in the reader (card 7E PR3); a web
+            // page opens in the system browser.
+            const chat =
+              c.kind === "chat" && c.conversation_id !== null && onOpenChatCitation
+                ? {
+                    dated: c.dated,
+                    open: onOpenChatCitation.bind(null, c.conversation_id, c.turn_id),
+                  }
+                : null;
             return (
               <li
-                key={`${c.document_id}-${i}`}
+                key={n}
                 // The list's own numbering, as read aloud, is the one shown.
                 value={n}
                 ref={(el) => {
                   itemRefs.current[i] = el;
                 }}
                 title={
-                  chatLink ? "Open this chat at the cited turn" : (c.source_path ?? c.vault_path)
+                  c.kind === "web"
+                    ? c.url
+                    : chat
+                      ? "Open this chat at the cited turn"
+                      : (c.source_path ?? c.vault_path)
                 }
                 className="rounded-[var(--radius-sm)] px-1 transition-colors duration-500 motion-reduce:transition-none"
                 style={flash === n ? { background: "var(--accent-soft)" } : undefined}
               >
                 <span className="text-ink4">[{n}]</span>{" "}
-                {chatLink ? (
-                  <button
-                    type="button"
-                    onClick={() => onOpenChatCitation(c.conversation_id!, c.turn_id ?? null)}
-                    className="border-0 bg-transparent p-0 text-left align-baseline text-accent-text underline decoration-dotted underline-offset-2 transition hover:brightness-110 motion-reduce:transition-none"
-                  >
+                {c.kind === "web" ? (
+                  <WebSource source={c} />
+                ) : chat ? (
+                  <button type="button" onClick={() => chat.open()} className={SOURCE_LINK}>
                     from {c.title}
-                    {c.dated ? `, ${formatDate(c.dated)}` : ""}
+                    {chat.dated ? `, ${formatDate(chat.dated)}` : ""}
                   </button>
                 ) : (
                   <button
@@ -322,7 +362,7 @@ function Sources({
                       onCitationOpened?.(c.document_id);
                       openReaderById(c.document_id);
                     }}
-                    className="border-0 bg-transparent p-0 text-left align-baseline text-accent-text underline decoration-dotted underline-offset-2 transition hover:brightness-110 motion-reduce:transition-none"
+                    className={SOURCE_LINK}
                   >
                     {c.title}
                   </button>
@@ -345,8 +385,9 @@ function Sources({
  *
  *  Deliberately unobtrusive: no prompt, no nag, no reward for answering. A rating that has to be
  *  coaxed is worse than no rating, because it is a judgement about being asked rather than about the
- *  answer. Only shown on answers that actually retrieved something — there is nothing to judge the
- *  relevance of otherwise. Whether the answer cited any of it makes no difference: retrieval that
+ *  answer. Only shown on answers that actually retrieved something of the person's own — there is
+ *  nothing to judge the relevance of otherwise, and a search engine's results aren't PM's ranking to
+ *  learn from. Whether the answer cited any of it makes no difference: retrieval that
  *  found nothing worth citing is exactly what this is for. */
 function useAnswerRating(messageId: number, enabled: boolean) {
   const [rating, setRating] = useState<AnswerRating | null>(null);
@@ -567,13 +608,15 @@ function SaveAsNoteButton({
 /** Developer-mode grounding-confidence readout under an assistant answer (card #402): a compact,
  *  selectable/copy-pastable line showing the top rerank score, the active gate threshold, and whether
  *  the gate fired. The score is the calibration signal — read a few good vs. junk answers to find the
- *  threshold where they separate. */
+ *  threshold where they separate. It is the best FILE's score: web pages have none, and the line says so,
+ *  or it would read as a verdict on an answer the web gave. */
 function ConfidenceReadout({ confidence }: { confidence: GroundingConfidence }) {
   const top = confidence.top_score === null ? "— (ungrounded)" : confidence.top_score.toFixed(2);
   const thr = confidence.threshold === null ? "off" : confidence.threshold.toFixed(2);
   return (
     <div className="select-text font-mono text-[0.625rem] leading-snug text-ink4">
-      confidence · top {top} · threshold {thr} · gated {confidence.gated ? "yes" : "no"}
+      confidence, your files only · top {top} · threshold {thr} · gated{" "}
+      {confidence.gated ? "yes" : "no"}
     </div>
   );
 }
@@ -680,6 +723,7 @@ const MessageBlock = memo(function MessageBlock({
   onThoughtFold,
   confidence,
   provider,
+  webNote,
   showProvenance,
   showPrompt,
   onOpenChatCitation,
@@ -694,6 +738,7 @@ const MessageBlock = memo(function MessageBlock({
   onThoughtFold?: (id: number, fold: ThoughtFold) => void;
   confidence?: GroundingConfidence;
   provider?: ServedBy;
+  webNote?: string;
   showProvenance?: boolean;
   showPrompt?: boolean;
   onOpenChatCitation?: (conversationId: number, turnId: number | null) => void;
@@ -702,19 +747,27 @@ const MessageBlock = memo(function MessageBlock({
   knownTags?: KnownMentions;
 }) {
   const { atLeast } = useDepth();
+  // A turn this session's Local AI answered is also known by the server's list; a stored reply only
+  // by what its model's name says.
+  const served = useServedList();
+  const ranInCloud =
+    provider === "local"
+      ? inOllamaCloud(message.model, served)
+      : !provider && namesACloudModel(message.model ?? "");
   const itemRefs = useRef<(HTMLLIElement | null)[]>([]);
   const [flash, setFlash] = useState<number | null>(null);
 
   // What retrieval gave this answer (everything PM looked through), and which of it was cited.
   const citations = message.role === "assistant" ? (message.citations ?? []) : [];
   const grounded = atLeast("standard") && citations.length > 0;
+  const ratable = grounded && citations.some((c) => c.kind !== "web");
   const { cited } = useMemo(
     () => readCitations(message.content, citations.length),
     [message.content, citations.length],
   );
   const keepable =
     message.role === "assistant" && atLeast("standard") && message.content.trim() !== "";
-  const { rating, choose: chooseRating } = useAnswerRating(message.id, grounded);
+  const { rating, choose: chooseRating } = useAnswerRating(message.id, ratable);
   const { state: noteState, save: saveNote } = useSaveAnswer(message);
 
   // The answer's menu: a right-click anywhere on its block, or the Menu key / Shift+F10 on a control
@@ -727,7 +780,7 @@ const MessageBlock = memo(function MessageBlock({
       "Answer",
       chatMessageMenuItems(message.content, {
         save: noteState === "idle" || noteState === "error" ? () => void saveNote() : undefined,
-        rate: grounded ? { current: rating, choose: chooseRating } : undefined,
+        rate: ratable ? { current: rating, choose: chooseRating } : undefined,
       }),
       { withFallback: true },
     );
@@ -766,6 +819,12 @@ const MessageBlock = memo(function MessageBlock({
         onCite={grounded ? jumpToSource : undefined}
         knownTags={message.role === "user" ? knownTags : undefined}
       />
+      {/* At every Depth: the person asked for a web search and this answer went without one. */}
+      {webNote && message.role === "assistant" && (
+        <p className="px-1 text-xs text-ink3" data-help="chat-web-note">
+          {webNote}
+        </p>
+      )}
       {grounded && (
         <Sources
           citations={citations}
@@ -778,7 +837,7 @@ const MessageBlock = memo(function MessageBlock({
           }}
         />
       )}
-      {grounded && <AnswerRatingControls rating={rating} choose={chooseRating} />}
+      {ratable && <AnswerRatingControls rating={rating} choose={chooseRating} />}
       {showPrompt && message.role === "assistant" && prompt && prompt.length > 0 && (
         <PromptPanel messages={prompt} />
       )}
@@ -799,7 +858,11 @@ const MessageBlock = memo(function MessageBlock({
           }
         >
           via {shortModel(message.model)}
-          {provider ? ` · ${SERVED_LABEL[provider]}` : ""}
+          {ranInCloud
+            ? ` · runs in ${OLLAMA_CLOUD}`
+            : provider
+              ? ` · ${SERVED_LABEL[provider]}`
+              : ""}
         </p>
       )}
     </div>
@@ -818,6 +881,7 @@ export function ChatView({
   prompts,
   confidences,
   providers,
+  webNotes,
   showProvenance,
   onOpenChatCitation,
   focusTurn,
@@ -948,6 +1012,7 @@ export function ChatView({
             onThoughtFold={onThoughtFold}
             confidence={confidences?.[m.id]}
             provider={providers?.[m.id]}
+            webNote={webNotes?.[m.id]}
             showProvenance={showProvenance}
             showPrompt={devMode}
             onOpenChatCitation={openCitation}

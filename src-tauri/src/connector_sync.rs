@@ -158,10 +158,66 @@ pub trait SyncSlot {
     /// the row that showed "Queued" shows "Syncing…" when its turn comes.
     fn reset_for_rerun(&mut self, target: Option<String>);
     /// Reset the snapshot to the start of a fresh run: `running` set, `target` recorded (the account
-    /// email / folder key, or `None` for an all-targets pass), every per-pass counter, the last
-    /// report and any orphaned queue cleared. Called by [`SyncRunGuard::claim`] under the same lock
-    /// that claims the slot — implementations must set `running` themselves.
+    /// email / folder key, or `None` for an all-targets pass), every per-pass counter, the run's
+    /// totals and any orphaned queue cleared. The last report is kept: [`settle_report`] decides
+    /// at the end of the run whether this one replaces it. Called by [`SyncRunGuard::claim`] under
+    /// the same lock that claims the slot — implementations must set `running` themselves.
     fn begin_pass(&mut self, target: Option<String>);
+    /// Record that a person asked for something this run covers. It is never taken back before the
+    /// next `begin_pass`: a "Sync now" folded into PM's own run is still owed its report.
+    fn asked_for(&mut self);
+    /// The run is over: pass its totals through [`settle_report`].
+    fn end_run(&mut self);
+}
+
+/// Who started a run, which decides whether it has to say how it went ([`settle_report`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StartedBy {
+    /// Somebody asked for it: adding a folder, "Sync now", the re-fetch after a reset.
+    Person,
+    /// PM started it by itself: the watcher, an unlock, the periodic poll, a resume at launch.
+    Pm,
+}
+
+impl StartedBy {
+    /// `Person` when somebody asked, `Pm` otherwise.
+    pub fn from_person(asked: bool) -> Self {
+        if asked {
+            Self::Person
+        } else {
+            Self::Pm
+        }
+    }
+}
+
+/// What [`settle_report`] needs to know about a connector's report.
+pub trait RunReport: Clone + Default {
+    /// Whether this run, which nobody asked for, adds nothing to the report on show: it changed
+    /// nothing, and `shown` already lists whatever it could not index. A scan with no text in it is
+    /// met again by every walk, so the issues alone don't make a run news.
+    fn adds_nothing_to(&self, shown: Option<&Self>) -> bool;
+}
+
+/// The one rule for what a finished run leaves on screen. A run PM started by itself that changed
+/// nothing and found no new issue leaves `shown` as it is (none, if there was none), so an empty
+/// catch-up never replaces the summary of the sync a person made. Every other run is shown.
+///
+/// `run` is the run's totals, `None` when no pass got far enough to report. Returns the report to
+/// announce, or `None` for "keep what you have".
+pub fn settle_report<R: RunReport>(
+    by: StartedBy,
+    run: Option<R>,
+    shown: &mut Option<R>,
+) -> Option<R> {
+    let quiet = run
+        .as_ref()
+        .is_none_or(|r| r.adds_nothing_to(shown.as_ref()));
+    if by == StartedBy::Pm && quiet {
+        return None;
+    }
+    *shown = run.clone();
+    // A person's run is always announced, so the UI never waits on a summary that isn't coming.
+    Some(run.unwrap_or_default())
 }
 
 /// A poison-tolerant read of one detached-sync slot's `running` flag. Object-safe on purpose: the
@@ -212,12 +268,19 @@ impl<'a, S: SyncSlot> SyncRunGuard<'a, S> {
     /// - `Ok(None)` — a sync is already running; `target` has been queued so the in-flight run sweeps
     ///   it when the current pass ends, and the caller should return without starting a second,
     ///   racing sync.
-    pub fn claim(slot: &'a Mutex<S>, target: Option<String>) -> Result<Option<Self>> {
+    pub fn claim(
+        slot: &'a Mutex<S>,
+        target: Option<String>,
+        by: StartedBy,
+    ) -> Result<Option<Self>> {
         let mut s = slot
             .lock()
             .map_err(|_| Error::Other("sync state poisoned".into()))?;
         if s.running() {
             s.queue().push(target);
+            if by == StartedBy::Person {
+                s.asked_for();
+            }
             return Ok(None);
         }
         // Claim and reset under ONE lock. These used to be two steps — the claim here, `begin_pass`
@@ -225,6 +288,9 @@ impl<'a, S: SyncSlot> SyncRunGuard<'a, S> {
         // queued and then wiped by the reset. Rare, but what it lost was the sync a user had just
         // asked for, silently.
         s.begin_pass(target);
+        if by == StartedBy::Person {
+            s.asked_for();
+        }
         Ok(Some(Self { slot }))
     }
 
@@ -245,6 +311,7 @@ impl<'a, S: SyncSlot> SyncRunGuard<'a, S> {
         // start it up again.
         if stopped {
             s.queue().clear();
+            s.end_run();
             s.set_running(false);
             return Ok(NextPass::Done);
         }
@@ -254,6 +321,7 @@ impl<'a, S: SyncSlot> SyncRunGuard<'a, S> {
                 Ok(NextPass::Sweep(target))
             }
             None => {
+                s.end_run();
                 s.set_running(false);
                 Ok(NextPass::Done)
             }
@@ -299,12 +367,15 @@ impl<S: SyncSlot> Drop for SyncRunGuard<'_, S> {
 /// cancelled flag and the `stopped` read below are taken at different moments — the gap spans the
 /// manifest flush — so a Stop landing in between would announce "more coming" and then never send
 /// it, stranding the bar for the rest of the session.
+// Each argument is one connector's own field or function; a struct would only rename them.
+#[allow(clippy::too_many_arguments)]
 pub async fn run_detached_sync<F, Fut, S, G>(
     st: &AppState,
     slot: &Mutex<S>,
     cancel: &AtomicBool,
     pending_key: &str,
     target: Option<String>,
+    by: StartedBy,
     pass: F,
     finish: G,
 ) -> Result<usize>
@@ -317,7 +388,7 @@ where
     // Claim the single-flight slot, or queue this request behind the running one. The guard clears
     // `running` on drop — including if a pass panics — so a crashed sync can't wedge the connector
     // with `running = true` for the rest of the session (F-43).
-    let Some(guard) = SyncRunGuard::claim(slot, target.clone())? else {
+    let Some(guard) = SyncRunGuard::claim(slot, target.clone(), by)? else {
         return Ok(0);
     };
     // Fresh stop flag for this run (the claim already reset the snapshot).
@@ -725,9 +796,17 @@ mod tests {
         processed: usize,
         total: Option<usize>,
         target: Option<String>,
+        by_person: bool,
+        ended: bool,
     }
 
     impl SyncSlot for FakeSlot {
+        fn asked_for(&mut self) {
+            self.by_person = true;
+        }
+        fn end_run(&mut self) {
+            self.ended = true;
+        }
         fn running(&self) -> bool {
             self.running
         }
@@ -753,8 +832,59 @@ mod tests {
 
     /// Queue one request, as a busy slot's `claim` does.
     fn queue(slot: &Mutex<FakeSlot>, target: Option<&str>) {
-        let second = SyncRunGuard::claim(slot, target.map(str::to_string)).unwrap();
+        let second =
+            SyncRunGuard::claim(slot, target.map(str::to_string), StartedBy::Person).unwrap();
         assert!(second.is_none(), "a busy slot can't be claimed twice");
+    }
+
+    #[derive(Clone, Debug, Default, PartialEq)]
+    struct Count(usize);
+
+    impl RunReport for Count {
+        fn adds_nothing_to(&self, _: Option<&Self>) -> bool {
+            self.0 == 0
+        }
+    }
+
+    #[test]
+    fn a_quiet_pass_keeps_the_earlier_report() {
+        let mut shown = Some(Count(3));
+        // PM's own catch-up, with nothing to say, or none of its passes getting that far.
+        for run in [Some(Count(0)), None] {
+            assert_eq!(settle_report(StartedBy::Pm, run, &mut shown), None);
+            assert_eq!(shown, Some(Count(3)));
+        }
+        let mut none = None;
+        settle_report(StartedBy::Pm, Some(Count(0)), &mut none);
+        assert_eq!(none, None, "and shows none where there was none");
+
+        // PM's own run that did something is shown, and so is anything a person asked for.
+        let did = settle_report(StartedBy::Pm, Some(Count(2)), &mut shown);
+        assert_eq!((did, shown.clone()), (Some(Count(2)), Some(Count(2))));
+        let asked = settle_report(StartedBy::Person, Some(Count(0)), &mut shown);
+        assert_eq!((asked, shown.clone()), (Some(Count(0)), Some(Count(0))));
+        // A person's run that reported nothing is still announced, and the old summary goes.
+        let failed = settle_report(StartedBy::Person, None, &mut shown);
+        assert_eq!((failed, shown), (Some(Count(0)), None));
+    }
+
+    #[test]
+    fn a_request_folded_into_pms_own_run_makes_it_a_persons() {
+        let slot = Mutex::new(FakeSlot::default());
+        let guard = SyncRunGuard::claim(&slot, None, StartedBy::Pm)
+            .unwrap()
+            .unwrap();
+        assert!(!slot.lock().unwrap().by_person);
+        queue(&slot, Some("a"));
+        assert!(slot.lock().unwrap().by_person);
+        // The run settles once, after its last pass and not between passes.
+        assert!(matches!(
+            guard.pass_complete(false).unwrap(),
+            NextPass::Sweep(_)
+        ));
+        assert!(!slot.lock().unwrap().ended);
+        assert_eq!(guard.pass_complete(false).unwrap(), NextPass::Done);
+        assert!(slot.lock().unwrap().ended);
     }
 
     #[test]
@@ -817,7 +947,7 @@ mod tests {
     #[test]
     fn claim_takes_a_free_slot_and_marks_running() {
         let slot = Mutex::new(FakeSlot::default());
-        let guard = SyncRunGuard::claim(&slot, Some("acc-a".into())).unwrap();
+        let guard = SyncRunGuard::claim(&slot, Some("acc-a".into()), StartedBy::Person).unwrap();
         assert!(guard.is_some(), "a free slot is claimable");
         let mut s = slot.lock().unwrap();
         assert!(s.running);
@@ -848,7 +978,9 @@ mod tests {
     #[test]
     fn pass_complete_clears_running_when_nothing_is_queued() {
         let slot = Mutex::new(FakeSlot::default());
-        let guard = SyncRunGuard::claim(&slot, None).unwrap().unwrap();
+        let guard = SyncRunGuard::claim(&slot, None, StartedBy::Person)
+            .unwrap()
+            .unwrap();
         assert_eq!(
             guard.pass_complete(false).unwrap(),
             NextPass::Done,
@@ -860,7 +992,7 @@ mod tests {
     #[test]
     fn pass_complete_sweeps_each_queued_target_in_turn() {
         let slot = Mutex::new(FakeSlot::default());
-        let guard = SyncRunGuard::claim(&slot, Some("acc-a".into()))
+        let guard = SyncRunGuard::claim(&slot, Some("acc-a".into()), StartedBy::Person)
             .unwrap()
             .unwrap();
         queue(&slot, Some("acc-b"));
@@ -898,7 +1030,9 @@ mod tests {
     #[test]
     fn a_stop_beats_everything_queued() {
         let slot = Mutex::new(FakeSlot::default());
-        let guard = SyncRunGuard::claim(&slot, None).unwrap().unwrap();
+        let guard = SyncRunGuard::claim(&slot, None, StartedBy::Person)
+            .unwrap()
+            .unwrap();
         queue(&slot, Some("acc-b"));
         assert_eq!(
             guard.pass_complete(true).unwrap(),
@@ -925,6 +1059,7 @@ mod tests {
                 targets: vec!["orphan".into()],
                 all: true,
             },
+            ..Default::default()
         };
         slot.begin_pass(Some("acc-a".into()));
         assert!(slot.running, "the run holds the slot");
@@ -1156,7 +1291,9 @@ mod tests {
         // The guard's `Drop` must still clear `running`, or the connector wedges for the session.
         let slot = Mutex::new(FakeSlot::default());
         {
-            let _guard = SyncRunGuard::claim(&slot, None).unwrap().unwrap();
+            let _guard = SyncRunGuard::claim(&slot, None, StartedBy::Person)
+                .unwrap()
+                .unwrap();
             assert!(slot.lock().unwrap().running);
             // deliberately no `pass_complete` — this is the panic / early-return path
         }

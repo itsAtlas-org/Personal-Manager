@@ -17,6 +17,7 @@ import {
   leaveVaultKeepCopy,
   resetAfterOpenError,
   retryOpenVault,
+  vaultStatus,
 } from "../lib/ipc";
 import type { VaultFaultCode, VaultStatus } from "../lib/types";
 import { VaultOpenError } from "./VaultOpenError";
@@ -27,6 +28,8 @@ vi.mock("../lib/ipc", () => ({
   detachFromSharedVault: vi.fn(),
   leaveVaultKeepCopy: vi.fn(),
   vaultFaultOf: (e: { fault?: unknown }) => e.fault ?? null,
+  // Not read, unless a test says what there is to read.
+  vaultStatus: vi.fn(() => Promise.reject(new Error("no answer"))),
   resetAfterOpenError: vi.fn(),
   retryOpenVault: vi.fn(),
   acknowledgeDeletedSharedVault: vi.fn(),
@@ -223,6 +226,86 @@ describe("VaultOpenError — a newer PM's store", () => {
     );
     expect(screen.queryByText("Leave this vault and keep the copy")).toBeNull();
     expect(screen.getByText(/Use a vault on this account instead/)).toBeTruthy();
+  });
+});
+
+describe("VaultOpenError — a folder that doesn't answer", () => {
+  const PLACE = "/mnt/drive/vault";
+  const NO_ANSWER = `PM asked for the vault's folder, ${PLACE}, and got no answer.`;
+  const silent: VaultStatus = {
+    ...statusWith("not-answering", NO_ANSWER),
+    pointed_root: PLACE,
+  };
+  const heading = () => screen.getByRole("heading").textContent;
+  const buttons = () => screen.getAllByRole("button").map((button) => button.textContent);
+
+  it("says so, names the folder, and offers what a missing vault does", () => {
+    render(<VaultOpenError status={silent} onResolved={() => {}} />);
+    expect(heading()).toBe("Your vault's folder isn't answering");
+    expect(screen.getByText(NO_ANSWER)).toBeTruthy();
+    expect(screen.getByText(/Make sure its drive is on and connected/)).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/antivirus/);
+    const offered = buttons();
+    expect(offered).toEqual(["Try again", "Use a vault on this account instead"]);
+    cleanup();
+    const missing = { ...statusWith("not-found", "It isn't there."), pointed_root: PLACE };
+    render(<VaultOpenError status={missing} onResolved={() => {}} />);
+    expect(buttons()).toEqual(offered);
+  });
+
+  it("is busy while it asks again, comes back with the answer, and opens once there is one", async () => {
+    const onResolved = vi.fn();
+    render(<VaultOpenError status={silent} onResolved={onResolved} />);
+    const fault = silent.fault!;
+    const refused = Object.assign(new Error(NO_ANSWER), { fault, toString: () => NO_ANSWER });
+    let refuse = () => {};
+    vi.mocked(retryOpenVault).mockReturnValueOnce(
+      new Promise((_, reject) => (refuse = () => reject(refused))),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    const busy = screen.getByRole("button", { name: "Trying again…" }) as HTMLButtonElement;
+    expect(busy.disabled).toBe(true);
+    fireEvent.click(busy);
+    expect(retryOpenVault).toHaveBeenCalledTimes(1);
+
+    refuse();
+    const again = (await screen.findByRole("button", { name: "Try again" })) as HTMLButtonElement;
+    expect(again.disabled).toBe(false);
+    expect(screen.getByText(NO_ANSWER)).toBeTruthy();
+    expect(onResolved).not.toHaveBeenCalled();
+
+    // It answers, and what is there is another story.
+    const gone = { ...fault, code: "no-vault", message: "There is no vault in there." };
+    const found = Object.assign(new Error(gone.message), { fault: gone });
+    vi.mocked(retryOpenVault).mockRejectedValueOnce(found);
+    fireEvent.click(again);
+    await waitFor(() => expect(heading()).toBe("Couldn't open your vault"));
+
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(onResolved).toHaveBeenCalledTimes(1));
+  });
+
+  it("offers the look with the passphrase once the drive is back and the vault half-changed", async () => {
+    // Nobody could say yet that the vault has a passphrase.
+    render(<VaultOpenError status={silent} onResolved={() => {}} />);
+    expect(screen.queryByText("Can't open PM there any more?")).toBeNull();
+    const message = "PM in the account Ramit is part-way through changing this vault.";
+    const fault = { ...silent.fault!, code: "half-changed" as const, message };
+    const refused = Object.assign(new Error(message), { fault, toString: () => message });
+    vi.mocked(retryOpenVault).mockRejectedValueOnce(refused);
+    vi.mocked(vaultStatus).mockResolvedValueOnce({ ...silent, fault, mode: "passphrase" });
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    fireEvent.click(await screen.findByText("Can't open PM there any more?"));
+    expect(screen.getByLabelText("The vault's passphrase")).toBeTruthy();
+    expect(screen.getByText(message)).toBeTruthy();
+  });
+
+  it("says what leaving means while a change is unfinished", () => {
+    render(
+      <VaultOpenError status={{ ...silent, change_unfinished: true }} onResolved={() => {}} />,
+    );
+    expect(buttons()).toEqual(["Try again", "Leave this vault and keep the copy"]);
+    expect(screen.getByText(/PM then stops trying to put this vault right/)).toBeTruthy();
   });
 });
 

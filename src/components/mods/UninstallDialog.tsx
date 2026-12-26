@@ -16,7 +16,7 @@ import { uninstallPreview } from "../../lib/ipc";
 import { formatBytes } from "../../lib/format";
 import { clearModError, useModActions } from "../../lib/modActions";
 import { useModRows } from "../../lib/modRows";
-import { failureText, type UninstallPreview } from "../../lib/modsTypes";
+import { failureText, type MapToEnd, type UninstallPreview } from "../../lib/modsTypes";
 import { Button, Callout, Dialog } from "../ui";
 import { ModName } from "./ModName";
 import { modText } from "./modText";
@@ -42,6 +42,8 @@ export function UninstallDialog({
   const [preview, setPreview] = useState<UninstallPreview | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [alsoDelete, setAlsoDelete] = useState(false);
+  // What PM kept of the map for it is of no use without it, and nobody's own work: this one starts on.
+  const [alsoMap, setAlsoMap] = useState(true);
   // The Pinboard's notes (D9): both start on, and only the Pinboard has them to offer.
   const [saveNotes, setSaveNotes] = useState(true);
   const [saveBoard, setSaveBoard] = useState(true);
@@ -108,7 +110,8 @@ export function UninstallDialog({
   if (leaves.calendarOverlay) goes.push("Its calendar overlay");
 
   function uninstall(name: string, kept: string | null) {
-    void uninstallAction(modId, name, made > 0 && alsoDelete, false, kept).then((r) => {
+    const map = preview?.map != null && alsoMap;
+    void uninstallAction(modId, name, made > 0 && alsoDelete, false, kept, map).then((r) => {
       void refresh();
       if (r.ok) {
         onDone?.(uninstallNote(name, r.value, kept));
@@ -202,6 +205,18 @@ export function UninstallDialog({
             </ul>
           )}
           <p className="pt-1 text-ink3">What it saved can&apos;t be brought back.</p>
+          {preview.map && (
+            <label className="mt-2 flex items-start gap-2 text-ink">
+              <input
+                type="checkbox"
+                className="mt-1 accent-[var(--accent)]"
+                checked={alsoMap}
+                disabled={working}
+                onChange={(e) => setAlsoMap(e.target.checked)}
+              />
+              <span>{mapChoice(preview.map)}</span>
+            </label>
+          )}
         </div>
         <div>
           <p className="font-medium text-ink">What stays</p>
@@ -266,6 +281,37 @@ export function UninstallDialog({
       </div>
     </Dialog>
   );
+}
+
+/** What ends for a mod that drew a map, as far as there is anything to end. The map is the computer's, so
+ *  a mod in another vault loses it as well, and that is said. */
+function mapChoice(map: MapToEnd): string {
+  const { bytes, areas, areaBytes, listBytes, listComing, streaming, listUnread } = map;
+  const everywhere = "for every vault on this computer";
+  const goes = [];
+  if (bytes > 0) goes.push(`the parts of the map PM kept (${formatBytes(bytes)})`);
+  const lists = [
+    ...(listBytes > 0 ? [formatBytes(listBytes)] : []),
+    ...(listComing ? ["one is on its way"] : []),
+  ];
+  if (lists.length > 0) goes.push(`the lists of postcodes and towns (${lists.join(", ")})`);
+  if (areas > 0) {
+    // One on a drive that isn't there now takes up nothing PM can see.
+    const size = areaBytes > 0 ? ` (${formatBytes(areaBytes)})` : "";
+    goes.push(
+      areas === 1
+        ? `the map area you downloaded${size}, wherever you keep it`
+        : `the ${areas} map areas you downloaded${size}, wherever you keep them`,
+    );
+  } else if (areaBytes > 0) {
+    goes.push(`what is left of map areas PM no longer lists (${formatBytes(areaBytes)})`);
+  }
+  if (listUnread) goes.push("a list of map areas PM couldn't read");
+  if (goes.length === 0) return `Also stop streaming the map, ${everywhere}`;
+  const last = goes.pop();
+  const all = goes.length > 0 ? `${goes.join(", ")} and ${last}` : last;
+  const stop = streaming ? `${areas > 0 || goes.length > 0 ? "," : ""} and stop streaming` : "";
+  return `Also delete ${all}${stop}, ${everywhere}`;
 }
 
 /** Where keeping the Pinboard's notes stands. `total` is null until the plan is read. */

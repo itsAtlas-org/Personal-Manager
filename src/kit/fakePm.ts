@@ -188,6 +188,9 @@ export function fakePm(handle: Handler): FakePm {
       case "binary":
         send(callResult(id, backend.vectors), [backend.buffer]);
         return;
+      case "square":
+        send(callResult(id, { status: "ok", data: backend.data }), [backend.data]);
+        return;
       case "page":
         send(callResult(id, null));
         return;

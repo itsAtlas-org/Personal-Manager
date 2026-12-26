@@ -7,11 +7,13 @@
 //! stays in [`crate::openrouter`]. The request body here is deliberately **minimal** — plain
 //! `model` + `messages` + `stream` — carrying NONE of OpenRouter's body fields (no `provider`
 //! ZDR pin, no `cache_control`, no `models` fallback array), because a local server understands
-//! none of them and rejecting or ignoring them varies by server. The one addition is Ollama's own
-//! `reasoning_effort: "none"`, sent only to a server that has said it is an Ollama recent enough to
-//! take it (see [`Thinking`]), because a model that thinks before it answers otherwise spends most of every call
-//! PM makes on thinking nobody reads. The chat Thinking button is the one exception: it leaves the
-//! field out so the user can watch the thinking, and only [`stream_chat`] can carry it.
+//! none of them and rejecting or ignoring them varies by server. There are two additions, both sent
+//! only to a server that has said it is an Ollama recent enough to take them (see [`Thinking`]).
+//! One is `reasoning_effort: "none"`, because a model that thinks before it answers otherwise spends
+//! most of every call PM makes on thinking nobody reads. The chat Thinking button is the one exception:
+//! it leaves the field out so the user can watch the thinking, and only [`stream_chat`] can carry it.
+//! The other is a `response_format` holding the reply to a [`ReplyShape`], on background calls that
+//! ask for JSON.
 //!
 //! Design: everything that can be wrong *without a socket* — SSE framing, failure classification,
 //! the degenerate-stream guard, URL normalisation, the `/v1/models` shape check, the request
@@ -27,12 +29,13 @@
 //! [`crate::local_slot::tunables`], so tuning after live testing is a one-file edit there.
 
 use futures_util::StreamExt;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 
 use crate::error::{Error, Result};
 use crate::local_slot::tunables;
 use crate::openrouter::{drain_lines, ChatMessage, Completion, Usage};
+use crate::reply_shape::ReplyShape;
 
 /// HTTP clients for local-endpoint calls. Two of them, differing in connect timeout and in whether
 /// they honour a system proxy: a loopback server that isn't listening RSTs instantly (2 s is ample),
@@ -61,15 +64,41 @@ static LOCAL_HTTP_REMOTE: std::sync::LazyLock<reqwest::Client> =
 /// not offer a middle ground: `ClientBuilder::proxy()` sets `auto_sys_proxy = false`, so adding a
 /// NO_PROXY-style rule on top of the system proxies would mean re-implementing the env parsing.
 fn build_local_client(connect_timeout: std::time::Duration, bypass_proxy: bool) -> reqwest::Client {
-    let builder = reqwest::Client::builder().connect_timeout(connect_timeout);
-    let builder = if bypass_proxy {
-        builder.no_proxy()
-    } else {
-        builder
-    };
-    builder
+    local_client_builder(connect_timeout, bypass_proxy)
         .build()
         .expect("reqwest client with a static connect timeout should build")
+}
+
+/// [`build_local_client`] before it is built, so a test can name a host of its own for it.
+fn local_client_builder(
+    connect_timeout: std::time::Duration,
+    bypass_proxy: bool,
+) -> reqwest::ClientBuilder {
+    let builder = reqwest::Client::builder().connect_timeout(connect_timeout);
+    if bypass_proxy {
+        builder.no_proxy().redirect(on_this_computer())
+    } else {
+        builder
+    }
+}
+
+/// A server on this computer may send PM on to another of its addresses and nowhere else. A 307
+/// repeats the request with its body, so the default policy would hand a person's words to whatever
+/// host the answer named.
+fn on_this_computer() -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(|attempt| {
+        // The parsed host, not the URL's text: `http://127.0.0.1:80@elsewhere` begins like loopback.
+        let here = attempt
+            .url()
+            .host_str()
+            .is_some_and(host_is_loopback_literal);
+        // reqwest's own limit, which a custom policy takes over.
+        if here && attempt.previous().len() < 10 {
+            attempt.follow()
+        } else {
+            attempt.error("the server on this computer redirected PM elsewhere")
+        }
+    })
 }
 
 /// Pick the client (and thus the connect timeout) by whether the endpoint host is a loopback
@@ -656,12 +685,16 @@ pub fn models_from_list(value: &serde_json::Value) -> Vec<String> {
 /// `max_tokens` is `None` for every caller PM has had, and the body is then what it always was (a
 /// test holds it byte for byte). Only a mod's `ai.complete` bounds the answer, so the worst-case
 /// price PM books for it is a real bound.
+///
+/// `shape` adds the reply's JSON schema as `response_format`, for the same endpoints as `thinking_off`.
+/// `None` adds nothing.
 pub fn chat_body(
     model: &str,
     messages: &[ChatMessage],
     stream: bool,
     thinking_off: bool,
     max_tokens: Option<u32>,
+    shape: Option<&ReplyShape>,
 ) -> serde_json::Value {
     let msgs: Vec<serde_json::Value> = messages
         .iter()
@@ -681,6 +714,12 @@ pub fn chat_body(
     }
     if let Some(limit) = max_tokens {
         body["max_tokens"] = serde_json::json!(limit);
+    }
+    if let Some(shape) = shape {
+        body["response_format"] = serde_json::json!({
+            "type": "json_schema",
+            "json_schema": { "name": shape.name, "strict": true, "schema": shape.schema },
+        });
     }
     body
 }
@@ -730,20 +769,37 @@ pub enum Thinking {
     Leave,
 }
 
-/// What PM has learned per endpoint, and which models on it refused the switch anyway. Only a
+/// What a request to a recent Ollama carries besides the plain body, and what a model can refuse.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Extra {
+    /// [`THINKING_OFF`].
+    ThinkingOff,
+    /// A [`ReplyShape`].
+    Shape,
+}
+
+/// What PM has learned per endpoint, and which models on it refused an extra anyway. Only a
 /// definite answer is recorded (see [`thinking_from_version`]), so an endpoint that could not answer
 /// is asked again on the next call.
 #[derive(Default)]
 struct KnownThinking {
     endpoints: std::collections::HashMap<String, Thinking>,
-    refused: std::collections::HashSet<(String, String)>,
+    refused: std::collections::HashSet<(String, String, Extra)>,
+}
+
+impl KnownThinking {
+    fn refuses(&self, base_url: &str, model: &str, extra: Extra) -> bool {
+        self.refused
+            .contains(&(base_url.to_string(), model.to_string(), extra))
+    }
 }
 
 static THINKING: std::sync::LazyLock<std::sync::Mutex<KnownThinking>> =
     std::sync::LazyLock::new(Default::default);
 
-/// Forget everything learned about switching thinking off. Called whenever the endpoint or its token
-/// is saved: a new address may be a different server, and a new token can turn a 401 into an answer.
+/// Forget everything learned about switching thinking off and about reply shapes. Called whenever the
+/// endpoint or its token is saved: a new address may be a different server, and a new token can turn a
+/// 401 into an answer.
 pub fn forget_thinking() {
     if let Ok(mut known) = THINKING.lock() {
         *known = KnownThinking::default();
@@ -794,9 +850,8 @@ pub fn thinking_from_version(status: u16, body: Option<&serde_json::Value>) -> O
 /// Whether to switch thinking off for this model on this endpoint, asking the endpoint the first
 /// time.
 async fn thinking_for(base_url: &str, model: &str, token: Option<&str>) -> Thinking {
-    let key = (base_url.to_string(), model.to_string());
     if let Some(known) = THINKING.lock().ok().and_then(|k| {
-        if k.refused.contains(&key) {
+        if k.refuses(base_url, model, Extra::ThinkingOff) {
             return Some(Thinking::Leave);
         }
         k.endpoints.get(base_url).copied()
@@ -841,13 +896,39 @@ fn may_refuse_the_switch(status: u16) -> bool {
     status == 400 || status == 422
 }
 
+/// Whether this endpoint can hold this model's reply to a [`ReplyShape`], from what [`thinking_for`]
+/// has just learned about it: no request of its own.
+///
+/// Only an Ollama known to be recent. Read from its source by tag, `/v1` has taken a `json_schema`
+/// since 0.5.0, long before [`THINKING_OFF_SINCE`], so the one answer serves both. An unknown server
+/// is sent nothing, as with [`Thinking::Leave`]. Taking the field isn't always using it: before
+/// 0.31.2 (0.21.1 for gemma 4) Ollama drops it without a word for a thinking model told not to think.
+fn takes_a_shape(base_url: &str, model: &str) -> bool {
+    THINKING.lock().is_ok_and(|known| {
+        known.endpoints.get(base_url) == Some(&Thinking::Switchable)
+            && !known.refuses(base_url, model, Extra::Shape)
+    })
+}
+
+/// Whether a refusal is one the reply's shape could have caused, so PM resends without it. Ollama
+/// 0.33.0 answers a 400 for a schema it can't use. Before 0.30 it was a 500 with one of the two
+/// sentences below, which would otherwise count against the model on every call that asks for JSON.
+fn may_refuse_the_shape(status: u16, body: &str) -> bool {
+    match status {
+        400 | 422 => true,
+        500 => body.contains("required for format") || body.contains("schema in format"),
+        _ => false,
+    }
+}
+
 /// POST one chat request and return the response once the server has accepted it.
 ///
-/// Switches thinking off where [`thinking_for`] says the server takes it. If the server refuses the
-/// request with a 400 or 422, PM resends it once without the switch, and only when THAT succeeds —
-/// proof it was the switch the server objected to — does it stop sending the switch for this model
-/// on this endpoint. A refusal that has nothing to do with the switch fails the same way twice and
-/// is reported as it always was, with nothing remembered.
+/// Switches thinking off where [`thinking_for`] says the server takes it, and holds the reply to
+/// `shape` where [`takes_a_shape`] does. If the server refuses the request, PM resends it without the
+/// shape, and then without the switch: each is dropped once, so a refusal of both ends. The one whose
+/// removal made the request SUCCEED is the one the server is proved to object to, and only that one is
+/// left out for this model on this endpoint from then on. A refusal that has nothing to do with either
+/// fails the same way each time and is reported as it always was, with nothing remembered.
 ///
 /// `want_thinking` is the chat Thinking button, and only [`stream_chat`] can pass `true`.
 /// `max_tokens` bounds the answer; only a mod's call passes `Some`.
@@ -861,15 +942,19 @@ async fn post_chat(
     deadline: Option<Duration>,
     want_thinking: bool,
     max_tokens: Option<u32>,
+    shape: Option<&ReplyShape>,
 ) -> LocalResult<reqwest::Response> {
     // Thinking asked for: send the body PM sent before #852 — no field, no probe. Short-circuited so
     // the on path never touches THINKING (it can't resend, so it can't record a refusal either).
     let mut thinking_off =
         !want_thinking && thinking_for(base_url, model, token).await == Thinking::Switchable;
-    let mut resent = false;
+    // After the line above, which is what asks the endpoint.
+    let mut shape = shape.filter(|_| takes_a_shape(base_url, model));
+    // The last extra left out, if the request has been resent.
+    let mut dropped: Option<Extra> = None;
     let url = format!("{base_url}/v1/chat/completions");
     loop {
-        let body = chat_body(model, messages, stream, thinking_off, max_tokens);
+        let body = chat_body(model, messages, stream, thinking_off, max_tokens, shape);
         let mut req = client_for(base_url).post(&url);
         if stream {
             req = req.header(reqwest::header::ACCEPT, "text/event-stream");
@@ -886,19 +971,24 @@ async fn post_chat(
         })?;
         let status = response.status();
         if status.is_success() {
-            if resent {
+            if let Some(extra) = dropped {
                 if let Ok(mut known) = THINKING.lock() {
                     known
                         .refused
-                        .insert((base_url.to_string(), model.to_string()));
+                        .insert((base_url.to_string(), model.to_string(), extra));
                 }
             }
             return Ok(response);
         }
         let body = response.text().await.unwrap_or_default();
+        if shape.is_some() && may_refuse_the_shape(status.as_u16(), &body) {
+            shape = None;
+            dropped = Some(Extra::Shape);
+            continue;
+        }
         if thinking_off && may_refuse_the_switch(status.as_u16()) {
             thinking_off = false;
-            resent = true;
+            dropped = Some(Extra::ThinkingOff);
             continue;
         }
         return Err(LocalFailure::new(
@@ -1465,6 +1555,7 @@ where
         None,
         show_thinking,
         None,
+        None,
     )
     .await?;
 
@@ -1622,12 +1713,14 @@ async fn unfinished_thought(
 ///
 /// `max_tokens` bounds the answer's length when `Some`; every caller but a mod's `ai.complete`
 /// passes `None` (through `llm_gateway::complete`), which sends the body this call always sent.
+/// `shape` is what the reply must look like, sent where the server can hold the model to it.
 pub async fn complete(
     base_url: &str,
     model: &str,
     token: Option<&str>,
     messages: &[ChatMessage],
     max_tokens: Option<u32>,
+    shape: Option<&ReplyShape>,
 ) -> LocalResult<Completion> {
     complete_within_capped(
         base_url,
@@ -1636,6 +1729,7 @@ pub async fn complete(
         messages,
         tunables::BACKGROUND_TOTAL_TIMEOUT,
         max_tokens,
+        shape,
     )
     .await
 }
@@ -1656,10 +1750,11 @@ pub async fn complete_within(
     messages: &[ChatMessage],
     deadline: std::time::Duration,
 ) -> LocalResult<Completion> {
-    complete_within_capped(base_url, model, token, messages, deadline, None).await
+    complete_within_capped(base_url, model, token, messages, deadline, None, None).await
 }
 
-/// [`complete_within`] with the answer's length bounded when `max_tokens` is `Some`.
+/// [`complete_within`] with the answer's length bounded when `max_tokens` is `Some`, and its form
+/// held to `shape` when that is.
 async fn complete_within_capped(
     base_url: &str,
     model: &str,
@@ -1667,6 +1762,7 @@ async fn complete_within_capped(
     messages: &[ChatMessage],
     deadline: std::time::Duration,
     max_tokens: Option<u32>,
+    shape: Option<&ReplyShape>,
 ) -> LocalResult<Completion> {
     let response = post_chat(
         base_url,
@@ -1677,6 +1773,7 @@ async fn complete_within_capped(
         Some(deadline),
         false,
         max_tokens,
+        shape,
     )
     .await?;
     let value: serde_json::Value = response.json().await.map_err(|e| {
@@ -1703,6 +1800,241 @@ async fn complete_within_capped(
         usage: parse_usage(&value),
         truncated: value["choices"][0]["finish_reason"].as_str() == Some("length"),
     })
+}
+
+// ---------------------------------------------------------------------------------------------
+// Timing a model (#1305) — one short stream, read for its clock and not for its words.
+// ---------------------------------------------------------------------------------------------
+
+/// Where a [`BenchSample`]'s token count came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TokenSource {
+    /// The server's own `usage.completion_tokens`.
+    Usage,
+    /// PM's count of the pieces that arrived: a floor, since one piece carries at least one token.
+    Chunks,
+}
+
+/// One timed reply: how many tokens the model wrote, and how long it took from the first to the last.
+/// The load and the reading of the prompt are over before the first one, so they are not in it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BenchSample {
+    pub tokens: u32,
+    pub token_source: TokenSource,
+    /// How many pieces with text in them the stream delivered, which are what the time spans. A
+    /// server can count tokens it never sent, and this is how a later reader can tell.
+    pub pieces: Option<u32>,
+    /// From the first to the last piece that carried any text, answer or thinking.
+    pub gen_time: Duration,
+    /// The model thought, whether or not PM asked it not to.
+    pub thought: bool,
+    /// PM stopped reading at the time limit, so the reply is shorter than asked for.
+    pub cut: bool,
+}
+
+/// The chat body of one timed reply: exactly what a chat sends, plus a length and a temperature of 0
+/// so every run writes the same thing. Pure.
+fn bench_body(model: &str, prompt: &str, thinking_off: bool, max_tokens: u32) -> serde_json::Value {
+    let ask = ChatMessage {
+        role: "user".to_string(),
+        content: prompt.to_string(),
+    };
+    let mut body = chat_body(model, &[ask], true, thinking_off, Some(max_tokens), None);
+    body["temperature"] = serde_json::json!(0);
+    body
+}
+
+/// Ask for one reply and time it.
+///
+/// Not [`stream_chat`], because everything that protects a chat would spoil a measurement: hidden
+/// thinking is dropped there before anyone can count it, a reply that only thinks is a failure, and
+/// the loop guard may stop a temperature-0 answer that repeats itself. Here every token counts,
+/// whatever it says, and none of it is kept. The caps on untrusted output, the silence deadlines and
+/// the end-of-stream check are the same ones.
+///
+/// `gen_limit` bounds the generation, not the wait for it: once the first token is `gen_limit` old at
+/// a later one, PM hangs up and times what it has. The send itself has no deadline (a cold load can
+/// hold the headers back), so the caller puts one around the whole call.
+pub async fn bench_stream(
+    base_url: &str,
+    model: &str,
+    token: Option<&str>,
+    prompt: &str,
+    max_tokens: u32,
+    gen_limit: Duration,
+) -> LocalResult<BenchSample> {
+    let response = post_bench(base_url, model, token, prompt, max_tokens).await?;
+    let chunks = response.bytes_stream().map(|chunk| {
+        chunk.map_err(|e| LocalFailure::new(classify_send_error(&e), redacted_transport_detail(e)))
+    });
+    read_bench(chunks, gen_limit).await
+}
+
+/// POST one [`bench_body`], switching thinking off where [`thinking_for`] says the server takes it.
+///
+/// A 400 or 422 to the switch is resent once without it, as [`post_chat`] does, but nothing is
+/// remembered: this is not a chat body, so what a server makes of it is no evidence about what it
+/// makes of one.
+async fn post_bench(
+    base_url: &str,
+    model: &str,
+    token: Option<&str>,
+    prompt: &str,
+    max_tokens: u32,
+) -> LocalResult<reqwest::Response> {
+    let mut thinking_off = thinking_for(base_url, model, token).await == Thinking::Switchable;
+    let url = format!("{base_url}/v1/chat/completions");
+    loop {
+        let mut req = client_for(base_url)
+            .post(&url)
+            .header(reqwest::header::ACCEPT, "text/event-stream")
+            .json(&bench_body(model, prompt, thinking_off, max_tokens));
+        if let Some(t) = token {
+            req = req.bearer_auth(t);
+        }
+        let response = req.send().await.map_err(|e| {
+            LocalFailure::new(classify_send_error(&e), redacted_transport_detail(e))
+        })?;
+        let status = response.status();
+        if status.is_success() {
+            return Ok(response);
+        }
+        let body = response.text().await.unwrap_or_default();
+        if thinking_off && may_refuse_the_switch(status.as_u16()) {
+            thinking_off = false;
+            continue;
+        }
+        return Err(LocalFailure::new(
+            classify_http(status.as_u16(), &body),
+            crate::error::truncate_detail(&body),
+        ));
+    }
+}
+
+/// Read one reply off `chunks` for its clock. Apart from [`bench_stream`] so the time limits are
+/// tested on tokio's paused clock, which is why the instants here are tokio's.
+async fn read_bench<S, B>(mut chunks: S, gen_limit: Duration) -> LocalResult<BenchSample>
+where
+    S: futures_util::Stream<Item = LocalResult<B>> + Unpin,
+    B: AsRef<[u8]>,
+{
+    let mut assembler = SseAssembler::default();
+    // When the first and the latest piece with text in it arrived.
+    let mut span: Option<(tokio::time::Instant, tokio::time::Instant)> = None;
+    let mut pieces = 0u32;
+    let mut bytes = 0usize;
+    let mut counted: Option<u32> = None;
+    let mut thought = false;
+    let mut cut = false;
+    let mut saw_finish = false;
+    let mut saw_usage = false;
+
+    'read: loop {
+        let next = match tokio::time::timeout(chunk_deadline(span.is_some()), chunks.next()).await {
+            Ok(next) => next,
+            Err(_elapsed) => {
+                let detail = if span.is_some() {
+                    "the model stream stalled between tokens"
+                } else {
+                    "the model produced no first token before the deadline"
+                };
+                return Err(LocalFailure::new(LocalFailKind::Timeout, detail));
+            }
+        };
+        // Before the parsing, so what PM does with a chunk is never charged to the model.
+        let now = tokio::time::Instant::now();
+        let Some(chunk) = next else {
+            break; // the byte stream ended
+        };
+        for event in assembler.feed(chunk?.as_ref()) {
+            let text = match event {
+                SseEvent::Token(text) => text,
+                SseEvent::Reasoning(text) => {
+                    thought = true;
+                    text
+                }
+                SseEvent::Finish(_) => {
+                    saw_finish = true;
+                    continue;
+                }
+                SseEvent::Usage(usage) => {
+                    saw_usage = true;
+                    counted = usage.completion_tokens.and_then(|n| u32::try_from(n).ok());
+                    continue;
+                }
+                SseEvent::Error(msg) => {
+                    return Err(LocalFailure::new(
+                        LocalFailKind::MalformedStream,
+                        crate::error::truncate_detail(&msg),
+                    ));
+                }
+                SseEvent::Model(_) => continue,
+                SseEvent::Done => break 'read,
+            };
+            pieces = pieces.saturating_add(1);
+            bytes += text.len();
+            if bytes > MAX_REPLY_BYTES {
+                return Err(LocalFailure::new(
+                    LocalFailKind::ReplyTooLarge,
+                    "the model reply exceeded the size limit",
+                ));
+            }
+            span = Some((span.map_or(now, |(first, _)| first), now));
+        }
+        if assembler.buffered_len() > MAX_SSE_LINE_BYTES {
+            return Err(LocalFailure::new(
+                LocalFailKind::MalformedStream,
+                "the model stream sent an oversized line",
+            ));
+        }
+        // Asked of the pieces that arrived, never of the clock alone: a model that has gone quiet is
+        // a stall, and counting its silence as generation would time a reply it never wrote.
+        if span.is_some_and(|(first, last)| last - first >= gen_limit) {
+            cut = true;
+            break;
+        }
+    }
+
+    if !cut && !stream_ended_cleanly(assembler.saw_done(), saw_finish, saw_usage) {
+        return Err(LocalFailure::new(
+            LocalFailKind::MalformedStream,
+            "the model stream ended without a completion marker",
+        ));
+    }
+    // A piece carries at least one token, so a server that counts fewer tokens than PM counted pieces
+    // has left something out — its thinking, most likely — and the pieces are nearer the truth.
+    let (tokens, token_source) = match counted {
+        Some(n) if n >= pieces => (n, TokenSource::Usage),
+        _ => (pieces, TokenSource::Chunks),
+    };
+    Ok(BenchSample {
+        tokens,
+        token_source,
+        pieces: Some(pieces),
+        gen_time: span.map_or(Duration::ZERO, |(first, last)| last - first),
+        thought,
+        cut,
+    })
+}
+
+/// What the server says its version is, word for word, or `None` when it doesn't say: no such route,
+/// an answer that isn't a success, or one with no `version` text in it (LM Studio's 200 with an
+/// error object). Whether that makes it an Ollama is for [`ollama_version`] and `/api/ps` together.
+pub async fn server_version(base_url: &str, token: Option<&str>) -> Option<String> {
+    let url = format!("{base_url}/api/version");
+    let mut req = client_for(base_url)
+        .get(&url)
+        .timeout(tunables::WINDOW_PROBE_TIMEOUT);
+    if let Some(t) = token {
+        req = req.bearer_auth(t);
+    }
+    let response = req.send().await.ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
+    let value: serde_json::Value = response.json().await.ok()?;
+    value.get("version")?.as_str().map(str::to_string)
 }
 
 /// Discover the model's context window via the ladder, populating `pick_window` from live probes.
@@ -1878,6 +2210,23 @@ pub struct OllamaTag {
     /// absent or not a size. What lets a bare library tag like `qwen2.5:latest`, whose name carries
     /// no size at all, be matched back to a catalogue entry (`local_catalog::match_served`).
     pub parameter_size_b: Option<f64>,
+    /// The model doesn't run on this server: it hands the request on, to ollama.com or to another
+    /// Ollama. The row says so with a `remote_host` and a `remote_model` (Ollama's `ListModelResponse`,
+    /// both left out for a local model), and the tag does too ([`names_a_cloud_model`]). A server on
+    /// this computer can list one beside the models it runs itself, so the address says nothing.
+    pub remote: bool,
+}
+
+/// Whether an Ollama id asks for the cloud by its tag: `gpt-oss:cloud`, `gpt-oss:120b-cloud`. The rule
+/// is Ollama's own (`parseSourceSuffix` in its `internal/modelref`, read at 0.33.0): what follows the
+/// last colon is `cloud`, or ends in `-cloud`, in any case. So a name that only has "cloud" in it
+/// (`cloud-writer:7b`) is a local model.
+pub fn names_a_cloud_model(id: &str) -> bool {
+    let Some((_, tag)) = id.rsplit_once(':') else {
+        return false;
+    };
+    let tag = tag.trim().to_ascii_lowercase();
+    tag == "cloud" || (tag.ends_with("-cloud") && !tag.contains('/'))
 }
 
 /// Parse Ollama's `details.parameter_size` (`"7.62B"`, `"494.03M"`) into billions. A trailing `B`/`b`
@@ -1935,8 +2284,15 @@ pub fn tags_from_json(value: &serde_json::Value) -> Option<Vec<OllamaTag>> {
         entries
             .iter()
             .filter_map(|m| {
+                let name = m.get("name")?.as_str()?;
+                let elsewhere = ["remote_host", "remote_model"].iter().any(|key| {
+                    m.get(key)
+                        .and_then(|v| v.as_str())
+                        .is_some_and(|v| !v.trim().is_empty())
+                });
                 Some(OllamaTag {
-                    name: m.get("name")?.as_str()?.to_string(),
+                    remote: elsewhere || names_a_cloud_model(name),
+                    name: name.to_string(),
                     size_bytes: m.get("size").and_then(|s| s.as_u64()).unwrap_or(0),
                     quant: m
                         .get("details")
@@ -2683,7 +3039,7 @@ mod tests {
 
     #[test]
     fn request_body_carries_no_cloud_only_fields() {
-        let body = chat_body("llama3.2", &[msg("user", "hi")], true, false, None);
+        let body = chat_body("llama3.2", &[msg("user", "hi")], true, false, None, None);
         // The model is a plain string (never a `models` fallback array), messages are plain strings,
         // and NONE of OpenRouter's body fields appear.
         assert_eq!(body["model"], "llama3.2");
@@ -2699,7 +3055,7 @@ mod tests {
         assert_eq!(body["stream_options"]["include_usage"], true);
 
         // The non-streaming body omits stream_options too.
-        let buffered = chat_body("m", &[msg("user", "x")], false, false, None);
+        let buffered = chat_body("m", &[msg("user", "x")], false, false, None, None);
         assert_eq!(buffered["stream"], false);
         assert!(buffered.get("stream_options").is_none());
         assert!(body.get("reasoning_effort").is_none());
@@ -2708,12 +3064,12 @@ mod tests {
 
     /// Every caller PM had before a mod could ask for a bounded answer sends this body, byte for
     /// byte (keys are sorted, so the text is stable). The strings were taken from the code before
-    /// `max_tokens` existed.
+    /// `max_tokens` existed, and so before a reply could be held to a shape.
     #[test]
     fn every_local_body_that_asks_for_no_bound_is_what_it_always_was() {
         let msgs = [msg("system", "s"), msg("user", "u")];
         let text = |stream: bool, off: bool| {
-            serde_json::to_string(&chat_body("m", &msgs, stream, off, None)).unwrap()
+            serde_json::to_string(&chat_body("m", &msgs, stream, off, None, None)).unwrap()
         };
         assert_eq!(
             text(false, false),
@@ -2737,8 +3093,8 @@ mod tests {
     #[test]
     fn a_bound_adds_one_field_to_the_local_body() {
         for (stream, off) in [(false, false), (false, true), (true, false)] {
-            let plain = chat_body("m", &[msg("user", "u")], stream, off, None);
-            let bounded = chat_body("m", &[msg("user", "u")], stream, off, Some(300));
+            let plain = chat_body("m", &[msg("user", "u")], stream, off, None, None);
+            let bounded = chat_body("m", &[msg("user", "u")], stream, off, Some(300), None);
             assert_eq!(bounded["max_tokens"], serde_json::json!(300));
             let mut without = bounded.as_object().unwrap().clone();
             without.remove("max_tokens");
@@ -2748,8 +3104,31 @@ mod tests {
         }
     }
 
+    fn a_shape() -> ReplyShape {
+        ReplyShape {
+            name: "colours",
+            schema: crate::reply_shape::list_of(serde_json::json!({ "type": "string" })),
+        }
+    }
+
+    /// A shape adds `response_format` and nothing else.
+    #[test]
+    fn a_shape_adds_one_field_to_the_local_body() {
+        for off in [true, false] {
+            let plain = chat_body("m", &[msg("user", "u")], false, off, None, None);
+            let shaped = chat_body("m", &[msg("user", "u")], false, off, None, Some(&a_shape()));
+            assert_eq!(
+                shaped["response_format"].to_string(),
+                r#"{"json_schema":{"name":"colours","schema":{"items":{"type":"string"},"type":"array"},"strict":true},"type":"json_schema"}"#
+            );
+            let mut without = shaped.as_object().unwrap().clone();
+            without.remove("response_format");
+            assert_eq!(serde_json::Value::Object(without), plain);
+        }
+    }
+
     /// The test-the-endpoint call the Local AI settings make, which has no use for a bound, asks
-    /// for none: it passes `None` and no other value.
+    /// for none: it passes `None` and no other value. The same for a shape.
     #[test]
     fn the_endpoint_test_asks_for_no_bound() {
         let src = include_str!("openai_compat.rs");
@@ -2760,7 +3139,7 @@ mod tests {
             .expect("complete_within is followed by complete_within_capped");
         assert!(
             within.contains(
-                "complete_within_capped(base_url, model, token, messages, deadline, None)"
+                "complete_within_capped(base_url, model, token, messages, deadline, None, None)"
             ),
             "{within}"
         );
@@ -2769,8 +3148,8 @@ mod tests {
     #[test]
     fn the_thinking_switch_is_one_field_and_only_ever_none() {
         for stream in [true, false] {
-            let off = chat_body("gemma4", &[msg("user", "hi")], stream, true, None);
-            let plain = chat_body("gemma4", &[msg("user", "hi")], stream, false, None);
+            let off = chat_body("gemma4", &[msg("user", "hi")], stream, true, None, None);
+            let plain = chat_body("gemma4", &[msg("user", "hi")], stream, false, None, None);
             assert_eq!(off["reasoning_effort"], "none");
             // Exactly one field more than the body PM always sent, and nothing else changed.
             let mut off = off.as_object().unwrap().clone();
@@ -2891,8 +3270,10 @@ mod tests {
 
     /// A one-thread HTTP server for the thinking switch: it answers `/api/version` with `version`
     /// (or `version_status`), and a chat request with a 400 when it carries the switch and
-    /// `refuses_switch` says so, else with a one-word completion. Every request is logged as
-    /// `"<path> <model> switch|plain"`. Blocking std I/O on purpose: the crate's tokio has no `net`.
+    /// `refuses_switch` says so, else with a one-word completion. A model called `shapeless` refuses a
+    /// reply shape with Ollama 0.33's 400, `old-shapeless` with an older one's 500. Every request is
+    /// logged as `"<path> <model> switch|plain"`, with a bound and a shape's name after it when it
+    /// carries one. Blocking std I/O on purpose: the crate's tokio has no `net`.
     struct MockServer {
         base_url: String,
         log: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
@@ -2981,17 +3362,32 @@ mod tests {
                     let model = json["model"].as_str().unwrap_or("").to_string();
                     let switch = json.get("reasoning_effort").is_some();
                     let streaming = json["stream"].as_bool() == Some(true);
-                    // A bound on the answer shows only when the request carried one.
-                    let bound = json
-                        .get("max_tokens")
-                        .map(|n| format!(" max_tokens={n}"))
-                        .unwrap_or_default();
+                    // A bound on the answer, or a temperature, shows only when the request carried one.
+                    let bound: String = ["max_tokens", "temperature"]
+                        .iter()
+                        .filter_map(|key| Some(format!(" {key}={}", json.get(key)?)))
+                        .collect();
+                    // So does a shape, by the name it was sent with.
+                    let shape = json["response_format"]["json_schema"]["name"].as_str();
+                    let shaped = shape.map(|name| format!(" {name}")).unwrap_or_default();
                     seen.lock().unwrap().push(format!(
-                        "{path} {model} {}{bound}",
+                        "{path} {model} {}{bound}{shaped}",
                         if switch { "switch" } else { "plain" }
                     ));
                     if refuses_everything || (switch && refuses_switch(&model)) {
                         (400, json_type, r#"{"error":{"message":"no"}}"#.to_string())
+                    } else if shape.is_some() && model.starts_with("shapeless") {
+                        (
+                            400,
+                            json_type,
+                            r#"{"error":{"message":"JSON schema conversion failed"}}"#.to_string(),
+                        )
+                    } else if shape.is_some() && model.starts_with("old-shapeless") {
+                        (
+                            500,
+                            json_type,
+                            r#"{"error":{"message":"invalid JSON schema in format"}}"#.to_string(),
+                        )
                     } else if let (Some(sse), true) = (sse, streaming) {
                         (200, "text/event-stream", sse.to_string())
                     } else {
@@ -3033,6 +3429,67 @@ mod tests {
         .await
     }
 
+    /// Answers every request with one 307 to `location`.
+    fn redirects_to(location: String) -> std::net::SocketAddr {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { return };
+                let _ = stream.read(&mut [0u8; 4096]);
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 307 X\r\nLocation: {location}\r\nContent-Length: 0\r\n\
+                     Connection: close\r\n\r\n"
+                );
+            }
+        });
+        address
+    }
+
+    /// A server on this computer can't send what it was asked on to another one. The name stands for
+    /// a host elsewhere and leads to a second listener here, so nothing real is ever asked.
+    #[tokio::test]
+    async fn a_server_on_this_computer_cant_redirect_a_call_elsewhere() {
+        let elsewhere = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        elsewhere.set_nonblocking(true).unwrap();
+        let there = elsewhere.local_addr().unwrap();
+        let client = local_client_builder(Duration::from_secs(2), true)
+            .resolve("models.example.org", there)
+            .build()
+            .unwrap();
+        // The second is a name dressed as a loopback address, in the part before the `@`.
+        for location in [
+            format!("http://models.example.org:{}/v1/x", there.port()),
+            format!(
+                "http://127.0.0.1:80@models.example.org:{}/v1/x",
+                there.port()
+            ),
+        ] {
+            let here = redirects_to(location);
+            let failed = client
+                .post(format!("http://{here}/v1/chat/completions"))
+                .body("the person's words")
+                .timeout(Duration::from_millis(500))
+                .send()
+                .await
+                .expect_err("it goes nowhere");
+            assert!(elsewhere.accept().is_err(), "a request left");
+            assert_eq!(classify_send_error(&failed), LocalFailKind::Refused);
+        }
+    }
+
+    /// Between addresses of this computer it is still followed.
+    #[tokio::test]
+    async fn a_redirect_that_stays_on_this_computer_is_followed() {
+        let server = mock_server(200, "0.12.4", |_| false, false);
+        let here = redirects_to(format!("{}/v1/models", server.base_url));
+        let url = format!("http://{here}/v1/models");
+        let response = client_for(&url).get(&url).send().await.unwrap();
+        assert_eq!(response.status(), 200);
+    }
+
     /// A mod's bound on the answer reaches the wire of a local endpoint, and a call that asks for
     /// none sends a request with no `max_tokens` at all (what every other caller sends).
     #[tokio::test]
@@ -3040,7 +3497,7 @@ mod tests {
         let server = mock_server(200, "0.12.4", |_| false, false);
         let messages = [msg("user", "hi")];
         for bound in [Some(77), None] {
-            complete(&server.base_url, "m", None, &messages, bound)
+            complete(&server.base_url, "m", None, &messages, bound, None)
                 .await
                 .unwrap();
         }
@@ -3147,6 +3604,579 @@ mod tests {
                 "/v1/chat/completions m plain"
             ]
         );
+    }
+
+    // --- holding a reply to a shape -----------------------------------------------------------
+
+    async fn ask_shaped(server: &MockServer, model: &str) -> LocalResult<Completion> {
+        let shape = a_shape();
+        let messages = [msg("user", "hi")];
+        complete(&server.base_url, model, None, &messages, None, Some(&shape)).await
+    }
+
+    /// The version answer that turns thinking off is the one that sends the shape: asked once, and a
+    /// call without a shape goes out as it always did.
+    #[tokio::test]
+    async fn a_recent_ollama_gets_the_shape_and_is_not_asked_twice_for_it() {
+        let server = mock_server(200, "0.33.0", |_| false, false);
+        ask_shaped(&server, "m").await.unwrap();
+        ask_shaped(&server, "m").await.unwrap();
+        ask(&server, "m").await.unwrap();
+        assert_eq!(
+            server.take(),
+            [
+                "/api/version",
+                "/v1/chat/completions m switch colours",
+                "/v1/chat/completions m switch colours",
+                "/v1/chat/completions m switch"
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_server_that_is_not_a_known_recent_ollama_never_sees_a_shape() {
+        for (status, version) in [(200, "0.12.4"), (404, ""), (401, "0.33.0")] {
+            let server = mock_server(status, version, |_| false, false);
+            ask_shaped(&server, "m").await.unwrap();
+            assert_eq!(
+                server.take(),
+                ["/api/version", "/v1/chat/completions m plain"],
+                "{status} {version}"
+            );
+        }
+    }
+
+    /// A refused shape costs one more request and no failure, so nothing is counted against the
+    /// model, and it is left out for that model from then on. The thinking switch stays.
+    #[tokio::test]
+    async fn a_model_that_refuses_the_shape_loses_it_and_keeps_the_switch() {
+        for model in ["shapeless", "old-shapeless"] {
+            let server = mock_server(200, "0.33.0", |_| false, false);
+            ask_shaped(&server, model).await.unwrap();
+            ask_shaped(&server, model).await.unwrap();
+            ask_shaped(&server, "other").await.unwrap();
+            assert_eq!(
+                server.take(),
+                [
+                    "/api/version".to_string(),
+                    format!("/v1/chat/completions {model} switch colours"),
+                    format!("/v1/chat/completions {model} switch"),
+                    format!("/v1/chat/completions {model} switch"),
+                    "/v1/chat/completions other switch colours".to_string(),
+                ]
+            );
+        }
+    }
+
+    /// Each is dropped once, and only the one whose removal helped is remembered. The model that
+    /// refuses the switch alone keeps the shape; the one that refuses both is found out in two calls.
+    #[tokio::test]
+    async fn a_refusal_of_the_switch_is_not_blamed_on_the_shape() {
+        let server = mock_server(200, "0.12.5", |m| m == "picky", false);
+        ask_shaped(&server, "picky").await.unwrap();
+        ask_shaped(&server, "picky").await.unwrap();
+        assert_eq!(
+            server.take(),
+            [
+                "/api/version",
+                "/v1/chat/completions picky switch colours",
+                "/v1/chat/completions picky switch",
+                "/v1/chat/completions picky plain",
+                "/v1/chat/completions picky plain colours"
+            ]
+        );
+
+        let server = mock_server(200, "0.12.5", |_| true, false);
+        for _ in 0..3 {
+            ask_shaped(&server, "shapeless").await.unwrap();
+        }
+        assert_eq!(
+            server.take(),
+            [
+                "/api/version",
+                "/v1/chat/completions shapeless switch colours",
+                "/v1/chat/completions shapeless switch",
+                "/v1/chat/completions shapeless plain",
+                "/v1/chat/completions shapeless plain colours",
+                "/v1/chat/completions shapeless plain",
+                "/v1/chat/completions shapeless plain"
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_refusal_neither_caused_ends_and_forgets_nothing() {
+        let server = mock_server(200, "0.33.0", |_| false, true);
+        for _ in 0..2 {
+            assert!(ask_shaped(&server, "m").await.is_err());
+        }
+        let once = [
+            "/v1/chat/completions m switch colours",
+            "/v1/chat/completions m switch",
+            "/v1/chat/completions m plain",
+        ];
+        assert_eq!(
+            server.take(),
+            [&["/api/version"][..], &once, &once].concat()
+        );
+    }
+
+    /// A 500 is resent only when it is Ollama's own words about the format; any other is the server's
+    /// trouble and counts as it always did.
+    #[test]
+    fn only_a_refusal_the_shape_could_cause_is_resent_without_it() {
+        assert!(may_refuse_the_shape(400, ""));
+        assert!(may_refuse_the_shape(422, ""));
+        for said in [
+            r#"{"error":{"message":"invalid JSON schema in format"}}"#,
+            r#"{"error":{"message":"failed to load model vocabulary required for format"}}"#,
+        ] {
+            assert!(may_refuse_the_shape(500, said), "{said}");
+            assert!(!may_refuse_the_shape(503, said), "{said}");
+        }
+        assert!(!may_refuse_the_shape(500, "model requires more memory"));
+        for status in [401, 403, 404, 408, 429] {
+            assert!(!may_refuse_the_shape(status, ""), "{status}");
+        }
+    }
+
+    // --- timing a model -----------------------------------------------------------------------
+
+    /// One piece of a reply on the wire, thinking or answer.
+    fn piece(field: &str, text: &str) -> String {
+        format!("data: {{\"choices\":[{{\"index\":0,\"delta\":{{\"{field}\":\"{text}\"}}}}]}}\n\n")
+    }
+
+    /// How Ollama ends a reply that ran into its token limit: the reason, the usage, the marker.
+    fn ended_at_the_limit(completion_tokens: u32) -> String {
+        format!(
+            "data: {{\"choices\":[{{\"index\":0,\"delta\":{{}},\"finish_reason\":\"length\"}}]}}\n\n\
+             data: {{\"choices\":[],\"usage\":{{\"prompt_tokens\":40,\"completion_tokens\":{completion_tokens}}}}}\n\n\
+             data: [DONE]\n\n"
+        )
+    }
+
+    /// A reply that arrives a piece at a time, each after its own wait, on tokio's clock.
+    fn arriving(
+        pieces: Vec<(Duration, String)>,
+    ) -> impl futures_util::Stream<Item = LocalResult<String>> + Unpin {
+        Box::pin(
+            futures_util::stream::iter(pieces).then(|(wait, text)| async move {
+                tokio::time::sleep(wait).await;
+                Ok(text)
+            }),
+        )
+    }
+
+    const NO_LIMIT: Duration = Duration::from_secs(3600);
+
+    async fn bench(server: &MockServer, model: &str) -> LocalResult<BenchSample> {
+        bench_stream(&server.base_url, model, None, "Explain.", 300, NO_LIMIT).await
+    }
+
+    fn failure(result: LocalResult<BenchSample>, why: &str) -> LocalFailure {
+        match result {
+            Err(failure) => failure,
+            Ok(sample) => panic!("{why} must be a failure, not {sample:?}"),
+        }
+    }
+
+    /// The measured request is a chat's, so it measures what a chat gets: a length and a temperature
+    /// more, and nothing else.
+    #[test]
+    fn the_timed_body_is_the_chat_body_with_a_length_and_a_temperature() {
+        for off in [true, false] {
+            let chat = chat_body("gemma4", &[msg("user", "Explain.")], true, off, None, None);
+            let timed = bench_body("gemma4", "Explain.", off, 300);
+            assert_eq!(timed["max_tokens"], 300);
+            assert_eq!(timed["temperature"], 0);
+            let mut timed = timed.as_object().unwrap().clone();
+            timed.remove("max_tokens");
+            timed.remove("temperature");
+            assert_eq!(serde_json::Value::Object(timed), chat);
+            assert!(chat.get("temperature").is_none(), "a chat sends none");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_timed_reply_goes_out_with_the_switch_where_the_server_takes_it() {
+        let sse: &'static str = Box::leak(
+            format!("{}{}", piece("content", "Cold"), ended_at_the_limit(1)).into_boxed_str(),
+        );
+        for (status, version, sent) in [
+            (200, "0.33.0", "switch"),
+            (200, "0.12.3", "plain"),
+            (404, "", "plain"),
+        ] {
+            let server = mock_stream_server(status, version, false, sse);
+            bench(&server, "m").await.unwrap();
+            assert_eq!(
+                server.take(),
+                [
+                    "/api/version".to_string(),
+                    format!("/v1/chat/completions m {sent} max_tokens=300 temperature=0"),
+                ],
+                "{status} {version}"
+            );
+        }
+    }
+
+    /// A thinking model on a server PM can't switch may spend all three hundred tokens thinking. In a
+    /// chat that is a failure; here it is three hundred tokens, timed.
+    #[tokio::test(start_paused = true)]
+    async fn a_reply_that_only_thinks_is_timed_like_any_other() {
+        let mut pieces = vec![(Duration::from_secs(9), piece("reasoning", "First"))];
+        for _ in 0..4 {
+            pieces.push((Duration::from_secs(2), piece("reasoning_content", "more")));
+        }
+        pieces.push((Duration::from_secs(1), ended_at_the_limit(5)));
+        let sample = read_bench(arriving(pieces), NO_LIMIT).await.unwrap();
+        assert_eq!(
+            sample,
+            BenchSample {
+                tokens: 5,
+                token_source: TokenSource::Usage,
+                pieces: Some(5),
+                // From the first thought to the last: not the nine seconds before it, nor the one
+                // after.
+                gen_time: Duration::from_secs(8),
+                thought: true,
+                cut: false,
+            }
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn only_pieces_with_text_in_them_move_the_clock() {
+        let sample = read_bench(
+            arriving(vec![
+                // Ollama's first chunk is empty, and a ping carries nothing.
+                (Duration::from_secs(5), piece("content", "")),
+                (Duration::from_secs(5), piece("content", "Cold")),
+                (Duration::from_secs(3), piece("content", " air")),
+                (Duration::from_secs(30), ": ping\n\n".to_string()),
+                (Duration::from_secs(1), ended_at_the_limit(2)),
+            ]),
+            NO_LIMIT,
+        )
+        .await
+        .unwrap();
+        assert_eq!(sample.gen_time, Duration::from_secs(3));
+        assert_eq!(sample.tokens, 2);
+        assert!(!sample.thought);
+
+        // A server that hands it all over at once took no time PM can measure, which is not a speed.
+        let at_once = format!(
+            "{}{}{}",
+            piece("content", "Cold"),
+            piece("content", " air"),
+            ended_at_the_limit(2)
+        );
+        let sample = read_bench(arriving(vec![(Duration::from_secs(4), at_once)]), NO_LIMIT)
+            .await
+            .unwrap();
+        assert_eq!(sample.gen_time, Duration::ZERO);
+    }
+
+    /// The loop guard ends a chat at fifty of the same token. A temperature-0 answer may repeat
+    /// itself, and a repeated token takes as long to write as any other.
+    #[tokio::test]
+    async fn a_reply_that_repeats_itself_is_timed_to_its_end() {
+        for field in ["content", "reasoning"] {
+            let wire = format!(
+                "{}{}",
+                piece(field, "cold").repeat(80),
+                ended_at_the_limit(80)
+            );
+            let wire: &'static str = Box::leak(wire.into_boxed_str());
+            let server = mock_stream_server(200, "0.33.0", false, wire);
+            let sample = bench(&server, "m").await.unwrap();
+            assert_eq!(sample.tokens, 80, "{field}");
+            assert_eq!(sample.thought, field == "reasoning");
+        }
+    }
+
+    /// The server's count leaves out the thinking on some servers, and then it is smaller than the
+    /// number of pieces PM saw, each of which is a token at least.
+    #[tokio::test(start_paused = true)]
+    async fn the_larger_of_the_two_counts_is_the_one_that_is_kept() {
+        let with = |ending: String| {
+            let mut wire: Vec<(Duration, String)> = (0..10)
+                .map(|_| (Duration::from_secs(1), piece("content", "x")))
+                .collect();
+            wire.push((Duration::from_secs(1), ending));
+            async move {
+                let sample = read_bench(arriving(wire), NO_LIMIT).await.unwrap();
+                (sample.tokens, sample.token_source)
+            }
+        };
+        // Several tokens to a piece: only the server can know.
+        assert_eq!(with(ended_at_the_limit(25)).await, (25, TokenSource::Usage));
+        assert_eq!(with(ended_at_the_limit(10)).await, (10, TokenSource::Usage));
+        assert_eq!(with(ended_at_the_limit(3)).await, (10, TokenSource::Chunks));
+        // No count at all, or one that is no count.
+        assert_eq!(
+            with("data: [DONE]\n\n".to_string()).await,
+            (10, TokenSource::Chunks)
+        );
+        let nonsense =
+            "data: {\"choices\":[],\"usage\":{\"completion_tokens\":-4}}\n\ndata: [DONE]\n\n";
+        assert_eq!(with(nonsense.to_string()).await, (10, TokenSource::Chunks));
+    }
+
+    #[tokio::test]
+    async fn a_refused_switch_is_left_out_once_and_nothing_is_remembered() {
+        let sse: &'static str = Box::leak(
+            format!("{}{}", piece("content", "Cold"), ended_at_the_limit(1)).into_boxed_str(),
+        );
+        let server = serve(200, "0.33.0", |m| m == "picky", false, Some(sse));
+        bench(&server, "picky").await.unwrap();
+        bench(&server, "picky").await.unwrap();
+        // A chat still tries the switch: nothing a measurement was told is evidence about a chat.
+        ask(&server, "picky").await.unwrap();
+        assert_eq!(
+            server.take(),
+            [
+                "/api/version",
+                "/v1/chat/completions picky switch max_tokens=300 temperature=0",
+                "/v1/chat/completions picky plain max_tokens=300 temperature=0",
+                "/v1/chat/completions picky switch max_tokens=300 temperature=0",
+                "/v1/chat/completions picky plain max_tokens=300 temperature=0",
+                "/v1/chat/completions picky switch",
+                "/v1/chat/completions picky plain",
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_server_that_refuses_to_answer_is_reported_after_one_more_try() {
+        let server = mock_server(200, "0.33.0", |_| false, true);
+        let err = failure(bench(&server, "m").await, "a refusal");
+        assert_eq!(err.kind, LocalFailKind::ClientError(400));
+        assert!(err.detail.contains("no"), "{}", err.detail);
+        assert_eq!(server.take().len(), 3, "the version, and two tries");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_stream_that_breaks_is_never_a_speed() {
+        let second = Duration::from_secs(1);
+        let words = |n: usize| -> Vec<(Duration, String)> {
+            (0..n).map(|_| (second, piece("content", "x"))).collect()
+        };
+
+        // The connection went after two hundred good tokens.
+        let err = failure(
+            read_bench(arriving(words(200)), NO_LIMIT).await,
+            "a cut stream",
+        );
+        assert_eq!(err.kind, LocalFailKind::MalformedStream);
+
+        // The server said so itself, in words that can be any length.
+        let mut wire = words(3);
+        let said = format!(
+            "data: {{\"error\":{{\"message\":\"{}\"}}}}\n\n",
+            "gone ".repeat(500)
+        );
+        wire.push((second, said));
+        let err = failure(read_bench(arriving(wire), NO_LIMIT).await, "an error event");
+        assert_eq!(err.kind, LocalFailKind::MalformedStream);
+        assert!(err.detail.starts_with("gone") && err.detail.len() < 600);
+
+        // One line that never ends.
+        let mut wire = words(3);
+        wire.push((second, "x".repeat(MAX_SSE_LINE_BYTES + 1)));
+        let err = failure(
+            read_bench(arriving(wire), NO_LIMIT).await,
+            "an oversized line",
+        );
+        assert_eq!(err.kind, LocalFailKind::MalformedStream);
+
+        // More text than any reply, thinking counted.
+        let page = piece("reasoning", &"x".repeat(1024 * 1024));
+        let wire = (0..9).map(|_| (second, page.clone())).collect();
+        let err = failure(read_bench(arriving(wire), NO_LIMIT).await, "a flood");
+        assert_eq!(err.kind, LocalFailKind::ReplyTooLarge);
+
+        // It went quiet part way, though it had an ending coming.
+        let mut wire = words(200);
+        wire.push((
+            tunables::INTER_TOKEN_TIMEOUT + second,
+            ended_at_the_limit(200),
+        ));
+        let err = failure(read_bench(arriving(wire), NO_LIMIT).await, "a stall");
+        assert_eq!(err.kind, LocalFailKind::Timeout);
+
+        // It never started.
+        let late = vec![(
+            tunables::TIME_TO_FIRST_TOKEN_TIMEOUT + second,
+            piece("content", "x"),
+        )];
+        let err = failure(read_bench(arriving(late), NO_LIMIT).await, "no first token");
+        assert_eq!(err.kind, LocalFailKind::Timeout);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_slow_reply_is_cut_at_the_limit_and_still_timed() {
+        let limit = Duration::from_secs(60);
+        let started = tokio::time::Instant::now();
+        // Two tokens a second, after a load of a minute and a half that is no part of the limit.
+        let mut wire = vec![(Duration::from_secs(90), piece("content", "x"))];
+        wire.extend((0..299).map(|_| (Duration::from_millis(500), piece("content", "x"))));
+        wire.push((Duration::from_millis(500), ended_at_the_limit(300)));
+        let sample = read_bench(arriving(wire), limit).await.unwrap();
+        assert_eq!(
+            sample,
+            BenchSample {
+                tokens: 121,
+                token_source: TokenSource::Chunks,
+                pieces: Some(121),
+                gen_time: limit,
+                thought: false,
+                cut: true,
+            }
+        );
+        assert_eq!(started.elapsed(), Duration::from_secs(150));
+
+        // A model that has gone quiet is not one that is slow: its silence is a stall, and the limit
+        // passing meanwhile makes no result of it.
+        let quiet = vec![
+            (Duration::from_secs(1), piece("content", "x")),
+            (Duration::from_secs(30), piece("content", "x")),
+            (Duration::from_secs(100), ended_at_the_limit(2)),
+        ];
+        let err = failure(read_bench(arriving(quiet), limit).await, "a quiet model");
+        assert_eq!(err.kind, LocalFailKind::Timeout);
+    }
+
+    /// The same limit over a real connection, where the pieces arrive when the server sends them and
+    /// PM hanging up is what stops it. On two threads, as the app is: the connection is closed by a
+    /// task of its own, which needs one to run on while this one waits.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn pm_hangs_up_on_a_server_at_the_limit() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base_url = format!("http://{}", listener.local_addr().unwrap());
+        // How many pieces it got to send, once PM is gone.
+        let (sent, hung_up) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let mut head = [0u8; 4096];
+                let n = stream.read(&mut head).unwrap();
+                if String::from_utf8_lossy(&head[..n]).starts_with("GET /api/version") {
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 404 X\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    );
+                    continue;
+                }
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 X\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
+                );
+                // Ten minutes of it, if nobody hung up.
+                let count = (0..60_000).take_while(|_| {
+                    std::thread::sleep(Duration::from_millis(10));
+                    stream.write_all(piece("content", "x").as_bytes()).is_ok()
+                });
+                let _ = sent.send(count.count());
+                return;
+            }
+        });
+        let limit = Duration::from_millis(300);
+        let sample = bench_stream(&base_url, "m", None, "Explain.", 300, limit)
+            .await
+            .unwrap();
+        assert!(sample.cut && sample.gen_time >= limit, "{sample:?}");
+        assert!(sample.tokens > 1, "{sample:?}");
+        let sent = hung_up
+            .recv_timeout(Duration::from_secs(60))
+            .expect("the server saw PM go");
+        assert!(sent < 60_000);
+    }
+
+    #[tokio::test]
+    async fn a_servers_version_is_its_own_text_or_nothing() {
+        for (status, version, read) in [
+            (200, "0.33.0", Some("0.33.0")),
+            // Not an Ollama's, and still what it said.
+            (200, "v2.26.0", Some("v2.26.0")),
+            (404, "0.33.0", None),
+            (401, "0.33.0", None),
+            (500, "0.33.0", None),
+        ] {
+            let server = mock_server(status, version, |_| false, false);
+            assert_eq!(
+                server_version(&server.base_url, None).await.as_deref(),
+                read,
+                "{status} {version}"
+            );
+        }
+        // LM Studio answers a route it doesn't have with a 200 and an error object.
+        let server = serve_version_body(r#"{"error":"Unexpected endpoint or method."}"#);
+        assert_eq!(server_version(&server, None).await, None);
+        let server = serve_version_body(r#"{"version":3}"#);
+        assert_eq!(server_version(&server, None).await, None);
+        // Nobody there.
+        assert_eq!(server_version("http://127.0.0.1:9", None).await, None);
+    }
+
+    /// A server that answers one request with a 200 and `body`, whatever was asked.
+    fn serve_version_body(body: &'static str) -> String {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base_url = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let _ = stream.read(&mut [0u8; 4096]);
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+        });
+        base_url
+    }
+
+    /// Ollama lists a model that runs on ollama.com beside the ones that run here, on the same
+    /// address. Its row says so in `remote_host` and `remote_model`, and its tag does too.
+    #[test]
+    fn a_model_that_runs_elsewhere_is_told_from_one_that_runs_here() {
+        let body: serde_json::Value = serde_json::from_str(
+            r#"{"models":[
+                {"name":"gemma3:4b","size":3338801804},
+                {"name":"mine:latest","size":384,
+                 "remote_model":"gpt-oss:120b","remote_host":"https://ollama.com:443"},
+                {"name":"other:latest","size":384,"remote_host":"http://192.0.2.7:11434"},
+                {"name":"half:latest","size":384,"remote_model":"gpt-oss:20b"},
+                {"name":"gpt-oss:120b-cloud","size":384},
+                {"name":"deepseek-v3.1:671b-Cloud","size":384},
+                {"name":"glm-4.6:cloud","size":384},
+                {"name":"plain:latest","size":384,"remote_model":"","remote_host":" "},
+                {"name":"cloud-writer:7b","size":3338801804},
+                {"name":"cloud","size":3338801804}
+            ]}"#,
+        )
+        .unwrap();
+        let tags = tags_from_json(&body).unwrap();
+        let elsewhere: Vec<&str> = tags
+            .iter()
+            .filter(|t| t.remote)
+            .map(|t| t.name.as_str())
+            .collect();
+        assert_eq!(
+            elsewhere,
+            [
+                "mine:latest",
+                "other:latest",
+                "half:latest",
+                "gpt-oss:120b-cloud",
+                "deepseek-v3.1:671b-Cloud",
+                "glm-4.6:cloud"
+            ]
+        );
+        // A colon can also belong to a port, and what follows it is then no tag.
+        assert!(!names_a_cloud_model("registry.example.org:5000/x-cloud"));
     }
 
     // --- showing thinking ---------------------------------------------------------------------

@@ -243,6 +243,7 @@ function MilestoneRow({
   // `date` here right after a `setDate` in the same tick would see the PREVIOUS render's value and
   // silently persist the old day. Reports whether the write landed, so an optimistic caller can put
   // its field back; a no-op counts as success, or a legitimate nothing-to-do would read as a refusal.
+  // The date is sent only when it was changed here: it may have been moved since this page read it.
   async function persist(dateOverride?: string): Promise<boolean> {
     const nextLabel = label.trim() || "deadline";
     const effectiveDate = dateOverride ?? date;
@@ -250,7 +251,7 @@ function MilestoneRow({
     const curDate = m.calendar_linked ? null : (m.due_date?.slice(0, 10) ?? null);
     if (nextLabel === m.label && nextDate === curDate) return true;
     return await runMutation(async () => {
-      await updateMilestone(m.id, nextLabel, nextDate);
+      await updateMilestone(m.id, nextLabel, nextDate === curDate ? undefined : nextDate);
       onChanged();
     }, onError);
   }
@@ -270,125 +271,135 @@ function MilestoneRow({
   // `state` along with it (and reopens the flag when a milestone moves OFF done, exactly as
   // un-ticking used to), so nothing downstream can tell the difference.
   //
+  // In a panel too narrow for that (large text in a small window) the name takes the whole line, the
+  // × goes below it and the progress is as wide as the card. The row is measured by a wrapper of its
+  // own, which holds the row alone: a container may trap a `fixed` dialog, and the confirm is one.
+  //
   // The confirm is a SIBLING of the row div, not a child. A child would inherit a met row's
   // `opacity-70` and its stacking context (a faded dialog that later rows can paint over), and a
   // right-click on the dialog would bubble to the row's menu handler and pop the row menu over an
   // aria-modal prompt.
   return (
     <>
-      <div
-        ref={setRow}
-        onContextMenu={onMenu}
-        className={`rounded-[var(--radius-sm)] border border-border bg-surface px-2.5 py-1.5 ${
-          met ? "opacity-70" : ""
-        }`}
-      >
-        <div className="flex items-center gap-2">
-          <Input
-            value={label}
-            onChange={(e) => setLabel(e.target.value)}
-            onBlur={() => void persist()}
-            placeholder="label"
-            className={`h-7 min-w-0 flex-1 text-xs ${met ? "line-through" : ""}`}
-          />
-          <Button
-            variant="tertiary"
-            size="xs"
-            onClick={() => setAsking("remove")}
-            title="Remove milestone"
-            aria-label={`Remove milestone ${m.label}`}
-            className="shrink-0 hover:text-st-blocked"
-          >
-            ×
-          </Button>
-        </div>
-
-        {m.madeBy && (
-          <div className="mt-1 flex">
-            <MadeByChip made={m.madeBy} />
-          </div>
-        )}
-
-        <div className="mt-1 flex flex-wrap items-center gap-2">
-          {m.calendar_linked ? (
-            <span
-              className={`flex min-w-0 flex-1 items-center gap-1 text-xs text-accent-text ${
-                met ? "line-through" : ""
-              }`}
-              title={
-                m.event_missing
-                  ? "Linked event not found in your synced calendars"
-                  : "Synced from calendar"
-              }
-            >
-              <span className="truncate">
-                📅 {m.due_date ? formatDateOnly(m.due_date.slice(0, 10)) : "—"}
-              </span>
-              {m.event_missing && <span className="shrink-0 text-st-due">⚠</span>}
-              <Button
-                variant="tertiary"
-                size="xs"
-                onClick={() => setAsking("unlink")}
-                title="Unlink from calendar — the date becomes editable, but it can't be re-linked"
-                className="shrink-0"
-              >
-                Unlink
-              </Button>
-            </span>
-          ) : (
-            <DateField
-              value={date}
-              onCommit={(iso) => {
-                const prev = date;
-                setDate(iso);
-                // A refused write is followed by no refetch, so `m` never changes and the adopt effect
-                // above cannot undo this — put the field back rather than leave it showing, and later
-                // silently re-committing, a date the backend rejected.
-                void persist(iso).then((ok) => {
-                  if (!ok) setDate(prev);
-                });
-              }}
-              ariaLabel="Milestone deadline"
-              wrapperClassName="min-w-0 flex-1"
-              className={`h-7 px-1.5 text-xs ${met ? "line-through" : ""}`}
+      <div className="@container">
+        <div
+          ref={setRow}
+          onContextMenu={onMenu}
+          className={`rounded-[var(--radius-sm)] border border-border bg-surface px-2.5 py-1.5 @max-[11rem]:px-1 ${
+            met ? "opacity-70" : ""
+          }`}
+        >
+          <div className="flex items-center gap-2 @max-[11rem]:flex-wrap @max-[11rem]:justify-end @max-[11rem]:gap-1">
+            <Input
+              value={label}
+              onChange={(e) => setLabel(e.target.value)}
+              onBlur={() => void persist()}
+              placeholder="label"
+              // A name longer than the field reads whole on hover.
+              title={label}
+              className={`h-7 min-w-0 flex-1 text-xs @max-[11rem]:basis-full @max-[11rem]:px-1.5 ${met ? "line-through" : ""}`}
             />
-          )}
-          <Select
-            compact
-            value={status}
-            aria-label="Milestone progress"
-            title="How far along this milestone is"
-            onChange={(e) => chooseStatus(e.target.value as MilestoneStatus)}
-            className="shrink-0"
-          >
-            {MILESTONE_STATUSES.map((s) => (
-              <option key={s.value} value={s.value}>
-                {s.label}
-              </option>
-            ))}
-          </Select>
-          {onMove && (
-            <div className="flex shrink-0 items-center">
-              <Button
-                variant="tertiary"
-                size="xs"
-                onClick={() => onMove(-1)}
-                disabled={isFirst}
-                title="Move up"
-              >
-                ↑
-              </Button>
-              <Button
-                variant="tertiary"
-                size="xs"
-                onClick={() => onMove(1)}
-                disabled={isLast}
-                title="Move down"
-              >
-                ↓
-              </Button>
+            <Button
+              variant="tertiary"
+              size="xs"
+              onClick={() => setAsking("remove")}
+              title="Remove milestone"
+              aria-label={`Remove milestone ${m.label}`}
+              className="shrink-0 hover:text-st-blocked"
+            >
+              ×
+            </Button>
+          </div>
+
+          {m.madeBy && (
+            <div className="mt-1 flex">
+              <MadeByChip made={m.madeBy} />
             </div>
           )}
+
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            {m.calendar_linked ? (
+              <span
+                className={`flex min-w-0 flex-1 items-center gap-1 text-xs text-accent-text ${
+                  met ? "line-through" : ""
+                }`}
+                title={
+                  m.event_missing
+                    ? "Linked event not found in your synced calendars"
+                    : "Synced from calendar"
+                }
+              >
+                <span className="truncate">
+                  📅 {m.due_date ? formatDateOnly(m.due_date.slice(0, 10)) : "—"}
+                </span>
+                {m.event_missing && <span className="shrink-0 text-st-due">⚠</span>}
+                <Button
+                  variant="tertiary"
+                  size="xs"
+                  onClick={() => setAsking("unlink")}
+                  title="Unlink from calendar — the date becomes editable, but it can't be re-linked"
+                  className="shrink-0"
+                >
+                  Unlink
+                </Button>
+              </span>
+            ) : (
+              <DateField
+                value={date}
+                onCommit={(iso) => {
+                  const prev = date;
+                  setDate(iso);
+                  // A refused write is followed by no refetch, so `m` never changes and the adopt effect
+                  // above cannot undo this — put the field back rather than leave it showing, and later
+                  // silently re-committing, a date the backend rejected.
+                  void persist(iso).then((ok) => {
+                    if (!ok) setDate(prev);
+                  });
+                }}
+                ariaLabel="Milestone deadline"
+                // The basis is room for a whole DD-MM-YYYY (in rem, so it follows the text size):
+                // where it and the progress don't both fit, the progress wraps below.
+                wrapperClassName="min-w-0 flex-1 basis-24"
+                className={`h-7 px-1.5 text-xs ${met ? "line-through" : ""}`}
+              />
+            )}
+            <Select
+              compact
+              value={status}
+              aria-label="Milestone progress"
+              title="How far along this milestone is"
+              onChange={(e) => chooseStatus(e.target.value as MilestoneStatus)}
+              className="max-w-full shrink-0 @max-[11rem]:w-full @max-[11rem]:px-1"
+            >
+              {MILESTONE_STATUSES.map((s) => (
+                <option key={s.value} value={s.value}>
+                  {s.label}
+                </option>
+              ))}
+            </Select>
+            {onMove && (
+              <div className="flex shrink-0 items-center">
+                <Button
+                  variant="tertiary"
+                  size="xs"
+                  onClick={() => onMove(-1)}
+                  disabled={isFirst}
+                  title="Move up"
+                >
+                  ↑
+                </Button>
+                <Button
+                  variant="tertiary"
+                  size="xs"
+                  onClick={() => onMove(1)}
+                  disabled={isLast}
+                  title="Move down"
+                >
+                  ↓
+                </Button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
       <ConfirmDialog

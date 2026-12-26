@@ -2,14 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // The calendar's notices about its own writes (#884): "Deleting “Dentist”. Undo", then how it ended;
-// after a move (C16), where it is now, with an Undo.
+// after a move (C16), or a milestone's drag to another day (#1362), where it is now, with an Undo.
 // They float over the grid, bottom centre, like the reader's notice, so each mixes its tone into
 // `--bg` (see Callout) rather than letting the events behind show through. The newest Undo is also
 // Ctrl+Z (⌘Z on a Mac), which its tooltip says. A "this and following" change PM couldn't finish
 // keeps its notice, with a button for each thing Google's state allows now, until it's settled; a
 // new event PM can't tell was made keeps its Check again. After a "this and following" change
 // lands, a milestone linked to it is offered a move to the new part (Move, or Keep it there), then
-// Move back for a few seconds; Ctrl+Z never moves a milestone.
+// Move back for a few seconds; Ctrl+Z never presses that one.
 //
 // They sit under an open dialog's scrim (z-50), so a notice that never goes can't cover an editor's
 // Cancel and Save on a short window, outside its focus trap: the dialog is what the keyboard is in
@@ -39,7 +39,7 @@ const WAITING = "aria-disabled:cursor-not-allowed";
 
 interface Props {
   notices: readonly WriteNotice[];
-  /** Press an Undo: a delete's (`kind` "delete") or a move's (C16a). */
+  /** Press an Undo: a delete's (`kind` "delete"), a move's (C16a) or a dragged milestone's. */
   onUndo: (token: string, kind: UndoKind) => void;
   onDismiss: (id: number) => void;
   /** Settle a change PM couldn't finish (`token`, from its notice), naming its event `title`. */

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // The right-click menu of whatever the Calendar draws as an event: a synced event, and the three
-// overlays (a task, a milestone, a pinboard entry). One handler on the Calendar's root finds the
+// overlays (a task, a milestone, a mod's entry). One handler on the Calendar's root finds the
 // event by the `data-piece-of` id every surface already carries (Day and Week cards, Month chips
 // and bands, the all-day row, the Agenda, the Runway's events strip, and the Terminal's versions of
 // each), so no view is told about the menu. The ghost of an event being made has no menu.
@@ -23,15 +23,25 @@ import {
 } from "../../kit/lib/contextMenu";
 import {
   isMilestoneEvent,
+  isModEvent,
   isPinboardEvent,
   isTaskEvent,
   taskIdOfEvent,
 } from "../../kit/lib/calendar-layout";
+import { overlayTab } from "../../lib/calendarOverlays";
+import type { ModView } from "../../lib/nav";
 import { changeTaskStatus } from "../../lib/ipc";
 import { eventIsPast } from "../../lib/meetings";
 import { openLink } from "../../lib/linkFailure";
 import { runMutation } from "../../lib/runMutation";
-import type { Calendar, CalendarEvent, Milestone, Task, TaskStatus } from "../../lib/types";
+import type {
+  Calendar,
+  CalendarEvent,
+  CalendarOverlay,
+  Milestone,
+  Task,
+  TaskStatus,
+} from "../../lib/types";
 import type { PopoverEditing } from "./parts/CalendarEventPopover";
 import { sourceLabel } from "./parts/sourceLabel";
 import { statusItems } from "../../kit/tasks/taskMenu";
@@ -53,8 +63,12 @@ export interface EventMenuDeps {
   /** Open "Log who you met" on a synced event. Offered only for one that is over, as the popover's
    *  button is; absent where the calendar can't log (nothing then draws the item). */
   logMeeting?: (ev: CalendarEvent) => void;
+  /** Open a synced event's details by `anchor` with the choice of its project showing. */
+  pickProject?: (ev: CalendarEvent, anchor: DOMRect) => void;
   onOpenProject?: (project: string) => void;
-  onOpenPinboard?: () => void;
+  /** The mods' groups, for which tab an entry of one opens. */
+  overlays: readonly CalendarOverlay[];
+  onOpenMod?: (view: ModView) => void;
   /** Quick create is open: a click on any event goes back to its box, so the menu offers only that. */
   quickOpen?: boolean;
 }
@@ -85,12 +99,14 @@ export function eventMenu(
       items: [{ label: `Open project ${m.project_name}`, onSelect: () => open(m.project_name) }],
     };
   }
-  if (isPinboardEvent(ev)) {
-    const open = deps.onOpenPinboard;
-    if (!open) return null;
+  if (isModEvent(ev)) {
+    const to = overlayTab(deps.overlays, ev);
+    const open = deps.onOpenMod;
+    if (!to || !open) return null;
     return {
-      label: `Pinboard entry ${ev.summary}`,
-      items: [{ label: "Open in Pinboard", onSelect: open }],
+      // Another mod's entry ends with its mod's name already.
+      label: isPinboardEvent(ev) ? `${to.label} entry ${ev.summary}` : `Entry ${ev.summary}`,
+      items: [{ label: `Open in ${to.tab}`, onSelect: () => open(to.view) }],
     };
   }
   if (isTaskEvent(ev)) {
@@ -121,6 +137,7 @@ export function eventMenu(
   const project = milestone?.project_name;
   const openProject = deps.onOpenProject;
   const logMeeting = deps.logMeeting;
+  const pickProject = deps.pickProject;
   const link = ev.html_link;
   const call = ev.conference_url;
   return {
@@ -132,6 +149,10 @@ export function eventMenu(
       ...(ed.canDuplicate ? [{ label: "Duplicate", onSelect: ed.onDuplicate }] : []),
       ...(logMeeting && eventIsPast(ev, new Date())
         ? [{ label: "Log who you met", onSelect: () => logMeeting(ev) }]
+        : []),
+      // Without an iCal ID an event can't be linked, and its details say so.
+      ...(pickProject && ev.uid?.trim()
+        ? [{ label: "Project…", onSelect: () => pickProject(ev, anchor()) }]
         : []),
       { kind: "separator" },
       ...(link

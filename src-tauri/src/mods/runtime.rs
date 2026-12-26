@@ -69,7 +69,7 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use tauri::http::{Method, Request, Response, StatusCode, Uri};
 use tauri::Url;
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio::sync::{watch, OwnedSemaphorePermit, Semaphore};
 
 use super::confirm::{self, Ask, Bound};
 use super::engine::Platform;
@@ -283,6 +283,10 @@ struct Session {
     /// How many times this session's frame has asked PM to show a key field (`secrets.set`), counted
     /// here so the limit is Rust's: PM's page can't be talked round it and a new frame starts at 0.
     secret_asks: u32,
+    /// Whether this session's frame shows people: it asked where those in the address book are
+    /// (`people.places`), or its mod did before it (`api::people_mark`), and it hasn't said since that it
+    /// shows nobody any more (`people.done`).
+    shows_people: watch::Sender<bool>,
     /// The one question PM may be asking the person for this session's call (`confirm`). A field of
     /// the session, so it ends with it, whichever way that happens.
     confirm: confirm::Slot,
@@ -765,19 +769,33 @@ impl ModRuntime {
         now: Instant,
         store_epoch: u64,
     ) -> Result<FrameOpened, FrameError> {
-        self.open_frame_with(id, now, store_epoch, super::outbox::testing::discarding())
+        let outbox = super::outbox::testing::discarding();
+        self.open_frame_with(id, now, store_epoch, outbox, false)
     }
 
-    /// Mint an entry URL and a session for `id`, bound to the store open now (`store_epoch`, read
-    /// from `AppState::store_epoch` by `mod_frame_open`): its calls reach that store or none. Its
-    /// events go to `outbox`, which the session owns from here: it is closed whenever the session ends.
+    /// [`Self::open_frame_over`] for a mod that shows nobody.
+    #[cfg(test)]
     pub fn open_frame_in(
         &self,
         id: &ModId,
         store_epoch: u64,
         outbox: Arc<Outbox>,
     ) -> Result<FrameOpened, FrameError> {
-        self.open_frame_with(id, Instant::now(), store_epoch, outbox)
+        self.open_frame_over(id, store_epoch, outbox, false)
+    }
+
+    /// Mint an entry URL and a session for `id`, bound to the store open now (`store_epoch`): its calls
+    /// reach that store or none. Its events go to `outbox`, which the session owns from here: it is
+    /// closed whenever the session ends. `shows_people` is what the store says of the mod
+    /// (`api::people_mark::open_frame`, which reads both).
+    pub fn open_frame_over(
+        &self,
+        id: &ModId,
+        store_epoch: u64,
+        outbox: Arc<Outbox>,
+        shows_people: bool,
+    ) -> Result<FrameOpened, FrameError> {
+        self.open_frame_with(id, Instant::now(), store_epoch, outbox, shows_people)
     }
 
     fn open_frame_with(
@@ -786,6 +804,7 @@ impl ModRuntime {
         now: Instant,
         store_epoch: u64,
         outbox: Arc<Outbox>,
+        shows_people: bool,
     ) -> Result<FrameOpened, FrameError> {
         let token = random_hex(TOKEN_BYTES)?;
         let session = random_hex(SESSION_BYTES)?;
@@ -824,6 +843,7 @@ impl ModRuntime {
                 opened: now,
                 touched: now,
                 secret_asks: 0,
+                shows_people: watch::Sender::new(shows_people),
                 confirm: confirm::Slot::default(),
                 answers_suspend,
             },
@@ -945,6 +965,26 @@ impl ModRuntime {
                 session.secret_asks += 1;
                 Ok(true)
             }
+            _ => Err(FrameError::ClosedOrUnknown),
+        }
+    }
+
+    /// Say whether the call's session is one whose frame shows people, if it is still current: true when
+    /// that is a change. On before it is told of any, and off only at the frame's own word: a lock or a
+    /// permission taken away doesn't make a frame forget where somebody lives.
+    pub fn note_shows_people(&self, ticket: &CallTicket, on: bool) -> Result<bool, FrameError> {
+        match self.lock().sessions.get(&ticket.session) {
+            Some(session) if session.is_current(ticket) => {
+                Ok(session.shows_people.send_replace(on) != on)
+            }
+            _ => Err(FrameError::ClosedOrUnknown),
+        }
+    }
+
+    /// Whether the call's session is one whose frame shows people, and word of it when that changes.
+    pub fn shows_people(&self, ticket: &CallTicket) -> Result<watch::Receiver<bool>, FrameError> {
+        match self.lock().sessions.get(&ticket.session) {
+            Some(session) if session.is_current(ticket) => Ok(session.shows_people.subscribe()),
             _ => Err(FrameError::ClosedOrUnknown),
         }
     }

@@ -14,9 +14,11 @@
 
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 
 use crate::error::Result;
 use crate::openrouter::{self, ChatMessage};
+use crate::reply_shape::{list_of, object, ReplyShape};
 
 /// How much of a document's body to send for classification. The opening is
 /// almost always enough to place a document, and bounding it caps token cost.
@@ -65,7 +67,13 @@ const EXCERPT_CHARS: usize = 2000;
 /// accuracy. Every other server is sent exactly what it was sent under v3, and a model that never
 /// thinks takes the field and answers as before (measured on Qwen2.5 7B and gemma 3 4b), so a
 /// readout that spans the step can only plausibly move on a thinking model behind a recent Ollama.
-pub const FILING_PIPELINE_VERSION: i64 = 4;
+///
+/// Version 5 (2026-12-26, #787) holds a model behind that same recent Ollama to [`reply_shape`] while
+/// it files. Measured on gemma 4 12b, a batch of five invented documents went to the same projects
+/// with and without it, three times each, for about 11 tokens more (4.8 s against 5.1 s). It is meant
+/// to move the models that answer with something PM can't read. Every other server, and every cloud
+/// model, is sent exactly what it was sent under v4.
+pub const FILING_PIPELINE_VERSION: i64 = 5;
 
 /// The AI's proposed organisation for a document, shown in the Review view.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -375,7 +383,7 @@ pub async fn propose_batch(
     // provider can serve it from cache. Per-document context belongs in the user message, AFTER the
     // breakpoint — putting it in the system message both defeated the cache and sat untrusted text
     // in instructions position (#509).
-    match crate::llm_gateway::complete(app, plan, &messages, true).await {
+    match crate::llm_gateway::complete(app, plan, &messages, true, Some(&reply_shape())).await {
         Ok(crate::llm_gateway::LlmOutcome {
             completion: c,
             meta,
@@ -514,6 +522,25 @@ fn build_messages(
              \"reasoning\": string}]}, one entry per document.",
         ),
     ]
+}
+
+/// The reply [`build_messages`] asks for. The index is any whole number: which ones count is
+/// [`parse_batch`]'s to say.
+fn reply_shape() -> ReplyShape {
+    let entry = object(&[
+        ("index", json!({ "type": "integer" })),
+        ("project", json!({ "type": "string" })),
+        ("tags", list_of(json!({ "type": "string" }))),
+        (
+            "importance",
+            json!({ "enum": ["high", "medium", "low", null] }),
+        ),
+        ("reasoning", json!({ "type": "string" })),
+    ]);
+    ReplyShape {
+        name: "filing",
+        schema: object(&[("proposals", list_of(entry))]),
+    }
 }
 
 /// One proposal as the model wrote it, before normalisation.
@@ -1269,6 +1296,19 @@ mod tests {
         )
     }
 
+    /// The shape a local model is held to is the one the prompt spells out, and an empty list is one.
+    #[test]
+    fn the_reply_shape_is_the_one_the_prompt_asks_for() {
+        use crate::reply_shape::check;
+        let docs = [DocInput {
+            title: "t",
+            body: "b",
+            folder: None,
+        }];
+        check::assert_follows_the_prompt(&reply_shape(), &build_messages(&docs, &[], &[], None));
+        check::assert_fits(&reply_shape(), r#"{"proposals": []}"#);
+    }
+
     #[test]
     fn a_full_batch_maps_every_document_by_index() {
         let raw = format!(
@@ -1277,6 +1317,7 @@ mod tests {
             entry(2, "Atlas"),
             entry(3, "Unsorted")
         );
+        crate::reply_shape::check::assert_fits(&reply_shape(), &raw);
         let out = parse_batch(&raw, 3);
         assert_eq!(out[0].as_ref().unwrap().project, "Finances");
         assert_eq!(out[1].as_ref().unwrap().project, "Atlas");

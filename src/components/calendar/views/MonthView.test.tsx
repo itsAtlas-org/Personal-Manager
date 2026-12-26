@@ -114,6 +114,21 @@ const stream = () => document.querySelector<HTMLElement>(".overflow-y-auto")!;
 const drawnRows = () => [...stream().firstElementChild!.children] as HTMLElement[];
 
 describe("MonthView", () => {
+  it("draws a mod's entry that opens nothing as plain words, beside one that opens a tab", () => {
+    const day = { start: "2026-10-13", end: null, all_day: true };
+    month([
+      ev({ ...day, id: "a", calendar_id: "mod:acme.habits", summary: "Run 5k", inert: false }),
+      ev({ ...day, id: "b", calendar_id: "mod:acme.bins", summary: "Recycling", inert: true }),
+    ]);
+    const goes = document.querySelector<HTMLElement>('[data-piece-of="a"]')!;
+    expect(goes.getAttribute("role")).toBe("button");
+    expect(goes.className).toContain("cursor-pointer");
+    const stays = document.querySelector<HTMLElement>('[data-piece-of="b"]')!;
+    expect(stays.getAttribute("role")).toBeNull();
+    expect(stays.hasAttribute("tabindex")).toBe(false);
+    expect(stays.className).not.toMatch(/cursor-pointer|hover:/);
+  });
+
   it("draws the new event's ghost dashed in its calendar's colour, as a chip or a band", () => {
     month([
       ev({}),
@@ -171,7 +186,8 @@ describe("MonthView", () => {
       screen.getByRole("button", { name: `New event, not saved yet: ${clock(15)}, Dentist` }),
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: `${clock(10)}, Three` })).toBeNull();
-    expect(screen.getByText("+1 more")).toBeTruthy();
+    // (The word is its own span, hidden in a narrow day.)
+    expect(screen.getByRole("button", { name: /^1 more on/ }).textContent).toBe("+1 more");
   });
 
   // Minimal depth draws dots: the ghost's is a dashed ring, not a fill, carries the mark that keeps a

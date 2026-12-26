@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { inOllamaCloud, OLLAMA_CLOUD, YOUR_CLOUD_MODEL } from "../lib/ollamaCloud";
 import type { ChatFallback, FallbackStep } from "../lib/types";
 import { shortModel } from "../lib/format";
 import { Callout, IconButton } from "./ui";
@@ -10,7 +11,24 @@ import { Callout, IconButton } from "./ui";
  * `cooldown`) to a short, plain-voiced "why" clause. Exported for unit testing and so the copy lives
  * in one place. An unknown slug degrades to a generic clause rather than leaking the raw token.
  */
-export function fallbackCopy(reason: string): string {
+export function fallbackCopy(reason: string, model?: string): string {
+  return saidOf(reasonCopy(reason), model);
+}
+
+/** A model in Ollama's cloud is never called local, when it failed too. Only a Local AI row's reason
+ *  has these words to replace. */
+function saidOf(why: string, model?: string): string {
+  return inOllamaCloud(model) ? why.replace("your local model", YOUR_CLOUD_MODEL) : why;
+}
+
+/** Who got a Local AI row's text. Rust reads only the model's tag, so a copy under another name is
+ *  still called the computer's or the server's there, and the server's list says otherwise here. */
+function companyOf(company: string, model: string): string {
+  const local = company === "this computer" || company === "your Local AI server";
+  return local && inOllamaCloud(model) ? OLLAMA_CLOUD : company;
+}
+
+function reasonCopy(reason: string): string {
   if (reason === "cooldown") return "your local model was resting after repeated errors";
   if (reason === "power_policy") return "PM switched to the cloud to save power";
   // Not a failure: the endpoint's address now resolves to a public host over http, so PM refused to
@@ -46,13 +64,14 @@ export function fallbackCopy(reason: string): string {
  *  passed over for another reason says nothing was sent to it. The `why` is Rust's own wording. */
 function stepCopy(step: FallbackStep, first: boolean): string {
   const label = shortModel(step.label);
+  const why = saidOf(step.why, step.label);
   switch (step.how) {
     case "failed":
-      return first ? `${label} couldn't answer (${step.why})` : `${label} couldn't (${step.why})`;
+      return first ? `${label} couldn't answer (${why})` : `${label} couldn't (${why})`;
     case "paused":
-      return `${label} is ${step.why}`;
+      return `${label} is ${why}`;
     case "skipped":
-      return `${label} was skipped (${step.why})`;
+      return `${label} was skipped (${why})`;
   }
 }
 
@@ -78,10 +97,13 @@ export function listFallbackCopy(fallback: ChatFallback): string {
   const head = `${said}, so ${shortModel(answered.label)} ${verb}.`;
   // Every company the list passed over, not only the first row's: with [Claude, Gemini, OpenRouter]
   // and the last answering, the person is told the reply went to OpenRouter, not Anthropic or Google.
-  const others = [...new Set(steps.map((s) => s.company))].filter((c) => c !== answered.via);
+  const via = companyOf(answered.via, answered.label);
+  const others = [...new Set(steps.map((s) => companyOf(s.company, s.label)))].filter(
+    (c) => c !== via,
+  );
   const moved =
     others.length > 0
-      ? ` This reply went to ${answered.via}, not ${others.length > 1 ? `${others.slice(0, -1).join(", ")} or ${others[others.length - 1]}` : others[0]}.`
+      ? ` This reply went to ${via}, not ${others.length > 1 ? `${others.slice(0, -1).join(", ")} or ${others[others.length - 1]}` : others[0]}.`
       : "";
   return head.charAt(0).toUpperCase() + head.slice(1) + moved;
 }
@@ -106,7 +128,7 @@ export function FallbackStrip({
           listFallbackCopy(fallback)
         ) : (
           <>
-            This reply came from the cloud — {fallbackCopy(fallback.reason)}
+            This reply came from the cloud — {fallbackCopy(fallback.reason, fallback.from_model)}
             {fallback.to_model ? ` (via ${shortModel(fallback.to_model)})` : ""}.
           </>
         )}

@@ -387,7 +387,7 @@ pub(crate) async fn extend_summary(app: &AppHandle, conversation_id: i64) -> Res
         }
         let messages = render_summary_request(plan.existing_summary.as_deref(), &plan.segment);
         let crate::llm_gateway::LlmOutcome { completion, meta } =
-            crate::llm_gateway::complete(app, &route, &messages, false).await?;
+            crate::llm_gateway::complete(app, &route, &messages, false, None).await?;
 
         // An unusable reply is NOT a result. `apply_extension` advances the cursor whether or not
         // the segment is empty — deliberately, so a permanently-failing span cannot wedge the fold
@@ -555,7 +555,7 @@ pub(crate) async fn compress_now(
     }
     let messages = render_summary_request(snapshot.prev_summary.as_deref(), &segment);
     let crate::llm_gateway::LlmOutcome { completion, meta } =
-        crate::llm_gateway::complete(app, &route, &messages, false).await?;
+        crate::llm_gateway::complete(app, &route, &messages, false, None).await?;
     // Same rule as the automatic fold, and it matters more here: `condensed_bullets` is the HITL
     // surface showing the user what they just permanently folded, and `reclaimed_est` is written
     // into the context meter. A cut-off reply would make both of those lie. "Nothing folded" is a

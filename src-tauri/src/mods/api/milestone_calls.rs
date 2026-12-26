@@ -301,7 +301,8 @@ pub(super) async fn update<H: Host>(
     let value = calls::write(host, auth, move |cx| {
         second_read::require(cx.host, cx.conn, cx.facts, cx.auth)?;
         require_milestone(cx.conn, id)?;
-        let aftermath = ops::update(cx.conn, id, &label, due_date).map_err(internal)?;
+        // A mod's call always says the date: one without `dueDate` clears it.
+        let aftermath = ops::update(cx.conn, id, &label, Some(due_date)).map_err(internal)?;
         Ok(Wrote {
             value: json!({"id": id}),
             aftermath,

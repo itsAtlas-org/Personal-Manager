@@ -64,7 +64,7 @@ fetched live — never imported); a **multi-provider calendar** (Google events e
 duplicates and merging, a timeline, and "who did you meet?" after a meeting) that can copy
 from, or sync both ways with, **Google Contacts**; **project
 milestones** and a **structured flag layer**; **encrypted
-portable backups** (Proton Drive / Google Drive); the **Document Map** and the **Pinboard**, two mods
+portable backups** (Proton Drive / Google Drive / a folder or USB drive); the **Document Map** and the **Pinboard**, two mods
 PM downloads once for people who used them; **spreadsheet**
 and **photo/OCR** ingestion; a **document reader** and a **document editor**; runtime **developer
 mode**; and the **V2 design system** (below). The deliberate cuts still stand (Google Tasks;
@@ -87,7 +87,7 @@ release remain the open post-v1 work.
     and the user's pin and hide live in `src/lib/nav.ts`, which the sidebar, the command palette
     and App's fallback all read): `FocusView` (status
     cards + triage + milestones + the calendar agenda + the daily briefing), `ProjectView`
-    (per-project files + scoped chat), `ChatView` / `Composer` (+ `ContextMeter`,
+    (per-project files + scoped chat, with its milestones, linked meetings and tasks), `ChatView` / `Composer` (+ `ContextMeter`,
     `RetrievalExplainPanel`), `DocumentsView` + `DocumentReader`, `ReviewView`,
     `calendar/` (the unified calendar view, incl. a Terminal fork), `people/` (the People tab: list,
     record, editor, duplicates and merge, import and export, the timeline and the meeting prompt),
@@ -109,15 +109,16 @@ release remain the open post-v1 work.
     import only `src/kit/**`, packages and `import type` from `src/lib/types.ts` (ESLint, `kitFence.test.ts`),
     so `ipc` and Tauri can never ride in through it; `pack-mod --verify` is the second belt. The theme
     context is ONE object, here (`src/kit/theme.tsx`); core's `ThemeProvider` gives it the `ipc` store.
-    `mapData.ts` (the shapes and strict readers of the World Map's calls, #1269, which PM doesn't serve
-    yet) and its stand-in for PM, `fakeMapData.ts`, are held to `tests/map-data-fixtures.json`.
+    `mapData.ts` (the shapes and strict readers of the World Map's calls, #1269) and its stand-in for PM,
+    `fakeMapData.ts`, are held to `tests/map-data-fixtures.json`, and so are PM's own answers
+    (`mods/api/map_tests.rs`, `place_tests.rs`).
   - `src/lib/help.ts` — help-mode registry (`data-help` id → explanation) + context.
 - **Backend** — `src-tauri/src/` (Rust). Grouped by area; the roadmap board + `docs/` carry
   the living detail. Pure decision functions stay DB/network-free and unit-tested.
   - **Core** — `lib.rs` (Tauri builder, app state `Mutex<Connection>` + `SidecarManager` +
     single-flight `BusyGuard` flags, background schedulers, plugins, command registry),
     `commands/` + `commands_dev.rs` (the `#[tauri::command]` surface; `commands/mod.rs` is
-    an index of sixteen per-surface submodules it glob re-exports, so every command is still
+    an index of per-surface submodules it glob re-exports, so every command is still
     named `commands::<name>`), `error.rs`, `paths.rs`, `clock.rs`.
   - **Store** — `db/` (`open()` = SQLCipher key + sqlite-vec + FTS5 + migrations;
     `migrations.rs` additive + `user_version`-based, the version pinned to the migration
@@ -141,7 +142,8 @@ release remain the open post-v1 work.
     `merge.rs`, `timeline.rs` and `meet.rs` for the timeline and the meetings owed an answer) and
     `people/vcard.rs` (the byte-level vCard parser and writer, no crate); `commands/people.rs` is the thin
     command surface. People are NOT `entities` rows (`entities.rs`), and no model path, mod or MCP
-    tool names them (INVARIANTS.md I-17). `people/address_format.rs` is the table of how each country writes
+    tool names them (INVARIANTS.md I-17), but for `people/for_mods.rs`, which one file of the mod API reads
+    for a map of Atlas's own (I-40). `people/address_format.rs` is the table of how each country writes
     an address (generated once from OpenCage's address-formatting data, MIT) behind `vcard::address_value`, the
     one composer every path calls, and `people/place.rs` the pin an address can carry (`person_details.place`,
     PM's alone, never selected by anything that builds a card or a request). `people/zone_hint.rs` picks the one
@@ -171,7 +173,10 @@ release remain the open post-v1 work.
     code, by provider. A dev build changes only people in the iCloud list `PM_CONTACTS_WRITE_ALLOW` names.
   - **Chat pipeline** — `chat.rs` (turn model, vault-as-truth), `chat_index.rs` (append-only
     indexing), `chat_summary.rs` (rolling summary), `chat_title.rs`, `chat_prefs.rs`,
-    `context_budget.rs`.
+    `context_budget.rs`, and `websearch.rs`, the one Brave client: a message sent with the composer's
+    Web toggle on searches for exactly the text the person typed, and the pages found join the answer's
+    sources after their own files, behind the same fences (`send_message` is its only caller, and a test
+    in `websearch_tests.rs` reads the tree for another).
   - **Connectors & calendar** — `google.rs` / `microsoft.rs` (OAuth loopback-PKCE, BYO creds
     in the keychain), `drive.rs`, `onedrive.rs`, `outlook_calendar.rs`, `localfolder.rs`,
     `calendar.rs` + `ics.rs` (the multi-provider mirror + RFC 5545 parsing);
@@ -181,14 +186,20 @@ release remain the open post-v1 work.
     paths share it, and it never lets the `rrule` crate parse or print a rule);
     `calendar_ask.rs` (whom to ask for edit access to a Google calendar shared to view only, and the
     email PM opens for the user to send, pure: Google has no API for it);
+    `event_projects.rs` (which project an event belongs to: the user's own links, kept in PM by iCal
+    UID and never written to a calendar, the guess from a title, and the one order between them);
     `calendar_write/` + `commands/calendar_edit.rs` (Google event writes, fenced off from every
     model path: INVARIANTS.md I-22); Google Contacts has its own entry above. Everything fetched is
     untrusted DATA (rule #6).
   - **Backup** — `backup/`: portable passphrase-encrypted zstd `.pmbackup`; a
     `destination.rs` enum fans out to the Proton Drive CLI (`proton.rs`) + Google Drive REST
-    (`gdrive.rs`); `schedule.rs`. `strip.rs` is the one way a copy of the store leaves (every
-    backup and the export: a snapshot stripped of mod secrets, connected apps and rebuildable mod
-    data, then vacuumed, made in `data_dir/copies-in-progress/`; INVARIANTS.md I-32) and
+    (`gdrive.rs`) + a folder of the person's own or a USB drive (`folder.rs`, chosen per computer and
+    kept outside the DB in `folder_choice.rs`; what PM may write and delete there is INVARIANTS.md I-45,
+    and every look at it is time-limited through `looks.rs`); `schedule.rs`. `strip.rs` is the one way a copy of the store leaves (every
+    backup and the export: the vault's files and its store are copied into
+    `data_dir/copies-in-progress/` as they are at one moment while PM goes on working
+    (`vault/copy.rs`, I-43), until the archive is made of them, and that store is stripped of mod secrets, connected apps and
+    rebuildable mod data, then vacuumed; INVARIANTS.md I-32) and
     `adopt_mods.rs` what a restore's commit resets (developer mode off for every device, the
     connected apps cleared, the travel check's location opt-in emptied
     (`location::opt_in::all_off`); a developer's test folder never leaves, I-35), plus the mod list
@@ -198,7 +209,9 @@ release remain the open post-v1 work.
     reset only writes it off).
   - **Platform** — `secrets.rs` (OS keychain: API key + background key + DB key + OAuth
     tokens + feed URLs), `openrouter.rs` (streaming SSE + non-streaming `complete()`; the key
-    stays in Rust), `cost.rs`, `applock.rs` / `lock_session.rs`, `components.rs` (the Storage
+    stays in Rust), `reply_shape.rs` (the JSON a background reply must be, sent only to a recent
+    Ollama: a prompt that asks for JSON keeps its shape beside it, and a shape never holds anything a
+    person wrote), `cost.rs`, `applock.rs` / `lock_session.rs`, `components.rs` (the Storage
     manager), `sidecar.rs` / `python_fetch.rs`, `wipe.rs` (Remove-PM-data), `local_ai_switch.rs`
     (the Local AI switch, enforced in Rust), `tray.rs` / `popout.rs` (the briefing panel and
     the pop-out Calendar windows), `net_screen.rs` (the public-internet screen: an untrusted
@@ -241,6 +254,18 @@ release remain the open post-v1 work.
     an allow-list; both rules are held alike by `package.rs`, `scripts/pack-mod.mjs` and
     `scripts/check-mods.mjs` (`tests/mod-permission-rules.json`) and by the grant model
     (`api/grants.rs`), and an update can't get round the second (`policy::may_pass_on_places`).
+    What `map.tiles` reaches is `src-tauri/src/map_data/` (INVARIANTS.md I-44): `source.rs` is the one
+    way out to the map's site, shut until the person turns streaming on or presses Download on an area
+    in the "Map data" window (`src/components/mapData/`), `cache.rs` the month of squares PM keeps,
+    encrypted, on this computer, `download.rs` and `areas.rs` the areas (one press is one part, within
+    the site's terms; each area a plain MBTiles file, in PM's folder or one the person chose, which
+    `folders.rs` checks), and `api/map_calls.rs` the calls. Nothing there may print, or put in an error,
+    which square or area was asked for: it is where somebody looked. `people.places` is
+    `api/place_calls.rs` over `people/for_mods.rs`, the one read of the address book a mod has (I-40): it
+    marks the page and the mod first (`api/people_mark.rs`), and a marked one is streamed nothing nearer
+    than a town until it says it shows nobody (`people.done`). An address becomes a
+    position on this computer: `map_data/address.rs` reads what it says, and `geo.rs` looks that up in the
+    lists of `lists.rs` (GeoNames, one press each).
     `keys.rs` embeds the two Atlas mod keys and builds the trusted set (less the revoked ids) every mod
     signature is checked against; `index.rs` is the signed index's format, verification and acceptance rules, and
     `index_state.rs` its per-machine record, `data_dir/mods-index.json` (INVARIANTS.md I-31).
@@ -286,6 +311,9 @@ release remain the open post-v1 work.
     (`suspend.rs`, I-38); `refs.rs` rewrites a mod's stored project names when a project is renamed,
     merged or deleted (`data.projectRefs`); `pinboard_move.rs` is the Pinboard's copy into its mod
     (migration v62 asks for it, the restore's `autoinstall::rearm_pinboard` asks again; I-36), and
+    `overlay.rs` is what the Calendar draws for every mod that declares `calendar.overlay`, read from
+    its stored rows without running it, a paused mod left out (the page's half is
+    `src/lib/calendarOverlays.ts`);
     `pinboard_legacy.rs` is what core still reads of the old board (the Calendar's dots before the
     move, the frozen snapshot after it). `mods/atlas.pinboard/` is the Pinboard, built on `src/kit`;
     core has no Pinboard of its own (the swap, #1044), and the old `settings['pinboard']` row is never

@@ -65,6 +65,9 @@ mod drive;
 mod duplicates;
 mod entities;
 mod error;
+// Which project a calendar event belongs to: the user's own links, kept in PM by the event's iCal
+// UID, and the guess from its title (#1333).
+mod event_projects;
 // Pure model-fit scoring (#296): sizes a model against a machine's memory and picks the best
 // (quant, context) that fits. No I/O — a pure projection of hardware + catalog inputs.
 mod fit;
@@ -106,12 +109,18 @@ mod local_ai;
 // The Local AI switch (D7): one stored setting that turns the whole Workbench on or off, enforced
 // in routing, the executor and the local loops, not only by hiding the tab.
 mod local_ai_switch;
+// How fast a local model answers on this computer (#1305), the pure half: the protocol's numbers, the
+// arithmetic, the record that is kept and the text that can be copied out.
+mod local_bench;
 // The curated local-model catalog (#296): in-repo GGUF table (include_str!), bridged into fit-scoring
 // and the endpoint window ladder's catalog rung.
 mod local_catalog;
 // On-disk installed-model crawl (#449): find GGUF models a runner has downloaded but isn't serving,
 // so the Workbench can size them without you loading them first. Read-only, metadata only.
 mod local_disk;
+// Measure speed (#1305): the job that times a model on this computer, what may start it and
+// everything that stops it. What it finds is `local_bench`'s.
+mod local_measure;
 
 mod local_slot;
 // Local-folder indexing (board card 6): a third index-only source on the shared foundation, reading
@@ -127,7 +136,11 @@ mod location;
 // while any of them does.
 mod locations;
 mod lock_session;
+// Asking a folder the person chose (map areas, backups) without waiting for it for ever.
+mod looks;
 mod made_by;
+// The map PM can show (World Map, #1269): streamed a square at a time once the person turns it on.
+mod map_data;
 // `PM --mcp`: the pipe a connected app's MCP client talks through. Answered by `main` before `run()`.
 mod mcp_shim;
 pub use mcp_shim::run_mcp_shim;
@@ -170,6 +183,8 @@ mod projects;
 mod python_fetch;
 mod region;
 mod registry;
+// The JSON a background reply must be, for a local server that can hold a model to it (#787).
+mod reply_shape;
 mod residency;
 mod retag;
 mod retrieval;
@@ -214,6 +229,7 @@ mod unsaved;
 mod update_delivery;
 mod usage_keys;
 mod vault;
+mod websearch;
 mod wipe;
 mod wire_mark;
 
@@ -338,9 +354,19 @@ pub struct CloudSyncState {
     /// `queued` would leave that row blank and reproduce the very bug this fixes.
     pub queued: Vec<String>,
     pub queued_all: bool,
-    /// The most recent finished sync's report (counts + the not-indexed list), so a user returning to
-    /// Settings after a sync has completed still sees the result. Cleared when a new sync starts.
+    /// The report on show: the last finished sync's counts and not-indexed list, so a user returning
+    /// to Settings after it still sees the result. Which runs replace it is
+    /// [`connector_sync::settle_report`]'s rule.
     pub last_report: Option<cloud_sync::CloudSyncReport>,
+    /// The running run's totals, across its passes.
+    #[serde(skip)]
+    pub run_report: Option<cloud_sync::CloudSyncReport>,
+    /// Whether a person asked for anything this run covers ([`connector_sync::StartedBy`]).
+    #[serde(skip)]
+    pub by_person: bool,
+    /// What the run's terminal event says, set as it ends; `None` = leave what is on screen.
+    #[serde(skip)]
+    pub announce: Option<cloud_sync::CloudSyncReport>,
     /// Whether a Stop has been requested for the pass that is running. **Derived at snapshot time from
     /// the connector's cancel flag, never stored here** — the flag is the one owner of that fact, so the
     /// two cannot drift.
@@ -378,8 +404,14 @@ pub struct LocalFolderSyncState {
     /// badging every row — a per-row "Queued" would narrate machine-initiated work as the user's.
     pub queued: Vec<String>,
     pub queued_all: bool,
-    /// The most recent finished sync's report, so a user returning after a sync still sees the result.
+    /// The report on show — see [`CloudSyncState::last_report`].
     pub last_report: Option<localfolder::LocalSyncReport>,
+    #[serde(skip)]
+    pub run_report: Option<localfolder::LocalSyncReport>,
+    #[serde(skip)]
+    pub by_person: bool,
+    #[serde(skip)]
+    pub announce: Option<localfolder::LocalSyncReport>,
     /// Whether a Stop has been requested for the running pass — derived at snapshot time from
     /// `local_sync_cancel`, never stored. See [`CloudSyncState::stopping`].
     pub stopping: bool,
@@ -518,8 +550,17 @@ impl connector_sync::SyncSlot for CloudSyncState {
             running: true,
             started_at_ms: Some(epoch_ms()),
             account: target,
+            last_report: self.last_report.take(),
             ..Default::default()
         };
+    }
+    fn asked_for(&mut self) {
+        self.by_person = true;
+    }
+    fn end_run(&mut self) {
+        let by = connector_sync::StartedBy::from_person(self.by_person);
+        let run = self.run_report.take();
+        self.announce = connector_sync::settle_report(by, run, &mut self.last_report);
     }
 }
 
@@ -544,8 +585,17 @@ impl connector_sync::SyncSlot for LocalFolderSyncState {
             running: true,
             started_at_ms: Some(epoch_ms()),
             folder: target,
+            last_report: self.last_report.take(),
             ..Default::default()
         };
+    }
+    fn asked_for(&mut self) {
+        self.by_person = true;
+    }
+    fn end_run(&mut self) {
+        let by = connector_sync::StartedBy::from_person(self.by_person);
+        let run = self.run_report.take();
+        self.announce = connector_sync::settle_report(by, run, &mut self.last_report);
     }
 }
 
@@ -555,12 +605,23 @@ impl connector_sync::SyncSlot for LocalFolderSyncState {
 #[derive(Default, Clone, serde::Serialize)]
 pub struct BackupState {
     pub running: bool,
+    /// What the run is, or the last one was.
+    pub kind: Option<backup::BackupKind>,
+    /// The file (or for readable documents the folder) the person chose for it. None for a backup to the
+    /// cloud and for a restore. Whoever chose a place is told on every tab how it went.
+    pub dest: Option<String>,
+    /// The person pressed Stop, and the run hasn't come to where it can.
+    pub stopping: bool,
     /// When this backup/restore began ([`epoch_ms`]) — see [`CloudSyncState::started_at_ms`]. Stamped
     /// EDGE-TRIGGERED on idle→running: every phase transition emits a `Phase` event, so stamping it
     /// unconditionally there would restart the timer at each phase — worse than the bug it fixes.
     pub started_at_ms: Option<i64>,
-    /// The current phase (snapshot/pack/upload/download/restore/validate), or `None` when idle.
+    /// The current phase (snapshot/strip/pack/upload/download/restore/validate), or `None` when idle.
     pub phase: Option<backup::BackupPhase>,
+    /// The upload that is going on is the copy to the person's own folder. For PM's exit, which waits for that
+    /// one to stop (`lock_session`); the windows aren't told.
+    #[serde(skip)]
+    pub into_folder: bool,
     /// Monotonic `0.0..=1.0` progress within the current phase.
     pub fraction: f32,
     /// The most recent finished op's report, so a user returning to Settings still sees the outcome.
@@ -574,6 +635,72 @@ pub struct BackupState {
     /// closed and reopened. In-memory like the key map: it survives a UI remount but not an app
     /// restart (matching that a restore not switched-to in a session is simply re-done).
     pub pending_restore: Option<commands::RestoreSummary>,
+}
+
+impl BackupState {
+    /// A run begins: what it is, and where it goes if the person chose that.
+    pub(crate) fn begin(&mut self, kind: backup::BackupKind, dest: Option<String>) {
+        (self.kind, self.dest, self.stopping) = (Some(kind), dest, false);
+    }
+
+    /// Take in an event of the run, and say what goes out to the windows for it.
+    pub(crate) fn hear(&mut self, event: backup::BackupEvent) -> backup::BackupTold {
+        use backup::BackupEvent;
+        match &event {
+            BackupEvent::Phase { phase, fraction } => {
+                // Edge-triggered on idle→running: EVERY phase transition arrives as a `Phase` event,
+                // so stamping unconditionally would reset the elapsed timer at snapshot→pack→upload
+                // and read even more wrongly than the mount-time fallback it replaces.
+                if !self.running {
+                    self.started_at_ms = Some(epoch_ms());
+                }
+                self.running = true;
+                self.phase = Some(*phase);
+                self.fraction = *fraction;
+                self.last_error = None;
+                // …and drop the PREVIOUS run's outcome with it. Without this, a panel mounted
+                // mid-run replayed the last run's partial-failure banner underneath a live
+                // progress bar. Unconditional is fine here (unlike `started_at_ms` above, which
+                // must be edge-triggered): clearing is idempotent, and nothing reads
+                // `last_report` while a run is in flight.
+                self.last_report = None;
+            }
+            BackupEvent::Finished { report } => {
+                self.end();
+                self.fraction = 1.0;
+                self.last_report = Some(report.clone());
+            }
+            BackupEvent::Failed { message } => {
+                self.end();
+                self.last_error = Some(message.clone());
+            }
+        }
+        self.told(event)
+    }
+
+    fn end(&mut self) {
+        self.running = false;
+        self.stopping = false;
+        self.started_at_ms = None;
+        self.phase = None;
+    }
+
+    /// The person pressed Stop: what the windows are told of it, if anything runs.
+    pub(crate) fn stop(&mut self) -> Option<backup::BackupTold> {
+        let phase = self.phase.filter(|_| self.running)?;
+        self.stopping = true;
+        let fraction = self.fraction;
+        Some(self.told(backup::BackupEvent::Phase { phase, fraction }))
+    }
+
+    fn told(&self, event: backup::BackupEvent) -> backup::BackupTold {
+        backup::BackupTold {
+            kind: self.kind,
+            dest: self.dest.clone(),
+            stopping: self.stopping,
+            event,
+        }
+    }
 }
 
 pub struct AppState {
@@ -642,6 +769,9 @@ pub struct AppState {
     /// ten minutes, bound to the store epoch it was read under. Locked while holding (or after) the
     /// DB guard, never the other way round.
     pub people_import: Mutex<people::import::ImportHold>,
+    /// The web searches of chat messages that have no reply yet, so that sending one again doesn't pay
+    /// for its search twice. In memory only, for minutes, bound to the store epoch.
+    pub web_unanswered: websearch::Unanswered,
     /// What the Google Contacts sync remembers between passes (backoff, which pass is running, a
     /// vCard import committing). In memory only, bound to the store epoch it was learned in.
     pub contacts_sync: contacts_sync::Runtime,
@@ -688,21 +818,25 @@ pub struct AppState {
     /// Snapshot of the currently-running encrypted backup / restore, so the Backup settings UI can
     /// resume showing progress after the user navigates away and back (the sibling of `drive_sync`).
     pub backup_state: Mutex<BackupState>,
-    /// Cooperative stop flag for the running backup/restore. `stop_backup` sets it; the pack/restore
-    /// loop checks it between reads and aborts. Reset at the start of each op.
+    /// Cooperative stop flag for the running backup, export or restore. `stop_backup` sets it, and so
+    /// does PM's exit; the pack/restore loop checks it between reads and aborts. Reset at the start of
+    /// each op ([`AppState::claim_backup_slot`]).
     pub backup_cancel: AtomicBool,
-    /// Single-flight guard so a manual backup, a manual restore, and a scheduled backup can never
-    /// overlap and contend for the DB snapshot / archive file.
+    /// Single-flight guard so a manual backup, a manual restore, a scheduled backup and an export can
+    /// never overlap and contend for the DB snapshot / archive file. A switch to a restored vault and the
+    /// deletion of a shared one take it too: neither may leave a backup behind that is of the vault from
+    /// before it.
     ///
     /// It carries a DATA-SAFETY property as well as that UX one: `wipe::wipe_pm_data` takes this
-    /// guard for the whole erase, so while it is set no backup or restore can start, and an erase
-    /// requested while one IS in flight is refused outright. Without that, an upload finishing after
+    /// guard for the whole erase, so while it is set no backup, export or restore can start, and an
+    /// erase requested while one IS in flight is refused outright. Without that, an upload finishing after
     /// "Remove PM data" reported success would leave a fully decryptable `.pmbackup` of the erased
     /// vault on a remote (it embeds the DB key, so it restores anywhere with the passphrase the user
     /// still knows), and a restore finishing after it would strand one in `restored-vaults/`.
     /// Anything that widens the set of doors taking this guard must keep that sentence true.
     ///
-    /// Reach it through [`BusyGuard`], never a bare `load` — a check-then-act read loses the race by
+    /// Taken before anything else a run needs (the order in `vault::hold`). Reach it through
+    /// [`AppState::claim_backup_slot`], never a bare `load` — a check-then-act read loses the race by
     /// construction, because the scheduler does a DB read and an async Proton probe between
     /// `ready_to_backup` and the acquire inside `run_backup`. Note also that `BackupState.running`
     /// (the display snapshot) is NOT this: `emit_backup_progress` clears it on `Finished`/`Failed`
@@ -879,7 +1013,25 @@ pub(crate) const INDEX_WAIT: std::time::Duration = std::time::Duration::from_sec
 /// How often a waiter looks again.
 const INDEX_POLL: std::time::Duration = std::time::Duration::from_millis(50);
 
+/// What whoever needs the slot is told while somebody else has it ([`AppState::claim_backup_slot`]).
+const SLOT_TAKEN: &str =
+    "PM is making or restoring a backup, exporting your data, or switching or removing a vault right now. \
+     Wait for that to finish, then try again. You can stop a backup or an export in Settings → Backup.";
+
 impl AppState {
+    /// The one slot of whatever carries a whole vault in, out or away: a backup, an export, a restore, a
+    /// switch to a restored vault, the deletion of a shared one. Never waited for. Take it before the claim
+    /// of a vault change or a hold, and keep it to the very end, an upload included.
+    ///
+    /// Whoever has it hasn't been told to stop yet: what the last one was told is over with it.
+    pub(crate) fn claim_backup_slot(&self) -> error::Result<BusyGuard<'_>> {
+        let slot = BusyGuard::acquire(&self.backup_busy)
+            .ok_or_else(|| error::Error::Other(SLOT_TAKEN.into()))?;
+        self.backup_cancel
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+        Ok(slot)
+    }
+
     /// Take the flag a Rebuild holds, or say who has it. Never with the DB guard held: the other holders
     /// take the flag first.
     pub(crate) fn claim_index(
@@ -993,6 +1145,7 @@ impl AppState {
             people_undo: Mutex::new(people::merge::UndoShelf::default()),
             label_undo: Mutex::new(contacts_sync::label_undo::LabelShelf::default()),
             people_import: Mutex::new(people::import::ImportHold::default()),
+            web_unanswered: websearch::Unanswered::default(),
             contacts_sync: contacts_sync::Runtime::default(),
             ingest_job: Mutex::new(IngestJobState::default()),
             retag_job: Mutex::new(RetagJobState::default()),
@@ -1128,6 +1281,20 @@ impl AppState {
         Ok(DbGuard(guard))
     }
 
+    /// [`Self::conn`], as long as the vault that is open is `vault_id`: for what is written down about a
+    /// vault by something that kept nobody from opening another meanwhile (a backup's upload). A move and
+    /// a key change leave the id as it is.
+    pub(crate) fn conn_of(&self, vault_id: &str) -> error::Result<DbGuard<'_>> {
+        let conn = self.conn()?;
+        if self.active_vault_id().as_deref() == Some(vault_id) {
+            Ok(conn)
+        } else {
+            Err(error::Error::Other(
+                "The vault this belongs to was closed in the meantime.".into(),
+            ))
+        }
+    }
+
     /// Clear what deletes left behind, if the store wipes ([`db::wipe_step`]), letting go of the
     /// store between steps. A shut store is left for next time. The minute's turn never waits for a
     /// store another job is holding; `quitting`, with no next turn to come, it keeps trying for
@@ -1153,7 +1320,7 @@ impl AppState {
             };
             match db::wipe_step(conn, carrying_on, quitting) {
                 Ok(true) if quitting && Instant::now() >= deadline => {
-                    if let Err(e) = db::empty_wal(conn) {
+                    if let Err(e) = db::empty_wal(conn, quitting) {
                         eprintln!("vault: couldn't clear deleted data: {e}");
                     }
                     return;
@@ -1174,6 +1341,18 @@ impl AppState {
     /// of the vault can have it for minutes.
     pub(crate) fn store_is_busy(&self) -> bool {
         matches!(self.db.try_lock(), Err(std::sync::TryLockError::WouldBlock))
+    }
+
+    /// Whether a thread of PM may be in SQLCipher this moment ([`end_beside_running_work`]). A backup and an
+    /// export strip their copy of the store on a connection of their own, and a restore opens one, so for
+    /// those it is the slot that tells.
+    fn still_works_on_a_store(&self) -> bool {
+        self.store_is_busy()
+            || self.vault_is_held()
+            || self.backup_busy.load(std::sync::atomic::Ordering::SeqCst)
+            || self
+                .index_holder()
+                .is_some_and(|holder| holder != IndexHolder::VaultChangeFailed)
     }
 
     /// The current vault fault, if any (poison-tolerant — a poisoned slot reads as none).
@@ -1200,6 +1379,14 @@ impl AppState {
         if let (Some(notice), Ok(mut guard)) = (notice, self.vault_notice.lock()) {
             *guard = Some(notice);
         }
+    }
+
+    /// The same behind what there is, for something else that the person should know as well.
+    pub(crate) fn add_to_vault_notice(&self, told: Option<String>) {
+        self.set_vault_notice(told.map(|told| match self.vault_notice() {
+            Some(before) => format!("{before} {told}"),
+            None => told,
+        }));
     }
 
     /// Which vault this run of PM has put aside to start a new one (`vault::old::OldVault::id`), for the
@@ -1262,6 +1449,10 @@ impl AppState {
             // unlock of a different vault, a shared-vault switch all land here).
             entry_health::global().clear_all();
             self.clear_people_undo();
+            // A speed measurement begun in the old store has nowhere to go. Under `db`'s guard,
+            // before its latch, as the measurement's own write takes the two.
+            self.local_ai
+                .stop_measure(local_slot::StopReason::VaultClosed);
         }
         // The one choke point that heals fault state: every successful open path (retry,
         // unlock, adopt, repair, curtain take-over) lands here, so none can leave a stale
@@ -1404,6 +1595,9 @@ impl AppState {
         // And what PM remembered about a model or a key failing: it was learned on that vault's keys.
         entry_health::global().clear_all();
         self.clear_people_undo();
+        // Nothing more can be kept in it, so a speed measurement gives the model back now.
+        self.local_ai
+            .stop_measure(local_slot::StopReason::VaultClosed);
         Ok(guard.take())
     }
 
@@ -1419,8 +1613,9 @@ impl AppState {
         }
     }
 
-    /// Forget every merge's before-image: they hold contact values of a store that is now closed.
-    /// Called under `db`'s guard, the same order every People command takes the two locks in.
+    /// Forget every merge's before-image: they hold contact values of a store that is now closed. And
+    /// what else in memory is that store's (below). Called once the epoch has moved, under `db`'s guard,
+    /// the same order every People command takes the two locks in.
     fn clear_people_undo(&self) {
         if let Ok(mut shelf) = self.people_undo.lock() {
             shelf.clear();
@@ -1432,6 +1627,8 @@ impl AppState {
         if let Ok(mut held) = self.people_import.lock() {
             held.clear();
         }
+        // So is a search kept for a message in one of its chats.
+        self.web_unanswered.vault_changed(self.store_epoch());
     }
 
     /// Which store is open: changes with every [`AppState::open_session`] and
@@ -1986,6 +2183,9 @@ pub fn run() {
             // landing notes: `mods::api::events::Note`).
             app.manage(mods::api::events::Hub::default());
             mods::api::events::install_notes(handle.clone());
+            // The map a mod may draw: this computer's streaming switch, and the only way out to the
+            // map's site. Nothing is asked of it unless the person has turned streaming on.
+            app.manage(map_data::Map::new(paths::data_dir(handle)?));
             // The consent screens waiting for their answer (`mods::tab::stage`).
             app.manage(mods::tab::stage::Stage::default());
             // The reload-on-change watcher for developer test folders (no thread until one loads)
@@ -1994,6 +2194,8 @@ pub fn run() {
             app.manage(mods::folder_watch::FolderWatch::default());
             app.manage(mods::watchdog::Watchdog::default());
             mods::watchdog::spawn(handle.clone());
+            // Lets go of the parts of the map that are a month old, a few times a day.
+            map_data::spawn_tidier(handle.clone());
             // Whether the page holds text a quit would lose (`unsaved`), known before the page is.
             app.manage(unsaved::UnsavedText::default());
             mods::build_main_window(handle)?;
@@ -2003,6 +2205,10 @@ pub fn run() {
             // per-service key (the move to per-service connectors). Keychain-only, no vault needed;
             // idempotent and best-effort, so a keychain hiccup never blocks startup.
             let _ = secrets::migrate_legacy_google_token();
+            // A vault on a drive that has stopped answering would hang whoever looks at it, and this
+            // launch with it, window and all. So its folder is asked first, for a limited time. If it is
+            // silent, nothing below touches it, and PM starts locked and says so.
+            let silent = vault::answers::fault_at_launch(handle);
             // If a vault migration was interrupted, repair it before anything opens the
             // store: roll the in-place phase back to its backup, or finish/discard a
             // partial move. A no-op when no migration journal is present. When it can't (another account
@@ -2010,7 +2216,11 @@ pub fn run() {
             // boots locked and says so, and Try again asks once more. What could take minutes isn't done
             // here, where the window would stay empty all that time: the page asks for it
             // (`VaultFaultCode::PuttingRight`).
-            let (vault_notice, not_put_back) = match vault::migrate::recover(handle, false) {
+            let put_right = match &silent {
+                Some(fault) => Err(error::Error::Vault(fault.clone())),
+                None => vault::migrate::recover(handle, false),
+            };
+            let (vault_notice, not_put_back) = match put_right {
                 Ok(notice) => (notice, None),
                 Err(e) => (
                     None,
@@ -2037,20 +2247,7 @@ pub fn run() {
                     (None, Some(fault))
                 }
             };
-            let pointer_present = boot_pointer.is_some() || pointer_fault.is_some();
             let resolved = vault::resolve_layout(&data_dir, boot_pointer.as_ref());
-            let root_dirs_ready = std::fs::create_dir_all(&resolved.vault_root)
-                .map_err(error::io_at(
-                    "prepare the vault folder",
-                    &resolved.vault_root,
-                ))
-                .and_then(|()| {
-                    std::fs::create_dir_all(&resolved.markdown_dir).map_err(error::io_at(
-                        "prepare the vault folder",
-                        &resolved.markdown_dir,
-                    ))
-                })
-                .map_err(|e| error::VaultFault::from_error("prepare the vault folder", &e));
 
             // GC abandoned restore staging before opening: each `restored-vaults/restore-*` is a full,
             // decryptable vault copy left by a restore-and-inspect. A copy the user didn't switch to
@@ -2058,17 +2255,25 @@ pub fn run() {
             // sweep every staged copy except the one this profile is actually pointed at. Best-effort;
             // a locked file just waits for the next boot. (F-25)
             // Not when the pointer can't be read: the vault this profile uses may be one of them.
+            // Nor when that vault is silent, since the sweep looks where it is.
             if let Ok(data_dir) = paths::data_dir(handle) {
-                if pointer_fault.is_none() {
+                if pointer_fault.is_none() && silent.is_none() {
                     wipe::sweep_restore_staging(&data_dir, &resolved.vault_root);
                 }
                 // And the copies a backup or export makes before they leave
-                // (`backup::strip::WORK_DIR`): encrypted copies of a store whose run never finished.
+                // (`backup::strip::WORK_DIR`), of a run that never finished. Copies of the vault: their
+                // store is encrypted, and their notes are only if the vault's are.
                 // No backup or export can be in flight before the window exists.
-                let swept = backup::strip::sweep_work_dir(&data_dir);
+                let (swept, left) = backup::strip::sweep_work_dir(&data_dir);
                 if swept > 0 {
                     eprintln!(
                         "startup: cleared {swept} unfinished backup or export copy folder(s)"
+                    );
+                }
+                if left > 0 {
+                    eprintln!(
+                        "startup: {left} unfinished backup or export copy folder(s) couldn't be removed; \
+                         notes in them may be readable"
                     );
                 }
             }
@@ -2095,71 +2300,12 @@ pub fn run() {
             // missing or unreachable metadata boots LOCKED with the fault carried —
             // never a fresh empty vault silently minted where the shared one should be
             // (the failure that made a broken join look like "all my data vanished").
-            let meta_load = match (&pointer_fault, &root_dirs_ready) {
-                (Some(f), _) => Err(f.clone()),
-                (None, Ok(())) => vault::load_meta(&resolved.vault_root)
-                    .map_err(|e| error::VaultFault::from_error("read the vault's settings", &e)),
-                (None, Err(f)) => Err(f.clone()),
-            };
-            // Whatever it is, PM opens a window and says it there. A vault that has still to be put right
-            // is looked at no further, let alone given new metadata.
-            let boot_meta = match not_put_back {
+            // Whatever it is, PM opens a window and says it there. A vault that has still to be put right,
+            // or that is silent, is looked at no further, let alone given new metadata. An unreadable
+            // pointer FILE keeps its own message — the pointed folder isn't even known in that case.
+            let open_attempt = match not_put_back.or(pointer_fault) {
                 Some(fault) => Err(fault),
-                None => vault::boot_meta_decision(pointer_present, meta_load),
-            };
-            // Has the store been removed from under us? `db::open` would CREATE a missing
-            // pm.sqlite and migrate it, presenting an empty library as a healthy one — so
-            // this is decided BEFORE any open, and before `ensure_device_meta` writes the
-            // metadata that would itself become evidence of use. A pointed vault that has
-            // gone missing keeps its own richer fault below.
-            let store_gone = vault::inspect_store_presence(&resolved, &data_dir)
-                == vault::StorePresence::Missing;
-            let open_attempt = match boot_meta {
-                Err(fault) => Err(fault),
-                Ok(vault::BootMeta::UseExisting(_) | vault::BootMeta::CreateDeviceDefault)
-                    if store_gone =>
-                {
-                    Err(vault::store_missing_fault(&resolved.db_path))
-                }
-                Ok(vault::BootMeta::UseExisting(meta)) => Ok(*meta),
-                Ok(vault::BootMeta::CreateDeviceDefault) => {
-                    vault::ensure_device_meta(&resolved.vault_root)
-                        .map_err(|e| error::VaultFault::from_error("set up the vault", &e))
-                }
-                // Compose the user-facing story around the fault's classification, keeping
-                // code/path intact so the recovery screen can pick its actions (Repair for
-                // denied, Try again / detach for a gone folder). An unreadable pointer FILE
-                // keeps its own message — the pointed folder isn't even known in that case.
-                Ok(vault::BootMeta::PointedVaultMissing(fault)) => {
-                    let root = resolved.vault_root.display();
-                    let message = if pointer_fault.is_some() {
-                        fault.message.clone()
-                    } else {
-                        match fault.code {
-                            error::VaultFaultCode::Denied => format!(
-                                "This computer is refusing this account access to your vault at \
-                                 {root} — your documents are still there, nothing has been \
-                                 deleted. Repair access below, or the vault's owner may need \
-                                 to re-add this account"
-                            ),
-                            error::VaultFaultCode::NoVault | error::VaultFaultCode::NotFound => {
-                                format!(
-                                    "your shared vault at {root} isn't there any more: {} — \
-                                     it may have been moved or deleted, or live on a drive \
-                                     that isn't connected",
-                                    fault.message
-                                )
-                            }
-                            _ => format!(
-                                "your shared vault at {root} isn't reachable: {} — its owner \
-                                 may need to re-add this account, or you can go back to a \
-                                 vault on this account from Settings",
-                                fault.message
-                            ),
-                        }
-                    };
-                    Err(error::VaultFault { message, ..fault })
-                }
+                None => vault::settings_to_open(&resolved, &data_dir, boot_pointer.is_some()),
             };
             // The sidecar source folder is optional at boot — chat works without
             // it; ingestion surfaces a clear error if it (or Python) is missing.
@@ -2239,6 +2385,7 @@ pub fn run() {
                 loop {
                     tokio::time::sleep(std::time::Duration::from_secs(60)).await;
                     let app = wiper.clone();
+                    app.state::<AppState>().web_unanswered.drop_old();
                     // Disk work and pauses between its steps: not for an async worker.
                     let turn = tauri::async_runtime::spawn_blocking(move || {
                         app.state::<AppState>().wipe_leftovers(false)
@@ -2412,6 +2559,11 @@ pub fn run() {
             commands::recheck_direct_key,
             commands::clear_direct_key,
             commands::set_direct_data_sharing,
+            // Web search from chat (#593): the Brave key and the switch. The search is `send_message`'s.
+            commands::web_search_state,
+            commands::set_web_search_enabled,
+            commands::save_web_search_key,
+            commands::clear_web_search_key,
             // A role's ordered list of models: read it, edit it, put a row first. Not `set_*`: a
             // refused edit must never show the Settings "Saved" tick.
             commands::route_status,
@@ -2440,6 +2592,10 @@ pub fn run() {
             local_ai::local_llm_status,
             local_ai::test_local_llm,
             local_ai::active_local_test,
+            // Measure speed (#1305).
+            local_measure::measure_local_speed,
+            local_measure::active_local_measure,
+            local_measure::cancel_local_measure,
             // Workbench (#296): hardware scan + per-machine model recommendations.
             local_ai::local_hardware_scan,
             local_ai::local_model_recommendations,
@@ -2597,9 +2753,10 @@ pub fn run() {
             commands::propose_project_metadata,
             commands::list_milestones,
             commands::list_all_milestones,
-            commands::calendar_pinboard_entries,
+            commands::calendar_overlays,
             commands::add_milestone,
             commands::update_milestone,
+            commands::move_milestone,
             commands::set_milestone_event,
             commands::set_milestone_state,
             commands::set_milestone_status,
@@ -2754,6 +2911,9 @@ pub fn run() {
             commands::search_calendar_events,
             commands::flight_evidence,
             commands::event_flags,
+            commands::event_project,
+            commands::set_event_project,
+            commands::project_meetings,
             commands::connect_drive,
             commands::disconnect_drive,
             commands::drive_status,
@@ -2820,6 +2980,20 @@ pub fn run() {
             commands::set_open_anywhere,
             commands::change_open_anywhere_key,
             commands::take_open_request,
+            commands::get_map_data,
+            commands::set_map_streaming,
+            commands::clear_map_data,
+            commands::size_map_area,
+            commands::choose_map_folder,
+            commands::download_map_area,
+            commands::download_next_map_part,
+            commands::stop_map_download,
+            commands::keep_map_area_here,
+            commands::delete_map_area,
+            commands::set_map_town_level,
+            commands::download_place_list,
+            commands::delete_place_list,
+            commands::people_countries,
             commands::show_in_main_window,
             commands::destroy_calendar_window,
             commands::get_daily_briefing,
@@ -2845,9 +3019,9 @@ pub fn run() {
             wipe::old_vaults::delete_old_vault,
             wipe::launch_uninstaller,
             wipe::reveal_app_in_finder,
-            // Encrypted portable backup: local `.pmbackup` archive/restore, plus two off-machine
-            // destinations that share the compress→encrypt core and the one schedule — Proton Drive
-            // (via its CLI) and Google Drive (via the Drive v3 REST API).
+            // Encrypted portable backup: local `.pmbackup` archive/restore, plus three places
+            // that share the compress→encrypt core and the one schedule — Proton Drive (via its CLI),
+            // Google Drive (via the Drive v3 REST API) and a folder or a USB drive the person chose.
             commands::create_local_backup,
             commands::restore_local_backup,
             commands::switch_to_vault,
@@ -2877,6 +3051,13 @@ pub fn run() {
             commands::list_gdrive_backups,
             commands::backup_to_gdrive,
             commands::restore_from_gdrive,
+            commands::backup_folder_status,
+            commands::choose_backup_folder,
+            commands::set_backup_folder_enabled,
+            commands::forget_backup_folder,
+            commands::list_folder_backups,
+            commands::backup_to_folder,
+            commands::restore_from_folder,
             commands::backup_now,
             commands::backup_archive_prefix,
             commands::prune_own_backups,
@@ -3008,6 +3189,11 @@ pub fn run() {
                 // shutdown work below (it can take seconds), since quitting is meant to cancel it.
                 if let Some(state) = app.try_state::<AppState>() {
                     state.calendar_edit.abandon_held_deletes();
+                    // A backup or an export stops at its next read, and takes what it was writing with it
+                    // while the rest here goes on (`lock_session::on_exit` gives it the moment it needs).
+                    state
+                        .backup_cancel
+                        .store(true, std::sync::atomic::Ordering::SeqCst);
                     // `process::exit` follows, so the connection is never closed: what was
                     // deleted in the last minute is still in the WAL unless it is cleared here.
                     state.wipe_leftovers(true);
@@ -3023,6 +3209,7 @@ pub fn run() {
                 local_ai::release_gpu_on_exit(app);
                 // Last, because it closes the store: let the others who share the vault have it at once.
                 lock_session::on_exit(app);
+                clear_an_unfinished_copy(app);
                 end_beside_running_work(app);
             }
         });
@@ -3031,19 +3218,27 @@ pub fn run() {
 /// PM starts again when this run of it has ended (`tauri_plugin_process`, the updater).
 static RESTARTING: AtomicBool = AtomicBool::new(false);
 
-/// End PM here if something still works on the store: a change of the vault the person didn't want to wait for,
-/// or anything that took longer than `lock_session::on_exit` gives it. What follows otherwise is
-/// `process::exit`, which on Linux and macOS lets the libraries clean up after themselves while PM's other
-/// threads run on, and one of those in SQLCipher then crashes. Windows stops the threads first.
+/// A backup or an export that `lock_session::on_exit` couldn't wait for (the strip can't be stopped) has its
+/// copy of the vault still there, and nothing removes that when the process ends: it goes here.
+fn clear_an_unfinished_copy(app: &tauri::AppHandle) {
+    let unfinished = app
+        .try_state::<AppState>()
+        .is_some_and(|state| state.backup_busy.load(std::sync::atomic::Ordering::SeqCst));
+    if let (true, Ok(data_dir)) = (unfinished, paths::data_dir(app)) {
+        backup::strip::clear_at_exit(&data_dir);
+    }
+}
+
+/// End PM here if something still works on the store, or on a copy of one: a change of the vault the person
+/// didn't want to wait for, or anything that took longer than `lock_session::on_exit` gives it. What follows
+/// otherwise is `process::exit`, which on Linux and macOS lets the libraries clean up after themselves while
+/// PM's other threads run on, and one of those in SQLCipher then crashes. Windows stops the threads first.
 ///
 /// Not before a restart: Tauri starts the new PM after this.
 fn end_beside_running_work(app: &tauri::AppHandle) {
-    let working = app.try_state::<AppState>().is_some_and(|state| {
-        let holder = state.index_holder();
-        state.store_is_busy()
-            || state.vault_is_held()
-            || holder.is_some_and(|holder| holder != IndexHolder::VaultChangeFailed)
-    });
+    let working = app
+        .try_state::<AppState>()
+        .is_some_and(|state| state.still_works_on_a_store());
     if working && !RESTARTING.load(std::sync::atomic::Ordering::SeqCst) {
         #[cfg(unix)]
         {
@@ -3131,6 +3326,141 @@ mod tests {
             "timer, off the async workers"
         );
         assert!(live.contains("state.wipe_leftovers(true);"), "quit");
+    }
+
+    /// A store that is being copied is read for minutes, and until then the WAL can't be emptied. The minute's
+    /// turn leaves it to the next one: waiting for it, as SQLite does for five seconds unless it is told
+    /// otherwise, would stop PM once a minute. At quit the copy has been told to end, and gets a moment.
+    #[test]
+    fn clearing_deleted_data_does_not_wait_for_a_copy_of_the_store() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = "00".repeat(32);
+        let state = AppState::for_tests(dir.path(), &key);
+        let path = dir.path().join("pm.sqlite");
+        let wal = || {
+            std::fs::metadata(path.with_extension("sqlite-wal"))
+                .unwrap()
+                .len()
+        };
+        let read_while_somebody_writes = |what: &str| {
+            let reader = db::open_reader(&path, &key).unwrap();
+            reader
+                .execute_batch("BEGIN; SELECT count(*) FROM settings")
+                .unwrap();
+            db::set_setting(&state.conn().unwrap(), "something", what).unwrap();
+            assert!(wal() > 0);
+            reader
+        };
+        let reader = read_while_somebody_writes("one thing");
+        let began = Instant::now();
+        state.wipe_leftovers(false);
+        assert!(began.elapsed() < std::time::Duration::from_secs(4));
+        assert!(wal() > 0);
+        drop(reader);
+        state.wipe_leftovers(false);
+        assert_eq!(wal(), 0, "the next turn does it");
+
+        let reader = read_while_somebody_writes("another");
+        let copy = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            drop(reader);
+        });
+        state.wipe_leftovers(true);
+        assert_eq!(wal(), 0);
+        copy.join().unwrap();
+    }
+
+    /// A backup that is running when PM exits is told to stop first of all, and PM doesn't end beside it as
+    /// if nothing worked on a store: its copy is stripped with no guard on the live one.
+    #[test]
+    fn pm_does_not_end_as_usual_beside_a_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::for_tests(dir.path(), &"00".repeat(32));
+        assert!(!state.still_works_on_a_store());
+        let slot = state.claim_backup_slot().unwrap();
+        assert!(state.still_works_on_a_store());
+        drop(slot);
+        assert!(!state.still_works_on_a_store());
+
+        let source = include_str!("lib.rs");
+        let live = source.split("#[cfg(test)]\nmod tests {").next().unwrap();
+        let at = |text: &str| live.find(text).unwrap_or_else(|| panic!("{text}"));
+        let exit = at("if matches!(event, tauri::RunEvent::Exit) {");
+        let live: String = live[exit..].split_whitespace().collect();
+        let at = |text: &str| live.find(text).unwrap_or_else(|| panic!("{text}"));
+        let told = at("state.backup_cancel.store(true,");
+        assert!(told < at("state.wipe_leftovers(true);"));
+        assert!(told < at("lock_session::on_exit(app);"));
+        assert!(at("lock_session::on_exit(app);") < at("clear_an_unfinished_copy(app);"));
+        assert!(at("clear_an_unfinished_copy(app);") < at("end_beside_running_work(app);"));
+    }
+
+    /// Every window can tell what runs, where it goes, and that it was told to stop, until it has.
+    #[test]
+    fn whoever_shows_a_backup_or_an_export_knows_what_it_is() {
+        use backup::{BackupEvent, BackupKind, BackupPhase};
+        let mut state = BackupState::default();
+        assert!(state.stop().is_none(), "nothing runs");
+        let phase = |phase, fraction| BackupEvent::Phase { phase, fraction };
+        state.begin(BackupKind::Export, Some("/home/me/all.zip".into()));
+        state.hear(phase(BackupPhase::Snapshot, 0.0));
+        let began = state.started_at_ms;
+        assert!(began.is_some() && !state.stopping);
+        let told = serde_json::to_value(state.hear(phase(BackupPhase::Strip, 0.5))).unwrap();
+        let said = serde_json::json!({
+            "type": "phase", "phase": "strip", "fraction": 0.5,
+            "kind": "export", "dest": "/home/me/all.zip", "stopping": false,
+        });
+        assert_eq!(told, said);
+        // The strip goes on to its end, and is said to be stopping for all of that.
+        let told = serde_json::to_value(state.stop().unwrap()).unwrap();
+        assert_eq!(
+            (&told["phase"], &told["stopping"]),
+            (&"strip".into(), &true.into())
+        );
+        assert!(state.hear(phase(BackupPhase::Strip, 0.6)).stopping);
+        assert_eq!(state.started_at_ms, began);
+        let message = "Export cancelled.".to_string();
+        let ended = state.hear(BackupEvent::Failed { message });
+        assert!(!ended.stopping && ended.dest.is_some() && !state.running);
+        assert!(state.stop().is_none());
+        // The next one is another.
+        state.begin(BackupKind::Backup, None);
+        let next = state.hear(phase(BackupPhase::Snapshot, 0.0));
+        assert_eq!((next.kind, next.dest), (Some(BackupKind::Backup), None));
+        assert!(state.last_error.is_none());
+    }
+
+    /// Whoever has the slot starts with nobody having told them to stop, and the next one gets it when they
+    /// are done.
+    #[test]
+    fn one_at_a_time_has_the_slot_of_a_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::for_tests(dir.path(), &"00".repeat(32));
+        let stopped = || {
+            state
+                .backup_cancel
+                .load(std::sync::atomic::Ordering::SeqCst)
+        };
+        let stop = || {
+            state
+                .backup_cancel
+                .store(true, std::sync::atomic::Ordering::SeqCst)
+        };
+        stop();
+        let slot = state.claim_backup_slot().unwrap();
+        assert!(!stopped());
+        stop();
+        let Err(refused) = state.claim_backup_slot() else {
+            panic!("two at a time");
+        };
+        assert_eq!(refused.to_string(), SLOT_TAKEN);
+        assert!(
+            stopped(),
+            "who is turned away changes nothing for who has it"
+        );
+        drop(slot);
+        drop(state.claim_backup_slot().unwrap());
     }
 
     /// Whoever looks sees who has the index, or that nobody has: a claim that is a Rebuild's until it has
@@ -3276,7 +3606,35 @@ mod tests {
         let sweep = body.find("wipe::sweep_restore_staging(").unwrap();
         assert!(body[..sweep]
             .trim_end()
-            .ends_with("if pointer_fault.is_none() {"));
+            .ends_with("if pointer_fault.is_none() && silent.is_none() {"));
+    }
+
+    /// Whatever a launch does in the vault's folder waits for the question whether it answers, and isn't done
+    /// if it doesn't: one look at a drive that has gone, and there is no window. By its text, as above. What
+    /// comes after opens the vault or resolves it, and neither is done with that fault.
+    #[test]
+    fn a_launch_leaves_a_vault_alone_that_doesnt_answer() {
+        let source = include_str!("lib.rs");
+        let from = source.find("vault::answers::fault_at_launch(").unwrap();
+        let setup = source.find(".setup(|app| {").unwrap();
+        assert!(!source[setup..from].contains("vault::"), "asked first");
+        let body = &source[from..];
+        for touches in ["vault::migrate::recover(", "wipe::sweep_restore_staging("] {
+            let before = &body[..body.find(touches).unwrap()];
+            assert!(before[before.len() - 160..].contains("silent"), "{touches}");
+        }
+        // Its fault is the one that keeps the vault from being put right, and then nothing is decided here.
+        // What is, is what Try again decides.
+        assert!(body.contains(
+            "let open_attempt = match not_put_back.or(pointer_fault) {
+                Some(fault) => Err(fault),
+                None => vault::settings_to_open("
+        ));
+        let vaults = include_str!("commands/vaults.rs");
+        assert!(vaults.contains("vault::settings_to_open("));
+        // And before that the launch makes nothing where the vault is.
+        let before = &body[..body.find("let open_attempt =").unwrap()];
+        assert!(!before.contains("create_dir_all(&resolved"));
     }
 
     #[test]

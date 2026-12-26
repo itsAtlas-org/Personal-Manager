@@ -7,6 +7,7 @@
 // Shift+Tab is left to the browser, which moves focus on. Any other key disarms it, and so does
 // the editor losing focus.
 
+import { isTabKey } from "../../../../../src/kit/lib/tabKey";
 import {
   indentLines,
   matchMarker,
@@ -21,12 +22,13 @@ export const LEAVE_NOTE_HINT = "Esc then Tab leaves the note";
 
 const MODIFIERS = new Set(["Shift", "Control", "Alt", "Meta", "AltGraph"]);
 
-/** Whether Escape-then-Tab is armed after `key`, given whether it was armed before it. Escape arms
- *  it; Tab leaves it as it was (it is the key it is for); a bare modifier changes nothing, since
- *  Shift goes down before the Tab of Shift+Tab; any other key disarms it. */
-export function leaveArmedAfter(armed: boolean, key: string): boolean {
-  if (key === "Escape") return true;
-  if (key === "Tab" || MODIFIERS.has(key)) return armed;
+/** Whether Escape-then-Tab is armed after the key press `e`, given whether it was armed before it.
+ *  Escape arms it; Tab leaves it as it was (it is the key it is for, and `isTabKey` knows WebKitGTK's
+ *  Shift+Tab); a bare modifier changes nothing, since Shift goes down before the Tab of Shift+Tab; any
+ *  other key disarms it. */
+export function leaveArmedAfter(armed: boolean, e: { key: string; code: string }): boolean {
+  if (e.key === "Escape") return true;
+  if (isTabKey(e) || MODIFIERS.has(e.key)) return armed;
   return false;
 }
 

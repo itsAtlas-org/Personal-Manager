@@ -37,7 +37,7 @@ const info: NotWorkingInfo = {
   limit: null,
   tried: [{ provider: "anthropic", model: "anthropic/claude-sonnet-5-5" }],
 };
-const card: NotWorkingState = { convId: 3, text: "hello", info };
+const card: NotWorkingState = { convId: 3, text: "hello", web: false, info };
 
 function setup(over: { promote?: (entry: EntryRef) => Promise<unknown> } = {}) {
   const order: string[] = [];

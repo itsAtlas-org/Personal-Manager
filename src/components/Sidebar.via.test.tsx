@@ -117,6 +117,21 @@ describe("the model footer's route", () => {
     ).toBeTruthy();
   });
 
+  it("reads the power view's model first, so a parked model in Ollama's cloud isn't \"Local\"", () => {
+    const local = {
+      configured: true,
+      reachable: true,
+      chat_local_model: null,
+      background_local_model: null,
+      power: {
+        chat: { local_model: "gpt-oss:120b-cloud", route: "unchanged" },
+        background: { local_model: null, route: "unchanged" },
+      },
+    } as unknown as LocalLlmStatus;
+    renderSidebar({ localAi: local });
+    expect(screen.getByText("Ollama")).toBeTruthy();
+  });
+
   it("says nothing extra on OpenRouter, as before", () => {
     renderSidebar({ chatModel: "anthropic/claude-sonnet-4.6" });
     expect(screen.queryByText("OpenAI direct")).toBeNull();
@@ -167,5 +182,40 @@ describe("the model footer's route", () => {
   it("shows no auto-switch count for a direct role, which has no fallbacks", () => {
     renderSidebar({ chatVia: "OpenAI direct", chatFallbacks: 0 });
     expect(screen.queryByText(/^\+\d/)).toBeNull();
+  });
+});
+
+// Layout can't be measured in jsdom, so the classes that hold it are pinned.
+describe("a sidebar in a short, narrow window", () => {
+  it("keeps a floor under the navigation, so the footer can't take the whole height", () => {
+    const { container } = renderSidebar();
+    expect(container.querySelector(".min-h-\\[7rem\\].overflow-y-auto")).toBeTruthy();
+  });
+
+  it("puts the search shortcut out of sight where it doesn't fit, not out of the name", () => {
+    renderSidebar();
+    const search = screen.getByRole("button", { name: /Search….*(Ctrl K|⌘K)/ });
+    expect(search.className).toContain("@container");
+    expect(search.lastElementChild?.className).toContain("sr-only");
+  });
+});
+
+describe("a sidebar narrower than its words", () => {
+  it("is never narrower than a floor in rem, which follows the text size", () => {
+    const { container } = renderSidebar();
+    expect(container.querySelector("aside")!.className).toContain("min-w-[8rem]");
+  });
+
+  it("shades the edge of the tab list that has more beyond it", () => {
+    const { container } = renderSidebar();
+    expect(container.querySelector(".pm-scroll-shade nav")).toBeTruthy();
+  });
+
+  it("puts a model's name below its label where there is no room beside it", () => {
+    renderSidebar({ chatModel: "anthropic/claude-sonnet-4.6" });
+    const label = screen.getByText("Chat", { selector: "button span" });
+    expect(label.closest("button")!.className).toContain("@container");
+    expect(label.parentElement!.className).toContain("@max-[10rem]:flex-wrap");
+    expect(label.nextElementSibling!.className).toContain("@max-[10rem]:basis-full");
   });
 });

@@ -207,6 +207,27 @@ describe("a date the backend refuses", () => {
   });
 });
 
+// The page may hold a date that has since been moved elsewhere, so only a date changed HERE is sent.
+describe("what an edit sends", () => {
+  it("a rename says no date", async () => {
+    renderList(milestone());
+    fireEvent.change(labelInput(), { target: { value: "demo" } });
+    fireEvent.blur(labelInput());
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith(1, "demo", undefined));
+  });
+
+  it("a new date is sent, and a cleared one as none", async () => {
+    renderList(milestone());
+    fireEvent.change(dateInput(), { target: { value: "15-09-2026" } });
+    fireEvent.blur(dateInput());
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith(1, "pitch", "2026-09-15"));
+
+    fireEvent.change(dateInput(), { target: { value: "" } });
+    fireEvent.blur(dateInput());
+    await waitFor(() => expect(mockUpdate).toHaveBeenLastCalledWith(1, "pitch", null));
+  });
+});
+
 describe("an empty list", () => {
   it("says there are none yet when nothing is hidden", () => {
     render(<MilestoneList project="Atlas" milestones={[]} onChanged={() => {}} />);
@@ -376,5 +397,33 @@ describe("the milestone row's right-click menu", () => {
     open();
     fireEvent.click(screen.getByRole("menuitem", { name: "Move down" }));
     await waitFor(() => expect(reorderMilestones).toHaveBeenCalled());
+  });
+});
+
+// Layout can't be measured in jsdom: the basis is what keeps the date readable in a narrow panel,
+// with the progress control wrapping below it.
+describe("a narrow panel", () => {
+  it("keeps room for a whole date in the date box", () => {
+    renderList(milestone());
+    const box = dateInput().parentElement!;
+    expect(box.className).toContain("basis-24");
+    expect(box.parentElement!.className).toContain("flex-wrap");
+  });
+});
+
+// As above, the classes are what can be pinned: the name was one letter wide beside its ×.
+describe("a milestone in a very narrow panel", () => {
+  it("gives the name a line of its own, measured by a wrapper that holds no dialog", () => {
+    renderList(milestone());
+    const name = screen.getByPlaceholderText("label");
+    expect(name.className).toContain("@max-[11rem]:basis-full");
+    expect(name.getAttribute("title")).toBe((name as HTMLInputElement).value);
+    const wrapper = name.closest(".\\@container")!;
+    expect(wrapper.children).toHaveLength(1);
+  });
+
+  it("still strikes the name of a finished one through", () => {
+    renderList(milestone({ state: "met", status: "done" }));
+    expect([...screen.getByPlaceholderText("label").classList]).toContain("line-through");
   });
 });

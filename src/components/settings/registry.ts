@@ -133,7 +133,15 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
         // can't drift apart. Add or rename a Local AI section there, not here.
         sections: LOCALAI_SECTIONS.map(({ id, label }) => ({ id, label })),
       },
-      { id: "search", label: "Search", Icon: SearchIcon, sections: [] },
+      {
+        id: "search",
+        label: "Search",
+        Icon: SearchIcon,
+        sections: [
+          { id: "sec-search-files", label: "Your files" },
+          { id: "sec-search-web", label: "Web search" },
+        ],
+      },
     ],
   },
   {

@@ -107,7 +107,10 @@ export function RestoredVaultCard({ restored, setError }: RestoredVaultCardProps
           </div>
         )}
         <div className="mt-2">
-          <Button variant="primary" onClick={() => window.location.reload()}>
+          <Button
+            variant="primary"
+            onClick={() => beforeLosingText("restart", () => window.location.reload())}
+          >
             Continue
           </Button>
         </div>

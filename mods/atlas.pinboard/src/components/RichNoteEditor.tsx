@@ -849,7 +849,7 @@ const leaveArmed = new WeakSet<EditorView>();
 const leaveHatch = new Plugin({
   props: {
     handleKeyDown(view, e) {
-      if (leaveArmedAfter(leaveArmed.has(view), e.key)) leaveArmed.add(view);
+      if (leaveArmedAfter(leaveArmed.has(view), e)) leaveArmed.add(view);
       else leaveArmed.delete(view);
       return false;
     },

@@ -14,17 +14,33 @@ describe("noteKeyEdit's Tab (the Markdown editor's real wiring)", () => {
   });
 });
 
+// Shift+Tab as WebKitGTK reports it (the kit's `isTabKey`).
+const gtkShiftTab = { key: "Unidentified", code: "Tab", shiftKey: true };
+
+describe("Shift+Tab as WebKitGTK reports it", () => {
+  it("outdents a list line", () => {
+    expect(noteKeyEdit(gtkShiftTab as KeyboardEvent, "  . a", 5, 5)?.text).toBe(". a");
+  });
+
+  it("holds Escape's arming", () => {
+    expect(leaveArmedAfter(true, gtkShiftTab)).toBe(true);
+    expect(leaveArmedAfter(false, gtkShiftTab)).toBe(false);
+  });
+});
+
 describe("leaveArmedAfter", () => {
+  const after = (armed: boolean, key: string) => leaveArmedAfter(armed, { key, code: key });
+
   it("arms on Escape, holds through Tab and a bare modifier, and drops on any other key", () => {
-    expect(leaveArmedAfter(false, "Escape")).toBe(true);
-    expect(leaveArmedAfter(true, "Escape")).toBe(true);
-    expect(leaveArmedAfter(true, "Tab")).toBe(true);
-    expect(leaveArmedAfter(false, "Tab")).toBe(false);
+    expect(after(false, "Escape")).toBe(true);
+    expect(after(true, "Escape")).toBe(true);
+    expect(after(true, "Tab")).toBe(true);
+    expect(after(false, "Tab")).toBe(false);
     for (const mod of ["Shift", "Control", "Alt", "Meta", "AltGraph"])
-      expect(leaveArmedAfter(true, mod)).toBe(true);
-    expect(leaveArmedAfter(true, "a")).toBe(false);
-    expect(leaveArmedAfter(true, "Enter")).toBe(false);
-    expect(leaveArmedAfter(true, "ArrowLeft")).toBe(false);
+      expect(after(true, mod)).toBe(true);
+    expect(after(true, "a")).toBe(false);
+    expect(after(true, "Enter")).toBe(false);
+    expect(after(true, "ArrowLeft")).toBe(false);
   });
 });
 

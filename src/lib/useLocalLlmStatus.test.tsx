@@ -9,11 +9,14 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { localLlmStatus } = vi.hoisted(() => ({ localLlmStatus: vi.fn() }));
+const { listLocalLlmModels } = vi.hoisted(() => ({ listLocalLlmModels: vi.fn() }));
 vi.mock("./ipc", () => ({
+  listLocalLlmModels,
   localLlmStatus,
   onLocalLlmStatus: () => Promise.resolve(() => {}),
 }));
 
+import { inOllamaCloud, rememberServed } from "./ollamaCloud";
 import { useLocalLlmStatus } from "./useLocalLlmStatus";
 
 const resting = (over: object) => ({
@@ -28,8 +31,37 @@ describe("useLocalLlmStatus", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     localLlmStatus.mockReset();
+    listLocalLlmModels.mockReset();
+    listLocalLlmModels.mockResolvedValue([]);
+    rememberServed([]);
   });
   afterEach(() => vi.useRealTimers());
+
+  it("lists the models once the server answers, and not again on the slow tick", async () => {
+    const server = { chat_local_model: "a", background_local_model: null };
+    localLlmStatus.mockResolvedValue(resting({ ...server, reachable: false }));
+    renderHook(() => useLocalLlmStatus(true));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(listLocalLlmModels).not.toHaveBeenCalled();
+    localLlmStatus.mockResolvedValue(resting({ ...server, reachable: true }));
+    await act(() => vi.advanceTimersByTimeAsync(20_000));
+    expect(listLocalLlmModels).toHaveBeenCalledTimes(1);
+    await act(() => vi.advanceTimersByTimeAsync(40_000));
+    expect(listLocalLlmModels).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops the late answer of a server that has since gone", async () => {
+    let answer: (served: object[]) => void = () => {};
+    listLocalLlmModels.mockReturnValueOnce(new Promise((r) => (answer = r)));
+    const server = { chat_local_model: "a", background_local_model: null };
+    localLlmStatus.mockResolvedValue(resting({ ...server, reachable: true }));
+    renderHook(() => useLocalLlmStatus(true));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    localLlmStatus.mockResolvedValue(resting({ ...server, reachable: false }));
+    await act(() => vi.advanceTimersByTimeAsync(20_000));
+    await act(async () => answer([{ id: "old:latest", embedding: false, cloud: true }]));
+    expect(inOllamaCloud("old:latest")).toBe(false);
+  });
 
   it("asks again once a rest of background work alone is over", async () => {
     // Shorter than the hook's own slow poll, so only the rest's timer can ask in this window.

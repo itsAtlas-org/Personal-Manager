@@ -16,6 +16,7 @@ import { firstEditLine, upgradeChatModel } from "./lib/roleRoute";
 import { ProviderChip } from "./components/ProviderChip";
 import { ThinkingToggle } from "./components/ThinkingToggle";
 import { BackupMissedStrip } from "./components/BackupMissedStrip";
+import { FileRunStrip } from "./components/FileRunStrip";
 import { FallbackStrip } from "./components/FallbackStrip";
 import { NotWorkingCard } from "./components/NotWorkingCard";
 import { useNotWorkingActions } from "./lib/useNotWorkingActions";
@@ -25,6 +26,8 @@ import { SignInStrip } from "./components/SignInStrip";
 import { VaultChangeFailedStrip } from "./components/VaultChange";
 import { ConversationTitle } from "./components/ConversationTitle";
 import { CommandPalette } from "./components/CommandPalette";
+import { TaskEditor } from "./components/tasks/TaskEditor";
+import { newTaskDefaults } from "./components/calendar/views/runwayLogic";
 import { PeopleView } from "./components/people/PeopleView";
 import { MeetingDialog } from "./components/people/MeetingDialog";
 import { peopleBadgeCount, useContactsAttention } from "./components/people/useContactsAttention";
@@ -85,6 +88,7 @@ import { isNewChatTrigger } from "./lib/chatSession";
 import { useUpdater } from "./lib/useUpdater";
 import { useSettingsOnRouteChange } from "./lib/useSettingsOnRouteChange";
 import { useExternalLinks } from "./lib/useExternalLinks";
+import { useFollowFileRun } from "./lib/fileRun";
 import { useFollowSignIns } from "./lib/signInPages";
 import { followStoredPrefs, hydrateStoredPrefs } from "./lib/storedPrefs";
 import { isDevBuild } from "./lib/capabilities";
@@ -256,6 +260,16 @@ export default function App() {
    *  once; cleared as it's taken, like the Calendar's. A uid that names nobody opens the tab with
    *  nothing selected. */
   const [peopleReveal, setPeopleReveal] = useState<{ uid: string; nonce: number } | null>(null);
+  // What the palette's "Do" rows asked for, each taken once by what draws it: a new task's title,
+  // and a new event's and a new person's for their tabs.
+  const [newTask, setNewTask] = useState<string | null>(null);
+  const [eventAdd, setEventAdd] = useState<{ title: string; nonce: number } | null>(null);
+  const [personAdd, setPersonAdd] = useState<{ name: string; nonce: number } | null>(null);
+  // An event not yet opened (the calendars were still being read) goes with the Calendar: it must
+  // not open on a later visit, when nobody asked.
+  useEffect(() => {
+    if (view !== "calendar") setEventAdd(null);
+  }, [view]);
   // The meetings owed a "who did you meet?" answer: one read for the Focus tab's panel, the People row's
   // badge and the top of the People tab. Only once the store is open past every gate; re-read whenever
   // the open tab changes (PM works it out when it looks), on a calendar sync and on a people change.
@@ -322,7 +336,7 @@ export default function App() {
   // Type-ahead (#152). Wraps `handleSend` (hoisted below) so messages typed while a reply streams
   // queue up and go one at a time — the backend's strict alternation is non-negotiable.
   const queue = useSendQueue(
-    (text) => handleSend(text),
+    (text, web) => handleSend(text, web),
     () => answering(activeIdRef.current),
   );
 
@@ -416,6 +430,8 @@ export default function App() {
   // Browser sign-ins waiting, followed from launch so none starts before anything is listening;
   // `SignInStrip` shows them (see signInPages).
   useFollowSignIns();
+  // The same for an export or a backup to a file, which `FileRunStrip` shows.
+  useFollowFileRun();
 
   // Idle-gate seam (F-08): treat ANY real interaction as active use, so idle-gated background jobs
   // (chat indexer, summary/title/prefs reconcile, backup, activity rollup, flag scan) back off while
@@ -835,9 +851,10 @@ export default function App() {
       try {
         // Sequential, not Promise.all: these share one DB and one sidecar, and three concurrent
         // index passes would contend for both to no benefit — nobody is waiting on this.
-        await syncDrive(null, withSwm).catch(() => {});
-        await syncOneDrive(null).catch(() => {});
-        await syncLocalFolder(null).catch(() => {});
+        // `true` = scheduled: a pass that finds nothing leaves the last report as it was.
+        await syncDrive(null, withSwm, true).catch(() => {});
+        await syncOneDrive(null, true).catch(() => {});
+        await syncLocalFolder(null, true).catch(() => {});
         // Stamped only after the pass that actually asked for it, so a failed or skipped run doesn't
         // start the hour over and delay the next real re-walk.
         if (withSwm) lastSwmAt = Date.now();
@@ -988,7 +1005,8 @@ export default function App() {
       // A stopped run is skipped outright: stopping is the user saying "that's enough for now", and
       // the terminal event fires on the cancel path too, so acting on it would answer Stop with the
       // largest unattended batch of paid model calls the queue can produce.
-      if (e.type === "finished" && !e.report.cancelled) void runProposalsAfterSync();
+      // A run with nothing to report (`null`) was not stopped either.
+      if (e.type === "finished" && !e.report?.cancelled) void runProposalsAfterSync();
     };
     for (const subscribe of [onDriveSync, onOneDriveSync, onLocalSync]) {
       void subscribe(onSync).then((un) => {
@@ -1031,6 +1049,12 @@ export default function App() {
     chat.setMessages([]);
   }
 
+  // The Chats row's New, and the palette's New chat: always a global conversation, on its own tab.
+  function startGlobalChat() {
+    setView("chat");
+    newConversation();
+  }
+
   // Delete a global conversation for good (card 7G). If it's the one on screen, drop back to a blank
   // new chat; then refresh the sidebar list. The sidebar confirms before calling this.
   async function handleDeleteConversation(id: number) {
@@ -1064,7 +1088,7 @@ export default function App() {
   }
 
   // Returns whether the exchange completed, so the type-ahead queue (#152) knows to continue or stop.
-  async function handleSend(text: string): Promise<boolean> {
+  async function handleSend(text: string, web: boolean): Promise<boolean> {
     // Power-user parity with "+ New": /new · /done starts a fresh chat instead of sending, so the
     // trigger never reaches the model or the vault (board card 7E). Not a failure — a queue behind it
     // should carry on into the fresh chat, which is what "/new then my question" plainly means.
@@ -1085,14 +1109,15 @@ export default function App() {
       }
     }
 
-    return exchange(convId, text);
+    return exchange(convId, text, web);
   }
 
   /** Send `text` in a chat and read it again once it is answered. The send queue sends nothing else
-   *  there before that is over (lib/chatAnswering), whoever asked. */
-  function exchange(convId: number, text: string): Promise<boolean> {
+   *  there before that is over (lib/chatAnswering), whoever asked. `web` is the composer's toggle, so a
+   *  question that didn't come from the composer has none. */
+  function exchange(convId: number, text: string, web = false): Promise<boolean> {
     return whileAnswering(convId, async () => {
-      const ok = await chat.send(convId, text);
+      const ok = await chat.send(convId, text, { web });
 
       // Reload persisted state. The conversation list (titles/order) always
       // refreshes; the messages are adopted only if the user is still here.
@@ -1339,6 +1364,9 @@ export default function App() {
             {/* An automatic backup that didn't reach a ticked destination. Settings' Backup tab shows
                 where each one stands itself. */}
             {!showSettings && <BackupMissedStrip onOpenBackup={() => openSettings("backup")} />}
+            {/* An export or a backup to a file, begun in Settings, that goes on and then ends while the
+                person is somewhere else. Settings has a copy of its own. */}
+            {!showSettings && <FileRunStrip />}
             {/* A browser sign-in in progress, with its link for another browser. Settings shows it
                 itself while open, as its scrim covers this; renders nothing otherwise. */}
             {!showSettings && <SignInStrip />}
@@ -1405,10 +1433,7 @@ export default function App() {
                   // `projectChat.newChat` whenever one was, so the same button quietly made a
                   // project chat with nothing on screen to say so. `onNewProjectChat` sits over the
                   // project's own conversation list, where the scope is not in question.
-                  onNew={() => {
-                    setView("chat");
-                    newConversation();
-                  }}
+                  onNew={startGlobalChat}
                   onNewProjectChat={projectChat.newChat}
                   onOpenSettings={() => openSettings()}
                   onOpenWhatsNew={() => setShowWhatsNew(true)}
@@ -1471,10 +1496,12 @@ export default function App() {
                   <main className="flex h-full flex-1 flex-col">
                     <CalendarView
                       onOpenProject={openProject}
-                      onOpenPinboard={() => setView(PINBOARD_VIEW)}
+                      onOpenMod={setView}
                       onPopOut={() => void openCalendarWindow().catch(() => {})}
                       reveal={calendarReveal}
                       onRevealTaken={() => setCalendarReveal(null)}
+                      add={eventAdd}
+                      onAddTaken={() => setEventAdd(null)}
                       onOpenPerson={openPerson}
                       onOpenTimeZoneSettings={() => openSettings("general", "sec-general-timezone")}
                     />
@@ -1485,6 +1512,8 @@ export default function App() {
                     <PeopleView
                       reveal={peopleReveal}
                       onRevealTaken={() => setPeopleReveal(null)}
+                      add={personAdd}
+                      onAddTaken={() => setPersonAdd(null)}
                       onOpenProject={openProject}
                       owed={owedMeetings.meetings}
                       onReviewMeetings={setMeetingDialog}
@@ -1527,6 +1556,7 @@ export default function App() {
                   <main className="flex h-full min-w-0 flex-1 flex-col">
                     <ModsRoute
                       view={view}
+                      localAi={localAi}
                       onOpenMods={() => setView("mods")}
                       onOpenSettings={(tab) => openSettings(tab)}
                     />
@@ -1564,6 +1594,7 @@ export default function App() {
                       prompts={chat.prompts}
                       confidences={chat.confidences}
                       providers={chat.providers}
+                      webNotes={chat.webNotes}
                       showProvenance={!!localAi?.configured}
                       streaming={chat.streaming}
                       unsavedReply={chat.unsavedIn(activeId)}
@@ -1605,9 +1636,9 @@ export default function App() {
                       disabled={queue.full}
                       busy={chat.sending}
                       stalled={queue.stalled}
-                      onSend={(text) => queue.enqueue(text)}
+                      onSend={(text, web) => queue.enqueue(text, web)}
                       leftTools={
-                        <div className="flex items-center gap-2">
+                        <>
                           <ContextMeter
                             conversationId={activeId}
                             refreshKey={chat.messages.length}
@@ -1620,7 +1651,7 @@ export default function App() {
                             busy={chat.sending}
                           />
                           <ThinkingToggle status={localAi} />
-                        </div>
+                        </>
                       }
                       rightTools={
                         <RetrievalExplainPanel
@@ -1635,9 +1666,13 @@ export default function App() {
 
               {/* The mods' own tabs: the one on screen, and one just left while its frame flushes.
                   The page hooks beside the reader: PM's own task editor for `ui.openTaskEditor` (one
-                  at a time) and the way to the document engine's setup. Main window only, as every
+                  at a time), the "Map data" window, and the ways to somebody in People and to the
+                  document engine's setup. Main window only, as every
                   frame is; the pop-out Calendar keeps the editor CalendarView mounts. */}
-              <ModPageHooksHost onOpenEngineSetup={() => setView("documents")}>
+              <ModPageHooksHost
+                onOpenEngineSetup={() => setView("documents")}
+                onOpenPerson={openPerson}
+              >
                 <ModTabHost
                   view={view}
                   onOpenMods={() => setView("mods")}
@@ -1716,8 +1751,33 @@ export default function App() {
                   }}
                   onOpenAnywhereSettings={() => openSettings("general", "sec-general-open")}
                   onNewDocument={() => void newDocument(inProject ? selectedProject : "")}
+                  actions={{
+                    addTask: setNewTask,
+                    addEvent: (title) => {
+                      setEventAdd({ title, nonce: Date.now() });
+                      setView("calendar");
+                    },
+                    addPerson: (name) => {
+                      setPersonAdd({ name, nonce: Date.now() });
+                      setView("people");
+                    },
+                    newChat: startGlobalChat,
+                    openBackup: () => openSettings("backup"),
+                    showWhatsNew: () => setShowWhatsNew(true),
+                  }}
                 />
               )}
+
+              {/* The editor every task surface opens, for the palette's Add a task: planned for
+                  today, as Focus's + New task is. */}
+              <TaskEditor
+                open={newTask !== null}
+                task={null}
+                defaults={
+                  newTask === null ? undefined : { ...newTaskDefaults(new Date()), title: newTask }
+                }
+                onClose={() => setNewTask(null)}
+              />
             </div>
             {/* The floating briefing, mounted beside the help overlay so it outlives every tab switch and
 

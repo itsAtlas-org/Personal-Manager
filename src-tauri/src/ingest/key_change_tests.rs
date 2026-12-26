@@ -7,7 +7,9 @@
 //!
 //! [`SidecarManager::answer_with`]: crate::sidecar::SidecarManager::answer_with
 
+use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap};
+use std::rc::Rc;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -16,6 +18,7 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 
 use super::*;
+use crate::backup::{pack, strip, BackupPhase};
 use crate::error::VaultFaultCode;
 use crate::notes::{Arrival, Namespace};
 use crate::vault::{self, migrate, MarkdownEncryption};
@@ -140,19 +143,7 @@ impl World {
     /// Every file a row names is in the vault's folder and opens, and there is no other file.
     fn is_whole(&self) {
         let (folder, cipher) = self.state.markdown_io_to_read().unwrap();
-        let mut named = BTreeSet::new();
-        {
-            let conn = self.state.conn().unwrap();
-            for table in ["documents", "chat_sessions", "photos"] {
-                let mut stmt = conn
-                    .prepare(&format!(
-                        "SELECT vault_path FROM {table} WHERE vault_path IS NOT NULL"
-                    ))
-                    .unwrap();
-                let paths = stmt.query_map([], |r| r.get::<_, String>(0)).unwrap();
-                named.extend(paths.map(|path| path.unwrap()));
-            }
-        }
+        let named = files_named_in(&self.state.conn().unwrap());
         for path in &named {
             let bytes = std::fs::read(folder.join(path)).unwrap_or_else(|e| panic!("{path}: {e}"));
             assert_eq!(
@@ -164,10 +155,7 @@ impl World {
                 .read_bytes(&folder.join(path))
                 .unwrap_or_else(|e| panic!("{path}: {e}"));
         }
-        let (texts, _) = walk_vault_markdown(&folder).unwrap();
-        let (photos, _) = walk_vault_photos(&folder).unwrap();
-        let there: BTreeSet<String> = texts.into_iter().chain(photos).map(|f| f.rel).collect();
-        assert_eq!(there, named);
+        assert_eq!(files_there_in(&folder), named);
         // And nothing was written where the vault used to be.
         let old = self.dir.path().join("vault-root").join("vault");
         assert!(old == folder || !old.exists(), "{}", old.display());
@@ -217,6 +205,28 @@ impl World {
         let path: String = self.one("SELECT vault_path FROM chat_sessions");
         cipher.read(&folder.join(path)).unwrap()
     }
+}
+
+/// Every file of the vault a row of its store names.
+fn files_named_in(store: &Connection) -> BTreeSet<String> {
+    let mut named = BTreeSet::new();
+    for table in ["documents", "chat_sessions", "photos"] {
+        let mut stmt = store
+            .prepare(&format!(
+                "SELECT vault_path FROM {table} WHERE vault_path IS NOT NULL"
+            ))
+            .unwrap();
+        let paths = stmt.query_map([], |r| r.get::<_, String>(0)).unwrap();
+        named.extend(paths.map(|path| path.unwrap()));
+    }
+    named
+}
+
+/// Every document, chat and saved photo in the vault's folder of files.
+fn files_there_in(folder: &Path) -> BTreeSet<String> {
+    let (texts, _) = walk_vault_markdown(folder).unwrap();
+    let (photos, _) = walk_vault_photos(folder).unwrap();
+    texts.into_iter().chain(photos).map(|f| f.rel).collect()
 }
 
 const ASKED: &str = "When does the walrus committee meet to talk about the budget?";
@@ -745,6 +755,10 @@ fn what_was_begun_in_one_vault_does_not_end_in_another() {
             include_str!("../commands/prefs.rs"),
             "fn spawn_preferences_migration(",
         ),
+        (
+            include_str!("../local_measure.rs"),
+            "async fn measure_local_speed(",
+        ),
     ] {
         let body = &source[source.find(function).unwrap()..];
         let body = &body[..body.find("\n}\n").unwrap()];
@@ -768,7 +782,7 @@ fn what_was_begun_in_one_vault_does_not_end_in_another() {
 /// nobody is told. One that was asked for since is of the vault that is open now.
 #[test]
 fn a_pass_does_not_go_on_in_another_vault() {
-    use crate::connector_sync::{run_detached_sync, PassRequest};
+    use crate::connector_sync::{run_detached_sync, PassRequest, StartedBy};
     use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
     const MARKER: &str = "a_sync_pending";
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -802,6 +816,7 @@ fn a_pass_does_not_go_on_in_another_vault() {
                     slot.1,
                     MARKER,
                     Some("since".into()),
+                    StartedBy::Person,
                     |_| async { panic!("one at a time") },
                     || panic!("one at a time"),
                 );
@@ -828,6 +843,7 @@ fn a_pass_does_not_go_on_in_another_vault() {
             &state.local_sync_cancel,
             MARKER,
             Some("before".into()),
+            StartedBy::Person,
             pass,
             || {
                 finished.fetch_add(1, SeqCst);
@@ -905,17 +921,25 @@ fn nothing_is_written_after_a_change_that_stopped_half_way() {
 }
 
 /// Sending a message needs a model and a window, so no test here runs it: this holds the two rows it
-/// writes to a hold taken before each, the second one shared with the vault file.
+/// writes to a hold taken before each, the second one shared with the vault file. The message's row is
+/// written in `gather_turn`, so sending has to be the only thing that calls it.
 #[test]
 fn a_message_and_its_reply_are_each_saved_under_a_hold() {
     let source = include_str!("../commands/conversations.rs");
+    let source = source.split("#[cfg(test)]\nmod tests").next().unwrap();
+    let gather = &source[source.find("fn gather_turn(").unwrap()..];
+    let gather = &gather[..gather.find("\n}\n").unwrap()];
+    let message = "VALUES (?1, 'user', ?2)";
+    assert!(gather.contains(message));
+    assert_eq!(source.matches(message).count(), 1);
+    assert_eq!(source.matches("gather_turn(&").count(), 1);
     let body = &source[source.find("pub async fn send_message(").unwrap()..];
     let body = &body[..body.find("\n}\n").unwrap()];
     let at = |text: &str| body.find(text).unwrap_or_else(|| panic!("{text}"));
     let asking = at("state.hold_vault_async().await");
     let answering = at("state.hold_same_vault_async(epoch).await");
     assert!(asking < at("let epoch = state.store_epoch();"));
-    assert!(asking < at("VALUES (?1, 'user', ?2)"));
+    assert!(asking < at("gather_turn(&conn,"));
     assert!(at("llm_gateway::stream_chat(") < answering);
     assert!(answering < at("VALUES (?1, 'assistant', ?2, ?3, ?4)"));
     assert!(at("PM couldn't keep this reply.") < at("chat::record_turn_pair("));
@@ -961,7 +985,7 @@ fn a_delete_a_sweep_an_export_and_a_rename_wait_for_the_change() {
                     &state,
                     vec!["stray.md".into()],
                 )),
-                "an export" => commands::export_markdown_to(&state, &to),
+                "an export" => export_plain(&state, &to),
                 _ => runtime
                     .block_on(commands::rename(&state, chat, "Walruses".into()))
                     .map(|_| 1),
@@ -969,6 +993,10 @@ fn a_delete_a_sweep_an_export_and_a_rename_wait_for_the_change() {
         });
         std::thread::sleep(Duration::from_millis(150));
         assert!(!doing.is_finished(), "it didn't wait");
+        // An export waits with the slot of a backup in its hand. A change never asks for that one, so it
+        // can't be waiting for the export.
+        let slot = world.state.claim_backup_slot().map(drop);
+        assert_eq!(slot.is_err(), what == "an export");
         drop(apply_under(claim, &world.data_dir(), change).unwrap());
         let done = doing.join().unwrap().unwrap();
         match (what, change) {
@@ -1000,147 +1028,1121 @@ fn a_delete_a_sweep_an_export_and_a_rename_wait_for_the_change() {
     });
 }
 
-// --- a backup, which nobody is kept waiting for ----------------------------------------------------
+// --- a backup and an export, which keep the vault as it is while they copy it ----------------------
 
 const PASSPHRASE: &str = "a passphrase";
 
-/// A backup of the vault to `dest`, with `meanwhile` run while it is reading the vault's files.
-fn back_up(world: &World, dest: &Path, meanwhile: impl FnOnce()) -> Result<()> {
-    use crate::backup::{pack, strip};
-    let state = &world.state;
-    let since = state.mark_vault()?;
-    let root = state.rules_io()?.0;
-    let resolved = vault::resolve_layout(&root, None);
-    let meta = vault::load_meta(&root)?.unwrap();
-    let tmp = tempfile::tempdir().unwrap();
-    let copy = tmp.path().join(vault::DB_FILENAME);
-    let from = strip::Origin::of(&meta.vault_id, &resolved);
-    let stripped = strip::snapshot_for_leaving(state, &from, &copy, true, 0, strip::Job::Backup)?;
-    let inputs = pack::PackInputs {
-        vault_root: root,
-        db_snapshot: copy,
-        markdown_dir: resolved.markdown_dir,
-        meta,
-        db_key_hex: stripped.key,
-        app_version: "test".into(),
-        created_at: "2026-12-24T00:00:00Z".into(),
-        mods_index: None,
-        mods: Some(stripped.mods),
-    };
-    let mut meanwhile = Some(meanwhile);
-    let report = |_, _| {
-        if let Some(meanwhile) = meanwhile.take() {
-            meanwhile();
-        }
-    };
-    let cancel = std::sync::atomic::AtomicBool::new(false);
-    pack::pack_open_vault(state, since, inputs, dest, PASSPHRASE, report, &cancel)
+/// What a backup or an export is at.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum At {
+    /// It copies the store, in the middle of its pages. It has the files.
+    Store,
+    /// It has its copy of the vault, and strips the store in it.
+    Strip,
+    /// It makes the archive.
+    Pack,
 }
 
-/// It would pack, upload and restore, and then hold documents that nothing can open. So it is thrown
-/// away and says why, what was at its destination stays, and the next one is good.
-#[test]
-fn a_backup_the_vault_changed_under_is_thrown_away() {
-    with_every_change(&["finished", "stopped"], |how, change| {
-        let world = World::new();
-        note(&world.state, "second", "Fish.").unwrap();
-        let folder = world.dir.path().join("backups");
-        std::fs::create_dir(&folder).unwrap();
-        let dest = folder.join("vault.pmbackup");
-        std::fs::write(&dest, "an older backup").unwrap();
-
-        // Stopped after the files had begun to change; a move has nothing to stop at.
-        let stops = how == "stopped" && !matches!(change, Change::Place);
-        let go_on = stops.then(|| {
-            let (_, go_on) = world.stop_half_way();
-            go_on.send(false).unwrap();
-            go_on
-        });
-        let refused = back_up(&world, &dest, || {
-            assert_eq!(
-                apply(&world.state, &world.data_dir(), change).is_err(),
-                stops
-            );
-        })
-        .unwrap_err();
-        drop(go_on);
-        assert_eq!(
-            refused.to_string(),
-            "Your vault changed while PM was backing it up. Back up again."
-        );
-        assert_eq!(std::fs::read(&dest).unwrap(), b"an older backup");
-        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
-
-        if stops {
-            // The next launch puts the vault back, so there is nothing to back up before it.
-            let refused = back_up(&world, &dest, || {}).unwrap_err().to_string();
-            assert_eq!(refused, IndexHolder::VaultChangeFailed.busy_message());
-            return;
+/// `meanwhile`, once, when it is at `at`.
+fn during(at: At, meanwhile: impl FnOnce()) -> impl FnMut(BackupPhase, f32) {
+    let mut meanwhile = Some(meanwhile);
+    move |phase, done| {
+        let is_there = match at {
+            At::Store => {
+                assert!(
+                    meanwhile.is_none() || done < 0.5,
+                    "the store was copied in one go"
+                );
+                true
+            }
+            At::Strip => phase == BackupPhase::Strip,
+            At::Pack => phase == BackupPhase::Pack,
+        };
+        if let Some(meanwhile) = meanwhile.take_if(|_| is_there) {
+            meanwhile();
         }
-        back_up(&world, &dest, || {}).unwrap();
-        let restored = world.dir.path().join("restored");
+    }
+}
+
+/// `meanwhile`, once, at the `n`th of the points on this thread that a copy of the files says it is at, from
+/// 0: before each file, and before and after it fixes the moment of the store and looks at the files again.
+/// Whether it has come to that.
+fn at_moment(n: usize, meanwhile: impl FnOnce() + 'static) -> Rc<Cell<bool>> {
+    let (mut moment, mut meanwhile) = (0, Some(meanwhile));
+    let came = Rc::new(Cell::new(false));
+    let it_came = came.clone();
+    vault::EACH_MOMENT.set(Some(Box::new(move || {
+        if let Some(meanwhile) = meanwhile.take_if(|_| moment == n) {
+            it_came.set(true);
+            meanwhile();
+        }
+        moment += 1;
+    })));
+    came
+}
+
+/// A backup of the vault as the commands have one made, to `dest` or for the cloud.
+fn archive(
+    world: &World,
+    dest: Option<&Path>,
+    report: impl FnMut(BackupPhase, f32),
+) -> Result<pack::Archive> {
+    let state = &world.state;
+    std::fs::create_dir_all(world.data_dir()).unwrap();
+    state.mark_vault()?;
+    let _slot = state.claim_backup_slot()?;
+    let order = pack::Order {
+        data_dir: world.data_dir(),
+        dest: dest.map(Path::to_path_buf),
+        passphrase: PASSPHRASE.to_string().into(),
+        app_version: "test".into(),
+        created_at: chrono::Utc::now(),
+        mods_index: None,
+    };
+    pack::back_up_open_vault(state, order, report)
+}
+
+fn back_up_while(
+    world: &World,
+    dest: Option<&Path>,
+    at: At,
+    meanwhile: impl FnOnce(),
+) -> Result<pack::Archive> {
+    archive(world, dest, during(at, meanwhile))
+}
+
+/// A backup, with `meanwhile` run while it makes the archive.
+fn back_up(world: &World, dest: &Path, meanwhile: impl FnOnce()) -> Result<()> {
+    back_up_while(world, Some(dest), At::Pack, meanwhile).map(drop)
+}
+
+/// "Export all data", as its command does it.
+fn export(world: &World, dest: &Path, report: impl FnMut(BackupPhase, f32)) -> Result<()> {
+    std::fs::create_dir_all(world.data_dir()).unwrap();
+    world.state.mark_vault()?;
+    let _slot = world.state.claim_backup_slot()?;
+    commands::export_open_vault(&world.state, &world.data_dir(), dest, report)
+}
+
+/// The export of readable documents, as its command does it.
+fn export_plain(state: &AppState, dest: &Path) -> Result<usize> {
+    let _slot = state.claim_backup_slot()?;
+    commands::export_markdown_to(state, dest, |_, _| ())
+}
+
+fn export_while(world: &World, dest: &Path, at: At, meanwhile: impl FnOnce()) -> Result<()> {
+    export(world, dest, during(at, meanwhile))
+}
+
+/// An export, with `meanwhile` run once it has its copy of the vault.
+fn export_all(world: &World, dest: &Path, meanwhile: impl FnOnce()) -> Result<()> {
+    export_while(world, dest, At::Strip, meanwhile)
+}
+
+/// The vault in the backup or the export at `from`, unpacked. Every file of it opens with [`KEY`], and none
+/// is missing.
+fn unpacked(world: &World, from: &Path) -> PathBuf {
+    unpacked_with(world, from, KEY)
+}
+
+fn unpacked_with(world: &World, from: &Path, key: &str) -> PathBuf {
+    let to = world
+        .dir
+        .path()
+        .join(format!("{}-unpacked", from.file_name().unwrap().display()));
+    if let Ok(mut zip) = zip::ZipArchive::new(std::fs::File::open(from).unwrap()) {
+        zip.extract(&to).unwrap();
+    } else {
         let cancel = std::sync::atomic::AtomicBool::new(false);
-        crate::backup::restore::restore(&dest, PASSPHRASE, &restored, |_, _| {}, &cancel).unwrap();
-        let (_, cipher) = world.state.markdown_io_to_read().unwrap();
-        let (files, _) = walk_vault_markdown(&restored.join("vault")).unwrap();
-        assert_eq!(files.len(), 2);
-        for file in files {
-            cipher.read(&file.path).unwrap();
+        let restored =
+            crate::backup::restore::restore(from, PASSPHRASE, &to, |_, _| {}, &cancel).unwrap();
+        assert_eq!(restored.db_key_hex.expose(), key);
+    }
+    let whole = vault::whole::check(&to, &[key.into()], vault::whole::Look::Everything, None);
+    assert_eq!(whole, vault::whole::Verdict::Whole);
+    to
+}
+
+const COPYING_FOR_A_BACKUP: &str = "PM is copying your vault for a backup right now, and nothing about the \
+     vault can change until that is done. It takes seconds in most vaults, and longer in a very big one. \
+     Try again then, or stop the backup in Settings → Backup.";
+const COPYING_FOR_AN_EXPORT: &str = "PM is copying your vault for an export right now, and nothing about the \
+     vault can change until that is done. It takes seconds in most vaults, and longer in a very big one. \
+     Try again then, or stop the export in Settings → Backup.";
+const ONE_AT_A_TIME: &str =
+    "PM is making or restoring a backup, exporting your data, or switching or removing a vault right now. \
+     Wait for that to finish, then try again. You can stop a backup or an export in Settings → Backup.";
+
+/// A new key, another place, encrypted files and another vault are all refused while the vault is copied,
+/// with a word about what is going on. Nothing is left claimed by that, and the same works right after.
+#[test]
+fn nothing_about_the_vault_changes_while_it_is_copied() {
+    let these = [
+        ("a backup", COPYING_FOR_A_BACKUP),
+        ("an export", COPYING_FOR_AN_EXPORT),
+    ];
+    with_every_change(&these, |(what, words), change| {
+        let world = World::new();
+        let (state, data_dir) = (&world.state, world.data_dir());
+        std::fs::create_dir_all(&data_dir).unwrap();
+        let dest = world.dir.path().join("the copy");
+        let mut tried = false;
+        let meanwhile = || {
+            tried = true;
+            let refused = apply(state, &data_dir, change).unwrap_err().to_string();
+            assert_eq!(refused, words);
+            if matches!(change, Change::Place) {
+                let switch = migrate::claim_vault_switch(state, &data_dir).map(drop);
+                assert_eq!(switch.unwrap_err().to_string(), words);
+            }
+            assert!(state.index_holder().is_none(), "left half-claimed");
+        };
+        let at = At::Store;
+        match what {
+            "a backup" => drop(back_up_while(&world, Some(&dest), at, meanwhile).unwrap()),
+            _ => export_while(&world, &dest, at, meanwhile).unwrap(),
         }
+        assert!(tried);
+        unpacked(&world, &dest);
+        assert!(!state.vault_in_use());
+        drop(migrate::claim_vault_switch(state, &data_dir).unwrap());
+        apply(state, &data_dir, change).unwrap();
+        world.is_whole();
     });
 }
 
-/// "Export all data" has the store from one moment and the files from another, as a backup does, and is
-/// thrown away for the same reason.
+/// Once it has its copy a backup needs nothing of the vault, and what is still to be done to the copy can take
+/// an hour. So the vault may be given a new key meanwhile, moved, or have its files encrypted: the archive is
+/// of the vault as it was, whole, with the key that opens it. The next copy is of the vault as it is then.
 #[test]
-fn an_export_the_vault_changed_under_is_thrown_away() {
-    with_every_change(&[()], |(), change| {
-        use crate::backup::strip;
+fn the_vault_may_change_once_it_is_copied() {
+    let these = [
+        ("a backup", At::Strip),
+        ("a backup", At::Pack),
+        ("an export", At::Strip),
+    ];
+    with_every_change(&these, |(what, at), change| {
+        let world = at_work();
+        let dest = world.dir.path().join("the copy");
+        let meanwhile = || {
+            assert!(!world.state.vault_is_held());
+            apply(&world.state, &world.data_dir(), change).unwrap();
+        };
+        match what {
+            "a backup" => drop(back_up_while(&world, Some(&dest), at, meanwhile).unwrap()),
+            _ => export_while(&world, &dest, at, meanwhile).unwrap(),
+        }
+        world.is_whole();
+        let copy = unpacked(&world, &dest);
+        fits_together(&copy, KEY);
+        let encrypted = |root: &Path| {
+            vault::load_meta(root).unwrap().unwrap().markdown.encryption != MarkdownEncryption::None
+        };
+        assert!(!encrypted(&copy));
+
+        let next = world.dir.path().join("the next");
+        export_all(&world, &next, || ()).unwrap();
+        let key = world.state.session_db_key().unwrap();
+        assert_eq!(key.expose() == KEY, !matches!(change, Change::Key));
+        let next = unpacked_with(&world, &next, key.expose());
+        assert_eq!(encrypted(&next), !matches!(change, Change::Place));
+        fits_together(&next, key.expose());
+    });
+}
+
+/// The window's commands take the DB guard on the main thread, so whoever keeps it for long stops the window.
+/// Every time a backup or an export says how far it is, anybody else can have it and write. What is written
+/// from the first of those times on is in the vault and not in the copy.
+#[test]
+fn nobody_waits_for_a_backup_or_an_export() {
+    for what in ["a backup", "an export"] {
         let world = World::new();
         let state = &world.state;
-        let folder = world.dir.path().join("exports");
-        std::fs::create_dir(&folder).unwrap();
-        let dest = folder.join("everything.zip");
-        std::fs::write(&dest, "an older export").unwrap();
-        let export = |meanwhile: &dyn Fn()| {
-            let since = state.mark_vault()?;
-            let root = state.rules_io()?.0;
-            let resolved = vault::resolve_layout(&root, None);
-            let id = vault::load_meta(&root)?.unwrap().vault_id;
-            let tmp = tempfile::tempdir().unwrap();
-            let copy = tmp.path().join(vault::DB_FILENAME);
-            let from = strip::Origin::of(&id, &resolved);
-            strip::snapshot_for_leaving(state, &from, &copy, true, 0, strip::Job::Export)?;
-            meanwhile();
-            commands::export_open_vault(state, since, &resolved, &copy, &dest)
+        let mut told: Vec<(BackupPhase, f32)> = Vec::new();
+        let report = |phase, done| {
+            // Beginning again at every write is as good as never being done.
+            let went_back = |last: &(BackupPhase, f32)| last.0 == phase && last.1 > done;
+            assert!(!told.last().is_some_and(went_back), "{told:?}, {done}");
+            let open = state.db.try_lock().expect("the store was kept from us");
+            let n = told.len().to_string();
+            crate::db::set_setting(open.as_ref().unwrap(), "said", &n).unwrap();
+            told.push((phase, done));
         };
-        let refused = export(&|| apply(state, &world.data_dir(), change).unwrap()).unwrap_err();
-        assert_eq!(
-            refused.to_string(),
-            "Your vault changed while PM was exporting it. Export it again."
-        );
-        assert_eq!(std::fs::read(&dest).unwrap(), b"an older export");
-        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
-        export(&|| {}).unwrap();
-        assert!(std::fs::metadata(&dest).unwrap().len() > 1000);
-    });
-    // The command marks the vault before it reads anything of it. It needs the app, so by its text.
-    let source = include_str!("../commands/export.rs");
-    let body = &source[source.find("pub async fn export_all_data(").unwrap()..];
-    let marked = body.find("state.mark_vault()?").unwrap();
-    assert!(marked < body.find("vault::resolve(").unwrap());
-    assert!(marked < body.find("load_meta(").unwrap());
+        let dest = world.dir.path().join(what);
+        match what {
+            "a backup" => drop(archive(&world, Some(&dest), report).unwrap()),
+            _ => export(&world, &dest, report).unwrap(),
+        }
+        // It goes up all the time while the store is copied, and is done with that once.
+        let store = |(phase, done): &&(BackupPhase, f32)| {
+            assert!((0.0..=1.0).contains(done));
+            *phase == BackupPhase::Snapshot
+        };
+        let store: Vec<f32> = told.iter().filter(store).map(|told| told.1).collect();
+        assert!(store.len() > 4, "{told:?}");
+        assert!(store.windows(2).all(|two| two[0] < two[1]), "{told:?}");
+        assert_eq!(store.last(), Some(&1.0));
+
+        let said = |conn: &Connection| crate::db::get_setting(conn, "said").unwrap();
+        let last = (told.len() - 1).to_string();
+        assert_eq!(said(&state.conn().unwrap()), Some(last));
+        let copy = unpacked(&world, &dest).join(vault::DB_FILENAME);
+        assert_eq!(said(&crate::db::open_to_look(&copy, KEY).unwrap()), None);
+    }
 }
 
-/// Never started in the middle of one, when even the vault's settings could be of either side.
+/// What somebody does in the vault while it is copied, in all the ways a file and its row come, change and go.
+const WORK: [&str; 8] = [
+    "an import",
+    "a note",
+    "a note again",
+    "a new chat",
+    "more of a chat",
+    "a save",
+    "a delete",
+    "a chat's delete",
+];
+
+/// A vault with something in it for each of [`WORK`].
+fn at_work() -> World {
+    let world = World::new();
+    import(&world.state, &world.file("plan.txt")).unwrap();
+    world.chat(true);
+    world
+}
+
+fn go_on_with(world: &World, what: &str) {
+    let state = &world.state;
+    let the =
+        |document: &str| world.one::<i64>(&format!("SELECT id FROM documents WHERE {document}"));
+    let delete = |id| commands::delete_document_blocking(state, id, &|_| {}).unwrap();
+    match what {
+        "an import" => drop(import(state, &world.file("walrus.png")).unwrap()),
+        "a note" => drop(note(state, "second", "It came later.").unwrap()),
+        "a note again" => drop(note(state, "first", "It says something else now.").unwrap()),
+        "a new chat" => drop(world.chat(true)),
+        "more of a chat" => {
+            let chat = world.one("SELECT conversation_id FROM chat_sessions");
+            record(state, world.exchange(Some(chat))).unwrap();
+        }
+        "a save" => {
+            let id = the("ext = 'txt'");
+            let base = edit::document_edit_text(state, id).unwrap().base_hash;
+            let text = "The walrus is late.";
+            let saved =
+                edit::save_with_engine(state, &gateway(state), id, &base.unwrap(), text).unwrap();
+            assert!(matches!(
+                saved,
+                edit::DocumentWrite::Saved { changed: true, .. }
+            ));
+        }
+        "a delete" => delete(the("title = 'Note'")),
+        "a chat's delete" => delete(the("source_type = 'chat'")),
+        _ => unreachable!("{what}"),
+    }
+}
+
+/// The vault unpacked at `copy`, under `key`, is all of one moment: every row has its file, every file its row,
+/// and a file says what its row says it does.
+fn fits_together(copy: &Path, key: &str) {
+    let store = crate::db::open_to_look(&copy.join(vault::DB_FILENAME), key).unwrap();
+    let settings = vault::load_meta(copy).unwrap().unwrap();
+    let master = vault::master_from_db_key_hex(key).unwrap();
+    let cipher = MarkdownCipher::from_meta(&settings, &master);
+    let folder = copy.join("vault");
+    let there = files_there_in(&folder);
+    assert_eq!(there, files_named_in(&store));
+    let mut stmt = store
+        .prepare("SELECT vault_path, content_hash FROM documents WHERE source_type != 'chat'")
+        .unwrap();
+    let documents = stmt
+        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+        .unwrap();
+    for (path, hash) in documents.map(|document| document.unwrap()) {
+        let text = cipher.read(&folder.join(&path)).unwrap();
+        let (header, _) = parse_frontmatter(&text).unwrap();
+        assert_eq!(
+            header["content_hash"], hash,
+            "{path} is not what its row is of"
+        );
+    }
+    let chats = there.iter().filter(|file| file.starts_with(CHATS_SUBDIR));
+    let answers: usize = chats
+        .map(|file| cipher.read(&folder.join(file)).unwrap())
+        .map(|text| text.matches(ANSWERED).count())
+        .sum();
+    let said = "SELECT count(*) FROM messages WHERE role = 'assistant'";
+    let said: i64 = store.query_row(said, [], |r| r.get(0)).unwrap();
+    assert_eq!(
+        answers as i64, said,
+        "the chats' files are not what was said in them"
+    );
+}
+
+/// `run` for each of `these` on a thread of its own, every one of them tried before the test fails.
+fn side_by_side<T: Copy + std::fmt::Debug + Sync>(these: &[T], run: impl Fn(T) + Sync) {
+    let run = &run;
+    let went_wrong: Vec<&T> = std::thread::scope(|threads| {
+        let started = these
+            .iter()
+            .map(|this| (this, threads.spawn(move || run(*this))));
+        let running: Vec<_> = started.collect();
+        let running = running.into_iter();
+        running
+            .filter_map(|(this, it)| it.join().is_err().then_some(this))
+            .collect()
+    });
+    assert!(went_wrong.is_empty(), "{went_wrong:?}");
+}
+
+/// How many files a copy of the vault has besides the store, and so how many of the points of [`at_moment`]
+/// come before the three around the store's moment.
+fn files_to_copy(world: &World) -> usize {
+    let (root, _) = world.state.rules_io().unwrap();
+    let files = vault::copy::files::durable(&root, strip::Job::Export, &|| Ok(()));
+    files.unwrap().len()
+}
+
+/// Somebody goes on working while the vault is copied, and deletes a document that was to be copied next: the
+/// copy is finished, and what it holds fits together, whenever that was.
+#[test]
+fn what_is_done_while_the_vault_is_copied_leaves_the_copy_whole() {
+    side_by_side(&WORK, |what| {
+        for (copy, at) in [
+            ("a backup", At::Store),
+            ("a backup", At::Pack),
+            ("an export", At::Strip),
+        ] {
+            let world = at_work();
+            let dest = world.dir.path().join(copy);
+            let meanwhile = || go_on_with(&world, what);
+            match copy {
+                "a backup" => drop(back_up_while(&world, Some(&dest), at, meanwhile).unwrap()),
+                _ => export_while(&world, &dest, at, meanwhile).unwrap(),
+            }
+            fits_together(&unpacked(&world, &dest), KEY);
+            world.is_whole();
+        }
+        // And at every step before the store.
+        for n in 0.. {
+            let world = Rc::new(at_work());
+            let (files, working) = (files_to_copy(&world), world.clone());
+            let came = at_moment(n, move || go_on_with(&working, what));
+            let dest = world.dir.path().join("an export");
+            export(&world, &dest, |_, _| ()).unwrap();
+            vault::EACH_MOMENT.set(None);
+            fits_together(&unpacked(&world, &dest), KEY);
+            if !came.get() {
+                assert_eq!(n, files + 3);
+                break;
+            }
+        }
+    });
+}
+
+/// Somebody is between a file and its row at the very moment the store's is fixed: a save whose row is still
+/// to come, a delete whose file is still to go. It isn't copied like that.
+#[test]
+fn nobody_is_caught_between_a_file_and_its_row() {
+    let moments = ["right before it", "right after it"];
+    let these = ["a note", "a delete"].map(|what| moments.map(|when| (what, when)));
+    side_by_side(these.as_flattened(), |(what, when)| {
+        let world = Rc::new(at_work());
+        let (tell, half_way) = channel();
+        let state = world.state.clone();
+        let stay_here_a_while = move || {
+            tell.send(()).unwrap();
+            std::thread::sleep(Duration::from_millis(100));
+        };
+        let working = move || {
+            if what == "a note" {
+                // Its file is there.
+                let mut once = Some(stay_here_a_while);
+                let its_file_is_there = move || once.take().map_or((), |stay| stay());
+                vault::EACH_MOMENT.set(Some(Box::new(its_file_is_there)));
+                note(&state, "second", "It came later.").unwrap();
+                vault::EACH_MOMENT.set(None);
+            } else {
+                let id = "SELECT id FROM documents WHERE title = 'Note'";
+                let id = state.conn().unwrap().query_row(id, [], |r| r.get(0));
+                let its_row_has_gone = |_| stay_here_a_while();
+                let deleted =
+                    commands::delete_document_blocking(&state, id.unwrap(), &its_row_has_gone);
+                deleted.unwrap();
+            }
+        };
+        let writer = Rc::new(Cell::new(None));
+        let started = writer.clone();
+        let n = files_to_copy(&world) + usize::from(when == "right after it");
+        let came = at_moment(n, move || {
+            started.set(Some(std::thread::spawn(working)));
+            half_way.recv().unwrap();
+        });
+        let dest = world.dir.path().join("an export");
+        export(&world, &dest, |_, _| ()).unwrap();
+        vault::EACH_MOMENT.set(None);
+        assert!(came.get());
+        writer.take().unwrap().join().unwrap();
+        fits_together(&unpacked(&world, &dest), KEY);
+        world.is_whole();
+    });
+}
+
+/// Somebody who is at it all the time, whenever the files are looked at: the copy is finished all the same,
+/// and there is no row in it without its file.
+#[test]
+fn a_vault_that_is_never_still_is_copied_all_the_same() {
+    side_by_side(&["at every step", "all along"], |when| {
+        let world = Rc::new(at_work());
+        for n in 0..40 {
+            note(&world.state, &format!("n{n}"), "Fish.").unwrap();
+        }
+        let files = files_to_copy(&world);
+        let steps = Rc::new(Cell::new(0));
+        // An import that has a hold for longer than the copy takes.
+        let importing = (when == "all along").then(|| {
+            let ((tell, is_in), (go_on, wait)) = (channel(), channel::<()>());
+            let state = world.state.clone();
+            let import = std::thread::spawn(move || {
+                let _hold = state.hold_vault(HeldFor::Import).unwrap();
+                tell.send(()).unwrap();
+                let _ = wait.recv();
+            });
+            is_in.recv().unwrap();
+            (import, go_on)
+        });
+        if importing.is_none() {
+            let (working, step) = (world.clone(), steps.clone());
+            vault::EACH_MOMENT.set(Some(Box::new(move || {
+                let n = step.get();
+                step.set(n + 1);
+                if n < files {
+                    return;
+                }
+                // The oldest document goes, another is written again and now and then a new one comes.
+                let state = &working.state;
+                let oldest = working.one("SELECT min(id) FROM documents WHERE title = 'Note'");
+                commands::delete_document_blocking(state, oldest, &|_| {}).unwrap();
+                note(state, "n39", &format!("The walrus says {n}.")).unwrap();
+                if n % 4 == 0 {
+                    note(state, &format!("later{n}"), "Fish.").unwrap();
+                }
+            })));
+        }
+        let dest = world.dir.path().join("an export");
+        export(&world, &dest, |_, _| ()).unwrap();
+        vault::EACH_MOMENT.set(None);
+        let copy = unpacked(&world, &dest);
+        let store = crate::db::open_to_look(&copy.join(vault::DB_FILENAME), KEY).unwrap();
+        let (named, there) = (files_named_in(&store), files_there_in(&copy.join("vault")));
+        assert!(named.is_subset(&there), "a row without its file");
+        if let Some((import, go_on)) = importing {
+            drop(go_on);
+            import.join().unwrap();
+            assert_eq!(named, there);
+        } else {
+            assert!(steps.get() >= files + 5 * 3, "{}", steps.get());
+            // At most what came after the last moment of the store.
+            assert!(there.len() - named.len() <= 2, "{there:?}, {named:?}");
+        }
+        world.is_whole();
+    });
+}
+
+/// The drive the vault is on is pulled out, or the share it is on drops, while it is copied: that is not
+/// somebody who deleted all their notes. Either the copy was made by then or there is none, and what was at
+/// its place is still there.
+#[test]
+fn a_vault_that_is_not_there_any_more_is_not_an_empty_one() {
+    side_by_side(&["", "vault", vault::META_FILENAME], |gone| {
+        for n in 0.. {
+            let world = Rc::new(at_work());
+            let last_look = files_to_copy(&world) + 1;
+            let notes = files_there_in(&world.state.markdown_io_to_read().unwrap().0);
+            let dest = world.dir.path().join("the copy");
+            std::fs::write(&dest, "an older one").unwrap();
+            let at = world.dir.path().join("vault-root").join(gone);
+            let aside = world.dir.path().join("aside");
+            let came = at_moment(n, move || std::fs::rename(&at, &aside).unwrap());
+            let copied = export(&world, &dest, |_, _| ());
+            vault::EACH_MOMENT.set(None);
+            assert_eq!(copied.is_ok(), n > last_look, "{n}");
+            if let Err(why) = copied {
+                let why = why.to_string();
+                assert!(why.contains("can't find your vault's files"), "{why}");
+                assert_eq!(std::fs::read(&dest).unwrap(), b"an older one");
+            } else {
+                let copy = unpacked(&world, &dest);
+                fits_together(&copy, KEY);
+                assert_eq!(files_there_in(&copy.join("vault")), notes);
+            }
+            if !came.get() {
+                break;
+            }
+        }
+    });
+    // The folder is there, and nothing that is in the store is in it: another drive has its place, say.
+    let world = at_work();
+    let notes = world.state.markdown_io_to_read().unwrap().0;
+    std::fs::rename(&notes, world.dir.path().join("aside")).unwrap();
+    std::fs::create_dir(&notes).unwrap();
+    let dest = world.dir.path().join("the copy");
+    let why = back_up(&world, &dest, || ()).unwrap_err().to_string();
+    assert!(why.contains("can't find your vault's files"), "{why}");
+    assert!(why.contains("If you deleted them yourself"), "{why}");
+    assert!(!dest.exists());
+}
+
+/// `world`'s vault made one that is shared, under `passphrase`: the key it is under now.
+fn share(world: &World, passphrase: &str) -> crate::secret::Secret {
+    let (state, data_dir) = (&world.state, world.data_dir());
+    let root = state.rules_io().unwrap().0;
+    let before = vault::load_meta(&root).unwrap().unwrap();
+    let (mut after, master) = vault::new_passphrase(passphrase, 1).unwrap();
+    after.vault_id.clone_from(&before.vault_id);
+    let key = vault::db_key_hex(&master);
+    let claim = migrate::claim_vault_change(state).unwrap();
+    let place = vault::resolve_layout(&root, None);
+    let (from, to) = ((&before, &KEY.into()), (&after, &key));
+    drop(migrate::change_in_place(claim, &data_dir, &place, None, from, to).unwrap());
+    key
+}
+
+/// Whatever kind of vault it is, the key that goes along with a copy opens the store in it, and is the one
+/// that the settings in it ask for.
+#[test]
+fn a_copy_opens_with_the_key_that_goes_with_it() {
+    let copies_open = |kind: &str| {
+        let world = World::new();
+        let key = match kind {
+            "private" => KEY.into(),
+            "shared" => share(&world, "the walrus knows"),
+            _ => {
+                apply(&world.state, &world.data_dir(), Change::Files).unwrap();
+                KEY.into()
+            }
+        };
+        assert_eq!(key.expose() == KEY, kind != "shared");
+        for what in ["a backup", "an export"] {
+            let dest = world.dir.path().join(what);
+            match what {
+                "a backup" => back_up(&world, &dest, || ()).unwrap(),
+                _ => export_all(&world, &dest, || ()).unwrap(),
+            }
+            let copy = unpacked_with(&world, &dest, key.expose());
+            let settings = vault::load_meta(&copy).unwrap().unwrap();
+            assert_eq!(settings.verifier.is_some(), kind == "shared", "{kind}");
+            if let Some(verifier) = &settings.verifier {
+                let master = vault::master_from_db_key_hex(key.expose()).unwrap();
+                assert!(vault::verifier::check(verifier, &master).unwrap());
+            }
+        }
+    };
+    // Side by side: most of the time goes to deriving the backups' keys.
+    let copies_open = &copies_open;
+    std::thread::scope(|threads| {
+        for kind in ["private", "private, its files encrypted", "shared"] {
+            threads.spawn(move || copies_open(kind));
+        }
+    });
+}
+
+/// The settings of a shared vault were put back from before its passphrase was changed, say by a program that
+/// syncs the folder, while PM has it open. Nobody could open that copy with the passphrase there is.
+#[test]
+fn a_shared_vault_is_not_copied_with_settings_that_ask_for_another_key() {
+    let world = World::new();
+    share(&world, "the walrus knows");
+    let root = world.state.rules_io().unwrap().0;
+    let mut settings = vault::load_meta(&root).unwrap().unwrap();
+    let (before, _) = vault::new_passphrase("the pelican knew", 1).unwrap();
+    (settings.verifier, settings.kdf) = (before.verifier, before.kdf);
+    vault::store_meta(&root, &settings).unwrap();
+    let dest = world.dir.path().join("the copy");
+    for (lead, copied) in [
+        ("nothing was saved: ", back_up(&world, &dest, || ())),
+        (
+            "the export wasn't finished: ",
+            export_all(&world, &dest, || ()),
+        ),
+    ] {
+        let refused = copied.unwrap_err().to_string();
+        let why = "the vault is open with another key than its settings";
+        assert!(refused.starts_with(&format!("{lead}{why}")), "{refused}");
+        assert!(!dest.exists());
+        let work = std::fs::read_dir(world.data_dir().join(strip::WORK_DIR)).unwrap();
+        assert_eq!(work.count(), 0);
+    }
+}
+
+/// A backup, an export, a restore and the erase each keep the others out, from start to end.
+#[test]
+fn only_one_carries_the_vault_away_at_a_time() {
+    let world = World::new();
+    std::fs::create_dir_all(world.data_dir()).unwrap();
+    let at = |name: &str| world.dir.path().join(name);
+    let plain = |to: &str| export_plain(&world.state, &at(to)).map(drop);
+    let refused = |what: &str, done: Result<()>| match done {
+        Ok(()) => panic!("{what} went through"),
+        Err(e) => assert_eq!(e.to_string(), ONE_AT_A_TIME, "{what}"),
+    };
+    back_up(&world, &at("a backup"), || {
+        refused("an export", export_all(&world, &at("1"), || ()));
+        refused("a plain export", plain("2"));
+        refused("another backup", back_up(&world, &at("3"), || ()));
+    })
+    .unwrap();
+    export_all(&world, &at("an export"), || {
+        refused("a backup", back_up(&world, &at("4"), || ()));
+        refused("a plain export", plain("5"));
+        refused("another export", export_all(&world, &at("6"), || ()));
+    })
+    .unwrap();
+    for left in 1..=6 {
+        assert!(!at(&left.to_string()).exists(), "{left}");
+    }
+    // One after the other they all work.
+    back_up(&world, &at("3"), || ()).unwrap();
+    export_all(&world, &at("6"), || ()).unwrap();
+    plain("5").unwrap();
+}
+
+/// The one for the cloud is packed in PM's own folder, under the name it has there, and goes from here once
+/// it has been sent.
+#[test]
+fn an_archive_for_the_cloud_is_kept_until_it_is_sent() {
+    let world = World::new();
+    let made = archive(&world, None, |_, _| ()).unwrap();
+    let copies = world.data_dir().join(strip::WORK_DIR);
+    assert!(made.path.starts_with(&copies));
+    let name = made.path.file_name().unwrap().to_str().unwrap();
+    assert!(crate::backup::naming::valid_archive_name(name));
+    let prefix = crate::backup::naming::archive_prefix(&made.vault_id);
+    assert!(name.starts_with(&prefix), "{name}");
+    assert_eq!(world.state.active_vault_id(), Some(made.vault_id.clone()));
+    // Nothing is held for as long as the upload takes, and nothing that can be read lies about.
+    assert!(!world.state.vault_in_use());
+    let in_it = |folder: &Path| -> Vec<PathBuf> {
+        let entries = std::fs::read_dir(folder).unwrap();
+        entries.map(|entry| entry.unwrap().path()).collect()
+    };
+    let runs = in_it(&copies);
+    assert_eq!(runs.len(), 1);
+    assert_eq!(in_it(&runs[0]), std::slice::from_ref(&made.path));
+    unpacked(&world, &made.path);
+    drop(made);
+    assert_eq!(std::fs::read_dir(&copies).unwrap().count(), 0);
+}
+
+/// Once the archive is made the copy goes, and if it can't, that is said: before anything of it is sent, or
+/// with the archive in the place the person chose, where it is good.
+#[cfg(unix)]
+#[test]
+fn a_copy_that_cannot_be_deleted_is_not_kept_quiet() {
+    use std::os::unix::fs::PermissionsExt;
+    let words = "PM couldn't delete the copy of your vault that it worked on";
+    for (what, lead) in [
+        ("for the cloud", "nothing was saved: "),
+        ("a backup", "your backup was saved, but "),
+        ("an export", "your data was exported, but "),
+    ] {
+        let world = World::new();
+        let dest = world.dir.path().join(what);
+        let copies = world.data_dir().join(strip::WORK_DIR);
+        let shut = |mode: u32| {
+            for run in std::fs::read_dir(&copies).unwrap() {
+                let notes = run.unwrap().path().join("vault");
+                std::fs::set_permissions(notes, std::fs::Permissions::from_mode(mode)).unwrap();
+            }
+        };
+        let meanwhile = || shut(0o500);
+        let ended = match what {
+            "for the cloud" => back_up_while(&world, None, At::Pack, meanwhile).map(drop),
+            "a backup" => back_up(&world, &dest, meanwhile),
+            _ => export_while(&world, &dest, At::Pack, meanwhile),
+        };
+        let said = ended.unwrap_err().to_string();
+        assert!(said.starts_with(&format!("{lead}{words}")), "{said}");
+        shut(0o700);
+        assert_eq!(dest.exists(), what != "for the cloud");
+        if dest.exists() {
+            fits_together(&unpacked(&world, &dest), KEY);
+        }
+        // The next start does it.
+        assert_eq!(strip::sweep_work_dir(&world.data_dir()), (1, 0));
+    }
+}
+
+/// PM ends beside a run that can't be stopped: its copy goes, and what a system keeps of it because it is in
+/// use can't be read.
+#[test]
+fn an_exit_takes_an_unfinished_copy_away() {
+    let world = at_work();
+    let dest = world.dir.path().join("the copy");
+    let copies = world.data_dir().join(strip::WORK_DIR);
+    let readable = || {
+        let files = walkdir_files(&copies);
+        let holds = |path: &Path, text: &str| {
+            let bytes = std::fs::read(path).unwrap();
+            bytes.windows(text.len()).any(|at| at == text.as_bytes())
+        };
+        let of_notes = ["walrus", "It was here before"];
+        let there = |path: &PathBuf| of_notes.iter().any(|text| holds(path, text));
+        let notes = files.iter().filter(|path| there(path)).count();
+        (notes, files.len() - notes)
+    };
+    let mut left = None;
+    let exits = || {
+        let before = readable();
+        strip::clear_at_exit(&world.data_dir());
+        left = Some((before, readable()));
+        let stop = &world.state.backup_cancel;
+        stop.store(true, std::sync::atomic::Ordering::SeqCst);
+    };
+    back_up_while(&world, Some(&dest), At::Strip, exits).unwrap_err();
+    let ((notes, others), after) = left.unwrap();
+    assert!(notes == 3 && others > 0);
+    assert_eq!(after.0, 0);
+    // Windows keeps a store that is in use.
+    assert!(cfg!(windows) || after.1 == 0, "{after:?}");
+}
+
+/// A Rebuild that changes the search model takes every row out and puts them back one by one, with nothing
+/// held. A copy waits a little for it, and isn't made of what is there meanwhile.
+#[test]
+fn a_vault_is_not_copied_in_the_middle_of_a_rebuild() {
+    let world = Rc::new(at_work());
+    let dest = world.dir.path().join("the copy");
+    let rebuild = world.state.claim_index(IndexHolder::Rebuild).unwrap();
+    for (copied, words) in [
+        (
+            back_up(&world, &dest, || ()),
+            "nothing was saved: PM is rebuilding its index. Back up when that has finished.",
+        ),
+        (
+            export(&world, &dest, |_, _| ()),
+            "the export wasn't finished: PM is rebuilding its index. Export your data when that has finished.",
+        ),
+    ] {
+        assert_eq!(copied.unwrap_err().to_string(), words);
+        assert!(!dest.exists());
+    }
+    drop(rebuild);
+    // One that is over in time is sat out, and somebody who only saves is as well.
+    for holder in [IndexHolder::Rebuild, IndexHolder::Saving] {
+        let state = world.state.clone();
+        let (tell, is_in) = channel();
+        let short = std::thread::spawn(move || {
+            let _claim = state.claim_index(holder).unwrap();
+            tell.send(()).unwrap();
+            std::thread::sleep(Duration::from_millis(400));
+        });
+        is_in.recv().unwrap();
+        export(&world, &dest, |_, _| ()).unwrap();
+        short.join().unwrap();
+        fits_together(&unpacked(&world, &dest), KEY);
+        std::fs::remove_dir_all(world.dir.path().join("the copy-unpacked")).unwrap();
+    }
+}
+
+/// Somebody deletes everything they had outside PM. What they are told to do then works, whatever it was,
+/// and a chat of theirs goes on.
+#[test]
+fn a_vault_whose_files_were_all_deleted_can_be_copied_after_a_rebuild() {
+    let world = at_work();
+    import(&world.state, &world.file("walrus.png")).unwrap();
+    let chat = world.one::<i64>("SELECT conversation_id FROM chat_sessions");
+    let folder = world.state.markdown_io_to_read().unwrap().0;
+    for file in walkdir_files(&folder) {
+        std::fs::remove_file(file).unwrap();
+    }
+    let dest = world.dir.path().join("the copy");
+    let refused = export(&world, &dest, |_, _| ()).unwrap_err().to_string();
+    let step = "If you deleted them yourself, rebuild the search index in the Documents tab, then try again.";
+    assert!(refused.ends_with(step), "{refused}");
+    // What a Rebuild does about files that have gone. (The Documents list's own look does nothing here:
+    // it found no Markdown.)
+    sweep_after_rebuild(&world.state.conn().unwrap(), &folder).unwrap();
+    assert!(files_named_in(&world.state.conn().unwrap()).is_empty());
+    export(&world, &dest, |_, _| ()).unwrap();
+    record(&world.state, world.exchange(Some(chat))).unwrap();
+    assert!(world.transcript().contains(ANSWERED));
+    world.is_whole();
+}
+
+/// With the folder itself gone a Rebuild stops at once, so that isn't what they are told to do first.
+#[test]
+fn a_vault_without_its_folder_of_notes_says_what_works() {
+    let world = at_work();
+    let folder = world.state.markdown_io_to_read().unwrap().0;
+    let aside = world.dir.path().join("aside");
+    std::fs::rename(&folder, &aside).unwrap();
+    assert!(walk_vault_markdown(&folder).is_err());
+    let dest = world.dir.path().join("the copy");
+    let refused = back_up(&world, &dest, || ()).unwrap_err().to_string();
+    let says = format!(
+        "nothing was saved: PM can't find the folder your notes are in, which should be {}. If you moved it \
+         or gave it another name, put it back and try again. If you deleted it yourself, restart PM, which \
+         makes a new one, rebuild the search index in the Documents tab, then try again.",
+        folder.display()
+    );
+    assert_eq!(refused, says);
+    // Put back.
+    std::fs::rename(&aside, &folder).unwrap();
+    export(&world, &dest, |_, _| ()).unwrap();
+    // Deleted: what a start does, and then a Rebuild.
+    std::fs::remove_dir_all(&folder).unwrap();
+    std::fs::create_dir_all(&folder).unwrap();
+    assert!(walk_vault_markdown(&folder).unwrap().0.is_empty());
+    sweep_after_rebuild(&world.state.conn().unwrap(), &folder).unwrap();
+    export(&world, &dest, |_, _| ()).unwrap();
+}
+
+/// A chat's file goes away and comes back: the chat is what it was, after a Rebuild with the file away as well.
+#[test]
+fn a_chat_whose_file_comes_back_has_it_again() {
+    let world = at_work();
+    let chat = world.one::<i64>("SELECT conversation_id FROM chat_sessions");
+    let path: String = world.one("SELECT vault_path FROM chat_sessions");
+    let (folder, cipher) = world.state.markdown_io_to_read().unwrap();
+    let (file, aside) = (folder.join(&path), world.dir.path().join("aside.md"));
+    let named = || world.one::<Option<String>>("SELECT vault_path FROM chat_sessions");
+    let documents =
+        || world.one::<i64>("SELECT count(*) FROM documents WHERE source_type = 'chat'");
+    let rebuilt =
+        |file: &Path, rel: &str| rebuild_chat(&world.state, &cipher, file, rel, "a pass").unwrap();
+
+    std::fs::rename(&file, &aside).unwrap();
+    // The Documents list's own look, which nobody asked for, leaves the chat its path.
+    sweep_deleted_vault_files(&world.state.conn().unwrap(), &folder).unwrap();
+    assert_eq!((named(), documents()), (Some(path.clone()), 0));
+    sweep_after_rebuild(&world.state.conn().unwrap(), &folder).unwrap();
+    assert_eq!(named(), None);
+
+    // Under another name it may be anybody's copy.
+    let copy = folder.join("chats/a copy.md");
+    std::fs::copy(&aside, &copy).unwrap();
+    assert!(rebuilt(&copy, "chats/a copy.md").is_none());
+    assert_eq!(named(), None);
+    std::fs::remove_file(&copy).unwrap();
+
+    std::fs::rename(&aside, &file).unwrap();
+    rebuilt(&file, &path).expect("it has a document again");
+    assert_eq!((named(), documents()), (Some(path.clone()), 1));
+    // Once it has one, no other takes its place.
+    rebuilt(&file, "chats/elsewhere.md");
+    assert_eq!(named(), Some(path));
+    world.is_whole();
+
+    chat::delete_conversation_inner(&world.state.conn().unwrap(), &folder, chat).unwrap();
+    assert!(!file.exists());
+    world.is_whole();
+}
+
+/// The export of readable documents says how many of them are done, and when it is stopped, that some are in
+/// the folder.
+#[test]
+fn a_plain_export_says_how_far_it_is() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let world = at_work();
+    let _slot = world.state.claim_backup_slot().unwrap();
+    let mut told = Vec::new();
+    let to = world.dir.path().join("plain");
+    let report = |phase, done| {
+        assert_eq!(phase, BackupPhase::Snapshot);
+        told.push(done);
+    };
+    let files = commands::export_markdown_to(&world.state, &to, report).unwrap();
+    assert_eq!(files, 3);
+    assert_eq!(told, [0.33, 0.66]);
+    for (at, words) in [
+        (0.33, "Export cancelled. The files that were exported by then are still in the folder you chose."),
+        (0.0, "Export cancelled."),
+    ] {
+        world.state.backup_cancel.store(at == 0.0, SeqCst);
+        let stop = |_, done| world.state.backup_cancel.store(done >= at, SeqCst);
+        let ended = commands::export_markdown_to(&world.state, &to, stop);
+        assert_eq!(ended.unwrap_err().to_string(), words);
+    }
+}
+
+/// However a copy ends early, nothing is left of it, what was at its destination is still there, and
+/// nothing is claimed any more. It says why.
+#[test]
+fn a_copy_that_is_ended_leaves_nothing_behind() {
+    use std::sync::atomic::Ordering::SeqCst;
+
+    use crate::lock_session as session;
+    use crate::vault::lock;
+    let gone = |copied: &str, again: &str| {
+        format!(
+            "Your vault went to PM in another account while it was being {copied}, so nothing was saved. \
+             {again} when you have it back."
+        )
+    };
+    let backup = || ("Backup cancelled.", gone("backed up", "Back up again"));
+    let export = || ("Export cancelled.", gone("exported", "Export it again"));
+    let copies = [
+        ("a backup", At::Store, backup()),
+        ("a backup", At::Pack, backup()),
+        ("a backup for the cloud", At::Strip, backup()),
+        ("an export", At::Store, export()),
+        ("an export", At::Strip, export()),
+    ];
+    let end_each_way = |(what, at, (cancelled, gone)): &(&str, At, (&str, String))| {
+        for how in ["stopped", "panicked", "handed over", "lost"] {
+            let world = World::new();
+            for n in 0..5 {
+                note(&world.state, &n.to_string(), "Fish.").unwrap();
+            }
+            let (state, data_dir) = (&world.state, world.data_dir());
+            let root = state.rules_io().unwrap().0;
+            session::take_the_lock_for_tests(state, &root);
+            let folder = world.dir.path().join("copies of mine");
+            std::fs::create_dir(&folder).unwrap();
+            let dest = folder.join("the last one");
+            std::fs::write(&dest, "an older one").unwrap();
+
+            let mut handing_over = None;
+            let meanwhile = || match how {
+                "stopped" => state.backup_cancel.store(true, SeqCst),
+                "panicked" => panic!("on purpose"),
+                "handed over" => {
+                    let (state, root) = (state.clone(), root.clone());
+                    let ticking = move || session::hands_over_for_tests(&state, &root);
+                    let ticking = std::thread::spawn(ticking);
+                    let begins = || world.state.index_holder() == Some(IndexHolder::HandOff);
+                    while !begins() && !ticking.is_finished() {
+                        std::thread::sleep(Duration::from_millis(1));
+                    }
+                    handing_over = Some(ticking);
+                }
+                _ => {
+                    session::sleep_for_tests(state, 3600);
+                    lock::acquire(&root, "other", "Ramit").unwrap();
+                    assert!(session::finds_it_lost_for_tests(state, &root));
+                }
+            };
+            let copying = std::panic::AssertUnwindSafe(|| match *what {
+                "a backup" => back_up_while(&world, Some(&dest), *at, meanwhile).map(drop),
+                "an export" => export_while(&world, &dest, *at, meanwhile),
+                _ => back_up_while(&world, None, *at, meanwhile).map(drop),
+            });
+            let ended = std::panic::catch_unwind(copying);
+            // Once it has its copy it needs nothing of the vault, so somebody else may have that.
+            let goes_on = *at != At::Store && matches!(how, "handed over" | "lost");
+            let is_new = goes_on && *what != "a backup for the cloud";
+            let what = format!("{what}, {how} at {at:?}");
+            match (how, ended) {
+                ("panicked", Err(_)) => {}
+                ("stopped", Ok(Err(e))) => assert_eq!(e.to_string(), *cancelled),
+                (_, Ok(Ok(()))) if goes_on => {}
+                (_, Ok(Err(e))) if !goes_on => assert_eq!(&e.to_string(), gone, "{what}"),
+                (_, ended) => panic!("{what}: {ended:?}"),
+            }
+            // It went by itself, and not when nobody waited for it any longer.
+            if let Some(handing_over) = handing_over {
+                assert_eq!(handing_over.join().unwrap(), Some(true), "{what}");
+            }
+
+            if is_new {
+                fits_together(&unpacked(&world, &dest), KEY);
+            } else {
+                assert_eq!(std::fs::read(&dest).unwrap(), b"an older one");
+            }
+            assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1, "{what}");
+            let work = std::fs::read_dir(data_dir.join(strip::WORK_DIR)).unwrap();
+            assert_eq!(work.count(), 0, "{what}");
+            assert!(!state.vault_in_use());
+            drop(state.claim_backup_slot().unwrap());
+            if matches!(how, "stopped" | "panicked") {
+                back_up(&world, &dest, || ()).unwrap();
+                unpacked(&world, &dest);
+                apply(state, &data_dir, Change::Key).unwrap();
+                world.is_whole();
+            } else {
+                assert!(!state.is_unlocked());
+                drop(migrate::claim_vault_change(state).unwrap());
+            }
+        }
+    };
+    // Side by side: each has a vault of its own, and most of the time goes to PM's own flushes.
+    let end_each_way = &end_each_way;
+    std::thread::scope(|threads| {
+        for copy in &copies {
+            threads.spawn(move || end_each_way(copy));
+        }
+    });
+}
+
+/// Nor does it keep anybody waiting while it copies the files, or while it waits for somebody else to be done
+/// with theirs.
+#[test]
+fn a_copy_of_the_files_is_ended_as_well() {
+    use std::sync::atomic::Ordering::SeqCst;
+
+    use crate::lock_session as session;
+    side_by_side(&["stopped", "handed over"], |how| {
+        for n in 0..files_to_copy(&at_work()) + 3 {
+            let world = Rc::new(at_work());
+            let (state, root) = (world.state.clone(), world.state.rules_io().unwrap().0);
+            session::take_the_lock_for_tests(&state, &root);
+            let handing_over = Rc::new(Cell::new(None));
+            let started = handing_over.clone();
+            let came = at_moment(n, move || {
+                if how == "stopped" {
+                    return state.backup_cancel.store(true, SeqCst);
+                }
+                let ticks = state.clone();
+                started.set(Some(std::thread::spawn(move || {
+                    session::hands_over_for_tests(&ticks, &root)
+                })));
+                while state.index_holder() != Some(IndexHolder::HandOff) {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+            });
+            let dest = world.dir.path().join("the copy");
+            let ended = export(&world, &dest, |_, _| ()).unwrap_err().to_string();
+            vault::EACH_MOMENT.set(None);
+            assert!(came.get());
+            let handing_over = handing_over.take().map(|it| it.join().unwrap());
+            assert_eq!(handing_over, (how != "stopped").then_some(Some(true)));
+            if how == "stopped" {
+                assert_eq!(ended, "Export cancelled.");
+            } else {
+                assert!(ended.contains("another account while it was being exported"));
+            }
+            assert!(!dest.exists());
+            let work = std::fs::read_dir(world.data_dir().join(strip::WORK_DIR)).unwrap();
+            assert_eq!(work.count(), 0);
+        }
+    });
+}
+
+/// Never started in the middle of one, when even the vault's settings could be of either side, nor after
+/// one that stopped: the next launch puts the vault back, so there is nothing to back up before it.
 #[test]
 fn a_backup_does_not_start_while_the_vault_changes() {
     let world = World::new();
-    let _change = migrate::claim_vault_change(&world.state).unwrap();
     let dest = world.dir.path().join("vault.pmbackup");
-    let refused = back_up(&world, &dest, || {}).unwrap_err().to_string();
-    assert_eq!(refused, IndexHolder::VaultChange.busy_message());
-    assert!(!dest.exists());
+    let refused = |because: IndexHolder| {
+        for copy in [
+            back_up(&world, &dest, || ()),
+            export_all(&world, &dest, || ()),
+        ] {
+            assert_eq!(copy.unwrap_err().to_string(), because.busy_message());
+        }
+        assert!(!dest.exists());
+        drop(world.state.claim_backup_slot().unwrap());
+    };
+    let change = migrate::claim_vault_change(&world.state).unwrap();
+    refused(IndexHolder::VaultChange);
+    drop(change);
+
+    let (_, go_on) = world.stop_half_way();
+    go_on.send(false).unwrap();
+    apply(&world.state, &world.data_dir(), Change::Key).unwrap_err();
+    refused(IndexHolder::VaultChangeFailed);
 }
 
 // --- what a change leaves for the next launch ------------------------------------------------------
@@ -1188,6 +2190,11 @@ fn a_change_flushes_what_its_journal_speaks_of_first() {
 /// What the next launch does: before it opens a store, then in its window if there is more to do, and once
 /// the vault is open.
 fn next_launch(world: &World) -> Result<Option<String>> {
+    next_launch_if(world, &|_| true)
+}
+
+/// The same with only the places that this says answering.
+fn next_launch_if(world: &World, answers: &dyn Fn(&Path) -> bool) -> Result<Option<String>> {
     let ask = |patient| {
         let ask = crate::vault::recover::Asking {
             now_at: &|| Ok(world.place()),
@@ -1195,6 +2202,7 @@ fn next_launch(world: &World) -> Result<Option<String>> {
                 vault::whole::check(root, &[key_for(root).into()], look, other)
             },
             may_look: &|_| false,
+            answers,
             patient,
         };
         crate::vault::recover::recover_in(&world.data_dir(), &ask)
@@ -1669,6 +2677,153 @@ fn a_rollback_that_is_owed_is_not_forgotten_for_another_change() {
         assert_eq!(std::fs::read(&file).unwrap(), before);
         assert!(migrate::backup_dir(&data_dir).exists());
     });
+}
+
+/// `world`'s vault, moved to `to`.
+fn move_to(world: &World, to: &Path) -> Result<()> {
+    let (root, key) = (world.place(), KEY.into());
+    let meta = vault::load_meta(&root)?.unwrap();
+    let data_dir = world.data_dir();
+    migrate::relocate(
+        &world.state,
+        &data_dir,
+        &root,
+        to,
+        &meta,
+        &key,
+        false,
+        &|| {},
+    )
+}
+
+/// The next run of PM opens the vault at its first place.
+fn open_again(world: &mut World) {
+    let state = AppState::for_tests(world.dir.path(), KEY);
+    let store = world.place().join(vault::DB_FILENAME);
+    *state.db.lock().unwrap() = Some(crate::db::open(&store, KEY).unwrap());
+    world.state = Arc::new(state);
+}
+
+/// PM stopped in a move of `world`'s vault to `to`, when everything was there, the settings too, and the pointer
+/// didn't lead there yet.
+fn stop_a_move(world: &World, to: &Path) {
+    let moment = tempfile::tempdir().unwrap();
+    let (from, at) = (world.dir.path().to_path_buf(), moment.path().join("all"));
+    let (there, pointer) = (vault::meta_path(to), world.data_dir());
+    let copy = at.clone();
+    vault::EACH_MOMENT.set(Some(Box::new(move || {
+        let moved = vault::pointer::load(&pointer).unwrap().is_some();
+        if there.exists() && !moved && !copy.exists() {
+            migrate::copy_tree_verified(&from, &copy).unwrap();
+        }
+    })));
+    move_to(world, to).unwrap();
+    vault::EACH_MOMENT.set(None);
+    drop(world.state.take_conn().unwrap());
+    for part in std::fs::read_dir(world.dir.path()).unwrap() {
+        let part = part.unwrap().path();
+        if part.is_dir() {
+            std::fs::remove_dir_all(part).unwrap();
+        } else {
+            std::fs::remove_file(part).unwrap();
+        }
+    }
+    migrate::copy_tree_verified(&at, world.dir.path()).unwrap();
+    assert!(migrate::read_journal(&world.data_dir()).unwrap().is_some());
+}
+
+/// The settings come almost last, so what a move that stopped there left is the whole vault, and somebody can
+/// find it, join it by hand and work in it. The same move is asked for again, before the next launch and after
+/// it: what they wrote stays. If nobody has been there the copy goes at that launch, and the move works.
+#[test]
+fn a_move_that_is_tried_again_never_writes_over_a_vault_somebody_works_in() {
+    for (joined, launched) in [(true, false), (true, true), (false, true)] {
+        let what = format!("joined {joined}, launched {launched}");
+        let mut world = World::new();
+        let root = world.place();
+        let mut meta = vault::load_meta(&root).unwrap().unwrap();
+        meta.key_mode = vault::KeyMode::Passphrase;
+        vault::store_meta(&root, &meta).unwrap();
+        crate::lock_session::take_the_lock_for_tests(&world.state, &root);
+        let to = world.dir.path().join("drive");
+        stop_a_move(&world, &to);
+        // The drive is silent, and the vault opens where it was.
+        assert_eq!(next_launch_if(&world, &|at| at != to).unwrap(), None);
+        vault::lock::refuse_half_changed(&root).unwrap();
+        if joined {
+            a_visit(&to, Visit::Wrote);
+        }
+        if launched {
+            assert_eq!(next_launch(&world).unwrap(), None);
+        }
+        open_again(&mut world);
+        let moved = move_to(&world, &to);
+        assert_eq!(moved.is_err(), joined, "{what}");
+        drop(world.state.take_conn());
+        let sql = "SELECT count(*) FROM conversations WHERE title = 'Ramit was here'";
+        let conn = crate::db::open(&to.join(vault::DB_FILENAME), KEY).unwrap();
+        let theirs: i64 = conn.query_row(sql, [], |r| r.get(0)).unwrap();
+        assert_eq!(theirs, i64::from(joined), "{what}");
+        assert_eq!(root.join(vault::DB_FILENAME).exists(), joined, "{what}");
+    }
+}
+
+/// A move stopped, its drive doesn't answer, and the vault is moved somewhere else or gets another key instead.
+/// Nothing would speak of the half copy any more, so the person hears where it is.
+#[test]
+fn a_change_that_takes_the_place_of_a_stopped_move_says_what_that_left() {
+    for moves in [false, true] {
+        let mut world = World::new();
+        let to = world.dir.path().join("drive");
+        stop_a_move(&world, &to);
+        // It is in a folder of its own, which the pointer names outside these tests.
+        let pointer = vault::pointer::VaultPointer::new(world.place());
+        vault::pointer::store(&world.data_dir(), &pointer).unwrap();
+        assert_eq!(next_launch_if(&world, &|at| at != to).unwrap(), None);
+        open_again(&mut world);
+        if moves {
+            move_to(&world, &world.dir.path().join("elsewhere")).unwrap();
+        } else {
+            let claim = migrate::claim_vault_change(&world.state).unwrap();
+            drop(apply_under(claim, &world.data_dir(), Change::Key).unwrap());
+        }
+        let told = world.state.vault_notice().unwrap();
+        assert!(told.contains(&*to.to_string_lossy()), "{told}");
+        assert!(to.join(vault::DB_FILENAME).exists());
+    }
+}
+
+/// The same stop, and then the store at the old place is lost and a new empty one begun there. The copy is the
+/// only whole vault, and moving the empty one doesn't take its place.
+#[test]
+fn an_empty_store_never_takes_the_place_of_the_whole_one() {
+    for silent in [false, true] {
+        let mut world = World::new();
+        let root = world.place();
+        let texts = texts_at(&root).unwrap();
+        assert!(!texts.is_empty());
+        let to = world.dir.path().join("drive");
+        stop_a_move(&world, &to);
+        std::fs::remove_file(root.join(vault::DB_FILENAME)).unwrap();
+        // The launch, which then finds no store and says so. Here opening it begins the empty one, after the
+        // two steps that "Start a new empty store" has before that.
+        let data_dir = world.data_dir();
+        let ask = crate::vault::recover::Asking {
+            now_at: &|| Ok(root.clone()),
+            look: &|_, _, _| panic!("there is nothing to look at"),
+            may_look: &|_| false,
+            answers: &|at| !silent || at != to,
+            patient: false,
+        };
+        crate::vault::recover::recover_in(&data_dir, &ask).unwrap();
+        migrate::forget_a_move(&data_dir).unwrap();
+        assert_eq!(vault::kept::set_aside(&data_dir).unwrap(), None);
+        open_again(&mut world);
+        assert!(move_to(&world, &to).is_err(), "silent {silent}");
+        drop(world.state.take_conn());
+        next_launch(&world).unwrap();
+        assert_eq!(texts_at(&to).unwrap(), texts, "silent {silent}");
+    }
 }
 
 /// The mark of a rollback can outlive it: an older build finishes one and doesn't know the mark. A change

@@ -60,7 +60,7 @@ const PROVIDER_META: Record<
     label: "Google Calendar",
     sign_in: "Google sign-in",
     blurb:
-      "Sign in with your own Google client. Connect one or more Google accounts; PM powers your agenda, schedule questions in chat, and the “Due soon” status when an event names a project. PM only reads your calendars unless you turn on editing for an account.",
+      "Sign in with your own Google client. Connect one or more Google accounts; PM powers your agenda, schedule questions in chat, and the “Due soon” status when a one-off event is linked to a project or names it. PM only reads your calendars unless you turn on editing for an account.",
     connect: connectGoogleCalendarAccount,
     disconnect: disconnectGoogleCalendarAccount,
     disconnectNote:
@@ -70,7 +70,7 @@ const PROVIDER_META: Record<
     label: "Outlook Calendar",
     sign_in: "Microsoft sign-in",
     blurb:
-      "Read-only sign-in with your Microsoft 365 / Outlook account. Connect one or more accounts; PM powers your agenda, schedule questions in chat, and the “Due soon” status when an event names a project.",
+      "Read-only sign-in with your Microsoft 365 / Outlook account. Connect one or more accounts; PM powers your agenda, schedule questions in chat, and the “Due soon” status when a one-off event is linked to a project or names it.",
     connect: connectOutlookCalendar,
     disconnect: disconnectOutlookCalendar,
     disconnectNote:

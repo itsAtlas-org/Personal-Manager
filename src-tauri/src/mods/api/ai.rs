@@ -157,6 +157,8 @@ impl ModelEdge for tauri::AppHandle {
             messages,
             false,
             Some(max_tokens),
+            // A mod reads its own replies: PM doesn't know what one should look like.
+            None,
         ))
         .await
     }

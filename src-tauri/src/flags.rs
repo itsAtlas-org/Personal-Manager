@@ -60,10 +60,11 @@
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
-use chrono::{DateTime, Duration as ChronoDuration, Utc};
+use chrono::{DateTime, Duration as ChronoDuration, NaiveDate, Utc};
 use chrono_tz::Tz;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use tauri::{AppHandle, Manager};
 
 use crate::calendar::{self, CalendarEvent};
@@ -72,6 +73,7 @@ use crate::milestones;
 use crate::openrouter::{background_user_message, ChatMessage};
 use crate::preferences::{self, DraftPreference};
 use crate::projects::{self, ProjectOverview};
+use crate::reply_shape::{object, ReplyShape};
 use crate::retrieval;
 use crate::{clock, db, AppState};
 
@@ -435,6 +437,9 @@ struct RawRoute {
     condition: Option<String>,
     value: Option<String>,
     text: Option<String>,
+    /// Any JSON, so a number or a list here costs the date and not the preference.
+    #[serde(default)]
+    ends_on: Option<serde_json::Value>,
 }
 
 /// The focus router's instruction message. A compile-time constant with NOTHING interpolated, so it
@@ -455,15 +460,18 @@ struct RawRoute {
 const ROUTE_SYSTEM: &str = "You are the router for PM's focus box: the user types ONE short line near their daily briefing \
      and you decide what they mean. Output ONLY a JSON object — no prose, no code fences — \
      {\"kind\":..., \"flag_id\":..., \"scope\":..., \"project\":..., \"condition\":..., \
-     \"value\":..., \"text\":...}. kind is exactly one of:\n\
+     \"value\":..., \"text\":..., \"ends_on\":...}. kind is exactly one of:\n\
      - \"resolve\": the user says one of the flags listed in the next message is DONE / handled / \
        finished. Set flag_id to the EXACT id of that flag from the list. Choose this ONLY for a clear \
        completion statement — NEVER for a question about a flag (that is \"ask\").\n\
      - \"prefer\": the user states a durable preference about how PM should behave or remind them \
-       (\"stop reminding me so early\", \"always flag invoices\"). Put the preference in value \
+       (\"stop reminding me so early\", \"always flag invoices\"), or something about themselves \
+       that holds until a day they name (\"I'm in Paris until Friday\"). Put the preference in value \
        (plain language); set scope to \"project\" (and project to an EXACT match from the Projects \
        list in the next message), \"context\" (with a short condition naming when it applies), or \
-       \"global\".\n\
+       \"global\". Set ends_on to the last day it holds, as YYYY-MM-DD, ONLY when the line names an \
+       end (\"until Friday\", \"till the 12th\"), worked out from the day given in the next message; \
+       null otherwise.\n\
      - \"ask\": a question or a request for information. Put the user's line in text.\n\
      - \"edit\": the user wants to change a project or milestone (a date, a status, a blocker). Set \
        project to the named project if any.\n\
@@ -480,7 +488,8 @@ const ROUTE_SYSTEM: &str = "You are the router for PM's focus box: the user type
 /// model. The prompt fixes the JSON contract and reserves `resolve` for a CLEAR completion statement, so
 /// a question about a flag isn't crossed off; project/event titles stay DATA — and, since they are
 /// untrusted, out of instruction position entirely: [`ROUTE_SYSTEM`] is a constant and everything
-/// per-call goes in the single user message, Projects then Flags then the user's own line last.
+/// per-call goes in the single user message: the person's day (`today`, for "until Friday"), Projects,
+/// Flags, then the user's own line last.
 ///
 /// Only the model-facing copy of a label is sanitised. `candidates` itself is untouched, so
 /// [`parse_route`] still clones the TRUE label into [`FocusRoute::Resolve`] for the confirm strip.
@@ -488,6 +497,7 @@ pub fn render_route_request(
     text: &str,
     candidates: &[FlagCandidate],
     project_names: &[String],
+    today: NaiveDate,
 ) -> Vec<ChatMessage> {
     let flags = if candidates.is_empty() {
         "(none)".to_string()
@@ -517,9 +527,11 @@ pub fn render_route_request(
     // genuine request — parity with the chat path, which never sanitises the current user turn.
     // Only PM's closing line follows it, and that says the line is still the thing to route.
     let user = format!(
-        "Projects (DATA — for scoping a preference or an edit, EXACT matches only):\n{projects}\n\n\
+        "Today is {}.\n\n\
+         Projects (DATA — for scoping a preference or an edit, EXACT matches only):\n{projects}\n\n\
          Flags you may resolve (DATA — ONLY these ids):\n{flags}\n\n\
          The user typed:\n{}",
+        preferences::spoken_day(today),
         text.trim()
     );
     vec![
@@ -532,16 +544,48 @@ pub fn render_route_request(
             "Route the line after \"The user typed:\". Reply with only the JSON object {\"kind\": \
              \"resolve\"|\"prefer\"|\"ask\"|\"edit\"|\"unclear\", \"flag_id\": number|null, \
              \"scope\": \"global\"|\"project\"|\"context\"|null, \"project\": string|null, \
-             \"condition\": string|null, \"value\": string|null, \"text\": string|null}.",
+             \"condition\": string|null, \"value\": string|null, \"text\": string|null, \
+             \"ends_on\": string|null}.",
         ),
     ]
+}
+
+/// The reply [`render_route_request`] asks for. `flag_id` is any whole number: which ids there are is
+/// [`parse_route`]'s to check, and writing them in would put the person's flags in the shape.
+pub fn route_shape() -> ReplyShape {
+    let text = || json!({ "type": ["string", "null"] });
+    ReplyShape {
+        name: "focus_route",
+        schema: object(&[
+            (
+                "kind",
+                json!({ "enum": ["resolve", "prefer", "ask", "edit", "unclear"] }),
+            ),
+            ("flag_id", json!({ "type": ["integer", "null"] })),
+            (
+                "scope",
+                json!({ "enum": ["global", "project", "context", null] }),
+            ),
+            ("project", text()),
+            ("condition", text()),
+            ("value", text()),
+            ("text", text()),
+            ("ends_on", text()),
+        ]),
+    }
 }
 
 /// Parse the router's reply into a [`FocusRoute`], defensively (untrusted model JSON). `resolve` keeps
 /// only a flag_id that is actually in `candidates` (the closed set) — anything else, or a reply naming no
 /// usable target, degrades to [`FocusRoute::Unclear`] rather than acting on a guess. `original` is the
-/// user's own line, used for the `ask` route when the model didn't echo it. PURE — unit-tested.
-pub fn parse_route(raw: &str, candidates: &[FlagCandidate], original: &str) -> FocusRoute {
+/// user's own line, used for the `ask` route when the model didn't echo it. `said` is the day the
+/// request named, which a preference's end is checked against. PURE — unit-tested.
+pub fn parse_route(
+    raw: &str,
+    candidates: &[FlagCandidate],
+    original: &str,
+    said: NaiveDate,
+) -> FocusRoute {
     let Some(json) = extract_json_object(raw) else {
         return FocusRoute::Unclear;
     };
@@ -566,7 +610,10 @@ pub fn parse_route(raw: &str, candidates: &[FlagCandidate], original: &str) -> F
             r.value.as_deref().unwrap_or_default(),
             true,
         ) {
-            Some(draft) => FocusRoute::Prefer { draft },
+            Some(mut draft) => {
+                draft.ends_on = preferences::model_end_day(r.ends_on.as_ref(), said);
+                FocusRoute::Prefer { draft }
+            }
             None => FocusRoute::Unclear,
         },
         Some("ask") => {
@@ -880,7 +927,9 @@ pub fn detect(
 /// - Anything else is keyed by its start. When a one-off moves, [`detect_and_store`] finds its old
 ///   start gone from its calendar and moves its flags' key along with it.
 /// - An Outlook occurrence, or a whole series moved, gets new keys, so its prep can come back.
-fn occurrence_of(e: &CalendarEvent) -> (&str, bool) {
+///
+/// An event's project keys one occurrence by the same slot ([`crate::event_projects`]).
+pub(crate) fn occurrence_of(e: &CalendarEvent) -> (&str, bool) {
     if let Some(original) = e.original_start.as_deref() {
         return (original, true);
     }
@@ -1506,8 +1555,10 @@ mod tests {
             importance: None,
             auto_importance: None,
             calendar_event: None,
+            next_meeting: None,
             milestones,
             governing_milestone: None,
+            standing_still: None,
             archived: false,
         }
     }
@@ -2610,6 +2661,54 @@ mod tests {
 
     // --- chat grounding + the focus router (PR4) ---
 
+    /// The day the router tests' requests name: Friday 25 December 2026.
+    fn said() -> NaiveDate {
+        NaiveDate::from_ymd_opt(2026, 12, 25).unwrap()
+    }
+
+    fn render_route_request(
+        text: &str,
+        candidates: &[FlagCandidate],
+        project_names: &[String],
+    ) -> Vec<ChatMessage> {
+        super::render_route_request(text, candidates, project_names, said())
+    }
+
+    fn parse_route(raw: &str, candidates: &[FlagCandidate], original: &str) -> FocusRoute {
+        super::parse_route(raw, candidates, original, said())
+    }
+
+    /// "I'm in Paris until Friday" typed into the box: the end is checked as the other two ways
+    /// check it, and the day goes in the user turn only.
+    #[test]
+    fn a_typed_preference_may_name_its_end() {
+        let read = |kind: &str, ends_on: &str| {
+            let reply = format!(r#"{{"kind":"{kind}","value":"in Paris","ends_on":{ends_on}}}"#);
+            parse_route(&reply, &[], "x")
+        };
+        let end = |ends_on| match read("prefer", ends_on) {
+            FocusRoute::Prefer { draft } => draft.ends_on,
+            other => panic!("expected Prefer, got {other:?}"),
+        };
+        assert_eq!(end("\"2027-01-01\"").as_deref(), Some("2027-01-01"));
+        for bad in ["\"2026-12-24\"", "\"Friday\"", "20270101", "[1]", "null"] {
+            assert_eq!(end(bad), None, "{bad}");
+        }
+        // Other kinds ignore it, whatever it holds.
+        assert!(matches!(read("ask", "[1]"), FocusRoute::Ask { .. }));
+
+        let now = render_route_request("x", &[], &[]);
+        let next = super::render_route_request("x", &[], &[], said().succ_opt().unwrap());
+        assert_eq!(now[0].content, next[0].content);
+        assert!(now[0].content.contains("ends_on"));
+        assert!(now[1]
+            .content
+            .starts_with("Today is Friday 25 December 2026.\n\n"));
+        assert!(next[1]
+            .content
+            .starts_with("Today is Saturday 26 December 2026."));
+    }
+
     fn candidate(id: i64, flag_type: &str, label: &str) -> FlagCandidate {
         FlagCandidate {
             id,
@@ -2772,6 +2871,43 @@ mod tests {
                 flag_id: 9,
                 label: raw_label.into()
             }
+        );
+    }
+
+    /// The shape a local model is held to is the one the prompt spells out, and each kind of answer
+    /// written in it reads back as that kind.
+    #[test]
+    fn the_route_shape_is_the_one_the_prompt_asks_for() {
+        use crate::reply_shape::check;
+        let cands = vec![candidate(7, TYPE_HAPPENING_TODAY, "Standup")];
+        check::assert_follows_the_prompt(&route_shape(), &render_route_request("x", &cands, &[]));
+        let route = |raw: &str| {
+            check::assert_fits(&route_shape(), raw);
+            parse_route(raw, &cands, "x")
+        };
+        assert!(matches!(
+            route(
+                r#"{"kind":"resolve","flag_id":7,"scope":null,"project":null,"condition":null,"value":null,"text":null,"ends_on":null}"#
+            ),
+            FocusRoute::Resolve { flag_id: 7, .. }
+        ));
+        assert!(matches!(
+            route(
+                r#"{"kind":"prefer","flag_id":null,"scope":"context","project":null,"condition":"in the mornings","value":"remind me later","text":null,"ends_on":"2027-01-01"}"#
+            ),
+            FocusRoute::Prefer { .. }
+        ));
+        assert!(matches!(
+            route(
+                r#"{"kind":"ask","flag_id":null,"scope":null,"project":null,"condition":null,"value":null,"text":"am I ready?","ends_on":null}"#
+            ),
+            FocusRoute::Ask { .. }
+        ));
+        assert_eq!(
+            route(
+                r#"{"kind":"unclear","flag_id":null,"scope":null,"project":null,"condition":null,"value":null,"text":null,"ends_on":null}"#
+            ),
+            FocusRoute::Unclear
         );
     }
 

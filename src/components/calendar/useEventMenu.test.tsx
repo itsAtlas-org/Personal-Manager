@@ -82,7 +82,12 @@ function deps(over: Partial<EventMenuDeps> = {}): EventMenuDeps {
     editTask: vi.fn(),
     setTaskStatus: vi.fn(),
     onOpenProject: vi.fn(),
-    onOpenPinboard: vi.fn(),
+    overlays: [
+      { source: PINBOARD_CALENDAR_ID, label: "Pinboard", tab: "Pinboard", entries: [] },
+      { source: "mod:acme.habits", label: "Habits", tab: "My habits", entries: [] },
+      { source: "mod:acme.bins", label: "Bin days", tab: null, entries: [] },
+    ],
+    onOpenMod: vi.fn(),
     ...over,
   };
 }
@@ -224,6 +229,48 @@ describe("a synced event's menu", () => {
   });
 });
 
+// Which project an event belongs to is PM's own, so no right on the event gates it (#1333).
+describe("Project…", () => {
+  const readOnly = editing({ canEdit: false, canDelete: false, canDuplicate: false });
+
+  it("is offered on an event PM can't change, after Log who you met, and opens its choice", () => {
+    const pickProject = vi.fn();
+    const logMeeting = vi.fn();
+    const past = ev({ start: "2020-01-01T09:00:00", end: "2020-01-01T09:30:00" });
+    const built = menu(past, deps({ editing: () => readOnly, logMeeting, pickProject }));
+    const names = built.items.map((i) => ("label" in i ? i.label : "—"));
+    expect(names.indexOf("Project…")).toBe(names.indexOf("Log who you met") + 1);
+    const item = built.items.find((i) => "label" in i && i.label === "Project…");
+    (item as { onSelect: () => void }).onSelect();
+    expect(pickProject).toHaveBeenCalledWith(past, rect);
+  });
+
+  it("is left out for an event with no ID, and for what isn't a synced event", () => {
+    const pickProject = vi.fn();
+    const has = (e: CalendarEvent, over: Partial<EventMenuDeps> = {}) =>
+      (eventMenu(e, deps({ pickProject, ...over }), () => rect)?.items ?? []).some(
+        (i) => "label" in i && i.label === "Project…",
+      );
+    expect(has(ev())).toBe(true);
+    for (const uid of [null, "", "  "]) expect(has(ev({ uid }))).toBe(false);
+    expect(has(ev(), { quickOpen: true })).toBe(false);
+    const tasks = [task()];
+    expect(has(ev({ id: "task:9", calendar_id: TASK_CALENDAR_ID }), { tasks })).toBe(false);
+    const milestones = [milestone];
+    expect(
+      has(ev({ id: "milestone:4", calendar_id: MILESTONE_CALENDAR_ID }), {
+        milestones,
+        onOpenProject: vi.fn(),
+      }),
+    ).toBe(false);
+    expect(
+      has(ev({ id: "pin:1", calendar_id: PINBOARD_CALENDAR_ID }), { onOpenMod: vi.fn() }),
+    ).toBe(false);
+    // Nowhere to open the choice: no item.
+    expect(has(ev(), { pickProject: undefined })).toBe(false);
+  });
+});
+
 describe("the overlays' menus", () => {
   const taskEv = ev({ id: "task:9", calendar_id: TASK_CALENDAR_ID, uid: null });
 
@@ -263,7 +310,22 @@ describe("the overlays' menus", () => {
     const pm = menu(pEv, d);
     expect(labels(pm)).toEqual(["Open in Pinboard"]);
     pick(pm, "Open in Pinboard");
-    expect(d.onOpenPinboard).toHaveBeenCalledTimes(1);
+    expect(d.onOpenMod).toHaveBeenCalledWith("mod:atlas.pinboard");
+  });
+
+  it("a mod's entry opens its tab by the tab's name, and has no menu when there is none to open", () => {
+    const d = deps();
+    const entry = (source: string) => ev({ id: `${source}:1`, calendar_id: source, uid: null });
+    const m = menu(entry("mod:acme.habits"), d);
+    expect(m.label).toBe("Entry Standup");
+    expect(labels(m)).toEqual(["Open in My habits"]);
+    pick(m, "Open in My habits");
+    expect(d.onOpenMod).toHaveBeenCalledWith("mod:acme.habits");
+    expect(eventMenu(entry("mod:acme.bins"), d, () => rect)).toBeNull();
+    // Gone since it was drawn, and a Calendar that can open nothing.
+    expect(eventMenu(entry("mod:acme.gone"), d, () => rect)).toBeNull();
+    const nowhere = deps({ onOpenMod: undefined });
+    expect(eventMenu(entry("mod:acme.habits"), nowhere, () => rect)).toBeNull();
   });
 });
 

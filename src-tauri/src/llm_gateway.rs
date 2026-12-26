@@ -38,6 +38,7 @@ use crate::local_slot::{
 use crate::openai_compat::{self, LocalFailKind, LocalFailure};
 use crate::openrouter::{self, ChatMessage, Completion};
 use crate::power::{Consent, DirectConsent, PowerScope, PowerSettings, PowerSnapshot, PowerState};
+use crate::reply_shape::ReplyShape;
 use crate::secret::Secret;
 use crate::settings::{
     BACKGROUND_AUTO_SWITCH_KEY, BACKGROUND_MODELS_KEY, CHAT_AUTO_SWITCH_KEY, CHAT_MODELS_KEY,
@@ -1547,8 +1548,50 @@ pub fn refresh_plan(app: &AppHandle, role: Role, plan: &mut Plan) {
 /// to meet it is offline on battery, and the override is the one thing that gets them an answer.
 pub(crate) const POWER_ROUTED_FAILED_HINT: &str = "you're on battery, so PM sent this to the cloud. To use your local model instead, turn on \"Keep using local until I quit PM\" in Settings → Local AI → On battery.";
 
-pub(crate) fn power_route_error(e: Error) -> Error {
-    Error::Other(format!("{e} — {POWER_ROUTED_FAILED_HINT}"))
+pub(crate) fn power_route_error(e: Error, hint: &str) -> Error {
+    Error::Other(format!("{e} — {hint}"))
+}
+
+/// [`POWER_ROUTED_FAILED_HINT`] as it is true of these models: `moved` is the one the policy set
+/// aside, and the setting is named for what the page calls it, which is otherwise once either job's
+/// model runs in Ollama's cloud (`anyInCloud` in `powerRoute.ts`).
+fn power_routed_hint(moved: &str, any_in_cloud: bool) -> String {
+    let mut hint = POWER_ROUTED_FAILED_HINT.to_string();
+    if openai_compat::names_a_cloud_model(moved) {
+        hint = hint.replace("your local model", crate::offers::YOUR_CLOUD_MODEL);
+    }
+    if any_in_cloud {
+        hint = hint.replace(
+            "Keep using local until I quit PM",
+            "Don't move anything until I quit PM",
+        );
+    }
+    hint
+}
+
+/// The hint a failure of `plan` carries: `None` unless the On battery policy moved it.
+pub(crate) fn power_hint(conn: &Connection, plan: &Plan) -> Result<Option<String>> {
+    let Plan::Route(RoutePlan::CloudForPower {
+        displaced_local_model,
+        ..
+    }) = plan
+    else {
+        return Ok(None);
+    };
+    let mut any_in_cloud = false;
+    for (role, key) in [
+        (Role::Chat, LOCAL_CHAT_MODEL_KEY),
+        (Role::Background, LOCAL_BACKGROUND_MODEL_KEY),
+    ] {
+        let used = crate::local_ai::role_local_model(
+            Some(routing_word(conn, role)?),
+            db::get_setting(conn, key)?.as_deref(),
+        );
+        any_in_cloud |= used
+            .as_deref()
+            .is_some_and(openai_compat::names_a_cloud_model);
+    }
+    Ok(Some(power_routed_hint(displaced_local_model, any_in_cloud)))
 }
 
 /// The OpenRouter rows of the plan a mod's call runs on, which is what the mod's money prompt names
@@ -1673,15 +1716,11 @@ pub(crate) fn plan_for_entry(
         Target::Local => {
             let chosen = local_offer_model(app, role).map(|l| l.model);
             if chosen.as_deref() != Some(entry.model.as_str()) {
-                return Err(Error::Other(
-                    "That model on this computer isn't set up any more.".into(),
-                ));
+                return Err(Error::Other("That model isn't set up any more.".into()));
             }
             local_arm(app, role)?
                 .map(RoutePlan::LocalOnly)
-                .ok_or_else(|| {
-                    Error::Other("That model on this computer isn't set up any more.".into())
-                })
+                .ok_or_else(|| Error::Other("That model isn't set up any more.".into()))
         }
         Target::Cloud(CloudProvider::OpenRouter) => {
             let Some(key) = key_for(CloudProvider::OpenRouter, role)? else {
@@ -1818,20 +1857,25 @@ fn local_chat_ready(app: &AppHandle, role: Role) -> bool {
 
 /// Run a non-streaming completion through the resolved route, returning the completion plus how it
 /// was served. Background consumers (summaries, titles, proposals) call this.
+///
+/// `shape` is the JSON the prompt asks for, or `None` where it asks for prose. Only the local arm is
+/// handed it, and only a recent Ollama is sent it (`openai_compat::post_chat`): a cloud request is the
+/// same with or without one. So the prompt still has to ask, and the parser still can't trust the reply.
 pub async fn complete(
     app: &AppHandle,
     plan: &Plan,
     messages: &[ChatMessage],
     cache_prefix: bool,
+    shape: Option<&ReplyShape>,
 ) -> Result<LlmOutcome> {
     match plan {
-        Plan::Route(plan) => complete_capped(app, plan, messages, cache_prefix, None).await,
+        Plan::Route(plan) => complete_capped(app, plan, messages, cache_prefix, None, shape).await,
         Plan::Ladder(ladder) => {
             // A list with a local row exists only because Local AI was on when it was resolved.
             if plan.needs_local_ai() {
                 local_ai_gate(&app.state::<AppState>().local_ai)?;
             }
-            complete_ladder(app, ladder, messages, cache_prefix, None).await
+            complete_ladder(app, ladder, messages, cache_prefix, None, shape).await
         }
     }
 }
@@ -1840,13 +1884,15 @@ pub async fn complete(
 /// the local arm and each cloud fallback alike, when `Some`. `None` is `complete` exactly (no
 /// request body changes: the other callers' bodies are held byte for byte by tests in
 /// `openrouter.rs` and `openai_compat.rs`); only a mod's `ai.complete` bounds an answer, because
-/// the worst-case price PM books for it is a bound only if the answer is.
+/// the worst-case price PM books for it is a bound only if the answer is. `shape` goes to the local
+/// arm and to nothing else.
 pub async fn complete_capped(
     app: &AppHandle,
     plan: &RoutePlan,
     messages: &[ChatMessage],
     cache_prefix: bool,
     max_tokens: Option<u32>,
+    shape: Option<&ReplyShape>,
 ) -> Result<LlmOutcome> {
     if plan.needs_local_ai() {
         local_ai_gate(&app.state::<AppState>().local_ai)?;
@@ -1861,10 +1907,11 @@ pub async fn complete_capped(
             })
         }
         RoutePlan::LocalOnly(local) => {
-            run_local_complete(app, local, messages, CloudTail::None, max_tokens).await
+            run_local_complete(app, local, messages, CloudTail::None, max_tokens, shape).await
         }
         RoutePlan::LocalThenCloud { local, cloud } => {
-            run_local_complete(app, local, messages, CloudTail::One(cloud), max_tokens).await
+            let tail = CloudTail::One(cloud);
+            run_local_complete(app, local, messages, tail, max_tokens, shape).await
         }
         // Straight to the cloud arm with the caller's own `cache_prefix`, NOT through `cloud_complete`,
         // which hard-codes `false`: the review and retag batches ask for the cached prefix and a
@@ -1912,6 +1959,7 @@ async fn run_local_complete(
     messages: &[ChatMessage],
     tail: CloudTail<'_>,
     max_tokens: Option<u32>,
+    shape: Option<&ReplyShape>,
 ) -> Result<LlmOutcome> {
     let state = app.state::<AppState>();
     let rt = &state.local_ai;
@@ -1936,7 +1984,17 @@ async fn run_local_complete(
         local,
         messages,
         tail,
-        || openai_compat::complete(&local.base_url, &local.model, token, messages, max_tokens),
+        || {
+            openai_compat::complete(
+                &local.base_url,
+                &local.model,
+                token,
+                messages,
+                max_tokens,
+                shape,
+            )
+        },
+        // Without the shape: no cloud request has one.
         |reason| {
             tail_complete(
                 app,
@@ -1986,6 +2044,7 @@ where
         } else {
             Err(Error::Other(cooldown_message(
                 rt.background_cooldown_remaining(),
+                &local.model,
             )))
         };
     }
@@ -2017,7 +2076,7 @@ where
         return if tail.exists() {
             to_cloud(FallbackReason::HardFailure(failure.kind)).await
         } else {
-            Err(local_failure_to_error(&failure))
+            Err(local_failure_to_error(&failure, &local.model))
         };
     }
 
@@ -2081,14 +2140,17 @@ where
                 // budget — a persistently-busy GPU hands back to the idle scheduler rather than spinning.
                 rt.record(CallOutcome::Neutral);
                 pushed = true;
-                const BUSY: &str =
-                    "the local model was busy with a chat request; it will retry shortly";
+                let busy = if openai_compat::names_a_cloud_model(&local.model) {
+                    "your model in Ollama's cloud was busy with a chat request; it will retry shortly"
+                } else {
+                    "the local model was busy with a chat request; it will retry shortly"
+                };
                 // Asked here, at the moment of the fallback: turning it off stops a job already
                 // waiting, and turning it on lets one go.
                 if tail.can_take_a_pushed_job() && (around.cloud_when_pushed)() {
                     return match tail {
                         // A row further down the list: the walk it belongs to moves on.
-                        CloudTail::Walk { .. } => Err(Error::Other(BUSY.into())),
+                        CloudTail::Walk { .. } => Err(Error::Other(busy.into())),
                         _ => to_cloud(FallbackReason::PushedAside).await,
                     };
                 }
@@ -2097,7 +2159,7 @@ where
                     continue;
                 }
                 tail.stop_the_walk();
-                return Err(Error::Other(BUSY.into()));
+                return Err(Error::Other(busy.into()));
             }
             SlotOutcome::Ran(Err(failure)) => {
                 // Running out of time, or still loading, after chat has had the model may well be
@@ -2130,12 +2192,12 @@ where
                 // Reported as what it is: the server did not deliver.
                 if held {
                     tail.stop_the_walk();
-                    return Err(local_failure_to_error(&failure));
+                    return Err(local_failure_to_error(&failure, &local.model));
                 }
                 return if tail.exists() {
                     to_cloud(FallbackReason::HardFailure(failure.kind)).await
                 } else {
-                    Err(local_failure_to_error(&failure))
+                    Err(local_failure_to_error(&failure, &local.model))
                 };
             }
         }
@@ -2424,6 +2486,7 @@ where
         } else {
             Err(Error::Other(cooldown_message(
                 rt.health().cooldown_remaining(Instant::now()),
+                &local.model,
             )))
         };
     }
@@ -2477,7 +2540,7 @@ where
             )
             .await
         } else {
-            Err(local_failure_to_error(&failure))
+            Err(local_failure_to_error(&failure, &local.model))
         };
     }
 
@@ -2568,7 +2631,7 @@ where
                     .await
                 }
                 // Local-only, or the local leg already streamed an answer: surface the failure.
-                AfterLocalFailure::Surface => Err(local_failure_to_error(&failure)),
+                AfterLocalFailure::Surface => Err(local_failure_to_error(&failure, &local.model)),
             }
         }
     }
@@ -3102,7 +3165,8 @@ async fn attempt_complete_cloud(
 
 /// ONE request on a rung of a list walked from its first row: a cloud row as above, a Local row
 /// once on its own (all its gates and retries intact, no cloud behind it). `after` is the rows below
-/// it, which decide what a job chat pushed aside does. `max_tokens` reaches every rung.
+/// it, which decide what a job chat pushed aside does. `max_tokens` reaches every rung, `shape` the
+/// Local one.
 async fn attempt_complete(
     app: &AppHandle,
     rung: &Rung,
@@ -3110,13 +3174,14 @@ async fn attempt_complete(
     messages: &[ChatMessage],
     cache_prefix: bool,
     max_tokens: Option<u32>,
+    shape: Option<&ReplyShape>,
 ) -> std::result::Result<LlmOutcome, RungFailure> {
     match rung {
         Rung::Local(local) => {
             let state = app.state::<AppState>();
             let stay = AtomicBool::new(false);
             let tail = CloudTail::Walk { after, stay: &stay };
-            let ran = run_local_complete(app, local, messages, tail, max_tokens).await;
+            let ran = run_local_complete(app, local, messages, tail, max_tokens, shape).await;
             ran.map_err(|e| local_row_failure(e, &stay, state.local_ai.local_ai_on()))
         }
         other => attempt_complete_cloud(other, messages, cache_prefix, max_tokens).await,
@@ -3164,6 +3229,53 @@ fn limit_now(p: CloudProvider) -> Option<Error> {
 
 fn paused_now(arm: &CloudArm) -> bool {
     crate::direct_providers::arm_paused(arm)
+}
+
+/// Whether PM would refuse this plan itself, with no model asked: every row is paused by the person's
+/// daily limit, resting after failures (the local one), or passed over for a reason known before the
+/// prompt is. Asked before a web search, which is paid for whatever becomes of the reply. Takes the guard
+/// (the limit's read), so it is called with none held.
+pub(crate) async fn no_model_would_be_asked(
+    plan: &Plan,
+    rt: &crate::local_slot::LocalRuntime,
+) -> bool {
+    let resting = !rt.available();
+    let refused = |arm: &CloudArm| paused_now(arm) || limit_now(arm.provider).is_some();
+    match plan {
+        Plan::Route(RoutePlan::Cloud(arm) | RoutePlan::CloudForPower { cloud: arm, .. }) => {
+            refused(arm)
+        }
+        Plan::Route(RoutePlan::LocalOnly(_)) => resting,
+        Plan::Route(RoutePlan::LocalThenCloud { cloud, .. }) => resting && refused(cloud),
+        Plan::Ladder(ladder) => {
+            let checks = Checks {
+                health: crate::entry_health::global(),
+                // The prompt isn't there yet, so no row is too small for it.
+                estimate: 0,
+                windows: &[],
+                paused: &paused_now,
+                limit: &limit_now,
+            };
+            no_rung_is_reached(checks, &ladder.rungs, resting).await
+        }
+    }
+}
+
+/// The walk itself says it, so there is one set of rules: it is run with an attempt that sends nothing
+/// and stops it, and whether it got that far is the answer. A local row that is `resting` fails at once
+/// and the walk goes on, as in the send.
+async fn no_rung_is_reached(checks: Checks<'_>, rungs: &[Rung], resting: bool) -> bool {
+    let reached = AtomicBool::new(false);
+    let _ = walk_ladder(checks, rungs, Start::default(), |_, rung| {
+        std::future::ready(Err(if resting && matches!(rung, Rung::Local(_)) {
+            RungFailure::local(Error::Other(String::new()), false, true)
+        } else {
+            reached.store(true, Ordering::SeqCst);
+            RungFailure::never_tried()
+        }))
+    })
+    .await;
+    !reached.load(Ordering::SeqCst)
 }
 
 /// The real walk, non-streaming, over whichever attempt the caller supplies.
@@ -3233,13 +3345,14 @@ async fn tail_complete(
 /// [`complete`] for a person's list. A Local head keeps every gate and retry of the local arm and
 /// falls to the rest of the list where it fell to one cloud arm; any other list is walked from its
 /// first rung, and a Local row that is not the head is tried once, on its own, when the rows before
-/// it walked or were passed over. `max_tokens` reaches every rung.
+/// it walked or were passed over. `max_tokens` reaches every rung, `shape` a Local one only.
 pub(crate) async fn complete_ladder(
     app: &AppHandle,
     ladder: &Ladder,
     messages: &[ChatMessage],
     cache_prefix: bool,
     max_tokens: Option<u32>,
+    shape: Option<&ReplyShape>,
 ) -> Result<LlmOutcome> {
     if let Some(Rung::Local(local)) = ladder.rungs.first() {
         return run_local_complete(
@@ -3248,12 +3361,13 @@ pub(crate) async fn complete_ladder(
             messages,
             CloudTail::Ladder(&ladder.rungs[1..], local_is_elsewhere(local)),
             max_tokens,
+            shape,
         )
         .await;
     }
     walk_complete(app, &ladder.rungs, messages, Start::default(), |i, rung| {
         let after = &ladder.rungs[i + 1..];
-        attempt_complete(app, rung, after, messages, cache_prefix, max_tokens)
+        attempt_complete(app, rung, after, messages, cache_prefix, max_tokens, shape)
     })
     .await
 }
@@ -3811,15 +3925,19 @@ fn ensure_local_window_cached(app: &AppHandle, local: &LocalArm) {
 }
 
 /// The message when a local-only endpoint (no cloud fallback) is inside its dead-host cooldown.
-fn cooldown_message(wait: Duration) -> String {
+fn cooldown_message(wait: Duration, model: &str) -> String {
+    let server = if openai_compat::names_a_cloud_model(model) {
+        format!("the server for {}", crate::offers::YOUR_CLOUD_MODEL)
+    } else {
+        "the local model endpoint".to_string()
+    };
     let secs = wait.as_secs();
     if secs > 0 {
         format!(
-            "the local model endpoint is resting after repeated failures — it will retry automatically in about {secs}s"
+            "{server} is resting after repeated failures — it will retry automatically in about {secs}s"
         )
     } else {
-        "the local model endpoint is temporarily unavailable — it will retry automatically"
-            .to_string()
+        format!("{server} is temporarily unavailable — it will retry automatically")
     }
 }
 
@@ -3827,29 +3945,53 @@ fn cooldown_message(wait: Duration) -> String {
 ///
 /// Shared with the Local AI tab's test button so a failure gets ONE wording wherever it is met — the
 /// same sentence in a settings panel and in a chat error is what lets someone match the two.
-pub(crate) fn local_failure_to_error(failure: &LocalFailure) -> Error {
+///
+/// `model` is the one that was asked: one that runs in Ollama's cloud is not called local, by its tag.
+pub(crate) fn local_failure_to_error(failure: &LocalFailure, model: &str) -> Error {
+    let cloud = openai_compat::names_a_cloud_model(model);
+    let who = if cloud {
+        crate::offers::YOUR_CLOUD_MODEL
+    } else {
+        "the local model"
+    };
+    let server = if cloud {
+        format!("the server for {who}")
+    } else {
+        "the local model server".to_string()
+    };
     let base = match failure.kind {
         LocalFailKind::Refused => {
-            "couldn't reach the local model endpoint — is the server running?"
+            let endpoint = if cloud {
+                &server
+            } else {
+                "the local model endpoint"
+            };
+            format!("couldn't reach {endpoint} — is the server running?")
         }
-        LocalFailKind::Timeout => "the local model didn't respond in time",
-        LocalFailKind::ModelLoading => "the local model is still loading — try again in a moment",
+        LocalFailKind::Timeout => format!("{who} didn't respond in time"),
+        LocalFailKind::ModelLoading => format!("{who} is still loading — try again in a moment"),
         LocalFailKind::ClientError(_) => {
             "the local endpoint rejected the request — check the model id in Settings → Local AI"
+                .to_string()
         }
-        LocalFailKind::ServerError(_) => "the local model server returned an error",
-        LocalFailKind::MalformedStream => "the local model stream ended unexpectedly",
+        LocalFailKind::ServerError(_) => format!("{server} returned an error"),
+        LocalFailKind::MalformedStream if cloud => {
+            format!("the stream from {who} ended unexpectedly")
+        }
+        LocalFailKind::MalformedStream => "the local model stream ended unexpectedly".to_string(),
         LocalFailKind::UnrecognisedResponse => {
-            "the local endpoint answered, but not in a shape PM recognises"
+            "the local endpoint answered, but not in a shape PM recognises".to_string()
         }
         LocalFailKind::DegenerateStream => {
-            "the local model got stuck repeating itself and was stopped"
+            format!("{who} got stuck repeating itself and was stopped")
         }
-        LocalFailKind::ReplyTooLarge => "the local model reply was too large",
+        LocalFailKind::ReplyTooLarge if cloud => format!("the reply from {who} was too large"),
+        LocalFailKind::ReplyTooLarge => "the local model reply was too large".to_string(),
         LocalFailKind::PromptTooLarge => {
             "this job needs more context than your local server is serving, so PM didn't send it"
+                .to_string()
         }
-        LocalFailKind::UnfinishedThought => "the local model thought but never answered",
+        LocalFailKind::UnfinishedThought => format!("{who} thought but never answered"),
     };
     // For a server that ANSWERED (a bad request / a 5xx), surface its own words — it's the user's own
     // local server, so echoing its message is safe and the fastest way to diagnose a bad model id.
@@ -3870,7 +4012,7 @@ pub(crate) fn local_failure_to_error(failure: &LocalFailure) -> Error {
         {
             format!("{base} ({})", crate::error::truncate_detail(detail))
         }
-        _ => base.to_string(),
+        _ => base,
     };
     Error::Other(msg)
 }
@@ -3895,12 +4037,12 @@ mod tests {
             .and_then(|rest| rest.split("pub async fn complete_capped(").next())
             .expect("complete is followed by complete_capped");
         assert!(
-            plain.contains("complete_capped(app, plan, messages, cache_prefix, None)"),
+            plain.contains("complete_capped(app, plan, messages, cache_prefix, None, shape)"),
             "{plain}"
         );
         // A person's list is no different: `complete` hands its ladder no bound either.
         assert!(
-            plain.contains("complete_ladder(app, ladder, messages, cache_prefix, None)"),
+            plain.contains("complete_ladder(app, ladder, messages, cache_prefix, None, shape)"),
             "{plain}"
         );
         // The stream, whichever shape it runs, names no bound anywhere: not in `stream_chat`, and
@@ -3997,6 +4139,67 @@ mod tests {
             for site in found {
                 assert!(site.contains("max_tokens"), "{needle}: {site}");
             }
+        }
+    }
+
+    /// A reply's shape is for the local arm (#787). Every way into it carries the shape, and nothing
+    /// that leads to a cloud request can: the cloud functions have no place for one, so a cloud
+    /// request is byte for byte the same with a shape as without (each provider's body is held by its
+    /// own tests).
+    #[test]
+    fn a_shape_reaches_every_local_leg_and_no_cloud_one() {
+        let src = include_str!("llm_gateway.rs");
+        let live = src.split("#[cfg(test)]\nmod tests {").next().unwrap();
+        // Calls, from the name to the `.await`, and the definition, from the name to its body.
+        let sites = |needle: &str| -> Vec<&str> {
+            live.match_indices(needle)
+                .map(|(at, _)| {
+                    let end = if live[..at].ends_with("fn ") {
+                        "{\n"
+                    } else {
+                        ".await"
+                    };
+                    live[at..].split(end).next().unwrap()
+                })
+                .collect()
+        };
+        for (needle, count) in [
+            ("run_local_complete(app", 3),
+            ("run_local_complete(\n", 2),
+            ("openai_compat::complete(", 1),
+            ("attempt_complete(app", 1),
+            ("complete_ladder(app", 1),
+        ] {
+            let found = sites(needle);
+            assert_eq!(found.len(), count, "{needle}");
+            for site in found {
+                assert!(site.contains("shape"), "{needle}: {site}");
+            }
+        }
+        for needle in [
+            "cloud_complete(",
+            "cloud_complete_via(",
+            "tail_complete(",
+            "attempt_complete_cloud(",
+            "openrouter::complete(",
+            "openai_direct::complete(",
+            "gemini_direct::complete(",
+            "anthropic_direct::complete(",
+        ] {
+            let found = sites(needle);
+            assert!(!found.is_empty(), "{needle}");
+            for site in found {
+                assert!(!site.contains("shape"), "{needle}: {site}");
+            }
+        }
+        for (file, cloud) in [
+            ("openrouter.rs", include_str!("openrouter.rs")),
+            ("cloud_openai.rs", include_str!("cloud_openai.rs")),
+            ("openai_direct.rs", include_str!("openai_direct.rs")),
+            ("gemini_direct.rs", include_str!("gemini_direct.rs")),
+            ("anthropic_direct.rs", include_str!("anthropic_direct.rs")),
+        ] {
+            assert!(!cloud.contains("ReplyShape"), "{file}");
         }
     }
 
@@ -5242,10 +5445,11 @@ mod tests {
 
     #[test]
     fn a_refused_prompt_reads_as_pm_s_doing_not_the_server_s() {
-        let err = local_failure_to_error(&LocalFailure {
+        let failure = LocalFailure {
             kind: LocalFailKind::PromptTooLarge,
             detail: "this one needs about 4000 tokens and the server is serving 4096".into(),
-        });
+        };
+        let err = local_failure_to_error(&failure, "llama3.2");
         let msg = err.to_string();
         assert!(
             msg.contains("PM didn't send it"),
@@ -5256,6 +5460,36 @@ mod tests {
             fail_kind_slug(&LocalFailKind::PromptTooLarge),
             "prompt_too_large"
         );
+    }
+
+    /// No sentence a failure of such a model ends in calls it local.
+    #[test]
+    fn no_failure_of_a_model_in_ollamas_cloud_calls_it_local() {
+        for kind in [
+            LocalFailKind::Refused,
+            LocalFailKind::Timeout,
+            LocalFailKind::ModelLoading,
+            LocalFailKind::ServerError(500),
+            LocalFailKind::MalformedStream,
+            LocalFailKind::DegenerateStream,
+            LocalFailKind::ReplyTooLarge,
+            LocalFailKind::UnfinishedThought,
+        ] {
+            let failure = LocalFailure {
+                kind,
+                detail: String::new(),
+            };
+            let said = local_failure_to_error(&failure, "gpt-oss:120b-cloud").to_string();
+            assert!(said.contains("your model in Ollama's cloud"), "{said}");
+            assert!(!said.contains("local model"), "{said}");
+        }
+        let resting = cooldown_message(Duration::from_secs(9), "gpt-oss:120b-cloud");
+        assert!(
+            resting.starts_with("the server for your model in Ollama's cloud is resting"),
+            "{resting}"
+        );
+        assert!(cooldown_message(Duration::ZERO, "llama3.2")
+            .starts_with("the local model endpoint is temporarily unavailable"));
     }
 
     /// Thinking is not an answer: the two rows where no answer streamed and a cloud is configured
@@ -5321,11 +5555,11 @@ mod tests {
             "unfinished_thought"
         );
         let detail = openai_compat::ThoughtStop::TooLong.detail(true);
-        let msg = local_failure_to_error(&LocalFailure {
+        let failure = LocalFailure {
             kind: LocalFailKind::UnfinishedThought,
             detail: detail.clone(),
-        })
-        .to_string();
+        };
+        let msg = local_failure_to_error(&failure, "llama3.2").to_string();
         assert_eq!(
             msg,
             format!("the local model thought but never answered ({detail})")
@@ -5419,10 +5653,11 @@ mod tests {
         // whose endpoint answered 200 with an unexpected body was told "the local model stream
         // ended unexpectedly" about a call with no stream in it — and the one diagnosable part,
         // the body, was dropped on the floor.
-        let err = local_failure_to_error(&LocalFailure {
+        let failure = LocalFailure {
             kind: LocalFailKind::UnrecognisedResponse,
             detail: "the endpoint answered but did not look like an OpenAI /v1/models list".into(),
-        });
+        };
+        let err = local_failure_to_error(&failure, "llama3.2");
         let msg = err.to_string();
         assert!(
             msg.contains("not in a shape PM recognises"),
@@ -6605,10 +6840,29 @@ mod tests {
 
     #[test]
     fn r14_a_failed_power_route_names_the_override() {
-        let msg = power_route_error(Error::Other("x".into())).to_string();
+        let hint = power_routed_hint("llama3.2", false);
+        let msg = power_route_error(Error::Other("x".into()), &hint).to_string();
         assert!(msg.contains('x'));
         assert!(msg.contains(POWER_ROUTED_FAILED_HINT));
         assert!(msg.contains("Keep using local until I quit PM"));
+    }
+
+    /// A model in Ollama's cloud is not called local, and the setting is named as the page names it,
+    /// which changes once either job's model runs there.
+    #[test]
+    fn the_power_hint_never_calls_a_model_in_ollamas_cloud_local() {
+        let moved = power_routed_hint("gpt-oss:120b-cloud", true);
+        assert!(
+            moved.contains("To use your model in Ollama's cloud instead"),
+            "{moved}"
+        );
+        assert!(
+            moved.contains("\"Don't move anything until I quit PM\""),
+            "{moved}"
+        );
+        let other = power_routed_hint("llama3.2", true);
+        assert!(other.contains("To use your local model instead"), "{other}");
+        assert!(other.contains("Don't move anything"), "{other}");
     }
 
     /// A list's own walk and skip are failure-family notices of their own: kept apart from a local

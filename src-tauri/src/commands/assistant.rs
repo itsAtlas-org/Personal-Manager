@@ -67,20 +67,47 @@ pub fn add_milestone(
     Ok(id)
 }
 
-/// Edit a milestone's label and (for a PM-native milestone) its date. A calendar-linked
-/// milestone keeps its calendar-owned date regardless. A task whose deadline follows a milestone
-/// reads that milestone's date, label and existence, so a change to any of them is a change to what
-/// the task views show (PA-1): the aftermath re-reads them, once the guard is dropped.
+/// The date [`update_milestone`] is to write: `{ "on": "YYYY-MM-DD" }`, or `{ "on": null }` for
+/// none. Wrapped, because an argument left out and one sent as `null` read the same.
+#[derive(serde::Deserialize)]
+pub struct DueDate {
+    on: Option<String>,
+}
+
+/// Edit a milestone's label and (for a PM-native milestone) its date; `due_date` left out, the date
+/// stays as it is. A calendar-linked milestone keeps its calendar-owned date regardless. A task
+/// whose deadline follows a milestone reads that milestone's date, label and existence, so a change
+/// to any of them is a change to what the task views show (PA-1): the aftermath re-reads them, once
+/// the guard is dropped.
 #[tauri::command]
 pub fn update_milestone(
     app: AppHandle,
     state: State<'_, AppState>,
     id: i64,
     label: String,
-    due_date: Option<String>,
+    due_date: Option<DueDate>,
 ) -> Result<()> {
     let conn = state.conn()?;
-    let after = ops::update(&conn, id, &label, due_date)?;
+    let after = ops::update(&conn, id, &label, due_date.map(|d| d.on))?;
+    drop(conn);
+    after.finish(&state, &app);
+    Ok(())
+}
+
+/// Move a milestone's own date from `from` to `to`, both `YYYY-MM-DD`: a drag on the Calendar, and its
+/// Undo (#1362). Narrower than [`update_milestone`], which writes whatever label and date it's given:
+/// only the date, and only while it's still `from` and no event gives it. Otherwise an error, and
+/// nothing is written.
+#[tauri::command]
+pub fn move_milestone(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: i64,
+    from: String,
+    to: String,
+) -> Result<()> {
+    let conn = state.conn()?;
+    let after = ops::move_date(&conn, id, &from, &to)?;
     drop(conn);
     after.finish(&state, &app);
     Ok(())
@@ -499,14 +526,16 @@ pub async fn route_focus_input(app: AppHandle, text: String) -> Result<flags::Fo
     if text.is_empty() {
         return Ok(flags::FocusRoute::Unclear);
     }
-    let (candidates, project_names) = {
+    let (candidates, project_names, day) = {
         let state = app.state::<AppState>();
         let conn = state.conn()?;
         let zone = resolve_zone(&conn);
         let today = clock::today_sql_in(zone);
         let candidates = flags::describe_active(&conn, &today, zone)?;
         let project_names = entities::canonical_project_names(&conn)?;
-        (candidates, project_names)
+        // The person's own day, for "until Friday".
+        let day = clock::today_in_at(zone, chrono::Utc::now());
+        (candidates, project_names, day)
     };
     let Some(plan) = llm_gateway::resolve_plan(&app, Role::Background)? else {
         return Err(Error::Other(llm_gateway::no_provider_message_for(
@@ -515,9 +544,10 @@ pub async fn route_focus_input(app: AppHandle, text: String) -> Result<flags::Fo
         )));
     };
 
-    let messages = flags::render_route_request(&text, &candidates, &project_names);
+    let messages = flags::render_route_request(&text, &candidates, &project_names, day);
+    let shape = flags::route_shape();
     let llm_gateway::LlmOutcome { completion, meta } =
-        llm_gateway::complete(&app, &plan, &messages, false).await?;
+        llm_gateway::complete(&app, &plan, &messages, false, Some(&shape)).await?;
     {
         let state = app.state::<AppState>();
         let conn = state.conn()?;
@@ -537,7 +567,7 @@ pub async fn route_focus_input(app: AppHandle, text: String) -> Result<flags::Fo
     // its own default, but "the model did not finish" and "the model chose the default" are not the
     // same thing and only one of them should act.
     let route = match completion.usable_text() {
-        Some(text_out) => flags::parse_route(text_out, &candidates, &text),
+        Some(text_out) => flags::parse_route(text_out, &candidates, &text, day),
         None => flags::FocusRoute::Unclear,
     };
 
@@ -573,6 +603,23 @@ pub async fn route_focus_input(app: AppHandle, text: String) -> Result<flags::Fo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What `ipc.ts` sends for [`update_milestone`]'s date: left out (`null` here) is no edit of
+    /// it, and `{ "on": null }` is an edit to none.
+    #[test]
+    fn a_date_left_out_reads_apart_from_one_cleared() {
+        let read = |sent| {
+            serde_json::from_str::<Option<DueDate>>(sent)
+                .unwrap()
+                .map(|d| d.on)
+        };
+        assert_eq!(read("null"), None);
+        assert_eq!(read(r#"{"on":null}"#), Some(None));
+        assert_eq!(
+            read(r#"{"on":"2027-01-12"}"#),
+            Some(Some("2027-01-12".to_string()))
+        );
+    }
 
     /// The shared milestone-recency helper (used by update / set_event / set_state) appends a
     /// `kind='milestone'` activity observation for the owning project, ref = the milestone id

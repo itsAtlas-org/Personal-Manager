@@ -301,6 +301,13 @@ export interface DirectProvidersState {
   roles: { chat: RoleProviderView; background: RoleProviderView };
 }
 
+/** Web search from chat (Rust `WebSearchState`). The composer offers its Web toggle when `key` is
+ *  "present" and `enabled` is true. The key itself is never sent here. */
+export interface WebSearchState {
+  key: KeyPresence;
+  enabled: boolean;
+}
+
 /** One search-language / embedder choice offered at vault creation. */
 export interface LanguageOption {
   id: string;
@@ -421,7 +428,8 @@ export type SmartAppControlState = "off" | "enforced" | "evaluation" | "unknown"
  *  damaged-store guidance, `newer-store` "update PM" and never a destructive recovery (a newer
  *  PM wrote this healthy store; INVARIANTS.md I-28), `half-changed` which account's PM has to be opened
  *  or closed first (again never a destructive one), `putting-right` a change that stopped and that the
- *  page has only to ask to be put right, `other` the generic Retry surface. */
+ *  page has only to ask to be put right, `not-answering` a folder on a drive that gives no answer at all
+ *  (try again, or another vault; never a destructive one), `other` the generic Retry surface. */
 export type VaultFaultCode =
   | "denied"
   | "not-found"
@@ -432,6 +440,7 @@ export type VaultFaultCode =
   | "newer-store"
   | "half-changed"
   | "putting-right"
+  | "not-answering"
   | "other";
 
 /** A vault failure the UI can branch on AND display verbatim — mirrors Rust `VaultFault`.
@@ -700,19 +709,40 @@ export interface ListWalks {
   first_at: string;
 }
 
-/** A document an answer cited — the provenance shown under it. */
-export interface Citation {
+/** A source of an answer — the provenance shown under it. Mirrors `retrieval::Citation`. The backend
+ *  reads the rows saved before there were kinds and always sends a `kind`. */
+export type Citation = DocumentCitation | ChatCitation | WebCitation;
+
+/** One of the person's own documents. */
+export interface DocumentCitation {
+  kind: "document";
   document_id: number;
   title: string;
   source_path: string | null;
   vault_path: string;
-  /** Chat-source provenance (board card 7E PR3): when the citation is a past chat, these point back
-   *  to the exact turn so clicking it reopens that conversation there. Absent/false for a document
-   *  (and for citations persisted before this shipped). */
-  is_chat?: boolean;
-  conversation_id?: number | null;
-  turn_id?: number | null;
-  dated?: string | null;
+}
+
+/** A past chat (board card 7E PR3): the last three point back to the exact turn, so clicking it
+ *  reopens that conversation there. */
+export interface ChatCitation {
+  kind: "chat";
+  document_id: number;
+  title: string;
+  source_path: string | null;
+  vault_path: string;
+  conversation_id: number | null;
+  turn_id: number | null;
+  dated: string | null;
+}
+
+/** A web page found for this answer (#593). Title and address are the page's own words: shown as text,
+ *  and linked to only through `webSourceLink`. */
+export interface WebCitation {
+  kind: "web";
+  title: string;
+  url: string;
+  /** When PM searched (RFC 3339). */
+  fetched_at: string | null;
 }
 
 /** One assembled request message shown in the Developer-mode "prompt sent to the API" dropdown —
@@ -724,7 +754,8 @@ export interface PromptMessage {
 
 /** Developer-mode grounding-confidence readout for a turn (card #402): the top rerank score of the
  *  retrieved grounding, the active gate threshold, and whether the gate fired (swapping in the
- *  low-confidence instruction). A null top score means the turn was ungrounded or reranking was off. */
+ *  low-confidence instruction). A null top score means the turn was ungrounded or reranking was off.
+ *  All of it is about the person's own files: web results have no score. */
 export interface GroundingConfidence {
   top_score: number | null;
   threshold: number | null;
@@ -816,7 +847,11 @@ export type ChatEvent =
   | { type: "thinking"; text: string }
   // `fell_back`: drop the live thinking, the cloud is answering instead. `no_room`: this turn was
   // answered without thinking because the conversation leaves no room for it.
-  | { type: "thinking_note"; note: ThinkingNote };
+  | { type: "thinking_note"; note: ThinkingNote }
+  // Only for a message sent with Web on, before the reply: the web couldn't be searched and why, or was
+  // searched for the beginning of the message only. A whole sentence of PM's. NOT an error: the reply
+  // follows.
+  | { type: "web_note"; note: string };
 
 /** Frontend-only: where the user left the live thinking fold. The live fold and the settled one are
  *  separate mounts with a gap between them, so this is how a fold opened to read mid-answer stays
@@ -1243,6 +1278,10 @@ export interface Preference {
   user_confirmed: boolean;
   created_at: string;
   updated_at: string;
+  /** The last day it holds (`YYYY-MM-DD`), or null when it has no end. */
+  ends_on: string | null;
+  /** That day has passed, in the person's zone: PM no longer uses it. */
+  ended: boolean;
 }
 
 /** A preference without an id yet — what the natural-language parse returns (for the form to
@@ -1254,6 +1293,8 @@ export interface DraftPreference {
   project_name: string | null;
   condition: string | null;
   value: string;
+  /** The last day it holds (`YYYY-MM-DD`), when an end was named. */
+  ends_on: string | null;
 }
 
 // --- Personal Assistant: focus view & projects (Step 5, spec §4.1) ---
@@ -1268,13 +1309,16 @@ export type ProjectStatus = "due_soon" | "blocked" | "quick_win" | "take_a_look"
 /** A rough effort estimate for a project ("quick" → Quick win), or unset. */
 export type ProjectSize = "quick" | "standard" | "large" | null;
 
-/** One dated entry of the Pinboard on the Calendar (the `pm:pinboard` overlay), as
- *  `calendar_pinboard_entries` answers. `id` is `<widgetId>:<itemId>`; the Calendar's event is
- *  `pinboard:<id>`. `date` is a real `YYYY-MM-DD` day and `label` is never empty. */
-export interface PinboardEntry {
-  id: string;
-  date: string;
+/** What the Calendar draws for one installed mod, as `calendar_overlays` answers. `source` is the
+ *  calendar id its entries are drawn under and hidden by (`mod:<mod id>`; the Pinboard's stays
+ *  `pm:pinboard`), `label` its row in the calendar list, and `tab` its tab's name while a click on an
+ *  entry can open it. In an entry, `id` is the mod's own, `date` a real `YYYY-MM-DD` day and `label`
+ *  is never empty. */
+export interface CalendarOverlay {
+  source: string;
   label: string;
+  tab: string | null;
+  entries: { id: string; date: string; label: string }[];
 }
 
 /** One project milestone (card 7). A milestone is either PM-native (a user-set,
@@ -1450,13 +1494,18 @@ export interface ProjectOverview {
   /** Computed structural auto-importance — the value "Auto" resolves to (independent of
    *  the manual `importance` override). `null` when nothing depends on this project. */
   auto_importance: Importance;
-  /** The upcoming calendar event whose title names this project (Step 6) — the
-   *  zero-milestone fallback that drives "Due soon" only when the project has none. */
+  /** The upcoming one-off event linked to this project, or whose title names it (Step 6, #1333):
+   *  the zero-milestone fallback that drives "Due soon" only when the project has none. */
   calendar_event: CalendarMatch | null;
+  /** The soonest upcoming meeting linked to this project, repeating or not; never a guess. */
+  next_meeting: NextMeeting | null;
   /** All milestones, resolved (calendar-linked dates synced) and date-ordered. */
   milestones: Milestone[];
   /** The governing milestone (nearest unmet) driving the status + card line, if any. */
   governing_milestone: GoverningMilestone | null;
+  /** The days nothing has happened on a project due within seven days, once that is seven or
+   *  more; else null. */
+  standing_still: number | null;
   /** Archived by the user (#1018): Focus shows it in the Archive folder, not the list. */
   archived: boolean;
 }
@@ -2000,7 +2049,9 @@ export type SyncEvent =
    *  every target). One run can emit several — each request folded in mid-run gets its own pass. */
   | { type: "counted"; total: number; target: string | null }
   | { type: "item"; processed: number; total: number; name: string }
-  | { type: "finished"; report: SyncReport };
+  /** `report: null`: PM's own run changed nothing and has nothing to tell, so the report already
+   *  on screen stays. */
+  | { type: "finished"; report: SyncReport | null };
 
 /** A connected Google Drive account (Connectors → Drive). Each is independent — its own token,
  *  sync cursor, and indexed items. */
@@ -2129,11 +2180,14 @@ export interface PassphraseScore {
 }
 
 /** Which stage a backup/restore is in (mirrors the Rust `BackupPhase`). */
-export type BackupPhase = "snapshot" | "pack" | "upload" | "download" | "restore" | "validate";
+export type BackupPhase =
+  "snapshot" | "strip" | "pack" | "upload" | "download" | "restore" | "validate";
+
+export type BackupKind = "backup" | "export" | "restore";
 
 /** The outcome of a finished backup/restore, kept in the snapshot so the UI still shows it on return. */
 export interface BackupReport {
-  kind: "backup" | "restore";
+  kind: BackupKind;
   vault_id: string | null;
   /** Where a restore materialized the vault (absolute path) — for a follow-up "switch". Null for a backup. */
   target_dir: string | null;
@@ -2153,7 +2207,7 @@ export interface BackupReport {
 
 /** One destination's keep-last-N trouble (mirrors the Rust `RetentionNote`). */
 export interface RetentionNote {
-  /** `BackupDestination::kind()` — the stable machine key ("proton" | "gdrive"), never the label,
+  /** `BackupDestination::kind()` — the stable machine key ({@link BackupPlace}), never the label,
    *  so the UI can match a note to that destination's live listing without string-matching a name
    *  that is allowed to be reworded. */
   kind: string;
@@ -2172,14 +2226,27 @@ export interface RetentionNote {
  *  listable while refusing every write, so a trim can legitimately succeed at nothing. `trashed: 0`
  *  on its own can't tell "nothing was over the limit" from "PM wasn't allowed to touch any of it". */
 export interface RetentionOutcome {
-  /** Moved to the destination's trash — recoverable, never a hard delete. */
+  /** Moved to the cloud's trash — recoverable, never a hard delete. In a folder there is no trash: these
+   *  are deleted for good. */
   trashed: number;
-  /** Chosen for trimming, but the destination refused PM write access. */
+  /** Chosen for trimming, but the destination refused PM write access; in a folder, files that couldn't
+   *  be deleted. */
   skipped: number;
 }
 
+/** What is the same for all of a run, on the snapshot and on every event. */
+interface BackupRun {
+  /** Null before the first run since PM started. */
+  kind: BackupKind | null;
+  /** The file (or for readable documents the folder) the person chose. Null for a backup to the cloud and
+   *  for a restore. */
+  dest: string | null;
+  /** Stop was pressed, and the run hasn't come to where it can. */
+  stopping: boolean;
+}
+
 /** Snapshot of an in-flight backup/restore, so the UI resumes progress after navigating away. */
-export interface BackupState {
+export interface BackupState extends BackupRun {
   running: boolean;
   /** Epoch ms this run actually began, so a bar mounting mid-run counts elapsed time from the true
    *  start instead of restarting at 0:00. Null when idle. */
@@ -2193,11 +2260,13 @@ export interface BackupState {
   pending_restore: RestoreSummary | null;
 }
 
-/** Streamed backup/restore progress (mapped onto the shared IngestProgress bar in percent mode). */
-export type BackupEvent =
-  | { type: "phase"; phase: BackupPhase; fraction: number }
-  | { type: "finished"; report: BackupReport }
-  | { type: "failed"; message: string };
+/** Streamed backup/export/restore progress (mapped onto the shared IngestProgress bar in percent mode). */
+export type BackupEvent = BackupRun &
+  (
+    | { type: "phase"; phase: BackupPhase; fraction: number }
+    | { type: "finished"; report: BackupReport }
+    | { type: "failed"; message: string }
+  );
 
 /** A restore's frontend-safe summary (no embedded key) — lets the UI offer "switch to it now". */
 export interface RestoreSummary {
@@ -2267,9 +2336,32 @@ export interface BackupMissedNote {
   /** When that run was, RFC3339. */
   at: string;
   missed: {
-    kind: "proton" | "gdrive";
-    why: "tool_missing" | "signed_out" | "tool_failed" | "no_access" | "failed";
+    kind: BackupPlace;
+    why:
+      | "tool_missing"
+      | "signed_out"
+      | "tool_failed"
+      | "no_access"
+      | "away"
+      | "not_it"
+      | "no_room"
+      | "failed";
   }[];
+}
+
+/** A place backups go to, by `BackupDestination::kind()`. */
+export type BackupPlace = "proton" | "gdrive" | "folder";
+
+/** The folder or USB drive backups go to on this computer (`backup_folder_status`). */
+export interface BackupFolderStatus {
+  /** Its path, to be shown. Null when none was chosen for this vault on this computer. */
+  folder: string | null;
+  /** Whether it is there now: false for a drive that isn't connected. */
+  here: boolean;
+  /** There is a folder at that path, and it isn't the one that was chosen: another drive, or none. */
+  not_it: boolean;
+  /** PM couldn't read all of what it had written down, so one may have been chosen and be forgotten. */
+  unread: boolean;
 }
 
 /** A browser sign-in PM is waiting on (`signin://open`, oauth_loopback.rs `SignInPage`): Google's,
@@ -2287,12 +2379,20 @@ export interface SignInPage {
   opened: boolean;
 }
 
-/** One of PM's encrypted archives already at a backup destination (Proton or Google Drive), for
- *  the restore picker. Both destinations use the same archive naming, so this shape is shared. */
+/** One of PM's encrypted archives already at a backup destination (Proton Drive, Google Drive, a folder),
+ *  for the restore picker. All use the same archive naming, so this shape is shared. */
 export interface BackupEntry {
   name: string;
   /** Cleartext size in bytes, when reported. */
   size: number | null;
+}
+
+/** What is in the backup folder (`list_folder_backups`). */
+export interface FolderBackups {
+  /** The newest first: this vault's, and any other that is there. */
+  backups: BackupEntry[];
+  /** How many of them trimming to the last few would count. Rust's to say: a name alone doesn't tell. */
+  own: number;
 }
 
 /** Automatic-backup schedule: one cadence + keep-last-N retention + the keychain opt-in state,
@@ -2315,6 +2415,11 @@ export interface BackupSchedule {
    *  succeeding. */
   proton_last_backup_at: string | null;
   gdrive_last_backup_at: string | null;
+  /** The folder backups go to on this computer, or null when none was chosen; whether scheduled runs use
+   *  it; and when a backup last reached it. This computer's own, not the vault's. */
+  folder: string | null;
+  folder_enabled: boolean;
+  folder_last_backup_at: string | null;
 }
 
 // `DriveBackupAccount` used to live here: a hand-copied second mirror of the Rust `DriveAccount`,
@@ -2420,6 +2525,13 @@ export interface LocalFolder {
   present: boolean;
   /** Root-relative subfolders excluded from indexing (empty = the whole folder is indexed). */
   exclude: string[];
+  /** The key of a watched folder this one is inside, whether or not that one leaves it out. PM refuses
+   *  to add such a pair now, so neither of one from before could be added again (#1212). */
+  inside: string | null;
+  /** Whether that folder takes this one's files in as well, so that PM has them twice. */
+  twice: boolean;
+  /** The key of a watched folder inside this one. */
+  contains: string | null;
 }
 
 /** One immediate subfolder for the local folder picker: its root-relative path (what an exclude
@@ -2510,11 +2622,122 @@ export interface StorageMod {
   /** Approximate: the bytes of the values it stored in the database, not the file's growth. */
   data_bytes: number;
 }
+/** What PM keeps of the map on this computer, for the Storage tab's row. */
+export interface StorageMap {
+  /** All of it, the areas included. */
+  size_bytes: number;
+  /** How many areas the person downloaded, one on a drive that isn't there now included, and what they
+   *  take up, in folders of the person's own too. */
+  areas: number;
+  area_bytes: number;
+  /** What the lists of postcodes and towns take up. */
+  list_bytes: number;
+  streaming: boolean;
+  /** Whether an installed mod draws a map. */
+  drawn: boolean;
+}
 export interface StorageReport {
-  /** The on-device components' total; the mods' footprint is in `mods`, not added to it. */
+  /** The on-device components' total, the map's included; the mods' footprint is in `mods`, not added
+   *  to it. */
   total_bytes: number;
   components: StorageComponent[];
   mods: StorageMod[];
+  /** Null when there is nothing to say: nothing kept or downloaded, nothing streamed, no mod that draws a
+   *  map. */
+  map: StorageMap | null;
+}
+
+/** What the "Map data" window shows (#1269). */
+export interface MapDataInfo {
+  /** Whether PM asks for the parts of the map someone looks at. Off until the person turns it on, and
+   *  this computer's own. */
+  streaming: boolean;
+  /** What the parts PM kept take up on this computer, the most they may, and for how many days. */
+  keptBytes: number;
+  keptCapBytes: number;
+  keptDays: number;
+  /** The credit that goes with the map, as plain text. */
+  credit: string;
+  /** The areas the person downloaded, the newest first. */
+  areas: MapAreaInfo[];
+  /** PM couldn't read all of a list of areas, so files of ones it doesn't show may be in folders the person
+   *  chose. */
+  listUnread: boolean;
+  /** Whether PM streams no nearer than a town for a page that shows people. On until the person turns it
+   *  off. */
+  townLevel: boolean;
+  /** The lists that say where a postcode or a town is, and the one that is on its way, by name. */
+  lists: PlaceListInfo[];
+  listComing: string | null;
+}
+
+/** A list of GeoNames' on this computer. PM places an address by it, and asks nobody. */
+export interface PlaceListInfo {
+  /** A country by its two capitals (ISO 3166-1), or "towns". */
+  name: string;
+  bytes: number;
+  /** When it was downloaded, in milliseconds since 1970. */
+  at: number;
+}
+
+/** A country whose list would put somebody on the map, and how many people. */
+export interface PeopleCountry {
+  code: string;
+  people: number;
+}
+
+/** West, south, east, north, in degrees. `west` is the larger where the area crosses the 180th
+ *  meridian. */
+export type MapAreaBounds = [west: number, south: number, east: number, north: number];
+
+/** How near a downloaded area goes: with buildings, or as far as the streets. */
+export type MapAreaZoom = 14 | 13;
+
+/** How the last part of an area ended (Rust `areas::End`). All but `ready` leave it partly here:
+ *  `limit` the site's limit for one download, `stopped` by the person, `network` no answer, `site` an
+ *  answer that was no use, `disk` it couldn't be saved, `folder` all of it came and couldn't be put in the
+ *  folder they chose, `closed` PM ended. */
+export type MapAreaEnd =
+  "ready" | "limit" | "stopped" | "network" | "site" | "disk" | "folder" | "closed";
+
+/** What there is where an area is kept (Rust `areas::Place`): `here` its file, or all that was ever put there;
+ *  `away` nothing PM can find, though something can be on a drive that isn't connected; `foreign` a file by
+ *  its name that isn't PM's; `unreadable` a file PM can't read now, or a folder that doesn't answer. */
+export type MapAreaPlace = "here" | "away" | "foreign" | "unreadable";
+
+/** An area of the map the person downloaded, as PM's own window shows it. A mod is told less: never the
+ *  folder. */
+export interface MapAreaInfo {
+  id: string;
+  name: string;
+  bounds: MapAreaBounds;
+  maxZoom: MapAreaZoom;
+  /** `missing`: it was whole, and its file isn't there now, or can't be used. */
+  state: "ready" | "partial" | "downloading" | "missing";
+  /** Goes back with a delete, and with "Keep it in PM's own folder": PM does neither when it finds something
+   *  else than the person was shown. */
+  place: MapAreaPlace;
+  bytes: number;
+  /** How many of its squares are here, and how many it has. */
+  squares: number;
+  of: number;
+  /** Null while a part is on its way. */
+  end: MapAreaEnd | null;
+  /** When the last part ended, or began. */
+  at: string;
+  /** The folder the person chose for it, or null for PM's own. */
+  folder: string | null;
+}
+
+/** What downloading an area would come to, for one of the two ways to do it. */
+export interface MapAreaSize {
+  maxZoom: MapAreaZoom;
+  squares: number;
+  /** About how many bytes: a guess from measured averages. */
+  bytes: number;
+  /** In how many parts those come, each a press of its own. */
+  parts: number;
+  tooLarge: boolean;
 }
 
 /** One attendee on an event, as surfaced in the detail popup. */
@@ -2602,6 +2825,9 @@ export interface CalendarEvent {
   /** PM's milestone overlay events only (never sent by the backend): the milestone is reached. What
    *  `isEventPast` reads to let a met milestone recede; the check mark in its summary is display only. */
   done?: boolean;
+  /** Mods' entries only (never sent by the backend): a click has nowhere to go, so no view draws the
+   *  entry as something to press. */
+  inert?: boolean;
 }
 
 // --- Calendar editing (#884; mirrors `calendar_write::dto`) ---
@@ -3087,7 +3313,8 @@ export type SeriesScope = "this" | "following" | "all";
  *  before, kept their own answer (C14). `call_pending`: saved, and Google is still making the video
  *  call asked for; `call_failed`: saved, but Google didn't make it (C18). `links_left_behind`: on
  *  the other calendar it became a new event in Google, so a milestone or reminder to prepare linked
- *  to it stays with the old one (C18d). */
+ *  to it stays with the old one (C18d). `project_link_not_carried`: a "this and following" change
+ *  landed on an event in a project, and its new part couldn't be linked to that project (#1333). */
 export type WriteWarning =
   | "mirror_refresh_pending"
   | "left_on_old_series"
@@ -3096,7 +3323,8 @@ export type WriteWarning =
   | "kept_own_reply"
   | "call_pending"
   | "call_failed"
-  | "links_left_behind";
+  | "links_left_behind"
+  | "project_link_not_carried";
 
 /** A milestone PM may move to the new part of a repeating event: its date (YYYY-MM-DD) before the
  *  change. */
@@ -3272,6 +3500,19 @@ export interface AgendaEvent extends CalendarEvent {
   declined: boolean;
 }
 
+/** One row of a project page's meetings (#1333). Mirrors `ProjectMeeting` in
+ *  src-tauri/src/event_projects.rs. */
+export interface ProjectMeeting extends AgendaEvent {
+  repeats: boolean;
+}
+
+/** What a project's page shows of the calendar. `upcoming`: linked to it and not over, a series once
+ *  at its next date. `suggested`: coming soon, nothing said of them, their titles naming it. */
+export interface ProjectMeetings {
+  upcoming: ProjectMeeting[];
+  suggested: ProjectMeeting[];
+}
+
 /** Which rule made a flight leg (`calendar_flights.rs`): `gmail`, an event Gmail made whose title
  *  has the English word "flight"; `gmail_zones`, an event Gmail made whose two zones keep different
  *  clocks, whatever its title says (other languages, trains); `keyword`, an event the user typed
@@ -3301,7 +3542,45 @@ export interface FlightEvidence {
   hint: boolean;
 }
 
-/** The upcoming event that named a project (shown on its focus card). */
+/** Which project an event belongs to, for its panel (#1333). Kept in PM only. Mirrors `EventProject` in
+ *  src-tauri/src/event_projects.rs. */
+export interface EventProject {
+  /** Its calendar gives it a permanent ID. Without one it can't be linked, and the rest is empty. */
+  linkable: boolean;
+  repeats: boolean;
+  project: string | null;
+  /** The answer (a project, or none) is for this occurrence alone, not every time it repeats. */
+  only_this: boolean;
+  /** The user said it belongs to no project, so PM doesn't guess. */
+  dismissed: boolean;
+  /** The project its title names, when nothing was said and PM may guess. */
+  suggestion: string | null;
+  /** The projects to choose from: no inbox, no archived one but the one it's in. */
+  projects: string[];
+  /** The milestone that uses this event, whatever was said of its project. */
+  milestone: EventMilestone | null;
+}
+
+/** The milestone linked to an event, as the event's details name it. */
+export interface EventMilestone {
+  project_name: string;
+  label: string;
+}
+
+/** Which occurrences a choice of project is for; on an event that doesn't repeat they mean the same. */
+export type EventProjectReach = "every" | "only_this";
+
+/** A project's next linked meeting. Mirrors `NextMeeting` in src-tauri/src/projects.rs. */
+export interface NextMeeting {
+  summary: string;
+  start: string;
+  /** Today or tomorrow, by the user's days (or under way): the backend says, so the page never
+   *  counts days itself. */
+  soon: boolean;
+}
+
+/** The upcoming event a project with no milestones takes for its deadline (shown on its focus
+ *  card). */
 export interface CalendarMatch {
   summary: string;
   start: string;
@@ -3650,7 +3929,16 @@ export interface LocalFitResult {
   /** Where `est_tokens_per_sec` comes from, which decides how much it can be trusted and how the UI
    *  words it (fit.rs SpeedBasis). null exactly when there is no speed figure. */
   speed_basis: LocalSpeedBasis | null;
+  /** Set only when the figure was corrected by a speed measurement on this computer (#1305). */
+  speed_correction?: LocalAppliedCorrection;
   notes: string[];
+}
+
+/** What a measured speed did to PM's estimate (fit.rs AppliedCorrection). `own`: a build of this very
+ *  model was measured, rather than another model. */
+export interface LocalAppliedCorrection {
+  factor: number;
+  own: boolean;
 }
 
 /** What a speed estimate was worked out from (fit.rs SpeedBasis).
@@ -3658,7 +3946,8 @@ export interface LocalFitResult {
  *    published memory speed, scaled by PM's own tests;
  *  - `gpu_typical`: resident on a discrete card PM did not recognise, at a typical 400 GB/s, scaled
  *    the same way;
- *  - `shared`: resident in memory shared with the processor — PM doesn't estimate this yet;
+ *  - `shared`: resident in memory shared with the processor — shown only when a measurement on this
+ *    computer corrected it, because PM doesn't estimate this by itself yet;
  *  - `system`: runs from system RAM, at a typical 40 GB/s. */
 export type LocalSpeedBasis = "gpu_published" | "gpu_typical" | "shared" | "system";
 
@@ -3773,6 +4062,8 @@ export interface LocalInstalledModel {
    *  (local_ai.rs InstalledModel.under_chat_floor_tps). Most often a heavier build of the pick's
    *  own model, which `passed_over` never names because it isn't larger. */
   under_chat_floor_tps: number | null;
+  /** Set only when a speed measurement on this computer corrected that figure. */
+  under_chat_floor_correction?: LocalAppliedCorrection;
 }
 
 /** Which runner a model found on disk belongs to (local_disk.rs DiskSource). */
@@ -3904,6 +4195,127 @@ export interface LocalRecommendations {
   /** The free RAM every verdict in this payload was scored against, read live for this call.
    *  `hardware.available_ram_gb` is the cached scan's figure, which can be minutes old. */
   live_available_ram_gb: number;
+  /** Without the speed measurements, `pick` would be another model or another build. Left out when it
+   *  would not. */
+  pick_changed_by_measurement?: boolean;
+  /** The speeds measured with the button (#1305), newest first, each with what it does to the figures
+   *  above. */
+  speed_measurements: LocalSpeedMeasurement[];
+}
+
+/** What a kept measurement does to PM's figures now, or the first reason it does nothing
+ *  (local_bench/corrections.rs Standing). */
+export type LocalSpeedStanding =
+  | "corrects"
+  | "agrees"
+  | "replaced"
+  | "other_computer"
+  | "other_card"
+  | "spilled"
+  | "card_unused"
+  | "graphics_unused"
+  | "place_unknown"
+  | "not_on_mains"
+  | "varied"
+  | "miscounted"
+  | "build_unknown"
+  | "size_differs"
+  | "no_estimate"
+  | "far_off";
+
+/** Where a model was while it was timed (local_bench.rs Residency): wholly on the graphics (all but a
+ *  sliver), partly in system memory, on none of this computer's separate card, on none of its shared
+ *  graphics, in system memory with no card to be on, or the server didn't say. */
+export type LocalSpeedResidency =
+  "resident" | "spilled" | "card_unused" | "graphics_unused" | "system" | "unknown";
+
+/** One finished speed measurement (local_bench.rs SpeedRow). Every number is already rounded, and
+ *  everything that takes a decision was decided in Rust. */
+export interface LocalSpeedMeasurement {
+  /** RFC 3339, UTC. */
+  measured_at: string;
+  /** The catalogue's name and the quant, or the served id for a model PM doesn't list. */
+  name: string;
+  /** It was taken on this computer: settings travel in a backup and a shared vault. False when PM
+   *  can't tell. */
+  this_computer: boolean;
+  /** The graphics card in it then is the one in this computer now. */
+  same_card: boolean;
+  gpu_name: string | null;
+  /** The median of `runs`, in tokens a second. */
+  tps: number;
+  runs: number[];
+  /** PM's own estimate for this build where it ran, before any correction; null when PM made none. */
+  estimate_tps: number | null;
+  shared_memory: boolean;
+  /** How far apart the runs were, and whether that is far enough to say so. */
+  spread_pct: number;
+  varied: boolean;
+  residency: LocalSpeedResidency;
+  /** How much of a `spilled` model ran from system memory; null for any other. */
+  off_card_pct: number | null;
+  /** Whether it is quick enough for chat; null unless it says something about the separate card that is
+   *  in this computer now. */
+  quick_enough: boolean | null;
+  thinking: boolean;
+  /** PM couldn't tell what the computer was running on, at one reading or more. */
+  power_unknown: boolean;
+  /** PM knows which build this is, so a missing estimate is missing for another reason. */
+  build_known: boolean;
+  /** What it does to PM's figures now. */
+  standing: LocalSpeedStanding;
+  /** What PM's figure for its build is corrected to, one decimal, and the factor that is against PM's
+   *  estimate; null when the measurement doesn't count. */
+  applied_tps: number | null;
+  factor: number | null;
+  /** The catalogue entry it was matched to. */
+  repo: string | null;
+  /** A mixture of experts, which corrects its own model only. */
+  moe: boolean;
+  /** The newest measurement of its build, taken with another version of this than the computer has
+   *  now; null when nothing is known to have changed. */
+  changed_since: "driver" | "server" | null;
+  /** What Copy results puts on the clipboard. */
+  copy_text: string;
+}
+
+/** What a running speed measurement is doing (local_measure.rs Phase): waiting for PM's other work,
+ *  loading the model, resting before run `run`, or timing it. */
+export type LocalMeasurePhase = "waiting" | "loading" | "resting" | "running";
+
+/** How a speed measurement ended (local_measure.rs Ending). Only `done` has a result, and that is in
+ *  `speed_measurements`. */
+export type LocalMeasureEnding =
+  | "done"
+  | "chat"
+  | "unplugged"
+  | "cancelled"
+  | "server_changed"
+  | "switched_off"
+  | "released"
+  | "wait_timeout"
+  | "server_failed"
+  | "too_short"
+  | "not_saved";
+
+/** The running (or last-finished) speed measurement, owned by the backend so it survives the tab
+ *  unmounting (local_measure.rs MeasureSnapshot). */
+export interface LocalMeasure {
+  /** The model, as the page names it. */
+  name: string;
+  running: boolean;
+  phase: LocalMeasurePhase;
+  /** The run it is on, or resting before; 0 until the first. */
+  run: number;
+  runs: number;
+  /** Chat's own model was loaded and isn't the one being measured, so it may have to load again. */
+  chat_may_reload: boolean;
+  /** Unix milliseconds. */
+  started_at_ms: number;
+  /** Null while it runs. */
+  ending: LocalMeasureEnding | null;
+  /** Why the server couldn't run the model at all, in PM's words; null for any other ending. */
+  detail: string | null;
 }
 
 /** What PM's pick was judged against (better_fit.rs PickBasis): a discrete graphics card, memory
@@ -3928,6 +4340,8 @@ export interface LocalPassedOver {
   quant: string;
   /** One decimal; print with toFixed(0), as speedShort does. */
   est_tokens_per_sec: number;
+  /** Set only when a speed measurement on this computer corrected that figure. */
+  speed_correction?: LocalAppliedCorrection;
   /** The user's own copy of it; null when PM's list is the only source. */
   have: LocalOwnedRef | null;
 }
@@ -3999,6 +4413,9 @@ export interface LocalBetterFit {
   replaces: string;
   /** Already on this machine (#449), so the suggestion is "use it", not "download it". */
   already_downloaded: boolean;
+  /** Without the speed measurements, PM would suggest another model or none. Left out when it
+   *  wouldn't. */
+  changed_by_measurement?: boolean;
 }
 
 /** How often PM re-checks whether a better-fitting model has appeared (local_catalog.rs
@@ -4039,6 +4456,8 @@ export interface EndpointCheck {
 export interface LocalServedModel {
   id: string;
   embedding: boolean;
+  /** Ollama hands it on to its cloud, so it doesn't run on the server itself. */
+  cloud: boolean;
 }
 
 export interface LocalLlmConfig {

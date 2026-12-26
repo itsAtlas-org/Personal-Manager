@@ -434,7 +434,7 @@ describe("a card's menu from the keyboard", () => {
     await focus(card("n1"));
     await openMenu();
     const disabled = (name: string) =>
-      (screen.getByRole("menuitem", { name }) as HTMLButtonElement).disabled;
+      screen.getByRole("menuitem", { name }).getAttribute("aria-disabled") === "true";
     expect(disabled("Move left")).toBe(true);
     expect(disabled("Move up")).toBe(true);
     expect(disabled("Move right")).toBe(false);

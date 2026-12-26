@@ -34,11 +34,15 @@
 //!
 //! The network edge is the [`HopFetcher`] trait: [`SystemHops`] is the real one (reqwest), and the
 //! tests (`fake`) script the answers, so the rules above are tested with no network. The app
-//! reaches its one through [`super::api::Host::hops`].
+//! reaches its one through [`super::api::Host::hops`]. [`PooledHops`] is the same edge with its
+//! connections kept open for a while, for PM's own map data (`map_data`), which asks one site for many
+//! small squares.
 
+use std::collections::BTreeSet;
 use std::fmt;
 use std::future::Future;
 use std::net::SocketAddr;
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use reqwest::Url;
@@ -86,6 +90,8 @@ pub struct Policy {
     pub total: Duration,
     /// Per hop, how long a connection may take (never more than what is left of `total`).
     pub connect: Duration,
+    /// How long an answer may go without another byte, for a fetch whose `total` is long.
+    pub idle: Option<Duration>,
     /// The final body, in bytes: read to this and no further.
     pub max_body: usize,
     pub user_agent: Option<&'static str>,
@@ -100,6 +106,7 @@ impl Policy {
             max_redirects: limits::MAX_FETCH_REDIRECTS,
             total: limits::FETCH_TOTAL_TIMEOUT,
             connect: limits::FETCH_CONNECT_TIMEOUT,
+            idle: None,
             max_body: limits::MAX_FETCH_RESPONSE_BYTES,
             user_agent: Some(MOD_USER_AGENT),
             system_proxy: NET_FETCH_SYSTEM_PROXY,
@@ -416,79 +423,254 @@ impl HopFetcher for SystemHops {
         pinned: &[SocketAddr],
     ) -> impl Future<Output = Result<HopReply, FetchError>> + Send {
         let https_only = self.https_only;
-        let url = hop.url.clone();
-        let method = hop.method;
-        let headers = hop.headers.to_vec();
-        let body = hop.body.map(<[u8]>::to_vec);
-        let policy = *hop.policy;
-        let left = hop.timeout;
+        let outgoing = Outgoing::of(hop);
         let pinned = pinned.to_vec();
         async move {
-            let host = url.host_str().ok_or(FetchError::BadUrl)?.to_owned();
-            // One client per hop: its resolver override is this hop's screened addresses, so the
-            // address dialled is the address screened and there is no pool to carry a connection
-            // across hops. The URL is left as it is, so Host and the TLS name stay right.
-            let mut builder = reqwest::Client::builder()
-                .https_only(https_only)
-                .resolve_to_addrs(&host, &pinned)
-                .redirect(reqwest::redirect::Policy::none())
-                .connect_timeout(policy.connect.min(left))
-                .timeout(left);
-            if !policy.system_proxy {
-                builder = builder.no_proxy();
-            }
-            if let Some(agent) = policy.user_agent {
-                builder = builder.user_agent(agent);
-            }
-            let client = builder.build().map_err(|_| FetchError::Unavailable)?;
+            let connect = outgoing.policy.connect.min(outgoing.left);
+            // One client per hop: there is no pool to carry a connection across hops.
+            let client = pinned_client(
+                outgoing.host()?,
+                &pinned,
+                &outgoing.policy,
+                connect,
+                https_only,
+            )?;
+            outgoing.send_on(&client).await
+        }
+    }
+}
 
-            let mut request = client.request(reqwest_method(method), url);
-            for (name, value) in &headers {
-                // Checked here, not left to a builder error that arrives with `send`'s.
-                let name = reqwest::header::HeaderName::from_bytes(name.as_bytes())
-                    .map_err(|_| FetchError::BadRequest)?;
-                let mut value = reqwest::header::HeaderValue::from_str(value)
-                    .map_err(|_| FetchError::BadRequest)?;
-                // Debug-printing a request must never show a value (a secret rides here).
-                value.set_sensitive(true);
-                request = request.header(name, value);
-            }
-            if let Some(body) = body {
-                request = request.body(body);
-            }
+/// A client that dials `host` at exactly `pinned`: its resolver override is the screened addresses, so
+/// the address dialled is the address screened. The URL is left as it is, so Host and the TLS name stay
+/// right. It follows no redirect, and has no deadline of its own but the connection's: each request
+/// carries its own ([`Outgoing::send_on`]).
+fn pinned_client(
+    host: &str,
+    pinned: &[SocketAddr],
+    policy: &Policy,
+    connect: Duration,
+    https_only: bool,
+) -> Result<reqwest::Client, FetchError> {
+    let mut builder = reqwest::Client::builder()
+        .https_only(https_only)
+        .resolve_to_addrs(host, pinned)
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(connect);
+    if !policy.system_proxy {
+        builder = builder.no_proxy();
+    }
+    if let Some(agent) = policy.user_agent {
+        builder = builder.user_agent(agent);
+    }
+    builder.build().map_err(|_| FetchError::Unavailable)
+}
 
-            let mut response = request.send().await.map_err(classify)?;
-            let status = response.status().as_u16();
-            let headers: Headers = response
-                .headers()
-                .iter()
-                // A value that is not visible ASCII is dropped, never lossily converted.
-                .filter_map(|(n, v)| Some((n.as_str().to_owned(), v.to_str().ok()?.to_owned())))
-                .collect();
-            if is_redirect(status) {
-                return Ok(HopReply {
-                    status,
-                    headers,
-                    body: Vec::new(),
-                });
-            }
-            let cap = policy.max_body;
-            // A declared length past the cap is refused before a byte of it is read.
-            if response.content_length().is_some_and(|n| n > cap as u64) {
-                return Err(FetchError::TooLarge);
-            }
-            let mut body: Vec<u8> = Vec::new();
-            while let Some(chunk) = response.chunk().await.map_err(classify)? {
-                if body.len() + chunk.len() > cap {
-                    return Err(FetchError::TooLarge);
-                }
-                body.extend_from_slice(&chunk);
-            }
-            Ok(HopReply {
+/// A hop's request, owned, so the future that sends it borrows nothing of the caller's.
+struct Outgoing {
+    url: Url,
+    method: Method,
+    headers: Headers,
+    body: Option<Vec<u8>>,
+    policy: Policy,
+    left: Duration,
+}
+
+impl Outgoing {
+    fn of(hop: &HopRequest<'_>) -> Self {
+        Self {
+            url: hop.url.clone(),
+            method: hop.method,
+            headers: hop.headers.to_vec(),
+            body: hop.body.map(<[u8]>::to_vec),
+            policy: *hop.policy,
+            left: hop.timeout,
+        }
+    }
+
+    fn host(&self) -> Result<&str, FetchError> {
+        self.url.host_str().ok_or(FetchError::BadUrl)
+    }
+
+    /// Send it on `client` and read the answer up to the policy's cap, all inside the time left.
+    async fn send_on(self, client: &reqwest::Client) -> Result<HopReply, FetchError> {
+        let mut request = client
+            .request(reqwest_method(self.method), self.url)
+            .timeout(self.left);
+        for (name, value) in &self.headers {
+            // Checked here, not left to a builder error that arrives with `send`'s.
+            let name = reqwest::header::HeaderName::from_bytes(name.as_bytes())
+                .map_err(|_| FetchError::BadRequest)?;
+            let mut value = reqwest::header::HeaderValue::from_str(value)
+                .map_err(|_| FetchError::BadRequest)?;
+            // Debug-printing a request must never show a value (a secret rides here).
+            value.set_sensitive(true);
+            request = request.header(name, value);
+        }
+        if let Some(body) = self.body {
+            request = request.body(body);
+        }
+
+        let idle = self.policy.idle.unwrap_or(self.left);
+        let answer = timeout(idle, request.send()).await;
+        let mut response = answer.map_err(|_| FetchError::Timeout)?.map_err(classify)?;
+        let status = response.status().as_u16();
+        let headers: Headers = response
+            .headers()
+            .iter()
+            // A value that is not visible ASCII is dropped, never lossily converted.
+            .filter_map(|(n, v)| Some((n.as_str().to_owned(), v.to_str().ok()?.to_owned())))
+            .collect();
+        if is_redirect(status) {
+            return Ok(HopReply {
                 status,
                 headers,
-                body,
-            })
+                body: Vec::new(),
+            });
+        }
+        let cap = self.policy.max_body;
+        // A declared length past the cap is refused before a byte of it is read.
+        if response.content_length().is_some_and(|n| n > cap as u64) {
+            return Err(FetchError::TooLarge);
+        }
+        let mut body: Vec<u8> = Vec::new();
+        loop {
+            let more = timeout(idle, response.chunk()).await;
+            let Some(chunk) = more.map_err(|_| FetchError::Timeout)?.map_err(classify)? else {
+                break;
+            };
+            if body.len() + chunk.len() > cap {
+                return Err(FetchError::TooLarge);
+            }
+            body.extend_from_slice(&chunk);
+        }
+        Ok(HopReply {
+            status,
+            headers,
+            body,
+        })
+    }
+}
+
+/// How long [`PooledHops`] keeps a client, and with it the connections it holds open.
+pub const POOLED_FOR: Duration = Duration::from_secs(10 * 60);
+
+/// The real network edge for a run of small requests to one site (the map's squares, `map_data`), where
+/// a client per request would pay for a new TLS connection each time. Every request is still looked up
+/// and screened first, like [`SystemHops`]'s. The client, and the connections it keeps open, are used
+/// again only while the screened addresses are the very same set and the client is younger than
+/// [`POOLED_FOR`], so a name that moves is followed at once.
+pub struct PooledHops {
+    fresh: SystemHops,
+    kept: Mutex<Option<Kept>>,
+}
+
+struct Kept {
+    client: reqwest::Client,
+    host: String,
+    pinned: BTreeSet<SocketAddr>,
+    user_agent: Option<&'static str>,
+    connect: Duration,
+    made: Instant,
+}
+
+impl Kept {
+    fn serves(&self, host: &str, pinned: &BTreeSet<SocketAddr>, policy: &Policy) -> bool {
+        self.host == host
+            && self.pinned == *pinned
+            && self.user_agent == policy.user_agent
+            && self.connect == policy.connect
+            && self.made.elapsed() < POOLED_FOR
+    }
+}
+
+impl Default for PooledHops {
+    fn default() -> Self {
+        Self::over(SystemHops::new())
+    }
+}
+
+impl PooledHops {
+    fn over(fresh: SystemHops) -> Self {
+        Self {
+            fresh,
+            kept: Mutex::new(None),
+        }
+    }
+
+    /// The client to dial `pinned` with: the kept one while it still serves, else a new one, which is
+    /// kept in its place. A request already on its way keeps the client it began on.
+    fn client(
+        &self,
+        host: &str,
+        pinned: &[SocketAddr],
+        policy: &Policy,
+    ) -> Result<reqwest::Client, FetchError> {
+        let addresses: BTreeSet<SocketAddr> = pinned.iter().copied().collect();
+        let mut kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(k) = kept.as_ref().filter(|k| k.serves(host, &addresses, policy)) {
+            return Ok(k.client.clone());
+        }
+        let client = pinned_client(host, pinned, policy, policy.connect, self.fresh.https_only)?;
+        *kept = Some(Kept {
+            client: client.clone(),
+            host: host.to_owned(),
+            pinned: addresses,
+            user_agent: policy.user_agent,
+            connect: policy.connect,
+            made: Instant::now(),
+        });
+        Ok(client)
+    }
+}
+
+impl HopFetcher for PooledHops {
+    fn resolve(
+        &self,
+        host: &str,
+        port: u16,
+    ) -> impl Future<Output = Result<Vec<SocketAddr>, Refusal>> + Send {
+        self.fresh.resolve(host, port)
+    }
+
+    fn send(
+        &self,
+        hop: &HopRequest<'_>,
+        pinned: &[SocketAddr],
+    ) -> impl Future<Output = Result<HopReply, FetchError>> + Send {
+        let outgoing = Outgoing::of(hop);
+        // A proxy would look the name up again, so the pin would mean nothing.
+        let client = if hop.policy.system_proxy {
+            Err(FetchError::BadRequest)
+        } else {
+            outgoing
+                .host()
+                .and_then(|host| self.client(host, pinned, hop.policy))
+        };
+        async move {
+            let client = client?;
+            let mut doubt = Doubt {
+                kept: &self.kept,
+                answered: false,
+            };
+            let sent = outgoing.send_on(&client).await;
+            doubt.answered = sent.is_ok();
+            sent
+        }
+    }
+}
+
+/// Lets go of the kept client when a request ends without an answer, dropped half way included: after
+/// this computer slept, or its network changed, every connection in the client's pool is dead, and
+/// each would cost a request its whole time limit to find out.
+struct Doubt<'a> {
+    kept: &'a Mutex<Option<Kept>>,
+    answered: bool,
+}
+
+impl Drop for Doubt<'_> {
+    fn drop(&mut self) {
+        if !self.answered {
+            *self.kept.lock().unwrap_or_else(PoisonError::into_inner) = None;
         }
     }
 }
@@ -712,6 +894,7 @@ mod tests {
             max_redirects: 5,
             total: Duration::from_secs(10),
             connect: Duration::from_secs(5),
+            idle: None,
             max_body: 100,
             user_agent: Some("PM-test/1"),
             system_proxy: false,
@@ -1418,6 +1601,25 @@ mod tests {
         assert!(!server.join().unwrap().to_lowercase().contains("user-agent"));
     }
 
+    /// A long fetch that has stopped coming is over well before its whole time is.
+    #[tokio::test]
+    async fn an_answer_that_stops_coming_ends_after_the_idle_time() {
+        for (idle, ends) in [(Some(Duration::from_millis(100)), true), (None, false)] {
+            let (port, server) = serve(
+                http("200 OK", &["Content-Length: 4"], b"ha"),
+                Duration::from_millis(600),
+                b"lf".to_vec(),
+            );
+            let p = Policy { idle, ..policy() };
+            let got = hop(port, Method::Get, vec![], None, &p, Duration::from_secs(5)).await;
+            match ends {
+                true => assert_eq!(got.unwrap_err(), FetchError::Timeout),
+                false => assert_eq!(got.unwrap().body, b"half"),
+            }
+            server.join().unwrap();
+        }
+    }
+
     #[tokio::test]
     async fn the_production_edge_will_not_speak_plain_http() {
         // The test edge reaches a plain-http loopback server; the one the app uses must not.
@@ -1668,6 +1870,143 @@ mod tests {
             .unwrap()
             .to_lowercase()
             .contains("x-api-key"));
+    }
+
+    // ---- the pooled edge: connections kept, the screen not skipped ------------------------------
+
+    /// A server that keeps its connections open and answers every request on them with `hi`. It counts
+    /// the connections made to it.
+    fn keeps_open() -> (u16, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let made = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = std::sync::Arc::clone(&made);
+        std::thread::spawn(move || {
+            for sock in listener.incoming() {
+                let Ok(mut sock) = sock else { return };
+                count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                std::thread::spawn(move || {
+                    let mut head = Vec::new();
+                    let mut byte = [0u8; 1];
+                    while sock.read(&mut byte).unwrap_or(0) == 1 {
+                        head.push(byte[0]);
+                        if head.ends_with(b"\r\n\r\n") {
+                            head.clear();
+                            let _ =
+                                sock.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nhi");
+                        }
+                    }
+                });
+            }
+        });
+        (port, made)
+    }
+
+    async fn through(
+        edge: &impl HopFetcher,
+        port: u16,
+        pinned: &[SocketAddr],
+        policy: &Policy,
+    ) -> Result<HopReply, FetchError> {
+        let (url, _) = pinned_request(port);
+        edge.send(
+            &HopRequest {
+                method: Method::Get,
+                url: &url,
+                headers: &[],
+                body: None,
+                policy,
+                timeout: Duration::from_secs(5),
+            },
+            pinned,
+        )
+        .await
+    }
+
+    #[tokio::test]
+    async fn the_pooled_edge_uses_its_connection_again_only_for_the_same_addresses() {
+        let (port, made) = keeps_open();
+        let made = || made.load(std::sync::atomic::Ordering::SeqCst);
+        let here = SocketAddr::from(([127, 0, 0, 1], port));
+        let fresh = SystemHops::plain_http_for_tests();
+        for _ in 0..3 {
+            through(&fresh, port, &[here], &policy()).await.unwrap();
+        }
+        assert_eq!(made(), 3, "a client per request");
+        let pooled = PooledHops::over(SystemHops::plain_http_for_tests());
+        for _ in 0..3 {
+            let got = through(&pooled, port, &[here], &policy()).await.unwrap();
+            assert_eq!(got.body, b"hi");
+        }
+        assert_eq!(made(), 4, "one connection for the three");
+        // The same addresses in another order are the same addresses; one more is another set, and what
+        // was connected to for the first set is not used for it.
+        let also = SocketAddr::from(([127, 0, 0, 2], port));
+        through(&pooled, port, &[here, also], &policy())
+            .await
+            .unwrap();
+        assert_eq!(made(), 5);
+        through(&pooled, port, &[also, here], &policy())
+            .await
+            .unwrap();
+        assert_eq!(made(), 5);
+    }
+
+    #[test]
+    fn a_kept_client_serves_its_own_host_and_addresses_for_ten_minutes() {
+        let here = SocketAddr::from(([93, 184, 216, 34], 443));
+        let kept = |age: Duration| {
+            let pooled = PooledHops::default();
+            pooled.client("a.example.com", &[here], &policy()).unwrap();
+            let mut kept = pooled.kept.into_inner().unwrap().unwrap();
+            kept.made = Instant::now().checked_sub(age).expect("a clock that old");
+            kept
+        };
+        let same = BTreeSet::from([here]);
+        let young = kept(Duration::ZERO);
+        assert!(young.serves("a.example.com", &same, &policy()));
+        assert!(!young.serves("b.example.com", &same, &policy()));
+        assert!(!young.serves("a.example.com", &BTreeSet::new(), &policy()));
+        let mut other = policy();
+        other.user_agent = None;
+        assert!(!young.serves("a.example.com", &same, &other));
+        assert!(!kept(POOLED_FOR).serves("a.example.com", &same, &policy()));
+    }
+
+    /// After a request that got no answer the next one connects afresh: a pool of connections that died
+    /// while the computer slept would cost each its whole time limit.
+    #[tokio::test]
+    async fn a_request_with_no_answer_lets_the_kept_client_go() {
+        let (port, made) = keeps_open();
+        let here = SocketAddr::from(([127, 0, 0, 1], port));
+        let pooled = PooledHops::over(SystemHops::plain_http_for_tests());
+        through(&pooled, port, &[here], &policy()).await.unwrap();
+        assert!(pooled.kept.lock().unwrap().is_some());
+        let mut none = policy();
+        none.max_body = 1;
+        let failed = through(&pooled, port, &[here], &none).await;
+        assert_eq!(failed.unwrap_err(), FetchError::TooLarge);
+        assert!(pooled.kept.lock().unwrap().is_none());
+        through(&pooled, port, &[here], &policy()).await.unwrap();
+        assert_eq!(made.load(std::sync::atomic::Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn the_pooled_edge_looks_up_and_screens_every_time_and_never_uses_a_proxy() {
+        let pooled = PooledHops::default();
+        assert_eq!(
+            pooled.resolve("127.0.0.1", 443).await,
+            Err(Refusal::NotPublic)
+        );
+        assert_eq!(
+            pooled.resolve("[fd00::1]", 443).await,
+            Err(Refusal::NotPublic)
+        );
+        let mut proxied = policy();
+        proxied.system_proxy = true;
+        let here = SocketAddr::from(([127, 0, 0, 1], 1));
+        let refused = through(&pooled, 1, &[here], &proxied).await;
+        assert_eq!(refused.unwrap_err(), FetchError::BadRequest);
     }
 
     // ---- no proxy: the pin has to mean something -----------------------------------------------

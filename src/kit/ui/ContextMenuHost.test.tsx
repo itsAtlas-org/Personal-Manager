@@ -393,27 +393,36 @@ describe("focus", () => {
 });
 
 describe("rows", () => {
-  it("lists a disabled item, passes over it with the arrow keys, and never runs it", () => {
+  it("gives a disabled item focus with the arrow keys, Home and End, and never runs it", () => {
     const onSelect = vi.fn();
     render(<ContextMenuHost />);
     act(() =>
       openContextMenu(at, "Board", [
         { label: "Undo", disabled: true, onSelect },
         { label: "Paste", onSelect: noop },
+        { label: "Redo", disabled: true, onSelect },
       ]),
     );
-    // The native attribute for now: the Pinboard mod's own test reads `.disabled` (see ROWS).
-    const undo = screen.getByRole("menuitem", { name: "Undo" }) as HTMLButtonElement;
-    expect(undo.disabled).toBe(true);
+    const row = (name: string) => screen.getByRole("menuitem", { name }) as HTMLButtonElement;
+    const undo = row("Undo");
+    // Not the native attribute, which would keep focus and a screen reader off it.
+    expect(undo.disabled).toBe(false);
+    expect(undo.getAttribute("aria-disabled")).toBe("true");
+    expect(row("Paste").hasAttribute("aria-disabled")).toBe(false);
     const menu = screen.getByRole("menu");
     fireEvent.keyDown(menu, { key: "ArrowDown" });
-    expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: "Paste" }));
-    fireEvent.keyDown(menu, { key: "ArrowDown" });
-    expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: "Paste" }));
+    expect(document.activeElement).toBe(undo);
+    fireEvent.keyDown(menu, { key: "End" });
+    expect(document.activeElement).toBe(row("Redo"));
+    fireEvent.keyDown(menu, { key: "Home" });
+    expect(document.activeElement).toBe(undo);
+    // Enter and Space are left to the button, whose click they make; the click does nothing.
+    for (const key of ["Enter", " "]) expect(fireEvent.keyDown(undo, { key })).toBe(true);
     fireEvent.click(undo);
     expect(onSelect).not.toHaveBeenCalled();
-    // Still open: a refused row is not a choice.
+    // Still open, and focus where it was: a refused row is not a choice.
     expect(screen.getByRole("menu")).toBe(menu);
+    expect(document.activeElement).toBe(undo);
   });
 
   it("opens by key on the first item you can use", () => {

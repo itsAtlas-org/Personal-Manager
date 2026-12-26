@@ -16,6 +16,9 @@
 // runtime rather than the component teardown. The Local AI switch is NOT mirrored here ("one control,
 // one home"): Built in points at the Local AI tab, where the switch and the local models live.
 //
+// The map PM can stream for a mod has one row under Built in, only for whoever has to do with it: its
+// size, and a way to PM's "Map data" window, which owns the switch and the clearing.
+//
 // A third fold, "Old vaults and copies" (OldVaults), is there only when PM keeps any. They can be larger
 // than all the rest, so their room is counted on their own fold, as the mods' is.
 
@@ -35,6 +38,8 @@ import { modsTotal } from "../lib/modStorage";
 import { prefersReducedMotion, scrollBehavior } from "../theme";
 import { Button, Callout, Collapsible, ConfirmDialog, SectionInfo, SectionLabel } from "./ui";
 import { IngestProgress } from "./IngestProgress";
+import { MapDataWindow } from "./mapData/MapDataWindow";
+import { plural } from "./mods/uninstallNote";
 import { OldVaults } from "./OldVaults";
 import { StorageMods } from "./StorageMods";
 
@@ -83,6 +88,10 @@ export function StorageSettings({ onNavigate }: { onNavigate: (tab: string) => v
   const [oldOpen, setOldOpen] = useRememberedFold("settings.storage.oldVaults", true);
   // Measured on its own: a large one takes longer to go through than the rest of this tab.
   const [oldVaults, setOldVaults] = useState<SizedVault[]>([]);
+  const [mapDataOpen, setMapDataOpen] = useState(false);
+  // Once its window has been opened here the row stays while this page does, whatever was turned off in
+  // it: the button that opened the window has to be there for focus to come back to.
+  const [mapOpened, setMapOpened] = useState(false);
   const localAi = useLocalAiSwitch();
 
   const load = useCallback(() => {
@@ -154,6 +163,12 @@ export function StorageSettings({ onNavigate }: { onNavigate: (tab: string) => v
   const pill =
     "rounded-full border border-ink4 px-2 py-0.5 text-xs text-ink3 transition hover:text-ink hover:border-ink2";
 
+  const map =
+    report?.map ??
+    (report && mapOpened
+      ? { size_bytes: 0, areas: 0, list_bytes: 0, streaming: false, drawn: false }
+      : null);
+
   return (
     <div data-help="settings-storage">
       {error && <Callout className="mb-3">{error}</Callout>}
@@ -179,6 +194,39 @@ export function StorageSettings({ onNavigate }: { onNavigate: (tab: string) => v
                 onManage={onNavigate}
               />
             ))}
+            {map && (
+              <div
+                id="storage-map"
+                data-help="settings-storage-map"
+                className="flex items-start justify-between gap-4 px-4 py-3"
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="truncate text-sm text-ink2">Map</span>
+                    <span className="shrink-0 font-mono text-xs text-ink4">
+                      {formatSize(map.size_bytes, false)}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-xs text-ink4">
+                    The parts of the map PM fetched and still keeps
+                    {map.areas > 0 &&
+                      `, ${map.list_bytes > 0 ? "" : "and "}${plural(map.areas, "area", "areas")} you downloaded`}
+                    {map.list_bytes > 0 && ", and the lists that place people on it"}. Streaming is{" "}
+                    {map.streaming ? "on" : "off"}.
+                  </p>
+                </div>
+                <Button
+                  variant="secondary"
+                  className="shrink-0"
+                  onClick={() => {
+                    setMapOpened(true);
+                    setMapDataOpen(true);
+                  }}
+                >
+                  Map data…
+                </Button>
+              </div>
+            )}
             {!report && <div className="px-4 py-6 text-center text-sm text-ink4">Scanning…</div>}
           </div>
 
@@ -219,7 +267,11 @@ export function StorageSettings({ onNavigate }: { onNavigate: (tab: string) => v
       >
         <div className="mt-3">
           {report ? (
-            <StorageMods mods={report.mods} reload={load} />
+            <StorageMods
+              mods={report.mods}
+              map={report.map?.drawn ? report.map : null}
+              reload={load}
+            />
           ) : (
             <div className="rounded-[var(--radius)] border border-border px-4 py-6 text-center text-sm text-ink4">
               Scanning…
@@ -240,6 +292,16 @@ export function StorageSettings({ onNavigate }: { onNavigate: (tab: string) => v
             <OldVaults vaults={oldVaults} reload={loadOldVaults} />
           </div>
         </Collapsible>
+      )}
+
+      {mapDataOpen && (
+        <MapDataWindow
+          onClose={() => {
+            setMapDataOpen(false);
+            // Its row says the size and the switch.
+            load();
+          }}
+        />
       )}
 
       <ConfirmDialog

@@ -234,10 +234,12 @@ fn project_deleted(canonical: &str) -> Option<ProjectChange> {
 }
 
 /// The one helper the four commands that re-key or drop a project's name call once their mutation
-/// has committed and released the guard: the task views re-read ([`tasks_changed`]) and the mods that
-/// hold `projects.read` are told what was done to the name.
+/// has committed and released the guard: the task views re-read ([`tasks_changed`]), so does whatever
+/// shows a calendar event's project, and the mods that hold `projects.read` are told what was done to
+/// the name.
 fn project_changed(app: &AppHandle, change: Option<ProjectChange>) {
     tasks_changed(app);
+    crate::event_projects::announce_changed(app);
     if let Some(change) = change {
         events::announce_project_change(app, change);
     }
@@ -1105,6 +1107,62 @@ mod project_change_tests {
             .as_str()
             .unwrap()
             .to_owned()
+    }
+
+    /// The tag's match key ignores case, so this rename has one key on both sides and still has to
+    /// change the name shown: left as it was, the project page asks for a name no link is under.
+    #[test]
+    fn a_rename_of_letter_case_alone_is_found_under_the_new_spelling() {
+        let (_dir, conn) = temp_db();
+        let id = project(&conn, "atlas");
+        conn.execute(
+            "INSERT INTO documents(id, vault_path, content_hash, project, entity_id) \
+             VALUES (1, 'v1', 'h1', 'atlas', ?1)",
+            [id],
+        )
+        .unwrap();
+        crate::tags::set_document_projects(&conn, 1, "atlas", &[]).unwrap();
+        crate::milestones::add(&conn, "atlas", "pitch", None, None).unwrap();
+        let ev = crate::calendar::CalendarEvent {
+            uid: Some("kickoff@example.org".into()),
+            start: "2026-11-03T09:00:00Z".into(),
+            ..Default::default()
+        };
+        crate::event_projects::set(
+            &conn,
+            &ev,
+            Some("atlas"),
+            crate::event_projects::Reach::Every,
+        )
+        .unwrap();
+
+        rename_rekey(&conn, id, "Atlas").unwrap();
+        // The command's rewrite of the documents, which follows the re-key.
+        conn.execute("UPDATE documents SET project = 'Atlas'", [])
+            .unwrap();
+
+        assert_eq!(crate::tags::project_names(&conn).unwrap(), ["Atlas"]);
+        let names: Vec<String> = projects::list_overviews(&conn, "2026-11-01")
+            .unwrap()
+            .into_iter()
+            .map(|p| p.name)
+            .collect();
+        assert_eq!(names, ["Atlas"]);
+        assert_eq!(
+            crate::milestones::list_for_project(&conn, "Atlas", "2026-11-01")
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            crate::event_projects::Links::load(&conn)
+                .unwrap()
+                .answer(&ev),
+            crate::event_projects::Answer::Project {
+                name: "Atlas",
+                only_this: false
+            }
+        );
     }
 
     #[test]

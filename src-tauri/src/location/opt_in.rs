@@ -121,14 +121,10 @@ struct Record {
     devices: Vec<String>,
 }
 
-/// The entries a stored record names; none for no record or one that isn't ours (pure). Only a
-/// JSON object is a record: serde would also read a struct from an array (`[1, ["..."]]`), which
-/// PM never writes.
+/// The entries a stored record names; none for no record or one that isn't ours (pure).
 fn devices_of(stored: Option<&str>) -> Vec<String> {
     stored
-        .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok())
-        .filter(serde_json::Value::is_object)
-        .and_then(|v| serde_json::from_value::<Record>(v).ok())
+        .and_then(device::record::<Record>)
         .filter(|r| r.v == FORMAT)
         .map(|r| r.devices)
         .unwrap_or_default()

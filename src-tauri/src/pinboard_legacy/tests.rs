@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 
 use super::*;
 use crate::mods::api::test_support::{insert_mod, store, ModRow};
+use crate::mods::overlay::READ_LIMIT;
 
 const FIXTURES: &str = include_str!("../../../tests/pinboard-overlay-fixtures.json");
 
@@ -293,6 +294,29 @@ fn before_the_move_the_stored_board_is_what_draws() {
     );
 }
 
+/// A store begun since the Pinboard is a mod: nothing was owed a move, so none is ever recorded.
+#[test]
+fn with_no_old_board_the_mods_rows_are_what_draw() {
+    let (_dir, conn) = store();
+    install_pinboard(&conn);
+    let dots = [entry("w1:i1", "2026-12-01", "ship")];
+    seed(&conn, PINBOARD_MOD_ID, &dots);
+    assert_eq!(calendar_entries(&conn).unwrap(), dots);
+    crate::db::set_setting(&conn, BOARD_KEY, " \n").unwrap();
+    assert_eq!(
+        calendar_entries(&conn).unwrap(),
+        dots,
+        "a blank row is none"
+    );
+    // One that can't be read is a board all the same, and it waits.
+    conn.execute(
+        "UPDATE settings SET value = x'ff00fe' WHERE key = ?1",
+        [BOARD_KEY],
+    )
+    .unwrap();
+    assert_eq!(calendar_entries(&conn).unwrap(), vec![]);
+}
+
 #[test]
 fn before_the_move_the_overlay_table_is_not_read() {
     let (_dir, conn) = store();
@@ -522,9 +546,11 @@ fn the_table_takes_every_fixtures_clamped_entries_and_reads_them_back_as_the_leg
 #[test]
 fn the_command_is_registered_and_wrapped() {
     let lib = include_str!("../lib.rs");
-    assert!(lib.contains("commands::calendar_pinboard_entries,"));
+    assert!(lib.contains("commands::calendar_overlays,"));
     let ipc = include_str!("../../../src/lib/ipc.ts");
-    assert!(ipc.contains("invoke<PinboardEntry[]>(\"calendar_pinboard_entries\")"));
+    assert!(ipc.contains("invoke<CalendarOverlay[]>(\"calendar_overlays\")"));
+    // The page listens for the event the backend sends.
+    assert!(ipc.contains(&format!("\"{}\"", crate::mods::overlay::OVERLAYS_CHANGED)));
 }
 
 // ---- the notes (K5b): the same fixtures, read for the notes an uninstall keeps ----
@@ -627,6 +653,22 @@ fn before_the_move_the_stored_board_is_the_old_row_and_its_bytes_are_exact() {
         got.bytes,
         raw.as_bytes(),
         "the bytes as stored, never re-written"
+    );
+}
+
+#[test]
+fn with_no_old_board_the_stored_board_is_the_mods() {
+    let (_dir, conn) = store();
+    install_mod_row(&conn);
+    put_board_row(&conn, "{\"version\":1,\"widgets\":[]}");
+    let got = stored_board(&conn).unwrap().unwrap();
+    assert_eq!(got.source, BoardSource::OnlyMod);
+    assert_eq!(got.bytes, b"{\"version\":1,\"widgets\":[]}");
+    crate::db::set_setting(&conn, BOARD_KEY, "\n").unwrap();
+    assert_eq!(
+        stored_board(&conn).unwrap(),
+        Some(got),
+        "a blank row is none"
     );
 }
 

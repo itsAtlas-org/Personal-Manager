@@ -12,6 +12,7 @@
 
 mod archivist;
 mod assistant;
+mod backup_folder;
 mod backups;
 mod calendar_edit;
 mod calendar_repeat;
@@ -26,6 +27,7 @@ pub(crate) mod direct_keys;
 mod export;
 mod icloud;
 mod keys;
+mod map_data;
 mod open_anywhere;
 mod organise;
 mod people;
@@ -40,10 +42,12 @@ mod tasks;
 // `pub(crate)`: a save in the document editor (`crate::ingest::edit`) ends in the same tail.
 pub(crate) mod vault_writes;
 mod vaults;
+mod web_search;
 mod windows;
 
 pub use archivist::*;
 pub use assistant::*;
+pub use backup_folder::*;
 pub use backups::*;
 pub use calendar_edit::*;
 pub use calendar_repeat::*;
@@ -56,6 +60,7 @@ pub use direct_keys::*;
 pub use export::*;
 pub use icloud::*;
 pub use keys::*;
+pub use map_data::*;
 pub use open_anywhere::*;
 pub use organise::*;
 pub use people::*;
@@ -65,6 +70,7 @@ pub use routes::*;
 pub use spend::*;
 pub use tasks::*;
 pub use vaults::*;
+pub use web_search::*;
 pub use windows::*;
 
 // `resolve_zone` is called from `flags`, `milestones` and `projects` as

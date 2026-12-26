@@ -561,6 +561,8 @@ describe("saving", () => {
       how,
     ) {
       expect(how).toEqual({ block: "nearest" });
+      // As much room below it as the part it scrolls in has, or it lands against the footer.
+      expect(this.classList.contains("scroll-my-3")).toBe(true);
       shown.push(this.textContent!);
     });
     const said = () => shown.splice(0);

@@ -8,7 +8,7 @@
 //! (the page owns the order and the Cancel button; Rust owns what each step may do):
 //!
 //! 1. [`plan`] reads the board the Pinboard would load now ([`pinboard_legacy::stored_board`]: the
-//!    mod's board after the move, else `settings['pinboard']`) and sorts its notes: which still need
+//!    mod's board, or `settings['pinboard']` while one waits there to move) and sorts its notes: which still need
 //!    saving, which are saved already, which can never be documents.
 //! 2. [`save_one`] saves ONE note as a vault document (`notes::save_as`, the legacy `note:<key>` name
 //!    every earlier note has, landing already reviewed so N saved notes are not N items to review),
@@ -62,8 +62,10 @@ pub struct NoteRef {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Source {
-    /// The mod's own board (it has moved).
+    /// The mod's own board (it has moved, and PM keeps the old copy).
     Mod,
+    /// The mod's own board, and there is no other copy.
+    OnlyMod,
     /// The board in PM's own store (it has not).
     Legacy,
 }
@@ -223,7 +225,8 @@ pub fn plan(state: &AppState, id: &ModId) -> crate::error::Result<Option<NotesPl
         let board_bytes = board.as_ref().map_or(0, |b| b.bytes.len() as u64);
         let source = match board.as_ref().map(|b| b.source) {
             Some(BoardSource::Mod) => Source::Mod,
-            _ => Source::Legacy,
+            Some(BoardSource::OnlyMod) | None => Source::OnlyMod,
+            Some(BoardSource::Legacy) => Source::Legacy,
         };
         let notes = board
             .map(|b| pinboard_legacy::pinboard_notes(&b.text()))

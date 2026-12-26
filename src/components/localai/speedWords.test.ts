@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // A speed figure is PM's estimate on every basis that has one, and no number at all on shared
-// memory. What these pin is that the words never claim more than that: "about" wherever there is a
+// memory, until a measurement on this computer corrects it; then the backend marks the figure, and
+// only a marked one says so. What these pin is that the words never claim more: "about" wherever there is a
 // figure, never "up to" or a "ceiling" (the estimate is no longer a best case), no "~" (the trust is
 // said in words), no digits where there is no figure, and the mixture-of-experts caveat only where
 // PM halves a figure — on a graphics card.
@@ -10,9 +11,16 @@
 import { describe, expect, it } from "vitest";
 
 import { CHANGELOG } from "../../lib/changelog";
-import type { LocalChatSpeed, LocalSpeedBasis } from "../../lib/types";
+import type { LocalChatSpeed, LocalSpeedBasis, LocalSpeedMeasurement } from "../../lib/types";
 import { howPmPicks } from "./pickWords";
-import { replySecs, SPEED_LIST_NOTE, speedLong, speedShort } from "./speedWords";
+import {
+  replySecs,
+  SPEED_LIST_NOTE,
+  SPEED_LIST_NOTE_MEASURED,
+  speedListNote,
+  speedLong,
+  speedShort,
+} from "./speedWords";
 
 const BASES: Array<LocalSpeedBasis | null> = [
   "gpu_published",
@@ -26,17 +34,123 @@ const fit = (speed_basis: LocalSpeedBasis | null, est_tokens_per_sec: number | n
   speed_basis,
   est_tokens_per_sec,
 });
+/** The same figure once a measurement corrected it: of this very model (`own`), or of another. */
+const corrected = (speed_basis: LocalSpeedBasis | null, own = false) => ({
+  ...fit(speed_basis),
+  speed_correction: { factor: 1.2, own },
+});
 const HW = { gpu_bandwidth_gbps: 384 };
 const SPEED: LocalChatSpeed = { floor_tps: 30, reply_tokens: 300, reply_secs: 10 };
 
 /** Every string this file can make, on every basis, with and without the MoE caveat. */
 function everything(): string[] {
-  const out = [SPEED_LIST_NOTE];
+  const out = [SPEED_LIST_NOTE, SPEED_LIST_NOTE_MEASURED];
   for (const basis of BASES)
     for (const moe of [false, true])
-      out.push(speedShort(fit(basis)) ?? "", speedLong(fit(basis), HW, { moe }) ?? "");
+      for (const f of [fit(basis), corrected(basis), corrected(basis, true)])
+        out.push(speedShort(f) ?? "", speedLong(f, HW, { moe }) ?? "");
   return out.filter(Boolean);
 }
+
+const measurement = (over: Partial<LocalSpeedMeasurement> = {}): LocalSpeedMeasurement => ({
+  measured_at: "2025-03-04T12:00:00Z",
+  name: "gemma 4 12b it Q3_K_M",
+  this_computer: true,
+  same_card: true,
+  gpu_name: null,
+  tps: 32.3,
+  runs: [32.3],
+  estimate_tps: 32.4,
+  shared_memory: false,
+  spread_pct: 2,
+  varied: false,
+  residency: "resident",
+  off_card_pct: null,
+  quick_enough: null,
+  thinking: false,
+  power_unknown: false,
+  build_known: true,
+  standing: "corrects",
+  applied_tps: 32.3,
+  factor: 1,
+  repo: "gemma",
+  moe: false,
+  changed_since: null,
+  copy_text: "",
+  ...over,
+});
+
+describe("a figure corrected by a measurement", () => {
+  const BASED: LocalSpeedBasis[] = [...NUMERIC, "shared"];
+
+  it("is a number on every basis, shared memory included", () => {
+    for (const basis of BASED) {
+      expect(speedShort(corrected(basis)), basis).toBe("about 71 tok/s");
+      expect(speedShort(corrected(basis, true)), basis).toBe("about 71 tok/s");
+    }
+    expect(speedShort({ ...corrected("shared"), est_tokens_per_sec: null })).toBe(
+      "speed not estimated",
+    );
+    expect(speedShort(corrected(null))).toBeNull();
+    expect(speedLong(corrected(null), HW)).toBeNull();
+  });
+
+  it("names the measurement on the model that was measured", () => {
+    for (const basis of BASED) {
+      const say = (...rows: LocalSpeedMeasurement[]) =>
+        speedLong(corrected(basis, true), HW, { measured: { repo: "gemma", rows } });
+      expect(say(measurement()), basis).toBe(
+        "Corrected by your measurement of gemma 4 12b it Q3_K_M on 04-03-2025.",
+      );
+      // Several stand behind it, the newest first; one that isn't used, or of another model, doesn't.
+      expect(
+        say(
+          measurement({ standing: "varied", measured_at: "2025-05-05T12:00:00Z" }),
+          measurement({ repo: "qwen", measured_at: "2025-04-04T12:00:00Z" }),
+          measurement(),
+          measurement({ measured_at: "2025-02-02T12:00:00Z" }),
+        ),
+        basis,
+      ).toBe(
+        "Corrected by your measurements of this model on this computer, the last on 04-03-2025.",
+      );
+    }
+  });
+
+  it("stays an estimate for a model that wasn't", () => {
+    for (const basis of BASED)
+      expect(speedLong(corrected(basis), HW), basis).toBe(
+        "PM's estimate for this model, corrected by your measurements on this computer.",
+      );
+  });
+
+  it("drops the mixture-of-experts caveat only for the model that was measured", () => {
+    for (const basis of BASED) {
+      const onCard = basis === "gpu_published" || basis === "gpu_typical";
+      const other = speedLong(corrected(basis), HW, { moe: true }) ?? "";
+      expect(/mixture of experts/.test(other), basis).toBe(onCard);
+      const own = speedLong(corrected(basis, true), HW, { moe: true });
+      expect(own, basis).not.toMatch(/mixture of experts/);
+    }
+  });
+
+  it("changes the list's note only when a figure in the list carries one", () => {
+    const single = { kind: "single" as const };
+    const full = { verdict: "tight", quant: null, context: null, kv: "f16", est_memory_gb: null };
+    const as = (f: ReturnType<typeof fit>) => ({ ...full, notes: [], ...f }) as const;
+    const plain = { fit: as(fit("system")), gpu: single };
+    const list = (...models: unknown[]) =>
+      speedListNote(models as Parameters<typeof speedListNote>[0]);
+    expect(list()).toBe(SPEED_LIST_NOTE);
+    expect(list(plain)).toBe(SPEED_LIST_NOTE);
+    expect(list(plain, { fit: as(corrected("gpu_published")), gpu: single })).toBe(
+      SPEED_LIST_NOTE_MEASURED,
+    );
+    // A card that shows two configs shows two figures.
+    const split = { kind: "split", fit: as(corrected("gpu_published")) };
+    expect(list({ ...plain, gpu: split })).toBe(SPEED_LIST_NOTE_MEASURED);
+  });
+});
 
 describe("speedShort", () => {
   it("says 'about' on every basis with a figure", () => {
@@ -147,6 +261,7 @@ describe("the speed copy, everywhere", () => {
     const release = CHANGELOG.find((e) => e.version === "3.138.0-alpha");
     const unscoped = [
       SPEED_LIST_NOTE,
+      SPEED_LIST_NOTE_MEASURED,
       howPmPicks(SPEED),
       speedLong(fit("gpu_typical"), HW) ?? "",
       ...(release?.highlights ?? []),

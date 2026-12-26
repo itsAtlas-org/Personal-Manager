@@ -11,6 +11,18 @@
 
 import { createContext } from "react";
 
+import { isCountryCode, isMapBounds } from "../../kit/mapData";
+import type { MapAreaBounds } from "../../lib/types";
+
+/** An area of the map as a mod showed it, to fill in the "Map data" window's form with. */
+export interface AreaRequest {
+  bounds: MapAreaBounds;
+  /** What the mod called it, made plain and short by the backend; null from a mod that shows people. */
+  name: string | null;
+  /** The mod shows people on its map. */
+  showsPeople?: true;
+}
+
 /** The mod a call came from, as PM's own record has it (never anything the frame said). */
 export interface ModSource {
   modId: string;
@@ -53,6 +65,15 @@ export interface ModPageHooks {
    *  open (one at a time): the frame is then told it is asking too fast. The provider (the app's
    *  root, beside the reader) draws it; the call does not wait for the editor to close. */
   openTaskEditor?: (from: ModSource, request: TaskEditorRequest) => boolean;
+  /** Open PM's own "Map data" window for `from`, on `area` if the mod gave one, or leave it open as it is.
+   *  Returns false while another of PM's dialogs is open, and for a while after the person closed the
+   *  window this mod had opened: the frame is then told it is asking too fast. An area only fills in the
+   *  window's form: downloading it is the person's own press there. `country` opens it on that country's
+   *  list of postcodes instead (ISO 3166-1, two capitals). */
+  openMapData?: (from: ModSource, area: AreaRequest | undefined, country?: string) => boolean;
+  /** Show PM's own People tab on the person by that uid. A uid that names nobody opens the tab with nobody
+   *  selected, and the mod isn't told which it was. */
+  openPerson?: (uid: string) => void;
   /** Take the person to where the document engine is set up (the Documents tab). The frame offers it
    *  as "Set it up" after a call answered `MOD-5007`; PM provisions nothing for a mod. */
   openEngineSetup?: () => void;
@@ -91,6 +112,48 @@ export function readNotice(args: unknown): Notice {
 
 const isNullableText = (v: unknown, max: number): v is string | null =>
   v === null || (typeof v === "string" && v.length > 0 && v.length <= max);
+
+/** The most characters an area's name carries (the backend's `areas::NAME_MAX_CHARS`). */
+const AREA_NAME_MAX_CHARS = 60;
+
+/** The backend's `ui.openMapData` arguments, read as untrusted: the area to open the window on, or
+ *  undefined for the window as it is. */
+export function readMapArea(args: unknown): AreaRequest | undefined {
+  if (args === null || args === undefined) return undefined;
+  const area = ((args as Record<string, unknown>).area ?? {}) as Record<string, unknown>;
+  const name = area.name ?? null;
+  if (
+    !isMapBounds(area.bounds) ||
+    // In code points, as the backend counts them.
+    !isNullableText(name, AREA_NAME_MAX_CHARS * 2) ||
+    (name !== null && [...name].length > AREA_NAME_MAX_CHARS)
+  ) {
+    throw new Error("ui.openMapData: not an area");
+  }
+  return {
+    bounds: area.bounds,
+    name,
+    ...(area.showsPeople === true ? { showsPeople: true as const } : {}),
+  };
+}
+
+/** The country in the backend's `ui.openMapData` arguments, or undefined where there is none. */
+export function readMapCountry(args: unknown): string | undefined {
+  const country = (args as { country?: unknown } | null | undefined)?.country;
+  if (country === undefined) return undefined;
+  if (!isCountryCode(country)) throw new Error("ui.openMapData: not a country");
+  return country;
+}
+
+/** The backend's `ui.openPerson` arguments, read as untrusted: a person's uid. */
+export function readPerson(args: unknown): string {
+  const person = (args as { person?: unknown } | null | undefined)?.person;
+  if (typeof person !== "string" || !/^[0-9a-f]{32}$/.test(person)) {
+    // Never the value: it stands for somebody.
+    throw new Error("ui.openPerson: not a person");
+  }
+  return person;
+}
 
 /** The backend's `ui.openTaskEditor` arguments, read as untrusted. */
 export function readTaskEditorRequest(args: unknown): TaskEditorRequest {

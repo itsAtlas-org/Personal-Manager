@@ -19,15 +19,16 @@
 //! keeps this module a plain `&Connection` layer, testable without a window, and `#[must_use]` on
 //! the type means a caller that forgets to settle it is told so at compile time.
 //!
-//! `add` and `add_in` open or join a transaction; the others (like the `milestones::*` writes under
-//! them) take a plain connection.
+//! `add`, `add_in` and `move_date` open or join a transaction; the others (like the `milestones::*`
+//! writes under them) take a plain connection.
 
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 
 use crate::error::{Error, Result};
-use crate::{briefing, flags, milestones, project_activity, projects, tasks, AppState};
+use crate::mods::api::real_overlay_date;
+use crate::{briefing, flags, milestones, mods, project_activity, projects, tasks, AppState};
 
-/// What a milestone change leaves to do after the caller's DB guard is dropped.
+/// What a milestone change, or a mod's write, leaves to do after the caller's DB guard is dropped.
 #[must_use = "settle it with `finish` once the DB guard is dropped, or the briefing and the task views are not told"]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Aftermath {
@@ -35,6 +36,9 @@ pub struct Aftermath {
     pub briefing: bool,
     /// A task's deadline can follow this milestone: [`tasks::announce_changed`].
     pub tasks: bool,
+    /// A mod published its calendar entries (never a milestone's doing):
+    /// [`mods::overlay::announce_changed`].
+    pub overlays: bool,
 }
 
 impl Aftermath {
@@ -46,6 +50,9 @@ impl Aftermath {
         if self.tasks {
             tasks::announce_changed(app);
         }
+        if self.overlays {
+            mods::overlay::announce_changed(app);
+        }
     }
 }
 
@@ -53,6 +60,7 @@ impl Aftermath {
 const CHANGED: Aftermath = Aftermath {
     briefing: true,
     tasks: true,
+    overlays: false,
 };
 
 /// Bump the activity date of the project owning milestone `id` and log the observation: editing a
@@ -70,6 +78,7 @@ pub(crate) fn touch_milestone_project(conn: &Connection, id: i64) -> Result<()> 
 const ADDED: Aftermath = Aftermath {
     briefing: true,
     tasks: false,
+    overlays: false,
 };
 
 /// Add a milestone to a project (creating the project's metadata row if needed). A non-empty
@@ -124,15 +133,48 @@ fn after_add(conn: &Connection, project: &str, id: i64) -> Result<()> {
     Ok(())
 }
 
-/// Edit a milestone's label and (for a PM-native milestone) its date.
+/// Edit a milestone's label and (for a PM-native milestone) its date, which `None` leaves as it is
+/// (see [`milestones::update`]).
 pub fn update(
     conn: &Connection,
     id: i64,
     label: &str,
-    due_date: Option<String>,
+    due_date: Option<Option<String>>,
 ) -> Result<Aftermath> {
     milestones::update(conn, id, label, due_date)?;
     touch_milestone_project(conn, id)?;
+    Ok(CHANGED)
+}
+
+/// Move a milestone's own date from the day it was dragged from to the day it was dropped on (see
+/// [`milestones::move_date`]), with everything [`update`] does for the rest of PM, all in one
+/// transaction. Both must be real days within the years the Calendar takes a date in. A refusal is
+/// in the words the user sees, and changes nothing; the same day twice is no change at all.
+pub fn move_date(conn: &Connection, id: i64, from: &str, to: &str) -> Result<Aftermath> {
+    if ![from, to].into_iter().all(real_overlay_date) {
+        return Err(Error::Other("That isn't a date PM can use.".into()));
+    }
+    if from == to {
+        return Ok(Aftermath::default());
+    }
+    let tx = conn.unchecked_transaction()?;
+    if !milestones::move_date(&tx, id, from, to)? {
+        let linked: Option<bool> = tx
+            .query_row(
+                "SELECT event_uid IS NOT NULL FROM project_milestones WHERE id = ?1",
+                [id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let words = match linked {
+            None => "That milestone no longer exists.",
+            Some(true) => "Its date comes from a calendar event now.",
+            Some(false) => "Its date was changed somewhere else meanwhile.",
+        };
+        return Err(Error::Other(words.into()));
+    }
+    touch_milestone_project(&tx, id)?;
+    tx.commit()?;
     Ok(CHANGED)
 }
 
@@ -307,7 +349,7 @@ mod tests {
             ("tick", |c, id| set_state(c, id, true), false),
             (
                 "edit",
-                |c, id| update(c, id, "Renamed", Some("2026-12-02".into())),
+                |c, id| update(c, id, "Renamed", Some(Some("2026-12-02".into()))),
                 false,
             ),
             (
@@ -344,13 +386,15 @@ mod tests {
         let changed = Aftermath {
             briefing: true,
             tasks: true,
+            overlays: false,
         };
         let (id, added) = add(&conn, "Atlas", "Launch", None, None).unwrap();
         assert_eq!(
             added,
             Aftermath {
                 briefing: true,
-                tasks: false
+                tasks: false,
+                overlays: false
             },
             "a new milestone moves the briefing, but no task follows it yet"
         );
@@ -425,6 +469,149 @@ mod tests {
         assert_eq!(activity_rows(&conn), seen);
     }
 
+    /// Everything the store holds about milestone `id` and its project that an edit may change, less
+    /// the clock's own columns.
+    fn traces(conn: &Connection, id: i64) -> (Vec<Option<String>>, i64, i64, bool) {
+        let row = conn
+            .query_row(
+                "SELECT label, due_date, event_uid, state, status FROM project_milestones WHERE id = ?1",
+                [id],
+                |r| (0..5).map(|i| r.get(i)).collect(),
+            )
+            .unwrap();
+        let touched: Option<String> = conn
+            .query_row(
+                "SELECT last_touched FROM projects WHERE name = 'Atlas'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        (
+            row,
+            activity_rows(conn),
+            resolved_flags(conn, id),
+            touched.is_some(),
+        )
+    }
+
+    /// A drag on the Calendar (#1362) leaves PM exactly as typing the same date on the project's page
+    /// does: the row (a met one stays met), the flags, the activity log, the project's activity date
+    /// and what is left to do after.
+    #[test]
+    fn moving_a_date_does_what_an_edit_of_it_does() {
+        let after = |op: fn(&Connection, i64) -> Result<Aftermath>| {
+            let (_dir, conn) = store();
+            let id = done_with_a_resolved_flag(&conn);
+            conn.execute("UPDATE projects SET last_touched = NULL", [])
+                .unwrap();
+            let left = op(&conn, id).unwrap();
+            (traces(&conn, id), left)
+        };
+        let moved = after(|c, id| move_date(c, id, "2026-12-01", "2027-01-12"));
+        let edited = after(|c, id| update(c, id, "Launch", Some(Some("2027-01-12".into()))));
+        assert_eq!(moved, edited);
+        assert_eq!(moved.0 .0[1].as_deref(), Some("2027-01-12"));
+        assert_eq!(moved.0 .0[3].as_deref(), Some("met"));
+        assert!(moved.0 .3, "the project's activity date moved");
+        assert_eq!(moved.1, CHANGED);
+    }
+
+    /// A rename from a page holding an older date says no date, so the one the row has stays; a date
+    /// said as none still clears it, and a linked milestone keeps its event's either way.
+    #[test]
+    fn an_edit_that_says_no_date_keeps_the_one_the_row_has() {
+        let (_dir, conn) = store();
+        let id = done_with_a_resolved_flag(&conn);
+        let _ = move_date(&conn, id, "2026-12-01", "2027-01-12").unwrap();
+        let _ = update(&conn, id, "Renamed", None).unwrap();
+        let row = traces(&conn, id).0;
+        assert_eq!(row[0].as_deref(), Some("Renamed"));
+        assert_eq!(row[1].as_deref(), Some("2027-01-12"));
+        let _ = update(&conn, id, "Renamed", Some(None)).unwrap();
+        assert_eq!(traces(&conn, id).0[1], None);
+
+        let (linked, _) = add(
+            &conn,
+            "Atlas",
+            "Review",
+            Some("2026-12-01".into()),
+            Some("u@example.org".into()),
+        )
+        .unwrap();
+        for said in [None, Some(None), Some(Some("2027-02-02".into()))] {
+            let _ = update(&conn, linked, "Review", said).unwrap();
+            assert_eq!(traces(&conn, linked).0[1].as_deref(), Some("2026-12-01"));
+        }
+    }
+
+    /// The write is narrow: a row that changed since the drag began, one an event dates, one that is
+    /// gone, or a date that isn't one is refused in words, and nothing at all is written.
+    #[test]
+    fn a_move_from_a_date_it_no_longer_has_writes_nothing() {
+        let (_dir, conn) = store();
+        let own = done_with_a_resolved_flag(&conn);
+        let (linked, _) = add(
+            &conn,
+            "Atlas",
+            "Review",
+            Some("2026-12-01".into()),
+            Some("u@example.org".into()),
+        )
+        .unwrap();
+        let (undated, _) = add(&conn, "Atlas", "Someday", None, None).unwrap();
+        conn.execute("UPDATE projects SET last_touched = NULL", [])
+            .unwrap();
+        let before = [own, linked, undated].map(|id| traces(&conn, id));
+        let meanwhile = "Its date was changed somewhere else meanwhile.";
+        let bad = "That isn't a date PM can use.";
+        for (id, from, to, words) in [
+            (own, "2026-12-02", "2026-12-05", meanwhile),
+            (undated, "2026-12-01", "2026-12-05", meanwhile),
+            (
+                linked,
+                "2026-12-01",
+                "2026-12-05",
+                "Its date comes from a calendar event now.",
+            ),
+            (
+                9999,
+                "2026-12-01",
+                "2026-12-05",
+                "That milestone no longer exists.",
+            ),
+            (own, "2026-12-01", "2026-02-30", bad),
+            (own, "2026-12-01", "2026-12-5", bad),
+            (own, "2026-12-01", "2026-12-05T09:00", bad),
+            (own, "2026-12-01", "", bad),
+            (own, "2026-12-01", "1899-12-31", bad),
+            (own, "2026-12-01", "2201-01-01", bad),
+            (own, "yesterday", "2026-12-05", bad),
+        ] {
+            let refused = move_date(&conn, id, from, to).unwrap_err();
+            assert_eq!(refused.to_string(), words, "{from} to {to}");
+        }
+        // The day it's already on: no change, so nothing is logged or announced either.
+        assert_eq!(
+            move_date(&conn, own, "2026-12-01", "2026-12-01").unwrap(),
+            Aftermath::default()
+        );
+        assert_eq!([own, linked, undated].map(|id| traces(&conn, id)), before);
+    }
+
+    /// All of it or none: a touch that fails takes the new date back with it.
+    #[test]
+    fn a_failed_touch_takes_the_moved_date_back() {
+        let (_dir, conn) = store();
+        let (id, _) = add(&conn, "Atlas", "Launch", Some("2026-12-01".into()), None).unwrap();
+        conn.execute_batch(
+            "CREATE TRIGGER no_touch BEFORE UPDATE ON projects \
+             BEGIN SELECT RAISE(ABORT, 'no'); END;",
+        )
+        .unwrap();
+        assert!(move_date(&conn, id, "2026-12-01", "2026-12-05").is_err());
+        assert_eq!(traces(&conn, id).0[1].as_deref(), Some("2026-12-01"));
+    }
+
     /// A touch that fails after the milestone committed leaves the milestone, as the command did before
     /// the operations moved here (the milestone was written first and the touch followed, outside any
     /// transaction); only `add_in`, inside its caller's transaction, takes the milestone back with it.
@@ -492,6 +679,7 @@ mod tests {
         for command in [
             "add_milestone",
             "update_milestone",
+            "move_milestone",
             "set_milestone_event",
             "set_milestone_state",
             "set_milestone_status",
@@ -511,6 +699,7 @@ mod tests {
             for direct in [
                 "milestones::add",
                 "milestones::update",
+                "milestones::move_date",
                 "milestones::set_",
                 "milestones::remove",
                 "milestones::reorder",

@@ -50,6 +50,10 @@ interface Props {
   };
   /** The event's id, whether or not it drags: what a jump from Search finds the chip by. */
   pieceOf?: string;
+  /** In a day's list ("+N more"): the title takes up to two lines instead of one. */
+  wrap?: boolean;
+  /** A move of it is being asked about or saved, on a chip that doesn't drag (the day's list). */
+  pending?: boolean;
 }
 
 export function EventChip({
@@ -64,18 +68,21 @@ export function EventChip({
   onClick,
   drag,
   pieceOf,
+  wrap = false,
+  pending = false,
 }: Props) {
   return (
     <div
       className={cn(
-        "flex items-center gap-1 overflow-hidden rounded-[var(--radius-sm)] border-l-[2px] px-1 py-px text-[0.6875rem] leading-tight",
+        wrap ? "items-baseline" : "items-center",
+        "flex shrink-0 gap-1 overflow-hidden rounded-[var(--radius-sm)] border-l-[2px] px-1 py-px text-[0.6875rem] leading-tight",
         onClick && `cursor-pointer ${eventHover(own)}`,
         // One look, so only one opacity utility is ever on the chip.
         ghost !== null
           ? DRAFT_EVENT_CLASS
           : drag?.dimmed
             ? DRAG_ORIGIN_CLASS
-            : drag?.pending
+            : drag?.pending || pending
               ? PENDING_EVENT_CLASS
               : isPast && PAST_EVENT_CLASS,
       )}
@@ -112,7 +119,11 @@ export function EventChip({
         </span>
       )}
       <span
-        className={cn("truncate font-head text-ink", declined && "line-through")}
+        className={cn(
+          wrap ? "line-clamp-2 min-w-0 [overflow-wrap:anywhere]" : "truncate",
+          "font-head text-ink",
+          declined && "line-through",
+        )}
         style={inkOn(own)}
       >
         {summary}

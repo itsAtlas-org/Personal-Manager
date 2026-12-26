@@ -4,18 +4,26 @@
 //! Automatic (scheduled) encrypted backups — the last layer of the backup feature. A background
 //! scheduler (modelled on [`crate::chat_summary::spawn_summary_scheduler`]) runs a backup when one
 //! is *due* per the user's cadence, fanning the one archive out to every **enabled + ready**
-//! destination (Proton Drive and/or Google Drive), then trims each to the keep-last-N setting.
+//! destination (Proton Drive, Google Drive, a folder of the person's own), then trims each to the
+//! keep-last-N setting.
+//!
+//! The folder can be on a drive that is only connected now and then, so it also **catches up**: when it
+//! missed a backup that another destination got, it has one of its own as soon as it is back
+//! ([`due_now`]). That one leaves the shared clock alone, so the other two go on as they would have. Nor does
+//! the folder cost them a turn: when a backup that was due reached it and neither cloud, they are tried again
+//! at the next tick, as they would be without a folder, and the folder isn't.
 //!
 //! Everything here is gated so it never surprises the user or fights foreground work:
 //! it runs only when the vault is **unlocked**, the user is **idle**, no **sync** is active, no
 //! backup/restore is already **busy**, a backup is **due**, the user has **opted in** by storing a
 //! backup passphrase (unattended runs can't prompt — see [`crate::secrets::set_backup_passphrase`]),
-//! and at least one destination is **enabled + ready** (Proton installed + connected, or a Google
-//! account with the `drive.file` grant). Any gate failing just skips this pass; the next tick tries
-//! again.
+//! and at least one destination is **enabled + ready** (Proton installed + connected, a Google
+//! account with the `drive.file` grant, or a folder that is there and can be written to). Any gate failing
+//! just skips this pass; the next tick tries again, and the folder an hour after a try that failed.
 //!
 //! The two schedule knobs live in the encrypted `settings` table (non-secret): the cadence and
-//! the retention count. `last_backup_at` is stamped after each success so `backup_due` is honest
+//! the retention count. Which folder it is, whether it is ticked and when a backup last reached it is this
+//! computer's own (`folder_choice`). `last_backup_at` is stamped after each success so `backup_due` is honest
 //! across restarts. The passphrase is the only secret, and only in the OS keychain.
 
 use std::sync::atomic::Ordering;
@@ -25,7 +33,8 @@ use chrono::{DateTime, Duration as ChronoDuration, Utc};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::backup::destination::BackupDestination;
-use crate::backup::missed::{self, Missed, Why};
+use crate::backup::missed::{self, Missed, Moment, OfFolder, Why};
+use crate::backup::{folder, folder_choice};
 use crate::{db, secrets, AppState};
 
 /// Cadence setting key (`off` | `daily` | `weekly` | `monthly`).
@@ -33,13 +42,15 @@ pub const BACKUP_FREQUENCY_KEY: &str = "backup_frequency";
 /// Keep-last-N retention setting key (a positive integer, as text).
 pub const BACKUP_RETENTION_KEY: &str = "backup_retention_n";
 /// When the last successful (manual or scheduled) backup completed (RFC3339). Shared across
-/// destinations — it records "the last time at least one destination succeeded" (the cadence clock).
+/// destinations — it records "the last time at least one destination succeeded" (the cadence clock), but for a
+/// run that [`Clock`] doesn't let move it.
 pub const LAST_BACKUP_AT_KEY: &str = "last_backup_at";
 
 /// The PER-DESTINATION last-success stamp key (F-22). The shared [`LAST_BACKUP_AT_KEY`] advances when
 /// *any* destination succeeds, which masks a second destination that persistently fails — so each also
 /// records its own last success under `last_backup_at:<kind>` (see [`BackupDestination::kind`]). Reading
-/// these back lets Settings surface a destination that has gone silently stale.
+/// these back lets Settings surface a destination that has gone silently stale. Only the two clouds have one:
+/// the folder's stands beside it (`folder_choice`).
 pub fn last_backup_at_key(kind: &str) -> String {
     format!("{LAST_BACKUP_AT_KEY}:{kind}")
 }
@@ -155,20 +166,107 @@ pub fn backup_due(last_at: Option<DateTime<Utc>>, freq: Frequency, now: DateTime
     }
 }
 
+/// The folder's own part in what is due, when it is ticked.
+#[derive(Debug, Clone, Copy)]
+pub struct FolderClock {
+    /// When a backup last reached it.
+    pub last_at: Option<DateTime<Utc>>,
+    /// A try came to nothing less than an hour ago (`folder::Tries`).
+    pub held_off: bool,
+}
+
+/// Which places a backup is due for now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Due {
+    Nothing,
+    /// Every ticked one, whenever each had its last: one archive for all of them.
+    All,
+    /// The folder has had the backup that is due and the clouds haven't, so they are tried again without it.
+    CloudsAlone,
+    /// The folder missed a backup that another place got, so this one is for it alone.
+    FolderAlone,
+}
+
+/// Whether a run that reached something moves the shared clock ([`LAST_BACKUP_AT_KEY`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Clock {
+    Moves,
+    /// It does if it reached a cloud. One is ticked, and stays due for as long as only the folder got it.
+    MovesWithACloud,
+    /// It was for the folder alone, to catch up: the others are due when they would have been.
+    Stays,
+}
+
+impl Clock {
+    /// For a backup by hand to one place ([`BackupDestination::kind`]). To the folder it goes by the rule of
+    /// the automatic ones: PM would otherwise stop trying the clouds, which haven't got it.
+    pub fn by_hand(kind: &str, conn: &rusqlite::Connection) -> Self {
+        let a_cloud_is_ticked = setting_bool(conn, BACKUP_PROTON_ENABLED_KEY, true)
+            || setting_bool(conn, BACKUP_GDRIVE_ENABLED_KEY, false);
+        match kind == "folder" && a_cloud_is_ticked {
+            true => Self::MovesWithACloud,
+            false => Self::Moves,
+        }
+    }
+
+    /// Whether it moves after a run that reached these places ([`BackupDestination::kind`]), if any.
+    pub fn moves(self, reached: &[&str]) -> bool {
+        match self {
+            Self::Moves => true,
+            Self::MovesWithACloud => reached.iter().any(|kind| *kind != "folder"),
+            Self::Stays => false,
+        }
+    }
+}
+
+/// What is due, before anyone looks which places are there. Pure. `last_at` is the shared clock, which the
+/// two clouds go by and nothing else; `clouds` says whether one of them is ticked.
+pub fn due_now(
+    freq: Frequency,
+    last_at: Option<DateTime<Utc>>,
+    clouds: bool,
+    folder: Option<FolderClock>,
+    now: DateTime<Utc>,
+) -> Due {
+    if backup_due(last_at, freq, now) {
+        // Its last one is from after this one came due. An older one that is still fresh doesn't count: then
+        // all of them get this one together, and stay together.
+        let has_it = folder
+            .and_then(|folder| folder.last_at)
+            .filter(|at| !backup_due(Some(*at), freq, now))
+            .is_some_and(|at| backup_due(last_at, freq, at));
+        return match (has_it, clouds) {
+            (false, _) => Due::All,
+            (true, true) => Due::CloudsAlone,
+            (true, false) => Due::Nothing,
+        };
+    }
+    match folder {
+        Some(folder) if !folder.held_off && backup_due(folder.last_at, freq, now) => {
+            Due::FolderAlone
+        }
+        _ => Due::Nothing,
+    }
+}
+
 /// The vault session is open (so we can read the DB / snapshot). Cheap.
 fn unlocked(app: &AppHandle) -> bool {
     app.state::<AppState>().conn().is_ok()
 }
 
-/// Whether all "run a backup now" gates are met: vault open, user idle past `threshold`, no sync
-/// running, and nothing already backing up/restoring. Shared by BOTH the launch catch-up and the
+/// Whether all "run a backup now" gates are met: vault open, user idle past `threshold`, no sync or Rebuild
+/// running, and nothing already backing up, restoring or exporting. Shared by BOTH the launch catch-up and the
 /// idle loop, so an overdue backup never packs + uploads while a sync is active or the user is
 /// mid-task. (`backup_busy` is also re-checked by the `BusyGuard` inside `run_backup`.)
 fn ready_to_backup(app: &AppHandle, threshold: Duration) -> bool {
     let state = app.state::<AppState>();
     // First, because a change to the vault holds the store until it is over. Its backup would be refused
-    // (`AppState::mark_vault`); the next tick asks again.
+    // (`AppState::mark_vault`), also between two changes in a row; the next tick asks again.
     if state.mark_vault().is_err() {
+        return false;
+    }
+    // Refused as well, once the vault has been copied for nothing (`Copying::pin_with`).
+    if state.is_rebuilding() {
         return false;
     }
     // Bind `open` first: `state.conn()` returns a guard borrowing the block-local `state`.
@@ -214,11 +312,15 @@ pub fn spawn_backup_scheduler(app: AppHandle) {
 /// failures are logged, and because `last_backup_at` is only stamped on success, a failed pass
 /// stays due and retries next tick (bounded by `TICK_SECS`, so no hammering).
 async fn maybe_run_scheduled_backup(app: &AppHandle) {
-    // 1) Read cadence + retention + last-run under the DB lock, then release it.
-    let (freq, retention_n, last_at) = {
+    // 1) Read cadence + retention + last-run under the DB lock, then release it. And whose they are:
+    //    another vault can be open by the time a later step looks, and none of this is about that one.
+    let (vault_id, freq, retention_n, last_at, proton_ticked, gdrive_ticked) = {
         let state = app.state::<AppState>();
         let Ok(conn) = state.conn() else {
             return; // vault not open
+        };
+        let Some(vault_id) = state.active_vault_id() else {
+            return;
         };
         let freq = Frequency::from_setting(
             &db::get_setting(&conn, BACKUP_FREQUENCY_KEY)
@@ -232,30 +334,50 @@ async fn maybe_run_scheduled_backup(app: &AppHandle) {
             .and_then(|s| s.parse::<u32>().ok())
             .unwrap_or(DEFAULT_RETENTION_N);
         let last_at = db::get_setting_time(&conn, LAST_BACKUP_AT_KEY);
-        (freq, retention_n, last_at)
+        let proton = setting_bool(&conn, BACKUP_PROTON_ENABLED_KEY, true);
+        let gdrive = setting_bool(&conn, BACKUP_GDRIVE_ENABLED_KEY, false);
+        (vault_id, freq, retention_n, last_at, proton, gdrive)
     };
 
-    // 2) Preconditions (cheap, no network).
+    // 2) Preconditions (cheap, no network, and no look at the folder).
     if freq == Frequency::Off {
         return;
     }
-    if !backup_due(last_at, freq, Utc::now()) {
-        return;
-    }
+    let choice = crate::paths::data_dir(app)
+        .ok()
+        .and_then(|dir| folder_choice::read(&dir).in_use(&vault_id).cloned());
+    let held_off = choice
+        .as_ref()
+        .and_then(|choice| folder::TRIES.held_off(&choice.folder, std::time::Instant::now()));
+    let folder_clock = choice.as_ref().map(|choice| FolderClock {
+        last_at: choice.last_backup_at.map(|at| at.0),
+        held_off: held_off.is_some(),
+    });
+    let clouds = proton_ticked || gdrive_ticked;
+    let (to_clouds, to_folder) = match due_now(freq, last_at, clouds, folder_clock, Utc::now()) {
+        Due::Nothing => return,
+        Due::All => (true, true),
+        Due::CloudsAlone => (true, false),
+        Due::FolderAlone => (false, true),
+    };
+    let alone = !to_clouds;
+    let clock = match (alone, clouds) {
+        (true, _) => Clock::Stays,
+        (false, true) => Clock::MovesWithACloud,
+        (false, false) => Clock::Moves,
+    };
+    let backup_folder = choice.filter(|_| to_folder).map(|choice| choice.place());
     let Some(passphrase) = secrets::get_backup_passphrase().ok().flatten() else {
         return; // not opted in — unattended backup can't prompt
     };
 
-    // 3) Read the per-destination enable flags + the chosen Google account + any manual Proton CLI
-    //    path under the lock.
-    let (proton_enabled, gdrive_enabled, gdrive_account, proton_cli_override) = {
+    // 3) Read the chosen Google account + any manual Proton CLI path under the lock.
+    let (gdrive_account, proton_cli_override) = {
         let state = app.state::<crate::AppState>();
-        let Ok(conn) = state.conn() else {
+        let Ok(conn) = state.conn_of(&vault_id) else {
             return;
         };
         (
-            setting_bool(&conn, BACKUP_PROTON_ENABLED_KEY, true),
-            setting_bool(&conn, BACKUP_GDRIVE_ENABLED_KEY, false),
             db::get_setting(&conn, BACKUP_GDRIVE_ACCOUNT_KEY)
                 .ok()
                 .flatten()
@@ -271,10 +393,13 @@ async fn maybe_run_scheduled_backup(app: &AppHandle) {
     // 4) Build the enabled + READY destination set. Ready = reachable without the expensive pack:
     //    Proton must be installed + a live session; Google must have a chosen account whose token
     //    carries the drive.file grant (a local keychain check — the upload fails cleanly and is
-    //    simply not stamped if the grant was revoked). Skipping the pack when nothing is ready
+    //    simply not stamped if the grant was revoked); the folder must be there and take a small
+    //    file, with no lock held while it is asked. Skipping the pack when nothing is ready
     //    keeps an offline/unconfigured machine from packing a full archive just to fail.
     //    A ticked destination that isn't ready is kept, with the reason, to be told about below.
+    //    What is said of the folder is kept apart, beside the folder.
     let mut targets: Vec<BackupDestination> = Vec::new();
+    let mut folder_left_out: Option<Why> = None;
     let mut left_out: Vec<Missed> = Vec::new();
     let mut leave_out = |kind: &str, why: Why| {
         left_out.push(Missed {
@@ -282,7 +407,7 @@ async fn maybe_run_scheduled_backup(app: &AppHandle) {
             why,
         });
     };
-    if proton_enabled {
+    if to_clouds && proton_ticked {
         if let Some(cli) = crate::backup::proton::locate_proton_cli(proton_cli_override.as_deref())
         {
             let cli_probe = cli.clone();
@@ -298,7 +423,7 @@ async fn maybe_run_scheduled_backup(app: &AppHandle) {
             leave_out("proton", Why::ToolMissing);
         }
     }
-    if gdrive_enabled {
+    if to_clouds && gdrive_ticked {
         if let Some(email) = gdrive_account {
             let token_key = crate::drive::account_token_key(&email);
             if crate::google::token_has_scope(&token_key, crate::google::DRIVE_FILE_SCOPE)
@@ -312,13 +437,65 @@ async fn maybe_run_scheduled_backup(app: &AppHandle) {
             leave_out("gdrive", Why::NoAccess);
         }
     }
+    if let Some(place) = backup_folder.clone() {
+        match held_off {
+            // It failed less than an hour ago, and that is still why. Stopped by hand it isn't missed.
+            Some(why) => folder_left_out = why,
+            None => {
+                let at = place.clone();
+                match tokio::task::spawn_blocking(move || folder::ready(&at)).await {
+                    Ok(Ok(())) => targets.push(BackupDestination::Folder { place }),
+                    Ok(Err(e)) => folder_left_out = Some(e.why()),
+                    Err(_) => folder_left_out = Some(Why::Failed),
+                }
+            }
+        }
+    }
+    let note_folder = |why: Option<Why>, write: fn(&mut OfFolder, _, _, _) -> bool, at| {
+        if let (Some(place), Some(why)) = (&backup_folder, why) {
+            note_folder_missed(app, &vault_id, place, |of, last| write(of, at, why, last));
+        }
+    };
     if targets.is_empty() {
-        // Nothing ready this pass: try again next tick. Said once it has gone on for a while.
-        note_missed(app, |conn| missed::still_trying(conn, Utc::now(), left_out));
+        let now = Utc::now();
+        if alone {
+            // Still away: that was said when the others got their backup, and nothing was tried. Anything
+            // else in the way is news.
+            let news = folder_left_out.filter(|why| *why != Why::Away);
+            note_folder(news, OfFolder::still_missed, now);
+        } else {
+            // Nothing ready this pass: try again next tick. Said once it has gone on for a while.
+            note_missed(app, &vault_id, |conn| {
+                missed::still_trying(conn, now, left_out)
+            });
+            note_folder(folder_left_out, OfFolder::still_trying, now);
+        }
+        return;
+    }
+    // Asking the destinations took a moment. These are this vault's, and no other's backup goes there.
+    if app.state::<AppState>().conn_of(&vault_id).is_err() {
         return;
     }
     let started = Utc::now();
-    let sent_to: Vec<&'static str> = targets.iter().map(|t| t.kind()).collect();
+    let mut sent_to: Vec<&'static str> = targets.iter().map(|t| t.kind()).collect();
+    // A failure until it gets there or says why it didn't: the run can also end before it comes to the folder.
+    let tried = backup_folder
+        .as_ref()
+        .filter(|_| sent_to.contains(&"folder"))
+        .map(|place| place.folder.as_path());
+    if let Some(at) = tried {
+        folder::TRIES.failed(at, Some(Why::Failed));
+    }
+    sent_to.retain(|kind| *kind != "folder");
+    let failed_at = |kind: &'static str| Missed {
+        kind: kind.to_string(),
+        why: Why::Failed,
+    };
+    // Why the folder got nothing, once the run is over: it wasn't ready, or the try came to nothing.
+    let folder_missed = || {
+        let tried = tried.and_then(|at| folder::TRIES.held_off(at, std::time::Instant::now()));
+        folder_left_out.or(tried.flatten())
+    };
 
     // 5) Run the shared backup routine (snapshot + pack ONCE + fan out + per-destination retention +
     //    progress events). It stamps `last_backup_at` itself when at least one destination succeeds.
@@ -327,45 +504,77 @@ async fn maybe_run_scheduled_backup(app: &AppHandle) {
         passphrase.expose().to_string(),
         targets,
         Some(retention_n),
+        clock,
     )
     .await
     {
-        // Nothing was stamped, so it stays due and is tried again next tick.
-        eprintln!("scheduled backup skipped: {e}");
-        // Stopped by hand, or never started because another backup is running: it didn't fail.
-        if !cancelled(app)
-            && !app
-                .state::<crate::AppState>()
-                .backup_busy
-                .load(Ordering::SeqCst)
+        // Nothing was stamped, so it stays due and is tried again next tick (the folder in an hour).
+        eprintln!("scheduled backup skipped: {}", e.logged);
+        // Stopped by hand, or never started because another backup, or an export, is running: it didn't fail.
+        if cancelled(app) {
+            tried.iter().for_each(|at| folder::TRIES.failed(at, None));
+        } else if app
+            .state::<crate::AppState>()
+            .backup_busy
+            .load(Ordering::SeqCst)
         {
+            tried.iter().for_each(|at| folder::TRIES.clear(at));
+        } else if alone {
+            note_folder(folder_missed(), OfFolder::still_missed, started);
+        } else {
             left_out.extend(sent_to.into_iter().map(failed_at));
-            note_missed(app, |conn| missed::still_trying(conn, started, left_out));
+            note_missed(app, &vault_id, |conn| {
+                missed::still_trying(conn, started, left_out)
+            });
+            note_folder(folder_missed(), OfFolder::still_trying, started);
         }
         return;
     }
-
-    // 6) The run is done and the next is a whole interval away, so say what this one didn't reach: what
-    //    wasn't ready, and what was and has no new stamp.
-    //    Stopped by the person part of the way, the rest wasn't missed: they said no to it. What
-    //    wasn't ready before it began still is said.
-    if cancelled(app) {
-        note_missed(app, |conn| missed::stopped(conn, started, left_out));
+    if alone {
+        // Its new stamp answers whatever the note said of it, and what it says of the others stands.
         return;
     }
-    let failed: Vec<Missed> = {
+
+    // 6) The run is done. When it moved the shared clock the next is a whole interval away, so say what this
+    //    one didn't reach: what wasn't ready, and what was and has no new stamp. When only the folder got it,
+    //    the clouds are tried again next tick, and that is said once it has gone on for a while.
+    //    Stopped by the person part of the way, the rest wasn't missed: they said no to it. What
+    //    wasn't ready before it began still is said.
+    let (reached, failed): (Vec<&str>, Vec<&str>) = {
         let state = app.state::<crate::AppState>();
-        let Ok(conn) = state.conn() else {
+        // The stamps went to this vault's store, if it was still open. Another's says nothing about this run.
+        let Ok(conn) = state.conn_of(&vault_id) else {
             return;
         };
-        sent_to
-            .into_iter()
-            .filter(|kind| missed::stamp(&conn, kind).is_none_or(|at| at < started))
-            .map(failed_at)
-            .collect()
+        let has_it = |kind: &&str| missed::stamp(&conn, kind).is_some_and(|at| at >= started);
+        sent_to.into_iter().partition(has_it)
     };
-    left_out.extend(failed);
-    note_missed(app, |conn| missed::record(conn, started, left_out));
+    let over = clock.moves(&reached);
+    let say_of_folder = if over {
+        OfFolder::record
+    } else {
+        OfFolder::still_trying
+    };
+    if cancelled(app) {
+        // The folder comes last, so when the run was stopped before it, it isn't tried by itself at once.
+        let now = std::time::Instant::now();
+        let got_nothing = |at: &&std::path::Path| folder::TRIES.held_off(at, now).is_some();
+        if let Some(at) = tried.filter(got_nothing) {
+            folder::TRIES.failed(at, None);
+        }
+        note_missed(app, &vault_id, |conn| match over {
+            true => missed::stopped(conn, started, left_out),
+            false => missed::still_trying(conn, started, left_out),
+        });
+        note_folder(folder_left_out, say_of_folder, started);
+        return;
+    }
+    left_out.extend(failed.into_iter().map(failed_at));
+    note_missed(app, &vault_id, |conn| match over {
+        true => missed::record(conn, started, left_out),
+        false => missed::still_trying(conn, started, left_out),
+    });
+    note_folder(folder_missed(), say_of_folder, started);
 }
 
 /// Whether the run that just ended was stopped by hand.
@@ -375,27 +584,48 @@ fn cancelled(app: &AppHandle) -> bool {
         .load(Ordering::SeqCst)
 }
 
-/// A destination that was ready and got nothing.
-fn failed_at(kind: &str) -> Missed {
-    Missed {
-        kind: kind.to_string(),
-        why: Why::Failed,
-    }
-}
-
-/// Keep what a run left out ([`missed`]) and tell the window if that is news. Best-effort, as the run is.
+/// Keep what a run for the vault `vault_id` left out ([`missed`]) and tell the window if that is news.
+/// Best-effort, as the run is.
 fn note_missed(
     app: &AppHandle,
+    vault_id: &str,
     write: impl FnOnce(&rusqlite::Connection) -> crate::error::Result<bool>,
 ) {
     let state = app.state::<crate::AppState>();
-    let noted = state.conn().and_then(|conn| write(&conn));
+    let noted = state.conn_of(vault_id).and_then(|conn| write(&conn));
     match noted {
         Ok(true) => {
             let _ = app.emit(missed::EVENT, ());
         }
         Ok(false) => {}
         Err(e) => eprintln!("backup: couldn't note what the run left out: {e}"),
+    }
+}
+
+/// [`note_missed`] for the folder at `place`, in this computer's own file, if it is still the one in use.
+/// `write` is also told when a backup last reached it.
+fn note_folder_missed(
+    app: &AppHandle,
+    vault_id: &str,
+    place: &folder::Place,
+    write: impl FnOnce(&mut OfFolder, Option<Moment>) -> bool,
+) {
+    let Ok(dir) = crate::paths::data_dir(app) else {
+        return;
+    };
+    let mut news = false;
+    let noted = folder_choice::update(&dir, vault_id, place, |choice| {
+        news = write(&mut choice.missed, choice.last_backup_at);
+    });
+    match noted {
+        Ok(()) if news => {
+            let _ = app.emit(missed::EVENT, ());
+        }
+        Ok(()) => {}
+        Err(e) => eprintln!(
+            "backup: couldn't note that the folder was left out: {:?}",
+            e.kind()
+        ),
     }
 }
 
@@ -475,6 +705,96 @@ mod tests {
             Frequency::Monthly,
             now
         ));
+    }
+
+    /// The decision of which places are due, by itself. What the two clouds do hangs on the shared clock alone.
+    #[test]
+    fn the_folder_catches_up_alone_and_changes_nothing_for_the_others() {
+        let now = t();
+        let ago = |hours: i64| Some(now - ChronoDuration::hours(hours));
+        let folder = |last_at, held_off| Some(FolderClock { last_at, held_off });
+        let due = |last_at, folder| due_now(Frequency::Daily, last_at, true, folder, now);
+        // The shared clock is due: every ticked place, however the folder stands, unless it has had this one.
+        for clock in [None, folder(None, false), folder(ago(50), true)] {
+            assert_eq!(due(ago(24), clock), Due::All);
+            assert_eq!(due(None, clock), Due::All);
+        }
+        assert_eq!(due(ago(24), folder(ago(1), false)), Due::All);
+        // It isn't: nothing without a folder, or with one that had its backup too.
+        assert_eq!(due(ago(23), None), Due::Nothing);
+        assert_eq!(due(ago(1), folder(ago(1), false)), Due::Nothing);
+        assert_eq!(due(ago(1), folder(ago(23), false)), Due::Nothing);
+        // It was away when the others had theirs, or was chosen since.
+        assert_eq!(due(ago(1), folder(ago(25), false)), Due::FolderAlone);
+        assert_eq!(due(ago(1), folder(None, false)), Due::FolderAlone);
+        // Not within the hour after a try that failed.
+        assert_eq!(due(ago(1), folder(ago(25), true)), Due::Nothing);
+        assert_eq!(due(ago(1), folder(None, true)), Due::Nothing);
+        // By its own interval.
+        let weekly = |hours| {
+            let clock = folder(ago(hours), false);
+            due_now(Frequency::Weekly, ago(1), true, clock, now)
+        };
+        assert_eq!(weekly(6 * 24), Due::Nothing);
+        assert_eq!(weekly(7 * 24), Due::FolderAlone);
+        assert_eq!(
+            due_now(Frequency::Off, None, true, folder(None, false), now),
+            Due::Nothing
+        );
+    }
+
+    /// A monthly backup is due while there is no connection, and only the folder gets it. The connection is back
+    /// an hour later: the clouds are due then and not in a month, and the folder isn't packed for again.
+    #[test]
+    fn a_folder_that_got_the_backup_costs_the_clouds_no_turn() {
+        let last = t();
+        let offline = last + ChronoDuration::days(30);
+        let due = |last_at, clouds, got: Option<DateTime<Utc>>, now| {
+            let folder = Some(FolderClock {
+                last_at: got,
+                held_off: false,
+            });
+            due_now(Frequency::Monthly, last_at, clouds, folder, now)
+        };
+        assert_eq!(due(Some(last), true, Some(last), offline), Due::All);
+        // It reached the folder alone, and the shared clock says what it said.
+        assert!(!Clock::MovesWithACloud.moves(&["folder"]));
+        let hour = |n| offline + ChronoDuration::hours(n);
+        for now in [offline, hour(1), hour(29 * 24)] {
+            assert_eq!(due(Some(last), true, Some(offline), now), Due::CloudsAlone);
+            assert_eq!(due(None, true, Some(offline), now), Due::CloudsAlone);
+        }
+        // Still no connection when the folder is due again: then it is for all of them.
+        assert_eq!(
+            due(Some(last), true, Some(offline), hour(30 * 24)),
+            Due::All
+        );
+        // The clouds got it: nothing until the folder's own month is over, and then one for it.
+        assert!(Clock::MovesWithACloud.moves(&["gdrive"]));
+        assert!(Clock::MovesWithACloud.moves(&["proton", "folder"]));
+        let back = Some(hour(1));
+        assert_eq!(due(back, true, Some(offline), hour(2)), Due::Nothing);
+        // Without a cloud there is nobody to try again for.
+        assert_eq!(due(Some(last), false, Some(offline), hour(1)), Due::Nothing);
+        assert_eq!(due(Some(last), false, Some(last), offline), Due::All);
+        assert!(Clock::Moves.moves(&["folder"]));
+        assert!(!Clock::Stays.moves(&["folder"]));
+    }
+
+    /// The scheduler needs the app, so this is by its text: nobody asks the folder with the store held, and
+    /// before the vault is packed it is asked.
+    #[test]
+    fn the_folder_is_asked_with_no_lock_and_before_the_pack() {
+        let source = include_str!("schedule.rs");
+        let run = &source[source.find("async fn maybe_run_scheduled_backup(").unwrap()..];
+        let run = &run[..run.find("\n}\n").unwrap()];
+        let looks = run.find("folder::ready(").unwrap();
+        assert!(looks < run.find("commands::run_backup(").unwrap());
+        // Each hold of the store ends with the block it is in, and none is open where the folder is asked.
+        let before = &run[..looks];
+        let hold = before.rfind("conn_of(&vault_id)").unwrap();
+        assert!(before[hold..].contains("\n    };\n"));
+        assert_eq!(run.matches("folder::ready(").count(), 1);
     }
 
     #[test]

@@ -39,14 +39,19 @@ fn four<A, B, C, D, Fut>(_f: impl FnOnce(A, B, C, D) -> Fut) -> usize {
     std::mem::size_of::<Fut>()
 }
 
+/// [`three`] for five arguments.
+fn five<A, B, C, D, E, Fut>(_f: impl FnOnce(A, B, C, D, E) -> Fut) -> usize {
+    std::mem::size_of::<Fut>()
+}
+
 /// [`three`] for six arguments.
 fn six<A, B, C, D, E, G, Fut>(_f: impl FnOnce(A, B, C, D, E, G) -> Fut) -> usize {
     std::mem::size_of::<Fut>()
 }
 
-/// [`three`] for nine arguments (`send_message`'s).
-fn nine<A, B, C, D, E, G, H, I, J, Fut>(
-    _f: impl FnOnce(A, B, C, D, E, G, H, I, J) -> Fut,
+/// [`three`] for ten arguments (`send_message`'s).
+fn ten<A, B, C, D, E, G, H, I, J, K, Fut>(
+    _f: impl FnOnce(A, B, C, D, E, G, H, I, J, K) -> Fut,
 ) -> usize {
     std::mem::size_of::<Fut>()
 }
@@ -79,7 +84,7 @@ fn an_ai_app_request_stays_small() {
 
 #[test]
 fn a_chat_reply_stays_small() {
-    assert_small("send_message", nine(crate::commands::send_message));
+    assert_small("send_message", ten(crate::commands::send_message));
     assert_small(
         "stream_chat",
         six(crate::llm_gateway::stream_chat::<fn(ChatDelta<'_>)>),
@@ -88,7 +93,7 @@ fn a_chat_reply_stays_small() {
 
 #[test]
 fn a_background_completion_stays_small() {
-    assert_small("complete", four(crate::llm_gateway::complete));
+    assert_small("complete", five(crate::llm_gateway::complete));
 }
 
 /// The mark wraps the future it scopes once: as an `async fn` it held it twice, and it sits twice

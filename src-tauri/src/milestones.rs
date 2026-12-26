@@ -382,6 +382,19 @@ pub fn any_linked_to(conn: &Connection, ical: &str) -> Result<bool> {
     )?)
 }
 
+/// The project and name of a milestone linked to the calendar event `ical`: the first by project,
+/// then by its place in that project's list, which is what an event's details name (#1333).
+pub fn first_linked_to(conn: &Connection, ical: &str) -> Result<Option<(String, String)>> {
+    Ok(conn
+        .query_row(
+            "SELECT project_name, label FROM project_milestones WHERE event_uid = ?1 \
+             ORDER BY project_name, sort_order, id LIMIT 1",
+            [ical],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?)
+}
+
 /// Every milestone, resolved and grouped by project name — one pass for `list_overviews`.
 pub fn all_by_project(conn: &Connection, today: &str) -> Result<HashMap<String, Vec<Milestone>>> {
     let uid_dates = calendar_dates_by_uid(conn, today)?;
@@ -480,19 +493,40 @@ pub fn validate_label_and_date(
 /// Update a milestone's editable fields (label + PM-native date). A calendar-linked
 /// milestone keeps its calendar-owned date — the `due_date` here is ignored unless the
 /// milestone is PM-native (`event_uid IS NULL`), so the canonical calendar value can
-/// never be clobbered from the UI.
-pub fn update(conn: &Connection, id: i64, label: &str, due_date: Option<String>) -> Result<()> {
+/// never be clobbered from the UI. `due_date` None leaves the date as it is (an edit of the name
+/// only, from a page that may hold an older date); `Some(None)` clears it.
+pub fn update(
+    conn: &Connection,
+    id: i64,
+    label: &str,
+    due_date: Option<Option<String>>,
+) -> Result<()> {
     let label = clean(Some(label.to_string())).unwrap_or_else(|| "deadline".to_string());
-    let due_date = clean(due_date);
+    let set_date = due_date.is_some();
+    let due_date = clean(due_date.flatten());
     conn.execute(
         "UPDATE project_milestones \
          SET label = ?2, \
-             due_date = CASE WHEN event_uid IS NULL THEN ?3 ELSE due_date END, \
+             due_date = CASE WHEN ?4 AND event_uid IS NULL THEN ?3 ELSE due_date END, \
              updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') \
          WHERE id = ?1",
-        params![id, label, due_date],
+        params![id, label, due_date, set_date],
     )?;
     Ok(())
+}
+
+/// Move a milestone's own date from `from` to `to` (a drag on the Calendar, #1362), and nothing else
+/// of it: a met one stays met. Only while the row still has the date it was dragged from and no
+/// event linked, so a drag never writes over a change made meanwhile. Whether it moved.
+pub fn move_date(conn: &Connection, id: i64, from: &str, to: &str) -> Result<bool> {
+    let changed = conn.execute(
+        // The first ten characters: the day the Calendar drew it on.
+        "UPDATE project_milestones \
+         SET due_date = ?3, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') \
+         WHERE id = ?1 AND event_uid IS NULL AND substr(due_date, 1, 10) = ?2",
+        params![id, from, to],
+    )?;
+    Ok(changed > 0)
 }
 
 /// Link a milestone to a calendar event (Some uid; `cached_date` seeds the offline
@@ -701,7 +735,7 @@ pub fn set_primary_deadline(conn: &Connection, project: &str, deadline: &str) ->
         )
         .ok();
     match existing {
-        Some(id) => update(conn, id, "deadline", Some(deadline.to_string())),
+        Some(id) => update(conn, id, "deadline", Some(Some(deadline.to_string()))),
         None => add(conn, project, "deadline", Some(deadline.to_string()), None).map(|_| ()),
     }
 }

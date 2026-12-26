@@ -7,6 +7,7 @@
 // the announcement, what "from now on" changes) lives here.
 
 import { limitUsd } from "./dailyLimit";
+import { inOllamaCloud, OLLAMA_CLOUD } from "./ollamaCloud";
 import type { EntryRef, NotWorkingInfo, NotWorkingLimit, NotWorkingOffer } from "./types";
 
 /** The line above the buttons. A refusal is told differently: the same prompt would be refused
@@ -20,7 +21,28 @@ export function introLine(info: Pick<NotWorkingInfo, "class" | "offers">): strin
 }
 
 /** Who answers an offer, for the button's name: "Google, your key", "OpenRouter", "this computer". */
-export function offerVia(offer: Pick<NotWorkingOffer, "kind" | "company">): string {
+/** A copy of a model under a name without the tag: only the server's list knows it runs in Ollama's
+ *  cloud, and Rust, which built the offer, reads the tag alone. */
+function copiedToCloud(offer: Pick<NotWorkingOffer, "provider" | "model">): boolean {
+  return offer.provider === "local" && inOllamaCloud(offer.model);
+}
+
+function offerCompany(offer: Pick<NotWorkingOffer, "provider" | "model" | "company">): string {
+  return copiedToCloud(offer) ? OLLAMA_CLOUD : offer.company;
+}
+
+/** The note under an offer: where the reply goes first, then whatever else Rust added. */
+export function offerNote(
+  offer: Pick<NotWorkingOffer, "provider" | "model" | "data_note">,
+): string {
+  return copiedToCloud(offer)
+    ? offer.data_note.replace(/^[^.]*\./, `Goes to ${OLLAMA_CLOUD}.`)
+    : offer.data_note;
+}
+
+export function offerVia(
+  offer: Pick<NotWorkingOffer, "kind" | "company" | "provider" | "model">,
+): string {
   switch (offer.kind) {
     case "same_key":
     case "other_company":
@@ -29,7 +51,7 @@ export function offerVia(offer: Pick<NotWorkingOffer, "kind" | "company">): stri
       return offer.company;
     case "local":
       // "this computer", or "your Local AI server" when the server is another machine.
-      return offer.company;
+      return offerCompany(offer);
   }
 }
 
@@ -45,8 +67,10 @@ export function fromNowOnName(offer: Pick<NotWorkingOffer, "label">): string {
 
 /** What "from now on" does, said once for the button's description: the company is named because it
  *  is the heaviest button on the card (every later Chat reply goes there). */
-export function fromNowOnNote(offer: Pick<NotWorkingOffer, "company">): string {
-  return `Chat will use ${offer.company} from now on.`;
+export function fromNowOnNote(
+  offer: Pick<NotWorkingOffer, "company" | "provider" | "model">,
+): string {
+  return `Chat will use ${offerCompany(offer)} from now on.`;
 }
 
 /** The polite announcement when the card appears. It follows the headline: a refusal is not "not

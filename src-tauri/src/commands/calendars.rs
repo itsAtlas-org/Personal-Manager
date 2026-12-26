@@ -27,6 +27,7 @@ use crate::calendar_write::reconcile::Stamp;
 use crate::contacts_accounts;
 use crate::dav::DavError;
 use crate::error::{Error, Result};
+use crate::event_projects::{self, EventProject, ProjectMeetings, Reach};
 use crate::google;
 use crate::{briefing, drive, flags, microsoft, outlook_calendar, secrets, AppState};
 
@@ -42,16 +43,14 @@ use super::vaults::require_vault_owner;
 mod icloud_turn;
 pub(super) use icloud_turn::icloud_answers_again;
 
-/// The Pinboard's dated entries for the Calendar's `pm:pinboard` overlay: the Pinboard mod's own
-/// `mod_overlay` rows once the board has moved to it, else derived from the stored board. Never
-/// fails on a bad board (a bad entry is dropped; see `pinboard_legacy::clamp_overlay`). Each entry's
-/// `id` is `<widgetId>:<itemId>`, and the Calendar's event is `pinboard:<id>`.
+/// What the Calendar draws for mods: one group for the Pinboard (its own rows, or the board PM still
+/// holds) and one for each other installed mod that declares `calendar.overlay` and isn't paused.
+/// Read from the stored rows, so no mod runs for it, and never fails on a bad row
+/// (`mods::overlay::overlays`).
 #[tauri::command]
-pub fn calendar_pinboard_entries(
-    state: State<'_, AppState>,
-) -> Result<Vec<crate::pinboard_legacy::Entry>> {
+pub fn calendar_overlays(state: State<'_, AppState>) -> Result<Vec<crate::mods::overlay::Overlay>> {
     let conn = state.conn()?;
-    crate::pinboard_legacy::calendar_entries(&conn)
+    crate::mods::overlay::overlays(&conn)
 }
 
 // --- personal assistant: calendar (multi-provider, read-only — cards 6A/6B) ---
@@ -2372,6 +2371,39 @@ pub fn event_flags(state: State<'_, AppState>, uid: String) -> Result<Vec<flags:
         .into_iter()
         .filter(|f| f.anchor == uid)
         .collect())
+}
+
+/// Which project the event in the open panel belongs to, or the one PM guesses. Kept in PM, never on
+/// the calendar, so any event has it: a read-only one, an iCloud one, with editing on or off.
+#[tauri::command]
+pub fn event_project(state: State<'_, AppState>, event_id: String) -> Result<EventProject> {
+    let conn = state.conn()?;
+    event_projects::describe(&conn, &event_id)
+}
+
+/// Say which project an event belongs to (`None`: none), for every time it repeats or this one only.
+/// Not a calendar write: nothing leaves PM. Resolves to how the panel reads now.
+#[tauri::command]
+pub fn set_event_project(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    event_id: String,
+    project: Option<String>,
+    reach: Reach,
+) -> Result<EventProject> {
+    let conn = state.conn()?;
+    let now = event_projects::choose(&conn, &event_id, project.as_deref(), reach)?;
+    drop(conn);
+    event_projects::announce_changed(&app);
+    Ok(now)
+}
+
+/// A project page's meetings: the ones linked to it, and the ones PM thinks may be its own.
+#[tauri::command]
+pub fn project_meetings(state: State<'_, AppState>, project: String) -> Result<ProjectMeetings> {
+    let conn = state.conn()?;
+    let today = crate::clock::today_sql_in(resolve_zone(&conn));
+    event_projects::meetings(&conn, &project, &today)
 }
 
 /// The upcoming events in the mirror, for the focus-view agenda. Each row carries `ended` — the agenda

@@ -242,6 +242,7 @@ const recs = (over: Partial<LocalRecommendations> = {}): LocalRecommendations =>
   terms_accepted: [],
   pick: catalogue(),
   live_available_ram_gb: 20,
+  speed_measurements: [],
   ...over,
 });
 
@@ -267,7 +268,7 @@ const LMS: DetectedEndpoint = { url: "http://127.0.0.1:1234", label: "LM Studio"
 const LLAMA: DetectedEndpoint = { url: "http://127.0.0.1:8080", label: "llama-server", models: [] };
 
 const served = (...ids: string[]): LocalServedModel[] =>
-  ids.map((id) => ({ id, embedding: false }));
+  ids.map((id) => ({ id, embedding: false, cloud: false }));
 
 /** A served model's row. `measured`: its figures are for the user's own file at the context the
  *  server serves — an Ollama tag's real size — rather than the catalogue's guess at them.
@@ -455,7 +456,9 @@ describe("standing — where the user stands, first match wins", () => {
 
   it("tells an empty server from one holding only embedders", () => {
     expect(standing(input({ served: [] }))).toBe("Your model server is running, and it's empty.");
-    expect(standing(input({ served: [{ id: "nomic-embed-text", embedding: true }] }))).toBe(
+    expect(
+      standing(input({ served: [{ id: "nomic-embed-text", embedding: true, cloud: false }] })),
+    ).toBe(
       "Your model server is running, but it only has embedding models, which can't answer chat or do background work.",
     );
   });
@@ -861,6 +864,18 @@ describe("steps — four, in order, with at most one next", () => {
     expect(withFit({ speed_basis: "gpu_typical" }).line).toContain(
       "PM expects it to reply at about 71 tok/s on your graphics card",
     );
+    // Corrected by a measurement on this computer, every place a model can run has a figure, shared
+    // memory included, and says whose it is.
+    const speed_correction = { factor: 1.2, own: false };
+    for (const [speed_basis, where] of [
+      ["gpu_published", "on your graphics card"],
+      ["gpu_typical", "on your graphics card"],
+      ["shared", "in this computer's shared memory"],
+      ["system", "from system memory"],
+    ] as const)
+      expect(withFit({ speed_basis, speed_correction }).line).toContain(
+        `Going by your measurements, PM expects it to reply at about 71 tok/s ${where}, so an answer of a few paragraphs takes about 4 seconds.`,
+      );
     // Never under one second, and singular when it is one.
     expect(withFit({ est_tokens_per_sec: 300 }).line).toContain(
       "so an answer of a few paragraphs takes about 1 second.",
@@ -1176,7 +1191,10 @@ describe("steps — four, in order, with at most one next", () => {
     });
     expect(
       steps(
-        input({ recs: recs({ pick: undefined }), served: [{ id: "nomic", embedding: true }] }),
+        input({
+          recs: recs({ pick: undefined }),
+          served: [{ id: "nomic", embedding: true, cloud: false }],
+        }),
       )[1].line,
     ).toBe(
       "Your server only has embedding models, which can't hold a conversation. It needs a chat model too.",
@@ -1202,7 +1220,7 @@ describe("steps — four, in order, with at most one next", () => {
     const roles = steps(
       input({
         recs: recs({ pick: undefined }),
-        served: [...served("a", "b"), { id: "embed", embedding: true }],
+        served: [...served("a", "b"), { id: "embed", embedding: true, cloud: false }],
       }),
     )[2];
     expect(roles.action).toEqual({
@@ -1216,7 +1234,7 @@ describe("steps — four, in order, with at most one next", () => {
     const single = steps(
       input({
         recs: recs({ pick: undefined }),
-        served: [{ id: "embed", embedding: true }, ...served("only:1b")],
+        served: [{ id: "embed", embedding: true, cloud: false }, ...served("only:1b")],
       }),
     )[2];
     expect(single.action).toMatchObject({ kind: "assign", label: "Use only:1b for both" });
@@ -1277,6 +1295,34 @@ describe("steps — four, in order, with at most one next", () => {
     expect(swap.line).toBe(
       "a:14b and b:7b are too big to keep loaded together, so your server swaps between them, a few seconds each time.",
     );
+    // Only one is ever loaded here when either runs in Ollama's cloud.
+    for (const [chat_model, background_model] of [
+      ["gpt-oss:120b-cloud", "b:7b"],
+      ["a:14b", "gpt-oss:120b-cloud"],
+    ]) {
+      const mixed = steps(
+        input({
+          config: cfg({
+            chat_model,
+            background_model,
+            chat_routing: "local",
+            background_routing: "local",
+          }),
+          served: served(chat_model, background_model),
+          status: routes({ effective: "local_only" }),
+          recs: recs({
+            co_residency: {
+              ram: "fits",
+              vram: "exceeds",
+              combined_gb: 14,
+              ram_budget_gb: 30,
+              vram_budget_gb: 7,
+            },
+          }),
+        }),
+      )[2];
+      expect(mixed.line).not.toContain("too big");
+    }
     // It writes background work's model only, and is not Assign roles' own button name.
     expect(swap.secondary).toEqual([
       {
@@ -1394,6 +1440,12 @@ describe("steps — four, in order, with at most one next", () => {
     expect(running.line).toBe(
       "Waiting for the reply. The first one includes loading the model, which can take a while.",
     );
+    // There is nothing to load here for a model in Ollama's cloud.
+    const away = steps({
+      ...both("gpt-oss:120b-cloud", "local_only"),
+      tests: { running: "chat" },
+    })[3];
+    expect(away.line).toBe("Waiting for the reply.");
   });
 
   it("step 4 reports the last test against the model it asked", () => {
@@ -1538,6 +1590,52 @@ describe("steps — four, in order, with at most one next", () => {
   });
 });
 
+describe("a model in Ollama's cloud is never said to run here", () => {
+  const ID = "gpt-oss:120b-cloud";
+  const cloud: LocalServedModel[] = [{ id: ID, embedding: false, cloud: true }];
+  const on = (effective: PowerRoleView["effective"]) => ({
+    ...both(ID, effective),
+    served: cloud,
+  });
+
+  it("names it as the cloud's on the start card, and drops the promise to stay off the cloud", () => {
+    expect(standing(on("local_only"))).toBe(
+      `Chat and background work run on ${ID} (runs in Ollama's cloud).`,
+    );
+    for (const effective of ["local_then_cloud", "cloud_then_local"] as const) {
+      const text = standing(on(effective));
+      expect(text).toContain(`${ID} (runs in Ollama's cloud)`);
+      expect(text).not.toMatch(/this computer|never uses? the cloud/);
+    }
+    const apart = {
+      ...on("local_only"),
+      config: cfg({
+        chat_model: ID,
+        background_model: "tiny:1b",
+        chat_routing: "local",
+        background_routing: "local",
+      }),
+      served: [...cloud, ...served("tiny:1b")],
+    };
+    expect(standing(apart)).toBe(
+      `Chat runs on ${ID} (runs in Ollama's cloud). Background work runs on tiny:1b, on this computer, and never uses the cloud.`,
+    );
+  });
+
+  it("offers no way to keep its text on this computer", () => {
+    const step = steps(
+      input({
+        served: cloud,
+        recs: recs({ pick: undefined }),
+        status: routes({ effective: "cloud", cloud_key: "present" }),
+      }),
+    )[2];
+    expect(step.action?.label).toBe(`Use ${ID} for both`);
+    expect(step.line).toContain("Local, fall back to cloud");
+    expect(step.line).not.toContain("on this computer");
+  });
+});
+
 describe("assignPlan — one model on both jobs, the routing each needs", () => {
   const power = (chat: string, background: string) => ({
     chat: { cloud_key: chat },
@@ -1643,6 +1741,10 @@ describe("rightNow — what a returning user came to see", () => {
     expect(mac.holding).toBe("Right now your server is holding q in memory.");
     expect(mac.pmLoaded).toBe(false);
   });
+  it("promises no load where every job's model is in Ollama's cloud", () => {
+    const base = both("gpt-oss:120b-cloud", "local_only");
+    expect(rightNow({ ...base, residency: res([]) }).holding).toBe("Right now nothing is loaded.");
+  });
   it("summarises On battery, and stays quiet where there is nothing to say", () => {
     const base = both(QWEN_TAG, "local_only");
     expect(
@@ -1683,7 +1785,7 @@ describe("the card's copy keeps the tab's rules", () => {
       }),
       input({ servedLoaded: false }),
       input({ served: [] }),
-      input({ served: [{ id: "e", embedding: true }] }),
+      input({ served: [{ id: "e", embedding: true, cloud: false }] }),
       input({ served: [], config: cfg({ base_url: "http://127.0.0.1:1234" }) }),
       input({ served: [], config: cfg({ base_url: "http://127.0.0.1:8080" }) }),
       input({ served: [], config: cfg({ base_url: "http://10.0.0.2:9000" }) }),

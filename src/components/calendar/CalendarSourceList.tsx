@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The calendar visibility list: the first-party overlays, then every synced calendar grouped by
-// account, each a source-colour dot + checkbox + name. Toggling is instant LOCAL view state (never
+// The calendar visibility list: the first-party overlays, the other mods', then every synced calendar
+// grouped by account, each a source-colour dot + checkbox + name. Toggling is instant LOCAL view state (never
 // re-syncs or purges — see calendarPrefs); it shows only *visibility*. Which calendars sync at all is
 // `calendars.selected`, owned by Connectors settings.
 //
@@ -11,7 +11,8 @@
 // makes the shaped dots in the grid readable — so `shapeOf` must be threaded wherever it is rendered.
 
 import { useMemo } from "react";
-import type { Calendar, CalendarAccount } from "../../lib/types";
+import type { Calendar, CalendarAccount, CalendarOverlay } from "../../lib/types";
+import { otherMods } from "../../lib/calendarOverlays";
 import {
   MILESTONE_CALENDAR_ID,
   PINBOARD_CALENDAR_ID,
@@ -23,6 +24,8 @@ import { SourceDot } from "./parts/SourceDot";
 export interface CalendarSourceListProps {
   accounts: CalendarAccount[];
   calendars: Calendar[];
+  /** The mods that put dates on the calendar (`useCalendarOverlays`): a row each. */
+  overlays: readonly CalendarOverlay[];
   /** Calendar ids the user has hidden from the view. */
   hidden: Set<string>;
   onToggle: (calendarId: string) => void;
@@ -87,6 +90,7 @@ function SourceRow({
 export function CalendarSourceList({
   accounts,
   calendars,
+  overlays,
   hidden,
   onToggle,
   colorOf,
@@ -120,11 +124,14 @@ export function CalendarSourceList({
     });
   }, [accounts, shownCalendars]);
 
+  const pinboard = overlays.some((o) => o.source === PINBOARD_CALENDAR_ID);
+  const mods = otherMods(overlays);
+
   return (
     <>
       {/* The first-party overlays — pseudo-calendars you can show/hide like any synced one. Shown even
           with no calendars connected, since milestones, tasks and pinboard entries exist
-          independently. */}
+          independently. The Pinboard's only while there is a Pinboard. */}
       <div className="mb-1">
         <p className="truncate px-2 pb-0.5 pt-1 font-mono text-[0.625rem] uppercase tracking-wide text-ink4">
           Personal Manager
@@ -144,15 +151,38 @@ export function CalendarSourceList({
             onToggle={onToggle}
             colorOf={colorOf}
           />
-          <SourceRow
-            id={PINBOARD_CALENDAR_ID}
-            label="Pinboard"
-            hidden={hidden}
-            onToggle={onToggle}
-            colorOf={colorOf}
-          />
+          {pinboard && (
+            <SourceRow
+              id={PINBOARD_CALENDAR_ID}
+              label="Pinboard"
+              hidden={hidden}
+              onToggle={onToggle}
+              colorOf={colorOf}
+            />
+          )}
         </ul>
       </div>
+      {/* The other mods', under a heading of their own: a mod picks its row's name, and one that calls
+          itself "Tasks" must not sit among PM's own. */}
+      {mods.length > 0 && (
+        <div className="mb-1">
+          <p className="truncate px-2 pb-0.5 pt-1 font-mono text-[0.625rem] uppercase tracking-wide text-ink4">
+            Mods
+          </p>
+          <ul>
+            {mods.map((o) => (
+              <SourceRow
+                key={o.source}
+                id={o.source}
+                label={o.label}
+                hidden={hidden}
+                onToggle={onToggle}
+                colorOf={colorOf}
+              />
+            ))}
+          </ul>
+        </div>
+      )}
       {shownCalendars.length === 0 ? (
         <p className="px-2 py-2 text-xs text-ink4">No calendars connected.</p>
       ) : (

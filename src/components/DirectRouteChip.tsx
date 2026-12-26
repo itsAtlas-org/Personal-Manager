@@ -129,10 +129,7 @@ function Chip({
   return (
     <span
       className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] px-1.5 py-0.5 text-[0.625rem] font-medium"
-      style={{
-        color: `var(${token})`,
-        background: `color-mix(in oklab, var(${token}) 15%, transparent)`,
-      }}
+      style={tintedBadge(token)}
       title={title}
     >
       {label}

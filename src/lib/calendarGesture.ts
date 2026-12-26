@@ -143,8 +143,8 @@ function pickUp(press: Press, plan: Plan | null): GestureStep {
     return { state: { phase: "dragging", press, plan }, effects: [{ effect: "capture" }] };
   }
   if (!canAct(on)) {
-    // An overlay or the draft says nothing, and its click goes ahead as ever; anything else that
-    // can't change says why by the pointer while the button is down.
+    // A task, a pinboard entry or the draft says nothing, and its click goes ahead as ever; anything
+    // else that can't change says why by the pointer while the button is down.
     if (on.cap.reason === null) return idle();
     return {
       state: { phase: "dragging", press, plan: null },

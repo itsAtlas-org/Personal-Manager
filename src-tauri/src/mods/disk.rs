@@ -371,8 +371,9 @@ fn write_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
     file.sync_all()
 }
 
-/// Flush a folder's entries, so a rename or a new file survives a crash as well as its bytes.
-pub(super) fn sync_dir(path: &Path) -> io::Result<()> {
+/// Flush a folder's entries, so a rename or a new file survives a crash as well as its bytes. Also the
+/// map's areas (`map_data::areas`).
+pub(crate) fn sync_dir(path: &Path) -> io::Result<()> {
     failpoint(Step::SyncDir)?;
     #[cfg(unix)]
     fs::File::open(path)?.sync_all()?;

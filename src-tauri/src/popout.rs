@@ -28,10 +28,11 @@
 //! # What it may do
 //!
 //! Its capability (`capabilities/calendar.json`) is the main window's minus the dialog, process and
-//! updater grants: the core defaults (it listens for `calendar://changed`, `tasks://changed` and the
-//! vault's curtain) and the window controls its title bar drives. Anything it needs from the rest of
-//! PM goes through PM's own commands, which aren't ACL-gated: [`show_in_main`] for a link to a project
-//! or the Pinboard's tab.
+//! updater grants: the core defaults (it listens for `calendar://changed`,
+//! `calendar://projects-changed`, `calendar://overlays-changed`, `tasks://changed` and the vault's
+//! curtain) and the window controls its title bar drives. Anything it needs from the rest of PM goes
+//! through PM's own commands, which aren't ACL-gated: [`show_in_main`] for a link to a project or a
+//! mod's tab.
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};

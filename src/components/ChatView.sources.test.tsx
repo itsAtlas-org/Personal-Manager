@@ -42,8 +42,22 @@ vi.mock("../theme", async (importOriginal) => ({
 import { ChatView } from "./ChatView";
 
 function source(id: number, title: string, extra: object = {}) {
-  return { document_id: id, title, source_path: null, vault_path: `${title}.md`, ...extra };
+  return {
+    kind: "document",
+    document_id: id,
+    title,
+    source_path: null,
+    vault_path: `${title}.md`,
+    ...extra,
+  };
 }
+const page = (extra: object = {}) => ({
+  kind: "web",
+  title: "The launch",
+  url: "https://news.example.org/launch",
+  fetched_at: "2025-03-04T12:00:00Z",
+  ...extra,
+});
 const three = [source(11, "Licences"), source(12, "Decisions"), source(13, "Preferences")];
 
 function reply(content: string, citations: object[] = three) {
@@ -114,15 +128,103 @@ describe("the Sources under an answer", () => {
 
   it.each([
     [[source(1, "a")], "Looked through 1 file, not cited."],
-    [[source(1, "a", { is_chat: true })], "Looked through 1 chat, not cited."],
+    [[source(1, "a", { kind: "chat" })], "Looked through 1 chat, not cited."],
     [
-      [source(1, "a"), source(2, "b"), source(3, "c", { is_chat: true })],
+      [source(1, "a"), source(2, "b"), source(3, "c", { kind: "chat" })],
       "Looked through 2 files and 1 chat, none cited.",
     ],
-  ])("counts files and past chats apart", (citations, words) => {
+    [[page()], "Looked through 1 web page, not cited."],
+    [
+      [
+        source(1, "a"),
+        source(3, "c", { kind: "chat" }),
+        page(),
+        page({ url: "https://b.example.org/" }),
+      ],
+      "Looked through 1 file, 1 chat and 2 web pages, none cited.",
+    ],
+  ])("counts files, past chats and web pages apart", (citations, words) => {
     mount("No marker here.", citations);
     expect(sources()!.textContent).toBe(words);
   });
+
+  it("opens a cited chat at its turn, and a document in the reader", () => {
+    const onOpenChatCitation = vi.fn();
+    const chat = { kind: "chat", conversation_id: 7, turn_id: 70, dated: "2026-05-01T09:00:00Z" };
+    const cited = [source(11, "Licences"), source(12, "Planning", chat)];
+    render(
+      <ChatView
+        messages={[reply("As agreed [1] [2].", cited)] as never}
+        streaming={null}
+        onOpenChatCitation={onOpenChatCitation}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^from Planning, 01-05/ }));
+    expect(onOpenChatCitation).toHaveBeenCalledWith(7, 70);
+    expect(reader.openReaderById).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Licences" }));
+    expect(reader.openReaderById).toHaveBeenCalledWith(11);
+  });
+
+  it("links a web page beside the site it is from and the day it was found", () => {
+    mount("They announced it [2].", [source(11, "Licences"), page()]);
+    expect(rows().map((r) => r.textContent)).toEqual([
+      "[2] The launch news.example.org, 04-03-2025",
+    ]);
+    const link = within(rows()[0]).getByRole("link", { name: "The launch" });
+    expect(link.getAttribute("href")).toBe("https://news.example.org/launch");
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(link.getAttribute("rel")).toBe("noreferrer");
+    // A page is nothing of PM's to open or to learn from.
+    fireEvent.click(link);
+    expect(reader.openReaderById).not.toHaveBeenCalled();
+    expect(ipc.recordCitationClick).not.toHaveBeenCalled();
+  });
+
+  // A stored answer can have been written by another PM: a restored backup, a shared vault.
+  it.each([
+    "javascript:alert(1)",
+    "data:text/html,x",
+    "file:///etc/passwd",
+    "//news.example.org/launch",
+    "https://bank.example.org@evil.example.org/",
+    "not an address",
+    "",
+  ])("shows %j as words and never as a link", (url) => {
+    mount("They announced it [1].", [page({ url })]);
+    expect(rows()[0].textContent).toBe("[1] The launch");
+    expect(within(sources()!).queryByRole("link")).toBeNull();
+    expect(sources()!.querySelector("a")).toBeNull();
+  });
+
+  it("shows a page's title as the text it is", () => {
+    const title = '<img src=x onerror="alert(1)"> [click](javascript:alert(1)) **bold**';
+    mount("They announced it [1].", [page({ title })]);
+    expect(within(rows()[0]).getByRole("link").textContent).toBe(title);
+    expect(sources()!.querySelector("img, strong")).toBeNull();
+  });
+
+  it("offers a rating for an answer from the person's files, not for one from the web alone", () => {
+    mount("They announced it [1].", [page()]);
+    expect(rating()).toBeNull();
+    expect(ipc.answerFeedback).not.toHaveBeenCalled();
+    cleanup();
+    mount("They announced it [2].", [source(11, "Licences"), page()]);
+    expect(rating()).not.toBeNull();
+  });
+
+  it.each(["minimal", "standard"] as const)(
+    "says under the answer why the web wasn't searched, at the %s depth",
+    (value) => {
+      depth.value = value;
+      const note = "PM couldn't search the web for this answer: PM couldn't reach Brave.";
+      const answers = [reply("One."), { ...reply("Two."), id: 3 }];
+      render(<ChatView messages={answers as never} streaming={null} webNotes={{ 3: note }} />);
+      const notes = document.querySelectorAll('[data-help="chat-web-note"]');
+      expect([...notes].map((n) => n.textContent)).toEqual([note]);
+      expect(notes[0].parentElement!.textContent).toContain("Two.");
+    },
+  );
 
   it.each([
     "Run `args[1]` first.",

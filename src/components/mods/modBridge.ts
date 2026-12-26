@@ -22,7 +22,8 @@
 //   request. A result is plain JSON, except `embeddings.documentVectors`'s: `{ count, dimension, ids,
 //   vectors }` with `ids` a Float64Array and `vectors` a Float32Array (count x dimension, document by
 //   document, in `ids`' order), views over one ArrayBuffer that PM transfers to the frame, so a
-//   5,000 x 1,024 answer (20 MB) isn't copied (`readVectors`).
+//   5,000 x 1,024 answer (20 MB) isn't copied (`readVectors`); and `map.tile`'s when there is a square:
+//   `{ status: "ok", data }`, `data` an ArrayBuffer of its own, transferred too (`readSquare`).
 // - PM tells a frame things as they happen (spec §1.5 "Events"): over the port, `{ event, seq, payload,
 //   missed? }`, which no reply looks like (a reply has `id` and `ok`). The backend has already decided,
 //   per mod and per grant, whether the mod may hear the event, so the page forwards every one it is
@@ -107,6 +108,8 @@ export const PAGE_ACTIONS = [
   "secrets.set",
   "notify",
   "ui.openTaskEditor",
+  "ui.openMapData",
+  "ui.openPerson",
 ] as const;
 
 export type PageAction = (typeof PAGE_ACTIONS)[number];
@@ -125,6 +128,8 @@ export const MOD_EVENTS = [
   "projects.merged",
   "projects.deleted",
   "calendar.synced",
+  "map.changed",
+  "people.changed",
   "lifecycle.suspend",
 ] as const;
 
@@ -183,17 +188,24 @@ export interface DocumentVectors {
 }
 
 /** What the backend answered a call with (`api::Reply`). A `binary` answer is the vectors, already
- *  checked, with the buffer both views lie over (the one to transfer). */
+ *  checked, with the buffer both views lie over (the one to transfer); a `square` one is a square of the
+ *  map, in a buffer of its own. */
 export type BackendReply =
   | { kind: "value"; value: unknown }
   | { kind: "page"; action: PageAction; args: unknown }
   | { kind: "binary"; vectors: DocumentVectors; buffer: ArrayBuffer }
+  | { kind: "square"; data: ArrayBuffer }
   | { kind: "error"; error: ModError };
 
 /** The binary layout's version, and its fixed header (four little-endian u32s: version, count,
  *  dimension, reserved); `src-tauri/src/mods/api/embeddings.rs` holds the layout. */
 const VECTORS_VERSION = 1;
 const VECTORS_HEADER_BYTES = 16;
+
+/** The other layout, told from the first by its first word: a square of the map, behind four u32s (this
+ *  number, the square's length, two reserved); `src-tauri/src/mods/api/map_calls.rs` holds it. */
+const SQUARE_VERSION = 2;
+const SQUARE_HEADER_BYTES = 16;
 
 /** The layout is little-endian and the views read the machine's byte order, so a big-endian machine
  *  (none PM runs on) would read garbage: it refuses instead. */
@@ -228,6 +240,35 @@ export function readVectors(buffer: ArrayBuffer): DocumentVectors | null {
     ids: new Float64Array(buffer, VECTORS_HEADER_BYTES, count),
     vectors: new Float32Array(buffer, VECTORS_HEADER_BYTES + 8 * count, floats),
   };
+}
+
+/** A square of the map, checked against its own header and lifted out of it into a buffer the frame can
+ *  keep. `null` for anything else, one with nothing in it included (PM says `empty` for that). */
+export function readSquare(buffer: ArrayBuffer): ArrayBuffer | null {
+  const size = buffer.byteLength;
+  if (size <= SQUARE_HEADER_BYTES || size > MAX_BINARY_BYTES) return null;
+  const header = new DataView(buffer);
+  const [version, length, ...reserved] = [0, 4, 8, 12].map((at) => header.getUint32(at, true));
+  if (version !== SQUARE_VERSION || reserved.some((word) => word !== 0)) return null;
+  if (length !== size - SQUARE_HEADER_BYTES) return null;
+  return buffer.slice(SQUARE_HEADER_BYTES);
+}
+
+/** Raw bytes from the backend, read by the layout their first word names. */
+function readBinary(buffer: ArrayBuffer): BackendReply | null {
+  if (buffer.byteLength < 4) return null;
+  switch (new DataView(buffer).getUint32(0, true)) {
+    case VECTORS_VERSION: {
+      const vectors = readVectors(buffer);
+      return vectors && { kind: "binary", vectors, buffer };
+    }
+    case SQUARE_VERSION: {
+      const data = readSquare(buffer);
+      return data && { kind: "square", data };
+    }
+    default:
+      return null;
+  }
 }
 
 /** Messages arrive structured-cloned: plain data, with no getters or prototypes of the sender's. */
@@ -322,13 +363,10 @@ export function readPortMessage(data: unknown): PortMessage {
 const CODE = /^MOD-\d{4}$/;
 
 /** The backend's answer, checked: anything not in its shape is PM's own failure, never passed on. Raw
- *  bytes are the vectors; everything else is the JSON reply. */
+ *  bytes are the vectors or a square of the map; everything else is the JSON reply. */
 export function readReply(data: unknown): BackendReply {
   const broken: BackendReply = { kind: "error", error: refusal("internal", INTERNAL_MESSAGE) };
-  if (isArrayBuffer(data)) {
-    const vectors = readVectors(data);
-    return vectors ? { kind: "binary", vectors, buffer: data } : broken;
-  }
+  if (isArrayBuffer(data)) return readBinary(data) ?? broken;
   if (!isRecord(data)) return broken;
   switch (data.kind) {
     case "value":

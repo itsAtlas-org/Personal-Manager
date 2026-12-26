@@ -48,6 +48,7 @@ const localLlmStatus = vi.fn();
 const localModelRecommendations = vi.fn();
 const testLocalLlm = vi.fn();
 const activeLocalTest = vi.fn();
+const activeLocalMeasure = vi.fn();
 const probeLocalLlmPorts = vi.fn();
 const pullLocalModel = vi.fn();
 const acceptLocalModelTerms = vi.fn();
@@ -91,6 +92,9 @@ vi.mock("../../lib/ipc", () => ({
   localModelRecommendations: () => localModelRecommendations(),
   testLocalLlm: (...a: unknown[]) => testLocalLlm(...a),
   activeLocalTest: () => activeLocalTest(),
+  activeLocalMeasure: () => activeLocalMeasure(),
+  measureLocalSpeed: () => Promise.resolve(),
+  cancelLocalMeasure: () => Promise.resolve(false),
   onLocalLlmStatus: (listener: () => void) => {
     push.listener = listener;
     return Promise.resolve(() => {});
@@ -249,6 +253,7 @@ const recs = (over: Partial<LocalRecommendations> = {}): LocalRecommendations =>
   terms_accepted: [],
   pick: PICK,
   live_available_ram_gb: 20,
+  speed_measurements: [],
   ...over,
 });
 
@@ -300,7 +305,7 @@ const status = (
 });
 
 const served = (...ids: string[]): LocalServedModel[] =>
-  ids.map((id) => ({ id, embedding: false }));
+  ids.map((id) => ({ id, embedding: false, cloud: false }));
 
 /** Both jobs on the pick, running on it — someone already set up. */
 function returning() {
@@ -368,6 +373,7 @@ beforeEach(() => {
   setTrayEnabled.mockResolvedValue(undefined);
   activeLocalPull.mockResolvedValue(null);
   activeLocalTest.mockResolvedValue(null);
+  activeLocalMeasure.mockResolvedValue(null);
   cancelLocalPull.mockResolvedValue(true);
   clearLocalLlmEndpoint.mockResolvedValue(undefined);
   probeLocalLlmPorts.mockResolvedValue([]);

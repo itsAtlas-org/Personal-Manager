@@ -348,9 +348,9 @@ mod tests {
 
     #[test]
     fn an_entry_needing_a_newer_api_says_update_pm_without_a_download() {
-        let newer = index(|v| v["mods"][0]["api"] = json!("1.2-1.2"));
+        let newer = index(|v| v["mods"][0]["api"] = json!("1.9-1.9"));
         let a = availability(&newer.mods[0], &newer, now());
-        assert_eq!(a, Availability::NeedsNewerPm("1.2".into()));
+        assert_eq!(a, Availability::NeedsNewerPm("1.9".into()));
         assert!(a.words().unwrap().contains("Update PM"));
         assert_eq!(refusal(&a).unwrap().code, Code::NeedsNewerPm);
         let retired = index(|v| v["mods"][0]["api"] = json!("0.9-0.9"));

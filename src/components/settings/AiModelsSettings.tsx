@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { msUntilResume, todayLine } from "../../lib/dailyLimit";
 import { dayMonthYear, directInfo, isDirect, localRowName } from "../../lib/directProviders";
 import { formatWhen } from "../../lib/format";
+import { inOllamaCloud, localModelWords, namesACloudModel } from "../../lib/ollamaCloud";
 import {
   costSummary,
   getSettings,
@@ -294,10 +295,11 @@ export function AiModelsSettings({
       const n = await importAiMemory(memoryText);
       setImportResult(
         n === 0
-          ? "No new preferences found — anything importable was already saved."
+          ? "PM found no new preferences in this text. It stays here, so you can change it or try again."
           : `${n} preference${n === 1 ? "" : "s"} imported. Review and keep them in Teach.`,
       );
-      setMemoryText("");
+      // None found is either nothing new or a model that missed them, and PM can't tell which.
+      if (n > 0) setMemoryText("");
     } catch (e) {
       setImportError(String(e));
     } finally {
@@ -519,12 +521,13 @@ export function AiModelsSettings({
             <div className="min-w-0">
               <SectionLabel>Use the cloud when a chat interrupts</SectionLabel>
               <p className="mt-1 text-xs text-ink4">
-                When a chat takes your local model away from background work, send that job to the
-                next cloud model in the Background list. Whatever the job is working on (documents,
-                chats, notes, tasks, calendar entries, what PM has learned about you, or what a mod
-                sends) then goes to the cloud company chosen in that list, under the same privacy
-                rules and daily limits as any other cloud request. Off, the job waits and tries your
-                local model again later.
+                When a chat takes {localModelWords([localFacts.background.model])} away from
+                background work, send that job to the next cloud model in the Background list.
+                Whatever the job is working on (documents, chats, notes, tasks, calendar entries,
+                what PM has learned about you, or what a mod sends) then goes to the cloud company
+                chosen in that list, under the same privacy rules and daily limits as any other
+                cloud request. Off, the job waits and tries{" "}
+                {localModelWords([localFacts.background.model])} again later.
               </p>
             </div>
             <Toggle
@@ -541,9 +544,17 @@ export function AiModelsSettings({
          *  the top of the tab, so it is never in two places at once). */}
         {localAi?.on && (
           <p className="text-xs text-ink4">
-            To use a model on your own {localFacts.chat.elsewhere ? "server" : "computer"}, add{" "}
-            {localRowName(!!localFacts.chat.elsewhere)} to a list above. Which model it is, your
-            server and the On battery rules are set separately.{" "}
+            To use{" "}
+            {[localFacts.chat.model, localFacts.background.model].some((m) => inOllamaCloud(m))
+              ? "a model from Local AI"
+              : `a model on your own ${localFacts.chat.elsewhere ? "server" : "computer"}`}
+            , add{" "}
+            {localRowName(!!localFacts.chat.elsewhere, [
+              localFacts.chat.model,
+              localFacts.background.model,
+            ])}{" "}
+            to a list above. Which model it is, your server and the On battery rules are set
+            separately.{" "}
             {onOpenLocalAi && (
               <button
                 type="button"
@@ -769,7 +780,7 @@ export function AiModelsSettings({
                           {s.model}
                           {detail && <div className="text-ink4">{detail}</div>}
                         </td>
-                        <td className="py-1 pr-2 text-ink3">{viaLabel(s.served)}</td>
+                        <td className="py-1 pr-2 text-ink3">{viaLabel(s.served, s.model)}</td>
                         <td className={cn(USAGE_NUM_CELL, "text-ink3")}>{s.request_count}</td>
                         <td className={cn(USAGE_NUM_CELL, "font-mono text-ink4")}>
                           {s.prompt_tokens.toLocaleString()} /{" "}
@@ -779,7 +790,11 @@ export function AiModelsSettings({
                           className={cn(USAGE_NUM_CELL, "font-mono text-ink3")}
                           title={partialTitle(s.cost_usd, s.partial)}
                         >
-                          {s.served === "local" ? "No cost" : atLeast(s.cost_usd, s.partial)}
+                          {s.served !== "local"
+                            ? atLeast(s.cost_usd, s.partial)
+                            : namesACloudModel(s.model)
+                              ? "Not counted"
+                              : "No cost"}
                         </td>
                       </tr>
                     );

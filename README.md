@@ -16,9 +16,11 @@ device or protect with a passphrase and carry between machines. Little leaves yo
 the model API calls that power chat — to your cloud AI provider, or to a local model server you
 run (one on this machine sends nothing off it; a remote or LAN one receives the chats you route to
 it) — a launch-time update check, a fetch of PM's signed mod safety list, a one-time first-run download of PM's local models, and — only if
-you set them up — a calendar fetch (plus the event changes you make, if you turn on editing for a
-Google account), a read-only sync of any cloud accounts you connect, and encrypted backups to your
-own cloud.
+you set them up — a web search for a chat message you switch it on for (what you typed in that
+message goes to Brave with your own key), a calendar fetch (plus the event changes you make, if you
+turn on editing for a Google account), the parts of a map you look at, if you turn on streaming, or of an
+area you choose to download, a read-only sync of any cloud accounts you connect, and encrypted backups
+to your own cloud (or to a folder or a USB drive, which sends nothing).
 
 This repo is the **application code**. Your personal data is never committed — it lives
 in a separate, machine-local data directory (see [Where your data lives](#where-your-data-lives)).
@@ -79,9 +81,9 @@ not an exhaustive list; the in-app **What's New** is the complete, current recor
   and you switch it on the first time you open it; anyone else finds it in the Mods tab.
 - **One calendar, changed where it lives.** Gather Google, Outlook and iCal calendars into one
   agenda — Month, Week, Day, Year and Agenda views, extra timezones down the side, and your
-  own working hours — with schedule-aware chat answers and an automatic "Due soon" when an
-  event names a project. Your milestones and pinboard timelines show alongside as markers you
-  can toggle off. PM only reads your calendars unless you turn on editing for a Google account;
+  own working hours — with schedule-aware chat answers and an automatic "Due soon" when a
+  one-off event is linked to a project or names it. Your milestones and pinboard timelines show
+  alongside as markers you can toggle off. PM only reads your calendars unless you turn on editing for a Google account;
   then you can create events on its calendars (+ New event, or press c; Shift+C or a click on the
   calendar opens a quick box, and the new event shows as you type), change, drag and delete the
   events you can edit (repeating ones and ones with guests included, asking before Google emails
@@ -116,8 +118,8 @@ not an exhaustive list; the in-app **What's New** is the complete, current recor
 - **Private by design.** The local store is always encrypted, PM's secrets live in the OS
   keychain (a key you type for a mod is the one exception, kept in the encrypted store), and ingested content is treated as untrusted data — never as instructions.
 - **Encrypted, restore-anywhere backups.** Pack your whole vault into a single
-  passphrase-protected file — on demand or on a schedule — straight to your own Proton Drive
-  or Google Drive, and restore it on any machine.
+  passphrase-protected file, on demand or on a schedule, straight to your own Proton Drive
+  or Google Drive, or to a folder or a USB drive, and restore it on any machine.
 - **Portable when you want it.** Keep a vault private to one device, or protect it with
   a passphrase to open it from another profile or machine; either way you can export
   everything to plain Markdown at any time. Encryption protects your notes; it never
@@ -256,7 +258,7 @@ your settings. The archive is fully cross-platform — its only lock is the pass
 you set (the app-lock plays no role in backups).
 
 On the new machine: install PM, then **Settings → Backup → Restore** (from a copied
-file, or straight from Proton Drive / Google Drive), enter the passphrase, and
+file, or straight from a USB drive, Proton Drive or Google Drive), enter the passphrase, and
 **Switch to restored vault**. The store's encryption key travels inside the encrypted
 archive and is re-seeded into the new machine's keychain automatically.
 
@@ -322,12 +324,18 @@ the project's public `PM-Mods` GitHub release, at launch and every six hours, wh
 a generic `PM-mods/1` user agent and which PM accepts only if they carry the project's signature
 (and, for a mod you install from the catalogue, its package and its updates from the same place, checked against that list's hash before PM reads them). PM also installs the Document Map once from that same catalogue, for a vault that already had documents when the Map stopped being built in; the screen where you turn it on says PM downloaded it for you; the websites each installed mod declares it will fetch from and you allow (only those exact hostnames, over HTTPS to the public internet, never to an address on this machine or your network, with no proxy), and, if a mod uses AI, its requests through your own Background AI route with the monthly limit you set; a one-time first-run download of PM's on-device models
 and Python dependencies (your local model runner, if you use one, fetches model weights itself —
-PM does not); and — only if you turn them on — a calendar fetch (plus the event changes you make,
+PM does not); and — only if you turn them on — a web search, for each chat message you switch it on
+for (PM sends what you typed in that message to Brave's Search API, `api.search.brave.com`, with your
+own Brave key, and sends nothing of your files, your profile or the rest of the chat; it does so even
+when your chat runs on a local model), a calendar fetch (plus the event changes you make,
 if you turn on editing for a Google account), a read of the contacts of a Google account you link
-for People (plus the changes you make in PM, if you turn on sending them for that account), a
-read-only sync of the cloud accounts you connect
+for People (plus the changes you make in PM, if you turn on sending them for that account), the parts
+of a map you look at in one of PM's own mods (from OpenFreeMap, if you turn on streaming) or of an
+area of it you choose to download, the lists of postcodes and towns you choose to download so that PM can
+place your people on it (from GeoNames), a read-only sync of the cloud accounts you connect
 (Google Drive, Google Sheets, OneDrive), and encrypted backups to your
-chosen cloud (Proton Drive or Google Drive). Nothing else leaves the machine from PM itself: it
+chosen cloud (Proton Drive or Google Drive; one to a folder or a USB drive goes over the
+network only if you choose a network folder). Nothing else leaves the machine from PM itself: it
 has no telemetry, analytics, or crash reporting, and it switches off the usage reporting of the
 libraries in its document engine. Two pieces PM relies on do reporting of their own. On Windows,
 PM's windows are drawn by Microsoft's Edge WebView2 Runtime, part of Windows, which sends Microsoft
