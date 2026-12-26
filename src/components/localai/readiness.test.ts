@@ -864,6 +864,18 @@ describe("steps — four, in order, with at most one next", () => {
     expect(withFit({ speed_basis: "gpu_typical" }).line).toContain(
       "PM expects it to reply at about 71 tok/s on your graphics card",
     );
+    // Corrected by a measurement on this computer, every place a model can run has a figure, shared
+    // memory included, and says whose it is.
+    const speed_correction = { factor: 1.2, own: false };
+    for (const [speed_basis, where] of [
+      ["gpu_published", "on your graphics card"],
+      ["gpu_typical", "on your graphics card"],
+      ["shared", "in this computer's shared memory"],
+      ["system", "from system memory"],
+    ] as const)
+      expect(withFit({ speed_basis, speed_correction }).line).toContain(
+        `Going by your measurements, PM expects it to reply at about 71 tok/s ${where}, so an answer of a few paragraphs takes about 4 seconds.`,
+      );
     // Never under one second, and singular when it is one.
     expect(withFit({ est_tokens_per_sec: 300 }).line).toContain(
       "so an answer of a few paragraphs takes about 1 second.",

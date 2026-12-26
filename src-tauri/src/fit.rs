@@ -194,6 +194,9 @@ pub enum Quant {
 }
 
 impl Quant {
+    /// How many there are, for a table indexed by one.
+    pub const COUNT: usize = Quant::IQ2_XS as usize + 1;
+
     /// Approximate bytes per weight for this scheme (bits-per-weight / 8). CALIBRATE.
     pub fn bytes_per_param(self) -> f64 {
         match self {
@@ -370,6 +373,67 @@ pub struct FitHardware {
     /// system RAM at the same bandwidth, so there is no distinct faster "GPU" config to offer
     /// (`gpu_fit` returns `Single`). Set by the hardware probe's integrated-GPU detection (#459).
     pub unified_memory: bool,
+    /// What the speeds measured on this computer change, for the ONE model about to be sized
+    /// (`local_bench::Corrections::hw_for`), so a machine read from the hardware always has
+    /// [`SpeedCorrection::NONE`]. No `Default` on this struct, so no literal can leave it out unseen.
+    pub speed: SpeedCorrection,
+}
+
+/// Factors on PM's speed estimates, from speeds measured on this computer (#1305), as they apply to one
+/// model. At most one of the three is set, the one for where models run on this machine, and one set
+/// for anywhere else is ignored.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SpeedCorrection {
+    /// On a discrete card. Multiplies [`gpu_tokens_per_sec`] and not the bandwidth, so the bandwidth
+    /// shown stays the published one. It reaches the chat floor, and so PM's pick.
+    pub card: Option<f64>,
+    /// On memory shared with the processor. The same figure, which there is only shown: the pick is
+    /// judged on [`system_tokens_per_sec`].
+    pub shared: Option<f64>,
+    /// From system RAM, for the shown figure only ([`tokens_per_sec`]). The background floor keeps the
+    /// uncorrected, deliberately low one.
+    pub system: Option<f64>,
+    /// The factors of this model's own measured builds, by [`Quant`], each used before the one above
+    /// for its build. They say nothing without it.
+    pub builds: [Option<f64>; Quant::COUNT],
+    /// A build of this very model was measured, rather than another model.
+    pub own: bool,
+}
+
+impl SpeedCorrection {
+    pub const NONE: SpeedCorrection = SpeedCorrection {
+        card: None,
+        shared: None,
+        system: None,
+        builds: [None; Quant::COUNT],
+        own: false,
+    };
+
+    /// What applies to a build that runs where `for_all` is the factor.
+    fn applied(&self, for_all: Option<f64>, quant: Quant) -> Option<AppliedCorrection> {
+        for_all.map(|k| AppliedCorrection {
+            factor: self.builds[quant as usize].unwrap_or(k),
+            own: self.own,
+        })
+    }
+
+    /// What applies to a build resident on this machine's graphics, separate or shared.
+    fn on_graphics(&self, unified_memory: bool, quant: Quant) -> Option<AppliedCorrection> {
+        let for_all = if unified_memory {
+            self.shared
+        } else {
+            self.card
+        };
+        self.applied(for_all, quant)
+    }
+}
+
+/// The factor a shown speed was multiplied by, so its wording can say it was corrected.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct AppliedCorrection {
+    pub factor: f64,
+    /// As [`SpeedCorrection::own`].
+    pub own: bool,
 }
 
 /// A model to score. `candidates` are best-quant-first; `active_params_b` drives the KV + throughput
@@ -413,8 +477,11 @@ pub enum Verdict {
 /// costs fitted on ten builds of eight models timed on one laptop card in its capped regime
 /// ([`tokens_per_sec`]): an estimate on every path, never a bound. The bandwidth is a published spec
 /// on one path, a typical figure on two, and on shared memory a number PM does not stand behind at
-/// all. On the card the figure is compared against the chat floor, off it against the background
-/// floor.
+/// all, until a speed measured on this computer corrects it. On the card the figure is compared
+/// against the chat floor, off it an uncorrected one is compared against the background floor.
+///
+/// It says where the model runs, and a measurement doesn't change that: whether a figure was corrected
+/// is [`FitResult::speed_correction`], never a variant here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SpeedBasis {
@@ -423,7 +490,8 @@ pub enum SpeedBasis {
     /// Resident on a discrete GPU PM did not recognise, at [`GPU_BANDWIDTH_FALLBACK_GBPS`].
     GpuTypical,
     /// Resident in memory shared with the processor (Apple Silicon, an APU, an iGPU). Shared-memory
-    /// bandwidth varies too much from chip to chip for PM to put a number on it yet.
+    /// bandwidth varies too much from chip to chip for PM to put a number on it by itself: the figure
+    /// is shown only when a measurement on this computer corrected it.
     Shared,
     /// Larger than the GPU (or there is none), so it runs from system RAM at
     /// [`SYSTEM_BANDWIDTH_GBPS`].
@@ -447,6 +515,10 @@ pub struct FitResult {
     /// number as an estimate from a published or typical speed, or no figure. `None` when there is
     /// no estimate.
     pub speed_basis: Option<SpeedBasis>,
+    /// Set only where [`Self::est_tokens_per_sec`] was corrected by a speed measured on this computer.
+    /// Left out of the payload otherwise, which is then what it was before PM could measure.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub speed_correction: Option<AppliedCorrection>,
     /// Honest, user-facing caveats (GPU-vs-RAM speed, halved context, thin headroom). The KV precision
     /// is carried structurally in `kv`, not here.
     pub notes: Vec<String>,
@@ -540,20 +612,25 @@ fn footprint_gb(spec: &ModelSpec, cand: &QuantCandidate, ctx: u32, kv: KvCache) 
 /// Ollama put part of each off the card. On the card the estimate is compared against the chat floor
 /// (`better_fit::quick_enough_for_chat`); off it, the system figure is compared against the
 /// background floor. PM claims no tolerance for an unrecognised card, shared memory or system RAM.
+///
+/// Where a speed was measured on this computer the figure is multiplied by what that found
+/// ([`FitHardware::speed`]), and the third value says so.
 fn tokens_per_sec(
     spec: &ModelSpec,
     cand: &QuantCandidate,
     footprint_gb: f64,
     hw: &FitHardware,
-) -> Option<(f64, SpeedBasis)> {
+) -> Option<(f64, SpeedBasis, Option<AppliedCorrection>)> {
     decode_bytes(spec, cand)?;
     let on_gpu = hw.vram_gb.is_some_and(|v| v >= footprint_gb);
     if !on_gpu {
-        return Some((system_tokens_per_sec(spec, cand), SpeedBasis::System));
+        let correction = hw.speed.applied(hw.speed.system, cand.quant);
+        let tps = system_tokens_per_sec(spec, cand) * correction.map_or(1.0, |c| c.factor);
+        return Some((tps, SpeedBasis::System, correction));
     }
     // A recognised card's real spec, else the flat fallback for an unlisted GPU. The basis changes
     // only what PM is willing to claim about the number, never the number: shared memory keeps the
-    // figure a card would have, and the UI declines to show it.
+    // figure a card would have, and the UI declines to show it unless a measurement corrected it.
     let basis = if hw.unified_memory {
         SpeedBasis::Shared
     } else if hw.gpu_bandwidth_gbps.is_some() {
@@ -561,7 +638,8 @@ fn tokens_per_sec(
     } else {
         SpeedBasis::GpuTypical
     };
-    gpu_tokens_per_sec(spec, cand, hw).map(|tps| (tps, basis))
+    let correction = hw.speed.on_graphics(hw.unified_memory, cand.quant);
+    gpu_tokens_per_sec(spec, cand, hw).map(|tps| (tps, basis, correction))
 }
 
 /// The bytes one decode step reads for `cand`: the catalogue's figure from the file's own tensor
@@ -594,8 +672,11 @@ pub fn decode_bytes(spec: &ModelSpec, cand: &QuantCandidate) -> Option<DecodeByt
 /// [`GPU_BANDWIDTH_FALLBACK_GBPS`]) over the decode bytes, each charged at its fitted cost, and
 /// halved for a mixture of experts ([`MOE_GPU_FACTOR`]). `None` when there are no decode bytes.
 ///
-/// A function of the quant and the card alone, never of memory, so freeing memory, adding VRAM or
-/// adding bandwidth can only ever widen what clears the chat floor.
+/// Then multiplied by what was measured on this computer, when anything was
+/// ([`SpeedCorrection::card`], or [`SpeedCorrection::shared`] on shared memory).
+///
+/// A function of the quant, the card and those measurements, never of memory, so freeing memory,
+/// adding VRAM or adding bandwidth can only ever widen what clears the chat floor.
 pub fn gpu_tokens_per_sec(
     spec: &ModelSpec,
     cand: &QuantCandidate,
@@ -612,14 +693,19 @@ pub fn gpu_tokens_per_sec(
     } else {
         1.0
     };
-    Some(bandwidth * 1e9 / cost * moe)
+    let measured = hw
+        .speed
+        .on_graphics(hw.unified_memory, cand.quant)
+        .map_or(1.0, |c| c.factor);
+    Some(bandwidth * 1e9 / cost * moe * measured)
 }
 
 /// Decode speed from system RAM at [`SYSTEM_BANDWIDTH_GBPS`], whatever the machine has: that
 /// bandwidth over the decode bytes, with no cost factors and no MoE factor — both were fitted or
 /// reported on a card. The figure PM compares against the background floor in `better_fit`, which
 /// needs the pessimistic number on purpose: a model that clears it from system RAM clears it
-/// anywhere. 0.0 when there are no decode bytes.
+/// anywhere. A measurement doesn't raise it, because it times the answer and not the reading of a long
+/// prompt, which the low figure leaves room for. 0.0 when there are no decode bytes.
 pub fn system_tokens_per_sec(spec: &ModelSpec, cand: &QuantCandidate) -> f64 {
     match decode_bytes(spec, cand) {
         Some(d) if d.fast + d.slow > 0.0 => SYSTEM_BANDWIDTH_GBPS * 1e9 / (d.fast + d.slow),
@@ -754,8 +840,9 @@ fn fit_within(spec: &ModelSpec, budget_gb: f64, hw: &FitHardware) -> FitResult {
                     context: Some(ctx),
                     kv,
                     est_memory_gb: Some(round2(mem)),
-                    est_tokens_per_sec: speed.map(|(tps, _)| round1(tps)),
-                    speed_basis: speed.map(|(_, basis)| basis),
+                    est_tokens_per_sec: speed.map(|(tps, ..)| round1(tps)),
+                    speed_basis: speed.map(|(_, basis, _)| basis),
+                    speed_correction: speed.and_then(|(.., correction)| correction),
                     notes,
                 };
             }
@@ -771,6 +858,7 @@ fn fit_within(spec: &ModelSpec, budget_gb: f64, hw: &FitHardware) -> FitResult {
         est_memory_gb: None,
         est_tokens_per_sec: None,
         speed_basis: None,
+        speed_correction: None,
         notes: vec!["Too large for this machine's memory — better run in the cloud.".to_string()],
     }
 }
@@ -819,7 +907,9 @@ pub fn gpu_fit(spec: &ModelSpec, hw: &FitHardware, ram_fit: &FitResult) -> GpuFi
     // The invariant `Split` states, enforced rather than assumed: a card config PM estimates no
     // faster than the RAM one is nothing faster to offer. The MoE factor applies on the card only, so
     // a MoE's card figure could fall under its RAM one below about 150 GB/s; no listed card that slow
-    // can hold a catalogue MoE, and this keeps one from ever being offered as the faster rung.
+    // can hold a catalogue MoE, and this keeps one from ever being offered as the faster rung. After a
+    // measurement the card's figure is a corrected one against an uncorrected system one, as it should
+    // be: the card is what was timed.
     match (gpu.est_tokens_per_sec, ram_fit.est_tokens_per_sec) {
         (Some(on_card), Some(off_card)) if on_card > off_card => GpuFit::Split { fit: gpu },
         _ => GpuFit::Single,
@@ -888,6 +978,7 @@ pub fn unknown(reason: String) -> FitResult {
         est_memory_gb: None,
         est_tokens_per_sec: None,
         speed_basis: None,
+        speed_correction: None,
         notes: vec![reason],
     }
 }
@@ -1049,6 +1140,7 @@ mod tests {
             vram_gb: None,
             gpu_bandwidth_gbps: None,
             unified_memory: false,
+            speed: SpeedCorrection::NONE,
         }
     }
 
@@ -1059,6 +1151,7 @@ mod tests {
             vram_gb: Some(vram),
             gpu_bandwidth_gbps: None,
             unified_memory: false,
+            speed: SpeedCorrection::NONE,
         }
     }
 
@@ -1075,6 +1168,7 @@ mod tests {
             est_memory_gb: Some(gb),
             est_tokens_per_sec: Some(30.0),
             speed_basis: None,
+            speed_correction: None,
             notes: vec![],
         }
     }
@@ -1266,6 +1360,7 @@ mod tests {
             vram_gb: Some(6.0),
             gpu_bandwidth_gbps: Some(288.0),
             unified_memory: false,
+            speed: SpeedCorrection::NONE,
         };
         let rf = fit(&phi, &card);
         let resident = resident_fit(&phi, &card, &rf).expect("something fits the card");
@@ -1528,6 +1623,7 @@ mod tests {
                 vram_gb: None,
                 gpu_bandwidth_gbps: None,
                 unified_memory: false,
+                speed: SpeedCorrection::NONE,
             },
         );
         let on_gpu = fit(
@@ -1537,6 +1633,7 @@ mod tests {
                 vram_gb: Some(24.0),
                 gpu_bandwidth_gbps: None,
                 unified_memory: false,
+                speed: SpeedCorrection::NONE,
             },
         );
         assert!(on_gpu.est_tokens_per_sec.unwrap() > cpu.est_tokens_per_sec.unwrap());
@@ -1553,6 +1650,7 @@ mod tests {
             vram_gb: Some(24.0),
             gpu_bandwidth_gbps: None, // → GPU_BANDWIDTH_FALLBACK_GBPS
             unified_memory: false,
+            speed: SpeedCorrection::NONE,
         };
         let fast = FitHardware {
             gpu_bandwidth_gbps: Some(1008.0), // e.g. an RTX 4090
@@ -1598,6 +1696,7 @@ mod tests {
             vram_gb: Some(18.0),
             gpu_bandwidth_gbps: None,
             unified_memory: true,
+            speed: SpeedCorrection::NONE,
         };
         let rf = fit(&spec, &hw);
         assert_eq!(gpu_fit(&spec, &hw, &rf), GpuFit::Single);

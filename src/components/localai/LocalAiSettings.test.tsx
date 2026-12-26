@@ -1940,7 +1940,7 @@ describe("measuring speed", () => {
     expect(within(machine()).queryByRole("alert")).toBeNull();
   });
 
-  it("reads the result when one lands, and wakes the reset footer", async () => {
+  it("reads the result and the better-fit suggestion when one lands, and wakes the reset footer", async () => {
     localAiSettingsAreDefault.mockResolvedValue(true);
     await loaded();
     const reset = () =>
@@ -1948,9 +1948,17 @@ describe("measuring speed", () => {
     await waitFor(() => expect(measureButton().disabled).toBe(false));
     expect(reset().disabled).toBe(true);
     const recsBefore = localModelRecommendations.mock.calls.length;
+    expect(screen.queryByText(/would fit your machine better than/)).toBeNull();
 
     activeLocalMeasure.mockResolvedValue({ ...running, running: false, ending: "done" });
     localAiSettingsAreDefault.mockResolvedValue(false);
+    localBetterFitNotice.mockResolvedValue({
+      repo: "unsloth/gemma-4-12b-it-GGUF",
+      display_name: "gemma 4 12b it",
+      replaces: "Llama 3.2 1B Instruct",
+      already_downloaded: false,
+      changed_by_measurement: true,
+    });
     localModelRecommendations.mockResolvedValue({
       ...recs(),
       speed_measurements: [
@@ -1972,6 +1980,12 @@ describe("measuring speed", () => {
           thinking: false,
           power_unknown: false,
           build_known: true,
+          standing: "corrects",
+          applied_tps: 12.4,
+          factor: 1.1,
+          repo: "bartowski/Llama-3.2-1B-Instruct-GGUF",
+          moe: false,
+          changed_since: null,
           copy_text: "",
         },
       ],
@@ -1982,6 +1996,8 @@ describe("measuring speed", () => {
     await waitFor(() => expect(reset().disabled).toBe(false));
     await waitFor(() => expect(machine().textContent).toContain("12 tok/s"));
     expect(localModelRecommendations.mock.calls.length).toBeGreaterThan(recsBefore);
+    const notice = await screen.findByText(/would fit your machine better than/);
+    expect(notice.textContent).toContain("PM suggests it because of the speeds you measured here.");
     // Done says nothing of its own.
     expect(within(machine()).getByRole("status").textContent).toBe("");
   });

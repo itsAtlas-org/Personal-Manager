@@ -47,6 +47,11 @@
 //! DECISIONS 2026-10-02 (#851) 'never on tok/s', by Bobby's decision. The pick itself supersedes
 //! DECISIONS 2026-07-24 'Auto that decides for you' for this one item only, also by his decision.
 //!
+//! On a graphics card the estimate is corrected by the speeds measured on this computer, when there
+//! are any (#1305, [`fit::FitHardware::speed`]). SUPERSEDES DECISIONS 2026-10-02 (#851) 'A measured
+//! speed is never an input to the pick', by Bobby's decision of 2026-10-08: the pick is the same before
+//! and after a download, unless you measured. Off the card a measurement moves no pick.
+//!
 //! The rules, in order:
 //!
 //! 1. **Where it would run decides how it is judged** ([`basis_for`]). With a discrete graphics card
@@ -56,8 +61,9 @@
 //!    number the UI shows ([`chat_config`], [`quick_enough_for_chat`]). Without one — or on memory
 //!    shared with the processor — it must fit free memory at a quant a cautious estimate says is
 //!    quick enough for background work ([`system_config`], [`background_floor_tps`]). Either way PM
-//!    steps down through the quants to find one, and the speed estimate depends on the quant and the
-//!    card only, so more free memory, VRAM or bandwidth can only ever widen the choice.
+//!    steps down through the quants to find one, and the speed estimate depends on the quant, the card
+//!    and what was measured on it only, so more free memory, VRAM or bandwidth can only ever widen the
+//!    choice.
 //! 2. **At the context PM will run it at** ([`pick_context`]), not the one it was trained to: the
 //!    32768 PM's own setup steps give a model at most, or less for a model trained on less.
 //! 3. **The largest eligible model wins**, ties broken by repo so the answer is stable. Eligible is a
@@ -128,6 +134,11 @@ pub struct Suggestion {
     pub replaces: String,
     /// It's already on this machine, so the suggestion is "use it", not "download it".
     pub already_downloaded: bool,
+    /// Without the speeds measured on this computer the suggestion would be another model, or none.
+    /// [`suggest`] judges one set of figures and can't know, so the caller, which has both, says so.
+    /// Left out of the payload when it isn't so.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub changed_by_measurement: bool,
 }
 
 /// The best model currently assigned to any role, as the baseline to beat. `None` when nothing local
@@ -190,6 +201,7 @@ pub fn suggest(
         display_name: best.display_name.clone(),
         replaces: current.display_name.clone(),
         already_downloaded: best.on_disk,
+        changed_by_measurement: false,
     })
 }
 
@@ -308,8 +320,9 @@ pub const CHAT_REPLY_SECS: f64 = 10.0;
 /// Slower cards do drop: below 208 GB/s no build of a 7B or larger clears it — Qwen2.5 7B Q4_K_M,
 /// the quickest, is 29.4 at 206.
 ///
-/// A gate on PM's estimate ([`fit::gpu_tokens_per_sec`]), never a sort key, and never a measured
-/// speed: the pick must be the same before and after the download.
+/// A gate on PM's estimate ([`fit::gpu_tokens_per_sec`]), never a sort key. A speed measured on this
+/// computer corrects that estimate, so the pick is the same before and after the download, unless you
+/// measured.
 pub fn chat_floor_tps() -> f64 {
     f64::from(CHAT_REPLY_TOKENS) / CHAT_REPLY_SECS
 }
@@ -440,8 +453,8 @@ pub fn judge(spec: &fit::ModelSpec, hw: &fit::FitHardware, context: u32) -> Judg
 /// to a smaller build of the same model before turning the model away. Stepping down a quant is not
 /// always quicker under the estimate — gemma 4 12b is 32.4 at Q3_K_M and 33.7 at Q4_K_M on the dev
 /// laptop — so this takes the best build that clears the floor, wherever it sits. The estimate
-/// depends on the quant and the card only, never on memory, so more free memory, VRAM or bandwidth
-/// can only widen what is left.
+/// depends on the quant, the card and what was measured on it, never on memory, so more free memory,
+/// VRAM or bandwidth can only widen what is left.
 fn chat_config(
     spec: &fit::ModelSpec,
     hw: &fit::FitHardware,
@@ -567,6 +580,9 @@ pub struct PassedOver {
     pub quant: fit::Quant,
     /// That build's estimate, one decimal: its [`fit::FitResult::est_tokens_per_sec`].
     pub est_tokens_per_sec: f64,
+    /// That build's [`fit::FitResult::speed_correction`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub speed_correction: Option<fit::AppliedCorrection>,
     /// The user's own copy of it, when they have one — then `quant` and the estimate are that
     /// copy's. `None` when PM's list is the only source.
     pub have: Option<OwnedRef>,
@@ -615,6 +631,23 @@ pub enum Pick {
         /// "some would run, several times slower" rather than "none would".
         system_fallback: bool,
     },
+}
+
+impl Pick {
+    /// Whether two picks name the same build of the same model, whoever has it and whatever figures
+    /// stand beside it.
+    pub fn same_build(&self, other: &Pick) -> bool {
+        self.build() == other.build()
+    }
+
+    fn build(&self) -> Option<(&str, Option<fit::Quant>)> {
+        match self {
+            Pick::Catalogue { repo, fit, .. } | Pick::Owned { repo, fit, .. } => {
+                Some((repo, fit.quant))
+            }
+            Pick::Nothing { .. } => None,
+        }
+    }
 }
 
 /// PM's pick. Pure: the caller has already judged every option.
@@ -782,6 +815,7 @@ fn passed_over(
         display_name: display_name.clone(),
         quant: on_card.quant?,
         est_tokens_per_sec: on_card.est_tokens_per_sec?,
+        speed_correction: on_card.speed_correction,
         have,
     })
 }
@@ -1067,6 +1101,7 @@ mod tests {
             est_memory_gb: Some(5.0),
             est_tokens_per_sec: Some(50.0),
             speed_basis: Some(fit::SpeedBasis::GpuPublished),
+            speed_correction: None,
             notes: vec![],
         }
     }
@@ -1318,6 +1353,7 @@ mod tests {
             vram_gb: None,
             gpu_bandwidth_gbps: None,
             unified_memory: false,
+            speed: fit::SpeedCorrection::NONE,
         };
         let shared = fit::FitHardware {
             vram_gb: Some(24.0),
@@ -1393,6 +1429,7 @@ mod tests {
             vram_gb: Some(8.0),
             gpu_bandwidth_gbps: None,
             unified_memory: false,
+            speed: fit::SpeedCorrection::NONE,
         };
         let j = judge(&spec, &hw, PICK_CONTEXT);
         assert_eq!(j.rung, Rung::Gpu);
@@ -1431,6 +1468,7 @@ mod tests {
             vram_gb: None,
             gpu_bandwidth_gbps: None,
             unified_memory: false,
+            speed: fit::SpeedCorrection::NONE,
         }
     }
 
@@ -1510,6 +1548,7 @@ mod tests {
             vram_gb: Some(8.0),
             gpu_bandwidth_gbps: Some(384.0),
             unified_memory: false,
+            speed: fit::SpeedCorrection::NONE,
         };
         let trained = judge(&spec, &card, 131_072);
         assert!(trained.config.is_none(), "{:?}", trained.config);
@@ -1651,6 +1690,7 @@ mod tests {
                         display_name: "big".to_string(),
                         quant: fit::Quant::Q3_K_M,
                         est_tokens_per_sec: 26.5,
+                        speed_correction: None,
                         have: None,
                     })
                 );

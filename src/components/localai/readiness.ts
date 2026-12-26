@@ -845,8 +845,9 @@ function serverStep(i: ReadinessInput): Step {
 /**
  * Step 2's sentence on how fast the pick should reply, and so how long an answer of a few paragraphs
  * (`chat_speed.reply_tokens`) takes — or null when there is no figure, or on shared memory, where PM
- * puts no number on it (speedWords.ts). The same whole number the pick card's facts row prints,
- * worded as what it is: on the graphics card PM's estimate, from system memory its rough guide.
+ * puts no number on it unless a measurement corrected it (speedWords.ts). The same whole number the
+ * pick card's facts row prints, worded as what it is: on the graphics card PM's estimate, from system
+ * memory its rough guide, and anywhere a corrected one what the measurements say.
  */
 export function speedSentence(
   shown: Exclude<LocalPick, { kind: "nothing" }>,
@@ -854,12 +855,23 @@ export function speedSentence(
 ): string | null {
   const est = shown.fit.est_tokens_per_sec;
   const basis = shown.fit.speed_basis;
-  if (est == null || basis == null || basis === "shared") return null;
+  if (est == null || basis == null) return null;
   const n = est.toFixed(0);
-  const secs = replySecs(est, recs.chat_speed);
-  return basis === "system"
-    ? `From system memory, PM's rough guide puts it at about ${n} tok/s, so an answer of a few paragraphs takes about ${secs}.`
-    : `PM expects it to reply at about ${n} tok/s on your graphics card, so an answer of a few paragraphs takes about ${secs}.`;
+  const takes = `so an answer of a few paragraphs takes about ${replySecs(est, recs.chat_speed)}.`;
+  const measured = shown.fit.speed_correction !== undefined;
+  switch (basis) {
+    case "gpu_published":
+    case "gpu_typical":
+      return `${measured ? "Going by your measurements, " : ""}PM expects it to reply at about ${n} tok/s on your graphics card, ${takes}`;
+    case "shared":
+      return measured
+        ? `Going by your measurements, PM expects it to reply at about ${n} tok/s in this computer's shared memory, ${takes}`
+        : null;
+    case "system":
+      return measured
+        ? `Going by your measurements, PM expects it to reply at about ${n} tok/s from system memory, ${takes}`
+        : `From system memory, PM's rough guide puts it at about ${n} tok/s, ${takes}`;
+  }
 }
 
 function toAllModels(): StepAction {

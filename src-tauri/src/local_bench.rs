@@ -12,8 +12,9 @@
 //! three replies that each start from idle measure what a chat gets, on any machine, without PM
 //! having to read a clock or a power draw.
 //!
-//! **Nothing measured changes a pick or a figure yet.** The record is kept so that a later change can
-//! correct PM's estimates from it, which is why it holds more than the page shows.
+//! **A measurement corrects PM's figures on this computer**, and through them can change what PM picks
+//! or suggests ([`corrections()`]). It switches nothing and downloads nothing. It is worked out from the
+//! record on every read, which is why the record holds more than the page shows.
 //!
 //! **The record is a one-way door.** Sessions written today are read by whatever PM comes next, so a
 //! field may be added (as an `Option`) and never renamed or given another meaning.
@@ -41,6 +42,12 @@ use crate::openai_compat::{
     WindowSource,
 };
 use crate::power::PowerSource;
+
+mod corrections;
+#[cfg(test)]
+pub(crate) mod fixture;
+
+pub use corrections::{corrections, Corrections, Standing};
 
 // --- the protocol ------------------------------------------------------------------------------
 
@@ -99,10 +106,9 @@ pub const DEVICE_DOMAIN: &str = "pm-speed-measure-v1";
 /// The shape of the row this PM writes, and the only one it reads.
 const RECORD_VERSION: u64 = 1;
 
-/// Sessions kept for one build on one card.
-const MAX_BUILD_SESSIONS: usize = 3;
-
-/// Sessions kept in all.
+/// Sessions kept in all. There is no limit of its own for one build: what its figure rests on can be
+/// its first session ([`corrections`]), and with that one gone the figure would move by the noise of
+/// whichever comes next.
 const MAX_SESSIONS: usize = 32;
 
 // --- the record --------------------------------------------------------------------------------
@@ -274,17 +280,6 @@ pub struct Session {
 }
 
 impl Session {
-    /// The same model on the same card in the same computer, which is what [`MAX_BUILD_SESSIONS`]
-    /// counts.
-    fn same_build(&self, other: &Session) -> bool {
-        self.device == other.device
-            && self.model_id == other.model_id
-            && same_card(
-                (&self.gpu_name, self.vram_gb),
-                (&other.gpu_name, other.vram_gb),
-            )
-    }
-
     /// The catalogue's entry for it, while the catalogue still lists it.
     fn entry(&self) -> Option<&'static CatalogEntry> {
         let repo = self.matched_repo.as_deref()?;
@@ -300,6 +295,18 @@ impl Session {
             .as_deref()
             .and_then(Quant::from_label)
             .map(quant_label)
+    }
+
+    /// Whether it was taken on this computer. `false` when PM can't tell.
+    fn is_from(&self, here: &Here) -> bool {
+        self.device.is_some() && self.device.as_deref() == here.device
+    }
+
+    /// When it was taken, or `None` when that can't be read.
+    fn taken(&self) -> Option<DateTime<Utc>> {
+        DateTime::parse_from_rfc3339(&self.measured_at)
+            .ok()
+            .map(|at| at.with_timezone(&Utc))
     }
 
     /// Whether it ran on memory the processor and the graphics share.
@@ -667,18 +674,6 @@ pub fn append(stored: Option<&str>, session: &Session) -> Option<String> {
     let mut row = read_row(stored)?;
     let sessions = row.get_mut("sessions")?.as_array_mut()?;
     sessions.push(serde_json::to_value(session).ok()?);
-
-    let same: Vec<usize> = sessions
-        .iter()
-        .enumerate()
-        .filter(|(_, kept)| read_session(kept).is_some_and(|kept| kept.same_build(session)))
-        .map(|(at, _)| at)
-        .collect();
-    let too_many = same.len().saturating_sub(MAX_BUILD_SESSIONS);
-    // From the back, so taking one out doesn't move the next.
-    for at in same[..too_many].iter().rev() {
-        sessions.remove(*at);
-    }
     let too_many = sessions.len().saturating_sub(MAX_SESSIONS);
     sessions.drain(..too_many);
     Some(row.to_string())
@@ -690,13 +685,63 @@ fn read_session(kept: &Value) -> Option<Session> {
 
 // --- reading it back ---------------------------------------------------------------------------
 
-/// This computer as it is now, which is what a kept session is read against.
+/// Every kept session this PM can read, oldest first.
+pub fn kept(stored: Option<&str>) -> Vec<Session> {
+    read_row(stored)
+        .as_ref()
+        .and_then(|row| row.get("sessions"))
+        .and_then(Value::as_array)
+        .map(|sessions| sessions.iter().filter_map(read_session).collect())
+        .unwrap_or_default()
+}
+
+/// Whether anything was measured after `then`.
+pub fn any_since(kept: &[Session], then: DateTime<Utc>) -> bool {
+    kept.iter().any(|s| s.taken().is_some_and(|at| at > then))
+}
+
+/// The time to put on something the person does now, so that it is after everything kept here: a clock
+/// that was some hours ahead during a measurement and has been put right would otherwise date it before
+/// one. A session from further ahead than a day is left out, or it would hold for as long.
+pub fn now_after(kept: &[Session], now: DateTime<Utc>) -> DateTime<Utc> {
+    kept.iter()
+        .filter_map(Session::taken)
+        .filter(|at| *at <= now + chrono::Duration::days(1))
+        .fold(now, DateTime::max)
+}
+
+/// What had been measured by `then`. A session whose time can't be read was there all along.
+pub fn until(kept: &[Session], then: DateTime<Utc>) -> Vec<Session> {
+    kept.iter()
+        .filter(|s| s.taken().is_none_or(|at| at <= then))
+        .cloned()
+        .collect()
+}
+
+/// This computer as it is now, which is what a kept session is read against. All of it: the driver and
+/// the server's version are for the words only, and stay out of what PM's figures are corrected with.
 pub struct Here<'a> {
     /// The same credential a session is stored with, or `None` when it couldn't be read.
     pub device: Option<&'a str>,
     pub hw: &'a Hardware,
+}
+
+/// What else the page's words need.
+pub struct Now {
     /// The zone PM keeps days in, for the date in the copied text.
     pub zone: Tz,
+    /// `None` when PM can't ask, or didn't.
+    pub gpu_driver: Option<String>,
+    /// `openai_compat::server_version`'s answer, and `None` when the server gave none.
+    pub server_version: Option<String>,
+}
+
+/// What a computer has another version of than when a measurement was taken.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Changed {
+    Driver,
+    Server,
 }
 
 /// One kept measurement as the page shows it. Every number is already rounded, and everything that
@@ -714,9 +759,10 @@ pub struct SpeedRow {
     pub gpu_name: Option<String>,
     pub tps: f64,
     pub runs: Vec<f64>,
-    /// `None` when PM made no estimate, and on shared memory, where PM never shows one.
+    /// `None` when PM made no estimate.
     pub estimate_tps: Option<f64>,
-    /// It ran on memory the processor and the graphics share, so there is nothing to compare with.
+    /// It ran on memory the processor and the graphics share, where PM shows no speed that wasn't
+    /// measured.
     pub shared_memory: bool,
     pub spread_pct: u32,
     pub varied: bool,
@@ -730,29 +776,60 @@ pub struct SpeedRow {
     pub power_unknown: bool,
     /// PM knows which build this is, so an estimate that is missing is missing for another reason.
     pub build_known: bool,
+    /// What it does to PM's figures now.
+    pub standing: Standing,
+    /// What PM's figure for its build is corrected to, and that over PM's own estimate. `None` when it
+    /// doesn't count.
+    pub applied_tps: Option<f64>,
+    pub factor: Option<f64>,
+    /// The catalogue's entry it was matched to.
+    pub repo: Option<String>,
+    /// A mixture of experts, whose measurement corrects its own model only.
+    pub moe: bool,
+    /// Only for the newest measurement of a build that counts, and only when both versions are known.
+    pub changed_since: Option<Changed>,
     /// What Copy results puts on the clipboard.
     pub copy_text: String,
 }
 
-/// Every kept measurement this PM can read, newest first.
-pub fn rows(stored: Option<&str>, here: &Here) -> Vec<SpeedRow> {
-    let row = read_row(stored);
-    let Some(kept) = row
-        .as_ref()
-        .and_then(|r| r.get("sessions"))
-        .and_then(Value::as_array)
-    else {
-        return Vec::new();
-    };
+/// The kept measurements ([`kept`]) as the page shows them, newest first. What each does to PM's
+/// figures is read from the very working-out that corrects them.
+pub fn rows(kept: &[Session], here: &Here, now: &Now) -> Vec<SpeedRow> {
     kept.iter()
+        .zip(corrections::read(kept, here).sessions)
         .rev()
-        .filter_map(read_session)
-        .map(|session| speed_row(&session, here))
+        .map(|(session, reading)| speed_row(session, &reading, here, now))
         .collect()
 }
 
-fn speed_row(session: &Session, here: &Here) -> SpeedRow {
-    let this_computer = session.device.is_some() && session.device.as_deref() == here.device;
+/// What is known to have changed since a measurement. Not knowing one of the two versions is no
+/// change: a server that is off has none.
+fn changed_since(session: &Session, now: &Now) -> Option<Changed> {
+    let differs = |then: &Option<String>, now: &Option<String>| {
+        then.is_some() && now.is_some() && then != now
+    };
+    let server = now
+        .server_version
+        .as_deref()
+        .map(|v| clean(v, MAX_PRINTED))
+        .filter(|v| ollama_version(v).is_some());
+    if differs(&session.gpu_driver, &now.gpu_driver) {
+        Some(Changed::Driver)
+    } else if session.runner == Runner::Ollama && differs(&session.runner_version, &server) {
+        Some(Changed::Server)
+    } else {
+        None
+    }
+}
+
+fn speed_row(
+    session: &Session,
+    reading: &corrections::Reading,
+    here: &Here,
+    now: &Now,
+) -> SpeedRow {
+    let this_computer = session.is_from(here);
+    let applied = reading.applied.as_ref();
     let same_card = same_card(
         (&session.gpu_name, session.vram_gb),
         (&here.hw.gpu_name, here.hw.vram_gb),
@@ -770,10 +847,7 @@ fn speed_row(session: &Session, here: &Here) -> SpeedRow {
         gpu_name: session.gpu_name.as_deref().map(|n| clean(n, MAX_PRINTED)),
         tps: one_decimal(session.median_tps),
         runs: session.runs.iter().map(|r| one_decimal(r.tps)).collect(),
-        estimate_tps: session
-            .estimate_tps
-            .filter(|_| !session.is_shared())
-            .map(one_decimal),
+        estimate_tps: session.estimate_tps.map(one_decimal),
         shared_memory: session.is_shared(),
         spread_pct: percent(session.spread),
         varied: session.varied,
@@ -784,7 +858,15 @@ fn speed_row(session: &Session, here: &Here) -> SpeedRow {
         thinking: session.thinking == Thinking::On,
         power_unknown: session.power.worst == PowerSource::Unknown,
         build_known: session.build_known(),
-        copy_text: copy_text(session, here.zone),
+        standing: reading.standing,
+        applied_tps: applied.map(|a| one_decimal(a.tps)),
+        factor: applied.map(|a| (a.k * 100.0).round() / 100.0),
+        repo: session.entry().map(|e| e.repo.clone()),
+        moe: session.arch == Some(Arch::Moe),
+        changed_since: (reading.newest)
+            .then(|| changed_since(session, now))
+            .flatten(),
+        copy_text: copy_text(session, now.zone),
     }
 }
 
@@ -946,7 +1028,9 @@ fn copy_text(session: &Session, zone: Tz) -> String {
         .map(|r| format!("{:.1}", r.tps))
         .collect();
     let estimate = match session.estimate_tps {
-        Some(tps) if session.is_shared() => format!("{tps:.1} (PM doesn't show this one)"),
+        Some(tps) if session.is_shared() => {
+            format!("{tps:.1} (never shown beside a model on shared memory)")
+        }
         Some(tps) => format!("{tps:.1}"),
         None => unknown(),
     };

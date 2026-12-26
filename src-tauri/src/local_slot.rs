@@ -818,6 +818,9 @@ pub struct LocalRuntime {
     /// The last hardware scan (#296), cached until a `force` re-scan. Reset on restart with the rest
     /// of this runtime — hardware rarely changes mid-session, and a stale figure is one click away.
     hardware: Mutex<Option<crate::hardware::Hardware>>,
+    /// The graphics driver's version as last asked, `None` inside when it has none to give. Asked only
+    /// for a computer with a speed measurement to read against it, and again after each scan.
+    gpu_driver: Mutex<Option<Option<String>>>,
     /// The last on-disk model crawl (#449), cached on the same terms as the hardware scan: it walks
     /// real directories, so it is not something to redo on every Workbench repaint.
     disk_models: Mutex<Option<crate::local_disk::DiskScan>>,
@@ -1652,6 +1655,22 @@ impl LocalRuntime {
     pub fn cache_hardware(&self, hw: crate::hardware::Hardware) {
         if let Ok(mut h) = self.hardware.lock() {
             *h = Some(hw);
+        }
+        if let Ok(mut d) = self.gpu_driver.lock() {
+            *d = None;
+        }
+    }
+
+    /// The graphics driver's version since the last scan: `None` when nobody has asked yet, and
+    /// `Some(None)` when it had none to give (poison-tolerant).
+    pub fn cached_gpu_driver(&self) -> Option<Option<String>> {
+        self.gpu_driver.lock().ok()?.clone()
+    }
+
+    /// Store what the graphics driver said its version is (poison-tolerant).
+    pub fn cache_gpu_driver(&self, driver: Option<String>) {
+        if let Ok(mut d) = self.gpu_driver.lock() {
+            *d = Some(driver);
         }
     }
 

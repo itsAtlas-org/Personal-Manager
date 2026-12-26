@@ -18,7 +18,7 @@ import { ConfigRow, FitBadge, TokenChip } from "./fitDisplay";
 import { recCardId, TUNING_TITLE, useLocate } from "./locate";
 import { hfServeCommand } from "./readiness";
 import { sectionHelp, sectionLabel } from "./sections";
-import { SPEED_LIST_NOTE, speedShort } from "./speedWords";
+import { speedListNote, speedShort } from "./speedWords";
 import type { ModelPull } from "./usePull";
 import { Button, Callout, Collapsible, SectionInfo, SectionLabel, Select } from "../ui";
 
@@ -140,7 +140,7 @@ export function LocalAiCatalog({
       {gating && <p className="mt-1.5 text-xs text-ink4">{gating}</p>}
       {/* Never folded: it is what every speed on the cards is, and an estimate read as a measurement
           on this computer is the misreading it exists to stop. */}
-      <p className="mt-1.5 text-xs text-ink4">{SPEED_LIST_NOTE}</p>
+      <p className="mt-1.5 text-xs text-ink4">{speedListNote(recs?.curated ?? [])}</p>
       <Collapsible title="What do these numbers mean?" defaultOpen={false} className="mt-2">
         <NumbersGuide />
       </Collapsible>
@@ -345,7 +345,7 @@ function NumbersGuide() {
     ],
     [
       "Speed",
-      "How fast replies stream, in tokens a second (a token is roughly three-quarters of a word). It's an estimate, not a measurement on this computer. On a graphics card PM divides the card's memory speed by how much of the model it reads for each token, worked out from the model file, and scales that by how fast ten builds of eight models really ran on one laptop graphics card PM tested: there it came within about 12% of all but one of them, and within about a quarter of that one (gemma 3 4b, which ran slower than PM expected). That laptop runs its card on a reduced power budget for most replies, so on a desktop card, or a laptop that keeps its card at full power, replies may well come faster than this: at full power, that laptop's own card was about 1.2 to 1.4 times as fast. A long conversation replies slower than a fresh one. From system memory it's a rough guide in either direction, and on chips that share memory with the processor PM doesn't estimate it yet.",
+      "How fast replies stream, in tokens a second (a token is roughly three-quarters of a word). It's PM's estimate, corrected by any speed you've measured on this computer that PM can use for it. On a graphics card PM divides the card's memory speed by how much of the model it reads for each token, worked out from the model file, and scales that by how fast ten builds of eight models really ran on one laptop graphics card PM tested: there it came within about 12% of all but one of them, and within about a quarter of that one (gemma 3 4b, which ran slower than PM expected). That laptop runs its card on a reduced power budget for most replies, so on a desktop card, or a laptop that keeps its card at full power, replies may well come faster than this: at full power, that laptop's own card was about 1.2 to 1.4 times as fast. A long conversation replies slower than a fresh one. From system memory it's a rough guide in either direction, and on chips that share memory with the processor PM shows none until a measurement on this computer gives it one.",
     ],
     [
       "Memory",

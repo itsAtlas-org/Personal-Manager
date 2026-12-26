@@ -3786,7 +3786,16 @@ export interface LocalFitResult {
   /** Where `est_tokens_per_sec` comes from, which decides how much it can be trusted and how the UI
    *  words it (fit.rs SpeedBasis). null exactly when there is no speed figure. */
   speed_basis: LocalSpeedBasis | null;
+  /** Set only when the figure was corrected by a speed measurement on this computer (#1305). */
+  speed_correction?: LocalAppliedCorrection;
   notes: string[];
+}
+
+/** What a measured speed did to PM's estimate (fit.rs AppliedCorrection). `own`: a build of this very
+ *  model was measured, rather than another model. */
+export interface LocalAppliedCorrection {
+  factor: number;
+  own: boolean;
 }
 
 /** What a speed estimate was worked out from (fit.rs SpeedBasis).
@@ -3794,7 +3803,8 @@ export interface LocalFitResult {
  *    published memory speed, scaled by PM's own tests;
  *  - `gpu_typical`: resident on a discrete card PM did not recognise, at a typical 400 GB/s, scaled
  *    the same way;
- *  - `shared`: resident in memory shared with the processor — PM doesn't estimate this yet;
+ *  - `shared`: resident in memory shared with the processor — shown only when a measurement on this
+ *    computer corrected it, because PM doesn't estimate this by itself yet;
  *  - `system`: runs from system RAM, at a typical 40 GB/s. */
 export type LocalSpeedBasis = "gpu_published" | "gpu_typical" | "shared" | "system";
 
@@ -3909,6 +3919,8 @@ export interface LocalInstalledModel {
    *  (local_ai.rs InstalledModel.under_chat_floor_tps). Most often a heavier build of the pick's
    *  own model, which `passed_over` never names because it isn't larger. */
   under_chat_floor_tps: number | null;
+  /** Set only when a speed measurement on this computer corrected that figure. */
+  under_chat_floor_correction?: LocalAppliedCorrection;
 }
 
 /** Which runner a model found on disk belongs to (local_disk.rs DiskSource). */
@@ -4040,10 +4052,33 @@ export interface LocalRecommendations {
   /** The free RAM every verdict in this payload was scored against, read live for this call.
    *  `hardware.available_ram_gb` is the cached scan's figure, which can be minutes old. */
   live_available_ram_gb: number;
-  /** The speeds measured with the button (#1305), newest first. Shown and nothing more: no pick, fit
-   *  or estimate above is worked out from them. */
+  /** Without the speed measurements, `pick` would be another model or another build. Left out when it
+   *  would not. */
+  pick_changed_by_measurement?: boolean;
+  /** The speeds measured with the button (#1305), newest first, each with what it does to the figures
+   *  above. */
   speed_measurements: LocalSpeedMeasurement[];
 }
+
+/** What a kept measurement does to PM's figures now, or the first reason it does nothing
+ *  (local_bench/corrections.rs Standing). */
+export type LocalSpeedStanding =
+  | "corrects"
+  | "agrees"
+  | "replaced"
+  | "other_computer"
+  | "other_card"
+  | "spilled"
+  | "card_unused"
+  | "graphics_unused"
+  | "place_unknown"
+  | "not_on_mains"
+  | "varied"
+  | "miscounted"
+  | "build_unknown"
+  | "size_differs"
+  | "no_estimate"
+  | "far_off";
 
 /** Where a model was while it was timed (local_bench.rs Residency): wholly on the graphics (all but a
  *  sliver), partly in system memory, on none of this computer's separate card, on none of its shared
@@ -4067,8 +4102,7 @@ export interface LocalSpeedMeasurement {
   /** The median of `runs`, in tokens a second. */
   tps: number;
   runs: number[];
-  /** PM's own estimate for this build where it ran; null when PM made none, and on shared memory,
-   *  where PM never shows one. */
+  /** PM's own estimate for this build where it ran, before any correction; null when PM made none. */
   estimate_tps: number | null;
   shared_memory: boolean;
   /** How far apart the runs were, and whether that is far enough to say so. */
@@ -4085,6 +4119,19 @@ export interface LocalSpeedMeasurement {
   power_unknown: boolean;
   /** PM knows which build this is, so a missing estimate is missing for another reason. */
   build_known: boolean;
+  /** What it does to PM's figures now. */
+  standing: LocalSpeedStanding;
+  /** What PM's figure for its build is corrected to, one decimal, and the factor that is against PM's
+   *  estimate; null when the measurement doesn't count. */
+  applied_tps: number | null;
+  factor: number | null;
+  /** The catalogue entry it was matched to. */
+  repo: string | null;
+  /** A mixture of experts, which corrects its own model only. */
+  moe: boolean;
+  /** The newest measurement of its build, taken with another version of this than the computer has
+   *  now; null when nothing is known to have changed. */
+  changed_since: "driver" | "server" | null;
   /** What Copy results puts on the clipboard. */
   copy_text: string;
 }
@@ -4150,6 +4197,8 @@ export interface LocalPassedOver {
   quant: string;
   /** One decimal; print with toFixed(0), as speedShort does. */
   est_tokens_per_sec: number;
+  /** Set only when a speed measurement on this computer corrected that figure. */
+  speed_correction?: LocalAppliedCorrection;
   /** The user's own copy of it; null when PM's list is the only source. */
   have: LocalOwnedRef | null;
 }
@@ -4221,6 +4270,9 @@ export interface LocalBetterFit {
   replaces: string;
   /** Already on this machine (#449), so the suggestion is "use it", not "download it". */
   already_downloaded: boolean;
+  /** Without the speed measurements, PM would suggest another model or none. Left out when it
+   *  wouldn't. */
+  changed_by_measurement?: boolean;
 }
 
 /** How often PM re-checks whether a better-fitting model has appeared (local_catalog.rs

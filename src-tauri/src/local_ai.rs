@@ -1621,8 +1621,9 @@ pub async fn local_hardware_scan(app: AppHandle, force: bool) -> Result<hardware
 /// Whether there is a better-fitting local model worth mentioning right now, and what it is.
 ///
 /// Two independent questions, deliberately kept apart: **is it time to look** — the user's rescan
-/// cadence ([`local_catalog::rescan_due`]) — and **is there anything worth saying** — the pure
-/// comparison in [`better_fit::suggest`]. Both must say yes.
+/// cadence ([`local_catalog::rescan_due`]), or a speed measured since they last dismissed the notice
+/// ([`notice_due`]) — and **is there anything worth saying** — the pure comparison in
+/// [`better_fit::suggest`]. Both must say yes.
 ///
 /// Cheap enough for the app shell to poll as the user moves around: it reuses the cached hardware
 /// scan and on-disk crawl (running each at most once per session), and everything after that is pure.
@@ -1637,8 +1638,9 @@ pub async fn local_better_fit_notice(app: AppHandle) -> Result<Option<better_fit
     let cat = local_catalog::catalog();
 
     // Is it even time to look? `manual` never fires; the default only fires when a shipped update
-    // brought a newer catalog than the one the user last acknowledged.
-    let (base_url, chat_model, background_model, due) = {
+    // brought a newer catalog than the one the user last acknowledged, or when a measurement since
+    // then may have changed the answer.
+    let (base_url, chat_model, background_model, kept, due) = {
         let state = app.state::<AppState>();
         let conn = state.conn()?;
         let cadence = local_catalog::RescanCadence::from_setting(
@@ -1646,25 +1648,27 @@ pub async fn local_better_fit_notice(app: AppHandle) -> Result<Option<better_fit
         );
         let seen = db::get_setting(&conn, local_catalog::CATALOG_VERSION_SEEN_KEY)?
             .and_then(|s| s.parse::<u32>().ok());
-        let last =
-            db::get_setting_time(&conn, local_catalog::LAST_RESCAN_KEY).map(|t| t.timestamp());
-        let due = local_catalog::rescan_due(
+        let last = db::get_setting_time(&conn, local_catalog::LAST_RESCAN_KEY);
+        let by_cadence = local_catalog::rescan_due(
             cadence,
             seen,
             cat.catalog_version,
-            last,
+            last.map(|t| t.timestamp()),
             chrono::Utc::now().timestamp(),
         );
+        let kept = kept_measurements(&conn)?;
+        let due = notice_due(by_cadence, cadence, last, &kept);
         (
             db::get_setting(&conn, LOCAL_BASE_URL_KEY)?,
             db::get_setting(&conn, LOCAL_CHAT_MODEL_KEY)?,
             db::get_setting(&conn, LOCAL_BACKGROUND_MODEL_KEY)?,
+            kept,
             due,
         )
     };
-    if !due || base_url.is_none() {
+    let Some(due) = due.filter(|_| base_url.is_some()) else {
         return Ok(None);
-    }
+    };
 
     let hardware = match app.state::<AppState>().local_ai.cached_hardware() {
         Some(hw) => hw,
@@ -1697,21 +1701,106 @@ pub async fn local_better_fit_notice(app: AppHandle) -> Result<Option<better_fit
         .flatten()
         .cloned()
         .collect();
-    let pick = size_for_machine(&fit_hw, served, &disk.models, base_url.as_deref(), &bound).pick;
-    let on_disk = notice_copy(&pick);
+    let device = measured_by(&app, &kept).await;
+    let here = local_bench::Here {
+        device: device.as_deref(),
+        hw: &hardware,
+    };
+    Ok(decide_notice(&kept, &here, due, |corrections| {
+        let pick = size_for_machine(
+            &fit_hw,
+            corrections,
+            served.clone(),
+            &disk.models,
+            base_url.as_deref(),
+            &bound,
+        )
+        .pick;
+        better_fit_suggestion(
+            &fit_hw,
+            corrections,
+            &notice_copy(&pick),
+            chat_model.clone(),
+            background_model.clone(),
+        )
+    }))
+}
 
-    Ok(better_fit_suggestion(
-        &fit_hw,
-        &on_disk,
-        chat_model,
-        background_model,
-    ))
+/// Why it is time to look for a better-fitting model.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum NoticeDue {
+    /// The user's cadence says so.
+    Cadence,
+    /// Only because something was measured since the notice was last dismissed, which was then.
+    Measured(chrono::DateTime<chrono::Utc>),
+}
+
+/// Whether to look at all. A measurement is no reason on `Manual`, which is the user's own "never".
+fn notice_due(
+    by_cadence: bool,
+    cadence: local_catalog::RescanCadence,
+    dismissed: Option<chrono::DateTime<chrono::Utc>>,
+    kept: &[local_bench::Session],
+) -> Option<NoticeDue> {
+    if by_cadence {
+        return Some(NoticeDue::Cadence);
+    }
+    dismissed
+        .filter(|at| {
+            cadence != local_catalog::RescanCadence::Manual && local_bench::any_since(kept, *at)
+        })
+        .map(NoticeDue::Measured)
+}
+
+/// The notice, from what `suggest` makes of a set of corrections. Pure.
+///
+/// Due only because of a measurement, it speaks when that changed the suggestion: today's model is
+/// not the one that was dismissed, which is what the measurements up to then suggest. Coming back
+/// after every measurement would be the nag [`better_fit`] is written against.
+fn decide_notice(
+    kept: &[local_bench::Session],
+    here: &local_bench::Here,
+    due: NoticeDue,
+    suggest: impl Fn(&local_bench::Corrections) -> Option<better_fit::Suggestion>,
+) -> Option<better_fit::Suggestion> {
+    let corrections = local_bench::corrections(kept, here);
+    let now = suggest(&corrections)?;
+    let names_it =
+        |other: Option<better_fit::Suggestion>| other.is_some_and(|o| o.repo == now.repo);
+    if let NoticeDue::Measured(dismissed) = due {
+        let then = local_bench::corrections(&local_bench::until(kept, dismissed), here);
+        if names_it(suggest(&then)) {
+            return None;
+        }
+    }
+    let changed_by_measurement =
+        !corrections.is_none() && !names_it(suggest(&local_bench::Corrections::NONE));
+    Some(better_fit::Suggestion {
+        changed_by_measurement,
+        ..now
+    })
+}
+
+/// The speeds measured with the button (#1305), oldest first: the one place their row is read, for the
+/// recommendations and the notice alike, so the two correct PM's figures from the same thing.
+fn kept_measurements(conn: &rusqlite::Connection) -> Result<Vec<local_bench::Session>> {
+    let stored = db::get_setting(conn, local_bench::SPEED_MEASUREMENTS_KEY)?;
+    Ok(local_bench::kept(stored.as_deref()))
+}
+
+/// This computer's credential, to read `kept` against. Not asked for when there is nothing to read.
+async fn measured_by(app: &AppHandle, kept: &[local_bench::Session]) -> Option<String> {
+    if kept.is_empty() {
+        return None;
+    }
+    local_measure::this_computer(app).await
 }
 
 /// The notice's decision once everything it reads has been read. Pure — the catalogue is compiled
 /// in — so the catalogue-level tests run exactly what the command does.
 fn better_fit_suggestion(
     fit_hw: &fit::FitHardware,
+    corrections: &local_bench::Corrections,
     on_disk: &[String],
     chat_model: Option<String>,
     background_model: Option<String>,
@@ -1732,7 +1821,8 @@ fn better_fit_suggestion(
             // The card's own fit, at the model's trained context, was what this read before: gemma 4
             // 12b's 262144-token card was Tight on the dev laptop, so the notice named Qwen3.5 9B
             // directly above a pick card naming gemma 4 12b.
-            let option = catalogue_option(e, fit_hw, &local_catalog::entry_to_spec(e));
+            let hw = corrections.hw_for(fit_hw, &e.repo);
+            let option = catalogue_option(e, &hw, &local_catalog::entry_to_spec(e));
             let config = option.judged.config.as_ref();
             better_fit::Candidate {
                 repo: e.repo.clone(),
@@ -1777,6 +1867,7 @@ fn better_fit_suggestion(
             target_context: better_fit::pick_context(e.context_length, None),
             ..local_catalog::entry_to_spec(e)
         };
+        // Its size only, which no measured speed changes.
         fit::fit(&spec, fit_hw)
             .est_memory_gb
             .map(|footprint_gb| better_fit::Beside {
@@ -1797,6 +1888,8 @@ fn better_fit_suggestion(
 #[tauri::command]
 pub fn dismiss_local_better_fit(state: State<'_, AppState>) -> Result<()> {
     let conn = state.conn()?;
+    // After every measurement there is, or one would make a notice due that it was already in.
+    let dismissed_at = local_bench::now_after(&kept_measurements(&conn)?, chrono::Utc::now());
     db::set_setting(
         &conn,
         local_catalog::CATALOG_VERSION_SEEN_KEY,
@@ -1805,7 +1898,7 @@ pub fn dismiss_local_better_fit(state: State<'_, AppState>) -> Result<()> {
     db::set_setting(
         &conn,
         local_catalog::LAST_RESCAN_KEY,
-        &chrono::Utc::now().to_rfc3339(),
+        &dismissed_at.to_rfc3339(),
     )?;
     Ok(())
 }
@@ -2876,8 +2969,9 @@ pub async fn local_model_recommendations(app: AppHandle) -> Result<Recommendatio
     let disk = disk_scan(&app).await;
 
     // What the pick needs from settings, on one guard: the endpoint an on-disk model has to belong
-    // to before it counts, and the models the two roles are set to, so the one in use comes first.
-    let (base_url, bound) = {
+    // to before it counts, the models the two roles are set to, so the one in use comes first, and
+    // the speeds measured here, which correct PM's figures.
+    let (base_url, bound, kept, zone) = {
         let state = app.state::<AppState>();
         let conn = state.conn()?;
         let base_url = db::get_setting(&conn, LOCAL_BASE_URL_KEY)?;
@@ -2885,15 +2979,63 @@ pub async fn local_model_recommendations(app: AppHandle) -> Result<Recommendatio
         for key in [LOCAL_CHAT_MODEL_KEY, LOCAL_BACKGROUND_MODEL_KEY] {
             bound.extend(db::get_setting(&conn, key)?);
         }
-        (base_url, bound)
+        let kept = kept_measurements(&conn)?;
+        (base_url, bound, kept, crate::commands::resolve_zone(&conn))
     };
+    let device = measured_by(&app, &kept).await;
+    let here = local_bench::Here {
+        device: device.as_deref(),
+        hw: &hardware,
+    };
+    let corrections = local_bench::corrections(&kept, &here);
+    let size = |corrections: &local_bench::Corrections, served: Vec<ServedProbe>| {
+        size_for_machine(
+            &fit_hw,
+            corrections,
+            served,
+            &disk.models,
+            base_url.as_deref(),
+            &bound,
+        )
+    };
+    // The pick as it would be had nothing been measured, to say so when it isn't the same.
+    let unmeasured_pick = (!corrections.is_none())
+        .then(|| size(&local_bench::Corrections::NONE, served.clone()).pick);
     let Sizing {
         curated,
         installed,
         on_disk,
         pick,
         ..
-    } = size_for_machine(&fit_hw, served, &disk.models, base_url.as_deref(), &bound);
+    } = size(&corrections, served);
+    let pick_changed_by_measurement = unmeasured_pick.is_some_and(|p| !p.same_build(&pick));
+
+    // The versions a measurement that corrects something is read against, for its words only.
+    let mut now = local_bench::Now {
+        zone,
+        gpu_driver: None,
+        server_version: None,
+    };
+    if !corrections.is_none() {
+        let server_version = async {
+            match &endpoint {
+                // The measurements were made with a server on this computer.
+                Endpoint::Ready(base_url, token)
+                    if endpoint_answered && !crate::commands::local_is_elsewhere_url(base_url) =>
+                {
+                    openai_compat::server_version(base_url, token.as_ref().map(|s| s.expose()))
+                        .await
+                }
+                _ => None,
+            }
+        };
+        let state = app.state::<AppState>();
+        (now.gpu_driver, now.server_version) = tokio::join!(
+            local_measure::gpu_driver(&state.local_ai, &hardware),
+            server_version
+        );
+    }
+    let speed_measurements = local_bench::rows(&kept, &here, &now);
 
     // Rescan cadence — read-only in PR4 (the Local AI tab sets it and stamps the seen version in PR5).
     let cat = local_catalog::catalog();
@@ -2928,7 +3070,6 @@ pub async fn local_model_recommendations(app: AppHandle) -> Result<Recommendatio
     // Bound before the payload moves `installed`.
     let endpoint_inventory = endpoint_answered.then_some(installed.len());
     let co_residency = assigned_co_residency(&app, &installed, &fit_hw)?;
-    let speed_measurements = speed_measurements(&app, &hardware).await?;
 
     Ok(Recommendations {
         hardware,
@@ -2955,26 +3096,9 @@ pub async fn local_model_recommendations(app: AppHandle) -> Result<Recommendatio
         terms_accepted,
         pick,
         live_available_ram_gb: fit_hw.available_ram_gb,
+        pick_changed_by_measurement,
         speed_measurements,
     })
-}
-
-/// What Measure speed has found, newest first, read against this computer as it is now.
-async fn speed_measurements(
-    app: &AppHandle,
-    hardware: &hardware::Hardware,
-) -> Result<Vec<local_bench::SpeedRow>> {
-    let device = local_measure::this_computer(app).await;
-    let state = app.state::<AppState>();
-    let conn = state.conn()?;
-    Ok(local_bench::rows(
-        db::get_setting(&conn, local_bench::SPEED_MEASUREMENTS_KEY)?.as_deref(),
-        &local_bench::Here {
-            device: device.as_deref(),
-            hw: hardware,
-            zone: crate::commands::resolve_zone(&conn),
-        },
-    ))
 }
 
 /// What the endpoint serves, with what PM can measure about each model, or `None` when it did not
@@ -3029,6 +3153,7 @@ async fn probe_served(
 }
 
 /// One model the configured endpoint answered with, as the probe saw it.
+#[derive(Clone)]
 struct ServedProbe {
     id: String,
     /// Its `/api/tags` row, when the server is an Ollama that listed it.
@@ -3059,8 +3184,13 @@ struct Sizing {
 ///
 /// `base_url` is the stored endpoint (`None` when there is none) and `bound` the models the two
 /// roles are set to, both exactly as stored.
+///
+/// `corrections` is what was measured on this computer. Every model is sized on the machine as its own
+/// factor makes it ([`local_bench::Corrections::hw_for`]), and nothing here or in the notice sizes a
+/// speed on `fit_hw` itself; the sweep in the tests holds the two equal under measured factors.
 fn size_for_machine(
     fit_hw: &fit::FitHardware,
+    corrections: &local_bench::Corrections,
     served: Vec<ServedProbe>,
     disk: &[local_disk::DiskModel],
     base_url: Option<&str>,
@@ -3080,11 +3210,12 @@ fn size_for_machine(
             ),
             local_catalog::FitClass::Computed => {
                 let spec = local_catalog::entry_to_spec(e);
-                let fit = fit::fit(&spec, fit_hw);
-                let gpu = fit::gpu_fit(&spec, fit_hw, &fit);
+                let hw = corrections.hw_for(fit_hw, &e.repo);
+                let fit = fit::fit(&spec, &hw);
+                let gpu = fit::gpu_fit(&spec, &hw, &fit);
                 // What the pick weighs, from the same spec as the card. It changes nothing on the
                 // card: the pick never filters, reorders or re-badges this list.
-                options.push(catalogue_option(e, fit_hw, &spec));
+                options.push(catalogue_option(e, &hw, &spec));
                 (fit, gpu)
             }
         };
@@ -3137,10 +3268,11 @@ fn size_for_machine(
             &probe.id,
             probe.tag.as_ref().and_then(|t| t.parameter_size_b),
         );
+        let hw = entry.map_or(*fit_hw, |e| corrections.hw_for(fit_hw, &e.repo));
         let sized = served_spec(entry, probe.tag.as_ref(), probe.served_ctx);
         let fit = sized
             .as_ref()
-            .map_or_else(not_in_catalog, |(spec, _)| fit::fit(spec, fit_hw));
+            .map_or_else(not_in_catalog, |(spec, _)| fit::fit(spec, &hw));
         let mut slow_for_chat = None;
         if let (Some(entry), Some(sized)) = (entry, &sized) {
             let option = served_option(
@@ -3148,7 +3280,7 @@ fn size_for_machine(
                 entry,
                 sized,
                 probe.served_ctx,
-                fit_hw,
+                &hw,
                 &options,
                 is_bound(&probe.id, bound),
             );
@@ -3166,6 +3298,9 @@ fn size_for_machine(
                 sized.as_ref().map(|(spec, _)| spec).filter(|_| measured),
             );
         let card_unused = here && card_unused(fit_hw, probe.resident.as_ref());
+        // This card's speed says nothing about a server elsewhere, and a model the server shows off
+        // the card isn't running at it.
+        let slow_for_chat = slow_for_chat.filter(|_| here && !spills_gpu && !card_unused);
         installed.push(InstalledModel {
             id: probe.id,
             matched_repo: entry.map(|e| e.repo.clone()),
@@ -3173,9 +3308,8 @@ fn size_for_machine(
             measured,
             spills_gpu,
             card_unused,
-            // This card's speed says nothing about a server elsewhere, and a model the server shows
-            // off the card isn't running at it.
-            under_chat_floor_tps: slow_for_chat.filter(|_| here && !spills_gpu && !card_unused),
+            under_chat_floor_tps: slow_for_chat.map(|(tps, _)| tps),
+            under_chat_floor_correction: slow_for_chat.and_then(|(_, correction)| correction),
         });
     }
 
@@ -3187,22 +3321,17 @@ fn size_for_machine(
     let mut on_disk = Vec::new();
     for m in disk.iter().filter(|m| !already_served(m, &served_keys)) {
         let matched = local_catalog::match_installed(&m.name);
+        let hw = matched.map_or(*fit_hw, |e| corrections.hw_for(fit_hw, &e.repo));
         let spec = on_disk_spec(m, matched);
         let fit = match &spec {
-            Ok(spec) => fit::fit(spec, fit_hw),
+            Ok(spec) => fit::fit(spec, &hw),
             Err(unknown) => unknown.clone(),
         };
         // Only a file the connected server could actually serve counts towards the pick: an LM
         // Studio download is no use to an Ollama on 11434, however well it would fit.
         if let (Some(entry), Ok(spec)) = (matched, &spec) {
             if runner_can_serve(m.source, base_url) {
-                owned.push(disk_option(
-                    m,
-                    entry,
-                    spec,
-                    fit_hw,
-                    is_bound(&m.name, bound),
-                ));
+                owned.push(disk_option(m, entry, spec, &hw, is_bound(&m.name, bound)));
             }
         }
         on_disk.push(OnDiskModel {
@@ -3290,12 +3419,16 @@ fn card_unused(hw: &fit::FitHardware, resident: Option<&openai_compat::ResidentM
 /// ([`InstalledModel::under_chat_floor_tps`]), read off the pick's own view of it so the row and the
 /// pick cannot disagree. Only for a measured copy: an unmeasured one was judged on the heaviest
 /// build the catalogue lists, which is also the slowest, so its figure could belong to a build the
-/// server isn't running. The caller keeps it only for a server on this computer.
-fn under_chat_floor(option: &better_fit::OwnedOption) -> Option<f64> {
+/// server isn't running. The caller keeps it only for a server on this computer. With it, what a speed
+/// measured here did to it.
+fn under_chat_floor(
+    option: &better_fit::OwnedOption,
+) -> Option<(f64, Option<fit::AppliedCorrection>)> {
     if !(option.measured && option.too_slow_for_chat()) {
         return None;
     }
-    option.on_card.as_ref()?.est_tokens_per_sec
+    let on_card = option.on_card.as_ref()?;
+    Some((on_card.est_tokens_per_sec?, on_card.speed_correction))
 }
 
 /// The one copy the better-fit notice may call "already on this device": the copy PM's pick itself
@@ -3839,11 +3972,22 @@ fn on_disk_spec(
 /// the GPU, CPU and disk probes are the expensive half and they do not change mid-session. Falls back
 /// to the scanned figure where the platform won't say.
 pub(crate) fn fit_hardware(hardware: &hardware::Hardware) -> fit::FitHardware {
+    let scanned = scanned(hardware);
     fit::FitHardware {
-        available_ram_gb: hardware::available_ram_gb().unwrap_or(hardware.available_ram_gb),
+        available_ram_gb: hardware::available_ram_gb().unwrap_or(scanned.available_ram_gb),
+        ..scanned
+    }
+}
+
+/// The same from the scan alone, free RAM included, for what only reads the speed estimate. Never
+/// corrected by a measurement: a model's own factor is put on it where that model is sized.
+pub(crate) fn scanned(hardware: &hardware::Hardware) -> fit::FitHardware {
+    fit::FitHardware {
+        available_ram_gb: hardware.available_ram_gb,
         vram_gb: hardware.vram_gb,
         gpu_bandwidth_gbps: hardware.gpu_bandwidth_gbps,
         unified_memory: hardware.unified_memory,
+        speed: fit::SpeedCorrection::NONE,
     }
 }
 
@@ -4005,6 +4149,9 @@ pub struct InstalledModel {
     /// build of the pick's own model — a gemma 4 12b Q5_K_M is 26.8 on a 12 GB card at 360 GB/s,
     /// where the pick is its Q4_K_M at 31.6.
     pub under_chat_floor_tps: Option<f64>,
+    /// Set only when a speed measured on this computer corrected that figure.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub under_chat_floor_correction: Option<fit::AppliedCorrection>,
 }
 
 /// One model the configured endpoint is serving, plus whether it can answer a chat turn.
@@ -4122,8 +4269,12 @@ pub struct Recommendations {
     /// The free RAM every verdict in this payload was scored against, read live for this call.
     /// `hardware.available_ram_gb` is the cached scan's figure, which can be minutes old.
     pub live_available_ram_gb: f64,
-    /// The speeds measured with the button (#1305), newest first. Shown and nothing more: `pick`, the
-    /// fits and every estimate above are worked out without them.
+    /// Without the speeds measured on this computer `pick` would be another model or another build, so
+    /// the card can say why it is this one. Left out of the payload when it would not.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub pick_changed_by_measurement: bool,
+    /// The speeds measured with the button (#1305), newest first, each with what it does to the figures
+    /// above.
     pub speed_measurements: Vec<local_bench::SpeedRow>,
 }
 
@@ -4145,6 +4296,7 @@ mod tests {
                 est_memory_gb: Some(6.6),
                 est_tokens_per_sec: Some(71.0),
                 speed_basis: None,
+                speed_correction: None,
                 notes: vec![],
             }
         }
@@ -4211,6 +4363,7 @@ mod tests {
                 est_memory_gb: Some(40.0),
                 est_tokens_per_sec: Some(9.0),
                 speed_basis: None,
+                speed_correction: None,
                 notes: vec![],
             },
         };
@@ -4322,6 +4475,7 @@ mod tests {
             spills_gpu: false,
             card_unused: false,
             under_chat_floor_tps: None,
+            under_chat_floor_correction: None,
             fit: fit::FitResult {
                 verdict: fit::Verdict::Comfortable,
                 quant: Some(fit::Quant::Q4_K_M),
@@ -4330,6 +4484,7 @@ mod tests {
                 est_memory_gb: Some(gb),
                 est_tokens_per_sec: Some(30.0),
                 speed_basis: None,
+                speed_correction: None,
                 notes: vec![],
             },
         }
@@ -4348,6 +4503,7 @@ mod tests {
             vram_gb: Some(8.0),
             gpu_bandwidth_gbps: None,
             unified_memory: false,
+            speed: fit::SpeedCorrection::NONE,
         };
         let cat = local_catalog::catalog();
         let qwen = cat
@@ -4435,6 +4591,7 @@ mod tests {
             vram_gb: None,
             gpu_bandwidth_gbps: None,
             unified_memory: false,
+            speed: fit::SpeedCorrection::NONE,
         };
         let served = [
             installed_model("chat-model", 6.0),
@@ -5234,6 +5391,7 @@ mod tests {
             vram_gb: Some(vram),
             gpu_bandwidth_gbps: bandwidth,
             unified_memory: false,
+            speed: fit::SpeedCorrection::NONE,
         }
     }
 
@@ -5255,6 +5413,7 @@ mod tests {
             vram_gb: None,
             gpu_bandwidth_gbps: None,
             unified_memory: false,
+            speed: fit::SpeedCorrection::NONE,
         }
     }
 
@@ -5300,6 +5459,31 @@ mod tests {
             shards: 1,
         }
     }
+
+    /// With nothing measured, as every test here has it but those in [`measured`].
+    fn size_for_machine(
+        hw: &fit::FitHardware,
+        served: Vec<ServedProbe>,
+        disk: &[DiskModel],
+        base_url: Option<&str>,
+        bound: &[String],
+    ) -> Sizing {
+        let none = local_bench::Corrections::NONE;
+        super::size_for_machine(hw, &none, served, disk, base_url, bound)
+    }
+
+    fn better_fit_suggestion(
+        hw: &fit::FitHardware,
+        on_disk: &[String],
+        chat_model: Option<String>,
+        background_model: Option<String>,
+    ) -> Option<better_fit::Suggestion> {
+        let none = local_bench::Corrections::NONE;
+        super::better_fit_suggestion(hw, &none, on_disk, chat_model, background_model)
+    }
+
+    /// The same with speeds measured on the computer (#1305).
+    mod measured;
 
     fn pick_on(hw: &fit::FitHardware) -> Pick {
         size_for_machine(hw, Vec::new(), &[], None, &[]).pick
@@ -5506,93 +5690,6 @@ mod tests {
             }
             other => panic!("expected the served model, got {other:?}"),
         }
-    }
-
-    /// Measure speed shows what it found and moves nothing (#1305): the pick is estimated at 32 tok/s,
-    /// and stays the pick when it was measured at 5. Nothing that sizes or picks is given a measurement.
-    #[test]
-    fn a_measured_speed_moves_no_pick() {
-        let (_dir, conn) = temp_db();
-        let id = format!("hf.co/{GEMMA4_12B}:Q3_K_M");
-        db::set_setting(&conn, LOCAL_BASE_URL_KEY, "http://127.0.0.1:11434").unwrap();
-        db::set_setting(&conn, LOCAL_CHAT_MODEL_KEY, &id).unwrap();
-        // With what the command reads from the store, read again.
-        let pick = || {
-            let base_url = db::get_setting(&conn, LOCAL_BASE_URL_KEY).unwrap();
-            let bound = db::get_setting(&conn, LOCAL_CHAT_MODEL_KEY).unwrap();
-            size_for_machine(
-                &laptop(20.0),
-                vec![served(&id, 5_868_989_011, "Q3_K_M", 11.91)],
-                &[],
-                base_url.as_deref(),
-                bound.as_slice(),
-            )
-            .pick
-        };
-        let before = pick();
-        assert!(
-            matches!(&before, Pick::Owned { fit, .. } if fit.est_tokens_per_sec == Some(32.4)),
-            "{before:?}"
-        );
-
-        let hw = hardware::Hardware {
-            gpu_name: Some("Some Card".into()),
-            vram_gb: Some(7.96),
-            gpu_bandwidth_gbps: Some(384.0),
-            ..Default::default()
-        };
-        let slow = openai_compat::BenchSample {
-            tokens: 301,
-            token_source: openai_compat::TokenSource::Usage,
-            pieces: Some(301),
-            gen_time: std::time::Duration::from_secs(60),
-            thought: false,
-            cut: true,
-        };
-        let session = local_bench::session(&local_bench::Facts {
-            measured_at: chrono::Utc::now(),
-            device: Some("this-computer".into()),
-            hw: &hw,
-            fit_hw: &laptop(20.0),
-            gpu_driver: None,
-            base_url: "http://127.0.0.1:11434",
-            version: None,
-            model: &id,
-            tag: None,
-            loaded: &openai_compat::PsAnswer::Unknown,
-            loaded_after: &openai_compat::PsAnswer::Unknown,
-            window: None,
-            samples: &[slow.clone(), slow.clone(), slow],
-            power: &[],
-        })
-        .unwrap();
-        let row = local_bench::append(None, &session).unwrap();
-        db::set_setting(&conn, local_bench::SPEED_MEASUREMENTS_KEY, &row).unwrap();
-        let shown = local_bench::rows(
-            Some(&row),
-            &local_bench::Here {
-                device: Some("this-computer"),
-                hw: &hw,
-                zone: chrono_tz::Tz::UTC,
-            },
-        );
-        assert_eq!(shown[0].tps, 5.0);
-        assert_eq!(pick(), before);
-
-        for (file, source) in [
-            ("fit.rs", include_str!("fit.rs")),
-            ("better_fit.rs", include_str!("better_fit.rs")),
-            ("local_catalog.rs", include_str!("local_catalog.rs")),
-        ] {
-            assert!(!source.contains("local_bench"), "{file}");
-        }
-        // Here the row is named by the reset's list and by its one reader, which only the payload calls.
-        let live = include_str!("local_ai.rs")
-            .split("#[cfg(test)]\nmod tests {")
-            .next()
-            .unwrap();
-        assert_eq!(live.matches("SPEED_MEASUREMENTS_KEY").count(), 2);
-        assert_eq!(live.matches("speed_measurements(").count(), 2);
     }
 
     #[test]
@@ -6139,6 +6236,7 @@ mod tests {
             vram_gb: Some(12.0),
             gpu_bandwidth_gbps: None,
             unified_memory: true,
+            speed: fit::SpeedCorrection::NONE,
         };
         match pick_on(&mac) {
             Pick::Catalogue {
@@ -6191,6 +6289,7 @@ mod tests {
                         vram_gb: vram,
                         gpu_bandwidth_gbps: vram.map(|_| 300.0),
                         unified_memory: unified,
+                        speed: fit::SpeedCorrection::NONE,
                     };
                     let label = format!("vram {vram:?} unified {unified} free {free}");
                     match pick_on(&hw) {
@@ -6317,6 +6416,7 @@ mod tests {
             vram_gb: Some(vram),
             gpu_bandwidth_gbps: None,
             unified_memory: true,
+            speed: fit::SpeedCorrection::NONE,
         };
         let machines = [
             ("laptop, 10 free", laptop(10.0)),
@@ -6652,6 +6752,7 @@ mod tests {
             vram_gb: Some(vram),
             gpu_bandwidth_gbps: None,
             unified_memory: true,
+            speed: fit::SpeedCorrection::NONE,
         };
         use fit::KvCache::{F16 as KV_F16, Q8_0 as KV_Q8};
         use fit::Quant::*;

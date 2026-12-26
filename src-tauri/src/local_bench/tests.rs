@@ -58,6 +58,7 @@ fn for_fit(hw: &Hardware) -> FitHardware {
         vram_gb: hw.vram_gb,
         gpu_bandwidth_gbps: hw.gpu_bandwidth_gbps,
         unified_memory: hw.unified_memory,
+        speed: fit::SpeedCorrection::NONE,
     }
 }
 
@@ -99,6 +100,15 @@ fn reply(tps: f64) -> BenchSample {
         gen_time: Duration::from_secs_f64(300.0 / tps),
         thought: false,
         cut: false,
+    }
+}
+
+/// Nothing asked about the driver or the server.
+fn in_london() -> Now {
+    Now {
+        zone: London,
+        gpu_driver: None,
+        server_version: None,
     }
 }
 
@@ -181,14 +191,7 @@ impl Scene {
 
     /// The session as the page would be told of it on `hw`.
     fn row_on(&self, hw: &Hardware, device: Option<&str>) -> SpeedRow {
-        speed_row(
-            &self.session(),
-            &Here {
-                device,
-                hw,
-                zone: London,
-            },
-        )
+        rows(&[self.session()], &Here { device, hw }, &in_london()).remove(0)
     }
 
     /// The session as the page would be told of it on the computer that took it.
@@ -547,16 +550,21 @@ fn a_row_says_what_was_measured() {
     assert_eq!(barely.off_card_pct, Some(1));
 }
 
-/// PM works a figure out for shared memory and doesn't stand behind it, so the page never gets it.
+/// PM works a figure out for shared memory and shows it beside no model, only beside a measurement of
+/// one, and the page is told which it is.
 #[test]
-fn shared_memory_has_an_estimate_in_the_record_and_none_on_the_page() {
+fn shared_memory_has_an_estimate_beside_a_measurement_and_says_what_it_is() {
     let scene = Scene::new().placed(shared(), 7.0, 7.0);
-    assert!(scene.session().estimate_tps.is_some());
     let row = scene.row();
-    assert_eq!(row.estimate_tps, None);
+    assert_eq!(
+        row.estimate_tps,
+        scene.session().estimate_tps.map(one_decimal)
+    );
+    assert!(row.estimate_tps.is_some());
     assert!(row.shared_memory && row.build_known);
     assert!(
-        row.copy_text.contains("(PM doesn't show this one)"),
+        row.copy_text
+            .contains("(never shown beside a model on shared memory)"),
         "{}",
         row.copy_text
     );
@@ -980,25 +988,6 @@ fn dates(stored: &str) -> Vec<String> {
 }
 
 #[test]
-fn a_builds_fourth_session_drops_its_own_oldest() {
-    let mut stored = append(None, &dated("a", 0)).unwrap();
-    for (model, minute) in [("b", 1), ("a", 2), ("a", 3), ("b", 4), ("a", 5)] {
-        stored = append(Some(&stored), &dated(model, minute)).unwrap();
-    }
-    // The first of `a` is gone, and `b`'s first, which is older than any that stayed, is not.
-    assert_eq!(dates(&stored), ["01", "02", "03", "04", "05"]);
-
-    // The same model on another card, or in another computer, is another build.
-    let mut other_card = dated("a", 6);
-    other_card.vram_gb = Some(16.0);
-    stored = append(Some(&stored), &other_card).unwrap();
-    let mut other_computer = dated("a", 7);
-    other_computer.device = Some("another-computer".to_string());
-    stored = append(Some(&stored), &other_computer).unwrap();
-    assert_eq!(dates(&stored), ["01", "02", "03", "04", "05", "06", "07"]);
-}
-
-#[test]
 fn the_thirty_third_session_drops_the_oldest_of_all() {
     let mut stored = None;
     for minute in 0..33 {
@@ -1036,21 +1025,14 @@ fn a_session_this_pm_cannot_read_survives_the_next_write() {
     let here = Here {
         device: Some("this-computer"),
         hw: &hw,
-        zone: London,
     };
-    let shown = rows(Some(&written), &here);
+    let shown = rows(&super::kept(Some(&written)), &here, &in_london());
     assert_eq!(shown.len(), 1);
     assert_eq!(shown[0].measured_at, "2026-12-25T17:02:00Z");
 }
 
 #[test]
 fn a_row_this_pm_did_not_write_is_never_written_over() {
-    let hw = laptop();
-    let here = Here {
-        device: Some("this-computer"),
-        hw: &hw,
-        zone: London,
-    };
     for stored in [
         r#"{"v": 2, "sessions": []}"#,
         r#"{"v": 2, "builds": {}}"#,
@@ -1062,7 +1044,7 @@ fn a_row_this_pm_did_not_write_is_never_written_over() {
     ] {
         assert!(!may_write(Some(stored)), "{stored}");
         assert_eq!(append(Some(stored), &dated("a", 1)), None, "{stored}");
-        assert!(rows(Some(stored), &here).is_empty(), "{stored}");
+        assert!(kept(Some(stored)).is_empty(), "{stored}");
     }
     // Nothing kept yet, however that is spelled.
     for empty in [None, Some(""), Some("  ")] {
@@ -1071,7 +1053,7 @@ fn a_row_this_pm_did_not_write_is_never_written_over() {
             sessions_of(&append(empty, &dated("a", 1)).unwrap()).len(),
             1
         );
-        assert!(rows(empty, &here).is_empty());
+        assert!(kept(empty).is_empty());
     }
 }
 
@@ -1081,15 +1063,36 @@ fn the_page_gets_the_newest_first() {
     stored = append(Some(&stored), &dated("b", 2)).unwrap();
     let hw = laptop();
     let shown = rows(
-        Some(&stored),
+        &kept(Some(&stored)),
         &Here {
             device: Some("this-computer"),
             hw: &hw,
-            zone: London,
         },
+        &in_london(),
     );
     let order: Vec<&str> = shown.iter().map(|r| &r.measured_at[14..16]).collect();
     assert_eq!(order, ["02", "01"]);
+}
+
+/// The notice asks what had been measured when it was dismissed.
+#[test]
+fn what_was_measured_by_a_moment_leaves_out_what_came_after_it() {
+    let sessions = [dated("a", 1), dated("b", 2), dated("c", 3)];
+    let then = sessions[1].taken().unwrap();
+    assert!(any_since(&sessions, then));
+    assert!(!any_since(&sessions[..2], then));
+    let by_then: Vec<String> = until(&sessions, then)
+        .into_iter()
+        .map(|s| s.model_id)
+        .collect();
+    assert_eq!(by_then, ["a", "b"]);
+    // One with no readable time is never news, so it can't bring a dismissed notice back.
+    let timeless = Session {
+        measured_at: "yesterday".to_string(),
+        ..dated("d", 4)
+    };
+    assert!(!any_since(std::slice::from_ref(&timeless), then));
+    assert_eq!(until(&[timeless], then).len(), 1);
 }
 
 /// The row is found by its key and a session by its credential's domain, so neither may ever move.
