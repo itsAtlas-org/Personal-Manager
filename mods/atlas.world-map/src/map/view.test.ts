@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, expect, it } from "vitest";
+import { isMapBounds } from "../../../../src/kit/mapData";
 import { FIRST_VIEW, clipBounds, readView, roundView, squaresIn } from "./view";
 
 describe("the stored view", () => {
@@ -44,13 +45,31 @@ describe("the part in view, as PM takes it", () => {
     expect(clipBounds([-391, 34, -389, 36])).toEqual([-31, 34, -29, 36]);
   });
 
-  it("keeps the side the middle is on when it crosses the 180 degree line", () => {
-    expect(clipBounds([170, 0, 188, 10])).toEqual([170, 0, 180, 10]);
-    expect(clipBounds([172, 0, 200, 10])).toEqual([-180, 0, -160, 10]);
+  it("has its west side east of its east side across the 180 degree line", () => {
+    expect(clipBounds([170, 0, 188, 10])).toEqual([170, 0, -172, 10]);
+    expect(clipBounds([172, 0, 200, 10])).toEqual([172, 0, -160, 10]);
+    expect(clipBounds([-190, 0, -170, 10])).toEqual([170, 0, -170, 10]);
+  });
+
+  it("ends at that line where it only reaches it", () => {
+    expect(clipBounds([170, 0, 180, 10])).toEqual([170, 0, 180, 10]);
+    expect(clipBounds([180, 0, 190, 10])).toEqual([-180, 0, -170, 10]);
+    expect(clipBounds([-180.000001, 0, -170, 10])).toEqual([-180, 0, -170, 10]);
   });
 
   it("is the whole world at most", () => {
     expect(clipBounds([-300, -89, 260, 89])).toEqual([-180, -85.05113, 180, 85.05113]);
+    expect(clipBounds([-180, -89, 180, 89])).toEqual([-180, -85.05113, 180, 85.05113]);
+    expect(clipBounds([10, 0, 369.9999999, 9])).toEqual([-180, 0, 180, 9]);
+  });
+
+  it("is always one that PM takes", () => {
+    for (let w = -400; w < 400; w += 7.5) {
+      for (const width of [0.001, 5, 20, 170, 359, 359.999999, 360, 500]) {
+        const bounds = clipBounds([w, -90, w + width, 90]);
+        expect(isMapBounds(bounds), JSON.stringify(bounds)).toBe(true);
+      }
+    }
   });
 });
 

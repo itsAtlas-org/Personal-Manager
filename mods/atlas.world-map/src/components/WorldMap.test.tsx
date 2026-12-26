@@ -19,7 +19,6 @@ import {
   type FakeDrawing,
   type MemoryPm,
 } from "../testing";
-import { PLAIN_CREDIT } from "./WorldMap";
 
 let running: Running | null = null;
 /** The person is in this page, and not in one of PM's own windows over it. */
@@ -368,13 +367,19 @@ describe("the credit", () => {
     }
   });
 
-  it("is PM's words as they are, as plain text, and the usual ones when PM sends none", async () => {
+  it("is PM's words as they are, as plain text", async () => {
     await open({ "map.status": status({ attribution: '<img src=x onerror="alert(1)">\u202e' }) });
     expect(credit().querySelector("img")).toBeNull();
     expect(credit().querySelector("bdi")?.textContent).toBe('<img src=x onerror="alert(1)">\u202e');
-    act(() => running?.root.unmount());
-    await open({ "map.status": status({ attribution: "  " }) });
-    expect(credit().textContent).toBe(`${PLAIN_CREDIT} · Outline: Natural Earth`);
+  });
+
+  it("is a condition of drawing the map: without PM's words nothing is asked of it", async () => {
+    const { pm, drawing } = await open({
+      "map.status": status({ streaming: true, attribution: " " }),
+    });
+    expect(drawing.now()?.hasData).toBe(false);
+    expect(screen.getByRole("status").textContent).toContain("PM couldn't say");
+    expect(pm.of("map.tile")).toEqual([]);
   });
 });
 

@@ -2,8 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { afterEach, describe, expect, it } from "vitest";
-import { area, memoryPm, refuse, status, testClock, type Answers } from "../testing";
-import { FIRST_VIEW, type View } from "../map/view";
+import { fakeMapData, townArea } from "../../../../src/kit/fakeMapData";
+import { TOWN_BOUNDS } from "../../../../src/kit/fakeTown";
+import { area, memoryPm, refuse, status, testClock } from "../testing";
+import { MOST_OUT } from "../map/tiles";
+import { FIRST_VIEW, squaresIn, type View } from "../map/view";
 import { connectPm, type Bounds, type TileId } from "./pm";
 import { MapStore, NOTHING_MISSING, VIEW_SAVE_MS, canDraw } from "./store";
 
@@ -13,7 +16,7 @@ const HERE: View = { lng: -30, lat: 35, zoom: 12.5, bearing: 0 };
 /** Four squares at zoom 12, round Larkhaven. */
 const BOUNDS: Bounds = [-30.05, 34.98, -29.95, 35.06];
 
-async function started(options: { answers?: Answers; seed?: Record<string, unknown> } = {}) {
+async function started(options: Parameters<typeof memoryPm>[0] = {}) {
   const pm = await memoryPm(options);
   const time = testClock();
   const store = new MapStore(pm.host, time.clock);
@@ -237,7 +240,7 @@ describe("PM's Map data window", () => {
     void store.openWindow();
     void store.openWindow([170, -89, 188, 10]);
     await pm.quiet();
-    expect(pm.of("ui.openMapData")).toEqual([{}, { area: { bounds: [170, -85.05113, 180, 10] } }]);
+    expect(pm.of("ui.openMapData")).toEqual([{}, { area: { bounds: [170, -85.05113, -172, 10] } }]);
   });
 
   it("says when it didn't open, until it does", async () => {
@@ -273,5 +276,39 @@ describe("PM's Map data window", () => {
     pm.tell("map.changed");
     await pm.quiet();
     expect(said().windowProblem).toBeNull();
+  });
+});
+
+describe("by the rules PM holds a map to", () => {
+  const TOWN: Bounds = [...TOWN_BOUNDS];
+  /** What the drawing asks for, all at once, over the whole town. */
+  const SCREENFUL = squaresIn(TOWN, 14).slice(0, 60);
+  const kinds = async (squares: Promise<{ kind: string }>[]) =>
+    new Set((await Promise.all(squares)).map(({ kind }) => kind));
+
+  it("asks for nothing before a choice, and never too much or too fast after it", async () => {
+    const map = fakeMapData();
+    const { pm, store } = await started({ map });
+    const ask = () => SCREENFUL.map((id) => store.desk.want(id, new AbortController().signal));
+    expect(await kinds(ask())).toEqual(new Set(["miss"]));
+    expect(pm.of("map.tile")).toEqual([]);
+    map.setStreaming(true);
+    await pm.quiet();
+    expect(await kinds(ask())).toEqual(new Set(["data"]));
+    expect(map.mostTilesAtOnce).toBe(MOST_OUT);
+    expect(map.callsTo("map.tile")).toHaveLength(SCREENFUL.length);
+  });
+
+  it("knows the half of an area that is here from the half that isn't", async () => {
+    const map = fakeMapData({ areas: [townArea("partial")] });
+    const { pm, store, said } = await started({ map });
+    await Promise.all(
+      squaresIn(TOWN, 14).map((id) => store.desk.want(id, new AbortController().signal)),
+    );
+    store.settled(TOWN, 14);
+    expect(said().missing).toEqual({ unavailable: "some", held: false, failed: false });
+    map.setArea(townArea("ready"));
+    await pm.quiet();
+    expect(said()).toMatchObject({ round: 1, missing: NOTHING_MISSING });
   });
 });
