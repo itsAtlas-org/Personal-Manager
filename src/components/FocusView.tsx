@@ -12,6 +12,7 @@ import {
   listProjectOverviews,
   onCalendarSynced,
   onEventProjectsChanged,
+  onTasksChanged,
   proposeProjectMetadata,
   resolveFlag,
   routeFocusInput,
@@ -251,6 +252,9 @@ export function FocusView({
   // An event was put in a project or taken out of one, here (Upcoming's pop-up) or in another window:
   // a card's status, meeting line and place in the list can turn on it.
   useEffect(() => subscribeUntilCleanup(() => onEventProjectsChanged(() => void refresh())), []);
+  // A milestone's date moved on the pop-out Calendar (or a task written anywhere): read the cards
+  // again, so their milestone rows don't keep the old day.
+  useEffect(() => subscribeUntilCleanup(() => onTasksChanged(() => void refresh())), []);
 
   const names = useMemo(() => projects.map((p) => p.name), [projects]);
   // How the project list is ordered. Defaults to "Smart" (status precedence); remembered per-device.

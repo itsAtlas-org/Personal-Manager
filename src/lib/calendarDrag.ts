@@ -19,6 +19,7 @@ import {
   dayDiff,
   dayKey,
   isDraftEvent,
+  isMilestoneEvent,
   isOverlayEvent,
   minutesFromLocalMidnight,
   parseLocal,
@@ -98,7 +99,8 @@ export interface DragCapability {
   resizeEnd: boolean;
   /** The left and right ends of an all-day event in the Week and Day strip. */
   bandEdges: boolean;
-  /** Shown by the pointer when nothing may be done; null shows nothing (an overlay, the draft). */
+  /** Shown by the pointer when nothing may be done; null shows nothing (a task or
+   *  pinboard entry, the draft). */
   reason: string | null;
 }
 
@@ -191,6 +193,9 @@ export const SAVING = "Saving…";
 export const NO_ZONE =
   "PM can't tell this computer's time zone, so it can't move timed events. Set it in your system settings.";
 export const NO_END = "This event has no end time, so it can only be changed in Edit.";
+/** A milestone whose date a calendar event gives (#1362); Unlink is its button on the project's page. */
+export const MILESTONE_LINKED =
+  "This date comes from a calendar event. Unlink it on the project's page to move it here.";
 
 /** The refused ghost's second line. */
 export function gapText(at: WallPoint): string {
@@ -633,7 +638,10 @@ export function planGesture(press: Press, target: Target | null, opts: PlanOpts)
           ? planTimedMove(origin, from, { day: target.day, min: target.minute }, opts.zone)
           : planTimedToBand(origin, from, target.day);
       }
-      if (target.zone === "band") return planBandMove(origin, at.day, target.day);
+      // A milestone has no time (#1362): over the hours, the day of that column counts.
+      if (target.zone === "band" || isMilestoneEvent(on.row)) {
+        return planBandMove(origin, at.day, target.day);
+      }
       // Into the hours makes it a timed event, which needs the device's zone (R6).
       if (opts.zone === null) return OUTSIDE;
       return planBandToTimed(
@@ -650,8 +658,10 @@ export function planGesture(press: Press, target: Target | null, opts: PlanOpts)
 const pointOf = (d: Date): WallPoint => ({ day: dayKey(d), min: minutesFromLocalMidnight(d) });
 
 /** A mirror row's time in the grid's terms, or null when it can't be moved: no end, or one before
- *  its start. An end at the next midnight is that day at 0; an all-day `last` is inclusive. */
+ *  its start. An end at the next midnight is that day at 0; an all-day `last` is inclusive. A
+ *  milestone's overlay never has an end: it is its one day. */
 export function timingOf(ev: CalendarEvent): Timing | null {
+  if (isMilestoneEvent(ev)) return { kind: "all_day", first: ev.start, last: ev.start };
   if (!ev.end) return null;
   const start = parseLocal(ev.start, ev.all_day);
   const end = parseLocal(ev.end, ev.all_day);
@@ -782,6 +792,8 @@ export interface CapabilityContext {
   pending: boolean;
   /** The device's zone is known (a timed event can't be moved without it). */
   zoneKnown: boolean;
+  /** For a milestone's overlay: a calendar event gives its date, so it isn't PM's to move (#1362). */
+  milestoneLinked?: boolean;
 }
 
 const nothing = (reason: string | null): DragCapability => ({
@@ -794,7 +806,13 @@ const nothing = (reason: string | null): DragCapability => ({
 
 /** What a press on `ev` may do, and, when nothing, why (the first that applies). */
 export function dragCapability(ev: CalendarEvent, ctx: CapabilityContext): DragCapability {
-  // A milestone, a pinboard entry or the new event's draft: no drag, and nothing to explain.
+  // A milestone's date is PM's own (#1362): it moves by days, whatever Google allows, and has no
+  // ends to pull.
+  if (isMilestoneEvent(ev)) {
+    if (ctx.milestoneLinked) return nothing(MILESTONE_LINKED);
+    return ctx.pending ? nothing(SAVING) : { ...nothing(null), move: true };
+  }
+  // A task, a pinboard entry or the new event's draft: no drag, and nothing to explain.
   if (isOverlayEvent(ev) || isDraftEvent(ev)) return nothing(null);
   if (ctx.pending) return nothing(SAVING);
   // A birthday says by the pointer that it can't be dragged, in words of its own (C20, LD14).

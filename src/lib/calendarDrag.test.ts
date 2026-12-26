@@ -30,6 +30,7 @@ import {
   handleSizes,
   inCancelZone,
   isNoop,
+  MILESTONE_LINKED,
   NO_END,
   NO_ZONE,
   pixelToMinute,
@@ -571,6 +572,15 @@ describe("plans", () => {
 
 const OPTS = { lengthMin: 45, zone: null };
 
+/** A milestone's overlay, as `milestoneOverlayEvents` makes it: one day, and no end. */
+const MILESTONE = row({
+  id: "milestone:1",
+  calendar_id: MILESTONE_CALENDAR_ID,
+  start: D,
+  end: null,
+  all_day: true,
+});
+
 function eventOn(over: Partial<Extract<PressOn, { kind: "event" }>> = {}): PressOn {
   return {
     kind: "event",
@@ -615,6 +625,22 @@ describe("planGesture dispatches by press and target", () => {
     expect(planGesture(bandPress, inHours, zoned)).toEqual(ok(timed(at(THU, 14), at(THU, 14, 45))));
     // Not into the hours without the device's zone: a timed event needs one.
     expect(planGesture(bandPress, inHours, OPTS)).toEqual({ ok: false, why: "outside" });
+  });
+
+  it("a milestone goes to the day under the pointer in every zone, and stays all day (#1362)", () => {
+    expect(timingOf(MILESTONE)).toEqual(tue);
+    const on = { row: MILESTONE, origin: timingOf(MILESTONE), cap: { ...CAN, bandEdges: false } };
+    const band = pressOf(eventOn({ ...on, surface: "band" }), { zone: "band", day: D });
+    expect(planGesture(band, inStrip, OPTS)).toEqual(ok(allDay(FRI, FRI)));
+    // Over the hours: that column's day, whatever the time, with the zone known or not.
+    for (const zone of [null, "Europe/London"]) {
+      expect(planGesture(band, inHours, { ...OPTS, zone })).toEqual(ok(allDay(THU, THU)));
+    }
+    expect(planGesture(band, { zone: "timed", day: D, minute: 600 }, OPTS)).toEqual(ok(tue, true));
+    expect(planGesture(band, null, OPTS)).toEqual({ ok: false, why: "outside" });
+    const month = pressOf(eventOn({ ...on, surface: "month" }), { zone: "month", day: D });
+    expect(planGesture(month, { zone: "month", day: FRI }, OPTS)).toEqual(ok(allDay(FRI, FRI)));
+    expect(planGesture(month, { zone: "month", day: D }, OPTS)).toEqual(ok(tue, true));
   });
 
   it("a timed edge plans in the hours and keeps its last plan over the strip", () => {
@@ -874,7 +900,6 @@ describe("dragCapability", () => {
   const THEIRS = "Someone else organises this event.";
 
   it("says what a press may do, and why not", () => {
-    expect(dragCapability(row({ calendar_id: MILESTONE_CALENDAR_ID }), ctx())).toEqual(none(null));
     // A task on the tasks overlay (PA-1) is re-planned on the Runway, never dragged on the grid.
     expect(
       dragCapability(row({ id: "task:3", calendar_id: TASK_CALENDAR_ID, all_day: true }), ctx()),
@@ -898,7 +923,7 @@ describe("dragCapability", () => {
   });
 
   it("the first reason that applies is the one said", () => {
-    const overlay = row({ calendar_id: MILESTONE_CALENDAR_ID, end: null });
+    const overlay = row({ id: "task:3", calendar_id: TASK_CALENDAR_ID, end: null });
     expect(dragCapability(overlay, ctx({ pending: true }))).toEqual(none(null));
     const all = ctx({
       pending: true,
@@ -908,6 +933,19 @@ describe("dragCapability", () => {
     expect(dragCapability(row({ end: null }), all)).toEqual(none(SAVING));
     expect(dragCapability(row({ end: null }), { ...all, pending: false })).toEqual(none(THEIRS));
     expect(dragCapability(row({ end: null }), ctx({ zoneKnown: false }))).toEqual(none(NO_END));
+  });
+
+  it("a milestone moves by days, with no ends, unless an event gives its date (#1362)", () => {
+    // Whatever Google allows and whether or not the zone is known: its date is PM's own.
+    const google = {
+      rights: { canEdit: false, canRetime: false, reason: THEIRS },
+      zoneKnown: false,
+    };
+    expect(dragCapability(MILESTONE, ctx(google))).toEqual({ ...none(null), move: true });
+    expect(dragCapability(MILESTONE, ctx({ ...google, pending: true }))).toEqual(none(SAVING));
+    expect(dragCapability(MILESTONE, ctx({ milestoneLinked: true }))).toEqual(
+      none(MILESTONE_LINKED),
+    );
   });
 
   // C20 critiques C2-M4, C1-L12 (LD14): a refused drag of a birthday says its own line by the

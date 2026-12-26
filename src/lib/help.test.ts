@@ -309,6 +309,7 @@ describe("the calendar's help", () => {
     // The grid: drags and clicks. The details: the ask. The editor: its buttons. A new event: both
     // ways of making one. The which-occurrences question: a delete's too.
     expect(HELP["calendar-view"].body).toMatch(/drag an event to move it/);
+    expect(HELP["calendar-view"].body).toMatch(/Drag a milestone to change its date/);
     expect(HELP["calendar-event"].body).toMatch(/ask the owner for edit access/);
     expect(HELP["calendar-event"].body).toMatch(/when PM knows who owns it/);
     // Only what the copy's calendar list offers (C18 critique C2-L7).

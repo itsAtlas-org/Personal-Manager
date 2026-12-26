@@ -280,6 +280,25 @@ export function ProjectView({
     };
   }, [project]);
 
+  // The milestones too, after any task write: a date moved on the pop-out Calendar says so this way,
+  // and the rows must not keep the old day. A name half typed in a row stays.
+  useEffect(() => {
+    let live = true;
+    const off = subscribeUntilCleanup(() =>
+      onTasksChanged(() => {
+        listMilestones(project)
+          .then((ms) => {
+            if (live) setMilestones(ms);
+          })
+          .catch(() => {});
+      }),
+    );
+    return () => {
+      live = false;
+      off();
+    };
+  }, [project]);
+
   // Reload just this project's documents — shared by the project-change effect and the delete
   // dialog, so a deleted file leaves the list immediately rather than lingering until a tab switch.
   // Membership, not just home (#275): a document linked into this project belongs in its file list

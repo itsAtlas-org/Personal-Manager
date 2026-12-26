@@ -1406,9 +1406,19 @@ export const addMilestone = (
   eventUid: string | null,
 ) => invoke<number>("add_milestone", { project, label, dueDate, eventUid });
 
-/** Edit a milestone's label and (for a PM-native milestone) its date. */
-export const updateMilestone = (id: number, label: string, dueDate: string | null) =>
-  invoke<void>("update_milestone", { id, label, dueDate });
+/** Edit a milestone's label and (for a PM-native milestone) its date. Leave `dueDate` out and the
+ *  date stays as it is; `null` clears it. */
+export const updateMilestone = (id: number, label: string, dueDate?: string | null) =>
+  invoke<void>("update_milestone", {
+    id,
+    label,
+    ...(dueDate !== undefined && { dueDate: { on: dueDate } }),
+  });
+
+/** Move a milestone's own date (`YYYY-MM-DD` both): a drag on the Calendar, and its Undo. Only while
+ *  its date is still `from` and no calendar event gives it; otherwise it throws, nothing written. */
+export const moveMilestone = (id: number, from: string, to: string) =>
+  invoke<void>("move_milestone", { id, from, to });
 
 /** Link a milestone to a calendar event (uid + cached date) or unlink it (null uid).
  *  `onlyIfLinkedTo`: only while it's still linked to that event, so an offer made a while ago never

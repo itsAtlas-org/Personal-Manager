@@ -207,6 +207,27 @@ describe("a date the backend refuses", () => {
   });
 });
 
+// The page may hold a date that has since been moved elsewhere, so only a date changed HERE is sent.
+describe("what an edit sends", () => {
+  it("a rename says no date", async () => {
+    renderList(milestone());
+    fireEvent.change(labelInput(), { target: { value: "demo" } });
+    fireEvent.blur(labelInput());
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith(1, "demo", undefined));
+  });
+
+  it("a new date is sent, and a cleared one as none", async () => {
+    renderList(milestone());
+    fireEvent.change(dateInput(), { target: { value: "15-09-2026" } });
+    fireEvent.blur(dateInput());
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith(1, "pitch", "2026-09-15"));
+
+    fireEvent.change(dateInput(), { target: { value: "" } });
+    fireEvent.blur(dateInput());
+    await waitFor(() => expect(mockUpdate).toHaveBeenLastCalledWith(1, "pitch", null));
+  });
+});
+
 describe("an empty list", () => {
   it("says there are none yet when nothing is hidden", () => {
     render(<MilestoneList project="Atlas" milestones={[]} onChanged={() => {}} />);

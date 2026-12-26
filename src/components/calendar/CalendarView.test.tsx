@@ -47,6 +47,7 @@ const ipc = vi.hoisted(() => ({
   listAllCalendarEvents: vi.fn(),
   loadCalendarMonths: vi.fn(),
   listAllMilestones: vi.fn(),
+  moveMilestone: vi.fn(),
   calendarPinboardEntries: vi.fn(),
   getPref: vi.fn(),
   setPref: vi.fn(),
@@ -543,9 +544,10 @@ describe("CalendarView: the whole calendar", () => {
   });
 
   it("opens a read-only search hit's details on its own piece in Week, focused", async () => {
-    // Editing off, so nothing drags and no piece carries the drag's id: the jump finds it anyway.
-    // Week, since jsdom has no layout for Month to lay its days out by.
+    // Editing off and no milestone, so nothing drags and no piece carries the drag's id: the jump
+    // finds it anyway. Week, since jsdom has no layout for Month to lay its days out by.
     localStorage.setItem("pm.calendar.view", "week");
+    ipc.listAllMilestones.mockResolvedValue([]);
     ipc.calendarOverview.mockResolvedValue({ ...overview, editing: { [ME]: "off" } });
     const year = now.getFullYear() - 2;
     const old = row({
@@ -631,6 +633,8 @@ describe("CalendarView: dragging in Week", () => {
     document.querySelectorAll<HTMLElement>(`[data-time-body] [data-event-id="${id}"]`);
   // Yours, and the list says its time can change.
   const movable = row({ can_retime: true });
+  // A milestone drags with editing off too (its own describe, below): none here.
+  beforeEach(() => ipc.listAllMilestones.mockResolvedValue([]));
 
   it("marks the grid for the drag only where events can be dragged", async () => {
     localStorage.setItem("pm.calendar.view", "week");
@@ -698,6 +702,251 @@ describe("CalendarView: dragging in Week", () => {
     await act(async () => {});
     expect(document.querySelector("[data-calendar-grid] .overflow-y-auto")).not.toBeNull();
     expect(document.querySelector("[data-surface]")).toBeNull();
+  });
+});
+
+// #1362: a milestone's overlay drags to another day, which changes its due date in PM. Its own narrow
+// write, never Google's; drawn at once, put back when refused, with the calendar's own Undo.
+describe("CalendarView: dragging a milestone", () => {
+  // The milestones as the backend holds them, and its rule: only from the date it still has.
+  let stored: Milestone[] = [];
+  let restore: (() => void)[] = [];
+  const stub = (on: object, key: string, value: PropertyDescriptor) => {
+    const was = Object.getOwnPropertyDescriptor(on, key);
+    Object.defineProperty(on, key, { configurable: true, ...value });
+    restore.push(() => {
+      if (was) Object.defineProperty(on, key, was);
+      else delete (on as Record<string, unknown>)[key];
+    });
+  };
+  beforeEach(() => {
+    localStorage.setItem("pm.calendar.view", "week");
+    stored = [milestone];
+    ipc.listAllMilestones.mockImplementation(() => Promise.resolve(stored.map((m) => ({ ...m }))));
+    ipc.moveMilestone.mockImplementation((id: number, from: string, to: string) => {
+      const m = stored.find((x) => x.id === id);
+      if (!m || m.due_date !== from || m.event_uid) {
+        return Promise.reject(new Error("Its date was changed somewhere else meanwhile."));
+      }
+      stored = stored.map((x) => (x.id === id ? { ...x, due_date: to } : x));
+      return Promise.resolve();
+    });
+    for (const key of ["setPointerCapture", "releasePointerCapture"]) {
+      stub(HTMLElement.prototype, key, { value: () => {}, writable: true });
+    }
+    stub(HTMLElement.prototype, "hasPointerCapture", { value: () => false, writable: true });
+  });
+  afterEach(() => {
+    for (const undo of restore) undo();
+    restore = [];
+  });
+
+  const place = (el: Element, left: number, top: number, right: number, bottom: number) => {
+    el.getBoundingClientRect = () => new DOMRect(left, top, right - left, bottom - top);
+  };
+  const one = (selector: string) => document.querySelector<HTMLElement>(selector)!;
+  const bar = () => one('[data-event-id="milestone:1"]');
+  /** The Week's days, and where each one's column is: 100 px wide, from x 100, the all-day row at y
+   *  50 to 70 and the hours under it. */
+  const layOutWeek = () => {
+    place(one("[data-calendar-grid]"), 0, 0, 800, 700);
+    place(one('[data-surface="band"]'), 100, 50, 800, 70);
+    place(one("[data-time-body]"), 0, 100, 800, 700);
+    document
+      .querySelectorAll('[data-surface="grid"]')
+      .forEach((c, i) => place(c, 100 + i * 100, 100, 200 + i * 100, 700));
+    const days = one('[data-surface="band"]').dataset.days!.split(",");
+    const from = days.indexOf(today);
+    const to = from === 6 ? 5 : from + 1;
+    return { days, x: (i: number) => 150 + i * 100, from, to, day: days[to] };
+  };
+  const at = (x: number, y: number) => ({
+    pointerId: 1,
+    pointerType: "mouse",
+    button: 0,
+    clientX: x,
+    clientY: y,
+  });
+  const press = (el: Element, x: number, y: number) =>
+    act(() => void fireEvent.pointerDown(el, at(x, y)));
+  const letGo = (x: number, y: number) =>
+    act(async () => void fireEvent.pointerUp(document.body, at(x, y)));
+  /** The pointer moved, and the frame that sees it. */
+  const moveTo = (x: number, y: number) =>
+    act(async () => {
+      fireEvent.pointerMove(document.body, at(x, y));
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    });
+  /** The day the milestone's bar is drawn on in Week. */
+  const drawnOn = (days: string[]) => days[Math.round(parseFloat(bar().style.left) / (100 / 7))];
+  const undoButton = () => screen.queryByRole("button", { name: "Undo moving “Plant bulbs”" });
+
+  it("moves its date along the all-day row, drawn there before PM has saved it, and Undo is the same move back", async () => {
+    let save!: () => void;
+    const write = ipc.moveMilestone.getMockImplementation()!;
+    ipc.moveMilestone.mockImplementationOnce(async (...a: unknown[]) => {
+      await new Promise<void>((r) => (save = r));
+      return write(...a);
+    });
+    const { onOpenProject } = await mount();
+    const { days, x, from, to, day } = layOutWeek();
+    expect(drawnOn(days)).toBe(today);
+    expect(bar().querySelector("[data-edge]")).toBeNull();
+    press(bar(), x(from), 60);
+    await letGo(x(to), 60);
+    expect(ipc.moveMilestone.mock.calls).toEqual([[1, today, day]]);
+    expect(drawnOn(days)).toBe(day);
+    expect(bar().className).toContain("opacity-70");
+    expect(undoButton()).toBeNull();
+    await act(async () => save());
+    expect(drawnOn(days)).toBe(day);
+    expect(bar().className).not.toContain("opacity-70");
+    expect(screen.getByText(`Moved “Plant bulbs” to ${formatDateOnly(day)}.`)).toBeTruthy();
+    // Ctrl+Z, as for an event.
+    await act(async () => void fireEvent.keyDown(document.body, { key: "z", ctrlKey: true }));
+    expect(ipc.moveMilestone.mock.calls[1]).toEqual([1, day, today]);
+    expect(drawnOn(days)).toBe(today);
+    expect(screen.getByText(`Moved “Plant bulbs” back to ${formatDateOnly(today)}.`)).toBeTruthy();
+    expect(undoButton()).toBeNull();
+    expect(onOpenProject).not.toHaveBeenCalled();
+  });
+
+  it("over the hours, that column's day counts, and the ghost is an all-day bar", async () => {
+    await mount();
+    const { x, from, to, day } = layOutWeek();
+    press(bar(), x(from), 60);
+    await moveTo(x(to), 400);
+    expect(one('[data-surface="band"] [data-drag-ghost]').textContent).toContain(
+      formatDateOnly(day),
+    );
+    expect(document.querySelector("[data-time-body] [data-drag-ghost]")).toBeNull();
+    await letGo(x(to), 400);
+    expect(ipc.moveMilestone.mock.calls).toEqual([[1, today, day]]);
+  });
+
+  it("writes nothing on its own day, beside the calendar, or after Escape", async () => {
+    await mount();
+    const { x, from, to } = layOutWeek();
+    press(bar(), x(from), 60);
+    await letGo(x(from) + 20, 300);
+    press(bar(), x(from), 60);
+    await letGo(900, 60);
+    press(bar(), x(from), 60);
+    await moveTo(x(to), 60);
+    act(() => void fireEvent.keyDown(document.body, { key: "Escape" }));
+    await letGo(x(to), 60);
+    expect(ipc.moveMilestone).not.toHaveBeenCalled();
+  });
+
+  it("one an event dates says so by the pointer, and stays", async () => {
+    stored = [{ ...milestone, event_uid: "gone", calendar_linked: true, event_missing: true }];
+    await mount();
+    const { x, from, to } = layOutWeek();
+    press(bar(), x(from), 60);
+    await moveTo(x(to), 60);
+    expect(one("[data-drag-reason]").textContent).toBe(
+      "This date comes from a calendar event. Unlink it on the project's page to move it here.",
+    );
+    expect(document.querySelector("[data-drag-ghost]")).toBeNull();
+    await letGo(x(to), 60);
+    expect(ipc.moveMilestone).not.toHaveBeenCalled();
+  });
+
+  it("says so when its date changed meanwhile, and draws the one it has now", async () => {
+    await mount();
+    const { days, x, from, to } = layOutWeek();
+    const now = days.findIndex((_, i) => i !== from && i !== to);
+    stored = [{ ...milestone, due_date: days[now] }];
+    press(bar(), x(from), 60);
+    await letGo(x(to), 60);
+    expect(
+      screen.getByText(
+        "“Plant bulbs” wasn't moved. Its date was changed somewhere else meanwhile.",
+      ),
+    ).toBeTruthy();
+    expect(drawnOn(days)).toBe(days[now]);
+    expect(undoButton()).toBeNull();
+  });
+
+  it("goes back at once when the write fails, before the milestones are read again", async () => {
+    await mount();
+    const { days, x, from, to } = layOutWeek();
+    ipc.moveMilestone.mockRejectedValueOnce(new Error("The store is locked."));
+    ipc.listAllMilestones.mockReturnValue(new Promise(() => {}));
+    press(bar(), x(from), 60);
+    await letGo(x(to), 60);
+    expect(screen.getByText("“Plant bulbs” wasn't moved. The store is locked.")).toBeTruthy();
+    expect(drawnOn(days)).toBe(today);
+  });
+
+  it("draws the new day of one moved in another window, on PM's word that tasks changed", async () => {
+    await mount();
+    const { days, to, day } = layOutWeek();
+    expect(drawnOn(days)).toBe(today);
+    stored = [{ ...milestone, due_date: days[to] }];
+    await act(async () => tasksChanged());
+    expect(drawnOn(days)).toBe(day);
+  });
+
+  it("a read that began before the move landed doesn't put the old day back", async () => {
+    await mount();
+    const { days, x, from, to, day } = layOutWeek();
+    const old = stored;
+    let answer!: (ms: Milestone[]) => void;
+    ipc.listAllMilestones.mockReturnValueOnce(new Promise<Milestone[]>((r) => (answer = r)));
+    act(() => void window.dispatchEvent(new Event("focus")));
+    // The read the landing starts never answers, so only the early one does.
+    ipc.listAllMilestones.mockReturnValue(new Promise(() => {}));
+    press(bar(), x(from), 60);
+    await letGo(x(to), 60);
+    await act(async () => answer(old));
+    expect(drawnOn(days)).toBe(day);
+  });
+
+  it("drags with no Google account's editing on, when an event still doesn't", async () => {
+    ipc.calendarOverview.mockResolvedValue({ ...overview, editing: { [ME]: "off" } });
+    rows = [row({ start: today, end: dayKey(addDays(startOfDay(new Date()), 1)), all_day: true })];
+    await mount();
+    const { x, from, to, day } = layOutWeek();
+    press(one('[data-event-id="e1"]'), x(from), 60);
+    await moveTo(x(to), 60);
+    expect(document.querySelector("[data-drag-reason], [data-drag-ghost]")).toBeNull();
+    await letGo(x(to), 60);
+    press(bar(), x(from), 60);
+    await letGo(x(to), 60);
+    expect(ipc.moveMilestone.mock.calls).toEqual([[1, today, day]]);
+  });
+
+  it("a met one moves too, and in Month by its cell", async () => {
+    localStorage.setItem("pm.calendar.view", "month");
+    stored = [{ ...milestone, state: "met", status: "done" }];
+    // Month lays its weeks out only once it has a height, and jumps to today's.
+    stub(Element.prototype, "clientHeight", { get: () => 600 });
+    stub(Element.prototype, "scrollHeight", { get: () => 1_000_000 });
+    stub(Element.prototype, "scrollTo", {
+      value(this: Element, o?: ScrollToOptions) {
+        if (o?.top !== undefined) this.scrollTop = o.top;
+      },
+    });
+    const { CalendarView } = await import("./CalendarView");
+    render(<CalendarView />);
+    await waitFor(() => expect(bar()).not.toBeNull());
+    await act(async () => {});
+    const stream = one('[data-surface="month"]');
+    place(one("[data-calendar-grid]"), 0, 0, 700, 600);
+    place(stream, 0, 0, 700, 600);
+    const [y, m, d] = stream.dataset.gridStart!.split("-").map(Number);
+    const start = new Date(y, m - 1, d);
+    const i = Math.round((startOfDay(new Date()).getTime() - start.getTime()) / 86_400_000);
+    const cellY = Math.floor(i / 7) * Number(stream.dataset.weekH) - stream.scrollTop + 20;
+    const col = i % 7;
+    const other = col === 6 ? 5 : col + 1;
+    press(bar(), col * 100 + 50, cellY);
+    await letGo(other * 100 + 50, cellY);
+    const day = dayKey(addDays(start, i - col + other));
+    expect(ipc.moveMilestone.mock.calls).toEqual([[1, today, day]]);
+    expect(stored[0]).toMatchObject({ due_date: day, state: "met", status: "done" });
+    expect(bar().textContent).toContain("✓ Plant bulbs");
   });
 });
 
