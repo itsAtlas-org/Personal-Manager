@@ -2486,7 +2486,6 @@ pub(crate) mod tests {
             "app/é.js",
             "app/x%2e.js",
             "app/x?.js",
-            "app/x\0.js",
             "other/x.js",
             "pmmod/extra.json",
             "README.md",
@@ -2504,6 +2503,26 @@ pub(crate) mod tests {
                 "{name:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_name_with_a_null_byte_is_refused_by_the_zip_reader_and_by_the_path_rules() {
+        // The `zip` crate refuses it with the headers since 9.10, before the path rules see it.
+        let f = Fixture::new();
+        let bytes = f.bytes_with(|zw| {
+            zw.start_file("app/x\0.js", SimpleFileOptions::default())
+                .unwrap();
+            zw.write_all(b"x").unwrap();
+        });
+        assert_eq!(
+            refusal(verify(&bytes, &[f.key.public()])),
+            Refusal::ZipLayout
+        );
+        // A name also comes from the list of checksums, which no zip reader has looked at.
+        assert_eq!(
+            check_path("app/x\0.js").unwrap_err().refusal,
+            Refusal::EntryName
+        );
     }
 
     #[test]
