@@ -184,3 +184,23 @@ describe("a sidebar in a short, narrow window", () => {
     expect(search.lastElementChild?.className).toContain("sr-only");
   });
 });
+
+describe("a sidebar narrower than its words", () => {
+  it("is never narrower than a floor in rem, which follows the text size", () => {
+    const { container } = renderSidebar();
+    expect(container.querySelector("aside")!.className).toContain("min-w-[8rem]");
+  });
+
+  it("shades the edge of the tab list that has more beyond it", () => {
+    const { container } = renderSidebar();
+    expect(container.querySelector(".pm-scroll-shade nav")).toBeTruthy();
+  });
+
+  it("puts a model's name below its label where there is no room beside it", () => {
+    renderSidebar({ chatModel: "anthropic/claude-sonnet-4.6" });
+    const label = screen.getByText("Chat", { selector: "button span" });
+    expect(label.closest("button")!.className).toContain("@container");
+    expect(label.parentElement!.className).toContain("@max-[10rem]:flex-wrap");
+    expect(label.nextElementSibling!.className).toContain("@max-[10rem]:basis-full");
+  });
+});

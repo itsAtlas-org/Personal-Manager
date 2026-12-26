@@ -163,7 +163,7 @@ export function SidebarNav({ view, onNavigate, reviewCount, peopleCount, onNew }
               aria-label="New conversation"
               className="shrink-0 rounded-[var(--radius-sm)] px-1.5 py-1.5 text-xs text-ink4 transition hover:bg-surface hover:text-ink"
             >
-              +<span className="hidden @[6.25rem]:inline"> New</span>
+              +<span className="hidden @[7.5rem]:inline"> New</span>
             </button>
           </div>
         );

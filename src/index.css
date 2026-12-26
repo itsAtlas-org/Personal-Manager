@@ -140,6 +140,34 @@ body {
   outline: none;
 }
 
+/* Every tick box and radio button fills with the accent: left alone the engine fills them in its own
+ * bright blue, which the monochrome and Terminal looks have nowhere else. In `base`, so a control
+ * that wants another colour (a destructive one) still says so with a class. */
+@layer base {
+  :where(input[type="checkbox"], input[type="radio"]) {
+    accent-color: var(--accent);
+  }
+}
+
+/* A scroller that says there is more: WebKitGTK's scrollbar floats and fades away, so a list cut off
+ * at its edge looked like a whole one. A soft shade sits at the edge that has more beyond it. The two
+ * `local` covers travel with the content and hide each shade once that end is reached, so a list that
+ * fits shows neither. */
+.pm-scroll-shade {
+  background-image:
+    linear-gradient(var(--panel) 40%, transparent), linear-gradient(transparent, var(--panel) 60%),
+    linear-gradient(color-mix(in oklab, var(--ink4) 30%, transparent), transparent),
+    linear-gradient(transparent, color-mix(in oklab, var(--ink4) 30%, transparent));
+  background-position: top, bottom, top, bottom;
+  background-repeat: no-repeat;
+  background-size:
+    100% 2rem,
+    100% 2rem,
+    100% 0.75rem,
+    100% 0.75rem;
+  background-attachment: local, local, scroll, scroll;
+}
+
 /* An empty tick box or radio button keeps an edge you can see. They are drawn by the engine, in a grey
  * of its own (1.8:1 on a dark row in WebKitGTK), under the 3:1 a control's edge needs (WCAG 1.4.11).
  * So it gets the `--ink4` edge every other control has, as an outline on the box itself: a border or a

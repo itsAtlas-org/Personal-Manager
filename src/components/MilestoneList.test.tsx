@@ -389,3 +389,20 @@ describe("a narrow panel", () => {
     expect(box.parentElement!.className).toContain("flex-wrap");
   });
 });
+
+// As above, the classes are what can be pinned: the name was one letter wide beside its ×.
+describe("a milestone in a very narrow panel", () => {
+  it("gives the name a line of its own, measured by a wrapper that holds no dialog", () => {
+    renderList(milestone());
+    const name = screen.getByPlaceholderText("label");
+    expect(name.className).toContain("@max-[11rem]:basis-full");
+    expect(name.getAttribute("title")).toBe((name as HTMLInputElement).value);
+    const wrapper = name.closest(".\\@container")!;
+    expect(wrapper.children).toHaveLength(1);
+  });
+
+  it("still strikes the name of a finished one through", () => {
+    renderList(milestone({ state: "met", status: "done" }));
+    expect([...screen.getByPlaceholderText("label").classList]).toContain("line-through");
+  });
+});
