@@ -45,6 +45,9 @@ const localLlmStatus = vi.fn();
 const localModelRecommendations = vi.fn();
 const testLocalLlm = vi.fn();
 const activeLocalTest = vi.fn();
+const activeLocalMeasure = vi.fn();
+const measureLocalSpeed = vi.fn();
+const cancelLocalMeasure = vi.fn();
 const probeLocalLlmPorts = vi.fn();
 const pullLocalModel = vi.fn();
 const acceptLocalModelTerms = vi.fn();
@@ -90,6 +93,10 @@ vi.mock("../../lib/ipc", () => ({
   localModelRecommendations: () => localModelRecommendations(),
   testLocalLlm: (...a: unknown[]) => testLocalLlm(...a),
   activeLocalTest: () => activeLocalTest(),
+  // Measure speed (#1305).
+  activeLocalMeasure: () => activeLocalMeasure(),
+  measureLocalSpeed: (...a: unknown[]) => measureLocalSpeed(...a),
+  cancelLocalMeasure: () => cancelLocalMeasure(),
   // The push signal the tab now also listens on, so the "answering right now" hint beside each role
   // is not a coin flip on a 30 s tick. A no-op subscription here — the tests drive `localLlmStatus`
   // directly — but it must EXIST, or the factory hands the component `undefined` and every test in
@@ -193,6 +200,7 @@ const recs = (): LocalRecommendations => ({
   scan_dir: null,
   terms_accepted: [],
   live_available_ram_gb: 9,
+  speed_measurements: [],
 });
 
 const served = (...models: LocalServedModel[]) => models;
@@ -224,7 +232,9 @@ const statusFix = (over: Partial<LocalLlmStatus> = {}): LocalLlmStatus => ({
 beforeEach(() => {
   vi.clearAllMocks();
   getLocalLlmConfig.mockResolvedValue(cfg());
-  listLocalLlmModels.mockResolvedValue(served({ id: "llama3.2:1b", embedding: false }));
+  listLocalLlmModels.mockResolvedValue(
+    served({ id: "llama3.2:1b", embedding: false, cloud: false }),
+  );
   localModelRecommendations.mockResolvedValue(recs());
   localBetterFitNotice.mockResolvedValue(null);
   localLlmStatus.mockResolvedValue(statusFix());
@@ -251,6 +261,9 @@ beforeEach(() => {
   setTrayEnabled.mockResolvedValue(undefined);
   activeLocalPull.mockResolvedValue(null);
   activeLocalTest.mockResolvedValue(null);
+  activeLocalMeasure.mockResolvedValue(null);
+  measureLocalSpeed.mockResolvedValue(undefined);
+  cancelLocalMeasure.mockResolvedValue(true);
   cancelLocalPull.mockResolvedValue(true);
   clearLocalLlmToken.mockResolvedValue(undefined);
   // Nothing found on this computer, unless a test says otherwise.
@@ -324,8 +337,8 @@ describe("assigning a model to a role", () => {
     // disabled rather than hidden: a model visible in Ollama but absent from PM reads as a PM bug.
     listLocalLlmModels.mockResolvedValue(
       served(
-        { id: "llama3.2:1b", embedding: false },
-        { id: "nomic-embed-text:latest", embedding: true },
+        { id: "llama3.2:1b", embedding: false, cloud: false },
+        { id: "nomic-embed-text:latest", embedding: true, cloud: false },
       ),
     );
     await loaded();
@@ -345,8 +358,8 @@ describe("assigning a model to a role", () => {
     cleanup();
     listLocalLlmModels.mockResolvedValue(
       served(
-        { id: "llama3.2:1b", embedding: false },
-        { id: "nomic-embed-text:latest", embedding: true },
+        { id: "llama3.2:1b", embedding: false, cloud: false },
+        { id: "nomic-embed-text:latest", embedding: true, cloud: false },
       ),
     );
     await loaded();
@@ -418,7 +431,9 @@ describe("assigning a model to a role", () => {
 
   it("keeps a saved model selectable even when the endpoint stops serving it", async () => {
     // Otherwise the picker silently drops the user's own choice back to "use cloud".
-    listLocalLlmModels.mockResolvedValue(served({ id: "some-other-model", embedding: false }));
+    listLocalLlmModels.mockResolvedValue(
+      served({ id: "some-other-model", embedding: false, cloud: false }),
+    );
     await loaded();
 
     expect(screen.getAllByRole("option", { name: "llama3.2:1b" })[0]).toBeTruthy();
@@ -932,7 +947,11 @@ describe("a split card, where the same model runs two ways", () => {
 
   it("marks a rung Installed only when that exact quant is being served", async () => {
     listLocalLlmModels.mockResolvedValue(
-      served({ id: "hf.co/bartowski/Qwen2.5-7B-Instruct-GGUF:Q5_K_M", embedding: false }),
+      served({
+        id: "hf.co/bartowski/Qwen2.5-7B-Instruct-GGUF:Q5_K_M",
+        embedding: false,
+        cloud: false,
+      }),
     );
     localModelRecommendations.mockResolvedValue({ ...recs(), curated: [split()] });
     await loaded();
@@ -1598,7 +1617,7 @@ describe("resetting the tab to its defaults", () => {
     expect(await screen.findByText("Reset Local AI to defaults?")).toBeTruthy();
     expect(
       screen.getByText(
-        /^Disconnects your model server and forgets its access key, and puts roles, On battery, Model memory, the extra folder, the update check and the licences you agreed to back to their defaults\./,
+        /^Disconnects your model server, forgets its access key and your speed measurements, and puts roles, On battery, Model memory, the extra folder, the update check and the licences you agreed to back to their defaults\./,
       ),
     ).toBeTruthy();
     expect(
@@ -1737,5 +1756,233 @@ describe("resetting the tab to its defaults", () => {
       await Promise.resolve();
     });
     expect(resetButton().disabled).toBe(false);
+  });
+});
+
+describe("measuring speed", () => {
+  const machine = () => document.getElementById("sec-localai-machine") as HTMLElement;
+  const measureButton = () =>
+    within(machine()).getByRole("button", { name: "Measure speed" }) as HTMLButtonElement;
+  const testButtons = () =>
+    screen.getAllByRole("button", {
+      name: /^(Test it|Send a test message)$/,
+    }) as HTMLButtonElement[];
+  const running = {
+    name: "llama 3.2 1B Q8_0",
+    running: true,
+    phase: "resting",
+    run: 1,
+    runs: 3,
+    chat_may_reload: false,
+    started_at_ms: Date.now(),
+    ending: null,
+    detail: null,
+  };
+
+  it("offers the served chat models, never an embedder, starting on chat's", async () => {
+    listLocalLlmModels.mockResolvedValue(
+      served(
+        { id: "gemma3:4b", embedding: false, cloud: false },
+        { id: "nomic-embed-text:latest", embedding: true, cloud: false },
+        { id: "llama3.2:1b", embedding: false, cloud: false },
+      ),
+    );
+    await loaded();
+    await waitFor(() => expect(measureButton().disabled).toBe(false));
+    fireEvent.click(measureButton());
+    const menu = within(machine()).getByRole("combobox", {
+      name: "Model to measure",
+    }) as HTMLSelectElement;
+    expect(Array.from(menu.options).map((o) => o.value)).toEqual(["gemma3:4b", "llama3.2:1b"]);
+    expect(menu.value).toBe("llama3.2:1b");
+
+    fireEvent.click(within(machine()).getByRole("button", { name: "Start" }));
+    await waitFor(() => expect(measureLocalSpeed).toHaveBeenCalledWith("llama3.2:1b"));
+  });
+
+  it("starts on background's model when chat has none here", async () => {
+    getLocalLlmConfig.mockResolvedValue(cfg({ chat_model: "", background_model: "gemma3:4b" }));
+    listLocalLlmModels.mockResolvedValue(
+      served(
+        { id: "llama3.2:1b", embedding: false, cloud: false },
+        { id: "gemma3:4b", embedding: false, cloud: false },
+      ),
+    );
+    await loaded();
+    await waitFor(() => expect(measureButton().disabled).toBe(false));
+    fireEvent.click(measureButton());
+    const menu = within(machine()).getByRole("combobox") as HTMLSelectElement;
+    expect(menu.value).toBe("gemma3:4b");
+  });
+
+  const greyed = async (sentence: string) => {
+    await waitFor(() => expect(within(machine()).getByText(sentence)).toBeTruthy());
+    expect(measureButton().disabled).toBe(true);
+  };
+
+  it("is greyed out on battery", async () => {
+    localLlmStatus.mockResolvedValue(
+      statusFix({ power: { ...INERT_POWER_VIEW, source: "battery" } }),
+    );
+    await loaded();
+    await greyed("This computer is on battery, which can slow it down. Plug in to measure.");
+  });
+
+  it("is greyed out for a server on another computer", async () => {
+    getLocalLlmConfig.mockResolvedValue(cfg({ server_elsewhere: true }));
+    await loaded();
+    await greyed(
+      "Your model server is on another computer, so its speed says nothing about this one.",
+    );
+  });
+
+  it("is greyed out with only embedders served", async () => {
+    listLocalLlmModels.mockResolvedValue(
+      served({ id: "nomic-embed-text:latest", embedding: true, cloud: false }),
+    );
+    await loaded();
+    await greyed("Your server has no chat model to measure yet.");
+  });
+
+  it("is greyed out, and says why, while the server's list hasn't answered", async () => {
+    listLocalLlmModels.mockRejectedValue("couldn't list models");
+    await loaded();
+    await greyed(
+      "Waiting for your server's list of models. If this stays, check that the server is running.",
+    );
+  });
+
+  it("is greyed out with only cloud models served", async () => {
+    listLocalLlmModels.mockResolvedValue(
+      served({ id: "gpt-oss:120b-cloud", embedding: false, cloud: true }),
+    );
+    await loaded();
+    await greyed(
+      "Your server's chat models all run in Ollama's cloud, so there is none on this computer to measure.",
+    );
+  });
+
+  it("is greyed out while a model test or a download runs", async () => {
+    activeLocalTest.mockResolvedValue({
+      role: "chat",
+      model: "llama3.2:1b",
+      running: true,
+      result: null,
+    });
+    await loaded();
+    await greyed("A model test is running. Measure when it has finished.");
+
+    cleanup();
+    activeLocalTest.mockResolvedValue(null);
+    activeLocalPull.mockResolvedValue({
+      model: "hf.co/x/y:Q4_K_M",
+      running: true,
+      status: "pulling",
+      completed_bytes: 1,
+      total_bytes: 10,
+      started_at_ms: Date.now(),
+      error: null,
+    });
+    await loaded();
+    await greyed("A model is downloading. Measure when it has finished.");
+  });
+
+  it("is greyed out with no server", async () => {
+    getLocalLlmConfig.mockResolvedValue(cfg({ base_url: null }));
+    render(<LocalAiSettings />);
+    await screen.findByLabelText("Endpoint URL");
+    await greyed("Connect a model server first.");
+  });
+
+  it("picks a running measurement up on mount, and keeps the model tests off it", async () => {
+    // Chat answering locally, so the start card offers its own test beside the role row's.
+    localLlmStatus.mockResolvedValue(
+      statusFix({
+        power: {
+          ...INERT_POWER_VIEW,
+          chat: { ...INERT_POWER_VIEW.chat, effective: "local_only" },
+        },
+      }),
+    );
+    await loaded();
+    await waitFor(() => expect(testButtons()).toHaveLength(2));
+    expect(testButtons().every((b) => !b.disabled)).toBe(true);
+
+    cleanup();
+    activeLocalMeasure.mockResolvedValue(running);
+    await loaded();
+    await waitFor(() =>
+      expect(within(machine()).getByText(/^Measuring llama 3\.2 1B Q8_0\./)).toBeTruthy(),
+    );
+    await waitFor(() => expect(testButtons()).toHaveLength(2));
+    expect(testButtons().every((b) => b.disabled)).toBe(true);
+    // The role row's says why.
+    expect(screen.getByRole("button", { name: "Test it" }).getAttribute("title")).toBe(
+      "A speed measurement is running. Wait for it, or cancel it first.",
+    );
+  });
+
+  it("drops a refusal once another model is chosen", async () => {
+    listLocalLlmModels.mockResolvedValue(
+      served(
+        { id: "llama3.2:1b", embedding: false, cloud: false },
+        { id: "gemma3:4b", embedding: false, cloud: false },
+      ),
+    );
+    measureLocalSpeed.mockRejectedValue("Your server didn't list this model.");
+    await loaded();
+    await waitFor(() => expect(measureButton().disabled).toBe(false));
+    fireEvent.click(measureButton());
+    fireEvent.click(within(machine()).getByRole("button", { name: "Start" }));
+    await within(machine()).findByRole("alert");
+
+    fireEvent.change(within(machine()).getByRole("combobox"), { target: { value: "gemma3:4b" } });
+    expect(within(machine()).queryByRole("alert")).toBeNull();
+  });
+
+  it("reads the result when one lands, and wakes the reset footer", async () => {
+    localAiSettingsAreDefault.mockResolvedValue(true);
+    await loaded();
+    const reset = () =>
+      screen.getByRole("button", { name: "Reset to defaults" }) as HTMLButtonElement;
+    await waitFor(() => expect(measureButton().disabled).toBe(false));
+    expect(reset().disabled).toBe(true);
+    const recsBefore = localModelRecommendations.mock.calls.length;
+
+    activeLocalMeasure.mockResolvedValue({ ...running, running: false, ending: "done" });
+    localAiSettingsAreDefault.mockResolvedValue(false);
+    localModelRecommendations.mockResolvedValue({
+      ...recs(),
+      speed_measurements: [
+        {
+          measured_at: "2025-03-04T12:00:00Z",
+          name: "llama 3.2 1B Q8_0",
+          this_computer: true,
+          same_card: true,
+          gpu_name: null,
+          tps: 12.4,
+          runs: [12.4],
+          estimate_tps: null,
+          shared_memory: false,
+          spread_pct: 0,
+          varied: false,
+          residency: "system",
+          off_card_pct: null,
+          quick_enough: null,
+          thinking: false,
+          power_unknown: false,
+          build_known: true,
+          copy_text: "",
+        },
+      ],
+    });
+    fireEvent.click(measureButton());
+    fireEvent.click(within(machine()).getByRole("button", { name: "Start" }));
+
+    await waitFor(() => expect(reset().disabled).toBe(false));
+    await waitFor(() => expect(machine().textContent).toContain("12 tok/s"));
+    expect(localModelRecommendations.mock.calls.length).toBeGreaterThan(recsBefore);
+    // Done says nothing of its own.
+    expect(within(machine()).getByRole("status").textContent).toBe("");
   });
 });

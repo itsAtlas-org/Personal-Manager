@@ -69,7 +69,10 @@ pub const MAX_SAMPLE_GAP: Duration = Duration::from_secs(90);
 pub const READ_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Where the machine is drawing power from, as the OS reports it — before any settling.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
+///
+/// Also stored: a speed measurement keeps the ones it was taken on (`local_bench::PowerTrace`), so a
+/// renamed variant would make every kept measurement unreadable.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PowerSource {
     Ac,

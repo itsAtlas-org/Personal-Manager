@@ -22,11 +22,13 @@ use crate::llm_gateway::{
     self, KeyPresence, PowerRoute, Role, BACKGROUND_ROUTING_KEY, CHAT_ROUTING_KEY,
     LOCAL_BACKGROUND_MODEL_KEY, LOCAL_BASE_URL_KEY, LOCAL_CHAT_MODEL_KEY,
 };
-use crate::local_slot::{classify_ip, posture_for, EndpointClass, PostureVerdict};
+use crate::local_slot::{
+    classify_ip, posture_for, EndpointClass, LocalRuntime, PostureVerdict, StopReason,
+};
 use crate::power::{self, PowerReading, PowerSettings, PowerSnapshot};
 use crate::{
-    better_fit, db, fit, hardware, local_catalog, local_disk, openai_compat, paths, power_source,
-    residency, secrets, AppState,
+    better_fit, db, fit, hardware, local_bench, local_catalog, local_disk, local_measure,
+    openai_compat, paths, power_source, residency, secrets, AppState,
 };
 
 /// The three servers PM knows how to auto-detect, by their default loopback port.
@@ -358,7 +360,7 @@ pub(crate) async fn endpoint_class(base_url: &str) -> Option<EndpointClass> {
 }
 
 /// The configured endpoint as the call-time gate sees it.
-enum Endpoint {
+pub(crate) enum Endpoint {
     /// No base URL is configured.
     Unconfigured,
     /// Configured, gate passed: the base URL and the optional bearer token.
@@ -377,7 +379,7 @@ enum Endpoint {
 ///
 /// Ordering is load-bearing (rule #4 — the DB mutex is not reentrant): the `state.conn()` guard is
 /// scoped to the read block and dropped before the first `.await`. Never widen that block.
-async fn configured_endpoint(app: &AppHandle) -> Result<Endpoint> {
+pub(crate) async fn configured_endpoint(app: &AppHandle) -> Result<Endpoint> {
     let base_url = {
         let state = app.state::<AppState>();
         let conn = state.conn()?;
@@ -483,6 +485,9 @@ pub async fn set_local_llm_endpoint(app: AppHandle, url: String) -> Result<Strin
         ));
     }
     let state = app.state::<AppState>();
+    // Before the store is taken: a speed measurement of the old server is then either stopped or
+    // already kept, and never written after this (`LocalRuntime::stop_measure`).
+    state.local_ai.stop_measure(StopReason::ServerChanged);
     let conn = state.conn()?;
     db::set_setting(&conn, LOCAL_BASE_URL_KEY, &normalized)?;
     drop(conn);
@@ -495,6 +500,7 @@ pub async fn set_local_llm_endpoint(app: AppHandle, url: String) -> Result<Strin
     // The last test proved a model answered on the OLD server. Cleared in the backend, not just in
     // the view, because the view re-reads this snapshot every time it mounts.
     state.local_ai.clear_finished_test();
+    state.local_ai.forget_measure(StopReason::ServerChanged);
     // Whether to switch thinking off was learned from the old server, which this may not be.
     openai_compat::forget_thinking();
     // A newly-configured endpoint should light up the chat sidebar / status chip at once.
@@ -518,12 +524,14 @@ pub fn clear_local_llm_endpoint(app: AppHandle) -> Result<()> {
     // Only to know the store is open; the guard is not held across the keychain call.
     drop(state.conn()?);
     secrets::clear_local_llm_endpoint_token()?;
+    state.local_ai.stop_measure(StopReason::ServerChanged);
     let conn = state.conn()?;
     forget_endpoint_rows(&conn)?;
     drop(conn);
     // No endpoint now owns a token — see `set_local_llm_endpoint`.
     state.local_ai.cache_release_endpoint(None);
     state.local_ai.clear_finished_test();
+    state.local_ai.forget_measure(StopReason::ServerChanged);
     openai_compat::forget_thinking();
     // A forgotten endpoint should drop the chat sidebar's provider line to zero pixels at once.
     crate::llm_gateway::ping_status(&app);
@@ -597,11 +605,13 @@ fn write_role_model(
 /// A new token is a different server as far as a test result is concerned: the last pass proved a
 /// model answered with the OLD credential. Cleared here, as the endpoint commands do, because the
 /// view re-reads the backend's finished test every time it mounts. What PM learned about switching
-/// thinking off goes too: a proxy that refused the old token never said what was behind it.
+/// thinking off goes too: a proxy that refused the old token never said what was behind it. And a speed
+/// measurement stops, since another token can lead to another server.
 #[tauri::command]
 pub fn set_local_llm_token(state: State<'_, AppState>, token: String) -> Result<()> {
     secrets::set_local_llm_endpoint_token(&token)?;
     state.local_ai.clear_finished_test();
+    state.local_ai.forget_measure(StopReason::ServerChanged);
     openai_compat::forget_thinking();
     Ok(())
 }
@@ -610,6 +620,7 @@ pub fn set_local_llm_token(state: State<'_, AppState>, token: String) -> Result<
 pub fn clear_local_llm_token(state: State<'_, AppState>) -> Result<()> {
     secrets::clear_local_llm_endpoint_token()?;
     state.local_ai.clear_finished_test();
+    state.local_ai.forget_measure(StopReason::ServerChanged);
     openai_compat::forget_thinking();
     Ok(())
 }
@@ -654,6 +665,10 @@ fn role_emptied_key(role: &str) -> Result<&'static str> {
 ///   master, not a setting on it: a reset must not make the tab vanish under the person pressing
 ///   it, and this list is what the switch's own default is read from.
 ///
+/// The speed measurements are here although they are results and not a choice: they are the person's
+/// own, made with a button on this tab, and each names the server it was taken from, which a reset
+/// forgets. The confirm says that they go.
+///
 /// The endpoint token is not a row — it lives in the OS keychain — so the reset clears it beside
 /// these, and "at its defaults" asks after it too.
 const LOCAL_AI_SETTINGS: &[&str] = &[
@@ -682,6 +697,8 @@ const LOCAL_AI_SETTINGS: &[&str] = &[
     LOCAL_MODEL_SCAN_DIR_KEY,
     local_catalog::RESCAN_CADENCE_KEY,
     local_catalog::TERMS_ACCEPTED_KEY,
+    // This computer: what Measure speed found (#1305).
+    local_bench::SPEED_MEASUREMENTS_KEY,
 ];
 
 /// Delete every row in [`LOCAL_AI_SETTINGS`], in one transaction, so a reset is never half done.
@@ -699,7 +716,8 @@ fn delete_local_ai_settings(conn: &rusqlite::Connection) -> Result<()> {
 
 /// Whether any row in [`LOCAL_AI_SETTINGS`] is stored. A row holding the default value still
 /// counts: the question is whether there is anything for a reset to clear. Also D7's test for
-/// "an existing Local AI user", who starts with the switch on (`local_ai_switch::stamp_default`).
+/// "an existing Local AI user", who starts with the switch on (`local_ai_switch::stamp_default`). The
+/// speed measurements can't move that: nobody can take one before the switch has a row of its own.
 pub(crate) fn local_ai_settings_stored(conn: &rusqlite::Connection) -> Result<bool> {
     for key in LOCAL_AI_SETTINGS {
         if db::get_setting(conn, key)?.is_some() {
@@ -730,7 +748,8 @@ pub fn local_ai_settings_are_default(state: State<'_, AppState>) -> Result<bool>
 ///
 /// What it leaves alone is as deliberate as what it clears — see [`LOCAL_AI_SETTINGS`]. No model is
 /// unloaded or deleted, on any server or on disk, and a download or test already running carries
-/// on: both are backend-owned jobs the remounted tab picks back up.
+/// on: both are backend-owned jobs the remounted tab picks back up. A speed measurement does not. It
+/// ends in a row that this deletes, so it is stopped and nothing of it is kept ([`reset_store`]).
 ///
 /// The order is what makes a failure honest. The store is checked open first and the keychain goes
 /// next, before anything is deleted, so the likely failures — a locked vault, a keychain that
@@ -749,14 +768,7 @@ pub fn reset_local_ai_settings(app: AppHandle) -> Result<()> {
     // Only to know the store is open; the guard is let go at once (see above).
     drop(state.conn()?);
     secrets::clear_local_llm_endpoint_token()?;
-    // What the release scheduler would now read, taken under the same guard as the delete. The
-    // guard closes before any runtime lock is taken, so it is never held together with the power
-    // latch (see `learn_power_threshold`).
-    let release = {
-        let conn = state.conn()?;
-        delete_local_ai_settings(&conn)?;
-        stored_release_config(&conn)
-    };
+    let release = reset_store(&state)?;
     let local = &state.local_ai;
     // No endpoint owns a token now — see `set_local_llm_endpoint`.
     local.cache_release_endpoint(None);
@@ -772,11 +784,26 @@ pub fn reset_local_ai_settings(app: AppHandle) -> Result<()> {
     local.clear_disk_models();
     // A passing test proved a model answered on the server just forgotten.
     local.clear_finished_test();
+    local.forget_measure(StopReason::ServerChanged);
     // What PM learned about switching thinking off came from the server it is now disconnected from.
     openai_compat::forget_thinking();
     // The sidebar's provider line and the status chip should drop the forgotten server at once.
     llm_gateway::ping_status(&app);
     Ok(())
+}
+
+/// The store half of [`reset_local_ai_settings`]: every row deleted, and what the release scheduler
+/// would now read, taken under the same guard. The guard closes before any runtime lock is taken, so
+/// it is never held together with the power latch (see `learn_power_threshold`).
+///
+/// A running measurement is stopped first, before the guard is asked for. The other way round, one
+/// that had just finished could be waiting for that same guard, and would write its row back into the
+/// store this had emptied (`LocalRuntime::stop_measure`).
+pub(crate) fn reset_store(state: &AppState) -> Result<residency::ReleaseConfig> {
+    state.local_ai.stop_measure(StopReason::ServerChanged);
+    let conn = state.conn()?;
+    delete_local_ai_settings(&conn)?;
+    Ok(stored_release_config(&conn))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -795,19 +822,28 @@ pub async fn list_local_llm_models(app: AppHandle) -> Result<Vec<ServedModel>> {
         }
         Endpoint::Refused => return Err(Error::Other(CALL_TIME_REFUSAL.into())),
     };
-    let ids = openai_compat::probe(&base_url, token.as_ref().map(|s| s.expose()))
-        .await
-        .map_err(|f| {
-            Error::Other(format!(
-                "couldn't list models ({})",
-                crate::error::truncate_detail(&f.detail)
-            ))
-        })?;
+    let token = token.as_ref().map(|s| s.expose());
+    // Ollama's own list says which of them it hands on to its cloud. Beside the listing, and
+    // best-effort: another server has no such list, and no such cloud.
+    let (ids, tags) = tokio::join!(
+        openai_compat::probe(&base_url, token),
+        openai_compat::ollama_tags(&base_url, token)
+    );
+    let ids = ids.map_err(|f| {
+        Error::Other(format!(
+            "couldn't list models ({})",
+            crate::error::truncate_detail(&f.detail)
+        ))
+    })?;
+    let tags = tags.unwrap_or_default();
     // Every id is returned — the picker shows an embedder DISABLED with the reason, rather than
     // dropping it. A model the user can see in Ollama but not in PM's list reads as a PM bug; a
     // model shown with "can't answer chats" reads as an explanation. It also makes a false positive
     // from `is_embedding_or_reranker` visible instead of silent.
-    Ok(ids.into_iter().map(ServedModel::classify).collect())
+    Ok(ids
+        .into_iter()
+        .map(|id| ServedModel::classify(id, &tags))
+        .collect())
 }
 
 /// Ask the user's own (loopback) Ollama to download `model` into itself, streaming progress on
@@ -1634,17 +1670,7 @@ pub async fn local_better_fit_notice(app: AppHandle) -> Result<Option<better_fit
         Some(hw) => hw,
         None => scan_hardware(&app).await?,
     };
-    let fit_hw = fit::FitHardware {
-        // Free RAM re-read LIVE, not taken from the cached scan: it is the one scanned field that
-        // moves while the app is open, and a verdict frozen to whatever the machine looked like when
-        // the tab was first opened is a verdict about a machine that no longer exists. Everything
-        // else here stays cached — the GPU, CPU and disk probes are the expensive half and they do
-        // not change mid-session. Falls back to the scanned figure where the platform won't say.
-        available_ram_gb: crate::hardware::available_ram_gb().unwrap_or(hardware.available_ram_gb),
-        vram_gb: hardware.vram_gb,
-        gpu_bandwidth_gbps: hardware.gpu_bandwidth_gbps,
-        unified_memory: hardware.unified_memory,
-    };
+    let fit_hw = fit_hardware(&hardware);
 
     // Which curated models the user already has a usable copy of (#449) — a suggestion they can act
     // on for free. Derived exactly as PM's pick derives the models you already have
@@ -1904,8 +1930,14 @@ pub async fn local_gpu_residency(app: AppHandle) -> Result<GpuResidency> {
 /// rule, including proving PM still owns what it is about to free. Returns how many models were
 /// CONFIRMED gone, so the UI can say "nothing to release" rather than implying it did something. A
 /// request PM could not confirm deliberately does not count.
+///
+/// A running speed measurement is stopped first. It has the lane for minutes, and the release waits
+/// for that lane; and it is the model it is timing that somebody has just asked to be rid of.
 #[tauri::command]
 pub async fn release_local_gpu(app: AppHandle) -> Result<usize> {
+    app.state::<AppState>()
+        .local_ai
+        .stop_measure(StopReason::Released);
     let Endpoint::Ready(base_url, token) = configured_endpoint(&app).await? else {
         return Ok(0);
     };
@@ -2079,21 +2111,8 @@ async fn power_tick(app: &AppHandle) {
     let Some(state) = app.try_state::<AppState>() else {
         return;
     };
-    let reading = match state.local_ai.begin_power_read() {
-        // The previous read is still stuck: an Unknown sample, and no second thread.
-        None => PowerReading::default(),
-        Some(claim) => {
-            let read = tokio::task::spawn_blocking(move || {
-                let _claim = claim;
-                power_source::read()
-            });
-            match tokio::time::timeout(power::READ_TIMEOUT, read).await {
-                Ok(Ok(r)) => r,
-                // A timeout, or a JoinError (the read panicked): Unknown, which never spends money.
-                _ => PowerReading::default(),
-            }
-        }
-    };
+    // While the previous read is still stuck: an Unknown sample, and no second thread.
+    let reading = read_power_now(&state.local_ai).await.unwrap_or_default();
     // The guard drops at the end of the statement. An Err (the vault is shut, or the read failed)
     // is `None`, which keeps the last threshold the latch knew.
     let threshold = state
@@ -2109,6 +2128,23 @@ async fn power_tick(app: &AppHandle) {
     if state.local_ai.power_observe(reading, threshold, now) || woke {
         crate::llm_gateway::ping_status(app);
     }
+}
+
+/// Read the machine's power supply, off the runtime and bounded. `None` while another read is under
+/// way: there is never a second thread stuck on the same question.
+pub(crate) async fn read_power_now(local: &LocalRuntime) -> Option<PowerReading> {
+    let claim = local.begin_power_read()?;
+    let read = tokio::task::spawn_blocking(move || {
+        let _claim = claim;
+        power_source::read()
+    });
+    Some(
+        match tokio::time::timeout(power::READ_TIMEOUT, read).await {
+            Ok(Ok(r)) => r,
+            // A timeout, or a JoinError (the read panicked): Unknown, which never spends money.
+            _ => PowerReading::default(),
+        },
+    )
 }
 
 /// What one release pass did.
@@ -2345,9 +2381,11 @@ pub async fn test_local_llm(app: AppHandle, role: String) -> Result<LocalTestRes
     // than queued behind it in the slot.
     let state = app.state::<AppState>();
     let Some(_test) = state.local_ai.begin_test(&role, &model) else {
-        return Err(Error::Other(
-            "a test is already running — give it a moment".into(),
-        ));
+        return Err(Error::Other(if state.local_ai.measure_running() {
+            local_measure::MEASURING.into()
+        } else {
+            "a test is already running — give it a moment".into()
+        }));
     };
 
     let answer = openai_compat::ollama_ps(&base_url, tok).await;
@@ -2506,7 +2544,9 @@ pub async fn test_local_llm(app: AppHandle, role: String) -> Result<LocalTestRes
         match openai_compat::ollama_ps(&base_url, tok).await {
             openai_compat::PsAnswer::Resident(models) => {
                 let here = openai_compat::model_in(&models, &model);
-                if !here {
+                // With another call in the slot the mark may be its own by now, put there since
+                // this one was, so it stays.
+                if !here && state.local_ai.slot.in_flight() == 0 {
                     state.local_ai.clear_pm_loaded(&base_url, &model);
                 }
                 state.local_ai.cache_resident(&base_url, &model, here);
@@ -2810,17 +2850,7 @@ pub async fn local_model_recommendations(app: AppHandle) -> Result<Recommendatio
         Some(hw) => hw,
         None => scan_hardware(&app).await?,
     };
-    let fit_hw = fit::FitHardware {
-        // Free RAM re-read LIVE, not taken from the cached scan: it is the one scanned field that
-        // moves while the app is open, and a verdict frozen to whatever the machine looked like when
-        // the tab was first opened is a verdict about a machine that no longer exists. Everything
-        // else here stays cached — the GPU, CPU and disk probes are the expensive half and they do
-        // not change mid-session. Falls back to the scanned figure where the platform won't say.
-        available_ram_gb: crate::hardware::available_ram_gb().unwrap_or(hardware.available_ram_gb),
-        vram_gb: hardware.vram_gb,
-        gpu_bandwidth_gbps: hardware.gpu_bandwidth_gbps,
-        unified_memory: hardware.unified_memory,
-    };
+    let fit_hw = fit_hardware(&hardware);
 
     // Models the configured endpoint already serves (best-effort — no endpoint is fine). A REFUSED
     // endpoint degrades the same way an unreachable one already does: the tab still renders its
@@ -2898,6 +2928,7 @@ pub async fn local_model_recommendations(app: AppHandle) -> Result<Recommendatio
     // Bound before the payload moves `installed`.
     let endpoint_inventory = endpoint_answered.then_some(installed.len());
     let co_residency = assigned_co_residency(&app, &installed, &fit_hw)?;
+    let speed_measurements = speed_measurements(&app, &hardware).await?;
 
     Ok(Recommendations {
         hardware,
@@ -2924,7 +2955,26 @@ pub async fn local_model_recommendations(app: AppHandle) -> Result<Recommendatio
         terms_accepted,
         pick,
         live_available_ram_gb: fit_hw.available_ram_gb,
+        speed_measurements,
     })
+}
+
+/// What Measure speed has found, newest first, read against this computer as it is now.
+async fn speed_measurements(
+    app: &AppHandle,
+    hardware: &hardware::Hardware,
+) -> Result<Vec<local_bench::SpeedRow>> {
+    let device = local_measure::this_computer(app).await;
+    let state = app.state::<AppState>();
+    let conn = state.conn()?;
+    Ok(local_bench::rows(
+        db::get_setting(&conn, local_bench::SPEED_MEASUREMENTS_KEY)?.as_deref(),
+        &local_bench::Here {
+            device: device.as_deref(),
+            hw: hardware,
+            zone: crate::commands::resolve_zone(&conn),
+        },
+    ))
 }
 
 /// What the endpoint serves, with what PM can measure about each model, or `None` when it did not
@@ -3206,7 +3256,7 @@ const RESIDENT_SPILL_SHARE: f64 = 0.05;
 ///     ([`fit::outgrows_card`]): the row's own fit takes an f16 cache whenever free RAM allows, and
 ///     PM cannot read which one the server runs, so that fit alone put a model "off the card" on an
 ///     Ollama where it sat on it.
-fn spills_gpu(
+pub(crate) fn spills_gpu(
     hw: &fit::FitHardware,
     resident: Option<&openai_compat::ResidentModel>,
     measured: Option<&fit::ModelSpec>,
@@ -3713,7 +3763,7 @@ fn served_spec(
 /// Ollama reports `"unknown"` for some repos even when the tag it was pulled under names the quant
 /// outright (`hf.co/ggml-org/gemma-3-4b-it-GGUF:Q4_K_M`), so the tag suffix is a real second source
 /// rather than a guess — it is the string the user typed to fetch that exact file.
-fn served_quant(tag: &openai_compat::OllamaTag) -> Option<fit::Quant> {
+pub(crate) fn served_quant(tag: &openai_compat::OllamaTag) -> Option<fit::Quant> {
     tag.quant
         .as_deref()
         .and_then(fit::Quant::from_label)
@@ -3781,8 +3831,25 @@ fn on_disk_spec(
     Ok(spec)
 }
 
-/// Run a fresh hardware scan off the async runtime and cache it. Shared by both commands.
-async fn scan_hardware(app: &AppHandle) -> Result<hardware::Hardware> {
+/// The scanned machine as the fit and the speed estimate read it.
+///
+/// Free RAM is re-read LIVE, not taken from the cached scan: it is the one scanned field that moves
+/// while the app is open, and a verdict frozen to whatever the machine looked like when the tab was
+/// first opened is a verdict about a machine that no longer exists. Everything else stays cached —
+/// the GPU, CPU and disk probes are the expensive half and they do not change mid-session. Falls back
+/// to the scanned figure where the platform won't say.
+pub(crate) fn fit_hardware(hardware: &hardware::Hardware) -> fit::FitHardware {
+    fit::FitHardware {
+        available_ram_gb: hardware::available_ram_gb().unwrap_or(hardware.available_ram_gb),
+        vram_gb: hardware.vram_gb,
+        gpu_bandwidth_gbps: hardware.gpu_bandwidth_gbps,
+        unified_memory: hardware.unified_memory,
+    }
+}
+
+/// Run a fresh hardware scan off the async runtime and cache it. Shared by the commands and the speed
+/// measurement.
+pub(crate) async fn scan_hardware(app: &AppHandle) -> Result<hardware::Hardware> {
     let data_dir = paths::data_dir(app).ok();
     let hw = tauri::async_runtime::spawn_blocking(move || hardware::scan(data_dir.as_deref()))
         .await
@@ -3951,12 +4018,23 @@ pub struct ServedModel {
     /// True when this is an embedding/reranking model, so nothing may bind it to a chat or
     /// background role.
     pub embedding: bool,
+    /// True when Ollama hands it on to its cloud, so there is nothing on the server to time.
+    pub cloud: bool,
 }
 
 impl ServedModel {
-    fn classify(id: String) -> Self {
+    fn classify(id: String, tags: &[openai_compat::OllamaTag]) -> Self {
         let embedding = local_catalog::is_embedding_or_reranker(&id);
-        Self { id, embedding }
+        // The row as well as the name: a cloud model can be copied to any name.
+        let cloud = openai_compat::names_a_cloud_model(&id)
+            || tags
+                .iter()
+                .any(|t| t.remote && t.name.eq_ignore_ascii_case(&id));
+        Self {
+            id,
+            embedding,
+            cloud,
+        }
     }
 }
 
@@ -4044,6 +4122,9 @@ pub struct Recommendations {
     /// The free RAM every verdict in this payload was scored against, read live for this call.
     /// `hardware.available_ram_gb` is the cached scan's figure, which can be minutes old.
     pub live_available_ram_gb: f64,
+    /// The speeds measured with the button (#1305), newest first. Shown and nothing more: `pick`, the
+    /// fits and every estimate above are worked out without them.
+    pub speed_measurements: Vec<local_bench::SpeedRow>,
 }
 
 #[cfg(test)]
@@ -4290,6 +4371,7 @@ mod tests {
             size_bytes: 5_444_833_987,
             quant: Some("Q5_K_M".to_string()),
             parameter_size_b: Some(7.62),
+            remote: false,
         };
         let (spec, measured) =
             served_spec(Some(qwen), Some(&tag), Some(32768)).expect("a catalogue match");
@@ -4322,6 +4404,7 @@ mod tests {
             size_bytes: 3_341_010_115,
             quant: None,
             parameter_size_b: None,
+            remote: false,
         };
         assert_eq!(served_quant(&tag), Some(fit::Quant::Q4_K_M));
 
@@ -5175,6 +5258,21 @@ mod tests {
         }
     }
 
+    /// By its row as well as its name: a cloud model can be copied to any name.
+    #[test]
+    fn a_served_model_is_the_clouds_by_its_tag_or_its_row() {
+        let tags = openai_compat::tags_from_json(&serde_json::json!({"models": [
+            {"name": "my-model:latest", "remote_host": "https://ollama.com"},
+            {"name": "gemma3:4b"},
+        ]}))
+        .unwrap();
+        let cloud = |id: &str| ServedModel::classify(id.to_string(), &tags).cloud;
+        assert!(cloud("my-model:latest"));
+        assert!(cloud("gpt-oss:120b-cloud"));
+        assert!(!cloud("gemma3:4b"));
+        assert!(!cloud("something-unlisted"));
+    }
+
     /// A model the endpoint serves, with the `/api/tags` row an Ollama would give for it.
     fn served(id: &str, bytes: u64, quant: &str, params_b: f64) -> ServedProbe {
         ServedProbe {
@@ -5184,6 +5282,7 @@ mod tests {
                 size_bytes: bytes,
                 quant: Some(quant.to_string()),
                 parameter_size_b: Some(params_b),
+                remote: false,
             }),
             served_ctx: None,
             resident: None,
@@ -5407,6 +5506,93 @@ mod tests {
             }
             other => panic!("expected the served model, got {other:?}"),
         }
+    }
+
+    /// Measure speed shows what it found and moves nothing (#1305): the pick is estimated at 32 tok/s,
+    /// and stays the pick when it was measured at 5. Nothing that sizes or picks is given a measurement.
+    #[test]
+    fn a_measured_speed_moves_no_pick() {
+        let (_dir, conn) = temp_db();
+        let id = format!("hf.co/{GEMMA4_12B}:Q3_K_M");
+        db::set_setting(&conn, LOCAL_BASE_URL_KEY, "http://127.0.0.1:11434").unwrap();
+        db::set_setting(&conn, LOCAL_CHAT_MODEL_KEY, &id).unwrap();
+        // With what the command reads from the store, read again.
+        let pick = || {
+            let base_url = db::get_setting(&conn, LOCAL_BASE_URL_KEY).unwrap();
+            let bound = db::get_setting(&conn, LOCAL_CHAT_MODEL_KEY).unwrap();
+            size_for_machine(
+                &laptop(20.0),
+                vec![served(&id, 5_868_989_011, "Q3_K_M", 11.91)],
+                &[],
+                base_url.as_deref(),
+                bound.as_slice(),
+            )
+            .pick
+        };
+        let before = pick();
+        assert!(
+            matches!(&before, Pick::Owned { fit, .. } if fit.est_tokens_per_sec == Some(32.4)),
+            "{before:?}"
+        );
+
+        let hw = hardware::Hardware {
+            gpu_name: Some("Some Card".into()),
+            vram_gb: Some(7.96),
+            gpu_bandwidth_gbps: Some(384.0),
+            ..Default::default()
+        };
+        let slow = openai_compat::BenchSample {
+            tokens: 301,
+            token_source: openai_compat::TokenSource::Usage,
+            pieces: Some(301),
+            gen_time: std::time::Duration::from_secs(60),
+            thought: false,
+            cut: true,
+        };
+        let session = local_bench::session(&local_bench::Facts {
+            measured_at: chrono::Utc::now(),
+            device: Some("this-computer".into()),
+            hw: &hw,
+            fit_hw: &laptop(20.0),
+            gpu_driver: None,
+            base_url: "http://127.0.0.1:11434",
+            version: None,
+            model: &id,
+            tag: None,
+            loaded: &openai_compat::PsAnswer::Unknown,
+            loaded_after: &openai_compat::PsAnswer::Unknown,
+            window: None,
+            samples: &[slow.clone(), slow.clone(), slow],
+            power: &[],
+        })
+        .unwrap();
+        let row = local_bench::append(None, &session).unwrap();
+        db::set_setting(&conn, local_bench::SPEED_MEASUREMENTS_KEY, &row).unwrap();
+        let shown = local_bench::rows(
+            Some(&row),
+            &local_bench::Here {
+                device: Some("this-computer"),
+                hw: &hw,
+                zone: chrono_tz::Tz::UTC,
+            },
+        );
+        assert_eq!(shown[0].tps, 5.0);
+        assert_eq!(pick(), before);
+
+        for (file, source) in [
+            ("fit.rs", include_str!("fit.rs")),
+            ("better_fit.rs", include_str!("better_fit.rs")),
+            ("local_catalog.rs", include_str!("local_catalog.rs")),
+        ] {
+            assert!(!source.contains("local_bench"), "{file}");
+        }
+        // Here the row is named by the reset's list and by its one reader, which only the payload calls.
+        let live = include_str!("local_ai.rs")
+            .split("#[cfg(test)]\nmod tests {")
+            .next()
+            .unwrap();
+        assert_eq!(live.matches("SPEED_MEASUREMENTS_KEY").count(), 2);
+        assert_eq!(live.matches("speed_measurements(").count(), 2);
     }
 
     #[test]
@@ -6913,6 +7099,8 @@ mod tests {
         ("local_model_scan_dir", "/models"),
         ("local_model_rescan_cadence", "manual"),
         ("local_model_terms_accepted", "gemma,llama3.2"),
+        // Measured with a button on the tab, and not chosen, but the reset clears it as well.
+        ("local_llm_speed_measurements", r#"{"v":1,"sessions":[]}"#),
     ];
 
     #[test]

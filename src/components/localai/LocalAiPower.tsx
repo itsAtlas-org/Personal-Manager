@@ -325,7 +325,7 @@ export function LocalAiPower({
         </p>
         <p>
           Only a role whose list starts with {row}, with a cloud model after it, ever moves. A list
-          that is only {row} never uses the cloud, on battery or not.
+          that is only {row} never moves to a cloud model, on battery or not.
         </p>
         <p>
           Requests sent to the cloud are billed to the key of the cloud provider that role uses

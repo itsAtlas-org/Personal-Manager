@@ -15,8 +15,9 @@
 //!   neither existing forget path could be reused: `clear_local_llm_endpoint` leaves routing in
 //!   place, so a local-then-cloud role with no local model falls through to the cloud, and
 //!   `reset_local_ai_settings` deletes routing, which reads back as Cloud. A running download, a
-//!   test and any background call stop where they stand, and what PM loaded on the graphics card is
-//!   handed back. The release scheduler and the 30-second power watcher park until it is on again.
+//!   test, a speed measurement and any background call stop where they stand, and what PM loaded on
+//!   the graphics card is handed back. The release scheduler and the 30-second power watcher park
+//!   until it is on again.
 //! - **tell them to pick a model** — a role with nothing to answer it gets [`LOCAL_AI_OFF_MESSAGE`],
 //!   and AI & Models shows the same words beside a cloud model picker for each such role.
 //!
@@ -41,6 +42,7 @@ use crate::error::{Error, Result};
 use crate::llm_gateway::{
     self, ProviderChoice, ProviderPref, Role, RoutingPrefs, RuntimeContext, LOCAL_BASE_URL_KEY,
 };
+use crate::local_slot::StopReason;
 use crate::{db, residency, secrets, AppState};
 
 /// The stored switch, `"true"` or `"false"`. Absent until the store's first open decides it.
@@ -199,11 +201,12 @@ pub fn get_local_ai_switch(state: State<'_, AppState>) -> Result<LocalAiSwitch> 
 /// what stops work already under way: the executor's gate and the background call's race read it,
 /// so from this instant nothing local starts and nothing falls back to the cloud. Then the store
 /// (one transaction, [`write_off`]); if that fails, the runtime copy is put back, so the two never
-/// disagree, and nothing else has been touched. Then the running download and test are stopped
-/// (both race the switch going off, so they stop on their own; the pull is also told directly, so
-/// its HTTP request is dropped at once), and what PM loaded is handed back in the background: an
-/// unload waits for the slot, and a chat reply already streaming finishes first, so the command
-/// doesn't wait for it.
+/// disagree, and nothing else has been touched. Then the running download, test and speed measurement
+/// are stopped (all three race the switch going off, so they stop on their own; the pull is also told
+/// directly, so its HTTP request is dropped at once, and the measurement so that one which hadn't yet
+/// looked when the switch went back on is stopped all the same), and what PM loaded is handed back in
+/// the background: an unload waits for the slot, and a chat reply already streaming finishes first,
+/// so the command doesn't wait for it.
 #[tauri::command]
 pub fn set_local_ai_enabled(app: AppHandle, on: bool) -> Result<LocalAiSwitch> {
     let state = app.state::<AppState>();
@@ -227,6 +230,7 @@ pub fn set_local_ai_enabled(app: AppHandle, on: bool) -> Result<LocalAiSwitch> {
     state.local_ai.cancel_pull();
     // A finished test proved a model answered that is no longer chosen.
     state.local_ai.clear_finished_test();
+    state.local_ai.forget_measure(StopReason::SwitchedOff);
     spawn_release(&app);
     // The footer, the chips and the On battery strip all read the status, which now says nothing
     // local is configured.

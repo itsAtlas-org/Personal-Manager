@@ -3968,6 +3968,92 @@ export interface LocalRecommendations {
   /** The free RAM every verdict in this payload was scored against, read live for this call.
    *  `hardware.available_ram_gb` is the cached scan's figure, which can be minutes old. */
   live_available_ram_gb: number;
+  /** The speeds measured with the button (#1305), newest first. Shown and nothing more: no pick, fit
+   *  or estimate above is worked out from them. */
+  speed_measurements: LocalSpeedMeasurement[];
+}
+
+/** Where a model was while it was timed (local_bench.rs Residency): wholly on the graphics (all but a
+ *  sliver), partly in system memory, on none of this computer's separate card, on none of its shared
+ *  graphics, in system memory with no card to be on, or the server didn't say. */
+export type LocalSpeedResidency =
+  "resident" | "spilled" | "card_unused" | "graphics_unused" | "system" | "unknown";
+
+/** One finished speed measurement (local_bench.rs SpeedRow). Every number is already rounded, and
+ *  everything that takes a decision was decided in Rust. */
+export interface LocalSpeedMeasurement {
+  /** RFC 3339, UTC. */
+  measured_at: string;
+  /** The catalogue's name and the quant, or the served id for a model PM doesn't list. */
+  name: string;
+  /** It was taken on this computer: settings travel in a backup and a shared vault. False when PM
+   *  can't tell. */
+  this_computer: boolean;
+  /** The graphics card in it then is the one in this computer now. */
+  same_card: boolean;
+  gpu_name: string | null;
+  /** The median of `runs`, in tokens a second. */
+  tps: number;
+  runs: number[];
+  /** PM's own estimate for this build where it ran; null when PM made none, and on shared memory,
+   *  where PM never shows one. */
+  estimate_tps: number | null;
+  shared_memory: boolean;
+  /** How far apart the runs were, and whether that is far enough to say so. */
+  spread_pct: number;
+  varied: boolean;
+  residency: LocalSpeedResidency;
+  /** How much of a `spilled` model ran from system memory; null for any other. */
+  off_card_pct: number | null;
+  /** Whether it is quick enough for chat; null unless it says something about the separate card that is
+   *  in this computer now. */
+  quick_enough: boolean | null;
+  thinking: boolean;
+  /** PM couldn't tell what the computer was running on, at one reading or more. */
+  power_unknown: boolean;
+  /** PM knows which build this is, so a missing estimate is missing for another reason. */
+  build_known: boolean;
+  /** What Copy results puts on the clipboard. */
+  copy_text: string;
+}
+
+/** What a running speed measurement is doing (local_measure.rs Phase): waiting for PM's other work,
+ *  loading the model, resting before run `run`, or timing it. */
+export type LocalMeasurePhase = "waiting" | "loading" | "resting" | "running";
+
+/** How a speed measurement ended (local_measure.rs Ending). Only `done` has a result, and that is in
+ *  `speed_measurements`. */
+export type LocalMeasureEnding =
+  | "done"
+  | "chat"
+  | "unplugged"
+  | "cancelled"
+  | "server_changed"
+  | "switched_off"
+  | "released"
+  | "wait_timeout"
+  | "server_failed"
+  | "too_short"
+  | "not_saved";
+
+/** The running (or last-finished) speed measurement, owned by the backend so it survives the tab
+ *  unmounting (local_measure.rs MeasureSnapshot). */
+export interface LocalMeasure {
+  /** The model, as the page names it. */
+  name: string;
+  running: boolean;
+  phase: LocalMeasurePhase;
+  /** The run it is on, or resting before; 0 until the first. */
+  run: number;
+  runs: number;
+  /** Chat's own model was loaded and isn't the one being measured, so it may have to load again. */
+  chat_may_reload: boolean;
+  /** Unix milliseconds. */
+  started_at_ms: number;
+  /** Null while it runs. */
+  ending: LocalMeasureEnding | null;
+  /** Why the server couldn't run the model at all, in PM's words; null for any other ending. */
+  detail: string | null;
 }
 
 /** What PM's pick was judged against (better_fit.rs PickBasis): a discrete graphics card, memory
@@ -4103,6 +4189,8 @@ export interface EndpointCheck {
 export interface LocalServedModel {
   id: string;
   embedding: boolean;
+  /** Ollama hands it on to its cloud, so it doesn't run on the server itself. */
+  cloud: boolean;
 }
 
 export interface LocalLlmConfig {

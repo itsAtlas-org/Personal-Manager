@@ -178,7 +178,7 @@ export function blockedReason(
     case "cloud_routing":
       return `${name} already uses the cloud`;
     case "local_only":
-      return `${name}'s list is only ${row}, which never uses the cloud`;
+      return `${name}'s list is only ${row}, with no cloud model after it`;
     case "no_local_model":
       return `${name} has no local model`;
     case "no_key": {

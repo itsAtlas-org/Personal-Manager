@@ -204,7 +204,8 @@ gives way, and neither the file it is on nor any after it is added.
 A sync (cloud, folder, calendar) and the model's work on many documents, on what it is told to remember, on
 the projects' details or on the briefing can take hours, and nobody waits for them. They are done in the vault they began in or not at all (`AppState::in_one_vault`): once
 another store is open they are given none (`conn`), so nothing they have is written into it, no cursor of its
-is moved, and the pass ends without a word. The vault it was for syncs again when it is opened next. A thread
+is moved, and the pass ends without a word. The vault it was for syncs again when it is opened next. A speed
+measurement (`local_measure`, minutes) is done the same way, and says that its result wasn't kept. A thread
 such work hands something to is part of it only if it is asked for with `vault::hold::spawn_blocking` or the
 helpers in `blocking`.
 
@@ -405,6 +406,11 @@ is a general "which machine is this" identity, and neither should be borrowed as
 **Co-signers.** The first work that genuinely needs a device identity (pairing, sync, per-device
 settings) introduces **one** module that owns it, and migrates or explicitly leaves alone the two
 existing notions — with a written reason. Do not grow a third.
+
+**For "is this the same computer" in a settings row, that module is `mods::tab::device`** (a random id
+per data folder, and only a one-way `credential` of it in any row, under the record's own domain). The
+speed measurements (#1305) reuse it under `pm-speed-measure-v1`, as the travel check does under its own.
+It names a data folder on a computer and nothing more, so pairing and sync still have to decide.
 
 ---
 

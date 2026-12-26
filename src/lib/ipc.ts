@@ -142,6 +142,7 @@ import type {
   LocalHardware,
   LocalLlmConfig,
   LocalLlmStatus,
+  LocalMeasure,
   LocalRecommendations,
   LocalRescanCadence,
   LocalServedModel,
@@ -328,6 +329,7 @@ const ASKED_ON_A_TIMER = new Set([
   "list_local_llm_models",
   "active_local_pull",
   "active_local_test",
+  "active_local_measure",
 ]);
 const askedAlready = new Map<string, Promise<unknown>>();
 
@@ -3043,8 +3045,9 @@ export const clearLocalLlmToken = () => invoke<void>("clear_local_llm_token");
 export const localAiSettingsAreDefault = () => invoke<boolean>("local_ai_settings_are_default");
 
 /** Put the Local AI tab back to its defaults (#445): forget the server and its token, and every
- *  role, On battery, Model memory, extra-folder, update-check and licence setting. Touches no model
- *  on any server or on disk, and neither the cloud key nor any chat. */
+ *  role, On battery, Model memory, extra-folder, update-check and licence setting, and the speed
+ *  measurements (one that is running stops). Touches no model on any server or on disk, and neither
+ *  the cloud key nor any chat. */
 export async function resetLocalAiSettings(): Promise<void> {
   await invoke<void>("reset_local_ai_settings");
   // Not a `set_*` name, so `invoke` doesn't announce it, and settingsSaved.ts leaves a reset to be
@@ -3057,9 +3060,9 @@ export async function resetLocalAiSettings(): Promise<void> {
  *  answer them while it is off, and whether a server or token is still saved. */
 export const getLocalAiSwitch = () => invoke<LocalAiSwitch>("get_local_ai_switch");
 
-/** Switch Local AI on or off. Off empties the chosen local models, stops a download, a test and
- *  background work, hands back the graphics card and leaves every local-routed role with no
- *  provider until a model is picked; the server address and token are kept. Answers with the
+/** Switch Local AI on or off. Off empties the chosen local models, stops a download, a test, a speed
+ *  measurement and background work, hands back the graphics card and leaves every local-routed role
+ *  with no provider until a model is picked; the server address and token are kept. Answers with the
  *  switch as it now stands. Use `lib/localAiSwitch.ts`'s `setLocalAiEnabled`, which also tells
  *  every surface that reads the switch. */
 export const setLocalAiSwitch = (on: boolean) =>
@@ -3078,6 +3081,19 @@ export const testLocalLlm = (role: string) => invoke<LocalTestResult>("test_loca
 
 /** The in-flight or last-finished test, so a remounted view picks it back up. */
 export const activeLocalTest = () => invoke<LocalTestSnapshot | null>("active_local_test");
+
+/** Start timing a model on this computer (#1305): three chat-sized answers, each after a rest. Resolves
+ *  as soon as it has begun, and rejects with the reason, in words for the page, when it can't. How it
+ *  goes is {@link activeLocalMeasure}'s; a result is in {@link localModelRecommendations} once that says
+ *  `done`. */
+export const measureLocalSpeed = (model: string) => invoke<void>("measure_local_speed", { model });
+
+/** The running or last-finished speed measurement, so a remounted view picks it back up. */
+export const activeLocalMeasure = () => invoke<LocalMeasure | null>("active_local_measure");
+
+/** Stop the running speed measurement; nothing of it is kept. Resolves to whether there was one to
+ *  stop: not when its result is already on its way to the store. */
+export const cancelLocalMeasure = () => invoke<boolean>("cancel_local_measure");
 
 /** Fires when the local endpoint's health may have changed — a chat/background call succeeded or
  *  failed (opening/closing a cooldown), or the endpoint was (re)configured or cleared. Payload-less:

@@ -242,6 +242,7 @@ const recs = (over: Partial<LocalRecommendations> = {}): LocalRecommendations =>
   terms_accepted: [],
   pick: catalogue(),
   live_available_ram_gb: 20,
+  speed_measurements: [],
   ...over,
 });
 
@@ -267,7 +268,7 @@ const LMS: DetectedEndpoint = { url: "http://127.0.0.1:1234", label: "LM Studio"
 const LLAMA: DetectedEndpoint = { url: "http://127.0.0.1:8080", label: "llama-server", models: [] };
 
 const served = (...ids: string[]): LocalServedModel[] =>
-  ids.map((id) => ({ id, embedding: false }));
+  ids.map((id) => ({ id, embedding: false, cloud: false }));
 
 /** A served model's row. `measured`: its figures are for the user's own file at the context the
  *  server serves — an Ollama tag's real size — rather than the catalogue's guess at them.
@@ -455,7 +456,9 @@ describe("standing — where the user stands, first match wins", () => {
 
   it("tells an empty server from one holding only embedders", () => {
     expect(standing(input({ served: [] }))).toBe("Your model server is running, and it's empty.");
-    expect(standing(input({ served: [{ id: "nomic-embed-text", embedding: true }] }))).toBe(
+    expect(
+      standing(input({ served: [{ id: "nomic-embed-text", embedding: true, cloud: false }] })),
+    ).toBe(
       "Your model server is running, but it only has embedding models, which can't answer chat or do background work.",
     );
   });
@@ -1176,7 +1179,10 @@ describe("steps — four, in order, with at most one next", () => {
     });
     expect(
       steps(
-        input({ recs: recs({ pick: undefined }), served: [{ id: "nomic", embedding: true }] }),
+        input({
+          recs: recs({ pick: undefined }),
+          served: [{ id: "nomic", embedding: true, cloud: false }],
+        }),
       )[1].line,
     ).toBe(
       "Your server only has embedding models, which can't hold a conversation. It needs a chat model too.",
@@ -1202,7 +1208,7 @@ describe("steps — four, in order, with at most one next", () => {
     const roles = steps(
       input({
         recs: recs({ pick: undefined }),
-        served: [...served("a", "b"), { id: "embed", embedding: true }],
+        served: [...served("a", "b"), { id: "embed", embedding: true, cloud: false }],
       }),
     )[2];
     expect(roles.action).toEqual({
@@ -1216,7 +1222,7 @@ describe("steps — four, in order, with at most one next", () => {
     const single = steps(
       input({
         recs: recs({ pick: undefined }),
-        served: [{ id: "embed", embedding: true }, ...served("only:1b")],
+        served: [{ id: "embed", embedding: true, cloud: false }, ...served("only:1b")],
       }),
     )[2];
     expect(single.action).toMatchObject({ kind: "assign", label: "Use only:1b for both" });
@@ -1538,6 +1544,52 @@ describe("steps — four, in order, with at most one next", () => {
   });
 });
 
+describe("a model in Ollama's cloud is never said to run here", () => {
+  const ID = "gpt-oss:120b-cloud";
+  const cloud: LocalServedModel[] = [{ id: ID, embedding: false, cloud: true }];
+  const on = (effective: PowerRoleView["effective"]) => ({
+    ...both(ID, effective),
+    served: cloud,
+  });
+
+  it("names it as the cloud's on the start card, and drops the promise to stay off the cloud", () => {
+    expect(standing(on("local_only"))).toBe(
+      `Chat and background work run on ${ID} (runs in Ollama's cloud).`,
+    );
+    for (const effective of ["local_then_cloud", "cloud_then_local"] as const) {
+      const text = standing(on(effective));
+      expect(text).toContain(`${ID} (runs in Ollama's cloud)`);
+      expect(text).not.toMatch(/this computer|never uses? the cloud/);
+    }
+    const apart = {
+      ...on("local_only"),
+      config: cfg({
+        chat_model: ID,
+        background_model: "tiny:1b",
+        chat_routing: "local",
+        background_routing: "local",
+      }),
+      served: [...cloud, ...served("tiny:1b")],
+    };
+    expect(standing(apart)).toBe(
+      `Chat runs on ${ID} (runs in Ollama's cloud). Background work runs on tiny:1b, on this computer, and never uses the cloud.`,
+    );
+  });
+
+  it("offers no way to keep its text on this computer", () => {
+    const step = steps(
+      input({
+        served: cloud,
+        recs: recs({ pick: undefined }),
+        status: routes({ effective: "cloud", cloud_key: "present" }),
+      }),
+    )[2];
+    expect(step.action?.label).toBe(`Use ${ID} for both`);
+    expect(step.line).toContain("Local, fall back to cloud");
+    expect(step.line).not.toContain("on this computer");
+  });
+});
+
 describe("assignPlan — one model on both jobs, the routing each needs", () => {
   const power = (chat: string, background: string) => ({
     chat: { cloud_key: chat },
@@ -1683,7 +1735,7 @@ describe("the card's copy keeps the tab's rules", () => {
       }),
       input({ servedLoaded: false }),
       input({ served: [] }),
-      input({ served: [{ id: "e", embedding: true }] }),
+      input({ served: [{ id: "e", embedding: true, cloud: false }] }),
       input({ served: [], config: cfg({ base_url: "http://127.0.0.1:1234" }) }),
       input({ served: [], config: cfg({ base_url: "http://127.0.0.1:8080" }) }),
       input({ served: [], config: cfg({ base_url: "http://10.0.0.2:9000" }) }),

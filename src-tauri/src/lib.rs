@@ -109,12 +109,18 @@ mod local_ai;
 // The Local AI switch (D7): one stored setting that turns the whole Workbench on or off, enforced
 // in routing, the executor and the local loops, not only by hiding the tab.
 mod local_ai_switch;
+// How fast a local model answers on this computer (#1305), the pure half: the protocol's numbers, the
+// arithmetic, the record that is kept and the text that can be copied out.
+mod local_bench;
 // The curated local-model catalog (#296): in-repo GGUF table (include_str!), bridged into fit-scoring
 // and the endpoint window ladder's catalog rung.
 mod local_catalog;
 // On-disk installed-model crawl (#449): find GGUF models a runner has downloaded but isn't serving,
 // so the Workbench can size them without you loading them first. Read-only, metadata only.
 mod local_disk;
+// Measure speed (#1305): the job that times a model on this computer, what may start it and
+// everything that stops it. What it finds is `local_bench`'s.
+mod local_measure;
 
 mod local_slot;
 // Local-folder indexing (board card 6): a third index-only source on the shared foundation, reading
@@ -1299,6 +1305,10 @@ impl AppState {
             // unlock of a different vault, a shared-vault switch all land here).
             entry_health::global().clear_all();
             self.clear_people_undo();
+            // A speed measurement begun in the old store has nowhere to go. Under `db`'s guard,
+            // before its latch, as the measurement's own write takes the two.
+            self.local_ai
+                .stop_measure(local_slot::StopReason::VaultClosed);
         }
         // The one choke point that heals fault state: every successful open path (retry,
         // unlock, adopt, repair, curtain take-over) lands here, so none can leave a stale
@@ -1441,6 +1451,9 @@ impl AppState {
         // And what PM remembered about a model or a key failing: it was learned on that vault's keys.
         entry_health::global().clear_all();
         self.clear_people_undo();
+        // Nothing more can be kept in it, so a speed measurement gives the model back now.
+        self.local_ai
+            .stop_measure(local_slot::StopReason::VaultClosed);
         Ok(guard.take())
     }
 
@@ -2477,6 +2490,10 @@ pub fn run() {
             local_ai::local_llm_status,
             local_ai::test_local_llm,
             local_ai::active_local_test,
+            // Measure speed (#1305).
+            local_measure::measure_local_speed,
+            local_measure::active_local_measure,
+            local_measure::cancel_local_measure,
             // Workbench (#296): hardware scan + per-machine model recommendations.
             local_ai::local_hardware_scan,
             local_ai::local_model_recommendations,

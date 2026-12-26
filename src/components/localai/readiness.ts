@@ -39,6 +39,7 @@ import type {
 } from "../../lib/types";
 import type { RunnerName } from "../../lib/workbenchGuide";
 import type { LocalAiTarget } from "./locate";
+import { inCloudName } from "./measureWords";
 import { sectionLabel } from "./sections";
 import { replySecs } from "./speedWords";
 import type { RoleTest } from "./useRoleTests";
@@ -299,6 +300,8 @@ interface RoleFacts {
   /** How the start card names the model: PM's catalogue name for one of its own downloads (an
    *  `hf.co/…:Q5_K_M` tag means nothing to most people), the id itself otherwise. */
   name: string;
+  /** Ollama hands the model on to its cloud, so it is never said to run here. */
+  inCloud: boolean;
   routing: string;
   /** Where its requests really go, or null while there is no status. */
   effective: EffectiveRoute | null;
@@ -320,6 +323,7 @@ function roleFacts(i: ReadinessInput, role: LocalRole): RoleFacts {
     role,
     model,
     name: model ? nameForTag(i.recs, model) : model,
+    inCloud: servedInCloud(i, model),
     routing,
     effective,
     local,
@@ -327,6 +331,15 @@ function roleFacts(i: ReadinessInput, role: LocalRole): RoleFacts {
     // not what answers first) but at work, so the tab never says PM isn't using it for anything.
     atWork: local || effective === "cloud_for_power" || effective === "cloud_then_local",
   };
+}
+
+function servedInCloud(i: ReadinessInput, model: string): boolean {
+  return i.served.some((m) => m.id === model && m.cloud);
+}
+
+/** The model and where it runs, as `standing` names them. */
+function placed(f: RoleFacts, where: string): string {
+  return f.inCloud ? inCloudName(f.name) : `${f.name}, ${where}`;
 }
 
 function cloudKeyOf(i: ReadinessInput, role: LocalRole) {
@@ -593,9 +606,10 @@ export function standing(i: ReadinessInput): string {
   let text: string;
   if (chat.atWork && background.atWork && chat.model === background.model) {
     if (chat.effective === "local_only" && background.effective === "local_only") {
-      text = `Chat and background work run on ${chat.name}, ${where}, and never use the cloud.`;
+      const kept = chat.inCloud ? "" : ", and never use the cloud";
+      text = `Chat and background work run on ${placed(chat, where)}${kept}.`;
     } else if (fallsBack(chat) && fallsBack(background)) {
-      text = `Chat and background work run on ${chat.name}, ${where}, with your cloud model as a fallback.`;
+      text = `Chat and background work run on ${placed(chat, where)}, with your cloud model as a fallback.`;
     } else {
       text = sentences(chat, background, where);
     }
@@ -661,12 +675,12 @@ function roleSentence(f: RoleFacts, where: string): string {
   const runs = f.role === "chat" ? "Chat runs" : "Background work runs";
   switch (f.effective) {
     case "local_only":
-      return `${runs} on ${f.name}, ${where}, and never uses the cloud.`;
+      return `${runs} on ${placed(f, where)}${f.inCloud ? "" : ", and never uses the cloud"}.`;
     case "local_then_cloud":
     case "cloud_for_power":
-      return `${runs} on ${f.name}, ${where}, with your cloud model as a fallback.`;
+      return `${runs} on ${placed(f, where)}, with your cloud model as a fallback.`;
     case "cloud_then_local":
-      return `${ROLE_NAME[f.role]} asks your cloud model first, with ${f.name}, ${where}, behind it.`;
+      return `${ROLE_NAME[f.role]} asks your cloud model first, with ${placed(f, where)}, behind it.`;
     case "cloud":
       return `${ROLE_NAME[f.role]} uses your cloud model.`;
     case "nothing":
@@ -675,7 +689,7 @@ function roleSentence(f: RoleFacts, where: string): string {
       }.`;
     case "unknown":
       // Its local model is known; whether it falls back is what PM can't read, said once after.
-      return f.local ? `${runs} on ${f.name}, ${where}.` : "";
+      return f.local ? `${runs} on ${placed(f, where)}.` : "";
     default:
       return "";
   }
@@ -1045,6 +1059,8 @@ export function assignPlan(
   power: { chat: { cloud_key: string }; background: { cloud_key: string } },
   model: string,
   loopback: boolean,
+  /** The model runs in Ollama's cloud: no routing keeps its text here. */
+  inCloud = false,
 ): AssignPlan {
   const routing: Record<LocalRole, LocalRouting | null> = { chat: null, background: null };
   const unreadable: LocalRole[] = [];
@@ -1066,7 +1082,9 @@ export function assignPlan(
     // the window the server is proven to serve (prompt_fit_failure), with the server up and well; a
     // timeout or a failed reply, before any of it is shown; and On battery's move, which needs the
     // user's own say-so. "Only if your server stops" ruled out all but the first.
-    clause = `PM sets both to Local, fall back to cloud: your cloud model answers whenever PM can't use your server — it isn't answering, a request is too long for the room your server gives the model, or a reply fails or times out — and when your battery runs low, if you've allowed that under ${sectionLabel("sec-localai-power")}. Choose Local only under ${sectionLabel("sec-localai-roles")} to keep everything ${loopback ? "on this computer" : "on your server"}.`;
+    clause = `PM sets both to Local, fall back to cloud: your cloud model answers whenever PM can't use your server — it isn't answering, a request is too long for the room your server gives the model, or a reply fails or times out — and when your battery runs low, if you've allowed that under ${sectionLabel("sec-localai-power")}.`;
+    if (!inCloud)
+      clause += ` Choose Local only under ${sectionLabel("sec-localai-roles")} to keep everything ${loopback ? "on this computer" : "on your server"}.`;
   } else if (
     set.length === 2 &&
     set.every((r) => routing[r] === "local") &&
@@ -1113,6 +1131,7 @@ function rolesStep(i: ReadinessInput): Step {
           : { chat: { cloud_key: "absent" }, background: { cloud_key: "absent" } },
         cand.id,
         !i.config.server_elsewhere,
+        servedInCloud(i, cand.id),
       )
     : null;
   const useForBoth: StepAction | null =

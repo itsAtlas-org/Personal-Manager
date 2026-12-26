@@ -99,6 +99,7 @@ function recs(over: Partial<LocalRecommendations> = {}): LocalRecommendations {
     scan_dir: null,
     terms_accepted: [],
     live_available_ram_gb: 20,
+    speed_measurements: [],
     ...over,
   };
 }
