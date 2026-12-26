@@ -14,8 +14,8 @@ use serde_json::Value;
 
 use super::{
     ai, calendar_calls, doc_storage, documents, embeddings, limits, link_calls, map_calls,
-    milestone_calls, net_fetch, note_calls, overlay_calls, project_calls, search_calls, storage,
-    surface, task_calls, Authorised, Host, ModError, PageAction, Reply,
+    milestone_calls, net_fetch, note_calls, overlay_calls, place_calls, project_calls,
+    search_calls, storage, surface, task_calls, Authorised, Host, ModError, PageAction, Reply,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,6 +58,10 @@ pub enum Method {
     MapStatus,
     MapTile,
     UiOpenMapData,
+    // The people's three, API 1.3.
+    PeoplePlaces,
+    PeopleDone,
+    UiOpenPerson,
     /// The second-READ table test's own write call (`second_read::probe`): in no `ALL`, no dispatch
     /// table of PM's, and no build but a test's.
     #[cfg(test)]
@@ -65,7 +69,7 @@ pub enum Method {
 }
 
 impl Method {
-    pub const ALL: [Method; 36] = [
+    pub const ALL: [Method; 39] = [
         Self::ThemeGet,
         Self::StorageGet,
         Self::StorageSet,
@@ -102,6 +106,9 @@ impl Method {
         Self::MapStatus,
         Self::MapTile,
         Self::UiOpenMapData,
+        Self::PeoplePlaces,
+        Self::PeopleDone,
+        Self::UiOpenPerson,
     ];
 
     pub fn name(self) -> &'static str {
@@ -142,6 +149,9 @@ impl Method {
             Self::MapStatus => "map.status",
             Self::MapTile => "map.tile",
             Self::UiOpenMapData => "ui.openMapData",
+            Self::PeoplePlaces => "people.places",
+            Self::PeopleDone => "people.done",
+            Self::UiOpenPerson => "ui.openPerson",
             #[cfg(test)]
             Self::SecondReadProbe => super::second_read::PROBE_CALL,
         }
@@ -203,9 +213,12 @@ pub(super) async fn run<H: Host>(
         Method::CalendarOverlaySet => overlay_calls::set(host, auth, args).await,
         Method::DocumentsSearch => search_calls::search(host, auth, args).await,
         Method::CalendarAgenda => calendar_calls::agenda_call(host, auth, args).await,
-        Method::MapStatus => map_calls::status(host, args).await,
+        Method::MapStatus => map_calls::status(host, auth, args).await,
         Method::MapTile => map_calls::tile(host, auth, args).await,
-        Method::UiOpenMapData => map_calls::open_map_data(args),
+        Method::UiOpenMapData => map_calls::open_map_data(host, auth, args).await,
+        Method::PeoplePlaces => place_calls::places(host, auth, args).await,
+        Method::PeopleDone => place_calls::done(host, auth, args).await,
+        Method::UiOpenPerson => place_calls::open_person(args),
         #[cfg(test)]
         Method::SecondReadProbe => super::second_read::probe(host, auth, args).await,
     }

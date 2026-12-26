@@ -165,7 +165,9 @@ export function StorageSettings({ onNavigate }: { onNavigate: (tab: string) => v
 
   const map =
     report?.map ??
-    (report && mapOpened ? { size_bytes: 0, areas: 0, streaming: false, drawn: false } : null);
+    (report && mapOpened
+      ? { size_bytes: 0, areas: 0, list_bytes: 0, streaming: false, drawn: false }
+      : null);
 
   return (
     <div data-help="settings-storage">
@@ -207,8 +209,10 @@ export function StorageSettings({ onNavigate }: { onNavigate: (tab: string) => v
                   </div>
                   <p className="mt-0.5 text-xs text-ink4">
                     The parts of the map PM fetched and still keeps
-                    {map.areas > 0 && `, and ${plural(map.areas, "area", "areas")} you downloaded`}.
-                    Streaming is {map.streaming ? "on" : "off"}.
+                    {map.areas > 0 &&
+                      `, ${map.list_bytes > 0 ? "" : "and "}${plural(map.areas, "area", "areas")} you downloaded`}
+                    {map.list_bytes > 0 && ", and the lists that place people on it"}. Streaming is{" "}
+                    {map.streaming ? "on" : "off"}.
                   </p>
                 </div>
                 <Button

@@ -43,7 +43,8 @@ var PmHost = (function(exports) {
 		"secrets.set",
 		"notify",
 		"ui.openTaskEditor",
-		"ui.openMapData"
+		"ui.openMapData",
+		"ui.openPerson"
 	];
 	/** The events PM tells a frame (`api::events::EVENTS`; a test in events.rs pins this list to the
 	*  backend's). The backend sends only these, and only to a mod that may hear them. */
@@ -60,6 +61,7 @@ var PmHost = (function(exports) {
 		"projects.deleted",
 		"calendar.synced",
 		"map.changed",
+		"people.changed",
 		"lifecycle.suspend"
 	];
 	/** Method names: what the host API's dotted names look like, bounded. Rust checks each against its
@@ -299,6 +301,9 @@ var PmHost = (function(exports) {
 		tile: "map.tile",
 		openMapData: "ui.openMapData",
 		places: "people.places",
+		/** No arguments, `{ done: true }`: this page shows nobody any more. Call it when the people's layer goes
+		*  off: until then PM streams this mod's map to town level only, also when it is opened again. */
+		placesDone: "people.done",
 		openPerson: "ui.openPerson"
 	};
 	/** What a bad answer says. Our words only: nothing PM answered is repeated, since an answer about

@@ -29,6 +29,7 @@
             "maxZoom": 14,
             "schema": "openmaptiles",
             "attribution": "An invented town, not a real map",
+            "placesAttribution": null,
             "areas": []
           },
           {
@@ -38,6 +39,7 @@
             "maxZoom": 14,
             "schema": "openmaptiles",
             "attribution": "An invented town, not a real map",
+            "placesAttribution": "Places: an invented list",
             "areas": [
               {
                 "id": "exampleton",
@@ -423,6 +425,17 @@
             }
           }
         ]
+      }
+    },
+    "people.done": {
+      "permission": "people.places",
+      "args": {
+        "accepted": [{}],
+        "refused": [{ "person": "0a1b2c3d4e5f60718293a4b5c6d7e8f9" }]
+      },
+      "replies": {
+        "accepted": [{ "done": true }],
+        "refused": []
       }
     },
     "ui.openPerson": {

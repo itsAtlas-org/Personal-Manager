@@ -203,7 +203,7 @@ async fn an_address_that_isnt_the_sites_own_is_never_followed() {
 /// The rule on what is dialled, which the addresses made here always pass.
 #[test]
 fn only_the_sites_own_https_address_is_dialled() {
-    let ok = |url: &str| allowed(&Url::parse(url).unwrap()).is_ok();
+    let ok = |url: &str| allowed(&Url::parse(url).unwrap(), HOST).is_ok();
     assert!(ok("https://tiles.openfreemap.org/planet"));
     for url in [
         "http://tiles.openfreemap.org/planet",

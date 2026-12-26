@@ -657,6 +657,54 @@ async fn a_request_is_stamped_used() {
     assert!(used(&host).is_some());
 }
 
+/// Where people live is for one sealed frame and never for an app, which can hand what it reads to a model
+/// (INVARIANTS.md I-40): no scope by that name, no tool under any scope, and no answer to an app that asks
+/// for the frame's call, with every scope there is or with the permission's own name written into its row.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn no_scope_answers_where_people_are() {
+    assert!(!SCOPES.contains(&crate::mods::package::PEOPLE_PLACES));
+    assert!(super::tools::TOOLS
+        .iter()
+        .all(|t| !t.scope.starts_with("people") && !t.name.contains("people")));
+    let (host, here, app) = app_only(&SCOPES);
+    host.sql(|c| {
+        c.execute(
+            "INSERT INTO people(uid, display_name) VALUES (?1, 'Ada Example')",
+            ["0a1b2c3d4e5f60718293a4b5c6d7e8f9"],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO person_details(person_id, kind, label, value) \
+             VALUES (?1, 'address', 'Home', '1 Example Road')",
+            [c.last_insert_rowid()],
+        )
+        .unwrap();
+    });
+    for tool in [
+        "people.places",
+        "people.done",
+        "ui.openPerson",
+        "places",
+        "people",
+    ] {
+        let said = ask(&host, app.bound, tool, json!({})).await.unwrap_err();
+        assert_eq!(said.code, Code::UnknownMethod, "{tool}");
+    }
+    // A row somebody wrote by hand: the whole client is refused, or knows of no such tool.
+    host.sql(|c| {
+        c.execute(
+            r#"UPDATE mcp_clients SET scopes = '["people.places","tasks.read"]'"#,
+            [],
+        )
+        .unwrap()
+    });
+    let said = ask(&host, app.bound, "people.places", json!({})).await;
+    assert!(said.is_err());
+    assert!(host
+        .sql(|c| super::clients::verify(c, &here, &app.token))
+        .is_none());
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_scope_change_is_seen_by_the_next_request_without_reconnecting() {
     let (host, here, app) = app_only(&["tasks.read"]);

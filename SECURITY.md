@@ -32,7 +32,10 @@ the parts of a map you look at, if you turn on streaming it for one of PM's own 
 area of it you press Download for (each fetched by its
 place in the map's grid from OpenFreeMap, `tiles.openfreemap.org`, with a fixed `PM-map/1` user agent and
 nothing about you; the site and its network provider, Cloudflare, see your internet address, as any website
-does, and so which area you asked for), a read-only sync of the
+does, and so which area you asked for; once one of those mods has asked where your people are, PM streams it
+no nearer than a town, until it shows them no more or you say otherwise), the lists of postcodes and towns you press Download for (from GeoNames,
+`download.geonames.org`, which sees your internet address and which country's list you asked for; PM looks
+addresses up in them on your computer and sends none), a read-only sync of the
 cloud accounts you connect (Google Drive, Google Sheets, OneDrive), and encrypted backups to your
 own cloud (one to a folder or a USB drive goes over the network only if you choose a network folder; whoever
 has the drive sees a backup's name and size, and a small file with a random number that PM knows the folder by,

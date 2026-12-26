@@ -68,6 +68,10 @@ pub struct MapKept {
     /// left of ones that PM doesn't list any more.
     pub areas: usize,
     pub area_bytes: u64,
+    /// What the lists that place an address take up.
+    pub list_bytes: u64,
+    /// Whether one of those is on its way, which deleting them stops.
+    pub list_coming: bool,
     /// Whether PM still asks the map's site for more.
     pub streaming: bool,
     /// There is a list of areas PM couldn't read, which goes as well.
@@ -79,13 +83,17 @@ impl MapKept {
     pub fn of(
         bytes: u64,
         (areas, area_bytes): (usize, u64),
+        (list_bytes, list_coming): (u64, bool),
         streaming: bool,
         list_unread: bool,
     ) -> Option<Self> {
-        (bytes > 0 || areas > 0 || area_bytes > 0 || streaming || list_unread).then_some(Self {
+        let lists = list_bytes > 0 || list_coming || list_unread;
+        (bytes > 0 || areas > 0 || area_bytes > 0 || lists || streaming).then_some(Self {
             bytes,
             areas,
             area_bytes,
+            list_bytes,
+            list_coming,
             streaming,
             list_unread,
         })
@@ -608,17 +616,21 @@ mod tests {
         assert!(!alone("acme.gone"), "it isn't installed");
         add("atlas.other-map", "map.tiles");
         assert!(!alone("atlas.world-map"), "another still needs it");
-        assert_eq!(MapKept::of(0, (0, 0), false, false), None);
-        assert!(MapKept::of(0, (0, 0), false, true).unwrap().list_unread);
-        for (bytes, areas, streaming) in [
-            (1, (0, 0), false),
-            (0, (0, 0), true),
+        assert_eq!(MapKept::of(0, (0, 0), (0, false), false, false), None);
+        let unread = MapKept::of(0, (0, 0), (0, false), false, true).unwrap();
+        assert!(unread.list_unread);
+        for (bytes, areas, lists, streaming) in [
+            (1, (0, 0), (0, false), false),
+            (0, (0, 0), (0, false), true),
+            (0, (0, 0), (1, false), false),
+            // The first list, still on its way.
+            (0, (0, 0), (0, true), false),
             // On a drive that isn't there now.
-            (0, (1, 0), false),
+            (0, (1, 0), (0, false), false),
             // What is left of one that no list has any more.
-            (0, (0, 1), false),
+            (0, (0, 1), (0, false), false),
         ] {
-            assert!(MapKept::of(bytes, areas, streaming, false).is_some());
+            assert!(MapKept::of(bytes, areas, lists, streaming, false).is_some());
         }
     }
 

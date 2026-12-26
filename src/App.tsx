@@ -1647,9 +1647,13 @@ export default function App() {
 
               {/* The mods' own tabs: the one on screen, and one just left while its frame flushes.
                   The page hooks beside the reader: PM's own task editor for `ui.openTaskEditor` (one
-                  at a time) and the way to the document engine's setup. Main window only, as every
+                  at a time), the "Map data" window, and the ways to somebody in People and to the
+                  document engine's setup. Main window only, as every
                   frame is; the pop-out Calendar keeps the editor CalendarView mounts. */}
-              <ModPageHooksHost onOpenEngineSetup={() => setView("documents")}>
+              <ModPageHooksHost
+                onOpenEngineSetup={() => setView("documents")}
+                onOpenPerson={openPerson}
+              >
                 <ModTabHost
                   view={view}
                   onOpenMods={() => setView("mods")}

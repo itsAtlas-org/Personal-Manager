@@ -331,7 +331,8 @@ when your chat runs on a local model), a calendar fetch (plus the event changes 
 if you turn on editing for a Google account), a read of the contacts of a Google account you link
 for People (plus the changes you make in PM, if you turn on sending them for that account), the parts
 of a map you look at in one of PM's own mods (from OpenFreeMap, if you turn on streaming) or of an
-area of it you choose to download, a read-only sync of the cloud accounts you connect
+area of it you choose to download, the lists of postcodes and towns you choose to download so that PM can
+place your people on it (from GeoNames), a read-only sync of the cloud accounts you connect
 (Google Drive, Google Sheets, OneDrive), and encrypted backups to your
 chosen cloud (Proton Drive or Google Drive; one to a folder or a USB drive goes over the
 network only if you choose a network folder). Nothing else leaves the machine from PM itself: it

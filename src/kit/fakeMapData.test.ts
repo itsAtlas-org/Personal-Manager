@@ -112,6 +112,19 @@ describe("the stand-in's map", () => {
     expect(await tile(pm, 14)).toBe("ok");
   });
 
+  it("holds streets back until the mod says it shows nobody, over a closed tab too", async () => {
+    const pm = fakeMapData({ streaming: true, showedPeople: true });
+    expect((await status(pm)).streamMaxZoom).toBe(10);
+    expect(await tile(pm, 12)).toBe("held");
+    const heard: string[] = [];
+    pm.host.onEvent((event: MapHostEvent) => heard.push(event.name));
+    expect(await pm.host.call(MAP_CALL.placesDone)).toEqual({ done: true });
+    expect(heard).toEqual([MAP_EVENT.mapChanged]);
+    expect(await tile(pm, 12)).toBe("ok");
+    await places(pm);
+    expect(await tile(pm, 13)).toBe("held");
+  });
+
   it("says the map changed when asking for people lowers how close it streams, and only then", async () => {
     const heardBy = (pm: FakeMapData) => {
       const heard: string[] = [];

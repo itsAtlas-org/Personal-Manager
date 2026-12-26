@@ -10,12 +10,15 @@
 //! - [`areas`]: the areas the person downloaded, each a file ([`mbtiles`]) of the squares that cover it
 //!   ([`grid`]); [`download`] gets them, a part for each press of a button, and [`folders`] says where
 //!   they may be kept.
-//! - [`choices`]: the small file with the switch and the list of areas, and [`shelf`] the one lock around
+//! - [`lists`]: which postcode and which town is where, for the countries the person asked for; [`address`]
+//!   reads what an address says, and [`geo`] places it by them.
+//! - [`choices`]: the small file with the switches and the list of areas, and [`shelf`] the one lock around
 //!   all of the files. `crate::looks` asks a folder the person chose without waiting for it for ever.
 //!
 //! **Nothing is asked of the network until the person says so**, the site's description of itself
-//! included. They say it in one of two ways, both in PM's own window: by turning streaming on, for what
-//! they look at, and by pressing Download, for that area and no more. Neither does the other's work.
+//! included. They say it in one of three ways, all in PM's own window: by turning streaming on, for what
+//! they look at, by pressing Download, for that area and no more, and by pressing it for one country's
+//! list. None does another's work.
 //! Turning streaming off stops what is on its way ([`MapData::fetch`]). What was kept is still shown while
 //! it is off, until it is a month old or cleared, and an area until it is deleted.
 //!
@@ -24,15 +27,23 @@
 //!
 //! **What was looked at stays private.** The numbers of a square are where someone looked, which can be a
 //! friend's street, and so are the edges and the name of an area. No log line, error or panic here carries
-//! one, nor the cache's key (a test in `tests.rs` reads the sources to keep it so), and nothing about a
-//! person reaches this module: a mod has three whole numbers to give and no more.
+//! one, nor the cache's key (a test in `tests.rs` reads the sources to keep it so).
+//!
+//! **Nothing about a person leaves by here.** A mod has three whole numbers to give for a square and no more.
+//! [`geo`] is handed an address without whose it is, looks it up in the lists on this computer and forgets it;
+//! it has no way to the network, and nothing here may name the address book
+//! (`scripts/check-contacts-write-fence.mjs`). For a page that shows people, squares nearer than town level
+//! aren't streamed ([`source::TOWN_ZOOM`]): which street is looked at would say where one of them lives.
 
+pub mod address;
 mod areas;
 pub mod cache;
 mod choices;
 mod download;
 pub mod folders;
+pub mod geo;
 pub mod grid;
+pub mod lists;
 mod mbtiles;
 mod shelf;
 pub mod source;
@@ -47,12 +58,15 @@ use std::time::Duration;
 
 use futures_util::future::{BoxFuture, FutureExt, Shared, WeakShared};
 use tauri::{AppHandle, Manager};
+use tokio::sync::watch;
 
 pub(crate) use self::areas::patiently;
 pub use self::areas::{plain_name, Place};
 use self::cache::CacheFile;
+use self::choices::Switches;
 use self::download::Slot;
 pub use self::download::{parts, Part, Refusal};
+use self::lists::Desk;
 pub use self::shelf::{AreaView, Deleted, Left};
 use self::shelf::{Files, Shelf};
 use self::source::{Arrived, Source, Square};
@@ -71,6 +85,8 @@ pub struct MapData<F> {
     shelf: Arc<Shelf>,
     /// The one download of an area there may be.
     slot: Arc<Slot>,
+    /// And the one of a list.
+    desk: Arc<Desk>,
     /// The folder the person last chose to keep an area in, until PM closes.
     chosen: Mutex<Option<PathBuf>>,
     fetching: Mutex<HashMap<Square, WeakShared<Fetching>>>,
@@ -134,6 +150,7 @@ impl<F: HopFetcher + 'static> MapData<F> {
             source: Arc::new(Source::new(net)),
             shelf: Arc::new(Shelf::new(dir)),
             slot: Arc::default(),
+            desk: Arc::default(),
             chosen: Mutex::default(),
             fetching: Mutex::default(),
         }
@@ -167,15 +184,51 @@ impl<F: HopFetcher + 'static> MapData<F> {
         if !on {
             return self.off(|files| {
                 self.shelf.make_way(files)?;
-                choices::turn_off(self.dir(), &files.areas)
+                choices::turn_off(self.dir(), self.shelf.switches().streets, &files.areas)
             });
         }
         let mut files = self.shelf.files();
         files.era += 1;
         self.shelf.make_way(&mut files)?;
-        choices::write(self.dir(), true, &files.areas)?;
+        let on = Switches {
+            streaming: true,
+            ..self.shelf.switches()
+        };
+        choices::write(self.dir(), on, &files.areas)?;
         self.turn(true);
         Ok(())
+    }
+
+    /// Whether PM may stream as near as streets for a page that shows people ([`source::TOWN_ZOOM`]), and
+    /// word of it when that changes.
+    pub fn streets(&self) -> watch::Receiver<bool> {
+        self.shelf.streets.subscribe()
+    }
+
+    /// Say whether it may, and write that down. "Town level only" holds at once, whether or not it could be
+    /// written; streets only once they are. Blocking.
+    pub fn set_streets(&self, on: bool) -> io::Result<()> {
+        if !on {
+            self.shelf.streets.send_replace(false);
+        }
+        let mut files = self.shelf.files();
+        self.shelf.make_way(&mut files)?;
+        let switches = Switches {
+            streets: on,
+            ..self.shelf.switches()
+        };
+        choices::write(self.dir(), switches, &files.areas)?;
+        self.shelf.streets.send_replace(on);
+        Ok(())
+    }
+
+    /// Do `work` with the lists of postcodes and towns that are here, none of which changes meanwhile.
+    /// Blocking.
+    pub fn with_lists<T>(&self, work: impl FnOnce(&mut geo::Lists) -> T) -> T {
+        let _files = self.shelf.files();
+        // Named after the lock, so that it goes before it: Windows deletes no file that is open.
+        let mut lists = geo::Lists::new(self.dir());
+        work(&mut lists)
     }
 
     /// Turn the switch off, then do `work` on the files. The switch goes before the wait for them, which
@@ -197,12 +250,14 @@ impl<F: HopFetcher + 'static> MapData<F> {
             .send_if_modified(|was| std::mem::replace(was, on) != on);
     }
 
-    /// Be as if the map had never been used on this computer: streaming off, a download stopped, no area
-    /// and nothing kept. What can't be deleted doesn't keep the rest here, and an area whose file stays is
-    /// still on the list ([`Left`]). Blocking.
+    /// Be as if the map had never been used on this computer: streaming off, a download stopped, no area,
+    /// no list and nothing kept. What can't be deleted doesn't keep the rest here, and an area whose file
+    /// stays is still on the list ([`Left`]). Blocking.
     pub fn forget(&self) -> Left {
         self.turn(false);
+        self.shelf.streets.send_replace(false);
         self.slot.stop(None);
+        self.end_lists();
         // The folders the person chose first: nobody waits for those with the files held.
         let there = self.shelf.erase_there();
         self.off(|files| {
@@ -212,7 +267,8 @@ impl<F: HopFetcher + 'static> MapData<F> {
                     left.areas.push(stays);
                 }
             }
-            let squares = cache::clear(self.dir());
+            let lists = lists::clear(self.dir());
+            let squares = cache::clear(self.dir()).and(lists);
             let list = if files.areas.is_empty() {
                 self.shelf.forget_list()
             } else {
@@ -333,6 +389,7 @@ impl<F: HopFetcher + 'static> MapData<F> {
         }
         cache::drop_untouched(self.dir(), now);
         self.shelf.drop_strays(&files);
+        self.drop_stray_lists();
     }
 
     /// Fetch one square, if streaming is on. Turning it off meanwhile ends the wait at once.

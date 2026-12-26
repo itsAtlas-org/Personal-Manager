@@ -26,6 +26,7 @@ const getMapData = vi.fn();
 vi.mock("../lib/ipc", () => ({
   listStorageComponents: () => listStorageComponents(),
   getMapData: () => getMapData(),
+  peopleCountries: () => Promise.resolve([]),
   listOldVaults: () => listOldVaults(),
   deleteOldVault: (id: string) => deleteOldVault(id),
   showOldVault: () => Promise.resolve(),
@@ -112,10 +113,12 @@ describe("the map", () => {
   });
 
   it("has one with its size, whether it streams, and the way to its own window", async () => {
+    const MB = 1024 * 1024;
     const kept = {
-      size_bytes: 12 * 1024 * 1024,
+      size_bytes: 12 * MB,
       areas: 0,
       area_bytes: 0,
+      list_bytes: 0,
       streaming: true,
       drawn: true,
     };
@@ -128,6 +131,9 @@ describe("the map", () => {
       credit: "An invented town",
       areas: [],
       listUnread: false,
+      townLevel: true,
+      lists: [],
+      listComing: null,
     });
     const { container } = render(<StorageSettings onNavigate={() => {}} />);
     await screen.findByText(ocr.label);
@@ -141,15 +147,15 @@ describe("the map", () => {
     // What was changed there is in the row once it closes.
     listStorageComponents.mockResolvedValue({
       ...report(ocr),
-      map: { ...kept, areas: 2, area_bytes: 0, size_bytes: 0, streaming: false },
+      map: { ...kept, areas: 2, list_bytes: 3 * MB, size_bytes: 3 * MB, streaming: false },
     });
     fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
     expect(
       await rowBox(container, "map").findByText(
-        "The parts of the map PM fetched and still keeps, and 2 areas you downloaded. Streaming is off.",
+        "The parts of the map PM fetched and still keeps, 2 areas you downloaded, and the lists that place people on it. Streaming is off.",
       ),
     ).toBeTruthy();
-    expect(rowBox(container, "map").getByText("0 MB")).toBeTruthy();
+    expect(rowBox(container, "map").getByText("3 MB")).toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
@@ -166,6 +172,9 @@ describe("the map's row, once its window has turned everything off", () => {
       credit: "An invented town",
       areas: [],
       listUnread: false,
+      townLevel: true,
+      lists: [],
+      listComing: null,
     });
     const { container } = render(<StorageSettings onNavigate={() => {}} />);
     await screen.findByText(ocr.label);

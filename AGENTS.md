@@ -109,9 +109,9 @@ release remain the open post-v1 work.
     import only `src/kit/**`, packages and `import type` from `src/lib/types.ts` (ESLint, `kitFence.test.ts`),
     so `ipc` and Tauri can never ride in through it; `pack-mod --verify` is the second belt. The theme
     context is ONE object, here (`src/kit/theme.tsx`); core's `ThemeProvider` gives it the `ipc` store.
-    `mapData.ts` (the shapes and strict readers of the World Map's calls, #1269; PM serves `map.*` and
-    not yet `people.*`) and its stand-in for PM, `fakeMapData.ts`, are held to
-    `tests/map-data-fixtures.json`, and so are PM's own answers (`mods/api/map_tests.rs`).
+    `mapData.ts` (the shapes and strict readers of the World Map's calls, #1269) and its stand-in for PM,
+    `fakeMapData.ts`, are held to `tests/map-data-fixtures.json`, and so are PM's own answers
+    (`mods/api/map_tests.rs`, `place_tests.rs`).
   - `src/lib/help.ts` — help-mode registry (`data-help` id → explanation) + context.
 - **Backend** — `src-tauri/src/` (Rust). Grouped by area; the roadmap board + `docs/` carry
   the living detail. Pure decision functions stay DB/network-free and unit-tested.
@@ -142,7 +142,8 @@ release remain the open post-v1 work.
     `merge.rs`, `timeline.rs` and `meet.rs` for the timeline and the meetings owed an answer) and
     `people/vcard.rs` (the byte-level vCard parser and writer, no crate); `commands/people.rs` is the thin
     command surface. People are NOT `entities` rows (`entities.rs`), and no model path, mod or MCP
-    tool names them (INVARIANTS.md I-17). `people/address_format.rs` is the table of how each country writes
+    tool names them (INVARIANTS.md I-17), but for `people/for_mods.rs`, which one file of the mod API reads
+    for a map of Atlas's own (I-40). `people/address_format.rs` is the table of how each country writes
     an address (generated once from OpenCage's address-formatting data, MIT) behind `vcard::address_value`, the
     one composer every path calls, and `people/place.rs` the pin an address can carry (`person_details.place`,
     PM's alone, never selected by anything that builds a card or a request). `people/zone_hint.rs` picks the one
@@ -259,7 +260,12 @@ release remain the open post-v1 work.
     encrypted, on this computer, `download.rs` and `areas.rs` the areas (one press is one part, within
     the site's terms; each area a plain MBTiles file, in PM's folder or one the person chose, which
     `folders.rs` checks), and `api/map_calls.rs` the calls. Nothing there may print, or put in an error,
-    which square or area was asked for: it is where somebody looked.
+    which square or area was asked for: it is where somebody looked. `people.places` is
+    `api/place_calls.rs` over `people/for_mods.rs`, the one read of the address book a mod has (I-40): it
+    marks the page and the mod first (`api/people_mark.rs`), and a marked one is streamed nothing nearer
+    than a town until it says it shows nobody (`people.done`). An address becomes a
+    position on this computer: `map_data/address.rs` reads what it says, and `geo.rs` looks that up in the
+    lists of `lists.rs` (GeoNames, one press each).
     `keys.rs` embeds the two Atlas mod keys and builds the trusted set (less the revoked ids) every mod
     signature is checked against; `index.rs` is the signed index's format, verification and acceptance rules, and
     `index_state.rs` its per-machine record, `data_dir/mods-index.json` (INVARIANTS.md I-31).

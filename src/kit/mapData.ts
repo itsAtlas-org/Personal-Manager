@@ -4,13 +4,12 @@
 // Map data and people's places, as a mod's page sees them (#1269): the names, the shapes and the
 // strict readers. First-party only, and outside the mod API's stability promise.
 //
-// PM SERVES THE MAP, AND NOT YET THE PEOPLE. `map.*` and `ui.openMapData` came with mod API 1.2, where
-// `streamMaxZoom` is always 14 and a country `ui.openMapData` is asked to open on is checked and not used
-// yet; an area fills in the form of PM's window, and downloading it is the person's own press there.
-// `people.*` and `ui.openPerson` come with 1.3, and until then they answer
-// MOD-1001 in a real PM. A mod is built and tested on `fakeMapData.ts`, which stands in for all of it,
+// `map.*` and `ui.openMapData` came with mod API 1.2, where `streamMaxZoom` is always 14 and a country
+// `ui.openMapData` is asked to open on is checked and not used. `people.*` and `ui.openPerson` came with
+// 1.3 and answer MOD-1001 before it. An area or a country only fills in PM's window: downloading is the
+// person's own press there. A mod is built and tested on `fakeMapData.ts`, which stands in for all of it,
 // and `tests/map-data-fixtures.json` holds the examples that the readers here and PM's Rust side
-// (`src-tauri/src/mods/api/map_calls.rs`) must both agree with.
+// (`src-tauri/src/mods/api/map_calls.rs`, `place_calls.rs`) must both agree with.
 //
 // PM fetches, stores and decides; the mod draws. A mod never names a website: it asks for a square of
 // the map by three whole numbers. The readers throw on anything but the shape written here, so a PM
@@ -34,18 +33,22 @@ export const MAP_CALL = {
   tile: "map.tile",
   openMapData: "ui.openMapData",
   places: "people.places",
+  /** No arguments, `{ done: true }`: this page shows nobody any more. Call it when the people's layer goes
+   *  off: until then PM streams this mod's map to town level only, also when it is opened again. */
+  placesDone: "people.done",
   openPerson: "ui.openPerson",
 } as const;
 /** `map.changed`: read `map.status` again. The person changed a setting or an area changed, or this page
- *  asked for people for the first time and PM now streams less close (`MapStatus.streamMaxZoom`).
- *  `people.changed`: ask for the places again. */
+ *  asked for people, or said it shows none any more, and how close PM streams changed with that
+ *  (`MapStatus.streamMaxZoom`). `people.changed`: ask for the places again. */
 export const MAP_EVENT = { mapChanged: "map.changed", peopleChanged: "people.changed" } as const;
 
 /** The zooms PM has squares for. */
 export const MIN_ZOOM = 0;
 export const MAX_ZOOM = 14;
-/** Town level: as close as PM streams once this page has asked for people (a square is about 24 km
- *  wide in the UK). Closer squares then come only from what is already on the computer. */
+/** Town level: as close as PM streams while this mod shows people, which is from its first
+ *  `people.places` until its `people.done`, over a closed tab as well (a square is about 24 km wide in the
+ *  UK). Closer squares then come only from what is already on the computer. */
 export const TOWN_ZOOM = 10;
 
 /** What PM allows of `map.tile`, inside its general limits for every call: out at once, a second, and
@@ -94,15 +97,18 @@ export interface MapArea {
 export interface MapStatus {
   /** The person's choice; false until they make it. */
   streaming: boolean;
-  /** `TOWN_ZOOM` once this page has asked for people and the town-level rule is on. So a status read
-   *  before the first `people.places` is out of date after it: this can have dropped from 14 to 10. Read
-   *  it again then; PM also sends `map.changed` when it drops. */
+  /** `TOWN_ZOOM` while this mod shows people and the town-level rule is on. It can be that from the start,
+   *  and a status read before the first `people.places` is out of date after it: this can have dropped from
+   *  14 to 10. Read it again then, and after `people.done`; PM also sends `map.changed` when it changes. */
   streamMaxZoom: typeof TOWN_ZOOM | typeof MAX_ZOOM;
   minZoom: typeof MIN_ZOOM;
   maxZoom: typeof MAX_ZOOM;
   schema: "openmaptiles";
   /** The credit for the data, always on screen. Draw it as given, as text. */
   attribution: string;
+  /** The credit for the lists people are placed by, on screen beside the other while people are on the map.
+   *  Null while none is on the computer, and from a PM older than 1.3. */
+  placesAttribution: string | null;
   areas: MapArea[];
 }
 
@@ -255,6 +261,7 @@ export function readMapStatus(value: unknown): MapStatus {
   const broken = () => new MapAnswerError(MAP_CALL.status);
   if (!isRecord(value) || !Array.isArray(value.areas)) throw broken();
   const { streaming, streamMaxZoom, minZoom, maxZoom, schema, attribution } = value;
+  const placesAttribution = value.placesAttribution ?? null;
   if (
     typeof streaming !== "boolean" ||
     (streamMaxZoom !== TOWN_ZOOM && streamMaxZoom !== MAX_ZOOM) ||
@@ -263,7 +270,8 @@ export function readMapStatus(value: unknown): MapStatus {
     schema !== "openmaptiles" ||
     // The credit is a condition of using the data, so a status without one is no status.
     !isText(attribution) ||
-    attribution.trim() === ""
+    attribution.trim() === "" ||
+    (placesAttribution !== null && !isId(placesAttribution))
   ) {
     throw broken();
   }
@@ -272,7 +280,16 @@ export function readMapStatus(value: unknown): MapStatus {
     if (!area) throw broken();
     return area;
   });
-  return { streaming, streamMaxZoom, minZoom, maxZoom, schema, attribution, areas };
+  return {
+    streaming,
+    streamMaxZoom,
+    minZoom,
+    maxZoom,
+    schema,
+    attribution,
+    placesAttribution,
+    areas,
+  };
 }
 
 /** `map.tile`'s answer, as it reaches the page. */

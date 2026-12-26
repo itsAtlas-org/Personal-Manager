@@ -133,14 +133,10 @@ pub fn serve_as(host: &TestHost, m: &str, answers_suspend: bool) {
 /// A live frame session for `m` (served already) over the open store, its events going to `outbox`:
 /// minted, and its entry page served.
 pub fn live_session(host: &TestHost, m: &str, outbox: Arc<Outbox>) -> String {
-    let opened = host
-        .runtime()
-        .open_frame_in(
-            &ModId::parse(m).unwrap(),
-            host.store().store_epoch(),
-            outbox,
-        )
-        .unwrap();
+    let id = ModId::parse(m).unwrap();
+    let opened =
+        crate::mods::api::people_mark::open_frame(host.store(), host.runtime(), &id, outbox)
+            .unwrap();
     let req = Request::builder()
         .uri(opened.entry_url.as_str())
         .body(Vec::new())

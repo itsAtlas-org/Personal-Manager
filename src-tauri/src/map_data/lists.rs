@@ -1,0 +1,656 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! The lists that say where a postcode or a town is, kept on this computer so that no address is ever sent
+//! anywhere to be placed: one for each country the person asked for, and one of the towns of the world.
+//! They are PM's own, whichever mod draws a map.
+//!
+//! **They come from GeoNames** (CC BY 4.0; the UK's also has Royal Mail data), one file for one press of a
+//! button in PM's "Map data" window ([`MapData::fetch_list`]). GeoNames hears which country's file is asked
+//! for, and nothing of why: whoever presses is the only one who knows that they know somebody there. The
+//! way out is `source.rs`'s, like the map's.
+//!
+//! **A file is read into a small database** (`data_dir/map/places/<name>.db`), which [`super::geo`] looks
+//! in. GeoNames publishes no checksum, so what PM can check is that the zip's own holds and that most of
+//! its lines are what they should be. It is made beside its place and moved there whole, so one that is
+//! there is good. Everybody who downloads it has the same file, so it isn't encrypted; it is in no backup.
+//!
+//! One at a time. Deleting them all stops one that is on its way ([`MapData::stop_lists`]), and once that
+//! has been asked for nothing of it is written.
+
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::io::{self, BufRead, BufReader, Cursor, Read};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::time::{Duration, UNIX_EPOCH};
+
+use rusqlite::{params, Connection};
+use serde::Serialize;
+use tokio::sync::watch;
+use zip::ZipArchive;
+
+use super::address::{area_key, code_key, first_half, is_letters, key};
+use super::cache::FOLDER;
+use super::geo::{cell, Position, Precision, PER_DEGREE};
+use super::source::Fault;
+use super::{areas, MapData};
+use crate::mods::disk::sync_dir;
+use crate::mods::netfetch::HopFetcher;
+use crate::vault::sync_file;
+
+/// The list of towns, by the name it goes by here. A country's goes by its two capitals.
+pub const TOWNS: &str = "towns";
+
+/// What GeoNames' licence asks for, and what the UK's list asks for beside it.
+const CREDIT: &str = "Places: GeoNames, CC BY 4.0";
+const ROYAL_MAIL: &str = "Contains Royal Mail data © Royal Mail copyright and database right 2026";
+
+/// Under PM's folder of the map.
+const PLACES: &str = "places";
+/// What a list is called while it is being made.
+const COMING: &str = "part";
+
+/// Which way a list is written. One of another PM's is as good as not here.
+pub(super) const FORMAT: i64 = 1;
+
+/// `codes` is by postcode, with the name of the place it is in; `spots` has where the places of a name are,
+/// and the counties and districts, which are `wide`; `areas` in which tenths of a degree a state, a county
+/// or a district has postcodes ([`cell`]), by its name and by its letters, where a state's number is below
+/// nought: a county elsewhere may have its name. Positions are whole hundred-thousandths of a degree.
+const COUNTRY_SCHEMA: &str = "\
+    CREATE TABLE places(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE); \
+    CREATE TABLE codes(code TEXT NOT NULL, place INTEGER NOT NULL, lat INTEGER NOT NULL, \
+        lon INTEGER NOT NULL, PRIMARY KEY(code, place)) WITHOUT ROWID; \
+    CREATE TABLE spots(place INTEGER NOT NULL, lat INTEGER NOT NULL, lon INTEGER NOT NULL, \
+        wide INTEGER NOT NULL, PRIMARY KEY(place, lat, lon, wide)) WITHOUT ROWID; \
+    CREATE TABLE areas(area INTEGER NOT NULL, cell INTEGER NOT NULL, \
+        PRIMARY KEY(area, cell)) WITHOUT ROWID;";
+/// `names` has every name a town goes by, and whether it is its `own` or one it once had or has in another
+/// language; `capital` is of a country, or of a region of one.
+const TOWNS_SCHEMA: &str = "\
+    CREATE TABLE towns(id INTEGER PRIMARY KEY, country TEXT NOT NULL, region TEXT NOT NULL, \
+        lat INTEGER NOT NULL, lon INTEGER NOT NULL, people INTEGER NOT NULL, \
+        capital INTEGER NOT NULL); \
+    CREATE INDEX towns_by_region ON towns(country, region); \
+    CREATE TABLE names(name TEXT NOT NULL, town INTEGER NOT NULL, own INTEGER NOT NULL, \
+        PRIMARY KEY(name, town)) WITHOUT ROWID;";
+
+/// The most a list may unpack to, and the longest a line of one may be. The UK's, the largest, is 178 MB.
+const MAX_UNPACKED: u64 = 512 << 20;
+const MAX_LINE: u64 = 1 << 16;
+/// From this size on, a town is found by its names in other languages too ("Lisboa"). A smaller one isn't:
+/// there are a great many, and a name that few use is likelier to be somebody else's town.
+const KNOWN_ABROAD_FROM: i64 = 15_000;
+
+/// Whether a list may go by this name, which is a file's name too.
+pub fn is_name(name: &str) -> bool {
+    name == TOWNS || (name.len() == 2 && name.bytes().all(|b| b.is_ascii_uppercase()))
+}
+
+fn folder(data_dir: &Path) -> PathBuf {
+    data_dir.join(FOLDER).join(PLACES)
+}
+
+/// Where the list by that name is, or would be.
+pub(super) fn path_of(data_dir: &Path, name: &str) -> PathBuf {
+    folder(data_dir).join([name, ".db"].concat())
+}
+
+/// A list on this computer, for PM's own window.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListView {
+    /// A country by its two capitals, or [`TOWNS`].
+    name: String,
+    bytes: u64,
+    /// When it was downloaded, in milliseconds since 1970.
+    at: i64,
+}
+
+/// Every list that is here, by name.
+pub(super) fn views(data_dir: &Path) -> Vec<ListView> {
+    let mut lists: Vec<ListView> = fs::read_dir(folder(data_dir))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let file = entry.file_name().to_string_lossy().into_owned();
+            let name = file.strip_suffix(".db").filter(|name| is_name(name))?;
+            let about = entry.metadata().ok().filter(fs::Metadata::is_file)?;
+            let at = about.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
+            Some(ListView {
+                name: name.to_owned(),
+                bytes: about.len(),
+                at: i64::try_from(at.as_millis()).unwrap_or(0),
+            })
+        })
+        .collect();
+    lists.sort_by(|a, b| a.name.cmp(&b.name));
+    lists
+}
+
+/// Delete every list on this computer, and what a crash left of one. A file that can't be deleted, one
+/// another program has open on Windows, doesn't keep the rest, and is the error.
+pub(super) fn clear(data_dir: &Path) -> io::Result<()> {
+    let folder = folder(data_dir);
+    let gone = |done: io::Result<()>| match done {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    };
+    let files = match fs::read_dir(&folder) {
+        Ok(files) => files,
+        Err(e) => return gone(Err(e)),
+    };
+    let mut left = Ok(());
+    for file in files {
+        let done = file.and_then(|file| gone(fs::remove_file(file.path())));
+        left = left.and(done);
+    }
+    left.and_then(|()| gone(fs::remove_dir(&folder)))
+}
+
+/// How long deleting the lists waits for the one that is being made to stop: it looks for that every few
+/// thousand lines, and only the last of its work can't be broken off.
+const STOPS_WITHIN: Duration = Duration::from_secs(60);
+
+/// Room for one download of a list.
+pub struct Desk {
+    now: Mutex<Option<String>>,
+    /// `now` is empty again.
+    free: Condvar,
+    /// Goes up when what is on its way isn't wanted any more.
+    stops: watch::Sender<u64>,
+}
+
+impl Default for Desk {
+    fn default() -> Self {
+        Self {
+            now: Mutex::new(None),
+            free: Condvar::new(),
+            stops: watch::Sender::new(0),
+        }
+    }
+}
+
+impl Desk {
+    fn now(&self) -> std::sync::MutexGuard<'_, Option<String>> {
+        self.now.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Room for the list by that name, unless another is on its way.
+    fn claim(self: &Arc<Self>, name: &str) -> Option<Claim> {
+        let mut now = self.now();
+        if now.is_some() {
+            return None;
+        }
+        *now = Some(name.to_owned());
+        Some(Claim(Arc::clone(self)))
+    }
+
+    /// Wait until nothing is on its way, or for as long as [`STOPS_WITHIN`]. Blocking.
+    fn wait(&self) {
+        drop(
+            self.free
+                .wait_timeout_while(self.now(), STOPS_WITHIN, |now| now.is_some()),
+        );
+    }
+}
+
+/// The one download there may be, for as long as this is held: until its file is in its place or gone,
+/// whatever became of whoever asked for it.
+struct Claim(Arc<Desk>);
+
+impl Drop for Claim {
+    fn drop(&mut self) {
+        *self.0.now() = None;
+        self.0.free.notify_all();
+    }
+}
+
+/// Why a list didn't come.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Trouble {
+    Busy,
+    /// GeoNames has no such file.
+    NoSuchList,
+    Network,
+    /// What came is no list, or is damaged.
+    Site,
+    Disk,
+    Stopped,
+}
+
+impl Trouble {
+    pub fn words(self) -> &'static str {
+        match self {
+            Self::Busy => "PM is downloading a list already. Wait until that is done.",
+            Self::NoSuchList => {
+                "GeoNames has no postcode list for that country. The list of towns can still place people there."
+            }
+            Self::Network => {
+                "The list didn't arrive. Check your internet connection and try again."
+            }
+            Self::Site => "What GeoNames sent isn't a list PM can use. Try again later.",
+            Self::Disk => {
+                "PM couldn't save the list. Check that the disk isn't full and try again."
+            }
+            Self::Stopped => "The download was stopped.",
+        }
+    }
+}
+
+impl From<rusqlite::Error> for Trouble {
+    fn from(_: rusqlite::Error) -> Self {
+        Self::Disk
+    }
+}
+
+impl<F: HopFetcher + 'static> MapData<F> {
+    /// Download the list by that name, in the place of the one there is: the person pressed the button.
+    pub async fn fetch_list(&self, name: &str) -> Result<(), Trouble> {
+        if !is_name(name) {
+            return Err(Trouble::NoSuchList);
+        }
+        let mut stops = self.desk.stops.subscribe();
+        let claim = self.desk.claim(name).ok_or(Trouble::Busy)?;
+        let got = tokio::select! {
+            biased;
+            _ = stops.changed() => return Err(Trouble::Stopped),
+            got = self.source.list(name) => got,
+        };
+        let zipped = match got {
+            Ok(Some(zipped)) => zipped,
+            Ok(None) => return Err(Trouble::NoSuchList),
+            Err(Fault::NoAnswer(_)) => return Err(Trouble::Network),
+            Err(Fault::BadAnswer(_)) => return Err(Trouble::Site),
+        };
+        let (shelf, name) = (Arc::clone(&self.shelf), name.to_owned());
+        tokio::task::spawn_blocking(move || {
+            let _claim = claim;
+            // One that was asked to stop while it waits for the files can't bring anything back.
+            let stopped = || stops.has_changed().unwrap_or(true);
+            let place = path_of(&shelf.dir, &name);
+            let coming = place.with_extension(COMING);
+            let made = areas::make(&shelf.dir, PLACES)
+                .map_err(|_| Trouble::Disk)
+                .and_then(|()| build(&zipped, &name, &coming, stopped))
+                .and_then(|()| {
+                    let _files = shelf.files();
+                    if stopped() {
+                        return Err(Trouble::Stopped);
+                    }
+                    fs::rename(&coming, &place).map_err(|_| Trouble::Disk)
+                });
+            match made {
+                Ok(()) => drop(sync_dir(&folder(&shelf.dir))),
+                Err(_) => drop(fs::remove_file(&coming)),
+            }
+            made
+        })
+        .await
+        .unwrap_or(Err(Trouble::Disk))
+    }
+
+    /// The list that is being downloaded, by name.
+    pub fn list_on_its_way(&self) -> Option<String> {
+        self.desk.now().clone()
+    }
+
+    /// Stop the download of a list, if one is going on.
+    pub fn stop_lists(&self) {
+        self.desk.stops.send_modify(|stops| *stops += 1);
+    }
+
+    /// Stop it, and wait until nothing of it is written any more. Blocking.
+    pub(super) fn end_lists(&self) {
+        self.stop_lists();
+        self.desk.wait();
+    }
+
+    /// Every list that is here. Blocking.
+    pub fn lists(&self) -> Vec<ListView> {
+        views(self.dir())
+    }
+
+    /// What the lists take up on this computer. Blocking.
+    pub fn list_bytes(&self) -> u64 {
+        self.lists().iter().map(|list| list.bytes).sum()
+    }
+
+    /// The credit to show with a map that has people on it, as plain text: whose lists they were placed by.
+    /// `None` while no list is here. Blocking.
+    pub fn places_credit(&self) -> Option<String> {
+        let lists = self.lists();
+        let royal_mail = lists.iter().any(|list| list.name == "GB");
+        let credit = [Some(CREDIT), royal_mail.then_some(ROYAL_MAIL)];
+        (!lists.is_empty()).then(|| credit.into_iter().flatten().collect::<Vec<_>>().join(". "))
+    }
+
+    /// Delete what a crash left of a list. Blocking.
+    pub(super) fn drop_stray_lists(&self) {
+        // Held, so that none begins meanwhile.
+        let now = self.desk.now();
+        if now.is_some() {
+            return;
+        }
+        for entry in fs::read_dir(folder(self.dir()))
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            if entry.path().extension().is_some_and(|e| e == COMING) {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
+    }
+
+    /// Delete one list. Blocking.
+    pub fn delete_list(&self, name: &str) -> io::Result<()> {
+        if !is_name(name) {
+            return Ok(());
+        }
+        let _files = self.shelf.files();
+        match fs::remove_file(path_of(self.dir(), name)) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// Read a zipped list into a new database at `to`. Nothing that goes wrong names a line of it.
+fn build(zipped: &[u8], name: &str, to: &Path, stopped: impl Fn() -> bool) -> Result<(), Trouble> {
+    let _ = fs::remove_file(to);
+    let mut zip = ZipArchive::new(Cursor::new(zipped)).map_err(|_| Trouble::Site)?;
+    // The list, and beside it a page about it in some.
+    let largest = (0..zip.len())
+        .filter_map(|at| Some((zip.by_index_raw(at).ok()?.size(), at)))
+        .max()
+        .ok_or(Trouble::Site)?;
+    let entry = zip.by_index(largest.1).map_err(|_| Trouble::Site)?;
+    let mut lines = BufReader::new(entry.take(MAX_UNPACKED));
+
+    let mut conn = Connection::open(to)?;
+    // Nobody reads it before it is whole, so there is nothing to undo.
+    conn.execute_batch("PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF;")?;
+    let tx = conn.transaction()?;
+    let mut rows: Box<dyn Rows + '_> = if name == TOWNS {
+        Box::new(Towns::new(&tx)?)
+    } else {
+        Box::new(Country::new(&tx, name)?)
+    };
+    let (mut good, mut bad) = (0u64, 0u64);
+    let mut line = Vec::new();
+    loop {
+        if (good + bad) % 4096 == 0 && stopped() {
+            return Err(Trouble::Stopped);
+        }
+        line.clear();
+        // To the very end, which is where the zip's own checksum is looked at.
+        let read = lines
+            .by_ref()
+            .take(MAX_LINE)
+            .read_until(b'\n', &mut line)
+            .map_err(|_| Trouble::Site)?;
+        if read == 0 {
+            break;
+        }
+        if read as u64 == MAX_LINE && !line.ends_with(b"\n") {
+            return Err(Trouble::Site);
+        }
+        let text = std::str::from_utf8(&line).unwrap_or_default().trim_end();
+        if text.is_empty() && line.iter().all(u8::is_ascii_whitespace) {
+            continue;
+        }
+        let fields: Vec<&str> = text.split('\t').collect();
+        match rows.add(&fields)? {
+            true => good += 1,
+            false => bad += 1,
+        }
+    }
+    if good == 0 || good < bad || lines.into_inner().limit() == 0 {
+        return Err(Trouble::Site);
+    }
+    rows.finish()?;
+    drop(rows);
+    tx.pragma_update(None, "user_version", FORMAT)?;
+    tx.commit()?;
+    conn.close().map_err(|(_, e)| Trouble::from(e))?;
+    sync_file(to).map_err(|_| Trouble::Disk)
+}
+
+/// What reads the lines of a list into its database.
+trait Rows {
+    /// False for a line that isn't what it should be, which is left out.
+    fn add(&mut self, fields: &[&str]) -> rusqlite::Result<bool>;
+    fn finish(&mut self) -> rusqlite::Result<()>;
+}
+
+/// Two numbers of a line as the lists keep them, if they are a place on Earth.
+fn spot(lat: &str, lon: &str) -> Option<(i64, i64)> {
+    let (lat, lon): (f64, f64) = (lat.parse().ok()?, lon.parse().ok()?);
+    Position::new(lat, lon, Precision::Postcode)?;
+    Some((whole(lat), whole(lon)))
+}
+
+#[allow(clippy::cast_possible_truncation)] // at most 180 degrees
+fn whole(degrees: f64) -> i64 {
+    (degrees * PER_DEGREE).round() as i64
+}
+
+/// A country's postcodes. A line has twelve fields: the country, the code, the place, then a name and a code
+/// for each of its state, its county and its district, then where it is, and how surely.
+struct Country<'a> {
+    conn: &'a Connection,
+    name: &'a str,
+    places: HashMap<String, i64>,
+    /// The first halves of whole codes.
+    halves: HashMap<String, Half>,
+    /// What `spots` has already, each once in a [`cell`], and what `areas` has.
+    spots: HashSet<(i64, i64, bool)>,
+    areas: HashSet<(i64, i64)>,
+}
+
+/// Where the codes are that begin alike.
+#[derive(Default)]
+struct Half {
+    count: i64,
+    lat: Along,
+    lon: Along,
+}
+
+#[derive(Default)]
+struct Along {
+    sum: i64,
+    least: Option<i64>,
+    most: i64,
+}
+
+impl Along {
+    fn add(&mut self, at: i64) {
+        self.sum += at;
+        self.most = self.least.map_or(at, |_| self.most.max(at));
+        self.least = Some(self.least.map_or(at, |least| least.min(at)));
+    }
+
+    /// Whether all of it is within half a degree, so that its middle says something.
+    fn is_short(&self) -> bool {
+        self.least.is_some_and(|least| self.most - least <= 50_000)
+    }
+}
+
+impl<'a> Country<'a> {
+    fn new(conn: &'a Connection, name: &'a str) -> rusqlite::Result<Self> {
+        conn.execute_batch(COUNTRY_SCHEMA)?;
+        Ok(Self {
+            conn,
+            name,
+            places: HashMap::new(),
+            halves: HashMap::new(),
+            spots: HashSet::new(),
+            areas: HashSet::new(),
+        })
+    }
+
+    fn place(&mut self, name: String) -> rusqlite::Result<i64> {
+        if let Some(id) = self.places.get(&name) {
+            return Ok(*id);
+        }
+        self.conn
+            .prepare_cached("INSERT INTO places(name) VALUES (?1)")?
+            .execute([&name])?;
+        let id = self.conn.last_insert_rowid();
+        self.places.insert(name, id);
+        Ok(id)
+    }
+
+    fn code(&self, code: &str, place: i64, (lat, lon): (i64, i64)) -> rusqlite::Result<()> {
+        self.conn
+            .prepare_cached(
+                "INSERT OR IGNORE INTO codes(code, place, lat, lon) VALUES (?1, ?2, ?3, ?4)",
+            )?
+            .execute(params![code, place, lat, lon])
+            .map(drop)
+    }
+
+    fn spot(&mut self, place: i64, at: (i64, i64), wide: bool) -> rusqlite::Result<()> {
+        if self.spots.insert((place, cell(at.0, at.1), wide)) {
+            self.conn
+                .prepare_cached(
+                    "INSERT OR IGNORE INTO spots(place, lat, lon, wide) VALUES (?1, ?2, ?3, ?4)",
+                )?
+                .execute(params![place, at.0, at.1, wide])?;
+        }
+        Ok(())
+    }
+
+    /// A state, a county or a district, by its name or its letters. The number of that name, unless it has
+    /// none.
+    fn area(&mut self, name: String, at: (i64, i64), state: bool) -> rusqlite::Result<Option<i64>> {
+        if name.is_empty() {
+            return Ok(None);
+        }
+        let place = self.place(name)?;
+        let area = if state { -place } else { place };
+        let cell = cell(at.0, at.1);
+        if self.areas.insert((area, cell)) {
+            self.conn
+                .prepare_cached("INSERT INTO areas(area, cell) VALUES (?1, ?2)")?
+                .execute([area, cell])?;
+        }
+        Ok(Some(place))
+    }
+}
+
+impl Rows for Country<'_> {
+    fn add(&mut self, fields: &[&str]) -> rusqlite::Result<bool> {
+        let [country, code, place, state, state_code, county, county_code, district, _, lat, lon, ..] =
+            fields
+        else {
+            return Ok(false);
+        };
+        let (code, place) = (code_key(code), key(place));
+        let Some(at) = spot(lat, lon) else {
+            return Ok(false);
+        };
+        if *country != self.name || code.is_empty() || place.is_empty() {
+            return Ok(false);
+        }
+        let place = self.place(place)?;
+        self.code(&code, place, at)?;
+        if let Some(half) = first_half(self.name, &code) {
+            let half = self.halves.entry(half.to_owned()).or_default();
+            half.count += 1;
+            half.lat.add(at.0);
+            half.lon.add(at.1);
+        }
+        self.spot(place, at, false)?;
+        self.area(area_key(state), at, true)?;
+        for area in [county, district] {
+            if let Some(area) = self.area(area_key(area), at, false)? {
+                self.spot(area, at, true)?;
+            }
+        }
+        for (code, state) in [(state_code, true), (county_code, false)] {
+            if is_letters(code) {
+                self.area(key(code), at, state)?;
+            }
+        }
+        Ok(true)
+    }
+
+    fn finish(&mut self) -> rusqlite::Result<()> {
+        let nowhere = self.place(String::new())?;
+        for (name, half) in &self.halves {
+            if half.lat.is_short() && half.lon.is_short() {
+                let middle = (half.lat.sum / half.count, half.lon.sum / half.count);
+                self.code(name, nowhere, middle)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The towns of the world. A line has nineteen fields, of which these are read: its number, its name, the
+/// same in plain letters, its other names with commas between, where it is, what kind of place, its country,
+/// its state's code and how many people live there.
+struct Towns<'a> {
+    conn: &'a Connection,
+}
+
+impl<'a> Towns<'a> {
+    fn new(conn: &'a Connection) -> rusqlite::Result<Self> {
+        conn.execute_batch(TOWNS_SCHEMA)?;
+        Ok(Self { conn })
+    }
+}
+
+impl Rows for Towns<'_> {
+    fn add(&mut self, fields: &[&str]) -> rusqlite::Result<bool> {
+        let [_, name, plain, others, lat, lon, _, kind, country, _, state, _, _, _, people, ..] =
+            fields
+        else {
+            return Ok(false);
+        };
+        let (Some(at), Ok(people)) = (spot(lat, lon), people.parse::<i64>()) else {
+            return Ok(false);
+        };
+        if key(name).is_empty() || !is_name(country) {
+            return Ok(false);
+        }
+        // GeoNames' words for the capital of a country, and of its largest regions.
+        let capital = matches!(*kind, "PPLC" | "PPLA");
+        self.conn
+            .prepare_cached(
+                "INSERT INTO towns(country, region, lat, lon, people, capital) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            )?
+            .execute(params![country, state, at.0, at.1, people, capital])?;
+        let town = self.conn.last_insert_rowid();
+        // Three letters or fewer are an airport's or a railway's.
+        let abroad = others
+            .split(',')
+            .filter(|other| people >= KNOWN_ABROAD_FROM && other.chars().count() > 3);
+        // Its own first: a name it has already stays as it is.
+        let own = [*name, *plain].into_iter().map(|name| (name, true));
+        for (name, own) in own.chain(abroad.map(|name| (name, false))) {
+            let name = key(name);
+            if !name.is_empty() {
+                self.conn
+                    .prepare_cached(
+                        "INSERT OR IGNORE INTO names(name, town, own) VALUES (?1, ?2, ?3)",
+                    )?
+                    .execute(params![name, town, own])?;
+            }
+        }
+        Ok(true)
+    }
+
+    fn finish(&mut self) -> rusqlite::Result<()> {
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+#[path = "lists_tests.rs"]
+mod tests;

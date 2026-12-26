@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.257.0-alpha",
+    date: "2026-12-26",
+    highlights: [
+      'PM can now work out where the addresses in People are, for a map to show. It does that on your computer, by lists of postcodes and towns that you choose to download from GeoNames in the "Map data" window, and sends no address to anyone. While people are on a map, PM streams it no closer than a town unless you say otherwise. Atlas\'s World Map, the only mod that will use this, is still being made, so there are no people to see on a map yet.',
+    ],
+  },
+  {
     version: "3.256.0-alpha",
     date: "2026-12-26",
     highlights: [

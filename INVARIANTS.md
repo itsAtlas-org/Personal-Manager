@@ -677,9 +677,10 @@ processed.
 
 A contact is the plainest case. A person's names, notes and a vCard file's text are third parties'
 words, so they are rendered as text (never as Markdown or HTML), and nothing on a model path, in a
-mod or behind the MCP server names `people::` or `commands::people`: the assistant does not see people
-in v1. When a later feature lets it, it gets names, last met and birthdays through a permission
-designed then, never phones, emails or addresses by default. The same goes for what comes back from
+mod or behind the MCP server names `people::` or `commands::people`, but for the one read a map of
+Atlas's own has (I-40): the assistant does not see people in v1. When a later feature lets it, it gets
+names, last met and birthdays through a permission designed then, never phones, emails or addresses by
+default. The same goes for what comes back from
 Google Contacts: a contact's fields are stored and shown as text, a Google reply's body never reaches
 an error, a log or a model, and `scripts/check-contacts-write-fence.mjs` (I-40) is the gate that
 fails the build when a model path, a mod or the MCP server names `people::`, `commands::people`, the
@@ -1545,6 +1546,24 @@ module that builds a model's context without calling a gateway can't slip past t
 `touch_people`, which the project rename uses to move the people linked to it: a timestamp, no
 contact value.)
 
+**A mod has one read, and nothing else of the address book.** `people.places` (#1269) is Atlas's own map
+mods' alone, granted by the person, and gives for each person outside Trash: their id, what PM calls them,
+the addresses that hold today, where they are now, those rows' own ids and labels, since when for the last,
+and for each row its position, as PM worked it out, or the country whose list would give one (`needs`). A
+row's parts and its pin are read for that and not told. No phone, email, note, birthday, photo or other
+detail is in the answer; somebody PM calls by nothing but an email address or a phone number of theirs is
+"No name" there (`people/for_mods.rs`). `mods/api/place_calls.rs` is the only file outside People that may name
+that module; it writes nothing of a person, and it and `for_mods.rs` name nothing that can reach the
+network. What keeps the addresses on this computer:
+- a mod with the permission can hold no other permission that sends anything but which square of the map is
+  looked at (an allow-list, `BESIDE_PEOPLE_PLACES`, held also for its later versions);
+- an address is looked up in lists on this computer (`map_data/geo.rs`), never by asking anyone;
+- its page and the mod are marked before the first person is read, and the map is then streamed to it no
+  nearer than a town until it says it shows nobody (I-44); a name it gives an area is not taken meanwhile;
+- nothing in PM keeps the answer, and a person in Trash or deleted is in none after that
+  (`people.changed` tells the mod to ask again).
+The MCP server has no such tool, and the fence's rule 9 fails the build when another file names the read.
+
 **Why.** Contacts are third parties' personal data. Each step that would let model output edit or
 read someone's address book is small and plausible on its own: a chat helper that imports a wrapper
 "to add a number", a briefing that calls a People command, a model path that builds a People URL and
@@ -1655,9 +1674,10 @@ of its own that changes this entry on purpose.
 
 ### I-44 · The map asks nobody anything until the person says so, and where they looked stays on the computer — **Enforced**
 
-`map_data/source.rs` is the only file that knows the map's site (`tiles.openfreemap.org`) and the only
-way out to it. It asks for nothing, the site's description of itself included, until the person has said
-so in PM's own window ("Map data"), in one of two ways that don't stand in for each other:
+`map_data/source.rs` is the only file that knows the map's site (`tiles.openfreemap.org`) and that of the
+lists of places (`download.geonames.org`), and the only way out to either. It asks for nothing, the map
+site's description of itself included, until the person has said so in PM's own window ("Map data"), in
+one of three ways that don't stand in for each other:
 
 - **Streaming**, a switch that is off until they turn it on, for the squares they look at. Turning it off
   ends what is on its way (`MapData::fetch`). It is this computer's (`data_dir/map.json`), never the
@@ -1668,9 +1688,28 @@ so in PM's own window ("Map data"), in one of two ways that don't stand in for e
   (the site's description is one) and 50 MB (what failed tries brought included), over 4 connections. The
   next part is another press: nothing goes on by itself, not after a
   failure and not at the next start. A part asks for no square that is already here.
+- **A list**, a press for one country's postcodes or for the world's towns (`map_data/lists.rs`). GeoNames
+  hears which country's file, never an address: those are looked up in the lists here (`geo.rs`). An
+  address has a position only where they point to one place, or to a town far larger than any other of its
+  name, since a wrong one is worse than none. What they don't have they can't rule out: villages are only
+  in their own country's list, so until that one is here a town may be taken for the only one of its name,
+  and now and then a village is still taken for a namesake in the same region.
+  The window offers the countries the person's own addresses are in, counted on this computer.
+
+**While a mod shows people, streaming goes no nearer than a town** (zoom 10), because the street that is
+looked at would say where somebody lives. Asking for `people.places` marks the page's session, and the mod
+in the vault's store (`mods/api/people_mark.rs`), before anybody is read; where the second can't be written,
+nobody is. From then on a nearer square is `held` for it, one that is on its way or in a queue included
+(`mods/api/map_calls.rs`), and so it is from the start for a page of that mod opened again, which goes back
+to where it was before it has asked for anyone. The page ends that by saying it shows nobody any more
+(`people.done`); one that never says so stays at town level. The mark goes with the mod, and with the
+permission when the person takes it away. The person can lift the rule itself, by a switch in the same
+window; a computer where nobody did, or whose `map.json` can't be read, keeps to towns. What is already
+here, an area or a kept square, is drawn at any zoom.
 
 A mod gives three whole numbers and gets a square back, or a word for why not. It can't name a site, a
-path or a header. It can ask for the window, on an area, which fills in the form there and starts nothing.
+path or a header. It can ask for the window, on an area or a country, which fills in the form there or
+puts that country first, and starts nothing.
 PM takes no address from the site's description but one under its own path, follows no redirect, and dials
 no address that isn't on the public internet.
 
@@ -1684,7 +1723,7 @@ never learns it. A mod does learn which areas there are and what they are called
 say so.
 
 **What PM deletes.** "Remove PM data" and uninstalling the last mod that draws the map take the kept
-squares and the areas away, stopping a download first; clearing takes the kept squares only. In PM's own
+squares, the areas and the lists away, stopping a download first; clearing takes the kept squares only. In PM's own
 folder an area's file goes by its name. In a folder of the person's, only a file by that name that also
 says inside that it is that area (`mbtiles::is_ours`): anything else there is theirs and stays, and so does
 one PM can't read at that moment. What had to stay is named, with where it is and that it isn't encrypted,
@@ -1707,13 +1746,13 @@ words that say who hears it, and not something a mod, a restore or a helpful def
 them. And a private address book beside a map is a good reason to keep the list of what was looked at
 from lying about in a log.
 
-**Co-signers.** Whatever PM fetches or keeps of the map next (postcode lists) goes out through
-`source.rs`, or through a door of its own that is held to the same: nothing before the person asked for it.
-Tests that count at the network edge (`map_data/tests.rs`, `map_data/download_tests.rs`,
-`mods/api/map_tests.rs`), one that reads every source for anything that starts a part
-(`commands/map_data.rs`), one that reads the map's for anything that prints, and one in `backup/pack.rs`
-keep this true. When a mod may read people's places beside the map, how near PM streams is lowered in PM,
-not left to the mod.
+**Co-signers.** Whatever PM fetches or keeps of the map next goes out through `source.rs`, or through a
+door of its own that is held to the same: nothing before the person asked for it. Tests that count at the
+network edge (`map_data/tests.rs`, `map_data/download_tests.rs`, `map_data/lists_tests.rs`,
+`mods/api/map_tests.rs`, `mods/api/place_tests.rs`), one that reads every source for anything that starts
+a part or fetches a list (`commands/map_data.rs`), one that reads the map's for anything that prints, and
+one in `backup/pack.rs` keep this true. A new call that shows a mod where people are marks its session and
+the mod first, as `people.places` does.
 
 ### I-45 · In a backup folder PM touches only its own vault's backups — **Enforced**
 

@@ -197,6 +197,7 @@ import type {
   MeetingAnswered,
   MePrompt,
   OwedMeeting,
+  PeopleCountry,
   PeopleGuestMatch,
   PersonRef,
   TimelineCursor,
@@ -2764,6 +2765,22 @@ export const keepMapAreaHere = (id: string, shown: MapAreaPlace) =>
  *  then, nothing is deleted, and the refusal says how it does. */
 export const deleteMapArea = (id: string, shown: MapAreaPlace) =>
   invoke<MapDataInfo>("delete_map_area", { id, shown });
+
+/** Keep streaming to town level for a page that shows people, or let it go as near as streets. A refusal to
+ *  turn it on means only that it couldn't be saved, so ask `getMapData` again. */
+export const setMapTownLevel = (on: boolean) => invoke<MapDataInfo>("set_map_town_level", { on });
+
+/** Download the list of a country's postcodes, or of "towns". Only ever from the person's own press.
+ *  Resolves once it is here, which can take minutes. */
+export const downloadPlaceList = (name: string) =>
+  invoke<MapDataInfo>("download_place_list", { name });
+
+/** Delete one of the lists. */
+export const deletePlaceList = (name: string) => invoke<MapDataInfo>("delete_place_list", { name });
+
+/** The countries whose lists would put somebody on the map, the most people first. Counted on this
+ *  computer, for PM's own window. */
+export const peopleCountries = () => invoke<PeopleCountry[]>("people_countries");
 
 /** Subscribe to `open-anywhere://pending`: something is waiting for {@link takeOpenRequest}. */
 export const onOpenRequested = (handler: () => void): Promise<UnlistenFn> =>

@@ -144,9 +144,9 @@ fn folder(data_dir: &Path, name: &str) -> PathBuf {
     data_dir.join(FOLDER).join(name)
 }
 
-/// Make one of PM's two folders, under a PM's folder that is there: after "remove PM completely" that one
-/// is gone on purpose, and PM, still running, must not bring it back.
-fn make(data_dir: &Path, name: &str) -> io::Result<()> {
+/// Make one of PM's own folders of the map, under a PM's folder that is there: after "remove PM completely"
+/// that one is gone on purpose, and PM, still running, must not bring it back.
+pub(super) fn make(data_dir: &Path, name: &str) -> io::Result<()> {
     for path in [data_dir.join(FOLDER), folder(data_dir, name)] {
         match fs::create_dir(path) {
             Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),

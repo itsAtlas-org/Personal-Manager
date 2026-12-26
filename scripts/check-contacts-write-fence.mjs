@@ -36,6 +36,11 @@
 //      that changes anything. Rules 4, 5 and 7 cover it as well: the DAV client, the sender, the iCloud
 //      host, the Apple account code and the Apple commands are as off-limits to a model path, a mod and
 //      the MCP server as Google's (INVARIANTS.md I-40, I-42).
+//   9. One read reaches a mod, and only a map of Atlas's own: names, addresses and where people are now
+//      (`people.places`, #1269). `people/for_mods.rs` builds it, holds no statement that writes and no
+//      word for an email, a phone, a note or a birthday, and only `mods/api/place_calls.rs` may name it.
+//      Neither of the two may name anything that reaches the network, so an address and a way out never
+//      stand in one file; and both must be there, or this rule would pass by looking at nothing.
 // And the gate checks its own lists against the code, so a new or renamed write command can't
 // quietly fall outside it: the commands contacts_google.rs defines, the wrappers ipc.ts declares and
 // the names eslint.config.js restricts must all be the ones listed here.
@@ -163,12 +168,39 @@ const ALSO_KEPT_OFF = (path) =>
 /** Fewest model-path modules there can plausibly be; below this the matching has broken. */
 const MODEL_PATH_FLOOR = 10;
 
-/** The one thing a model-path module may take from the address book: the project rename moves the
- *  `updated_at` of the people linked to the project (`projects.rs`, spec 6.4), a timestamp and no
- *  contact value. Scrubbed from the text before the rules read it, so it can't stand in for more. */
+/** The one read of the address book a mod has (rule 9): what it may be told, and the call that tells it. */
+const FOR_MODS = "src-tauri/src/people/for_mods.rs";
+const PLACE_CALLS = "src-tauri/src/mods/api/place_calls.rs";
+
+/** The one thing each of these may take from the address book, scrubbed from the text before the rules
+ *  read it, so it can't stand in for more:
+ *  - the project rename moves the `updated_at` of the people linked to the project (`projects.rs`, spec
+ *    6.4), a timestamp and no contact value;
+ *  - `people.places` reads names, addresses and where people are now for a map of Atlas's own (#1269),
+ *    through the one function that builds that and nothing else. */
 const MAY_NAME_PEOPLE = new Map([
   ["src-tauri/src/projects.rs", /\bcrate::people::touch_people\b/g],
+  [PLACE_CALLS, /\bcrate::people::for_mods::(places|Cursor)\b/g],
 ]);
+
+/** What may name `for_mods`: the module that declares it, itself, and the call. */
+const NAMES_FOR_MODS = new Set(["src-tauri/src/people/mod.rs", FOR_MODS, PLACE_CALLS]);
+/** What the read may not hold: a way to write, and a word for any other thing PM knows of a person. */
+const FOR_MODS_NEVER = [
+  [/\b(INSERT|UPDATE|DELETE|REPLACE)\b/i, "a statement that writes"],
+  [/e_?mail|phone|\bnotes?\b|birthday|born_on/i, "something else of a person"],
+];
+/** What neither of the two may name: a way out to the network. `map_data::geo` looks in the lists on this
+ *  computer and `map_data::address` reads what one says; every other part of the map is, or leads to, one that asks a website. */
+const NO_WAY_OUT = [
+  [/\bnetfetch\b|\bnet_fetch\b/, "PM's fetching code"],
+  [/\breqwest\b/, "the network library"],
+  [
+    /\bmap_data::(?!(?:geo|address)\b)/,
+    "a part of the map other than `map_data::geo` and `address`",
+  ],
+  [/\.\s*(fetch\w*|hops|run|begin\w*)\s*(::<[^>]*>)?\(/, "something that fetches"],
+];
 
 /** The ways Rust names the address book and its Google sync. */
 const ADDRESS_BOOK = [
@@ -609,6 +641,36 @@ export function scan(root) {
   if (!holds(ICLOUD_SENDER_TAKEN_BY[0], /^mod icloud_io;/m)) {
     problems.push(`${ICLOUD_SENDER_TAKEN_BY[0]} no longer keeps \`mod icloud_io\` to itself`);
   }
+
+  // 9. The one read a mod has. What ships is read, comments aside.
+  for (const [path, text] of rust) {
+    if (NAMES_FOR_MODS.has(path)) continue;
+    // Not a function that happens to be called that (`Policy::for_mods()`), nor the file's own path.
+    const at = where(path, codeOf(text), /(?<!\/)\bfor_mods\b(?!\s*\()/);
+    if (at) {
+      problems.push(
+        `${at} names \`people::for_mods\`, what a map of Atlas's own may read of the address book; only ` +
+          `${PLACE_CALLS} may`,
+      );
+    }
+  }
+  for (const path of [FOR_MODS, PLACE_CALLS]) {
+    const text = new Map(rust).get(path);
+    if (text === undefined) {
+      problems.push(`${path} is missing, so nothing checks what a mod is told of people`);
+      continue;
+    }
+    const code = codeOf(text);
+    const never = path === FOR_MODS ? [...FOR_MODS_NEVER, ...NO_WAY_OUT] : NO_WAY_OUT;
+    for (const [re, what] of never) {
+      const at = where(path, code, re);
+      if (at) problems.push(`${at} is what a mod may read of the address book, and names ${what}`);
+    }
+  }
+  if (!holds(PLACE_CALLS, /\bcrate::people::for_mods::places\b/)) {
+    problems.push(`${PLACE_CALLS} no longer reads people through \`for_mods::places\``);
+  }
+
   const ipc = sources.get(IPC_TS) ?? "";
   for (const [command, wrapper] of WRITE_COMMANDS) {
     const literal = `"${command}"`;
