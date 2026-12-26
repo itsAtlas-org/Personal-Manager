@@ -1276,6 +1276,10 @@ export interface Preference {
   user_confirmed: boolean;
   created_at: string;
   updated_at: string;
+  /** The last day it holds (`YYYY-MM-DD`), or null when it has no end. */
+  ends_on: string | null;
+  /** That day has passed, in the person's zone: PM no longer uses it. */
+  ended: boolean;
 }
 
 /** A preference without an id yet — what the natural-language parse returns (for the form to
@@ -1287,6 +1291,8 @@ export interface DraftPreference {
   project_name: string | null;
   condition: string | null;
   value: string;
+  /** The last day it holds (`YYYY-MM-DD`), when an end was named. */
+  ends_on: string | null;
 }
 
 // --- Personal Assistant: focus view & projects (Step 5, spec §4.1) ---

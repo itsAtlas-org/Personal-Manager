@@ -5,10 +5,11 @@
 
 use tauri::{AppHandle, Manager, State};
 
+use super::resolve_zone;
 use crate::error::{Error, Result};
 use crate::ingest;
 use crate::llm_gateway::{self, Role};
-use crate::{db, entities, preferences, AppState};
+use crate::{clock, db, entities, preferences, AppState};
 
 // --- structured preferences (§4.5 — the typed model that replaces the Learning-You blob) ---
 
@@ -98,10 +99,12 @@ pub fn add_preference(
     entity_id: Option<i64>,
     condition: Option<String>,
     value: String,
+    ends_on: Option<String>,
 ) -> Result<i64> {
     let conn = state.conn()?;
-    preferences::add_preference(
-        &conn,
+    let tx = conn.unchecked_transaction()?;
+    let id = preferences::add_preference(
+        &tx,
         &scope,
         entity_id,
         condition.as_deref(),
@@ -109,10 +112,13 @@ pub fn add_preference(
         preferences::SOURCE_USER,
         1.0,
         true,
-    )
+    )?;
+    preferences::set_ends_on(&tx, id, ends_on.as_deref())?;
+    tx.commit()?;
+    Ok(id)
 }
 
-/// Edit a preference's scope / target / condition / value (also marks it user-confirmed).
+/// Edit a preference's scope / target / condition / value / end day (also marks it user-confirmed).
 #[tauri::command]
 pub fn update_preference(
     state: State<'_, AppState>,
@@ -121,9 +127,18 @@ pub fn update_preference(
     entity_id: Option<i64>,
     condition: Option<String>,
     value: String,
+    ends_on: Option<String>,
 ) -> Result<()> {
     let conn = state.conn()?;
-    preferences::update_preference(&conn, id, &scope, entity_id, condition.as_deref(), &value)
+    preferences::update_preference(
+        &conn,
+        id,
+        &scope,
+        entity_id,
+        condition.as_deref(),
+        &value,
+        ends_on.as_deref(),
+    )
 }
 
 /// Mark an inferred preference as user-confirmed — the Teach-tab "✓ Confirm" that promotes a
@@ -150,10 +165,12 @@ pub async fn parse_preference_statement(
     app: AppHandle,
     text: String,
 ) -> Result<preferences::DraftPreference> {
-    let projects = {
+    let (projects, today) = {
         let state = app.state::<AppState>();
         let conn = state.conn()?;
-        entities::canonical_project_names(&conn)?
+        // The person's own day, for "until Friday".
+        let today = clock::today_in_at(resolve_zone(&conn), chrono::Utc::now());
+        (entities::canonical_project_names(&conn)?, today)
     };
     let Some(plan) = llm_gateway::resolve_plan(&app, Role::Background)? else {
         return Err(Error::Other(llm_gateway::no_provider_message_for(
@@ -162,7 +179,7 @@ pub async fn parse_preference_statement(
         )));
     };
 
-    let mut draft = preferences::parse_statement(&app, &plan, &text, &projects).await?;
+    let mut draft = preferences::parse_statement(&app, &plan, &text, &projects, today).await?;
 
     if draft.scope == preferences::SCOPE_PROJECT {
         let state = app.state::<AppState>();

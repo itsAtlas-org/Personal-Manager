@@ -1229,8 +1229,8 @@ function FocusBox({
         setNote(`Marked done: ${pending.label}`);
         onResolved(); // regenerate the briefing so the resolved flag drops out of it
       } else if (pending.kind === "prefer") {
-        const { scope, entity_id, condition, value } = pending.draft;
-        await addPreference(scope, entity_id, condition, value);
+        const { scope, entity_id, condition, value, ends_on } = pending.draft;
+        await addPreference(scope, entity_id, condition, value, ends_on);
         setNote("Saved — PM will keep that in mind.");
       }
       setPending(null);
@@ -1283,6 +1283,7 @@ function FocusBox({
               Remember: <span className="font-medium text-ink2">“{pending.draft.value}”</span>
               {pending.draft.project_name ? ` · for ${pending.draft.project_name}` : ""}
               {pending.draft.condition ? ` · when ${pending.draft.condition}` : ""}
+              {pending.draft.ends_on ? ` · until ${formatDateOnly(pending.draft.ends_on)}` : ""}
             </>
           }
           confirmLabel="Save"

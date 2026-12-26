@@ -20,19 +20,30 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const listPreferences = vi.fn();
 const parsePreferenceStatement = vi.fn();
+const addPreference = vi.fn();
+const updatePreference = vi.fn();
 
 vi.mock("../lib/ipc", () => ({
-  addPreference: () => Promise.resolve(),
+  addPreference: (...args: unknown[]) => addPreference(...args),
   confirmPreference: () => Promise.resolve(),
   deletePreference: () => Promise.resolve(),
   listPreferences: () => listPreferences(),
   parsePreferenceStatement: (text: string) => parsePreferenceStatement(text),
-  updatePreference: () => Promise.resolve(),
+  updatePreference: (...args: unknown[]) => updatePreference(...args),
 }));
 
 vi.mock("../lib/capabilities", () => ({
   useDevMode: () => ({ devMode: false, setDevMode: () => {} }),
   isDevBuild: false,
+}));
+
+const depth = vi.hoisted(() => ({ value: "standard" }));
+/** The zone PM is set to, or null to leave it to this computer. */
+const zone = vi.hoisted(() => ({ value: null as string | null }));
+
+vi.mock("../theme", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useOptionalUserTime: () => (zone.value ? { timeZone: zone.value } : null),
 }));
 
 // The same stub the other component tests use: <Button>/<Input> reach for `useTheme`, and the real
@@ -45,7 +56,7 @@ vi.mock("../kit/theme", async (importOriginal) => ({
     modePref: "system",
     modeSource: "system",
     accent: "mono",
-    depth: "standard",
+    depth: depth.value,
     autoLocation: "",
     teachVisible: true,
     setSystem: () => {},
@@ -57,18 +68,25 @@ vi.mock("../kit/theme", async (importOriginal) => ({
   }),
 }));
 
+import type { Preference } from "../lib/types";
 import { TeachPreferences } from "./TeachPreferences";
 
 afterEach(cleanup);
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.useRealTimers();
+  depth.value = "standard";
+  zone.value = null;
   listPreferences.mockResolvedValue([]);
+  addPreference.mockResolvedValue(1);
+  updatePreference.mockResolvedValue(undefined);
   parsePreferenceStatement.mockResolvedValue({
     scope: "global",
     entity_id: null,
     condition: null,
     value: "file invoices under Finances",
+    ends_on: null,
   });
 });
 
@@ -136,5 +154,183 @@ describe("a failed parse", () => {
     );
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.getByLabelText("In your own words").getAttribute("aria-invalid")).toBeNull();
+  });
+});
+
+/** A stored record as the list returns it. The year is far off so the wording never depends on
+ *  which year the test runs in. */
+const record = (over: Partial<Preference>): Preference => ({
+  id: 1,
+  scope: "global",
+  entity_id: null,
+  project_name: null,
+  condition: null,
+  value: "keep replies short",
+  source: "user",
+  confidence: 1,
+  user_confirmed: true,
+  created_at: "2026-01-01T00:00:00.000Z",
+  updated_at: "2026-01-01T00:00:00.000Z",
+  ends_on: null,
+  ended: false,
+  ...over,
+});
+
+/** Type into the date field and leave it, which is when it reads what was typed. */
+function typeEndDate(text: string) {
+  const field = screen.getByLabelText("Ends on (optional)");
+  fireEvent.change(field, { target: { value: text } });
+  fireEvent.blur(field);
+}
+
+describe("a preference with an end date", () => {
+  it("is added with the date typed, and without one when the field is left empty", async () => {
+    await openDialog();
+    fireEvent.change(screen.getByLabelText("Preference"), { target: { value: "in Paris" } });
+    typeEndDate("12-01-2099");
+    fireEvent.click(screen.getByRole("button", { name: "Add preference" }));
+    await waitFor(() =>
+      expect(addPreference).toHaveBeenCalledWith("global", null, null, "in Paris", "2099-01-12"),
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Add" }));
+    fireEvent.change(screen.getByLabelText("Preference"), { target: { value: "strong tea" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add preference" }));
+    await waitFor(() =>
+      expect(addPreference).toHaveBeenLastCalledWith("global", null, null, "strong tea", null),
+    );
+  });
+
+  it("won't save over a date it couldn't read", async () => {
+    await openDialog();
+    fireEvent.change(screen.getByLabelText("Preference"), { target: { value: "in Paris" } });
+    typeEndDate("12-01-2099");
+    typeEndDate("Friday");
+
+    expect(screen.getByRole("alert").textContent).toContain("Type it as");
+    const save = screen.getByRole("button", { name: "Add preference" });
+    expect(save).toHaveProperty("disabled", true);
+
+    typeEndDate("13-01-2099");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(save).toHaveProperty("disabled", false);
+  });
+
+  it("saves with no date when there was none before the text it couldn't read", async () => {
+    await openDialog();
+    fireEvent.change(screen.getByLabelText("Preference"), { target: { value: "in Paris" } });
+    typeEndDate("Friday");
+
+    expect(screen.getByRole("alert").textContent).toBe("That isn’t a date, so none is set.");
+    fireEvent.click(screen.getByRole("button", { name: "Add preference" }));
+    await waitFor(() =>
+      expect(addPreference).toHaveBeenCalledWith("global", null, null, "in Paris", null),
+    );
+  });
+
+  it("says a day that has passed won't be used, by the person's day, and still saves", async () => {
+    // 23:30 UTC on the 26th is already the 27th in Auckland.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-26T23:30:00Z"));
+    zone.value = "Pacific/Auckland";
+    await openDialog();
+    fireEvent.change(screen.getByLabelText("Preference"), { target: { value: "in Paris" } });
+    const field = screen.getByLabelText("Ends on (optional)");
+    const line = "That day has passed, so PM won’t use this.";
+
+    typeEndDate("27-12-2026");
+    expect(screen.queryByText(line)).toBeNull();
+    typeEndDate("26-12-2026");
+    expect(field.getAttribute("aria-describedby")).toBe(screen.getByText(line).id);
+    expect(screen.getByRole("button", { name: "Add preference" })).toHaveProperty(
+      "disabled",
+      false,
+    );
+  });
+
+  it("offers no Keep on an ended suggestion, and always says its year", async () => {
+    const year = new Date().getFullYear();
+    listPreferences.mockResolvedValue([
+      record({ source: "chat", user_confirmed: false, ends_on: `${year}-01-12`, ended: true }),
+    ]);
+    depth.value = "power";
+    render(<TeachPreferences projects={[]} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Ended \(1\)/ }));
+
+    expect(screen.queryByRole("button", { name: "✓ Keep" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Edit" })).toBeTruthy();
+    expect(screen.getByText(`until 12-01-${year}`)).toBeTruthy();
+    expect(screen.getByTitle(/used in prompts until it ends/)).toBeTruthy();
+  });
+
+  it("shows the date a sentence was read as, to check before saving", async () => {
+    parsePreferenceStatement.mockResolvedValue({
+      scope: "global",
+      entity_id: null,
+      condition: null,
+      value: "I am in Paris",
+      ends_on: "2099-01-12",
+    });
+    await openDialog();
+    fireEvent.change(screen.getByLabelText("In your own words"), {
+      target: { value: "until the 12th I am in Paris" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Fill in" }));
+
+    await waitFor(() =>
+      expect(screen.getByLabelText("Ends on (optional)")).toHaveProperty("value", "12-01-2099"),
+    );
+    expect(addPreference).not.toHaveBeenCalled();
+  });
+
+  it("says until when, on a suggestion from chat before it is kept", async () => {
+    listPreferences.mockResolvedValue([
+      record({ source: "chat", user_confirmed: false, ends_on: "2099-01-12" }),
+    ]);
+    render(<TeachPreferences projects={[]} />);
+
+    expect(await screen.findByText("until 12-01-2099")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "✓ Keep" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Ended/ })).toBeNull();
+  });
+
+  it("stands ended ones in a folded group at the end", async () => {
+    listPreferences.mockResolvedValue([
+      record({ id: 1, value: "in Paris", ends_on: "2000-01-12", ended: true }),
+      record({ id: 2, value: "strong tea" }),
+    ]);
+    render(<TeachPreferences projects={[]} />);
+
+    const fold = await screen.findByRole("button", { name: /Ended \(1\)/ });
+    expect(fold.getAttribute("aria-expanded")).toBe("false");
+    const ended = screen.getByText("in Paris");
+    expect(ended.closest("[inert]")).not.toBeNull();
+    expect(screen.getByText("strong tea").closest("[inert]")).toBeNull();
+    expect(fold.compareDocumentPosition(screen.getByText("strong tea"))).toBe(
+      Node.DOCUMENT_POSITION_PRECEDING,
+    );
+
+    fireEvent.click(fold);
+    expect(ended.closest("[inert]")).toBeNull();
+    expect(screen.getByText("until 12-01-2000")).toBeTruthy();
+  });
+
+  it("brings an ended one back when its date is cleared", async () => {
+    listPreferences.mockResolvedValue([
+      record({ id: 7, value: "in Paris", ends_on: "2000-01-12", ended: true }),
+    ]);
+    render(<TeachPreferences projects={[]} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Ended \(1\)/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect(screen.getByLabelText("Ends on (optional)")).toHaveProperty("value", "12-01-2000");
+    typeEndDate("");
+    listPreferences.mockResolvedValue([record({ id: 7, value: "in Paris" })]);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(updatePreference).toHaveBeenCalledWith(7, "global", null, null, "in Paris", null),
+    );
+    await waitFor(() => expect(screen.queryByRole("button", { name: /Ended/ })).toBeNull());
+    expect(screen.getByText("in Paris")).toBeTruthy();
   });
 });

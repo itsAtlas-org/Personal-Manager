@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.258.0-alpha",
+    date: "2026-12-26",
+    highlights: [
+      "Some things stop being true on a known day, like a week in Paris or a membership. A preference can now end on a date: PM stops using it after that day and keeps it under Ended in Teach, ready to bring back.",
+    ],
+  },
+  {
     version: "3.257.1-alpha",
     date: "2026-12-26",
     highlights: [

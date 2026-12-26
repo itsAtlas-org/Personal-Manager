@@ -138,6 +138,7 @@ const TABLES: &[Table] = &[
             plain("user_confirmed"),
             plain("created_at"),
             plain("updated_at"),
+            plain("ends_on"),
         ],
     },
     Table {

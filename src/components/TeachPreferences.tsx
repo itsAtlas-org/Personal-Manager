@@ -7,7 +7,7 @@
 // fields), confirm a migrated/inferred one, edit, or delete. Every action calls the same backend the
 // chat/migration use — no new write path — and reuses the Teach-tab list / modal / run-reload shape.
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import {
   addPreference,
   confirmPreference,
@@ -18,12 +18,16 @@ import {
 } from "../lib/ipc";
 import type { Entity, Preference } from "../lib/types";
 import { useDevMode } from "../lib/capabilities";
-import { useDepth } from "../theme";
+import { useDepth, useOptionalUserTime } from "../theme";
+import { formatDateFull, formatDateOnly } from "../lib/format";
+import { civilToday } from "../lib/meetings";
 import { DevRaw } from "./dev/DevRaw";
+import { DateField } from "./DateField";
 import {
   Button,
   Callout,
   Card,
+  Collapsible,
   ConfirmDialog,
   Dialog,
   Input,
@@ -42,9 +46,17 @@ interface FormState {
   entityId: number | null;
   condition: string;
   value: string;
+  /** `YYYY-MM-DD`, or "" for no end. */
+  endsOn: string;
 }
 
-const EMPTY_FORM: FormState = { scope: SCOPE_GLOBAL, entityId: null, condition: "", value: "" };
+const EMPTY_FORM: FormState = {
+  scope: SCOPE_GLOBAL,
+  entityId: null,
+  condition: "",
+  value: "",
+  endsOn: "",
+};
 
 /** The Preferences section, rendered inside the Teach tab below the project list. `projects` is the
  *  Teach tab's already-loaded entity list, reused for the project picker (no extra query). */
@@ -93,7 +105,13 @@ export function TeachPreferences({ projects }: { projects: Entity[] }) {
   function openEdit(p: Preference) {
     setEditing({
       id: p.id,
-      form: { scope: p.scope, entityId: p.entity_id, condition: p.condition ?? "", value: p.value },
+      form: {
+        scope: p.scope,
+        entityId: p.entity_id,
+        condition: p.condition ?? "",
+        value: p.value,
+        endsOn: p.ends_on ?? "",
+      },
     });
   }
 
@@ -102,12 +120,13 @@ export function TeachPreferences({ projects }: { projects: Entity[] }) {
     if (!value) return;
     const entityId = form.scope === SCOPE_PROJECT ? form.entityId : null;
     const condition = form.scope === SCOPE_CONTEXT ? form.condition.trim() || null : null;
+    const endsOn = form.endsOn || null;
     const id = editing?.id ?? null;
     setEditing(null);
     await run(() =>
       id == null
-        ? addPreference(form.scope, entityId, condition, value)
-        : updatePreference(id, form.scope, entityId, condition, value),
+        ? addPreference(form.scope, entityId, condition, value, endsOn)
+        : updatePreference(id, form.scope, entityId, condition, value, endsOn),
     );
   }
 
@@ -119,6 +138,20 @@ export function TeachPreferences({ projects }: { projects: Entity[] }) {
       </section>
     );
   }
+
+  const live = prefs.filter((p) => !p.ended);
+  const ended = prefs.filter((p) => p.ended);
+  const row = (p: Preference) => (
+    <PreferenceRow
+      key={p.id}
+      pref={p}
+      showPower={showPower}
+      busy={busy}
+      onConfirm={() => void run(() => confirmPreference(p.id))}
+      onEdit={() => openEdit(p)}
+      onDelete={() => setDeleting(p)}
+    />
+  );
 
   return (
     <section className="mt-8 border-t border-rule pt-5" data-help="teach-preferences">
@@ -147,19 +180,15 @@ export function TeachPreferences({ projects }: { projects: Entity[] }) {
           during work hours” — and it'll apply each one where it fits.
         </p>
       ) : (
-        <ul className="mt-4 flex flex-col gap-2">
-          {prefs.map((p) => (
-            <PreferenceRow
-              key={p.id}
-              pref={p}
-              showPower={showPower}
-              busy={busy}
-              onConfirm={() => void run(() => confirmPreference(p.id))}
-              onEdit={() => openEdit(p)}
-              onDelete={() => setDeleting(p)}
-            />
-          ))}
-        </ul>
+        live.length > 0 && <ul className="mt-4 flex flex-col gap-2">{live.map(row)}</ul>
+      )}
+
+      {ended.length > 0 && (
+        <div className="mt-4" data-help="teach-pref-ended">
+          <Collapsible title={`Ended (${ended.length})`} defaultOpen={false}>
+            <ul className="mt-2 flex flex-col gap-2">{ended.map(row)}</ul>
+          </Collapsible>
+        </div>
       )}
 
       {editing && (
@@ -220,18 +249,31 @@ function PreferenceRow({
     <li>
       <Card className="flex items-start justify-between gap-3 p-3" data-help="teach-pref">
         <div className="min-w-0 flex-1">
-          <p className="text-sm text-ink2">{pref.value}</p>
+          {/* An ended one is greyed by its ink, not by opacity: it still has to be read. */}
+          <p className={pref.ended ? "text-sm text-ink3" : "text-sm text-ink2"}>{pref.value}</p>
           <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
             <ScopeChip pref={pref} />
+            {/* An ended one always says the year: "until 12-01" could be any January. */}
+            {pref.ends_on && (
+              <span className="text-ink3">
+                until{" "}
+                {pref.ended
+                  ? formatDateFull(`${pref.ends_on}T12:00:00`)
+                  : formatDateOnly(pref.ends_on)}
+              </span>
+            )}
             {unconfirmed && (
               <span
                 className="rounded-[var(--radius-sm)] border border-border px-1.5 py-0.5 text-ink4"
                 title={
-                  fromChat
-                    ? "PM noticed you said this in chat — keep it if it's right."
+                  (fromChat
+                    ? "PM noticed you said this in chat"
                     : fromImported
-                      ? "Imported from another AI's memory — keep it if it's right."
-                      : "PM carried this over from your earlier profile — keep it if it's right."
+                      ? "Imported from another AI's memory"
+                      : "PM carried this over from your earlier profile") +
+                  (pref.ended
+                    ? ". It has ended; edit it to use it again."
+                    : " — keep it if it's right.")
                 }
               >
                 {fromChat ? "Suggested from chat" : fromImported ? "Imported" : "Suggested"}
@@ -243,7 +285,8 @@ function PreferenceRow({
                 title={
                   `Where it came from, how sure PM is of it, and its row id.\n\n` +
                   `${Math.round(pref.confidence * 100)}% is the confidence. A preference you typed ` +
-                  `in — or one you've since Kept — sits at 100% and is used in prompts. One PM ` +
+                  `in — or one you've since Kept — sits at 100% and is used in prompts` +
+                  `${pref.ends_on ? " until it ends" : ""}. One PM ` +
                   `distilled from a chat or an AI-memory import starts at 60% and is withheld from ` +
                   `prompts until you Keep it.`
                 }
@@ -262,12 +305,14 @@ function PreferenceRow({
                 ["source", pref.source],
                 ["confidence", `${Math.round(pref.confidence * 100)}%`],
                 ["user_confirmed", pref.user_confirmed ? "yes" : "no"],
+                ["ends_on", pref.ends_on],
               ]}
             />
           )}
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          {unconfirmed && (
+          {/* Keeping an ended one wouldn't bring it back; Edit does, and confirms it. */}
+          {unconfirmed && !pref.ended && (
             <Button variant="secondary" onClick={onConfirm} disabled={busy}>
               ✓ Keep
             </Button>
@@ -295,7 +340,13 @@ function ScopeChip({ pref }: { pref: Preference }) {
     label = "Everywhere";
   }
   return (
-    <span className="rounded-[var(--radius-sm)] bg-accent-soft px-1.5 py-0.5 text-accent-text">
+    <span
+      className={
+        pref.ended
+          ? "rounded-[var(--radius-sm)] border border-border px-1.5 py-0.5 text-ink3"
+          : "rounded-[var(--radius-sm)] bg-accent-soft px-1.5 py-0.5 text-accent-text"
+      }
+    >
       {label}
     </span>
   );
@@ -320,6 +371,16 @@ function PreferenceModal({
   const [sentence, setSentence] = useState("");
   const [parsing, setParsing] = useState(false);
   const [parseError, setParseError] = useState<string | null>(null);
+  // Typed text the date field couldn't read: saving would silently keep the date from before, so it
+  // blocks Save. With no date before there is nothing to keep, and it only says so.
+  const [badDate, setBadDate] = useState(false);
+  const endsId = useId();
+  const badDateId = useId();
+  const passedId = useId();
+  // The person's day in PM's zone, the one the backend ends a preference by. The day itself counts.
+  const zone = useOptionalUserTime()?.timeZone;
+  const passed = form.endsOn !== "" && form.endsOn < civilToday(zone, new Date());
+  const dateNotes = [badDate && badDateId, passed && passedId].filter(Boolean).join(" ");
 
   // Five label/control pairs that named nothing. The natural-language field also owns the dialog's
   // two loose paragraphs: the "PM turns it into the fields below" hint is its `description`, and the
@@ -353,7 +414,9 @@ function PreferenceModal({
         entityId: d.entity_id,
         condition: d.condition ?? "",
         value: d.value,
+        endsOn: d.ends_on ?? "",
       });
+      setBadDate(false);
     } catch (e) {
       setParseError(String(e));
     } finally {
@@ -361,7 +424,10 @@ function PreferenceModal({
     }
   }
 
-  const incomplete = !form.value.trim() || (form.scope === SCOPE_PROJECT && form.entityId == null);
+  const incomplete =
+    !form.value.trim() ||
+    (form.scope === SCOPE_PROJECT && form.entityId == null) ||
+    (badDate && form.endsOn !== "");
 
   return (
     <Dialog
@@ -492,6 +558,36 @@ function PreferenceModal({
             onChange={(e) => set({ value: e.target.value })}
             placeholder="keep replies short and to the point"
           />
+        </div>
+
+        <div data-help="teach-pref-ends">
+          <label htmlFor={endsId} className="block text-xs text-ink3">
+            Ends on (optional)
+          </label>
+          <DateField
+            id={endsId}
+            ariaLabel="Ends on (optional)"
+            value={form.endsOn}
+            onCommit={(endsOn) => set({ endsOn })}
+            onReject={() => setBadDate(true)}
+            onAccept={() => setBadDate(false)}
+            refused={badDate}
+            describedBy={dateNotes || undefined}
+            wrapperClassName="mt-1 w-full"
+            className="h-9 px-2 text-sm"
+          />
+          {badDate && (
+            <p id={badDateId} role="alert" className="mt-1 text-xs text-st-due">
+              {form.endsOn
+                ? "That isn’t a date. Type it as dd-mm-yyyy, pick one, or clear it."
+                : "That isn’t a date, so none is set."}
+            </p>
+          )}
+          {passed && (
+            <p id={passedId} className="mt-1 text-xs text-ink3">
+              That day has passed, so PM won’t use this.
+            </p>
+          )}
         </div>
       </div>
     </Dialog>
