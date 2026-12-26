@@ -13,8 +13,9 @@
 //! I-34), the connected apps (`mcp_clients`: their tokens belong to the device that issued them),
 //! and the MCP switch. The travel check's location opt-in is reset with them
 //! (`location::opt_in::all_off`): a restored vault reads location off on every computer, this one
-//! included, until someone turns it on here. A fourth is not believed at all: the mods' typed keys
-//! (`mod_secrets`; a backup is written without them, so any row in a restored store was planted,
+//! included, until someone turns it on here. So is the offer to delete files PM has no record of
+//! (`sweep::never_offer_in`), which in a restored vault may be documents. A fourth is not believed at
+//! all: the mods' typed keys (`mod_secrets`; a backup is written without them, so any row in a restored store was planted,
 //! and the restore deletes it). The cached safety list is the fifth thing a
 //! restore must meet before a mod runs, and it needs no step here: the restore hands the backup's
 //! copy to the acceptance rules (`mods::refresh::take_restored`), and the writer's open applies the
@@ -82,6 +83,9 @@ pub fn reset_for_adopt(conn: &Connection, data_dir: &Path, vault_id: &str) -> Re
     // id survives a restore onto it, so a restored record listing its credential would otherwise
     // switch location reads back on without anyone choosing it here (`location::opt_in`).
     crate::location::opt_in::all_off(&tx)?;
+    // Nothing to do with mods, but it can't wait: the offer to delete files PM has no record of. In a
+    // restored vault that can be a document that was added while the backup was made (`sweep`).
+    crate::sweep::never_offer_in(&tx)?;
     // The MCP switch, this device's file, after every store step above: a reset that fails there
     // changes nothing in the file, and one that fails below leaves the server OFF, the safe side.
     switch_mcp_off(data_dir, vault_id)?;

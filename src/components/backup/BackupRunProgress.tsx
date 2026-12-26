@@ -16,14 +16,18 @@
 // `showStop` keeps exactly one Stop button on the page: two would be ambiguous both to a user and
 // to the section-scoped tests, which find controls by walking up from a section heading.
 
-import type { BackupPhase } from "../../lib/types";
+import type { BackupKind, BackupPhase } from "../../lib/types";
 import { isOpaquePhase } from "../../lib/backup";
 import { stopBackup } from "../../lib/ipc";
 import { Button } from "../ui";
 import { IngestProgress } from "../IngestProgress";
 
 const PHASE_LABEL: Record<BackupPhase, string> = {
-  snapshot: "Preparing a snapshot",
+  // The words PM turns a change of the vault away with meanwhile, so that it shows when that is over.
+  snapshot: "Copying your vault",
+  // The keys typed into mods, the apps that are connected, test mods. Not "deleted data": with wiping off
+  // deleted words can stay in the search index, and a backup does hold the vault's own key.
+  strip: "Leaving out what stays on this computer",
   pack: "Compressing & encrypting",
   upload: "Uploading",
   download: "Downloading",
@@ -36,8 +40,17 @@ export interface BackupRunProgressProps {
   phase: BackupPhase | null;
   fraction: number;
   startedAt: number | null;
+  /** What runs, where it can be an export: that one is compressed and not encrypted. */
+  kind?: BackupKind | null;
+  /** Stop was pressed. Not every step can be stopped part-way, so it is said until the run has ended. */
+  stopping?: boolean;
   /** Render the Stop button. Exactly one instance on the page should — the tab-level one. */
   showStop?: boolean;
+}
+
+function label(phase: BackupPhase | null, kind: BackupKind | null): string {
+  if (!phase) return "Working";
+  return kind === "export" && phase === "pack" ? "Compressing" : PHASE_LABEL[phase];
 }
 
 export function BackupRunProgress({
@@ -45,25 +58,29 @@ export function BackupRunProgress({
   phase,
   fraction,
   startedAt,
+  kind = null,
+  stopping = false,
   showStop = true,
 }: BackupRunProgressProps) {
   if (!(running || phase)) return null;
   return (
-    <div className="mt-3">
+    <div className="mt-3 flex items-start gap-3">
       <IngestProgress
+        className="min-w-0 flex-1 pt-1.5"
         processed={Math.round(fraction * 100)}
         // F-45: shimmer rather than a percentage for every phase whose fraction isn't a real
-        // measure of the work — upload/download (a coarse per-destination fan-out step), and
-        // snapshot/validate (which emit only 0 and 1 around one opaque call). `isOpaquePhase`
-        // owns that list and documents why each phase is on it.
+        // measure of the work. `isOpaquePhase` owns that list and documents why each phase is on it.
         total={isOpaquePhase(phase) ? null : 100}
         startedAt={startedAt ?? undefined}
         mode="percent"
-        label={phase ? PHASE_LABEL[phase] : "Working"}
+        // Written out: the bar fills more than once, and a change of the vault that was turned away can be
+        // tried again as soon as this no longer says "Copying your vault".
+        label={label(phase, kind)}
+        showLabel
       />
       {running && showStop && (
-        <Button variant="tertiary" className="mt-1" onClick={() => stopBackup()}>
-          Stop
+        <Button size="sm" variant="tertiary" disabled={stopping} onClick={() => void stopBackup()}>
+          {stopping ? "Stopping…" : "Stop"}
         </Button>
       )}
     </div>

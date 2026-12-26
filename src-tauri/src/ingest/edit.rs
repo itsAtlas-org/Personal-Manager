@@ -664,6 +664,18 @@ pub fn save_document_text(
     })())
 }
 
+/// [`save_document_text`] by an engine that is given, for tests outside this module: none is set up there.
+#[cfg(test)]
+pub(super) fn save_with_engine(
+    state: &AppState,
+    engine: &impl IndexEngine,
+    id: i64,
+    base_hash: &str,
+    text: &str,
+) -> Result<DocumentWrite> {
+    answer(save_with(state, engine, id, base_hash, text))
+}
+
 /// What a save would do, worked out from the document as it is at that moment.
 struct SavePlan {
     /// The hash the document's row and header are given with the new text.

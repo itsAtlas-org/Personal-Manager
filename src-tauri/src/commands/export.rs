@@ -3,14 +3,25 @@
 
 //! The data folder: reveal it, and export everything out of it.
 
+use std::cell::{Cell, RefCell};
+use std::path::Path;
+use std::sync::atomic::Ordering;
+
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 
+use crate::backup::pack::folder_of;
+use crate::backup::strip::{self, Job};
+use crate::backup::{BackupEvent, BackupKind, BackupPhase, ProgressReader, StoppableReader};
 use crate::blocking::spawn_blocking_result;
 use crate::error::{Error, Result};
 use crate::ingest;
-use crate::vault::hold::{HeldFor, VaultMark};
+use crate::vault::copy::{files, Copied, Copying, Stop};
 use crate::{pathguard, paths, vault, AppState};
+
+use super::backups::{
+    backup_failed, begin_backup, begin_backup_run, emit_backup_progress, finished_in_a_file,
+};
 
 // --- data folder: reveal + export ---
 
@@ -70,104 +81,70 @@ pub async fn open_data_folder(app: AppHandle) -> Result<()> {
 /// cache) is deliberately excluded.
 ///
 /// The live `pm.sqlite` is never copied directly — WAL means freshly committed pages
-/// can still live in the `-wal` sidecar — so we `VACUUM INTO` a consistent snapshot
-/// first (which preserves SQLCipher encryption and folds in all WAL pages) under the
-/// DB lock, then archive that snapshot as `pm.sqlite`. The lock is released before the
-/// slower zip walk. The exported store stays encrypted with the same key, so it opens
+/// can still live in the `-wal` sidecar — so SQLite copies one moment of it first
+/// (which preserves SQLCipher encryption and folds in all WAL pages), and that copy is
+/// archived as `pm.sqlite`. PM goes on working with the vault meanwhile
+/// ([`crate::vault::copy`]). The exported store stays encrypted with the same key, so it opens
 /// only on a machine whose keychain holds this app's DB key.
+///
+/// How far it is, its end and a failure go out on the progress feed of a backup, so whoever left the page it
+/// was begun on is told, and can stop it.
 #[tauri::command]
 pub async fn export_all_data(
     app: AppHandle,
     state: State<'_, AppState>,
     dest_path: String,
 ) -> Result<()> {
-    // Before anything of the vault is read, its settings included: a key change or a switch to another
-    // vault from here on spoils the export (`AppState::is_as_marked`).
-    let since = state.mark_vault()?;
     // L-5: `dest_path` is a webview-supplied write destination — validate its shape and that its
     // containing folder exists before we write the export archive there.
     pathguard::sanitize_destination(&dest_path)?;
-    // A fresh *directory* (not file) so `VACUUM INTO` writes a fresh file into an empty dir — it
-    // refuses a pre-existing target. On disk in PM's own folder, never the OS temp dir (tmpfs, RAM,
-    // on many Linux desktops). The dir (and snapshot) is removed on drop.
-    let tmp = crate::backup::strip::work_dir(
-        &paths::data_dir(&app)?,
-        "pm-export-",
-        crate::backup::strip::Job::Export,
-    )?;
-    let snapshot = tmp.path().join(vault::DB_FILENAME);
-    // The RESOLVED vault root, not the profile data dir (#712). The snapshot below already comes
-    // from the live (possibly pointed) store, so joining a hard-coded "vault" under the data dir
-    // paired the right database with the wrong Markdown tree on every moved or shared vault — and
-    // on a vault moved out of the profile, with no Markdown at all.
-    let resolved = vault::resolve(&app)?;
-    // The vault whose Markdown the zip will hold: the copy of the store is refused if another
-    // vault's is open when it is taken (a switch or a join in between).
-    let vault_id = vault::load_meta(&resolved.vault_root)?
-        .ok_or_else(|| Error::Other("this vault has no metadata to export".into()))?
-        .vault_id;
-    // By its folder too: a restored copy of this vault keeps the vault id.
-    let from = crate::backup::strip::Origin::of(&vault_id, &resolved);
-    let dest = dest_path;
-    // Snapshot + zip on the blocking pool (F-42): the copy of a multi-GB store would otherwise pin a
-    // tokio worker *and* hold the global DB mutex for the whole of it. The snapshot helper takes the
-    // lock for the copy only, so it still releases before the slower zip walk. The snapshot reaches
-    // the store via the cloned `app` handle (DbGuard is !Send). `tmp` stays owned here and outlives
-    // the task.
-    spawn_blocking_result("export", move || -> Result<()> {
-        let state = app.state::<AppState>();
-        {
-            // Stripped as a backup's is (D4): an export is the other way the database leaves the
-            // computer, so a mod's secrets and the connected apps are never in the zip. The copy is
-            // opened with the open store's own key, not the keychain's. The export is the user's own
-            // copy of their data, so it keeps the mods' saved data whatever the backup toggle says:
-            // that toggle is about what a backup file carries.
-            crate::backup::strip::snapshot_for_leaving(
-                &state,
-                &from,
-                &snapshot,
-                true,
-                0,
-                crate::backup::strip::Job::Export,
-            )?;
-        }
-        // The zip is written to the user's chosen place after the space check (which counts the
-        // store only), so a full disk there is said as one.
-        export_open_vault(
-            &state,
-            since,
-            &resolved,
-            &snapshot,
-            std::path::Path::new(&dest),
-        )
+    let data_dir = paths::data_dir(&app)?;
+    // Turned away while the vault is changing, before anything is held.
+    let _slot = begin_backup(&app, &state, BackupKind::Export, Some(&dest_path))?;
+    // All of it on the blocking pool (F-42): the copy of a multi-GB store would otherwise pin a
+    // tokio worker, and the hold it is read under can't cross an `.await`.
+    let exporting = app.clone();
+    spawn_blocking_result("export", move || {
+        let state = exporting.state::<AppState>();
+        export_open_vault(&state, &data_dir, dest_path.as_ref(), tell(&exporting))
     })
     .await
+    .map_err(|e| backup_failed(&app, e))?;
+    finished_in_a_file(&app, BackupKind::Export, None);
+    Ok(())
 }
 
-/// The export of the open vault, from the copy of its store. The files are read without keeping anybody
-/// from changing the vault, so an archive that a change got into is thrown away before it takes its name,
-/// as a backup is ([`crate::backup::pack::pack_open_vault`]): it would hold a store and documents that
-/// don't belong together.
+/// Says on the progress feed how far an export is.
+fn tell(app: &AppHandle) -> impl FnMut(BackupPhase, f32) + '_ {
+    |phase, fraction| emit_backup_progress(app, BackupEvent::Phase { phase, fraction })
+}
+
+/// "Export all data", from the copy of the vault to the finished zip, which is made of the copy, as a
+/// backup's archive is ([`crate::backup::pack::back_up_open_vault`]). It ends early for the same reasons,
+/// with nothing left of it, and the copy is gone in the end. Blocking, and never with the DB guard held. The
+/// caller has the slot ([`AppState::claim_backup_slot`]).
 pub(crate) fn export_open_vault(
     state: &AppState,
-    since: VaultMark,
-    resolved: &vault::ResolvedVault,
-    db_snapshot: &std::path::Path,
-    dest: &std::path::Path,
+    data_dir: &Path,
+    dest: &Path,
+    mut report: impl FnMut(BackupPhase, f32),
 ) -> Result<()> {
-    let unchanged = || {
-        if state.is_as_marked(since) {
-            Ok(())
-        } else {
-            Err(Error::Other(
-                "Your vault changed while PM was exporting it. Export it again.".into(),
-            ))
-        }
-    };
-    write_export_zip(resolved, db_snapshot, dest, unchanged)
-        // A file that went missing half-way is the change's doing, not a fault to report.
-        .map_err(|e| unchanged().err().unwrap_or(e))
-        .map_err(|e| crate::backup::strip::say_if_disk_full(e, crate::backup::strip::Job::Export))
+    let job = Job::Export;
+    let copying = Copying::start(state, job)?;
+    // On disk in PM's own folder, never the OS temp dir (tmpfs, RAM, on many Linux desktops). It goes
+    // with everything in it on drop.
+    let work = strip::work_dir(data_dir, "pm-export-", job)?;
+    // Stripped as a backup's is (D4): an export is the other way the database leaves the
+    // computer, so a mod's secrets and the connected apps are never in the zip. The export is the
+    // user's own copy of their data, so it keeps the mods' saved data whatever the backup toggle
+    // says: that toggle is about what a backup file carries.
+    let archive_in = folder_of(dest);
+    let strip::Leaving { copied, .. } =
+        strip::copy_for_leaving(copying, work.path(), true, archive_in, &mut report)?;
+    let stop = || state.backup_cancel.load(Ordering::SeqCst);
+    write_export_zip(&copied, dest, &stop, &mut report).map_err(|e| job.ended_by(state, e))?;
+    strip::clear_copy(work.path(), None)
+        .map_err(|e| Error::Other(format!("your data was exported, but {e}.")))
 }
 
 /// The result of a plaintext export: how many files were written and where.
@@ -191,6 +168,9 @@ pub struct PlaintextExportOutcome {
 #[tauri::command]
 pub async fn export_plaintext_markdown(app: AppHandle) -> Result<Option<PlaintextExportOutcome>> {
     use tauri_plugin_dialog::DialogExt;
+    // Asked here as well, so that nobody picks a folder for nothing. Not kept meanwhile: a picker can stay
+    // open for hours, and would hold up every backup.
+    drop(app.state::<AppState>().claim_backup_slot()?);
     let app2 = app.clone();
     // Deliberately NOT `blocking::spawn_blocking_result`: the picker returns an `Option`, not a
     // `Result`, so it does not fit the helper's bound — and its message says "failed", not
@@ -209,11 +189,17 @@ pub async fn export_plaintext_markdown(app: AppHandle) -> Result<Option<Plaintex
     let dest = picked
         .into_path()
         .map_err(|e| Error::Other(format!("couldn't read the chosen folder path: {e}")))?;
-    let dest_for_task = dest.clone();
+    let state = app.state::<AppState>();
+    let (kind, phase) = (BackupKind::Export, BackupPhase::Snapshot);
+    let _slot = begin_backup_run(&app, &state, kind, Some(&dest.to_string_lossy()), phase)?;
+    let (exporting, dest_for_task) = (app.clone(), dest.clone());
     let count = spawn_blocking_result("export", move || {
-        export_markdown_to(&app.state::<AppState>(), &dest_for_task)
+        let state = exporting.state::<AppState>();
+        export_markdown_to(&state, &dest_for_task, tell(&exporting))
     })
-    .await?;
+    .await
+    .map_err(|e| backup_failed(&app, e))?;
+    finished_in_a_file(&app, kind, None);
     Ok(Some(PlaintextExportOutcome {
         count,
         dest: dest.to_string_lossy().into_owned(),
@@ -221,16 +207,52 @@ pub async fn export_plaintext_markdown(app: AppHandle) -> Result<Option<Plaintex
 }
 
 /// The open vault's Markdown, decrypted into `dest`: how many files. It only reads, but a vault moved away
-/// part-way would leave a folder that looks complete.
-pub(crate) fn export_markdown_to(state: &AppState, dest: &std::path::Path) -> Result<usize> {
-    let hold = state.hold_vault(HeldFor::AMoment)?;
-    ingest::export_plaintext(&hold.vault, &hold.cipher, dest)
+/// part-way would leave a folder that looks complete, and readable notes written after an erase would
+/// outlive it. So it has the hold of the other export, and the caller has the slot
+/// ([`AppState::claim_backup_slot`]). `report` is told how many of the files are done.
+///
+/// One that is begun while the vault changes waits for that, which "Export all data" doesn't: the person has
+/// just been through a folder picker, and nothing has been read yet.
+pub(crate) fn export_markdown_to(
+    state: &AppState,
+    dest: &Path,
+    report: impl FnMut(BackupPhase, f32),
+) -> Result<usize> {
+    let copying = Copying::start(state, Job::Export)?;
+    let (folder, cipher) = (&copying.hold.vault, &copying.hold.cipher);
+    let all =
+        ingest::walk_vault_markdown(folder)?.0.len() + ingest::walk_vault_photos(folder)?.0.len();
+    let (done, last, report) = (Cell::new(0), Cell::new(0), RefCell::new(report));
+    let each_file = || {
+        copying.go_on()?;
+        let percent = (done.get() * 100 / all.max(1)).min(100);
+        if last.replace(percent) != percent {
+            report.borrow_mut()(BackupPhase::Snapshot, percent as f32 / 100.0);
+        }
+        done.set(done.get() + 1);
+        Ok(())
+    };
+    ingest::export_plaintext(folder, cipher, dest, &each_file).map_err(|e| {
+        // Unlike a zip, what was written by then stays where it is.
+        match copying.stop() {
+            Some(Stop::VaultGone) => Error::Other(
+                "Your vault went to PM in another account while it was being exported, so that folder has \
+                 only some of your files. Export them again when you have it back."
+                    .into(),
+            ),
+            Some(Stop::Asked) if done.get() > 0 => Error::Other(
+                "Export cancelled. The files that were exported by then are still in the folder you chose."
+                    .into(),
+            ),
+            _ => copying.ended_by(e),
+        }
+    })
 }
 
-/// Write the export archive: the DB snapshot as `pm.sqlite`, the two always-encrypted sidecars and
-/// the vault metadata, then the Markdown tree.
+/// Write the export archive: the store of the copy as `pm.sqlite`, then its other files.
 ///
-/// The file set matches [`crate::backup::pack`]'s, and that is the point (#712). This archive used to
+/// The file set is a backup's ([`files::durable`]), those that were copied and not what is in the folder by
+/// now ([`files::open_copied`]), and that is the point (#712). This archive used to
 /// carry the store and the Markdown alone, so a user who unzipped it onto a new machine had a vault
 /// PM could not open — `vault-meta.json` holds the KDF parameters and the verifier — and, if it did
 /// open, one that had silently lost its entity rules and every index-only pointer. An export missing
@@ -241,22 +263,22 @@ pub(crate) fn export_markdown_to(state: &AppState, dest: &std::path::Path) -> Re
 /// note) leaves no partial archive at the place the user chose, and a file already there is
 /// replaced only by a finished export, never truncated by one that didn't finish. The temporary is
 /// beside `dest` so the rename is within one volume, and it is removed when this returns early.
-/// `finished` is asked once everything has been read and before that rename; its refusal discards it.
+/// `stop` is asked before every read, and once more when everything has been read and before that rename.
 fn write_export_zip(
-    resolved: &vault::ResolvedVault,
-    db_snapshot: &std::path::Path,
-    dest: &std::path::Path,
-    finished: impl FnOnce() -> Result<()>,
+    copied: &Copied,
+    dest: &Path,
+    stop: &dyn Fn() -> bool,
+    report: &mut dyn FnMut(BackupPhase, f32),
 ) -> Result<()> {
-    let dest_parent = dest.parent().filter(|p| !p.as_os_str().is_empty());
-    let dest_parent = dest_parent.unwrap_or_else(|| std::path::Path::new("."));
     let tmp = tempfile::Builder::new()
         .prefix(".pmexport-")
-        .tempfile_in(dest_parent)?;
+        .tempfile_in(folder_of(dest))?;
     let file = tmp.as_file().try_clone()?;
-    let file = write_zip_into(file, resolved, db_snapshot)?;
+    let file = write_zip_into(file, copied, stop, report)?;
     file.sync_all()?;
-    finished()?;
+    if stop() {
+        return Err(Error::Other("cancelled".into()));
+    }
     tmp.persist(dest).map_err(|e| Error::from(e.error))?;
     Ok(())
 }
@@ -264,70 +286,45 @@ fn write_export_zip(
 /// The archive's contents, written into `file`, which is handed back finished.
 fn write_zip_into(
     file: std::fs::File,
-    resolved: &vault::ResolvedVault,
-    db_snapshot: &std::path::Path,
+    copied: &Copied,
+    stop: &dyn Fn() -> bool,
+    report: &mut dyn FnMut(BackupPhase, f32),
 ) -> Result<std::fs::File> {
     let mut zip = zip::ZipWriter::new(file);
+    // An entry of 4 GB, as a store can be, has to be written in the zip's own way for that, or it fails.
+    const LARGE: u64 = 4_000_000_000;
     let opts = zip::write::SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated);
-
-    // The zip entry name is the layout constant, like the `.pmbackup` entry names: this archive is a
-    // same-machine copy of the vault folder, so the member has to be called what the file is called.
-    zip.start_file(vault::DB_FILENAME, opts)?;
-    let mut snap = std::fs::File::open(db_snapshot)?;
-    std::io::copy(&mut snap, &mut zip)?;
-
-    // Optional in the same sense the backup treats them: a fresh vault may not have written them
-    // yet, and NotFound is the only absence accepted — any other read error propagates rather than
-    // quietly producing an archive that is missing something it could not prove was absent.
-    for name in [
-        vault::META_FILENAME,
-        crate::entities::RULES_FILENAME,
-        crate::index_only::MANIFEST_FILENAME,
-    ] {
-        let path = resolved.vault_root.join(name);
-        match std::fs::File::open(&path) {
-            Ok(mut f) => {
-                zip.start_file(name, opts)?;
-                std::io::copy(&mut f, &mut zip)?;
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(Error::from(e)),
+    let store = std::fs::File::open(&copied.vault.db_path)?;
+    let store_len = store.metadata()?.len();
+    let (mut done, mut last_pct) = (0, -1);
+    let total = store_len + copied.files.values().sum::<u64>();
+    let mut add = |name: &str, inner: std::fs::File, len: u64| -> Result<()> {
+        zip.start_file(name, opts.large_file(len >= LARGE))?;
+        let mut metered = ProgressReader {
+            inner: StoppableReader { inner, stop },
+            done: &mut done,
+            total,
+            last_pct: &mut last_pct,
+            phase: BackupPhase::Pack,
+            report,
+        };
+        let read = std::io::copy(&mut metered, &mut zip)?;
+        if read != len {
+            return Err(Error::Other(format!(
+                "{name} changed while PM was exporting it ({read} bytes, not {len})"
+            )));
         }
-    }
-
-    if resolved.markdown_dir.is_dir() {
-        add_dir_to_zip(
-            &mut zip,
-            &resolved.markdown_dir,
-            vault::MARKDOWN_DIRNAME,
-            opts,
-        )?;
+        Ok(())
+    };
+    // An entry is called what the file is called in the vault, like those of a `.pmbackup`: this archive
+    // is a same-machine copy of the vault folder.
+    add(vault::DB_FILENAME, store, store_len)?;
+    for (name, len) in &copied.files {
+        let file = files::open_copied(&copied.vault.vault_root, name, *len, Job::Export)?;
+        add(name, file, *len)?;
     }
     Ok(zip.finish()?)
-}
-
-/// Recursively add `dir` to the archive under `prefix`, preserving relative paths.
-fn add_dir_to_zip<W: std::io::Write + std::io::Seek>(
-    zip: &mut zip::ZipWriter<W>,
-    dir: &std::path::Path,
-    prefix: &str,
-    opts: zip::write::SimpleFileOptions,
-) -> Result<()> {
-    for entry in std::fs::read_dir(dir)? {
-        let entry = entry?;
-        let path = entry.path();
-        let name = entry.file_name();
-        let zip_path = format!("{prefix}/{}", name.to_string_lossy());
-        if path.is_dir() {
-            add_dir_to_zip(zip, &path, &zip_path, opts)?;
-        } else {
-            zip.start_file(zip_path, opts)?;
-            let mut f = std::fs::File::open(&path)?;
-            std::io::copy(&mut f, zip)?;
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -335,13 +332,54 @@ mod tests {
     use super::*;
     use std::path::PathBuf;
 
-    /// The archive of files nobody is changing.
-    fn write_export_zip(
-        resolved: &vault::ResolvedVault,
-        db_snapshot: &std::path::Path,
-        dest: &std::path::Path,
-    ) -> Result<()> {
-        super::write_export_zip(resolved, db_snapshot, dest, || Ok(()))
+    /// A finished copy, as `root` is laid out now.
+    fn copied(root: &Path, db_snapshot: &Path) -> Copied {
+        Copied {
+            vault: vault::ResolvedVault {
+                db_path: db_snapshot.to_path_buf(),
+                ..vault::resolve_layout(root, None)
+            },
+            files: files::listed(root),
+            settings: vault::VaultMeta::new_device(),
+            key: "00".repeat(32).into(),
+        }
+    }
+
+    /// The archive of a copy, which nobody stops.
+    fn write_export_zip(root: &Path, db_snapshot: &Path, dest: &Path) -> Result<()> {
+        let copied = copied(root, db_snapshot);
+        super::write_export_zip(&copied, dest, &|| false, &mut |_, _| ())
+    }
+
+    /// The zip is of the files that were copied, says how far it is, and isn't made if one of them has gone.
+    #[test]
+    fn an_export_holds_the_files_that_were_copied_and_no_others() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("Vault");
+        write(&root.join(vault::META_FILENAME), "{}");
+        write(&root.join("vault").join("a.md"), &"# a\n".repeat(50_000));
+        let snapshot = dir.path().join("snap.sqlite");
+        write(&snapshot, &"db page ".repeat(80_000));
+        let copied = copied(&root, &snapshot);
+        write(&root.join("vault").join("not one of them.md"), "x");
+        let dest = dir.path().join("out.zip");
+        let mut told = Vec::new();
+        let mut report = |phase, done| told.push((phase, done));
+        super::write_export_zip(&copied, &dest, &|| false, &mut report).unwrap();
+        assert_eq!(
+            entries(&dest),
+            ["pm.sqlite", "vault-meta.json", "vault/a.md"].map(String::from)
+        );
+        assert!(told.len() > 10 && told.windows(2).all(|two| two[0].1 < two[1].1));
+        assert!(told.iter().all(|(phase, _)| *phase == BackupPhase::Pack));
+        assert_eq!(told.last().unwrap().1, 1.0);
+
+        std::fs::remove_file(root.join("vault").join("a.md")).unwrap();
+        let refused = super::write_export_zip(&copied, &dest, &|| false, &mut |_, _| ());
+        let refused = refused.unwrap_err().to_string();
+        let said = "the export wasn't finished: vault/a.md isn't as it was in the copy";
+        assert!(refused.starts_with(said), "{refused}");
+        assert_eq!(entries(&dest).len(), 3, "the one before it is still there");
     }
 
     fn write(path: &std::path::Path, body: &str) {
@@ -380,13 +418,8 @@ mod tests {
         let snapshot = dir.path().join("snap.sqlite");
         write(&snapshot, "db");
 
-        let resolved = vault::ResolvedVault {
-            vault_root: root.clone(),
-            db_path: root.join(vault::DB_FILENAME),
-            markdown_dir: root.join("vault"),
-        };
         let dest = dir.path().join("out.zip");
-        write_export_zip(&resolved, &snapshot, &dest).unwrap();
+        write_export_zip(&root, &snapshot, &dest).unwrap();
 
         assert_eq!(
             entries(&dest),
@@ -408,7 +441,7 @@ mod tests {
         // that only shows when neighbouring entries share content. The folder walk's order is the
         // filesystem's, so every note opens with the same compressible text, whichever comes first.
         // Every entry is read back in full (zip checks each one's CRC as it goes) and compared with
-        // the file it came from.
+        // the file it came from. (`key_change_tests` exports a vault that was moved, #712.)
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("Vault");
         let note = "A line every note repeats, so DEFLATE finds matches.\n".repeat(1300);
@@ -422,13 +455,8 @@ mod tests {
         let snapshot = dir.path().join("snap.sqlite");
         write(&snapshot, &"db page ".repeat(8192));
 
-        let resolved = vault::ResolvedVault {
-            vault_root: root.clone(),
-            db_path: root.join(vault::DB_FILENAME),
-            markdown_dir: root.join("vault"),
-        };
         let dest = dir.path().join("out.zip");
-        write_export_zip(&resolved, &snapshot, &dest).unwrap();
+        write_export_zip(&root, &snapshot, &dest).unwrap();
 
         let mut z = zip::ZipArchive::new(std::fs::File::open(&dest).unwrap()).unwrap();
         assert_eq!(z.len(), 5);
@@ -449,50 +477,21 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_moved_vault_exports_its_own_markdown_not_the_profiles() {
-        // The defect #712 names. The DB snapshot has always come from the live (possibly pointed)
-        // store while the tree came from `<data_dir>/vault` — so a moved or shared vault paired the
-        // right database with a stale, unrelated Markdown tree, or with none at all.
-        let dir = tempfile::tempdir().unwrap();
-        let profile = dir.path().join("Personal Manager");
-        let moved = dir.path().join("Shared").join("PM Vault");
-        write(&profile.join("vault").join("stale.md"), "old profile copy");
-        write(&moved.join("vault").join("real.md"), "the live vault");
-        let snapshot = dir.path().join("snap.sqlite");
-        write(&snapshot, "db");
-
-        let resolved = vault::ResolvedVault {
-            vault_root: moved.clone(),
-            db_path: moved.join(vault::DB_FILENAME),
-            markdown_dir: moved.join("vault"),
-        };
-        let dest = dir.path().join("out.zip");
-        write_export_zip(&resolved, &snapshot, &dest).unwrap();
-
-        let names = entries(&dest);
-        assert!(names.contains(&"vault/real.md".to_string()));
-        assert!(!names.contains(&"vault/stale.md".to_string()));
-    }
-
-    /// A vault whose Markdown tree has a note that can't be read (a link to nothing), so the zip
-    /// fails after it has already written the database and the notes before it.
+    /// A copy whose Markdown tree has a note that can't be read, so the zip fails after it has already
+    /// written the database and the notes before it.
     #[cfg(unix)]
-    fn vault_that_fails_mid_zip(dir: &std::path::Path) -> (vault::ResolvedVault, PathBuf) {
+    fn vault_that_fails_mid_zip(dir: &Path) -> (PathBuf, PathBuf) {
+        use std::os::unix::fs::PermissionsExt;
+
         let root = dir.join("Vault");
+        write(&root.join(vault::META_FILENAME), "{}");
         write(&root.join("vault").join("a.md"), &"a note\n".repeat(5000));
-        std::os::unix::fs::symlink(root.join("nowhere.md"), root.join("vault").join("z.md"))
-            .unwrap();
+        let shut = root.join("vault").join("z.md");
+        write(&shut, "shut");
+        std::fs::set_permissions(shut, std::fs::Permissions::from_mode(0o000)).unwrap();
         let snapshot = dir.join("snap.sqlite");
         write(&snapshot, &"db page ".repeat(8192));
-        (
-            vault::ResolvedVault {
-                vault_root: root.clone(),
-                db_path: root.join(vault::DB_FILENAME),
-                markdown_dir: root.join("vault"),
-            },
-            snapshot,
-        )
+        (root, snapshot)
     }
 
     fn names_in(dir: &std::path::Path) -> Vec<String> {
@@ -510,11 +509,11 @@ mod tests {
         // The zip used to be created at the chosen path and written in place, so a failure part-way
         // (a full disk, an unreadable note) left a truncated, unreadable "export" there.
         let dir = tempfile::tempdir().unwrap();
-        let (resolved, snapshot) = vault_that_fails_mid_zip(dir.path());
+        let (root, snapshot) = vault_that_fails_mid_zip(dir.path());
         let out = dir.path().join("out");
         std::fs::create_dir(&out).unwrap();
         let dest = out.join("export.zip");
-        write_export_zip(&resolved, &snapshot, &dest).unwrap_err();
+        write_export_zip(&root, &snapshot, &dest).unwrap_err();
         assert!(
             !dest.exists(),
             "a partial archive was left at the destination"
@@ -532,11 +531,11 @@ mod tests {
         // Replacing an earlier export is the point of choosing its name again, but only a finished
         // one may replace it: a failed run used to truncate it first.
         let dir = tempfile::tempdir().unwrap();
-        let (resolved, snapshot) = vault_that_fails_mid_zip(dir.path());
+        let (root, snapshot) = vault_that_fails_mid_zip(dir.path());
         let out = dir.path().join("out");
         let dest = out.join("export.zip");
         write(&dest, "the export from last week");
-        write_export_zip(&resolved, &snapshot, &dest).unwrap_err();
+        write_export_zip(&root, &snapshot, &dest).unwrap_err();
         assert_eq!(
             std::fs::read_to_string(&dest).unwrap(),
             "the export from last week"
@@ -548,21 +547,17 @@ mod tests {
     fn a_finished_export_replaces_the_file_there_and_leaves_no_temporary() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("Vault");
+        write(&root.join(vault::META_FILENAME), "{}");
         write(&root.join("vault").join("a.md"), "# a");
         let snapshot = dir.path().join("snap.sqlite");
         write(&snapshot, "db");
-        let resolved = vault::ResolvedVault {
-            vault_root: root.clone(),
-            db_path: root.join(vault::DB_FILENAME),
-            markdown_dir: root.join("vault"),
-        };
         let out = dir.path().join("out");
         let dest = out.join("export.zip");
         write(&dest, "the export from last week");
-        write_export_zip(&resolved, &snapshot, &dest).unwrap();
+        write_export_zip(&root, &snapshot, &dest).unwrap();
         assert_eq!(
             entries(&dest),
-            vec!["pm.sqlite".to_string(), "vault/a.md".to_string()]
+            ["pm.sqlite", "vault-meta.json", "vault/a.md"].map(String::from)
         );
         assert_eq!(names_in(&out), vec!["export.zip".to_string()]);
     }
@@ -575,16 +570,11 @@ mod tests {
         let snapshot = dir.path().join("snap.sqlite");
         write(&snapshot, "db");
         let root = dir.path().join("Vault");
-        std::fs::create_dir_all(&root).unwrap();
-        let resolved = vault::ResolvedVault {
-            vault_root: root.clone(),
-            db_path: root.join(vault::DB_FILENAME),
-            markdown_dir: root.join("vault"),
-        };
+        write(&root.join(vault::META_FILENAME), "{}");
         let out = dir.path().join("out");
         let dest = out.join("export.zip");
         write(&dest.join("keep.txt"), "mine");
-        write_export_zip(&resolved, &snapshot, &dest).unwrap_err();
+        write_export_zip(&root, &snapshot, &dest).unwrap_err();
         assert_eq!(
             std::fs::read_to_string(dest.join("keep.txt")).unwrap(),
             "mine"
@@ -592,23 +582,52 @@ mod tests {
         assert_eq!(names_in(&out), vec!["export.zip".to_string()]);
     }
 
+    /// The readable folder is written file by file, so one that is told to stop ends before the next,
+    /// whichever kind that is.
+    #[test]
+    fn a_plain_export_that_is_stopped_ends_before_the_next_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("vault");
+        write(&folder.join("a.md"), "# a");
+        write(&folder.join("chats").join("b.md"), "# b");
+        write(&folder.join("photos").join("c.png"), "c");
+        let cipher = vault::MarkdownCipher::plaintext("vault-1");
+        for files in 0..4 {
+            let to = dir.path().join(files.to_string());
+            let asked = std::cell::Cell::new(0);
+            let go_on = || {
+                asked.set(asked.get() + 1);
+                if asked.get() > files {
+                    return Err(Job::Export.stopped(Stop::Asked));
+                }
+                Ok(())
+            };
+            let done = ingest::export_plaintext(&folder, &cipher, &to, &go_on);
+            if files == 3 {
+                assert_eq!(done.unwrap(), 3, "nobody stopped it");
+            } else {
+                assert_eq!(done.unwrap_err().to_string(), "Export cancelled.");
+            }
+            let written = ["a.md", "chats/b.md", "photos/c.png"].map(|f| to.join(f).exists());
+            assert_eq!(written.iter().filter(|there| **there).count(), files);
+        }
+    }
+
     #[test]
     fn a_fresh_vault_exports_without_the_sidecars_it_has_not_written_yet() {
-        // Absent is fine; unreadable is not. The three optional members are skipped only on
-        // NotFound, so an archive can never quietly omit something it could not prove was absent.
+        // Absent is fine; unreadable is not. The sidecars and the folder of notes are skipped only when
+        // they aren't there, so an archive can never quietly omit something it could not prove was absent.
         let dir = tempfile::tempdir().unwrap();
         let root: PathBuf = dir.path().join("Vault");
-        std::fs::create_dir_all(&root).unwrap();
+        write(&root.join(vault::META_FILENAME), "{}");
         let snapshot = dir.path().join("snap.sqlite");
         write(&snapshot, "db");
 
-        let resolved = vault::ResolvedVault {
-            vault_root: root.clone(),
-            db_path: root.join(vault::DB_FILENAME),
-            markdown_dir: root.join("vault"),
-        };
         let dest = dir.path().join("out.zip");
-        write_export_zip(&resolved, &snapshot, &dest).unwrap();
-        assert_eq!(entries(&dest), vec!["pm.sqlite".to_string()]);
+        write_export_zip(&root, &snapshot, &dest).unwrap();
+        assert_eq!(
+            entries(&dest),
+            ["pm.sqlite", "vault-meta.json"].map(String::from)
+        );
     }
 }

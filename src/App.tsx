@@ -16,6 +16,7 @@ import { firstEditLine, upgradeChatModel } from "./lib/roleRoute";
 import { ProviderChip } from "./components/ProviderChip";
 import { ThinkingToggle } from "./components/ThinkingToggle";
 import { BackupMissedStrip } from "./components/BackupMissedStrip";
+import { FileRunStrip } from "./components/FileRunStrip";
 import { FallbackStrip } from "./components/FallbackStrip";
 import { NotWorkingCard } from "./components/NotWorkingCard";
 import { useNotWorkingActions } from "./lib/useNotWorkingActions";
@@ -85,6 +86,7 @@ import { isNewChatTrigger } from "./lib/chatSession";
 import { useUpdater } from "./lib/useUpdater";
 import { useSettingsOnRouteChange } from "./lib/useSettingsOnRouteChange";
 import { useExternalLinks } from "./lib/useExternalLinks";
+import { useFollowFileRun } from "./lib/fileRun";
 import { useFollowSignIns } from "./lib/signInPages";
 import { followStoredPrefs, hydrateStoredPrefs } from "./lib/storedPrefs";
 import { isDevBuild } from "./lib/capabilities";
@@ -416,6 +418,8 @@ export default function App() {
   // Browser sign-ins waiting, followed from launch so none starts before anything is listening;
   // `SignInStrip` shows them (see signInPages).
   useFollowSignIns();
+  // The same for an export or a backup to a file, which `FileRunStrip` shows.
+  useFollowFileRun();
 
   // Idle-gate seam (F-08): treat ANY real interaction as active use, so idle-gated background jobs
   // (chat indexer, summary/title/prefs reconcile, backup, activity rollup, flag scan) back off while
@@ -1342,6 +1346,9 @@ export default function App() {
             {/* An automatic backup that didn't reach a ticked destination. Settings' Backup tab shows
                 where each one stands itself. */}
             {!showSettings && <BackupMissedStrip onOpenBackup={() => openSettings("backup")} />}
+            {/* An export or a backup to a file, begun in Settings, that goes on and then ends while the
+                person is somewhere else. Settings has a copy of its own. */}
+            {!showSettings && <FileRunStrip />}
             {/* A browser sign-in in progress, with its link for another browser. Settings shows it
                 itself while open, as its scrim covers this; renders nothing otherwise. */}
             {!showSettings && <SignInStrip />}

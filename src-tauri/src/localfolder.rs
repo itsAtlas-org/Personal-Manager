@@ -883,7 +883,7 @@ fn folder_label(canonical: &Path) -> String {
 
 /// A canonical path as a person writes it. Windows puts `\\?\` in front of every one, and `\\?\UNC\` in
 /// front of a network folder's.
-fn shown_path(canonical: &str) -> String {
+pub(crate) fn shown_path(canonical: &str) -> String {
     match canonical.strip_prefix(r"\\?\") {
         Some(rest) => match rest.strip_prefix(r"UNC\") {
             Some(share) => format!(r"\\{share}"),

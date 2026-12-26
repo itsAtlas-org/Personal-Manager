@@ -603,11 +603,18 @@ impl connector_sync::SyncSlot for LocalFolderSyncState {
 #[derive(Default, Clone, serde::Serialize)]
 pub struct BackupState {
     pub running: bool,
+    /// What the run is, or the last one was.
+    pub kind: Option<backup::BackupKind>,
+    /// The file (or for readable documents the folder) the person chose for it. None for a backup to the
+    /// cloud and for a restore. Whoever chose a place is told on every tab how it went.
+    pub dest: Option<String>,
+    /// The person pressed Stop, and the run hasn't come to where it can.
+    pub stopping: bool,
     /// When this backup/restore began ([`epoch_ms`]) — see [`CloudSyncState::started_at_ms`]. Stamped
     /// EDGE-TRIGGERED on idle→running: every phase transition emits a `Phase` event, so stamping it
     /// unconditionally there would restart the timer at each phase — worse than the bug it fixes.
     pub started_at_ms: Option<i64>,
-    /// The current phase (snapshot/pack/upload/download/restore/validate), or `None` when idle.
+    /// The current phase (snapshot/strip/pack/upload/download/restore/validate), or `None` when idle.
     pub phase: Option<backup::BackupPhase>,
     /// Monotonic `0.0..=1.0` progress within the current phase.
     pub fraction: f32,
@@ -622,6 +629,72 @@ pub struct BackupState {
     /// closed and reopened. In-memory like the key map: it survives a UI remount but not an app
     /// restart (matching that a restore not switched-to in a session is simply re-done).
     pub pending_restore: Option<commands::RestoreSummary>,
+}
+
+impl BackupState {
+    /// A run begins: what it is, and where it goes if the person chose that.
+    pub(crate) fn begin(&mut self, kind: backup::BackupKind, dest: Option<String>) {
+        (self.kind, self.dest, self.stopping) = (Some(kind), dest, false);
+    }
+
+    /// Take in an event of the run, and say what goes out to the windows for it.
+    pub(crate) fn hear(&mut self, event: backup::BackupEvent) -> backup::BackupTold {
+        use backup::BackupEvent;
+        match &event {
+            BackupEvent::Phase { phase, fraction } => {
+                // Edge-triggered on idle→running: EVERY phase transition arrives as a `Phase` event,
+                // so stamping unconditionally would reset the elapsed timer at snapshot→pack→upload
+                // and read even more wrongly than the mount-time fallback it replaces.
+                if !self.running {
+                    self.started_at_ms = Some(epoch_ms());
+                }
+                self.running = true;
+                self.phase = Some(*phase);
+                self.fraction = *fraction;
+                self.last_error = None;
+                // …and drop the PREVIOUS run's outcome with it. Without this, a panel mounted
+                // mid-run replayed the last run's partial-failure banner underneath a live
+                // progress bar. Unconditional is fine here (unlike `started_at_ms` above, which
+                // must be edge-triggered): clearing is idempotent, and nothing reads
+                // `last_report` while a run is in flight.
+                self.last_report = None;
+            }
+            BackupEvent::Finished { report } => {
+                self.end();
+                self.fraction = 1.0;
+                self.last_report = Some(report.clone());
+            }
+            BackupEvent::Failed { message } => {
+                self.end();
+                self.last_error = Some(message.clone());
+            }
+        }
+        self.told(event)
+    }
+
+    fn end(&mut self) {
+        self.running = false;
+        self.stopping = false;
+        self.started_at_ms = None;
+        self.phase = None;
+    }
+
+    /// The person pressed Stop: what the windows are told of it, if anything runs.
+    pub(crate) fn stop(&mut self) -> Option<backup::BackupTold> {
+        let phase = self.phase.filter(|_| self.running)?;
+        self.stopping = true;
+        let fraction = self.fraction;
+        Some(self.told(backup::BackupEvent::Phase { phase, fraction }))
+    }
+
+    fn told(&self, event: backup::BackupEvent) -> backup::BackupTold {
+        backup::BackupTold {
+            kind: self.kind,
+            dest: self.dest.clone(),
+            stopping: self.stopping,
+            event,
+        }
+    }
 }
 
 pub struct AppState {
@@ -739,21 +812,25 @@ pub struct AppState {
     /// Snapshot of the currently-running encrypted backup / restore, so the Backup settings UI can
     /// resume showing progress after the user navigates away and back (the sibling of `drive_sync`).
     pub backup_state: Mutex<BackupState>,
-    /// Cooperative stop flag for the running backup/restore. `stop_backup` sets it; the pack/restore
-    /// loop checks it between reads and aborts. Reset at the start of each op.
+    /// Cooperative stop flag for the running backup, export or restore. `stop_backup` sets it, and so
+    /// does PM's exit; the pack/restore loop checks it between reads and aborts. Reset at the start of
+    /// each op ([`AppState::claim_backup_slot`]).
     pub backup_cancel: AtomicBool,
-    /// Single-flight guard so a manual backup, a manual restore, and a scheduled backup can never
-    /// overlap and contend for the DB snapshot / archive file.
+    /// Single-flight guard so a manual backup, a manual restore, a scheduled backup and an export can
+    /// never overlap and contend for the DB snapshot / archive file. A switch to a restored vault and the
+    /// deletion of a shared one take it too: neither may leave a backup behind that is of the vault from
+    /// before it.
     ///
     /// It carries a DATA-SAFETY property as well as that UX one: `wipe::wipe_pm_data` takes this
-    /// guard for the whole erase, so while it is set no backup or restore can start, and an erase
-    /// requested while one IS in flight is refused outright. Without that, an upload finishing after
+    /// guard for the whole erase, so while it is set no backup, export or restore can start, and an
+    /// erase requested while one IS in flight is refused outright. Without that, an upload finishing after
     /// "Remove PM data" reported success would leave a fully decryptable `.pmbackup` of the erased
     /// vault on a remote (it embeds the DB key, so it restores anywhere with the passphrase the user
     /// still knows), and a restore finishing after it would strand one in `restored-vaults/`.
     /// Anything that widens the set of doors taking this guard must keep that sentence true.
     ///
-    /// Reach it through [`BusyGuard`], never a bare `load` — a check-then-act read loses the race by
+    /// Taken before anything else a run needs (the order in `vault::hold`). Reach it through
+    /// [`AppState::claim_backup_slot`], never a bare `load` — a check-then-act read loses the race by
     /// construction, because the scheduler does a DB read and an async Proton probe between
     /// `ready_to_backup` and the acquire inside `run_backup`. Note also that `BackupState.running`
     /// (the display snapshot) is NOT this: `emit_backup_progress` clears it on `Finished`/`Failed`
@@ -930,7 +1007,25 @@ pub(crate) const INDEX_WAIT: std::time::Duration = std::time::Duration::from_sec
 /// How often a waiter looks again.
 const INDEX_POLL: std::time::Duration = std::time::Duration::from_millis(50);
 
+/// What whoever needs the slot is told while somebody else has it ([`AppState::claim_backup_slot`]).
+const SLOT_TAKEN: &str =
+    "PM is making or restoring a backup, exporting your data, or switching or removing a vault right now. \
+     Wait for that to finish, then try again. You can stop a backup or an export in Settings → Backup.";
+
 impl AppState {
+    /// The one slot of whatever carries a whole vault in, out or away: a backup, an export, a restore, a
+    /// switch to a restored vault, the deletion of a shared one. Never waited for. Take it before the claim
+    /// of a vault change or a hold, and keep it to the very end, an upload included.
+    ///
+    /// Whoever has it hasn't been told to stop yet: what the last one was told is over with it.
+    pub(crate) fn claim_backup_slot(&self) -> error::Result<BusyGuard<'_>> {
+        let slot = BusyGuard::acquire(&self.backup_busy)
+            .ok_or_else(|| error::Error::Other(SLOT_TAKEN.into()))?;
+        self.backup_cancel
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+        Ok(slot)
+    }
+
     /// Take the flag a Rebuild holds, or say who has it. Never with the DB guard held: the other holders
     /// take the flag first.
     pub(crate) fn claim_index(
@@ -1180,6 +1275,20 @@ impl AppState {
         Ok(DbGuard(guard))
     }
 
+    /// [`Self::conn`], as long as the vault that is open is `vault_id`: for what is written down about a
+    /// vault by something that kept nobody from opening another meanwhile (a backup's upload). A move and
+    /// a key change leave the id as it is.
+    pub(crate) fn conn_of(&self, vault_id: &str) -> error::Result<DbGuard<'_>> {
+        let conn = self.conn()?;
+        if self.active_vault_id().as_deref() == Some(vault_id) {
+            Ok(conn)
+        } else {
+            Err(error::Error::Other(
+                "The vault this belongs to was closed in the meantime.".into(),
+            ))
+        }
+    }
+
     /// Clear what deletes left behind, if the store wipes ([`db::wipe_step`]), letting go of the
     /// store between steps. A shut store is left for next time. The minute's turn never waits for a
     /// store another job is holding; `quitting`, with no next turn to come, it keeps trying for
@@ -1205,7 +1314,7 @@ impl AppState {
             };
             match db::wipe_step(conn, carrying_on, quitting) {
                 Ok(true) if quitting && Instant::now() >= deadline => {
-                    if let Err(e) = db::empty_wal(conn) {
+                    if let Err(e) = db::empty_wal(conn, quitting) {
                         eprintln!("vault: couldn't clear deleted data: {e}");
                     }
                     return;
@@ -1226,6 +1335,18 @@ impl AppState {
     /// of the vault can have it for minutes.
     pub(crate) fn store_is_busy(&self) -> bool {
         matches!(self.db.try_lock(), Err(std::sync::TryLockError::WouldBlock))
+    }
+
+    /// Whether a thread of PM may be in SQLCipher this moment ([`end_beside_running_work`]). A backup and an
+    /// export strip their copy of the store on a connection of their own, and a restore opens one, so for
+    /// those it is the slot that tells.
+    fn still_works_on_a_store(&self) -> bool {
+        self.store_is_busy()
+            || self.vault_is_held()
+            || self.backup_busy.load(std::sync::atomic::Ordering::SeqCst)
+            || self
+                .index_holder()
+                .is_some_and(|holder| holder != IndexHolder::VaultChangeFailed)
     }
 
     /// The current vault fault, if any (poison-tolerant — a poisoned slot reads as none).
@@ -2130,12 +2251,19 @@ pub fn run() {
                     wipe::sweep_restore_staging(&data_dir, &resolved.vault_root);
                 }
                 // And the copies a backup or export makes before they leave
-                // (`backup::strip::WORK_DIR`): encrypted copies of a store whose run never finished.
+                // (`backup::strip::WORK_DIR`), of a run that never finished. Copies of the vault: their
+                // store is encrypted, and their notes are only if the vault's are.
                 // No backup or export can be in flight before the window exists.
-                let swept = backup::strip::sweep_work_dir(&data_dir);
+                let (swept, left) = backup::strip::sweep_work_dir(&data_dir);
                 if swept > 0 {
                     eprintln!(
                         "startup: cleared {swept} unfinished backup or export copy folder(s)"
+                    );
+                }
+                if left > 0 {
+                    eprintln!(
+                        "startup: {left} unfinished backup or export copy folder(s) couldn't be removed; \
+                         notes in them may be readable"
                     );
                 }
             }
@@ -3091,6 +3219,11 @@ pub fn run() {
                 // shutdown work below (it can take seconds), since quitting is meant to cancel it.
                 if let Some(state) = app.try_state::<AppState>() {
                     state.calendar_edit.abandon_held_deletes();
+                    // A backup or an export stops at its next read, and takes what it was writing with it
+                    // while the rest here goes on (`lock_session::on_exit` gives it the moment it needs).
+                    state
+                        .backup_cancel
+                        .store(true, std::sync::atomic::Ordering::SeqCst);
                     // `process::exit` follows, so the connection is never closed: what was
                     // deleted in the last minute is still in the WAL unless it is cleared here.
                     state.wipe_leftovers(true);
@@ -3106,6 +3239,7 @@ pub fn run() {
                 local_ai::release_gpu_on_exit(app);
                 // Last, because it closes the store: let the others who share the vault have it at once.
                 lock_session::on_exit(app);
+                clear_an_unfinished_copy(app);
                 end_beside_running_work(app);
             }
         });
@@ -3114,19 +3248,27 @@ pub fn run() {
 /// PM starts again when this run of it has ended (`tauri_plugin_process`, the updater).
 static RESTARTING: AtomicBool = AtomicBool::new(false);
 
-/// End PM here if something still works on the store: a change of the vault the person didn't want to wait for,
-/// or anything that took longer than `lock_session::on_exit` gives it. What follows otherwise is
-/// `process::exit`, which on Linux and macOS lets the libraries clean up after themselves while PM's other
-/// threads run on, and one of those in SQLCipher then crashes. Windows stops the threads first.
+/// A backup or an export that `lock_session::on_exit` couldn't wait for (the strip can't be stopped) has its
+/// copy of the vault still there, and nothing removes that when the process ends: it goes here.
+fn clear_an_unfinished_copy(app: &tauri::AppHandle) {
+    let unfinished = app
+        .try_state::<AppState>()
+        .is_some_and(|state| state.backup_busy.load(std::sync::atomic::Ordering::SeqCst));
+    if let (true, Ok(data_dir)) = (unfinished, paths::data_dir(app)) {
+        backup::strip::clear_at_exit(&data_dir);
+    }
+}
+
+/// End PM here if something still works on the store, or on a copy of one: a change of the vault the person
+/// didn't want to wait for, or anything that took longer than `lock_session::on_exit` gives it. What follows
+/// otherwise is `process::exit`, which on Linux and macOS lets the libraries clean up after themselves while
+/// PM's other threads run on, and one of those in SQLCipher then crashes. Windows stops the threads first.
 ///
 /// Not before a restart: Tauri starts the new PM after this.
 fn end_beside_running_work(app: &tauri::AppHandle) {
-    let working = app.try_state::<AppState>().is_some_and(|state| {
-        let holder = state.index_holder();
-        state.store_is_busy()
-            || state.vault_is_held()
-            || holder.is_some_and(|holder| holder != IndexHolder::VaultChangeFailed)
-    });
+    let working = app
+        .try_state::<AppState>()
+        .is_some_and(|state| state.still_works_on_a_store());
     if working && !RESTARTING.load(std::sync::atomic::Ordering::SeqCst) {
         #[cfg(unix)]
         {
@@ -3214,6 +3356,141 @@ mod tests {
             "timer, off the async workers"
         );
         assert!(live.contains("state.wipe_leftovers(true);"), "quit");
+    }
+
+    /// A store that is being copied is read for minutes, and until then the WAL can't be emptied. The minute's
+    /// turn leaves it to the next one: waiting for it, as SQLite does for five seconds unless it is told
+    /// otherwise, would stop PM once a minute. At quit the copy has been told to end, and gets a moment.
+    #[test]
+    fn clearing_deleted_data_does_not_wait_for_a_copy_of_the_store() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = "00".repeat(32);
+        let state = AppState::for_tests(dir.path(), &key);
+        let path = dir.path().join("pm.sqlite");
+        let wal = || {
+            std::fs::metadata(path.with_extension("sqlite-wal"))
+                .unwrap()
+                .len()
+        };
+        let read_while_somebody_writes = |what: &str| {
+            let reader = db::open_reader(&path, &key).unwrap();
+            reader
+                .execute_batch("BEGIN; SELECT count(*) FROM settings")
+                .unwrap();
+            db::set_setting(&state.conn().unwrap(), "something", what).unwrap();
+            assert!(wal() > 0);
+            reader
+        };
+        let reader = read_while_somebody_writes("one thing");
+        let began = Instant::now();
+        state.wipe_leftovers(false);
+        assert!(began.elapsed() < std::time::Duration::from_secs(4));
+        assert!(wal() > 0);
+        drop(reader);
+        state.wipe_leftovers(false);
+        assert_eq!(wal(), 0, "the next turn does it");
+
+        let reader = read_while_somebody_writes("another");
+        let copy = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            drop(reader);
+        });
+        state.wipe_leftovers(true);
+        assert_eq!(wal(), 0);
+        copy.join().unwrap();
+    }
+
+    /// A backup that is running when PM exits is told to stop first of all, and PM doesn't end beside it as
+    /// if nothing worked on a store: its copy is stripped with no guard on the live one.
+    #[test]
+    fn pm_does_not_end_as_usual_beside_a_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::for_tests(dir.path(), &"00".repeat(32));
+        assert!(!state.still_works_on_a_store());
+        let slot = state.claim_backup_slot().unwrap();
+        assert!(state.still_works_on_a_store());
+        drop(slot);
+        assert!(!state.still_works_on_a_store());
+
+        let source = include_str!("lib.rs");
+        let live = source.split("#[cfg(test)]\nmod tests {").next().unwrap();
+        let at = |text: &str| live.find(text).unwrap_or_else(|| panic!("{text}"));
+        let exit = at("if matches!(event, tauri::RunEvent::Exit) {");
+        let live: String = live[exit..].split_whitespace().collect();
+        let at = |text: &str| live.find(text).unwrap_or_else(|| panic!("{text}"));
+        let told = at("state.backup_cancel.store(true,");
+        assert!(told < at("state.wipe_leftovers(true);"));
+        assert!(told < at("lock_session::on_exit(app);"));
+        assert!(at("lock_session::on_exit(app);") < at("clear_an_unfinished_copy(app);"));
+        assert!(at("clear_an_unfinished_copy(app);") < at("end_beside_running_work(app);"));
+    }
+
+    /// Every window can tell what runs, where it goes, and that it was told to stop, until it has.
+    #[test]
+    fn whoever_shows_a_backup_or_an_export_knows_what_it_is() {
+        use backup::{BackupEvent, BackupKind, BackupPhase};
+        let mut state = BackupState::default();
+        assert!(state.stop().is_none(), "nothing runs");
+        let phase = |phase, fraction| BackupEvent::Phase { phase, fraction };
+        state.begin(BackupKind::Export, Some("/home/me/all.zip".into()));
+        state.hear(phase(BackupPhase::Snapshot, 0.0));
+        let began = state.started_at_ms;
+        assert!(began.is_some() && !state.stopping);
+        let told = serde_json::to_value(state.hear(phase(BackupPhase::Strip, 0.5))).unwrap();
+        let said = serde_json::json!({
+            "type": "phase", "phase": "strip", "fraction": 0.5,
+            "kind": "export", "dest": "/home/me/all.zip", "stopping": false,
+        });
+        assert_eq!(told, said);
+        // The strip goes on to its end, and is said to be stopping for all of that.
+        let told = serde_json::to_value(state.stop().unwrap()).unwrap();
+        assert_eq!(
+            (&told["phase"], &told["stopping"]),
+            (&"strip".into(), &true.into())
+        );
+        assert!(state.hear(phase(BackupPhase::Strip, 0.6)).stopping);
+        assert_eq!(state.started_at_ms, began);
+        let message = "Export cancelled.".to_string();
+        let ended = state.hear(BackupEvent::Failed { message });
+        assert!(!ended.stopping && ended.dest.is_some() && !state.running);
+        assert!(state.stop().is_none());
+        // The next one is another.
+        state.begin(BackupKind::Backup, None);
+        let next = state.hear(phase(BackupPhase::Snapshot, 0.0));
+        assert_eq!((next.kind, next.dest), (Some(BackupKind::Backup), None));
+        assert!(state.last_error.is_none());
+    }
+
+    /// Whoever has the slot starts with nobody having told them to stop, and the next one gets it when they
+    /// are done.
+    #[test]
+    fn one_at_a_time_has_the_slot_of_a_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::for_tests(dir.path(), &"00".repeat(32));
+        let stopped = || {
+            state
+                .backup_cancel
+                .load(std::sync::atomic::Ordering::SeqCst)
+        };
+        let stop = || {
+            state
+                .backup_cancel
+                .store(true, std::sync::atomic::Ordering::SeqCst)
+        };
+        stop();
+        let slot = state.claim_backup_slot().unwrap();
+        assert!(!stopped());
+        stop();
+        let Err(refused) = state.claim_backup_slot() else {
+            panic!("two at a time");
+        };
+        assert_eq!(refused.to_string(), SLOT_TAKEN);
+        assert!(
+            stopped(),
+            "who is turned away changes nothing for who has it"
+        );
+        drop(slot);
+        drop(state.claim_backup_slot().unwrap());
     }
 
     /// Whoever looks sees who has the index, or that nobody has: a claim that is a Rebuild's until it has

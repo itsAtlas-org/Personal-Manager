@@ -23,17 +23,17 @@ import type {
  * - `upload`/`download`: the fraction is a coarse per-destination fan-out step (0 then 1 for a
  *   single destination) — the Proton CLI has no byte callback and the Google resumable upload
  *   isn't metered — so a percent bar sits frozen at 0% through a minutes-long transfer.
- * - `snapshot`: `VACUUM INTO` is a single opaque SQLite call. `begin_backup_run` opens the run on
- *   `Snapshot`, and the only other emission is `fraction: 1.0` once the vacuum returns
- *   (commands/backups.rs:122-129 and :765-772) — nothing in between. On a large store this is the
- *   longest visible stretch of a backup and it was rendering as a bar pinned at 0%.
- * - `validate`: identical shape — `restore.rs:201` reports 0.0 and `:238` reports 1.0.
+ * - `validate`: one long SQLite check, with 0 reported before it and 1 after it (backup/restore.rs) and
+ *   nothing in between.
+ * - `strip`: what mustn't leave is taken out of the copy of the database, which is then written out anew
+ *   and checked (backup/strip.rs). It says when it begins and no more.
  *
- * `pack` and `restore` are the genuinely metered ones: they are the only two that read through
- * `ProgressReader` (pack.rs:127/:140, restore.rs:134), so their fractions are real byte counts.
+ * The others are metered. `pack` and `restore` read through `ProgressReader`, so their fractions are
+ * real byte counts. `snapshot` counts the vault's files and then the database's pages as they are copied
+ * (vault/copy.rs).
  */
 export function isOpaquePhase(phase: BackupPhase | null): boolean {
-  return phase === "upload" || phase === "download" || phase === "snapshot" || phase === "validate";
+  return phase === "strip" || phase === "upload" || phase === "download" || phase === "validate";
 }
 
 /**
@@ -197,6 +197,18 @@ const MISSED_WHY: Record<BackupMissedNote["missed"][number]["why"], string> = {
   no_access: "PM has no permission to save there from this computer",
   failed: "the backup there failed",
 };
+
+/**
+ * Why a backup or an export to a file didn't get there, for somebody who may be reading it on any tab. The
+ * backend's words name the thing or go on from its name ("the export wasn't finished: …", "Backup
+ * cancelled."), and only what names neither gets a name in front.
+ */
+export function whyNot(kind: "backup" | "export", message: string): string {
+  const named = /^(the |your )?(backup|export)\b/i.test(message);
+  return named
+    ? message.charAt(0).toUpperCase() + message.slice(1)
+    : `${kind === "export" ? "Export" : "Backup"}: ${message}`;
+}
 
 /** What the strip says about an automatic backup that didn't reach every ticked destination. */
 export function missedBackupWords(note: BackupMissedNote): string {

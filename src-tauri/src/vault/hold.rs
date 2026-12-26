@@ -11,12 +11,13 @@
 //! only when there are none, and the folder and the cipher come with the hold, so they can't be asked
 //! for too early.
 //!
-//! **The order, outermost first:** the flag a Rebuild holds ([`AppState::claim_index`]), a hold, the DB
+//! **The order, outermost first:** the slot of whatever carries a whole vault in, out or away
+//! ([`AppState::claim_backup_slot`]), the flag a Rebuild holds ([`AppState::claim_index`]), a hold, the DB
 //! guard, the open vault's runtime. A change takes the flag, then waits for the holds to go, then takes
 //! the guard. So never ask for a hold with the DB guard held: the change would wait for the guard and
-//! the hold for the change. For the same reason nothing a change itself calls may ask for one. The two
-//! small locks used here (the list of holds, the flag's name) are never held while taking another, but
-//! for the name read under the list.
+//! the hold for the change. For the same reason nothing a change itself calls may ask for one, nor for the
+//! slot: whoever has that may be waiting for the change. The two small locks used here (the list of holds,
+//! the flag's name) are never held while taking another, but for the name read under the list.
 //!
 //! A hold isn't `Send`, so it can't be kept over an `.await`, and a thread that has one is always given
 //! another: a change can't be running then, only waiting for the first to end.
@@ -36,22 +37,47 @@ use crate::{AppState, DbGuard, IndexClaim, IndexHolder, INDEX_WAIT};
 const POLL: Duration = Duration::from_millis(50);
 
 /// What a hold is for. It decides what happens when the vault is changing, and what a change that can't
-/// start says.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// start says. Of several holds the one that comes first here is named: it is the one worth knowing about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum HeldFor {
     /// Files being added: as long as they take. Turned away while the vault is changing.
     Import,
+    /// The vault being copied for a backup ([`super::copy`]). Turned away as well: an automatic one comes
+    /// again by itself.
+    Backup,
+    /// The same for an export. Somebody has just chosen where to, so it waits for the change.
+    Export,
     /// One piece of work: a chat turn, a note, a delete. Waits for the change to finish instead, so that
     /// nothing somebody wrote is lost to it.
     AMoment,
 }
 
 impl HeldFor {
+    /// Whether it sits a change out.
+    fn waits(self) -> bool {
+        matches!(self, Self::Export | Self::AMoment)
+    }
+
+    /// Whether it copies the whole vault, and so mustn't begin between two changes that belong together.
+    fn copies(self) -> bool {
+        matches!(self, Self::Backup | Self::Export)
+    }
+
     /// Why the vault can't be changed, or another one opened, yet, as the person is told it.
     fn busy_message(self) -> &'static str {
         match self {
             Self::Import => {
                 "PM is adding files to your vault right now. Wait for it to finish, then try again."
+            }
+            Self::Backup => {
+                "PM is copying your vault for a backup right now, and nothing about the vault can change \
+                 until that is done. It takes seconds in most vaults, and longer in a very big one. Try \
+                 again then, or stop the backup in Settings → Backup."
+            }
+            Self::Export => {
+                "PM is copying your vault for an export right now, and nothing about the vault can change \
+                 until that is done. It takes seconds in most vaults, and longer in a very big one. Try \
+                 again then, or stop the export in Settings → Backup."
             }
             // The slow part of that work is the document engine's, and it can take half an hour to be given
             // up on.
@@ -136,9 +162,7 @@ impl AppState {
         let entry = loop {
             match self.enter_vault(what) {
                 Ok(entry) => break entry,
-                Err(IndexHolder::VaultChange | IndexHolder::HandOff)
-                    if what == HeldFor::AMoment =>
-                {
+                Err(IndexHolder::VaultChange | IndexHolder::HandOff) if what.waits() => {
                     std::thread::sleep(POLL);
                 }
                 Err(holder) => return Err(Error::Other(holder.busy_message().into())),
@@ -242,10 +266,23 @@ impl AppState {
         !self.holds().is_empty()
     }
 
-    /// The open vault as it is now, for reading its files over longer than anybody may be kept from
-    /// changing them (a backup): [`Self::is_as_marked`] says afterwards whether what was read is all
-    /// of one vault, under one key. Refused while the vault is changing, or was left half-changed.
-    /// Before anything is read, the vault's metadata included.
+    /// Whether anybody works on the vault's files under a hold who doesn't just copy them, or a Rebuild is
+    /// running. Asked under the DB guard, `false` means that every file of the vault goes with its row:
+    /// whoever writes the one without the other has a hold until both are done, or that guard, and a
+    /// Rebuild, which has neither, takes its flag before it touches a row.
+    pub(super) fn somebody_writes(&self) -> bool {
+        self.is_rebuilding() || self.holds().iter().any(|(_, what)| !what.copies())
+    }
+
+    /// Whether a Rebuild is running, and not just somebody who has the index for something else. It can have
+    /// taken every document out of the store and be putting them back one by one.
+    pub(crate) fn is_rebuilding(&self) -> bool {
+        self.index_holder() == Some(IndexHolder::Rebuild)
+    }
+
+    /// The open vault as it is now, for copying all of it ([`super::copy`]): [`Self::is_as_marked`] says
+    /// afterwards whether what was read is all of one vault, under one key. Refused while the vault is
+    /// changing, or was left half-changed. Before anything is read, the vault's metadata included.
     pub(crate) fn mark_vault(&self) -> Result<VaultMark> {
         // The marks first: a change that starts after this is seen by the counter, one before it by name.
         let mark = self.vault_mark();
@@ -253,8 +290,18 @@ impl AppState {
             Some(change @ (IndexHolder::VaultChange | IndexHolder::VaultChangeFailed)) => {
                 Err(Error::Other(change.busy_message().into()))
             }
+            _ if self.is_between_changes() => {
+                Err(Error::Other(IndexHolder::VaultChange.busy_message().into()))
+            }
             _ => Ok(mark),
         }
+    }
+
+    /// Whether one of several changes that belong together may just be over and the next still to come: a
+    /// shared vault that is made private is moved first, then changed. The claim is nobody's then, but the
+    /// windows know. Whoever began to copy the vault there would have the next one refused.
+    fn is_between_changes(&self) -> bool {
+        super::migrate::is_changing(self)
     }
 
     /// Whether no file of the vault has been changed by a key change, and no other vault opened, since
@@ -289,6 +336,9 @@ impl AppState {
             ) = self.index_holder()
             {
                 return Err(change);
+            }
+            if what.copies() && self.is_between_changes() {
+                return Err(IndexHolder::VaultChange);
             }
         }
         holds.push(held);
@@ -327,15 +377,11 @@ impl IndexClaim<'_> {
         Ok(())
     }
 
-    /// Whether there are any holds, or after `until` what the first of them is for.
+    /// Whether there are any holds, or after `until` what the first of them is for ([`HeldFor`]).
     fn is_held_back(&self, until: Instant) -> Result<bool> {
-        let holds = self.state.holds();
-        // An import is named before anything shorter: it is the one worth knowing about.
-        let import = holds.iter().find(|(_, what)| *what == HeldFor::Import);
-        match import.or(holds.first()) {
-            Some((_, what)) if Instant::now() >= until => {
-                Err(Error::Other(what.busy_message().into()))
-            }
+        let first = self.state.holds().iter().map(|(_, what)| *what).min();
+        match first {
+            Some(what) if Instant::now() >= until => Err(Error::Other(what.busy_message().into())),
             first => Ok(first.is_some()),
         }
     }

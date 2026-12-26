@@ -1261,6 +1261,8 @@ pub fn delete_shared_vault(app: AppHandle, state: State<'_, AppState>) -> Result
         ));
     }
     let mut warnings = Vec::new();
+    // To the end: a backup or an export of the vault that finished afterwards would outlive the deletion.
+    let _slot = state.claim_backup_slot()?;
     let claim = vault::migrate::claim_vault_switch(&state, &data_dir)?;
     // Not from under somebody who took it while this computer slept.
     lock_session::check_still_ours(&state, &root)?;

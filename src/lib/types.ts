@@ -2166,11 +2166,14 @@ export interface PassphraseScore {
 }
 
 /** Which stage a backup/restore is in (mirrors the Rust `BackupPhase`). */
-export type BackupPhase = "snapshot" | "pack" | "upload" | "download" | "restore" | "validate";
+export type BackupPhase =
+  "snapshot" | "strip" | "pack" | "upload" | "download" | "restore" | "validate";
+
+export type BackupKind = "backup" | "export" | "restore";
 
 /** The outcome of a finished backup/restore, kept in the snapshot so the UI still shows it on return. */
 export interface BackupReport {
-  kind: "backup" | "restore";
+  kind: BackupKind;
   vault_id: string | null;
   /** Where a restore materialized the vault (absolute path) — for a follow-up "switch". Null for a backup. */
   target_dir: string | null;
@@ -2215,8 +2218,19 @@ export interface RetentionOutcome {
   skipped: number;
 }
 
+/** What is the same for all of a run, on the snapshot and on every event. */
+interface BackupRun {
+  /** Null before the first run since PM started. */
+  kind: BackupKind | null;
+  /** The file (or for readable documents the folder) the person chose. Null for a backup to the cloud and
+   *  for a restore. */
+  dest: string | null;
+  /** Stop was pressed, and the run hasn't come to where it can. */
+  stopping: boolean;
+}
+
 /** Snapshot of an in-flight backup/restore, so the UI resumes progress after navigating away. */
-export interface BackupState {
+export interface BackupState extends BackupRun {
   running: boolean;
   /** Epoch ms this run actually began, so a bar mounting mid-run counts elapsed time from the true
    *  start instead of restarting at 0:00. Null when idle. */
@@ -2230,11 +2244,13 @@ export interface BackupState {
   pending_restore: RestoreSummary | null;
 }
 
-/** Streamed backup/restore progress (mapped onto the shared IngestProgress bar in percent mode). */
-export type BackupEvent =
-  | { type: "phase"; phase: BackupPhase; fraction: number }
-  | { type: "finished"; report: BackupReport }
-  | { type: "failed"; message: string };
+/** Streamed backup/export/restore progress (mapped onto the shared IngestProgress bar in percent mode). */
+export type BackupEvent = BackupRun &
+  (
+    | { type: "phase"; phase: BackupPhase; fraction: number }
+    | { type: "finished"; report: BackupReport }
+    | { type: "failed"; message: string }
+  );
 
 /** A restore's frontend-safe summary (no embedded key) — lets the UI offer "switch to it now". */
 export interface RestoreSummary {

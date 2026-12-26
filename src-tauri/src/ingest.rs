@@ -10,6 +10,7 @@
 //! `spawn_blocking` (see `commands::ingest_paths`). The DB lock is held only for
 //! the final insert transaction — never across a convert/embed sidecar call.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -1949,6 +1950,9 @@ pub(crate) fn plan_reap(file: FileState) -> ReapPlan {
 /// sweep means a metadata write can't move a file between the check and the delete. Index-only
 /// documents are excluded: their `vault_path` is a synthetic `idx://` sentinel no file backs. A
 /// deleted document's projects keep a row ([`crate::projects::keep_projects_of`]).
+///
+/// A chat keeps its messages, and goes on naming the file that is gone, which may only be away for a while.
+/// It is for a Rebuild to let go of that ([`sweep_after_rebuild`]).
 pub(crate) fn sweep_deleted_vault_files(conn: &Connection, vault: &Path) -> Result<Vec<i64>> {
     let candidates: Vec<(i64, String)> = {
         let mut stmt =
@@ -1975,6 +1979,32 @@ pub(crate) fn sweep_deleted_vault_files(conn: &Connection, vault: &Path) -> Resu
     }
     tx.commit()?;
     Ok(doomed)
+}
+
+/// [`sweep_deleted_vault_files`] at the end of a Rebuild, under the same gate. A chat whose file is gone no
+/// longer names it either: a backup of a vault that names files and has none is refused, and this is what
+/// the person is told to do about that. The chat gets its file again with its next turn
+/// ([`crate::chat::record_turn_pair`]), or in a Rebuild that finds it back ([`rebuild_chat`]).
+fn sweep_after_rebuild(conn: &Connection, vault: &Path) -> Result<()> {
+    sweep_deleted_vault_files(conn, vault)?;
+    let chats: Vec<(i64, String)> = {
+        let mut stmt = conn.prepare(
+            "SELECT conversation_id, vault_path FROM chat_sessions WHERE vault_path IS NOT NULL",
+        )?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        rows.collect::<std::result::Result<_, _>>()?
+    };
+    let tx = conn.unchecked_transaction()?;
+    for (id, rel) in chats {
+        if plan_reap(FileState::of(&vault.join(rel))) == ReapPlan::Delete {
+            tx.execute(
+                "UPDATE chat_sessions SET vault_path = NULL WHERE conversation_id = ?1",
+                params![id],
+            )?;
+        }
+    }
+    tx.commit()?;
+    Ok(())
 }
 
 /// Which pass last rebuilt the document at `vault_path`, if PM holds one at all.
@@ -2143,7 +2173,7 @@ pub fn rebuild(
         // otherwise citations lose their jump-to-turn and a later idle sweep births a duplicate. Route it
         // through the live chat engine, which reads the (un-wiped) messages table and rebuilds all of that.
         let outcome = if is_chat_vault_file(&cipher, &path) {
-            rebuild_chat(&state, &cipher, &path, pass)
+            rebuild_chat(&state, &cipher, &path, &name, pass)
         } else {
             rebuild_one(&state, &gateway, &cipher, &path, &name, pass).map(Some)
         };
@@ -2182,7 +2212,7 @@ pub fn rebuild(
     // that no file will ever back, and the manifest — not the vault walk — is their source of truth.
     if may_reap(complete) {
         let conn = state.conn()?;
-        sweep_deleted_vault_files(&conn, &vault)?;
+        sweep_after_rebuild(&conn, &vault)?;
     }
 
     // The retrieval stamp is deliberately NOT written here. It may only be written once BOTH phases have
@@ -2387,10 +2417,14 @@ fn is_chat_vault_file(cipher: &MarkdownCipher, vault_file: &Path) -> bool {
 /// so every turn re-embeds from scratch; the birth path (`document_id` NULL) is untouched. A chat whose
 /// preserved row re-indexes to nothing substantive (e.g. a splitter change now trims every turn) is reaped
 /// so we never leave a 0-chunk ghost on the kept id.
+///
+/// A chat that had lost its file, and let go of it ([`sweep_after_rebuild`]), has it again if this is the one:
+/// `vault_rel` is where it is, as in [`rebuild_one`].
 fn rebuild_chat(
     state: &AppState,
     cipher: &MarkdownCipher,
     vault_file: &Path,
+    vault_rel: &str,
     pass: &str,
 ) -> Result<Option<Document>> {
     let raw = cipher.read(vault_file)?;
@@ -2433,6 +2467,23 @@ fn rebuild_chat(
                     params![conversation_id],
                 )?;
             }
+        }
+        // By its name as well as by its header, so that it isn't a copy somebody made of it: the file that the
+        // chat names is the one its turns are written to, and that goes when the chat is deleted.
+        let created_at: Option<String> = tx
+            .query_row(
+                "SELECT created_at FROM conversations WHERE id = ?1",
+                params![conversation_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let its_name = created_at.map(|at| crate::chat::chat_vault_filename(conversation_id, &at));
+        if its_name == Some(MarkdownCipher::logical_name(&file_name(vault_file))) {
+            tx.execute(
+                "UPDATE chat_sessions SET vault_path = COALESCE(vault_path, ?2) \
+                 WHERE conversation_id = ?1",
+                params![conversation_id, vault_rel],
+            )?;
         }
         tx.commit()?;
     }
@@ -4567,6 +4618,28 @@ pub(crate) fn walk_vault_photos(vault: &Path) -> Result<(Vec<VaultFile>, usize)>
     Ok((files, unreadable))
 }
 
+/// Every vault-relative path a row of the store points at: what the two walks above should find.
+///
+/// All three tables, because a file is nobody's only if NOTHING points at it. `chat_sessions` is
+/// listed alongside `documents` even though a chat also has a document row: if the two ever
+/// disagree, the union keeps the file, which is the direction to be wrong in. Index-only rows hold an
+/// `idx://…` sentinel that is no file's path.
+pub(crate) fn known_paths(conn: &Connection) -> Result<BTreeSet<String>> {
+    let mut known = BTreeSet::new();
+    for sql in [
+        "SELECT vault_path FROM documents",
+        "SELECT vault_path FROM chat_sessions WHERE vault_path IS NOT NULL",
+        "SELECT vault_path FROM photos WHERE vault_path IS NOT NULL",
+    ] {
+        let mut stmt = conn.prepare(sql)?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        for path in rows {
+            known.insert(path?);
+        }
+    }
+    Ok(known)
+}
+
 /// One directory's files matching `keep`, appended to `out` with `prefix` (if any) joined by `/`. An
 /// entry the walk cannot read increments `unreadable` instead of failing the walk.
 fn collect_dir(
@@ -4868,10 +4941,13 @@ fn export_refusal(detail: String) -> Error {
 ///
 /// For that same reason it **fails closed** on a walk that could not read part of the vault — see
 /// [`export_refusal`] — rather than hand back a folder short of files it does not mention.
+///
+/// `go_on` is asked before each file, and its refusal ends the export there.
 pub(crate) fn export_plaintext(
     vault: &Path,
     cipher: &MarkdownCipher,
     dest: &Path,
+    go_on: &dyn Fn() -> Result<()>,
 ) -> Result<usize> {
     // Walk BEFORE creating `dest`, so a refusal leaves not even an empty folder behind to be mistaken
     // for an export that produced nothing.
@@ -4885,6 +4961,7 @@ pub(crate) fn export_plaintext(
     std::fs::create_dir_all(dest)?;
     let mut written = 0usize;
     for file in files {
+        go_on()?;
         // Decrypt-if-needed, then write under the logical `.md` name (no `.pmenc`), in the same
         // relative folder it came from.
         let content = cipher.read(&file.path)?;
@@ -4920,6 +4997,7 @@ pub(crate) fn export_plaintext(
         let out_dir = dest.join(PHOTOS_SUBDIR);
         std::fs::create_dir_all(&out_dir)?;
         for entry in std::fs::read_dir(&photos)? {
+            go_on()?;
             let path = entry?.path();
             match probe(&path) {
                 Ok(Some(meta)) if meta.is_file() => {}
@@ -5701,7 +5779,8 @@ mod tests {
         let chats = vault.join(CHATS_SUBDIR);
         let dest = dir.path().join("export");
 
-        let result = export_plaintext(&vault, &MarkdownCipher::plaintext("vault-1"), &dest);
+        let plain = MarkdownCipher::plaintext("vault-1");
+        let result = export_plaintext(&vault, &plain, &dest, &|| Ok(()));
         std::fs::set_permissions(&chats, std::fs::Permissions::from_mode(0o700)).unwrap();
 
         let err = result

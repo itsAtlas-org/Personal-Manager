@@ -13,14 +13,16 @@
 // The panel talks to thirty-odd IPC commands; a factory mock REPLACES the module, so every one the
 // component imports has to appear below or it is `undefined` at module-eval.
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { BackupSchedule, DriveAccount, GdriveBackupStatus } from "../lib/types";
+import type { BackupEvent, BackupSchedule, DriveAccount, GdriveBackupStatus } from "../lib/types";
 
 const backupGdriveDisconnect = vi.fn();
 const backupGdriveStatus = vi.fn();
 const backupStatus = vi.fn();
 const backupArchivePrefix = vi.fn();
+const createLocalBackup = vi.fn();
+const saveFileDialog = vi.fn();
 const forgetBackupPassphrase = vi.fn();
 const getBackupSchedule = vi.fn();
 const getBackupModData = vi.fn();
@@ -44,7 +46,7 @@ vi.mock("../lib/ipc", () => ({
   backupToGdrive: vi.fn(),
   backupToProton: vi.fn(),
   clearBackupReport: vi.fn(),
-  createLocalBackup: vi.fn(),
+  createLocalBackup: (...a: unknown[]) => createLocalBackup(...a),
   forgetBackupPassphrase: () => forgetBackupPassphrase(),
   getBackupSchedule: () => getBackupSchedule(),
   getBackupModData: () => getBackupModData(),
@@ -70,9 +72,8 @@ vi.mock("../lib/ipc", () => ({
   switchToVault: vi.fn(),
 }));
 
-// Reached only by clicks no test here makes, but imported at eval time, so it is stubbed rather
-// than left to touch a Tauri plugin under jsdom.
-vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn(), save: vi.fn() }));
+// Imported at eval time, so it is stubbed rather than left to touch a Tauri plugin under jsdom.
+vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn(), save: () => saveFileDialog() }));
 
 // The same stub the other component tests use: the panel's primitives reach for `useTheme`, and the
 // real ThemeProvider pulls in IPC.
@@ -97,7 +98,9 @@ vi.mock("../kit/theme", async (importOriginal) => ({
   }),
 }));
 
+import { dismissFileRun, fileRunHeard } from "../lib/fileRun";
 import { BackupSettings } from "./BackupSettings";
+import { FileRunStrip } from "./FileRunStrip";
 
 const BACKUP_ACCOUNT = "me@example.com";
 
@@ -483,5 +486,102 @@ describe("the automatic schedule saves as it changes", () => {
     expect(daily.disabled).toBe(true);
     expect(screen.getByRole<HTMLOptionElement>("option", { name: "Off" }).disabled).toBe(false);
     expect(screen.getByText(/to turn on automatic backups/)).toBeTruthy();
+  });
+});
+
+describe("How a run to a file ended is said once", () => {
+  // Every window hears every run: this tab, and the strip through the store that App follows.
+  function heard(e: object) {
+    const event = { dest: "/home/me/a.pmbackup", stopping: false, ...e } as BackupEvent;
+    act(() => {
+      fileRunHeard(event);
+      for (const [hear] of onBackupProgress.mock.calls) hear(event);
+    });
+  }
+  const said = (words: RegExp) => screen.queryAllByText(words).length;
+  const onTab = (tab: "backup" | "another") => (
+    <>
+      <FileRunStrip onBackupTab={tab === "backup"} />
+      {tab === "backup" && <BackupSettings />}
+    </>
+  );
+
+  /** The tab as it is in Settings, under the strip, and a backup to a file begun on it. */
+  async function begun() {
+    let end: () => void = () => {};
+    saveFileDialog.mockResolvedValue("/home/me/a.pmbackup");
+    createLocalBackup.mockReturnValue(new Promise<void>((resolve) => (end = resolve)));
+    const view = render(onTab("backup"));
+    const passphrase = { target: { value: "correct horse battery staple" } };
+    fireEvent.change(await screen.findByPlaceholderText("Backup passphrase"), passphrase);
+    fireEvent.change(screen.getByPlaceholderText("Confirm passphrase"), passphrase);
+    fireEvent.click(screen.getByRole("button", { name: "Save to this computer…" }));
+    await waitFor(() => expect(createLocalBackup).toHaveBeenCalled());
+    heard({ type: "phase", kind: "backup", phase: "pack", fraction: 0.5 });
+    return {
+      go: async (tab: "backup" | "another") => {
+        view.rerender(onTab(tab));
+        await act(async () => {});
+      },
+      ends: async () => {
+        heard({
+          type: "finished",
+          kind: "backup",
+          report: { kind: "backup", failed_destinations: [], retention_notes: [] },
+        });
+        await act(async () => end());
+      },
+    };
+  }
+
+  afterEach(() => {
+    heard({ type: "failed", kind: "backup", message: "" });
+    act(dismissFileRun);
+  });
+
+  it("by the tab, if it was open all the while", async () => {
+    // At its top, which is out of sight of the button.
+    const shown = vi.fn();
+    Element.prototype.scrollIntoView = shown;
+    const { ends } = await begun();
+    expect(shown.mock.contexts).toEqual([document.querySelector("[data-help=settings-backup]")]);
+    Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+    await ends();
+    expect(said(/Backup saved to \/home\/me\/a\.pmbackup/)).toBe(1);
+    expect(said(/Your backup was saved to/)).toBe(0);
+  });
+
+  it("by the strip, if somebody left the tab and came back", async () => {
+    const { go, ends } = await begun();
+    await go("another");
+    await go("backup");
+    await ends();
+    expect(said(/Your backup was saved to \/home\/me\/a\.pmbackup/)).toBe(1);
+    expect(said(/Backup saved to/)).toBe(0);
+  });
+
+  it("by the strip alone, why an export failed", async () => {
+    render(onTab("backup"));
+    await act(async () => {});
+    heard({ type: "failed", kind: "export", message: "the disk is full" });
+    expect(said(/the disk is full/)).toBe(1);
+    expect(screen.getByRole("alert").textContent).toContain("Export: the disk is full");
+    act(dismissFileRun);
+    expect(said(/the disk is full/)).toBe(0);
+    // Nor when the tab is opened again, which asks what the last run came to.
+    cleanup();
+    const last = await backupStatus();
+    backupStatus.mockResolvedValue({ ...last, kind: "export", last_error: "the disk is full" });
+    render(onTab("backup"));
+    await act(async () => {});
+    expect(said(/the disk is full/)).toBe(0);
+  });
+
+  it("by the tab alone, why a backup failed", async () => {
+    render(onTab("backup"));
+    await act(async () => {});
+    heard({ type: "failed", kind: "backup", message: "the disk is full" });
+    expect(said(/the disk is full/)).toBe(1);
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

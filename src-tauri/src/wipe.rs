@@ -362,6 +362,26 @@ fn remove_dir_all_retrying(path: &Path) {
     let _ = std::fs::remove_dir_all(path); // final try; ignore a residual locked file
 }
 
+/// [`remove_dir_all_retrying`] for whatever is at `path`, a single file too, and says whether it is gone. A
+/// link goes as itself, never what it points to.
+pub(crate) fn remove_retrying(path: &Path) -> bool {
+    let there = || !matches!(std::fs::symlink_metadata(path), Err(e) if e.kind() == std::io::ErrorKind::NotFound);
+    match std::fs::symlink_metadata(path) {
+        Ok(it) if it.is_dir() => remove_dir_all_retrying(path),
+        _ => {
+            for attempt in 0..3 {
+                if std::fs::remove_file(path).is_ok() || !there() {
+                    return true;
+                }
+                if attempt < 2 {
+                    std::thread::sleep(std::time::Duration::from_millis(200));
+                }
+            }
+        }
+    }
+    !there()
+}
+
 /// Remove a directory **only if it is empty**, tolerating the same brief Windows handle-release lag
 /// as [`remove_dir_all_retrying`]. `remove_dir` is non-recursive, so this can only ever delete a
 /// folder PM had to itself: a relocated vault whose user-chosen root still holds the user's
@@ -1282,7 +1302,7 @@ pub fn sweep_temp_staging(app_name: &str) -> usize {
     removed
 }
 
-/// Why an erase is refused while a backup or restore is in flight. Deliberately a REFUSAL, never a
+/// Why an erase is refused while a backup, restore or export is in flight. Deliberately a REFUSAL, never a
 /// cancel: stopping an upload part-way can leave a partial object on the remote that outlives the
 /// erase — the very leak this gate exists to close — and a cancelled restore can leave a decryptable
 /// vault copy in the staging tree. The sentence must keep naming what is running, where to stop it,
@@ -1293,7 +1313,7 @@ pub fn sweep_temp_staging(app_name: &str) -> usize {
 /// selection includes preferences, so the honest claim is about the vault, the store and the
 /// keychain — the same shape as the undeletable-DB-file refusal below.
 const BACKUP_IN_FLIGHT_REFUSAL: &str =
-    "A backup or restore is running. PM won't erase your data while one is in flight — a copy \
+    "A backup, restore or export is running. PM won't erase your data while one is in flight — a copy \
      could finish uploading (or land in the restore staging folder) after the erase and outlive \
      it. Wait for it to finish, or press Stop in Settings → Backup, then run Remove again. \
      Nothing was deleted: your vault, database and keychain are untouched.";
@@ -1306,7 +1326,7 @@ const ROLLBACK_OWED_REFUSAL: &str =
      PM first: it puts the vault right, or offers you to leave the vault and keep the copy. Then run \
      Remove again. Nothing was deleted: your vault, database and keychain are untouched.";
 
-/// What keeps everything else still while the erase runs: backups and restores, and whoever writes the
+/// What keeps everything else still while the erase runs: backups, restores and exports, and whoever writes the
 /// vault's files. Their work would come out after the erase, some of it in plain text.
 struct Erasing<'a> {
     _backup_slot: BusyGuard<'a>,
@@ -2441,10 +2461,11 @@ mod tests {
         // backend owns and did not touch.
         let msg = BACKUP_IN_FLIGHT_REFUSAL;
 
-        // Names what is running — both kinds, because the guard covers both directions (an upload
-        // finishing after the erase, and a restore landing in the staging tree after it).
+        // Names what is running — every kind, because the guard covers all directions (an upload or an
+        // export finishing after the erase, and a restore landing in the staging tree after it).
         assert!(msg.contains("backup"), "must name the backup case");
         assert!(msg.contains("restore"), "must name the restore case");
+        assert!(msg.contains("export"), "must name the export case");
 
         // Gives the way out, naming the control that actually exists. The button in
         // `BackupSettings.tsx` is labelled "Stop", not "Cancel" — pinned here because a refusal
@@ -2652,6 +2673,30 @@ mod tests {
             .unwrap()..body.find("--- 3. Keychain secrets").unwrap()];
         let forgotten = class.find("map.forget()").unwrap();
         assert!(class.find("remove_db_files_retrying(").unwrap() < forgotten);
+    }
+
+    /// An export that finished after the erase would leave a copy of what was removed.
+    #[test]
+    fn the_erase_is_refused_while_an_export_runs() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::for_tests(dir.path(), &"00".repeat(32));
+        let dest = dir.path().join("everything.zip");
+        let mut refused = Vec::new();
+        let slot = state.claim_backup_slot().unwrap();
+        crate::commands::export_open_vault(&state, dir.path(), &dest, |_, _| {
+            refused.push(refusal(&state, dir.path(), VAULT_ONLY));
+        })
+        .unwrap();
+        drop(slot);
+        // From the first page of the store it copies to the last thing it says.
+        assert!(refused.len() > 1);
+        refused.dedup();
+        assert_eq!(refused, [Some(BACKUP_IN_FLIGHT_REFUSAL.to_string())]);
+        assert_eq!(refusal(&state, dir.path(), VAULT_ONLY), None);
+        // And no export begins while the erase runs: each takes the slot first
+        // (`commands::backups`' test `every_door_that_needs_the_slot_takes_it_first`).
+        let _erasing = ask(&state, dir.path(), VAULT_ONLY).unwrap();
+        assert!(state.claim_backup_slot().is_err());
     }
 
     #[test]

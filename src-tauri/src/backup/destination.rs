@@ -14,13 +14,17 @@
 //! folder first). Adding a third destination is a new variant + arm.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use tauri::{AppHandle, Manager};
 
 use super::naming::BackupEntry;
+use super::strip::Job;
 use super::RetentionOutcome;
 use crate::blocking::spawn_blocking_result;
 use crate::error::Result;
+use crate::vault::copy::Stop;
 use crate::AppState;
 
 /// A single place PM pushes encrypted archives to.
@@ -53,8 +57,8 @@ impl BackupDestination {
     }
 
     /// Push the finished archive at `local` (whose basename is `archive_name`) to this destination.
-    /// `app` is only needed by the Proton arm, which re-derives the shared `backup_cancel` flag
-    /// inside its blocking task so a mid-upload Cancel is honoured (F-13); the Google arm ignores it.
+    /// `app` is for the shared `backup_cancel` flag, so a mid-upload Cancel is honoured (F-13): the Proton
+    /// arm re-derives it inside its blocking task, the Google one drops the request it is waiting for.
     pub async fn upload(&self, app: &AppHandle, local: &Path, archive_name: &str) -> Result<()> {
         match self {
             Self::Proton { cli } => {
@@ -66,8 +70,11 @@ impl BackupDestination {
                 .await
             }
             Self::GoogleDrive { token_key } => {
-                let folder = super::gdrive::ensure_backup_folder(token_key).await?;
-                super::gdrive::upload_archive(token_key, local, archive_name, &folder).await
+                let upload = async {
+                    let folder = super::gdrive::ensure_backup_folder(token_key).await?;
+                    super::gdrive::upload_archive(token_key, local, archive_name, &folder).await
+                };
+                unless_stopped(&app.state::<AppState>().backup_cancel, upload).await
             }
         }
     }
@@ -138,9 +145,51 @@ impl BackupDestination {
     }
 }
 
+/// `work`, given up in the middle of whatever it waits for once `stop` is set: on a slow line one piece of an
+/// archive takes minutes. An upload that isn't finished is no file at Google, which drops what it has of it.
+async fn unless_stopped<T>(
+    stop: &AtomicBool,
+    work: impl std::future::Future<Output = Result<T>>,
+) -> Result<T> {
+    let stopped = async {
+        while !stop.load(Ordering::SeqCst) {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+    };
+    tokio::select! {
+        done = work => done,
+        () = stopped => Err(Job::Backup.stopped(Stop::Asked)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Stop ends a Google upload while it waits for the network, and doesn't touch one that is done.
+    #[tokio::test(start_paused = true)]
+    async fn an_upload_that_waits_is_given_up_on_stop() {
+        let stop = AtomicBool::new(false);
+        let done = unless_stopped(&stop, async {
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            Ok(7)
+        });
+        assert_eq!(done.await.unwrap(), 7);
+
+        let press = async {
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            stop.store(true, Ordering::SeqCst);
+        };
+        let waiting = unless_stopped(&stop, std::future::pending::<Result<()>>());
+        let (ended, ()) = tokio::join!(waiting, press);
+        assert_eq!(ended.unwrap_err().to_string(), "Backup cancelled.");
+
+        // And the upload is behind it: the rest needs Google.
+        let source = include_str!("destination.rs");
+        let upload = &source[source.find("pub async fn upload(").unwrap()..];
+        let upload = &upload[..upload.find("pub async fn list(").unwrap()];
+        assert!(upload.contains("unless_stopped(&app.state::<AppState>().backup_cancel, upload)"));
+    }
 
     #[test]
     fn kind_is_a_stable_machine_key_per_destination() {

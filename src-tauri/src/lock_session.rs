@@ -16,6 +16,7 @@
 //! plugin), so the session simply stays disengaged for them.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
 use std::sync::{mpsc, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -318,6 +319,23 @@ pub(crate) fn finds_it_lost_for_tests(state: &AppState, root: &Path) -> bool {
     let close = || drop(state.take_conn());
     let done = tick_as_writer(state, root, &state.instance_id, &close, &|| ()).unwrap();
     matches!(done, WriterTick::Lost { .. })
+}
+
+/// Another account asks for the vault, and the writer's tick answers it. Whether whoever held the vault had
+/// let go of it when the store was closed, or `None` if it wasn't handed over.
+#[cfg(test)]
+pub(crate) fn hands_over_for_tests(state: &AppState, root: &Path) -> Option<bool> {
+    lock::request_baton(root, "other").unwrap();
+    let let_go = std::cell::Cell::new(None);
+    let close = || {
+        let_go.set(Some(!state.vault_is_held()));
+        let _ = state.take_conn();
+        let _ = state.clear_vault_runtime();
+    };
+    let done = tick_as_writer(state, root, &state.instance_id, &close, &|| ()).unwrap();
+    let_go
+        .get()
+        .filter(|_| matches!(done, WriterTick::HandedOff { released: Ok(()) }))
 }
 
 /// Once the lock is settled: if this instance came out of it as the writer with the store still
@@ -692,7 +710,9 @@ pub fn on_exit(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
         if let Some(state) = app.try_state::<AppState>() {
-            leave(state.inner(), Instant::now() + LEAVE_WITHIN);
+            let until = Instant::now() + LEAVE_WITHIN;
+            leave(state.inner(), until);
+            let_a_stopped_backup_finish(state.inner(), until);
         }
         let _ = left.send(());
     });
@@ -738,6 +758,21 @@ fn leave(state: &AppState, until: Instant) {
         }
     }
     release_held(state, id);
+}
+
+/// A backup, an export or a restore was told to stop when PM began to exit ([`AppState::backup_cancel`]).
+/// Until `until` it gets the moment it takes to remove what it was writing, which for a file the person chose
+/// a place for nobody else would do. Not one that is being sent or fetched: that can't always be stopped, and
+/// what it leaves in PM's own folder goes at the next launch.
+fn let_a_stopped_backup_finish(state: &AppState, until: Instant) {
+    use crate::backup::BackupPhase::{Download, Upload};
+    let on_its_way = || {
+        let run = state.backup_state.lock();
+        run.is_ok_and(|run| matches!(run.phase, Some(Upload | Download)))
+    };
+    while state.backup_busy.load(Ordering::SeqCst) && !on_its_way() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 fn set_active(state: &AppState, root: PathBuf, lock: lock::LockFile) {
@@ -2004,6 +2039,40 @@ mod tests {
             leave(state, Instant::now() + Duration::from_secs(10));
         });
         assert!(lock::read_lock(&root).unwrap().is_none());
+    }
+
+    /// PM's exit gives a backup that it told to stop the moment to clear up, and no more than that. One that
+    /// is being sent can't be stopped, so it isn't waited for.
+    #[test]
+    fn closing_pm_waits_for_a_stopped_backup() {
+        use crate::backup::BackupPhase;
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::for_tests(dir.path(), &"00".repeat(32));
+        let waited = |state: &AppState, at_most: Duration| {
+            let since = Instant::now();
+            let_a_stopped_backup_finish(state, since + at_most);
+            since.elapsed()
+        };
+        let long = Duration::from_secs(30);
+        assert!(waited(&state, long) < long / 2, "there is none");
+        std::thread::scope(|threads| {
+            let (taken, is_taken) = mpsc::channel();
+            let state = &state;
+            threads.spawn(move || {
+                let slot = state.claim_backup_slot().unwrap();
+                taken.send(()).unwrap();
+                std::thread::sleep(Duration::from_millis(200));
+                drop(slot);
+            });
+            is_taken.recv().unwrap();
+            assert!(waited(state, long) < long / 2);
+            assert!(state.claim_backup_slot().is_ok(), "it was over by then");
+        });
+        let _slot = state.claim_backup_slot().unwrap();
+        let short = Duration::from_millis(100);
+        assert!(waited(&state, short) >= short);
+        state.backup_state.lock().unwrap().phase = Some(BackupPhase::Upload);
+        assert!(waited(&state, long) < long / 2);
     }
 
     fn a_tick_that_was_late(state: &AppState, root: &Path) {

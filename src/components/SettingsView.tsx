@@ -39,6 +39,7 @@ import { OnboardingModels } from "./settings/OnboardingModels";
 import { ModNoticeStrips } from "./mods/ModNoticeStrips";
 import { ModsStrips } from "./mods/ModsStrips";
 import { PinboardMoveStrips } from "./mods/PinboardMoveStrips";
+import { FileRunStrip } from "./FileRunStrip";
 import { SignInStrip } from "./SignInStrip";
 import { StorageSettings } from "./StorageSettings";
 import { VaultChangeFailedStrip } from "./VaultChange";
@@ -627,6 +628,8 @@ export function SettingsView({
       <ModNoticeStrips />
       {/* What PM says about the Pinboard's move into its mod: App's copy is under this scrim too. */}
       <PinboardMoveStrips />
+      {/* An export or a backup to a file, begun here and left to go on: App's copy is under this scrim too. */}
+      <FileRunStrip onBackupTab={tab === "backup"} />
 
       <div className="flex min-h-0 flex-1">
         <nav className="w-52 shrink-0 overflow-y-auto border-r border-border p-3">

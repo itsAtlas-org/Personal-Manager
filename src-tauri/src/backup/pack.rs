@@ -1,30 +1,31 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Build a `.pmbackup` archive: enumerate the vault's durable files, then stream them
-//! through `bundle → zstd(19) → chunked STREAM cipher` into a single file. The DB
-//! snapshot is produced by the caller (a `VACUUM INTO` under the lock, like the export
-//! command); everything here is off the DB lock and runs inside `spawn_blocking`.
+//! Build a `.pmbackup` archive: list the files of a copy of the vault, then stream them
+//! through `bundle → zstd(19) → chunked STREAM cipher` into a single file.
+//! [`back_up_open_vault`] is the one way that is done for the open vault, from the copy
+//! ([`strip::copy_for_leaving`], as the export's) to the finished archive.
 //!
 //! The write is staged to a temp file in the destination directory and atomically
 //! `persist`ed over the final path, so a crash never leaves a half-written archive
 //! where a real backup should be.
 
-use std::fs::File;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
 
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use chacha20poly1305::{Key, KeyInit, XChaCha20Poly1305};
+use chrono::{DateTime, Utc};
 
 use crate::error::{Error, Result};
 use crate::secret::Secret;
-use crate::vault::hold::VaultMark;
+use crate::vault::copy::{files, Copying};
 use crate::vault::kdf;
 use crate::vault::{self, KeyMode, MarkdownEncryption, VaultMeta};
 use crate::AppState;
 
-use super::{bundle, format, manifest, BackupPhase, ProgressReader};
+use super::strip::{self, Job};
+use super::{bundle, format, manifest, naming, BackupPhase, ProgressReader, StoppableReader};
 
 /// zstd compression level — high, since a backup is cold storage and we optimise ratio
 /// over speed (the whole run happens in the background).
@@ -33,12 +34,13 @@ const ZSTD_LEVEL: i32 = 19;
 /// 250–500 ms unlock band, matching the vault's own creation target).
 const KDF_TARGET_MS: u64 = 350;
 
-/// Everything `pack` needs, gathered by the command while it still holds the vault
-/// context. `db_snapshot` is a consistent `VACUUM INTO` copy (archived as `pm.sqlite`).
+/// Everything `pack` needs: a copy of a vault, which nobody changes, and what the archive says of it.
 pub struct PackInputs {
+    /// The folder with the copy's files, and those of them that are packed: neither fewer nor more.
     pub vault_root: PathBuf,
+    pub files: files::Listed,
+    /// The copy of the store, stripped (archived as `pm.sqlite`).
     pub db_snapshot: PathBuf,
-    pub markdown_dir: PathBuf,
     pub meta: VaultMeta,
     /// The 64-hex SQLCipher key (= hex of the master), embedded so the archive is portable.
     pub db_key_hex: Secret,
@@ -52,7 +54,7 @@ pub struct PackInputs {
     pub mods: Option<Vec<manifest::BackupMod>>,
 }
 
-/// One archive member: synthesized bytes (the manifest) or a file on disk.
+/// One archive member: synthesized bytes (the manifest) or a file on disk, `name` in the folder `root`.
 enum Source {
     Bytes {
         path: String,
@@ -60,7 +62,8 @@ enum Source {
     },
     File {
         path: String,
-        disk: PathBuf,
+        root: PathBuf,
+        name: String,
         len: u64,
     },
 }
@@ -74,78 +77,122 @@ impl Source {
     }
 }
 
-/// Produce the `.pmbackup` of the open vault at `dest`. `report(phase, fraction)` is called during the
-/// pack; `cancel` aborts between reads. Blocking — call inside `spawn_blocking`.
-///
-/// `since` is the vault as it was before its metadata was read and its store copied
-/// ([`AppState::mark_vault`]). The files are read afterwards, without keeping anybody from changing the
-/// vault, and a key change in between leaves an archive that packs, uploads and restores, and then holds
-/// documents nothing can open. So one that finds a change is thrown away before it takes its name: what
-/// was at `dest` stays there.
-pub(crate) fn pack_open_vault(
-    state: &AppState,
-    since: VaultMark,
-    inputs: PackInputs,
-    dest: &Path,
-    passphrase: &str,
-    report: impl FnMut(BackupPhase, f32),
-    cancel: &AtomicBool,
-) -> Result<()> {
-    let unchanged = || {
-        if state.is_as_marked(since) {
-            Ok(())
-        } else {
-            Err(Error::Other(VAULT_CHANGED.into()))
-        }
-    };
-    unchanged()?;
-    pack_as(
-        inputs,
-        dest,
-        passphrase,
-        report,
-        cancel,
-        format::FORMAT_VERSION,
-        unchanged,
-    )
-    // A file that went missing half-way is the change's doing, not a fault to report.
-    .map_err(|e| unchanged().err().unwrap_or(e))
+/// What a backup needs to know besides the vault that is open.
+pub(crate) struct Order {
+    /// PM's data folder, where the copy of the vault is made ([`strip::work_dir`]).
+    pub data_dir: PathBuf,
+    /// Where the archive goes. `None`: beside the copy, under the name it has at a cloud destination.
+    pub dest: Option<PathBuf>,
+    pub passphrase: zeroize::Zeroizing<String>,
+    pub app_version: String,
+    pub created_at: DateTime<Utc>,
+    pub mods_index: Option<manifest::ModsIndex>,
 }
 
-/// What a backup says when it threw its archive away ([`pack_open_vault`]).
-const VAULT_CHANGED: &str = "Your vault changed while PM was backing it up. Back up again.";
+/// An archive that is finished and in its place.
+#[derive(Debug)]
+pub(crate) struct Archive {
+    pub vault_id: String,
+    pub path: PathBuf,
+    /// The folder the copy was made in goes when this does, and with it an archive packed there.
+    _work: tempfile::TempDir,
+}
 
-/// [`pack_open_vault`] for files nobody is changing.
+/// Back up the vault that is open: the one way an archive of it is made, for a file the person chose and
+/// for the cloud. `report(phase, fraction)` is called as it goes on.
+///
+/// The vault is copied first, all of one moment and under one key ([`Copying::copy_into`]), and the archive
+/// is made of the copy, while anything may happen to the vault. It ends early when it is told to, and while
+/// it copies also when another account gets the vault: nothing is left of it then, whatever it had done,
+/// and what was at the destination stays there. So too after an error or a panic.
+///
+/// The copy is gone when this returns, and only the archive is left. A copy that can't be deleted is an
+/// error, for a cloud backup before any of it is sent.
+///
+/// Blocking, and never with the DB guard held. The caller has the slot ([`AppState::claim_backup_slot`])
+/// for as long as its run goes on.
+pub(crate) fn back_up_open_vault(
+    state: &AppState,
+    order: Order,
+    mut report: impl FnMut(BackupPhase, f32),
+) -> Result<Archive> {
+    let job = Job::Backup;
+    let copying = Copying::start(state, job)?;
+    let keep_mod_data = strip::keep_mod_data(state).map_err(|e| copying.ended_by(e))?;
+    // On disk in PM's own folder, never the OS temp dir (tmpfs, RAM, on many Linux desktops).
+    let work = strip::work_dir(&order.data_dir, "pm-backup-", job)?;
+    let archive_in = order.dest.as_deref().map_or(work.path(), folder_of);
+    // Stripped of what must not leave (D4). The strip is the backup's gate: a copy that couldn't be
+    // stripped fails the whole backup.
+    let strip::Leaving { copied, mods } =
+        strip::copy_for_leaving(copying, work.path(), keep_mod_data, archive_in, &mut report)?;
+
+    let vault_id = copied.settings.vault_id.clone();
+    let is_here = order.dest.is_none();
+    let path = order.dest.unwrap_or_else(|| {
+        let stamp = order.created_at.format("%Y%m%dT%H%M%SZ").to_string();
+        work.path().join(naming::archive_name(&vault_id, &stamp))
+    });
+    let inputs = PackInputs {
+        vault_root: copied.vault.vault_root,
+        files: copied.files,
+        db_snapshot: copied.vault.db_path,
+        meta: copied.settings,
+        db_key_hex: copied.key,
+        app_version: order.app_version,
+        created_at: order.created_at.to_rfc3339(),
+        mods_index: order.mods_index,
+        mods: Some(mods),
+    };
+    let stop = || state.backup_cancel.load(Ordering::SeqCst);
+    let version = format::FORMAT_VERSION;
+    pack_as(inputs, &path, &order.passphrase, report, &stop, version)
+        .map_err(|e| job.ended_by(state, e))?;
+    strip::clear_copy(work.path(), is_here.then_some(path.as_path())).map_err(|e| {
+        // An archive the person chose a place for is finished, and in it.
+        Error::Other(if is_here {
+            format!("{}: {e}, then back up again.", job.lead())
+        } else {
+            format!("your backup was saved, but {e}.")
+        })
+    })?;
+    Ok(Archive {
+        vault_id,
+        path,
+        _work: work,
+    })
+}
+
+/// The folder a file at `dest` is in.
+pub(crate) fn folder_of(dest: &Path) -> &Path {
+    let parent = dest.parent().filter(|p| !p.as_os_str().is_empty());
+    parent.unwrap_or_else(|| Path::new("."))
+}
+
+/// The pack alone, of files nobody is changing.
 #[cfg(test)]
 pub fn pack(
     inputs: PackInputs,
     dest: &Path,
     passphrase: &str,
     report: impl FnMut(BackupPhase, f32),
-    cancel: &AtomicBool,
+    cancel: &std::sync::atomic::AtomicBool,
 ) -> Result<()> {
-    pack_as(
-        inputs,
-        dest,
-        passphrase,
-        report,
-        cancel,
-        format::FORMAT_VERSION,
-        || Ok(()),
-    )
+    let stop = || cancel.load(std::sync::atomic::Ordering::SeqCst);
+    let version = format::FORMAT_VERSION;
+    pack_as(inputs, dest, passphrase, report, &stop, version)
 }
 
 /// The pack itself, writing container version `format_version` (one this build can read back; only the
-/// restore tests ask for another, format 1, to prove a pre-mods archive still restores). `finished` is
-/// asked once everything has been read and before the archive takes its name; its refusal discards it.
+/// restore tests ask for another, format 1, to prove a pre-mods archive still restores). `stop` is asked
+/// before every read, and once more when everything has been read and before the archive takes its name.
 pub(super) fn pack_as(
     inputs: PackInputs,
     dest: &Path,
     passphrase: &str,
     mut report: impl FnMut(BackupPhase, f32),
-    cancel: &AtomicBool,
+    stop: &dyn Fn() -> bool,
     format_version: u16,
-    finished: impl FnOnce() -> Result<()>,
 ) -> Result<()> {
     let sources = enumerate_sources(&inputs)?;
     let total: u64 = sources.iter().map(Source::len).sum();
@@ -173,8 +220,7 @@ pub(super) fn pack_as(
         | key_mode_flag(inputs.meta.key_mode);
 
     // Stage in the destination directory so the final `persist` is a same-volume rename.
-    let dest_parent = dest.parent().filter(|p| !p.as_os_str().is_empty());
-    let dest_parent = dest_parent.unwrap_or_else(|| Path::new("."));
+    let dest_parent = folder_of(dest);
     std::fs::create_dir_all(dest_parent)?;
     let tmp = tempfile::Builder::new()
         .prefix(".pmbackup-")
@@ -196,33 +242,33 @@ pub(super) fn pack_as(
         for src in &sources {
             match src {
                 Source::Bytes { path, data } => {
+                    let inner = &data[..];
                     let mut pr = ProgressReader {
-                        inner: &data[..],
+                        inner: StoppableReader { inner, stop },
                         done: &mut done,
                         total,
                         last_pct: &mut last_pct,
                         phase: BackupPhase::Pack,
                         report: &mut report,
-                        cancel,
                     };
                     bundle::write_entry(&mut zstd_w, path, data.len() as u64, &mut pr)?;
                 }
-                Source::File { path, disk, .. } => {
-                    let f = File::open(disk)?;
-                    // Its size now, not when the folder was listed: a document saved since then has
-                    // another file under the same name (`vault::write_atomic` renames one into place),
-                    // and this handle keeps to the one it opened. `len` is only the progress bar's.
-                    let len = f.metadata()?.len();
+                Source::File {
+                    path,
+                    root,
+                    name,
+                    len,
+                } => {
+                    let inner = files::open_copied(root, name, *len, Job::Backup)?;
                     let mut pr = ProgressReader {
-                        inner: f,
+                        inner: StoppableReader { inner, stop },
                         done: &mut done,
                         total,
                         last_pct: &mut last_pct,
                         phase: BackupPhase::Pack,
                         report: &mut report,
-                        cancel,
                     };
-                    bundle::write_entry(&mut zstd_w, path, len, &mut pr)?;
+                    bundle::write_entry(&mut zstd_w, path, *len, &mut pr)?;
                 }
             }
         }
@@ -234,7 +280,9 @@ pub(super) fn pack_as(
         file.sync_all()?;
     }
 
-    finished()?;
+    if stop() {
+        return Err(Error::Other("cancelled".into()));
+    }
     tmp.persist(dest)
         .map_err(|e| finish_failed(e.error, "could not save the backup file"))?;
     report(BackupPhase::Pack, 1.0);
@@ -253,10 +301,9 @@ fn finish_failed(e: std::io::Error, what: &str) -> Error {
     }
 }
 
-/// The ordered allow-list of archive members. The manifest goes first so a restore can
-/// read it early; only the vault's durable, portable files follow. Regenerable
-/// (`runtime/`) and per-profile (`vault-pointer.json`, WAL/SHM sidecars, `.pm-*` stamps)
-/// state is excluded by construction — this is an allow-list, not a copy-with-denylist.
+/// The archive's members, in their order. The manifest goes first so a restore can read it early; then
+/// come the store and the vault's own files, those that were copied ([`files::durable`] says which that are)
+/// and not what is in the folder by now. An error if one of them isn't there as it was, before the long part.
 fn enumerate_sources(inputs: &PackInputs) -> Result<Vec<Source>> {
     let mut out = Vec::new();
 
@@ -278,129 +325,30 @@ fn enumerate_sources(inputs: &PackInputs) -> Result<Vec<Source>> {
         data: mbytes,
     });
 
-    // vault-meta.json + the DB snapshot are required; the two always-encrypted sidecars
-    // are optional (a fresh vault may not have written them yet).
-    //
-    // The archive ENTRY names are the layout constants, not independent wire-format strings: a
-    // restore rebuilds each entry verbatim under its staging root and then renames that root into
-    // place, after which `vault::resolve_layout` opens `<root>/pm.sqlite` and `load_meta` reads
-    // `<root>/vault-meta.json`. The names are therefore already forced equal to the on-disk ones —
-    // the two sidecars below have always spelled it this way. Consequence to keep in view: renaming
-    // [`vault::DB_FILENAME`] or [`vault::META_FILENAME`] changes the archive format, so it needs a
-    // `manifest::SCHEMA` decision, not just a rename.
-    push_required(
-        &mut out,
-        &inputs.vault_root.join(vault::META_FILENAME),
-        vault::META_FILENAME,
-    )?;
-    push_required(&mut out, &inputs.db_snapshot, vault::DB_FILENAME)?;
-    push_optional(
-        &mut out,
-        &inputs.vault_root.join(crate::entities::RULES_FILENAME),
-        crate::entities::RULES_FILENAME,
-    )?;
-    push_optional(
-        &mut out,
-        &inputs.vault_root.join(crate::index_only::MANIFEST_FILENAME),
-        crate::index_only::MANIFEST_FILENAME,
-    )?;
-
-    // The same NotFound-vs-Err split as `push_optional` above, and for a much larger stake. `is_dir()`
-    // is `metadata(..).map(..).unwrap_or(false)`, so a permission denial, an I/O error or a synced
-    // share dropping mid-run read as "this vault has no Markdown" — and the archive then packed,
-    // verified and reported success with the ENTIRE vault missing. A backup may only omit what it can
-    // prove is not there.
-    match std::fs::metadata(&inputs.markdown_dir) {
-        Ok(m) if m.is_dir() => collect_tree(&mut out, &inputs.markdown_dir, "vault")?,
-        // Provably nothing to pack: no vault folder yet, or something that is not a directory sitting
-        // under the name (which `is_dir()` also skipped, and which `collect_tree` could not walk).
-        Ok(_) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => {
-            return Err(Error::Other(format!(
-                "backup could not read the vault folder: {e}"
-            )))
-        }
+    // The settings, the store, and then the rest of the copy's files. An entry's name is what the file is
+    // called in a vault, the store's too (`files::durable` says why that can't be changed lightly).
+    for (name, len) in &inputs.files {
+        files::open_copied(&inputs.vault_root, name, *len, Job::Backup)?;
     }
-    Ok(out)
-}
-
-/// The bytes an archive holds besides the database snapshot: the vault metadata, the sidecars and
-/// the whole Markdown tree, uncompressed (an upper bound on what they add to the archive). The
-/// free-space check ahead of a scheduled or cloud backup (`strip::check_space`), which packs into
-/// the same folder as the copy, counts them. It uses the same pieces the pack does
-/// ([`enumerate_sources`]); what it can't read counts as 0, since the pack itself refuses on it
-/// with its own error and a size that can't be measured is not a reason to refuse. Blocking: a
-/// metadata walk of the vault, off the runtime and off the DB lock.
-pub(crate) fn beside_db_bytes(vault_root: &Path, markdown_dir: &Path) -> u64 {
-    let mut out = Vec::new();
-    for name in [
-        vault::META_FILENAME,
-        crate::entities::RULES_FILENAME,
-        crate::index_only::MANIFEST_FILENAME,
-    ] {
-        let _ = push_optional(&mut out, &vault_root.join(name), name);
-    }
-    if std::fs::metadata(markdown_dir).is_ok_and(|m| m.is_dir()) {
-        let _ = collect_tree(&mut out, markdown_dir, "vault");
-    }
-    out.iter()
-        .map(|s| match s {
-            Source::File { len, .. } => *len,
-            Source::Bytes { .. } => 0,
-        })
-        .fold(0, u64::saturating_add)
-}
-
-fn push_required(out: &mut Vec<Source>, disk: &Path, name: &str) -> Result<()> {
-    let len = std::fs::metadata(disk)
-        .map_err(|e| Error::Other(format!("backup could not read {name}: {e}")))?
-        .len();
-    out.push(Source::File {
-        path: name.to_string(),
-        disk: disk.to_path_buf(),
+    let mut files = inputs.files.clone();
+    let settings = files.remove_entry(vault::META_FILENAME);
+    let in_the_copy = |(path, len): (String, u64)| Source::File {
+        root: inputs.vault_root.clone(),
+        name: path.clone(),
+        path,
         len,
+    };
+    out.extend(settings.map(in_the_copy));
+    let store = &inputs.db_snapshot;
+    let called = store.file_name().unwrap_or_default();
+    out.push(Source::File {
+        path: vault::DB_FILENAME.to_string(),
+        root: folder_of(store).to_path_buf(),
+        name: called.to_string_lossy().into_owned(),
+        len: std::fs::metadata(store)?.len(),
     });
-    Ok(())
-}
-
-fn push_optional(out: &mut Vec<Source>, disk: &Path, name: &str) -> Result<()> {
-    match std::fs::metadata(disk) {
-        Ok(m) => out.push(Source::File {
-            path: name.to_string(),
-            disk: disk.to_path_buf(),
-            len: m.len(),
-        }),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => return Err(Error::Other(format!("backup could not read {name}: {e}"))),
-    }
-    Ok(())
-}
-
-/// Recursively add a directory under `prefix`, using `/`-separated relative paths. File
-/// names must be valid UTF-8 (the vault names files by content hash, so they always are;
-/// a stray non-UTF-8 name is refused rather than silently mangled).
-fn collect_tree(out: &mut Vec<Source>, dir: &Path, prefix: &str) -> Result<()> {
-    for entry in std::fs::read_dir(dir)? {
-        let entry = entry?;
-        let name = entry.file_name();
-        let name = name.to_str().ok_or_else(|| {
-            Error::Other("a vault file has a non-UTF-8 name; cannot back it up".into())
-        })?;
-        let rel = format!("{prefix}/{name}");
-        let path = entry.path();
-        if path.is_dir() {
-            collect_tree(out, &path, &rel)?;
-        } else {
-            let len = entry.metadata()?.len();
-            out.push(Source::File {
-                path: rel,
-                disk: path,
-                len,
-            });
-        }
-    }
-    Ok(())
+    out.extend(files.into_iter().map(in_the_copy));
+    Ok(out)
 }
 
 fn key_mode_str(mode: KeyMode) -> &'static str {
@@ -442,6 +390,9 @@ fn key_mode_flag(mode: KeyMode) -> u16 {
 
 #[cfg(test)]
 mod tests {
+    use std::fs::File;
+    use std::sync::atomic::AtomicBool;
+
     use super::*;
 
     #[test]
@@ -474,7 +425,7 @@ mod tests {
     #[test]
     fn the_manifest_carries_the_mod_list_the_snapshot_was_stripped_to() {
         // `enumerate_sources` puts the manifest first; its `mods` is what the caller read out of the
-        // stripped snapshot (`strip::snapshot_for_leaving`), written for people and tools.
+        // stripped snapshot (`strip::copy_for_leaving`), written for people and tools.
         let dir = tempfile::tempdir().unwrap();
         let meta = vault::ensure_device_meta(dir.path()).unwrap();
         let snap = dir.path().join("snap.sqlite");
@@ -489,8 +440,8 @@ mod tests {
         let manifest_of = |mods: Option<Vec<manifest::BackupMod>>| {
             let inputs = PackInputs {
                 vault_root: dir.path().to_path_buf(),
+                files: files::listed(dir.path()),
                 db_snapshot: snap.clone(),
-                markdown_dir: dir.path().join("vault"),
                 meta: meta.clone(),
                 db_key_hex: Secret::from("00".repeat(32)),
                 app_version: "test".into(),
@@ -524,89 +475,54 @@ mod tests {
         assert_eq!(version(&meta), manifest::SCHEMA);
     }
 
+    /// What is in the archive at `path`, in its order, and the version of its container.
+    fn members(path: &Path, passphrase: &str) -> (u16, Vec<(String, Vec<u8>)>) {
+        let mut file = File::open(path).unwrap();
+        let (flags, json, header) = format::read_header(&mut file).unwrap();
+        let of_b64 = |text: &str| B64.decode(text).unwrap();
+        let salt = of_b64(&header.kdf.kdf_salt_b64);
+        let key = kdf::derive_master(passphrase, &salt, &header.kdf.params).unwrap();
+        let cipher = XChaCha20Poly1305::new(Key::from_slice(key.as_slice()));
+        let nonce = of_b64(&header.stream_nonce_prefix_b64);
+        let aad = format::aad(header.format_version, flags, &json);
+        let plain =
+            format::ChunkedAeadReader::new(file, cipher, &nonce, aad, header.chunk_size).unwrap();
+        let plain = zstd::stream::read::Decoder::new(plain).unwrap();
+        let mut members = Vec::new();
+        bundle::read_bundle(plain, |path, _, content| {
+            let mut bytes = Vec::new();
+            content.read_to_end(&mut bytes)?;
+            members.push((path.to_string(), bytes));
+            Ok(())
+        })
+        .unwrap();
+        (header.format_version, members)
+    }
+
+    /// The format, which every PM that has ever made or restored one of these agrees on.
     #[test]
-    fn what_the_archive_holds_besides_the_database_is_counted_from_the_pack_s_own_sources() {
-        // The free-space check counts these bytes for a pack into the copy's own folder; they must
-        // be what `enumerate_sources` really packs besides the snapshot, the Markdown tree (nested
-        // folders too) and the sidecars included.
+    fn an_archive_is_what_it_always_was() {
         let dir = tempfile::tempdir().unwrap();
         let meta = vault::ensure_device_meta(dir.path()).unwrap();
+        let settings = std::fs::read(dir.path().join(vault::META_FILENAME)).unwrap();
         let snap = dir.path().join("snap.sqlite");
-        std::fs::write(&snap, vec![0u8; 5_000]).unwrap();
-        let md = dir.path().join("vault");
-        std::fs::create_dir_all(md.join("a/b")).unwrap();
-        std::fs::write(md.join("one.md"), vec![b'x'; 300]).unwrap();
-        std::fs::write(md.join("a/b/two.md"), vec![b'x'; 70]).unwrap();
-        std::fs::write(
-            dir.path().join(crate::entities::RULES_FILENAME),
-            vec![b'x'; 11],
-        )
-        .unwrap();
-        // An old vault beside it goes into no backup.
-        let old = dir.path().join("vault-put-aside-2026-12-24-1");
-        std::fs::create_dir_all(old.join("vault")).unwrap();
-        for file in [vault::DB_FILENAME, vault::META_FILENAME, "vault/old.md"] {
-            std::fs::write(old.join(file), vec![b'x'; 900]).unwrap();
+        let held: [(&str, &[u8]); 5] = [
+            ("entities.pmrules", b"rules"),
+            ("index-only.pmindex", b"pointers"),
+            ("vault/chats/two.md", b"two"),
+            ("vault/one.md", b"one"),
+            ("vault/photos/three.png", b"\x00\xff"),
+        ];
+        std::fs::write(&snap, b"the store").unwrap();
+        for (name, bytes) in held {
+            let path = dir.path().join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, bytes).unwrap();
         }
         let inputs = PackInputs {
             vault_root: dir.path().to_path_buf(),
+            files: files::listed(dir.path()),
             db_snapshot: snap,
-            markdown_dir: md.clone(),
-            meta,
-            db_key_hex: Secret::from("00".repeat(32)),
-            app_version: "test".into(),
-            created_at: "2026-11-11T00:00:00Z".into(),
-            mods_index: None,
-            mods: None,
-        };
-        // And so does the map: neither the squares someone looked at nor the choice to stream them.
-        let map = crate::map_data::testing::kept_square_beside(dir.path());
-        assert!(map.iter().all(|f| f.is_file()), "{map:?}");
-        let packed = enumerate_sources(&inputs).unwrap();
-        assert!(packed.iter().all(|s| match s {
-            Source::File { disk, .. } => !disk.starts_with(&old) && !map.iter().any(|f| f == disk),
-            Source::Bytes { .. } => true,
-        }));
-        let packed_besides_the_db: u64 = packed
-            .iter()
-            .filter_map(|s| match s {
-                Source::File { path, len, .. } if path != vault::DB_FILENAME => Some(*len),
-                _ => None,
-            })
-            .sum();
-        let counted = beside_db_bytes(dir.path(), &md);
-        assert!(
-            counted >= 300 + 70 + 11,
-            "the tree and a sidecar: {counted}"
-        );
-        assert_eq!(counted, packed_besides_the_db);
-        // No Markdown folder yet loses exactly the tree; no vault folder at all, nothing, no error.
-        assert_eq!(
-            beside_db_bytes(dir.path(), &dir.path().join("nope")),
-            counted - 370
-        );
-        assert_eq!(
-            beside_db_bytes(&dir.path().join("gone"), &dir.path().join("nope")),
-            0
-        );
-    }
-
-    /// A document saved after the vault folder was listed and before its turn in the archive has another
-    /// size. That is a document being worked on, not a broken backup.
-    #[test]
-    fn a_document_saved_while_the_backup_runs_does_not_fail_it() {
-        let dir = tempfile::tempdir().unwrap();
-        let meta = vault::ensure_device_meta(dir.path()).unwrap();
-        let snap = dir.path().join("snap.sqlite");
-        std::fs::write(&snap, vec![7u8; 50_000]).unwrap();
-        let markdown_dir = dir.path().join("vault");
-        std::fs::create_dir(&markdown_dir).unwrap();
-        let note = markdown_dir.join("note.md");
-        std::fs::write(&note, b"short").unwrap();
-        let inputs = PackInputs {
-            vault_root: dir.path().to_path_buf(),
-            db_snapshot: snap,
-            markdown_dir,
             meta,
             db_key_hex: Secret::from("00".repeat(32)),
             app_version: "test".into(),
@@ -615,18 +531,88 @@ mod tests {
             mods: None,
         };
         let dest = dir.path().join("mine.pmbackup");
-        let mut saves = 0;
-        // The manifest is packed first, so the first progress of the pack comes before the note.
-        let save_meanwhile = |phase: BackupPhase, _: f32| {
-            if saves == 0 && matches!(phase, BackupPhase::Pack) {
-                vault::write_atomic(&note, b"a good deal longer than it was").unwrap();
-                saves += 1;
-            }
-        };
         let cancel = AtomicBool::new(false);
-        pack(inputs, &dest, "a passphrase", save_meanwhile, &cancel).unwrap();
-        assert_eq!(saves, 1, "the note did change under it");
-        assert!(dest.exists());
+        pack(inputs, &dest, "a passphrase", |_, _| {}, &cancel).unwrap();
+        let (version, members) = members(&dest, "a passphrase");
+        assert_eq!(version, 2);
+        let mut expected = vec![
+            ("vault-meta.json", settings.as_slice()),
+            ("pm.sqlite", b"the store".as_slice()),
+        ];
+        expected.extend(held);
+        let rest = members[1..].iter();
+        let rest: Vec<(&str, &[u8])> = rest.map(|(n, b)| (n.as_str(), b.as_slice())).collect();
+        assert_eq!(rest, expected);
+        assert_eq!(members[0].0, "backup-manifest.json");
+        let manifest: serde_json::Value = serde_json::from_slice(&members[0].1).unwrap();
+        assert_eq!(manifest["schema"], 1);
+    }
+
+    /// What is packed is what was copied. A note that has gone from the folder since, or isn't what it was,
+    /// fails the archive instead of being missing from it without a word, and what somebody else put there
+    /// stays out.
+    #[test]
+    fn the_archive_holds_the_files_that_were_copied_and_no_others() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("copy");
+        std::fs::create_dir_all(root.join("vault")).unwrap();
+        let meta = vault::ensure_device_meta(&root).unwrap();
+        let (one, two) = (root.join("vault/one.md"), root.join("vault/two.md"));
+        std::fs::write(&one, "one").unwrap();
+        std::fs::write(&two, "two").unwrap();
+        let snap = root.join(vault::DB_FILENAME);
+        std::fs::write(&snap, b"the store").unwrap();
+        let copied = files::listed(&root);
+        let dest = dir.path().join("mine.pmbackup");
+        let pack = |meanwhile: &dyn Fn()| {
+            let inputs = PackInputs {
+                vault_root: root.clone(),
+                files: copied.clone(),
+                db_snapshot: snap.clone(),
+                meta: meta.clone(),
+                db_key_hex: Secret::from("00".repeat(32)),
+                app_version: "test".into(),
+                created_at: "2026-12-26T00:00:00Z".into(),
+                mods_index: None,
+                mods: None,
+            };
+            let report = |_, _| meanwhile();
+            super::pack(inputs, &dest, PASS, report, &AtomicBool::new(false))
+        };
+        const PASS: &str = "a passphrase";
+        std::fs::write(root.join("vault/not one of them.md"), "x").unwrap();
+        pack(&|| ()).unwrap();
+        let names: Vec<String> = members(&dest, PASS).1.into_iter().map(|it| it.0).collect();
+        let whole = [
+            "backup-manifest.json",
+            "vault-meta.json",
+            "pm.sqlite",
+            "vault/one.md",
+            "vault/two.md",
+        ];
+        assert_eq!(names, whole);
+
+        std::fs::write(&dest, "my last backup").unwrap();
+        let goes = || drop(std::fs::remove_file(&two));
+        let grows = || std::fs::write(&two, "two and more").unwrap();
+        for (how, before, meanwhile) in [
+            ("gone", true, &goes as &dyn Fn()),
+            ("gone meanwhile", false, &goes),
+            ("another length", true, &grows),
+            ("another length meanwhile", false, &grows),
+        ] {
+            std::fs::write(&two, "two").unwrap();
+            let refused = if before {
+                meanwhile();
+                pack(&|| ()).unwrap_err()
+            } else {
+                pack(meanwhile).unwrap_err()
+            };
+            let refused = refused.to_string();
+            let said = "nothing was saved: vault/two.md isn't as it was in the copy";
+            assert!(refused.starts_with(said), "{how}: {refused}");
+            assert_eq!(std::fs::read(&dest).unwrap(), b"my last backup");
+        }
     }
 
     #[test]
@@ -640,8 +626,8 @@ mod tests {
         std::fs::write(&snap, vec![7u8; 50_000]).unwrap();
         let inputs = PackInputs {
             vault_root: dir.path().to_path_buf(),
+            files: files::listed(dir.path()),
             db_snapshot: snap,
-            markdown_dir: dir.path().join("vault"),
             meta,
             db_key_hex: Secret::from("00".repeat(32)),
             app_version: "test".into(),

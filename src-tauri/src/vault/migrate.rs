@@ -752,7 +752,7 @@ impl<'a> TellTheWindows<'a> {
         })
     }
 
-    fn by(state: &'a AppState, tell: impl Fn(VaultChangeStatus) + Send + 'a) -> Self {
+    pub(super) fn by(state: &'a AppState, tell: impl Fn(VaultChangeStatus) + Send + 'a) -> Self {
         state.told_changing.fetch_add(1, Ordering::SeqCst);
         tell(change_status(state));
         Self {
@@ -2842,10 +2842,10 @@ mod tests {
 
     #[test]
     fn vacuum_into_snapshots_every_committed_row_folding_the_wal() {
-        // `vacuum_into` is the one snapshot helper the export + both backup paths route through; it
-        // must produce a standalone copy holding every committed row even when the source keeps fresh
-        // pages in a `-wal` sidecar. Open a WAL-mode DB, write rows, snapshot, and reopen the snapshot
-        // (a plain single file) to prove the WAL was folded in.
+        // `vacuum_into` makes the copy a key change can be undone from, and writes the file that leaves in
+        // an export and both kinds of backup; it must produce a standalone copy holding every committed
+        // row even when the source keeps fresh pages in a `-wal` sidecar. Open a WAL-mode DB, write rows,
+        // snapshot, and reopen the snapshot (a plain single file) to prove the WAL was folded in.
         let dir = tempfile::tempdir().unwrap();
         let conn = rusqlite::Connection::open(dir.path().join("live.sqlite")).unwrap();
         conn.execute_batch(

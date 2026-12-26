@@ -182,48 +182,227 @@ fn fill_ram_cpu_disk(hw: &mut Hardware, data_dir: Option<&std::path::Path>) {
     hw.disk_free_gb = disk_free_gb(data_dir);
 }
 
-/// Free GB on the volume holding `data_dir` (longest matching mount point), else the roomiest volume.
+/// Free GB on the volume holding `data_dir`, else on the roomiest one.
 fn disk_free_gb(data_dir: Option<&std::path::Path>) -> Option<f64> {
-    let disks = sysinfo::Disks::new_with_refreshed_list().ok()?;
-    let list: &[sysinfo::Disk] = &disks;
-    if list.is_empty() {
-        return None;
-    }
-
-    if let Some(dir) = data_dir {
-        let target = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
-        let best = list
-            .iter()
-            .filter(|d| target.starts_with(d.mount_point()))
-            .max_by_key(|d| d.mount_point().as_os_str().len());
-        if let Some(d) = best {
-            return Some(round1(d.available_space() as f64 / GIB));
-        }
-    }
-
-    list.iter()
-        .map(|d| d.available_space())
-        .max()
+    let roomiest = || {
+        let disks = sysinfo::Disks::new_with_refreshed_list().ok()?;
+        disks.iter().map(|d| d.available_space()).max()
+    };
+    data_dir
+        .and_then(available_bytes)
+        .or_else(roomiest)
         .map(|b| round1(b as f64 / GIB))
 }
 
-/// Free BYTES on the volume holding `dir`, or `None` when no reported mount point contains it.
+/// Free BYTES on the volume holding `dir`, or `None` when it can't be told which one that is ([`volume_of`]).
 ///
 /// Deliberately not [`disk_free_gb`]: that one falls back to the roomiest volume, which is a
 /// reasonable hint for the Workbench's "will this model fit" readout and a bad answer for a budget.
 /// A caller sizing a write needs the volume it is about to write to or nothing at all — guessing
 /// the wrong volume is worse than admitting we don't know.
 pub(crate) fn available_bytes(dir: &std::path::Path) -> Option<u64> {
+    volume_of(dir).map(|volume| volume.free)
+}
+
+/// A volume, for a caller who sizes two writes that may be to the same one.
+#[derive(Debug, Clone)]
+pub(crate) struct Volume {
+    /// The number of its device on Linux, elsewhere where it is mounted.
+    id: std::ffi::OsString,
+    total: u64,
+    pub(crate) free: u64,
+}
+
+impl Volume {
+    /// `None` for one that says it has no size: a share or a card reader that doesn't know, not a full disk.
+    fn new(id: std::ffi::OsString, (total, free): (u64, u64)) -> Option<Self> {
+        (total > 0).then_some(Self { id, total, free })
+    }
+
+    /// Whether what is written to the one is missing on the other. The two needn't be one volume: the
+    /// subvolumes of a btrfs disk, and the volumes of an APFS one, share all of its free space. They are told
+    /// by having the same size and as good as the same space left. Two disks that are alike can be as well,
+    /// and then more space is asked for than is needed.
+    pub(crate) fn shares_space_with(&self, other: &Volume) -> bool {
+        const NEARLY: u64 = 100_000_000;
+        self.id == other.id
+            || (self.total == other.total && self.free.abs_diff(other.free) < NEARLY)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn for_tests(name: &str, free: u64) -> Self {
+        let total = blake3::hash(name.as_bytes()).as_bytes()[..6].to_vec();
+        Self {
+            id: name.into(),
+            total: total.iter().fold(0, |n, byte| n << 8 | u64::from(*byte)),
+            free,
+        }
+    }
+}
+
+/// The volume holding `dir`, or `None` when that can't be told: no figures are better than another disk's.
+///
+/// The folder itself is asked. The list of disks leaves out network shares and all of `/run`, so what is on
+/// one would be taken for what is on `/`.
+#[cfg(target_os = "linux")]
+pub(crate) fn volume_of(dir: &std::path::Path) -> Option<Volume> {
+    use std::os::unix::fs::MetadataExt;
+    let device = std::fs::metadata(dir).ok()?.dev();
+    Volume::new(device.to_string().into(), size_and_free(dir)?)
+}
+
+/// The volume holding `dir`, or `None` when that can't be told: no figures are better than another disk's.
+///
+/// From the list of disks, whose figures on a Mac count what macOS would clear away to make room. It leaves
+/// out network shares.
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn volume_of(dir: &std::path::Path) -> Option<Volume> {
     let target = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
     let disks = sysinfo::Disks::new_with_refreshed_list().ok()?;
-    disks
-        .iter()
-        .filter(|d| target.starts_with(d.mount_point()))
-        .max_by_key(|d| d.mount_point().as_os_str().len())
-        .map(|d| d.available_space())
+    let mount = mount_holding(&target, disks.iter().map(|d| d.mount_point()))?;
+    // A share that was left out is inside a mount that wasn't. By the size, as a Mac's own folders aren't on
+    // the volume at `/` but on another of the same disk, which has the same.
+    #[cfg(unix)]
+    if size_and_free(&target)?.0 != size_and_free(mount)?.0 {
+        return None;
+    }
+    let disk = disks.iter().find(|d| d.mount_point() == mount)?;
+    let size = (disk.total_space(), disk.available_space());
+    Volume::new(mount.into(), size)
+}
+
+/// Which of `mounts` a canonical path is in: the innermost. As text, because Windows writes such a path with
+/// a prefix that its mount points don't have, and `Path::starts_with` takes the two for different disks.
+#[cfg(any(not(target_os = "linux"), test))]
+fn mount_holding<'a>(
+    target: &std::path::Path,
+    mounts: impl Iterator<Item = &'a std::path::Path>,
+) -> Option<&'a std::path::Path> {
+    const SEPARATORS: [char; 2] = ['/', '\\'];
+    let target = crate::localfolder::shown_path(&target.to_string_lossy());
+    let holds = |mount: &&std::path::Path| {
+        let mount = mount.to_string_lossy();
+        let rest = target.strip_prefix(mount.trim_end_matches(SEPARATORS));
+        rest.is_some_and(|rest| rest.is_empty() || rest.starts_with(SEPARATORS))
+    };
+    mounts
+        .filter(holds)
+        .max_by_key(|mount| mount.as_os_str().len())
+}
+
+/// How big the file system that `path` is on is, and what PM may still write to it, both in bytes.
+#[cfg(unix)]
+fn size_and_free(path: &std::path::Path) -> Option<(u64, u64)> {
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
+    let mut stat = std::mem::MaybeUninit::<libc::statvfs>::uninit();
+    // SAFETY: `path` is a C string and `stat` has room for the answer, and both outlive the call.
+    if unsafe { libc::statvfs(path.as_ptr(), stat.as_mut_ptr()) } != 0 {
+        return None;
+    }
+    // SAFETY: the call succeeded, so it has filled `stat`.
+    let stat = unsafe { stat.assume_init() };
+    // The counts are narrower on a Mac.
+    #[allow(clippy::unnecessary_cast)]
+    let bytes = |blocks| (blocks as u64).saturating_mul(stat.f_frsize as u64);
+    Some((bytes(stat.f_blocks), bytes(stat.f_bavail)))
 }
 
 // --- GPU / VRAM: hand-rolled per OS ------------------------------------------------------------
+
+#[cfg(test)]
+mod volume_tests {
+    use super::{volume_of, Volume};
+    use std::path::Path;
+
+    /// Two mounts of one disk take each other's space; two disks don't, whatever they are called.
+    #[test]
+    fn volumes_that_share_their_space_are_told_from_those_that_do_not() {
+        const GB: u64 = 1_000_000_000;
+        let volume = |id: &str, total, free| Volume::new(id.into(), (total, free)).unwrap();
+        let home = volume("home", 900 * GB, 100 * GB);
+        for (same, other) in [
+            (true, volume("home", 900 * GB, 90 * GB)),
+            // A subvolume of the same btrfs, or an APFS volume of the same disk, somebody having written in
+            // between.
+            (true, volume("work", 900 * GB, 100 * GB - 1)),
+            (false, volume("another", 900 * GB, 90 * GB)),
+            (false, volume("another", 800 * GB, 100 * GB)),
+        ] {
+            assert_eq!(home.shares_space_with(&other), same, "{other:?}");
+        }
+        // One that is full is known to be. One without a size isn't known at all.
+        assert_eq!(volume("full", GB, 0).free, 0);
+        assert!(Volume::new("a share".into(), (0, 0)).is_none());
+    }
+
+    /// PM's own folder is on an ordinary disk, and there the figures are known.
+    #[test]
+    fn a_folder_is_on_a_volume_with_as_much_free_as_is_said() {
+        let dir = tempfile::tempdir().unwrap();
+        let volume = volume_of(dir.path()).expect("the volume of an ordinary folder");
+        let above = volume_of(&dir.path().join("..")).unwrap();
+        assert!(above.shares_space_with(&volume));
+        assert!(volume.free <= volume.total);
+        assert!(super::available_bytes(dir.path()).is_some());
+        #[cfg(target_os = "linux")]
+        assert!(volume_of(&dir.path().join("not there")).is_none());
+    }
+
+    /// What the list of disks leaves out (a tmpfs, as a network share) isn't taken for the disk it is
+    /// mounted in, and two mounts of one disk are.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_folder_on_another_mount_is_not_taken_for_the_disk_around_it() {
+        let root = volume_of(Path::new("/")).unwrap();
+        let mounts = std::fs::read_to_string("/proc/self/mounts").unwrap();
+        // The device, the place and the kind, and only places that are spelt as they are.
+        let mounts = mounts.lines().filter(|line| !line.contains('\\'));
+        let mounts: Vec<Vec<&str>> = mounts.map(|line| line.split(' ').collect()).collect();
+        let user = format!("/run/user/{}", unsafe { libc::getuid() });
+        for mount in &mounts {
+            let Some(volume) = volume_of(Path::new(mount[1])) else {
+                continue;
+            };
+            if mount[2] == "tmpfs" && [user.as_str(), "/run", "/dev/shm"].contains(&mount[1]) {
+                assert!(!volume.shares_space_with(&root), "{mount:?} {volume:?}");
+            }
+            // The subvolumes of a btrfs disk: `/` and `/home` on an ordinary Fedora.
+            for same in mounts
+                .iter()
+                .filter(|m| m[2] == "btrfs" && m[0] == mount[0])
+            {
+                let other = volume_of(Path::new(same[1]));
+                let shares = other.is_none_or(|other| volume.shares_space_with(&other));
+                assert!(shares, "{mount:?} {same:?}");
+            }
+        }
+    }
+
+    /// The innermost of the mounts, however the system writes a path.
+    #[test]
+    fn a_path_is_in_the_innermost_mount_that_holds_it() {
+        let unix = ["/", "/home", "/mnt/nas"];
+        let windows = [r"C:\", r"D:\", r"C:\Disks\Big\"];
+        for (mounts, path, mount) in [
+            (unix, "/home/me", Some("/home")),
+            (unix, "/homes/me", Some("/")),
+            (unix, "/", Some("/")),
+            (unix, "/mnt/nas", Some("/mnt/nas")),
+            (windows, r"\\?\C:\Users\me", Some(r"C:\")),
+            (windows, r"\\?\D:\", Some(r"D:\")),
+            (windows, r"C:\Users\me", Some(r"C:\")),
+            (windows, r"\\?\C:\Disks\Big", Some(r"C:\Disks\Big\")),
+            (windows, r"\\?\C:\Disks\Bigger", Some(r"C:\")),
+            (windows, r"\\?\E:\x", None),
+            // A share, which no list of disks has.
+            (windows, r"\\?\UNC\server\share\x", None),
+        ] {
+            let held = super::mount_holding(Path::new(path), mounts.iter().map(Path::new));
+            assert_eq!(held, mount.map(Path::new), "{path}");
+        }
+    }
+}
 
 #[cfg(windows)]
 fn probe_gpu() -> GpuProbe {

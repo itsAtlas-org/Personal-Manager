@@ -193,8 +193,10 @@ release remain the open post-v1 work.
   - **Backup** — `backup/`: portable passphrase-encrypted zstd `.pmbackup`; a
     `destination.rs` enum fans out to the Proton Drive CLI (`proton.rs`) + Google Drive REST
     (`gdrive.rs`); `schedule.rs`. `strip.rs` is the one way a copy of the store leaves (every
-    backup and the export: a snapshot stripped of mod secrets, connected apps and rebuildable mod
-    data, then vacuumed, made in `data_dir/copies-in-progress/`; INVARIANTS.md I-32) and
+    backup and the export: the vault's files and its store are copied into
+    `data_dir/copies-in-progress/` as they are at one moment while PM goes on working
+    (`vault/copy.rs`, I-43), until the archive is made of them, and that store is stripped of mod secrets, connected apps and
+    rebuildable mod data, then vacuumed; INVARIANTS.md I-32) and
     `adopt_mods.rs` what a restore's commit resets (developer mode off for every device, the
     connected apps cleared, the travel check's location opt-in emptied
     (`location::opt_in::all_off`); a developer's test folder never leaves, I-35), plus the mod list
