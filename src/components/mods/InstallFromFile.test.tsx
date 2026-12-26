@@ -131,6 +131,7 @@ describe("an unsigned file", () => {
           engineSealed: true,
           readOrInternet: null,
           testFolder: null,
+          judgedFirstParty: false,
         },
       }),
     );

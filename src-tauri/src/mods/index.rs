@@ -30,8 +30,9 @@
 //!   (plain text, 1-64), `version` (the latest; the ledger's semver grammar: canonical, lowercase, no
 //!   build metadata), `api` (`<min>-<target>`, each `major.minor`, as the package's trusted comment
 //!   writes it), `url` (exactly [`package_url`] of the id and version), `sha256` (of the signed
-//!   `.pmmod`, 64 lowercase hex), `permissions` (the manifest's permission ids, ascending, each
-//!   known), `sourceRepo` (`owner/repo`), `commit` (40 lowercase hex), `licence`
+//!   `.pmmod`, 64 lowercase hex), `permissions` (the manifest's permission ids, ascending, each a
+//!   well-formed id: [`package::is_permission_id`]; an entry naming one this PM doesn't know is set
+//!   aside, below), `sourceRepo` (`owner/repo`), `commit` (40 lowercase hex), `licence`
 //!   (`AGPL-3.0-or-later`).
 //! - `blacklist`: at most [`MAX_BLACKLIST`] entries, each either `{"id", "versions"}` or
 //!   `{"sha256"}` (never both), plus `action` (`paused` or `removed`), `reason` (plain text, 1-280,
@@ -44,7 +45,22 @@
 //! its dry run is checked against this parser, so strictness costs nothing there and catches a
 //! misspelled field (`fixed_in` read as absent would keep a fixed mod paused forever) before it
 //! ships. A later format goes out as a new asset beside this one (`index-2.json`), so an older PM
-//! keeps reading format 1 and never loses its blacklist to a format it can't read.
+//! keeps reading format 1 and never loses its blacklist to a format it can't read. The one unknown
+//! that is no fault is a permission id, because a new permission is no new format:
+//!
+//! **Set aside.** An entry that names a well-formed permission this PM doesn't know is a mod for a
+//! later PM. PM can't say what that permission would let the mod do, so it never offers, installs or
+//! updates to it; but refusing the index over it would cost every mod its updates and its safety list
+//! until the person updates PM. So the entry is checked field by field like any other, takes its place
+//! in the order and in the count, and then goes into [`Index::set_aside`] and not [`Index::mods`]. That
+//! says three things: the id is taken, the mod wasn't withdrawn, and there is something to update PM for
+//! (`updater.rs` says so of an installed mod, the Mods tab of the others). The rest is taken as signed:
+//! the seq, the revoked keys, the blacklist (which may name that same mod) and every other entry. The
+//! bytes kept are the whole index's, so the PM that knows the permission lists the mod from the copy it
+//! already has. A misspelt id doesn't get this far: the ids are the manifest's, and the packer
+//! (`scripts/pack-mod.mjs`) and the package verifier take only known ones. A PM from before this rule
+//! refuses the whole index instead, so RELEASING.md ("Publishing a mod") says when such a mod may be
+//! listed.
 //!
 //! **`index.json.minisig`**: minisign's four lines, prehashed, by an Atlas key. Its trusted comment
 //! is tab-separated `key:value` fields: `pmindex:1`, `seq:<seq>`, `expires:<expires>`, then
@@ -153,7 +169,12 @@ pub struct Index {
     pub issued: DateTime<Utc>,
     pub expires: DateTime<Utc>,
     pub revoked_key_ids: Vec<KeyId>,
+    /// The catalogue as this PM can use it.
     pub mods: Vec<CatalogueEntry>,
+    /// What the catalogue lists besides, and only a later PM can use (module doc, "Set aside"). Kept
+    /// apart so that nothing offers one by mistake: whoever asks [`Index::entry`] and gets nothing
+    /// should ask [`Index::set_aside_for`] before saying that a mod isn't listed.
+    pub set_aside: Vec<CatalogueEntry>,
     pub blacklist: Vec<BlacklistEntry>,
 }
 
@@ -291,9 +312,19 @@ impl Index {
         now < self.expires + Duration::days(CLOCK_SKEW_DAYS)
     }
 
-    /// The catalogue's entry for `id`.
+    /// The catalogue's entry for `id`, when this PM can use it.
     pub fn entry(&self, id: &str) -> Option<&CatalogueEntry> {
         self.mods.iter().find(|m| m.id.as_str() == id)
+    }
+
+    /// What was set aside for `id`: listed, and for a later PM.
+    pub fn set_aside_for(&self, id: &str) -> Option<&CatalogueEntry> {
+        self.set_aside.iter().find(|m| m.id.as_str() == id)
+    }
+
+    /// Whether the catalogue lists `id` at all, so that nobody else's mod may use it.
+    pub fn lists(&self, id: &str) -> bool {
+        self.entry(id).is_some() || self.set_aside_for(id).is_some()
     }
 
     /// The strongest blacklist entry matching a mod at `version` with the package `sha256`
@@ -595,12 +626,20 @@ fn parse_index(bytes: &[u8]) -> Result<Index, IndexError> {
         return Err(field("it lists too many mods"));
     }
     let mut mods: Vec<CatalogueEntry> = Vec::with_capacity(raw.mods.len());
+    let mut set_aside: Vec<CatalogueEntry> = Vec::new();
+    // The entry before, wherever it went: the order is the whole list's.
+    let mut previous: Option<ModId> = None;
     for r in raw.mods {
         let entry = parse_entry(r)?;
-        if mods.last().is_some_and(|last| last.id >= entry.id) {
+        if previous.is_some_and(|last| last >= entry.id) {
             return Err(field("mods isn't ascending by id, or lists a mod twice"));
         }
-        mods.push(entry);
+        previous = Some(entry.id.clone());
+        let known = entry
+            .permissions
+            .iter()
+            .all(|p| PERMISSIONS.contains(&p.as_str()));
+        if known { &mut mods } else { &mut set_aside }.push(entry);
     }
 
     if raw.blacklist.len() > MAX_BLACKLIST {
@@ -618,6 +657,7 @@ fn parse_index(bytes: &[u8]) -> Result<Index, IndexError> {
         expires,
         revoked_key_ids,
         mods,
+        set_aside,
         blacklist,
     })
 }
@@ -633,6 +673,8 @@ fn text(
         .map_err(|fault| field(format!("{what} {fault}")))
 }
 
+/// One entry, every field held to its rule. Its permissions are well formed, not necessarily known:
+/// [`parse_index`] sets the entry aside when one isn't.
 fn parse_entry(r: RawEntry) -> Result<CatalogueEntry, IndexError> {
     let id = ModId::parse(&r.id).map_err(|e| field(format!("mod {}: {e}", quote(&r.id))))?;
     let at = |what: &str| format!("{id}'s {what}");
@@ -668,7 +710,7 @@ fn parse_entry(r: RawEntry) -> Result<CatalogueEntry, IndexError> {
     }
     let mut previous: Option<&str> = None;
     for p in &r.permissions {
-        if !PERMISSIONS.contains(&p.as_str()) {
+        if !package::is_permission_id(p) {
             return Err(field(format!("{} {}", at("permission"), quote(p))));
         }
         if previous.is_some_and(|last| last >= p.as_str()) {
@@ -1618,7 +1660,8 @@ pub(crate) mod tests {
             ("other host", "url", url("evil.example/itsAtlas-org/PM-Mods/releases/download/atlas.map-v1.2.0/atlas.map-1.2.0.pmmod")),
             ("upper sha", "sha256", json!(SHA.to_uppercase())),
             ("short sha", "sha256", json!(&SHA[1..])),
-            ("unknown permission", "permissions", json!(["ui.tab", "everything"])),
+            // One this PM doesn't have but could be a permission is set aside (the tests below).
+            ("malformed permission", "permissions", json!(["Every-Thing", "ui.tab"])),
             ("unsorted permissions", "permissions", json!(["ui.tab", "documents.meta"])),
             ("repeated permission", "permissions", json!(["ui.tab", "ui.tab"])),
             ("source repo", "sourceRepo", json!("itsAtlas-org")),
@@ -1639,6 +1682,216 @@ pub(crate) mod tests {
         e["permissions"] = json!([]);
         e["url"] = json!("https://github.com/itsAtlas-org/PM-Mods/releases/download/acme.tools-v1.2.0/acme.tools-1.2.0.pmmod");
         assert!(verify(&index, &keys.main, &keys.trusted()).is_ok());
+    }
+
+    // ---- Entries for a later PM ------------------------------------------------------------------
+
+    /// A permission no PM has, shaped like one.
+    pub(crate) const LATER: &str = "photos.read";
+
+    /// [`good_entry`] as `id`, at its version: second party, unless the id is Atlas's.
+    pub(crate) fn entry_of(id: &str, permissions: &[&str]) -> Value {
+        let mut e = good_entry();
+        e["id"] = json!(id);
+        e["tier"] = json!(if ids::is_reserved(id) {
+            "first"
+        } else {
+            "second"
+        });
+        e["url"] = json!(package_url(
+            &ModId::parse(id).unwrap(),
+            &VersionName::parse("1.2.0").unwrap()
+        ));
+        e["permissions"] = json!(permissions);
+        e
+    }
+
+    fn ids_of(index: &Index) -> (Vec<&str>, Vec<&str>) {
+        (
+            index.mods.iter().map(|m| m.id.as_str()).collect(),
+            index.set_aside.iter().map(|m| m.id.as_str()).collect(),
+        )
+    }
+
+    /// One entry this PM can't use costs it that entry and nothing else: not the mods around it, not
+    /// the blacklist, not the revocation, not the seq. The signature, the comment and the bytes kept for
+    /// the record are the whole index's, so a later PM reads the entry out of the same bytes.
+    #[test]
+    fn an_entry_with_a_permission_only_a_later_pm_has_is_set_aside_and_the_rest_is_taken() {
+        let keys = Keys::new();
+        let mut index = good_index(7);
+        index["mods"] = json!([
+            entry_of("acme.early", &["storage"]),
+            entry_of("atlas.world", &["map.tiles", LATER, "storage"]),
+            entry_of("zed.tools", &[]),
+        ]);
+        index["revokedKeyIds"] = json!([keys.main_id().to_string()]);
+        let v = verify(&index, &keys.rollover, &keys.trusted()).unwrap();
+        assert_eq!(
+            ids_of(&v.index),
+            (vec!["acme.early", "zed.tools"], vec!["atlas.world"])
+        );
+        assert_eq!(v.index.set_aside[0].version.as_str(), "1.2.0");
+        assert!(v.index.entry("atlas.world").is_none());
+        assert!(v.index.set_aside_for("atlas.world").is_some());
+        assert!(v.index.set_aside_for("acme.early").is_none());
+        assert!(v.index.lists("atlas.world") && v.index.lists("acme.early"));
+        assert!(!v.index.lists("acme.other"));
+
+        // Everything else is what the same index without that entry's new permission gives.
+        let mut plain = index.clone();
+        plain["mods"][1]["permissions"] = json!(["map.tiles", "storage"]);
+        let p = verify(&plain, &keys.rollover, &keys.trusted()).unwrap();
+        assert!(p.index.set_aside.is_empty());
+        assert_eq!(
+            (v.index.seq, v.index.issued, v.index.expires),
+            (p.index.seq, p.index.issued, p.index.expires)
+        );
+        assert_eq!(v.index.blacklist, p.index.blacklist);
+        assert_eq!(v.index.blacklist.len(), 2);
+        assert_eq!(v.revokes, BTreeSet::from([keys.main_id()]));
+        assert_eq!(trusted_comment(&v.index), comment_of(&index));
+        assert_eq!(trusted_comment(&v.index), trusted_comment(&p.index));
+        let (bytes, _) = signed(&index, &keys.rollover);
+        assert_eq!(v.sha256, hex::encode(Sha256::digest(&bytes)));
+        assert_eq!(v.bytes, bytes);
+        // And it is judged like any index: by its seq and its bytes.
+        let none = BTreeSet::new();
+        let after = BTreeSet::from([keys.main_id()]);
+        let at = |seq, sha, revoked| judge(&seen(seq, sha, revoked), &v, t(BEFORE_EXPIRY), 1);
+        assert_eq!(
+            at(3, None, &none),
+            Verdict::Newer {
+                good: true,
+                rotation: true
+            }
+        );
+        assert_eq!(at(7, Some(&v.sha256), &after), Verdict::Same { good: true });
+        assert_eq!(
+            at(7, Some(&p.sha256), &after),
+            Verdict::Refused(Stale::Equivocation { seq: 7 })
+        );
+    }
+
+    /// Set aside, not waved through: every other field is still held to its rule, and so are the
+    /// permissions but for being known.
+    #[test]
+    fn a_set_aside_entry_is_checked_like_any_other() {
+        let with = |key: &str, value: Value| {
+            refused_with(|i| {
+                i["mods"] = json!([entry_of("atlas.world", &[LATER])]);
+                i["mods"][0][key] = value;
+            })
+        };
+        for (key, value) in [
+            ("name", json!("Map\u{202E}")),
+            ("description", json!("x".repeat(281))),
+            ("tier", json!("second")),
+            ("author", json!("")),
+            ("version", json!("v1.2.0")),
+            ("api", json!("1.2-1.0")),
+            ("url", json!("https://evil.example/atlas.world-1.2.0.pmmod")),
+            ("sha256", json!(SHA.to_uppercase())),
+            ("sourceRepo", json!("itsAtlas-org")),
+            ("commit", json!("HEAD")),
+            ("licence", json!("MIT")),
+            // The order and the repeats, with the later id on either side.
+            ("permissions", json!(["storage", LATER])),
+            ("permissions", json!([LATER, LATER])),
+            ("permissions", json!([LATER, "storage", "storage"])),
+            // One that is no permission id, beside one that could be.
+            ("permissions", json!(["Photos.read", LATER])),
+            ("permissions", json!([LATER, "photos.read.all"])),
+            ("permissions", json!([LATER, "photos/read"])),
+            ("permissions", json!(["", LATER])),
+        ] {
+            assert_eq!(
+                with(key, value.clone()),
+                IndexRefusal::Field,
+                "{key} {value}"
+            );
+        }
+        assert_eq!(
+            refused_with(|i| {
+                i["mods"] = json!([entry_of("atlas.world", &[LATER])]);
+                i["mods"][0]["maxZoom"] = json!(14);
+            }),
+            IndexRefusal::Json,
+            "a field this PM doesn't know is still no index of format 1"
+        );
+    }
+
+    /// The catalogue's own rules read the whole list, set aside or not: ascending by id, each id once,
+    /// and no more than [`MAX_MODS`].
+    #[test]
+    fn a_set_aside_entry_still_takes_its_place_in_the_catalogue() {
+        let (a, b, c) = ("acme.a", "acme.b", "acme.c");
+        let listed = |entries: &[(&str, bool)]| {
+            let mods: Vec<Value> = entries
+                .iter()
+                .map(|(id, later)| entry_of(id, if *later { &[LATER] } else { &[] }))
+                .collect();
+            let keys = Keys::new();
+            let mut index = good_index(1);
+            index["mods"] = json!(mods);
+            verify(&index, &keys.main, &keys.trusted())
+        };
+        let v = listed(&[(a, true), (b, false), (c, true)]).unwrap();
+        assert_eq!(ids_of(&v.index), (vec![b], vec![a, c]));
+        for wrong in [
+            // Out of order across a set-aside entry, on either side of it and between two of them.
+            &[(b, false), (a, true)][..],
+            &[(b, true), (a, false)],
+            &[(c, false), (a, true), (b, false)],
+            &[(a, false), (c, true), (b, false)],
+            &[(b, true), (a, true)],
+            // The same mod twice, once for this PM and once for a later one.
+            &[(a, false), (a, true)],
+            &[(a, true), (a, false)],
+            &[(a, true), (a, true)],
+        ] {
+            assert_eq!(refusal(listed(wrong)), IndexRefusal::Field, "{wrong:?}");
+        }
+        let many = |n: usize| {
+            let keys = Keys::new();
+            let mut index = good_index(1);
+            index["mods"] = (0..n)
+                .map(|i| {
+                    let letter = |d: usize| char::from(b'a' + u8::try_from(i / d % 26).unwrap());
+                    let id = format!("acme.m{}{}{}", letter(676), letter(26), letter(1));
+                    let mut e = entry_of(&id, if i % 2 == 0 { &[LATER] } else { &[] });
+                    e["description"] = json!("");
+                    e
+                })
+                .collect();
+            // As small as JSON goes: a thousand entries have to fit INDEX_CAP.
+            let bytes = serde_json::to_vec(&index).unwrap();
+            let sig = keys.main.sign(&bytes, &comment_of(&index));
+            verify_index(&bytes, sig.as_bytes(), &keys.trusted())
+        };
+        let full = many(MAX_MODS).unwrap().index;
+        assert_eq!(full.mods.len() + full.set_aside.len(), MAX_MODS);
+        assert_eq!(full.set_aside.len(), MAX_MODS / 2);
+        assert_eq!(refusal(many(MAX_MODS + 1)), IndexRefusal::Field);
+    }
+
+    /// The safety list still reaches a mod whose entry was set aside: a machine may hold an older
+    /// version of it.
+    #[test]
+    fn the_blacklist_reaches_a_mod_that_was_set_aside() {
+        let keys = Keys::new();
+        let mut index = good_index(1);
+        index["mods"] = json!([entry_of("acme.notes", &[LATER])]);
+        let i = verify(&index, &keys.main, &keys.trusted()).unwrap().index;
+        assert!(i.set_aside_for("acme.notes").is_some());
+        assert_eq!(
+            i.blacklisted("acme.notes", "1.1.0", None).unwrap().action,
+            BlacklistAction::Paused
+        );
+        assert!(i.blacklisted("acme.notes", "1.2.0", None).is_none());
+        assert!(i
+            .blacklisted("acme.notes", "1.2.0", Some(&SHA.replace('a', "b")))
+            .is_some());
     }
 
     #[test]

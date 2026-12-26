@@ -138,20 +138,35 @@ impl CatalogueCheck for SafetyCheck<'_> {
                             .to_owned(),
                     );
                 }
-                let entry = index
-                    .entry(id)
-                    .ok_or_else(|| "it isn't in the catalogue".to_owned())?;
+                let entry = index.entry(id).ok_or_else(|| {
+                    if index.set_aside_for(id).is_some() {
+                        "the catalogue's version needs a newer PM".to_owned()
+                    } else {
+                        "it isn't in the catalogue".to_owned()
+                    }
+                })?;
                 agree(entry, pkg, package_sha256)
             }
             (Source::File, _) => {
                 // Decision 11: where the index lists this id at this version, the file must be
                 // that file. Anything else it lists (another version) says nothing about it.
-                match self.index.and_then(|i| i.entry(id)) {
-                    Some(entry) if entry.version.as_str() == version => {
-                        agree(entry, pkg, package_sha256)
+                let Some(index) = self.index else {
+                    return Ok(());
+                };
+                if let Some(entry) = index.entry(id) {
+                    if entry.version.as_str() == version {
+                        return agree(entry, pkg, package_sha256);
                     }
-                    _ => Ok(()),
                 }
+                // A set-aside version asks for a permission this PM doesn't know. A package that
+                // verified here asks only for ones it does, so it isn't that file.
+                if index
+                    .set_aside_for(id)
+                    .is_some_and(|s| s.version.as_str() == version)
+                {
+                    return Err("it isn't the catalogue's file: its permissions differ".to_owned());
+                }
+                Ok(())
             }
         }
     }
@@ -216,7 +231,7 @@ pub fn unsigned_check(
     if let Some(entry) = index.blacklisted(id, version, Some(sha256)) {
         return Err(blacklist_words(entry));
     }
-    if index.entry(id).is_some() {
+    if index.lists(id) {
         return Err(
             "its id belongs to a mod in the catalogue; only that signed mod may use it".to_owned(),
         );
@@ -241,7 +256,7 @@ pub fn folder_check(
     if let Some(entry) = index.blacklisted(id, version, None) {
         return Err(blacklist_words(entry));
     }
-    if !dev_atlas && index.entry(id).is_some() {
+    if !dev_atlas && index.lists(id) {
         return Err(
             "its id belongs to a mod in the catalogue; only that signed mod may use it".to_owned(),
         );
@@ -402,7 +417,7 @@ pub enum ModNotice {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::mods::index::tests::{good_entry, good_index, verified_by, Keys, SHA};
+    use crate::mods::index::tests::{good_entry, good_index, verified_by, Keys, LATER, SHA};
     use crate::mods::index::{package_url, Index};
     use crate::mods::package::tests::signed_package;
     use crate::mods::package::{self, VerifiedPackage};
@@ -646,6 +661,42 @@ pub(crate) mod tests {
         assert!(SafetyCheck::catalogue(Some(&index), late, Mode::Latest)
             .check(&tampered, &tampered_sha, Source::File)
             .is_err());
+    }
+
+    /// An index that lists `pkg`'s mod and version for a later PM.
+    fn index_for_a_later_pm(pkg: &VerifiedPackage, sha: &str) -> Index {
+        let mut entry = entry_for(pkg, sha);
+        entry["permissions"] = json!([LATER]);
+        let index = index_listing(entry, json!([]));
+        assert!(index.set_aside_for("atlas.map").is_some());
+        index
+    }
+
+    #[test]
+    fn a_version_for_a_later_pm_installs_from_neither_the_catalogue_nor_a_file() {
+        let (pkg, sha) = verified("1.2.0");
+        let index = index_for_a_later_pm(&pkg, &sha);
+        let err = check(Some(&index), &pkg, &sha, Source::Catalogue, Mode::Latest).unwrap_err();
+        assert!(err.contains("newer PM"), "{err}");
+        // A signed file: that version's file asks for something this PM doesn't know, so one that
+        // verifies here isn't it. Another version is nothing the index speaks of.
+        let err = check(Some(&index), &pkg, &sha, Source::File, Mode::Latest).unwrap_err();
+        assert!(err.contains("permissions"), "{err}");
+        let (older, older_sha) = signed_other_file("1.1.0");
+        assert!(check(Some(&index), &older, &older_sha, Source::File, Mode::Latest).is_ok());
+    }
+
+    /// A mod the catalogue lists for a later PM is still the catalogue's: an unsigned file or a test
+    /// folder may not take its id, and a development build's own folder still may.
+    #[test]
+    fn a_mod_for_a_later_pm_keeps_its_id() {
+        let (pkg, sha) = verified("1.2.0");
+        let index = index_for_a_later_pm(&pkg, &sha);
+        let err = unsigned_check(Some(&index), "atlas.map", "9.9.9", &"c".repeat(64)).unwrap_err();
+        assert!(err.contains("catalogue"), "{err}");
+        let err = folder_check(Some(&index), "atlas.map", "9.9.9", false).unwrap_err();
+        assert!(err.contains("catalogue"), "{err}");
+        assert!(folder_check(Some(&index), "atlas.map", "9.9.9", true).is_ok());
     }
 
     /// The fixture at `version` with a different file in it: another sha256, same claims.

@@ -1,0 +1,440 @@
+{
+  "about": "The map contract (#1269) by example: what each call takes and answers, what it refuses, and the limits. src/components/mods/mapDataContract.test.ts holds the mod kit to it now (src/kit/mapData.ts and fakeMapData.ts). PM's Rust side reads the same file from the pull requests that serve the calls: map.* with mod API 1.2, people.* with 1.3. The people and the town are invented. A square's bytes can't be written in JSON, so an answer of map.tile says how many there were: byteLength, in place of data.",
+  "limits": {
+    "minZoom": 0,
+    "maxZoom": 14,
+    "townZoom": 10,
+    "tilesAtOnce": 12,
+    "tilesPerSecond": 40,
+    "tileBurst": 80,
+    "placesPerPage": 500
+  },
+  "events": {
+    "map.changed": { "permission": "map.tiles", "payload": {} },
+    "people.changed": { "permission": "people.places", "payload": {} }
+  },
+  "calls": {
+    "map.status": {
+      "permission": "map.tiles",
+      "args": {
+        "accepted": [{}],
+        "refused": [{ "area": "exampleton" }]
+      },
+      "replies": {
+        "accepted": [
+          {
+            "streaming": false,
+            "streamMaxZoom": 14,
+            "minZoom": 0,
+            "maxZoom": 14,
+            "schema": "openmaptiles",
+            "attribution": "An invented town, not a real map",
+            "areas": []
+          },
+          {
+            "streaming": true,
+            "streamMaxZoom": 10,
+            "minZoom": 0,
+            "maxZoom": 14,
+            "schema": "openmaptiles",
+            "attribution": "An invented town, not a real map",
+            "areas": [
+              {
+                "id": "exampleton",
+                "name": "Exampleton",
+                "bounds": [-12.03, 47.98, -11.97, 48.02],
+                "maxZoom": 14,
+                "state": "ready",
+                "bytes": 480000
+              },
+              {
+                "id": "north",
+                "name": "North of Exampleton",
+                "bounds": [-12.1, 48.02, -11.9, 48.1],
+                "maxZoom": 12,
+                "state": "partial",
+                "bytes": 0
+              },
+              {
+                "id": "dateline",
+                "name": "Across the 180th meridian",
+                "bounds": [179.5, -17, -179.5, -16],
+                "maxZoom": 14,
+                "state": "downloading",
+                "bytes": 1200
+              },
+              {
+                "id": "drive",
+                "name": "Kept on a drive that isn't plugged in",
+                "bounds": [4.7, 52.3, 5.1, 52.5],
+                "maxZoom": 14,
+                "state": "missing",
+                "bytes": 34000000
+              }
+            ]
+          }
+        ],
+        "refused": [
+          { "why": "nothing at all", "reply": null },
+          {
+            "why": "no areas",
+            "reply": {
+              "streaming": false,
+              "streamMaxZoom": 14,
+              "minZoom": 0,
+              "maxZoom": 14,
+              "schema": "openmaptiles",
+              "attribution": "An invented town, not a real map"
+            }
+          },
+          {
+            "why": "streaming that is neither on nor off",
+            "reply": {
+              "streaming": null,
+              "streamMaxZoom": 14,
+              "minZoom": 0,
+              "maxZoom": 14,
+              "schema": "openmaptiles",
+              "attribution": "An invented town, not a real map",
+              "areas": []
+            }
+          },
+          {
+            "why": "a streaming limit that is neither of the two",
+            "reply": {
+              "streaming": true,
+              "streamMaxZoom": 12,
+              "minZoom": 0,
+              "maxZoom": 14,
+              "schema": "openmaptiles",
+              "attribution": "An invented town, not a real map",
+              "areas": []
+            }
+          },
+          {
+            "why": "another schema",
+            "reply": {
+              "streaming": true,
+              "streamMaxZoom": 14,
+              "minZoom": 0,
+              "maxZoom": 14,
+              "schema": "shortbread",
+              "attribution": "An invented town, not a real map",
+              "areas": []
+            }
+          },
+          {
+            "why": "no credit to draw",
+            "reply": {
+              "streaming": true,
+              "streamMaxZoom": 14,
+              "minZoom": 0,
+              "maxZoom": 14,
+              "schema": "openmaptiles",
+              "attribution": " ",
+              "areas": []
+            }
+          },
+          {
+            "why": "an area with its south above its north",
+            "reply": {
+              "streaming": true,
+              "streamMaxZoom": 14,
+              "minZoom": 0,
+              "maxZoom": 14,
+              "schema": "openmaptiles",
+              "attribution": "An invented town, not a real map",
+              "areas": [
+                {
+                  "id": "exampleton",
+                  "name": "Exampleton",
+                  "bounds": [-12.03, 48.02, -11.97, 47.98],
+                  "maxZoom": 14,
+                  "state": "ready",
+                  "bytes": 480000
+                }
+              ]
+            }
+          },
+          {
+            "why": "an area in a state nobody named",
+            "reply": {
+              "streaming": true,
+              "streamMaxZoom": 14,
+              "minZoom": 0,
+              "maxZoom": 14,
+              "schema": "openmaptiles",
+              "attribution": "An invented town, not a real map",
+              "areas": [
+                {
+                  "id": "exampleton",
+                  "name": "Exampleton",
+                  "bounds": [-12.03, 47.98, -11.97, 48.02],
+                  "maxZoom": 14,
+                  "state": "paused",
+                  "bytes": 480000
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "map.tile": {
+      "permission": "map.tiles",
+      "args": {
+        "accepted": [
+          { "z": 0, "x": 0, "y": 0 },
+          { "z": 10, "x": 477, "y": 356 },
+          { "z": 14, "x": 16383, "y": 16383 }
+        ],
+        "refused": [
+          {},
+          { "z": 0, "x": 0 },
+          { "z": 15, "x": 0, "y": 0 },
+          { "z": -1, "x": 0, "y": 0 },
+          { "z": 1.5, "x": 0, "y": 0 },
+          { "z": "1", "x": 0, "y": 0 },
+          { "z": 1, "x": 2, "y": 0 },
+          { "z": 1, "x": 0, "y": 2 },
+          { "z": 1, "x": 0, "y": -1 },
+          { "z": 1, "x": 0, "y": null },
+          { "z": 1, "x": 0, "y": 0, "host": "tiles.example.org" }
+        ]
+      },
+      "replies": {
+        "accepted": [
+          { "status": "ok", "byteLength": 1024 },
+          { "status": "empty" },
+          { "status": "unavailable" },
+          { "status": "held" }
+        ],
+        "refused": [
+          { "why": "nothing at all", "reply": null },
+          { "why": "no square in it", "reply": { "status": "ok" } },
+          { "why": "a square with no bytes", "reply": { "status": "ok", "byteLength": 0 } },
+          { "why": "a status nobody named", "reply": { "status": "stale" } },
+          { "why": "no status", "reply": {} }
+        ]
+      }
+    },
+    "ui.openMapData": {
+      "permission": "map.tiles",
+      "args": {
+        "accepted": [
+          {},
+          { "area": { "bounds": [-12.03, 47.98, -11.97, 48.02] } },
+          { "area": { "bounds": [179.5, -17, -179.5, -16], "name": "Across the 180th meridian" } },
+          { "country": "GB" }
+        ],
+        "refused": [
+          { "area": {} },
+          { "area": { "bounds": [-12.03, 47.98, -11.97] } },
+          { "area": { "bounds": [-12.03, 48.02, -11.97, 47.98] } },
+          { "area": { "bounds": [-181, 47.98, -11.97, 48.02] } },
+          { "area": { "bounds": [-12.03, 47.98, -11.97, 48.02], "name": 7 } },
+          { "area": { "bounds": [-12.03, 47.98, -11.97, 48.02], "folder": "/home" } },
+          { "country": "gb" },
+          { "country": "United Kingdom" },
+          { "country": "GB", "area": { "bounds": [-12.03, 47.98, -11.97, 48.02] } },
+          { "url": "https://example.org/" }
+        ]
+      },
+      "replies": {
+        "accepted": [{ "opened": true }],
+        "refused": []
+      }
+    },
+    "people.places": {
+      "permission": "people.places",
+      "args": {
+        "accepted": [{}],
+        "refused": [{ "cursor": 1 }, { "cursor": "not one PM gave" }, { "query": "Baker" }]
+      },
+      "replies": {
+        "accepted": [
+          { "places": [], "next": null },
+          {
+            "places": [
+              {
+                "person": "0a1b2c3d4e5f60718293a4b5c6d7e8f9",
+                "name": "Bea Baker",
+                "id": "home-1",
+                "kind": "address",
+                "label": "Home",
+                "text": "1 First Street, Exampleton",
+                "since": null,
+                "position": { "lat": 47.986, "lon": -12.0201, "precision": "building" },
+                "needs": null
+              },
+              {
+                "person": "1b2c3d4e5f60718293a4b5c6d7e8f90a",
+                "name": "<img src=x onerror=alert(1)>",
+                "id": "now-1",
+                "kind": "now",
+                "label": "",
+                "text": "Lighthouse Road\nExampleton",
+                "since": "2026-11",
+                "position": { "lat": 48.0431, "lon": -12, "precision": "town" },
+                "needs": null
+              },
+              {
+                "person": "1b2c3d4e5f60718293a4b5c6d7e8f90a",
+                "name": "<img src=x onerror=alert(1)>",
+                "id": "now-2",
+                "kind": "now",
+                "label": "Travelling",
+                "text": "",
+                "since": null,
+                "position": null,
+                "needs": null
+              },
+              {
+                "person": "2c3d4e5f60718293a4b5c6d7e8f90a1b",
+                "name": "Sam Sailor",
+                "id": "home-2",
+                "kind": "address",
+                "label": "Home",
+                "text": "2 Example Quay, Elsewhere",
+                "since": null,
+                "position": null,
+                "needs": "GB"
+              }
+            ],
+            "next": "the-next-page"
+          }
+        ],
+        "refused": [
+          { "why": "nothing at all", "reply": null },
+          { "why": "no word on the next page", "reply": { "places": [] } },
+          { "why": "an empty cursor", "reply": { "places": [], "next": "" } },
+          {
+            "why": "a place of a kind nobody named",
+            "reply": {
+              "places": [
+                {
+                  "person": "0a1b2c3d4e5f60718293a4b5c6d7e8f9",
+                  "name": "Bea Baker",
+                  "id": "home-1",
+                  "kind": "birthplace",
+                  "label": "Home",
+                  "text": "1 First Street, Exampleton",
+                  "since": null,
+                  "position": null,
+                  "needs": null
+                }
+              ],
+              "next": null
+            }
+          },
+          {
+            "why": "an address with a since",
+            "reply": {
+              "places": [
+                {
+                  "person": "0a1b2c3d4e5f60718293a4b5c6d7e8f9",
+                  "name": "Bea Baker",
+                  "id": "home-1",
+                  "kind": "address",
+                  "label": "Home",
+                  "text": "1 First Street, Exampleton",
+                  "since": "2026",
+                  "position": null,
+                  "needs": null
+                }
+              ],
+              "next": null
+            }
+          },
+          {
+            "why": "a since that is no date",
+            "reply": {
+              "places": [
+                {
+                  "person": "0a1b2c3d4e5f60718293a4b5c6d7e8f9",
+                  "name": "Bea Baker",
+                  "id": "now-1",
+                  "kind": "now",
+                  "label": "",
+                  "text": "Exampleton",
+                  "since": "2026-13",
+                  "position": null,
+                  "needs": null
+                }
+              ],
+              "next": null
+            }
+          },
+          {
+            "why": "a position off the Earth",
+            "reply": {
+              "places": [
+                {
+                  "person": "0a1b2c3d4e5f60718293a4b5c6d7e8f9",
+                  "name": "Bea Baker",
+                  "id": "home-1",
+                  "kind": "address",
+                  "label": "Home",
+                  "text": "1 First Street, Exampleton",
+                  "since": null,
+                  "position": { "lat": 91, "lon": -12, "precision": "building" },
+                  "needs": null
+                }
+              ],
+              "next": null
+            }
+          },
+          {
+            "why": "a position that doesn't say how exact it is",
+            "reply": {
+              "places": [
+                {
+                  "person": "0a1b2c3d4e5f60718293a4b5c6d7e8f9",
+                  "name": "Bea Baker",
+                  "id": "home-1",
+                  "kind": "address",
+                  "label": "Home",
+                  "text": "1 First Street, Exampleton",
+                  "since": null,
+                  "position": { "lat": 48, "lon": -12 },
+                  "needs": null
+                }
+              ],
+              "next": null
+            }
+          },
+          {
+            "why": "a place that is placed and still needs a list",
+            "reply": {
+              "places": [
+                {
+                  "person": "0a1b2c3d4e5f60718293a4b5c6d7e8f9",
+                  "name": "Bea Baker",
+                  "id": "home-1",
+                  "kind": "address",
+                  "label": "Home",
+                  "text": "1 First Street, Exampleton",
+                  "since": null,
+                  "position": { "lat": 48, "lon": -12, "precision": "postcode" },
+                  "needs": "GB"
+                }
+              ],
+              "next": null
+            }
+          }
+        ]
+      }
+    },
+    "ui.openPerson": {
+      "permission": "people.places",
+      "args": {
+        "accepted": [{ "person": "0a1b2c3d4e5f60718293a4b5c6d7e8f9" }],
+        "refused": [{}, { "person": "" }, { "person": 7 }, { "person": "0a1b", "name": "Bea" }]
+      },
+      "replies": {
+        "accepted": [{ "opened": true }],
+        "refused": []
+      }
+    }
+  }
+}

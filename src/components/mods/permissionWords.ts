@@ -24,6 +24,9 @@ export function standingLine(
     case "first-use":
     case "install-then-first-use":
       return "PM asks you the first time the mod needs this.";
+    case "never":
+      // Nothing the person does turns it on, so it never says "until you turn it on".
+      return p.offBecause ?? "Only a mod Atlas made and signed can have this.";
     default:
       // "ask" (a mod nobody has checked, one permission at a time) and anything PM doesn't know:
       // off until it is turned on from the Mods tab.
@@ -69,6 +72,18 @@ const WORDS: Record<string, string> = {
   ai: "Ask an AI model to do things for it, which can cost money",
   internet: "Send and fetch things from sites on the internet",
   links: "Open web links in your browser",
+  "map.tiles": "Show map data that PM downloads or streams when you choose it",
+  "people.places":
+    "Read the names, addresses and current places of the people in your address book",
+};
+
+/** What a permission's one line leaves open and the person should know before they say yes. Only what PM
+ *  itself holds to: `people.places` is refused beside `internet` and `links` (`BESIDE_PEOPLE_PLACES` in
+ *  package.rs). "Of its own", because `map.tiles` may stand beside it: PM fetches the squares of the map
+ *  the mod looks at. */
+const NOTES: Record<string, string> = {
+  "people.places":
+    "It can't read phone numbers, emails or notes, and it has no internet access of its own: PM refuses that to any mod that asks for this.",
 };
 
 /** The permission ids this file has words for (the test compares them to the backend's). */
@@ -85,6 +100,11 @@ const CLASS_WORDS: Record<PermissionClass, string> = {
 /** What a permission lets a mod do. An id PM has no words for is shown as it is, never hidden. */
 export function permissionWords(id: string): string {
   return Object.prototype.hasOwnProperty.call(WORDS, id) ? WORDS[id] : `Use "${id}"`;
+}
+
+/** The second line a permission has under its first, or null: most need none. `PermissionNote` draws it. */
+export function permissionNote(id: string): string | null {
+  return Object.prototype.hasOwnProperty.call(NOTES, id) ? NOTES[id] : null;
 }
 
 /** The kind of thing a permission touches. A class PM doesn't know says nothing rather than

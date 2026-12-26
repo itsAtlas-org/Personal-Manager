@@ -6,6 +6,7 @@
 //! own (`World`, `pkg`), over a real store and real files.
 
 use super::*;
+use crate::mods::index::tests::LATER;
 use crate::mods::index::Index;
 use crate::mods::package;
 use crate::mods::safety::tests::{entry_for, index_listing, index_with, now as list_now};
@@ -591,6 +592,103 @@ fn an_update_that_needs_a_newer_pm_is_recorded_and_announced_once() {
     let second = w.ledger().plan_pass(&index, list_now()).unwrap();
     assert!(second.notices.is_empty() && second.downloads.is_empty());
     assert_eq!(w.sql::<String>("SELECT version FROM mods"), "1.0.0");
+}
+
+/// `new`'s entry as an index lists it for a PM that has a permission this one doesn't.
+fn for_a_later_pm(new: &Built, blacklist: Value) -> Index {
+    let mut entry = entry_for(&new.verified, &new.sha);
+    entry["permissions"] = json!([LATER]);
+    let index = index_listing(entry, blacklist);
+    assert!(index.set_aside_for("atlas.map").is_some());
+    index
+}
+
+/// What the person is told of a `version` this PM can't use, once.
+fn needs_newer_pm(w: &World, version: &str) -> Vec<ModNotice> {
+    vec![ModNotice::UpdateNeedsNewerPm {
+        id: "atlas.map".into(),
+        name: w.name(),
+        version: version.into(),
+        needs_api: "1.0".into(),
+    }]
+}
+
+/// The newest version asks for a permission only a later PM has: the installed one carries on, nothing
+/// is downloaded, and the person is told once that the new one needs a newer PM. The safety list still
+/// stops the old one and lets it go again, and a paused mod whose fix is that version says where the
+/// fix is instead of waiting for it in silence.
+#[test]
+fn an_installed_mod_whose_newest_version_is_for_a_later_pm_carries_on_and_says_so() {
+    let w = world();
+    w.installed("1.0.0");
+    let new = built("1.1.0", |_| {});
+    let quiet = for_a_later_pm(&new, json!([]));
+    let pass = w.ledger().plan_pass(&quiet, list_now()).unwrap();
+    assert!(pass.downloads.is_empty());
+    assert_eq!(pass.notices, needs_newer_pm(&w, "1.1.0"));
+    let report = w.apply(&quiet);
+    assert!(report.notices.is_empty(), "{:?}", report.notices);
+    let record = w.with_conn(|c| read_waiting(c).unwrap());
+    let record = record.get("atlas.map").unwrap();
+    assert_eq!(
+        (record.kind, record.version.as_str(), &record.sha256),
+        (WaitingKind::NewerPm, "1.1.0", &new.sha)
+    );
+    let again = w.ledger().plan_pass(&quiet, list_now()).unwrap();
+    assert!(again.notices.is_empty() && again.downloads.is_empty());
+    assert_eq!(w.sql::<String>("SELECT version FROM mods"), "1.0.0");
+    assert_eq!(w.state(), state("active", None));
+    let load = w.ledger().startup(now(), &SafetyCheck::serve(Some(&quiet)));
+    assert!(load.held.is_empty(), "{:?}", load.held);
+    assert_eq!(w.served_from(), Some(w.canonical_version_dir("1.0.0")));
+
+    let w = world();
+    w.installed("1.0.0");
+    let paused = for_a_later_pm(&new, json!([pause_of("<1.1.0", Some("1.1.0"))]));
+    w.apply(&paused);
+    assert_eq!(w.state(), state("paused", Some("blacklist")));
+    assert_eq!(w.served_from(), None);
+    let pass = w.ledger().plan_pass(&paused, list_now()).unwrap();
+    assert!(pass.downloads.is_empty());
+    assert_eq!(pass.notices, needs_newer_pm(&w, "1.1.0"));
+    w.apply(&quiet);
+    assert_eq!(w.state(), state("active", None));
+    assert_eq!(w.served_from(), Some(w.canonical_version_dir("1.0.0")));
+}
+
+/// An update that waits for the person's yes, and then a newer one for a later PM: the old question goes
+/// with the version it was about, which the catalogue no longer offers.
+#[test]
+fn a_version_for_a_later_pm_takes_the_place_of_one_that_waits_for_approval() {
+    let w = world();
+    w.installed("1.0.0");
+    let wider = built("1.1.0", |m| {
+        m["permissions"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"id": "tasks.read", "why": "x"}));
+    });
+    let index = wider.index(json!([]));
+    let pass = w.ledger().plan_pass(&index, list_now()).unwrap();
+    w.ledger().land(
+        &pass.downloads[0],
+        &wider.bytes,
+        &wider.keys,
+        &index,
+        list_now(),
+    );
+    let waiting = || {
+        let record = w.with_conn(|c| read_waiting(c).unwrap());
+        let waiting = record.get("atlas.map").unwrap();
+        (waiting.kind, waiting.version.clone())
+    };
+    assert_eq!(waiting(), (WaitingKind::Approval, "1.1.0".to_owned()));
+
+    let later = for_a_later_pm(&built("1.2.0", |_| {}), json!([]));
+    let pass = w.ledger().plan_pass(&later, list_now()).unwrap();
+    assert!(pass.downloads.is_empty());
+    assert_eq!(pass.notices, needs_newer_pm(&w, "1.2.0"));
+    assert_eq!(waiting(), (WaitingKind::NewerPm, "1.2.0".to_owned()));
 }
 
 #[test]

@@ -364,6 +364,23 @@ describe("the tiers of a signed screen", () => {
     );
   });
 
+  it("says what a mod that knows where people live can't do, under that permission alone", () => {
+    open(
+      fresh({
+        permissions: [
+          consentPerm("map.tiles", { class: "egress" }),
+          consentPerm("people.places", { class: "read" }),
+        ],
+      }),
+    );
+    const [tiles, people] = screen.getAllByRole("listitem");
+    expect(tiles.textContent).toContain("Show map data that PM downloads or streams");
+    expect(tiles.textContent).not.toContain("internet access");
+    expect(people.textContent).toContain("names, addresses and current places of the people");
+    expect(people.textContent).toContain("It can't read phone numbers, emails or notes");
+    expect(people.textContent).toContain("no internet access of its own");
+  });
+
   it("answers every permission it asks at install, yes and no alike, and nothing it doesn't", async () => {
     installModConsented.mockResolvedValue(result({ kind: "fresh" }));
     open(

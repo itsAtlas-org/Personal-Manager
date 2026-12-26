@@ -7,6 +7,7 @@
 
 use super::*;
 use crate::mods::autoinstall::{self, Leave, Step, ADOPT_FLAG, PILOTS};
+use crate::mods::index::tests::LATER;
 use crate::mods::index::Index;
 use crate::mods::package;
 use crate::mods::safety::tests::{entry_for, index_listing, index_with, now as list_now};
@@ -232,6 +233,11 @@ fn an_entry_that_is_blacklisted_too_new_or_missing_is_left_for_later() {
         ),
         (
             with(&|e| e["api"] = json!("9.0-9.0"), json!([])),
+            Leave::NeedsNewerPm,
+        ),
+        (
+            // A permission only a later PM has.
+            with(&|e| e["permissions"] = json!([LATER]), json!([])),
             Leave::NeedsNewerPm,
         ),
         (

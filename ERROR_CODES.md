@@ -77,7 +77,7 @@ document engine isn't set up.
 | `MOD-1001` | There is no call by that name in this version of PM. |
 | `MOD-1002` | The call was removed from PM's mod API; the mod needs an update. |
 | `MOD-1003` | The call's arguments aren't what it takes (a missing or unknown field, a malformed key). |
-| `MOD-2001` | The mod doesn't have the permission the call needs: it never asked for it, you turned it off, it wasn't granted at install, or a safety rule refuses it (unsigned mods may read your data or reach the internet, never both; and they can't read your data while PM's web engine isn't sealed). |
+| `MOD-2001` | The mod doesn't have the permission the call needs: it never asked for it, you turned it off, it wasn't granted at install, only PM's own mods may have it, or a safety rule refuses it (unsigned mods may read your data or reach the internet, never both; and they can't read your data while PM's web engine isn't sealed). |
 | `MOD-2002` | The call needs a permission PM asks you for the first time it's used, and you haven't been asked yet. An AI request that would cost money asks again when the mod has no monthly AI limit yet (a mod moved from a free model to a paid one is asked at that moment). |
 | `MOD-2003` | The call needs your OK first. PM asks you itself, in its own words, and the mod is only told your answer. |
 | `MOD-2004` | You said no when PM asked, or the question was no longer open (already answered, run out, or closed with the window), so nothing was done. |

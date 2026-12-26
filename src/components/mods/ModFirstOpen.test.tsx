@@ -170,6 +170,16 @@ describe("the second showing and after", () => {
     expect(consentMod).toHaveBeenCalledWith("acme.tool", { "documents.meta": true });
   });
 
+  it("says under people.places what a mod that has it can't do", async () => {
+    const places = { ...waiting, permissions: [perm("people.places"), perm("map.tiles")] };
+    render(<ModFirstOpen mod={places} onTurnedOn={onTurnedOn} />);
+    await act(async () => {});
+    const asks = screen.getByRole("region", { name: "What this mod asks to do" });
+    const [people, tiles] = within(asks).getAllByRole("listitem");
+    expect(people.textContent).toContain("no internet access of its own");
+    expect(tiles.textContent).not.toContain("internet access");
+  });
+
   it("ticking and not pressing Turn on leaves it off", async () => {
     (await opened(1)).unmount();
     const second = await opened(2);

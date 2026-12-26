@@ -20,7 +20,7 @@ use serde_json::Value;
 use super::words::{self, RowFacts, Standing};
 use crate::mods::ai::{self as money, MonthUse};
 use crate::mods::api::grants::{self, Decision, Facts, Outcome, Refused};
-use crate::mods::api::permissions::{self, Class, PolicyTier, When};
+use crate::mods::api::permissions::{self, Class, Origin, PolicyTier, When};
 use crate::mods::autoinstall::{self, Pilot};
 use crate::mods::index::Index;
 use crate::mods::ledger::{self, Resumed, Waiting, WaitingKind};
@@ -116,7 +116,7 @@ pub struct PermissionDto {
     /// `local`, `read`, `write`, `money` or `egress` (spec §1.5).
     pub class: &'static str,
     /// When PM asks for it for this mod's tier: `auto`, `install`, `install-then-first-use`,
-    /// `first-use` or `ask`.
+    /// `first-use`, `ask`, or `never` (first party's alone, and this mod isn't).
     pub when: &'static str,
     /// The stored decision: `granted`, `denied`, or none yet.
     pub decision: Option<&'static str>,
@@ -168,6 +168,18 @@ pub struct RawRow {
     pub consented: bool,
     pub installed_at: String,
     pub updated_at: String,
+}
+
+impl RawRow {
+    /// What the dispatcher reads this row's mod as.
+    fn policy_tier(&self) -> PolicyTier {
+        PolicyTier::of_row(&Origin {
+            id: &self.id,
+            signed: self.signed,
+            tier: &self.tier,
+            installed_from: &self.installed_from,
+        })
+    }
 }
 
 /// Everything the listing needs beyond the rows.
@@ -229,10 +241,7 @@ pub fn list(conn: &Connection, ctx: &Ctx<'_>) -> rusqlite::Result<Vec<ModDto>> {
     let resumed = ledger::read_resumed(conn)?;
     // D3 judges the whole unsigned set together, so its holdings are read once, and only when an
     // unsigned mod is there to be judged.
-    let held = if rows
-        .iter()
-        .any(|r| PolicyTier::of(r.signed, &r.tier) == PolicyTier::Unsigned)
-    {
+    let held = if rows.iter().any(|r| r.policy_tier() == PolicyTier::Unsigned) {
         grants::holdings(conn, PolicyTier::Unsigned)?
     } else {
         Vec::new()
@@ -447,6 +456,7 @@ fn when_word(w: When) -> &'static str {
         When::InstallThenFirstUse => "install-then-first-use",
         When::FirstUse => "first-use",
         When::Ask => "ask",
+        When::Never => "never",
     }
 }
 
@@ -458,6 +468,8 @@ fn decision_word(d: Decision) -> &'static str {
 pub fn off_words(why: Refused) -> &'static str {
     match why {
         Refused::Undeclared => "This mod didn't ask for it.",
+        Refused::FirstPartyOnly => "Only a mod Atlas made and signed can have this.",
+        Refused::NotBeside => "This can't go with something else this mod asks for.",
         Refused::Denied => "You turned this off.",
         Refused::NotConsented => "It wasn't allowed when this mod was installed. Turn it on to allow it.",
         Refused::UnsealedEngine => {
@@ -548,25 +560,33 @@ fn dto(
     } = shared;
     let ledger = ledgers.get(&row.id);
     let m = read_manifest(&row.manifest);
-    let tier = PolicyTier::of(row.signed, &row.tier);
+    let tier = row.policy_tier();
     // Only the unsigned set is judged together; a signed tier has no exclusion to read.
     let held_here: &[(PolicyTier, Class)] = if tier == PolicyTier::Unsigned {
         held
     } else {
         &[]
     };
+    let (declared, _) = grants::manifest_declarations(&row.manifest);
+    let contributions = grants::manifest_contributions(&row.manifest);
     let permissions = m
         .permissions
         .iter()
         .filter_map(|(id, why)| {
-            permission(
+            let mut shown = permission(
                 id,
                 why,
                 tier,
                 decisions.and_then(|d| d.get(id)).copied(),
                 held_here,
                 ctx.engine_sealed,
-            )
+            )?;
+            // `grants::check` refuses every use of it, so it isn't shown as allowed.
+            if shown.access == "allowed" && grants::crowded(id, &declared, &contributions) {
+                shown.access = "off";
+                shown.off_because = Some(off_words(Refused::NotBeside).to_owned());
+            }
+            Some(shown)
         })
         .collect();
     let state = words::standing(
@@ -844,6 +864,22 @@ mod tests {
         );
         assert_eq!(p.access, "off");
         assert!(p.off_because.unwrap().contains("sealed"));
+        // What only first party may hold is off for everyone else and says why, even over the person's
+        // own no: turning it back on isn't theirs to do.
+        for id in ["map.tiles", "people.places"] {
+            for tier in [PolicyTier::Second, PolicyTier::Unsigned] {
+                for decision in [None, Some(Decision::Granted), Some(Decision::Denied)] {
+                    let p = show(id, tier, decision, &held_read, true);
+                    assert_eq!((p.access, p.when), ("off", "never"), "{id} {tier:?}");
+                    assert_eq!(
+                        p.off_because.as_deref(),
+                        Some("Only a mod Atlas made and signed can have this.")
+                    );
+                }
+            }
+            let p = show(id, PolicyTier::First, Some(Decision::Granted), &[], true);
+            assert_eq!((p.access, p.when), ("allowed", "install"), "{id}");
+        }
         // An id the policy table lacks is left out, never invented.
         assert!(permission("made.up", "why", PolicyTier::First, None, &[], true).is_none());
     }
@@ -972,6 +1008,76 @@ mod tests {
         // The mod is the Document Map (not the geographical kind), and it credits its maker.
         assert_eq!(m.help[0].title, "Document Map");
         assert_eq!(m.authors, ["Bobby Yu"]);
+    }
+
+    /// The tab shows an Atlas test folder's permissions as the dispatcher reads them, and goes on
+    /// calling the mod third party and unsigned.
+    #[test]
+    fn an_atlas_test_folder_is_listed_third_party_with_first_partys_permissions_in_a_dev_build() {
+        let (_dir, c) = test_store();
+        insert(
+            &c,
+            &Row {
+                id: "atlas.world-map",
+                tier: "third",
+                signed: false,
+                installed_from: "folder",
+                manifest: crate::mods::tab::testing::manifest(&["map.tiles", "people.places"]),
+                ..Row::default()
+            },
+        );
+        c.execute_batch(
+            "INSERT INTO mod_grants(mod_id, permission, decision) VALUES
+               ('atlas.world-map', 'map.tiles', 'granted'),
+               ('atlas.world-map', 'people.places', 'granted');",
+        )
+        .unwrap();
+        for (on, access, when) in [(true, "allowed", "install"), (false, "off", "never")] {
+            let _dev = permissions::test_atlas_folders(on);
+            let listed = list(&c, &CTX).unwrap();
+            let map = &listed[0];
+            assert_eq!((map.tier.as_str(), map.signed), ("third", false));
+            for p in &map.permissions {
+                assert_eq!((p.access, p.when), (access, when), "{} {on}", p.id);
+            }
+            assert_eq!(map.permissions.len(), 2);
+        }
+    }
+
+    /// A row that got in some other way than an install: what `grants::check` refuses at every use isn't
+    /// shown as allowed, and the mod's other permissions are shown as they are.
+    #[test]
+    fn people_places_beside_something_it_may_not_have_is_shown_off_with_the_reason() {
+        let (_dir, c) = test_store();
+        insert(
+            &c,
+            &Row {
+                id: "atlas.world-map",
+                manifest: manifest(&["map.tiles", "people.places", "tasks.read"]),
+                ..Row::default()
+            },
+        );
+        c.execute_batch(
+            "INSERT INTO mod_grants(mod_id, permission, decision) VALUES
+               ('atlas.world-map', 'map.tiles', 'granted'),
+               ('atlas.world-map', 'people.places', 'granted'),
+               ('atlas.world-map', 'tasks.read', 'granted');",
+        )
+        .unwrap();
+        let listed = list(&c, &CTX).unwrap();
+        let shown: Vec<_> = listed[0]
+            .permissions
+            .iter()
+            .map(|p| (p.id.as_str(), p.access, p.off_because.as_deref()))
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                ("map.tiles", "allowed", None),
+                ("people.places", "off", Some(off_words(Refused::NotBeside))),
+                ("tasks.read", "allowed", None),
+            ]
+        );
     }
 
     #[test]

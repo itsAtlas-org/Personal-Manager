@@ -31,7 +31,7 @@ use super::error::{Code, ModsError, Result};
 use super::install::{ConsentPermission, ConsentScreen, ConsentSecret, Finished, InstallResult};
 use super::listing;
 use super::stage::{self, Staged, Trust};
-use crate::mods::api::grants;
+use crate::mods::api::grants::{self, Decision, Facts, Outcome};
 use crate::mods::api::permissions::{self, Class, PolicyTier, When};
 use crate::mods::devmode;
 use crate::mods::ids::ModId;
@@ -78,6 +78,10 @@ pub struct UnsignedScreen {
     /// Present when this is a developer's test folder (`tab::folder`) and not a file: the folder,
     /// as a path to show. The screen then says the mod and what it stores last until PM restarts.
     pub test_folder: Option<String>,
+    /// PM asks it what it asks Atlas's own mods: an `atlas.` test folder in a developer's build
+    /// ([`PolicyTier::of_folder`]). What the screen says of every unchecked mod isn't all true of it,
+    /// so it says this too.
+    pub judged_first_party: bool,
 }
 
 /// D3's choice on the stark screen.
@@ -110,24 +114,42 @@ fn held_side(held_others: &[(PolicyTier, Class)]) -> Option<&'static str> {
 }
 
 /// The stark screen for a verified unsigned manifest (pure). `held_others`: every grant the other
-/// unsigned mods hold, which D3 judges this one against.
+/// unsigned mods hold, which D3 judges this one against. `tier` is what the policy reads the mod as:
+/// `Unsigned`, but for an Atlas mod's own test folder in a developer's build
+/// ([`PolicyTier::of_folder`]), which is asked what first party is asked. The screen is the stark one
+/// either way, and says what it says of any mod nobody signed.
 pub fn screen(
     m: &Manifest,
+    tier: PolicyTier,
     reinstall: bool,
     installed_version: Option<String>,
     held_others: &[(PolicyTier, Class)],
     sha256: &str,
     engine_sealed: bool,
 ) -> ConsentScreen {
-    let tier = PolicyTier::Unsigned;
     let permissions: Vec<ConsentPermission> = m
         .permissions
         .iter()
         .filter_map(|p| {
             // No earlier decision: a reinstall's grants are reset, so every answer starts again, and
             // starts at no.
-            let shown = listing::permission(&p.id, &p.why, tier, None, held_others, engine_sealed)?;
-            let when = permissions::policy(&p.id)?.when(tier);
+            let mut shown =
+                listing::permission(&p.id, &p.why, tier, None, held_others, engine_sealed)?;
+            let policy = permissions::policy(&p.id)?;
+            let when = policy.when(tier);
+            // "Asked at install" is asked here, so having no yes yet doesn't make it off: the page
+            // offers no answer to one that is. What a yes couldn't change stays off. Only an Atlas
+            // test folder in a developer's build has such a permission; the rest are `Ask`.
+            let yes = Facts {
+                tier,
+                declared: true,
+                decision: Some(Decision::Granted),
+                held: held_others,
+                engine_sealed,
+            };
+            if when == When::Install && grants::decide(policy, &yes) == Outcome::Granted {
+                (shown.access, shown.off_because) = ("asks", None);
+            }
             Some(ConsentPermission {
                 is_new: false,
                 answer_required: matches!(when, When::Install | When::Ask),
@@ -144,11 +166,14 @@ pub fn screen(
             .collect()
     };
     let (read, internet) = (ids_of(Class::Read), ids_of(Class::Egress));
-    let read_or_internet = (!read.is_empty() && !internet.is_empty()).then(|| ReadOrInternet {
-        read,
-        internet,
-        held_by_others: held_side(held_others),
-    });
+    // D3's choice, where D3 is this mod's rule.
+    let judged = permissions::exclusion_applies(tier, Class::Read);
+    let read_or_internet =
+        (judged && !read.is_empty() && !internet.is_empty()).then(|| ReadOrInternet {
+            read,
+            internet,
+            held_by_others: held_side(held_others),
+        });
     ConsentScreen {
         token: String::new(),
         id: m.id.as_str().to_owned(),
@@ -183,6 +208,7 @@ pub fn screen(
             engine_sealed,
             read_or_internet,
             test_folder: None,
+            judged_first_party: tier == PolicyTier::First,
         }),
     }
 }
@@ -199,13 +225,14 @@ pub fn check_confirm(id: &ModId, typed: Option<&str>) -> Result<()> {
     }
 }
 
-/// How a plan's refusal reaches the page: D3 and the sealed engine are grant refusals the page
-/// words; the rest are a request that doesn't fit the manifest.
+/// How a plan's refusal reaches the page: D3, the sealed engine and what only first party may hold are
+/// grant refusals the page words; the rest are a request that doesn't fit the manifest.
 pub fn plan_error(e: PlanError) -> ModsError {
     match e {
-        PlanError::BothSides | PlanError::Exclusion(_) | PlanError::UnsealedEngine(_) => {
-            ModsError::new(Code::GrantRefused, e.to_string())
-        }
+        PlanError::BothSides
+        | PlanError::Exclusion(_)
+        | PlanError::UnsealedEngine(_)
+        | PlanError::FirstPartyOnly(_) => ModsError::new(Code::GrantRefused, e.to_string()),
         PlanError::Unknown(_) | PlanError::Undeclared(_) | PlanError::Missing(_) => {
             ModsError::bad_request(e.to_string())
         }
@@ -241,6 +268,7 @@ pub fn prepare<S: LedgerStore>(
     let held = held_by_others(ledger, id)?;
     let screen = screen(
         &pkg.manifest,
+        PolicyTier::Unsigned,
         preview.reinstall,
         preview.installed_version,
         &held,
@@ -282,9 +310,14 @@ pub fn finish<S: LedgerStore>(
     }
     // The plan before anything is written, against what the other unsigned mods hold now.
     let held = held_by_others(ledger, &m.id)?;
-    let plan: GrantPlan =
-        consent::plan_unsigned(&declared_of(m), answers, &held, env.engine_sealed)
-            .map_err(plan_error)?;
+    let plan: GrantPlan = consent::plan_unsigned(
+        &declared_of(m),
+        PolicyTier::Unsigned,
+        answers,
+        &held,
+        env.engine_sealed,
+    )
+    .map_err(plan_error)?;
     let UnsignedInstall {
         installed,
         reinstall,
@@ -332,6 +365,26 @@ mod tests {
         package::verify_unsigned(&bytes).unwrap().manifest
     }
 
+    /// The screen of an unsigned file, as [`prepare`] builds it.
+    fn screen(
+        m: &Manifest,
+        reinstall: bool,
+        installed_version: Option<String>,
+        held_others: &[(PolicyTier, Class)],
+        sha256: &str,
+        engine_sealed: bool,
+    ) -> ConsentScreen {
+        super::screen(
+            m,
+            PolicyTier::Unsigned,
+            reinstall,
+            installed_version,
+            held_others,
+            sha256,
+            engine_sealed,
+        )
+    }
+
     #[test]
     fn the_typed_id_must_be_the_mods_exactly() {
         let id = ModId::parse("acme.tool").unwrap();
@@ -355,11 +408,12 @@ mod tests {
     }
 
     #[test]
-    fn d3_and_the_sealed_engine_are_grant_refusals_and_the_rest_a_bad_request() {
+    fn the_rules_no_answer_changes_are_grant_refusals_and_the_rest_a_bad_request() {
         for e in [
             PlanError::BothSides,
             PlanError::Exclusion("documents.meta".into()),
             PlanError::UnsealedEngine("documents.meta".into()),
+            PlanError::FirstPartyOnly("people.places".into()),
         ] {
             assert_eq!(plan_error(e).code, Code::GrantRefused);
         }

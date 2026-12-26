@@ -260,13 +260,27 @@ pub fn dev_overrides_allowed(debug_build: bool, data_dir_overridden: bool) -> bo
     debug_build && data_dir_overridden
 }
 
+/// [`dev_overrides_allowed`] for this build in this run. A release build is compiled to say no.
+/// Besides the settings below, it decides whether an Atlas mod's own test folder is read as first
+/// party (`api::permissions::PolicyTier::of_row`).
+pub fn dev_overrides_here() -> bool {
+    #[cfg(debug_assertions)]
+    {
+        dev_overrides_allowed(true, crate::paths::data_dir_overridden())
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        false
+    }
+}
+
 /// A dev-only setting for testing the safety list (the test key here, the fetcher's index URL):
 /// the variable's value when [`dev_overrides_allowed`], else `None`. A release build never reads
 /// the variable.
 pub fn dev_setting(var: &str) -> Option<String> {
     #[cfg(debug_assertions)]
     {
-        if !dev_overrides_allowed(true, crate::paths::data_dir_overridden()) {
+        if !dev_overrides_here() {
             return None;
         }
         std::env::var(var).ok().filter(|v| !v.trim().is_empty())
@@ -522,5 +536,12 @@ mod tests {
         assert!(!dev_overrides_allowed(true, false));
         assert!(!dev_overrides_allowed(false, true));
         assert!(!dev_overrides_allowed(false, false));
+        // And what this build answers is that rule, asked of this build and this run (a build without
+        // debug assertions answers no, whatever the variable says).
+        assert_eq!(
+            dev_overrides_here(),
+            dev_overrides_allowed(cfg!(debug_assertions), crate::paths::data_dir_overridden())
+        );
+        assert!(cfg!(debug_assertions) || !dev_overrides_here());
     }
 }

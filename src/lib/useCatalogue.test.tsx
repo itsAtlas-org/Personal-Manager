@@ -25,6 +25,7 @@ vi.mock("./ipc", () => ({
 import { useCatalogue } from "./useCatalogue";
 
 const cat = (n: number): Catalogue => ({
+  setAside: 0,
   usable: true,
   unavailable: null,
   entries: Array.from({ length: n }, (_, i) => ({

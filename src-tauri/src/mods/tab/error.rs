@@ -306,6 +306,7 @@ pub(crate) mod tests {
             Refusal::NothingToUpdate,
             Refusal::OtherInstallHoldsId,
             Refusal::MakerChanged,
+            Refusal::MayPassOnPlaces,
             Refusal::Tier("nope".into()),
             Refusal::Path(PathRefusal::Version("x".into())),
         ] {
@@ -318,6 +319,17 @@ pub(crate) mod tests {
         assert_eq!(
             code_of(LedgerError::Change(ChangeRefusal::AlreadyOn)),
             Code::NotAllowed
+        );
+    }
+
+    #[test]
+    fn an_update_that_could_pass_on_places_says_why_and_what_to_do() {
+        let e: ModsError = Refusal::MayPassOnPlaces.into();
+        assert_eq!(
+            e.message,
+            "This mod wasn't installed: the installed mod may have kept where the people in your \
+             address book live, and this version could pass that on: uninstall the installed one \
+             first, which deletes what it kept."
         );
     }
 

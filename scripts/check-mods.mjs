@@ -11,7 +11,9 @@
 //     * manifest.json passes the rules src-tauri/src/mods/package.rs applies (unknown fields, the id
 //       grammar, licence, permission ids, internet iff internetHosts, caps, every named file there),
 //       by the one mirror of them that exists, pack-mod.mjs `checkManifest`; and each permission id
-//       is also checked against the Rust list itself, which is read from package.rs by pattern;
+//       is also checked against the Rust list itself, which is read from package.rs by pattern, as are
+//       the two lists that say who may ask for first party's own permissions and what may stand beside
+//       `people.places`;
 //     * the id equals the folder name; under mods/ it starts `atlas.` with tier `first`, and a
 //       fixture is never an `atlas.` id (a test mod must not look first-party);
 //     * `apiVersion` is one this PM serves (policy.rs MOD_API_VERSION);
@@ -75,7 +77,11 @@ import { dirname, join, posix } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import {
+  BESIDE_PEOPLE_PLACES as PACK_MOD_BESIDE_PEOPLE_PLACES,
+  CONTRIBUTIONS_BESIDE_PEOPLE_PLACES as PACK_MOD_CONTRIBUTIONS,
+  FIRST_PARTY_PERMISSIONS as PACK_MOD_FIRST_PARTY_PERMISSIONS,
   MANIFEST_CAP,
+  PEOPLE_PLACES,
   PERMISSIONS as PACK_MOD_PERMISSIONS,
   PackError,
   checkManifest,
@@ -130,7 +136,7 @@ const isDir = (root, rel) =>
 // ---- What Rust says -------------------------------------------------------------------------------
 
 /**
- * The permission ids and the served API range, read out of the Rust source by pattern. They are the
+ * The permission lists and the served API version, read out of the Rust source by pattern. They are the
  * truth: the dispatcher serves them, so a node-side copy can only agree with them or be wrong. A
  * constant that is renamed or reshaped makes this throw, which fails the gate loudly instead of
  * letting every manifest through against an empty list.
@@ -138,20 +144,33 @@ const isDir = (root, rel) =>
 export function rustConstants(root) {
   const pkg = readText(root, PACKAGE_RS);
   const policy = readText(root, POLICY_RS);
-  const perms = /pub const PERMISSIONS: &\[&str\] = &\[([^\]]*)\];/.exec(pkg);
+  const list = (name) => {
+    const found = new RegExp(`pub const ${name}: &\\[&str\\] = &\\[([^\\]]*)\\];`).exec(pkg);
+    if (!found) return null;
+    const ids = [...found[1].replace(/\/\/[^\n]*/g, "").matchAll(/"([^"]*)"/g)].map((m) => m[1]);
+    if (ids.length === 0) throw new Error(`${PACKAGE_RS} ${name} read as empty`);
+    return ids;
+  };
+  const permissions = list("PERMISSIONS");
+  const firstParty = list("FIRST_PARTY_PERMISSIONS");
+  const besidePeoplePlaces = list("BESIDE_PEOPLE_PLACES");
+  const contributions = list("CONTRIBUTIONS_BESIDE_PEOPLE_PLACES");
+  const peoplePlaces = /pub const PEOPLE_PLACES: &str = "([^"]+)";/.exec(pkg);
   const version = /pub const MOD_API_VERSION: \(u16, u16\) = \((\d+), (\d+)\);/.exec(policy);
-  if (!perms || !version) {
+  const lists = [permissions, firstParty, besidePeoplePlaces, contributions];
+  if (lists.includes(null) || !peoplePlaces || !version) {
     throw new Error(
-      `could not read PERMISSIONS from ${PACKAGE_RS} or MOD_API_VERSION ` +
-        `from ${POLICY_RS}: a constant was renamed or reshaped, so this gate's pattern needs updating`,
+      `could not read PERMISSIONS, FIRST_PARTY_PERMISSIONS, PEOPLE_PLACES, BESIDE_PEOPLE_PLACES or ` +
+        `CONTRIBUTIONS_BESIDE_PEOPLE_PLACES from ${PACKAGE_RS} or MOD_API_VERSION from ` +
+        `${POLICY_RS}: a constant was renamed or reshaped, so this gate's pattern needs updating`,
     );
   }
-  const permissions = [...perms[1].replace(/\/\/[^\n]*/g, "").matchAll(/"([^"]*)"/g)].map(
-    (m) => m[1],
-  );
-  if (permissions.length === 0) throw new Error(`${PACKAGE_RS} PERMISSIONS read as empty`);
   return {
     permissions,
+    firstParty,
+    peoplePlaces: peoplePlaces[1],
+    besidePeoplePlaces,
+    contributionsBesidePeoplePlaces: contributions,
     api: [Number(version[1]), Number(version[2])],
   };
 }
@@ -196,13 +215,17 @@ function parseJsonc(text) {
   return JSON.parse(out.replace(/,(\s*[}\]])/g, "$1"));
 }
 
-/** The folders a mod's source loads a Worker from: `import w from "inline-worker:<path>"`. */
+/**
+ * The folders a mod's source loads a Worker from: `import w from "inline-worker:<path>"`. A worker a
+ * package ships (`inline-worker:maplibre-gl/dist/…`, no leading `.` or `/`) is in none of them: it is
+ * built code from node_modules, with nothing of the mod's to type-check.
+ */
 function workerFolders(root, sourceFiles) {
   const found = new Map();
   for (const file of sourceFiles) {
     if (!/\.(m?[jt]sx?|cjs|cts)$/.test(file)) continue;
     const text = readText(root, file);
-    for (const m of text.matchAll(/(["'])inline-worker:([^"'\n]+)\1/g)) {
+    for (const m of text.matchAll(/(["'])inline-worker:([./][^"'\n]+)\1/g)) {
       const target = posix.normalize(posix.join(posix.dirname(file), m[2]));
       found.set(posix.dirname(target), file);
     }
@@ -1011,11 +1034,24 @@ export function checkMods(root = repoRoot) {
   } catch (e) {
     return { problems: [e.message], mods: 0, fixtures: 0, scanned: 0, configs: 0, rustScanned: 0 };
   }
-  if (JSON.stringify(rust.permissions) !== JSON.stringify(PACK_MOD_PERMISSIONS)) {
-    problems.push(
-      `scripts/pack-mod.mjs PERMISSIONS differs from package.rs's: pack-mod would pack a manifest ` +
-        `PM refuses (or refuse one PM takes). Make them equal, Rust wins.`,
-    );
+  // What a manifest may ask for, and for what together, is checked with pack-mod.mjs's copy of these.
+  for (const [name, theirs, ours] of [
+    ["PERMISSIONS", rust.permissions, PACK_MOD_PERMISSIONS],
+    ["FIRST_PARTY_PERMISSIONS", rust.firstParty, PACK_MOD_FIRST_PARTY_PERMISSIONS],
+    ["PEOPLE_PLACES", rust.peoplePlaces, PEOPLE_PLACES],
+    ["BESIDE_PEOPLE_PLACES", rust.besidePeoplePlaces, PACK_MOD_BESIDE_PEOPLE_PLACES],
+    [
+      "CONTRIBUTIONS_BESIDE_PEOPLE_PLACES",
+      rust.contributionsBesidePeoplePlaces,
+      PACK_MOD_CONTRIBUTIONS,
+    ],
+  ]) {
+    if (JSON.stringify(theirs) !== JSON.stringify(ours)) {
+      problems.push(
+        `scripts/pack-mod.mjs ${name} differs from package.rs's: pack-mod would pack a manifest ` +
+          `PM refuses (or refuse one PM takes). Make them equal, Rust wins.`,
+      );
+    }
   }
   const folders = (base) =>
     existsSync(join(root, base))

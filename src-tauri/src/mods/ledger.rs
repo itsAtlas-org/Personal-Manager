@@ -672,8 +672,13 @@ impl<'a, S: LedgerStore> Ledger<'a, S> {
                     detail: "its manifest isn't text".into(),
                 })
             })?;
-        let (current, granted) =
-            self.with_conn(|c| Ok((read_current(c, &m.id)?, read_granted(c, &m.id)?)))?;
+        let (current, granted, asked_for_places) = self.with_conn(|c| {
+            Ok((
+                read_current(c, &m.id)?,
+                read_granted(c, &m.id)?,
+                was_asked_for_places(c, &m.id)?,
+            ))
+        })?;
         // The signed list removed the installed mod: its row waits for the user's answer about
         // what it made and stored (I-16), and nothing installs onto it until that uninstall.
         if current
@@ -699,6 +704,14 @@ impl<'a, S: LedgerStore> Ledger<'a, S> {
             let wider = policy::widening(&c.manifest, m, &granted);
             if !wider.is_empty() {
                 return Err(Refusal::NeedsApproval(wider).into());
+            }
+        }
+        // Not the person's to give, so no yes gets past it. It comes second so that a background update
+        // is recorded as waiting like any other that asks for more: once, and not downloaded again every
+        // few hours. Whoever then opens it is told why it can't be installed, and what to do instead.
+        if let (InstallKind::Update, Some(c)) = (kind, &current) {
+            if policy::may_pass_on_places(&c.manifest, asked_for_places, m) {
+                return Err(Refusal::MayPassOnPlaces.into());
             }
         }
         Ok(Checked {
@@ -1219,6 +1232,16 @@ fn read_granted(conn: &Connection, id: &ModId) -> rusqlite::Result<BTreeSet<Stri
         conn.prepare("SELECT permission FROM mod_grants WHERE mod_id = ?1 AND decision = ?2")?;
     let rows = stmt.query_map(params![id.as_str(), store::GRANTED], |r| r.get(0))?;
     rows.collect()
+}
+
+/// Whether the person ever answered for this install about where people live, yes or no: the row an
+/// earlier version left stays when a later one stops asking ([`policy::may_pass_on_places`]).
+fn was_asked_for_places(conn: &Connection, id: &ModId) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM mod_grants WHERE mod_id = ?1 AND permission = ?2)",
+        params![id.as_str(), package::PEOPLE_PLACES],
+        |r| r.get(0),
+    )
 }
 
 fn read_rows(conn: &Connection) -> rusqlite::Result<Vec<Row>> {
@@ -2215,6 +2238,85 @@ mod tests {
             manifest_before
         );
         assert!(w.staging_is_empty());
+    }
+
+    /// A mod that could read where people live may have written it down, and its storage outlives the
+    /// version that did. So no later version gets a way to send it, whoever says yes and however many
+    /// versions it takes, until the mod is uninstalled and its storage goes with it.
+    #[test]
+    fn an_update_never_gives_a_mod_that_saw_where_people_live_a_way_to_pass_it_on() {
+        let asking = |version: &str, permissions: &[&str], overlay: bool| {
+            pkg(version, |m| {
+                m["permissions"] = permissions
+                    .iter()
+                    .map(|p| serde_json::json!({"id": p, "why": "x"}))
+                    .collect();
+                if permissions.contains(&"internet") {
+                    m["internetHosts"] = serde_json::json!(["a.example.com"]);
+                }
+                if overlay {
+                    m["contributions"]["calendar.overlay"] = serde_json::json!({"label": "x"});
+                }
+            })
+        };
+        let places = ["storage", "ui.tab", "map.tiles", "people.places"];
+        let sends = |version| asking(version, &["storage", "ui.tab", "internet"], false);
+        let refused = |w: &World, package: &(Vec<u8>, PublicKey), approval| {
+            let r = w.install(package, approval);
+            assert!(
+                matches!(r, Err(LedgerError::Refused(Refusal::MayPassOnPlaces))),
+                "{approval:?}: {r:?}"
+            );
+        };
+
+        let w = world();
+        w.install(&asking("1.0.0", &places, false), Approval::Approved)
+            .unwrap();
+        for package in [
+            sends("1.1.0"),
+            asking("1.1.0", &["storage", "ui.tab", "tasks.write"], false),
+            asking("1.1.0", &["storage", "ui.tab"], true),
+        ] {
+            // In the background it waits like any update that asks for more, and a yes is refused.
+            let waits = w.install(&package, Approval::Unattended);
+            assert!(
+                matches!(&waits, Err(LedgerError::Refused(Refusal::NeedsApproval(wider))) if !wider.is_empty()),
+                "{waits:?}"
+            );
+            refused(&w, &package, Approval::Approved);
+        }
+        assert_eq!(w.sql::<String>("SELECT version FROM mods"), "1.0.0");
+        // The short list is no trouble, with the permission or without it.
+        for package in [
+            asking("1.0.1", &places, false),
+            asking("1.1.0", &["storage", "ui.tab"], false),
+        ] {
+            w.install(&package, Approval::Unattended).unwrap();
+        }
+        // The installed version asks for no such thing now, and nobody was ever asked: it never had it.
+        let never_asked = world();
+        never_asked
+            .install(
+                &asking("1.1.0", &["storage", "ui.tab"], false),
+                Approval::Approved,
+            )
+            .unwrap();
+        never_asked
+            .install(&sends("1.2.0"), Approval::Approved)
+            .unwrap();
+        // Here somebody was, and turning it off since forgets nothing the mod kept.
+        for decision in ["granted", "denied"] {
+            w.exec(&format!(
+                "INSERT OR REPLACE INTO mod_grants(mod_id, permission, decision) \
+                 VALUES ('atlas.map', 'people.places', '{decision}')"
+            ));
+            refused(&w, &sends("1.2.0"), Approval::Approved);
+        }
+        // Uninstalled, there is nothing left to pass on.
+        w.exec("INSERT INTO mod_kv(mod_id, key, class, value) VALUES ('atlas.map', 'settings', 'content', '1')");
+        w.ledger().uninstall(&id("atlas.map")).unwrap();
+        assert_eq!(w.sql::<i64>("SELECT count(*) FROM mod_kv"), 0);
+        w.install(&sends("1.2.0"), Approval::Approved).unwrap();
     }
 
     #[test]

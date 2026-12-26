@@ -1,0 +1,73 @@
+{
+  "about": "Which permissions a manifest may ask for, and which it may ask for together, as every verifier must answer: package.rs (permission_fault), scripts/pack-mod.mjs (permissionFault) and, through it, scripts/check-mods.mjs. Read by the tests of all three. 'contributions' names the ones the case's manifest has, none if left out. 'says' is part of the refusal's sentence, the same on both sides.",
+  "firstPartyOnly": ["map.tiles", "people.places"],
+  "besidePeoplePlaces": ["storage", "ui.tab", "map.tiles"],
+  "contributionsBesidePeoplePlaces": ["nav.tab", "help"],
+  "aLaterPermission": "photos.read",
+  "accepted": [
+    { "tier": "first", "permissions": ["storage", "ui.tab", "map.tiles"] },
+    { "tier": "first", "permissions": ["people.places"] },
+    { "tier": "first", "permissions": ["storage", "ui.tab", "map.tiles", "people.places"] },
+    { "tier": "first", "permissions": ["people.places", "map.tiles", "ui.tab", "storage"] },
+    {
+      "tier": "first",
+      "permissions": ["storage", "ui.tab", "map.tiles", "people.places"],
+      "contributions": ["nav.tab", "help"]
+    },
+    { "tier": "first", "permissions": ["map.tiles", "internet", "links", "documents.text"] },
+    {
+      "tier": "first",
+      "permissions": ["storage", "map.tiles"],
+      "contributions": ["calendar.overlay"]
+    },
+    { "tier": "second", "permissions": ["storage", "documents.text", "internet"] },
+    {
+      "tier": "third",
+      "permissions": ["storage", "documents.text"],
+      "contributions": ["calendar.overlay"]
+    }
+  ],
+  "refused": [
+    {
+      "tier": "second",
+      "permissions": ["storage", "map.tiles"],
+      "says": "only an Atlas mod may ask for \"map.tiles\""
+    },
+    {
+      "tier": "third",
+      "permissions": ["storage", "map.tiles"],
+      "says": "only an Atlas mod may ask for \"map.tiles\""
+    },
+    {
+      "tier": "second",
+      "permissions": ["people.places"],
+      "says": "only an Atlas mod may ask for \"people.places\""
+    },
+    {
+      "tier": "third",
+      "permissions": ["people.places"],
+      "says": "only an Atlas mod may ask for \"people.places\""
+    },
+    {
+      "tier": "third",
+      "permissions": ["storage", "ui.tab", "people.places", "map.tiles"],
+      "says": "only an Atlas mod may ask for"
+    },
+    {
+      "tier": "first",
+      "permissions": ["storage", "ui.tab", "map.tiles", "people.places", "internet"],
+      "says": "a mod that asks for \"people.places\" may not ask for \"internet\" too"
+    },
+    {
+      "tier": "first",
+      "permissions": ["links", "people.places"],
+      "says": "a mod that asks for \"people.places\" may not ask for \"links\" too"
+    },
+    {
+      "tier": "first",
+      "permissions": ["storage", "people.places"],
+      "contributions": ["calendar.overlay"],
+      "says": "a mod that asks for \"people.places\" may not have a calendar.overlay"
+    }
+  ]
+}

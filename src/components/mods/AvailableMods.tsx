@@ -10,9 +10,10 @@
 //
 // The page decides nothing: whether an entry can be installed now, and why not, are the backend's
 // (`installable`, `whyNot`, `blocked`, `usable`), and what the catalogue says about a mod (its name,
-// description, maker) is the mod's own text, drawn as a plain line. The read is lib/useCatalogue;
-// the download and everything after it run in lib/modInstall/modActions, so leaving the tab mid-way
-// loses nothing.
+// description, maker) is the mod's own text, drawn as a plain line. A mod that asks for a permission
+// this PM doesn't know has no entry, because PM couldn't say what it asks for: one line under the list
+// says how many there are (`setAside`). The read is lib/useCatalogue; the download and everything after
+// it run in lib/modInstall/modActions, so leaving the tab mid-way loses nothing.
 
 import { useModActions } from "../../lib/modActions";
 import { startCatalogueInstall } from "../../lib/modInstall";
@@ -58,7 +59,7 @@ export function AvailableMods({
         </Callout>
       )}
       {catalogue.entries.length === 0 ? (
-        <p className="text-sm text-ink3">Nothing is on offer yet.</p>
+        catalogue.setAside === 0 && <p className="text-sm text-ink3">Nothing is on offer yet.</p>
       ) : (
         <ul className="space-y-3">
           {catalogue.entries.map((entry) => (
@@ -70,6 +71,13 @@ export function AvailableMods({
             />
           ))}
         </ul>
+      )}
+      {catalogue.setAside > 0 && (
+        <p className="text-sm text-ink3">
+          {catalogue.setAside === 1
+            ? "1 mod in the catalogue needs a newer PM. Update PM to see it."
+            : `${catalogue.setAside} mods in the catalogue need a newer PM. Update PM to see them.`}
+        </p>
       )}
     </div>
   );
