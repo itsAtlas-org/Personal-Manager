@@ -65,6 +65,7 @@ const project = (name: string, over: Partial<ProjectOverview> = {}) =>
     next_meeting: null,
     milestones: [],
     governing_milestone: null,
+    standing_still: null,
     archived: false,
     ...over,
   }) as ProjectOverview;
@@ -123,5 +124,36 @@ describe("a Focus card's next meeting", () => {
     data.projects = [project("Atlas", { next_meeting: meeting("Kick-off") })];
     await act(async () => data.heard.forEach((heard) => heard()));
     expect(lines()).toEqual([line(meeting("Kick-off"))]);
+  });
+});
+
+describe("a Focus card whose project is standing still", () => {
+  const still = (days: number | null) =>
+    project("Atlas", {
+      status: "due_soon",
+      last_activity: "2026-12-14T10:00:00Z",
+      standing_still: days,
+    });
+
+  it.each(["min", "standard"])(
+    "says so at Depth %s, in place of the active date",
+    async (depth) => {
+      localStorage.setItem("pm:theme:depth", depth);
+      await mount(still(12));
+      const line = screen.getByText("Nothing has moved for 12 days");
+      expect(line.closest("button")?.textContent).toContain("Due soon");
+      expect(screen.queryByText(/^active /)).toBeNull();
+    },
+  );
+
+  it("writes one day as one", async () => {
+    await mount(still(1));
+    expect(screen.getByText("Nothing has moved for 1 day")).toBeTruthy();
+  });
+
+  it("is unchanged without it", async () => {
+    await mount(still(null));
+    expect(screen.queryByText(/Nothing has moved/)).toBeNull();
+    expect(screen.getByText(/^active /)).toBeTruthy();
   });
 });

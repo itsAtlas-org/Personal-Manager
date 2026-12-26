@@ -1503,6 +1503,9 @@ export interface ProjectOverview {
   milestones: Milestone[];
   /** The governing milestone (nearest unmet) driving the status + card line, if any. */
   governing_milestone: GoverningMilestone | null;
+  /** The days nothing has happened on a project due within seven days, once that is seven or
+   *  more; else null. */
+  standing_still: number | null;
   /** Archived by the user (#1018): Focus shows it in the Archive folder, not the list. */
   archived: boolean;
 }

@@ -1558,6 +1558,7 @@ mod tests {
             next_meeting: None,
             milestones,
             governing_milestone: None,
+            standing_still: None,
             archived: false,
         }
     }

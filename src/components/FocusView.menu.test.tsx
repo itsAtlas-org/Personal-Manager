@@ -74,6 +74,7 @@ function project(name: string, over: Partial<ProjectOverview> = {}): ProjectOver
     calendar_event: null,
     milestones: [],
     governing_milestone: null,
+    standing_still: null,
     archived: false,
     ...over,
   } as unknown as ProjectOverview;
