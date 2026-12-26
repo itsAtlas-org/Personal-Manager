@@ -7,8 +7,12 @@
 
 import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fakeMapData, type FakeMapData } from "../../../../src/kit/fakeMapData";
+import { TOWN_BOUNDS } from "../../../../src/kit/fakeTown";
+import type { ModEventName } from "../../../../src/kit/host";
 import { boot, type Running } from "../frame/boot";
 import { connectPm, type TileId } from "../lib/pm";
+import { squaresIn } from "../map/view";
 import {
   area,
   fakeDrawing,
@@ -44,7 +48,7 @@ interface Page {
   drawing: FakeDrawing;
   press(name: string): Promise<void>;
   /** PM tells the page something. */
-  tell(name: string, payload?: unknown): Promise<void>;
+  tell(name: ModEventName, payload?: unknown): Promise<void>;
 }
 
 async function open(
@@ -53,10 +57,16 @@ async function open(
     seed,
     broken = false,
     furthest = false,
-  }: { seed?: Record<string, unknown>; broken?: boolean; furthest?: boolean } = {},
+    map,
+  }: {
+    seed?: Record<string, unknown>;
+    broken?: boolean;
+    furthest?: boolean;
+    map?: FakeMapData;
+  } = {},
 ): Promise<Page> {
   document.body.innerHTML = '<div id="root"></div>';
-  const pm = await memoryPm({ answers, seed });
+  const pm = await memoryPm({ answers, seed, map });
   const drawing = fakeDrawing();
   drawing.isBroken = broken;
   drawing.isFurthest = furthest;
@@ -105,36 +115,96 @@ async function rest({ pm, drawing }: Page, ...ids: TileId[]) {
 }
 const IN_VIEW: TileId = { z: 12, x: 1706, y: 1621 };
 
+/** As it is for somebody who hasn't chosen anything: PM has nothing of the map to give. */
+async function openFirst(answers: Answers = {}): Promise<Page> {
+  const page = await open(answers);
+  await rest(page, IN_VIEW);
+  return page;
+}
+
 describe("the first time", () => {
-  it("shows the outline and the two choices, and asks PM for no part of the map", async () => {
+  it("shows the outline and the two choices, once PM has said that it has nothing", async () => {
     const page = await open();
+    // Not known yet: neither the choice nor the buttons of a map are shown, to go away again at once.
+    expect(screen.queryByRole("heading")).toBeNull();
+    expect(buttons()).toEqual(["Closer", "Further away"]);
+    await rest(page, IN_VIEW);
     expect(screen.getByRole("heading").textContent).toBe("Choose a map");
     expect(buttons()).toEqual(["Closer", "Further away", "Stream the map", "Download an area"]);
-    expect(page.drawing.scenes.every((scene) => !scene.hasData)).toBe(true);
-    await rest(page, IN_VIEW);
-    expect(page.pm.methods().sort()).toEqual(["map.status", "storage.get", "theme.get"]);
+    expect(page.pm.of("map.tile")).toEqual([IN_VIEW]);
     expect(notice()).toBe("");
   });
 
-  it("both choices open PM's own window and do no more", async () => {
-    const page = await open();
+  it("Stream the map opens PM's own window and does no more", async () => {
+    const page = await openFirst();
     await page.press("Stream the map");
-    await page.press("Download an area");
-    expect(page.pm.of("ui.openMapData")).toEqual([{}, {}]);
-    expect(page.pm.of("map.tile")).toEqual([]);
+    expect(page.pm.of("ui.openMapData")).toEqual([{}]);
     expect(screen.getByRole("heading").textContent).toBe("Choose a map");
   });
 
+  it("Download an area opens it on the part in view, and then lets the person find a place", async () => {
+    const page = await openFirst();
+    button("Download an area").focus();
+    await page.press("Download an area");
+    const HERE = { area: { bounds: [-30.1, 34.9, -29.9, 35.1] } };
+    expect(page.pm.of("ui.openMapData")).toEqual([HERE]);
+    expect(screen.queryByRole("heading")).toBeNull();
+    expect(document.activeElement).toBe(picture());
+    expect(notice()).toMatch(/^Go to the place you want on this outline/);
+    await page.press("Download this area");
+    expect(page.pm.of("ui.openMapData")).toEqual([HERE, HERE]);
+  });
+
   it("goes over to the map once PM says something was chosen", async () => {
-    const page = await open();
+    const page = await openFirst();
     page.pm.answer("map.status", status({ streaming: true }));
     await page.tell("map.changed");
     expect(screen.queryByRole("heading")).toBeNull();
-    expect(page.drawing.now()?.hasData).toBe(true);
-    // The drawing asks by itself for what is new to it.
-    expect(page.drawing.told).toEqual(["start"]);
+    // What wasn't there is asked for again.
+    expect(page.drawing.told).toEqual(["start", "reload"]);
     await rest(page, IN_VIEW);
-    expect(page.pm.of("map.tile")).toEqual([IN_VIEW]);
+    expect(page.pm.of("map.tile")).toEqual([IN_VIEW, IN_VIEW]);
+  });
+});
+
+describe("with streaming off", () => {
+  const map = () => fakeMapData({ streaming: true });
+  const [HERE, THERE] = squaresIn([...TOWN_BOUNDS], 14);
+
+  /** A page that streamed one square, and then streaming was turned off. */
+  async function streamedOnce() {
+    const pm = map();
+    const page = await open({}, { map: pm });
+    page.drawing.view = { lng: -30, lat: 35, zoom: 14, bearing: 0 };
+    await rest(page, HERE);
+    return { page, pm };
+  }
+
+  it("still draws what PM kept, and doesn't ask for the choice again", async () => {
+    const { page, pm } = await streamedOnce();
+    await act(async () => {
+      pm.setStreaming(false);
+      await page.pm.quiet();
+    });
+    const asked = page.pm.of("map.tile").length;
+    await rest(page, HERE, THERE);
+    expect(page.pm.of("map.tile")).toHaveLength(asked + 2);
+    expect(page.drawing.options().desk.outcome(HERE)).toBe("data");
+    expect(page.drawing.options().desk.outcome(THERE)).toBe("unavailable");
+    expect(screen.queryByRole("heading")).toBeNull();
+    expect(buttons()).toContain("Download this area");
+  });
+
+  it("asks for the choice when nothing was kept, and the buttons stay until that is known", async () => {
+    const page = await open(STREAMING);
+    await rest(page, IN_VIEW);
+    page.pm.answer("map.status", status());
+    button("Map data").focus();
+    await page.tell("map.changed");
+    expect(document.activeElement).toBe(button("Map data"));
+    await rest(page, IN_VIEW);
+    expect(screen.getByRole("heading").textContent).toBe("Choose a map");
+    expect(document.activeElement).toBe(picture());
   });
 });
 
@@ -199,14 +269,14 @@ describe("the map", () => {
   });
 
   it("draws the edges of what was downloaded until they are switched off, and remembers that", async () => {
-    const there = [area(), area({ id: "b", state: "partial" })];
+    const there = [
+      area(),
+      area({ id: "b", state: "partial" }),
+      area({ id: "d", state: "downloading" }),
+    ];
     const page = await open({
       "map.status": status({
-        areas: [
-          ...there,
-          area({ id: "c", state: "missing" }),
-          area({ id: "d", state: "downloading" }),
-        ],
+        areas: [...there, area({ id: "c", state: "missing" })],
       }),
     });
     expect(page.drawing.now()?.areas).toEqual(there);
@@ -333,7 +403,7 @@ describe("the credit", () => {
   const WORDS = "OpenFreeMap © OpenMapTiles Data from OpenStreetMap · Outline: Natural Earth";
 
   it("is there at the first choice, on the map, and when there is no picture", async () => {
-    const page = await open();
+    const page = await openFirst();
     expect(credit().textContent).toBe(WORDS);
     page.pm.answer("map.status", status({ streaming: true }));
     await page.tell("map.changed");
@@ -491,7 +561,7 @@ describe("the keyboard", () => {
     ["Try again", { ...STREAMING, "map.tile": refuse("MOD-2001") }, (page) => rest(page, IN_VIEW)],
     ["Draw it again", STREAMING, async (page) => act(() => page.drawing.options().events.lost())],
   ])("goes from %s to the map when that button goes", async (name, answers, before) => {
-    const page = await open(answers);
+    const page = await openFirst(answers);
     await before(page);
     const held = button(name);
     held.focus();
@@ -501,6 +571,7 @@ describe("the keyboard", () => {
       // The person changed what there is to draw from, in PM's window.
       page.pm.answer("map.status", status({ streaming: name === "Stream the map" }));
       await page.tell("map.changed");
+      await rest(page, IN_VIEW);
     }
     expect(held.isConnected).toBe(false);
     expect(document.activeElement).toBe(picture());

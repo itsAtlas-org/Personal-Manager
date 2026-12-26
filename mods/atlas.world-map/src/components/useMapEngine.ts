@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { prefersReducedMotion } from "../../../../src/kit";
 import type { FrameThemeStore } from "../frame/theme";
-import { canDraw, downloaded, type MapState, type MapStore } from "../lib/store";
+import { downloaded, type MapState, type MapStore } from "../lib/store";
 import { palette } from "../map/colors";
 import type { MapEngine, StartEngine } from "../map/engine";
 import type { Scene } from "../map/style";
@@ -61,7 +61,7 @@ export function useMapEngine(store: MapStore, theme: FrameThemeStore, startEngin
     () => ({
       colors: palette(look?.vars ?? {}),
       textScale: look?.textScale ?? 1,
-      hasData: canDraw(status),
+      hasData: status !== null,
       areas: status && showAreas ? downloaded(status) : [],
     }),
     [look, status, showAreas],

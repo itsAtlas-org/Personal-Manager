@@ -18,6 +18,8 @@ const say = (over: Partial<MapState>) =>
     view: FIRST_VIEW,
     showAreas: true,
     missing: NOTHING_MISSING,
+    hasPieces: true,
+    wantsArea: false,
     round: 0,
     ...over,
   });
@@ -29,8 +31,17 @@ describe("the one line under the map", () => {
   it("is not there when nothing is wrong, nor before PM has said anything", () => {
     expect(say({})).toBeNull();
     expect(say({ status: null })).toBeNull();
-    // The first choice says it all.
-    expect(say({ status: status() })).toBeNull();
+  });
+
+  it("leaves it to the first choice, until the person has said that they want an area", () => {
+    const bare = { status: status(), hasPieces: false, missing: missing({ unavailable: "all" }) };
+    expect(say(bare)).toBeNull();
+    expect(say({ ...bare, hasPieces: null })).toBeNull();
+    expect(say({ ...bare, wantsArea: true })).toEqual({
+      text: "Go to the place you want on this outline, then choose Download this area.",
+    });
+    // With streaming off, what PM kept is still there: then this is a map like any other.
+    expect(say({ ...bare, hasPieces: true })?.text).toBe("This part isn't on your computer.");
   });
 
   it("says what isn't on this computer, with a way to get it", () => {
@@ -103,11 +114,51 @@ describe("the one line under the map", () => {
     expect(say({ windowProblem: new PmError("No.", "MOD-9001") })?.text).toMatch(
       /couldn't open its Map data window/,
     );
+    // PM keeps a window that was just closed shut for ten seconds.
+    expect(say({ windowProblem: new PmError("No.", CODE.tooFast) })?.text).toMatch(
+      /so soon after it was closed. Try once more in a few seconds/,
+    );
   });
 
-  it("says what an area is waiting for when there is nothing else to draw", () => {
-    expect(say({ status: areas("downloading", "missing") })?.text).toMatch(/is downloading/);
-    expect(say({ status: areas("missing") })?.text).toMatch(/can't find the map data/);
-    expect(say({ status: areas("ready", "downloading", "missing") })).toBeNull();
+  it("says that a part is still on its way where an area is being downloaded", () => {
+    const at = (lng: number, over: Partial<MapState> = {}) =>
+      say({
+        status: areas("downloading", "missing"),
+        view: { ...FIRST_VIEW, lng, lat: 35, zoom: 14 },
+        missing: missing({ unavailable: "some" }),
+        ...over,
+      });
+    expect(at(-30)).toEqual({
+      text: "This part is still being downloaded.",
+      action: { does: "window", label: "Map data" },
+    });
+    expect(at(-31)?.text).toBe("Some of this part isn't on your computer.");
+    expect(at(-30, { status: areas("partial") })?.text).toBe(
+      "Some of this part isn't on your computer.",
+    );
+    expect(at(-30, { missing: NOTHING_MISSING })).toBeNull();
+  });
+
+  it("says that an area can't be found where nothing else fills the gap", () => {
+    const gone = (over: Partial<MapState>) =>
+      say({ status: areas("missing"), missing: missing({ unavailable: "all" }), ...over });
+    const LOST = /^PM can't find the map data you downloaded/;
+    expect(gone({ hasPieces: false })?.text).toMatch(LOST);
+    // What PM kept while it streamed may be there all the same, for some of it.
+    expect(gone({})?.text).toMatch(LOST);
+    expect(gone({ missing: NOTHING_MISSING })).toBeNull();
+    // The person is told to connect the drive, and not to download the same area again.
+    const at = (lng: number, ready: Partial<Area>, unavailable: "some" | "all" = "all") =>
+      gone({
+        status: status({ areas: [area(ready), area({ id: "a2", state: "missing" })] }),
+        view: { ...FIRST_VIEW, lng, lat: 35, zoom: 14 },
+        missing: missing({ unavailable }),
+      })?.text;
+    const ELSEWHERE = { bounds: [10, 20, 11, 21] } satisfies Partial<Area>;
+    expect(at(-30, ELSEWHERE)).toMatch(LOST);
+    expect(at(-31, ELSEWHERE)).toBe("This part isn't on your computer.");
+    expect(at(-30, { maxZoom: 13 })).toMatch(LOST);
+    // The same area was downloaded again since: the drive would bring nothing more.
+    expect(at(-30, {}, "some")).toBe("Some of this part isn't on your computer.");
   });
 });

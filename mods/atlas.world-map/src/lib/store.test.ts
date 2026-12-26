@@ -8,7 +8,7 @@ import { area, memoryPm, refuse, status, testClock } from "../testing";
 import { MOST_OUT } from "../map/tiles";
 import { FIRST_VIEW, squaresIn, type View } from "../map/view";
 import { connectPm, type Bounds, type TileId } from "./pm";
-import { MapStore, NOTHING_MISSING, VIEW_SAVE_MS, canDraw } from "./store";
+import { MapStore, NOTHING_MISSING, VIEW_SAVE_MS, hasSource, mustChoose } from "./store";
 
 afterEach(() => connectPm(null));
 
@@ -33,15 +33,28 @@ async function started(options: Parameters<typeof memoryPm>[0] = {}) {
 }
 
 describe("the start", () => {
-  it("reads what was stored and asks what there is, and asks for no part of the map", async () => {
-    const { pm, said, want } = await started({
-      seed: { view: HERE, settings: { showAreas: false } },
-    });
+  it("reads what was stored and asks what there is", async () => {
+    const { pm, said } = await started({ seed: { view: HERE, settings: { showAreas: false } } });
     expect(said()).toMatchObject({ isReady: true, view: HERE, showAreas: false });
-    expect(canDraw(said().status)).toBe(false);
-    // Even when the drawing asks.
-    expect(await want({ z: 1, x: 0, y: 0 })).toEqual({ kind: "miss", why: "unavailable" });
     expect(pm.methods().sort()).toEqual(["map.status", "storage.get"]);
+  });
+
+  it("asks for no part of the map before PM has said what there is, and whose it is", async () => {
+    let answer = (): void => undefined;
+    const pm = await memoryPm({
+      answers: { "map.status": () => new Promise((done) => (answer = () => done(status()))) },
+    });
+    const store = new MapStore(pm.host, testClock().clock);
+    void store.start();
+    await pm.quiet();
+    const want = () => store.desk.want({ z: 1, x: 0, y: 0 }, new AbortController().signal);
+    expect(await want()).toEqual({ kind: "miss", why: "unavailable" });
+    expect(pm.of("map.tile")).toEqual([]);
+    answer();
+    await pm.quiet();
+    void want();
+    await pm.quiet();
+    expect(pm.of("map.tile")).toHaveLength(1);
   });
 
   it("starts on the whole world when nothing, or nonsense, was stored", async () => {
@@ -68,13 +81,80 @@ describe("what there is to draw from", () => {
     [true, "streaming", status({ streaming: true })],
     [true, "an area", status({ areas: [area()] })],
     [true, "part of an area", status({ areas: [area({ state: "partial" })] })],
-    [false, "an area on its way", status({ areas: [area({ state: "downloading" })] })],
+    [true, "an area on its way", status({ areas: [area({ state: "downloading" })] })],
     [false, "an area that went missing", status({ areas: [area({ state: "missing" })] })],
   ])("%s: %s", async (canBe, _, answer) => {
     const { pm, said, want } = await started({ answers: { "map.status": answer } });
-    expect(canDraw(said().status)).toBe(canBe);
+    expect(hasSource(said().status!)).toBe(canBe);
+    // Whichever it is, PM is asked: what it kept while it streamed is there all the same.
     await want({ z: 1, x: 0, y: 0 });
-    expect(pm.of("map.tile")).toHaveLength(canBe ? 1 : 0);
+    expect(pm.of("map.tile")).toHaveLength(1);
+  });
+
+  it("is the person's to choose when there is nothing at all, and only then", async () => {
+    const choosing = async (answer: ReturnType<typeof status>, square: string) => {
+      const { store, said, want } = await started({
+        answers: { "map.status": answer, "map.tile": { status: square } },
+      });
+      // Nothing was asked for yet, so nothing is known.
+      store.settled(BOUNDS, 12);
+      expect(said().hasPieces).toBeNull();
+      expect(mustChoose(said())).toBe(false);
+      await want({ z: 12, x: 1706, y: 1621 });
+      store.settled(BOUNDS, 12);
+      const is = mustChoose(said());
+      store.wantArea();
+      expect(mustChoose(said())).toBe(false);
+      return is;
+    };
+    expect(await choosing(status(), "unavailable")).toBe(true);
+    expect(await choosing(status({ streaming: true }), "unavailable")).toBe(false);
+    expect(await choosing(status({ areas: [area({ state: "missing" })] }), "unavailable")).toBe(
+      false,
+    );
+  });
+
+  it("is theirs to choose again once the area they wanted has come and gone", async () => {
+    const { pm, store, said, want } = await started();
+    const rest = async () => {
+      await want({ z: 12, x: 1706, y: 1621 });
+      store.settled(BOUNDS, 12);
+    };
+    const now = async (areas: ReturnType<typeof area>[]) => {
+      pm.answer("map.status", status({ areas }));
+      pm.tell("map.changed");
+      await pm.quiet();
+      await rest();
+    };
+    await rest();
+    store.wantArea();
+    // Something else changed in PM's window: they still want one.
+    await now([]);
+    expect([said().wantsArea, mustChoose(said())]).toEqual([true, false]);
+    await now([area()]);
+    expect([said().wantsArea, mustChoose(said())]).toEqual([false, false]);
+    pm.answer("map.tile", { status: "unavailable" });
+    await now([]);
+    expect(mustChoose(said())).toBe(true);
+  });
+
+  it("asks anew for what wasn't here while an area comes in", async () => {
+    const { pm, want } = await started({
+      answers: {
+        "map.status": status({ areas: [area({ state: "downloading" })] }),
+        "map.tile": { status: "unavailable" },
+      },
+    });
+    const SQUARE = { z: 12, x: 1706, y: 1621 };
+    await want(SQUARE);
+    await want(SQUARE);
+    expect(pm.of("map.tile")).toHaveLength(2);
+    pm.answer("map.status", status({ areas: [area()] }));
+    pm.tell("map.changed");
+    await pm.quiet();
+    await want(SQUARE);
+    await want(SQUARE);
+    expect(pm.of("map.tile")).toHaveLength(3);
   });
 
   it("is asked again when PM says it changed, and the map with it only when it did", async () => {
@@ -95,15 +175,21 @@ describe("what there is to draw from", () => {
     pm.tell("map.changed");
     await pm.quiet();
     expect(said().round).toBe(2);
-    // One that is still on its way changes nothing on the map.
-    pm.answer("map.status", {
-      ...status({ streaming: true, streamMaxZoom: 10 }),
-      areas: [area({ bytes: 6_000_000 }), area({ id: "b", state: "downloading" })],
-    });
-    pm.tell("map.changed");
-    await pm.quiet();
-    expect(said().round).toBe(2);
-    expect(said().status?.areas).toHaveLength(2);
+    // One that can't be found changes nothing on the map; one that begins to come in does.
+    const grown = area({ bytes: 6_000_000 });
+    for (const [state, round] of [
+      ["missing", 2],
+      ["downloading", 3],
+    ] as const) {
+      pm.answer("map.status", {
+        ...status({ streaming: true, streamMaxZoom: 10 }),
+        areas: [grown, area({ id: "b", state })],
+      });
+      pm.tell("map.changed");
+      await pm.quiet();
+      expect(said().round).toBe(round);
+      expect(said().status?.areas).toHaveLength(2);
+    }
   });
 
   it("is asked again after events PM had to drop, and after a permission changed", async () => {
@@ -224,6 +310,20 @@ describe("where the map is", () => {
     expect(pm.pm.stats.flushes).toBe(1);
   });
 
+  it("goes for what is shown too, chosen a moment before", async () => {
+    const { pm, store } = await started();
+    let kept = () => {};
+    pm.answer("storage.set", () => new Promise((done) => (kept = () => done({ revision: 1 }))));
+    store.setShowAreas(false);
+    pm.tell("lifecycle.suspend");
+    await pm.quiet();
+    expect(pm.of("storage.set")).toMatchObject([{ key: "settings", value: { showAreas: false } }]);
+    expect(pm.pm.stats.flushes).toBe(0);
+    kept();
+    await pm.quiet();
+    expect(pm.pm.stats.flushes).toBe(1);
+  });
+
   it("keeps the newer value when another window wrote in between", async () => {
     const { pm, store, advance } = await started({ seed: { settings: { showAreas: true } } });
     pm.storage.set("settings", { value: { showAreas: true }, revision: 5 });
@@ -286,17 +386,18 @@ describe("by the rules PM holds a map to", () => {
   const kinds = async (squares: Promise<{ kind: string }>[]) =>
     new Set((await Promise.all(squares)).map(({ kind }) => kind));
 
-  it("asks for nothing before a choice, and never too much or too fast after it", async () => {
+  it("has nothing before a choice, and never asks too much at once or too fast", async () => {
     const map = fakeMapData();
     const { pm, store } = await started({ map });
-    const ask = () => SCREENFUL.map((id) => store.desk.want(id, new AbortController().signal));
-    expect(await kinds(ask())).toEqual(new Set(["miss"]));
-    expect(pm.of("map.tile")).toEqual([]);
+    const ask = (squares: TileId[]) =>
+      squares.map((id) => store.desk.want(id, new AbortController().signal));
+    expect(await kinds(ask(SCREENFUL.slice(0, 5)))).toEqual(new Set(["miss"]));
     map.setStreaming(true);
+    map.slowTiles(1);
     await pm.quiet();
-    expect(await kinds(ask())).toEqual(new Set(["data"]));
+    expect(await kinds(ask(SCREENFUL))).toEqual(new Set(["data"]));
     expect(map.mostTilesAtOnce).toBe(MOST_OUT);
-    expect(map.callsTo("map.tile")).toHaveLength(SCREENFUL.length);
+    expect(map.callsTo("map.tile")).toHaveLength(SCREENFUL.length + 5);
   });
 
   it("knows the half of an area that is here from the half that isn't", async () => {

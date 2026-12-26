@@ -25,7 +25,7 @@ function desk({ open = true } = {}) {
       waiting.set(key, [...(waiting.get(key) ?? []), { answer, fail }]);
     }).finally(() => (out -= 1));
   }, time.clock);
-  it.setOpen(open);
+  if (open) it.open();
   const next = (key: string) => {
     const call = waiting.get(key)?.shift();
     if (!call) throw new Error(`${key} isn't being asked for`);
@@ -63,26 +63,11 @@ const ended = (request: Promise<Square>) =>
     (error: Error) => error.name,
   );
 
-describe("before there is anything to draw from", () => {
+describe("before PM has said what there is to draw from", () => {
   it("asks PM for nothing", async () => {
     const d = desk({ open: false });
     expect(await d.desk.want(id(3), forever())).toEqual({ kind: "miss", why: "unavailable" });
     expect(d.asked).toEqual([]);
-  });
-
-  it("asks for nothing more once streaming is off and the areas are gone", async () => {
-    const d = desk();
-    const wanted = Array.from({ length: MOST_OUT + 2 }, (_, x) => d.desk.want(id(5, x), forever()));
-    d.desk.setOpen(false);
-    expect(await Promise.all(wanted.slice(MOST_OUT))).toEqual([
-      { kind: "miss", why: "unavailable" },
-      { kind: "miss", why: "unavailable" },
-    ]);
-    await d.answer("5/0/0", { status: "empty" });
-    // One that fails now isn't asked for again either.
-    await d.fail("5/1/0");
-    d.advance(RETRY_MS * 2);
-    expect(d.asked).toHaveLength(MOST_OUT);
   });
 });
 
@@ -211,6 +196,43 @@ describe("what PM answers", () => {
       expect(d.asked).toHaveLength(2);
     },
   );
+});
+
+describe("while an area comes in", () => {
+  it("asks for what wasn't here whenever it is wanted again, and for nothing else twice", async () => {
+    const d = desk();
+    const ask = async (x: number, status: "unavailable" | "held" | "empty") => {
+      void d.desk.want(id(9, x), forever());
+      await d.answer(`9/${x}/0`, { status });
+    };
+    await ask(0, "unavailable");
+    await ask(1, "held");
+    await ask(2, "empty");
+    const askAll = () => [0, 1, 2].forEach((x) => void d.desk.want(id(9, x), forever()));
+    d.desk.setComingIn(true);
+    askAll();
+    // PM looks on this computer first: what it held back may have come in since.
+    expect(d.asked.slice(3)).toEqual(["9/0/0", "9/1/0"]);
+    await d.answer("9/0/0", { status: "unavailable" });
+    await d.answer("9/1/0", { status: "held" });
+    d.desk.setComingIn(false);
+    askAll();
+    expect(d.asked).toHaveLength(5);
+  });
+});
+
+describe("whether PM gave anything", () => {
+  it("is so once one square came with data, until what there is to draw from changes", async () => {
+    const d = desk();
+    void d.desk.want(id(9, 0), forever());
+    void d.desk.want(id(9, 1), forever());
+    await d.answer("9/0/0", { status: "unavailable" });
+    expect(d.desk.hasGiven).toBe(false);
+    await d.answer("9/1/0", { status: "ok", data: bytes(1) });
+    expect(d.desk.hasGiven).toBe(true);
+    d.desk.forget();
+    expect(d.desk.hasGiven).toBe(false);
+  });
 });
 
 describe("a call that fails", () => {
