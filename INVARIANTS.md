@@ -648,6 +648,17 @@ an error, a log or a model, and `scripts/check-contacts-write-fence.mjs` (I-40) 
 fails the build when a model path, a mod or the MCP server names `people::`, `commands::people`, the
 People API or the sync.
 
+A web result is the most hostile case: anyone can write one, for a question they can guess. PM makes the
+search itself (`websearch.rs`) rather than letting a model's provider do it, so a page's words are PM's to
+clean first. They become `RetrievedChunk`s and reach the model only through `grounding_sources`, fenced
+and labelled like a document, never through a second path into the prompt. PM never opens a page a result
+names. It holds the other way round too, because a search is also something PM **sends**: the query is the
+message as the person typed it, or its beginning, and nothing PM knows, retrieved or worked out is ever
+added to it. `Search::run` takes only that text, `websearch::for_message` is the only way to a `Search`, and
+`send_message` is its only caller. The tests that plant a file, a summary, a profile line and an earlier
+message (`commands/conversations.rs`), and the one that reads the source tree for another caller
+(`websearch_tests.rs`), fail when that changes. A query written by a model would be a new decision.
+
 ### I-19 · `safeUrl` gets the last word on a rendered URL — **Enforced**
 
 react-markdown applies `urlTransform` **after** `processor.run`, so `markdown.tsx`'s `safeUrl` runs

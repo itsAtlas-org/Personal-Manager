@@ -9,11 +9,11 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const m = vi.hoisted(() => ({ chatContextStatus: vi.fn() }));
+const m = vi.hoisted(() => ({ chatContextStatus: vi.fn(), compressChat: vi.fn() }));
 
 vi.mock("../lib/ipc", () => ({
   chatContextStatus: (...a: unknown[]) => m.chatContextStatus(...a),
-  compressChat: vi.fn(),
+  compressChat: (...a: unknown[]) => m.compressChat(...a),
   revertCompress: vi.fn(),
 }));
 vi.mock("../kit/theme", async (importOriginal) => ({
@@ -105,4 +105,22 @@ describe("the context meter's naming", () => {
     render(<ContextMeter conversationId={1} refreshKey={0} onUpgrade={() => Promise.resolve()} />);
     expect((await meter()).getAttribute("title")).not.toContain(" on ");
   });
+});
+
+// The composer around the meter is a container, and on some web engines a `fixed` dialog inside one is
+// placed in that strip at the foot of the window, with its buttons out of reach.
+it("shows what was condensed in the window, not inside the composer", async () => {
+  m.chatContextStatus.mockResolvedValue(
+    status({ compress: { available: true, reason: null, foldable: 4 } }),
+  );
+  m.compressChat.mockResolvedValue({ condensed_bullets: "- x", reclaimed_est: 0, snapshot: {} });
+  const { container } = render(
+    <ContextMeter conversationId={1} refreshKey={0} onUpgrade={() => Promise.resolve()} />,
+  );
+  fireEvent.click(await meter());
+  fireEvent.click(screen.getByRole("button", { name: "Compress" }));
+  const keep = await screen.findByRole("button", { name: "Keep" });
+  expect(container.contains(keep)).toBe(false);
+  fireEvent.click(keep);
+  expect(screen.queryByRole("button", { name: "Keep" })).toBeNull();
 });

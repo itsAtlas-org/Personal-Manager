@@ -24,6 +24,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.250.0-alpha",
+    date: "2026-12-26",
+    highlights: [
+      "Chat can now search the web, for the messages you choose. Save your own Brave Search key in Settings → Search, then press Web beside the message box before you send. It turns itself off again after each message, and PM doesn't notice yet when a question needs the web, so that part is up to you.",
+      "What you type in that message goes to Brave with your key, and nothing else does: not your files, not your profile, not the rest of the chat. It goes there even when your chat runs on a model on your own computer. The pages an answer used are listed under it as links, next to your files.",
+      "If the web can't be searched, you still get your answer, with a line under it saying why. Brave charges per search, and PM doesn't count that in its spending.",
+    ],
+  },
+  {
     version: "3.249.2-alpha",
     date: "2026-12-26",
     highlights: [

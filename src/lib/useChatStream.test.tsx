@@ -301,6 +301,54 @@ describe("useChatStream provider honesty", () => {
   });
 });
 
+describe("useChatStream and the web", () => {
+  const NOTE = "PM couldn't search the web for this answer: PM couldn't reach Brave.";
+
+  beforeEach(() => {
+    vi.mocked(sendMessage).mockClear();
+    h.onEvent = null;
+    h.resolve = null;
+  });
+
+  it("asks for a search only for the send that says so", async () => {
+    const { result } = renderHook(() => useChatStream(() => 1));
+    for (const options of [{ web: true }, undefined]) {
+      act(() => void result.current.send(1, "What did they announce?", options));
+      await act(async () => h.resolve!());
+    }
+    expect(vi.mocked(sendMessage).mock.calls.map((c) => c[7])).toEqual([true, false]);
+  });
+
+  it("puts the note under the answer it was for, and it is no error", async () => {
+    const { result } = renderHook(() => useChatStream(() => 1));
+    act(() => void result.current.send(1, "one", { web: true }));
+    act(() => h.onEvent!({ type: "web_note", note: NOTE }));
+    act(() => h.onEvent!({ type: "token", text: "y" }));
+    expect(result.current.streaming).toBe("y");
+    act(() => h.onEvent!(done({ message_id: 42 })));
+    await act(async () => h.resolve!());
+
+    act(() => void result.current.send(1, "two"));
+    act(() => h.onEvent!(done({ message_id: 43 })));
+    expect(result.current.webNotes).toEqual({ 42: NOTE });
+    expect(result.current.error).toBeNull();
+  });
+
+  it("keeps the note of a reply that came while another chat was on screen", async () => {
+    let current = 1;
+    const { result } = renderHook(() => useChatStream(() => current));
+    act(() => void result.current.send(1, "one", { web: true }));
+    act(() => h.onEvent!({ type: "web_note", note: NOTE }));
+    current = 2;
+    act(() => result.current.clearTransient());
+    act(() => h.onEvent!(done({ message_id: 42 })));
+    await act(async () => h.resolve!());
+    current = 1;
+    act(() => result.current.clearTransient());
+    expect(result.current.webNotes).toEqual({ 42: NOTE });
+  });
+});
+
 describe("useChatStream thinking", () => {
   const T0 = new Date("2026-10-02T10:00:00Z").getTime();
 

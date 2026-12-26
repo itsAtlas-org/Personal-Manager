@@ -57,6 +57,22 @@
   --radius-sm: 9px;
 }
 
+/* The composer's tools have room beside the message box (Composer.tsx): one of them from 60rem of pane,
+ * where a gutter is 5.5rem, and all of them from 84rem, where it is 17.5. */
+@custom-variant tools-beside {
+  @container (min-width: 84rem) {
+    @slot;
+  }
+  @container (min-width: 60rem) {
+    &:not(
+      [data-composer]:has([data-composer-tools] > :nth-child(2)),
+      [data-composer]:has([data-composer-tools] > :nth-child(2)) *
+    ) {
+      @slot;
+    }
+  }
+}
+
 /* Map each token role to a Tailwind v4 utility. `inline` makes the generated utilities
  * compile to var() references, so bg-surface / text-ink / border-border2 / font-head …
  * flip live when applyTheme() rewrites the custom properties on <html>. The default

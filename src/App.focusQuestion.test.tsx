@@ -10,7 +10,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const m = vi.hoisted(() => ({
-  asked: [] as { convId: number; text: string; finish: () => void }[],
+  asked: [] as { convId: number; text: string; web: unknown; finish: () => void }[],
   nextId: 7,
 }));
 
@@ -34,8 +34,10 @@ vi.mock("./lib/ipc", async (importOriginal) => {
     getSettings: async () => null,
     routeFocusInput: async (text: string) => ({ kind: "ask", text }),
     createConversation: async () => ({ id: m.nextId++, title: "", project: null }),
-    sendMessage: (convId: number, text: string) =>
-      new Promise<void>((finish) => m.asked.push({ convId, text, finish })),
+    webSearchState: async () => ({ enabled: true, key: "present" }),
+    // `rest`, from the event callback on: the Web toggle's yes is the last of them.
+    sendMessage: (convId: number, text: string, ...rest: unknown[]) =>
+      new Promise<void>((finish) => m.asked.push({ convId, text, web: rest[5], finish })),
   };
 });
 
@@ -110,5 +112,21 @@ describe("a question from the Focus box", () => {
     await askFocus("Which slate for the shed?");
     await vi.waitFor(() => expect(m.asked).toHaveLength(2));
     expect(m.asked.map((a) => a.convId)).toEqual([7, 8]);
+  });
+
+  // The toggle is in the composer, so it can only mean what the composer sends.
+  it("never searches the web, though Web is on for what is typed after it", async () => {
+    await tab("chat");
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "Web" })).toBeTruthy());
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Web" })));
+    await typeInChat("What did they announce?");
+    await typeInChat("And before that?");
+    await vi.waitFor(() => expect(m.asked).toHaveLength(1));
+    await act(async () => m.asked[0].finish());
+    await vi.waitFor(() => expect(m.asked).toHaveLength(2));
+    await tab("focus");
+    await askFocus("Which slate for the shed?");
+    await vi.waitFor(() => expect(m.asked).toHaveLength(3));
+    expect(m.asked.map((a) => a.web)).toEqual([true, false, false]);
   });
 });

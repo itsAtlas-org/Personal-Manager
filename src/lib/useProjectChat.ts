@@ -39,7 +39,7 @@ export function useProjectChat(project: string | null) {
   // Type-ahead (#152). `handleSend` is defined below and read through a ref inside the hook, so the
   // arrow keeps this above it without a use-before-declare.
   const queue = useSendQueue(
-    (text) => handleSend(text),
+    (text, web) => handleSend(text, web),
     () => answering(convIdRef.current),
   );
 
@@ -144,7 +144,7 @@ export function useProjectChat(project: string | null) {
   );
 
   const handleSend = useCallback(
-    async (text: string): Promise<boolean> => {
+    async (text: string, web = false): Promise<boolean> => {
       // /new · /done starts a fresh chat instead of sending — never reaches the model or the vault.
       // Not a failure: a type-ahead queue behind it carries on into the fresh chat (#152).
       if (isNewChatTrigger(text)) {
@@ -167,7 +167,7 @@ export function useProjectChat(project: string | null) {
 
       const conv = id;
       return whileAnswering(conv, async () => {
-        const ok = await chat.send(conv, text);
+        const ok = await chat.send(conv, text, { web });
 
         // Adopt persisted messages only if we're still on this project's chat, then refresh the
         // sidebar so a just-created chat (and any background title/order) shows there.
@@ -190,6 +190,7 @@ export function useProjectChat(project: string | null) {
     prompts: chat.prompts,
     confidences: chat.confidences,
     providers: chat.providers,
+    webNotes: chat.webNotes,
     fallback: chat.fallback,
     dismissFallback: chat.dismissFallback,
     notWorking: chat.notWorking,

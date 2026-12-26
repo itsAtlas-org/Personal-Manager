@@ -16,9 +16,10 @@ device or protect with a passphrase and carry between machines. Little leaves yo
 the model API calls that power chat — to your cloud AI provider, or to a local model server you
 run (one on this machine sends nothing off it; a remote or LAN one receives the chats you route to
 it) — a launch-time update check, a fetch of PM's signed mod safety list, a one-time first-run download of PM's local models, and — only if
-you set them up — a calendar fetch (plus the event changes you make, if you turn on editing for a
-Google account), the parts of a map you look at, if you turn on streaming, a read-only sync of any
-cloud accounts you connect, and encrypted backups to your own cloud.
+you set them up — a web search for a chat message you switch it on for (what you typed in that
+message goes to Brave with your own key), a calendar fetch (plus the event changes you make, if you
+turn on editing for a Google account), the parts of a map you look at, if you turn on streaming, a
+read-only sync of any cloud accounts you connect, and encrypted backups to your own cloud.
 
 This repo is the **application code**. Your personal data is never committed — it lives
 in a separate, machine-local data directory (see [Where your data lives](#where-your-data-lives)).
@@ -322,7 +323,10 @@ the project's public `PM-Mods` GitHub release, at launch and every six hours, wh
 a generic `PM-mods/1` user agent and which PM accepts only if they carry the project's signature
 (and, for a mod you install from the catalogue, its package and its updates from the same place, checked against that list's hash before PM reads them). PM also installs the Document Map once from that same catalogue, for a vault that already had documents when the Map stopped being built in; the screen where you turn it on says PM downloaded it for you; the websites each installed mod declares it will fetch from and you allow (only those exact hostnames, over HTTPS to the public internet, never to an address on this machine or your network, with no proxy), and, if a mod uses AI, its requests through your own Background AI route with the monthly limit you set; a one-time first-run download of PM's on-device models
 and Python dependencies (your local model runner, if you use one, fetches model weights itself —
-PM does not); and — only if you turn them on — a calendar fetch (plus the event changes you make,
+PM does not); and — only if you turn them on — a web search, for each chat message you switch it on
+for (PM sends what you typed in that message to Brave's Search API, `api.search.brave.com`, with your
+own Brave key, and sends nothing of your files, your profile or the rest of the chat; it does so even
+when your chat runs on a local model), a calendar fetch (plus the event changes you make,
 if you turn on editing for a Google account), a read of the contacts of a Google account you link
 for People (plus the changes you make in PM, if you turn on sending them for that account), the parts
 of a map you look at in one of PM's own mods (from OpenFreeMap, if you turn on streaming), a

@@ -137,6 +137,55 @@ pub struct Failed {
     /// picked yet) after this row failed: why nothing after that row was tried
     /// ([`crate::error::SkipReason::stop_sentence`]). `None` for every other failure.
     pub stopped_at_local: Option<&'static str>,
+    /// What the message's Web toggle did, and would do again.
+    pub web: Web,
+}
+
+/// Web search (#593) as the card needs to know it. A search takes the message to Brave, a company the
+/// card would otherwise leave out of "nothing was sent anywhere else" and "stays on this computer".
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Web {
+    /// Whether the message went to Brave, this time or on an earlier try whose results PM used again.
+    pub sent: SentToBrave,
+    /// Whether a re-send may search: the toggle goes with the message, and what PM keeps of the first
+    /// search is gone in minutes, while the card stays.
+    pub again: bool,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SentToBrave {
+    #[default]
+    No,
+    /// The connection failed or timed out, and PM can't tell whether the message was through by then.
+    Maybe,
+    Yes,
+}
+
+impl SentToBrave {
+    /// What the person is told of it when the reply failed.
+    fn said(self) -> Option<&'static str> {
+        match self {
+            Self::No => None,
+            Self::Maybe => Some("Your message may also have gone to Brave for the web search."),
+            Self::Yes => Some("Your message also went to Brave for the web search."),
+        }
+    }
+}
+
+impl Web {
+    /// A failed reply with no card to say it on: its error says it too.
+    pub(crate) fn told_with(self, e: crate::error::Error) -> crate::error::Error {
+        let Some(said) = self.sent.said() else {
+            return e;
+        };
+        let e = e.to_string();
+        let end = if e.ends_with(['.', '!', '?', ')']) {
+            ""
+        } else {
+            "."
+        };
+        crate::error::Error::Other(format!("{e}{end} {said}"))
+    }
 }
 
 /// The short name of a provider in a sentence.
@@ -211,17 +260,22 @@ pub(crate) fn detail_line(f: &Failed, reason: &str, limit_known: bool) -> Option
 /// to have been refused or rejected, and a partial reply needs to say PM did not try anything else
 /// on its own. A refusal and a failure PM cannot place say neither. "Stopped partway" is said only
 /// for a reply that really did; a 500 or a timeout that may have billed says what PM knows (it
-/// cannot tell) instead.
+/// cannot tell) instead. A web search sent the message to Brave whatever became of the reply, so it is
+/// said beside any of them, and in place of "nothing".
 pub(crate) fn reassurance(f: &Failed) -> Option<String> {
-    let base = checked_reassurance(f);
-    match (base, f.stopped_at_local) {
-        (Some(b), Some(stop)) => Some(format!("{b} {stop}")),
-        (None, Some(stop)) => Some(stop.to_string()),
-        (b, None) => b,
-    }
+    let web = f.web.sent.said().map(str::to_string);
+    let base = checked_reassurance(f).filter(|b| web.is_none() || b != NOTHING_SENT);
+    let said: Vec<String> = [base, web, f.stopped_at_local.map(str::to_string)]
+        .into_iter()
+        .flatten()
+        .collect();
+    (!said.is_empty()).then(|| said.join(" "))
 }
 
-/// [`reassurance`] without the sentence about a walk that stopped at a this-computer row.
+const NOTHING_SENT: &str = "Nothing was sent anywhere else.";
+
+/// [`reassurance`] about the models alone: nothing of a web search, or of a walk that stopped at a
+/// this-computer row.
 fn checked_reassurance(f: &Failed) -> Option<String> {
     if f.class == FailureClass::Refused {
         return None;
@@ -237,7 +291,7 @@ fn checked_reassurance(f: &Failed) -> Option<String> {
         });
     }
     match f.billing? {
-        Billing::NeverLeft | Billing::Rejected => Some("Nothing was sent anywhere else.".into()),
+        Billing::NeverLeft | Billing::Rejected => Some(NOTHING_SENT.into()),
         Billing::MaybeBilled if f.class == FailureClass::StoppedPartway => {
             Some("The reply stopped partway, so PM didn't try anything else on its own.".into())
         }
@@ -445,6 +499,21 @@ pub(crate) fn local_company(on_this_computer: bool) -> &'static str {
     }
 }
 
+/// The note on this computer's offer when the re-send may search the web: the reply stays, the message
+/// doesn't. "May", once it has been there: for some minutes PM still has what the first search found. A
+/// cloud offer's note says who gets the reply and claims nothing about the rest.
+fn local_note_with_web(company: &str, sent: SentToBrave) -> String {
+    let reply = if company == local_company(true) {
+        "The reply is written on this computer."
+    } else {
+        "Goes to your Local AI server."
+    };
+    match sent {
+        SentToBrave::Yes => format!("{reply} What you typed may go to Brave once more."),
+        _ => format!("{reply} What you typed goes to Brave for the web search."),
+    }
+}
+
 fn local_offer(l: &LocalFacts) -> Offer {
     let company = local_company(l.on_this_computer);
     let data_note = if l.on_this_computer {
@@ -620,7 +689,12 @@ pub(crate) fn card_for(
     earlier: &[EntryRef],
 ) -> Option<NotWorking> {
     let tried = tried_with(failed, earlier);
-    let offers = offers_for(failed, facts, &tried);
+    let mut offers = offers_for(failed, facts, &tried);
+    if failed.web.again {
+        for offer in offers.iter_mut().filter(|o| o.provider == "local") {
+            offer.data_note = local_note_with_web(&offer.company, failed.web.sent);
+        }
+    }
     if offers.is_empty() && !is_walk_class(failed.class) {
         return None;
     }
@@ -813,6 +887,7 @@ mod tests {
             message: "The sentence the error carried.".into(),
             earlier_asked: 0,
             stopped_at_local: None,
+            web: Web::default(),
         }
     }
 
@@ -1242,6 +1317,86 @@ mod tests {
             None,
             "a refusal is billed and says nothing of the kind"
         );
+
+        // A web search took the message to Brave, whatever became of the reply.
+        let went = "Your message also went to Brave for the web search.";
+        let sent = |sent| Web { sent, again: true };
+        f.class = FailureClass::Busy;
+        f.billing = Some(Billing::Rejected);
+        f.web = sent(SentToBrave::Yes);
+        assert_eq!(reassurance(&f).as_deref(), Some(went));
+        f.web = sent(SentToBrave::Maybe);
+        assert_eq!(
+            reassurance(&f).as_deref(),
+            Some("Your message may also have gone to Brave for the web search.")
+        );
+        f.web = sent(SentToBrave::No);
+        assert_eq!(
+            reassurance(&f).as_deref(),
+            Some("Nothing was sent anywhere else.")
+        );
+        // A failure that has no card says it in its own words, and one without a search is left as it was.
+        let told = |sent| Web { sent, again: true }.told_with(Error::Other("Offline".into()));
+        assert_eq!(
+            told(SentToBrave::Yes).to_string(),
+            format!("Offline. {went}")
+        );
+        assert_eq!(told(SentToBrave::No).to_string(), "Offline");
+        // It is said beside what else is true, and where there is nothing else to say.
+        f.web = sent(SentToBrave::Yes);
+        f.earlier_asked = 1;
+        f.stopped_at_local = Some("Then PM stopped.");
+        assert_eq!(
+            reassurance(&f).unwrap(),
+            format!(
+                "PM also tried another model in your list first, and it didn't charge you. {went} \
+                 Then PM stopped."
+            )
+        );
+        (f.earlier_asked, f.stopped_at_local, f.billing) = (0, None, None);
+        assert_eq!(reassurance(&f).as_deref(), Some(went));
+    }
+
+    /// "Stays on this computer." is about the whole of a re-send, and one that searches the web doesn't.
+    #[test]
+    fn a_local_offer_says_when_the_re_send_searches_the_web() {
+        let mut f = failed(
+            Some(CloudProvider::Anthropic),
+            Some("anthropic/claude-sonnet-5-5"),
+            FailureClass::NoCredit,
+        );
+        let note = |f: &Failed, on_this_computer| {
+            let facts = Facts {
+                local: Some(LocalFacts {
+                    model: "llama3".into(),
+                    on_this_computer,
+                }),
+                ..Facts::default()
+            };
+            let card = card_for(1, f, &facts, None).unwrap();
+            card.offers[0].data_note.clone()
+        };
+        assert_eq!(note(&f, true), "Stays on this computer.");
+        f.web.again = true;
+        assert_eq!(
+            note(&f, true),
+            "The reply is written on this computer. What you typed goes to Brave for the web search."
+        );
+        assert_eq!(
+            note(&f, false),
+            "Goes to your Local AI server. What you typed goes to Brave for the web search."
+        );
+        // Beside "Your message also went to Brave", and with that search perhaps still at hand.
+        f.web.sent = SentToBrave::Yes;
+        assert_eq!(
+            note(&f, true),
+            "The reply is written on this computer. What you typed may go to Brave once more."
+        );
+        // Another company's note makes no such claim, and stays as it is.
+        let card = card_for(1, &f, &everything(), None).unwrap();
+        for offer in card.offers.iter().filter(|o| o.provider != "local") {
+            assert!(offer.data_note.contains(" gets this reply. "));
+        }
     }
 
     #[test]
@@ -1768,6 +1923,7 @@ mod tests {
                 message: f.message.clone(),
                 earlier_asked: 0,
                 stopped_at_local: None,
+                web: Web::default(),
             };
             let card = super::card_for(1, &failed, &Facts::default(), None, &[])
                 .expect("a walk class has a card");

@@ -242,10 +242,13 @@ describe("while a question that didn't come through the queue is being answered"
   });
 });
 
-describe("the chips' hold", () => {
+describe("the chips", () => {
   const chips = (onHold: (on: boolean) => void) => (
     <QueuedMessages
-      queued={[{ id: 1, text: "one" }]}
+      queued={[
+        { id: 1, text: "one", web: false },
+        { id: 2, text: "two", web: true },
+      ]}
       stalled={false}
       failedId={null}
       onRemove={() => {}}
@@ -255,7 +258,16 @@ describe("the chips' hold", () => {
     />
   );
 
-  it("is let go when they leave the screen, not when they are only given another `onHold`", () => {
+  it("says which waiting message will search the web", () => {
+    render(chips(() => {}));
+    const rows = [...document.querySelectorAll('[data-help="chat-queue"] li')];
+    expect(rows.map((r) => r.textContent)).toEqual([
+      expect.stringMatching(/^queued ?one/),
+      expect.stringMatching(/^queued · web ?two/),
+    ]);
+  });
+
+  it("let go of their hold when they leave the screen, not when they are only given another `onHold`", () => {
     const [first, second] = [vi.fn(), vi.fn()];
     const { rerender, unmount } = render(chips(first));
     rerender(chips(second));

@@ -56,6 +56,9 @@ const OPENAI_KEY: &str = "openai_api_key";
 const GEMINI_KEY: &str = "gemini_api_key";
 /// The person's own Anthropic key, for the same opt-in direct route. One key for both roles.
 const ANTHROPIC_KEY: &str = "anthropic_api_key";
+/// The person's own Brave Search key (#593). Used only for a message they switched web search on for
+/// (`websearch.rs`), and never a model provider's key: it can't answer a chat.
+const BRAVE_SEARCH_KEY: &str = "brave_search_api_key";
 /// Optional bearer token for a user-configured local OpenAI-compatible endpoint (#297). Most
 /// loopback servers need none; a remote (LAN / Tailscale) one may. Kept in the keychain like every
 /// other credential — never handed to the webview, never in settings.
@@ -683,6 +686,22 @@ pub fn clear_anthropic_key() -> Result<()> {
     cache().delete_known(ANTHROPIC_KEY, BUNDLED)
 }
 
+/// The person's own Brave Search key. Like the others it never reaches the webview, which learns only
+/// "present" (AGENTS rule 5).
+pub fn get_brave_search_key() -> Result<Option<Secret>> {
+    Ok(present(get(BRAVE_SEARCH_KEY)?))
+}
+
+pub fn set_brave_search_key(value: &str) -> Result<()> {
+    set(BRAVE_SEARCH_KEY, value)
+}
+
+/// Forget the Brave Search key: an error, never a quiet `Ok`, when PM can't tell it is gone (as for
+/// OpenAI): Brave charges for every search a key makes.
+pub fn clear_brave_search_key() -> Result<()> {
+    cache().delete_known(BRAVE_SEARCH_KEY, BUNDLED)
+}
+
 /// The bearer token for a user-configured local endpoint, if one was set. A blank stored value reads
 /// as absent (matching the OpenRouter keys), so a saved-then-cleared token doesn't send `Bearer `.
 pub fn get_local_llm_endpoint_token() -> Result<Option<Secret>> {
@@ -1197,6 +1216,7 @@ const FIXED_KEYS: &[&str] = &[
     OPENAI_KEY,
     GEMINI_KEY,
     ANTHROPIC_KEY,
+    BRAVE_SEARCH_KEY,
     LOCAL_LLM_ENDPOINT_TOKEN,
     DB_KEY,
     BACKUP_PASSPHRASE,
@@ -1422,6 +1442,13 @@ mod tests {
         assert!(all_secret_keys(&[], &[], &[]).contains(&OPENAI_KEY.to_string()));
         assert!(all_secret_keys(&[], &[], &[]).contains(&GEMINI_KEY.to_string()));
         assert!(all_secret_keys(&[], &[], &[]).contains(&ANTHROPIC_KEY.to_string()));
+    }
+
+    /// The Brave key goes with "remove everything" too, and its name is keychain identity: renaming it
+    /// would leave the saved key behind where neither PM nor the wipe can name it.
+    #[test]
+    fn the_brave_search_key_is_in_the_wipe_list() {
+        assert!(all_secret_keys(&[], &[], &[]).contains(&"brave_search_api_key".to_string()));
     }
 
     #[test]

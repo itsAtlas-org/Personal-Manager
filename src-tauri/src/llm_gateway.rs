@@ -3188,6 +3188,53 @@ fn paused_now(arm: &CloudArm) -> bool {
     crate::direct_providers::arm_paused(arm)
 }
 
+/// Whether PM would refuse this plan itself, with no model asked: every row is paused by the person's
+/// daily limit, resting after failures (the local one), or passed over for a reason known before the
+/// prompt is. Asked before a web search, which is paid for whatever becomes of the reply. Takes the guard
+/// (the limit's read), so it is called with none held.
+pub(crate) async fn no_model_would_be_asked(
+    plan: &Plan,
+    rt: &crate::local_slot::LocalRuntime,
+) -> bool {
+    let resting = !rt.available();
+    let refused = |arm: &CloudArm| paused_now(arm) || limit_now(arm.provider).is_some();
+    match plan {
+        Plan::Route(RoutePlan::Cloud(arm) | RoutePlan::CloudForPower { cloud: arm, .. }) => {
+            refused(arm)
+        }
+        Plan::Route(RoutePlan::LocalOnly(_)) => resting,
+        Plan::Route(RoutePlan::LocalThenCloud { cloud, .. }) => resting && refused(cloud),
+        Plan::Ladder(ladder) => {
+            let checks = Checks {
+                health: crate::entry_health::global(),
+                // The prompt isn't there yet, so no row is too small for it.
+                estimate: 0,
+                windows: &[],
+                paused: &paused_now,
+                limit: &limit_now,
+            };
+            no_rung_is_reached(checks, &ladder.rungs, resting).await
+        }
+    }
+}
+
+/// The walk itself says it, so there is one set of rules: it is run with an attempt that sends nothing
+/// and stops it, and whether it got that far is the answer. A local row that is `resting` fails at once
+/// and the walk goes on, as in the send.
+async fn no_rung_is_reached(checks: Checks<'_>, rungs: &[Rung], resting: bool) -> bool {
+    let reached = AtomicBool::new(false);
+    let _ = walk_ladder(checks, rungs, Start::default(), |_, rung| {
+        std::future::ready(Err(if resting && matches!(rung, Rung::Local(_)) {
+            RungFailure::local(Error::Other(String::new()), false, true)
+        } else {
+            reached.store(true, Ordering::SeqCst);
+            RungFailure::never_tried()
+        }))
+    })
+    .await;
+    !reached.load(Ordering::SeqCst)
+}
+
 /// The real walk, non-streaming, over whichever attempt the caller supplies.
 async fn walk_complete<'r, A, Fut>(
     app: &AppHandle,

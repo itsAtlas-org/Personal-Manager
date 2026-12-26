@@ -22,9 +22,10 @@ import {
   Toggle,
 } from "../ui";
 import { ResetLink } from "./ResetControls";
+import { WebSearchSettings } from "./WebSearchSettings";
 
 /** The Search Settings tab: the vault's search language (with the guided re-index on a populated
- *  vault) and the query-time reranking toggle. Self-contained: reranking persists immediately, and
+ *  vault), the query-time reranking toggle, and web search (`WebSearchSettings`). Self-contained: reranking persists immediately, and
  *  the language switch runs its own confirm + rebuild flow. Errors surface inline here, not in a
  *  shared footer. Onboarding has its own, simpler language picker — this is the non-onboarding one. */
 export function SearchSettings() {
@@ -125,8 +126,8 @@ export function SearchSettings() {
     <>
       {error && <Callout className="mt-4">{error}</Callout>}
 
-      <div className="mt-4 border-t border-border pt-4">
-        <SectionLabel>Search</SectionLabel>
+      <div id="sec-search-files" data-settings-section className="mt-4 border-t border-border pt-4">
+        <SectionLabel>Your files</SectionLabel>
         {langOpts && langOpts.options.length > 1 && (
           <div className="mt-2">
             <div className="flex items-center justify-between gap-3">
@@ -177,6 +178,8 @@ export function SearchSettings() {
           </p>
         </SectionInfo>
       </div>
+
+      <WebSearchSettings />
 
       <ConfirmDialog
         open={switchTarget !== null}

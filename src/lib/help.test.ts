@@ -77,6 +77,17 @@ describe("help registry hygiene", () => {
     expect(HELP["chat-thinking-toggle"].body).toContain("The thinking isn't saved");
   });
 
+  it("explains web search where it is met, and says what goes to Brave in both places", () => {
+    // WebToggle, ChatView and WebSearchSettings point here.
+    expect(HELP["chat-web-note"]).toBeDefined();
+    for (const id of ["chat-web-toggle", "settings-web-search"]) {
+      expect(HELP[id]?.body, id).toMatch(
+        /What you type in that message (then )?goes to Brave with your key, and nothing else does/,
+      );
+      expect(HELP[id].body, id).toContain("runs on a model on this computer");
+    }
+  });
+
   it("promises background work skips thinking only where PM can switch it off", () => {
     // LM Studio and llama-server are sent no switch, so background work there thinks if the server
     // is set up to. An unscoped "background work never thinks" told those users something PM can't

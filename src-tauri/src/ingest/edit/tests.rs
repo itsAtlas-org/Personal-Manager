@@ -694,7 +694,9 @@ fn a_save_is_what_everything_reads_afterwards() {
         assert!(found.iter().all(|c| !c.content.contains("walrus")));
         // A chat's citation names the document, which is still this one.
         let cited = retrieval::citations_from(&found);
-        assert!(cited.iter().any(|c| c.document_id == id));
+        assert!(cited.iter().any(
+            |c| matches!(c, retrieval::Citation::Document { document_id, .. } if *document_id == id)
+        ));
 
         // The reader, and the plain-text export.
         assert_eq!(world.body(id).trim_end(), NEW);

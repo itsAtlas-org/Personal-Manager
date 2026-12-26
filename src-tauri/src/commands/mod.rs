@@ -41,6 +41,7 @@ mod tasks;
 // `pub(crate)`: a save in the document editor (`crate::ingest::edit`) ends in the same tail.
 pub(crate) mod vault_writes;
 mod vaults;
+mod web_search;
 mod windows;
 
 pub use archivist::*;
@@ -67,6 +68,7 @@ pub use routes::*;
 pub use spend::*;
 pub use tasks::*;
 pub use vaults::*;
+pub use web_search::*;
 pub use windows::*;
 
 // `resolve_zone` is called from `flags`, `milestones` and `projects` as

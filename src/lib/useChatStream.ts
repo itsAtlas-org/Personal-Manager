@@ -27,7 +27,20 @@ import type {
 export interface NotWorkingState {
   convId: number;
   text: string;
+  /** The Web toggle was on for this message, so a re-send asks for the web too. Rust keeps what the
+   *  first search found for some minutes, so that one message isn't paid for twice. */
+  web: boolean;
   info: NotWorkingInfo;
+}
+
+/** What a send can carry besides its text. */
+export interface SendOptions {
+  /** A click on the "not working" card: this turn goes to exactly this model. */
+  routeOverride?: EntryRef | null;
+  /** What that card said was already tried for this turn. */
+  tried?: EntryRef[] | null;
+  /** The composer's Web toggle, for this message only. */
+  web?: boolean;
 }
 
 /**
@@ -65,6 +78,9 @@ export function useChatStream(currentConvId: () => number | null) {
   // A turn the On battery policy moved is stored as "cloud-on-battery" (#432): it is a choice the
   // footer words, not a fallback, so it never sets the strip below.
   const [providers, setProviders] = useState<Record<number, ServedBy>>({});
+  // Why the web wasn't searched for a turn that asked for it, or not for all of it: a line of the
+  // backend's, keyed and kept like `providers`, for ChatView to show under that answer.
+  const [webNotes, setWebNotes] = useState<Record<number, string>>({});
   // Transient like `error`: set when a turn fell back from the preferred local endpoint to cloud (the
   // `fallback` event, which arrives after the tokens and before `done`). Rendered as the dismissible
   // FallbackStrip and cleared on dismiss / next send / conversation switch — NOT on `done`.
@@ -166,8 +182,7 @@ export function useChatStream(currentConvId: () => number | null) {
     async (
       convId: number,
       text: string,
-      routeOverride: EntryRef | null = null,
-      tried: EntryRef[] | null = null,
+      { routeOverride = null, tried = null, web = false }: SendOptions = {},
     ): Promise<boolean> => {
       const isCurrent = () => currentRef.current() === convId;
       let ok = true;
@@ -209,6 +224,8 @@ export function useChatStream(currentConvId: () => number | null) {
       // under the assistant message id once `done` delivers it, so the dropdown attaches to its turn.
       let captured: PromptMessage[] | null = null;
       let capturedConfidence: GroundingConfidence | null = null;
+      // Likewise: it comes before the reply, and belongs under it.
+      let webNote: string | null = null;
       // This turn's thinking, accumulated the same way as `acc` and committed to `thoughts` on `done`.
       // `skipped` is a `no_room` note: the turn was answered without thinking, and the UI says so.
       let live: LiveThought | null = null;
@@ -256,7 +273,13 @@ export function useChatStream(currentConvId: () => number | null) {
             } else if (event.type === "prompt") {
               captured = event.messages;
               capturedConfidence = event.confidence;
+            } else if (event.type === "web_note") {
+              webNote = event.note;
             } else if (event.type === "done") {
+              // Whatever chat is on screen: it is keyed by its message, so it can only show under that
+              // answer, and nothing else will say that the web wasn't searched for it.
+              const note = webNote;
+              if (note) setWebNotes((prev) => ({ ...prev, [event.message_id]: note }));
               const p = captured;
               if (p && isCurrent()) setPrompts((prev) => ({ ...prev, [event.message_id]: p }));
               const c = capturedConfidence;
@@ -309,7 +332,7 @@ export function useChatStream(currentConvId: () => number | null) {
                 limit: event.limit,
                 tried: event.tried,
               };
-              if (isCurrent()) setNotWorking({ convId, text, info });
+              if (isCurrent()) setNotWorking({ convId, text, web, info });
             } else if (event.type === "error") {
               ok = false;
               if (isCurrent()) setError(event.message);
@@ -321,6 +344,7 @@ export function useChatStream(currentConvId: () => number | null) {
           readShowThinking(),
           routeOverride,
           tried,
+          web,
         );
       } catch (e) {
         ok = false;
@@ -351,7 +375,11 @@ export function useChatStream(currentConvId: () => number | null) {
           ? prev.slice(0, -1)
           : prev;
       });
-      const ok = await send(card.convId, card.text, override, card.info.tried);
+      const ok = await send(card.convId, card.text, {
+        routeOverride: override,
+        tried: card.info.tried,
+        web: card.web,
+      });
       // A click the backend refused before sending anything (the entry gate, a vanished key, a
       // limit) leaves the plain error and no card of its own: put the previous card back beside the
       // error, so the person still has the other offers and "Edit my list".
@@ -392,6 +420,7 @@ export function useChatStream(currentConvId: () => number | null) {
     prompts,
     confidences,
     providers,
+    webNotes,
     fallback,
     dismissFallback,
     streamingThought,

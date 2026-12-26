@@ -617,6 +617,54 @@ async fn a_limit_paused_row_stops_before_a_paid_row() {
     assert_eq!(f.billing, Billing::NeverLeft);
 }
 
+/// What a web search is asked for first: whether any row would be asked at all. It is the walk's own
+/// answer, so the brake, a local row behind it and the rows passed over all count as they do there.
+#[tokio::test]
+async fn a_plan_that_can_only_be_refused_is_known_before_it_is_run() {
+    let refused_with = |resting: bool, limited: Vec<CloudProvider>, rungs: Vec<Rung>| async move {
+        let (health, _clock) = health();
+        let limit = move |p: CloudProvider| {
+            limited
+                .contains(&p)
+                .then(|| crate::daily_limit::test_refusal(p))
+        };
+        let checks = Checks {
+            health: &health,
+            estimate: 0,
+            windows: &[],
+            paused: &|_| false,
+            limit: &limit,
+        };
+        let refused = no_rung_is_reached(checks, &rungs, resting).await;
+        // Nothing was asked, so nothing is remembered of any row.
+        assert!(health.is_down(Anthropic, "a").is_none());
+        refused
+    };
+    let refused = |limited, rungs| refused_with(false, limited, rungs);
+    let two = || vec![arm(Anthropic, &["a"]), arm(Gemini, &["g"])];
+    assert!(!refused(vec![], two()).await);
+    assert!(
+        refused(vec![Anthropic], two()).await,
+        "the brake stops at the next paid row"
+    );
+    assert!(
+        !refused(vec![Gemini], two()).await,
+        "the first row can answer"
+    );
+    let with_local = || vec![arm(Anthropic, &["a"]), local(), arm(Gemini, &["g"])];
+    assert!(!refused(vec![Anthropic], with_local()).await);
+    assert!(
+        refused_with(true, vec![Anthropic], with_local()).await,
+        "a local row that is resting isn't asked either"
+    );
+    let local_first = || vec![local(), arm(Anthropic, &["a"])];
+    assert!(!refused_with(true, vec![], local_first()).await);
+    assert!(refused_with(true, vec![Anthropic], local_first()).await);
+    assert!(refused_with(true, vec![], vec![local()]).await);
+    let none_left = vec![unusable(OpenAi, SkipReason::NoKey), arm(Anthropic, &["a"])];
+    assert!(refused(vec![Anthropic], none_left).await);
+}
+
 /// ...but a Local row after it answers, because it is free; and a paid row after THAT local one is
 /// not tried if the local one fails.
 #[tokio::test]
