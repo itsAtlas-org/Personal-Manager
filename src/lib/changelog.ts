@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.254.0-alpha",
+    date: "2026-12-26",
+    highlights: [
+      "Drag a milestone to another day on the Calendar, in Day, Week or Month, and its due date in PM changes with it. Undo (or Ctrl+Z) puts it back for a few seconds. It works without a Google account, and a milestone that takes its date from a calendar event tells you so instead of moving.",
+    ],
+  },
+  {
     version: "3.253.2-alpha",
     date: "2026-12-26",
     highlights: [

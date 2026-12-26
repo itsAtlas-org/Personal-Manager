@@ -82,8 +82,8 @@ type Create = Extract<GestureEffect, { effect: "create" }>;
 export interface GestureHost {
   /** The calendar's grid wrapper, which isn't keyed: the pointer is held here, never on a card. */
   wrapper: () => HTMLElement | null;
-  /** The view on screen drags now (Day, Week and Month, with a Google account that has editing
-   *  on). */
+  /** The view on screen drags now (Day, Week and Month, with a Google account that has editing on,
+   *  or a milestone to drag). */
   surfaceOk: () => boolean;
   /** The event as drawn, by id, read at the press: the drop is made from it. */
   rowById: (id: string) => CalendarEvent | undefined;

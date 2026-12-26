@@ -269,6 +269,18 @@ describe("argument marshalling", () => {
     expect(await savedTicks(() => ipc.clearDirectKey("openai"))).toBe(0);
   });
 
+  it("leaves a milestone's date out of an edit that doesn't say it, and wraps one it does", async () => {
+    invokeMock.mockResolvedValue(undefined);
+    await ipc.updateMilestone(1, "demo");
+    await ipc.updateMilestone(1, "demo", null);
+    await ipc.updateMilestone(1, "demo", "2027-01-12");
+    expect(invokeMock.mock.calls).toStrictEqual([
+      ["update_milestone", { id: 1, label: "demo" }],
+      ["update_milestone", { id: 1, label: "demo", dueDate: { on: null } }],
+      ["update_milestone", { id: 1, label: "demo", dueDate: { on: "2027-01-12" } }],
+    ]);
+  });
+
   it("carries the conversation into a retrieval explain, so the panel sees the answer's pool", async () => {
     // A live turn skips this chat's own in-window turns; without the id the panel explained a
     // strictly WIDER corpus than the answer came from, and the diagnostician reasoned from those

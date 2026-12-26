@@ -243,6 +243,7 @@ function MilestoneRow({
   // `date` here right after a `setDate` in the same tick would see the PREVIOUS render's value and
   // silently persist the old day. Reports whether the write landed, so an optimistic caller can put
   // its field back; a no-op counts as success, or a legitimate nothing-to-do would read as a refusal.
+  // The date is sent only when it was changed here: it may have been moved since this page read it.
   async function persist(dateOverride?: string): Promise<boolean> {
     const nextLabel = label.trim() || "deadline";
     const effectiveDate = dateOverride ?? date;
@@ -250,7 +251,7 @@ function MilestoneRow({
     const curDate = m.calendar_linked ? null : (m.due_date?.slice(0, 10) ?? null);
     if (nextLabel === m.label && nextDate === curDate) return true;
     return await runMutation(async () => {
-      await updateMilestone(m.id, nextLabel, nextDate);
+      await updateMilestone(m.id, nextLabel, nextDate === curDate ? undefined : nextDate);
       onChanged();
     }, onError);
   }

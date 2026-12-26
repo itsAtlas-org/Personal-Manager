@@ -2805,6 +2805,7 @@ pub fn run() {
             commands::calendar_pinboard_entries,
             commands::add_milestone,
             commands::update_milestone,
+            commands::move_milestone,
             commands::set_milestone_event,
             commands::set_milestone_state,
             commands::set_milestone_status,

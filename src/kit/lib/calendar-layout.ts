@@ -61,7 +61,7 @@ export function taskIdOfEvent(ev: CalendarEvent): number | null {
 
 /** True for any first-party PM overlay event (a milestone, a pinboard entry or a task). A click on
  *  one jumps to where it lives (its project, the Pinboard, the task editor); a click on a synced
- *  event opens its details. None of them can be dragged on the grid (`dragCapability`). */
+ *  event opens its details. Of them only a milestone can be dragged on the grid (`dragCapability`). */
 export function isOverlayEvent(ev: CalendarEvent): boolean {
   return isMilestoneEvent(ev) || isPinboardEvent(ev) || isTaskEvent(ev);
 }

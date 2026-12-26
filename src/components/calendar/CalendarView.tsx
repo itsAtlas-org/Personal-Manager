@@ -33,7 +33,6 @@ import {
   calendarOverview,
   calendarPinboardEntries,
   listAllCalendarEvents,
-  listAllMilestones,
   listArchivedProjects,
   listTasks,
   listTaskStacks,
@@ -48,7 +47,6 @@ import {
 import type {
   CalendarEvent,
   CalendarOverview,
-  Milestone,
   PinboardEntry,
   Task,
   TaskInput,
@@ -169,6 +167,7 @@ import {
   isPinboardEvent,
   isTaskEvent,
   MILESTONE_CALENDAR_ID,
+  milestoneOverlayId,
   occurrenceKey,
   parseLocal,
   PINBOARD_CALENDAR_ID,
@@ -219,7 +218,14 @@ import { QuickCreatePopover, type LeftDraft } from "./edit/QuickCreatePopover";
 import { WriteNotices } from "./edit/WriteNotices";
 import { MoveFlow } from "./edit/MoveFlow";
 import { useMoveDrops } from "./edit/useMoveDrops";
-import { undoLatest, useDeleteDialog, useEventWrites, useMirrorReads } from "./edit/useEventWrites";
+import {
+  dropMilestone,
+  undoLatest,
+  useDeleteDialog,
+  useEventWrites,
+  useMilestones,
+  useMirrorReads,
+} from "./edit/useEventWrites";
 import { overlayShown, sayAgain, useCalendarGesture } from "./useCalendarGesture";
 import { useEventMenu } from "./useEventMenu";
 import { AgendaView } from "./views/AgendaView";
@@ -244,7 +250,6 @@ const DEFAULT_VIEW: CalendarViewMode = "month";
 // mirror re-reads (mirrors FocusView's cache).
 let cachedEvents: CalendarEvent[] = [];
 let cachedOverview: CalendarOverview | null = null;
-let cachedMilestones: Milestone[] = [];
 let cachedPinboard: PinboardEntry[] = [];
 let cachedTasks: Task[] = [];
 let cachedStacks: TaskStack[] = [];
@@ -409,7 +414,8 @@ export function CalendarView({
   const { coords, deviceZone } = useUserTime();
   const [overview, setOverview] = useState<CalendarOverview | null>(() => cachedOverview);
   const [events, setEvents] = useState<CalendarEvent[]>(() => cachedEvents);
-  const [milestones, setMilestones] = useState<Milestone[]>(() => cachedMilestones);
+  // Read, drawn where one was just dropped, and moved, beside the other writes (#1362).
+  const { milestones, moving: movingMilestones, load: loadMilestones } = useMilestones();
   const [pinboardItems, setPinboardItems] = useState<PinboardEntry[]>(() => cachedPinboard);
   const [tasks, setTasks] = useState<Task[]>(() => cachedTasks);
   const [stacks, setStacks] = useState<TaskStack[]>(() => cachedStacks);
@@ -608,16 +614,6 @@ export function CalendarView({
         if (aliveRef.current) setLater(done);
       });
   }, [mirrorEnd, anySelected, view, settledCursor, dayCount, laterEpoch]);
-  const loadMilestones = useCallback(async () => {
-    try {
-      const ms = await listAllMilestones();
-      if (!aliveRef.current) return;
-      setMilestones(ms);
-      cachedMilestones = ms;
-    } catch {
-      // Keep the last-good milestones; a read failure is transient and the overlay is non-critical.
-    }
-  }, []);
 
   // The Pinboard's dots come from one backend command (the board's own freeform timeline entries, or
   // the Pinboard mod's overlay rows once the board has moved to it), a plain read like everything else
@@ -751,15 +747,17 @@ export function CalendarView({
   }, [loadOverview, loadEvents, loadMilestones, loadPinboard, loadTasks]);
 
   // Any task write, from any surface (this tab's Runway, the editor, the pinboard's list, a project
-  // rename), fires `tasks://changed`: read the list again.
+  // rename), fires `tasks://changed`: read the list again. The milestones too: a date moved in
+  // another window (the pop-out Calendar) says so this way.
   useEffect(
     () =>
       subscribeUntilCleanup(() =>
         onTasksChanged(() => {
           void loadTasks();
+          void loadMilestones();
         }),
       ),
-    [loadTasks],
+    [loadTasks, loadMilestones],
   );
 
   const onRefresh = useCallback(async () => {
@@ -1324,7 +1322,7 @@ export function CalendarView({
   // Open tasks as synthetic all-day events — the third first-party overlay (PA-1): one chip on the
   // plan's first day (today once that has passed, so unfinished work moves on daily), else on the
   // effective deadline ("Due: …"). Parked ones, done ones and archived projects' aren't drawn.
-  // Inert to the grid's drag (`dragCapability` refuses every overlay): a task is re-planned on the
+  // Inert to the grid's drag (`dragCapability` moves no overlay but a milestone): a task is re-planned on the
   // Runway, never by dragging it here. Keyed on the day, not the minute tick.
   const todayKey = dayKey(startOfDay(now));
   const taskEvents = useMemo<CalendarEvent[]>(
@@ -1720,17 +1718,27 @@ export function CalendarView({
 
   // --- dragging an event to move it (#884, C16b) ---
 
-  // Day, Week and Month drag, on the pixel grid, once a Google account has editing on; Terminal
-  // draws no grid, and Focus's read-only one has no gesture at all.
+  // Day, Week and Month drag, on the pixel grid, once a Google account has editing on, or for the
+  // milestones alone without one (#1362: their dates are PM's own); Terminal draws no grid, and
+  // Focus's read-only one has no gesture at all.
   const editingOn = overview ? Object.values(overview.editing).some((s) => s === "on") : false;
   const interactive =
-    !isTerminal && (view === "day" || view === "week" || view === "month") && editingOn;
+    !isTerminal &&
+    (view === "day" || view === "week" || view === "month") &&
+    (editingOn || (milestoneEvents.length > 0 && !hidden.has(MILESTONE_CALENDAR_ID)));
+  const milestoneOf = useCallback(
+    (ev: CalendarEvent) => milestones.find((m) => milestoneOverlayId(m.id) === ev.id),
+    [milestones],
+  );
   // Moves being asked about or saved: drawn dashed where they were dropped, and not dragged again
   // until they land ("Saving…"). One that landed is Google's already and can be.
   const movingIds = useMemo(
     () =>
-      new Set([...writes.moves.values()].filter((m) => m.phase !== "landed").map((m) => m.eventId)),
-    [writes.moves],
+      new Set([
+        ...[...writes.moves.values()].filter((m) => m.phase !== "landed").map((m) => m.eventId),
+        ...movingMilestones,
+      ]),
+    [writes.moves, movingMilestones],
   );
   const capability = useCallback(
     (ev: CalendarEvent) =>
@@ -1739,8 +1747,9 @@ export function CalendarView({
         rights: rights(ev),
         pending: movingIds.has(ev.id),
         zoneKnown: deviceTimeZoneOrNull() !== null,
+        milestoneLinked: isMilestoneEvent(ev) && !!milestoneOf(ev)?.event_uid,
       }),
-    [rights, movingIds],
+    [rights, movingIds, milestoneOf],
   );
   const shownById = useMemo(() => new Map(shownEvents.map((e) => [e.id, e])), [shownEvents]);
 
@@ -1840,7 +1849,11 @@ export function CalendarView({
   const gesture = useCalendarGesture({
     wrapper: () => gridWrapperRef.current,
     surfaceOk: () => interactive,
-    rowById: (id) => shownById.get(id),
+    // With editing off everywhere, a press on anything but a milestone is no drag, as ever.
+    rowById: (id) => {
+      const ev = shownById.get(id);
+      return ev && (editingOn || isMilestoneEvent(ev)) ? ev : undefined;
+    },
     capability,
     createIn: () => createTarget()?.calendar.id ?? null,
     // The details aren't a dialog, nor is any other popover (the add-zone list, the range menu).
@@ -1853,7 +1866,17 @@ export function CalendarView({
       return accountLength(overview, cal?.source_id ?? null) / 60_000;
     },
     zone: deviceTimeZoneOrNull,
-    onCommit: drops.drop,
+    onCommit: (e) => {
+      if (!isMilestoneEvent(e.row)) {
+        drops.drop(e);
+        return;
+      }
+      // PM's own date, so nothing is asked and nothing goes to Google (#1362).
+      const m = milestoneOf(e.row);
+      if (!m || e.from.kind !== "all_day" || e.to.kind !== "all_day") return;
+      focusEvent(e.row.id);
+      void dropMilestone({ id: m.id, label: m.label, from: e.from.first, to: e.to.first });
+    },
     // Quick create beside the slot, or under the add button when the slot isn't on screen; the
     // draft it draws takes over from the drag's outline in the same render.
     onCreate: ({ timing, drag }, anchor) => {
