@@ -492,7 +492,7 @@ fn earlier_entries(
 /// A turn the On battery policy sent to the cloud names the way back to the local model, like every
 /// other failure of that turn ([`llm_gateway::power_route_error`]). There it replaces "Try again":
 /// a cloud model that spent its whole budget reasoning is likely to come back empty again.
-fn empty_reply_error(c: &openrouter::Completion, power_routed: bool) -> Option<Error> {
+fn empty_reply_error(c: &openrouter::Completion, power_hint: Option<&str>) -> Option<Error> {
     if !c.text.trim().is_empty() {
         return None;
     }
@@ -514,10 +514,9 @@ fn empty_reply_error(c: &openrouter::Completion, power_routed: bool) -> Option<E
             "Try again.",
         )
     };
-    Some(if power_routed {
-        llm_gateway::power_route_error(Error::Other(what.into()))
-    } else {
-        Error::Other(format!("{what}. {retry}"))
+    Some(match power_hint {
+        Some(hint) => llm_gateway::power_route_error(Error::Other(what.into()), hint),
+        None => Error::Other(format!("{what}. {retry}")),
     })
 }
 
@@ -1274,7 +1273,7 @@ pub async fn send_message(
     //
     // And which vault it is asked in: the reply belongs to that one, and the next has a conversation by the
     // same number.
-    let (turn, web_on, epoch) = {
+    let (turn, web_on, epoch, power_hint) = {
         // Waits for a change of the vault's key, and is refused after one that stopped half-way: the next
         // launch puts the vault back, this message with it, so nothing is saved or asked of a model.
         let _hold = state.hold_vault_async().await?;
@@ -1282,7 +1281,9 @@ pub async fn send_message(
         let epoch = state.store_epoch();
         let web_on = db::get_bool(&conn, websearch::ENABLED_KEY, true)?;
         let turn = gather_turn(&conn, conversation_id, content.clone())?;
-        (turn, web_on, epoch)
+        // How a power-routed turn that fails names the way back.
+        let power_hint = llm_gateway::power_hint(&conn, &plan)?;
+        (turn, web_on, epoch, power_hint)
     };
 
     // Web search (#593), only when the person switched it on for this message. The key is read here,
@@ -1426,10 +1427,9 @@ pub async fn send_message(
             // A power-routed turn that failed names the way back to the local model. Both the event
             // and the returned rejection carry it, because the chat hook overwrites the event's
             // message with the rejection's.
-            let e = if power_routed {
-                llm_gateway::power_route_error(e)
-            } else {
-                e
+            let e = match &power_hint {
+                Some(hint) => llm_gateway::power_route_error(e, hint),
+                None => e,
             };
             // A failure the person can act on gets the card (reason plus one-click offers) in
             // place of the plain error. The rejection below still carries the sentence.
@@ -1451,7 +1451,7 @@ pub async fn send_message(
     };
     // A reply with no answer is reported, never saved — on every route, cloud included. Nothing is
     // persisted: the user turn left behind is cleared by the unanswered-turn cleanup on the next send.
-    if let Some(e) = empty_reply_error(&completion, power_routed) {
+    if let Some(e) = empty_reply_error(&completion, power_hint.as_deref()) {
         // Spent tokens are real: log them in their own short scope (the DB mutex is non-reentrant),
         // and never let a DB hiccup replace the user-facing reason.
         if let Ok(conn) = state.conn() {
@@ -2609,6 +2609,38 @@ mod tests {
         );
     }
 
+    /// What reaches the card when a model in Ollama's cloud fails: the sentence the error carried,
+    /// which does not call it local.
+    #[test]
+    fn the_card_never_calls_a_model_in_ollamas_cloud_local() {
+        let failure = crate::openai_compat::LocalFailure {
+            kind: crate::openai_compat::LocalFailKind::Timeout,
+            detail: String::new(),
+        };
+        for (model, reason) in [
+            (
+                "gpt-oss:120b-cloud",
+                "your model in Ollama's cloud didn't respond in time",
+            ),
+            ("llama3.2", "the local model didn't respond in time"),
+        ] {
+            let mut arm = local_arm();
+            arm.model = model.into();
+            let plan: llm_gateway::Plan = llm_gateway::RoutePlan::LocalOnly(arm).into();
+            let e = llm_gateway::local_failure_to_error(&failure, model);
+            let failed = failed_attempt(&e, &plan, &[]).expect("a local failure has a card");
+            // A card needs something to offer.
+            let facts = crate::offers::Facts {
+                openrouter: Some(crate::offers::OpenRouterFacts {
+                    model_id: "anthropic/claude-sonnet-5.5".into(),
+                }),
+                ..Default::default()
+            };
+            let card = crate::offers::card_for(1, &failed, &facts, None, &[]).expect("a card");
+            assert_eq!(card.reason, reason);
+        }
+    }
+
     /// A refused reply is empty and BILLED: the chat logs its usage (the caller does) and answers with
     /// a sentence that says what happened and doesn't suggest a retry of the same prompt.
     #[test]
@@ -2623,13 +2655,14 @@ mod tests {
             },
             truncated: false,
         };
-        let said = empty_reply_error(&refused, false).unwrap().to_string();
+        let said = empty_reply_error(&refused, None).unwrap().to_string();
         assert_eq!(
             said,
             "Anthropic's safety system stopped this reply, so PM has no answer to show. Rephrase it or pick another model."
         );
         // On a battery-routed turn it names the way back to the local model, like every failure.
-        let routed = empty_reply_error(&refused, true).unwrap().to_string();
+        let hint = Some(llm_gateway::POWER_ROUTED_FAILED_HINT);
+        let routed = empty_reply_error(&refused, hint).unwrap().to_string();
         assert!(
             routed.starts_with("Anthropic's safety system stopped this reply"),
             "{routed}"
@@ -2641,7 +2674,7 @@ mod tests {
             usage: openrouter::Usage::default(),
             ..refused
         };
-        assert!(empty_reply_error(&cut, false)
+        assert!(empty_reply_error(&cut, None)
             .unwrap()
             .to_string()
             .contains("stopped before it wrote an answer"));
@@ -2665,7 +2698,7 @@ mod tests {
             },
             truncated: false,
         };
-        assert!(empty_reply_error(&refused, false).is_some());
+        assert!(empty_reply_error(&refused, None).is_some());
         let meta = llm_gateway::CallMeta {
             provider: llm_gateway::Provider::Cloud,
             latency_ms: 5,
@@ -3414,7 +3447,8 @@ mod tests {
             truncated,
         };
         let message = |text: &str, truncated: bool, power_routed: bool| {
-            empty_reply_error(&reply(text, truncated), power_routed).map(|e| e.to_string())
+            let routed = power_routed.then_some(llm_gateway::POWER_ROUTED_FAILED_HINT);
+            empty_reply_error(&reply(text, truncated), routed).map(|e| e.to_string())
         };
         let empty = "The model sent back an empty reply, so PM didn't save it. Try again.";
         let stopped =

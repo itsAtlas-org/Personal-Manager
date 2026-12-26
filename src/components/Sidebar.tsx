@@ -13,6 +13,7 @@ import { calendarOverview, listArchivedProjects, listProjects, onCalendarSynced 
 import { archivedSet, isArchived } from "../lib/archivedProjects";
 import { shortModel } from "../lib/format";
 import { isThisComputerName } from "../lib/directProviders";
+import { inOllamaCloud, OLLAMA_CLOUD } from "../lib/ollamaCloud";
 import {
   readHidden,
   readRosterOpen,
@@ -32,7 +33,7 @@ import {
 import {
   keptLocalTitle,
   onBatteryRowTitle,
-  POWER_DETAIL,
+  powerDetail,
   powerOf,
   powerTag,
   type PowerTag,
@@ -828,13 +829,17 @@ function ModelRow({
   // On battery the backend already reports no local model for a moved role, so `shown` is the cloud
   // model answering and `activity` is null — only the title and the chip need to say why.
   const shown = local ?? id;
+  const inCloud = inOllamaCloud(local);
+  // "Loaded" and "not loaded" are about this server's own memory, which a model in Ollama's cloud
+  // never takes.
+  const doing = inCloud && activity !== "answering" ? null : activity;
   const title = awaitingModel
     ? "Nothing answers this until you pick a model. Click to choose one."
     : power === "on_battery"
       ? onBatteryRowTitle(id, parked)
       : local
         ? // "This computer" is this very row, not a cloud fallback beside the model it runs.
-          `${local} — running on Local AI${id && !isThisComputerName(id) ? `; ${id} is the cloud fallback` : ""}`
+          `${local} — ${inCloud ? `runs in ${OLLAMA_CLOUD}, through Local AI` : "running on Local AI"}${id && !isThisComputerName(id) ? `; ${id} is the cloud fallback` : ""}`
         : id
           ? via
             ? viaTitle
@@ -858,28 +863,33 @@ function ModelRow({
           row that used to say only a model name still says only a model name. Answering gets the
           same soft accent chip the fallback count wears; the three resting states stay quiet text,
           because "not loaded" is ordinary and a permanently highlighted footer is noise. */}
-      {activity && (
+      {inCloud && (
+        <span className="shrink-0 text-[0.625rem] text-ink4" title={title}>
+          {OLLAMA_CLOUD}
+        </span>
+      )}
+      {doing && (
         <span
           className={
-            activity === "answering"
+            doing === "answering"
               ? "shrink-0 rounded-[var(--radius-sm)] bg-accent-soft px-1 text-[0.625rem] text-accent-text"
               : "shrink-0 text-[0.625rem] text-ink4"
           }
-          title={ACTIVITY_DETAIL[activity]}
+          title={ACTIVITY_DETAIL[doing]}
         >
-          {ACTIVITY_LABEL[activity]}
+          {ACTIVITY_LABEL[doing]}
         </span>
       )}
       {/* The On battery marks wear the RESTING style: a deliberate policy, never the accent
           "answering" chip and never `--st-look`, which is the failure family's colour. */}
       {power === "on_battery" && (
-        <span className="shrink-0 text-[0.625rem] text-ink4" title={POWER_DETAIL}>
+        <span className="shrink-0 text-[0.625rem] text-ink4" title={powerDetail(parked)}>
           on battery
         </span>
       )}
       {power === "kept_local" && (
         <span className="shrink-0 text-[0.625rem] text-ink4" title={keptLocalTitle(local)}>
-          kept local
+          {inCloud ? "not moved" : "kept local"}
         </span>
       )}
       {/* Only said when the cloud model is what answers: a local model answering needs no route. */}
@@ -912,13 +922,19 @@ function LocalRow({ status }: { status: LocalLlmStatus | null }) {
   const state = localEndpointState(status);
   if (state === null) return null;
   const label = LOCAL_STATE_LABEL[state];
+  // "Local" would be untrue of the models when every one in use runs in Ollama's cloud.
+  const models = [
+    status?.power?.chat.local_model ?? status?.chat_local_model,
+    status?.power?.background.local_model ?? status?.background_local_model,
+  ].filter(Boolean);
+  const cloud = models.length > 0 && models.every((m) => inOllamaCloud(m));
   return (
     <div className={FOOTER_ROW}>
-      <span className={FOOTER_LABEL}>Local</span>
+      <span className={FOOTER_LABEL}>{cloud ? "Ollama" : "Local"}</span>
       <span
         className={FOOTER_VALUE}
         style={{ color: `var(${LOCAL_STATE_TOKEN[state]})` }}
-        title="Local model endpoint status — click to manage in Settings"
+        title={`${cloud ? "Model server" : "Local model endpoint"} status — click to manage in Settings`}
       >
         {label}
       </span>

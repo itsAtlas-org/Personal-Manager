@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { namesACloudModel, OLLAMA_CLOUD } from "./ollamaCloud";
 import type { ListWalks, ModelSpend, ServedRoad, UnpricedTokenSlug } from "./types";
 
 /** Format a USD cost, or "—" when unknown (the model isn't in the price cache yet). */
@@ -42,7 +43,9 @@ const VIA: Record<ServedRoad, string> = {
 /** What a Usage row says about the road it took. A cloud row from before PM recorded it has none and
  *  says so; PM never guesses one from the model id (a direct id and an OpenRouter id can look alike).
  *  A value this build doesn't know reads the same way instead of printing the provider's text. */
-export function viaLabel(served: ServedRoad | null): string {
+export function viaLabel(served: ServedRoad | null, model?: string): string {
+  // The stored model name says where a row of Local AI's ran.
+  if (served === "local" && model && namesACloudModel(model)) return OLLAMA_CLOUD;
   return served && own(VIA, served) ? VIA[served] : "Before PM recorded this";
 }
 

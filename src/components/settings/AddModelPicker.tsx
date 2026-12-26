@@ -4,6 +4,8 @@
 import { useId, useState, type ReactNode } from "react";
 
 import { directPickerRows, modelWarning, providerView, roleName } from "../../lib/directProviders";
+import { inOllamaCloud } from "../../lib/ollamaCloud";
+import { CLOUD_READS, inCloudName } from "../localai/measureWords";
 import {
   directTag,
   LOCAL_ELSEWHERE_NAME,
@@ -245,9 +247,19 @@ function LocalChoice({
     >
       <span className="block min-w-0">
         <span className="block text-sm text-ink">
-          {model ?? (elsewhere ? LOCAL_ELSEWHERE_NAME : "This computer")}
+          {model
+            ? inOllamaCloud(model)
+              ? inCloudName(model)
+              : model
+            : elsewhere
+              ? LOCAL_ELSEWHERE_NAME
+              : "This computer"}
         </span>
-        <span className="block text-xs text-ink4">Your own model, through Local AI.</span>
+        <span className="block text-xs text-ink4">
+          {inOllamaCloud(model)
+            ? `Through Local AI. ${CLOUD_READS}`
+            : "Your own model, through Local AI."}
+        </span>
         {already && <span className="block text-xs text-ink3">Already in your list</span>}
       </span>
     </Button>

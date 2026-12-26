@@ -11,6 +11,7 @@ import {
   setLocalLlmEndpoint,
   setLocalLlmToken,
 } from "../../lib/ipc";
+import { inOllamaCloud, useServedList } from "../../lib/ollamaCloud";
 import type {
   DetectedEndpoint,
   EndpointCheck,
@@ -110,6 +111,11 @@ export function LocalAiEndpoint({
   // assignment would overwrite what someone is halfway through typing every time the config
   // reloads, which it does after every save and every completed download.
   const storedUrl = config?.base_url ?? null;
+  // Whether a chosen or listed model runs in Ollama's cloud, for the privacy fold.
+  const served = useServedList();
+  const anyCloud = [config?.chat_model, config?.background_model, ...served.map((m) => m.id)].some(
+    (m) => inOllamaCloud(m),
+  );
   useEffect(() => {
     setUrlInput((u) => u || storedUrl || "");
   }, [storedUrl]);
@@ -288,10 +294,17 @@ export function LocalAiEndpoint({
           >
             PM forgets this server's address, its saved token, and the models you gave chat and
             background work. Your server and the models in it aren't touched. Afterwards, a list
-            that is only {localRowName(!!config?.server_elsewhere)} has nothing to answer with until
-            you connect again, and one with a cloud model behind{" "}
-            {localRowName(!!config?.server_elsewhere)} uses that model. To change the address or
-            token, disconnect and connect again.
+            that is only{" "}
+            {localRowName(!!config?.server_elsewhere, [
+              config?.chat_model,
+              config?.background_model,
+            ])}{" "}
+            has nothing to answer with until you connect again, and one with a cloud model behind{" "}
+            {localRowName(!!config?.server_elsewhere, [
+              config?.chat_model,
+              config?.background_model,
+            ])}{" "}
+            uses that model. To change the address or token, disconnect and connect again.
           </ConfirmDialog>
         </div>
       ) : (
@@ -433,8 +446,10 @@ export function LocalAiEndpoint({
         <p>
           A server on <span className="text-ink2">this machine</span> (localhost / 127.0.0.1) keeps
           everything on your device — nothing leaves it, which is even stronger than the
-          zero-retention promise PM makes to cloud providers. The one exception is a message you
-          switch Web on for: what you type in it also goes to Brave.
+          zero-retention promise PM makes to cloud providers.{" "}
+          {anyCloud
+            ? "There are two exceptions. A model that runs in Ollama's cloud sends what it reads to Ollama. And what you type in a message you switch Web on for also goes to Brave."
+            : "The one exception is a message you switch Web on for: what you type in it also goes to Brave."}
         </p>
         <p>
           A <span className="text-ink2">remote</span> endpoint (another computer, your LAN, or a

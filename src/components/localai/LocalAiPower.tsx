@@ -6,10 +6,13 @@ import { useEffect, useState, type ReactNode } from "react";
 import { localRowName } from "../../lib/directProviders";
 import { keepLocalOnBattery, setLocalPowerPolicy } from "../../lib/ipc";
 import {
+  anyInCloud,
   blockedReason,
   consentLine,
   costClause,
   directRetentionNote,
+  mine,
+  nothingToSave,
   powerGate,
   powerOf,
   powerReadout,
@@ -58,6 +61,21 @@ const SCOPES: ReadonlyArray<{ value: PowerScope; label: string; detail: string }
       "Filing, titles, summaries and learning move; the replies in your conversations stay on your local model. Titles, summaries and learning are written from your chats, so the text they read moves with them. Suits you if most of your battery goes on the work PM does in the background, and you'd rather your replies keep coming from your own model. Background work runs on its own schedule, often while you're not looking.",
   },
 ];
+
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** The same three where a chosen model runs in Ollama's cloud: nothing there is kept on this
+ *  machine, and moving it saves no power. */
+function cloudDetail(scope: PowerScope, local: string): string {
+  switch (scope) {
+    case "both":
+      return `Everything that runs on ${local} moves to your cloud model while the battery is low.`;
+    case "chat":
+      return "Your conversations move; background work stays where it is.";
+    case "background":
+      return "Filing, titles, summaries and learning move; the replies in your conversations stay where they are. Titles, summaries and learning are written from your chats, so the text they read moves with them.";
+  }
+}
 
 /** The offered levels, plus a stored one that isn't among them (in order), so the Select can show
  *  what is really stored rather than silently snapping to a neighbour. */
@@ -122,7 +140,13 @@ export function LocalAiPower({
   const gate = powerGate(configured, anyLocalRoleWithModel, status);
   const power = status ? powerOf(status) : null;
   // What the role lists call the Local AI row.
-  const row = localRowName(elsewhere);
+  const row = localRowName(elsewhere, [power?.chat.local_model, power?.background.local_model]);
+  // A model in Ollama's cloud is never called local, and moving it saves no power.
+  const local = mine(power);
+  const anyCloud = anyInCloud(power);
+  // Only a mix of the two is spoken of in the plural.
+  const several = anyCloud && !nothingToSave(power!);
+  const idle = power != null && nothingToSave(power);
   // Set only when a role's cloud is a provider of the person's own, which keeps requests.
   const retention = directRetentionNote(power);
   // The free-key aside in the fold is for someone who has a role on Gemini; nobody else reads it.
@@ -157,8 +181,10 @@ export function LocalAiPower({
         <h3 className="text-xs font-medium text-ink3">Moving work to the cloud</h3>
         {/* Unfolded: what a choice saves and costs is the reason to make it, not prose. */}
         <p className="text-xs text-ink4">
-          Saves: sending requests to your cloud model {REDUCES_POWER}. Costs: what you send leaves
-          this computer and {costClause(power)}, and PM asks you before the first time.
+          {idle
+            ? `Saves: nothing, as ${local} doesn't run on this computer. Costs: what you send goes to your cloud model instead`
+            : `Saves: sending requests to your cloud model ${REDUCES_POWER}.${anyCloud ? " A model in Ollama's cloud uses none, so moving it saves none." : ""} Costs: what you send leaves this computer`}{" "}
+          and {costClause(power)}, and PM asks you before the first time.
           {retention ? ` ${retention}` : ""} Needs: a cloud key, and a job whose list starts with{" "}
           {row} and has a cloud model after it.
         </p>
@@ -188,8 +214,8 @@ export function LocalAiPower({
         {power && (
           <p className="text-xs text-ink4">
             {power.threshold > 0
-              ? `When the battery falls to ${power.threshold}%, PM sends new requests to your cloud model. It comes back to your local model about a minute after you plug in, or if the battery climbs back to ${power.return_at}%. A change has to last a minute before PM acts on it, so unplugging to move the laptop changes nothing.`
-              : "PM never switches because of the battery. Your local model is used on battery and on mains alike."}
+              ? `When the battery falls to ${power.threshold}%, PM sends new requests to your cloud model. It comes back to ${local} about a minute after you plug in, or if the battery climbs back to ${power.return_at}%. A change has to last a minute before PM acts on it, so unplugging to move the laptop changes nothing.`
+              : `PM never switches because of the battery. ${local.charAt(0).toUpperCase()}${local.slice(1)} ${several ? "are" : "is"} used on battery and on mains alike.`}
           </p>
         )}
 
@@ -203,14 +229,19 @@ export function LocalAiPower({
               current={roles}
               onSelect={(r) => write({ roles: r }, () => setLocalPowerPolicy({ roles: r }))}
               label={s.label}
-              detail={s.detail}
+              detail={anyCloud ? cloudDetail(s.value, local) : s.detail}
               note={power ? scopeNote(s.value, power, row) : undefined}
               disabled={!ready}
             />
           ))}
         </fieldset>
 
-        <SettingRow label="Keep using local until I quit PM" helpId="settings-localai-power">
+        <SettingRow
+          label={
+            anyCloud ? "Don't move anything until I quit PM" : "Keep using local until I quit PM"
+          }
+          helpId="settings-localai-power"
+        >
           {(a11y) => (
             // Enabled on mains too, so it can be armed before unplugging and cleared after.
             // Before the status arrives a switch can only look "off"; the title says that isn't an
@@ -225,8 +256,10 @@ export function LocalAiPower({
           )}
         </SettingRow>
         <p className="text-xs text-ink4">
-          For when you're on battery and offline, or simply need your local model. It isn't saved:
-          it lasts until you quit PM. With the tray icon on (under{" "}
+          {anyCloud
+            ? `For when you'd rather stay on ${local}.`
+            : "For when you're on battery and offline, or simply need your local model."}{" "}
+          It isn't saved: it lasts until you quit PM. With the tray icon on (under{" "}
           <SectionLink to="sec-localai-lifecycle" />
           ), closing the window doesn't quit PM, so it stays on.
         </p>
@@ -371,7 +404,9 @@ function GateBlock({
         <>
           {title("Switch to cloud on battery — unavailable")}
           {body(
-            "Running a local model on a dedicated GPU uses significant power. This setting can send requests to a cloud provider while you're on battery instead to save power. There are currently no cloud providers set up, but don't worry, PM works without it!",
+            power && nothingToSave(power)
+              ? `${capital(mine(power))} doesn't run on this computer, so there is no power to save by moving it. There are currently no cloud providers set up, but don't worry, PM works without it!`
+              : "Running a local model on a dedicated GPU uses significant power. This setting can send requests to a cloud provider while you're on battery instead to save power. There are currently no cloud providers set up, but don't worry, PM works without it!",
           )}
           {body("Adding a cloud key would make this available.")}
         </>
@@ -381,7 +416,7 @@ function GateBlock({
         <>
           {title("Switch to cloud on battery — unavailable right now")}
           {body(
-            "PM can't read your saved keys at the moment, so it can't tell whether a cloud provider is set up. It stays on your local model until it can.",
+            `PM can't read your saved keys at the moment, so it can't tell whether a cloud provider is set up. It stays on ${mine(power)} until it can.`,
           )}
         </>
       );

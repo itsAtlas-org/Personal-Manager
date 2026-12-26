@@ -4,7 +4,7 @@
 import { useEffect, useState } from "react";
 
 import { keepLocalOnBattery, setLocalPowerPolicy } from "../lib/ipc";
-import { consentText, powerOf, scopeOf } from "../lib/powerRoute";
+import { anyInCloud, consentText, powerOf, scopeOf } from "../lib/powerRoute";
 import type { LocalLlmStatus, PowerView } from "../lib/types";
 import { Button, Callout } from "./ui";
 
@@ -84,13 +84,15 @@ export function PowerConsentAsk({
     power.background.route === "needs_consent",
   );
   const disabled = busy !== null;
+  // A model in Ollama's cloud is never called local, and the setting is named to match.
+  const keep = anyInCloud(power) ? "Don't move it" : "Keep using local";
   return (
     <>
       <div className="min-w-0 flex-1 space-y-1">
         <p>{consentText(power)}</p>
         <p className="text-xs">
           PM asks this once. If something else becomes able to move later, it asks once about that
-          too. "Keep using local" lasts until you quit PM, and PM asks again next time.{" "}
+          too. &quot;{keep}&quot; lasts until you quit PM, and PM asks again next time.{" "}
           {inSettings
             ? "You can change any of this below."
             : "You can change any of this in Settings → Local AI → On battery."}
@@ -104,7 +106,7 @@ export function PowerConsentAsk({
           disabled={disabled}
           onClick={() => answer(() => keepLocalOnBattery(true))}
         >
-          Keep using local
+          {keep}
         </Button>
         <Button
           variant="primary"

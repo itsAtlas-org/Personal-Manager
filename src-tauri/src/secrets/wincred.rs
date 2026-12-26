@@ -331,15 +331,27 @@ mod tests {
 /// Against the real Credential Manager, on the `rust-windows` CI job. Every test works under a
 /// service of its own, unique to the run, so it can never see or touch PM's real entries, and it
 /// deletes what it wrote even when it fails.
+///
+/// One at a time: keyring's README warns that Windows doesn't promise to serve the calls of several
+/// threads in the order they were made, and on a busy runner a read didn't find what had just been
+/// written.
 #[cfg(all(test, windows))]
 mod windows_tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Mutex, MutexGuard};
 
     use keyring::windows::WinCredential;
     use keyring::{Entry, Error};
 
     use super::win::{write_as, Read};
     use super::*;
+
+    /// Held for a whole test, its clean-up included: take it first, so that it is dropped last.
+    fn alone() -> MutexGuard<'static, ()> {
+        static ALONE: Mutex<()> = Mutex::new(());
+        // A test that failed while it held this left nothing behind that the next one could trip on.
+        ALONE.lock().unwrap_or_else(|failed| failed.into_inner())
+    }
 
     fn test_service() -> String {
         static N: AtomicUsize = AtomicUsize::new(0);
@@ -376,6 +388,7 @@ mod windows_tests {
 
     #[test]
     fn a_new_credential_stays_on_this_computer_and_keyring_reads_it() {
+        let _alone = alone();
         let service = test_service();
         let name = "db_encryption_key";
         let _cleanup = Cleanup(vec![(service.clone(), name.to_string())]);
@@ -407,6 +420,7 @@ mod windows_tests {
 
     #[test]
     fn a_credential_saved_to_roam_keeps_roaming_when_pm_rewrites_it() {
+        let _alone = alone();
         let service = test_service();
         let name = "google_oauth_token_drive::Someone.Else@example.com";
         let _cleanup = Cleanup(vec![(service.clone(), name.to_string())]);
@@ -428,6 +442,7 @@ mod windows_tests {
 
     #[test]
     fn a_session_only_credential_stays_session_only() {
+        let _alone = alone();
         let service = test_service();
         let name = "backup_passphrase";
         let _cleanup = Cleanup(vec![(service.clone(), name.to_string())]);
@@ -446,6 +461,7 @@ mod windows_tests {
 
     #[test]
     fn an_oversize_write_is_refused_and_changes_nothing() {
+        let _alone = alone();
         let service = test_service();
         let (kept, absent) = ("db_encryption_key", "openrouter_api_key");
         let _cleanup = Cleanup(vec![
@@ -475,6 +491,7 @@ mod windows_tests {
 
     #[test]
     fn a_moved_value_takes_the_persistence_of_the_credential_it_came_from() {
+        let _alone = alone();
         let service = test_service();
         let names = ["pm_secrets", "db_encryption_key", "openrouter_api_key"];
         let missing = "never_written";

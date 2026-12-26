@@ -4,6 +4,7 @@
 import type { ReactNode } from "react";
 
 import { formatGib } from "../../lib/format";
+import { inOllamaCloud, useServedList } from "../../lib/ollamaCloud";
 import type {
   LocalDiskSource,
   LocalFitResult,
@@ -21,6 +22,10 @@ import { Button, Callout, Collapsible, SectionInfo, SectionLabel } from "../ui";
 
 /** How many models the list shows before the rest fold away. */
 const FIRST = 4;
+
+/** How many of the server's models run in Ollama's cloud: it lists them, but none is downloaded. */
+const inCloudCount = (recs: LocalRecommendations) =>
+  recs.installed.filter((m) => inOllamaCloud(m.id)).length;
 
 /**
  * "Already on this device" (#449) — the models this device has, whoever put them there, and for each
@@ -51,6 +56,8 @@ export function LocalAiDownloaded({
   error?: string | null;
 }) {
   const { showMeta } = useDepth();
+  useServedList();
+  const downloaded = recs ? recs.installed.length - inCloudCount(recs) + recs.on_disk.length : 0;
   return (
     <div
       id="sec-localai-downloaded"
@@ -64,16 +71,14 @@ export function LocalAiDownloaded({
           showMeta &&
           !loading &&
           recs &&
-          recs.installed.length + recs.on_disk.length > 0 && (
+          downloaded > 0 && (
             // Both halves. `on_disk` is only the models NOTHING is serving, so counting it alone
             // read "0 downloaded" to anyone whose server holds everything they have — which is
             // every Ollama user, since `/v1/models` lists what has been pulled, not what is
             // loaded. The two sets are disjoint by construction (`already_served` filters one out
             // of the other), so this is a sum and not a union. No "on this device": the endpoint
             // may not be one.
-            <span className="shrink-0 text-[0.6875rem] text-ink4">
-              {recs.installed.length + recs.on_disk.length} downloaded
-            </span>
+            <span className="shrink-0 text-[0.6875rem] text-ink4">{downloaded} downloaded</span>
           )
         }
       >
@@ -197,11 +202,13 @@ export function DownloadedModels({
   const found = recs.disk_sources_present
     .filter((s) => s !== "folder")
     .map((s) => DISK_SOURCE_LABEL[s]);
+  useServedList();
   // Seven states, resolved in a pure module. The branch a stock Linux install lands in cannot be
   // reached from a render test without a service account, so the ladder is tested on its own.
   const state = downloadedState({
     unservedCount: recs.on_disk.length,
-    endpointInventory: recs.endpoint_inventory,
+    endpointInventory:
+      recs.endpoint_inventory === null ? null : recs.endpoint_inventory - inCloudCount(recs),
     foundRunners: found,
     diskFound: recs.disk_found,
     blocked: recs.disk_blocked,

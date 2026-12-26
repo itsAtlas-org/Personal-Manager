@@ -397,7 +397,7 @@ impl AttemptEntry {
     pub fn who(&self) -> &'static str {
         match self.provider {
             Some(p) => crate::offers::short_name(p),
-            None => crate::offers::local_company(!self.local_elsewhere),
+            None => crate::offers::local_place(!self.local_elsewhere, self.model.as_deref()),
         }
     }
 
@@ -406,7 +406,7 @@ impl AttemptEntry {
     pub fn company(&self) -> &'static str {
         match self.provider {
             Some(p) => crate::offers::company(p),
-            None => crate::offers::local_company(!self.local_elsewhere),
+            None => crate::offers::local_place(!self.local_elsewhere, self.model.as_deref()),
         }
     }
 
@@ -467,7 +467,16 @@ impl Attempt {
         match self.outcome {
             AttemptOutcome::Answered => format!("{who} answered."),
             AttemptOutcome::Failed(c) => format!("{who} didn't answer ({}).", c.why()),
-            AttemptOutcome::LocalFailed(why) => format!("{who} didn't answer ({why})."),
+            AttemptOutcome::LocalFailed(why) => {
+                // The words are written for a model on the person's own computer.
+                let why = match self.entry.model.as_deref() {
+                    Some(m) if crate::openai_compat::names_a_cloud_model(m) => {
+                        why.replace("your local model", crate::offers::YOUR_CLOUD_MODEL)
+                    }
+                    _ => why.to_string(),
+                };
+                format!("{who} didn't answer ({why}).")
+            }
             AttemptOutcome::Skipped(r) => format!("{who} was skipped ({}).", r.why()),
         }
     }
@@ -973,6 +982,25 @@ mod tests {
             },
             outcome,
         }
+    }
+
+    /// Why a row did not answer is written for a model on the person's own computer, so a model that
+    /// runs in Ollama's cloud says so instead.
+    #[test]
+    fn a_row_in_ollamas_cloud_is_never_called_local_when_it_fails() {
+        let mut row = attempt(
+            None,
+            AttemptOutcome::LocalFailed("your local model timed out"),
+        );
+        assert_eq!(
+            row.sentence(),
+            "This computer didn't answer (your local model timed out)."
+        );
+        row.entry.model = Some("gpt-oss:120b-cloud".into());
+        assert_eq!(
+            row.sentence(),
+            "Ollama's cloud didn't answer (your model in Ollama's cloud timed out)."
+        );
     }
 
     /// A Local row on another machine is "your Local AI server" in every sentence (the log, the

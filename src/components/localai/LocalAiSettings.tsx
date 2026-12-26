@@ -21,6 +21,7 @@ import {
   setLocalModelScanDir,
 } from "../../lib/ipc";
 import type { LocalRole } from "../../lib/localModelState";
+import { rememberServed } from "../../lib/ollamaCloud";
 import { placeThisComputer } from "../../lib/routeSteps";
 import type {
   LocalBetterFit,
@@ -499,6 +500,11 @@ function LocalAiTab({
     recsBaseline.current = recsKey;
     void refreshRecs();
   }, [recsKey, servedKnown, refreshRecs]);
+
+  // What this tab read is what every other surface goes by (`inOllamaCloud`).
+  useEffect(() => {
+    if (servedLoaded) rememberServed(served);
+  }, [served, servedLoaded]);
 
   /** Acknowledge the better-fit suggestion: it stays quiet until the cadence says to look again.
    *  Clears the dot here and, via the callback, in the sidebar and the settings nav. */

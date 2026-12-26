@@ -304,7 +304,10 @@ export function RoleRoute({
       )}
 
       <SectionInfo title={HOW_TITLE}>
-        {howParagraphs(local.elsewhere).map((p) => (
+        {howParagraphs(
+          local.elsewhere,
+          entries.find((e) => e.kind === "local")?.model ?? local.model ?? undefined,
+        ).map((p) => (
           <p key={p}>{p}</p>
         ))}
       </SectionInfo>

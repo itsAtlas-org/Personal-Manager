@@ -94,6 +94,7 @@ function show({
   coResidency = null as LocalCoResidency | null,
   configured = true,
   onOpenAiModels = undefined as (() => void) | undefined,
+  testing = null as "chat" | "background" | null,
 } = {}) {
   return render(
     <LocalAiRoles
@@ -104,7 +105,7 @@ function show({
       configured={configured}
       coResidency={coResidency}
       anyLocalRoleWithModel
-      roleTests={{ testing: null, tests: {}, runTest: vi.fn(), clearTest: vi.fn() }}
+      roleTests={{ testing, tests: {}, runTest: vi.fn(), clearTest: vi.fn() }}
       measuring={false}
       onConfigPatch={vi.fn()}
       onError={vi.fn()}
@@ -127,6 +128,14 @@ afterEach(cleanup);
 describe("a model that runs in Ollama's cloud", () => {
   const CLOUD: LocalServedModel = { id: "gpt-oss:120b-cloud", embedding: false, cloud: true };
   const NOTE = "Ollama sends what this model reads to its own cloud.";
+
+  it("isn't loaded here, so a test of it doesn't say it may be", () => {
+    show({ testing: "chat" });
+    expect(screen.getByText(/^Waiting for a reply\./).textContent).toContain("loading it");
+    cleanup();
+    show({ testing: "chat", config: cfg({ chat_model: CLOUD.id }), served: [...SERVED, CLOUD] });
+    expect(screen.getByText(/^Waiting for a reply\./).textContent).toBe("Waiting for a reply.");
+  });
 
   it("is marked in both pickers and can still be chosen", () => {
     show({ served: [...SERVED, CLOUD] });
@@ -151,6 +160,62 @@ describe("a model that runs in Ollama's cloud", () => {
       expect(screen.getByText(said)).toBeTruthy();
       cleanup();
     }
+  });
+
+  const PAIR: LocalCoResidency = {
+    ram: "fits",
+    vram: "exceeds",
+    combined_gb: 14,
+    ram_budget_gb: 30,
+    vram_budget_gb: 7,
+  };
+
+  it("says nothing of keeping two loaded when either job's model is in the cloud", () => {
+    for (const [chat_model, background_model] of [
+      [CLOUD.id, "tiny-chat:1b"],
+      ["tiny-chat:1b", CLOUD.id],
+    ]) {
+      show({
+        config: cfg({ chat_model, background_model }),
+        served: [...SERVED, CLOUD],
+        coResidency: PAIR,
+      });
+      expect(document.body.textContent).not.toContain("won't both stay loaded");
+      cleanup();
+    }
+    show({ config: cfg({ background_model: "other-chat:3b" }), coResidency: PAIR });
+    expect(document.body.textContent).toContain("won't both stay loaded");
+  });
+
+  it("says nothing of the server's window when every chosen model is in the cloud", () => {
+    const windows: Partial<LocalLlmStatus>[] = [
+      { served_window: null, window_source: null },
+      { served_window: 4096 },
+    ];
+    for (const window of windows) {
+      const st = status("local_only", "cloud", window);
+      show({ config: cfg({ chat_model: CLOUD.id }), st, served: [CLOUD] });
+      expect(document.body.textContent).not.toContain("context");
+      cleanup();
+      show({
+        config: cfg({ chat_model: CLOUD.id, background_model: "other-chat:3b" }),
+        st,
+        served: [...SERVED, CLOUD],
+      });
+      expect(document.body.textContent).toContain("context");
+      cleanup();
+    }
+  });
+
+  it("says a list that starts with it tries it first, not that it tries local", () => {
+    show({ config: cfg({ chat_model: CLOUD.id }), served: [CLOUD] });
+    fireEvent.click(screen.getByRole("button", { name: /How .* is used/ }));
+    expect(document.body.textContent).toContain("it is tried first and hands off");
+    expect(document.body.textContent).not.toContain("tries local first");
+    cleanup();
+    show();
+    fireEvent.click(screen.getByRole("button", { name: /How .* is used/ }));
+    expect(document.body.textContent).toContain("it tries local first and hands off");
   });
 });
 

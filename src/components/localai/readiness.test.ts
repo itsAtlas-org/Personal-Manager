@@ -1295,6 +1295,34 @@ describe("steps — four, in order, with at most one next", () => {
     expect(swap.line).toBe(
       "a:14b and b:7b are too big to keep loaded together, so your server swaps between them, a few seconds each time.",
     );
+    // Only one is ever loaded here when either runs in Ollama's cloud.
+    for (const [chat_model, background_model] of [
+      ["gpt-oss:120b-cloud", "b:7b"],
+      ["a:14b", "gpt-oss:120b-cloud"],
+    ]) {
+      const mixed = steps(
+        input({
+          config: cfg({
+            chat_model,
+            background_model,
+            chat_routing: "local",
+            background_routing: "local",
+          }),
+          served: served(chat_model, background_model),
+          status: routes({ effective: "local_only" }),
+          recs: recs({
+            co_residency: {
+              ram: "fits",
+              vram: "exceeds",
+              combined_gb: 14,
+              ram_budget_gb: 30,
+              vram_budget_gb: 7,
+            },
+          }),
+        }),
+      )[2];
+      expect(mixed.line).not.toContain("too big");
+    }
     // It writes background work's model only, and is not Assign roles' own button name.
     expect(swap.secondary).toEqual([
       {
@@ -1412,6 +1440,12 @@ describe("steps — four, in order, with at most one next", () => {
     expect(running.line).toBe(
       "Waiting for the reply. The first one includes loading the model, which can take a while.",
     );
+    // There is nothing to load here for a model in Ollama's cloud.
+    const away = steps({
+      ...both("gpt-oss:120b-cloud", "local_only"),
+      tests: { running: "chat" },
+    })[3];
+    expect(away.line).toBe("Waiting for the reply.");
   });
 
   it("step 4 reports the last test against the model it asked", () => {
@@ -1706,6 +1740,10 @@ describe("rightNow — what a returning user came to see", () => {
     });
     expect(mac.holding).toBe("Right now your server is holding q in memory.");
     expect(mac.pmLoaded).toBe(false);
+  });
+  it("promises no load where every job's model is in Ollama's cloud", () => {
+    const base = both("gpt-oss:120b-cloud", "local_only");
+    expect(rightNow({ ...base, residency: res([]) }).holding).toBe("Right now nothing is loaded.");
   });
   it("summarises On battery, and stays quiet where there is nothing to say", () => {
     const base = both(QWEN_TAG, "local_only");

@@ -4,7 +4,8 @@
 import { tintedBadge } from "../kit/ui/tone";
 import type { LocalLlmStatus } from "../lib/types";
 import { localEndpointState, LOCAL_STATE_LABEL, LOCAL_STATE_TOKEN } from "../lib/localStatus";
-import { COMPOSER_POWER_TITLE, powerTag } from "../lib/powerRoute";
+import { inOllamaCloud } from "../lib/ollamaCloud";
+import { composerPowerTitle, powerTag } from "../lib/powerRoute";
 
 /**
  * A compact "Local · <state>" pill for the chat composer, next to the context meter. Renders
@@ -23,6 +24,8 @@ export function ProviderChip({ status }: { status: LocalLlmStatus | null }) {
 
   const label = onBattery ? "on battery" : LOCAL_STATE_LABEL[state];
   const token = onBattery ? "--ink3" : LOCAL_STATE_TOKEN[state];
+  // A chat model in Ollama's cloud is never called local; the state beside it is the server's.
+  const inCloud = !onBattery && inOllamaCloud(status?.chat_local_model);
 
   return (
     <span
@@ -30,11 +33,15 @@ export function ProviderChip({ status }: { status: LocalLlmStatus | null }) {
       style={tintedBadge(token)}
       title={
         onBattery
-          ? COMPOSER_POWER_TITLE
-          : "Local model endpoint status — manage it in Settings → Local AI"
+          ? composerPowerTitle(status?.power?.chat.local_model ?? null)
+          : inCloud
+            ? "Chat's model runs in Ollama's cloud, through your model server. Manage it in Settings → Local AI"
+            : "Local model endpoint status — manage it in Settings → Local AI"
       }
     >
-      <span className="font-mono opacity-70">{onBattery ? "Cloud" : "Local"}</span>
+      <span className="font-mono opacity-70">
+        {onBattery ? "Cloud" : inCloud ? "Ollama" : "Local"}
+      </span>
       <span>·</span>
       {label}
     </span>

@@ -25,6 +25,9 @@ import { useState } from "react";
 import { useModRows } from "../../lib/modRows";
 import { dismissModNote, useModActions } from "../../lib/modActions";
 import { isFolderScreen } from "../../lib/modInstall";
+import { inOllamaCloud, useServedList } from "../../lib/ollamaCloud";
+import { powerOf } from "../../lib/powerRoute";
+import type { LocalLlmStatus } from "../../lib/types";
 import { useCatalogue } from "../../lib/useCatalogue";
 import { Button, Callout, Modal } from "../ui";
 import { AvailableMods } from "./AvailableMods";
@@ -38,7 +41,12 @@ import { UninstallDialog } from "./UninstallDialog";
 
 const TURN_ON_TITLE = "mods-turn-on-title";
 
-export function ModsView() {
+export function ModsView({ localAi = null }: { localAi?: LocalLlmStatus | null }) {
+  // Once for the whole tab: a mod's paid requests take the background role's route.
+  useServedList();
+  const localModelInCloud = inOllamaCloud(
+    localAi && (powerOf(localAi).background.local_model ?? localAi.background_local_model),
+  );
   const { rows: read, loaded, problem, refresh } = useModRows();
   // A mod PM is still installing has a tab (and says "Installing" there) but is no row: nothing in
   // this list could be paused, repaired or uninstalled for it.
@@ -122,6 +130,7 @@ export function ModsView() {
                       onUninstall={setUninstallId}
                       onTurnOn={setTurnOnId}
                       quiet={dialogFor === mod.id}
+                      localModelInCloud={localModelInCloud}
                     />
                   ))}
                 </ul>

@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { localLlmStatus, onLocalLlmStatus } from "./ipc";
+import { listLocalLlmModels, localLlmStatus, onLocalLlmStatus } from "./ipc";
+import { rememberServed, useServedList } from "./ollamaCloud";
 import { subscribeUntilCleanup } from "./subscribe";
 import type { LocalLlmStatus } from "./types";
 
@@ -140,6 +141,32 @@ export function useLocalLlmStatus(ready: boolean): LocalLlmStatus | null {
       document.removeEventListener("visibilitychange", tick);
     };
   }, [ready, configured, refetch]);
+
+  // The server's own list, for a model copied to a name that doesn't say it runs in Ollama's cloud:
+  // read each time the server becomes reachable and when the bound models change, and remembered
+  // for every surface.
+  useServedList();
+  const reachable = status?.reachable ?? false;
+  const bound = configured
+    ? [
+        status?.power?.chat.local_model ?? status?.chat_local_model,
+        status?.power?.background.local_model ?? status?.background_local_model,
+      ].join("\n")
+    : null;
+  useEffect(() => {
+    if (!ready || !reachable || bound === null) return;
+    // A late answer from the server before this one says nothing about this one.
+    let cancelled = false;
+    // Best-effort: until it answers, or if it never does, the name's own tag still says.
+    listLocalLlmModels()
+      .then((served) => {
+        if (!cancelled) rememberServed(served);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [ready, reachable, bound]);
 
   return status;
 }

@@ -1,8 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { localRowName } from "../../lib/directProviders";
 import { setLocalLlmRoleModel } from "../../lib/ipc";
 import type { LocalRole } from "../../lib/localModelState";
+import { inOllamaCloud, namesACloudModel } from "../../lib/ollamaCloud";
 import { localLinkText, localPlaceLine } from "../../lib/roleRoute";
 import { useRoutes } from "../../lib/useRoutes";
 import type {
@@ -77,6 +79,13 @@ export function LocalAiRoles({
   // sends. A server on another machine is "Your Local AI server" here, as in the lists themselves.
   const elsewhere = !!config?.server_elsewhere;
   const where = whereOf(elsewhere);
+  // What the fold below calls the row: one of its jobs may run in Ollama's cloud.
+  const Row = localRowName(elsewhere, [config?.chat_model, config?.background_model]);
+  const row = Row.charAt(0).toLowerCase() + Row.slice(1);
+  // A model in Ollama's cloud is never loaded here, so this server's memory and window are not its.
+  const chosen = [config?.chat_model, config?.background_model].filter((m): m is string => !!m);
+  const anyCloud = chosen.some((m) => inOllamaCloud(m, served));
+  const allCloud = chosen.length > 0 && chosen.every((m) => inOllamaCloud(m, served));
   /** A role's bound model, when its routing reaches the server and the listing has answered that
    *  the server isn't serving it — the trap where a job is set up and silently can't run. */
   const notServed = (model: string, routing: string) =>
@@ -118,7 +127,7 @@ export function LocalAiRoles({
             served={served}
             onModel={(m) => changeRoleModel("chat", m)}
             placeLine={localPlaceLine("chat", routes.chat, elsewhere)}
-            linkText={localLinkText(elsewhere)}
+            linkText={localLinkText(elsewhere, config?.chat_model)}
             onOpenAiModels={onOpenAiModels}
             onTest={() => void runTest("chat")}
             testing={testing === "chat"}
@@ -142,7 +151,7 @@ export function LocalAiRoles({
             served={served}
             onModel={(m) => changeRoleModel("background", m)}
             placeLine={localPlaceLine("background", routes.background, elsewhere)}
-            linkText={localLinkText(elsewhere)}
+            linkText={localLinkText(elsewhere, config?.background_model)}
             onOpenAiModels={onOpenAiModels}
             onTest={() => void runTest("background")}
             testing={testing === "background"}
@@ -177,7 +186,7 @@ export function LocalAiRoles({
               the new model can be loaded. As prior models become idle, one or more will be
               unloaded to make room". So the outcome is swapping, not breaking — and the cost is
               seconds per switch, which is a thing to say plainly rather than a hazard to imply. */}
-          {coResidency && (
+          {coResidency && !anyCloud && (
             <CoResidencyLine
               fit={coResidency}
               chatModel={config?.chat_model ?? ""}
@@ -194,7 +203,7 @@ export function LocalAiRoles({
               The number can only be read while a model is resident (`/api/ps` on Ollama, `/slots`
               on llama-server) and nothing loads one until the first local call, so "not measured
               yet" was the permanent state of every new setup and it said so nowhere. */}
-          {anyLocalRoleWithModel && status != null && status.served_window == null && (
+          {anyLocalRoleWithModel && !allCloud && status != null && status.served_window == null && (
             <p className="text-xs text-ink4">
               PM hasn't read your server's context window yet — that number is only visible while a
               model is loaded. Load one, or send a local message, and PM picks it up within about
@@ -202,7 +211,7 @@ export function LocalAiRoles({
               background work send less per call.
             </p>
           )}
-          {status?.served_window != null && status.window_source === "models_meta" && (
+          {!allCloud && status?.served_window != null && status.window_source === "models_meta" && (
             // The two unproven rungs are NOT the same kind of uncertainty, and calling both "an
             // estimate" hid that. This one is the server's claim about the MODEL — its trained
             // capacity, an UPPER bound on this load — and it is the exact number that read 32768
@@ -217,7 +226,8 @@ export function LocalAiRoles({
               local reply is enough for PM to read the real number.
             </p>
           )}
-          {status?.served_window != null &&
+          {!allCloud &&
+            status?.served_window != null &&
             status.window_source !== "models_meta" &&
             status.served_window < COMFORTABLE_WINDOW && (
               <p className="text-xs text-ink4">
@@ -263,16 +273,15 @@ export function LocalAiRoles({
           )}
         </div>
       )}
-      <SectionInfo title={`How ${elsewhere ? "your Local AI server" : "this computer"} is used`}>
+      <SectionInfo title={`How ${row} is used`}>
         <p>
-          {elsewhere ? "Your Local AI server" : "This computer"} answers a job only where it is a
-          row in that job&apos;s list in AI &amp; Models, and sits wherever you put it. When it is
-          the first row it tries local first and hands off to the next row {WHEN_SERVER_CANT}. It
-          never switches to chase quality. As the only row it fails if it&apos;s unreachable. The On
-          battery section is separate: it can move a job whose first row is{" "}
-          {elsewhere ? "your Local AI server" : "this computer"} onto the cloud row after it while
-          your battery is low, and it asks you before it first does. A job that is only{" "}
-          {elsewhere ? "your Local AI server" : "this computer"} is never moved.
+          {Row} answers a job only where it is a row in that job&apos;s list in AI &amp; Models, and
+          sits wherever you put it. When it is the first row{" "}
+          {anyCloud ? "it is tried first" : "it tries local first"} and hands off to the next row{" "}
+          {WHEN_SERVER_CANT}. It never switches to chase quality. As the only row it fails if
+          it&apos;s unreachable. The On battery section is separate: it can move a job whose first
+          row is {row} onto the cloud row after it while your battery is low, and it asks you before
+          it first does. A job that is only {row} is never moved.
         </p>
       </SectionInfo>
     </div>
@@ -403,11 +412,14 @@ function RoleRow({
   // to stop a NEW bad assignment. That also keeps the embedder predicate in exactly one place
   // (Rust), rather than a second copy here that could drift.
   const saved = served.some((m) => m.id === model);
-  const inCloud = served.some((m) => m.id === model && m.cloud);
+  // The tag answers before the list has been read, and for a saved model the server no longer lists.
+  const inCloud = inOllamaCloud(model, served);
   const routeLine =
     effective != null ? effectiveLine(effective, routing, model, where, inCloud) : null;
   const options: LocalServedModel[] =
-    model && !saved ? [{ id: model, embedding: false, cloud: false }, ...served] : served;
+    model && !saved
+      ? [{ id: model, embedding: false, cloud: namesACloudModel(model) }, ...served]
+      : served;
   return (
     <div>
       <div className="flex items-baseline justify-between gap-3">
@@ -489,8 +501,9 @@ function RoleRow({
       )}
       {testing && (
         <p className="mt-1 text-[0.6875rem] text-ink4">
-          Waiting for a reply. If the model isn&rsquo;t loaded yet this includes loading it, which
-          can take a while the first time.
+          Waiting for a reply.
+          {!inCloud &&
+            " If the model isn\u2019t loaded yet this includes loading it, which can take a while the first time."}
         </p>
       )}
       {test?.error && <p className="mt-1 text-[0.6875rem] text-st-due">{test.error}</p>}

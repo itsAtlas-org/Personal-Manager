@@ -258,7 +258,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "sidebar-models": {
     title: "Models in use",
-    body: "The models PM is currently using — 'Chat' for your conversations and 'Background' for the work PM does on its own (sorting and learning). Each row names whatever will actually answer: if you have pointed that role at a model on your own machine, that is the name you see, and the cloud model behind it becomes the fallback. A row that says 'pick a model' is set to use a model on your own machine and has none right now (Local AI is off, or its model was cleared when you switched it off), so nothing answers it until you pick one. A '+N' badge means N more models behind it in that role's list can answer if the first one can't. 'Local' below them is your own model server's connection. Click to change any of it in Settings. On battery, a row can say 'on battery': PM has moved that role to your cloud model under your On battery setting, and the row names the cloud model answering. 'kept local' means you asked PM to stay on this machine anyway.",
+    body: "The models PM is currently using — 'Chat' for your conversations and 'Background' for the work PM does on its own (sorting and learning). Each row names whatever will actually answer: if you have pointed that role at a model on your own machine, that is the name you see, and the cloud model behind it becomes the fallback. A row that says 'pick a model' is set to use a model on your own machine and has none right now (Local AI is off, or its model was cleared when you switched it off), so nothing answers it until you pick one. A '+N' badge means N more models behind it in that role's list can answer if the first one can't. 'Local' (or 'Ollama') below them is your own model server's connection. Click to change any of it in Settings. On battery, a row can say 'on battery': PM has moved that role to your cloud model under your On battery setting, and the row names the cloud model answering. 'kept local' means you asked PM to stay on this machine anyway. 'Ollama's cloud' means the model runs on Ollama's servers, not here. 'not moved' means you asked PM to leave it there on battery.",
   },
   "sidebar-search": {
     title: "Search",
@@ -593,7 +593,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "chat-provenance": {
     title: "Which model answered",
-    body: "A small note under an answer naming the model that wrote it and, when PM knows, where it ran: on this computer or in the cloud. 'cloud, on battery' means PM moved the answer to your cloud model because you were on battery.",
+    body: "A small note under an answer naming the model that wrote it and, when PM knows, where it ran: on this computer, in the cloud or in Ollama's cloud. 'cloud, on battery' means PM moved the answer to your cloud model because you were on battery.",
   },
   "chat-prompt-inspect": {
     title: "Prompt sent to the API",
@@ -797,7 +797,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-localai-endpoint": {
     title: "Model server",
-    body: "The program that runs models on your computer — Ollama, LM Studio or llama-server, or any server that speaks the OpenAI API. PM connects to one you run; it never installs or starts one. A server on this machine keeps everything on your device, except that what you type in a message you switch Web on for also goes to Brave. A remote or LAN server receives the chats you route to it, and PM refuses to send a token and chats in the clear to a public address. Disconnecting forgets the address, the token and both models your jobs use, and PM asks first. “Settings PM's numbers assume” has the context and cache settings PM sized its picks for.",
+    body: "The program that runs models on your computer — Ollama, LM Studio or llama-server, or any server that speaks the OpenAI API. PM connects to one you run; it never installs or starts one. A server on this machine keeps everything on your device, unless the model you choose runs in Ollama's cloud. What you type in a message you switch Web on for also goes to Brave. A remote or LAN server receives the chats you route to it, and PM refuses to send a token and chats in the clear to a public address. Disconnecting forgets the address, the token and both models your jobs use, and PM asks first. “Settings PM's numbers assume” has the context and cache settings PM sized its picks for.",
   },
   "settings-localai-roles": {
     title: "Assign roles",
@@ -805,7 +805,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-localai-power": {
     title: "On battery",
-    body: 'When your laptop is on battery and the charge falls to the level you choose, PM can send new requests from your local model to your cloud model instead. That reduces power use by not running inference on your GPU. You choose what moves — chat, background work, or both — and only a role whose list starts with your Local AI row, with a cloud model after it, ever moves. PM waits a minute before acting on any change, comes back to your local model about a minute after you plug in, and asks you before it first moves anything — once for what it asks about, and once more only if something else could move later. A reply that has started always finishes where it began. "Keep using local until I quit PM" keeps your own model for the rest of the session and is never saved. On battery PM can also hand your graphics card\'s memory back after a quiet spell — set in this section — which saves power even when nothing moves to the cloud.',
+    body: "When your laptop is on battery and the charge falls to the level you choose, PM can send new requests from your local model to your cloud model instead. That reduces power use by not running inference on your GPU. You choose what moves — chat, background work, or both — and only a role whose list starts with your Local AI row, with a cloud model after it, ever moves. PM waits a minute before acting on any change, comes back to your local model about a minute after you plug in, and asks you before it first moves anything — once for what it asks about, and once more only if something else could move later. A reply that has started always finishes where it began. \"Keep using local until I quit PM\" (\"Don't move anything until I quit PM\" when a model runs in Ollama's cloud) keeps your own model for the rest of the session and is never saved. On battery PM can also hand your graphics card's memory back after a quiet spell — set in this section — which saves power even when nothing moves to the cloud. A model in Ollama's cloud uses no power here, so moving it saves none.",
   },
   "settings-localai-lifecycle": {
     title: "Model memory",
@@ -865,11 +865,11 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-usage-via": {
     title: "Which road a call took",
-    body: "'Via' says where each call went: OpenRouter, one of your own keys (OpenAI, Gemini or Anthropic), or a model on this computer. The same model name reached by two roads is two lines, because they are priced differently. Calls from before PM recorded this say 'Before PM recorded this'; PM doesn't guess from the model name. Under a model, 'Cached' is input the provider read from its cache at a lower price, 'thinking' is output spent thinking (billed as output, already in the cost), and 'refused' counts replies the provider's safety system stopped (PM can see this only for Anthropic). Models on this computer cost nothing.",
+    body: "'Via' says where each call went: OpenRouter, one of your own keys (OpenAI, Gemini or Anthropic), or a model on this computer or Ollama's cloud. The same model name reached by two roads is two lines, because they are priced differently. Calls from before PM recorded this say 'Before PM recorded this'; PM doesn't guess from the model name. Under a model, 'Cached' is input the provider read from its cache at a lower price, 'thinking' is output spent thinking (billed as output, already in the cost), and 'refused' counts replies the provider's safety system stopped (PM can see this only for Anthropic). Models on this computer cost nothing.",
   },
   "settings-usage-by-mod": {
     title: "Spend by mod",
-    body: "What each mod's AI requests have used, all time, from the same log as the table above (a mod's requests are in that table too). A mod you have uninstalled keeps its history under 'removed mod'. A dash means nothing it used could be priced yet, and 'No cost' means it only used models on this computer; any figure that leaves something out says 'at least', and so does the total. A mod's monthly limit, in the Mods tab, is counted from its own ledger and can differ a little from this log.",
+    body: "What each mod's AI requests have used, all time, from the same log as the table above (a mod's requests are in that table too). A mod you have uninstalled keeps its history under 'removed mod'. A dash means nothing it used could be priced yet, and 'No cost' means it only used models through Local AI, which PM counts no cost for; any figure that leaves something out says 'at least', and so does the total. A mod's monthly limit, in the Mods tab, is counted from its own ledger and can differ a little from this log.",
   },
   "settings-mods-notice": {
     title: "Mods notice",

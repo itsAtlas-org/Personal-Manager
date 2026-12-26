@@ -152,7 +152,7 @@ export function ModPermissionPrompt({
               <>
                 <p>{WORDS.intro()}</p>
                 <p>{WORDS.models(info)}</p>
-                <p>{WORDS.sends()}</p>
+                <p>{WORDS.sends(info)}</p>
                 <p className="font-medium text-ink">{WORDS.cost(info)}</p>
                 {needsCap && (
                   <Field

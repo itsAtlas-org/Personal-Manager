@@ -378,7 +378,7 @@ async fn runs<O: Outside>(
     if let Err(failure) = warm_up {
         return Err(End {
             ending: Ending::ServerFailed,
-            detail: Some(llm_gateway::local_failure_to_error(&failure).to_string()),
+            detail: Some(llm_gateway::local_failure_to_error(&failure, &job.model).to_string()),
         });
     }
     let loaded = out.loaded().await;

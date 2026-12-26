@@ -2620,7 +2620,7 @@ pub async fn test_local_llm(app: AppHandle, role: String) -> Result<LocalTestRes
             elapsed_ms,
             loaded_for_test,
             was_holding: was_holding.clone(),
-            message: Some(crate::llm_gateway::local_failure_to_error(&failure).to_string()),
+            message: Some(crate::llm_gateway::local_failure_to_error(&failure, &model).to_string()),
         },
     };
     // A marker written before the wire has to be settled against what actually happened.
@@ -3262,12 +3262,21 @@ fn size_for_machine(
     let mut owned = Vec::new();
     let mut installed = Vec::with_capacity(served.len());
     for probe in served {
+        // A model that runs on another machine isn't one the person has here, so it is matched to
+        // nothing: never "you already have", never one that fits this computer. The tag answers
+        // where `/api/tags` didn't, and the row where a copy's name doesn't say.
+        let elsewhere = openai_compat::names_a_cloud_model(&probe.id)
+            || probe.tag.as_ref().is_some_and(|t| t.remote);
         // The parameter count `/api/tags` reports is what lets an Ollama library tag such as
         // `qwen2.5:latest` — a family with no size in its name — match a catalogue entry at all.
-        let entry = local_catalog::match_served(
-            &probe.id,
-            probe.tag.as_ref().and_then(|t| t.parameter_size_b),
-        );
+        let entry = (!elsewhere)
+            .then(|| {
+                local_catalog::match_served(
+                    &probe.id,
+                    probe.tag.as_ref().and_then(|t| t.parameter_size_b),
+                )
+            })
+            .flatten();
         let hw = entry.map_or(*fit_hw, |e| corrections.hw_for(fit_hw, &e.repo));
         let sized = served_spec(entry, probe.tag.as_ref(), probe.served_ctx);
         let fit = sized
@@ -5970,6 +5979,25 @@ mod tests {
             assert_eq!(config.est_memory_gb, Some(6.5), "{other_name}");
             // So the pick, which is larger, names it as the model you already have.
             assert_eq!(also_have_of(&s.pick), Some(other_name));
+        }
+    }
+
+    #[test]
+    fn a_model_in_ollamas_cloud_is_never_one_you_have() {
+        // By its tag, and by the row's own word for a copy under any other name.
+        for (name, remote) in [("gemma3:4b-cloud", false), ("mine:4b", true)] {
+            let mut probe = served(name, 384, "Q4_K_M", 4.3);
+            probe.tag.as_mut().unwrap().remote = remote;
+            let s = size_for_machine(
+                &laptop(20.0),
+                vec![probe],
+                &[],
+                Some("http://127.0.0.1:11434"),
+                &[],
+            );
+            assert_eq!(s.installed[0].matched_repo, None, "{name}");
+            assert_eq!(s.installed[0].fit.verdict, not_in_catalog().verdict);
+            assert!(s.owned.is_empty(), "{name}");
         }
     }
 

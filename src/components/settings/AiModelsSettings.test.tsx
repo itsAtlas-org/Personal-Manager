@@ -274,9 +274,20 @@ describe("the Usage tab's honest figures", () => {
     expect(within(await tableRow("gemini/g")).getByText("Your Gemini key")).toBeTruthy();
     expect(within(await tableRow("anthropic/c")).getByText("Your Anthropic key")).toBeTruthy();
     const local = await tableRow("gemma");
+    expect(within(local).queryByText("Not counted")).toBeNull();
     expect(within(local).getByText("This computer")).toBeTruthy();
     expect(within(local).getByText("No cost")).toBeTruthy();
     expect(within(await tableRow("old/model")).getByText("Before PM recorded this")).toBeTruthy();
+  });
+
+  it("counts no cost for a model in Ollama's cloud, without calling it free", async () => {
+    costSummary.mockResolvedValue(
+      summary([line({ model: "gpt-oss:120b-cloud", served: "local", cost_usd: null })]),
+    );
+    render(<AiModelsSettings />);
+    const row = await tableRow("gpt-oss:120b-cloud");
+    expect(within(row).getByText("Not counted")).toBeTruthy();
+    expect(within(row).getByText("Ollama's cloud")).toBeTruthy();
   });
 
   it("keeps a gap left of every number column and a token pair on one line (#1246)", async () => {

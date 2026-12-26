@@ -5,10 +5,13 @@ import { useEffect, useState } from "react";
 import {
   checkLocalLlmEndpoint,
   probeLocalLlmPorts,
+  listLocalLlmModels,
   setLocalLlmEndpoint,
   setLocalLlmRoleModel,
 } from "../../lib/ipc";
+import { inOllamaCloud, rememberServed } from "../../lib/ollamaCloud";
 import { placeThisComputer } from "../../lib/routeSteps";
+import { inCloudName } from "../localai/measureWords";
 import { Button, Input, Select } from "../ui";
 
 /**
@@ -88,6 +91,11 @@ export function OnboardingLocalConnect({
       }
       const saved = await setLocalLlmEndpoint(url);
       setUrl(saved);
+      // The server's own list knows a copy that runs in Ollama's cloud under a name that doesn't say
+      // so. Best-effort: without it the name's own tag still says.
+      await listLocalLlmModels()
+        .then(rememberServed)
+        .catch(() => {});
       if (check.exposed_on_network) setExposure(check.message);
       // Offer — and auto-pick from — only what can actually answer a chat. `models` is everything
       // the server serves, and Ollama/LM Studio serve embedding models on the same endpoint; binding
@@ -115,8 +123,11 @@ export function OnboardingLocalConnect({
         >
           Ollama
         </a>
-        , LM Studio, or any OpenAI-compatible server, then point PM at it. With a server on this
-        computer, nothing leaves it. You can fine-tune this later in Settings → Local AI.
+        , LM Studio, or any OpenAI-compatible server, then point PM at it.{" "}
+        {inOllamaCloud(model)
+          ? "The model picked below runs in Ollama's cloud, so what it reads leaves this computer."
+          : "With a server on this computer, nothing leaves it."}{" "}
+        You can fine-tune this later in Settings → Local AI.
       </p>
       <div className="flex items-center gap-2">
         <Input
@@ -148,7 +159,7 @@ export function OnboardingLocalConnect({
             >
               {models.map((m) => (
                 <option key={m} value={m}>
-                  {m}
+                  {inOllamaCloud(m) ? inCloudName(m) : m}
                 </option>
               ))}
             </Select>
