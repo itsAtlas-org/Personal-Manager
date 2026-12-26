@@ -15,6 +15,7 @@
 
 import { formatGib } from "../../lib/format";
 import type {
+  LocalAppliedCorrection,
   LocalChatSpeed,
   LocalDiskSource,
   LocalFitResult,
@@ -25,6 +26,7 @@ import type {
   LocalPick,
   LocalPickBasis,
   LocalRecommendations,
+  LocalSpeedMeasurement,
 } from "../../lib/types";
 import { powerOf } from "../../lib/powerRoute";
 import type { RunnerName } from "../../lib/workbenchGuide";
@@ -302,10 +304,21 @@ function servedElsewhere(have: LocalOwnedRef, baseUrl: string | null | undefined
   return have.served && !isLoopback(baseUrl);
 }
 
+/** "PM expects it to reply at about 26 tok/s", for the middle of a sentence, with where the figure comes
+ *  from when a measurement on this computer corrected it. */
+function expects(
+  tps: number,
+  corrected: LocalAppliedCorrection | undefined,
+  what: string = "it",
+): string {
+  const from = corrected ? "going by your measurements, " : "";
+  return `${from}PM expects ${what} to reply at about ${tps.toFixed(0)} tok/s`;
+}
+
 /** PM's figure for the user's copy on this card, said of this card and not of the server elsewhere
  *  that runs it. */
 function slowOnThisCard(po: LocalPassedOver, recs: LocalRecommendations): string {
-  return `It's larger than PM's pick, and PM expects it to reply at about ${po.est_tokens_per_sec.toFixed(0)} tok/s on this computer's graphics card — under the ${floorOf(recs.chat_speed)} tok/s it wants for chat — but your server runs it on its own hardware, so PM can't say how fast it is there.`;
+  return `It's larger than PM's pick, and ${expects(po.est_tokens_per_sec, po.speed_correction)} on this computer's graphics card — under the ${floorOf(recs.chat_speed)} tok/s it wants for chat — but your server runs it on its own hardware, so PM can't say how fast it is there.`;
 }
 
 /**
@@ -327,7 +340,8 @@ export function passedOverLine(
   if (have && bound && have.id.toLowerCase() === bound.toLowerCase()) return null;
   if (have && servedElsewhere(have, baseUrl))
     return `You already have ${have.display_name} on your model server. ${slowOnThisCard(po, recs)}`;
-  const slow = `PM expects it to reply at about ${po.est_tokens_per_sec.toFixed(0)} tok/s here — under the ${floorOf(recs.chat_speed)} tok/s it wants for chat`;
+  if (have && saidTooSlow(recs, po.repo, po.est_tokens_per_sec)) return null;
+  const slow = `${expects(po.est_tokens_per_sec, po.speed_correction)} here — under the ${floorOf(recs.chat_speed)} tok/s it wants for chat`;
   if (have)
     return `You already have ${have.display_name}, which is larger and also fits your graphics card, but ${slow}.`;
   return `${po.display_name} is larger and also fits your graphics card, but ${slow}. It's under ${sectionLabel("sec-localai-models")} if you'd rather have the larger model.`;
@@ -363,25 +377,28 @@ export function inUseLine(
     // On a server elsewhere the pick's figure is this card's too, so it is no comparison either.
     if (servedElsewhere(po.have, baseUrl))
       return `You're using ${bound} on your model server. ${slowOnThisCard(po, recs)}`;
+    if (saidTooSlow(recs, po.repo, po.est_tokens_per_sec)) return usingIt(bound);
     const m = pick.fit.est_tokens_per_sec?.toFixed(0);
-    return `You're using ${bound}, which is larger, but PM expects it to reply at about ${po.est_tokens_per_sec.toFixed(0)} tok/s here — under the ${floorOf(recs.chat_speed)} tok/s it wants for chat.${
+    return `You're using ${bound}, which is larger, but ${expects(po.est_tokens_per_sec, po.speed_correction)} here — under the ${floorOf(recs.chat_speed)} tok/s it wants for chat.${
       m != null ? ` PM's pick should reply at about ${m}.` : ""
     }`;
   }
   // A build PM can show fits the card but is too slow for chat there, which `passed_over` never names
   // when it isn't larger than the pick — most often a heavier build of the pick's own model.
   if (pick.basis === "gpu" && row?.under_chat_floor_tps != null) {
-    const n = row.under_chat_floor_tps.toFixed(0);
+    const tps = row.under_chat_floor_tps;
+    if (saidTooSlow(recs, row.matched_repo, tps)) return usingIt(bound);
+    const corrected = row.under_chat_floor_correction;
     const floor = floorOf(recs.chat_speed);
     const m = pick.fit.est_tokens_per_sec?.toFixed(0);
     if (row.matched_repo === pick.repo)
-      return `You're using ${bound}, but PM expects that build to reply at about ${n} tok/s here — under the ${floor} tok/s it wants for chat. PM's pick is a quicker build of the same model${m != null ? `, at about ${m}` : ""}.`;
+      return `You're using ${bound}, but ${expects(tps, corrected, "that build")} here — under the ${floor} tok/s it wants for chat. PM's pick is a quicker build of the same model${m != null ? `, at about ${m}` : ""}.`;
     const p = recs.curated.find((r) => r.repo === pick.repo)?.parameters_b ?? null;
     const q = row.matched_repo
       ? (recs.curated.find((r) => r.repo === row.matched_repo)?.parameters_b ?? null)
       : null;
     const larger = p != null && q != null && q > p ? ", which is larger," : ",";
-    return `You're using ${bound}${larger} but PM expects it to reply at about ${n} tok/s here — under the ${floor} tok/s it wants for chat.${m != null ? ` PM's pick should reply at about ${m}.` : ""}`;
+    return `You're using ${bound}${larger} but ${expects(tps, corrected)} here — under the ${floor} tok/s it wants for chat.${m != null ? ` PM's pick should reply at about ${m}.` : ""}`;
   }
   if (row && row.matched_repo === null)
     return `You're using ${bound}, which isn't in PM's list, so PM can't compare the two.`;
@@ -394,11 +411,65 @@ export function inUseLine(
   return null;
 }
 
+/** The one build whose measurement stands behind every corrected figure, or null when there are more. */
+function theOneMeasured(recs: LocalRecommendations): LocalSpeedMeasurement | null {
+  const used = recs.speed_measurements.filter((m) => m.standing === "corrects");
+  return new Set(used.map((m) => m.name)).size === 1 ? used[0] : null;
+}
+
+/** Under the floor is the reason only for a model that proved slower than expected. One that beat the
+ *  estimate lifted the figures of others, and it is one of those that is quick enough now. */
+function provedTooSlow(one: LocalSpeedMeasurement, recs: LocalRecommendations): boolean {
+  const measured = Number(one.applied_tps?.toFixed(0));
+  const expected = one.estimate_tps === null ? null : Number(one.estimate_tps.toFixed(0));
+  return measured < Number(floorOf(recs.chat_speed)) && (expected === null || measured < expected);
+}
+
+/** Whether `measuredLine` already says that this model, at this figure, is too slow for chat. */
+function saidTooSlow(recs: LocalRecommendations, repo: string | null, tps: number): boolean {
+  const one = recs.pick_changed_by_measurement ? theOneMeasured(recs) : null;
+  return (
+    one?.applied_tps != null &&
+    one.repo === repo &&
+    one.applied_tps.toFixed(0) === tps.toFixed(0) &&
+    provedTooSlow(one, recs)
+  );
+}
+
+/** What is left to say of a model in use when `measuredLine` has said the rest. */
+const usingIt = (bound: string) => `You're using ${bound} now.`;
+
+/**
+ * Why the pick is this one, when it would be another without the speeds measured on this computer
+ * (#1305); null when it would not. The pick is named with its own build and figure.
+ *
+ * One measured build is quoted. With more, which of them moved the pick is not for the page to guess,
+ * so it points at them all.
+ */
+export function measuredLine(recs: LocalRecommendations): string | null {
+  if (!recs.pick_changed_by_measurement) return null;
+  const one = theOneMeasured(recs);
+  const pick = recs.pick && recs.pick.kind !== "nothing" ? recs.pick : null;
+  const tps = pick?.fit.est_tokens_per_sec;
+  const now = pick
+    ? `PM's pick for this computer is now ${[pick.display_name, pick.fit.quant].filter(Boolean).join(" ")}${tps != null ? `, at about ${tps.toFixed(0)} tok/s` : ""}.`
+    : "PM has no pick for this computer now.";
+  if (one?.applied_tps == null) return `Going by your measurements on this computer, ${now}`;
+  const measured = one.applied_tps.toFixed(0);
+  const floor = floorOf(recs.chat_speed);
+  const expected = one.estimate_tps?.toFixed(0);
+  let against = "";
+  if (provedTooSlow(one, recs)) against = `, under the ${floor} tok/s chat needs`;
+  else if (expected !== undefined && expected !== measured)
+    against = ` where PM expected ${expected}`;
+  return `Measured here, ${one.name} runs at ${measured} tok/s${against}. ${now}`;
+}
+
 /** "How PM picks", the folded explainer under the start card. The chat-floor sentence needs the
  *  backend's figure, so with no payload (`speed` null) it is left out rather than guessed. */
 export function howPmPicks(speed: LocalChatSpeed | null): string {
   const chat = speed
-    ? `On a graphics card it must also be quick enough for chat: PM wants at least ${floorOf(speed)} tok/s, enough to write an answer of a few paragraphs in about ${speed.reply_secs.toFixed(0)} seconds, and when a model's best build is slower than that, PM tries its smaller builds before passing it over. Those speeds are PM's own estimates, from your card's published memory speed (or a typical one when PM doesn't recognise the card) and tests on one laptop graphics card, not measurements on this computer. `
+    ? `On a graphics card it must also be quick enough for chat: PM wants at least ${floorOf(speed)} tok/s, enough to write an answer of a few paragraphs in about ${speed.reply_secs.toFixed(0)} seconds, and when a model's best build is slower than that, PM tries its smaller builds before passing it over. Those speeds are PM's own estimates, from your card's published memory speed (or a typical one when PM doesn't recognise the card) and tests on one laptop graphics card, corrected by the speeds you've measured on this computer, where PM can use them. `
     : "";
   return `PM looks for the largest model in its list that runs entirely on your graphics card with the room PM keeps free, at the context PM sizes it for — 32k tokens, less for a model made for less, and more for one your server already runs with more — because a model that spills into system memory replies many times slower. ${chat}On a computer without a separate graphics card, it only considers models its cautious estimate says are quick enough for PM's background work. If you already have a model that passes the same tests and nothing in the list is at least 15% larger, PM points at the one you have. It never downloads or switches anything for you.`;
 }

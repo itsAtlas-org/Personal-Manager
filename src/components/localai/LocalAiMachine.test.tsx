@@ -124,6 +124,19 @@ describe("Your machine", () => {
     );
   });
 
+  it("says where its speeds on shared memory come from once one is measured", () => {
+    const mac = recs({ unified_memory: true });
+    const measured = result({ shared_memory: true });
+    const text = show({ ...mac, speed_measurements: [measured] }).textContent;
+    expect(text).toContain("PM corrects speeds here with your measurements where it can.");
+    expect(text).not.toContain("PM doesn't estimate speed");
+    // Not for one that corrects nothing.
+    const varied = result({ shared_memory: true, varied: true, standing: "varied" });
+    expect(show({ ...mac, speed_measurements: [varied] }).textContent).toContain(
+      "PM doesn't estimate speed",
+    );
+  });
+
   it("names the model list's version and date at Power depth", () => {
     theme.depth = "power";
     expect(show(recs()).textContent).toContain("PM's model list: version 4, built 30-09-2026.");
@@ -148,6 +161,12 @@ const result = (over: Partial<LocalSpeedMeasurement> = {}): LocalSpeedMeasuremen
   thinking: false,
   power_unknown: false,
   build_known: true,
+  standing: "corrects",
+  applied_tps: 32.3,
+  factor: 0.997,
+  repo: "unsloth/gemma-4-12b-it-GGUF",
+  moe: false,
+  changed_since: null,
   copy_text: "PM speed measurement, the copied text",
   ...over,
 });
@@ -309,13 +328,16 @@ describe("Measure speed", () => {
 describe("a measured speed", () => {
   const text = () => document.body.textContent ?? "";
 
-  it("is said on its own line, with the estimate, the verdict and that PM doesn't use it", () => {
+  it("is said on its own line, with the estimate, the verdict and what PM does with it", () => {
     show(withResults(result()));
     expect(text()).toContain(
       "Measured on this computer on 04-03-2025: 32 tok/s for gemma 4 12b it Q3_K_M.",
     );
     expect(text()).toContain("PM's estimate was 32. Quick enough for chat.");
-    expect(text()).toContain("PM's figures don't use this yet.");
+    expect(text()).toContain(
+      "PM uses this: its figure for this build on this graphics card is now 32",
+    );
+    expect(text()).not.toContain("PM's figures don't use this");
     expect(text()).not.toContain("Copy results");
     expect(text()).not.toContain("Earlier measurements");
     // Announced as it lands, so the region is there before there is anything in it.
@@ -334,22 +356,35 @@ describe("a measured speed", () => {
   it("gives an older one from another computer, or another card, a line under a fold", () => {
     show(
       withResults(
-        result({ this_computer: true, same_card: false, gpu_name: "RTX 4060", quick_enough: null }),
+        result({
+          this_computer: true,
+          same_card: false,
+          gpu_name: "RTX 4060",
+          quick_enough: null,
+          standing: "other_card",
+          applied_tps: null,
+          factor: null,
+        }),
         result({
           measured_at: "2025-02-01T12:00:00Z",
           this_computer: false,
           tps: 5.3,
           quick_enough: null,
+          standing: "other_computer",
+          applied_tps: null,
+          factor: null,
         }),
       ),
     );
-    expect(text()).toContain("It was measured on a different graphics card (RTX 4060).");
+    expect(text()).toContain(
+      "it was measured on a graphics card PM doesn't see in this computer now (RTX 4060).",
+    );
     expect(text()).not.toContain("Quick enough");
     const fold = button("Earlier measurements (1)");
     expect(fold.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(fold);
     expect(text()).toContain(
-      "Measured on another computer on 01-02-2025: 5 tok/s for gemma 4 12b it Q3_K_M.",
+      "Measured on another computer on 01-02-2025: 5 tok/s for gemma 4 12b it Q3_K_M. PM's figures for this computer don't use it.",
     );
   });
 
@@ -367,6 +402,7 @@ describe("a measured speed", () => {
     expect(figures["Runs"]).toBe("32.1, 32.3, 32.6 tok/s");
     expect(figures["Spread"]).toBe("2%");
     expect(figures["PM's estimate"]).toBe("32.4 tok/s");
+    expect(figures["Correction"]).toBe("1.00 × PM's estimate");
     expect(figures["Thinking"]).toBe("on");
     fireEvent.click(button("Copy results"));
     expect(writeText).toHaveBeenCalledWith("PM speed measurement, the copied text");

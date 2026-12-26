@@ -334,10 +334,20 @@ function LocalAiTab({
   });
   const roleTests = useRoleTests(endpointEpoch);
   const release = useReleaseSettings({ status });
-  // A result is stored by the backend and read with the recommendations, and it takes the tab off
-  // its defaults.
+  /** The better-fit suggestion (#437) is a separate, best-effort read: it must never blank the rest of
+   *  the tab, and there being nothing to suggest is the common case. */
+  const refreshBetterFit = useCallback(async () => {
+    try {
+      setBetterFit(await localBetterFitNotice());
+    } catch {
+      /* a suggestion is a nicety — stay quiet if it can't be computed */
+    }
+  }, []);
+  // A result is stored by the backend and read with the recommendations. It can change the figures,
+  // PM's pick and what it suggests, and it takes the tab off its defaults.
   const measure = useMeasure(endpointEpoch, () => {
     void refreshRecs();
+    void refreshBetterFit();
     onSettingsWritten();
   });
   const measuring = measure.starting || !!measure.job?.running;
@@ -399,19 +409,12 @@ function LocalAiTab({
       } finally {
         if (!cancelled) setLoading(false);
       }
-      // The better-fit suggestion (#437) is a separate, best-effort read: it must never blank the
-      // rest of the tab, and there being nothing to suggest is the common case.
-      try {
-        const b = await localBetterFitNotice();
-        if (!cancelled) setBetterFit(b);
-      } catch {
-        /* a suggestion is a nicety — stay quiet if it can't be computed */
-      }
+      if (!cancelled) await refreshBetterFit();
     })();
     return () => {
       cancelled = true;
     };
-  }, [setError]);
+  }, [setError, refreshBetterFit]);
 
   // Poll the live status (the backend debounces the actual probe to once / 30s, so this can't hammer
   // the user's server). Always, not only once connected: where each job's requests really go is in

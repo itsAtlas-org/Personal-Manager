@@ -24,6 +24,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.252.0-alpha",
+    date: "2026-12-26",
+    highlights: [
+      "Measure speed now does something with what it finds. A measurement corrects PM's speed figures on that computer: the model you timed shows what it really does, and the others are adjusted to match.",
+      "If the corrected figures point to another model, PM says so and why, under Your local model. It never switches or downloads anything by itself.",
+      "Every measurement says whether PM uses it, and if not, the reason. Only models running in Ollama can correct the figures, and a measurement from another computer never does.",
+    ],
+  },
+  {
     version: "3.251.0-alpha",
     date: "2026-12-26",
     highlights: [

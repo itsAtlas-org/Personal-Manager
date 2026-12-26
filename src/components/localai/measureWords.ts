@@ -14,6 +14,7 @@ import type {
   LocalServedModel,
   LocalSpeedMeasurement,
   LocalSpeedResidency,
+  LocalSpeedStanding,
 } from "../../lib/types";
 
 export const NO_SERVER = "Connect a model server first.";
@@ -164,8 +165,13 @@ const ESTIMATES: Record<LocalSpeedResidency, ((n: string) => string) | null> = {
 
 export function estimateLine(row: LocalSpeedMeasurement): string | null {
   const worded = ESTIMATES[row.residency];
-  // On shared memory PM shows no estimate anywhere.
-  if (row.shared_memory || worded === null) return null;
+  // PM puts no estimate beside a model on shared memory, so here it says which figure this is. Only
+  // for one wholly on the graphics: the figure is about that and nothing else.
+  if (row.shared_memory)
+    return row.residency === "resident" && row.build_known && row.estimate_tps !== null
+      ? `PM's own figure, which it doesn't show by itself for shared memory, was ${row.estimate_tps.toFixed(0)}.`
+      : null;
+  if (worded === null) return null;
   if (!row.build_known) return NO_ESTIMATE;
   return row.estimate_tps === null ? null : worded(row.estimate_tps.toFixed(0));
 }
@@ -204,22 +210,90 @@ const RAN: Record<LocalSpeedResidency, ((row: LocalSpeedMeasurement) => string |
   unknown: () => "PM can't see how your server loaded this model.",
 };
 
-/** What to know before trusting a result, each only when it is true. */
+/** The reasons `standingLine` gives that where it ran would give again. */
+const SAID_OF_WHERE: readonly LocalSpeedStanding[] = [
+  "spilled",
+  "card_unused",
+  "graphics_unused",
+  "place_unknown",
+];
+
+/** What to know before trusting a result, each only when it is true, and only when it isn't already
+ *  the reason PM doesn't use it (`standingLine`). */
 export function caveats(row: LocalSpeedMeasurement): string[] {
-  const card = row.gpu_name ? ` (${row.gpu_name})` : "";
+  const { standing } = row;
   return [
-    row.varied
+    row.varied && standing !== "varied"
       ? `The runs varied by ${row.spread_pct}%, so try again when the computer is idle.`
       : null,
-    RAN[row.residency]?.(row) ?? null,
+    SAID_OF_WHERE.includes(standing) ? null : (RAN[row.residency]?.(row) ?? null),
+    standing === "card_unused" ? "Check that your server can see the graphics card." : null,
     row.thinking
       ? "The model was thinking while PM timed it, so these are the speeds of its thoughts too."
       : null,
-    row.power_unknown ? "PM couldn't tell whether the computer was plugged in." : null,
-    row.this_computer && !row.same_card
-      ? `It was measured on a different graphics card${card}.`
+    row.power_unknown && standing !== "not_on_mains"
+      ? "PM couldn't tell whether the computer was plugged in."
       : null,
   ].filter((line): line is string => line !== null);
 }
 
-export const NOT_USED = "PM's figures don't use this yet.";
+/** Which of PM's figures a result is about: those for models that run where this one did. */
+function place(row: LocalSpeedMeasurement): string {
+  if (row.residency === "system") return "from system memory";
+  return row.shared_memory ? "in this computer's shared memory" : "on this graphics card";
+}
+
+const NOT_USED = "PM's figures don't use this:";
+
+const STANDINGS: Record<LocalSpeedStanding, (row: LocalSpeedMeasurement) => string> = {
+  corrects: (row) => {
+    const figure = (row.applied_tps ?? row.tps).toFixed(0);
+    const now = `its figure for this build ${place(row)} is now ${figure} tok/s`;
+    // Another figure than the one measured looks like a mistake until it is said where it comes from.
+    const pooled =
+      figure === row.tps.toFixed(0) ? "" : " together with your other measurements of this build";
+    return row.moe
+      ? `PM uses this${pooled && `${pooled},`} for this model only: ${now}. This kind of model, a mixture of experts, says little about how fast others run.`
+      : `PM uses this${pooled}: ${now}, and it helps correct the figures there for models you haven't measured.`;
+  },
+  agrees: (row) =>
+    `PM's figure for this build stays at ${(row.applied_tps ?? row.tps).toFixed(0)} tok/s: this isn't different enough from your earlier measurements to move it.`,
+  replaced: () => "PM's figures don't use this any more: newer measurements of this build do.",
+  other_computer: () => "PM's figures for this computer don't use it.",
+  other_card: (row) =>
+    row.gpu_name
+      ? `${NOT_USED} it was measured on a graphics card PM doesn't see in this computer now (${row.gpu_name}).`
+      : `${NOT_USED} it was measured when PM saw no graphics card in this computer.`,
+  spilled: (row) =>
+    `${NOT_USED} ${row.off_card_pct === null ? "part" : `about ${row.off_card_pct}%`} of it ran from system memory, which slows it down.`,
+  card_unused: () =>
+    `${NOT_USED} your server wasn't using your graphics card, so this ran on the processor.`,
+  graphics_unused: () =>
+    `${NOT_USED} your model server wasn't using this computer's graphics, so this ran on the processor.`,
+  place_unknown: () => `${NOT_USED} PM can't see how your server loaded this model.`,
+  not_on_mains: () => `${NOT_USED} PM couldn't be sure the computer was plugged in the whole time.`,
+  varied: (row) =>
+    `${NOT_USED} the runs varied by ${row.spread_pct}%. Try again when the computer is idle.`,
+  miscounted: () =>
+    `${NOT_USED} the amount of text your server reported doesn't match what PM received, so PM can't be sure of the speed.`,
+  build_unknown: () => `${NOT_USED} PM can't match it to a build in its own list.`,
+  size_differs: () =>
+    `${NOT_USED} its file doesn't match the size of the one in PM's list, so PM can't be sure it's the same model.`,
+  no_estimate: () =>
+    `${NOT_USED} PM couldn't read how much memory your graphics has, so it has no figure to correct.`,
+  far_off: () =>
+    `${NOT_USED} it's so far from PM's estimate that something else may have sped it up or slowed it down.`,
+};
+
+/** "Different" and not "older": a driver can be put back to an earlier one. */
+const CHANGED = {
+  driver:
+    " It was measured with a different version of your graphics driver. Measure again to refresh it.",
+  server: " It was measured with a different version of Ollama. Measure again to refresh it.",
+};
+
+/** What a result does to PM's figures now, or the one reason it does nothing. Every result says one,
+ *  the older ones too. */
+export function standingLine(row: LocalSpeedMeasurement): string {
+  return `${STANDINGS[row.standing](row)}${row.changed_since ? CHANGED[row.changed_since] : ""}`;
+}

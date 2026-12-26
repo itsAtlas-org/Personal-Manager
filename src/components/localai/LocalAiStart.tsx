@@ -21,6 +21,7 @@ import {
   facts,
   howPmPicks,
   inUseLine,
+  measuredLine,
   nothingSentence,
   passedOverLine,
   pickInUse,
@@ -139,6 +140,9 @@ export function LocalAiStart({
               ? "is already on this device and fits your machine better than"
               : "would fit your machine better than"}{" "}
             {betterFit.replaces}.{isPick ? " It's PM's pick for this computer." : ""}
+            {betterFit.changed_by_measurement
+              ? " PM suggests it because of the speeds you measured here."
+              : ""}
           </span>
           <Button
             variant="tertiary"
@@ -246,6 +250,7 @@ function PickCard({
         <p className="text-xs text-ink3">
           {nothingSentence(pick, recs, input.status?.power?.any_cloud_key ?? false)}
         </p>
+        {measuredLine(recs) && <p className="mt-1 text-xs text-ink3">{measuredLine(recs)}</p>}
         {pick.reason === "too_little_memory" && checkAgain}
       </div>
     );
@@ -294,7 +299,11 @@ function ShownPickCard({
     commandShown: list[1].command !== null,
   });
   const moe = !!rec && rec.active_parameters_b + 0.01 < rec.parameters_b;
-  const qualifier = speedLong(pick.fit, recs.hardware, { moe });
+  const qualifier = speedLong(pick.fit, recs.hardware, {
+    moe,
+    measured: { repo: pick.repo, rows: recs.speed_measurements },
+  });
+  const measured = measuredLine(recs);
   // The download only matters while there is one to make: once the server has the pick, "5.1 GB
   // download" is a figure about something already done.
   const disk =
@@ -341,6 +350,8 @@ function ShownPickCard({
         </p>
       )}
       <p className="mt-2 text-xs text-ink3">{why(pick, recs.chat_speed)}</p>
+      {/* The pick is another than it was, and nothing else on the page says why it moved. */}
+      {measured && <p className="mt-1 text-xs text-ink3">{measured}</p>}
       {/* Right under the reason, never folded and never Depth-gated: the pick is the smaller model
           because of the speed rule, and this says which larger one lost to it and by how much. */}
       {passedOver && <p className="mt-1 text-xs text-ink3">{passedOver}</p>}

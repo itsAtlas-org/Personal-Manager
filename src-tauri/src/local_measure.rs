@@ -569,21 +569,12 @@ impl Outside for Here {
             Some(hw) => hw,
             None => local_ai::scan_hardware(&self.app).await.ok()?,
         };
-        let driver = async {
-            // Another make's card may sit beside an NVIDIA one, whose driver is none of its own.
-            if hw.gpu_vendor.as_deref() != Some("NVIDIA") {
-                return None;
-            }
-            let read = tokio::task::spawn_blocking(hardware::gpu_driver);
-            tokio::time::timeout(DRIVER_TIMEOUT, read)
-                .await
-                .ok()?
-                .ok()?
-        };
         let (gpu_driver, version) = tokio::join!(
-            driver,
+            read_gpu_driver(&hw),
             openai_compat::server_version(&self.base_url, self.token())
         );
+        // So that the result is read against the driver it was taken with, and not an earlier answer.
+        state.local_ai.cache_gpu_driver(gpu_driver.clone());
         Some(Known {
             device,
             hw,
@@ -623,6 +614,29 @@ impl Outside for Here {
         let conn = state.conn().ok()?;
         Some(write(&conn))
     }
+}
+
+/// The version of the graphics driver, for the only make PM can ask.
+async fn read_gpu_driver(hw: &Hardware) -> Option<String> {
+    // Another make's card may sit beside an NVIDIA one, whose driver is none of its own.
+    if hw.gpu_vendor.as_deref() != Some("NVIDIA") {
+        return None;
+    }
+    let read = tokio::task::spawn_blocking(hardware::gpu_driver);
+    tokio::time::timeout(DRIVER_TIMEOUT, read)
+        .await
+        .ok()?
+        .ok()?
+}
+
+/// The same, asked once after each scan of the hardware.
+pub(crate) async fn gpu_driver(rt: &LocalRuntime, hw: &Hardware) -> Option<String> {
+    if let Some(known) = rt.cached_gpu_driver() {
+        return known;
+    }
+    let driver = read_gpu_driver(hw).await;
+    rt.cache_gpu_driver(driver.clone());
+    driver
 }
 
 /// This computer's credential in [`DEVICE_DOMAIN`], or `None` when its id can't be read.

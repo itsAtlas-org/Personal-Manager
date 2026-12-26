@@ -21,6 +21,7 @@ import type {
   LocalPick,
   LocalRecommendation,
   LocalRecommendations,
+  LocalSpeedMeasurement,
 } from "../../lib/types";
 import type { RunnerName } from "../../lib/workbenchGuide";
 import {
@@ -30,6 +31,7 @@ import {
   facts,
   howPmPicks,
   inUseLine,
+  measuredLine,
   nothingSentence,
   passedOverLine,
   pickInUse,
@@ -657,6 +659,150 @@ describe("a copy on a server on another computer", () => {
   });
 });
 
+describe("speeds measured on this computer", () => {
+  const measurement = (over: Partial<LocalSpeedMeasurement> = {}): LocalSpeedMeasurement => ({
+    measured_at: "2025-03-04T12:00:00Z",
+    name: "Qwen3.5 9B Q3_K_M",
+    this_computer: true,
+    same_card: true,
+    gpu_name: null,
+    tps: 47.1,
+    runs: [47.1],
+    estimate_tps: 31.4,
+    shared_memory: false,
+    spread_pct: 0,
+    varied: false,
+    residency: "resident",
+    off_card_pct: null,
+    quick_enough: true,
+    thinking: false,
+    power_unknown: false,
+    build_known: true,
+    standing: "corrects",
+    applied_tps: 47.1,
+    factor: 1.5,
+    repo: "unsloth/Qwen3.5-9B-GGUF",
+    moe: false,
+    changed_since: null,
+    copy_text: "",
+    ...over,
+  });
+  const correction = { factor: 1.5, own: false };
+  const gemma = catalogue({
+    repo: GEMMA4,
+    display_name: "gemma 4 12b it",
+    fit: fit({ quant: "Q3_K_M", est_tokens_per_sec: 32.4, speed_correction: correction }),
+  });
+  const NOW = "PM's pick for this computer is now gemma 4 12b it Q3_K_M, at about 32 tok/s.";
+  const moved = (over: Partial<LocalRecommendations> = {}) =>
+    recs({
+      pick: gemma,
+      pick_changed_by_measurement: true,
+      speed_measurements: [measurement()],
+      ...over,
+    });
+
+  it("say why the pick is another one than it was", () => {
+    expect(measuredLine(moved())).toBe(
+      `Measured here, Qwen3.5 9B Q3_K_M runs at 47 tok/s where PM expected 31. ${NOW}`,
+    );
+    const slow = measurement({ tps: 24, applied_tps: 24, estimate_tps: 30.6 });
+    expect(measuredLine(moved({ speed_measurements: [slow] }))).toBe(
+      `Measured here, Qwen3.5 9B Q3_K_M runs at 24 tok/s, under the 30 tok/s chat needs. ${NOW}`,
+    );
+    // Under the floor and still faster than expected: that is no reason for another pick, so it isn't
+    // given as one. It lifted the figure of the model that is quick enough now.
+    const faster = measurement({ tps: 28, applied_tps: 28, estimate_tps: 25 });
+    expect(measuredLine(moved({ speed_measurements: [faster] }))).toBe(
+      `Measured here, Qwen3.5 9B Q3_K_M runs at 28 tok/s where PM expected 25. ${NOW}`,
+    );
+    // The figure in use, which the runs before it are pooled into.
+    const pooled = [measurement({ applied_tps: 45.4 }), measurement({ applied_tps: 45.4 })];
+    expect(measuredLine(moved({ speed_measurements: pooled }))).toContain("runs at 45 tok/s");
+    // No comparison that isn't one.
+    const same = measurement({ applied_tps: 31.2 });
+    expect(measuredLine(moved({ speed_measurements: [same] }))).toBe(
+      `Measured here, Qwen3.5 9B Q3_K_M runs at 31 tok/s. ${NOW}`,
+    );
+  });
+
+  it("say once that the measured model is too slow, and not again under it", () => {
+    const slow = measurement({
+      name: "gemma 4 12b it Q3_K_M",
+      repo: GEMMA4,
+      tps: 25.9,
+      applied_tps: 25.9,
+      estimate_tps: 32.4,
+    });
+    const pick = catalogue({
+      passed_over: passedOver({
+        est_tokens_per_sec: 25.9,
+        speed_correction: { factor: 0.8, own: true },
+        have: HAVE_GEMMA4,
+      }),
+    });
+    const r = moved({
+      pick,
+      speed_measurements: [slow],
+      installed: [installed(GEMMA4_TAG, GEMMA4, {}, true, false, false, 25.9)],
+    });
+    expect(measuredLine(r)).toContain("runs at 26 tok/s, under the 30 tok/s chat needs.");
+    expect(passedOverLine(pick, r, null, HERE)).toBeNull();
+    expect(inUseLine(pick, GEMMA4_TAG, r, HERE)).toBe(`You're using ${GEMMA4_TAG} now.`);
+    const plain = catalogue();
+    expect(inUseLine(plain, GEMMA4_TAG, { ...r, pick: plain }, HERE)).toBe(
+      `You're using ${GEMMA4_TAG} now.`,
+    );
+
+    // It is still said where the line above doesn't: another model's figure, another build's, one that
+    // beat the estimate, a pick no measurement changed, and a copy on another computer.
+    const said = (over: Partial<LocalRecommendations>, base = HERE) =>
+      passedOverLine(pick, { ...r, ...over }, null, base);
+    expect(said({ speed_measurements: [measurement()] })).toContain("at about 26 tok/s here");
+    expect(said({ speed_measurements: [{ ...slow, applied_tps: 22 }] })).toContain("at about 26");
+    expect(said({ speed_measurements: [{ ...slow, estimate_tps: 25 }] })).toContain("at about 26");
+    expect(said({ pick_changed_by_measurement: undefined })).toContain("at about 26");
+    expect(said({}, ELSEWHERE)).toContain("so PM can't say how fast it is there");
+  });
+
+  it("point at them all when more than one build stands behind the figures", () => {
+    const speed_measurements = [measurement(), measurement({ name: "gemma 3 4b it Q4_K_M" })];
+    expect(measuredLine(moved({ speed_measurements }))).toBe(
+      `Going by your measurements on this computer, ${NOW}`,
+    );
+    // One that isn't used is no part of it.
+    speed_measurements[1].standing = "varied";
+    expect(measuredLine(moved({ speed_measurements }))).toContain("Measured here, Qwen3.5 9B");
+  });
+
+  it("say so when they leave no pick, and nothing at all when they changed none", () => {
+    expect(measuredLine(moved({ pick: nothing({ reason: "too_slow_for_chat" }) }))).toContain(
+      "PM has no pick for this computer now.",
+    );
+    expect(measuredLine(moved({ pick_changed_by_measurement: undefined }))).toBeNull();
+  });
+
+  it("are named wherever a figure they corrected is quoted, and nowhere else", () => {
+    const FROM = "going by your measurements, PM expects";
+    const po = passedOver({ est_tokens_per_sec: 25.9, speed_correction: correction });
+    expect(passedOverLine(catalogue({ passed_over: po }), recs(), null, HERE)).toContain(
+      `but ${FROM} it to reply at about 26 tok/s here — under the 30 tok/s`,
+    );
+    const had = catalogue({ passed_over: { ...po, have: HAVE_GEMMA4 } });
+    expect(passedOverLine(had, recs(), null, ELSEWHERE)).toContain(`and ${FROM} it to reply`);
+    const r = recs({ installed: [installed(GEMMA4_TAG, GEMMA4)] });
+    expect(inUseLine(had, GEMMA4_TAG, r, HERE)).toContain(`but ${FROM} it to reply at about 26`);
+
+    const heavier = { ...installed("heavy", QWEN, {}, true, false, false, 26.8) };
+    const line = (row: LocalInstalledModel) =>
+      inUseLine(catalogue(), "heavy", recs({ installed: [row] }), HERE);
+    expect(line({ ...heavier, under_chat_floor_correction: correction })).toContain(
+      `but ${FROM} that build to reply at about 27 tok/s here`,
+    );
+    expect(line(heavier)).not.toMatch(/measure/);
+  });
+});
+
 describe("howPmPicks — the explainer under the start card", () => {
   it("states the chat floor from the payload, and leaves it out without one", () => {
     const text = howPmPicks(SPEED);
@@ -666,7 +812,7 @@ describe("howPmPicks — the explainer under the start card", () => {
     // It can't see the basis, so it allows for a card PM doesn't recognise (a typical 400 GB/s) —
     // the qualifier beside the figure on that machine says so, and this must not contradict it.
     expect(text).toContain(
-      "Those speeds are PM's own estimates, from your card's published memory speed (or a typical one when PM doesn't recognise the card) and tests on one laptop graphics card, not measurements on this computer. On a computer without",
+      "Those speeds are PM's own estimates, from your card's published memory speed (or a typical one when PM doesn't recognise the card) and tests on one laptop graphics card, corrected by the speeds you've measured on this computer, where PM can use them. On a computer without",
     );
     const without = howPmPicks(null);
     expect(without).not.toMatch(/tok\/s|quick enough for chat/);

@@ -312,17 +312,31 @@ describe("each model says how to get it served", () => {
   });
 
   it("says where a model runs from what its speed was worked out from", () => {
-    const onCard = { ...MODEL, fit: { ...MODEL.fit, speed_basis: "gpu_published" as const } };
-    const { container } = render(
-      <DownloadedModels
-        recs={recs({ on_disk: [onCard] })}
-        configured
-        onPickFolder={noop}
-        onClearFolder={noop}
-      />,
-    );
-    expect(container.textContent).toContain("On your graphics card");
-    expect(container.textContent).not.toContain("In system memory");
+    // On every basis, and the same once a measurement corrected the speed: it changes how fast, never
+    // where.
+    const places = ["On your graphics card", "In shared memory", "In system memory"];
+    for (const [speed_basis, where] of [
+      ["gpu_published", places[0]],
+      ["gpu_typical", places[0]],
+      ["shared", places[1]],
+      ["system", places[2]],
+    ] as const)
+      for (const corrected of [{}, { speed_correction: { factor: 1.2, own: true } }]) {
+        const model = { ...MODEL, fit: { ...MODEL.fit, speed_basis, ...corrected } };
+        const { container, unmount } = render(
+          <DownloadedModels
+            recs={recs({ on_disk: [model] })}
+            configured
+            onPickFolder={noop}
+            onClearFolder={noop}
+          />,
+        );
+        for (const place of places)
+          expect(container.textContent?.includes(place), `${speed_basis} ${place}`).toBe(
+            place === where,
+          );
+        unmount();
+      }
   });
 
   it("shows four, and folds the rest rather than scrolling them", () => {

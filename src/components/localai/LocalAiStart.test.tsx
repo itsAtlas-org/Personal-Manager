@@ -21,6 +21,7 @@ import type {
   LocalRecommendation,
   LocalRecommendations,
   LocalServedModel,
+  LocalSpeedMeasurement,
   PowerRoleView,
   PowerView,
 } from "../../lib/types";
@@ -869,6 +870,60 @@ describe("the pick's reason says at which context it fits", () => {
     );
     // How PM picks states the chat floor, from the payload.
     expect(text).toContain("PM wants at least 30 tok/s");
+  });
+});
+
+describe("the pick says a measurement moved it", () => {
+  const MEASURED: LocalSpeedMeasurement = {
+    measured_at: "2025-03-04T12:00:00Z",
+    name: "Qwen3.5 9B Q5_K_M",
+    this_computer: true,
+    same_card: true,
+    gpu_name: null,
+    tps: 24,
+    runs: [24],
+    estimate_tps: 30.6,
+    shared_memory: false,
+    spread_pct: 0,
+    varied: false,
+    residency: "resident",
+    off_card_pct: null,
+    quick_enough: false,
+    thinking: false,
+    power_unknown: false,
+    build_known: true,
+    standing: "corrects",
+    applied_tps: 24,
+    factor: 0.78,
+    repo: "unsloth/Qwen3.5-9B-GGUF",
+    moe: false,
+    changed_since: null,
+    copy_text: "",
+  };
+
+  it("only when it did, and quotes where its own figure comes from", async () => {
+    getLocalLlmConfig.mockResolvedValue(cfg());
+    const pick = {
+      ...PICK,
+      fit: { ...PICK.fit, speed_correction: { factor: 0.78, own: false } },
+    };
+    const payload = recs({ pick, speed_measurements: [MEASURED] });
+    localModelRecommendations.mockResolvedValue({
+      ...payload,
+      pick_changed_by_measurement: true,
+    });
+    const view = await mount();
+    await within(start()).findByText(
+      `Measured here, Qwen3.5 9B Q5_K_M runs at 24 tok/s, under the 30 tok/s chat needs. PM's pick for this computer is now ${PICK.display_name} Q5_K_M, at about 71 tok/s.`,
+    );
+    const from = "PM's estimate for this model, corrected by your measurements on this computer.";
+    expect(within(start()).getByText(from)).toBeTruthy();
+    view.unmount();
+
+    localModelRecommendations.mockResolvedValue(payload);
+    await mount();
+    expect(await within(start()).findByText(from)).toBeTruthy();
+    expect(start().textContent).not.toContain("Measured here");
   });
 });
 

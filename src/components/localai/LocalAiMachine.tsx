@@ -16,10 +16,10 @@ import {
   inCloudName,
   INTRO,
   MAY_RELOAD,
-  NOT_USED,
   phaseLine,
   progressOf,
   runningLine,
+  standingLine,
   verdictLine,
 } from "./measureWords";
 import { sectionHelp, sectionLabel } from "./sections";
@@ -306,7 +306,7 @@ function SpeedResults({ rows, floorTps }: { rows: LocalSpeedMeasurement[]; floor
           <ul className="mt-1 space-y-1 text-ink3">
             {earlier.map((row, i) => (
               <li key={`${row.measured_at} ${i}`}>
-                <Headline row={row} />
+                <Headline row={row} /> {standingLine(row)}
               </li>
             ))}
           </ul>
@@ -340,7 +340,7 @@ function Result({ row, floorTps }: { row: LocalSpeedMeasurement; floorTps: numbe
           {line}
         </p>
       ))}
-      <p className="text-ink4">{NOT_USED}</p>
+      <p className="text-ink3">{standingLine(row)}</p>
     </div>
   );
 }
@@ -352,6 +352,10 @@ function ResultDetail({ row }: { row: LocalSpeedMeasurement }) {
     ["Runs", `${row.runs.map((r) => r.toFixed(1)).join(", ")} tok/s`],
     ["Spread", `${row.spread_pct}%`],
     ...(estimate === null ? [] : [["PM's estimate", `${estimate} tok/s`] as [string, string]]),
+    // Against PM's estimate as it is today, which the one above may no longer be.
+    ...(row.factor === null
+      ? []
+      : [["Correction", `${row.factor.toFixed(2)} × PM's estimate`] as [string, string]]),
     ["Thinking", row.thinking ? "on" : "off"],
   ];
   return (
@@ -459,8 +463,9 @@ function HardwareReadout({ recs }: { recs: LocalRecommendations }) {
       )}
       {h.unified_memory && (
         <p className="mt-1.5 text-xs text-ink4">
-          PM doesn't estimate speed on chips that share memory with the processor yet — how fast
-          that memory is varies too much from chip to chip.
+          {recs.speed_measurements.some((m) => m.standing === "corrects")
+            ? "PM corrects speeds here with your measurements where it can. Without one it gives no speed for a model in shared memory, because how fast that memory is varies too much from chip to chip."
+            : "PM doesn't estimate speed on chips that share memory with the processor yet — how fast that memory is varies too much from chip to chip."}
         </p>
       )}
       {showPower && (

@@ -2129,6 +2129,7 @@ mod tests {
                     vram_gb: Some(24.0),
                     gpu_bandwidth_gbps: Some(gbps),
                     unified_memory: false,
+                    speed: crate::fit::SpeedCorrection::NONE,
                 };
                 let card = crate::fit::gpu_tokens_per_sec(&spec, &cand, &hw).unwrap();
                 assert!(
