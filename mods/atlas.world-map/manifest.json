@@ -1,0 +1,57 @@
+{
+  "id": "atlas.world-map",
+  "name": "World Map",
+  "description": "A map of the world in PM's own colours. Stream it as you look, or keep the areas you choose on your computer. It fetches nothing until you pick one.",
+  "version": "1.0.0",
+  "apiVersion": { "min": "1.2", "target": "1.2" },
+  "publisher": {
+    "tier": "first",
+    "author": "Atlas",
+    "sourceRepo": "itsAtlas-org/Personal-Manager",
+    "commit": "0000000000000000000000000000000000000000"
+  },
+  "authors": ["Bobby Yu"],
+  "licence": "AGPL-3.0-or-later",
+  "permissions": [
+    { "id": "storage", "why": "Remembers where you left the map and what you chose to show." },
+    { "id": "ui.tab", "why": "Shows the map in its own tab." },
+    {
+      "id": "map.tiles",
+      "why": "Draws the map that PM streams or keeps on your computer, once you choose one."
+    }
+  ],
+  "contributions": {
+    "nav.tab": { "label": "World Map" },
+    "help": [
+      {
+        "id": "world-map-choose",
+        "title": "Stream the map, or download an area",
+        "body": "World Map starts as an outline of the world's land, which comes with it. Towns, roads and street names come from OpenFreeMap, a free map service, and PM asks it for nothing until you choose how.\nStream the map: PM fetches each part as you look at it. The map service can then see your internet address and which places you look at, as any website you open can.\nDownload an area: go close to a place, and PM keeps that area on your computer, so you can look at it without the internet. The map service can see your internet address and which area you download, but not where you look in it afterwards.\nYou can do both, and change your mind whenever you like: both buttons open PM's Map data window, and nothing starts before you say so there."
+      },
+      {
+        "id": "world-map-move",
+        "title": "Moving around the map",
+        "body": "Drag the map to move it. Scroll to go closer or further away, or use the plus and minus buttons. Hold Shift and drag to draw a box and go to what is inside it. Drag with the right mouse button to turn the map; an arrow button then appears that turns north up again.\nWith the keyboard, press Tab until the map has a line round it. The arrow keys move it, + and - go closer and further away, and Shift with the left or right arrow turns it.\nThe map opens where you left it."
+      },
+      {
+        "id": "world-map-data",
+        "title": "Map data and downloaded areas",
+        "body": "Map data opens PM's window for streaming, downloads and where they are kept. Download this area opens the same window on the part of the world you are looking at.\nA dashed line shows the edge of each area you have downloaded. Show downloaded areas turns the lines off and on.\nWith streaming off the map still shows what is on your computer: your areas, and what PM kept of the places you looked at in the last 30 days. Where neither has more, the map stays as detailed as it can be, and a line at the bottom says that this part isn't on your computer."
+      },
+      {
+        "id": "world-map-credit",
+        "title": "Where the map comes from",
+        "body": "The map is served by OpenFreeMap (https://openfreemap.org) and made with OpenMapTiles (https://openmaptiles.org) from OpenStreetMap, a map of the world that volunteers make. Its data is © OpenStreetMap contributors, under the Open Database Licence: https://www.openstreetmap.org/copyright\nThe outline of the world's land is from Natural Earth (https://www.naturalearthdata.com), which is in the public domain.\nNames and borders come from that data; World Map doesn't make or change any. Where a place has an English name in it, the map shows that one. Streets keep their own name, in Latin letters where there are any."
+      }
+    ]
+  },
+  "data": {
+    "keys": [
+      { "key": "settings", "class": "content" },
+      { "key": "view", "class": "cache" }
+    ]
+  },
+  "entry": { "page": "app/index.html" },
+  "answersSuspend": true,
+  "engines": { "frame": true }
+}
