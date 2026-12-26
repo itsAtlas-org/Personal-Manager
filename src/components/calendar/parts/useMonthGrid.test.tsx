@@ -333,3 +333,43 @@ describe("dayList", () => {
     expect(ids(dayList(events, day))).toEqual([DRAFT_EVENT_ID, "run", "own", "mod"]);
   });
 });
+
+describe("buildWeekRows: fewer lanes", () => {
+  const band = (id: string) => ({
+    id,
+    calendar_id: "c",
+    summary: id,
+    description: null,
+    location: null,
+    start: "2026-07-14",
+    end: "2026-07-17",
+    all_day: true,
+    html_link: null,
+    uid: null,
+  });
+
+  it("counts the bands past them on every day they cover, and the day's list keeps them", () => {
+    const events = [band("a"), band("b"), band("c")];
+    const [week] = buildWeekRows(new Date(2026, 6, 13), 1, events, undefined, undefined, 1);
+    expect(week.laneCount).toBe(1);
+    expect(week.bands.map((b) => b.ev.id)).toEqual(["a"]);
+    expect(week.cells.map((c) => c.hiddenBands)).toEqual([0, 2, 2, 2, 0, 0, 0]);
+    expect(dayList(events, new Date(2026, 6, 15)).map((e) => e.id)).toEqual(["a", "b", "c"]);
+  });
+
+  it("gives a band a lane that is free in the week, and counts it only where there is none", () => {
+    const events = [
+      { ...band("Conference"), start: "2026-10-12", end: "2026-10-14" },
+      { ...band("Holiday"), start: "2026-10-13", end: "2026-10-31" },
+    ];
+    const weeks = buildWeekRows(new Date(2026, 9, 12), 3, events, undefined, undefined, 1);
+    expect(weeks.map((w) => w.bands.map((b) => [b.ev.id, b.lane]))).toEqual([
+      [["Conference", 0]],
+      [["Holiday", 0]],
+      [["Holiday", 0]],
+    ]);
+    expect(weeks[0].cells.map((c) => c.hiddenBands)).toEqual([0, 1, 1, 1, 1, 1, 1]);
+    expect(weeks[1].cells.map((c) => c.hiddenBands)).toEqual([0, 0, 0, 0, 0, 0, 0]);
+    expect(weeks.map((w) => w.laneCount)).toEqual([1, 1, 1]);
+  });
+});

@@ -24,6 +24,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.260.2-alpha",
+    date: "2026-12-26",
+    highlights: [
+      "Month now shows as many events on a day as fit, and the rest wait behind “+N more”, which is always whole and always works. Before, a small window or larger text squeezed them into slivers.",
+      "Month follows your Text size properly, in the Terminal theme too.",
+    ],
+  },
+  {
     version: "3.260.1-alpha",
     date: "2026-12-26",
     highlights: [

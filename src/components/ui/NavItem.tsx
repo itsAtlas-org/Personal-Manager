@@ -36,6 +36,8 @@ export function NavItem({
       type="button"
       data-help={helpId}
       aria-current={active ? "page" : undefined}
+      // Settings, opened on one of its pages, begins with the keyboard on that page and not on the first.
+      data-autofocus={active || undefined}
       onClick={onClick}
       className={cn(
         "flex w-full items-center justify-between gap-2 rounded-[var(--radius-sm)] px-3 py-1.5 text-left text-sm transition",

@@ -75,7 +75,7 @@ export function EventChip({
     <div
       className={cn(
         wrap ? "items-baseline" : "items-center",
-        "flex gap-1 overflow-hidden rounded-[var(--radius-sm)] border-l-[2px] px-1 py-px text-[0.6875rem] leading-tight",
+        "flex shrink-0 gap-1 overflow-hidden rounded-[var(--radius-sm)] border-l-[2px] px-1 py-px text-[0.6875rem] leading-tight",
         onClick && `cursor-pointer ${eventHover(own)}`,
         // One look, so only one opacity utility is ever on the chip.
         ghost !== null

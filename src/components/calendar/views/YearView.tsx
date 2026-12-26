@@ -305,12 +305,12 @@ export function YearView({ cursor, events, onSelectDay, onFocusDate }: Props) {
       ref={scrollRef}
       onScroll={onScroll}
       // `relative` places the snap markers, which scroll with it.
-      className="relative min-h-0 flex-1 snap-y snap-proximity overflow-y-auto p-4"
+      className="relative min-h-0 flex-1 snap-y snap-proximity overflow-y-auto p-4 pm-no-scrollbar"
       // Rows come and go around the viewport; the browser mustn't shift the scroll to follow them.
       style={{ overflowAnchor: "none" }}
     >
       {ready && (
-        // The whole stream's height, so the scrollbar and every offset are the stream's, with only
+        // The whole stream's height, so every offset is the stream's, with only
         // the drawn rows in it, each month placed at its own row and column.
         <div className="relative" style={{ height: `${rows * rowStride - ROW_GAP_PX}px` }}>
           {months.slice(slice.first * cols, slice.last * cols).map((m, i) => {

@@ -186,7 +186,8 @@ describe("MonthView", () => {
       screen.getByRole("button", { name: `New event, not saved yet: ${clock(15)}, Dentist` }),
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: `${clock(10)}, Three` })).toBeNull();
-    expect(screen.getByText("+1 more")).toBeTruthy();
+    // (The word is its own span, hidden in a narrow day.)
+    expect(screen.getByRole("button", { name: /^1 more on/ }).textContent).toBe("+1 more");
   });
 
   // Minimal depth draws dots: the ghost's is a dashed ring, not a fill, carries the mark that keeps a
