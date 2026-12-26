@@ -49,7 +49,7 @@ struct Record {
 /// The accepted devices a stored record names; empty for none or a record that isn't ours (pure).
 fn devices_of(stored: Option<&str>) -> Vec<String> {
     stored
-        .and_then(|s| serde_json::from_str::<Record>(s).ok())
+        .and_then(device::record::<Record>)
         .filter(|r| r.v == FORMAT)
         .map(|r| r.devices)
         .unwrap_or_default()
@@ -137,6 +137,8 @@ mod tests {
             r#"{"v":2,"devices":["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]}"#,
             r#"{"v":1,"devices":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"#,
             r#"{"v":1,"devices":[],"extra":1}"#,
+            // An array serde would read as the same struct.
+            r#"[1,["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]]"#,
         ] {
             assert!(!accepted(Some(junk), A), "{junk}");
             let fixed = with_device(Some(junk), B);

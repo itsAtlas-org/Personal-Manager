@@ -24,6 +24,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
+use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
 
 use crate::mods::disk;
@@ -47,6 +48,14 @@ pub fn credential(domain: &str, device: &str) -> String {
     h.update([0u8]);
     h.update(device.as_bytes());
     hex::encode(h.finalize())
+}
+
+/// A per-device record out of the text it is stored as, or `None` when it isn't one PM wrote (pure). PM
+/// writes a JSON object; serde would read the same struct from an array of its fields as well
+/// (`[1, ["..."]]`), which only somebody else can have written.
+pub(crate) fn record<T: DeserializeOwned>(stored: &str) -> Option<T> {
+    let object = stored.trim_start().starts_with('{');
+    object.then(|| serde_json::from_str(stored).ok()).flatten()
 }
 
 /// Reading, minting and replacing the file are one step at a time.
