@@ -138,7 +138,7 @@ export function RouteRow({
           )}
           {row.kind === "local" && (
             <p className="text-xs text-ink4">
-              {localFailureLine(index === count - 1, row.local_elsewhere === true)}
+              {localFailureLine(index === count - 1, row.local_elsewhere === true, row.model)}
             </p>
           )}
           {grouped && <p className="text-xs text-ink4">{GROUP_LINE}</p>}

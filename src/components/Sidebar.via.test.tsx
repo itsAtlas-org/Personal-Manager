@@ -117,6 +117,21 @@ describe("the model footer's route", () => {
     ).toBeTruthy();
   });
 
+  it("reads the power view's model first, so a parked model in Ollama's cloud isn't \"Local\"", () => {
+    const local = {
+      configured: true,
+      reachable: true,
+      chat_local_model: null,
+      background_local_model: null,
+      power: {
+        chat: { local_model: "gpt-oss:120b-cloud", route: "unchanged" },
+        background: { local_model: null, route: "unchanged" },
+      },
+    } as unknown as LocalLlmStatus;
+    renderSidebar({ localAi: local });
+    expect(screen.getByText("Ollama")).toBeTruthy();
+  });
+
   it("says nothing extra on OpenRouter, as before", () => {
     renderSidebar({ chatModel: "anthropic/claude-sonnet-4.6" });
     expect(screen.queryByText("OpenAI direct")).toBeNull();

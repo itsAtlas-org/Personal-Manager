@@ -7,6 +7,7 @@
 // view in the router. This still answers both, so a `mod:` string sent here can never fall through to
 // a branch that draws something else.
 
+import type { LocalLlmStatus } from "../../lib/types";
 import type { SettingsTab } from "../settings/registry";
 import { ModTab } from "./ModTab";
 import { ModsView } from "./ModsView";
@@ -15,14 +16,16 @@ const MOD_PREFIX = "mod:";
 
 export function ModsRoute({
   view,
+  localAi,
   onOpenMods,
   onOpenSettings,
 }: {
   view: string;
+  localAi?: LocalLlmStatus | null;
   onOpenMods: () => void;
   onOpenSettings: (tab: SettingsTab) => void;
 }) {
-  if (view === "mods") return <ModsView />;
+  if (view === "mods") return <ModsView localAi={localAi} />;
   return (
     <ModTab
       modId={view.slice(MOD_PREFIX.length)}

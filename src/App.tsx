@@ -1537,6 +1537,7 @@ export default function App() {
                   <main className="flex h-full min-w-0 flex-1 flex-col">
                     <ModsRoute
                       view={view}
+                      localAi={localAi}
                       onOpenMods={() => setView("mods")}
                       onOpenSettings={(tab) => openSettings(tab)}
                     />

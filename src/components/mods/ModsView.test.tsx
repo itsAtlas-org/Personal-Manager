@@ -20,6 +20,7 @@ import type {
   ModsChanged,
   ModsChangedCause,
 } from "../../lib/modsTypes";
+import type { LocalLlmStatus } from "../../lib/types";
 import { consentPerm, consentScreen, mod, perm, safety, standing } from "./modFixtures";
 
 const listMods = vi.fn();
@@ -31,6 +32,7 @@ const uninstallPreview = vi.fn();
 const uninstallMod = vi.fn();
 const pauseMod = vi.fn();
 const listCatalogue = vi.fn();
+const modAiPromptInfo = vi.fn();
 // Three readers listen to `mods://changed` (the shared rows, the disclaimer, the strips) and two
 // kinds to the notice, so an event goes to every one that subscribed.
 const changedHandlers = new Set<(e: ModsChanged) => void>();
@@ -48,6 +50,7 @@ vi.mock("../../lib/ipc", () => ({
   uninstallMod: (id: string, also: boolean) => uninstallMod(id, also),
   pauseMod: (id: string) => pauseMod(id),
   listCatalogue: () => listCatalogue(),
+  modAiPromptInfo: (id: string) => modAiPromptInfo(id),
   modIcon: () => Promise.reject(new Error("none")),
   dismissModResumed: () => Promise.resolve(),
   onModsChanged: (h: (e: ModsChanged) => void) => {
@@ -131,6 +134,29 @@ describe("first open", () => {
       s.getAttribute("data-mods-section"),
     );
     expect(names).toEqual(["installed", "available", "from-file"]);
+  });
+
+  it("asks what a mod's AI call would take for nobody, and reads Ollama's cloud once", async () => {
+    modAiPromptInfo.mockResolvedValue({ localModel: null });
+    const ai = { permissions: [perm("ai", { access: "asks", when: "first-use", class: "money" })] };
+    render(
+      <ModRowsContext.Provider
+        value={{
+          rows: [mod(ai), mod({ ...ai, id: "acme.other", name: "Acme Other" })],
+          loaded: true,
+          problem: null,
+          refresh,
+        }}
+      >
+        <ModsView localAi={{ background_local_model: "gpt-oss:120b-cloud" } as LocalLlmStatus} />
+      </ModRowsContext.Provider>,
+    );
+    await screen.findByRole("heading", { name: "Installed" });
+    await act(async () => {});
+    expect(modAiPromptInfo).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain(
+      "A model in Ollama's cloud doesn't count towards a limit.",
+    );
   });
 });
 

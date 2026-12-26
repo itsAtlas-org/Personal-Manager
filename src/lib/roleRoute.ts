@@ -9,6 +9,7 @@
 
 import {
   chatUpgradeApplies,
+  CLOUD_ROW_NAME,
   directInfo,
   isDirect,
   isEligible,
@@ -21,6 +22,7 @@ import {
   termsFor,
 } from "./directProviders";
 import { formatClock } from "./format";
+import { inOllamaCloud, OLLAMA_CLOUD, YOUR_CLOUD_MODEL } from "./ollamaCloud";
 import type {
   CloudProviderId,
   DirectProvidersState,
@@ -41,14 +43,16 @@ export const HOW_TITLE = "How the order works";
 export const ADD_LABEL = "Add a model";
 
 /** The paragraphs of the fold. Each says what the code does and nothing more. `elsewhere`: Local AI
- *  is a server on another machine, so its row is called what the list calls it (#1202). */
-export function howParagraphs(elsewhere = false): string[] {
-  const row = elsewhere ? "your Local AI server" : "this computer";
-  const Row = localRowName(elsewhere);
+ *  is a server on another machine, so its row is called what the list calls it (#1202). `model` is
+ *  the row's own, when the list has one. */
+export function howParagraphs(elsewhere = false, model?: string): string[] {
+  const cloud = inOllamaCloud(model);
+  const row = cloud ? YOUR_CLOUD_MODEL : elsewhere ? "your Local AI server" : "this computer";
+  const Row = localRowName(elsewhere, [model]);
   return [
     "PM starts at the top. If a row can't answer, it goes down to the next one, but only when it knows the one above did not charge for this request: a key that is turned away, a service that is busy, a model that has gone. If a reply had already started, or PM can't tell, it stops and asks you instead, so one request is never charged twice.",
     "Rows from OpenRouter that sit together are sent as one request, and OpenRouter tries them in that order.",
-    `A daily limit stops a request. PM won't move it to another company's paid model by itself. ${Row} is the one row it does move on to, because that costs nothing.`,
+    `A daily limit stops a request. PM won't move it to another company's paid model by itself. ${Row} is the one row it does move on to, because ${cloud ? "PM has no cost to count for it" : "that costs nothing"}.`,
     `A mod that asks for AI uses the OpenRouter rows, and ${row} when it sits above them, but only when your first cloud row is OpenRouter, or the list is only ${row}. A mod never uses a model you reach with your own key.`,
     `${Row} can sit anywhere in the list, once.`,
     "Effort. How hard a model thinks before it answers, on rows that use your own key; more is slower and costs more. Chat sends none until you pick a level, so the model uses its own default, named in brackets where PM knows it. Background always sends one: Low, unless you pick another, because it runs often with nobody waiting. That is why it has no Model default; to match the model's own, pick that level by name.",
@@ -71,8 +75,11 @@ export function shortName(provider: string): string {
 }
 
 /** The provider chip: "Claude, your key", "OpenRouter", "This computer" ("Your Local AI server"
- *  when Local AI is on another machine). */
-export function chipLabel(row: Pick<RouteRow, "provider" | "local_elsewhere">): string {
+ *  when Local AI is on another machine, "Ollama's cloud" when the row's model runs there). */
+export function chipLabel(
+  row: Pick<RouteRow, "provider" | "local_elsewhere"> & { model?: string },
+): string {
+  if (row.provider === "local" && inOllamaCloud(row.model)) return OLLAMA_CLOUD;
   if (row.provider === "local" && row.local_elsewhere) return LOCAL_ELSEWHERE_NAME;
   if (row.provider === "local" || row.provider === "openrouter") return shortName(row.provider);
   return `${shortName(row.provider)}, your key`;
@@ -144,8 +151,12 @@ export function statusNeedsLook(kind: RouteRowStatus["kind"]): boolean {
 }
 
 /** What this computer does when it fails, said on its own row. */
-export function localFailureLine(isLast: boolean, elsewhere = false): string {
-  const who = elsewhere ? "your Local AI server" : "this computer";
+export function localFailureLine(isLast: boolean, elsewhere = false, model?: string): string {
+  const who = inOllamaCloud(model)
+    ? OLLAMA_CLOUD
+    : elsewhere
+      ? "your Local AI server"
+      : "this computer";
   return isLast
     ? `If ${who} can't answer, nothing else is tried.`
     : `If ${who} can't answer, the next row is tried.`;
@@ -173,8 +184,11 @@ export function atDefaultCloudRows(route: RouteView, defaults: RouteView): boole
 }
 
 /** What the row's name is, for the buttons and the announcements. */
-export function rowName(row: Pick<RouteRow, "name" | "provider" | "local_elsewhere">): string {
+export function rowName(
+  row: Pick<RouteRow, "name" | "provider" | "local_elsewhere"> & { model?: string },
+): string {
   if (row.provider !== "local") return row.name;
+  if (inOllamaCloud(row.model)) return `${row.name} (runs in ${OLLAMA_CLOUD})`;
   if (row.local_elsewhere) {
     return row.name === "This computer"
       ? LOCAL_ELSEWHERE_NAME
@@ -319,6 +333,7 @@ export function headDownNote(route: RouteView | undefined | null): string | null
  *  middle of a sentence, and a Local AI server on another machine is never "this computer". */
 function rowLabel(r: RouteRow): string {
   if (r.provider !== "local") return shortName(r.provider);
+  if (inOllamaCloud(r.model)) return OLLAMA_CLOUD;
   return r.local_elsewhere ? "your Local AI server" : "this computer";
 }
 
@@ -412,9 +427,11 @@ export function sectionFor(
 ): PickerSection {
   const title =
     provider === "local"
-      ? local.elsewhere
-        ? LOCAL_ELSEWHERE_NAME
-        : "This computer"
+      ? inOllamaCloud(local.model)
+        ? OLLAMA_CLOUD
+        : local.elsewhere
+          ? LOCAL_ELSEWHERE_NAME
+          : "This computer"
       : providerName(provider);
   if (provider === "local") {
     // Says the way out, not only the state: nothing in this dialog turns Local AI on.
@@ -497,8 +514,12 @@ export function priceLine(inPerM: number, outPerM: number): string {
 /** The Local AI tab's link to the lists. `elsewhere`: Local AI is a server on another machine, which
  *  this link and the place line must not call "this computer" (the lists call that row "Your Local
  *  AI server"). The tab's folds, its Power section and its disconnect question still do (#1202). */
-export function localLinkText(elsewhere: boolean): string {
-  const who = elsewhere ? "your Local AI server" : "this computer";
+export function localLinkText(elsewhere: boolean, model?: string | null): string {
+  const who = inOllamaCloud(model)
+    ? YOUR_CLOUD_MODEL
+    : elsewhere
+      ? "your Local AI server"
+      : "this computer";
   return `Where ${who} sits in each list is set in AI & Models`;
 }
 
@@ -512,7 +533,11 @@ export function localPlaceLine(
   if (!route) return null;
   const i = route.entries.findIndex((e) => e.kind === "local");
   const who = roleName(role);
-  const name = elsewhere ? LOCAL_ELSEWHERE_NAME : "This computer";
+  const name = inOllamaCloud(route.entries[i]?.model)
+    ? CLOUD_ROW_NAME
+    : elsewhere
+      ? LOCAL_ELSEWHERE_NAME
+      : "This computer";
   if (i < 0) return `${name} is not in ${who}'s list.`;
   if (route.entries.length === 1) return `${name} is ${who}'s only row.`;
   return `${name} is number ${i + 1} of ${route.entries.length} in ${who}'s list.`;

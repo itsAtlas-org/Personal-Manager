@@ -35,6 +35,7 @@ import { chatMessageMenuItems } from "../lib/chatMessageMenu";
 import { normalizeTag, splitMentions } from "../lib/mentions";
 import { listMilestoneMentions, listTags } from "../lib/ipc";
 import { formatDate, shortModel } from "../lib/format";
+import { inOllamaCloud, namesACloudModel, OLLAMA_CLOUD, useServedList } from "../lib/ollamaCloud";
 import {
   answerFeedback,
   getSettings,
@@ -746,6 +747,13 @@ const MessageBlock = memo(function MessageBlock({
   knownTags?: KnownMentions;
 }) {
   const { atLeast } = useDepth();
+  // A turn this session's Local AI answered is also known by the server's list; a stored reply only
+  // by what its model's name says.
+  const served = useServedList();
+  const ranInCloud =
+    provider === "local"
+      ? inOllamaCloud(message.model, served)
+      : !provider && namesACloudModel(message.model ?? "");
   const itemRefs = useRef<(HTMLLIElement | null)[]>([]);
   const [flash, setFlash] = useState<number | null>(null);
 
@@ -850,7 +858,11 @@ const MessageBlock = memo(function MessageBlock({
           }
         >
           via {shortModel(message.model)}
-          {provider ? ` · ${SERVED_LABEL[provider]}` : ""}
+          {ranInCloud
+            ? ` · runs in ${OLLAMA_CLOUD}`
+            : provider
+              ? ` · ${SERVED_LABEL[provider]}`
+              : ""}
         </p>
       )}
     </div>

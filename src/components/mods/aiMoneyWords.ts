@@ -10,6 +10,7 @@
 // The model sentence names the WHOLE Background list, local models included, rather than the one
 // model the next call would try first, so it stays true if the person changes models later.
 
+import { inOllamaCloud, localModelWords } from "../../lib/ollamaCloud";
 import type { AiPromptInfo } from "../../lib/modsTypes";
 import { MAX_AI_CAP_USD } from "../../lib/modsTypes";
 
@@ -35,13 +36,14 @@ export const MONEY_PROMPT_WORDS = {
   models: (info: AiPromptInfo): string => {
     const cloud = info.cloudModels;
     const local = info.localModel;
-    const names = [...cloud, ...(local ? [`your local model ${local}`] : [])];
+    const mine = localModelWords([local]);
+    const names = [...cloud, ...(local ? [`${mine} ${local}`] : [])];
     if (info.route === "none" || names.length === 0) {
       return `No Background model is set up yet, so its requests fail until you choose one in ${WHERE}.`;
     }
     const many = names.length > 1;
     const head = many
-      ? `It uses your Background models (${WHERE})${local ? ", local ones included" : ""}: ${list(names)}.`
+      ? `It uses your Background models (${WHERE})${local && !inOllamaCloud(local) ? ", local ones included" : ""}: ${list(names)}.`
       : `It uses your Background model (${WHERE}): ${names[0]}.`;
     const change = many
       ? "If you change them, it uses the new ones."
@@ -49,7 +51,7 @@ export const MONEY_PROMPT_WORDS = {
     // What applies now, when it differs from the list.
     const now =
       info.route === "local-then-cloud"
-        ? " It tries your local model first."
+        ? ` It tries ${mine} first.`
         : info.route === "cloud-for-power"
           ? " You are on battery, so right now it uses only the cloud ones."
           : "";
@@ -57,14 +59,19 @@ export const MONEY_PROMPT_WORDS = {
   },
 
   /** Where the mod's text goes. */
-  sends: () =>
-    "PM sends the text the mod writes to that model and nothing else of yours, and sends it only to providers that keep nothing.",
+  sends: (info?: AiPromptInfo) =>
+    inOllamaCloud(info?.localModel)
+      ? "PM sends the text the mod writes to that model and nothing else of yours. It uses only providers that keep nothing, except Ollama's cloud: what that keeps is up to Ollama."
+      : "PM sends the text the mod writes to that model and nothing else of yours, and sends it only to providers that keep nothing.",
 
   /** What it costs, by the facts. */
   cost: (info: AiPromptInfo): string => {
     if (info.unpriced)
       return "PM can't tell what this costs, so the mod's requests will be refused.";
-    return info.paid ? "It can cost real money." : "A local model costs nothing.";
+    if (info.paid) return "It can cost real money.";
+    return inOllamaCloud(info.localModel)
+      ? "PM counts no cost for a model in Ollama's cloud."
+      : "A local model costs nothing.";
   },
 
   /** The standing line of `ai` for a mod that needs no first-use question (first party): the

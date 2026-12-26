@@ -174,6 +174,16 @@ describe("a server on another machine (#1202)", () => {
   });
 });
 
+describe("a model in Ollama's cloud", () => {
+  it("names the setting without calling the model local", () => {
+    const cloud = movable({ local_model: "gpt-oss:120b-cloud" });
+    show(status(power({ chat: cloud })));
+    expect(
+      screen.getByRole("switch", { name: "Don't move anything until I quit PM" }),
+    ).toBeTruthy();
+  });
+});
+
 describe("when the section can't act", () => {
   it("says so plainly for a cloud-only setup, with the controls shown and disabled", () => {
     const { container } = show(null, { configured: false, anyLocal: false });

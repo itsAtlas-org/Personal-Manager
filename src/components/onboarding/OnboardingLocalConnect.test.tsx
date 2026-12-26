@@ -10,7 +10,9 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const checkLocalLlmEndpoint = vi.hoisted(() => vi.fn());
+const listLocalLlmModels = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/ipc", () => ({
+  listLocalLlmModels: () => listLocalLlmModels(),
   checkLocalLlmEndpoint: () => checkLocalLlmEndpoint(),
   probeLocalLlmPorts: () => Promise.resolve([]),
   setLocalLlmEndpoint: (url: string) => Promise.resolve(url),
@@ -22,6 +24,7 @@ vi.mock("../../kit/theme", async (importOriginal) => ({
   useTheme: () => ({ system: "slate", mode: "dark", accent: "mono", depth: "standard" }),
 }));
 
+import { rememberServed } from "../../lib/ollamaCloud";
 import { OnboardingLocalConnect } from "./OnboardingLocalConnect";
 
 const EXPOSED = "This server also answers on your network, not just this machine.";
@@ -44,7 +47,10 @@ async function connect() {
   await waitFor(() => expect(screen.getByRole("combobox")).toBeTruthy());
 }
 
-beforeEach(() => checkLocalLlmEndpoint.mockResolvedValue(check(true)));
+beforeEach(() => {
+  checkLocalLlmEndpoint.mockResolvedValue(check(true));
+  listLocalLlmModels.mockResolvedValue([]);
+});
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
@@ -59,6 +65,15 @@ describe("first-run Connect", () => {
       target: { value: "http://127.0.0.1:1234" },
     });
     expect(screen.queryByText(EXPOSED)).toBeNull();
+  });
+
+  it("lists the models once the address is saved, so a copy under another name is known", async () => {
+    listLocalLlmModels.mockResolvedValue([{ id: "tiny:1b", embedding: false, cloud: true }]);
+    render(<OnboardingLocalConnect onConfigured={() => {}} />);
+    await connect();
+    expect(listLocalLlmModels).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(/runs in Ollama's cloud, so what it reads leaves/)).toBeTruthy();
+    rememberServed([]);
   });
 
   it("says nothing for a server only this computer can reach", async () => {

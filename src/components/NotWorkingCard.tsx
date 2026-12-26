@@ -10,6 +10,7 @@ import {
   introLine,
   limitLine,
   offerName,
+  offerNote,
 } from "../lib/notWorking";
 import { Button, VisuallyHidden } from "./ui";
 
@@ -155,7 +156,7 @@ function OfferRow({
       </Button>
       <VisuallyHidden id={foreverId}>{fromNowOnNote(offer)}</VisuallyHidden>
       <p id={noteId} className="basis-full text-xs text-ink3">
-        {offer.data_note}
+        {offerNote(offer)}
       </p>
     </li>
   );

@@ -490,12 +490,28 @@ fn openrouter_offer(model_id: &str) -> Offer {
 /// How a person calls the place a Local AI row sends the text: "this computer" for a loopback
 /// server, "your Local AI server" for one on another machine (a LAN or public address), which is
 /// true to where the reply really goes. The ONE copy of both phrases: the card, the strip, the log
-/// sentences and the list chip all read it.
+/// sentences and the list chip all read it, through [`local_place`] where they know the model.
 pub(crate) fn local_company(on_this_computer: bool) -> &'static str {
     if on_this_computer {
         "this computer"
     } else {
         "your Local AI server"
+    }
+}
+
+const OLLAMA_CLOUD: &str = "Ollama's cloud";
+
+/// What a sentence calls a person's own model that runs there, the one copy of the phrase (the page's is
+/// in `lib/ollamaCloud.ts`).
+pub(crate) const YOUR_CLOUD_MODEL: &str = "your model in Ollama's cloud";
+
+/// [`local_company`] for a row's `model`: one that runs in Ollama's cloud sends the text there,
+/// wherever the server is. Only the model's tag is read here (the server's list is the page's).
+pub(crate) fn local_place(on_this_computer: bool, model: Option<&str>) -> &'static str {
+    if model.is_some_and(crate::openai_compat::names_a_cloud_model) {
+        OLLAMA_CLOUD
+    } else {
+        local_company(on_this_computer)
     }
 }
 
@@ -505,6 +521,8 @@ pub(crate) fn local_company(on_this_computer: bool) -> &'static str {
 fn local_note_with_web(company: &str, sent: SentToBrave) -> String {
     let reply = if company == local_company(true) {
         "The reply is written on this computer."
+    } else if company == OLLAMA_CLOUD {
+        "Goes to Ollama's cloud."
     } else {
         "Goes to your Local AI server."
     };
@@ -515,8 +533,10 @@ fn local_note_with_web(company: &str, sent: SentToBrave) -> String {
 }
 
 fn local_offer(l: &LocalFacts) -> Offer {
-    let company = local_company(l.on_this_computer);
-    let data_note = if l.on_this_computer {
+    let company = local_place(l.on_this_computer, Some(&l.model));
+    let data_note = if company == OLLAMA_CLOUD {
+        "Goes to Ollama's cloud."
+    } else if l.on_this_computer {
         "Stays on this computer."
     } else {
         "Goes to your Local AI server."
@@ -1843,6 +1863,30 @@ mod tests {
             ("your Local AI server", "Goes to your Local AI server.")
         );
         assert!(!there.data_note.contains("Stays on this computer"));
+    }
+
+    /// A model that runs in Ollama's cloud is never "this computer", wherever the server is.
+    #[test]
+    fn a_model_in_ollamas_cloud_is_never_said_to_stay_on_this_computer() {
+        let cloud = failed(Some(CloudProvider::Gemini), None, FailureClass::Busy);
+        for on_this_computer in [true, false] {
+            let facts = Facts {
+                local: Some(LocalFacts {
+                    model: "gpt-oss:120b-cloud".into(),
+                    on_this_computer,
+                }),
+                ..Facts::default()
+            };
+            let offer = offers_for(&cloud, &facts).remove(0);
+            assert_eq!(
+                (offer.company.as_str(), offer.data_note.as_str()),
+                ("Ollama's cloud", "Goes to Ollama's cloud.")
+            );
+        }
+        assert_eq!(
+            local_note_with_web("Ollama's cloud", SentToBrave::Yes),
+            "Goes to Ollama's cloud. What you typed may go to Brave once more."
+        );
     }
 
     /// The reason is a class line; the sentence the error carried (what a person can act on) rides

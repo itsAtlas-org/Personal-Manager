@@ -20,11 +20,14 @@ import { formatUsd, readLimitField } from "./aiCap";
 export function ModAiLimit({
   mod,
   disabled,
+  localModelInCloud,
   onSave,
 }: {
   mod: ModInfo;
   /** A command for this mod is running, or the mod can't be changed now. */
   disabled: boolean;
+  /** Background work's local model runs in Ollama's cloud. Read once by the tab, not per mod. */
+  localModelInCloud: boolean;
   /** Send the new limit (null takes it away). */
   onSave: (capUsd: number | null) => void;
 }) {
@@ -41,8 +44,8 @@ export function ModAiLimit({
         label="Monthly AI limit (US dollars)"
         description={
           stored === null
-            ? "No limit is set. PM asks for one before this mod first uses an AI model that costs money."
-            : "Paid AI requests from this mod stop at this amount each month. A model on your own computer is free and never counts."
+            ? `No limit is set. PM asks for one before this mod first uses an AI model that costs money.${localModelInCloud ? " A model in Ollama's cloud doesn't count towards a limit." : ""}`
+            : `Paid AI requests from this mod stop at this amount each month. A model on your own computer is free and never counts${localModelInCloud ? ", and a model in Ollama's cloud doesn't count either" : ""}.`
         }
         error={
           typed === null ? "Type an amount in dollars, like 1.00, or leave this empty." : undefined

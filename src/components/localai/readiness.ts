@@ -39,6 +39,7 @@ import type {
 } from "../../lib/types";
 import type { RunnerName } from "../../lib/workbenchGuide";
 import type { LocalAiTarget } from "./locate";
+import { inOllamaCloud, YOUR_CLOUD_MODEL } from "../../lib/ollamaCloud";
 import { inCloudName } from "./measureWords";
 import { sectionLabel } from "./sections";
 import { replySecs } from "./speedWords";
@@ -334,7 +335,7 @@ function roleFacts(i: ReadinessInput, role: LocalRole): RoleFacts {
 }
 
 function servedInCloud(i: ReadinessInput, model: string): boolean {
-  return i.served.some((m) => m.id === model && m.cloud);
+  return inOllamaCloud(model, i.served);
 }
 
 /** The model and where it runs, as `standing` names them. */
@@ -1190,7 +1191,10 @@ function rolesStep(i: ReadinessInput): Step {
     background.routing !== "cloud" &&
     chat.model &&
     background.model &&
-    chat.model !== background.model
+    chat.model !== background.model &&
+    // Only one is ever loaded here when either runs in Ollama's cloud.
+    !chat.inCloud &&
+    !background.inCloud
   ) {
     return {
       ...step,
@@ -1276,10 +1280,14 @@ function checkStep(i: ReadinessInput): Step {
   // No job answers locally, so every one at work is a moved one.
   const onBattery = !chat.local && !background.local;
   if (i.tests.running) {
+    // A model in Ollama's cloud has nothing to load here.
+    const loads = !roleFacts(i, i.tests.running).inCloud;
     return {
       ...step,
       state: "checking",
-      line: "Waiting for the reply. The first one includes loading the model, which can take a while.",
+      line: loads
+        ? "Waiting for the reply. The first one includes loading the model, which can take a while."
+        : "Waiting for the reply.",
     };
   }
   const status = i.status;
@@ -1340,7 +1348,9 @@ function checkStep(i: ReadinessInput): Step {
     return {
       ...step,
       state: "optional",
-      line: `${whoCap(moved)} ${isAre(moved)} on your cloud model while the battery is low, but a test still asks the local model, and loads it to answer.`,
+      line: inOllamaCloud(facts.model, i.served)
+        ? `${whoCap(moved)} ${isAre(moved)} on your cloud model while the battery is low, but a test still asks ${YOUR_CLOUD_MODEL}.`
+        : `${whoCap(moved)} ${isAre(moved)} on your cloud model while the battery is low, but a test still asks the local model, and loads it to answer.`,
       secondary: [send],
     };
   }
@@ -1397,8 +1407,12 @@ export function rightNow(i: ReadinessInput): RightNow {
   } else if (res) {
     const held = res.resident;
     if (held.length === 0) {
+      // A model in Ollama's cloud is never loaded here, so where every job's is one, nothing waits.
+      const models = [i.config?.chat_model, i.config?.background_model].filter(Boolean);
       holding =
-        "Right now nothing is loaded. The next request loads the model, which takes a few seconds.";
+        models.length > 0 && models.every((m) => inOllamaCloud(m, i.served))
+          ? "Right now nothing is loaded."
+          : "Right now nothing is loaded. The next request loads the model, which takes a few seconds.";
     } else {
       const card = hasCard(i.recs) && res.vram_gb != null;
       const atLeast = held.reduce((n, m) => n + m.size_vram_gb, 0);
@@ -1418,7 +1432,7 @@ export function rightNow(i: ReadinessInput): RightNow {
   const battery = powerSummary(
     gate,
     i.status ? powerOf(i.status) : null,
-    localRowName(!!i.config?.server_elsewhere),
+    localRowName(!!i.config?.server_elsewhere, [i.config?.chat_model, i.config?.background_model]),
   );
   return { holding, pmLoaded, battery };
 }

@@ -7,6 +7,7 @@
 // component. What a request does, where it goes and what a move is stays in Rust: this file only
 // words what the backend's own answers say (`direct_providers_state`, the key check, a `RoleMove`).
 
+import { inOllamaCloud, OLLAMA_CLOUD, YOUR_CLOUD_MODEL } from "./ollamaCloud";
 import type {
   CloudProviderId,
   DirectModelView,
@@ -1099,15 +1100,25 @@ export const LOCAL_ELSEWHERE_NAME = "Your Local AI server";
 export const THIS_COMPUTER_NAME = "This computer";
 
 /** What the model lists call the Local AI row: `elsewhere` is the backend's answer about the saved
- *  server (`server_elsewhere`, `local_elsewhere`). */
-export function localRowName(elsewhere: boolean): string {
+ *  server (`server_elsewhere`, `local_elsewhere`). `models` are the ones chosen for the jobs the
+ *  sentence is about: one that runs in Ollama's cloud is never called this computer's. */
+export function localRowName(
+  elsewhere: boolean,
+  models: readonly (string | null | undefined)[] = [],
+): string {
+  const named = models.filter((m): m is string => !!m);
+  const cloud = named.filter((m) => inOllamaCloud(m)).length;
+  if (cloud > 0) return cloud === named.length ? CLOUD_ROW_NAME : "Your Local AI row";
   return elsewhere ? LOCAL_ELSEWHERE_NAME : THIS_COMPUTER_NAME;
 }
+
+/** The row where its model runs in Ollama's cloud, wherever the server is. */
+export const CLOUD_ROW_NAME = `Y${YOUR_CLOUD_MODEL.slice(1)}`;
 
 /** Whether a footer name is this computer's row (it is not a cloud model, so it has no "fallback"
  *  to be). */
 export function isThisComputerName(id: string | null): boolean {
-  return id === THIS_COMPUTER_NAME || id === LOCAL_ELSEWHERE_NAME;
+  return id === THIS_COMPUTER_NAME || id === LOCAL_ELSEWHERE_NAME || id === OLLAMA_CLOUD;
 }
 
 /** The index of the row that answers first: the first row that can, else the first row. */
@@ -1154,7 +1165,11 @@ export function footerRow(
   // never the model of the head that is down (the local model's own line sits beside it).
   if (live && live.kind === "local" && route) {
     return {
-      id: live.local_elsewhere ? LOCAL_ELSEWHERE_NAME : THIS_COMPUTER_NAME,
+      id: inOllamaCloud(live.model)
+        ? OLLAMA_CLOUD
+        : live.local_elsewhere
+          ? LOCAL_ELSEWHERE_NAME
+          : THIS_COMPUTER_NAME,
       fallbacks: fallbackCount(route),
       via: null,
       viaTitle: null,

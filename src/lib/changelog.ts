@@ -24,6 +24,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.253.1-alpha",
+    date: "2026-12-26",
+    highlights: [
+      "A model that runs in Ollama's cloud is no longer described as running on your computer: PM says where it runs in the model lists, the sidebar, chat, error messages, the privacy notes and the On battery settings.",
+      'Usage now says "Not counted" for such a model, because PM has no cost to count for it.',
+    ],
+  },
+  {
     version: "3.253.0-alpha",
     date: "2026-12-26",
     highlights: [

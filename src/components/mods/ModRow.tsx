@@ -88,6 +88,7 @@ export function ModRow({
   onUninstall,
   onTurnOn,
   quiet,
+  localModelInCloud,
 }: {
   mod: ModInfo;
   /** Read the rows again (the Mods tab's shared read). */
@@ -98,6 +99,8 @@ export function ModRow({
   onTurnOn: (id: string) => void;
   /** A dialog for this mod is open and shows its own refusals: don't say them twice. */
   quiet: boolean;
+  /** Background work's local model runs in Ollama's cloud. */
+  localModelInCloud: boolean;
 }) {
   const { busy, errors } = useModActions();
   const tab = useModTab(mod.id);
@@ -378,6 +381,7 @@ export function ModRow({
                 key={mod.aiCapUsd ?? "none"}
                 mod={mod}
                 disabled={working !== null}
+                localModelInCloud={localModelInCloud}
                 onSave={(cap) =>
                   act("Saving", "PM couldn't save that limit.", () => modAiCapSet(mod.id, cap))
                 }
