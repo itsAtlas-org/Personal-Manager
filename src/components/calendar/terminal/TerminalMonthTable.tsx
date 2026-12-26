@@ -6,7 +6,9 @@
 // the mono/flat CLI treatment. Everything is JetBrains Mono, corners drop to --radius-sm squares, and
 // chips lose their fill for a flat source-coloured left tick. Green (the accent) is reserved for
 // today's number chip only — every source colour comes from the categorical palette, never the accent.
+// A day's "+N more" is a button that lists everything on it, as the shared MonthView's is.
 
+import { useEffect } from "react";
 import type { CalendarEvent } from "../../../lib/types";
 import { dayKey, isEventPast, PAST_EVENT_CLASS } from "../../../lib/calendar-layout";
 import { isDeclined } from "../../../lib/calendarEdit/rsvp";
@@ -14,6 +16,7 @@ import { formatClockIso } from "../../../lib/format";
 import { useDepth } from "../../../theme";
 import { eventColour, eventFill, eventHover, inkOn } from "../../../theme/eventPalette";
 import { cn } from "../../ui";
+import { useDayList } from "../parts/useDayList";
 import { useMonthGrid } from "../parts/useMonthGrid";
 
 interface Props {
@@ -26,6 +29,8 @@ interface Props {
   now?: Date;
   /** Open an event's detail popup, anchored at the chip/band's on-screen rect. */
   onEventClick?: (ev: CalendarEvent, anchor: DOMRect) => void;
+  /** Open a day in the Day view, from the date on its "+N more" list. */
+  onSelectDay?: (d: Date) => void;
 }
 
 const BAND_H = 16;
@@ -33,12 +38,23 @@ const NUM_H = 22;
 const CELL_PAD = 4; // matches the cells' py-1, so the row-relative band overlay clears the number row
 const MAX_DOTS = 5;
 
-export function TerminalMonthTable({ cursor, events, colorOf, now, onEventClick }: Props) {
+export function TerminalMonthTable({
+  cursor,
+  events,
+  colorOf,
+  now,
+  onEventClick,
+  onSelectDay,
+}: Props) {
   const { minimal, showMeta, showPower } = useDepth();
   const maxChips = showPower ? 4 : 3;
   const nowDate = now ?? new Date();
 
   const { weeks, weekdayLabels } = useMonthGrid(cursor, events);
+  const { close, moreButton, panel } = useDayList(events);
+  // Another month's table has other days: the list goes with the one it was on.
+  const month = cursor.getFullYear() * 12 + cursor.getMonth();
+  useEffect(() => close(), [month, close]);
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col font-mono">
@@ -71,6 +87,7 @@ export function TerminalMonthTable({ cursor, events, colorOf, now, onEventClick 
                     "flex min-h-0 flex-col overflow-hidden border-l border-rule px-1 py-1 first:border-l-0",
                     !cell.inMonth && "bg-panel",
                   )}
+                  data-month-cell=""
                 >
                   <div
                     className="flex items-start justify-between"
@@ -107,9 +124,8 @@ export function TerminalMonthTable({ cursor, events, colorOf, now, onEventClick 
                           }}
                         />
                       ))}
-                      {dotsHidden > 0 && (
-                        <span className="text-[0.5625rem] text-ink4">+{dotsHidden}</span>
-                      )}
+                      {dotsHidden > 0 &&
+                        moreButton(cell.date, dotsHidden, `+${dotsHidden}`, "text-[0.5625rem]")}
                     </div>
                   ) : (
                     <div className="flex min-h-0 flex-col gap-0.5 overflow-hidden">
@@ -170,9 +186,13 @@ export function TerminalMonthTable({ cursor, events, colorOf, now, onEventClick 
                           </div>
                         );
                       })}
-                      {hiddenCount > 0 && (
-                        <span className="pl-1 text-[0.625rem] text-ink4">+{hiddenCount} more</span>
-                      )}
+                      {hiddenCount > 0 &&
+                        moreButton(
+                          cell.date,
+                          hiddenCount,
+                          `+${hiddenCount} more`,
+                          "self-start pl-1 text-[0.625rem]",
+                        )}
                     </div>
                   )}
                 </div>
@@ -252,6 +272,8 @@ export function TerminalMonthTable({ cursor, events, colorOf, now, onEventClick 
           </div>
         ))}
       </div>
+
+      {panel({ colorOf, now: nowDate, onEventClick, onSelectDay })}
     </div>
   );
 }

@@ -540,6 +540,8 @@ export function CalendarEventPopover({
       // Its own help in the calendar view, on the panel rather than the grid's (C20b). Without
       // `editing` (Focus › Upcoming) the help is the agenda's around it.
       data-help={editing ? "calendar-event" : undefined}
+      // Month's "+N more" list (DayListPanel) leaves a press or an Escape here to these details.
+      data-event-details=""
       // A short window gives it all but the margin it's placed with (MARGIN, twice).
       className="fixed z-50 flex max-h-[75vh] [@media(max-height:700px)]:max-h-[calc(100vh-16px)] w-[340px] flex-col overflow-hidden rounded-[var(--radius)] border border-border2 bg-panel shadow-2xl focus:outline-none"
       style={{

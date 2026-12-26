@@ -207,6 +207,33 @@ export function chipsShown(chips: CalendarEvent[], max: number): CalendarEvent[]
   return [...shown.slice(0, max - 1), ghost];
 }
 
+/** Everything on `day`, for the list "+N more" opens, in Month's own order: what runs over several
+ *  days first (by where it starts, the longer first, the new event's ghost on top, as `packBands`
+ *  lays the bands), then the day's own, all-day before timed. Pure. */
+export function dayList(events: readonly CalendarEvent[], day: Date): CalendarEvent[] {
+  const at = startOfDay(day).getTime();
+  const bands: { ev: CalendarEvent; from: number; to: number }[] = [];
+  const chips: CalendarEvent[] = [];
+  for (const ev of events) {
+    const span = eventDaySpan(ev);
+    if (!span) continue;
+    const from = span.startDay.getTime();
+    const to = span.endDay.getTime();
+    if (from > at || to < at) continue;
+    if (to > from) bands.push({ ev, from, to });
+    else chips.push(ev);
+  }
+  bands.sort(
+    (a, b) =>
+      Number(isDraftEvent(b.ev)) - Number(isDraftEvent(a.ev)) || a.from - b.from || b.to - a.to,
+  );
+  return [...bands.map((b) => b.ev), ...chips.sort(compareEventsForDay)];
+}
+
+/** "Friday 25 December", in the reader's own words for it. */
+export const longDay = (d: Date) =>
+  d.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
+
 /** Monday-first weekday labels ("Mon"…"Sun"), for the grid/stream header. */
 export function weekdayLabels(): string[] {
   const monday = weekStartMonday(new Date());
