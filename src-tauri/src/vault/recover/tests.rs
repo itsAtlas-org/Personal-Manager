@@ -1648,10 +1648,10 @@ fn an_old_place_somebody_opens_during_the_look_is_left_to_them() {
     }
 }
 
-/// The vault was in PM's own folder, and the one it was moved to isn't surely whole. Left where it is, the old
-/// one would be opened as this account's own when it leaves the one in use. Nobody is told to delete a folder.
+/// The vault was in PM's own folder, and the one it was moved to isn't surely whole. The old one stays there, and
+/// nobody is told to delete that folder.
 #[test]
-fn an_old_vault_in_pms_own_folder_is_put_aside_in_a_doubt() {
+fn an_old_vault_in_pms_own_folder_stays_in_a_doubt() {
     for shared in BOTH {
         for half_cleared in BOTH {
             let (mut stopped, moved) = moving_from("data", Some(shared));
@@ -1666,18 +1666,13 @@ fn an_old_vault_in_pms_own_folder_is_put_aside_in_a_doubt() {
                 std::fs::remove_file(data.join(DB_FILENAME)).unwrap();
             }
             let told = stopped.next_launch_at(&moved).unwrap().unwrap();
-            let kept = kept::all_kept(&data);
-            assert_eq!(kept.len(), 1, "{told}");
-            let aside = std::fs::read_dir(&data).unwrap().map(|e| e.unwrap().path());
-            let aside = aside.filter(|at| at.is_dir() && at.join(MARKDOWN_DIRNAME).exists());
-            let aside: Vec<_> = aside.collect();
-            assert_eq!(aside.len(), 1);
-            assert!(told.contains(&*aside[0].to_string_lossy()), "{told}");
-            assert!(!told.contains("delete the folder"), "{told}");
+            assert!(told.contains(&*data.to_string_lossy()), "{told}");
+            assert!(!told.contains("delete"), "{told}");
             assert_eq!(told.contains("what is left of"), half_cleared, "{told}");
-            assert_eq!(notes_in(&aside[0]), before());
-            assert_eq!(aside[0].join(DB_FILENAME).exists(), !half_cleared);
-            assert!(load_meta(&data).unwrap().is_none() && !stopped.lock_file().exists());
+            assert_eq!(told.contains("PM opens that one"), !half_cleared, "{told}");
+            assert_eq!(notes_in(&data), before());
+            assert_eq!(data.join(DB_FILENAME).exists(), !half_cleared);
+            assert!(load_meta(&data).unwrap().is_some());
             assert!(read_journal(&data).unwrap().is_none());
         }
     }

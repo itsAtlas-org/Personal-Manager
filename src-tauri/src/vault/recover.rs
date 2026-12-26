@@ -585,9 +585,7 @@ fn recover_now(data_dir: &Path, ask: &Asking) -> Result<Option<String>> {
 }
 
 /// The old place of a move isn't cleared because the vault at `target` isn't surely whole: what the person
-/// should hear. In PM's own folder it would be opened as this account's vault whenever that leaves the one it
-/// moved, so there it is put aside, as anything else that PM keeps. Nobody is told to delete the folder: it can
-/// be PM's own, or have other files of theirs in it.
+/// should hear. Nobody is told to delete the folder: it can be PM's own, or have other files of theirs in it.
 fn kept_for_a_doubt(
     data_dir: &Path,
     journal: &MigrationJournal,
@@ -601,26 +599,16 @@ fn kept_for_a_doubt(
         // The store goes first when a place is cleared.
         false => "what is left of the old copy",
     };
-    let aside = root
-        .starts_with(data_dir)
-        .then(|| kept::make_room(root).ok().flatten())
-        .flatten();
-    let where_it_is = match aside {
-        Some(aside) => format!(
-            "PM has put {what} aside, in {}, and won't delete it by itself: you can see it in Settings → \
-             Storage",
-            aside.display()
-        ),
-        None => format!(
-            "PM has left {what} in the folder it was in before, {}",
-            root.display()
-        ),
+    let opened_by = match found.has_store && root == data_dir {
+        true => " PM opens that one if you leave the vault you use now.",
+        false => "",
     };
     format!(
-        "PM couldn't make sure that your vault is whole in {}, where you moved it ({}). So {where_it_is}. Keep \
-         it until you have seen that nothing is missing.",
+        "PM couldn't make sure that your vault is whole in {}, where you moved it ({}). So it has left {what} \
+         in the folder it was in before, {}. Keep it until you have seen that nothing is missing.{opened_by}",
         target.display(),
-        and_why(target, verdict).0
+        and_why(target, verdict).0,
+        root.display()
     )
 }
 
