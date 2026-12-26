@@ -87,6 +87,7 @@ use std::sync::{Mutex, PoisonError};
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 
 use super::disk;
 use super::store;
@@ -122,8 +123,7 @@ struct Record {
 
 /// The entries a stored record names, or `None` when it isn't a record PM wrote (pure).
 fn devices_of(stored: &str) -> Option<Vec<String>> {
-    serde_json::from_str::<Record>(stored)
-        .ok()
+    device::record::<Record>(stored)
         .filter(|r| r.v == FORMAT)
         .map(|r| r.devices)
 }
@@ -347,20 +347,25 @@ struct Entry {
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct DeviceRecord {
+struct DeviceRecord<E> {
     v: u32,
-    vaults: Vec<Entry>,
+    vaults: Vec<E>,
 }
 
 /// The vaults a device file names, or `None` when it isn't a file PM wrote: wrong shape or version,
 /// more than [`MAX_VAULTS`] entries, an entry with an empty or over-long field (pure).
 fn vaults_of(text: &str) -> Option<Vec<Entry>> {
-    let r: DeviceRecord = serde_json::from_str(text).ok()?;
+    // Objects all of them: see `device::record`.
+    let r: DeviceRecord<Map<String, Value>> = device::record(text)?;
+    if r.v != FORMAT || r.vaults.len() > MAX_VAULTS {
+        return None;
+    }
     let field = |f: &str| !f.is_empty() && f.len() <= MAX_VAULT_ID_LEN;
-    let sane = r.v == FORMAT
-        && r.vaults.len() <= MAX_VAULTS
-        && r.vaults.iter().all(|e| field(&e.id) && field(&e.at));
-    sane.then_some(r.vaults)
+    let entry = |e: Map<String, Value>| {
+        let e: Entry = serde_json::from_value(Value::Object(e)).ok()?;
+        (field(&e.id) && field(&e.at)).then_some(e)
+    };
+    r.vaults.into_iter().map(entry).collect()
 }
 
 /// The device file's text with `vault` switched on (at `place`) or off (pure): once in the list at
@@ -586,6 +591,8 @@ mod tests {
             r#"{"v":2,"devices":["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]}"#,
             r#"{"v":1,"devices":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"#,
             r#"{"v":1,"devices":[],"extra":1}"#,
+            // An array serde would read as the same struct.
+            r#"[1,["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]]"#,
         ] {
             assert!(!on_by(Some(junk), A), "{junk}");
             let fixed = with_device(Some(junk), B, true);
@@ -1008,6 +1015,13 @@ mod tests {
                 format!(r#"{{"v":1,"vaults":[{mine},{blank}]}}"#)
             }),
             ("over the size cap", padded),
+            (
+                "an array in place of the file's object",
+                format!("[1,[{mine}]]"),
+            ),
+            ("an array in place of an entry", {
+                format!(r#"{{"v":1,"vaults":[["{VAULT}","{TEST_PLACE}"]]}}"#)
+            }),
         ] {
             std::fs::write(dir.path().join(DEVICE_FILE), &bad).unwrap();
             assert!(!is_on(&conn, &me).unwrap(), "{what}");

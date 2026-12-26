@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.253.2-alpha",
+    date: "2026-12-26",
+    highlights: [
+      "Under-the-hood tidying: the small records of which of your devices have developer mode on, or have agreed to how mods work, now only count when PM wrote them itself.",
+    ],
+  },
+  {
     version: "3.253.1-alpha",
     date: "2026-12-26",
     highlights: [
