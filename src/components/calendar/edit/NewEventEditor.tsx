@@ -120,7 +120,6 @@ import {
 } from "../../../lib/calendarEdit/createTargets";
 import { sameAddress, type GuestSuggestion } from "../../../lib/calendarEdit/guests";
 import { repeatStartOf, startDateOf } from "../../../lib/calendarEdit/recurrenceDraft";
-import { useEarlyEnter } from "../../../lib/earlyEnter";
 import { isLetterKey } from "../../../lib/letterKey";
 import { deviceTimeZoneOrNull } from "../../../theme";
 import { Button, Callout, ConfirmDialog, Dialog } from "../../ui";
@@ -177,8 +176,6 @@ interface Props {
    *  calendar says when its All-day filter is hiding it. */
   onSaved?: (timed: boolean) => void;
   onClose: () => void;
-  /** The title came from the palette: an Enter at once doesn't save it (`useEarlyEnter`). */
-  guardEnter?: boolean;
 }
 
 /** What the editor says of a copy it opens on (C18c): the original's title and what the copy leaves
@@ -263,9 +260,7 @@ export function NewEventEditor({
   copyOf,
   onSaved,
   onClose,
-  guardEnter = false,
 }: Props) {
-  const tooSoon = useEarlyEnter(guardEnter);
   const deviceZone = useMemo(() => deviceTimeZoneOrNull(), []);
   const startDraft = handover?.draft ?? seed;
   const startCalendar = handover?.calendarId ?? firstCalendar;
@@ -883,7 +878,7 @@ export function NewEventEditor({
               if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
               if (!(e.target instanceof HTMLInputElement)) return;
               e.preventDefault();
-              if (e.repeat || tooSoon()) return;
+              if (e.repeat) return;
               void save();
             }}
           >

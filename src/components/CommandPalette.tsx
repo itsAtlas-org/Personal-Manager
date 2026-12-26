@@ -10,13 +10,14 @@ import {
   searchPeople,
 } from "../lib/ipc";
 import {
-  loadCalendarWritable,
+  loadActionState,
   matchActions,
   NOTHING_KNOWN,
   type ActionHost,
   type ActionState,
 } from "../lib/actions";
 import { readHidden } from "../lib/calendarPrefs";
+import { ignoreEnterForAMoment } from "../lib/earlyEnter";
 import { formatEventWhen } from "../lib/format";
 import { secondaryLine } from "../lib/people";
 import type {
@@ -207,8 +208,8 @@ export function CommandPalette({
   useEffect(() => {
     if (!canAddEvent) return;
     let cancelled = false;
-    void loadCalendarWritable().then((calendarWritable) => {
-      if (!cancelled) setActionState((s) => ({ ...s, calendarWritable }));
+    void loadActionState().then((state) => {
+      if (!cancelled) setActionState(state);
     });
     return () => {
       cancelled = true;
@@ -490,7 +491,10 @@ export function CommandPalette({
       // the composition, as key code 229.
       if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
       e.preventDefault();
-      flat[active]?.activate();
+      const picked = flat[active];
+      if (!picked) return;
+      ignoreEnterForAMoment();
+      picked.activate();
     }
     // Escape is deliberately NOT here. It used to be, bound to this input alone — so one Tab out of
     // the input (the options are `tabIndex={-1}`, so Tab leaves the palette entirely) made Escape
@@ -548,7 +552,7 @@ export function CommandPalette({
         className="flex-1 overflow-y-auto py-1"
       >
         {flat.length === 0 ? (
-          <p className="px-4 py-6 text-center text-sm text-ink4">No matches.</p>
+          <p className="px-4 py-6 text-center text-sm text-ink4">{asked.why ?? "No matches."}</p>
         ) : (
           groups.map((group) => (
             <div key={group.kind} role="group" aria-label={KIND_HEADING[group.kind]}>

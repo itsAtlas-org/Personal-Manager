@@ -97,6 +97,8 @@ beforeEach(() => {
   ipc.calendarOverview.mockResolvedValue(writable);
 });
 afterEach(() => {
+  // A row picked in one test leaves no Enter ignored in the next.
+  fireEvent.keyDown(window, { key: "Shift" });
   cleanup();
   vi.clearAllMocks();
 });
@@ -149,6 +151,12 @@ describe("the palette's Do rows", () => {
     await waitFor(() => expect(ipc.calendarOverview).toHaveBeenCalled());
     await screen.findByRole("option", { name: /Add a person/ });
     expect(screen.queryByRole("option", { name: /Add an event/ })).toBeNull();
+    // Asked for by name, it says why instead of finding nothing.
+    type("add event dentist");
+    expect(screen.getByText(/^Turn on editing for a Google account/)).toBeTruthy();
+    expect(screen.queryByText("No matches.")).toBeNull();
+    type("zzz");
+    expect(screen.getByText("No matches.")).toBeTruthy();
   });
 
   it("has one row for backups, which opens the page", () => {

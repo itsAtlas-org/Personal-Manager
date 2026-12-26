@@ -34,7 +34,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     version: "3.259.0-alpha",
     date: "2026-12-26",
     highlights: [
-      "Ctrl K (⌘K on a Mac) now does things as well as opening them: type “add task buy milk”, press Enter, and your new task is waiting with its title filled in. Events, people, documents and chats work the same way, and “back up” takes you to your Backup page.",
+      "Ctrl K (⌘K on a Mac) now does things as well as opening them: type “add task buy milk”, press Enter, and your new task is waiting with its title filled in. Events and people work the same way, “new document” and “new chat” open a blank one, and “back up” takes you to your Backup page.",
     ],
   },
   {
