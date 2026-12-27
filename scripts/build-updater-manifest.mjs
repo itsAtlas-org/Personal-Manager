@@ -10,13 +10,16 @@
 // download URL points at this repo's own Releases (`RELEASES_REPO` resolves to
 // `github.repository` in CI), where the signed installers are attached.
 //
-// The manifest also states the oldest macOS the release opens on (`minimum_macos_version`,
-// from tauri.conf.json), which PM checks before it downloads anything, from 3.175.0 on
-// (src/lib/updateGate.ts): macOS refuses to open an app whose minimum is above it, and the
-// updater replaces PM in place, so installing it would leave a PM that doesn't open.
-// Tauri's updater ignores top-level fields it doesn't know, so older clients read this
-// manifest exactly as before. A release that raises the minimum must come after one that
-// already checks it (see RELEASING.md).
+// macOS is Apple Silicon alone, macOS 14 or newer (onnxruntime, which runs PM's search
+// and photo models, publishes no Intel Mac or pre-14 Mac wheel). So the Mac bundle is
+// listed under `darwin-aarch64` only: Tauri's updater looks up `darwin-<the running
+// binary's arch>`, so an Intel Mac on an older, universal PM finds no entry, its check
+// fails quietly, and it keeps the version it has. The manifest also states the oldest
+// macOS the release opens on (`minimum_macos_version`, from tauri.conf.json), which PM
+// checks before it downloads anything (src/lib/updateGate.ts): macOS refuses to open an
+// app whose minimum is above it, and the updater replaces PM in place, so installing it
+// would leave a PM that doesn't open. Tauri's updater ignores top-level fields it
+// doesn't know, so older clients read this manifest exactly as before.
 //
 // Env:
 //   ARTIFACTS_DIR  directory to scan recursively for installers + .sig files
@@ -35,11 +38,8 @@ import { readdirSync, statSync, readFileSync, writeFileSync } from "node:fs";
 import { join, basename } from "node:path";
 import { pathToFileURL } from "node:url";
 
-/**
- * The platform keys the Mac bundle is listed under. Tauri's updater looks up `darwin-<the running
- * binary's arch>`, and the one universal bundle serves both Intel and Apple Silicon.
- */
-export const MAC_KEYS = ["darwin-x86_64", "darwin-aarch64"];
+/** The platform key the Mac bundle is listed under — Apple Silicon alone. */
+export const MAC_KEY = "darwin-aarch64";
 
 /** The top-level field stating the oldest macOS this release opens on. */
 export const MACOS_MINIMUM_FIELD = "minimum_macos_version";
@@ -119,9 +119,9 @@ export function buildManifest({
   const win = pair("-setup.exe");
   if (win) platforms["windows-x86_64"] = win;
 
-  // macOS: one universal `.app.tar.gz` serves both Intel and Apple Silicon.
+  // macOS: the Apple Silicon `.app.tar.gz`, under its arch's key alone (see the header).
   const mac = pair(".app.tar.gz");
-  if (mac) for (const key of MAC_KEYS) platforms[key] = mac;
+  if (mac) platforms[MAC_KEY] = mac;
 
   // Linux: the AppImage is the only format Tauri's updater handles (the rpm is a
   // plain release asset, updated via dnf/manually).

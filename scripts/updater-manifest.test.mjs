@@ -4,13 +4,14 @@
 // The updater feed (latest.json): what build-updater-manifest.mjs writes from a release's
 // artifacts, and what verify-updater-manifest.mjs lets through to publishing.
 //
-// The property that matters most: the manifest states the minimum macOS that tauri.conf.json
-// sets, which PM's own update check reads before it downloads (src/lib/updateGate.ts), so a Mac
-// whose macOS is too old for an update is never handed one it can't open. Tauri's updater looks
-// up `darwin-<the running binary's arch>`, and the one universal Mac bundle is listed under both
-// Mac keys. The tests read the configured minimum rather than pinning one, so they keep holding
-// when it moves. Both scripts are also run for real, as the publish job runs them, against a fake
-// artifacts folder.
+// The property that matters most: PM on Mac is Apple Silicon only, macOS 14 or newer. Tauri's
+// updater looks up `darwin-<the running binary's arch>`, so the Mac bundle must be listed under
+// `darwin-aarch64` alone (an Intel Mac on an older, universal PM then finds nothing and keeps its
+// version), and the manifest must state the minimum macOS that tauri.conf.json sets, which PM's own
+// update check reads before it downloads (src/lib/updateGate.ts), so a Mac whose macOS is too old
+// for an update is never handed one it can't open. The tests read the configured minimum rather
+// than pinning one, so they keep holding when it rises. Both scripts are also run for real, as the
+// publish job runs them, against a fake artifacts folder.
 
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -21,7 +22,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import {
   buildManifest,
-  MAC_KEYS,
+  MAC_KEY,
   MACOS_MINIMUM_FIELD,
   minimumMacosOf,
 } from "./build-updater-manifest.mjs";
@@ -62,7 +63,7 @@ const RELEASE_FILES = [
   "PM_3.175.0-alpha_x64-setup.exe.sig",
   "PM.app.tar.gz",
   "PM.app.tar.gz.sig",
-  "PM_3.175.0-alpha_universal.dmg",
+  "PM_3.175.0-alpha_aarch64.dmg",
   "PM_3.175.0-alpha_amd64.AppImage",
   "PM_3.175.0-alpha_amd64.AppImage.sig",
   "PM-3.175.0-alpha-1.x86_64.rpm",
@@ -84,19 +85,20 @@ const build = (artifactsDir, ...minimum) =>
 const check = (manifest, minimumMacos = MINIMUM) =>
   manifestProblems({ manifest, version: VERSION, tag: TAG, releasesRepo: REPO, minimumMacos });
 
-const ALL_KEYS = ["darwin-aarch64", "darwin-x86_64", "linux-x86_64", "windows-x86_64"];
+const ALL_KEYS = ["darwin-aarch64", "linux-x86_64", "windows-x86_64"];
 
 describe("build-updater-manifest", () => {
-  it("lists the universal Mac bundle under both Mac keys, beside the minimum macOS", () => {
+  it("lists the Mac bundle under darwin-aarch64 alone, beside the minimum macOS", () => {
     const m = build(artifacts(RELEASE_FILES));
     expect(Object.keys(m.platforms).sort()).toEqual(ALL_KEYS);
-    expect([...MAC_KEYS].sort()).toEqual(["darwin-aarch64", "darwin-x86_64"]);
-    for (const key of MAC_KEYS) {
-      expect(m.platforms[key]).toEqual({
-        url: `${PREFIX}PM.app.tar.gz`,
-        signature: "sig-of-PM.app.tar.gz.sig",
-      });
-    }
+    expect(MAC_KEY).toBe("darwin-aarch64");
+    // What an Intel Mac's updater looks up, with and without the bundle-type suffix.
+    expect(m.platforms["darwin-x86_64"]).toBeUndefined();
+    expect(m.platforms["darwin-x86_64-app"]).toBeUndefined();
+    expect(m.platforms["darwin-aarch64"]).toEqual({
+      url: `${PREFIX}PM.app.tar.gz`,
+      signature: "sig-of-PM.app.tar.gz.sig",
+    });
     expect(MACOS_MINIMUM_FIELD).toBe("minimum_macos_version");
     expect(m.minimum_macos_version).toBe(MINIMUM);
     expect(check(m)).toEqual([]);
@@ -131,6 +133,8 @@ describe("build-updater-manifest", () => {
 
   it("reads PM's minimum macOS out of tauri.conf.json, in a shape the update check parses", () => {
     expect(minimumMacosOf(conf)).toBe(MINIMUM);
+    // Below 14 the document engine can't be set up: onnxruntime publishes no wheel for it.
+    expect(Number(MINIMUM.split(".")[0])).toBeGreaterThanOrEqual(14);
   });
 
   it("refuses a minimumSystemVersion PM's update check couldn't parse", () => {
@@ -148,14 +152,10 @@ describe("build-updater-manifest", () => {
 describe("verify-updater-manifest", () => {
   const good = () => build(artifacts(RELEASE_FILES));
 
-  it("asks for the minimum macOS beside either Mac key", () => {
-    for (const key of MAC_KEYS) {
-      const m = good();
-      for (const other of MAC_KEYS) if (other !== key) delete m.platforms[other];
-      expect(check(m)).toEqual([]);
-      delete m.minimum_macos_version;
-      expect(check(m)).toEqual([expect.stringMatching(/minimum_macos_version is undefined/)]);
-    }
+  it("refuses a manifest that offers an update to Intel Macs", () => {
+    const m = good();
+    m.platforms["darwin-x86_64"] = m.platforms["darwin-aarch64"];
+    expect(check(m)).toEqual([expect.stringMatching(/^darwin-x86_64: PM on Mac is Apple Silicon/)]);
   });
 
   it("refuses a platform PM doesn't ship", () => {
@@ -189,7 +189,7 @@ describe("verify-updater-manifest", () => {
 
   it("refuses a minimum macOS on a manifest with no Mac entry", () => {
     const m = good();
-    for (const key of MAC_KEYS) delete m.platforms[key];
+    delete m.platforms["darwin-aarch64"];
     expect(check(m)).toEqual(["minimum_macos_version is set, but the manifest has no Mac entry"]);
   });
 
@@ -250,7 +250,14 @@ describe("the two scripts, run as the publish job runs them", () => {
       run("verify-updater-manifest.mjs", { ...env, TAURI_CONF: otherConf }, { stdio: "pipe" }),
     ).toThrow(/minimum_macos_version is .*, but tauri\.conf\.json's minimumSystemVersion is/);
 
-    // And it fails the publish when the minimum is dropped.
+    // It fails the publish when the Intel key comes back.
+    const intel = { ...written.platforms, "darwin-x86_64": written.platforms["darwin-aarch64"] };
+    writeFileSync(out, JSON.stringify({ ...written, platforms: intel }));
+    expect(() => run("verify-updater-manifest.mjs", env, { stdio: "pipe" })).toThrow(
+      /darwin-x86_64: PM on Mac is Apple Silicon only/,
+    );
+
+    // And when the minimum is dropped.
     delete written.minimum_macos_version;
     writeFileSync(out, JSON.stringify(written));
     expect(() => run("verify-updater-manifest.mjs", env, { stdio: "pipe" })).toThrow(
