@@ -4582,11 +4582,10 @@ pub(crate) fn walk_vault_markdown(vault: &Path) -> Result<(Vec<VaultFile>, usize
 ///
 /// Deliberately NOT folded into [`walk_vault_markdown`]: [`is_vault_markdown`] accepts any `.pmenc`,
 /// so a photos-inclusive document walk would hand every saved photo to the rebuild sweep as a
-/// document. The two walks answer different questions over the same vault and must stay separate —
-/// which is why this one sits here, next to its sibling, rather than in the module that needs it.
+/// document. The two walks answer different questions over the same vault and must stay separate.
 ///
 /// The `keep` predicate is an allow-list, not a catch-all: only the encrypted originals and the
-/// plaintext photo extensions. Anything else under `photos/` is left alone rather than swept.
+/// plaintext photo extensions. Anything else under `photos/` is left alone.
 pub(crate) fn walk_vault_photos(vault: &Path) -> Result<(Vec<VaultFile>, usize)> {
     let mut files = Vec::new();
     let mut unreadable = 0usize;
@@ -4595,8 +4594,8 @@ pub(crate) fn walk_vault_photos(vault: &Path) -> Result<(Vec<VaultFile>, usize)>
         Ok(Some(meta)) if meta.is_dir() => {}
         // No photos folder is not incompleteness — a vault where nobody kept a copy simply has none.
         Ok(_) => return Ok((files, unreadable)),
-        // But a `photos/` we could not stat is NOT "nobody kept a copy": the sweep would then see
-        // every saved original as an orphan-free vault and the re-key would leave them all behind.
+        // But a `photos/` we could not stat is NOT "nobody kept a copy": the check that the vault is
+        // whole would then pass without having read a single saved original.
         Err(_) => return Ok((files, 1)),
     }
     if collect_dir(

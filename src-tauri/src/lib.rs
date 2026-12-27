@@ -220,8 +220,6 @@ mod sidecar_stage;
 mod smart_app_control;
 mod splitter;
 mod spreadsheets;
-/// ONE-TIME cleanup, removed in the release after this one — see the module docs and card #651.
-mod sweep;
 mod tags;
 mod tasks;
 mod tray;
@@ -1225,11 +1223,11 @@ impl AppState {
 
     /// Every detached connector-sync slot, in one place. **A new connector MUST be added here.**
     ///
-    /// This register is the stand-down gate seven background jobs share through
+    /// This register is the stand-down gate six background jobs share through
     /// [`AppState::sync_active`]: the backup schedule, the chat index, the chat rolling summary, the
-    /// briefing, flag detection, the activity rollup, and the orphan sweep's delete refusal. Omitting a
-    /// slot fails silently — all seven simply read "nothing is syncing" — which is what shipped for the
-    /// local-folder slot (audit B1-7).
+    /// briefing, flag detection and the activity rollup. Omitting a slot fails silently — all six
+    /// simply read "nothing is syncing" — which is what shipped for the local-folder slot (audit
+    /// B1-7).
     pub fn connector_slots(&self) -> [&dyn connector_sync::SlotStatus; 3] {
         [&self.drive_sync, &self.onedrive_sync, &self.local_sync]
     }
@@ -2628,11 +2626,6 @@ pub fn run() {
             duplicates::duplicate_snapshot,
             duplicates::dismiss_duplicate_pair,
             duplicates::restore_duplicate_dismissals,
-            // ONE-TIME cleanup — delete these three with the `sweep` module in the release after
-            // this one (card #651's follow-up).
-            sweep::scan_orphan_files,
-            sweep::delete_orphan_files,
-            sweep::dismiss_orphan_sweep,
             settings::set_retrieval_k,
             settings::set_retrieval_confidence_threshold,
             settings::ai_provider_status,

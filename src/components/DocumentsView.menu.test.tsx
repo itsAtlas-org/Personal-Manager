@@ -46,7 +46,6 @@ vi.mock("../lib/docEditor/shown", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   ...shown,
 }));
-vi.mock("./OrphanSweepBanner", () => ({ OrphanSweepBanner: () => null }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
 const webview = vi.hoisted(() => ({ drop: (() => {}) as (event: { payload: object }) => void }));
 vi.mock("@tauri-apps/api/webview", () => ({
