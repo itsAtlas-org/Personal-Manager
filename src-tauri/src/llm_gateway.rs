@@ -1849,6 +1849,151 @@ pub(crate) fn local_configured(conn: &Connection, role: Role) -> Result<bool> {
     })
 }
 
+// ---- one short question of PM's own -------------------------------------------------------------
+
+/// The most a model on this computer may write in answer to [`ask_once`]: one line. Not for a cloud
+/// model, whose thinking counts towards a bound.
+const SHORT_ANSWER_TOKENS: u32 = 64;
+
+/// One short question of PM's own about the message being answered (`web_decide`): ONE request, to the
+/// model the reply would be asked first, within `deadline` (longer for a model on this computer that
+/// still has to be loaded, `ask_local`). `None` when there is no answer, for whatever
+/// reason.
+///
+/// Not [`complete`], which walks on to the next model and remembers what failed. A question PM asked for
+/// itself must not rest the server, or pass over a row of the person's list, for the reply that
+/// follows, so nothing here records how it went. Nor does it wait behind background work: it is part of
+/// a chat turn. The daily limit is asked as for any cloud request.
+pub(crate) async fn ask_once(
+    plan: &Plan,
+    rt: &crate::local_slot::LocalRuntime,
+    messages: &[ChatMessage],
+    deadline: Duration,
+) -> Option<LlmOutcome> {
+    let asked = async {
+        let resting = !rt.available();
+        match plan {
+            Plan::Route(RoutePlan::Cloud(arm) | RoutePlan::CloudForPower { cloud: arm, .. }) => {
+                ask_cloud(arm, messages, deadline).await
+            }
+            Plan::Route(RoutePlan::LocalThenCloud { cloud, .. }) if resting => {
+                ask_cloud(cloud, messages, deadline).await
+            }
+            Plan::Route(RoutePlan::LocalOnly(_)) if resting => None,
+            Plan::Route(RoutePlan::LocalOnly(local) | RoutePlan::LocalThenCloud { local, .. }) => {
+                ask_local(rt, local, messages, deadline).await
+            }
+            Plan::Ladder(ladder) => {
+                let checks = Checks {
+                    health: crate::entry_health::global(),
+                    estimate: prompt_estimate(messages),
+                    windows: &[],
+                    paused: &paused_now,
+                    limit: &limit_now,
+                };
+                match &ladder.rungs[first_rung_reached(checks, &ladder.rungs, resting).await?] {
+                    Rung::Local(local) => ask_local(rt, local, messages, deadline).await,
+                    Rung::Cloud(arm) => ask_cloud(arm, messages, deadline).await,
+                    Rung::Unusable { .. } => None,
+                }
+            }
+        }
+    };
+    // Each arm keeps its own time: one around the lot would cut a cold load short.
+    asked.await
+}
+
+/// A cloud arm with as little thinking as its model allows, as the small background jobs have where a
+/// level says so (`anthropic_direct` switches Haiku's off only for that role). OpenRouter's arms have no
+/// level.
+fn for_a_small_question(arm: &CloudArm) -> CloudArm {
+    let lowest = arm
+        .provider
+        .is_direct()
+        .then(|| arm.models.first())
+        .flatten()
+        .and_then(|id| crate::direct_models::find(id))
+        .and_then(|m| ["none", "minimal", "low"].into_iter().find(|l| m.offers(l)));
+    CloudArm {
+        provider: arm.provider,
+        key: arm.key.clone(),
+        models: arm.models.clone(),
+        effort: lowest.map(str::to_string).or_else(|| arm.effort.clone()),
+        tier: arm.tier,
+        role: Some(Role::Background),
+    }
+}
+
+async fn ask_cloud(
+    arm: &CloudArm,
+    messages: &[ChatMessage],
+    deadline: Duration,
+) -> Option<LlmOutcome> {
+    let arm = for_a_small_question(arm);
+    let start = Instant::now();
+    let call = cloud_complete_via(&arm, messages, false, None);
+    let mut completion = tokio::time::timeout(deadline, call).await.ok()?.ok()?;
+    served_on(&mut completion, arm.models.first());
+    Some(LlmOutcome {
+        completion,
+        meta: CallMeta::cloud(start.elapsed(), arm.provider),
+    })
+}
+
+/// The local arm of [`ask_once`]: the same gates as any call to this server, never thinking
+/// (`openai_compat::complete_within`), and no health outcome either way.
+///
+/// A server that says the model is NOT loaded gets the time a reply's first words get on top of
+/// `deadline`: a request dropped during the load makes Ollama give the load up, and the reply needs
+/// that load anyway. A server that says it is loaded, or can't say, gets `deadline`.
+async fn ask_local(
+    rt: &crate::local_slot::LocalRuntime,
+    local: &LocalArm,
+    messages: &[ChatMessage],
+    deadline: Duration,
+) -> Option<LlmOutcome> {
+    let begun = Instant::now();
+    if !rt.local_ai_on()
+        || tokio::time::timeout(
+            deadline,
+            crate::local_ai::endpoint_refused_now(&local.base_url),
+        )
+        .await
+        .unwrap_or(true)
+        || prompt_fit_failure(rt, local, messages).is_some()
+    {
+        return None;
+    }
+    let token = local.token.as_ref().map(Secret::expose);
+    let resident = openai_compat::model_is_resident(&local.base_url, &local.model, token).await;
+    let allowed = if resident == Some(false) {
+        deadline + tunables::TIME_TO_FIRST_TOKEN_TIMEOUT
+    } else {
+        deadline
+    };
+    let left = allowed.saturating_sub(begun.elapsed());
+    let start = Instant::now();
+    rt.mark_pm_loaded(&local.base_url, &local.model);
+    let call = openai_compat::complete_within_bounded(
+        &local.base_url,
+        &local.model,
+        token,
+        messages,
+        left,
+        SHORT_ANSWER_TOKENS,
+    );
+    let mut completion = tokio::select! {
+        // The wait for the slot counts too.
+        answered = tokio::time::timeout(left, rt.slot.run_foreground(call)) => answered.ok()?.ok()?,
+        _ = rt.wait_local_ai_off() => return None,
+    };
+    served_on(&mut completion, Some(&local.model));
+    Some(LlmOutcome {
+        completion,
+        meta: CallMeta::local(start.elapsed()),
+    })
+}
+
 /// Whether this computer has a server and a model chosen for the role, with Local AI on. A short
 /// guard of its own, so it is called with none held.
 fn local_chat_ready(app: &AppHandle, role: Role) -> bool {
@@ -3265,17 +3410,22 @@ pub(crate) async fn no_model_would_be_asked(
 /// and stops it, and whether it got that far is the answer. A local row that is `resting` fails at once
 /// and the walk goes on, as in the send.
 async fn no_rung_is_reached(checks: Checks<'_>, rungs: &[Rung], resting: bool) -> bool {
-    let reached = AtomicBool::new(false);
-    let _ = walk_ladder(checks, rungs, Start::default(), |_, rung| {
+    first_rung_reached(checks, rungs, resting).await.is_none()
+}
+
+/// The row a send would ask first, found as [`no_rung_is_reached`] says.
+async fn first_rung_reached(checks: Checks<'_>, rungs: &[Rung], resting: bool) -> Option<usize> {
+    let mut reached = None;
+    let _ = walk_ladder(checks, rungs, Start::default(), |i, rung| {
         std::future::ready(Err(if resting && matches!(rung, Rung::Local(_)) {
             RungFailure::local(Error::Other(String::new()), false, true)
         } else {
-            reached.store(true, Ordering::SeqCst);
+            reached = Some(i);
             RungFailure::never_tried()
         }))
     })
     .await;
-    !reached.load(Ordering::SeqCst)
+    reached
 }
 
 /// The real walk, non-streaming, over whichever attempt the caller supplies.
@@ -5995,6 +6145,39 @@ mod tests {
             parse_pref(Some("local-then-cloud".into())),
             ProviderPref::LocalThenCloud
         );
+    }
+
+    /// PM's own short question takes as little thinking as the model allows, whatever the chat's
+    /// level, and as a background call (which is what switches Haiku's off). OpenRouter has no level.
+    #[test]
+    fn a_small_question_thinks_as_little_as_the_model_allows() {
+        for (provider, model, level) in [
+            (
+                CloudProvider::Anthropic,
+                "anthropic/claude-haiku-5-5",
+                "low",
+            ),
+            (CloudProvider::OpenAi, "openai/gpt-6-luna", "none"),
+            (
+                CloudProvider::Gemini,
+                "gemini/gemini-3.1-flash-lite",
+                "minimal",
+            ),
+        ] {
+            let mut arm = CloudArm::new(provider, Secret::from("k"), vec![model.into()]);
+            arm.effort = Some("max".into());
+            arm.role = Some(Role::Chat);
+            let asked = for_a_small_question(&arm);
+            assert_eq!(asked.effort.as_deref(), Some(level), "{model}");
+            assert_eq!(asked.role, Some(Role::Background));
+            assert_eq!(asked.models, arm.models);
+        }
+        let routed = CloudArm::new(
+            CloudProvider::OpenRouter,
+            Secret::from("k"),
+            vec!["anthropic/claude-haiku-5-5".into()],
+        );
+        assert_eq!(for_a_small_question(&routed).effort, None);
     }
 
     #[test]

@@ -15,15 +15,16 @@ const settle = () => act(async () => {});
 beforeEach(() => void webSearchState.mockReset());
 
 describe("useWebSearchOffered", () => {
-  it.each<[WebSearchState, boolean]>([
-    [{ enabled: true, key: "present" }, true],
-    [{ enabled: false, key: "present" }, false],
-    [{ enabled: true, key: "absent" }, false],
-    [{ enabled: true, key: "unreadable" }, false],
+  it.each<[WebSearchState, "off" | "auto" | null]>([
+    [{ enabled: true, key: "present" }, "off"],
+    [{ enabled: true, key: "present", auto: true }, "auto"],
+    [{ enabled: false, key: "present", auto: true }, null],
+    [{ enabled: true, key: "absent", auto: true }, null],
+    [{ enabled: true, key: "unreadable" }, null],
   ])("%j: %s", async (state, offered) => {
     webSearchState.mockResolvedValue(state);
     const { result } = renderHook(useWebSearchOffered);
-    expect(result.current).toBe(false);
+    expect(result.current).toBeNull();
     await settle();
     expect(result.current).toBe(offered);
   });
@@ -32,11 +33,11 @@ describe("useWebSearchOffered", () => {
     webSearchState.mockResolvedValue({ enabled: true, key: "present" });
     const { result } = renderHook(useWebSearchOffered);
     await settle();
-    expect(result.current).toBe(true);
+    expect(result.current).toBe("off");
     webSearchState.mockRejectedValue("no");
     act(announceWebSearchChanged);
     await settle();
-    expect(result.current).toBe(false);
+    expect(result.current).toBeNull();
   });
 
   it("goes by the last question it asked, not the last answer it got", async () => {
@@ -46,7 +47,7 @@ describe("useWebSearchOffered", () => {
     act(announceWebSearchChanged);
     await act(async () => answers[1]({ enabled: true, key: "absent" }));
     await act(async () => answers[0]({ enabled: true, key: "present" }));
-    expect(result.current).toBe(false);
+    expect(result.current).toBeNull();
   });
 });
 

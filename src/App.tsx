@@ -154,6 +154,7 @@ import type {
   SyncEvent,
   VaultLockStatus,
   VaultStatus,
+  WebChoice,
 } from "./lib/types";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import {
@@ -1088,7 +1089,7 @@ export default function App() {
   }
 
   // Returns whether the exchange completed, so the type-ahead queue (#152) knows to continue or stop.
-  async function handleSend(text: string, web: boolean): Promise<boolean> {
+  async function handleSend(text: string, web: WebChoice): Promise<boolean> {
     // Power-user parity with "+ New": /new · /done starts a fresh chat instead of sending, so the
     // trigger never reaches the model or the vault (board card 7E). Not a failure — a queue behind it
     // should carry on into the fresh chat, which is what "/new then my question" plainly means.
@@ -1113,9 +1114,9 @@ export default function App() {
   }
 
   /** Send `text` in a chat and read it again once it is answered. The send queue sends nothing else
-   *  there before that is over (lib/chatAnswering), whoever asked. `web` is the composer's toggle, so a
-   *  question that didn't come from the composer has none. */
-  function exchange(convId: number, text: string, web = false): Promise<boolean> {
+   *  there before that is over (lib/chatAnswering), whoever asked. `web` is the composer's button, so a
+   *  question that didn't come from the composer asks for no search. */
+  function exchange(convId: number, text: string, web: WebChoice = "off"): Promise<boolean> {
     return whileAnswering(convId, async () => {
       const ok = await chat.send(convId, text, { web });
 

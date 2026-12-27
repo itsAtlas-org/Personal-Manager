@@ -168,7 +168,7 @@ describe("the @ suggestion list", () => {
     const input = screen.getByPlaceholderText(/Ask anything/) as HTMLTextAreaElement;
     type(input, "just a question");
     fireEvent.keyDown(input, { key: "Enter" });
-    expect(onSend).toHaveBeenCalledWith("just a question", false);
+    expect(onSend).toHaveBeenCalledWith("just a question", "off");
   });
 });
 
@@ -199,7 +199,37 @@ describe("the Web toggle", () => {
     const { onSend, send } = await compose();
     expect(web()).toBeNull();
     send("a question");
-    expect(onSend).toHaveBeenCalledWith("a question", false);
+    expect(onSend).toHaveBeenCalledWith("a question", "off");
+  });
+
+  it("rests at auto where PM decides, and goes back to it after each message", async () => {
+    webSearchState.mockResolvedValue({ enabled: true, key: "present", auto: true });
+    const { onSend, send } = await compose();
+    const button = () =>
+      document.querySelector<HTMLButtonElement>('[data-help="chat-web-toggle"]')!;
+    const press = () => fireEvent.click(button());
+    const said = () => [button().textContent, button().getAttribute("aria-label")];
+    expect(said()).toEqual(["Web: auto", "Web: auto. PM decides whether to search"]);
+    send("one");
+    press();
+    expect(said()).toEqual(["Web: on", "Web: on. PM will search for this message"]);
+    send("two");
+    expect(said()[0]).toBe("Web: auto");
+    press();
+    press();
+    expect(said()).toEqual(["Web: off", "Web: off. No search for this message"]);
+    send("three");
+    press();
+    press();
+    press();
+    expect(said()[0]).toBe("Web: auto");
+    send("four");
+    expect(onSend.mock.calls).toEqual([
+      ["one", "auto"],
+      ["two", "on"],
+      ["three", "off"],
+      ["four", "auto"],
+    ]);
   });
 
   it("starts off, goes with one message, and is off again for the next", async () => {
@@ -212,9 +242,9 @@ describe("the Web toggle", () => {
     expect(pressed()).toBe("false");
     send("three");
     expect(onSend.mock.calls).toEqual([
-      ["one", false],
-      ["two", true],
-      ["three", false],
+      ["one", "off"],
+      ["two", "on"],
+      ["three", "off"],
     ]);
   });
 
@@ -226,7 +256,7 @@ describe("the Web toggle", () => {
     expect(pressed()).toBe("true");
     fireEvent.click(web()!);
     send("a question");
-    expect(onSend).toHaveBeenCalledWith("a question", false);
+    expect(onSend).toHaveBeenCalledWith("a question", "off");
   });
 
   it("goes the moment the key does, and comes back off", async () => {
@@ -236,7 +266,7 @@ describe("the Web toggle", () => {
     await act(async () => announceWebSearchChanged());
     expect(web()).toBeNull();
     send("typed with it on");
-    expect(onSend).toHaveBeenLastCalledWith("typed with it on", false);
+    expect(onSend).toHaveBeenLastCalledWith("typed with it on", "off");
     webSearchState.mockResolvedValue({ enabled: true, key: "present" });
     await act(async () => announceWebSearchChanged());
     expect(pressed()).toBe("false");

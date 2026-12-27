@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import {
   clearWebSearchKey,
   saveWebSearchKey,
+  setWebSearchAuto,
   setWebSearchEnabled,
   webSearchState,
 } from "../../lib/ipc";
@@ -22,8 +23,9 @@ import {
   Toggle,
 } from "../ui";
 
-/** Settings > Search > Web search: the Brave key, and whether the composer offers its Web toggle.
- *  Switching it on for a message is the composer's alone, so there is no copy of that here.
+/** Settings > Search > Web search: the Brave key, whether the composer offers its Web button, and
+ *  whether PM may decide by itself when to search. Switching it on for a message is the composer's
+ *  alone, so there is no copy of that here.
  *
  *  What goes to Brave stands in the open, not in the fold: it is the one thing to know before saving a
  *  key. What Brave keeps is from its Search API privacy notice, "Updated 3 November 2026", read
@@ -91,9 +93,11 @@ export function WebSearchSettings() {
       <SectionLabel>Web search</SectionLabel>
       <p className="mt-1 text-xs text-ink3">
         With a Brave Search key, PM can search the web for a message in chat. You switch it on for
-        each message, with Web beside the message box. What you type in that message then goes to
-        Brave with your key, and nothing else does. It goes there even when your chat runs on a
-        model on this computer.
+        each message, with Web beside the message box, or you let PM decide when to. For a message
+        you switch it on for, what you type in that message then goes to Brave with your key, and
+        nothing else does. If you let PM decide, search words taken from the last few messages you
+        typed in a chat can go instead. Either way they go there even when your chat runs on a model
+        on this computer.
       </p>
 
       {state?.key === "unreadable" && (
@@ -167,6 +171,23 @@ export function WebSearchSettings() {
         </SettingRow>
       )}
 
+      {hasKey && state.enabled && (
+        <SettingRow
+          label="Let PM decide when to search"
+          description="Before each answer PM asks your chat model whether the web would help. What you typed in the chat can then go to Brave without you pressing Web."
+          helpId="settings-web-search-auto"
+        >
+          {(a11y) => (
+            <Toggle
+              {...a11y}
+              checked={state.auto === true}
+              busy={busy}
+              onChange={(on) => void change(() => setWebSearchAuto(on), "")}
+            />
+          )}
+        </SettingRow>
+      )}
+
       <SectionInfo title="About web search">
         <p>
           PM gets up to six results back, each with a short excerpt, and gives them to the model
@@ -178,8 +199,16 @@ export function WebSearchSettings() {
           keeping them longer.
         </p>
         <p>
-          PM doesn&apos;t notice by itself when a question needs the web, so switch Web on when you
-          ask about something recent. It turns off again after each message.
+          Unless you let PM decide, it doesn&apos;t notice by itself when a question needs the web,
+          so switch Web on when you ask about something recent. It turns off again after each
+          message.
+        </p>
+        <p>
+          If you do, your chat model is asked one small extra question about every message, which
+          costs a little, and on a model on this computer takes a moment. It is shown only what you
+          typed: the message and up to three before it. Never your files, the answers or your
+          profile. When PM searches, a line under the answer says what for. It doesn&apos;t search
+          by itself when the words hold the name of somebody in your contacts. Press Web for that.
         </p>
         <p>
           PM doesn&apos;t tell Brave which language you write in or where you are. Brave then gives

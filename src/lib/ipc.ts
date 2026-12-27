@@ -262,6 +262,7 @@ import type {
   SmartAppControlState,
   TagSummary,
   MilestoneMention,
+  WebChoice,
   WebSearchState,
   WipeReport,
   WipeSelection,
@@ -426,7 +427,7 @@ export const clearDirectKey = (provider: CloudProviderId) =>
 
 // ---- Web search from chat (commands/web_search.rs) ----
 // The key goes one way, as above. The search itself is part of `sendMessage`, for the one message it was
-// switched on for: nothing here asks Brave anything.
+// switched on for or PM decided it for: nothing here asks Brave anything.
 
 /** Whether there is a Brave key, and whether the composer offers its Web toggle. */
 export const webSearchState = () => invoke<WebSearchState>("web_search_state");
@@ -434,6 +435,9 @@ export const webSearchState = () => invoke<WebSearchState>("web_search_state");
 /** Show or hide the composer's Web toggle. The key is kept. */
 export const setWebSearchEnabled = (enabled: boolean) =>
   invoke<void>("set_web_search_enabled", { enabled });
+
+/** Let PM decide before each answer whether to search the web, or don't. */
+export const setWebSearchAuto = (auto: boolean) => invoke<void>("set_web_search_auto", { auto });
 
 /** Keep a Brave key. It isn't tried first (a try is a search Brave charges for), and one that can't be
  *  Brave's is refused with nothing kept. Not a `set_*`, so a refusal never says "Saved". */
@@ -968,9 +972,9 @@ export function sendMessage(
   /** The entries the card said were already tried for this turn, echoed back on a re-send so the next
    *  card never offers one again. Only an exclusion list; nothing is sent to any of them. */
   tried: EntryRef[] | null = null,
-  /** The composer's Web toggle, for this message only: `content`, as it is, also goes to Brave. The
-   *  backend checks the key and the switch again. */
-  webSearch = false,
+  /** The composer's Web button, for this message only: with "on", `content`, as it is, also goes to
+   *  Brave; with "auto", PM decides. The backend checks the key and the settings again. */
+  webSearch: WebChoice = "off",
 ): Promise<void> {
   const channel = new Channel<ChatEvent>();
   channel.onmessage = onEvent;

@@ -26,6 +26,8 @@ pub(crate) enum Reply {
     SseCut(Vec<Vec<u8>>),
     /// Accept the connection and hang up with no answer at all.
     Drop,
+    /// A 200 and a JSON body, this long after the request: a server still loading its model.
+    Late(std::time::Duration, String),
 }
 
 /// What one request carried.
@@ -74,6 +76,10 @@ pub(crate) fn serve(replies: Vec<Reply>) -> (String, Seen) {
                 Reply::Sse(chunks) => write_sse(&mut sock, &chunks, false),
                 Reply::SseCut(chunks) => write_sse(&mut sock, &chunks, true),
                 Reply::Drop => drop(sock),
+                Reply::Late(wait, body) => {
+                    std::thread::sleep(wait);
+                    write_http(&mut sock, 200, &[], &body)
+                }
             }
         }
     });

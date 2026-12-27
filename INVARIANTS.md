@@ -697,7 +697,7 @@ processed.
 A contact is the plainest case. A person's names, notes and a vCard file's text are third parties'
 words, so they are rendered as text (never as Markdown or HTML), and nothing on a model path, in a
 mod or behind the MCP server names `people::` or `commands::people`, but for the one read a map of
-Atlas's own has (I-40): the assistant does not see people in v1. When a later feature lets it, it gets
+Atlas's own has and a yes or no that stops a web search (I-40): the assistant does not see people in v1. When a later feature lets it, it gets
 names, last met and birthdays through a permission designed then, never phones, emails or addresses by
 default. The same goes for what comes back from
 Google Contacts: a contact's fields are stored and shown as text, a Google reply's body never reaches
@@ -1565,9 +1565,10 @@ slips, and the fence checks its own lists of commands and wrappers against conta
 ipc.ts and the ESLint rule. It also denies by default: only the modules on its
 `MAY_NAME_ADDRESS_BOOK` list, each with a one-line reason, may name the address book at all, so a
 module that builds a model's context without calling a gateway can't slip past the model-path rule.
-(The one thing a model-path module may take from `people::` is
+(A model-path module may take two things from `people::`, each in one file. `projects.rs` has
 `touch_people`, which the project rename uses to move the people linked to it: a timestamp, no
-contact value.)
+contact value. `web_decide.rs` has `name_check::names_a_contact`, so that a web search PM chose by itself
+is dropped when its words hold a contact's name: it answers yes or no, and can only stop a search.)
 
 **A mod has one read, and nothing else of the address book.** `people.places` (#1269) is Atlas's own map
 mods' alone, granted by the person, and gives for each person outside Trash: their id, what PM calls them,
@@ -1629,6 +1630,12 @@ refusal by the model or a reply that stopped partway never walks), never after a
 reached the screen, and never from a row PM could not build (no key, not turned on, paused where the
 person is, too long for the model's window, remembered as down), which is passed over and said, not
 sent to. So a list of any length bills at most the one attempt that was sent.
+
+Where the person lets PM decide when to search the web, a chat message makes one request of its own
+before the reply (`web_decide`, through `llm_gateway::ask_once`): one attempt, to the row the reply
+would ask first, with no walk, no fallback after a failure and nothing remembered about how it went.
+It is shown only what the person typed in the chat, and its answer can cause one search at most, never
+one whose words hold the name of somebody in the person's contacts (I-40).
 
 A daily limit is a brake, not a switch of meter (the limits are per provider, with no total across
 them): a request whose row is paused by its limit never moves to another company's paid row by

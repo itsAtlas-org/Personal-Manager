@@ -171,6 +171,15 @@ describe("contacts write fence", () => {
     expect(projects(`crate::people::list_people(conn)?;`)).toMatch(/projects\.rs:2/);
   });
 
+  it("lets PM's own web search ask whether its words name a contact, and nothing else", () => {
+    const at = (path, body) => problems({ [path]: `use crate::llm_gateway::Plan;\n${body}` });
+    const DECIDE = "src-tauri/src/web_decide.rs";
+    const asks = `crate::people::name_check::names_a_contact(conn, words)`;
+    expect(at(DECIDE, asks)).toBe("");
+    expect(at(DECIDE, `crate::people::search_people(conn, words)`)).toMatch(/web_decide\.rs:2/);
+    expect(at("src-tauri/src/websearch.rs", asks)).toMatch(/websearch\.rs:2/);
+  });
+
   it("keeps a mod's Rust and the MCP server off the address book", () => {
     expect(
       problems({ "src-tauri/src/mods/handlers.rs": `use crate::people::get_person;` }),

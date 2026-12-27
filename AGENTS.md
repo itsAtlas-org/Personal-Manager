@@ -143,7 +143,8 @@ release remain the open post-v1 work.
     `people/vcard.rs` (the byte-level vCard parser and writer, no crate); `commands/people.rs` is the thin
     command surface. People are NOT `entities` rows (`entities.rs`), and no model path, mod or MCP
     tool names them (INVARIANTS.md I-17), but for `people/for_mods.rs`, which one file of the mod API reads
-    for a map of Atlas's own (I-40). `people/address_format.rs` is the table of how each country writes
+    for a map of Atlas's own, and `people/name_check.rs`, a yes or no `web_decide.rs` asks so that a web
+    search PM chose by itself never holds a contact's name (I-40). `people/address_format.rs` is the table of how each country writes
     an address (generated once from OpenCage's address-formatting data, MIT) behind `vcard::address_value`, the
     one composer every path calls, and `people/place.rs` the pin an address can carry (`person_details.place`,
     PM's alone, never selected by anything that builds a card or a request). `people/zone_hint.rs` picks the one
@@ -174,9 +175,10 @@ release remain the open post-v1 work.
   - **Chat pipeline** — `chat.rs` (turn model, vault-as-truth), `chat_index.rs` (append-only
     indexing), `chat_summary.rs` (rolling summary), `chat_title.rs`, `chat_prefs.rs`,
     `context_budget.rs`, and `websearch.rs`, the one Brave client: a message sent with the composer's
-    Web toggle on searches for exactly the text the person typed, and the pages found join the answer's
-    sources after their own files, behind the same fences (`send_message` is its only caller, and a test
-    in `websearch_tests.rs` reads the tree for another).
+    Web toggle on searches for exactly the text the person typed, or, if they let PM decide when to
+    search, for words the chat's model wrote from what they typed (`web_decide.rs`), and the pages found
+    join the answer's sources after their own files, behind the same fences (`send_message` is its only
+    caller, and a test in `websearch_tests.rs` reads the tree for another).
   - **Connectors & calendar** — `google.rs` / `microsoft.rs` (OAuth loopback-PKCE, BYO creds
     in the keychain), `drive.rs`, `onedrive.rs`, `outlook_calendar.rs`, `localfolder.rs`,
     `calendar.rs` + `ics.rs` (the multi-provider mirror + RFC 5545 parsing);

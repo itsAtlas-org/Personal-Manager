@@ -1435,6 +1435,9 @@ mod tests {
         // Whether a job's text may go to the cloud when chat interrupts it: asked per computer.
         let key = opt_in::BACKGROUND_CLOUD.setting();
         assert!(!WEBVIEW_PREFS.contains(&key), "{key} is Rust's alone");
+        // Whether PM may search without Web pressed: asked per computer too.
+        let key = opt_in::WEB_SEARCH_AUTO.setting();
+        assert!(!WEBVIEW_PREFS.contains(&key), "{key} is Rust's alone");
         // The keys the limit really uses, not only the names listed above.
         for p in [
             CloudProvider::OpenRouter,

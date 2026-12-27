@@ -638,11 +638,15 @@ export const HELP: Record<string, HelpEntry> = {
 
   "chat-web-toggle": {
     title: "Web",
-    body: "Searches the web for the message you are writing, and answers from what it finds along with your own files. What you type in that message goes to Brave with your key, and nothing else does: not your files, not the earlier messages and not your profile. It goes there even when your chat runs on a model on this computer. The model that answers gets the results the way it gets your files. Brave gets the first 400 characters or 50 words of a long message, and PM says so when it was cut. The button turns itself off once the message is sent, or put in the queue. PM doesn't notice by itself when a question needs the web. If the search fails, you still get an answer from your files, and a line under it says why. Mods and PM's own background work can't search the web. The button is here only while there is a Brave key in Settings, under Search.",
+    body: "Searches the web for the message you are writing, and answers from what it finds along with your own files. What you type in that message goes to Brave with your key, and nothing else does: not your files, not the earlier messages and not your profile. If you let PM decide when to search, words from what you typed in the chat can go instead. It goes there even when your chat runs on a model on this computer. The model that answers gets the results the way it gets your files. Brave gets the first 400 characters or 50 words of a long message, and PM says so when it was cut. The button turns itself off once the message is sent, or put in the queue. If you let PM decide in Settings, the button rests at Web: auto, and each press moves it: on for this message, off for this message, auto again. PM doesn't otherwise notice by itself when a question needs the web. If the search fails, you still get an answer from your files, and a line under it says why. Mods and PM's own background work can't search the web. The button is here only while there is a Brave key in Settings, under Search.",
+  },
+  "chat-web-searched": {
+    title: "PM's own search",
+    body: "You let PM decide when to search, and for this message your chat model said the web would help. The line shows the words that went to Brave, or that may have gone where PM can't tell. They came from what you typed in this chat, never from your files. It is gone once PM closes or locks.",
   },
   "chat-web-note": {
     title: "About the web search",
-    body: "You asked for a web search, and this answer had to do without one or searched for only the start of your message. The line says why. The answer is from your files and what the model knows, unless it cites web pages. The line isn't kept: it's gone when you open the chat again.",
+    body: "You pressed Web, or let PM decide to search, and this answer had to do without the search or searched for only the start of your message. The line says why. The answer is from your files and what the model knows, unless it cites web pages. The line isn't kept: it's gone when you open the chat again.",
   },
 
   // Calendar (unified view, card 8; editing #884). Each part of the calendar explains itself on its
@@ -729,7 +733,11 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-web-search": {
     title: "Web search",
-    body: "Save a key for Brave's Search API here and a Web button appears beside the message box in chat. You press it for each message that should be searched for. What you type in that message then goes to Brave with your key, and nothing else does, also when your chat runs on a model on this computer. Brave says it keeps a record of searches for at most 90 days, for billing and troubleshooting, unless the law asks for something else. It charges per search, and PM doesn't count these in its spending. The key is kept in your operating system's keychain, and PM never shows it again. The switch hides the button without removing the key.",
+    body: "Save a key for Brave's Search API here and a Web button appears beside the message box in chat. You press it for each message that should be searched for. What you type in that message then goes to Brave with your key, and nothing else does, or, if you let PM decide when to search, words from what you typed in the chat. They go there also when your chat runs on a model on this computer. Brave says it keeps a record of searches for at most 90 days, for billing and troubleshooting, unless the law asks for something else. It charges per search, and PM doesn't count these in its spending. The key is kept in your operating system's keychain, and PM never shows it again. The switch hides the button without removing the key.",
+  },
+  "settings-web-search-auto": {
+    title: "Let PM decide when to search",
+    body: "Off until you turn it on, on each computer. Before each answer PM asks your chat model whether the web would help, showing it only your message and up to three you typed before it. If it says yes, its search words go to Brave without you pressing Web, also when your chat runs on a model on this computer. It never searches by itself for words that hold a first name from your contacts. It is one small extra question for every message, which a local model takes a moment over.",
   },
   "settings-direct-keys": {
     title: "Your own keys",
@@ -809,7 +817,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-localai-endpoint": {
     title: "Model server",
-    body: "The program that runs models on your computer — Ollama, LM Studio or llama-server, or any server that speaks the OpenAI API. PM connects to one you run; it never installs or starts one. A server on this machine keeps everything on your device, unless the model you choose runs in Ollama's cloud. What you type in a message you switch Web on for also goes to Brave. A remote or LAN server receives the chats you route to it, and PM refuses to send a token and chats in the clear to a public address. Disconnecting forgets the address, the token and both models your jobs use, and PM asks first. “Settings PM's numbers assume” has the context and cache settings PM sized its picks for.",
+    body: "The program that runs models on your computer — Ollama, LM Studio or llama-server, or any server that speaks the OpenAI API. PM connects to one you run; it never installs or starts one. A server on this machine keeps everything on your device, unless the model you choose runs in Ollama's cloud. What you type in a message you switch Web on for also goes to Brave, or, if you let PM decide when to search, words from what you typed in the chat. A remote or LAN server receives the chats you route to it, and PM refuses to send a token and chats in the clear to a public address. Disconnecting forgets the address, the token and both models your jobs use, and PM asks first. “Settings PM's numbers assume” has the context and cache settings PM sized its picks for.",
   },
   "settings-localai-roles": {
     title: "Assign roles",

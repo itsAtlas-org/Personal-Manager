@@ -312,16 +312,16 @@ describe("useChatStream and the web", () => {
 
   it("asks for a search only for the send that says so", async () => {
     const { result } = renderHook(() => useChatStream(() => 1));
-    for (const options of [{ web: true }, undefined]) {
+    for (const options of [{ web: "on" as const }, { web: "auto" as const }, undefined]) {
       act(() => void result.current.send(1, "What did they announce?", options));
       await act(async () => h.resolve!());
     }
-    expect(vi.mocked(sendMessage).mock.calls.map((c) => c[7])).toEqual([true, false]);
+    expect(vi.mocked(sendMessage).mock.calls.map((c) => c[7])).toEqual(["on", "auto", "off"]);
   });
 
   it("puts the note under the answer it was for, and it is no error", async () => {
     const { result } = renderHook(() => useChatStream(() => 1));
-    act(() => void result.current.send(1, "one", { web: true }));
+    act(() => void result.current.send(1, "one", { web: "on" }));
     act(() => h.onEvent!({ type: "web_note", note: NOTE }));
     act(() => h.onEvent!({ type: "token", text: "y" }));
     expect(result.current.streaming).toBe("y");
@@ -337,7 +337,7 @@ describe("useChatStream and the web", () => {
   it("keeps the note of a reply that came while another chat was on screen", async () => {
     let current = 1;
     const { result } = renderHook(() => useChatStream(() => current));
-    act(() => void result.current.send(1, "one", { web: true }));
+    act(() => void result.current.send(1, "one", { web: "on" }));
     act(() => h.onEvent!({ type: "web_note", note: NOTE }));
     current = 2;
     act(() => result.current.clearTransient());

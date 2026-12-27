@@ -63,7 +63,7 @@ describe("useChatStream and the not-working card", () => {
     expect(result.current.notWorking).toEqual({
       convId: 1,
       text: "hi",
-      web: false,
+      web: "off",
       info: card,
     });
     expect(result.current.error).toBeNull();
@@ -122,7 +122,7 @@ describe("useChatStream and the not-working card", () => {
     expect(call[6]).toEqual(card.tried);
   });
 
-  it.each([true, false])("a re-send asks for the web as the message did: %s", async (web) => {
+  it.each(["on", "off", "auto"] as const)("a re-send carries the web choice: %s", async (web) => {
     const { result } = renderHook(() => useChatStream(() => 1));
     let sent!: Promise<boolean>;
     act(() => {

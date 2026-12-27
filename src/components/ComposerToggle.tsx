@@ -12,17 +12,20 @@ const OFF_CLASS =
 const ON_CLASS =
   "inline-flex shrink-0 items-center gap-1 rounded-[var(--radius-sm)] border border-ink4 bg-accent px-2 py-1 text-xs text-accent-ink transition-colors";
 
-/** An on/off button beside the message box (Thinking, Web). The word on it is its name and stays the
- *  same in both states; whether it is on is `aria-pressed`. */
+/** A button beside the message box (Thinking, Web). On or off, the word on it is its name and stays the
+ *  same in both states; whether it is on is `aria-pressed`. One with more states than two says which in
+ *  its words, is named by `name`, and is no pressed or unpressed button. */
 export function ComposerToggle({
   on,
   label,
+  name,
   title,
   helpId,
   onClick,
 }: {
   on: boolean;
   label: string;
+  name?: string;
   title: string;
   helpId: string;
   onClick: () => void;
@@ -30,7 +33,8 @@ export function ComposerToggle({
   return (
     <button
       type="button"
-      aria-pressed={on}
+      aria-pressed={name === undefined ? on : undefined}
+      aria-label={name}
       data-help={helpId}
       title={title}
       onClick={onClick}

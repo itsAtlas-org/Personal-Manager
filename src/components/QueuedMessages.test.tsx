@@ -246,8 +246,9 @@ describe("the chips", () => {
   const chips = (onHold: (on: boolean) => void) => (
     <QueuedMessages
       queued={[
-        { id: 1, text: "one", web: false },
-        { id: 2, text: "two", web: true },
+        { id: 1, text: "one", web: "off" },
+        { id: 2, text: "two", web: "on" },
+        { id: 3, text: "three", web: "auto" },
       ]}
       stalled={false}
       failedId={null}
@@ -264,6 +265,8 @@ describe("the chips", () => {
     expect(rows.map((r) => r.textContent)).toEqual([
       expect.stringMatching(/^queued ?one/),
       expect.stringMatching(/^queued · web ?two/),
+      // Left to PM, nothing is promised either way.
+      expect.stringMatching(/^queued ?three/),
     ]);
   });
 

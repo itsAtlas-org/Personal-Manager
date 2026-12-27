@@ -127,6 +127,6 @@ describe("a question from the Focus box", () => {
     await tab("focus");
     await askFocus("Which slate for the shed?");
     await vi.waitFor(() => expect(m.asked).toHaveLength(3));
-    expect(m.asked.map((a) => a.web)).toEqual([true, false, false]);
+    expect(m.asked.map((a) => a.web)).toEqual(["on", "off", "off"]);
   });
 });

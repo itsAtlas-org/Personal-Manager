@@ -177,10 +177,13 @@ const PLACE_CALLS = "src-tauri/src/mods/api/place_calls.rs";
  *  - the project rename moves the `updated_at` of the people linked to the project (`projects.rs`, spec
  *    6.4), a timestamp and no contact value;
  *  - `people.places` reads names, addresses and where people are now for a map of Atlas's own (#1269),
- *    through the one function that builds that and nothing else. */
+ *    through the one function that builds that and nothing else;
+ *  - a web search PM chose by itself is dropped when its words hold a contact's name (`web_decide.rs`,
+ *    #1391): words in, yes or no out, and it can only stop something from being sent. */
 const MAY_NAME_PEOPLE = new Map([
   ["src-tauri/src/projects.rs", /\bcrate::people::touch_people\b/g],
   [PLACE_CALLS, /\bcrate::people::for_mods::(places|Cursor)\b/g],
+  ["src-tauri/src/web_decide.rs", /\bcrate::people::name_check::names_a_contact\b/g],
 ]);
 
 /** What may name `for_mods`: the module that declares it, itself, and the call. */

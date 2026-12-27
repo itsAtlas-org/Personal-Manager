@@ -1734,6 +1734,28 @@ pub async fn complete(
     .await
 }
 
+/// [`complete_within`] with the answer's length bounded, for a question of PM's own that wants one
+/// line (`llm_gateway::ask_once`).
+pub(crate) async fn complete_within_bounded(
+    base_url: &str,
+    model: &str,
+    token: Option<&str>,
+    messages: &[ChatMessage],
+    deadline: std::time::Duration,
+    max_tokens: u32,
+) -> LocalResult<Completion> {
+    complete_within_capped(
+        base_url,
+        model,
+        token,
+        messages,
+        deadline,
+        Some(max_tokens),
+        None,
+    )
+    .await
+}
+
 /// The same call with the deadline named by the caller.
 ///
 /// Background work gets [`tunables::BACKGROUND_TOTAL_TIMEOUT`], which is a budget: three of them in

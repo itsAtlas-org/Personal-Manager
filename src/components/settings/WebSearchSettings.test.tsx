@@ -13,6 +13,7 @@ const ipc = vi.hoisted(() => ({
   setWebSearchEnabled: vi.fn(),
   saveWebSearchKey: vi.fn(),
   clearWebSearchKey: vi.fn(),
+  setWebSearchAuto: vi.fn(),
 }));
 vi.mock("../../lib/ipc", () => ipc);
 vi.mock("../../kit/theme", async (importOriginal) => ({
@@ -28,6 +29,8 @@ const KEY = "BSA-example-key";
 let state: WebSearchState;
 const told = vi.fn();
 const field = () => screen.getByLabelText("Brave Search API key") as HTMLInputElement;
+const offer = () => screen.getByRole("switch", { name: "Offer Web beside the message box" });
+const decides = () => screen.queryByRole("switch", { name: "Let PM decide when to search" });
 const press = (name: string) =>
   act(async () => void fireEvent.click(screen.getByRole("button", { name })));
 
@@ -39,6 +42,9 @@ beforeEach(() => {
   ipc.clearWebSearchKey.mockImplementation(async () => void (state = { ...state, key: "absent" }));
   ipc.setWebSearchEnabled.mockImplementation(
     async (enabled: boolean) => void (state = { ...state, enabled }),
+  );
+  ipc.setWebSearchAuto.mockImplementation(
+    async (auto: boolean) => void (state = { ...state, auto }),
   );
   window.addEventListener(WEB_SEARCH_EVENT, told);
 });
@@ -56,7 +62,10 @@ describe("Settings > Search > Web search", () => {
     await open();
     const words = document.body.textContent!.replace(/\s+/g, " ");
     expect(words).toContain(
-      "What you type in that message then goes to Brave with your key, and nothing else does.",
+      "what you type in that message then goes to Brave with your key, and nothing else does.",
+    );
+    expect(words).toContain(
+      "If you let PM decide, search words taken from the last few messages you typed in a chat can go instead.",
     );
     expect(words).toContain("even when your chat runs on a model on this computer");
     expect(words).toContain("Brave charges per search. PM doesn't count these in its spending.");
@@ -79,7 +88,9 @@ describe("Settings > Search > Web search", () => {
     expect(ipc.saveWebSearchKey.mock.calls).toEqual([[KEY]]);
     expect(field().value).toBe("");
     expect(screen.getByRole("status").textContent).toBe("✓ Saved to your keychain");
-    expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe("true");
+    expect(offer().getAttribute("aria-checked")).toBe("true");
+    // Deciding for them is never where PM starts.
+    expect(decides()!.getAttribute("aria-checked")).toBe("false");
     expect(told).toHaveBeenCalledTimes(1);
   });
 
@@ -107,10 +118,24 @@ describe("Settings > Search > Web search", () => {
   it("switches the button off without touching the key", async () => {
     state = { enabled: true, key: "present" };
     await open();
-    await act(async () => void fireEvent.click(screen.getByRole("switch")));
+    await act(async () => void fireEvent.click(offer()));
     expect(ipc.setWebSearchEnabled).toHaveBeenCalledWith(false);
     expect(ipc.clearWebSearchKey).not.toHaveBeenCalled();
-    expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe("false");
+    expect(offer().getAttribute("aria-checked")).toBe("false");
+    // With the button gone there is nothing for PM to decide.
+    expect(decides()).toBeNull();
+    expect(told).toHaveBeenCalledTimes(1);
+  });
+
+  it("lets PM decide only when told to, and tells the composer", async () => {
+    state = { enabled: true, key: "present" };
+    await open();
+    await act(async () => void fireEvent.click(decides()!));
+    expect(ipc.setWebSearchAuto.mock.calls).toEqual([[true]]);
+    expect(decides()!.getAttribute("aria-checked")).toBe("true");
+    expect(document.body.textContent).toContain(
+      "What you typed in the chat can then go to Brave without you pressing Web.",
+    );
     expect(told).toHaveBeenCalledTimes(1);
   });
 
