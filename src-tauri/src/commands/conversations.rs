@@ -19,9 +19,10 @@ use crate::retrieval::{self, Citation, FileMatch, RetrievedChunk};
 use crate::retrieval_feedback;
 use crate::settings::{effective_models, CHAT_AUTO_SWITCH_KEY, CHAT_MODELS_KEY, DEFAULT_MODEL};
 use crate::sidecar::SidecarStatus;
+use crate::web_decide::Decision;
 use crate::{
     chat, chat_prefs, chat_summary, chat_title, clock, context_budget, db, entities, flags,
-    openrouter, preferences, secrets, websearch, AppState,
+    openrouter, preferences, secrets, web_decide, websearch, AppState,
 };
 
 use super::shared::resolve_zone;
@@ -56,6 +57,9 @@ pub struct Message {
     pub created_at: String,
     /// Source documents this answer drew from (assistant turns only).
     pub citations: Option<Vec<Citation>>,
+    /// The line about a web search PM made by itself for this answer. Held in memory with the answer's
+    /// links ([`websearch::Links`]), never stored.
+    pub web_searched: Option<String>,
 }
 
 /// One assembled request message, surfaced verbatim to the Developer-mode "prompt sent to the API"
@@ -712,7 +716,8 @@ pub fn get_messages(state: State<'_, AppState>, conversation_id: i64) -> Result<
     )
 }
 
-/// A chat's messages, the web pages under its answers still with their links where PM holds them.
+/// A chat's messages, the web pages under its answers still with their links where PM holds them, and
+/// its own searches still said.
 fn messages_of(
     conn: &Connection,
     conversation_id: i64,
@@ -730,6 +735,7 @@ fn messages_of(
         if let Some(citations) = &mut message.citations {
             links.restore(epoch, message.id, citations);
         }
+        message.web_searched = links.searched(epoch, message.id);
     }
     Ok(rows)
 }
@@ -979,10 +985,13 @@ fn assemble_chat_messages(
 
 /// What one turn has to go on besides its sources, read from the store in one go when the message is
 /// saved. All of it is private and goes to the model answering the chat. [`ground_turn`] may send ONE
-/// field of it to the web: `typed`.
+/// field of it to the web: `typed`. Where PM decides whether to search, the question and its words come
+/// from `typed` and the person's own rows of `history` alone (`web_decide::Question`).
 struct TurnContext {
     /// The message as the person typed it.
     typed: String,
+    /// The person's date, for that question.
+    today: String,
     history: Vec<openrouter::ChatMessage>,
     profile: Option<String>,
     scope: Option<String>,
@@ -1117,6 +1126,7 @@ fn gather_turn(conn: &Connection, conversation_id: i64, typed: String) -> Result
     let flag_ctx = structured_context(conn, &typed, scope.as_deref(), &pinned_tags, zone);
     Ok(TurnContext {
         typed,
+        today: clock::today_sql_in(zone),
         history,
         profile,
         scope,
@@ -1143,62 +1153,106 @@ struct Grounding {
     web_note: Option<String>,
     /// What the search did with the message, for the card if the reply fails.
     web: crate::offers::Web,
+    /// The line about a search PM made by itself, to be held with the answer.
+    searched_line: Option<String>,
+}
+
+/// What a message asks of the web.
+enum WebAsk<'a> {
+    /// The person pressed Web: what they typed is searched for, or the line says why not.
+    Pressed(std::result::Result<websearch::Search, websearch::Trouble>),
+    /// PM decides: a search for what the model says, if it says one (`web_decide::decide`). Not run
+    /// where a search is already kept for this message.
+    Decides(
+        websearch::Search,
+        std::pin::Pin<Box<dyn std::future::Future<Output = Option<Decision>> + Send + 'a>>,
+    ),
 }
 
 /// Put an answer's sources together: the person's files (`files`, the retrieval) and, when they asked
-/// for it with this message, the web, side by side so that neither waits for the other.
+/// for it with this message or PM decided to, the web, side by side so that neither waits for the other.
 ///
-/// The one place a web search is made (#593). What goes out is `turn.typed`, though everything else the
-/// turn knows is at hand here. And a search that fails, or finds nothing, takes nothing away: the
+/// The one place a web search is made (#593), one at most for a message. What goes out is `turn.typed`
+/// or the decision's words, though everything else the turn knows is at hand here. And a search that
+/// fails, or finds nothing, takes nothing away: the
 /// answer goes ahead from the files, with a line saying why. A message sent again because its reply
 /// failed is given the search it already had (`unanswered`): Brave bills by the search.
 async fn ground_turn(
     turn: &TurnContext,
-    search: Option<std::result::Result<websearch::Search, websearch::Trouble>>,
+    ask: Option<WebAsk<'_>>,
     unanswered: &websearch::Unanswered,
     chat: websearch::InChat,
     files: impl std::future::Future<Output = FilesFound>,
 ) -> Grounding {
     use crate::offers::{SentToBrave, Web};
-    use websearch::{Searched, Trouble};
-    let searched = |outcome| Searched {
+    use websearch::{Query, Searched, Trouble};
+    let searched = |outcome, query| Searched {
         outcome,
         at: chrono::Utc::now(),
+        query,
     };
+    let decides = matches!(ask, Some(WebAsk::Decides(..)));
     let web = async {
-        match search {
-            Some(Ok(search)) => Some(match unanswered.find(chat, &turn.typed) {
-                Some(earlier) => earlier,
-                None => {
-                    // Boxed, so that a request's future isn't carried in every chat reply's
-                    // (`future_size_tests`).
-                    let new = searched(Box::pin(search.run(&turn.typed)).await);
-                    unanswered.keep(chat, &turn.typed, &new);
-                    new
-                }
-            }),
-            Some(Err(trouble)) => Some(searched(Err(trouble))),
-            None => None,
+        let (search, decision) = match ask? {
+            WebAsk::Pressed(Ok(search)) => (search, None),
+            WebAsk::Pressed(Err(trouble)) => return Some(searched(Err(trouble), None)),
+            WebAsk::Decides(search, decision) => (search, Some(decision)),
+        };
+        if let Some(earlier) = unanswered.find(chat, &turn.typed) {
+            return Some(earlier);
         }
+        let query = match decision {
+            None => Query::typed(&turn.typed),
+            Some(decision) => Query::decided(&decision.await?),
+        };
+        let words = query.pm_words().map(str::to_string);
+        // Boxed, so that a request's future isn't carried in every chat reply's (`future_size_tests`).
+        let new = searched(Box::pin(search.run(query)).await, words);
+        unanswered.keep(chat, &turn.typed, &new);
+        Some(new)
     };
     let (files, web) = tokio::join!(files, web);
     let mut retrieved = files.chunks;
-    let web_did = web.as_ref().map_or(Web::default(), |w| Web {
-        sent: match &w.outcome {
-            Ok(_) => SentToBrave::Yes,
-            Err(trouble) => match trouble.reached_brave() {
-                Some(true) => SentToBrave::Yes,
-                Some(false) => SentToBrave::No,
-                None => SentToBrave::Maybe,
+    let web_did = match &web {
+        Some(w) => Web {
+            sent: match &w.outcome {
+                Ok(_) => SentToBrave::Yes,
+                Err(trouble) => match trouble.reached_brave() {
+                    Some(true) => SentToBrave::Yes,
+                    Some(false) => SentToBrave::No,
+                    None => SentToBrave::Maybe,
+                },
             },
+            // Without a key or the switch a re-send doesn't search either.
+            again: !matches!(w.outcome, Err(Trouble::Off | Trouble::NoKey)),
+            by_pm: decides || w.query.is_some(),
         },
-        // Without a key or the switch a re-send doesn't search either.
-        again: !matches!(w.outcome, Err(Trouble::Off | Trouble::NoKey)),
-    });
+        // A re-send asks the model again, and may search.
+        None => Web {
+            again: decides,
+            by_pm: decides,
+            ..Web::default()
+        },
+    };
+    let mut searched_line = None;
+    // PM's own words are said wherever they left, or may have: beside the failure's line too.
+    if let Some(w) = &web {
+        let line = match web_did.sent {
+            SentToBrave::Yes => Some(websearch::searched_line as fn(&str) -> String),
+            SentToBrave::Maybe => Some(websearch::may_have_searched_line as fn(&str) -> String),
+            SentToBrave::No => None,
+        };
+        searched_line = w
+            .query
+            .as_deref()
+            .zip(line)
+            .map(|(words, line)| line(words));
+    }
     let web_note = match web {
         Some(Searched {
             outcome: Ok(found),
             at,
+            ..
         }) => {
             let note = found.shortened.then(|| websearch::SHORTENED.to_string());
             let at = at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
@@ -1217,6 +1271,7 @@ async fn ground_turn(
         files_searched: files.searched,
         web_note,
         web: web_did,
+        searched_line,
     }
 }
 
@@ -1254,9 +1309,9 @@ pub async fn send_message(
     // The entries the card said were already tried for THIS turn, handed back on a re-send so the next
     // card never offers one again. Only ever an exclusion list: nothing is sent to any of them.
     tried: Option<Vec<crate::offers::EntryRef>>,
-    // The composer's Web toggle, for THIS message only (#593). `None` (a caller that omits it) is off,
-    // and so is every send nobody pressed it for: PM never decides by itself to search the web.
-    web_search: Option<bool>,
+    // The composer's Web button, for THIS message only (#593). `None` (a caller that omits it) is off.
+    // `Auto` leaves it to PM, and counts only while the setting says PM may, read here.
+    web_search: Option<websearch::WebChoice>,
     on_event: Channel<ChatEvent>,
 ) -> Result<()> {
     let show_thinking = show_thinking.unwrap_or(false);
@@ -1295,23 +1350,28 @@ pub async fn send_message(
     //
     // And which vault it is asked in: the reply belongs to that one, and the next has a conversation by the
     // same number.
-    let (turn, web_on, epoch, power_hint) = {
+    // Which computer this is, for the yes that is kept per computer. Unknown reads as no.
+    let device = crate::location::commands::this_device(&app).ok();
+    let (turn, web_on, web_auto, epoch, power_hint) = {
         // Waits for a change of the vault's key, and is refused after one that stopped half-way: the next
         // launch puts the vault back, this message with it, so nothing is saved or asked of a model.
         let _hold = state.hold_vault_async().await?;
         let conn = state.conn()?;
         let epoch = state.store_epoch();
         let web_on = db::get_bool(&conn, websearch::ENABLED_KEY, true)?;
+        let web_auto = websearch::decides_on_its_own(&conn, device.as_deref())?;
         let turn = gather_turn(&conn, conversation_id, content.clone())?;
         // How a power-routed turn that fails names the way back.
         let power_hint = llm_gateway::power_hint(&conn, &plan)?;
-        (turn, web_on, epoch, power_hint)
+        (turn, web_on, web_auto, epoch, power_hint)
     };
 
-    // Web search (#593), only when the person switched it on for this message. The key is read here,
-    // with no database guard held (AGENTS rule #4).
+    // Web search (#593): when the person switched it on for this message, or left it to PM and lets PM
+    // decide. The key is read here, with no database guard held (AGENTS rule #4).
+    let choice = web_search.unwrap_or_default();
+    let may_decide = choice == websearch::WebChoice::Auto && web_on && web_auto;
     let search = websearch::for_message(
-        web_search.unwrap_or(false),
+        choice == websearch::WebChoice::On || may_decide,
         web_on,
         secrets::get_brave_search_key,
     );
@@ -1324,19 +1384,31 @@ pub async fn send_message(
     let _replying = state.web_unanswered.replying(chat, &turn.typed);
     // Nobody pays Brave for a message PM then refuses: with the daily limit reached, or the only model
     // resting, there is no reply to search for. The send below says so in its own words. A search already
-    // paid for costs nothing more.
+    // paid for costs nothing more. Where PM decides, the model isn't asked either, and nothing is said:
+    // the person asked for no search, and no key is no search.
     let search = match search {
         Some(Ok(search)) => {
             let paid_for = state.web_unanswered.find(chat, &turn.typed).is_some();
-            if !paid_for
-                && Box::pin(llm_gateway::no_model_would_be_asked(&plan, &state.local_ai)).await
-            {
-                Some(Err(websearch::Trouble::NoReplyToGive))
+            let refused = !paid_for
+                && Box::pin(llm_gateway::no_model_would_be_asked(&plan, &state.local_ai)).await;
+            Some(if may_decide {
+                let question = web_decide::Question::of(&turn.history, &turn.typed, &turn.today);
+                WebAsk::Decides(
+                    search,
+                    if refused {
+                        Box::pin(std::future::ready(None))
+                    } else {
+                        Box::pin(web_decide::decide(&app, &plan, question, epoch))
+                    },
+                )
+            } else if refused {
+                WebAsk::Pressed(Err(websearch::Trouble::NoReplyToGive))
             } else {
-                Some(Ok(search))
-            }
+                WebAsk::Pressed(Ok(search))
+            })
         }
-        other => other,
+        Some(Err(trouble)) => (!may_decide).then_some(WebAsk::Pressed(Err(trouble))),
+        None => None,
     };
     // Ground the answer in the user's files (best-effort): retrieve the most
     // relevant chunks and prepend them as a system message the model must cite.
@@ -1355,6 +1427,7 @@ pub async fn send_message(
         files_searched,
         web_note,
         web,
+        searched_line,
     } = ground_turn(&turn, search, &state.web_unanswered, chat, files).await;
     if let Some(note) = web_note {
         let _ = on_event.send(ChatEvent::WebNote { note });
@@ -1598,7 +1671,7 @@ pub async fn send_message(
         )?;
         let id = conn.last_insert_rowid();
         // What the row may not hold stays in memory, so the links are there while PM is open.
-        state.web_links.keep(chat, id, &citations);
+        state.web_links.keep(chat, id, &citations, searched_line);
         // Record WHAT grounded this answer while the retrieved set is still in scope (card 10). By
         // the time the user reacts, the frontend knows only the message id — so if the chunk ids
         // aren't banked here, the relevance signal has nothing to attach to and is lost. An
@@ -2327,6 +2400,7 @@ fn row_to_message(row: &rusqlite::Row) -> rusqlite::Result<Message> {
         model: row.get(4)?,
         created_at: row.get(5)?,
         citations,
+        web_searched: None,
     })
 }
 
@@ -3976,7 +4050,8 @@ mod tests {
         search: Option<std::result::Result<websearch::Search, websearch::Trouble>>,
     ) -> Grounding {
         let unanswered = websearch::Unanswered::default();
-        ground_turn(turn, search, &unanswered, CHAT, planted_files()).await
+        let ask = search.map(WebAsk::Pressed);
+        ground_turn(turn, ask, &unanswered, CHAT, planted_files()).await
     }
 
     /// THE promise of web search: what goes out is what the person typed. Everything else a turn holds
@@ -4002,6 +4077,22 @@ mod tests {
         assert_eq!(seen[0].json()["q"], typed);
         let wire = format!("{:?}", seen[0]);
         assert!(!wire.contains("PLANTED"), "{wire}");
+    }
+
+    /// The same promise where PM decides: the model that chooses the words is shown only what the person
+    /// typed, their earlier messages among it, and nothing else the turn holds.
+    #[test]
+    fn only_typed_messages_are_in_the_question_whether_to_search() {
+        let typed = "What did the rivals of @Pitch announce this week?";
+        let (_dir, turn) = a_turn_with_secrets_everywhere(typed);
+        let question = web_decide::Question::of(&turn.history, &turn.typed, &turn.today);
+        let asked = question.messages();
+        let wire: String = asked.iter().map(|m| m.content.as_str()).collect();
+        assert!(wire.contains("PLANTED-OLD-QUESTION"), "{wire}");
+        assert_eq!(wire.matches("PLANTED").count(), 1, "{wire}");
+        let judged = format!("The message to judge:\n{typed}\n\n");
+        assert!(asked[1].content.contains(&judged));
+        assert!(asked[1].content.contains(&turn.today));
     }
 
     /// The person's files keep their numbers and their score; the pages come after them, and nothing
@@ -4085,7 +4176,12 @@ mod tests {
         ] {
             let sources = ground_first(&turn, Some(search)).await;
             // What the card says of the search, if the reply fails too.
-            assert_eq!(sources.web, crate::offers::Web { sent, again }, "{says}");
+            let web = crate::offers::Web {
+                sent,
+                again,
+                by_pm: false,
+            };
+            assert_eq!(sources.web, web, "{says}");
             assert_eq!(file_chunk_ids(&sources.retrieved), [41], "{says}");
             assert_eq!(sources.retrieved.len(), 1);
             assert_eq!(sources.top_score, Some(3.5));
@@ -4121,7 +4217,7 @@ mod tests {
         ]);
         let unanswered = websearch::Unanswered::default();
         let ask = |turn| {
-            let search = Some(Ok(search_at(&url)));
+            let search = Some(WebAsk::Pressed(Ok(search_at(&url))));
             ground_turn(turn, search, &unanswered, CHAT, planted_files())
         };
         let requests = || seen.lock().unwrap().len();
@@ -4155,6 +4251,11 @@ mod tests {
         let kept = at("web_unanswered.find(chat, &turn.typed)");
         let asked = at("llm_gateway::no_model_would_be_asked(&plan, &state.local_ai)");
         assert!(at("websearch::for_message(") < kept && kept < asked);
+        // Where PM decides, the model is asked only after the limit, and never for a setting that is off.
+        assert!(asked < at("web_decide::decide(&app, &plan, question, epoch)"));
+        assert!(
+            at("websearch::decides_on_its_own(&conn, device.as_deref())") < at("let may_decide")
+        );
         // Before the first look at what is kept, and by a name that holds it to the end.
         assert!(at("let _replying = state.web_unanswered.replying(chat, &turn.typed);") < kept);
         assert!(asked < at("ground_turn(&turn, search,"));
@@ -4184,7 +4285,7 @@ mod tests {
                 }
             };
             let (url, _) = page();
-            let search = Some(Ok(search_at(&url)));
+            let search = Some(WebAsk::Pressed(Ok(search_at(&url))));
             let unanswered = websearch::Unanswered::default();
             let sources = ground_turn(&turn, search, &unanswered, CHAT, files).await;
             assert_eq!(sources.files_searched, searched);
@@ -4406,7 +4507,7 @@ mod tests {
             assert!(fetched_at.is_some() && fetched_at == when);
         }
 
-        links.keep(CHAT, id, &cites);
+        links.keep(CHAT, id, &cites, None);
         assert_eq!(read(0), cites);
         assert_eq!(read(1), bare, "another vault's");
 
@@ -4417,7 +4518,125 @@ mod tests {
         assert!(send.contains("to_string(&stored)"));
         assert!(!send.contains("to_string(&citations)"));
         assert!(send.contains("let stored = retrieval::without_web_results(&citations);"));
-        assert!(send.contains("state.web_links.keep(chat, id, &citations);"));
+        assert!(send.contains("state.web_links.keep(chat, id, &citations, searched_line);"));
+    }
+
+    // ---- PM decides when to search ----
+
+    /// [`web_decide::decide`] with the model's reply in hand: `None` is no reply at all.
+    fn decides<'a>(url: &str, reply: Option<&'static str>) -> Option<WebAsk<'a>> {
+        let decision = async move { web_decide::parse(reply?) };
+        Some(WebAsk::Decides(search_at(url), Box::pin(decision)))
+    }
+
+    /// PM's own words go out, once, and the answer is to say what they were.
+    #[tokio::test]
+    async fn a_decision_to_search_makes_one_search_for_its_words() {
+        let (_dir, turn) = a_turn_with_secrets_everywhere("And who won it?");
+        let page = answer(serde_json::json!([result(
+            "https://example.org/",
+            "T",
+            "D"
+        )]));
+        let (url, seen) = serve(vec![Reply::Http(200, page)]);
+        let unanswered = websearch::Unanswered::default();
+        let ask = decides(&url, Some("SEARCH: cup final winner"));
+        let sources = ground_turn(&turn, ask, &unanswered, CHAT, planted_files()).await;
+        assert_eq!(sources.retrieved.len(), 2, "the file and the page");
+        assert_eq!(sources.web_note, None);
+        assert_eq!(
+            sources.searched_line.as_deref(),
+            Some("PM searched the web for “cup final winner”.")
+        );
+        let by_pm = crate::offers::Web {
+            sent: crate::offers::SentToBrave::Yes,
+            again: true,
+            by_pm: true,
+        };
+        assert_eq!(sources.web, by_pm);
+        {
+            let seen = seen.lock().unwrap();
+            assert_eq!(seen.len(), 1);
+            assert_eq!(seen[0].json()["q"], "cup final winner");
+            assert!(!format!("{:?}", seen[0]).contains("PLANTED"));
+        }
+
+        // Sent again because its reply failed: what was found is used, and the model isn't asked,
+        // whether the re-send leaves it to PM or has Web pressed.
+        for ask in [
+            Some(WebAsk::Decides(
+                search_at(&url),
+                Box::pin(async { panic!("asked again") }),
+            )),
+            Some(WebAsk::Pressed(Ok(search_at(&url)))),
+        ] {
+            let sources = ground_turn(&turn, ask, &unanswered, CHAT, planted_files()).await;
+            assert_eq!(sources.retrieved.len(), 2);
+            assert!(sources.searched_line.is_some());
+            assert!(sources.web.by_pm);
+        }
+        assert_eq!(seen.lock().unwrap().len(), 1);
+    }
+
+    /// No, nonsense, or no reply at all (a failure, the deadline): no search, and not a word.
+    #[tokio::test]
+    async fn no_decision_is_no_search_and_says_nothing() {
+        let (_dir, turn) = a_turn_with_secrets_everywhere("hello");
+        let (url, seen) = serve(vec![Reply::Http(200, "{}".into())]);
+        for reply in [Some("NO"), Some("Sure! SEARCH: cats"), None] {
+            let unanswered = websearch::Unanswered::default();
+            let ask = decides(&url, reply);
+            let sources = ground_turn(&turn, ask, &unanswered, CHAT, planted_files()).await;
+            assert_eq!(sources.retrieved.len(), 1);
+            assert_eq!(sources.web_note, None);
+            assert_eq!(sources.searched_line, None);
+            // A re-send asks again, so the card may not say the message stays here.
+            let may = crate::offers::Web {
+                sent: crate::offers::SentToBrave::No,
+                again: true,
+                by_pm: true,
+            };
+            assert_eq!(sources.web, may);
+        }
+        assert!(seen.lock().unwrap().is_empty());
+    }
+
+    /// A search PM chose that fails says so in the same line as any other.
+    #[tokio::test]
+    async fn a_search_pm_chose_that_fails_says_so() {
+        let (_dir, turn) = a_turn_with_secrets_everywhere("hello");
+        let (down, _) = serve(vec![Reply::Http(500, "{}".into())]);
+        let unanswered = websearch::Unanswered::default();
+        let ask = decides(&down, Some("SEARCH: cats"));
+        let sources = ground_turn(&turn, ask, &unanswered, CHAT, planted_files()).await;
+        assert_eq!(
+            sources.web_note,
+            Some(websearch::Trouble::Unavailable.line())
+        );
+        // Brave answered, so the words reached it, and are shown beside why that didn't help.
+        assert_eq!(
+            sources.searched_line.as_deref(),
+            Some("PM searched the web for “cats”.")
+        );
+    }
+
+    /// Where PM can't tell whether its words reached Brave, it says that they may have.
+    #[tokio::test]
+    async fn a_search_pm_chose_that_may_have_left_says_may_have() {
+        let (_dir, turn) = a_turn_with_secrets_everywhere("hello");
+        let (gone, _) = serve(vec![Reply::Drop]);
+        let unanswered = websearch::Unanswered::default();
+        let ask = decides(&gone, Some("SEARCH: cats"));
+        let sources = ground_turn(&turn, ask, &unanswered, CHAT, planted_files()).await;
+        assert_eq!(
+            sources.web_note,
+            Some(websearch::Trouble::Unreachable.line())
+        );
+        assert_eq!(sources.web.sent, crate::offers::SentToBrave::Maybe);
+        assert_eq!(
+            sources.searched_line.as_deref(),
+            Some("PM may have searched the web for “cats”.")
+        );
     }
 
     #[test]

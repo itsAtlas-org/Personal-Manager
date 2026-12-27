@@ -150,6 +150,9 @@ pub struct Web {
     /// Whether a re-send may search: the toggle goes with the message, and what PM keeps of the first
     /// search is gone in minutes, while the card stays.
     pub again: bool,
+    /// PM chooses whether to search and for what (`web_decide`): what leaves is words from the chat,
+    /// and a re-send only may search.
+    pub by_pm: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -163,11 +166,17 @@ pub enum SentToBrave {
 
 impl SentToBrave {
     /// What the person is told of it when the reply failed.
-    fn said(self) -> Option<&'static str> {
-        match self {
-            Self::No => None,
-            Self::Maybe => Some("Your message may also have gone to Brave for the web search."),
-            Self::Yes => Some("Your message also went to Brave for the web search."),
+    fn said(self, by_pm: bool) -> Option<&'static str> {
+        match (self, by_pm) {
+            (Self::No, _) => None,
+            (Self::Maybe, false) => {
+                Some("Your message may also have gone to Brave for the web search.")
+            }
+            (Self::Yes, false) => Some("Your message also went to Brave for the web search."),
+            (Self::Maybe, true) => {
+                Some("Words from your chat may also have gone to Brave for a web search.")
+            }
+            (Self::Yes, true) => Some("Words from your chat also went to Brave for a web search."),
         }
     }
 }
@@ -175,7 +184,7 @@ impl SentToBrave {
 impl Web {
     /// A failed reply with no card to say it on: its error says it too.
     pub(crate) fn told_with(self, e: crate::error::Error) -> crate::error::Error {
-        let Some(said) = self.sent.said() else {
+        let Some(said) = self.sent.said(self.by_pm) else {
             return e;
         };
         let e = e.to_string();
@@ -263,7 +272,7 @@ pub(crate) fn detail_line(f: &Failed, reason: &str, limit_known: bool) -> Option
 /// cannot tell) instead. A web search sent the message to Brave whatever became of the reply, so it is
 /// said beside any of them, and in place of "nothing".
 pub(crate) fn reassurance(f: &Failed) -> Option<String> {
-    let web = f.web.sent.said().map(str::to_string);
+    let web = f.web.sent.said(f.web.by_pm).map(str::to_string);
     let base = checked_reassurance(f).filter(|b| web.is_none() || b != NOTHING_SENT);
     let said: Vec<String> = [base, web, f.stopped_at_local.map(str::to_string)]
         .into_iter()
@@ -518,7 +527,7 @@ pub(crate) fn local_place(on_this_computer: bool, model: Option<&str>) -> &'stat
 /// The note on this computer's offer when the re-send may search the web: the reply stays, the message
 /// doesn't. "May", once it has been there: for some minutes PM still has what the first search found. A
 /// cloud offer's note says who gets the reply and claims nothing about the rest.
-fn local_note_with_web(company: &str, sent: SentToBrave) -> String {
+fn local_note_with_web(company: &str, web: Web) -> String {
     let reply = if company == local_company(true) {
         "The reply is written on this computer."
     } else if company == OLLAMA_CLOUD {
@@ -526,9 +535,15 @@ fn local_note_with_web(company: &str, sent: SentToBrave) -> String {
     } else {
         "Goes to your Local AI server."
     };
-    match sent {
-        SentToBrave::Yes => format!("{reply} What you typed may go to Brave once more."),
-        _ => format!("{reply} What you typed goes to Brave for the web search."),
+    match (web.sent, web.by_pm) {
+        (SentToBrave::Yes, false) => format!("{reply} What you typed may go to Brave once more."),
+        (_, false) => format!("{reply} What you typed goes to Brave for the web search."),
+        (SentToBrave::Yes, true) => {
+            format!("{reply} Words from your chat may go to Brave once more.")
+        }
+        (_, true) => {
+            format!("{reply} Words from your chat may go to Brave, if PM decides to search.")
+        }
     }
 }
 
@@ -712,7 +727,7 @@ pub(crate) fn card_for(
     let mut offers = offers_for(failed, facts, &tried);
     if failed.web.again {
         for offer in offers.iter_mut().filter(|o| o.provider == "local") {
-            offer.data_note = local_note_with_web(&offer.company, failed.web.sent);
+            offer.data_note = local_note_with_web(&offer.company, failed.web);
         }
     }
     if offers.is_empty() && !is_walk_class(failed.class) {
@@ -1340,7 +1355,11 @@ mod tests {
 
         // A web search took the message to Brave, whatever became of the reply.
         let went = "Your message also went to Brave for the web search.";
-        let sent = |sent| Web { sent, again: true };
+        let sent = |sent| Web {
+            sent,
+            again: true,
+            by_pm: false,
+        };
         f.class = FailureClass::Busy;
         f.billing = Some(Billing::Rejected);
         f.web = sent(SentToBrave::Yes);
@@ -1356,7 +1375,7 @@ mod tests {
             Some("Nothing was sent anywhere else.")
         );
         // A failure that has no card says it in its own words, and one without a search is left as it was.
-        let told = |sent| Web { sent, again: true }.told_with(Error::Other("Offline".into()));
+        let told = |s| sent(s).told_with(Error::Other("Offline".into()));
         assert_eq!(
             told(SentToBrave::Yes).to_string(),
             format!("Offline. {went}")
@@ -1883,9 +1902,34 @@ mod tests {
                 ("Ollama's cloud", "Goes to Ollama's cloud.")
             );
         }
+        let yes = Web {
+            sent: SentToBrave::Yes,
+            again: true,
+            by_pm: false,
+        };
         assert_eq!(
-            local_note_with_web("Ollama's cloud", SentToBrave::Yes),
+            local_note_with_web("Ollama's cloud", yes),
             "Goes to Ollama's cloud. What you typed may go to Brave once more."
+        );
+        // Where PM decides, the words are its own and the search isn't certain.
+        let theirs = Web { by_pm: true, ..yes };
+        assert_eq!(
+            local_note_with_web("Ollama's cloud", theirs),
+            "Goes to Ollama's cloud. Words from your chat may go to Brave once more."
+        );
+        assert_eq!(
+            local_note_with_web(
+                "Ollama's cloud",
+                Web {
+                    sent: SentToBrave::No,
+                    ..theirs
+                }
+            ),
+            "Goes to Ollama's cloud. Words from your chat may go to Brave, if PM decides to search."
+        );
+        assert_eq!(
+            Web::told_with(theirs, Error::Other("Offline".into())).to_string(),
+            "Offline. Words from your chat also went to Brave for a web search."
         );
     }
 

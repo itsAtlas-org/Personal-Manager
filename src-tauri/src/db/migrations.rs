@@ -2210,6 +2210,19 @@ const MIGRATIONS: &[&str] = &[
     r#"
     ALTER TABLE preferences ADD COLUMN ends_on TEXT;
     "#,
+    // v72: `usage_log.kind` admits 'web_decide', the question PM asks before an answer where it may
+    // search the web by itself (`web_decide.rs`). Without it the row is refused and the spend never
+    // shows, as v36 found. The same text patch as v36.
+    //
+    // To renumber: this heading and the count pin in `connector_sources_lands_with_defaults`. Its own
+    // test finds it by the kind's name.
+    r#"
+    PRAGMA writable_schema = ON;
+    UPDATE sqlite_master
+       SET sql = replace(sql, '''chat_prefs''', '''chat_prefs'',''web_decide''')
+     WHERE type = 'table' AND name = 'usage_log';
+    PRAGMA writable_schema = OFF;
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -2615,7 +2628,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 71,
+            version, 72,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -2657,7 +2670,7 @@ mod tests {
              an address's pin on the map is v67; labels under labels is v68; \
              the document editor's barrier to older builds is v69; \
              which project a calendar event belongs to is v70; \
-             the day a preference ends on is v71)"
+             the day a preference ends on is v71; usage_log's web_decide kind is v72)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).
@@ -3852,17 +3865,19 @@ mod tests {
             "chat_compress",
             "chat_title",
             "chat_prefs",
+            // v72's.
+            "web_decide",
         ] {
             conn.execute(
                 "INSERT INTO usage_log(model, kind) VALUES ('m', ?1)",
                 rusqlite::params![kind],
             )
-            .unwrap_or_else(|e| panic!("kind='{kind}' should insert after v36: {e}"));
+            .unwrap_or_else(|e| panic!("kind='{kind}' should insert: {e}"));
         }
         let count: i64 = conn
             .query_row("SELECT COUNT(*) FROM usage_log", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(count, 6, "all six kinds persisted");
+        assert_eq!(count, 7, "all seven kinds persisted");
 
         // An unknown kind must still violate the relaxed CHECK — the constraint is narrowed, not dropped.
         assert!(

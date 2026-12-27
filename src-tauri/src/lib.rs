@@ -227,6 +227,7 @@ mod unsaved;
 mod update_delivery;
 mod usage_keys;
 mod vault;
+mod web_decide;
 mod websearch;
 mod wipe;
 mod wire_mark;
@@ -2564,6 +2565,7 @@ pub fn run() {
             // Web search from chat (#593): the Brave key and the switch. The search is `send_message`'s.
             commands::web_search_state,
             commands::set_web_search_enabled,
+            commands::set_web_search_auto,
             commands::save_web_search_key,
             commands::clear_web_search_key,
             // A role's ordered list of models: read it, edit it, put a row first. Not `set_*`: a

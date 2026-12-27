@@ -19,6 +19,7 @@ import type {
   PromptMessage,
   ServedBy,
   ThoughtFold,
+  WebChoice,
 } from "./types";
 
 /** The "not working" card and what it needs to re-send the turn it belongs to: the conversation and
@@ -27,9 +28,9 @@ import type {
 export interface NotWorkingState {
   convId: number;
   text: string;
-  /** The Web toggle was on for this message, so a re-send asks for the web too. Rust keeps what the
-   *  first search found for some minutes, so that one message isn't paid for twice. */
-  web: boolean;
+  /** What the Web button said for this message, so a re-send asks the same of the web. Rust keeps what
+   *  the first search found for some minutes, so that one message isn't paid for twice. */
+  web: WebChoice;
   info: NotWorkingInfo;
 }
 
@@ -39,8 +40,8 @@ export interface SendOptions {
   routeOverride?: EntryRef | null;
   /** What that card said was already tried for this turn. */
   tried?: EntryRef[] | null;
-  /** The composer's Web toggle, for this message only. */
-  web?: boolean;
+  /** The composer's Web button, for this message only. */
+  web?: WebChoice;
 }
 
 /**
@@ -182,7 +183,7 @@ export function useChatStream(currentConvId: () => number | null) {
     async (
       convId: number,
       text: string,
-      { routeOverride = null, tried = null, web = false }: SendOptions = {},
+      { routeOverride = null, tried = null, web = "off" }: SendOptions = {},
     ): Promise<boolean> => {
       const isCurrent = () => currentRef.current() === convId;
       let ok = true;

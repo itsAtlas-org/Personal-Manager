@@ -95,7 +95,7 @@ export function QueuedMessages({
           >
             <span className="shrink-0 font-mono text-[10px] uppercase tracking-wide text-ink4">
               {editingId === m.id ? "editing" : "queued"}
-              {m.web && " · web"}
+              {m.web === "on" && " · web"}
             </span>
             {editingId === m.id ? (
               <input

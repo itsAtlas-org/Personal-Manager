@@ -24,6 +24,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.262.0-alpha",
+    date: "2026-12-27",
+    highlights: [
+      "You can now let PM decide when a question needs the web. Turn it on under Settings > Search; it stays off until you do.",
+      "When PM searches by itself, a line under the answer tells you what it searched for, and Web beside the message box lets you insist or say no for one message.",
+    ],
+  },
+  {
     version: "3.261.3-alpha",
     date: "2026-12-27",
     highlights: [

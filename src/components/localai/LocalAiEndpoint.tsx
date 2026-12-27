@@ -448,8 +448,8 @@ export function LocalAiEndpoint({
           everything on your device — nothing leaves it, which is even stronger than the
           zero-retention promise PM makes to cloud providers.{" "}
           {anyCloud
-            ? "There are two exceptions. A model that runs in Ollama's cloud sends what it reads to Ollama. And what you type in a message you switch Web on for also goes to Brave."
-            : "The one exception is a message you switch Web on for: what you type in it also goes to Brave."}
+            ? "There are two exceptions. A model that runs in Ollama's cloud sends what it reads to Ollama. And what you type in a message you switch Web on for also goes to Brave, or, if you let PM decide when to search, words from what you typed in the chat."
+            : "The one exception is a message you switch Web on for: what you type in it also goes to Brave, or, if you let PM decide when to search, words from what you typed in the chat."}
         </p>
         <p>
           A <span className="text-ink2">remote</span> endpoint (another computer, your LAN, or a

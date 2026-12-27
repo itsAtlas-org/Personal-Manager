@@ -49,7 +49,7 @@ async fn a_request_is_the_message_the_key_and_constants() {
         answer(json!([result("https://example.org/", "T", "D")])),
     )]);
     let typed = "Who won?\n\n- the \"2026\" cup, @Marketing & me";
-    let found = search_at(&url).run(typed).await.unwrap();
+    let found = search_at(&url).run(Query::typed(typed)).await.unwrap();
     assert!(!found.shortened);
 
     let seen = seen.lock().unwrap();
@@ -139,6 +139,8 @@ fn nothing_but_a_sent_message_can_search() {
         "commands/mod.rs",
         "commands/web_search.rs", // the key and the switch
         "commands/conversations.rs",
+        "web_decide.rs", // cleans the model's words; no search of its own
+        "web_decide_tests.rs",
     ];
     let mut stack = vec![root.clone()];
     let mut read = 0;
@@ -168,14 +170,69 @@ fn nothing_but_a_sent_message_can_search() {
     // The settings commands hold the key and the switch, and never a search.
     let settings = include_str!("commands/web_search.rs");
     assert!(!settings.contains("for_message") && !settings.contains(".run("));
-    // In the chat: asked for once, by the toggle that came with this message, and made once.
+    // The decision makes words for a search and never the search.
+    let decide = include_str!("web_decide.rs");
+    assert!(!decide.contains("for_message") && !decide.contains(".run("));
+    // A query has two makers, the typed message and an accepted decision, and only the parser makes one
+    // of those.
+    let web = include_str!("websearch.rs");
+    let makers = web.split("impl Query {").nth(1).unwrap();
+    let makers = makers.split("\n}\n").next().unwrap();
+    assert_eq!(makers.matches("-> Self").count(), 2);
+    assert_eq!(web.matches("Self {\n            words").count(), 2);
+    assert_eq!(
+        decide.matches("Decision(").count(),
+        2,
+        "the type and the parser"
+    );
+    // In the chat: asked for once, by what came with this message, and made once.
     let chat = include_str!("commands/conversations.rs");
     let chat = chat.split("#[cfg(test)]\nmod tests").next().unwrap();
     let squeezed: String = chat.split_whitespace().collect();
     assert_eq!(squeezed.matches("websearch::for_message(").count(), 1);
-    assert!(squeezed.contains("websearch::for_message(web_search.unwrap_or(false),web_on,"));
+    assert!(squeezed
+        .contains("websearch::for_message(choice==websearch::WebChoice::On||may_decide,web_on,"));
+    assert!(
+        squeezed.contains("letmay_decide=choice==websearch::WebChoice::Auto&&web_on&&web_auto;")
+    );
     assert_eq!(squeezed.matches("search.run(").count(), 1);
-    assert!(squeezed.contains("search.run(&turn.typed)"));
+    assert!(squeezed.contains("search.run(query)"));
+}
+
+/// What PM searches for by itself is the model's words, within what Brave takes.
+#[tokio::test]
+async fn a_decided_query_is_cut_like_any_and_named_as_pms() {
+    let decision = crate::web_decide::parse(&format!("SEARCH: {}", "word ".repeat(80))).unwrap();
+    let (url, seen) = serve(vec![Reply::Http(
+        200,
+        answer(json!([result("https://example.org/", "T", "D")])),
+    )]);
+    let query = Query::decided(&decision);
+    let words = query.pm_words().unwrap().to_string();
+    assert_eq!(words.split_whitespace().count(), MAX_QUERY_WORDS);
+    let found = search_at(&url).run(query).await.unwrap();
+    assert!(!found.shortened, "the person's message wasn't what was cut");
+    assert_eq!(seen.lock().unwrap()[0].json()["q"], words);
+    assert_eq!(Query::typed("Who won?").pm_words(), None);
+}
+
+#[test]
+fn what_pm_searched_for_stays_with_its_answer_as_the_links_do() {
+    let links = Links::default();
+    let here = InChat {
+        epoch: 0,
+        conversation_id: 1,
+    };
+    // Held also for an answer with no page.
+    links.keep(here, 7, &[], Some(searched_line("cup final")));
+    assert_eq!(
+        links.searched(0, 7).as_deref(),
+        Some("PM searched the web for “cup final”.")
+    );
+    assert_eq!(links.searched(1, 7), None, "another vault's");
+    assert_eq!(links.searched(0, 8), None);
+    links.forget(1);
+    assert_eq!(links.searched(0, 7), None);
 }
 
 // ---- what waits for a second try ---------------------------------------------------------------
@@ -184,6 +241,7 @@ fn searched(outcome: std::result::Result<Found, Trouble>) -> Searched {
     Searched {
         outcome,
         at: Utc::now(),
+        query: None,
     }
 }
 
@@ -368,10 +426,10 @@ fn links_go_with_their_chat_and_only_the_latest_answers_are_held() {
         conversation_id,
     };
     let answer = an_answer_with_a_page();
-    links.keep(chat(1), 1, &answer);
-    links.keep(chat(2), 2, &answer);
+    links.keep(chat(1), 1, &answer, None);
+    links.keep(chat(2), 2, &answer, None);
     // An answer with no web page takes no room.
-    links.keep(chat(2), 3, &answer[..1]);
+    links.keep(chat(2), 3, &answer[..1], None);
     assert_eq!(links.0.lock().unwrap().answers.len(), 2);
     assert!(restored(&links, 0, 1) && restored(&links, 0, 2));
     assert!(!restored(&links, 1, 1) && !restored(&links, 0, 3));
@@ -381,7 +439,7 @@ fn links_go_with_their_chat_and_only_the_latest_answers_are_held() {
 
     let last = 2 + MOST_ANSWERS as i64;
     for id in 3..=last {
-        links.keep(chat(3), id, &answer);
+        links.keep(chat(3), id, &answer, None);
     }
     assert_eq!(links.0.lock().unwrap().answers.len(), MOST_ANSWERS);
     assert!(!restored(&links, 0, 2), "the oldest went");
@@ -401,13 +459,17 @@ fn links_go_with_the_vault() {
         epoch: state.store_epoch(),
         conversation_id: 1,
     };
-    state.web_links.keep(here, 1, &an_answer_with_a_page());
+    state
+        .web_links
+        .keep(here, 1, &an_answer_with_a_page(), None);
     assert!(restored(&state.web_links, here.epoch, 1));
 
     drop(state.take_conn().unwrap());
     let held = || state.web_links.0.lock().unwrap().answers.len();
     assert_eq!(held(), 0);
-    state.web_links.keep(here, 1, &an_answer_with_a_page());
+    state
+        .web_links
+        .keep(here, 1, &an_answer_with_a_page(), None);
     assert_eq!(held(), 0, "the reply ended after the vault had closed");
 }
 
@@ -588,13 +650,16 @@ async fn an_oversized_answer_is_dropped_by_its_header_and_by_what_arrives() {
     let filler = json!({"filler": "x".repeat(MAX_ANSWER_BYTES)});
     let big = answer(json!([result("https://example.org/", "T", "D"), filler]));
     let (url, _) = serve(vec![Reply::Http(200, big.clone())]);
-    let said = search_at(&url).run("q").await.unwrap_err();
+    let said = search_at(&url).run(Query::typed("q")).await.unwrap_err();
     assert_eq!(said, Trouble::Unreadable);
 
     // No length given: only counting stops it.
     let mut raw = b"HTTP/1.1 200 OK\r\nconnection: close\r\n\r\n".to_vec();
     raw.extend_from_slice(big.as_bytes());
-    let said = search_at(&serve_raw(raw)).run("q").await.unwrap_err();
+    let said = search_at(&serve_raw(raw))
+        .run(Query::typed("q"))
+        .await
+        .unwrap_err();
     assert_eq!(said, Trouble::Unreadable);
 }
 
@@ -620,7 +685,10 @@ async fn a_refusal_is_pms_own_sentence_and_repeats_nothing() {
             "code": code, "status": status, "detail": format!("bad key {KEY} for {question}"),
         }});
         let (url, seen) = serve(vec![Reply::Http(status, echo.to_string())]);
-        let said = search_at(&url).run(question).await.unwrap_err();
+        let said = search_at(&url)
+            .run(Query::typed(question))
+            .await
+            .unwrap_err();
         assert_eq!(said, trouble, "{status} {code}");
         for text in [said.line(), format!("{said:?}")] {
             for secret in [KEY, question, url.as_str(), "bad key"] {
@@ -667,7 +735,7 @@ async fn a_redirect_is_not_followed() {
         vec![("location".into(), elsewhere)],
         String::new(),
     )]);
-    let said = search_at(&url).run("q").await.unwrap_err();
+    let said = search_at(&url).run(Query::typed("q")).await.unwrap_err();
     assert_eq!(said, Trouble::Unavailable);
     assert!(reached.lock().unwrap().is_empty());
 }
@@ -678,11 +746,14 @@ async fn silence_and_a_closed_door_are_told_apart() {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let mut search = search_at(&format!("http://{}", listener.local_addr().unwrap()));
     search.deadline = Duration::from_millis(200);
-    assert_eq!(search.run("q").await.unwrap_err(), Trouble::TooSlow);
+    assert_eq!(
+        search.run(Query::typed("q")).await.unwrap_err(),
+        Trouble::TooSlow
+    );
     drop(listener);
 
     let (url, _) = serve(vec![Reply::Drop]);
-    let said = search_at(&url).run("q").await.unwrap_err();
+    let said = search_at(&url).run(Query::typed("q")).await.unwrap_err();
     assert_eq!(said, Trouble::Unreachable);
 }
 
@@ -691,7 +762,7 @@ async fn silence_and_a_closed_door_are_told_apart() {
 #[tokio::test]
 async fn an_answer_that_breaks_off_still_reached_brave() {
     let (url, _) = serve(vec![Reply::SseCut(vec![b"{\"web\"".to_vec()])]);
-    let said = search_at(&url).run("q").await.unwrap_err();
+    let said = search_at(&url).run(Query::typed("q")).await.unwrap_err();
     assert_eq!(said, Trouble::CutShort);
     assert_eq!(said.reached_brave(), Some(true));
 
@@ -706,7 +777,10 @@ async fn an_answer_that_breaks_off_still_reached_brave() {
         let _ = sock.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\n{");
         sock
     });
-    assert_eq!(search.run("q").await.unwrap_err(), Trouble::CutShort);
+    assert_eq!(
+        search.run(Query::typed("q")).await.unwrap_err(),
+        Trouble::CutShort
+    );
     drop(server.join());
 }
 
@@ -731,9 +805,32 @@ fn no_settings_command_can_hand_the_key_to_the_page() {
     let state = crate::commands::WebSearchState {
         key: crate::llm_gateway::KeyPresence::Present,
         enabled: true,
+        auto: false,
     };
     assert_eq!(
         serde_json::to_value(state).unwrap(),
-        json!({"key": "present", "enabled": true})
+        json!({"key": "present", "enabled": true, "auto": false})
     );
+}
+
+/// The setting is off until the person turns it on, and a send that says nothing asks for no search.
+#[test]
+fn pm_decides_only_where_it_was_told_it_may() {
+    let dir = tempfile::tempdir().unwrap();
+    let conn = crate::db::open(&dir.path().join("pm.sqlite"), &"ab".repeat(32)).unwrap();
+    let (a, b) = ("a".repeat(32), "b".repeat(32));
+    let on = |device: Option<&str>| decides_on_its_own(&conn, device).unwrap();
+    assert!(!on(Some(&a)));
+    // The yes is this computer's: a shared or restored vault brings it on for no other, and a
+    // computer PM can't name reads as off.
+    crate::location::opt_in::WEB_SEARCH_AUTO
+        .switch(&conn, &a, true)
+        .unwrap();
+    assert!(on(Some(&a)));
+    assert!(!on(Some(&b)) && !on(None));
+    let choice = |json: &str| serde_json::from_str::<Option<WebChoice>>(json).unwrap();
+    assert_eq!(choice("null").unwrap_or_default(), WebChoice::Off);
+    assert_eq!(choice("\"off\""), Some(WebChoice::Off));
+    assert_eq!(choice("\"on\""), Some(WebChoice::On));
+    assert_eq!(choice("\"auto\""), Some(WebChoice::Auto));
 }

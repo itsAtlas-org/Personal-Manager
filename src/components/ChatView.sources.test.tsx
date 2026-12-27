@@ -241,6 +241,25 @@ describe("the Sources under an answer", () => {
     },
   );
 
+  it("says under the answer what PM searched for, as plain text", () => {
+    const line = "PM searched the web for “<img src=x> **launch**”.";
+    const answers = [reply("One."), { ...reply("Two."), id: 3, web_searched: line }];
+    render(<ChatView messages={answers as never} streaming={null} />);
+    const lines = document.querySelectorAll('[data-help="chat-web-searched"]');
+    expect([...lines].map((n) => n.textContent)).toEqual([line]);
+    expect(lines[0].querySelector("img, strong")).toBeNull();
+    expect(lines[0].parentElement!.textContent).toContain("Two.");
+  });
+
+  it("shows what PM may have searched for beside why the search failed", () => {
+    const line = "PM may have searched the web for “launch”.";
+    const note = "PM couldn't search the web for this answer: PM couldn't reach Brave.";
+    const answer = { ...reply("Two."), web_searched: line };
+    render(<ChatView messages={[answer] as never} streaming={null} webNotes={{ 2: note }} />);
+    const shown = (id: string) => document.querySelector(`[data-help="${id}"]`)?.textContent;
+    expect([shown("chat-web-note"), shown("chat-web-searched")]).toEqual([note, line]);
+  });
+
   it.each([
     "Run `args[1]` first.",
     "```\nargs[1]\n```",

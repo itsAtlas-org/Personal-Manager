@@ -834,6 +834,12 @@ const MessageBlock = memo(function MessageBlock({
           {webNote}
         </p>
       )}
+      {/* At every Depth: what left for Brave without the person pressing Web. */}
+      {message.web_searched && message.role === "assistant" && (
+        <p className="px-1 text-xs text-ink3" data-help="chat-web-searched">
+          {message.web_searched}
+        </p>
+      )}
       {grounded && (
         <Sources
           citations={citations}

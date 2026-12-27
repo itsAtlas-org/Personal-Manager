@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Web search for one chat message (PA-5, #593): ask Brave, and hand back a few short excerpts as
-//! sources for the answer.
+//! sources for the answer. The person asks for it with the message, or, where they have said PM may, the
+//! chat's model decides from what they typed alone (`web_decide`).
 //!
 //! PM makes the search itself instead of letting a model provider do it, because web pages are the most
 //! hostile text PM reads. Results come back here first and become ordinary [`RetrievedChunk`]s, so they
@@ -10,13 +11,17 @@
 //! (`retrieval::grounding_sources`) before a model sees a word of them.
 //!
 //! What this module holds to:
-//!   * **What leaves is what the person typed, and nothing else.** [`Search::run`] takes the message as
-//!     typed (or its beginning, where Brave takes no more) beside constants. No file, no summary, no
-//!     earlier message, no learned preference, no rewording, no place, no language. That makes Brave a
-//!     second reader of something the person wrote, never of something PM worked out about them.
-//!   * **Only for a message the person switched it on for.** [`for_message`] is the one way to get a
-//!     [`Search`], and a [`Search`] is spent by its one request. The chat's send is the only caller: no
-//!     background job, mod or connected app has a way here (a test reads the source tree for one).
+//!   * **What leaves comes from what the person typed, and nothing else.** [`Search::run`] takes a
+//!     [`Query`], which has two makers: the message as typed (or its beginning, where Brave takes no
+//!     more), or the words of an accepted [`Decision`], written by a model that was shown only what the
+//!     person typed in this chat. No file, no reply, no summary, no learned preference, no place, no
+//!     language. That makes Brave a second reader of something the person wrote, never of something PM
+//!     worked out about them from what it keeps.
+//!   * **Only when the person said so.** For a message they switched it on for, or, where they turned
+//!     "Let PM decide when to search" on, one the model says needs the web. [`for_message`] is the one
+//!     way to get a [`Search`], and a [`Search`] is spent by its one request: one message, one search at
+//!     most. The chat's send is the only caller: no background job, mod or connected app has a way here
+//!     (a test reads the source tree for one).
 //!   * **It never stops a reply.** Every failure is a [`Trouble`], a closed list of PM's own sentences.
 //!     Nothing Brave says is ever quoted, so no error or log can carry the key, the question or a page.
 //!   * **Excerpts only.** PM never opens a page it found, so a result can't make it fetch anything.
@@ -43,15 +48,32 @@ use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use futures_util::StreamExt;
+use rusqlite::Connection;
+use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::error::Result;
+use crate::location::opt_in;
 use crate::retrieval::{Citation, RetrievedChunk, SOURCE_TYPE_WEB};
 use crate::secret::Secret;
+use crate::web_decide::Decision;
 
 /// The switch in Settings > Search. On unless it was turned off: what lets PM search is a saved key and
 /// the toggle on a message, and both are the person's own act.
 pub const ENABLED_KEY: &str = "web_search_enabled";
+
+/// What a send asks of the web. A send that says nothing gets [`WebChoice::Off`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WebChoice {
+    /// Web was pressed for this message.
+    On,
+    #[default]
+    Off,
+    /// PM decides, where the setting is on when the message is sent ([`decides_on_its_own`]): the
+    /// backend's to say, never the page's.
+    Auto,
+}
 
 /// A const, so the key can only ever go to this host. The question goes in the body of a POST and not in
 /// the address, which ends up in logs.
@@ -184,6 +206,62 @@ impl From<reqwest::Error> for Trouble {
 pub const SHORTENED: &str =
     "Your message was long, so PM searched the web for the beginning of it only.";
 
+/// What a search is for. Its two makers are the only ones (a test reads the source tree).
+pub struct Query {
+    words: String,
+    /// The typed message was longer than Brave takes.
+    shortened: bool,
+    /// PM wrote the words.
+    by_pm: bool,
+}
+
+impl Query {
+    /// The message exactly as the person typed it.
+    pub fn typed(typed: &str) -> Self {
+        let (words, shortened) = query_of(typed);
+        Self {
+            words: words.to_string(),
+            shortened,
+            by_pm: false,
+        }
+    }
+
+    /// What the model said to search for. Cut to what Brave takes like any query, with no line about
+    /// it: the person's message wasn't what was cut.
+    pub fn decided(decision: &Decision) -> Self {
+        Self {
+            words: query_of(decision.words()).0.to_string(),
+            shortened: false,
+            by_pm: true,
+        }
+    }
+
+    /// The words, when they are PM's: what the person is told it searched for.
+    pub fn pm_words(&self) -> Option<&str> {
+        self.by_pm.then_some(self.words.as_str())
+    }
+}
+
+/// The line under an answer PM searched the web for by itself.
+pub fn searched_line(words: &str) -> String {
+    format!("PM searched the web for “{words}”.")
+}
+
+/// [`searched_line`], where PM can't tell whether the words reached Brave.
+pub fn may_have_searched_line(words: &str) -> String {
+    format!("PM may have searched the web for “{words}”.")
+}
+
+/// Whether "Let PM decide when to search" is on for this computer (`device`, its raw id). Off unless
+/// the person turns it on: with it, words can go to Brave for a message they didn't press Web for. The
+/// yes is recorded per computer (`location::opt_in`), so neither a restore nor a shared vault brings
+/// it switched on, and a computer PM can't name reads as off.
+pub(crate) fn decides_on_its_own(conn: &Connection, device: Option<&str>) -> Result<bool> {
+    device.map_or(Ok(false), |device| {
+        opt_in::WEB_SEARCH_AUTO.is_on(conn, device)
+    })
+}
+
 /// Leave to ask Brave once, for one message. Only [`for_message`] gives it, and [`Search::run`] uses
 /// it up.
 pub struct Search {
@@ -192,9 +270,9 @@ pub struct Search {
     deadline: Duration,
 }
 
-/// What a message may do on the web: `None` when the person didn't switch the toggle on for it, and
-/// then nothing is read, not even the key. `key` is the keychain read, which must not happen under the
-/// database guard.
+/// What a message may do on the web: `None` when the person neither switched the toggle on for it nor
+/// left PM to decide, and then nothing is read, not even the key. `key` is the keychain read, which must
+/// not happen under the database guard.
 pub fn for_message(
     toggled: bool,
     enabled: bool,
@@ -232,6 +310,8 @@ const OLDEST_MINUTES: i64 = 30;
 pub struct Searched {
     pub outcome: std::result::Result<Found, Trouble>,
     pub at: DateTime<Utc>,
+    /// What PM searched for, when it chose the words ([`Query::pm_words`]).
+    pub query: Option<String>,
 }
 
 impl Searched {
@@ -398,10 +478,10 @@ impl Drop for Replying<'_> {
 /// How many answers' links are held at once. The oldest go first.
 const MOST_ANSWERS: usize = 200;
 
-/// The web pages under answers given since PM opened. Brave's terms allow no storing of what a search
-/// found beyond "transient storage", so the database gets none of it (`retrieval::without_web_results`)
-/// and this is the only place a title or an address stays. Never written anywhere. A chat's go when it
-/// is deleted, and all go when the vault closes.
+/// The web pages under answers given since PM opened, and what PM searched for where it chose to.
+/// Brave's terms allow no storing of what a search found beyond "transient storage", so the database
+/// gets none of it (`retrieval::without_web_results`) and this is the only place a title or an address
+/// stays. Never written anywhere. A chat's go when it is deleted, and all go when the vault closes.
 #[derive(Default)]
 pub struct Links(Mutex<LinkShelf>);
 
@@ -417,11 +497,20 @@ struct Answer {
     conversation_id: i64,
     /// The web sources, each with its place in the answer's list.
     pages: Vec<(usize, Citation)>,
+    /// [`searched_line`], for an answer PM searched by itself.
+    searched: Option<String>,
 }
 
 impl Links {
-    /// Hold the web sources of the answer just written. Not once its vault has closed.
-    pub fn keep(&self, chat: InChat, message_id: i64, citations: &[Citation]) {
+    /// Hold the web sources of the answer just written, and what PM searched for by itself. Not once
+    /// its vault has closed.
+    pub fn keep(
+        &self,
+        chat: InChat,
+        message_id: i64,
+        citations: &[Citation],
+        searched: Option<String>,
+    ) {
         let pages: Vec<_> = citations
             .iter()
             .enumerate()
@@ -429,12 +518,13 @@ impl Links {
             .map(|(at, source)| (at, source.clone()))
             .collect();
         let Ok(mut shelf) = self.0.lock() else { return };
-        if shelf.epoch != chat.epoch || pages.is_empty() {
+        if shelf.epoch != chat.epoch || (pages.is_empty() && searched.is_none()) {
             return;
         }
         let answer = Answer {
             conversation_id: chat.conversation_id,
             pages,
+            searched,
         };
         shelf.answers.insert(message_id, answer);
         while shelf.answers.len() > MOST_ANSWERS {
@@ -456,6 +546,14 @@ impl Links {
                 *stored = page.clone();
             }
         }
+    }
+
+    /// The line about PM's own search under one answer, while it is held.
+    pub fn searched(&self, epoch: u64, message_id: i64) -> Option<String> {
+        let shelf = self.0.lock().ok()?;
+        (shelf.epoch == epoch)
+            .then(|| shelf.answers.get(&message_id)?.searched.clone())
+            .flatten()
     }
 
     /// The chat is gone.
@@ -521,9 +619,11 @@ impl Found {
 }
 
 impl Search {
-    /// Ask Brave for `typed`: the message exactly as the person typed it.
-    pub async fn run(self, typed: &str) -> std::result::Result<Found, Trouble> {
-        let (query, shortened) = query_of(typed);
+    /// Ask Brave for `query`.
+    pub async fn run(self, query: Query) -> std::result::Result<Found, Trouble> {
+        let Query {
+            words, shortened, ..
+        } = query;
         let mut token = reqwest::header::HeaderValue::from_str(self.key.expose())
             .map_err(|_| Trouble::KeyRefused)?;
         token.set_sensitive(true);
@@ -535,7 +635,7 @@ impl Search {
             // `text_decorations` marks the matching words with tags unless it is off. Not said here:
             // `extra_snippets`, which is on by itself for a plan that has it.
             .json(&json!({
-                "q": query,
+                "q": words,
                 "count": MAX_PAGES,
                 "country": "ALL",
                 "text_decorations": false,
@@ -691,7 +791,7 @@ fn safe_link(raw: &str) -> Option<(String, String)> {
 /// invisible characters gone (they can hide text or turn it around), and every control character and run
 /// of space made one space, so a page can't lay out lines of its own in the prompt. The `[n]` markers
 /// are defused where every source's are (`retrieval::grounding_sources`).
-fn plain(text: &str) -> String {
+pub(crate) fn plain(text: &str) -> String {
     let text = text
         .replace("&lt;", "<")
         .replace("&gt;", ">")

@@ -17,6 +17,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import type { WebChoice } from "./types";
 import { QUEUE_LIMIT, useSendQueue } from "./useSendQueue";
 
 /** A send whose completion the test controls, recording call order and concurrency. */
@@ -25,7 +26,7 @@ function controllableSend() {
   const resolvers: Array<(ok: boolean) => void> = [];
   let inFlight = 0;
   let maxInFlight = 0;
-  const send = vi.fn<(text: string, web: boolean) => Promise<boolean>>(async (text) => {
+  const send = vi.fn<(text: string, web: WebChoice) => Promise<boolean>>(async (text) => {
     calls.push(text);
     inFlight += 1;
     maxInFlight = Math.max(maxInFlight, inFlight);
@@ -326,22 +327,35 @@ describe("the Web toggle's yes", () => {
     const { result } = renderHook(() => useSendQueue(c.send));
     act(() => {
       result.current.enqueue("in flight");
-      result.current.enqueue("teh question", true);
+      result.current.enqueue("teh question", "on");
       result.current.enqueue("after");
     });
-    expect(result.current.queued.map((m) => m.web)).toEqual([true, false]);
+    expect(result.current.queued.map((m) => m.web)).toEqual(["on", "off"]);
     act(() => result.current.edit(result.current.queued[0].id, "the question"));
     await c.settle();
     await c.settle(false);
-    expect(result.current.queued.map((m) => m.web)).toEqual([true, false]);
+    expect(result.current.queued.map((m) => m.web)).toEqual(["on", "off"]);
     act(() => result.current.resume());
     await c.settle();
     await c.settle();
     expect(c.send.mock.calls).toEqual([
-      ["in flight", false],
-      ["the question", true],
-      ["the question", true],
-      ["after", false],
+      ["in flight", "off"],
+      ["the question", "on"],
+      ["the question", "on"],
+      ["after", "off"],
+    ]);
+  });
+
+  it("keeps a message left to PM left to PM through a retry", async () => {
+    const c = controllableSend();
+    const { result } = renderHook(() => useSendQueue(c.send));
+    act(() => void result.current.enqueue("a question", "auto"));
+    await c.settle(false);
+    act(() => result.current.resume());
+    await c.settle();
+    expect(c.send.mock.calls).toEqual([
+      ["a question", "auto"],
+      ["a question", "auto"],
     ]);
   });
 });

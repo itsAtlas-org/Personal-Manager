@@ -517,6 +517,18 @@ mod tests {
         assert!(!on(&conn, B).unwrap());
     }
 
+    /// So is "Let PM decide when to search": after a restore no computer has said yes.
+    #[test]
+    fn a_restore_leaves_pm_not_deciding_when_to_search() {
+        let auto = crate::location::opt_in::WEB_SEARCH_AUTO;
+        let (_d, conn) = store_conn();
+        let data_dir = dir_of(&_d, A);
+        let me = crate::mods::tab::device::device_id(&data_dir).unwrap();
+        assert!(auto.switch(&conn, &me, true).unwrap());
+        reset_for_adopt(&conn, &data_dir, VAULT).unwrap();
+        assert!(!auto.is_on(&conn, &me).unwrap());
+    }
+
     /// The MCP switch and the pairings are in this device's own file. A restore keeps the vault id, so
     /// without the reset the file would still say on, and its pairs would name ids the restore's
     /// `DELETE FROM mcp_clients` removed. After it the vault is off and unpaired here (the device's

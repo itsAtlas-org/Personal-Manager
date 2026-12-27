@@ -18,7 +18,7 @@ hours, sending nothing but a generic `PM-mods/1` user agent, accepted only with 
 signature; plus, for a mod you install from the catalogue, its package and its updates from the same place, checked against that list's hash before PM reads them). PM also installs the Document Map once from that same catalogue, for a vault that already had documents when the Map stopped being built in, and says so on the screen where you turn it on; the websites each installed mod declares it will fetch from and you allow (a mod reaches only those exact hostnames, over HTTPS on the standard port, to the public internet only and never to an address on this machine or your network, with no proxy, and a fixed `PM-mod/1` user agent), and, if a mod uses AI, the requests it makes through your own Background AI route (see below); a one-time first-run download
 of PM's on-device models and Python dependencies (your local model runner, if you use one, fetches
 model weights itself — PM does not); and, only if you configure them, a web search for each chat
-message you switch it on for (see below), a calendar fetch
+message you switch it on for, or, if you let PM decide, one it decides needs it (see below), a calendar fetch
 (read-only unless you turn on editing for a Google account, after which PM also sends the
 event changes you make to Google), a read of the contacts of a Google account you link for People
 (PM talks to Google's People API, people.googleapis.com, and, only if you turn on sending changes
@@ -124,7 +124,20 @@ message (its first 400 characters or 50 words, if it is longer) and fixed settin
 no file, no summary, no earlier message, no learned preference, no place and no language. It is sent
 also when chat runs on a local model. Brave says it keeps a record of queries for at most 90 days for
 billing and troubleshooting, subject to its legal obligations. A mod, a connected app and PM's own
-background work have no way to search. The key is in the OS keychain, goes only to that host (no
+background work have no way to search. **Let PM decide when to search** (off unless you turn it on)
+lets a search happen without the button: before each answer PM asks your chat model one short
+question, holding only your message (the first and last 1,000 characters of one over 2,000), up to
+three you typed before it in that chat (each cut to 1,000 characters) and today's date, never a file,
+a reply, a summary, your profile or a project's name. It is off on each computer until you turn it on
+there. If
+the model says the web would help, the search words it wrote go to Brave, at most once for a message,
+and a line under the answer shows them.
+Words that hold the first name, a nickname or the full name of somebody in your contacts are never sent
+this way: PM looks that up on this computer, and neither the model nor Brave is told why. So words from your last few typed messages can reach Brave,
+also when chat runs on a local model. The question is a request to your chat model like any other: it
+counts towards a daily limit once PM has its cost. PM drops it after 15 seconds (a model on this
+computer that still has to be loaded gets two minutes more), and a cloud provider may bill one that
+was dropped without PM recording it. The key is in the OS keychain, goes only to that host (no
 redirect is followed), and is never handed back to the window. Web pages are the most hostile text PM
 reads: it takes at most six results of a title, an address and a short excerpt, never opens a page
 itself, and gives them to the model (the site's name in place of the whole address) in the user message

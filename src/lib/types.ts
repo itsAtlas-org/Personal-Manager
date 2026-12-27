@@ -19,6 +19,9 @@ export interface Message {
   created_at: string;
   /** Source documents this answer drew from (assistant turns only). */
   citations?: Citation[] | null;
+  /** The line about a web search PM made by itself for this answer: a sentence of PM's, held only
+   *  while PM is open. */
+  web_searched?: string | null;
 }
 
 export interface Settings {
@@ -306,7 +309,13 @@ export interface DirectProvidersState {
 export interface WebSearchState {
   key: KeyPresence;
   enabled: boolean;
+  /** "Let PM decide when to search". */
+  auto?: boolean;
 }
+
+/** What one message asks of the web (Rust `WebChoice`): Web pressed for it, not, or PM decides, which
+ *  Rust allows only while the setting says so. */
+export type WebChoice = "on" | "off" | "auto";
 
 /** One search-language / embedder choice offered at vault creation. */
 export interface LanguageOption {

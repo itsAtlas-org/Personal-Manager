@@ -13,7 +13,7 @@ import { useChatStream } from "./useChatStream";
 import { useSendQueue } from "./useSendQueue";
 import { answering, whileAnswering } from "./chatAnswering";
 import { isNewChatTrigger } from "./chatSession";
-import type { Conversation } from "./types";
+import type { Conversation, WebChoice } from "./types";
 
 /**
  * A project's scoped chat *session*, lifted above `ProjectView` so the left sidebar can list this
@@ -144,7 +144,7 @@ export function useProjectChat(project: string | null) {
   );
 
   const handleSend = useCallback(
-    async (text: string, web = false): Promise<boolean> => {
+    async (text: string, web: WebChoice = "off"): Promise<boolean> => {
       // /new · /done starts a fresh chat instead of sending — never reaches the model or the vault.
       // Not a failure: a type-ahead queue behind it carries on into the fresh chat (#152).
       if (isNewChatTrigger(text)) {

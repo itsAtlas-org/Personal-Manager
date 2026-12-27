@@ -8,10 +8,12 @@
 //! so a refused key never claims "Saved".
 
 use serde::Serialize;
-use tauri::State;
+use tauri::{AppHandle, State};
 
 use crate::error::{Error, Result};
 use crate::llm_gateway::{is_a_stored_key_of_another_provider, CloudProvider, KeyPresence};
+use crate::location::commands::this_device;
+use crate::location::opt_in;
 use crate::{db, secrets, websearch, AppState};
 
 /// What Settings and the composer's toggle go by. The toggle is there when `key` is `present` and
@@ -20,21 +22,34 @@ use crate::{db, secrets, websearch, AppState};
 pub struct WebSearchState {
     pub key: KeyPresence,
     pub enabled: bool,
+    /// "Let PM decide when to search" ([`websearch::decides_on_its_own`]).
+    pub auto: bool,
 }
 
 #[tauri::command]
-pub fn web_search_state(state: State<'_, AppState>) -> Result<WebSearchState> {
+pub fn web_search_state(app: AppHandle, state: State<'_, AppState>) -> Result<WebSearchState> {
     // The keychain before the database guard. One that can't be read never fails the command.
     let key = match secrets::get_brave_search_key() {
         Ok(Some(_)) => KeyPresence::Present,
         Ok(None) => KeyPresence::Absent,
         Err(_) => KeyPresence::Unreadable,
     };
+    let device = this_device(&app).ok();
     let conn = state.conn()?;
     Ok(WebSearchState {
         key,
         enabled: db::get_bool(&conn, websearch::ENABLED_KEY, true)?,
+        auto: websearch::decides_on_its_own(&conn, device.as_deref())?,
     })
+}
+
+/// Let PM decide, before each answer, whether to search the web, or don't, on this computer.
+#[tauri::command]
+pub fn set_web_search_auto(app: AppHandle, state: State<'_, AppState>, auto: bool) -> Result<()> {
+    let device = this_device(&app)?;
+    let conn = state.conn()?;
+    opt_in::WEB_SEARCH_AUTO.switch(&conn, &device, auto)?;
+    Ok(())
 }
 
 /// Show or hide the composer's toggle. The key is kept.

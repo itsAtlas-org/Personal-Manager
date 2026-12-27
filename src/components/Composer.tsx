@@ -12,7 +12,7 @@ import {
 } from "react";
 import { listMilestoneMentions, listTags } from "../lib/ipc";
 import { completeMention, matchMilestones, matchTags, mentionAtCaret } from "../lib/mentions";
-import type { MilestoneMention, TagSummary } from "../lib/types";
+import type { MilestoneMention, TagSummary, WebChoice } from "../lib/types";
 import { useWebSearchOffered } from "../lib/webSearch";
 import { MentionSuggest } from "./MentionSuggest";
 import { WebToggle } from "./WebToggle";
@@ -35,8 +35,8 @@ interface Props {
    * a full queue won't clear by itself, so the box doesn't tell anyone to wait for it.
    */
   stalled?: boolean;
-  /** `web`: the Web toggle was on, so PM searches the web for this message (and no other). */
-  onSend: (text: string, web: boolean) => void;
+  /** `web`: what this message (and no other) asks of the web, by the Web button. */
+  onSend: (text: string, web: WebChoice) => void;
   /** Compact chat tools anchored at the FAR LEFT of the row (the context meter first) — they and the
    *  matching {@link rightTools} bracket the input·send cluster so the input stays visually
    *  centered. A fragment, not a wrapper: how many there are decides from which width there is room
@@ -48,14 +48,17 @@ interface Props {
 
 export function Composer({ disabled, busy, stalled, onSend, leftTools, rightTools }: Props) {
   const [text, setText] = useState("");
-  // The Web toggle. Its state is this draft's: held here, never stored, off again once the message is
-  // sent. There is no toggle without a key, or with web search switched off in Settings.
-  const webOffered = useWebSearchOffered();
-  const [web, setWeb] = useState(false);
+  // The Web button. What it was pressed to is this draft's: held here, never stored, at rest again once
+  // the message is sent. It rests off, or at "auto" where the person lets PM decide. There is no button
+  // without a key, or with web search switched off in Settings.
+  const webResting = useWebSearchOffered();
+  const [pressedWeb, setPressedWeb] = useState<WebChoice | null>(null);
   useEffect(() => {
-    // Taken away and given back, it comes back off: pressing it is the only thing that turns it on.
-    if (!webOffered) setWeb(false);
-  }, [webOffered]);
+    // Taken away, given back or resting otherwise, it comes back at rest: pressing it is the only
+    // thing that turns it on.
+    setPressedWeb(null);
+  }, [webResting]);
+  const web: WebChoice = webResting === null ? "off" : (pressedWeb ?? webResting);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   // The tallest the input may grow before it scrolls internally: 40% of the chat pane, so a long
@@ -192,9 +195,9 @@ export function Composer({ disabled, busy, stalled, onSend, leftTools, rightTool
   function submit() {
     const trimmed = text.trim();
     if (!trimmed || disabled) return;
-    onSend(trimmed, webOffered && web);
+    onSend(trimmed, web);
     setText("");
-    setWeb(false);
+    setPressedWeb(null);
     setMentionQuery(null);
   }
 
@@ -308,9 +311,9 @@ export function Composer({ disabled, busy, stalled, onSend, leftTools, rightTool
           />
           {/* Beside Send and not with the other tools: it is about this one message, and here there is
               room for it at every width. */}
-          {webOffered && (
+          {webResting && (
             <div className="flex h-9 shrink-0 items-center">
-              <WebToggle on={web} onChange={setWeb} />
+              <WebToggle value={web} decides={webResting === "auto"} onChange={setPressedWeb} />
             </div>
           )}
           <Button variant="primary" size="lg" onClick={submit} disabled={disabled || !text.trim()}>

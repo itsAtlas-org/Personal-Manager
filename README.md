@@ -17,7 +17,8 @@ the model API calls that power chat — to your cloud AI provider, or to a local
 run (one on this machine sends nothing off it; a remote or LAN one receives the chats you route to
 it) — a launch-time update check, a fetch of PM's signed mod safety list, a one-time first-run download of PM's local models, and — only if
 you set them up — a web search for a chat message you switch it on for (what you typed in that
-message goes to Brave with your own key), a calendar fetch (plus the event changes you make, if you
+message goes to Brave with your own key; if you also let PM decide when to search, words from what you
+typed in a chat can go there without you pressing Web), a calendar fetch (plus the event changes you make, if you
 turn on editing for a Google account), the parts of a map you look at, if you turn on streaming, or of an
 area you choose to download, a read-only sync of any cloud accounts you connect, and encrypted backups
 to your own cloud (or to a folder or a USB drive, which sends nothing).
@@ -327,7 +328,9 @@ and Python dependencies (your local model runner, if you use one, fetches model 
 PM does not); and — only if you turn them on — a web search, for each chat message you switch it on
 for (PM sends what you typed in that message to Brave's Search API, `api.search.brave.com`, with your
 own Brave key, and sends nothing of your files, your profile or the rest of the chat; it does so even
-when your chat runs on a local model), a calendar fetch (plus the event changes you make,
+when your chat runs on a local model. If you turn on "Let PM decide when to search", your chat model is
+asked before each answer whether the web would help, and search words taken from what you typed in the
+last few messages of the chat can go to Brave without you pressing Web), a calendar fetch (plus the event changes you make,
 if you turn on editing for a Google account), a read of the contacts of a Google account you link
 for People (plus the changes you make in PM, if you turn on sending them for that account), the parts
 of a map you look at in one of PM's own mods (from OpenFreeMap, if you turn on streaming) or of an

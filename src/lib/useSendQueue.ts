@@ -30,6 +30,8 @@
 
 import { useCallback, useRef, useState } from "react";
 
+import type { WebChoice } from "./types";
+
 /** How many messages may wait BEHIND the one in flight. Small on purpose: the queue is for finishing
  *  a thought that arrived while PM was talking, not for scripting a conversation in advance — and
  *  every extra queued message is one more written against a reply the user has not read yet. */
@@ -40,9 +42,9 @@ export interface QueuedMessage {
    *  messages are perfectly legal). */
   id: number;
   text: string;
-  /** The Web toggle was on for this message. It stays with the message it was pressed for, through a
-   *  wait, an edit and a retry, whatever the toggle says by then. */
-  web: boolean;
+  /** What the Web button said for this message. It stays with the message, through a wait, an edit
+   *  and a retry, whatever the button says by then. */
+  web: WebChoice;
 }
 
 export interface SendQueue {
@@ -63,10 +65,10 @@ export interface SendQueue {
   failedId: number | null;
   /** Whether another message would exceed [`QUEUE_LIMIT`]. */
   full: boolean;
-  /** Queue `text` and start (or continue) draining; `web` is the composer's Web toggle, for this
+  /** Queue `text` and start (or continue) draining; `web` is the composer's Web button, for this
    *  message alone. Returns false when the queue is full, so the caller can keep the user's draft in
    *  the box rather than swallowing it. */
-  enqueue: (text: string, web?: boolean) => boolean;
+  enqueue: (text: string, web?: WebChoice) => boolean;
   /** Drop one waiting message. */
   remove: (id: number) => void;
   /** Replace a waiting message's text. A no-op once it has gone out — a sent message cannot be
@@ -96,7 +98,7 @@ export interface SendQueue {
  * queue didn't send itself counts too, and nothing is sent into that chat before it is over.
  */
 export function useSendQueue(
-  send: (text: string, web: boolean) => Promise<boolean>,
+  send: (text: string, web: WebChoice) => Promise<boolean>,
   answering: () => Promise<boolean> | undefined = () => undefined,
 ): SendQueue {
   const [queued, setQueued] = useState<QueuedMessage[]>([]);
@@ -186,7 +188,7 @@ export function useSendQueue(
   }, [publish, setStalled]);
 
   const enqueue = useCallback(
-    (text: string, web = false) => {
+    (text: string, web: WebChoice = "off") => {
       if (pending.current.length >= QUEUE_LIMIT) return false;
       pending.current = [...pending.current, { id: nextId.current++, text, web }];
       publish();

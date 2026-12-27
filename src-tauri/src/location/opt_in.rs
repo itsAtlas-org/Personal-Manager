@@ -11,6 +11,8 @@
 //! per-computer record under its own key and credential domain, so one record's entry is no use in
 //! the other. [`Kind`] names a record; the module-level [`is_on`], [`switch`] and [`SETTING`] are
 //! the location check's own, unchanged, and [`all_off`] empties every record at a restore.
+//! "Let PM decide when to search" (`web_search_auto`, [`WEB_SEARCH_AUTO`]) is a third such record:
+//! with it, words can go to Brave for a message Web wasn't pressed for.
 //! (`place_lookup`, the online address search's record, was a third until #1306 took the search
 //! out. `SYNC-SET.md`: its key is never reused.)
 //!
@@ -61,8 +63,14 @@ pub(crate) const BACKGROUND_CLOUD: Kind = Kind {
     credential_domain: "pm-background-cloud-v1",
 };
 
+/// "Let PM decide when to search": given per computer, as words typed there go to Brave.
+pub(crate) const WEB_SEARCH_AUTO: Kind = Kind {
+    setting: "web_search_auto",
+    credential_domain: "pm-web-search-auto-v1",
+};
+
 /// Every record this module keeps, for the restore's reset.
-const ALL: [Kind; 2] = [LOCATION, BACKGROUND_CLOUD];
+const ALL: [Kind; 3] = [LOCATION, BACKGROUND_CLOUD, WEB_SEARCH_AUTO];
 
 /// The location record's `settings` key (the tests name it; the code reads it through [`LOCATION`]).
 #[cfg(test)]

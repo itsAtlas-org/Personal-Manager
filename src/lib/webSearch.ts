@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Whether the composer offers its Web toggle: there is a Brave key and Settings > Search has the switch
-// on. Settings is an overlay over a composer that stays mounted, so it says when it changed either
+// Whether the composer offers its Web button: there is a Brave key and Settings > Search has the switch
+// on. And how it rests: off, or "auto" where the person lets PM decide. Settings is an overlay over a composer that stays mounted, so it says when it changed either
 // (`announceWebSearchChanged`) and the composer asks again.
 //
 // This only decides what is SHOWN. Whether a message may search is asked again in Rust when it is sent
@@ -18,8 +18,9 @@ export function announceWebSearchChanged(): void {
   window.dispatchEvent(new Event(WEB_SEARCH_EVENT));
 }
 
-export function useWebSearchOffered(): boolean {
-  const [offered, setOffered] = useState(false);
+/** `null`: no Web button. Else what a message asks of the web when it isn't pressed. */
+export function useWebSearchOffered(): "off" | "auto" | null {
+  const [offered, setOffered] = useState<"off" | "auto" | null>(null);
   useEffect(() => {
     let live = true;
     // The latest question asked is the one whose answer counts: two changes close together may be
@@ -29,11 +30,12 @@ export function useWebSearchOffered(): boolean {
       const mine = ++asked;
       webSearchState()
         .then((s) => {
-          if (live && mine === asked) setOffered(s.key === "present" && s.enabled);
+          if (live && mine === asked)
+            setOffered(s.key === "present" && s.enabled ? (s.auto ? "auto" : "off") : null);
         })
         .catch(() => {
           // Unknown is not offered: a toggle that can't be kept is worse than none.
-          if (live && mine === asked) setOffered(false);
+          if (live && mine === asked) setOffered(null);
         });
     };
     ask();
