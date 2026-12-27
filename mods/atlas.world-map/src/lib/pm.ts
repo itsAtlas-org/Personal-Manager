@@ -19,11 +19,13 @@ import {
   MapAnswerError,
   readMapStatus,
   readPlacesPage,
+  readShowPlace,
   type MapArea,
   type MapBounds,
   type MapStatus,
   type MapTile,
   type Place,
+  type PlaceKey,
   type PlacesPage,
   type TileAddress,
 } from "../../../../src/kit/mapData";
@@ -116,8 +118,8 @@ export async function setStored(key: string, value: unknown): Promise<void> {
 
 // --- the map --------------------------------------------------------------------------------------
 
-export { TOWN_ZOOM };
-export type { MapStatus, Place };
+export { TOWN_ZOOM, readShowPlace };
+export type { MapStatus, Place, PlaceKey };
 export type Bounds = MapBounds;
 export type Area = MapArea;
 export type TileId = TileAddress;

@@ -17,7 +17,7 @@ import {
 import type { Area, Place, TileId } from "../lib/pm";
 import { VIEW_SAVE_MS } from "../lib/store";
 import { clipBounds, squaresIn, townBounds } from "../map/view";
-import { area, place } from "../testing";
+import { area, place, refuse } from "../testing";
 import { closePage, openPage, type Page } from "../testingPage";
 import { ROWS_AT_ONCE } from "./PlaceList";
 import { WIDE_REM } from "./useIsWide";
@@ -294,16 +294,16 @@ describe("the card", () => {
     near(3)(page);
     expect(pins(page)).toEqual([["group", 3]]);
     pressPin(page, 0);
-    const group = card("3 places here") as HTMLElement;
+    const group = card("2 people, 3 places here") as HTMLElement;
     expect(within(group).getAllByRole("listitem")).toHaveLength(3);
     await page.doing(() =>
       fireEvent.click(within(group).getByRole("button", { name: /Kit Keeper/ })),
     );
-    expect(card("3 places here")).toBeNull();
+    expect(card("2 people, 3 places here")).toBeNull();
     expect(document.activeElement).toBe(card("Kit Keeper"));
     // Back is to where they were in the list.
     await page.press("Back");
-    const again = card("3 places here") as HTMLElement;
+    const again = card("2 people, 3 places here") as HTMLElement;
     expect(document.activeElement).toBe(within(again).getByRole("button", { name: /Kit Keeper/ }));
   });
 
@@ -311,7 +311,7 @@ describe("the card", () => {
     const all = ROWS_AT_ONCE * 2 + 30;
     const { page } = await withPeople({ places: crowd(all) });
     pressPin(page, 0);
-    const group = () => card(`${all} places here`) as HTMLElement;
+    const group = () => card(`${all} people here`) as HTMLElement;
     await page.doing(() => fireEvent.click(within(group()).getByRole("button", { name: /^Show/ })));
     await page.doing(() => fireEvent.click(rowOf(group(), ROWS_AT_ONCE + 7)));
     await page.press("Back");
@@ -327,11 +327,11 @@ describe("the card", () => {
     }));
     const { page, map } = await withPeople({ places: there });
     pressPin(page, 0);
-    const first = card("115 places here") as HTMLElement;
+    const first = card("115 people here") as HTMLElement;
     await page.doing(() => map.setPlaces(there.slice(2)));
-    expect(card("114 places here")).toBe(first);
+    expect(card("114 people here")).toBe(first);
     pressPin(page, 1);
-    expect(card("114 places here")).not.toBe(first);
+    expect(card("114 people here")).not.toBe(first);
     expect(first.isConnected).toBe(false);
   });
 
@@ -339,7 +339,9 @@ describe("the card", () => {
     const { page } = await withPeople();
     near(3)(page);
     pressPin(page, 0);
-    const [, go, first] = within(card("3 places here") as HTMLElement).getAllByRole("button");
+    const [, go, first] = within(card("2 people, 3 places here") as HTMLElement).getAllByRole(
+      "button",
+    );
     expect([go.textContent, first.textContent]).toEqual([
       "Go there",
       expect.stringContaining("Bea Baker"),
@@ -561,9 +563,9 @@ describe("somebody who changed or went", () => {
     near(3)(page);
     pressPin(page, 0);
     await page.doing(() => map.setPlaces(FAKE_PLACES.filter(({ id }) => id !== WORK.id)));
-    expect(card("2 places here")).not.toBeNull();
+    expect(card("2 people here")).not.toBeNull();
     // The card that comes instead isn't one that was asked for: the keyboard goes to the map, not to nothing.
-    const [, , first] = within(card("2 places here") as HTMLElement).getAllByRole("button");
+    const [, , first] = within(card("2 people here") as HTMLElement).getAllByRole("button");
     first.focus();
     await page.doing(() => map.setPlaces(FAKE_PLACES.filter(({ kind }) => kind === "now")));
     expect(card("Kit Keeper")).not.toBeNull();
@@ -574,7 +576,7 @@ describe("somebody who changed or went", () => {
     const { page, map } = await withPeople();
     near(3)(page);
     pressPin(page, 0);
-    const group = card("3 places here") as HTMLElement;
+    const group = card("2 people, 3 places here") as HTMLElement;
     await page.doing(() =>
       fireEvent.click(within(group).getByRole("button", { name: /Kit Keeper/ })),
     );
@@ -599,14 +601,14 @@ describe("somebody who changed or went", () => {
     const { page, map } = await withPeople();
     near(3)(page);
     pressPin(page, 0);
-    const group = card("3 places here") as HTMLElement;
+    const group = card("2 people, 3 places here") as HTMLElement;
     await page.doing(() =>
       fireEvent.click(within(group).getByRole("button", { name: /The Bakery/ })),
     );
     const closer = screen.getByRole("button", { name: "Closer" });
     closer.focus();
     await page.doing(() => map.setPlaces(FAKE_PLACES.filter(({ id }) => id !== WORK.id)));
-    expect(card("2 places here")).not.toBeNull();
+    expect(card("2 people here")).not.toBeNull();
     expect(document.activeElement).toBe(closer);
   });
 
@@ -708,7 +710,7 @@ describe("the list", () => {
     const many = crowd(ROWS_AT_ONCE + 30);
     const { page } = await withPeople({ places: many });
     expect(rows()).toHaveLength(ROWS_AT_ONCE);
-    expect(shownList().textContent).toContain(`${many.length} places on the map`);
+    expect(shownList().textContent).toContain(`${many.length} people on the map`);
     await page.press("Show more (30 left)");
     expect(rows()).toHaveLength(many.length);
     expect(screen.queryByRole("button", { name: /Show more/ })).toBeNull();
@@ -839,6 +841,215 @@ describe("in a narrow window", () => {
 });
 
 // Names, labels and addresses are whatever somebody's address book, or a card they were sent, says.
+/** "Show on map" was pressed on somebody's record in PM. */
+describe("somebody PM is asked to show", () => {
+  const SAILOR = FAKE_PLACES[3];
+  const went = (page: Page) => page.drawing.went;
+  afterEach(() => void Reflect.deleteProperty(Element.prototype, "scrollIntoView"));
+  const isOn = (name: string) =>
+    screen.getByRole("switch", { name }).getAttribute("aria-checked") === "true";
+  const SAM = /^Sam Sailor/;
+  /** What the group is called that Sam's row stands in, and what is said about it. */
+  const LIST = "Get the list for United Kingdom";
+  const PLACED = {
+    position: { ...WORK.position!, lon: -31, precision: "town" as const },
+    needs: null,
+  };
+
+  it("has their card open, on their pin, with people turned on for it", async () => {
+    const map = fakeMapData({ streaming: true });
+    const page = await openPage({}, { map });
+    await rest(page);
+    expect([isOn("Show people"), went(page)]).toEqual([false, []]);
+    await page.doing(() => map.showPlace(WORK));
+    expect(isOn("Show people")).toBe(true);
+    expect(words("Bea Baker")).toContain("The Bakery");
+    expect(document.activeElement).toBe(card("Bea Baker"));
+    // The town, and not the street: no downloaded area covers it.
+    const { lon, lat } = WORK.position!;
+    expect(went(page)).toEqual([{ lng: lon, lat, zoom: 10 }]);
+    expect(row(/The Bakery/).getAttribute("aria-current")).toBe("true");
+    // Once: what changes later doesn't take the map there again.
+    await page.doing(() => map.changePlace(WORK.id, { name: "Bea Miller" }));
+    await page.press("Close");
+    await page.doing(() => map.changePlace(WORK.id, { name: "Bea Baker" }));
+    expect([went(page).length, card("Bea Baker")]).toEqual([1, null]);
+  });
+
+  it("does too when it was pressed before this tab was open", async () => {
+    const map = fakeMapData({ streaming: true });
+    map.showPlace(NOW);
+    const page = await openPage({}, { map, seed: { settings: { hidden: ["now"] } } });
+    await rest(page);
+    expect([isOn("Show people"), isOn("Now")]).toEqual([true, true]);
+    expect(words("Kit Keeper")).toContain("Staying at the lighthouse");
+    expect(went(page)).toHaveLength(1);
+  });
+
+  it("is gone to as close as a downloaded area is there for", async () => {
+    const { page, map } = await withPeople({ areas: [townArea()] });
+    await page.doing(() => map.showPlace(HOME));
+    await page.doing(() => map.showPlace(HOME));
+    expect(went(page).map(({ zoom }) => zoom)).toEqual([16, 16]);
+  });
+
+  it("is gone to only once it is known how close the map may go", async () => {
+    const map = fakeMapData();
+    const page = await openPage({}, { map });
+    // PM may have kept some of the map from before, and hasn't looked yet.
+    await page.doing(() => map.showPlace(HOME));
+    expect([rows().length, card("Bea Baker"), went(page)]).toEqual([3, null, []]);
+    await rest(page, 4);
+    // It has none, so only the outline is there to see.
+    expect(went(page).map(({ zoom }) => zoom)).toEqual([4]);
+    expect(card("Bea Baker")).not.toBeNull();
+  });
+
+  it("has their card where the map can't be drawn", async () => {
+    const map = fakeMapData();
+    const page = await openPage({}, { map, broken: true });
+    await page.doing(() => map.showPlace(HOME));
+    expect(words("Bea Baker")).toContain("First Street");
+    expect(went(page)).toEqual([]);
+  });
+
+  it("has their card too when PM can't say what there is to draw from", async () => {
+    const page = await openPage({
+      "map.status": refuse("MOD-9001"),
+      "people.places": { places: [HOME], next: null },
+    });
+    await page.tell("map.showPlace", { person: HOME.person, kind: HOME.kind, id: HOME.id });
+    expect(words("Bea Baker")).toContain("First Street");
+  });
+
+  it("takes the place of a card that is open, and of the list where that lies over the map", async () => {
+    resize(NARROW);
+    const { page, map } = await withPeople();
+    close(page);
+    await page.press("Show list");
+    await page.doing(() => map.showPlace(NOW));
+    expect([list(), words("Kit Keeper") !== undefined]).toEqual([null, true]);
+    await page.doing(() => map.showPlace(HOME));
+    expect([card("Kit Keeper"), words("Bea Baker") !== undefined]).toEqual([null, true]);
+    // Beside the list too, for somebody who has no pin and so no card.
+    resize(1024);
+    await page.doing(() => map.showPlace(SAILOR));
+    expect(card("Bea Baker")).toBeNull();
+  });
+
+  it.each([
+    ["beside the map", 1024],
+    ["over it in a narrow window", NARROW],
+  ])("without a pin has the list open on them, %s, with what would help", async (_, width) => {
+    resize(width);
+    const others = crowd(3).map((one) => ({ ...one, position: null, needs: "GB" }));
+    const map = fakeMapData({ streaming: true, places: [...others, ...FAKE_PLACES] });
+    const page = await openPage({}, { map });
+    // jsdom has no layout, and none of this.
+    const brought = vi.fn(function (this: Element) {
+      return this.textContent;
+    });
+    Element.prototype.scrollIntoView = brought;
+    await page.doing(() => map.showPlace(SAILOR));
+    const sam = row(SAM);
+    expect(brought.mock.results.map(({ value }) => value)).toEqual([sam.textContent]);
+    expect(document.activeElement).toBe(sam);
+    expect(sam.getAttribute("aria-current")).toBe("true");
+    const said = document.getElementById(sam.getAttribute("aria-describedby") ?? "");
+    expect(said?.textContent).toBe("United Kingdom: 4 addresses need its postcode list.");
+    // First in their group, right under the button; the map stays where it was.
+    const fold = sam.closest("ul") as HTMLElement;
+    expect(within(fold).getAllByRole("button")[0]).toBe(sam);
+    expect(within(fold).getAllByRole("button")).toHaveLength(4);
+    expect(shownList().textContent).toContain("A postcode list is a small list, not the map.");
+    expect(went(page)).toEqual([]);
+    // Asked for again, it opens again, whatever was folded away since.
+    await page.press("Who they are, United Kingdom");
+    await page.doing(() => map.showPlace(SAILOR));
+    expect(document.activeElement).toBe(row(SAM));
+  });
+
+  it("is shown as soon as the list that was fetched for them has come", async () => {
+    resize(NARROW);
+    const { page, pm, map } = await withPeople();
+    await page.doing(() => map.showPlace(SAILOR));
+    await page.press(LIST);
+    expect(pm.of("ui.openMapData")).toEqual([{ country: SAILOR.needs }]);
+    await page.doing(() => map.changePlace(SAILOR.id, PLACED));
+    expect(list()).toBeNull();
+    expect(words("Sam Sailor")).toContain("Pinned to the town, not the address.");
+    expect(went(page)).toEqual([expect.objectContaining({ lng: -31, zoom: 10 })]);
+  });
+
+  it("leaves the keyboard in PM's window until the person is back from there", async () => {
+    const { page, map } = await withPeople();
+    await page.doing(() => map.showPlace(SAILOR));
+    await page.press(LIST);
+    (document.activeElement as HTMLElement).blur();
+    vi.mocked(document.hasFocus).mockReturnValue(false);
+    await page.doing(() => map.changePlace(SAILOR.id, PLACED));
+    expect(card("Sam Sailor")).not.toBeNull();
+    expect(document.activeElement).toBe(document.body);
+    vi.mocked(document.hasFocus).mockReturnValue(true);
+    fireEvent.focus(window);
+    expect(document.activeElement).toBe(card("Sam Sailor"));
+  });
+
+  it("leaves the keyboard to whoever takes their place when they go", async () => {
+    const other = place({ person: "x4", id: "x4", name: "Ida Vale", position: null, needs: "GB" });
+    const { page, map } = await withPeople({ places: [...FAKE_PLACES, other] });
+    await page.doing(() => map.showPlace(SAILOR));
+    expect(document.activeElement).toBe(row(SAM));
+    await page.doing(() => map.removePerson(SAILOR.person));
+    expect(document.activeElement).toBe(row(/^Ida Vale/));
+  });
+
+  it.each<[string, (page: Page) => Promise<void>]>([
+    ["picked somebody else", (page) => page.doing(() => fireEvent.click(row(/The Bakery/)))],
+    ["hid the list", (page) => page.press("Hide list")],
+    ["pressed the map", async (page) => pressPin(page, null)],
+    [
+      "turned people off and on",
+      async (page) => {
+        await page.press("Show people", "switch");
+        await page.press("Show people", "switch");
+      },
+    ],
+  ])("is let go of once the person %s", async (_, turnsAway) => {
+    const { page, map } = await withPeople();
+    await page.doing(() => map.showPlace(SAILOR));
+    await turnsAway(page);
+    const before = went(page).length;
+    await page.doing(() => map.changePlace(SAILOR.id, PLACED));
+    expect([card("Sam Sailor"), went(page).length]).toEqual([null, before]);
+  });
+
+  it("that no list would help stands with the others like that", async () => {
+    const lost = place({ person: "x3", id: "x3", name: "Ivo Sand", position: null, needs: null });
+    const { page, map } = await withPeople({ places: [...FAKE_PLACES, lost] });
+    await page.doing(() => map.showPlace(lost));
+    expect(document.activeElement).toBe(row(/^Ivo Sand/));
+    expect(screen.getByText("PM couldn't place 1 address.")).toBeTruthy();
+    // The other group is as it was.
+    expect(rows().some((words) => words?.startsWith("Sam Sailor"))).toBe(false);
+  });
+
+  it("who has gone meanwhile leaves the plain map", async () => {
+    const map = fakeMapData({ streaming: true });
+    const page = await openPage({}, { map });
+    await page.doing(() => {
+      map.removePerson(HOME.person);
+      map.showPlace(HOME);
+    });
+    expect(isOn("Show people")).toBe(true);
+    expect([screen.queryByRole("button", { name: "Open in People" }), went(page)]).toEqual([
+      null,
+      [],
+    ]);
+    expect(screen.getByRole("status").textContent).toBe("");
+  });
+});
+
 describe("hostile words", () => {
   const MARKUP = '<img src=x onerror="alert(1)">';
   const TURNED = "\u202eevil\u202c \u2067txet\u2069";

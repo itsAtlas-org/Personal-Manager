@@ -8,7 +8,7 @@
 // Names, labels and addresses are other people's words. They are only ever drawn as plain text.
 
 import { PAUSE_MS, type Clock } from "../map/tiles";
-import { CODE, PmAnswerError, PmError, peoplePlaces, type Place } from "./pm";
+import { CODE, PmAnswerError, PmError, peoplePlaces, type Place, type PlaceKey } from "./pm";
 
 /** What the person can turn on and off, in the order it is shown. */
 export const KINDS = ["home", "work", "other", "now"] as const;
@@ -25,7 +25,13 @@ export interface Spot extends Place {
 /** How often a page is asked for again because PM said "too fast". */
 const MOST_PAUSES = 5;
 
-const keyOf = ({ person, kind, id }: Place): string => `${person} ${kind} ${id}`;
+const keyOf = ({ person, kind, id }: PlaceKey): string => `${person} ${kind} ${id}`;
+
+/** The place that PM means by its keys, if it is still there. */
+export function findSpot(spots: readonly Spot[], key: PlaceKey): Spot | undefined {
+  const wanted = keyOf(key);
+  return spots.find((spot) => keyOf(spot) === wanted);
+}
 
 /** Every place, page by page, each row once. Null as soon as nobody wants them any more. `onFirst` hears that PM
  *  has answered once. */
@@ -111,6 +117,20 @@ export function labelOf({ label, group }: Spot): string {
   if (group === "now") return words === "" ? KIND_WORDS.now : `${KIND_WORDS.now}: ${words}`;
   if (group === "other") return words || "Address";
   return KIND_WORDS[group];
+}
+
+export const count = (n: number, one: string, more: string): string =>
+  `${n} ${n === 1 ? one : more}`;
+
+/** What to call one of these, and more. Where somebody is now is a place, and no address. */
+export const placeWords = (spots: readonly Spot[]): [one: string, more: string] =>
+  spots.every(({ kind }) => kind === "address") ? ["address", "addresses"] : ["place", "places"];
+
+/** How many people these are of: "5 people", or "3 people, 5 addresses" where somebody has more than one. */
+export function whoseWords(spots: readonly Spot[]): string {
+  const people = new Set(spots.map(({ person }) => person)).size;
+  const who = count(people, "person", "people");
+  return people === spots.length ? who : `${who}, ${count(spots.length, ...placeWords(spots))}`;
 }
 
 /** An address on one line. */

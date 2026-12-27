@@ -51,10 +51,10 @@ export function useCard(placed: readonly Spot[]) {
     const opening = presses.current;
     setOpen(members && { members: new Set(members), n: null, after: null, opening });
   }, []);
-  /** Open the card of a place in the list. */
-  const openRow = useCallback(
-    ({ n }: Spot) => {
-      opener.current = document.activeElement;
+  /** Open the card of one place: from its row in the list, or without one when PM asked for it. */
+  const openSpot = useCallback(
+    ({ n }: Spot, row: Element | null = null) => {
+      opener.current = row;
       wish.make();
       setOpen({ members: new Set([n]), n, after: null, opening: presses.current });
     },
@@ -75,5 +75,5 @@ export function useCard(placed: readonly Spot[]) {
     opener.current = null;
     setOpen(null);
   }, []);
-  return { card, wish, press, openRow, turnTo, close };
+  return { card, wish, press, openSpot, turnTo, close };
 }

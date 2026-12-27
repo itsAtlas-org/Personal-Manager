@@ -10,7 +10,7 @@ import { useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent 
 import { Button } from "../../../../src/kit";
 import { labelOf, lineOf, type Spot } from "../lib/people";
 import { PinIcon } from "./icons";
-import type { Wish } from "./keyboard";
+import { whenHere, type Wish } from "./keyboard";
 
 /** How many rows are drawn at first, and how many more each time the person asks. */
 export const ROWS_AT_ONCE = 200;
@@ -31,13 +31,16 @@ function onArrows(event: KeyboardEvent<HTMLUListElement>): void {
 export function PlaceList({
   spots,
   chosen = null,
+  aboutChosen,
   after = null,
   wish,
   onPick,
 }: {
   spots: readonly Spot[];
-  /** The number of the one whose card is open. */
+  /** The number of the one whose card is open, or that was asked for. */
   chosen?: number | null;
+  /** The id of what a screen reader says of that one besides. */
+  aboutChosen?: string;
   /** The number of the one that the person comes back from, whose row then takes the keyboard. */
   after?: number | null;
   wish?: Wish;
@@ -58,7 +61,10 @@ export function PlaceList({
     if (list.current) rowsOf(list.current)[at]?.focus();
   };
   useLayoutEffect(() => {
-    if (cameFrom !== -1 && wish?.take()) focusRow(cameFrom);
+    if (cameFrom === -1 || !wish?.take()) return;
+    const row = list.current && rowsOf(list.current)[cameFrom];
+    whenHere(() => row?.focus());
+    row?.scrollIntoView?.({ block: "center" });
   }, [cameFrom, wish]);
 
   /** The first of the rows that the person asked for last. */
@@ -94,6 +100,7 @@ export function PlaceList({
                 className="w-full aria-[current=true]:bg-surface"
                 tabIndex={spot.n === tabRow ? 0 : -1}
                 aria-current={spot.n === chosen || undefined}
+                aria-describedby={spot.n === chosen ? aboutChosen : undefined}
                 onClick={() => onPick(spot)}
               >
                 <span className="flex min-w-0 flex-1 items-start gap-2 text-left">

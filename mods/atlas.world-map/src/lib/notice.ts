@@ -10,8 +10,8 @@ import { hasSource, isUndecided, type MapState } from "./store";
 
 export interface Notice {
   text: string;
-  /** What the button does: ask again, open PM's window, or open it on the part in view. */
-  action?: { does: "retry" | "window" | "area"; label: string };
+  /** What the button does: ask again, open PM's window, open it on the part in view, or leave it at that. */
+  action?: { does: "retry" | "window" | "area" | "leave"; label: string };
   /** It says that part of the map isn't there. */
   isAbsentPart?: true;
   /** The list of people says it too, where that is open. */
@@ -85,7 +85,18 @@ export function noticeFor(state: MapState, isListOpen: boolean): Notice | null {
   const nobody = whyNobody(state);
   // Without the list this line alone says it, and that matters more than a part of the map that isn't there.
   const isFirst = map === null || (!isListOpen && map.isAbsentPart === true);
-  return nobody !== null && isFirst ? { text: nobody, isInList: true } : map;
+  if (nobody !== null && isFirst) return { text: nobody, isInList: true };
+  return map ?? aboutArea(state);
+}
+
+/** Streaming is on, and the person said that they want an area on this computer too. */
+function aboutArea({ status, wantsArea }: MapState): Notice | null {
+  return wantsArea === "too" && status?.streaming
+    ? {
+        text: "The map is streamed now. To keep a place on your computer too, go close to it, then choose Download this area.",
+        action: { does: "leave", label: "Not now" },
+      }
+    : null;
 }
 
 function aboutMap(state: MapState): Notice | null {
@@ -143,7 +154,7 @@ function aboutMap(state: MapState): Notice | null {
   if (missing.unavailable !== "none") {
     if (isUndecided(status) && !state.hasPieces) {
       // Until they say that they want an area, the first choice says it all.
-      return state.wantsArea
+      return state.wantsArea === "only"
         ? { text: "Go to the place you want on this outline, then choose Download this area." }
         : null;
     }

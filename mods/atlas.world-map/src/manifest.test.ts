@@ -54,7 +54,8 @@ const CODE = Object.entries(RAW)
   .join("\n");
 const named = [...ROWS.keys()].filter((name) => CODE.includes(`"${name}"`)).sort();
 const EVENTS = [
-  ...["grants.changed", "lifecycle.suspend", "map.changed", "people.changed", "theme.changed"],
+  ...["grants.changed", "lifecycle.suspend", "map.changed", "map.showPlace"],
+  ...["people.changed", "theme.changed"],
 ];
 
 // ---- what the page does ---------------------------------------------------------------------------

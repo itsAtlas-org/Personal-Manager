@@ -11,11 +11,14 @@ import {
   Numbering,
   PRECISION_WORDS,
   countryName,
+  findSpot,
   labelOf,
   lineOf,
+  placeWords,
   readPlaces,
   sinceOf,
   unplaced,
+  whoseWords,
 } from "./people";
 import { CODE, PmAnswerError, connectPm, type Place } from "./pm";
 
@@ -135,6 +138,14 @@ describe("the list", () => {
     });
   });
 
+  it("has the one that PM means by its three keys, and none for any two of them", () => {
+    const key = { person: "p1", kind: "address", id: "7" } as const;
+    const others = [{ person: "p2" }, { id: "8" }, { kind: "now" as const }];
+    const spots = [...others, {}].map((over, n) => spot({ ...key, ...over, n }));
+    expect(findSpot(spots, key)?.n).toBe(3);
+    expect(findSpot(spots.slice(0, 3), key)).toBeUndefined();
+  });
+
   it("keeps the number of whoever stays, and gives nobody the number of one who went", () => {
     const numbering = new Numbering();
     const numbers = (places: Place[]) =>
@@ -166,6 +177,20 @@ describe("the words", () => {
       ...["Home", "Work", "The boat", "Address"],
       ...["Now", "Now: Staying with a friend"],
     ]);
+  });
+
+  it("count people, and what they have only where somebody has more than one", () => {
+    const some = (...rows: [person: string, kind?: Place["kind"]][]) =>
+      rows.map(([person, kind = "address"], n) => spot({ n, person, kind }));
+    expect(whoseWords(some(["a"]))).toBe("1 person");
+    expect(whoseWords(some(["a"], ["b"], ["c"], ["d"], ["e"]))).toBe("5 people");
+    const five = some(["a"], ["a"], ["b"], ["c"], ["c"]);
+    expect(whoseWords(five)).toBe("3 people, 5 addresses");
+    // Where somebody is now is no address.
+    expect(whoseWords([...five.slice(1), ...some(["a", "now"])])).toBe("3 people, 5 places");
+    expect(whoseWords(some(["a"], ["a", "now"]))).toBe("1 person, 2 places");
+    expect(whoseWords(some(["a", "now"], ["b", "now"]))).toBe("2 people");
+    expect(placeWords(five)).toEqual(["address", "addresses"]);
   });
 
   it("have an address on one line where there is room for one", () => {

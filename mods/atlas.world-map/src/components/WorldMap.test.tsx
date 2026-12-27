@@ -51,14 +51,19 @@ async function openFirst(answers: Answers = {}): Promise<Page> {
 }
 
 describe("the first time", () => {
-  it("shows the outline and the two choices, once PM has said that it has nothing", async () => {
+  it("shows the outline and the three choices, once PM has said that it has nothing", async () => {
     const page = await open();
     // Not known yet: neither the choice nor the buttons of a map are shown, to go away again at once.
     expect(screen.queryByRole("heading")).toBeNull();
     expect(buttons()).toEqual(["Closer", "Further away"]);
     await rest(page, IN_VIEW);
     expect(screen.getByRole("heading").textContent).toBe("Choose a map");
-    expect(buttons()).toEqual(["Closer", "Further away", "Stream the map", "Download an area"]);
+    expect(buttons()).toEqual([
+      ...["Closer", "Further away"],
+      ...["Stream the map", "Download an area", "Do both"],
+    ]);
+    const choice = screen.getByRole("region", { name: "Choose a map" }).textContent;
+    expect(choice).toContain("You can stream and download together");
     expect(page.pm.of("map.tile")).toEqual([IN_VIEW]);
     expect(notice()).toBe("");
   });
@@ -81,6 +86,42 @@ describe("the first time", () => {
     expect(notice()).toMatch(/^Go to the place you want on this outline/);
     await page.press("Download this area");
     expect(page.pm.of("ui.openMapData")).toEqual([HERE, HERE]);
+  });
+
+  it("Do both opens the window plainly, and once the map is streamed says how to get an area", async () => {
+    const page = await openFirst();
+    await page.press("Do both");
+    expect(page.pm.of("ui.openMapData")).toEqual([{}]);
+    // Nothing was switched on in the window: the choice still stands.
+    expect(screen.getByRole("heading").textContent).toBe("Choose a map");
+    page.pm.answer("map.status", status({ streaming: true }));
+    await page.tell("map.changed");
+    expect(screen.queryByRole("heading")).toBeNull();
+    expect(notice()).toMatch(/^The map is streamed now/);
+    // An area that comes in is what they were after.
+    page.pm.answer("map.status", status({ streaming: true, areas: [area()] }));
+    await page.tell("map.changed");
+    expect(notice()).toBe("");
+  });
+
+  it("and says nothing about an area to somebody who then chose to stream alone", async () => {
+    const page = await openFirst();
+    await page.press("Do both");
+    await page.press("Stream the map");
+    page.pm.answer("map.status", status({ streaming: true }));
+    await page.tell("map.changed");
+    expect(notice()).toBe("");
+  });
+
+  it("and is quiet about the area when they don't want one now", async () => {
+    const page = await openFirst();
+    await page.press("Do both");
+    page.pm.answer("map.status", status({ streaming: true }));
+    await page.tell("map.changed");
+    button("Not now").focus();
+    await page.press("Not now");
+    expect(notice()).toBe("");
+    expect(document.activeElement).toBe(picture());
   });
 
   it("goes over to the map once PM says something was chosen", async () => {

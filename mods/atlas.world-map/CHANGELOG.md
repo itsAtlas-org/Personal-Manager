@@ -2,6 +2,20 @@
 
 World Map's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.2.0
+
+- Show on map: a button beside an address on somebody's record in PM's People tab, and beside where they are
+  now, opens this map on that pin with its card. It turns people on, and shows that kind of place if you had
+  turned it off. An address PM can't place yet opens the list of people on it, with Get the list beside it.
+  The button needs a PM that can say which address to show (mod API 1.4); without that the rest works as
+  before.
+- Choose a map says that you can stream and download together, and has a button for both: Do both opens
+  PM's window to turn streaming on, and then says how to get an area.
+- A group and the list say how many people there are: "5 people here", or "3 people, 5 addresses" where
+  somebody has more than one.
+- Beside Get the list it says what a postcode list is: a small list and not the map, downloaded once, which
+  pins need also while the map is streamed.
+
 ## 1.1.0
 
 - People on the map, once you turn on Show people: a pin at every address in PM's People tab, a flag where

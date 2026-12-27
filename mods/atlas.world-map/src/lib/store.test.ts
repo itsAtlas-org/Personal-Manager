@@ -7,7 +7,7 @@ import { TOWN_BOUNDS } from "../../../../src/kit/fakeTown";
 import { area, memoryPm, place, refuse, status, testClock, type MemoryPm } from "../testing";
 import { MOST_OUT } from "../map/tiles";
 import { FIRST_VIEW, squaresIn, type View } from "../map/view";
-import { connectPm, type Bounds, type TileId } from "./pm";
+import { connectPm, type Bounds, type Place, type TileId } from "./pm";
 import {
   FIRST_SHOWN,
   MapStore,
@@ -137,12 +137,36 @@ describe("what there is to draw from", () => {
     store.wantArea();
     // Something else changed in PM's window: they still want one.
     await now([]);
-    expect([said().wantsArea, mustChoose(said())]).toEqual([true, false]);
+    expect([said().wantsArea, mustChoose(said())]).toEqual(["only", false]);
     await now([area()]);
-    expect([said().wantsArea, mustChoose(said())]).toEqual([false, false]);
+    expect([said().wantsArea, mustChoose(said())]).toEqual([null, false]);
     pm.answer("map.tile", { status: "unavailable" });
     await now([]);
     expect(mustChoose(said())).toBe(true);
+  });
+
+  it("is still to choose when both were wanted and neither came, and an area is still wanted after streaming", async () => {
+    const { pm, store, said, want } = await started();
+    await want({ z: 12, x: 1706, y: 1621 });
+    store.settled(BOUNDS, 12);
+    store.wantBoth();
+    await pm.quiet();
+    expect(pm.of("ui.openMapData")).toEqual([{}]);
+    const now = async (answer: ReturnType<typeof status>) => {
+      pm.answer("map.status", answer);
+      pm.tell("map.changed");
+      await pm.quiet();
+      return [said().wantsArea, mustChoose(said())];
+    };
+    expect(await now(status())).toEqual(["too", true]);
+    expect(await now(status({ streaming: true }))).toEqual(["too", false]);
+    expect(await now(status({ streaming: true, areas: [area()] }))).toEqual([null, false]);
+    // Whoever wanted an area only has what they need as soon as the map is streamed.
+    store.wantArea();
+    expect(await now(status({ streaming: true }))).toEqual([null, false]);
+    store.wantBoth();
+    store.leaveArea();
+    expect(said().wantsArea).toBeNull();
   });
 
   it("asks anew for what wasn't here while an area comes in", async () => {
@@ -1121,5 +1145,116 @@ describe("the people", () => {
     void store.openPerson(FAKE_PLACES[0].person);
     await pm.quiet();
     expect(said().windowProblem).toMatchObject({ window: "person", error: { code: "MOD-2001" } });
+  });
+});
+
+describe("a place that PM is asked to show here", () => {
+  const ON = { settings: { showPeople: true } };
+  const [HOME, WORK, NOW] = FAKE_PLACES;
+  const keyOf = ({ person, kind, id }: Place) => ({ person, kind, id });
+  /** What is stored of what the person chose. */
+  const settings = async ({ pm, advance }: Awaited<ReturnType<typeof started>>) => {
+    advance(0);
+    await pm.quiet();
+    return pm.storage.get("settings")?.value;
+  };
+
+  it("turns people on, which is what was asked for, and is known by PM's own keys", async () => {
+    const map = fakeMapData({ streaming: true });
+    const page = await started({ map });
+    const { pm, said, advance } = page;
+    map.showPlace(WORK);
+    await pm.quiet();
+    expect(said()).toMatchObject({ showPeople: true, asked: { ...keyOf(WORK), press: 1 } });
+    expect(said().spots).not.toBeNull();
+    expect(await settings(page)).toEqual({ showAreas: true, showPeople: true, hidden: [] });
+    // Of the place itself nothing is stored.
+    advance(VIEW_SAVE_MS);
+    await pm.quiet();
+    expect(JSON.stringify([...pm.storage])).not.toContain(WORK.id);
+    map.showPlace(WORK);
+    await pm.quiet();
+    expect(said().asked?.press).toBe(2);
+  });
+
+  it("was pressed before the tab was open: people are on from the start, and stay so", async () => {
+    const map = fakeMapData({ streaming: true });
+    map.showPlace(HOME);
+    const page = await started({ map, seed: { settings: { hidden: ["work"] } } });
+    const { pm, said } = page;
+    expect(said()).toMatchObject({ showPeople: true, asked: keyOf(HOME), hidden: ["work"] });
+    expect(await settings(page)).toMatchObject({ showPeople: true, hidden: ["work"] });
+    // Streets are held back before the first of the map is asked for, as whenever people are on at the start.
+    const methods = pm.calls.map(({ method }) => method);
+    expect(methods.indexOf("people.places")).toBeLessThan(methods.indexOf("map.status"));
+    // Nothing is written over what was stored before that was read.
+    const already = fakeMapData({ streaming: true });
+    already.showPlace(HOME);
+    const seed = { settings: { showPeople: true, hidden: ["work"] } };
+    const again = await started({ map: already, seed });
+    expect(await settings(again)).toMatchObject({ showPeople: true, hidden: ["work"] });
+  });
+
+  it("shows its kind if that was hidden, and no other", async () => {
+    const map = fakeMapData();
+    const hidden = ["work", "other", "now"];
+    const page = await started({ map, seed: { settings: { showPeople: true, hidden } } });
+    const { pm, said } = page;
+    map.showPlace(NOW);
+    await pm.quiet();
+    expect(said()).toMatchObject({ hidden: ["work", "other"], asked: keyOf(NOW) });
+    expect(await settings(page)).toMatchObject({ hidden: ["work", "other"] });
+    // The same when people come on with it.
+    const off = await started({ map: fakeMapData(), seed: { settings: { hidden } } });
+    off.pm.tell("map.showPlace", { payload: keyOf(WORK) });
+    await off.pm.quiet();
+    expect(off.said()).toMatchObject({ showPeople: true, hidden: ["other", "now"] });
+  });
+
+  it("is looked for once more when it is new, and let go of when it isn't there", async () => {
+    const map = fakeMapData();
+    const { pm, said } = await started({ map, seed: ON });
+    // PM has it, and the page hasn't heard of it.
+    pm.answer("people.places", { places: [], next: null });
+    const gone = keyOf(place({ person: "nobody" }));
+    pm.tell("map.showPlace", { payload: gone });
+    await pm.quiet();
+    expect(pm.of("people.places")).toHaveLength(2);
+    expect(said().asked).toBeNull();
+    // One that goes after it was found is let go of too.
+    map.showPlace(HOME);
+    await pm.quiet();
+    expect(said().asked).toMatchObject(keyOf(HOME));
+    map.removePerson(HOME.person);
+    await pm.quiet();
+    expect(said().asked).toBeNull();
+  });
+
+  it("is let go of when people, or its kind, are turned off", async () => {
+    const map = fakeMapData();
+    const { pm, store, said } = await started({ map, seed: ON });
+    const ask = async () => {
+      map.showPlace(HOME);
+      await pm.quiet();
+      expect(said().asked).toMatchObject(keyOf(HOME));
+    };
+    await ask();
+    store.setKindShown("work", false);
+    expect(said().asked).toMatchObject(keyOf(HOME));
+    store.setKindShown("home", false);
+    expect(said().asked).toBeNull();
+    await ask();
+    store.setShowPeople(false);
+    expect(said().asked).toBeNull();
+    await ask();
+    store.doneAsking();
+    expect(said().asked).toBeNull();
+  });
+
+  it("is nothing when PM's word can't be read", async () => {
+    const { pm, said } = await started({ map: fakeMapData() });
+    pm.tell("map.showPlace", { payload: { person: HOME.person, kind: "secret", id: HOME.id } });
+    await pm.quiet();
+    expect(said()).toMatchObject({ asked: null, showPeople: false });
   });
 });

@@ -13,18 +13,21 @@ type Engine = () => MapEngine | null;
 export const holdsKeyboard = (part: Element | null): boolean =>
   part?.contains(document.activeElement) ?? false;
 
-/** Put the keyboard on the map. While the person is elsewhere, in another app or in one of PM's own windows,
- *  this waits until they are back: from in here it would take the keyboard away from what they are doing. */
-export function giveKeyboard(engine: Engine): void {
+/** Move the keyboard. While the person is elsewhere, in another app or in one of PM's own windows, this waits
+ *  until they are back: from in here it would take the keyboard away from what they are doing. */
+export function whenHere(move: () => void): void {
   if (document.hasFocus()) {
-    engine()?.focus();
+    move();
     return;
   }
   const onBack = () => {
-    if (document.activeElement === document.body) engine()?.focus();
+    if (document.activeElement === document.body) move();
   };
   window.addEventListener("focus", onBack, { once: true });
 }
+
+/** Put the keyboard on the map. */
+export const giveKeyboard = (engine: Engine): void => whenHere(() => engine()?.focus());
 
 /** The keyboard is to go to what opens next. The press that opens it makes the wish, and what opens takes it,
  *  once: the same thing coming back by itself later leaves the keyboard where it is. */
@@ -54,7 +57,7 @@ export function useWish(): Wish {
 /** Give `part` the keyboard when that is wished for, also when it is open already. */
 export function useWished(wish: Wish, part: RefObject<HTMLElement | null>): void {
   useEffect(() => {
-    if (wish.take()) part.current?.focus({ preventScroll: true });
+    if (wish.take()) whenHere(() => part.current?.focus({ preventScroll: true }));
   });
 }
 
