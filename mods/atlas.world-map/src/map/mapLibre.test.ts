@@ -11,7 +11,8 @@ import { palette } from "./colors";
 import type { EngineOptions } from "./engine";
 import { withGround } from "./ground";
 import { GRAPHICS_GRACE_MS, setMapWorker, startMapLibre } from "./mapLibre";
-import type { Scene } from "./style";
+import { pinImage } from "./pinImage";
+import { PIN_LAYERS, type Scene } from "./style";
 import { RETRY_MS, TileDesk } from "./tiles";
 
 type Handler = (event: Record<string, unknown>) => void;
@@ -60,9 +61,24 @@ vi.mock("maplibre-gl", () => {
     });
     getMinZoom = (constrained: boolean) => (constrained ? 0.57 : 0);
     areTilesLoaded = () => this.hasAll;
-    getCanvas = () => ({ focus: () => this.told.push("focus") });
-    zoomIn = () => this.told.push("in");
-    zoomOut = () => this.told.push("out");
+    getContainer = () => ({ clientWidth: 600, clientHeight: 400 });
+    /** 100 pixels to a degree, with the middle of the map in the middle. */
+    project = ([lng, lat]: [number, number]) => ({
+      x: 300 + (lng - 330) * 100,
+      y: 200 - (lat - 35) * 100,
+    });
+    canvas = { focus: () => this.told.push("focus"), style: { cursor: "" } };
+    getCanvas = () => this.canvas;
+    resolve: (name: string) => void = () => undefined;
+    setMissingStyleImageResolver = (resolve: (name: string) => void) => (this.resolve = resolve);
+    addImage = vi.fn();
+    flyTo = vi.fn();
+    stop = () => this.told.push("stop");
+    jumpTo = (to: object) => this.told.push(`jump ${JSON.stringify(to)}`);
+    /** What stands where the person presses, topmost first. */
+    under: { properties: Record<string, unknown> }[] = [];
+    queryRenderedFeatures = vi.fn(() => this.under);
+    easeTo = vi.fn();
     resetNorth = () => this.told.push("north");
     remove = () => this.told.push("remove");
   }
@@ -74,6 +90,11 @@ vi.mock("maplibre-gl", () => {
   };
 });
 
+vi.mock("./pinImage", async (original) => ({
+  ...(await original<typeof import("./pinImage")>()),
+  drawPin: ({ shape }: { shape: string }, density: number) => ({ shape, density }),
+}));
+
 interface FakeMap {
   options: Record<string, unknown>;
   told: string[];
@@ -81,6 +102,13 @@ interface FakeMap {
   zoom: number;
   source: { setTiles: ReturnType<typeof vi.fn> };
   setStyle: ReturnType<typeof vi.fn>;
+  canvas: { style: { cursor: string } };
+  resolve(name: string): void;
+  addImage: ReturnType<typeof vi.fn>;
+  flyTo: ReturnType<typeof vi.fn>;
+  easeTo: ReturnType<typeof vi.fn>;
+  under: { properties: Record<string, unknown> }[];
+  queryRenderedFeatures: ReturnType<typeof vi.fn>;
   fire(name: string, event?: Record<string, unknown>): void;
 }
 
@@ -89,6 +117,8 @@ const scene = (over: Partial<Scene> = {}): Scene => ({
   textScale: 1,
   hasData: true,
   areas: [],
+  pins: [],
+  chosen: null,
   ...over,
 });
 
@@ -96,9 +126,13 @@ function start(answer: () => Promise<TileAnswer> = async () => ({ status: "empty
   const time = testClock();
   const desk = new TileDesk(answer, time.clock);
   desk.open();
-  const events = { moved: vi.fn(), settled: vi.fn(), lost: vi.fn(), back: vi.fn() };
+  const events = {
+    ...{ moved: vi.fn(), settled: vi.fn(), stepped: vi.fn(), picked: vi.fn() },
+    ...{ lost: vi.fn(), back: vi.fn() },
+  };
+  const container = new EventTarget();
   const options: EngineOptions = {
-    container: {} as HTMLElement,
+    container: container as HTMLElement,
     view: { lng: -30, lat: 35, zoom: 12, bearing: 15 },
     scene: scene(),
     calm: false,
@@ -109,7 +143,8 @@ function start(answer: () => Promise<TileAnswer> = async () => ({ status: "empty
   const engine = startMapLibre(options);
   const ask = (controller = new AbortController()) =>
     (library.protocols.get("pmtile") as Protocol)({ url: "pmtile://0/12/1706/1621" }, controller);
-  return { engine, events, ask, time, desk, map: library.maps[library.maps.length - 1] as FakeMap };
+  const map = library.maps[library.maps.length - 1] as FakeMap;
+  return { engine, events, ask, time, desk, map, container };
 }
 
 beforeEach(() => {
@@ -353,7 +388,157 @@ it("tells the page where the map came to rest, and moves it by the page's button
   expect(engine.bounds()).toEqual([1, 2, 3, 4]);
   engine.zoom(1);
   engine.zoom(-1);
+  expect(map.easeTo.mock.calls).toEqual([[{ zoom: 12.996 }], [{ zoom: 10.996 }]]);
   engine.faceNorth();
   engine.focus();
-  expect(map.told).toEqual(["in", "out", "north", "focus"]);
+  expect(map.told).toEqual(["north", "focus"]);
+});
+
+describe("the pins", () => {
+  const PIN = { n: 7, members: [7], shape: "address" as const, lng: -30, lat: 35 };
+  const at = { point: { x: 100, y: 50 } };
+
+  it("a press on one tells the page which, and one beside them all tells it that", () => {
+    const { events, map } = start(undefined, { scene: scene({ pins: [PIN] }) });
+    // Before the library has read its style there is nothing on it to press.
+    map.fire("click", at);
+    expect(map.queryRenderedFeatures).not.toHaveBeenCalled();
+    map.fire("style.load");
+    map.under = [{ properties: { n: 7 } }, { properties: { n: 8 } }];
+    map.fire("click", at);
+    map.under = [];
+    map.fire("click", at);
+    expect(events.picked.mock.calls).toEqual([[null], [7], [null]]);
+    // Only pins are looked for, a little beside them too: never a name or a road.
+    expect(map.queryRenderedFeatures.mock.calls[0]).toEqual([
+      [
+        [97, 47],
+        [103, 53],
+      ],
+      { layers: PIN_LAYERS },
+    ]);
+  });
+
+  it("the pointer is a hand over one", () => {
+    const { map } = start(undefined, { scene: scene({ pins: [PIN] }) });
+    map.fire("style.load");
+    map.under = [{ properties: { n: 7 } }];
+    map.fire("mousemove", at);
+    expect(map.canvas.style.cursor).toBe("pointer");
+    map.under = [];
+    map.fire("mousemove", at);
+    expect(map.canvas.style.cursor).toBe("");
+  });
+
+  it("nothing is looked for under the pointer while there are none", () => {
+    const { map } = start();
+    map.fire("style.load");
+    map.fire("mousemove", at);
+    expect(map.queryRenderedFeatures).not.toHaveBeenCalled();
+  });
+
+  // The library keeps the picture when the window moves to a finer screen.
+  it("are drawn when the library first asks for one, finely whatever the screen is", () => {
+    const { map } = start();
+    const name = pinImage({
+      ...{ shape: "now", isChosen: false, scale: 1 },
+      ...{ fill: "rgb(1, 2, 3)", edge: "rgb(4, 5, 6)", mark: "rgb(7, 8, 9)" },
+    });
+    map.resolve(name);
+    expect(map.addImage.mock.calls).toEqual([
+      [name, { shape: "now", density: 2 }, { pixelRatio: 2 }],
+    ]);
+    map.resolve("somebody-else's");
+    expect(map.addImage).toHaveBeenCalledTimes(1);
+  });
+
+  it("the page hears of each whole step, the first included, for how they are grouped", () => {
+    const { events, map } = start(undefined, { view: { lng: -30, lat: 35, zoom: 0, bearing: 0 } });
+    // The map's own word: in a tall window it doesn't go as far away as it was asked to.
+    expect(events.stepped.mock.calls).toEqual([[12]]);
+    for (const zoom of [12.4, 12.99, 13, 13.5, 14.2, 11.9]) {
+      map.zoom = zoom;
+      map.fire("zoom");
+    }
+    expect(events.stepped.mock.calls).toEqual([[12], [13], [14], [11]]);
+    // A window made taller takes the map closer without a zoom.
+    map.zoom = 12.1;
+    map.fire("moveend");
+    map.fire("moveend");
+    expect(events.stepped.mock.calls.slice(4)).toEqual([[12]]);
+  });
+
+  // Going to a place leaves it a quarter of the way down, for its card: closer to the middle would take it over the
+  // edge at once.
+  it("the map goes closer to the chosen one while it is in view, and else to its middle", () => {
+    const chosen = (over: object) =>
+      start(undefined, { scene: scene({ pins: [{ ...PIN, ...over }], chosen: 7 }) });
+    const steps = ({ engine, map }: ReturnType<typeof start>) => {
+      engine.zoom(1);
+      engine.zoom(-1);
+      return map.easeTo.mock.calls.map(([to]) => to.around);
+    };
+    // The map here stands at 330 degrees, one turn from -30: the pin is found all the same.
+    expect(steps(chosen({ lng: -30, lat: 36 }))).toEqual(Array(2).fill([330, 36]));
+    expect(steps(chosen({ members: [3, 7], shape: "group" }))).toEqual(Array(2).fill([330, 35]));
+    // Out of view on each side.
+    for (const over of [{ lat: 37.1 }, { lat: 32.9 }, { lng: -33.1 }, { lng: -26.9 }]) {
+      expect(steps(chosen(over))).toEqual([undefined, undefined]);
+    }
+    expect(steps(start(undefined, { scene: scene({ pins: [PIN] }) }))).toEqual([
+      undefined,
+      undefined,
+    ]);
+  });
+
+  it("the keys do as the buttons, and are the library's own while none is chosen", () => {
+    const { container, engine, map } = start(undefined, {
+      scene: scene({ pins: [PIN], chosen: 7 }),
+    });
+    const press = (key: string, held: object = {}) => {
+      const event = Object.assign(new Event("keydown", { cancelable: true }), {
+        ...{ key, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false },
+        ...held,
+      });
+      container.dispatchEvent(event);
+      // Kept from the library too, which would go to the middle as well.
+      return event.defaultPrevented && event.cancelBubble;
+    };
+    const taken = [press("="), press("+", { shiftKey: true }), press("-")];
+    expect([...taken, press("_", { shiftKey: true })]).toEqual([true, true, true, true]);
+    expect(map.easeTo.mock.calls.map(([{ zoom }]) => Math.round(zoom * 1000))).toEqual([
+      ...[13345, 14345, 11345, 10345],
+    ]);
+    expect(map.easeTo.mock.calls[0][0].around).toEqual([330, 35]);
+    expect([
+      press("ArrowUp"),
+      press("+", { ctrlKey: true }),
+      press("-", { metaKey: true }),
+    ]).toEqual([false, false, false]);
+    engine.show(scene({ pins: [PIN] }));
+    expect(press("+")).toBe(false);
+    engine.show(scene({ pins: [PIN], chosen: 7 }));
+    engine.destroy();
+    expect(press("+")).toBe(false);
+    expect(map.easeTo).toHaveBeenCalledTimes(4);
+  });
+
+  it("the map glides to a place, or jumps when that would take long, and leaves room for its card", () => {
+    const { engine, map } = start();
+    engine.goTo({ lng: -30, lat: 35, zoom: 10 });
+    expect(map.flyTo.mock.calls).toEqual([
+      [{ center: [-30, 35], zoom: 10, offset: [0, -100], maxDuration: 2500 }],
+    ]);
+  });
+
+  it("the map stays where it is on its way, or goes back to a town in one jump", () => {
+    const { engine, map, events } = start();
+    map.told.length = 0;
+    // The wheel has brought it closer, and the library won't say so once it is stopped.
+    map.zoom = 13.5;
+    engine.stop();
+    expect(events.moved).toHaveBeenLastCalledWith(expect.objectContaining({ zoom: 13.5 }), false);
+    engine.backTo(10);
+    expect(map.told).toEqual(["stop", 'jump {"zoom":10}']);
+  });
 });

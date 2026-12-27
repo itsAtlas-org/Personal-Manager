@@ -1,9 +1,9 @@
 {
   "id": "atlas.world-map",
   "name": "World Map",
-  "description": "A map of the world in PM's own colours. Stream it as you look, or keep the areas you choose on your computer. It fetches nothing until you pick one.",
-  "version": "1.0.0",
-  "apiVersion": { "min": "1.2", "target": "1.2" },
+  "description": "A map of the world in PM's own colours, with the people you know on it if you like. Stream it as you look, or keep the areas you choose on your computer. It fetches nothing until you pick one.",
+  "version": "1.1.0",
+  "apiVersion": { "min": "1.3", "target": "1.3" },
   "publisher": {
     "tier": "first",
     "author": "Atlas",
@@ -18,6 +18,10 @@
     {
       "id": "map.tiles",
       "why": "Draws the map that PM streams or keeps on your computer, once you choose one."
+    },
+    {
+      "id": "people.places",
+      "why": "Shows the addresses in PM's People tab on the map, and where people are now, once you turn that on."
     }
   ],
   "contributions": {
@@ -39,9 +43,14 @@
         "body": "Map data opens PM's window for streaming, downloads and where they are kept. Download this area opens the same window on the part of the world you are looking at.\nA dashed line shows the edge of each area you have downloaded. Show downloaded areas turns the lines off and on.\nWith streaming off the map still shows what is on your computer: your areas, and what PM kept of the places you looked at in the last 30 days. Where neither has more, the map stays as detailed as it can be, and a line at the bottom says that this part isn't on your computer."
       },
       {
+        "id": "world-map-people",
+        "title": "People on the map",
+        "body": "Show people puts the addresses from PM's People tab on the map: a pin for an address, a flag for where somebody is now, and a ring with a number where several are close together. It is off until you turn it on.\nPress a pin to see whose it is, or pick somebody in the list. Home, Work, Other and Now choose what is shown. The card says how exact the pin is, and Open in People opens that person.\nPM looks up where an address is on your computer, with postcode lists you can download. Addresses it can't place yet stand at the end of the list, with a button for the list that would help.\nWhile people are on the map, PM streams it no closer than a town, unless you told PM that it may. The map service would otherwise see whose street you are looking at. PM remembers that when you open the map again. Turn people off, and streets come back; if the map was at one of them, it goes back to the town first.\nDownload an area to see its streets all the same. While PM holds streets back like that, Download this area takes in the whole town round what you see, because the map service sees which area you download.\nWorld Map stores nothing about anyone. Once people were shown, it remembers which town the map was at and no closer, until you open the tab again."
+      },
+      {
         "id": "world-map-credit",
         "title": "Where the map comes from",
-        "body": "The map is served by OpenFreeMap (https://openfreemap.org) and made with OpenMapTiles (https://openmaptiles.org) from OpenStreetMap, a map of the world that volunteers make. Its data is © OpenStreetMap contributors, under the Open Database Licence: https://www.openstreetmap.org/copyright\nThe outline of the world's land is from Natural Earth (https://www.naturalearthdata.com), which is in the public domain.\nNames and borders come from that data; World Map doesn't make or change any. Where a place has an English name in it, the map shows that one. Streets keep their own name, in Latin letters where there are any."
+        "body": "The map is served by OpenFreeMap (https://openfreemap.org) and made with OpenMapTiles (https://openmaptiles.org) from OpenStreetMap, a map of the world that volunteers make. Its data is © OpenStreetMap contributors, under the Open Database Licence: https://www.openstreetmap.org/copyright\nThe outline of the world's land is from Natural Earth (https://www.naturalearthdata.com), which is in the public domain.\nPostcodes and towns are looked up in lists from GeoNames (https://www.geonames.org), under the Creative Commons Attribution 4.0 licence: https://creativecommons.org/licenses/by/4.0/\nNames and borders come from that data; World Map doesn't make or change any. Where a place has an English name in it, the map shows that one. Streets keep their own name, in Latin letters where there are any."
       }
     ]
   },
