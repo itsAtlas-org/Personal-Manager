@@ -7,4 +7,6 @@ ignore = [
     # Unmaintained since 2026-11-17, no fixed version; see the note in deny.toml.
     "RUSTSEC-2026-0543", # chrono unmaintained (direct; also via rrule and zxcvbn)
     "RUSTSEC-2026-0555", # chrono-tz unmaintained (direct; also via rrule)
+    # Fixed only in zbus 6.9.0, which tauri-plugin-single-instance can't take yet; see deny.toml, #1387.
+    "RUSTSEC-2026-0724", # zbus 5 (direct; also via tauri-plugin-single-instance)
 ]

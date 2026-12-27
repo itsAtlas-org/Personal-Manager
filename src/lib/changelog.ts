@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.261.1-alpha",
+    date: "2026-12-27",
+    highlights: [
+      "Under-the-hood tidying: a building block PM uses on Linux has a known fault, and the fixed version can't be used yet. Another program on your computer could stop PM from noticing that you opened it a second time. It can't read or change anything. We wrote it down and will move over as soon as we can. Windows and Mac aren't affected.",
+    ],
+  },
+  {
     version: "3.261.0-alpha",
     date: "2026-12-26",
     highlights: [
