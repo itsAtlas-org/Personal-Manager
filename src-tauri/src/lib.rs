@@ -770,6 +770,8 @@ pub struct AppState {
     /// The web searches of chat messages that have no reply yet, so that sending one again doesn't pay
     /// for its search twice. In memory only, for minutes, bound to the store epoch.
     pub web_unanswered: websearch::Unanswered,
+    /// The web pages under answers given since PM opened (`websearch::Links`).
+    pub web_links: websearch::Links,
     /// What the Google Contacts sync remembers between passes (backoff, which pass is running, a
     /// vCard import committing). In memory only, bound to the store epoch it was learned in.
     pub contacts_sync: contacts_sync::Runtime,
@@ -1144,6 +1146,7 @@ impl AppState {
             label_undo: Mutex::new(contacts_sync::label_undo::LabelShelf::default()),
             people_import: Mutex::new(people::import::ImportHold::default()),
             web_unanswered: websearch::Unanswered::default(),
+            web_links: websearch::Links::default(),
             contacts_sync: contacts_sync::Runtime::default(),
             ingest_job: Mutex::new(IngestJobState::default()),
             retag_job: Mutex::new(RetagJobState::default()),
@@ -1625,8 +1628,9 @@ impl AppState {
         if let Ok(mut held) = self.people_import.lock() {
             held.clear();
         }
-        // So is a search kept for a message in one of its chats.
+        // So is a search kept for a message in one of its chats, and the links under its answers.
         self.web_unanswered.vault_changed(self.store_epoch());
+        self.web_links.vault_changed(self.store_epoch());
     }
 
     /// Which store is open: changes with every [`AppState::open_session`] and

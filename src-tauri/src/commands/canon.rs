@@ -506,11 +506,18 @@ pub async fn delete_project(
     chats: ChatDisposition,
     name: NameDisposition,
 ) -> Result<()> {
-    {
+    // The chats about to go, for the links PM holds in memory for their answers.
+    let going = {
         let state = app.state::<AppState>();
         let conn = state.conn()?;
-        resolve_deletable_project(&conn, &project)?;
-    }
+        let (entity_id, canonical) = resolve_deletable_project(&conn, &project)?;
+        match chats {
+            ChatDisposition::Delete => {
+                chat::conversations_in_project(&conn, &canonical, entity_id)?
+            }
+            ChatDisposition::Global => Vec::new(),
+        }
+    };
     let notify = app.clone();
     let change = spawn_entity_mutation(
         app,
@@ -719,6 +726,9 @@ pub async fn delete_project(
         },
     )
     .await?;
+    for id in going {
+        notify.state::<AppState>().web_links.forget(id);
+    }
     project_changed(&notify, change);
     Ok(())
 }

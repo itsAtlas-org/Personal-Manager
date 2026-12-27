@@ -129,12 +129,15 @@ redirect is followed), and is never handed back to the window. Web pages are the
 reads: it takes at most six results of a title, an address and a short excerpt, never opens a page
 itself, and gives them to the model (the site's name in place of the whole address) in the user message
 inside the same fences as your documents, as data. An address is shown as a link only if it is http(s)
-and has no user name or password in it. The answer keeps the title and address of the pages it was
-given; the excerpts are never written to disk. PM holds what the search found in memory while the reply is
-being written and for about five minutes after one that failed, so that sending the message again doesn't
-search, and charge you, twice; it lets go of it sooner when the message is answered, its chat is deleted or
-the vault closes, and always within about half an hour. An error
-says what went wrong in PM's words and never quotes Brave's reply.
+and has no user name or password in it. No title, address or excerpt that Brave gave is stored with
+the answer, because Brave's terms don't allow keeping them: the database holds only that a web page
+was a source, and when PM asked. (The answer's own words are the model's and are kept like any
+other.) The titles and addresses under an answer stay in memory, for the latest 200 such answers,
+until PM closes, the vault closes or the chat is deleted. PM holds what the search found, excerpts
+included, in memory while the reply is being written and for about five minutes after one that
+failed, so that sending the message again doesn't search, and charge you, twice; it lets go of it
+sooner when the message is answered, its chat is deleted or the vault closes, and always within about
+half an hour. An error says what went wrong in PM's words and never quotes Brave's reply.
 
 **Google Contacts.** Linking an account for People asks Google for `contacts.readonly`, to read its
 contacts, and two non-sensitive sign-in scopes, `userinfo.email` and `openid`, with which PM asks

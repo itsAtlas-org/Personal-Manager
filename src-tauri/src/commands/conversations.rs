@@ -694,21 +694,43 @@ pub fn delete_conversation(state: State<'_, AppState>, conversation_id: i64) -> 
     let conn = state.conn()?;
     let (vault_dir, _cipher) = state.markdown_io(&conn)?;
     chat::delete_conversation_inner(&conn, &vault_dir, conversation_id)?;
-    // And what PM still held in memory of a message there that got no reply.
+    // And what PM still held in memory: of a message there that got no reply, and the links under its
+    // answers.
     state.web_unanswered.forget(conversation_id);
+    state.web_links.forget(conversation_id);
     Ok(())
 }
 
 #[tauri::command]
 pub fn get_messages(state: State<'_, AppState>, conversation_id: i64) -> Result<Vec<Message>> {
     let conn = state.conn()?;
+    messages_of(
+        &conn,
+        conversation_id,
+        state.store_epoch(),
+        &state.web_links,
+    )
+}
+
+/// A chat's messages, the web pages under its answers still with their links where PM holds them.
+fn messages_of(
+    conn: &Connection,
+    conversation_id: i64,
+    epoch: u64,
+    links: &websearch::Links,
+) -> Result<Vec<Message>> {
     let mut stmt = conn.prepare(
         "SELECT id, conversation_id, role, content, model, created_at, citations \
          FROM messages WHERE conversation_id = ?1 ORDER BY id",
     )?;
-    let rows = stmt
+    let mut rows = stmt
         .query_map(params![conversation_id], row_to_message)?
         .collect::<std::result::Result<Vec<_>, _>>()?;
+    for message in &mut rows {
+        if let Some(citations) = &mut message.citations {
+            links.restore(epoch, message.id, citations);
+        }
+    }
     Ok(rows)
 }
 
@@ -1545,11 +1567,13 @@ pub async fn send_message(
         .model
         .unwrap_or_else(|| plan.primary_model_id().to_string());
 
-    // Persist the assistant turn with the documents it cited (JSON, or NULL).
+    // Persist the assistant turn with the documents it cited (JSON, or NULL). A web page's title and
+    // address are never part of it.
     let citations_json = if citations.is_empty() {
         None
     } else {
-        Some(serde_json::to_string(&citations).map_err(|e| Error::Other(e.to_string()))?)
+        let stored = retrieval::without_web_results(&citations);
+        Some(serde_json::to_string(&stored).map_err(|e| Error::Other(e.to_string()))?)
     };
     // Under one hold with the vault append below. The vault's key may be changing by now: the turn waits
     // for that, and its row and its file then both go into the vault as it is afterwards. If the change
@@ -1573,6 +1597,8 @@ pub async fn send_message(
             params![conversation_id, reply, used_model, citations_json],
         )?;
         let id = conn.last_insert_rowid();
+        // What the row may not hold stays in memory, so the links are there while PM is open.
+        state.web_links.keep(chat, id, &citations);
         // Record WHAT grounded this answer while the retrieved set is still in scope (card 10). By
         // the time the user reacts, the frontend knows only the message id — so if the chunk ids
         // aren't banked here, the relevance signal has nothing to attach to and is lost. An
@@ -4013,7 +4039,7 @@ mod tests {
             else {
                 panic!("{cite:?} is not a web page");
             };
-            assert_eq!(url, page);
+            assert_eq!(url.as_deref(), Some(page));
             assert!(chrono::DateTime::parse_from_rfc3339(fetched_at.as_deref().unwrap()).is_ok());
         }
         let prompt = retrieval::grounding_sources(&sources.retrieved);
@@ -4283,10 +4309,10 @@ mod tests {
         // What is written now comes back the same, and says its kind to the page.
         let page = Citation::Web {
             title: "News".into(),
-            url: "https://example.org/".into(),
+            url: Some("https://example.org/".into()),
             fetched_at: Some("2026-12-26T10:00:00Z".into()),
         };
-        let all = [lease, plans, page];
+        let all = retrieval::without_web_results(&[lease, plans, page]);
         let json = serde_json::to_string(&all).unwrap();
         assert_eq!(read(&json).unwrap(), all);
         let kinds: Vec<serde_json::Value> = serde_json::from_str(&json).unwrap();
@@ -4295,7 +4321,103 @@ mod tests {
 
         // A kind from a later PM is no list at all, never a wrong one.
         assert_eq!(read(r#"[{"kind":"podcast","title":"x"}]"#), None);
-        assert_eq!(read(r#"[{"kind":"web","title":"x"}]"#), None);
+
+        // A web source needs no address, and one that a test build stored is passed over.
+        let bare = [Citation::Web {
+            title: "x".into(),
+            url: None,
+            fetched_at: None,
+        }];
+        assert_eq!(read(r#"[{"kind":"web","title":"x"}]"#).unwrap(), bare);
+        let with_address = r#"[{"kind":"web","title":"x","url":"https://example.org/"}]"#;
+        assert_eq!(read(with_address).unwrap(), bare);
+    }
+
+    /// The row holds nothing the search gave, the numbers still line up, and the links are there for as
+    /// long as they are held.
+    #[tokio::test]
+    async fn web_pages_are_stored_bare_and_read_with_their_links_while_held() {
+        let (_turn_dir, turn) = a_turn_with_secrets_everywhere("Who won?");
+        let (url, _) = serve(vec![Reply::Http(
+            200,
+            answer(serde_json::json!([
+                result(
+                    "https://planted.example/PLANTED-ADDRESS",
+                    "PLANTED-PAGE-TITLE",
+                    "PLANTED-EXCERPT",
+                ),
+                result("https://b.example/", "PLANTED-SECOND", "PLANTED-TEXT"),
+            ])),
+        )]);
+        let sources = ground_first(&turn, Some(Ok(search_at(&url)))).await;
+        let cites = retrieval::citations_from(&sources.retrieved);
+        assert_eq!(cites.len(), 3, "one file and two pages");
+
+        let json = serde_json::to_string(&retrieval::without_web_results(&cites)).unwrap();
+        for planted in [
+            "PLANTED-ADDRESS",
+            "PLANTED-PAGE-TITLE",
+            "PLANTED-EXCERPT",
+            "PLANTED-SECOND",
+            "PLANTED-TEXT",
+            "example/",
+        ] {
+            assert!(!json.contains(planted), "{planted}: {json}");
+        }
+
+        let (_dir, conn) = temp_db();
+        conn.execute("INSERT INTO conversations DEFAULT VALUES", [])
+            .unwrap();
+        conn.execute(
+            "INSERT INTO messages(conversation_id, role, content, citations) \
+             VALUES (1, 'assistant', 'a [1][2][3]', ?1)",
+            params![json],
+        )
+        .unwrap();
+        let id = conn.last_insert_rowid();
+        let links = websearch::Links::default();
+        let read = |epoch| {
+            messages_of(&conn, 1, epoch, &links)
+                .unwrap()
+                .pop()
+                .unwrap()
+                .citations
+                .unwrap()
+        };
+
+        let bare = read(0);
+        assert_eq!(bare, retrieval::without_web_results(&cites));
+        assert_eq!(bare[0], cites[0], "the file is as it was, still first");
+        for (source, found) in bare[1..].iter().zip(&cites[1..]) {
+            let (
+                Citation::Web {
+                    title,
+                    url,
+                    fetched_at,
+                },
+                Citation::Web {
+                    fetched_at: when, ..
+                },
+            ) = (source, found)
+            else {
+                panic!("{source:?} and {found:?}");
+            };
+            assert_eq!((title.as_str(), url), ("A web page", &None));
+            assert!(fetched_at.is_some() && fetched_at == when);
+        }
+
+        links.keep(CHAT, id, &cites);
+        assert_eq!(read(0), cites);
+        assert_eq!(read(1), bare, "another vault's");
+
+        // `send_message` needs a running app, so that it stores the bare list is read.
+        let src = include_str!("conversations.rs");
+        let send = src.split("pub async fn send_message(").nth(1).unwrap();
+        let send = send.split("\n}\n").next().unwrap();
+        assert!(send.contains("to_string(&stored)"));
+        assert!(!send.contains("to_string(&citations)"));
+        assert!(send.contains("let stored = retrieval::without_web_results(&citations);"));
+        assert!(send.contains("state.web_links.keep(chat, id, &citations);"));
     }
 
     #[test]

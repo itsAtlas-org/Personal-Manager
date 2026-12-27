@@ -715,6 +715,9 @@ added to it. `Search::run` takes only that text, `websearch::for_message` is the
 `send_message` is its only caller. The tests that plant a file, a summary, a profile line and an earlier
 message (`commands/conversations.rs`), and the one that reads the source tree for another caller
 (`websearch_tests.rs`), fail when that changes. A query written by a model would be a new decision.
+Nor is what Brave gave ever stored, since its terms allow transient storage alone: `messages.citations`
+takes a web source only through `retrieval::without_web_results`, and titles and addresses live in
+`websearch::Links`, in memory.
 
 ### I-19 · `safeUrl` gets the last word on a rendered URL — **Enforced**
 
