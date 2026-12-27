@@ -15,6 +15,12 @@ ignore = [
   # moving PM to jiff and waiting for those two to move too. That move is its own board card.
   "RUSTSEC-2026-0543", # chrono unmaintained (direct; also via rrule and zxcvbn)
   "RUSTSEC-2026-0555", # chrono-tz unmaintained (direct; also via rrule)
+  # zbus before 6.9.0 stops reading its D-Bus connection at a message with an unknown header field.
+  # Linux only, and denial of service only: another program on the same computer could make PM stop
+  # answering a second launch, or make the opt-in location read fail; nothing can be read or changed.
+  # There is no fixed 5.x, and tauri-plugin-single-instance 2.5.5 still asks for ^5.9
+  # (tauri-apps/plugins-workspace#3759). Remove this when that plugin takes zbus 6: #1387.
+  "RUSTSEC-2026-0724", # zbus 5 (direct; also via tauri-plugin-single-instance)
 ]
 # Only treat unmaintained crates that are OUR direct dependencies as failures;
 # transitive-unmaintained noise (gtk-rs, etc.) stays a warning at most.

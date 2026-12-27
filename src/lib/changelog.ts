@@ -24,10 +24,17 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    version: "3.261.1-alpha",
-    date: "2026-12-26",
+    version: "3.261.2-alpha",
+    date: "2026-12-27",
     highlights: [
       "PM has retired its one-off offer to clear out files that older versions left behind after a delete. If yours were already cleared, nothing changes for you.",
+    ],
+  },
+  {
+    version: "3.261.1-alpha",
+    date: "2026-12-27",
+    highlights: [
+      "Under-the-hood tidying: a building block PM uses on Linux has a known fault, and the fixed version can't be used yet. Another program on your computer could stop PM from noticing that you opened it a second time. It can't read or change anything. We wrote it down and will move over as soon as we can. Windows and Mac aren't affected.",
     ],
   },
   {
