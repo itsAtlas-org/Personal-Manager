@@ -92,6 +92,7 @@ import {
 } from "../../lib/peopleTransfer";
 import { personMenuItems, personMenuLabel } from "../../lib/personMenu";
 import type { SectionId } from "../../lib/personRecord";
+import type { PlaceKeys } from "../../lib/showPlace";
 import { editEntryDraft, kindNoun, newEntryDraft } from "../../lib/timeline";
 import type {
   LabelChangePreview,
@@ -162,6 +163,8 @@ interface Props {
   onAddTaken?: () => void;
   /** Open a project (a record's project chips). Without it the chips are plain text. */
   onOpenProject?: (project: string) => void;
+  /** Open the map on one of somebody's places. Without it a record has no "Show on map". */
+  onShowPlace?: (place: PlaceKeys) => void;
   /** The meetings waiting for an answer: listed at the top of the All view. */
   owed?: readonly OwedMeeting[];
   /** Open the meeting dialog on these meetings (App owns it). */
@@ -188,6 +191,7 @@ export function PeopleView({
   add,
   onAddTaken,
   onOpenProject,
+  onShowPlace,
   owed = [],
   onReviewMeetings,
   zone,
@@ -1511,6 +1515,7 @@ export function PeopleView({
               onToggleLabel={(labelId, on) => void toggleLabel([active.id], labelId, on)}
               onNewLabel={(initial) => setLabelling({ ids: [active.id], initial })}
               onOpenProject={onOpenProject}
+              onShowPlace={onShowPlace}
               onLogMeeting={() => setLogging({ person: active, entry: null })}
               onSetMe={(on) => setMe(on ? active.id : null)}
               contacts={contacts}

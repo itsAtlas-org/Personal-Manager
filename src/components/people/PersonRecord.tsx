@@ -34,6 +34,7 @@ import { isChangedElsewhere, modelFromPerson, modelToDraft } from "../../lib/per
 import { loadPhoneLib, typePhone } from "../../lib/phoneNumber";
 import { isSocial, networkOf, shownName, siteName, socialAddress } from "../../lib/social";
 import { relationWords } from "../../lib/relations";
+import type { PlaceKeys } from "../../lib/showPlace";
 import {
   copiedWords,
   detailsOfKinds,
@@ -76,6 +77,8 @@ interface Props {
   /** Ask for a new label's name, starting from what was typed in the picker. */
   onNewLabel: (typed: string) => void;
   onOpenProject?: (project: string) => void;
+  /** Open the map on one of their places (showPlace.ts). Without it there is no "Show on map". */
+  onShowPlace?: (place: PlaceKeys) => void;
   /** The Timeline section, under Projects, drawn from the full record. When it is given it carries
    *  the "Last met" line, so the header leaves it out rather than say it twice. */
   timeline?: (person: Person, today: Date) => ReactNode;
@@ -118,6 +121,7 @@ export function PersonRecord({
   onToggleLabel,
   onNewLabel,
   onOpenProject,
+  onShowPlace,
   timeline,
   onLogMeeting,
   onSetMe,
@@ -307,6 +311,7 @@ export function PersonRecord({
             run={run}
             onEdit={onEdit}
             onOpenProject={onOpenProject}
+            onShowPlace={onShowPlace}
           />
           {timeline?.(person, today)}
           {sourcesWorthShowing(person, contacts, trashed) && (
@@ -413,6 +418,7 @@ function Sections({
   run,
   onEdit,
   onOpenProject,
+  onShowPlace,
 }: {
   person: Person;
   today: Date;
@@ -420,8 +426,28 @@ function Sections({
   run: Props["run"];
   onEdit: Props["onEdit"];
   onOpenProject?: (project: string) => void;
+  onShowPlace?: Props["onShowPlace"];
 }) {
   const has = (id: SectionId) => sectionHasContent(person, id);
+  // Beside each row that is on the map, and no other: one that ended, or a place they moved on from, has
+  // no pin to open (`Person.on_map`).
+  const showOnMap = (d: PersonDetail) =>
+    onShowPlace && person.on_map?.includes(d.id) ? (
+      <Button
+        variant="tertiary"
+        size="xs"
+        aria-label={`Show on map: ${oneLine(d.value)}`}
+        onClick={() =>
+          onShowPlace({
+            person: person.uid,
+            kind: d.kind === "location" ? "now" : "address",
+            id: String(d.id),
+          })
+        }
+      >
+        Show on map
+      </Button>
+    ) : null;
   const offers = emptySections(person);
   const birthday = describeBirthday(person.birthday, today, person.leap_day);
   const leapling = isLeapDayBirthday(person.birthday);
@@ -450,7 +476,7 @@ function Sections({
         <RecordSection id="contact">
           <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
             {detailsOfSection(person, "contact").map((d) => (
-              <ContactLine key={d.id} d={d} />
+              <ContactLine key={d.id} d={d} action={showOnMap(d)} />
             ))}
           </ul>
           {detailsOfKinds(person, SECTION_KINDS.contact).some((d) => d.place) && (
@@ -550,10 +576,13 @@ function Sections({
         <RecordSection id="now">
           <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
             {detailsOfKinds(person, SECTION_KINDS.now).map((d) => (
-              <li key={d.id} className="break-words text-sm text-ink2">
-                {d.value}
-                {rangeText(d) !== "" && <span className="text-ink3"> ({rangeText(d)})</span>}
-                <AddressPin d={d} />
+              <li key={d.id} className="flex flex-wrap items-baseline gap-2 text-sm text-ink2">
+                <div className="min-w-[min(100%,8rem)] flex-1 break-words">
+                  {d.value}
+                  {rangeText(d) !== "" && <span className="text-ink3"> ({rangeText(d)})</span>}
+                  <AddressPin d={d} />
+                </div>
+                {showOnMap(d)}
               </li>
             ))}
           </ul>
@@ -738,7 +767,7 @@ function useLaidOutNumber(number: string | null): string | null {
 }
 
 /** One email, phone, address or web value. An address shows as written, line breaks and all. */
-function ContactLine({ d }: { d: PersonDetail }) {
+function ContactLine({ d, action }: { d: PersonDetail; action?: ReactNode }) {
   const social = d.kind === "web" && isSocial(d.label, d.value);
   const network = social ? networkOf(d.label, d.value) : null;
   // A social row shows its username (a WhatsApp number laid out) and opens the profile.
@@ -772,6 +801,7 @@ function ContactLine({ d }: { d: PersonDetail }) {
         <StoredNote field="detail" id={d.id} />
         {d.kind === "address" && <AddressPin d={d} />}
       </div>
+      {action}
       <Button
         variant="tertiary"
         size="xs"

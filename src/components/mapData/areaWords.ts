@@ -41,12 +41,23 @@ export function sizeWords({ bytes, parts, tooLarge }: MapAreaSize): string {
 export const LIST_UNREAD =
   "PM couldn't read all of its list of the areas you downloaded, so files that end in \".mbtiles\" may still be in folders you chose. They aren't encrypted.";
 
+/** Said of the areas wherever they are listed: what one is, and what it needs the internet for. */
+export const AREA_IS =
+  "An area is the map itself, of one place. Once it's here you can look at it without the internet, as close as you chose.";
+
 /** Whether every square of an area came, and it only isn't in its place yet: nobody is asked for more. */
 export const isAllHere = (area: MapAreaInfo) => area.state === "partial" && area.squares >= area.of;
 
 /** Whether PM is just putting one of those in its place. */
 export const isBeingPlaced = (area: MapAreaInfo) =>
   area.state === "downloading" && area.squares >= area.of;
+
+/** Whether one of those waits until PM puts it in its place. */
+export const isToBePlaced = (area: MapAreaInfo) =>
+  area.state === "waiting" && area.squares >= area.of;
+
+/** Whether it was only pressed for: nothing was asked for yet, and nothing put anywhere. */
+const isOnlyWanted = (area: MapAreaInfo) => area.state === "waiting" && area.bytes === 0;
 
 /** Why an area that is all here isn't in the folder the person chose. */
 function whyNotThere(area: MapAreaInfo): string {
@@ -89,6 +100,15 @@ export function areaWords(area: MapAreaInfo): string {
     case "downloading":
       if (isBeingPlaced(area)) return "All of it is here. PM is putting it in its place.";
       return `Downloading: ${here}, ${formatBytes(area.bytes)}.`;
+    case "waiting": {
+      if (isToBePlaced(area)) {
+        return "All of it is here. PM puts it in its place once the download before it is done.";
+      }
+      const waits = "Waiting for its turn: PM downloads one area at a time.";
+      return area.squares > 0
+        ? `${waits} Partly here: ${here}, ${formatBytes(area.bytes)}.`
+        : waits;
+    }
     case "missing":
       switch (area.place) {
         case "foreign":
@@ -134,10 +154,12 @@ export function folderWords(area: MapAreaInfo): string | null {
   if (area.folder === null) return null;
   if (area.state === "ready" || area.state === "missing") return `Folder: ${area.folder}`;
   const goes =
-    isAllHere(area) || isBeingPlaced(area)
+    isAllHere(area) || isBeingPlaced(area) || isToBePlaced(area)
       ? `The folder you chose: ${area.folder}.`
       : `Goes to ${area.folder} once all of it is here.`;
-  return [goes, mayBeLeft(area)].filter((words) => words !== null).join(" ");
+  return [goes, isOnlyWanted(area) ? null : mayBeLeft(area)]
+    .filter((words) => words !== null)
+    .join(" ");
 }
 
 /** Of an area whose file PM can't use: what deleting it leaves, and where. */
@@ -163,6 +185,7 @@ export function deleteWords(area: MapAreaInfo): string {
   if (area.state === "missing") return takeOffWords(area);
   const again = "To have it again, you download it again.";
   if (area.state === "downloading") return `PM stops the download and deletes what came. ${again}`;
+  if (isOnlyWanted(area)) return "PM won't download it.";
   if (area.folder !== null && area.state === "ready") {
     return `PM deletes its file (${formatBytes(area.bytes)}) from ${area.folder}, and nothing else there. ${again}`;
   }

@@ -24,6 +24,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.264.0-alpha",
+    date: "2026-12-27",
+    highlights: [
+      "An address in People, and where somebody is now, gets a Show on map button once you have a version of World Map that can open on it. That version comes next.",
+      "Map data lets you tick several postcode lists and download them in one go, also for a country nobody has an address in yet. Map areas wait their turn too, so nothing is greyed out while one comes in.",
+      "Map data now keeps the map areas and the postcode lists apart, and says what each does without the internet.",
+    ],
+  },
+  {
     version: "3.263.1-alpha",
     date: "2026-12-27",
     highlights: [

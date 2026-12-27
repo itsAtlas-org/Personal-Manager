@@ -149,7 +149,7 @@ arrived in and its limits. That table is PM's own answer, so it is not copied he
 
 ### The API version and its window
 
-This PM serves mod API 1.3.
+This PM serves mod API 1.4.
 
 - **1.1** added `reduceMotion` to the theme (`theme.get` and `theme.changed`): `true` while PM's own
   Reduced motion setting is on. An older PM sends no such field, so read a missing one as `false`, and
@@ -160,6 +160,8 @@ This PM serves mod API 1.3.
 - **1.3** added the people on it (`people.places`, `people.done`, `ui.openPerson` and `people.changed`,
   below), for PM's own mods too. `map.tile` can now answer `"held"`, `map.status` says which credit the
   lists of places need, and `ui.openMapData` opens on a country's list.
+- **1.4** added the way from a person's record to their pin (`map.showPlace`, below), again for PM's own
+  mods. PM offers it only for a mod whose `target` is 1.4 or later.
 
 A mod built for an older major version that is still in the window runs, marked "built for an older
 PM"; one built only for a major before the window is parked until it is updated. Calls marked
@@ -207,7 +209,7 @@ at once.
 
 ## Experimental surfaces
 
-Fifteen surfaces are outside the API's stability promise. They may change in any minor version, and
+Sixteen surfaces are outside the API's stability promise. They may change in any minor version, and
 their error codes may change before PM's first release that includes them, so do not build anything
 lasting on them yet:
 
@@ -228,6 +230,7 @@ lasting on them yet:
 | `people.done` | `people.places` | Say that your page shows nobody any more, so that PM may stream streets to it again. |
 | `ui.openPerson` | `people.places` | Show PM's own People tab on somebody. |
 | `people.changed` (event) | `people.places` | The address book, or a list that places an address, changed; ask `people.places` again from the start. |
+| `map.showPlace` (event) | `people.places` | The person pressed "Show on map" beside an address on somebody's record; open your map on it. |
 
 A key a mod needs is never typed into the mod, and the mod never sees it. The manifest names the slot,
 the one site it goes to and the one header it goes in, and the person types the key into PM's own field (the Mods tab for an installed mod; Settings >
@@ -335,6 +338,16 @@ For PM's own mods. The shapes, the limits and readers that check every answer ar
   somebody who went to Trash goes from the map as well. Names, labels and addresses are other people's
   words: draw them as plain text.
 - `ui.openPerson({ person })` shows PM's People tab on that person. Ask for it on a click.
+- `map.showPlace` is the way back: `{ person, kind, id }`, the keys of one row of `people.places` and
+  nothing else (`readShowPlace` checks them). It comes when the person presses "Show on map" beside an
+  address, or beside where somebody is now, on a record in People, and PM shows that button only while your
+  mod runs, has a tab and is allowed `people.places`. PM opens your tab first and holds the press until your
+  page has asked for its port, so it is often the first thing your page hears; the newest counts. The
+  keyboard comes with it: put the focus on what you open. Pressing the button is asking for that place, so
+  show people if they were off, and that kind of place if it was hidden.
+  PM can't always work out where an address is, so the row may have no `position`: open your list on it and
+  offer `ui.openMapData({ country })`. The row may also be gone by then: open on the plain map. What
+  is streamed near a home stays as above.
 
 ## Connected apps are not mods
 

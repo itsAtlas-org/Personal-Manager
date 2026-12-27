@@ -399,11 +399,11 @@ mod tests {
     #[test]
     fn the_version_the_window_and_the_limits_are_the_build_constants() {
         let info = build(table::ROWS, sealed(), Vec::new());
-        assert_eq!(info.api.version, "1.3");
+        assert_eq!(info.api.version, "1.4");
         assert_eq!(info.api.oldest_major, MOD_API_OLDEST_MAJOR);
-        assert!(info.api.window.contains("1.3") && info.api.window.contains("older"));
+        assert!(info.api.window.contains("1.4") && info.api.window.contains("older"));
         // The live table's experimental surfaces, in its order: PR B's four calls, PR C3's two calls,
-        // the map's three and its people's three, then PR C3's event, the map's and the people's.
+        // the map's three and its people's three, then PR C3's event, the map's and the people's two.
         assert_eq!(
             info.api.experimental,
             [
@@ -421,7 +421,8 @@ mod tests {
                 "ui.openPerson",
                 "calendar.synced",
                 "map.changed",
-                "people.changed"
+                "people.changed",
+                "map.showPlace"
             ]
         );
         let l = &info.limits;

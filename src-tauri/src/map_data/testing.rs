@@ -15,10 +15,12 @@ use super::areas::{Area, End, Place};
 use super::cache;
 use super::choices;
 use super::grid::Bounds;
-use super::lists;
+use super::lists::{self, Trouble};
 use super::mbtiles;
 use super::source::Square;
+use super::MapData;
 use crate::mods::netfetch::fake::{reply, ScriptedHops};
+use crate::mods::netfetch::HopFetcher;
 
 pub const HOST: &str = "tiles.openfreemap.org";
 pub const SHEET_URL: &str = "https://tiles.openfreemap.org/planet";
@@ -155,6 +157,14 @@ pub fn kept_square_beside(dir: &Path) -> Vec<PathBuf> {
         whole,
         coming,
     ]
+}
+
+impl<F: HopFetcher + 'static> MapData<F> {
+    /// One press for one list, and the wait for it.
+    pub async fn fetch_list(&self, name: &str) -> Result<(), Trouble> {
+        let turn = self.want_lists([name]).pop();
+        self.bring_list(turn.ok_or(Trouble::NoSuchList)?).await
+    }
 }
 
 /// Where the lists come from.

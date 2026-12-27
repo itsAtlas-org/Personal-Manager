@@ -5,8 +5,8 @@
 //! areas the person downloaded, the lists that place an address, and what else is kept of it on this
 //! computer. Only PM's own window turns streaming on or downloads anything; a mod can ask for the window, on
 //! an area or a country, and no more. Which countries the person knows somebody in isn't said here: that is
-//! the address book's (`commands/people.rs`), and the page puts the two beside each other. Clear takes every vault's kept squares on this
-//! computer, since the size beside it counts them all, and leaves the areas.
+//! the address book's (`commands/people.rs`), and the page puts the two beside each other. Clear takes every
+//! vault's kept squares on this computer, since the size beside it counts them all, and leaves the areas.
 //!
 //! Where an area is kept is chosen in the system's own folder window, opened here, and stays here: the
 //! page says "there", never a path.
@@ -20,9 +20,9 @@ use tauri_plugin_dialog::DialogExt;
 use crate::error::{Error, Result};
 use crate::map_data::folders::{self, Fences};
 use crate::map_data::grid::{Bounds, DETAILS, MOST_SQUARES};
-use crate::map_data::lists::ListView;
+use crate::map_data::lists::{ListView, Missed};
 use crate::map_data::{
-    cache, parts, AreaView, Deleted, Map, Part, Place, Refusal, GLANCE, PATIENT,
+    address, cache, parts, AreaView, Deleted, Map, Part, Place, Refusal, GLANCE, PATIENT,
 };
 use crate::mods::api::events;
 use crate::{hardware, localfolder, paths, AppState};
@@ -43,9 +43,13 @@ pub struct MapDataInfo {
     list_unread: bool,
     /// Whether squares nearer than town level are kept back from a page that shows people.
     town_level: bool,
-    /// The lists of postcodes and towns that are here, and the one that is being downloaded.
+    /// The lists of postcodes and towns that are here; the ones that were asked for, the first of which is
+    /// being downloaded while the others wait; and the ones that didn't come.
     lists: Vec<ListView>,
-    list_coming: Option<String>,
+    lists_coming: Vec<String>,
+    lists_missed: Vec<Missed>,
+    /// The countries there is a list of postcodes for.
+    list_countries: &'static [&'static str],
 }
 
 /// How big an area would be, as near as `max_zoom`.
@@ -61,6 +65,9 @@ pub struct AreaSize {
 }
 
 fn info(map: &Map, areas: Vec<AreaView>) -> MapDataInfo {
+    // In this order, so that one that comes or doesn't just now is in one of the three.
+    let lists_coming = map.lists_on_their_way();
+    let lists_missed = map.lists_missed();
     MapDataInfo {
         streaming: map.streaming(),
         kept_bytes: map.kept_bytes(),
@@ -71,7 +78,9 @@ fn info(map: &Map, areas: Vec<AreaView>) -> MapDataInfo {
         list_unread: map.list_unread(),
         town_level: !*map.streets().borrow(),
         lists: map.lists(),
-        list_coming: map.list_on_its_way(),
+        lists_coming,
+        lists_missed,
+        list_countries: &address::LISTED,
     }
 }
 
@@ -142,15 +151,32 @@ pub async fn set_map_town_level(app: AppHandle, on: bool) -> Result<MapDataInfo>
     .await
 }
 
-/// Download the list that says where a country's postcodes are, or the one of towns: the person pressed the
-/// button. Answers once it is here, whatever became of the window meanwhile.
+/// Download the lists that say where the postcodes of these countries are, or the one of towns: the person
+/// ticked them and pressed the button. They come one after another, whatever becomes of the window. Answers at
+/// once.
 #[tauri::command]
-pub async fn download_place_list(app: AppHandle, name: String) -> Result<MapDataInfo> {
-    let came = app.state::<Map>().fetch_list(&name).await;
-    came.map_err(|why| Error::Other(why.words().into()))?;
-    // Somebody may have a place on the map now who had none.
-    events::people_changed(&app);
-    get_map_data(app).await
+pub async fn download_place_lists(app: AppHandle, names: Vec<String>) -> Result<MapDataInfo> {
+    let map = app.state::<Map>();
+    for list in map.want_lists(names.iter().map(String::as_str)) {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            if app.state::<Map>().bring_list(list).await.is_ok() {
+                // Somebody may have a place on the map now who had none.
+                events::people_changed(&app);
+            }
+        });
+    }
+    on_map(app.clone(), Map::areas_as_last_seen, |_, _| Ok(())).await
+}
+
+/// Take back a list that waits, or stop the download of the one that is on its way.
+#[tauri::command]
+pub async fn stop_place_list(app: AppHandle, name: String) -> Result<MapDataInfo> {
+    on_map(app, Map::areas_as_last_seen, move |_, map| {
+        map.stop_list(&name);
+        Ok(())
+    })
+    .await
 }
 
 /// Delete one of the lists.
@@ -291,7 +317,8 @@ pub async fn choose_map_folder(app: AppHandle) -> Result<Option<String>> {
 }
 
 /// Download the first part of an area: the person pressed the button. `elsewhere` keeps it in the folder
-/// they chose last ([`choose_map_folder`]), and PM's own folder otherwise. Answers once it has begun.
+/// they chose last ([`choose_map_folder`]), and PM's own folder otherwise. Answers once it has begun, or waits
+/// for the one that is going on.
 #[tauri::command]
 pub async fn download_map_area(
     app: AppHandle,
@@ -331,7 +358,8 @@ pub async fn download_next_map_part(app: AppHandle, id: String) -> Result<MapDat
     .await
 }
 
-/// Let a part that was agreed to run, whatever becomes of the window. It ends with PM.
+/// Let a part that was agreed to run when its turn comes, whatever becomes of the window. It ends with PM. The
+/// end of one is also when the next begins, so the frames hear of both at once.
 fn go(app: &AppHandle, part: Part) {
     events::map_changed(app);
     let app = app.clone();
@@ -341,12 +369,13 @@ fn go(app: &AppHandle, part: Part) {
     });
 }
 
-/// Stop the download that is going on. What came of it stays. The answer waits for no folder: one that is
-/// just being put in its folder still shows as on its way then.
+/// Stop the download of an area, or take back one that waits. What came of it stays. The answer waits for no
+/// folder: one that is just being put in its folder still shows as on its way then.
 #[tauri::command]
-pub async fn stop_map_download(app: AppHandle) -> Result<MapDataInfo> {
-    on_map(app, Map::areas_as_last_seen, |_, map| {
-        map.stop_download();
+pub async fn stop_map_download(app: AppHandle, id: String) -> Result<MapDataInfo> {
+    on_map(app, Map::areas_as_last_seen, move |app, map| {
+        map.stop_download(&id);
+        events::map_changed(app);
         Ok(())
     })
     .await
@@ -401,8 +430,8 @@ fn why_not_deleted(done: Deleted) -> Option<&'static str> {
 mod tests {
     use super::*;
 
-    /// A part is started by a press and by nothing else: the two commands behind the two buttons are the only
-    /// callers, and nothing PM does at launch, on a timer or after a failure is one. By the text of every
+    /// A part or a list is put in line by a press and by nothing else: the commands behind the buttons are the
+    /// only callers, and nothing PM does at launch, on a timer or after a failure is one. By the text of every
     /// source file, so that a caller somewhere else is found too.
     #[test]
     fn only_the_buttons_start_a_part_or_fetch_a_list() {
@@ -424,7 +453,12 @@ mod tests {
             .split("#[cfg(test)]\nmod tests")
             .next()
             .unwrap();
-        for begins in [".begin(&name, bounds", ".begin_next(&id)"] {
+        for begins in [
+            ".begin(&name, bounds",
+            ".begin_next(&id)",
+            ".want_lists(",
+            ".bring_list(",
+        ] {
             assert_eq!(mine.matches(begins).count(), 1, "{begins}");
         }
         for (name, source) in &all {
@@ -438,12 +472,11 @@ mod tests {
                 tests || !source.contains(concat!("Map", ">().run(")),
                 "{name} runs a part"
             );
-            assert!(
-                tests || name == "lists.rs" || !source.contains(concat!("fetch", "_list(")),
-                "{name} downloads a list"
-            );
+            let lists = tests || name == "lists.rs" || name == "testing.rs";
+            for asks in [concat!("want", "_lists("), concat!("bring", "_list(")] {
+                assert!(lists || !source.contains(asks), "{name} downloads a list");
+            }
         }
-        assert_eq!(mine.matches(concat!("fetch", "_list(")).count(), 1);
     }
 
     /// The frames that draw areas hear of one when it begins, when it ends, when it goes and when it is
@@ -454,6 +487,7 @@ mod tests {
         for (of, times) in [
             ("async fn on_map(", 1),
             ("fn go(", 2),
+            ("pub async fn stop_map_download(", 1),
             ("pub async fn delete_map_area(", 1),
             ("pub async fn keep_map_area_here(", 1),
         ] {

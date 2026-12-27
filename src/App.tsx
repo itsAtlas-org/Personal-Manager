@@ -103,6 +103,7 @@ import {
   type View,
 } from "./lib/nav";
 import { useModRows } from "./lib/modRows";
+import { useShowPlace } from "./lib/showPlace";
 import { usePilotHandover } from "./lib/pilotHandover";
 
 const LAST_SEEN_VERSION_KEY = "pm:lastSeenVersion";
@@ -361,6 +362,12 @@ export default function App() {
   // store re-opens the provider empties the rows until the new read lands, and the tab must survive
   // that gap (ModTab draws its own Loading panel meanwhile).
   const { loaded: modsLoaded } = useModRows();
+  // "Show on map" on a record in People: the press waits here for the map's tab to open.
+  const showPlace = useShowPlace({
+    view,
+    open: storeOpen && !locked,
+    onOpen: setView,
+  });
   // What an auto-installed mod (the Map, once it is one) leaves for this device to carry over.
   usePilotHandover();
   useEffect(() => {
@@ -1516,6 +1523,7 @@ export default function App() {
                       add={personAdd}
                       onAddTaken={() => setPersonAdd(null)}
                       onOpenProject={openProject}
+                      onShowPlace={showPlace.show}
                       owed={owedMeetings.meetings}
                       onReviewMeetings={setMeetingDialog}
                       onOpenContactsSettings={(anchor) => {
@@ -1678,6 +1686,8 @@ export default function App() {
                   view={view}
                   onOpenMods={() => setView("mods")}
                   onOpenSettings={(tab) => openSettings(tab)}
+                  held={showPlace.held}
+                  onPlaceTaken={showPlace.taken}
                 />
               </ModPageHooksHost>
 

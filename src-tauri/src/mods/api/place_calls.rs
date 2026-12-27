@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Where the people in the address book are, for a map of Atlas's own (#1269, API 1.3): `people.places`,
-//! `people.done` and `ui.openPerson`. The shapes are promised in `src/kit/mapData.ts` and held to
+//! `people.done` and `ui.openPerson`, and the event that says which of their places the person asked to see
+//! (`map.showPlace`, API 1.4). The shapes are promised in `src/kit/mapData.ts` and held to
 //! `tests/map-data-fixtures.json` on both sides.
 //!
 //! **This is the only file of the mod API that may name the address book**, and only the one read in
@@ -26,11 +27,13 @@
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use super::events::{emit_with, Emitted, MAP_SHOW_PLACE};
 use super::handlers::{no_args, within_call_timeout};
 use super::{
     blocking, events, people_mark, recheck, still_current, Authorised, Host, ModError, PageAction,
     Reply,
 };
+use crate::mods::runtime::Audience;
 use crate::people::for_mods::Cursor;
 
 #[derive(Default, Deserialize)]
@@ -144,6 +147,11 @@ pub(super) async fn places<H: Host>(
     Ok(Reply::value(page))
 }
 
+/// Whether this could be a person's: 32 hex characters.
+fn is_uid(uid: &str) -> bool {
+    uid.len() == 32 && uid.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PersonArgs {
@@ -157,12 +165,57 @@ pub(super) fn open_person(args: &Value) -> Result<Reply, ModError> {
         .filter(|args| args.is_object())
         .and_then(|args| PersonArgs::deserialize(args).ok())
         .map(|args| args.person)
-        .filter(|uid| {
-            uid.len() == 32 && uid.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-        })
+        .filter(|uid| is_uid(uid))
         .ok_or_else(|| ModError::bad_args("Name a person as `people.places` does."))?;
     Ok(Reply::Page {
         action: PageAction::UiOpenPerson,
         args: json!({ "person": person }),
     })
+}
+
+/// One of somebody's places, as `people.places` names it.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PlaceKey {
+    person: String,
+    kind: PlaceKind,
+    id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum PlaceKind {
+    Address,
+    Now,
+}
+
+/// The keys PM's page posted, rebuilt from exactly the three the event carries, or nothing.
+fn place_payload(place: &Value) -> Option<Value> {
+    let PlaceKey { person, kind, id } = Some(place)
+        .filter(|place| place.is_object())
+        .and_then(|place| PlaceKey::deserialize(place).ok())?;
+    // As `people.places` writes it and no other way.
+    let number = id.parse().ok().filter(|n: &i64| *n > 0)?;
+    let kind = match kind {
+        PlaceKind::Address => "address",
+        PlaceKind::Now => "now",
+    };
+    (is_uid(&person) && number.to_string() == id)
+        .then(|| json!({ "person": person, "kind": kind, "id": id }))
+}
+
+/// "Show on map" was pressed on somebody's record: tell the one frame of the tab that opened, if its mod may
+/// know where people are. Whether the place is still there isn't looked up: the mod asks `people.places`,
+/// and opens on the plain map when it isn't in the answer. The page holds the request until the frame can
+/// hear it, so nothing of it is kept here.
+pub fn show_place<H: Host>(host: &H, session: &str, place: &Value) -> Emitted {
+    let Some(payload) = place_payload(place) else {
+        return Emitted::default();
+    };
+    emit_with(
+        host,
+        MAP_SHOW_PLACE,
+        &Audience::Session(session.to_owned()),
+        |_| Ok(vec![payload]),
+    )
 }

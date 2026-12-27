@@ -1,17 +1,18 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// "Your areas" in PM's "Map data" window (#1269): each area the person downloaded, how it stands, and what
-// can be done about it. A part that ended early goes on only when the person presses for the next one, and
-// deleting asks once, about the area as PM finds it at that moment: what the question said goes with the
-// answer, and PM deletes nothing when it finds something else. The folder of an area kept elsewhere is shown
-// here and nowhere else: a mod never learns it.
+// "Map areas" in PM's "Map data" window (#1269): each area the person downloaded, how it stands, and what
+// can be done about it. One comes in at a time and the others wait, each for the part it was pressed for. A
+// part that ended early goes on only when the person presses for the next one, and deleting asks once, about
+// the area as PM finds it at that moment: what the question said goes with the answer, and PM deletes nothing
+// when it finds something else. The folder of an area kept elsewhere is shown here and nowhere else: a mod
+// never learns it.
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 
 import type { MapAreaInfo, MapAreaPlace } from "../../lib/types";
 import { Button, ConfirmDialog, Progress, SectionLabel, VisuallyHidden } from "../ui";
-import { areaWords, deleteWords, folderWords, nextWords } from "./areaWords";
+import { AREA_IS, areaWords, deleteWords, folderWords, nextWords } from "./areaWords";
 import { FocusHeir } from "./FocusHeir";
 import { useHold } from "./useHold";
 
@@ -34,7 +35,8 @@ export function AreaList({
   /** Why the last press on one of these buttons didn't work. */
   wentWrong: ReactNode;
   onNext: (id: string) => void;
-  onStop: () => void;
+  /** Stop its download, or take it back while it waits. */
+  onStop: (id: string) => void;
   /** Keep one that isn't whole yet in PM's own folder, not in the one chosen for it. `shown` is what its row
    *  said is in that one. */
   onKeepHere: (id: string, shown: MapAreaPlace) => void;
@@ -51,19 +53,28 @@ export function AreaList({
     setDeleting(now?.find((area) => area.id === id) ?? null);
   }
 
-  // Said to a screen reader when a download ends: it can take minutes, and nothing else tells it.
-  const going = areas.find((area) => area.state === "downloading")?.id ?? null;
+  const section = useRef<HTMLElement>(null);
+
+  // Said to a screen reader when a download ends: it can take minutes, and nothing else tells it. The next one in
+  // line may have begun by the next look, and ended too.
+  const onTheirWay = areas.filter(({ state }) => state === "downloading" || state === "waiting");
+  const going = onTheirWay.map(({ id }) => id).join(" ");
   const [was, setWas] = useState(going);
   const [ended, setEnded] = useState("");
   if (going !== was) {
     setWas(going);
-    const done = going === null ? areas.find((area) => area.id === was) : undefined;
-    setEnded(done ? `${done.name}: ${areaWords(done)}` : "");
+    const left = was.split(" ").filter((id) => !going.split(" ").includes(id));
+    const done = areas.filter(({ id }) => left.includes(id));
+    setEnded(done.map((area) => `${area.name}: ${areaWords(area)}`).join(" "));
   }
 
   return (
-    <section>
-      <SectionLabel as="h3">Your areas</SectionLabel>
+    // Focusable, for when the row that had the focus goes.
+    <section ref={section} tabIndex={-1} className="focus:outline-none">
+      <SectionLabel as="h3">Map areas</SectionLabel>
+      <p className="mt-2 text-xs text-ink3">
+        {AREA_IS} To get another, go close to the place on the map and press Download there.
+      </p>
       {wentWrong}
       <ul className="mt-2 divide-y divide-border rounded-[var(--radius)] border border-border">
         {areas.map((area) => (
@@ -71,10 +82,10 @@ export function AreaList({
             key={area.id}
             area={area}
             busy={busy}
-            another={going !== null && going !== area.id}
+            list={section}
             focus={focusOn === area.id}
             onNext={() => onNext(area.id)}
-            onStop={onStop}
+            onStop={() => onStop(area.id)}
             onKeepHere={() => onKeepHere(area.id, area.place)}
             onDelete={() => void ask(area.id)}
           />
@@ -86,8 +97,8 @@ export function AreaList({
         </span>
       </VisuallyHidden>
       <p className="mt-2 text-xs text-ink3">
-        They work with streaming off, and without the internet. Every vault on this computer can use
-        them, and they&apos;re in no backup.
+        They work with streaming off too. Every vault on this computer can use them, and
+        they&apos;re in no backup.
       </p>
       <p className="mt-1 text-xs text-ink3">
         A mod that shows the map sees which areas you have and what they are called, but not where
@@ -114,7 +125,7 @@ export function AreaList({
 function Area({
   area,
   busy,
-  another,
+  list,
   focus,
   onNext,
   onStop,
@@ -123,8 +134,8 @@ function Area({
 }: {
   area: MapAreaInfo;
   busy: boolean;
-  /** Another area is being downloaded. */
-  another: boolean;
+  /** All of the areas: where the focus goes when this row does. */
+  list: RefObject<HTMLElement | null>;
   focus: boolean;
   onNext: () => void;
   onStop: () => void;
@@ -140,8 +151,9 @@ function Area({
 
   // Stop becomes "Download the next part" when a part ends by itself, maybe just as it is pressed.
   const going = area.state === "downloading";
-  const held = useHold(!going);
-  const cant = busy || (!going && (held || another));
+  const waiting = area.state === "waiting";
+  const held = useHold(!going && !waiting);
+  const cant = busy || (!going && !waiting && held);
   const next = nextWords(area);
   const folder = folderWords(area);
 
@@ -154,24 +166,30 @@ function Area({
           {folder && <p className="mt-0.5 break-words text-xs text-ink4">{folder}</p>}
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
-          {/* One button for both, so whoever pressed it keeps the focus when it becomes the other. */}
-          {(going || area.state === "partial") && (
-            <FocusHeir heir={deleteButton}>
+          {/* One button for all, so whoever pressed it keeps the focus when it becomes another. */}
+          {(going || waiting || area.state === "partial") && (
+            <FocusHeir heir={deleteButton} orElse={list}>
               <Button
                 ref={button}
                 size="sm"
                 variant="secondary"
-                aria-label={going ? `Stop downloading ${area.name}` : `${next}: ${area.name}`}
+                aria-label={
+                  going
+                    ? `Stop downloading ${area.name}`
+                    : waiting
+                      ? `Cancel ${area.name}`
+                      : `${next}: ${area.name}`
+                }
                 aria-disabled={cant || undefined}
                 className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                 onClick={(e) => {
                   // The second half of a double-click on what stood here a moment ago isn't a Stop.
                   if (cant || e.detail > 1) return;
-                  if (going) onStop();
+                  if (going || waiting) onStop();
                   else onNext();
                 }}
               >
-                {going ? "Stop" : next}
+                {going ? "Stop" : waiting ? "Cancel" : next}
               </Button>
             </FocusHeir>
           )}
@@ -181,10 +199,10 @@ function Area({
                 size="sm"
                 variant="tertiary"
                 aria-label={`Keep ${area.name} in PM's own folder`}
-                aria-disabled={busy || another || undefined}
+                aria-disabled={busy || undefined}
                 className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                 onClick={() => {
-                  if (!busy && !another) onKeepHere();
+                  if (!busy) onKeepHere();
                 }}
               >
                 Keep it in PM&apos;s own folder

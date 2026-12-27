@@ -73,6 +73,46 @@ fn read_pinned(row: DetailDraft, pin: PlacePin) -> (Option<&'static str>, String
     (h.zone, h.country, h.areas)
 }
 
+/// Each address that says something and holds today, and where they are now.
+#[test]
+fn a_record_says_which_of_its_places_a_map_shows() {
+    let (_d, conn) = store();
+    let dated = |kind: &str, value: &str, from: Option<&str>, to: Option<&str>| DetailDraft {
+        from_date: from.map(str::to_string),
+        to_date: to.map(str::to_string),
+        ..detail(kind, value)
+    };
+    let id = with(
+        &conn,
+        vec![
+            plain("home", "1 Example Road, Leeds, UK"),
+            plain("work", "2 Example Road, Paris"),
+            dated("address", "an address that ended", None, Some("2001")),
+            dated("address", "an address to come", Some("2999"), None),
+            detail("phone", "+44 1632 960 001"),
+            dated("location", "Lisbon", Some("2024"), None),
+            dated("location", "Porto", Some("2025"), None),
+        ],
+    );
+    let shown = |id: i64| -> Vec<String> {
+        let person = get_person(&conn, id).unwrap();
+        let of = |d: &Detail| person.on_map.contains(&d.id).then(|| d.value.clone());
+        person.details.iter().filter_map(of).collect()
+    };
+    let expected = [
+        "1 Example Road, Leeds, UK",
+        "2 Example Road, Paris",
+        "Porto",
+    ];
+    assert_eq!(shown(id), expected);
+    // Neither the export nor the sync reads it, and nobody in Trash is on the map.
+    assert!(get_person_core(&conn, id).unwrap().on_map.is_empty());
+    trash_people(&conn, &[id], &[]).unwrap();
+    assert!(shown(id).is_empty());
+    let nowhere = with(&conn, vec![detail("phone", "+44 1632 960 002")]);
+    assert!(get_person(&conn, nowhere).unwrap().on_map.is_empty());
+}
+
 #[test]
 fn a_pin_at_a_town_or_finer_names_the_zone_and_a_coarser_one_only_the_country() {
     let parts = json!({"city": "Los Angeles", "region": "California", "country": "United States"});

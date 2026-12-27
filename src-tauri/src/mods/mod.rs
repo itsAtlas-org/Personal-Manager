@@ -670,6 +670,24 @@ pub async fn mod_theme_changed(
     .map_err(|e| Error::Other(e.to_string()))
 }
 
+/// "Show on map" was pressed on somebody's record, and the tab of `session`'s frame has opened: tell that
+/// frame which place (`map.showPlace`) if its mod runs and may know where people are. Answers nothing either
+/// way, like [`mod_theme_changed`]. Async and off the runtime: the grant check reads the store.
+#[tauri::command]
+pub async fn mod_show_place(
+    webview: Webview,
+    session: String,
+    place: serde_json::Value,
+) -> Result<()> {
+    main_only(&webview)?;
+    let app = webview.app_handle().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        api::show_place(&app, &session, &place);
+    })
+    .await
+    .map_err(|e| Error::Other(e.to_string()))
+}
+
 /// End a frame's session (its frame unmounted, or navigated). Ending an ended one is fine.
 #[tauri::command]
 pub fn mod_frame_close(

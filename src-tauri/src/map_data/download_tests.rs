@@ -6,8 +6,10 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize};
+use std::sync::Mutex;
 
 use rusqlite::Connection;
+use tokio::task::JoinHandle;
 
 use super::super::shelf::{AreaView, State};
 use super::super::source::Arrived;
@@ -45,6 +47,13 @@ fn the(map: &Scripted) -> AreaView {
     let mut areas = map.areas();
     assert_eq!(areas.len(), 1);
     areas.remove(0)
+}
+
+/// The person's Stop on an area, or their taking it back.
+async fn stop(map: &Arc<Scripted>, id: &str) {
+    let (map, id) = (Arc::clone(map), id.to_owned());
+    let stopping = tokio::task::spawn_blocking(move || map.stop_download(&id));
+    stopping.await.unwrap();
 }
 
 async fn next_part(map: &Scripted) {
@@ -297,10 +306,7 @@ async fn a_stop_is_at_once_and_the_next_part_asks_for_nothing_that_came() {
     let area = the(&map);
     assert!(area.state == State::Downloading && area.end.is_none());
     assert_eq!((area.squares, area.of), (8, TOWNS));
-    let stopping = Arc::clone(&map);
-    tokio::task::spawn_blocking(move || stopping.stop_download())
-        .await
-        .unwrap();
+    stop(&map, &area.id).await;
     // It has ended by the time the stop answers.
     let area = the(&map);
     assert!(area.state == State::Partial && area.end == Some(End::Stopped));
@@ -616,24 +622,212 @@ async fn a_download_that_cant_be_written_down_isnt_begun() {
 
 // ---- one at a time, and deleting ----------------------------------------------------------------------------
 
-#[tokio::test(start_paused = true)]
-async fn there_is_one_download_at_a_time() {
-    let (_dir, map) = map();
-    map.net().send_takes(Duration::from_secs(1));
-    let part = begin(&map, None);
-    let first = the(&map).id;
-    let running = {
-        let map = Arc::clone(&map);
+/// Let these run as the command does: each waits its turn by itself.
+fn go(map: &Arc<Scripted>, parts: impl IntoIterator<Item = Part>) -> Vec<JoinHandle<()>> {
+    let run = |part| {
+        let map = Arc::clone(map);
         tokio::spawn(async move { map.run(part).await })
     };
-    tokio::time::sleep(Duration::from_secs(3)).await;
-    assert!(map.begin("Another", town(), 13, None).err() == Some(Refusal::Busy));
+    parts.into_iter().map(run).collect()
+}
+
+/// A further area, of 24 squares.
+fn another(map: &Scripted, name: &str) -> Part {
+    map.begin(name, town(), 13, None).ok().unwrap()
+}
+
+/// Every area by its name and how it stands, the oldest first.
+fn stand(map: &Scripted) -> Vec<(String, State)> {
+    let mut all: Vec<_> = map.areas().into_iter().map(|a| (a.name, a.state)).collect();
+    all.reverse();
+    all
+}
+
+fn stands(map: &Scripted, as_said: &[(&str, State)]) -> bool {
+    let all = stand(map);
+    all.len() == as_said.len()
+        && all
+            .iter()
+            .zip(as_said)
+            .all(|((name, state), said)| name == said.0 && *state == said.1)
+}
+
+/// Each area of its own press waits for the one before it, so that no more than one download is ever going on.
+#[tokio::test(start_paused = true)]
+async fn the_areas_that_were_pressed_for_come_one_after_another() {
+    use State::{Downloading, Ready, Waiting};
+    let (_dir, map) = map();
+    map.net().send_takes(Duration::from_secs(1));
+    let parts = [begin(&map, None), another(&map, "B"), another(&map, "C")];
+    let first = parts[0].area.id.clone();
+    let going = go(&map, parts);
+    tokio::time::sleep(Duration::from_millis(3_500)).await;
+    assert!(stands(
+        &map,
+        &[("Exampleton", Downloading), ("B", Waiting), ("C", Waiting)]
+    ));
+    // Four at a time, however many wait.
+    assert_eq!((sheets_asked(&map), squares_asked(&map)), (1, 12));
+    let waits = map.areas().remove(0);
+    assert!(waits.end.is_none() && waits.squares == 0);
+    assert!(waits.state.for_a_mod() == Downloading, "as a mod is told");
+    // Pressed once more for one that is in line.
     assert!(map.begin_next(&first).err() == Some(Refusal::Busy));
-    assert_eq!(map.areas().len(), 1);
-    running.await.unwrap();
+    assert!(map.begin_next(&waits.id).err() == Some(Refusal::Busy));
+    for one in going {
+        one.await.unwrap();
+    }
+    assert!(stands(
+        &map,
+        &[("Exampleton", Ready), ("B", Ready), ("C", Ready)]
+    ));
+    assert_eq!((sheets_asked(&map), squares_asked(&map)), (3, 40 + 24 + 24));
     assert!(map.begin_next(&first).err() == Some(Refusal::NothingToGet));
     assert!(map.begin_next("nobody").err() == Some(Refusal::NothingToGet));
-    assert!(map.begin("Another", town(), 13, None).is_ok());
+    // Neither kept a place in the line.
+    assert!(map.slot.coming().0.is_empty());
+}
+
+/// The site allows so much for one download, which is a press of the person's. An area that needs two gets one,
+/// also when others wait behind it, and the second is another press, at the end of the line.
+#[tokio::test]
+async fn the_next_part_of_an_area_is_never_begun_by_itself() {
+    use State::{Partial, Ready};
+    let (_dir, map) = map();
+    // 76 MB for the whole town, and 45 MB for the half of it that goes to zoom 13.
+    let square = square_of(1_900_000);
+    answers(&map, move |_, _| Ok(reply(200, &[], &square)));
+    let parts = [begin(&map, None), another(&map, "B")];
+    let first = parts[0].area.id.clone();
+    for one in go(&map, parts) {
+        one.await.unwrap();
+    }
+    assert!(stands(&map, &[("Exampleton", Partial), ("B", Ready)]));
+    assert_eq!(sheets_asked(&map), 2, "one download each");
+    let after = map.net().seen().len();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(map.net().seen().len(), after);
+    map.run(map.begin_next(&first).ok().unwrap()).await;
+    assert!(stands(&map, &[("Exampleton", Ready), ("B", Ready)]));
+}
+
+/// One that waits can be taken back, and then it is as if it had never been pressed for. The one that comes can
+/// be stopped, and the next in line begins.
+#[tokio::test(start_paused = true)]
+async fn an_area_that_waits_can_be_taken_back_and_a_stop_lets_the_next_begin() {
+    use State::{Downloading, Partial, Ready, Waiting};
+    let (dir, map) = map();
+    // An area that has some of it already.
+    let old = partly(&map, dir.path()).await;
+    map.net().send_takes(Duration::from_secs(1));
+    let parts = [
+        another(&map, "B"),
+        map.begin_next(&old.id).ok().unwrap(),
+        another(&map, "C"),
+        another(&map, "D"),
+    ];
+    let (b, c) = (parts[0].area.id.clone(), parts[2].area.id.clone());
+    let going = go(&map, parts);
+    tokio::time::sleep(Duration::from_millis(2_500)).await;
+    let said = [
+        ("Exampleton", Waiting),
+        ("B", Downloading),
+        ("C", Waiting),
+        ("D", Waiting),
+    ];
+    assert!(stands(&map, &said));
+    stop(&map, &old.id).await;
+    stop(&map, &c).await;
+    let said = [("Exampleton", Partial), ("B", Downloading), ("D", Waiting)];
+    assert!(stands(&map, &said), "the new one is nowhere");
+    let as_it_was = map.areas().pop().unwrap();
+    assert!(as_it_was.end == Some(End::Network) && as_it_was.squares == TOGETHER as u64);
+    // On the disk too.
+    let again = MapData::over(ScriptedHops::new(), dir.path().to_path_buf());
+    assert_eq!(again.areas().len(), 3);
+    stop(&map, &b).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let said = [("Exampleton", Partial), ("B", Partial), ("D", Downloading)];
+    assert!(stands(&map, &said));
+    for one in going {
+        one.await.unwrap();
+    }
+    let said = [("Exampleton", Partial), ("B", Partial), ("D", Ready)];
+    assert!(stands(&map, &said));
+}
+
+/// PM closes, or everything is forgotten or one is deleted, with others in line: none of them begins.
+#[tokio::test(start_paused = true)]
+async fn nothing_that_waits_begins_after_a_close_a_delete_or_a_clean_sweep() {
+    use State::Partial;
+    // Closed.
+    let (dir, map) = map();
+    map.net().send_takes(Duration::from_secs(1));
+    let going = go(&map, [begin(&map, None), another(&map, "B")]);
+    tokio::time::sleep(Duration::from_millis(2_500)).await;
+    going.iter().for_each(JoinHandle::abort);
+    let again = MapData::over(site(gz(&square_of(100))), dir.path().to_path_buf());
+    tokio::time::sleep(Duration::from_secs(3600)).await;
+    assert_eq!(again.net().looked_up().len(), 0);
+    assert!(stands(&again, &[("Exampleton", Partial), ("B", Partial)]));
+    assert!(again.areas()[0].end == Some(End::Closed));
+
+    // Deleted, and then all of it.
+    let (_dir, map) = super::tests::map();
+    map.net().send_takes(Duration::from_secs(1));
+    let parts = [begin(&map, None), another(&map, "B"), another(&map, "C")];
+    let b = parts[1].area.id.clone();
+    let going = go(&map, parts);
+    tokio::time::sleep(Duration::from_millis(2_500)).await;
+    assert!(map.delete_area(&b, Place::Here) == Deleted::Gone);
+    assert_eq!(map.areas().len(), 2);
+    let everything = Arc::clone(&map);
+    let forgotten = tokio::task::spawn_blocking(move || everything.forget().is_nothing());
+    assert!(forgotten.await.unwrap());
+    let after = map.net().seen().len();
+    for one in going {
+        one.await.unwrap();
+    }
+    assert!(map.areas().is_empty() && map.net().seen().len() == after);
+}
+
+/// One that only waited for its turn, to be kept on a drive that is away by then, had no file anywhere: a clean
+/// sweep names none, and keeps nothing of it.
+#[tokio::test(start_paused = true)]
+async fn a_clean_sweep_names_no_file_of_an_area_that_only_waited() {
+    let (dir, map) = map();
+    let drive = Drive::new(dir.path());
+    map.net().send_takes(Duration::from_secs(1));
+    let first = begin(&map, None);
+    let at = Some(drive.at.clone());
+    let second = map.begin("B", town(), 13, at).ok().unwrap();
+    let going = go(&map, [first, second]);
+    tokio::time::sleep(Duration::from_millis(2_500)).await;
+    assert!(map.areas()[0].state == State::Waiting);
+    drive.pull();
+    let everything = Arc::clone(&map);
+    let forgotten = tokio::task::spawn_blocking(move || everything.forget().is_nothing());
+    assert!(forgotten.await.unwrap());
+    for one in going {
+        one.await.unwrap();
+    }
+    assert_eq!(map.area_count(), 0);
+}
+
+/// It waited, and by the time its turn comes it can't be written down that it begins: nobody is asked.
+#[tokio::test(start_paused = true)]
+async fn a_part_whose_beginning_cant_be_written_down_isnt_begun() {
+    let (dir, map) = map();
+    let area = partly(&map, dir.path()).await;
+    let before = map.net().seen().len();
+    let part = map.begin_next(&area.id).ok().unwrap();
+    let list = dir.path().join("map.json");
+    std::fs::remove_file(&list).unwrap();
+    std::fs::create_dir_all(list.join("x")).unwrap();
+    map.run(part).await;
+    assert_eq!(map.net().seen().len(), before);
+    let area = the(&map);
+    assert!(area.state == State::Partial && area.end == Some(End::Disk));
 }
 
 /// Deleted or all of it forgotten in the middle: it stops, and not a file of it comes back.
@@ -1014,16 +1208,17 @@ async fn a_stop_and_an_off_wait_for_no_folder() {
         tokio::spawn(async move { map.run(part).await })
     };
     let at_folder = || {
-        let running = map.slot.running().unwrap();
+        let coming = map.slot.coming();
+        let running = &coming.0[0];
         running.done() == TOWNS && running.at_folder.load(Ordering::Relaxed)
     };
     while !at_folder() {
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
     let began = std::time::Instant::now();
-    let presses = Arc::clone(&map);
+    let (presses, id) = (Arc::clone(&map), map.shelf.files().areas[0].id.clone());
     let shown = tokio::task::spawn_blocking(move || {
-        presses.stop_download();
+        presses.stop_download(&id);
         presses.set_streaming(false).unwrap();
         presses.areas_as_last_seen()
     });
@@ -1054,11 +1249,11 @@ fn an_area_is_put_in_its_folder_without_the_lock() {
         times.set(times.get() + 1);
         assert!(is_free(&others), "asked for the {}. time", times.get());
     })));
-    let claim = map.slot.claim(&area.id).unwrap();
-    let end = bring_home(&map.shelf, &area, &claim.running);
+    let turn = map.slot.join(&area.id, false).unwrap();
+    let end = bring_home(&map.shelf, &area, &turn.me);
     settle(&map.shelf, &area, end);
     super::super::areas::ASKING.set(None);
-    drop(claim);
+    drop(turn);
     // Whether it is there, once more before it is put there, and its size.
     assert_eq!(asked.get(), 3);
     assert!(the(&map).state == State::Ready);
@@ -1189,9 +1384,11 @@ async fn an_area_can_be_kept_in_pms_own_folder_after_all() {
     assert!(map.begin_next(&area.id).err() == Some(Refusal::NothingToGet));
     let again = MapData::over(ScriptedHops::new(), dir.path().to_path_buf());
     assert!(the(&again).state == State::Ready);
-    // Not while it is being downloaded.
+    // Not while it is being downloaded, or waits for that. Others don't matter.
     let _part = map.begin("Another", town(), 13, None).ok().unwrap();
-    assert!(map.keep_here(&area.id, Place::Here) == Err(Refusal::Busy));
+    assert!(map.keep_here(&area.id, Place::Here).is_ok());
+    let part = another(&map, "B");
+    assert!(map.keep_here(&part.area.id, Place::Here) == Err(Refusal::Busy));
 }
 
 // ---- a list that couldn't be read ----------------------------------------------------------------------------

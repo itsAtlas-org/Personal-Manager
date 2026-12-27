@@ -19,7 +19,7 @@ use super::call_fixtures::{add_mod, call, code, count, first, page, second, unsi
 use super::test_support::{live_session, TestHost};
 use super::*;
 use crate::map_data::testing::{gz, serve, serve_lists, square_of, SHEET_URL};
-use crate::mods::outbox::testing::discarding;
+use crate::mods::outbox::testing::{discarding, Recorder};
 
 const MAP: &str = "atlas.world-map";
 const ADA: &str = "0a1b2c3d4e5f60718293a4b5c6d7e8f9";
@@ -679,6 +679,92 @@ async fn pm_takes_and_refuses_the_arguments_the_contract_shows_from_the_permissi
     }
     // As many as `a_full_page_says_where_the_next_begins` counts: this file may not name the constant.
     assert_eq!(fixtures["limits"]["placesPerPage"], json!(500));
+}
+
+/// What `map.showPlace` says is what the contract shows, whatever else the page sent, and it says it to the
+/// one frame of the tab that opened.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_place_to_show_goes_to_one_frame_as_its_three_keys() {
+    let example = &fixtures()["events"]["map.showPlace"];
+    let row = table::event_row(table::ROWS, "map.showPlace", MOD_API_VERSION).unwrap();
+    assert_eq!(json!(row.permission), example["permission"]);
+    let (host, _session) = world();
+    let (heard, other) = (Recorder::default(), Recorder::default());
+    let session = live_session(&host, MAP, heard.outbox());
+    live_session(&host, MAP, other.outbox());
+    let accepted = example["accepted"].as_array().unwrap();
+    for place in accepted {
+        assert_eq!(show_place(&host, &session, place).sent, 1, "{place}");
+    }
+    assert_eq!(&heard.payloads("map.showPlace"), accepted);
+    assert!(
+        other.all().is_empty(),
+        "another tab of the same mod isn't told"
+    );
+    // Nothing the page could post adds a word to it.
+    let mut more: Vec<Value> = example["refused"].as_array().unwrap().clone();
+    for (key, value) in [
+        ("name", json!("Ada Example")),
+        ("text", json!(HOME)),
+        ("position", json!({"lat": 53.8, "lon": -1.5})),
+    ] {
+        let mut place = accepted[0].clone();
+        place[key] = value;
+        more.push(place);
+    }
+    for id in [
+        "0",
+        "-1",
+        "+1",
+        "01",
+        "1.0",
+        "1e3",
+        " 1",
+        "home-1",
+        "9223372036854775808",
+    ] {
+        let mut place = accepted[0].clone();
+        place["id"] = json!(id);
+        more.push(place);
+    }
+    more.push(json!({"person": ADA.to_uppercase(), "kind": "address", "id": "1"}));
+    for place in more {
+        assert_eq!(
+            show_place(&host, &session, &place),
+            Default::default(),
+            "{place}"
+        );
+    }
+    assert_eq!(heard.all().len(), accepted.len());
+    assert_eq!(show_place(&host, "nobody's", &accepted[0]).sent, 0);
+}
+
+/// Who may not know where people are isn't told that somebody's place was pressed either; nor is anybody
+/// behind the app lock, or a mod that was paused meanwhile.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_place_to_show_is_told_only_to_a_mod_that_may_know_and_runs() {
+    let place = json!({"person": ADA, "kind": "address", "id": "1"});
+    for (host, _) in [
+        second("acme.map", &["people.places"]),
+        unsigned("acme.map", "first", &["people.places"]),
+        first("acme.map", &["map.tiles", "storage"]),
+        first("acme.map", &["people.places", "internet"]),
+    ] {
+        let heard = Recorder::default();
+        let session = live_session(&host, "acme.map", heard.outbox());
+        assert_eq!(show_place(&host, &session, &place).sent, 0);
+        assert!(heard.all().is_empty());
+    }
+    let (host, _) = world();
+    let heard = Recorder::default();
+    let session = live_session(&host, MAP, heard.outbox());
+    host.0.locked.store(true, Ordering::SeqCst);
+    assert_eq!(show_place(&host, &session, &place).refused, 1);
+    host.0.locked.store(false, Ordering::SeqCst);
+    host.sql(|c| c.execute("UPDATE mods SET state = 'paused'", []))
+        .unwrap();
+    assert_eq!(show_place(&host, &session, &place).refused, 1);
+    assert!(heard.all().is_empty());
 }
 
 /// The page opens PM's own tab, on a uid and on nothing else a mod could say.

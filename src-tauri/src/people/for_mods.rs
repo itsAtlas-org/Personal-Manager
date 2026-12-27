@@ -8,7 +8,7 @@
 //! **Every field is written out here, from one SELECT**, so that a column added to the tables later isn't
 //! in it by itself. Nobody in Trash is, nor an address that has ended, nor a place somebody has moved on
 //! from: of those the one that holds today, by the rule the time difference has
-//! ([`super::zone_hint::now_of`]).
+//! ([`super::zone_hint::on_map`]).
 //!
 //! `scripts/check-contacts-write-fence.mjs` holds this file to that (rule 9): it writes nothing, it names no
 //! other kind of detail, and only `mods/api/place_calls.rs` may name it. What it hands over goes to a
@@ -20,9 +20,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::address_format::{by_code, Number, Shape};
-use super::zone_hint::{
-    holds_today, lines_of, now_of, pinned_country, says_something, today, written, Candidate,
-};
+use super::zone_hint::{lines_of, on_map, pinned_country, today, written, Candidate};
 use super::{named_by_a_way_to_reach_them, place, Result, KIND_ADDRESS, KIND_LOCATION};
 use crate::map_data::address::{nation, Habits, Side, Wanted};
 use crate::map_data::geo::{Position, Precision};
@@ -185,14 +183,7 @@ fn each_person(
         KIND_LOCATION,
         from.unwrap_or_default()
     ])?;
-    let mut settle = |who: &Who, all: &[Candidate]| {
-        let now = now_of(all, today).map(|c| c.detail_id);
-        let current = all.iter().filter(|c| {
-            Some(c.detail_id) == now
-                || (c.kind == KIND_ADDRESS && says_something(c) && holds_today(c, today))
-        });
-        each(who, current.collect())
-    };
+    let mut settle = |who: &Who, all: &[Candidate]| each(who, on_map(all, today).collect());
     let mut who: Option<Who> = None;
     let mut theirs: Vec<Candidate> = Vec::new();
     while let Some(row) = rows.next()? {

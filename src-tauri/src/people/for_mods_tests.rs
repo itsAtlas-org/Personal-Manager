@@ -99,6 +99,29 @@ fn nobody_in_trash_is_on_a_page() {
     assert_eq!(texts(&conn), [home, "Paris"]);
 }
 
+/// "Show on map" is beside those of somebody's rows that a map is told of, and no other: it would open on
+/// nothing.
+#[test]
+fn a_record_offers_to_show_what_a_map_is_told() {
+    let (_dir, conn) = store();
+    let ada = add(
+        &conn,
+        "Ada",
+        vec![
+            detail(KIND_ADDRESS, "1 Example Road, Leeds, UK"),
+            dated(KIND_ADDRESS, "ended", None, Some("2001")),
+            detail(KIND_PHONE, "+44 1632 960 001"),
+            dated(KIND_LOCATION, "Lisbon", Some("2024"), None),
+            dated(KIND_LOCATION, "Porto", Some("2025"), None),
+        ],
+    );
+    let mut told: Vec<i64> = all(&conn).iter().map(|p| p.id).collect();
+    let mut offered = get_person(&conn, ada).unwrap().on_map;
+    told.sort_unstable();
+    offered.sort_unstable();
+    assert_eq!((told.len(), told), (2, offered));
+}
+
 /// Somebody nobody gave a name is called by the first thing PM knows of them, and that can be how to reach
 /// them. A nickname and a company are what PM calls them, and stay.
 #[test]

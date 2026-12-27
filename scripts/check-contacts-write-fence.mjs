@@ -40,7 +40,10 @@
 //      (`people.places`, #1269). `people/for_mods.rs` builds it, holds no statement that writes and no
 //      word for an email, a phone, a note or a birthday, and only `mods/api/place_calls.rs` may name it.
 //      Neither of the two may name anything that reaches the network, so an address and a way out never
-//      stand in one file; and both must be there, or this rule would pass by looking at nothing.
+//      stand in one file; and both must be there, or this rule would pass by looking at nothing. The
+//      one thing PM tells such a map by itself of a person (`map.showPlace`, "Show on map" on a record) is
+//      sent from the same file and nowhere else, and it is the three keys `people.places` gives a row: no
+//      name, no address and no position.
 // And the gate checks its own lists against the code, so a new or renamed write command can't
 // quietly fall outside it: the commands contacts_google.rs defines, the wrappers ipc.ts declares and
 // the names eslint.config.js restricts must all be the ones listed here.
@@ -204,6 +207,15 @@ const NO_WAY_OUT = [
   ],
   [/\.\s*(fetch\w*|hops|run|begin\w*)\s*(::<[^>]*>)?\(/, "something that fetches"],
 ];
+
+/** The event that opens a map on one place (`map.showPlace`): where its name is written, who sends it, and
+ *  the whole of what it says. */
+const EVENTS_RS = "src-tauri/src/mods/api/events.rs";
+const SHOW_PLACE = /\bMAP_SHOW_PLACE\b/;
+const SHOW_PLACE_WORD = /"map\.showPlace"/;
+const SHOW_PLACE_NAMED_BY = new Set([EVENTS_RS, PLACE_CALLS]);
+const SHOW_PLACE_WRITTEN_BY = new Set([EVENTS_RS, "src-tauri/src/mods/api/table.rs"]);
+const SHOW_PLACE_PAYLOAD = /json!\(\{ "person": person, "kind": kind, "id": id \}\)/;
 
 /** The ways Rust names the address book and its Google sync. */
 const ADDRESS_BOOK = [
@@ -672,6 +684,25 @@ export function scan(root) {
   }
   if (!holds(PLACE_CALLS, /\bcrate::people::for_mods::places\b/)) {
     problems.push(`${PLACE_CALLS} no longer reads people through \`for_mods::places\``);
+  }
+  for (const [path, text] of rust) {
+    // A test file is declared behind `#[cfg(test)]` somewhere else, so nothing in it says so.
+    if (/(^|[/_])tests\.rs$/.test(path)) continue;
+    const code = codeOf(text);
+    const at =
+      (SHOW_PLACE_NAMED_BY.has(path) ? null : where(path, code, SHOW_PLACE)) ??
+      (SHOW_PLACE_WRITTEN_BY.has(path) ? null : where(path, code, SHOW_PLACE_WORD));
+    if (at) {
+      problems.push(
+        `${at} names \`map.showPlace\`, which tells a map which of somebody's places to open on; only ` +
+          `${PLACE_CALLS} sends it`,
+      );
+    }
+  }
+  if (!holds(PLACE_CALLS, SHOW_PLACE) || !holds(PLACE_CALLS, SHOW_PLACE_PAYLOAD)) {
+    problems.push(
+      `${PLACE_CALLS} no longer sends \`map.showPlace\` with \`person\`, \`kind\` and \`id\` and nothing else`,
+    );
   }
 
   const ipc = sources.get(IPC_TS) ?? "";

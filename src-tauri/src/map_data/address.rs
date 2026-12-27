@@ -998,7 +998,7 @@ pub(super) fn list_with_towns(country: &str) -> Option<&'static str> {
 }
 
 /// The countries GeoNames has a list of postcodes for, as of December 2026.
-const LISTED: [&str; 122] = [
+pub const LISTED: [&str; 122] = [
     "AD", "AE", "AI", "AL", "AM", "AR", "AS", "AT", "AU", "AX", "AZ", "BD", "BE", "BG", "BM", "BR",
     "BY", "CA", "CC", "CH", "CL", "CN", "CO", "CR", "CX", "CY", "CZ", "DE", "DK", "DO", "DZ", "EC",
     "EE", "ES", "FI", "FK", "FM", "FO", "FR", "GB", "GF", "GI", "GL", "GP", "GS", "GT", "GU", "HK",

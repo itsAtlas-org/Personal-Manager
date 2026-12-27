@@ -246,6 +246,24 @@ async fn a_mod_is_told_of_an_area_as_the_contract_shows_and_never_where_it_is() 
     assert_eq!(shape(&status["areas"][0]), shape(example));
 }
 
+/// The contract has no word for an area that waits its turn, and the mod kit refuses a status with any other.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_area_that_waits_its_turn_is_told_as_one_that_is_on_its_way() {
+    let (host, session) = world();
+    let town = Bounds::new(TOWN).unwrap();
+    let press = |name| host.map().begin(name, town, 14, None).ok().unwrap();
+    let _parts = [press("Exampleton"), press("Larkhaven")];
+    let states = |areas: &Value| {
+        let all = areas.as_array().unwrap().iter();
+        all.map(|area| area["state"].clone()).collect::<Vec<_>>()
+    };
+    // The newest first: PM's own window does say which one waits.
+    let shown = serde_json::to_value(host.map().areas()).unwrap();
+    assert_eq!(states(&shown), ["waiting", "downloading"]);
+    let status = value(call(&host, &session, "map.status", json!({})).await);
+    assert_eq!(states(&status["areas"]), ["downloading", "downloading"]);
+}
+
 /// The one way a mod names an area: PM's window opens on it, and that is all.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_mod_that_names_an_area_opens_the_window_on_it_and_starts_nothing() {
@@ -267,7 +285,7 @@ async fn a_mod_that_names_an_area_opens_the_window_on_it_and_starts_nothing() {
     assert_eq!(args, named(Value::Null));
     let (_, args) = page(call(&host, &session, "ui.openMapData", json!({"country": "GB"})).await);
     assert_eq!(args, json!({"country": "GB"}));
-    assert!(host.map().lists().is_empty() && host.map().list_on_its_way().is_none());
+    assert!(host.map().lists().is_empty() && host.map().lists_on_their_way().is_empty());
     assert_eq!(host.map().area_count(), 0);
     assert_eq!((sent(&host), looked_up(&host)), ((0, 0), 0));
 }

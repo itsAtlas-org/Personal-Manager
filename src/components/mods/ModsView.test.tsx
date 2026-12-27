@@ -430,6 +430,7 @@ describe("uninstalling from a row", () => {
       filesBytes: 0,
       navTab: "Acme Tool",
       calendarOverlay: null,
+      showsPlaces: false,
     },
     stays: { tasks: 0, milestones: 0, documents: 0 },
     removedBySafetyList: false,

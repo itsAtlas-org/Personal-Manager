@@ -8,16 +8,19 @@
 import { useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
 
 /** Only when it really went: React runs an effect's cleanup for less than that. */
-function handOn(gone: HTMLElement, heir: RefObject<HTMLElement | null>) {
-  if (!gone.isConnected) heir.current?.focus();
+function handOn(gone: HTMLElement, heirs: readonly (RefObject<HTMLElement | null> | undefined)[]) {
+  if (!gone.isConnected) heirs.find((heir) => heir?.current)?.current?.focus();
 }
 
 export function FocusHeir({
   heir,
+  orElse,
   children,
 }: {
   /** The control that gets the focus when the one in here goes with it. */
   heir: RefObject<HTMLElement | null>;
+  /** What gets it when that one went too, as with a whole row. */
+  orElse?: RefObject<HTMLElement | null>;
   children: ReactNode;
 }) {
   const box = useRef<HTMLSpanElement>(null);
@@ -26,9 +29,9 @@ export function FocusHeir({
     return () => {
       // Runs before the control leaves the page, which is the last moment that knows where the focus is.
       if (!here?.contains(document.activeElement)) return;
-      queueMicrotask(() => handOn(here, heir));
+      queueMicrotask(() => handOn(here, [heir, orElse]));
     };
-  }, [heir]);
+  }, [heir, orElse]);
   return (
     <span ref={box} className="contents">
       {children}

@@ -235,6 +235,9 @@ export interface ModInfo {
   /** The sidebar tab's label, when the mod has one. */
   navTab: string | null;
   calendarOverlay: string | null;
+  /** Its tab can open on one of somebody's places now (`map.showPlace`): what "Show on map" on a record in
+   *  People goes by (showPlace.ts). */
+  showsPlaces: boolean;
   /** The mod's own help (`contributions.help`), shown in PM's "About this mod" panel. The maker's
    *  words: the title is a plain line and the body goes through `markdown.tsx` only. */
   help: ModHelpEntry[];

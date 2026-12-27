@@ -40,7 +40,10 @@
 //   decides nothing. They wait in an `EventPump` until the frame's port exists, then go over it in
 //   order; the frame's `{ ack }` is relayed to Rust, which is what bounds a slow frame. `theme.changed`
 //   starts here: PM's theme snapshot is the page's, so when it changes each frame's session is
-//   posted it (`modThemeChanged`) and Rust tells the frame, if its mod may hear it.
+//   posted it (`modThemeChanged`) and Rust tells the frame, if its mod may hear it. `map.showPlace` starts
+//   here too: a press of "Show on map" on a record in People opened this tab, and waits outside
+//   (showPlace.ts) until this frame has asked for its port. Rust sends nothing to a frame that hasn't loaded,
+//   so that is the first moment it can be told. It is handed over once (`modShowPlace`).
 // - A height request is a number PM clamps. Nothing a mod sends ever becomes an attribute, a class, a
 //   style string or markup.
 // - FIRST USE (spec §1.5). A call the backend refuses with MOD-2002 and a `permission` is a mod using
@@ -84,6 +87,7 @@ import {
   modFrameFlushed,
   modFrameOpen,
   modPermissionDecide,
+  modShowPlace,
   modThemeChanged,
 } from "../../lib/ipc";
 import { MOD_TAB_HELP_ID } from "../../lib/nav";
@@ -91,6 +95,7 @@ import { failureText, type ModHelpEntry } from "../../lib/modsTypes";
 import { frameMounted } from "../../lib/modWatchdog";
 import { useTopmostModalDialog } from "../../lib/useDialogLayer";
 import { useReader } from "../../lib/reader";
+import type { HeldPlace } from "../../lib/showPlace";
 import { useTheme } from "../../theme";
 import { Button } from "../ui/Button";
 import { Callout } from "../ui/Callout";
@@ -149,6 +154,9 @@ export interface ModFrameProps {
   /** What the mod's maker wrote about it (the manifest's description and help). When there is
    *  something to show, the band offers "About this mod". */
   about?: { description: string; help: readonly ModHelpEntry[]; credit?: string };
+  /** A press of "Show on map" for this frame, until `onPlaceTaken` says it was handed over. */
+  held?: HeldPlace | null;
+  onPlaceTaken?: (press: HeldPlace) => void;
 }
 
 export function ModFrame(props: ModFrameProps) {
@@ -446,8 +454,18 @@ function closeReason(payload: unknown): string | null {
   return typeof reason === "string" && reason.length <= 32 ? reason : null;
 }
 
-function SealedFrame({ modId, name, tier, onClosed, about }: ModFrameProps) {
+function SealedFrame({
+  modId,
+  name,
+  tier,
+  onClosed,
+  about,
+  held = null,
+  onPlaceTaken,
+}: ModFrameProps) {
   const [phase, setPhase] = useState<Phase>({ kind: "opening" });
+  /** The session whose frame has its port: from then on it can be told things. */
+  const [connected, setConnected] = useState<string | null>(null);
   const [aboutOpen, setAboutOpen] = useState(false);
   const aboutButton = useRef<HTMLButtonElement>(null);
   const canAbout = about !== undefined && hasAbout(about.description, about.help);
@@ -732,6 +750,7 @@ function SealedFrame({ modId, name, tier, onClosed, about }: ModFrameProps) {
       frame.postMessage(PORT_MESSAGE, "*", [channel.port2]);
       // The events that came before the port, in order, then everything after.
       live.events.connect();
+      setConnected(live.session);
     };
 
     window.addEventListener("message", onMessage);
@@ -773,6 +792,17 @@ function SealedFrame({ modId, name, tier, onClosed, about }: ModFrameProps) {
     const timer = setTimeout(() => themeCheck.current(), 0);
     return () => clearTimeout(timer);
   }, [session, mode, system, accent, colorblind, depth, reduceMotion]);
+
+  // `map.showPlace`: once this frame is there to hear it, and once only.
+  useEffect(() => {
+    const live = liveRef.current;
+    if (!held || !live || live.ended || live.over || connected !== live.session) return;
+    // The button that was pressed went with its record, and the keyboard with it. A frame may not be able to
+    // take the keyboard by itself, so it is given it, unless the person has it somewhere else by now.
+    if (document.activeElement === document.body) frameRef.current?.focus();
+    modShowPlace(live.session, held.place).catch(() => {});
+    onPlaceTaken?.(held);
+  }, [held, connected, onPlaceTaken]);
 
   const onLoad = () => {
     const live = liveRef.current;

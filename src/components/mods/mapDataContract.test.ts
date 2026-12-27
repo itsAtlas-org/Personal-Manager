@@ -14,7 +14,7 @@ import { describe, expect, it } from "vitest";
 
 import fixtures from "../../../tests/map-data-fixtures.json";
 import { ModCallError } from "../../kit/host";
-import { fakeMapData, townArea } from "../../kit/fakeMapData";
+import { FAKE_PLACES, fakeMapData, townArea } from "../../kit/fakeMapData";
 import {
   MAP_CALL,
   MAP_ERROR,
@@ -32,7 +32,9 @@ import {
   readMapStatus,
   readMapTile,
   readPlacesPage,
+  readShowPlace,
   type MapHostEvent,
+  type PlaceKey,
 } from "../../kit/mapData";
 import { MOD_ERRORS, MOD_EVENTS } from "./modBridge";
 
@@ -148,6 +150,7 @@ describe("the map contract's examples", () => {
       pm.host.onEvent((event) => heard.push(event));
       const change = () => {
         if (name === MAP_EVENT.mapChanged) pm.setStreaming(true);
+        else if (name === MAP_EVENT.showPlace) pm.showPlace(payload as PlaceKey);
         else pm.setPlaces([]);
       };
       change();
@@ -158,6 +161,30 @@ describe("the map contract's examples", () => {
       await Promise.resolve();
       expect(heard, name).toHaveLength(1);
     }
+  });
+});
+
+describe("the place a map is asked to open on", () => {
+  const { accepted, refused } = fixtures.events["map.showPlace"];
+
+  it("is read as its three keys, and as nothing from anything else", () => {
+    for (const example of accepted) expect(readShowPlace(example)).toEqual(example);
+    for (const example of refused) {
+      expect(readShowPlace(example), JSON.stringify(example)).toBeNull();
+    }
+    for (const other of [null, undefined, "12"]) expect(readShowPlace(other)).toBeNull();
+    // A field of a later PM's is left out.
+    expect(readShowPlace({ ...accepted[0], since: "2026" })).toEqual(accepted[0]);
+  });
+
+  it("is sent without who it is or where", async () => {
+    const pm = fakeMapData();
+    const heard: MapHostEvent[] = [];
+    pm.host.onEvent((event) => heard.push(event));
+    pm.showPlace(FAKE_PLACES[0]);
+    await Promise.resolve();
+    const { person, kind, id } = FAKE_PLACES[0];
+    expect(heard).toEqual([{ name: MAP_EVENT.showPlace, payload: { person, kind, id } }]);
   });
 });
 

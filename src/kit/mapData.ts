@@ -6,7 +6,8 @@
 //
 // `map.*` and `ui.openMapData` came with mod API 1.2, where `streamMaxZoom` is always 14 and a country
 // `ui.openMapData` is asked to open on is checked and not used. `people.*` and `ui.openPerson` came with
-// 1.3 and answer MOD-1001 before it. An area or a country only fills in PM's window: downloading is the
+// 1.3 and answer MOD-1001 before it. `map.showPlace` came with 1.4, and an older PM simply never sends it.
+// An area or a country only fills in PM's window: downloading is the
 // person's own press there. A mod is built and tested on `fakeMapData.ts`, which stands in for all of it,
 // and `tests/map-data-fixtures.json` holds the examples that the readers here and PM's Rust side
 // (`src-tauri/src/mods/api/map_calls.rs`, `place_calls.rs`) must both agree with.
@@ -40,8 +41,14 @@ export const MAP_CALL = {
 } as const;
 /** `map.changed`: read `map.status` again. The person changed a setting or an area changed, or this page
  *  asked for people, or said it shows none any more, and how close PM streams changed with that
- *  (`MapStatus.streamMaxZoom`). `people.changed`: ask for the places again. */
-export const MAP_EVENT = { mapChanged: "map.changed", peopleChanged: "people.changed" } as const;
+ *  (`MapStatus.streamMaxZoom`). `people.changed`: ask for the places again. `map.showPlace`: the person
+ *  pressed "Show on map" on somebody's record in PM, so open on that place ([`readShowPlace`]). It can come
+ *  before the page asked for anything, and again while the page is open: the newest counts. */
+export const MAP_EVENT = {
+  mapChanged: "map.changed",
+  peopleChanged: "people.changed",
+  showPlace: "map.showPlace",
+} as const;
 
 /** The zooms PM has squares for. */
 export const MIN_ZOOM = 0;
@@ -164,6 +171,9 @@ export interface Place {
   needs: string | null;
 }
 
+/** Which row of `people.places` is meant: its three keys as given there. */
+export type PlaceKey = Pick<Place, "person" | "kind" | "id">;
+
 /** `ui.openPerson`: PM's People tab, on that person. A pin can outlive its person, so one who has gone
  *  isn't an error: the answer is still `opened: true`, and the tab is simply open. */
 export type OpenPerson = { person: Place["person"] };
@@ -175,7 +185,8 @@ export interface PlacesPage {
   next: string | null;
 }
 
-/** An event as this contract needs it. Both of its events carry `{}`: "ask again". */
+/** An event as this contract needs it. `map.changed` and `people.changed` carry `{}`: "ask again".
+ *  `map.showPlace` carries a [`PlaceKey`]. */
 export interface MapHostEvent {
   name: string;
   payload: unknown;
@@ -363,4 +374,13 @@ export function readPlacesPage(value: unknown): PlacesPage {
     return place;
   });
   return { places, next };
+}
+
+/** What `map.showPlace` carries, or null for anything else, which is left alone. Who it is and where isn't in
+ *  it: look the row up in `people.places`, and open on the plain map when it isn't there any more. */
+export function readShowPlace(payload: unknown): PlaceKey | null {
+  if (!isRecord(payload)) return null;
+  const { person, kind, id } = payload;
+  if (!isId(person) || !isId(id) || (kind !== "address" && kind !== "now")) return null;
+  return { person, kind, id };
 }

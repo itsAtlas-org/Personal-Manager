@@ -64,6 +64,7 @@ export function mod(extra: Partial<ModInfo> = {}): ModInfo {
     aiMonth: "2026-11",
     navTab: "Acme Tool",
     calendarOverlay: null,
+    showsPlaces: false,
     help: [],
     hasIcon: false,
     update: null,
