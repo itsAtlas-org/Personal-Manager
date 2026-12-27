@@ -104,12 +104,33 @@ pub enum Citation {
         dated: Option<String>,
     },
     /// A web page found for this answer (#593): its title, its address and when PM asked. The excerpt
-    /// the model read is not kept.
+    /// the model read is not kept, and neither title nor address is stored ([`without_web_results`]), so
+    /// a source read back has no address.
     Web {
         title: String,
-        url: String,
+        url: Option<String>,
         fetched_at: Option<String>,
     },
+}
+
+/// What a web source is called once its own title is gone.
+const WEB_SOURCE_TITLE: &str = "A web page";
+
+/// The list as it may be stored. Brave's terms allow no keeping of what a search found, so a web source
+/// loses its title and address and keeps only when PM asked, which is PM's own clock. Each stays in its
+/// place, because the `[n]` in the answer points at it.
+pub fn without_web_results(citations: &[Citation]) -> Vec<Citation> {
+    citations
+        .iter()
+        .map(|source| match source {
+            Citation::Web { fetched_at, .. } => Citation::Web {
+                title: WEB_SOURCE_TITLE.to_string(),
+                url: None,
+                fetched_at: fetched_at.clone(),
+            },
+            own => own.clone(),
+        })
+        .collect()
 }
 
 /// The `document_id` a web source is written with, for a PM from before there were kinds: it can't read
@@ -168,9 +189,11 @@ impl TryFrom<StoredCitation> for Citation {
                 turn_id: s.turn_id,
                 dated: s.dated,
             }),
+            // This reads only what was stored, where no address belongs: one a test build wrote is
+            // passed over.
             "web" => Ok(Citation::Web {
                 title: s.title,
-                url: s.url.ok_or("a web source with no address")?,
+                url: None,
                 fetched_at: s.fetched_at,
             }),
             _ => Err("a source of a kind this PM doesn't know"),
@@ -224,7 +247,7 @@ impl From<Citation> for StoredCitation {
                 kind: kind("web"),
                 document_id: Some(NO_DOCUMENT),
                 title,
-                url: Some(url),
+                url,
                 fetched_at,
                 ..Self::default()
             },
@@ -1187,7 +1210,7 @@ pub fn citations_from(chunks: &[RetrievedChunk]) -> Vec<Citation> {
                 Citation::Web {
                     title: c.title.clone(),
                     // Never empty: `websearch` makes no chunk without an address it has checked.
-                    url: c.source_path.clone().unwrap_or_default(),
+                    url: c.source_path.clone(),
                     fetched_at: c.chunk_at.clone(),
                 }
             } else if c.source_type.as_deref() == Some(crate::ingest::SOURCE_TYPE_CHAT) {
@@ -1759,10 +1782,11 @@ mod tests {
             },
             Citation::Web {
                 title: "News".into(),
-                url: "https://example.org/".into(),
+                url: Some("https://example.org/".into()),
                 fetched_at: Some("2026-12-26T10:00:00Z".into()),
             },
         ];
+        let now = without_web_results(&now);
         let json = serde_json::to_string(&now).unwrap();
         let read: Vec<Before> = serde_json::from_str(&json).unwrap();
 
@@ -1776,7 +1800,7 @@ mod tests {
         assert_eq!((plans.conversation_id, plans.turn_id), (Some(3), Some(30)));
         assert_eq!(plans.dated.as_deref(), Some("2026-05-01T09:00:00Z"));
         // The page is there by its title, and leads to no document, chat or path.
-        assert_eq!(news.title, "News");
+        assert_eq!(news.title, "A web page");
         assert!(news.document_id < 0 && !news.is_chat);
         assert_eq!((&news.source_path, news.vault_path.as_str()), (&None, ""));
         assert_eq!(news.conversation_id, None);

@@ -94,7 +94,10 @@ pub(crate) fn delete_document_blocking(
         )
         .optional()?;
     if let Some(cid) = conversation_id {
-        return chat::delete_conversation_inner(&conn, &hold.vault, cid);
+        chat::delete_conversation_inner(&conn, &hold.vault, cid)?;
+        // And the links PM held in memory for its answers.
+        state.web_links.forget(cid);
+        return Ok(());
     }
 
     let tx = conn.unchecked_transaction()?;

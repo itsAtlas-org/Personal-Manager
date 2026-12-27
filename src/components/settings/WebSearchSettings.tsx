@@ -174,6 +174,10 @@ export function WebSearchSettings() {
           answer used are listed under it with the files, as links.
         </p>
         <p>
+          The links stay under the answer until PM closes or locks, because Brave doesn&apos;t allow
+          keeping them longer.
+        </p>
+        <p>
           PM doesn&apos;t notice by itself when a question needs the web, so switch Web on when you
           ask about something recent. It turns off again after each message.
         </p>

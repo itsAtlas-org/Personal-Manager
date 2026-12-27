@@ -334,6 +334,83 @@ fn a_kept_search_goes_with_the_vault() {
     assert_eq!(kept(), 1);
 }
 
+// ---- the links held while PM is open -----------------------------------------------------------
+
+fn an_answer_with_a_page() -> Vec<Citation> {
+    vec![
+        Citation::Document {
+            document_id: 7,
+            title: "Lease".into(),
+            source_path: None,
+            vault_path: "lease.md".into(),
+        },
+        Citation::Web {
+            title: "T".into(),
+            url: Some("https://example.org/".into()),
+            fetched_at: None,
+        },
+    ]
+}
+
+/// What the page at `message_id` reads as, starting from what is stored.
+fn restored(links: &Links, epoch: u64, message_id: i64) -> bool {
+    let full = an_answer_with_a_page();
+    let mut read = crate::retrieval::without_web_results(&full);
+    links.restore(epoch, message_id, &mut read);
+    read == full
+}
+
+#[test]
+fn links_go_with_their_chat_and_only_the_latest_answers_are_held() {
+    let links = Links::default();
+    let chat = |conversation_id| InChat {
+        epoch: 0,
+        conversation_id,
+    };
+    let answer = an_answer_with_a_page();
+    links.keep(chat(1), 1, &answer);
+    links.keep(chat(2), 2, &answer);
+    // An answer with no web page takes no room.
+    links.keep(chat(2), 3, &answer[..1]);
+    assert_eq!(links.0.lock().unwrap().answers.len(), 2);
+    assert!(restored(&links, 0, 1) && restored(&links, 0, 2));
+    assert!(!restored(&links, 1, 1) && !restored(&links, 0, 3));
+
+    links.forget(1);
+    assert!(!restored(&links, 0, 1) && restored(&links, 0, 2));
+
+    let last = 2 + MOST_ANSWERS as i64;
+    for id in 3..=last {
+        links.keep(chat(3), id, &answer);
+    }
+    assert_eq!(links.0.lock().unwrap().answers.len(), MOST_ANSWERS);
+    assert!(!restored(&links, 0, 2), "the oldest went");
+    assert!(restored(&links, 0, 3) && restored(&links, 0, last));
+}
+
+#[test]
+fn links_go_with_the_vault() {
+    let dir = tempfile::tempdir().unwrap();
+    let conn = crate::db::open(&dir.path().join("pm.sqlite"), &"ab".repeat(32)).unwrap();
+    let sidecar = crate::sidecar::SidecarManager::new(crate::sidecar::SidecarPaths {
+        source_dir: dir.path().join("sidecar"),
+        venv_dir: dir.path().join("runtime").join("venv"),
+    });
+    let state = crate::AppState::new(Some(conn), None, sidecar, None, None);
+    let here = InChat {
+        epoch: state.store_epoch(),
+        conversation_id: 1,
+    };
+    state.web_links.keep(here, 1, &an_answer_with_a_page());
+    assert!(restored(&state.web_links, here.epoch, 1));
+
+    drop(state.take_conn().unwrap());
+    let held = || state.web_links.0.lock().unwrap().answers.len();
+    assert_eq!(held(), 0);
+    state.web_links.keep(here, 1, &an_answer_with_a_page());
+    assert_eq!(held(), 0, "the reply ended after the vault had closed");
+}
+
 // ---- what comes back ---------------------------------------------------------------------------
 
 #[test]

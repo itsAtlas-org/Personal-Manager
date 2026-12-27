@@ -24,6 +24,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.261.3-alpha",
+    date: "2026-12-27",
+    highlights: [
+      "PM no longer stores the titles and links of web pages an answer used, because Brave doesn’t allow keeping them.",
+      "The links stay under the answer until PM closes or locks. After that it says only that a web page was used, and when.",
+    ],
+  },
+  {
     version: "3.261.2-alpha",
     date: "2026-12-27",
     highlights: [

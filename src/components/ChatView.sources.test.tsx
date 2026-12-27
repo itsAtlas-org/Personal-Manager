@@ -181,6 +181,21 @@ describe("the Sources under an answer", () => {
     expect(ipc.recordCitationClick).not.toHaveBeenCalled();
   });
 
+  it("says a page's link isn't kept, and still takes its marker there", () => {
+    vi.useFakeTimers();
+    const stored = page({ title: "A web page", url: null });
+    mount("They announced it [2].", [source(11, "Licences"), stored]);
+    expect(rows().map((r) => r.textContent)).toEqual([
+      "[2] A web page (its link isn't kept), 04-03-2025",
+    ]);
+    expect(sources()!.querySelector("a")).toBeNull();
+    expect(rows()[0].hasAttribute("title")).toBe(false);
+    const scroll = vi.fn();
+    rows()[0].scrollIntoView = scroll;
+    fireEvent.click(screen.getByRole("link", { name: "[2]" }));
+    expect(scroll).toHaveBeenCalled();
+  });
+
   // A stored answer can have been written by another PM: a restored backup, a shared vault.
   it.each([
     "javascript:alert(1)",

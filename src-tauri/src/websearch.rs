@@ -22,6 +22,8 @@
 //!   * **Excerpts only.** PM never opens a page it found, so a result can't make it fetch anything.
 //!   * **One message is paid for once.** What a search brought back waits in memory ([`Unanswered`]) for
 //!     a message whose reply failed, so sending it again doesn't buy the same search again.
+//!   * **Nothing Brave gave is stored.** An answer's page titles and addresses stay in memory while PM
+//!     is open ([`Links`]); the database keeps only that a web page was there, and when.
 //!
 //! One provider, on purpose: there is no second one to abstract over.
 //!
@@ -35,7 +37,7 @@
 //! in another language are in the Latin script, where PM can't tell the language from a line of text, and
 //! sending the computer's own would tell Brave something the person didn't type. Settings says so.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 
@@ -44,7 +46,7 @@ use futures_util::StreamExt;
 use serde_json::{json, Value};
 
 use crate::error::Result;
-use crate::retrieval::{RetrievedChunk, SOURCE_TYPE_WEB};
+use crate::retrieval::{Citation, RetrievedChunk, SOURCE_TYPE_WEB};
 use crate::secret::Secret;
 
 /// The switch in Settings > Search. On unless it was turned off: what lets PM search is a saved key and
@@ -61,8 +63,8 @@ const ENDPOINT: &str = "https://api.search.brave.com/res/v1/web/search";
 const MAX_PAGES: usize = 6;
 const MAX_EXCERPT_CHARS: usize = 600;
 const MAX_TITLE_CHARS: usize = 160;
-/// An address longer than this is a tracking link at best. It is for the link under the answer, and stored
-/// with it; the prompt gets the host alone (`retrieval::grounding_sources`).
+/// An address longer than this is a tracking link at best. It is for the link under the answer; the
+/// prompt gets the host alone (`retrieval::grounding_sources`).
 const MAX_URL_CHARS: usize = 1_000;
 
 /// Brave's reference says 600 characters and 75 words. An older page of theirs still says 400 and 50,
@@ -390,6 +392,89 @@ pub struct Replying<'a> {
 impl Drop for Replying<'_> {
     fn drop(&mut self) {
         self.shelf.ended_at(self.chat, Utc::now());
+    }
+}
+
+/// How many answers' links are held at once. The oldest go first.
+const MOST_ANSWERS: usize = 200;
+
+/// The web pages under answers given since PM opened. Brave's terms allow no storing of what a search
+/// found beyond "transient storage", so the database gets none of it (`retrieval::without_web_results`)
+/// and this is the only place a title or an address stays. Never written anywhere. A chat's go when it
+/// is deleted, and all go when the vault closes.
+#[derive(Default)]
+pub struct Links(Mutex<LinkShelf>);
+
+#[derive(Default)]
+struct LinkShelf {
+    /// The store (`AppState::store_epoch`) the answers below are of.
+    epoch: u64,
+    /// By message id, which only ever grows, so the first is the oldest.
+    answers: BTreeMap<i64, Answer>,
+}
+
+struct Answer {
+    conversation_id: i64,
+    /// The web sources, each with its place in the answer's list.
+    pages: Vec<(usize, Citation)>,
+}
+
+impl Links {
+    /// Hold the web sources of the answer just written. Not once its vault has closed.
+    pub fn keep(&self, chat: InChat, message_id: i64, citations: &[Citation]) {
+        let pages: Vec<_> = citations
+            .iter()
+            .enumerate()
+            .filter(|(_, source)| matches!(source, Citation::Web { .. }))
+            .map(|(at, source)| (at, source.clone()))
+            .collect();
+        let Ok(mut shelf) = self.0.lock() else { return };
+        if shelf.epoch != chat.epoch || pages.is_empty() {
+            return;
+        }
+        let answer = Answer {
+            conversation_id: chat.conversation_id,
+            pages,
+        };
+        shelf.answers.insert(message_id, answer);
+        while shelf.answers.len() > MOST_ANSWERS {
+            shelf.answers.pop_first();
+        }
+    }
+
+    /// Put the pages still held back over the stored ones of one answer.
+    pub fn restore(&self, epoch: u64, message_id: i64, citations: &mut [Citation]) {
+        let Ok(shelf) = self.0.lock() else { return };
+        let Some(answer) = shelf.answers.get(&message_id) else {
+            return;
+        };
+        if shelf.epoch != epoch {
+            return;
+        }
+        for (at, page) in &answer.pages {
+            if let Some(stored @ Citation::Web { .. }) = citations.get_mut(*at) {
+                *stored = page.clone();
+            }
+        }
+    }
+
+    /// The chat is gone.
+    pub fn forget(&self, conversation_id: i64) {
+        if let Ok(mut shelf) = self.0.lock() {
+            shelf
+                .answers
+                .retain(|_, answer| answer.conversation_id != conversation_id);
+        }
+    }
+
+    /// The store closed or another opened: `epoch` is the one from here on.
+    pub fn vault_changed(&self, epoch: u64) {
+        if let Ok(mut shelf) = self.0.lock() {
+            *shelf = LinkShelf {
+                epoch,
+                answers: BTreeMap::new(),
+            };
+        }
     }
 }
 

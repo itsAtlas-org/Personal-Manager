@@ -736,11 +736,12 @@ export interface ChatCitation {
 }
 
 /** A web page found for this answer (#593). Title and address are the page's own words: shown as text,
- *  and linked to only through `webSourceLink`. */
+ *  and linked to only through `webSourceLink`. Neither is stored, so once PM has been closed `url` is
+ *  null and the title says only that it was a web page. */
 export interface WebCitation {
   kind: "web";
   title: string;
-  url: string;
+  url: string | null;
   /** When PM searched (RFC 3339). */
   fetched_at: string | null;
 }

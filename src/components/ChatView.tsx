@@ -263,8 +263,17 @@ const SOURCE_LINK =
   "border-0 bg-transparent p-0 text-left align-baseline text-accent-text underline decoration-dotted underline-offset-2 transition hover:brightness-110 motion-reduce:transition-none";
 
 /** A web page an answer cites: its title, and in plain sight whose page it is, since the title is that
- *  page's own claim. The link goes to the system browser, like every other (`useExternalLinks`). */
+ *  page's own claim. The link goes to the system browser, like every other (`useExternalLinks`). An
+ *  answer from before PM was last opened has no address: none is stored. */
 function WebSource({ source }: { source: WebCitation }) {
+  if (source.url === null) {
+    return (
+      <>
+        A web page (its link isn&apos;t kept)
+        {source.fetched_at ? `, ${formatDate(source.fetched_at)}` : ""}
+      </>
+    );
+  }
   const link = webSourceLink(source.url);
   // Nothing PM would link to (`webSourceLink`): the words alone.
   if (!link) return <>{source.title}</>;
@@ -339,7 +348,7 @@ function Sources({
                 }}
                 title={
                   c.kind === "web"
-                    ? c.url
+                    ? (c.url ?? undefined)
                     : chat
                       ? "Open this chat at the cited turn"
                       : (c.source_path ?? c.vault_path)
