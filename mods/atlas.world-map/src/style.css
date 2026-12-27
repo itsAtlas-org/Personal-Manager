@@ -1,0 +1,198 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Bobby Yu
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+/* The look of World Map: the pieces of core's own stylesheet (src/index.css) that the page and the kit
+ * components it draws use, copied here so it looks as PM does: the tokens, the Tailwind mapping of
+ * them, the base rules, the reduced motion rule and the scrollbars. A frame's stylesheet is the only
+ * style it may load, so the file says everything. Tailwind scans only src/kit and this mod's src
+ * (mods/vite.config.ts writes the @source lines itself, so this file may not).
+ *
+ * The :root block is the first paint only: the page asks PM for its theme (theme.get) before it draws
+ * and the kit's ThemeProvider sets every token on <html> from it (frame/theme.ts), so these values are
+ * what a PM that never answered leaves. They equal core's bootstrap tokens, written in OKLCH (a mod's
+ * stylesheet holds no hex). */
+
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+
+  --bg: oklch(0.165 0.016 46.3);
+  --panel: oklch(0.145 0.016 46.3);
+  --surface: oklch(0.205 0.018 46.3);
+  --border: oklch(0.265 0.016 46.3);
+  --border2: oklch(0.315 0.016 46.3);
+  --rule: oklch(0.235 0.012 46.3);
+  --ink: oklch(0.915 0.018 46.3);
+  --ink2: oklch(0.845 0.02 46.3);
+  --ink3: oklch(0.685 0.018 46.3);
+  --ink4: oklch(0.575 0.016 46.3);
+  --faint: oklch(0.485 0.014 46.3);
+
+  --st-due: oklch(0.708 0.119 37.3);
+  --st-blocked: oklch(0.7 0.083 351.7);
+  --st-quick: oklch(0.712 0.095 120.2);
+  --st-look: oklch(0.741 0.116 79.3);
+  --st-part: oklch(0.688 0.04 190);
+  --st-track: oklch(0.655 0.025 75.7);
+
+  --accent: oklch(0.683 0.113 46.3);
+  --accent-text: oklch(0.683 0.113 46.3);
+  --accent-ink: oklch(0.16 0.024 46.3);
+  --accent-soft: oklch(0.683 0.113 46.3 / 0.15);
+
+  --scrim: oklch(0.17 0.006 60 / 0.5);
+
+  --head: "Newsreader", Georgia, serif;
+  --ui: "Hanken Grotesk", system-ui, sans-serif;
+  --mono: "JetBrains Mono", monospace;
+  --radius: 12px;
+  --radius-sm: 9px;
+}
+
+/* Map each token role to a Tailwind utility. `inline` makes the generated utilities compile to var()
+ * references, so bg-surface, text-ink or font-head change at once when the provider rewrites the
+ * custom properties on <html>. */
+@theme inline {
+  --color-bg: var(--bg);
+  --color-panel: var(--panel);
+  --color-surface: var(--surface);
+  --color-border: var(--border);
+  --color-border2: var(--border2);
+  --color-rule: var(--rule);
+  --color-ink: var(--ink);
+  --color-ink2: var(--ink2);
+  --color-ink3: var(--ink3);
+  --color-ink4: var(--ink4);
+  --color-faint: var(--faint);
+
+  --color-accent: var(--accent);
+  --color-accent-text: var(--accent-text);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+
+  --color-st-due: var(--st-due);
+  --color-st-blocked: var(--st-blocked);
+  --color-st-quick: var(--st-quick);
+  --color-st-look: var(--st-look);
+  --color-st-part: var(--st-part);
+  --color-st-track: var(--st-track);
+
+  --font-head: var(--head);
+  --font-ui: var(--ui);
+  --font-mono: var(--mono);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+/* The map fills the window, so nothing scrolls the document. */
+html,
+body {
+  overflow: hidden;
+}
+
+/* PM's text size. --font-scale (1 is 100%) scales the root font size, so every rem size, type and
+ * spacing alike, grows together, as the browser's own zoom does. */
+html {
+  font-size: calc(100% * var(--font-scale, 1));
+}
+
+body {
+  margin: 0;
+  background-color: var(--bg);
+  color: var(--ink);
+  font-family: var(--ui);
+}
+
+/* The keyboard's focus ring (WCAG 2.4.7 and 1.4.11). Unlayered, so it beats Tailwind's own utilities,
+ * and `:focus-visible`, so a mouse click draws none. `--accent-text` is the accent made legible on
+ * every theme. */
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+
+/* The map reaches the window's edges, so its own ring is drawn inside them, and over the picture. */
+.maplibregl-canvas:focus-visible {
+  outline-offset: -3px;
+}
+
+/* What the map's picture needs of MapLibre GL JS's own stylesheet, and no more: the rest is for its
+ * buttons and credit, which the page draws itself, and holds `data:` pictures the frame may not load. The
+ * element itself is placed by the page (it must be positioned: the picture is laid out against it). */
+.maplibregl-map {
+  overflow: hidden;
+  -webkit-tap-highlight-color: transparent;
+}
+.maplibregl-canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+.maplibregl-canvas-container.maplibregl-interactive {
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.maplibregl-canvas-container.maplibregl-interactive:active {
+  cursor: grabbing;
+}
+.maplibregl-canvas-container.maplibregl-touch-zoom-rotate.maplibregl-touch-drag-pan,
+.maplibregl-canvas-container.maplibregl-touch-zoom-rotate.maplibregl-touch-drag-pan
+  .maplibregl-canvas {
+  touch-action: none;
+}
+/* The box drawn with Shift held, to go closer to what is in it. */
+.maplibregl-crosshair,
+.maplibregl-crosshair .maplibregl-interactive {
+  cursor: crosshair;
+}
+.maplibregl-boxzoom {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  border: 2px dashed var(--ink);
+}
+
+/* PM's own Reduced motion setting: the provider stamps data-reduced-motion="on", and every animation
+ * and transition all but stops whatever the system's setting says. */
+:root[data-reduced-motion="on"] *,
+:root[data-reduced-motion="on"] *::before,
+:root[data-reduced-motion="on"] *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+  scroll-behavior: auto !important;
+}
+
+/* A scrollbar that is always there and can be dragged, for a person with no wheel. No standard
+ * `scrollbar-width` or `scrollbar-color` here: Chromium then ignores the ::-webkit-scrollbar rules and
+ * goes back to its thin, hiding bar. The thumb's inset is a transparent border. */
+.pm-scrollbars::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+.pm-scrollbars::-webkit-scrollbar-track {
+  background: transparent;
+}
+.pm-scrollbars::-webkit-scrollbar-thumb {
+  background: var(--border2);
+  background-clip: padding-box;
+  border: 3px solid transparent;
+  border-radius: 999px;
+}
+.pm-scrollbars::-webkit-scrollbar-thumb:hover {
+  background: var(--ink4);
+  background-clip: padding-box;
+}
+.pm-scrollbars::-webkit-scrollbar-corner {
+  background: transparent;
+}
