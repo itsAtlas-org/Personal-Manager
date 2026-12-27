@@ -59,6 +59,7 @@ export const LANES = {
     "src-tauri/tauri.macos.conf.json",
     "src-tauri/Entitlements.plist",
     "src-tauri/Info.plist",
+    "scripts/check-macos-bundle.sh",
     ".github/workflows/macos-bundle-dryrun.yml",
   ],
   // The Windows and macOS compile, lint and test jobs, which run on main after every merge. This is which

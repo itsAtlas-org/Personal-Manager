@@ -238,7 +238,7 @@ pub const WINDOWS_CRASH_UPLOAD_OFF: &str = "webview2.custom-crash-reporting";
 /// WKWebView: `-[WKPreferences _setPeerConnectionEnabled:NO]` (SPI).
 pub const MACOS_PEER_CONNECTION_OFF: &str = "wkwebview.peer-connection-off";
 /// WKWebView: `-[WKPreferences setFraudulentWebsiteWarningEnabled:NO]`, public API since macOS
-/// 10.15, PM's minimum. The warning is on by default, and for it WebKit checks each address a
+/// 10.15, and PM needs 14. The warning is on by default, and for it WebKit checks each address a
 /// webview is sent to against Apple's Safe Browsing list, which it keeps on the device; when an
 /// address matches, it may send information calculated from that address (a hash prefix) to Google
 /// (through Apple's proxy since macOS 11.3), or to Tencent in some regions. PM's pages are `tauri` and its mods

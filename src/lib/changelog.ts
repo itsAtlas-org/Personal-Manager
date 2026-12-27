@@ -24,6 +24,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.263.0-alpha",
+    date: "2026-12-27",
+    highlights: [
+      "On a Mac, PM now needs Apple Silicon (M1 or later) and macOS 14 or newer. The engine that runs PM's search and photo models no longer supports older Macs, so documents, search and photos couldn't be set up there anyway.",
+      "If your Mac has Apple Silicon and an older macOS, update macOS first (System Settings → General → Software Update, or on macOS 12 or older, Apple menu → System Preferences → Software Update). Every Apple Silicon Mac can run macOS 14. Until you do, PM 3.221 and later stays on the version you have and tells you why; an earlier one would install an update that macOS then won't open. An Intel Mac keeps the version it has and gets no more updates. Everything you keep in PM stays where it is, and nothing changes on Windows and Linux.",
+    ],
+  },
+  {
     version: "3.262.0-alpha",
     date: "2026-12-27",
     highlights: [

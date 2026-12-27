@@ -8,15 +8,17 @@
 // Asserts:
 //   * manifest.version equals the release VERSION (and so, transitively, the tag),
 //   * at least one platform is present, and every platform is one PM ships:
-//     windows-x86_64, darwin-x86_64, darwin-aarch64, linux-x86_64,
+//     windows-x86_64, darwin-aarch64, linux-x86_64. In particular NOT darwin-x86_64:
+//     PM on Mac is Apple Silicon only, and an Intel Mac offered an update would
+//     install a PM whose document engine can't be set up there,
 //   * every platform entry has a non-empty url AND signature,
 //   * every download url points at this release's own tag on the releases repo
 //     (no cross-repo / cross-tag asset can sneak in),
-//   * a manifest with a Mac entry (either darwin key) states the oldest macOS the
-//     release opens on (`minimum_macos_version`), equal to tauri.conf.json's
-//     minimumSystemVersion, and one without a Mac entry doesn't. PM reads that field
-//     before it downloads an update (src/lib/updateGate.ts), so a missing or wrong one
-//     would let a Mac install a build that macOS then refuses to open.
+//   * a manifest with a Mac entry states the oldest macOS the release opens on
+//     (`minimum_macos_version`), equal to tauri.conf.json's minimumSystemVersion, and
+//     one without a Mac entry doesn't. PM reads that field before it downloads an
+//     update (src/lib/updateGate.ts), so a missing or wrong one would let a Mac
+//     install a build that macOS then refuses to open.
 //
 // The expectations are written out here rather than imported from
 // build-updater-manifest.mjs, so a mistake in the builder can't also become the rule
@@ -29,11 +31,8 @@
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
-/** The keys the Mac bundle is listed under: one universal bundle, Intel and Apple Silicon. */
-const MAC_KEYS = ["darwin-x86_64", "darwin-aarch64"];
-
 /** The platform keys PM ships an update for. */
-const SHIPPED = new Set(["windows-x86_64", ...MAC_KEYS, "linux-x86_64"]);
+const SHIPPED = new Set(["windows-x86_64", "darwin-aarch64", "linux-x86_64"]);
 
 /** A macOS version as tauri.conf.json states it, and as PM's update check parses it. */
 const MACOS_VERSION = /^\d{1,3}(\.\d{1,3}){0,2}$/;
@@ -52,7 +51,11 @@ export function manifestProblems({ manifest, version, tag, releasesRepo, minimum
 
   const expectedPrefix = `https://github.com/${releasesRepo}/releases/download/${tag}/`;
   for (const name of names) {
-    if (!SHIPPED.has(name)) {
+    if (name === "darwin-x86_64") {
+      problems.push(
+        "darwin-x86_64: PM on Mac is Apple Silicon only, so an Intel Mac must not be offered an update",
+      );
+    } else if (!SHIPPED.has(name)) {
       problems.push(`${name}: not a platform PM ships (${[...SHIPPED].join(", ")})`);
     }
     const p = platforms[name];
@@ -66,7 +69,7 @@ export function manifestProblems({ manifest, version, tag, releasesRepo, minimum
   }
 
   const stated = manifest?.minimum_macos_version;
-  if (names.some((name) => MAC_KEYS.includes(name))) {
+  if (names.includes("darwin-aarch64")) {
     if (typeof minimumMacos !== "string" || !MACOS_VERSION.test(minimumMacos)) {
       problems.push(
         `tauri.conf.json's minimumSystemVersion is ${JSON.stringify(minimumMacos)} — expected a version like "14.0"`,
