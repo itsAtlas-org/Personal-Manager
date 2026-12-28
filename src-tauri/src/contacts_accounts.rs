@@ -439,8 +439,11 @@ pub fn writing_choice(conn: &Connection, email: &str) -> Result<Option<Choice>> 
     writing_choice_for(conn, Acct::google(email))
 }
 
-/// Store (or with `None`, clear) one account's sending choice.
+/// Store (or with `None`, clear) one account's sending choice. Any but Paused ends a pause of PM's own.
 pub fn set_writing_choice_for(conn: &Connection, acct: Acct, choice: Option<Choice>) -> Result<()> {
+    if choice != Some(Choice::Paused) {
+        crate::contacts_sync::sending_stopped::forget(conn, acct)?;
+    }
     calendar_editing::write_account_entry(conn, keys_of(acct.provider)?.writing, acct.email, choice)
 }
 

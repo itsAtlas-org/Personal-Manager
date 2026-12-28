@@ -89,7 +89,7 @@ pub(super) enum Item {
     Done,
     /// Left waiting: PM couldn't send it (an iCloud card: or Apple refused it).
     Failed,
-    /// Left waiting: Google refused it, with this HTTP number.
+    /// Left waiting: the provider refused it, with this HTTP number.
     Refused(u16),
     /// Something was sent and something is still owed (a label Google would not make, an item that
     /// moved twice): counted as sent, and the account backs off its ladder for the rest.
@@ -223,7 +223,7 @@ pub(super) fn tried(conn: &Connection, source_id: i64) -> Result<()> {
 }
 
 /// Put a link's mark behind every other of its account ([`candidates`]).
-fn goes_last(conn: &Connection, acct: Acct, source_id: i64) -> Result<()> {
+pub(super) fn goes_last(conn: &Connection, acct: Acct, source_id: i64) -> Result<()> {
     conn.execute(
         "UPDATE person_sources SET dirty_at = \
             (SELECT strftime('%Y-%m-%dT%H:%M:%fZ', MAX(dirty_at), '+0.001 seconds') \

@@ -543,8 +543,8 @@ export function sourceWords(s: PersonSource, kind: SourceRowKind): string {
 
 /** "Google didn't keep: birthday, notes". Field words only, never values: the backend's own words
  *  (`given_name`, `former_name`) are turned into plain ones, and a word PM doesn't know reads "field". */
-export const didntKeepWords = (fields: readonly string[]) =>
-  `Google didn't keep: ${fields.map((f) => (FIELD_WORDS[f] ?? "Field").toLowerCase()).join(", ")}`;
+export const didntKeepWords = (provider: string, fields: readonly string[]) =>
+  `${providerName(provider)} didn't keep: ${fields.map((f) => (FIELD_WORDS[f] ?? "Field").toLowerCase()).join(", ")}`;
 
 // --- Changes to check (7.3, 7.4, 7.5, 9.1) ---------------------------------------------------------
 

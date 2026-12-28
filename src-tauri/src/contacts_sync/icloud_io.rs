@@ -20,7 +20,7 @@
 //! ([`Gate`]): the people in it, and that list itself, may change, and no other list may be made, changed
 //! or deleted. The check is here, at the sender, so no caller can skip it. Release builds have none of it.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU16, AtomicUsize, Ordering};
 
 use reqwest::Url;
 use rusqlite::Connection;
@@ -126,6 +126,8 @@ pub(super) struct Sender<'a, T> {
     gate: Gate,
     /// How many times a card's request has come to nothing ([`Trouble::Silent`]).
     silences: AtomicUsize,
+    /// The status Apple last turned something away with, 0 for none.
+    refusal: AtomicU16,
 }
 
 /// A status no one can say the outcome of.
@@ -140,11 +142,25 @@ impl<'a, T: Transport> Sender<'a, T> {
             book,
             gate,
             silences: AtomicUsize::new(0),
+            refusal: AtomicU16::new(0),
         }
     }
 
     pub(super) fn silences(&self) -> usize {
         self.silences.load(Ordering::Relaxed)
+    }
+
+    /// The status Apple last turned something away with since this was last asked: the number the
+    /// account's sentence gives, which is all a user can tell anyone of it.
+    pub(super) fn refusal(&self) -> Option<u16> {
+        Some(self.refusal.swap(0, Ordering::Relaxed)).filter(|status| *status != 0)
+    }
+
+    /// Whether what Apple last turned away may be about one value of the card: a request it calls wrong, or
+    /// an error of its own over it. Asked before [`Self::refusal`] clears it.
+    pub(super) fn may_be_one_value(&self) -> Option<u16> {
+        let status = self.refusal.load(Ordering::Relaxed);
+        matches!(status, 400 | 403 | 409 | 413 | 415 | 422 | 500).then_some(status)
     }
 
     fn silent(&self) -> Trouble {
@@ -182,7 +198,7 @@ impl<'a, T: Transport> Sender<'a, T> {
                     };
                     return Ok(match version {
                         Some(version) => Got::Card(Fresh {
-                            at,
+                            at: answer.url,
                             text,
                             version,
                             exact,
@@ -192,10 +208,12 @@ impl<'a, T: Transport> Sender<'a, T> {
                 }
                 404 | 410 => {}
                 status if is_silence(status) => {
+                    self.refusal.store(status, Ordering::Relaxed);
                     eprintln!("contacts: iCloud didn't give a contact ({status})");
                     return Err(self.silent());
                 }
                 status => {
+                    self.refusal.store(status, Ordering::Relaxed);
                     eprintln!("contacts: iCloud refused a read ({status})");
                     return Ok(Got::Refused);
                 }
@@ -267,6 +285,7 @@ impl<'a, T: Transport> Sender<'a, T> {
         }
         let answered = self.client.write_to_icloud(write, at).await;
         if let Some(answer) = answered.as_ref().ok().filter(|a| !a.accepted()) {
+            self.refusal.store(answer.status, Ordering::Relaxed);
             eprintln!("contacts: iCloud didn't take a change ({})", answer.status);
         }
         match answered {

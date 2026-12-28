@@ -452,7 +452,9 @@ impl Doc {
     /// Write `FN`, the name other apps show.
     fn set_shown(&mut self, name: &str) -> Made {
         let named = self.named("FN");
-        match named.iter().find(|l| !l.value().trim().is_empty()) {
+        let said = named.iter().find(|l| !l.value().trim().is_empty());
+        // An empty one is filled in: a card has one of these.
+        match said.or(named.first()) {
             Some(line) => self.set_value(line.id, &esc(name)),
             None => {
                 self.append(&format!("FN:{}", esc(name)));
@@ -719,11 +721,14 @@ impl Doc {
             ("date", "value") => {
                 let (params, value) = day_written(&to.value).ok_or(Cant::NoPlace)?;
                 let mut head = line.segments();
+                let mut name = 0;
+                // As for a birthday: what the line says of the day is written anew.
                 head.retain(|s| {
-                    !param_of(s)
-                        .0
-                        .trim()
-                        .eq_ignore_ascii_case("X-APPLE-OMIT-YEAR")
+                    name += 1;
+                    let said = param_of(s).0.trim();
+                    name == 1
+                        || !(said.eq_ignore_ascii_case("VALUE")
+                            || said.eq_ignore_ascii_case("X-APPLE-OMIT-YEAR"))
                 });
                 self.replace(line.id, &format!("{}{params}:{value}", head.join(";")))
             }

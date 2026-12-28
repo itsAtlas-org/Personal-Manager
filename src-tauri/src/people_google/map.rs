@@ -497,6 +497,23 @@ pub struct Mapped {
     /// A listed contact with exactly 100 emails or numbers may have been cut (the list call caps
     /// at 100): fetch it with `people.get` before merging, and never merge a capped copy.
     pub may_be_cut: bool,
+    /// Apple: how many lines the card has of each kind PM never edits and can't put back
+    /// (`people_icloud::untouched`). Google: none.
+    pub left_alone: LeftAlone,
+}
+
+/// Lines of an Apple card, by name, and how many there are.
+pub type LeftAlone = BTreeMap<String, usize>;
+
+/// A write the provider took, until the contact is read again: what it takes to tell something the provider
+/// dropped from something a person changed there. Holds contact values: no `Debug`.
+#[derive(Clone, Serialize, Deserialize, Default)]
+pub struct Unchecked {
+    /// The contact as it was before the write.
+    pub was: Card,
+    /// What the write sent back as it found it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub left_alone: LeftAlone,
 }
 
 /// The card's labels are group names, which a Person doesn't carry: the caller fills
@@ -595,6 +612,7 @@ pub fn read_person(person: &Value) -> Option<Mapped> {
         starred,
         groups,
         may_be_cut,
+        left_alone: LeftAlone::new(),
     })
 }
 
@@ -1142,6 +1160,9 @@ pub struct Snap {
     /// the time PM looks: merged into someone else, they go by that person's id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub at: Option<String>,
+    /// Apple's only: what the first reading after PM's last write is checked against, whichever pass that is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unchecked: Option<Unchecked>,
 }
 
 impl Snap {
@@ -1165,6 +1186,7 @@ impl Snap {
             sent: None,
             sent_starred: None,
             sent_labels: None,
+            unchecked: None,
             at: None,
         })
     }

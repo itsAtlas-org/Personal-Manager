@@ -24,6 +24,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.266.5-alpha",
+    date: "2026-12-28",
+    highlights: [
+      "Changes PM sends to iCloud are safer. If iCloud doesn't keep something you wrote in PM, such as a phone number or part of a note, it stays in PM. Before, PM could take that for a deletion made on your iPhone and remove it too.",
+      "One detail iCloud won't take no longer holds up the rest of that contact. Everything else goes, and your Apple account in Settings > Connectors says which kind of detail didn't.",
+      "If a photo or another part of a contact that PM leaves alone is missing after a change, PM stops sending to iCloud by itself and tells you whose contact it was. You decide when to turn sending on again.",
+      "Clearing a contact's name on your iPhone no longer renames that person in PM to their email address or phone number.",
+    ],
+  },
+  {
     version: "3.266.4-alpha",
     date: "2026-12-28",
     highlights: [

@@ -126,7 +126,11 @@ pub fn account_statuses(
             offline: live.offline,
             backing_off: live.backing_off,
             syncing: live.syncing,
-            error: live.error,
+            // Before what else went wrong in the pass that stopped the sending.
+            error: match paused_since {
+                None => super::sending_stopped::sentence(conn, this)?.or(live.error),
+                Some(_) => live.error,
+            },
             paused_since,
             provider: a.provider,
             acct: a.email,

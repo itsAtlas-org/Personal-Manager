@@ -846,6 +846,38 @@ fn the_shown_name_is_settled_after_all_the_changes() {
     );
 }
 
+/// A card has one name to show: an empty one is filled in, never given a second beside it.
+#[test]
+fn an_empty_shown_name_is_filled_in() {
+    let named = |p: &mut Pm| {
+        p.card.given_name = "Dee".into();
+        p.card.display_name = "Dee".into();
+    };
+    assert_eq!(
+        planned_on(&small(";;;;", "", &["EMAIL:dee@example.org"]), named),
+        outcome(&["N:;;;;", "FN:"], &["N:;Dee;;;", "FN:Dee"], 0)
+    );
+}
+
+/// A date said as a day and a time: PM's day is no such thing, so the line stops saying it is.
+#[test]
+fn a_dates_line_says_what_the_new_day_is() {
+    let day = "item1.X-ABDATE;VALUE=date-and-or-time;type=pref:2010-05-01";
+    let card = small("Example;Dee;;;", "Dee Example", &[day]);
+    for (to, line) in [
+        ("2011-06-02", "item1.X-ABDATE;type=pref:2011-06-02"),
+        (
+            "--06-02",
+            "item1.X-ABDATE;type=pref;X-APPLE-OMIT-YEAR=1604:1604-06-02",
+        ),
+    ] {
+        assert_eq!(
+            planned_on(&card, |p| p.detail("date", 0).value = to.into()),
+            outcome(&[day], &[line], 0)
+        );
+    }
+}
+
 #[test]
 fn a_link_keeps_the_way_its_label_was_written() {
     for (card, new, came) in [

@@ -19,7 +19,7 @@ use super::*;
 use crate::calendar_editing::Choice;
 use crate::contacts_sync::pass::UndoOpen;
 use crate::people::card::Card;
-use crate::people::PROVIDER_GOOGLE;
+use crate::people::{DetailDraft, PROVIDER_GOOGLE};
 use crate::people_google::map::Snap;
 
 /// PM's labels, as iCloud's lists.
@@ -603,6 +603,320 @@ async fn pms_own_words_are_known_on_a_card_that_changed_since() {
         assert!(!apple.text("dee").contains("NOTE:One"), "{what}");
         let mail = "SELECT value FROM person_details WHERE value LIKE 'd@%'";
         assert_eq!(env.names(mail), ["d@example.org"], "{what}");
+    }
+}
+
+/// Apple takes a card and loses part of it. That is nobody's deletion: PM keeps what it sent as its own,
+/// sends it no more, and what else is on the card goes on as before.
+#[tokio::test]
+async fn what_apple_does_not_keep_of_a_write_stays_in_pm() {
+    let line = |text: &str, with: &str| {
+        let lines = text.split_inclusive("\r\n");
+        lines.filter(|l| !l.contains(with)).collect::<String>()
+    };
+    let lose = move |book: &mut Book, name: &str, with: &str| {
+        let left = line(&book.cards[&path_of(name)].data, with);
+        book.set(&path_of(name), &left);
+    };
+    let phones = "SELECT group_concat(value) FROM person_details WHERE kind = 'phone'";
+    // On a card that was there: a number and a note.
+    let (env, apple) = sending().await;
+    let dee = env.who("dee");
+    let phone = |d: &mut PersonDraft| {
+        d.details.push(DetailDraft {
+            kind: "phone".into(),
+            value: "07700 900001".into(),
+            ..DetailDraft::default()
+        })
+    };
+    env.save(dee, |d| {
+        phone(d);
+        d.notes = "From PM".into();
+    });
+    apple.once("GET", 2, move |book| {
+        lose(book, "dee", "07700");
+        lose(book, "dee", "NOTE");
+    });
+    assert!(env.pass(&apple).await.stop.is_none());
+    for full in [false, true, false] {
+        assert_eq!(env.names(phones), ["07700 900001"], "{full}");
+        assert_eq!(env.notes_in_pm(dee), "From PM", "{full}");
+        assert_eq!((env.questions().len(), env.marked()), (0, 0));
+        noted_pass(&env, &apple, full).await;
+    }
+    assert_eq!(apple.sent().len(), 1, "it isn't sent again and again");
+    // On a card PM makes.
+    let (cy, uid) = pm_person(&env, "Cy");
+    env.save(cy, phone);
+    env.note(cy, "Met at the lake");
+    env.add(cy);
+    let made = uid.clone();
+    apple.once("GET", 1, move |book| lose(book, &made, "NOTE"));
+    env.pass(&apple).await;
+    noted_pass(&env, &apple, true).await;
+    assert!(!apple.text(&uid).contains("NOTE") && apple.text(&uid).contains("07700"));
+    assert_eq!(env.notes_in_pm(cy), "Met at the lake");
+    assert_eq!((env.questions().len(), env.marked()), (0, 0));
+}
+
+/// What Apple makes of a write that says something it can't take.
+fn balks_at(apple: &Apple, word: &'static str, status: u16) {
+    apple.when(move |book, seen| {
+        let says = seen.body.as_deref().is_some_and(|b| b.contains(word));
+        if seen.method == "PUT" && says {
+            book.fates.push_front(Fate::Refused(status));
+        }
+    });
+}
+
+/// One value Apple can't take holds back its own field: what else PM changed on the card goes, on one that is
+/// there and on a new one, and the account names the field.
+#[tokio::test]
+async fn one_value_apple_cannot_take_holds_back_only_its_own_field() {
+    let phone = |d: &mut PersonDraft| {
+        d.details.push(DetailDraft {
+            kind: "phone".into(),
+            value: "07700 900001".into(),
+            ..DetailDraft::default()
+        })
+    };
+    for status in [400, 403, 409, 500] {
+        let (env, apple) = sending().await;
+        let dee = env.who("dee");
+        balks_at(&apple, "Balk", status);
+        env.save(dee, |d| {
+            phone(d);
+            d.notes = "Balk".into();
+        });
+        let report = env.pass(&apple).await.report;
+        assert_eq!((report.send_failed, report.refused), (1, Some(status)));
+        assert_eq!(report.refused_fields, ["notes"]);
+        assert!(apple.text("dee").contains("07700 900001"), "{status}");
+        assert!(!apple.text("dee").contains("NOTE"), "{status}");
+        assert_eq!((env.notes_in_pm(dee).as_str(), env.marked()), ("Balk", 1));
+        // Only the note is owed now, and once it can be taken nothing is.
+        apple.clear_log();
+        env.pass(&apple).await;
+        // (A 409 can mean the card has moved: it is tried twice.)
+        let tries = 1 + usize::from(status == 409);
+        assert_eq!(apple.sent().len(), tries, "{status}");
+        env.note(dee, "Fine");
+        let report = env.pass(&apple).await.report;
+        assert_eq!(
+            (report.send_failed, report.refused, env.marked()),
+            (0, None, 0)
+        );
+        assert!(apple.text("dee").contains("NOTE:Fine"), "{status}");
+
+        // Someone new: they are there by name, and then all but the note.
+        let (cy, uid) = pm_person(&env, "Cy");
+        env.save(cy, phone);
+        env.note(cy, "Balk");
+        env.add(cy);
+        env.pass(&apple).await;
+        assert!(apple.text(&uid).contains("FN:Cy Example"), "{status}");
+        let report = env.pass(&apple).await.report;
+        assert_eq!(report.refused_fields, ["notes"], "{status}");
+        assert!(apple.text(&uid).contains("07700 900001"), "{status}");
+        env.note(cy, "Fine");
+        env.pass(&apple).await;
+        assert!(apple.text(&uid).contains("NOTE:Fine") && env.marked() == 0);
+        assert!(env.questions().is_empty(), "{status}");
+        assert_eq!(env.n("SELECT COUNT(*) FROM people"), 3);
+    }
+}
+
+/// The same when PM couldn't read the card right after: whichever pass reads it first tells what Apple dropped,
+/// on a card that was there and on a new one, and what else is missing from it.
+#[tokio::test]
+async fn what_apple_dropped_is_known_however_late_the_card_is_read() {
+    const PHOTO: &str = "PHOTO;ENCODING=b;TYPE=JPEG:/9j/4AAQ\r\n SkZJRg==\r\n";
+    for photo in [false, true] {
+        let (env, apple) = sending().await;
+        let dee = env.who("dee");
+        env.note(dee, "From PM");
+        apple.once("GET", 2, move |book| {
+            let card = &book.cards[&path_of("dee")].data;
+            let gone = if photo { PHOTO } else { "NOTE:From PM\r\n" };
+            assert!(card.contains(gone));
+            let left = card.replace(gone, "");
+            book.set(&path_of("dee"), &left);
+            book.offline = true;
+        });
+        env.pass(&apple).await;
+        apple.with(|b| (b.offline, b.meanwhile) = (false, None));
+        env.note(env.who("ramit"), "Two");
+        env.pass(&apple).await;
+        assert_eq!(env.notes_in_pm(dee), "From PM", "{photo}");
+        // One lost photo ends the sends; a value PM still has doesn't.
+        assert_eq!(env.marked(), i64::from(photo));
+        assert_eq!(apple.text("ramit").contains("NOTE:Two"), !photo);
+        assert!(env.questions().is_empty());
+    }
+    let (env, apple) = sending().await;
+    let (cy, uid) = pm_person(&env, "Cy");
+    env.note(cy, "From PM");
+    env.add(cy);
+    let made = path_of(&uid);
+    apple.once("GET", 1, move |book| {
+        let left = book.cards[&made].data.replace("NOTE:From PM\r\n", "");
+        book.set(&made, &left);
+        book.offline = true;
+    });
+    env.pass(&apple).await;
+    apple.with(|b| (b.offline, b.meanwhile) = (false, None));
+    noted_pass(&env, &apple, true).await;
+    assert!(!apple.text(&uid).contains("NOTE"));
+    assert_eq!(env.notes_in_pm(cy), "From PM");
+    assert_eq!((env.questions().len(), env.marked()), (0, 0));
+}
+
+/// Switched off before PM could read what became of its write, and on again: what is gone from the card by then
+/// is taken for somebody's doing.
+#[tokio::test]
+async fn a_link_switched_on_again_is_not_checked_against_an_old_write() {
+    let (env, apple) = sending().await;
+    let dee = env.who("dee");
+    env.note(dee, "From PM");
+    apple.once("GET", 2, |book| book.offline = true);
+    env.pass(&apple).await;
+    apple.with(|b| (b.offline, b.meanwhile) = (false, None));
+    let link = env.source(dee);
+    let unchecked = "SELECT COUNT(*) FROM person_sources WHERE snapshot LIKE '%unchecked%'";
+    assert_eq!(env.n(unchecked), 1);
+    env.tx(|tx| crate::people::sources::live_again(tx, link).unwrap());
+    assert_eq!(env.n(unchecked), 0);
+    apple.notes("dee", "");
+    env.pass(&apple).await;
+    assert_eq!(env.notes_in_pm(dee), "");
+}
+
+/// Half of a new name is nobody's: a name Apple won't take waits whole.
+#[tokio::test]
+async fn a_name_goes_whole_or_not_at_all() {
+    let (env, apple) = sending().await;
+    let dee = env.who("dee");
+    balks_at(&apple, "Balk", 400);
+    env.save(dee, |d| {
+        d.given_name = "Ann".into();
+        d.family_name = "Balk".into();
+        d.notes = "From PM".into();
+    });
+    let report = env.pass(&apple).await.report;
+    assert_eq!(report.refused_fields, ["the name"]);
+    let there = apple.text("dee");
+    assert!(there.contains("NOTE:From PM\r\n"), "{there}");
+    assert!(there.contains("FN:Dee Example\r\n") && !there.contains("Ann"));
+}
+
+/// Somebody Apple takes nothing of is the last to be tried next time, so whoever waits behind them gets their
+/// turn to go a field at a time.
+#[tokio::test]
+async fn one_hopeless_contact_is_not_in_the_way_of_the_next() {
+    let (env, apple) = sending().await;
+    let (dee, ramit) = (env.who("dee"), env.who("ramit"));
+    balks_at(&apple, "Balk", 400);
+    let phone = |number: &str| DetailDraft {
+        kind: "phone".into(),
+        value: number.into(),
+        ..DetailDraft::default()
+    };
+    env.save(dee, |d| {
+        d.details.push(DetailDraft {
+            label: "Balk".into(),
+            ..phone("07700 900001")
+        });
+        d.notes = "Balk".into();
+    });
+    env.save(ramit, |d| {
+        d.details.push(phone("07700 900002"));
+        d.notes = "Balk".into();
+    });
+    for _ in 0..2 {
+        env.pass(&apple).await;
+    }
+    assert!(apple.text("ramit").contains("07700 900002"));
+    assert!(!apple.text("dee").contains("07700"));
+}
+
+/// Apple loses a photo PM had sent back as it was. PM can't put it back, so it sends nothing more, and says
+/// whose it was until the user turns sending on again.
+#[tokio::test]
+async fn a_photo_apple_loses_ends_the_sends() {
+    let (env, apple) = sending().await;
+    env.note(env.who("dee"), "One");
+    env.note(env.who("ramit"), "Two");
+    apple.once("GET", 2, |book| {
+        for name in ["dee", "ramit"] {
+            let card = &book.cards[&path_of(name)];
+            if card.data.contains("NOTE") {
+                let bare = card
+                    .data
+                    .replace("PHOTO;ENCODING=b;TYPE=JPEG:/9j/4AAQ\r\n SkZJRg==\r\n", "");
+                book.set(&path_of(name), &bare);
+            }
+        }
+    });
+    env.pass(&apple).await;
+    env.pass(&apple).await;
+    assert_eq!((apple.sent().len(), env.marked()), (1, 1));
+    let said = |env: &Env| {
+        env.store
+            .read(|c| super::super::super::sending_stopped::sentence(c, ACCOUNT).unwrap())
+    };
+    let why = said(&env).unwrap();
+    assert!(why.contains("in iCloud, a photo is missing there"), "{why}");
+    env.choose_sending(Some(Choice::On));
+    assert_eq!(said(&env), None);
+    env.pass(&apple).await;
+    assert_eq!((apple.sent().len(), env.marked()), (1, 0));
+}
+
+/// A card whose name was cleared at Apple goes by an address there. Nobody is called that: PM keeps its name.
+#[tokio::test]
+async fn a_name_cleared_at_apple_is_not_an_address() {
+    let (env, apple) = sending().await;
+    let shown = "SELECT display_name FROM people ORDER BY display_name";
+    let dee = apple.text("dee");
+    let sole = |name: &str| {
+        let lines = dee.split_inclusive("\r\n").map(|line| match &line[..2] {
+            "N:" => "N:;;;;\r\n".to_string(),
+            "FN" => format!("FN:{name}\r\n"),
+            _ => line.to_string(),
+        });
+        lines.collect::<String>()
+    };
+    apple.put(
+        "sole",
+        &sole("The plumber")
+            .replace(DEE, "sole-1")
+            .replace("dee@", "sole@"),
+    );
+    env.pass(&apple).await;
+    assert!(env.names(shown).contains(&"The plumber".to_string()));
+    let cleared = apple.text("sole").replace("FN:The plumber", "FN:");
+    apple.put("sole", &cleared);
+    env.pass(&apple).await;
+    assert!(env.names(shown).contains(&"The plumber".to_string()));
+    let renamed = apple.text("sole").replace("FN:\r\n", "FN:The roofer\r\n");
+    apple.put("sole", &renamed);
+    env.pass(&apple).await;
+    assert!(!env.names(shown).iter().any(|n| n.contains('@')));
+}
+
+/// What Apple turned away is told with its number, the one thing a user can pass on.
+#[tokio::test]
+async fn a_refusal_is_told_with_its_number() {
+    for status in [400, 403, 412, 500] {
+        let (env, apple) = sending().await;
+        env.note(env.who("dee"), "From PM");
+        // (One that says the card has moved is tried twice in a pass.)
+        apple.fates(&vec![Fate::Refused(status); 1 + usize::from(status == 412)]);
+        let report = env.pass(&apple).await.report;
+        assert_eq!((report.send_failed, report.refused), (1, Some(status)));
+        // Sent since, there is nothing to tell.
+        let report = env.pass(&apple).await.report;
+        assert_eq!((report.send_failed, report.refused), (0, None), "{status}");
     }
 }
 
@@ -2552,6 +2866,10 @@ impl Tale {
         (in_pm, back): (bool, bool),
     ) {
         let there = self.card_text(book, i).map(|c| field_of_card(&c, field));
+        if !in_pm && field != NOTE && there.as_deref() == Some("") {
+            // Somebody new whose card has only their name yet: there is no line of it to change.
+            return;
+        }
         let known = self.known(store, i).map(|s| field_of_copy(&s.card, field));
         // (Nobody types what is only at Apple yet.)
         let earlier = (in_pm && back).then(|| self.earlier(store, i, field));
@@ -2657,10 +2975,13 @@ impl Tale {
             "seed {seed}: {path}, a line that isn't PM's"
         );
         let old = lines(&card.data, true);
+        // (Of somebody new whose card Apple turned away, the name went first and this is the rest.)
+        let named = |l: &String| l.starts_with("N:") || l.starts_with("FN:");
+        let rest = path.contains(&who.card) && old.iter().all(named);
         for line in lines(new, true).iter().filter(|l| !old.contains(l)) {
             let value = said_by(line);
             let typed = self.typed.contains(&value);
-            assert!(typed, "seed {seed}: PM sent {line}");
+            assert!(typed || rest, "seed {seed}: PM sent {line}");
         }
     }
 
