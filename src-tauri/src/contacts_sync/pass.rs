@@ -192,7 +192,7 @@ pub struct End {
 }
 
 /// Run one pass for `acct` (a provider's account, by its lowercased address).
-pub async fn sync_account<S: Store, W: PeopleWire>(
+pub async fn run_pass<S: Store, W: PeopleWire>(
     store: &S,
     wire: &W,
     acct: Acct<'_>,

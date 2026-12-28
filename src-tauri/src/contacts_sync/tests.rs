@@ -10,7 +10,7 @@ use rusqlite::params;
 use serde_json::{json, Value};
 
 use super::fake::{error_body, Answer, Script, Step};
-use super::pass::{sync_account, Ctl, End, Stop};
+use super::pass::{run_pass, Ctl, End, Stop};
 use super::status;
 use super::test_support::{
     changed, contact, deleted, groups_page, in_groups, linked_store, page, system_group,
@@ -83,7 +83,7 @@ impl Env {
     }
 
     async fn pass(&self, script: &Script) -> End {
-        sync_account(&self.store, script, ACCOUNT, &ctl(false)).await
+        run_pass(&self.store, script, ACCOUNT, &ctl(false)).await
     }
 }
 
@@ -225,7 +225,7 @@ async fn bo_after_a_full_listing_without_him(minutes: i64) -> String {
         Step::groups_since("gt0", Answer::Json(groups_page(vec![], Some("gt0")))),
         Step::full(Answer::Json(page(vec![alex()], None, Some("s5")))),
     ]);
-    let end = sync_account(&env.store, &script, ACCOUNT, &ctl(true)).await;
+    let end = run_pass(&env.store, &script, ACCOUNT, &ctl(true)).await;
     script.finished();
     assert!(end.stop.is_none() && end.report.full);
     env.state_of("people/c2")
@@ -250,7 +250,7 @@ async fn a_complete_full_listing_marks_an_absent_contact_gone() {
         Step::groups_since("gt0", Answer::Json(groups_page(vec![], Some("gt0")))),
         Step::full(Answer::Json(page(vec![alex()], None, Some("s5")))),
     ]);
-    let end = sync_account(&env.store, &script, ACCOUNT, &ctl(true)).await;
+    let end = run_pass(&env.store, &script, ACCOUNT, &ctl(true)).await;
     script.finished();
     assert!(end.stop.is_none() && end.report.full);
     assert_eq!(env.state_of("people/c2"), "gone");
@@ -1200,7 +1200,7 @@ async fn a_429_on_the_due_full_sync_keeps_the_token_until_day_seven() {
         )),
         Step::since("s0", Answer::Json(page(vec![], None, Some("s1")))),
     ]);
-    let end = sync_account(
+    let end = run_pass(
         &env.store,
         &busy,
         ACCOUNT,
@@ -1221,7 +1221,7 @@ async fn a_429_on_the_due_full_sync_keeps_the_token_until_day_seven() {
         Step::groups_since("gt0", Answer::Json(groups_page(vec![], Some("gt0")))),
         Step::since("s1", Answer::Json(page(vec![], None, Some("s2")))),
     ]);
-    let end = sync_account(
+    let end = run_pass(
         &env.store,
         &waiting,
         ACCOUNT,
@@ -1246,7 +1246,7 @@ async fn a_429_on_the_due_full_sync_keeps_the_token_until_day_seven() {
             error_body(429, "RESOURCE_EXHAUSTED", "rateLimitExceeded"),
         )),
     ]);
-    let end = sync_account(
+    let end = run_pass(
         &env.store,
         &refused,
         ACCOUNT,
@@ -1739,7 +1739,7 @@ async fn two_providers_at_one_address_sync_as_two_accounts() {
         Step::groups(Answer::Json(groups_page(vec![], Some("gt0")))),
         Step::full(Answer::Json(page(vec![alex()], None, Some("t0")))),
     ]);
-    let end = sync_account(&env.store, &script, SECOND, &ctl(false)).await;
+    let end = run_pass(&env.store, &script, SECOND, &ctl(false)).await;
     script.finished();
     assert!(end.stop.is_none());
     let links = |provider: &str| {

@@ -1260,7 +1260,7 @@ async fn two_labels_merged_rename_the_list_in_a_second_apple_account() {
     other.put("theirs", &list("list-9", "Book Club", &["eve-1"]));
     let both = || async {
         for _ in 0..3 {
-            let end = sync_account(&env.store, &other.client(), OTHER, &ctl(false)).await;
+            let end = run_pass(&env.store, &other.client(), OTHER, &ctl(false)).await;
             assert_eq!(end.stop, None);
             env.settled(&apple).await;
         }

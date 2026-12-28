@@ -619,11 +619,11 @@ impl Env {
     }
 
     async fn pass(&self, apple: &Apple) -> End {
-        sync_account(&self.store, &apple.client(), ACCOUNT, &ctl(false)).await
+        run_pass(&self.store, &apple.client(), ACCOUNT, &ctl(false)).await
     }
 
     async fn pass_full(&self, apple: &Apple) -> End {
-        sync_account(&self.store, &apple.client(), ACCOUNT, &ctl(true)).await
+        run_pass(&self.store, &apple.client(), ACCOUNT, &ctl(true)).await
     }
 }
 
@@ -929,7 +929,7 @@ async fn a_requested_or_aged_full_listing_ignores_the_token_and_reads_nothing_it
         ..ctl(false)
     };
     apple.clear_log();
-    let end = sync_account(&env.store, &apple.client(), ACCOUNT, &eight_days_on).await;
+    let end = run_pass(&env.store, &apple.client(), ACCOUNT, &eight_days_on).await;
     assert!(end.stop.is_none() && end.report.full);
     assert_eq!(syncs(&apple.log()), [None]);
 }
@@ -2070,7 +2070,7 @@ fn left_out(env: &Env) -> (i64, i64) {
 
 /// A pass as the app runs one: a complete full one is noted, with what it left out.
 async fn noted_pass(env: &Env, apple: &Apple, full: bool) -> End {
-    let end = sync_account(&env.store, &apple.client(), ACCOUNT, &ctl(full)).await;
+    let end = run_pass(&env.store, &apple.client(), ACCOUNT, &ctl(full)).await;
     if end.stop.is_none() && end.report.full {
         env.store
             .read(|c| super::super::record_full_sync(c, ACCOUNT, end.report.skipped).unwrap());

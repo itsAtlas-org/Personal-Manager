@@ -9,7 +9,7 @@ use rusqlite::{params, Connection};
 use serde_json::{json, Value};
 
 use super::super::fake::{Answer, Script, Step};
-use super::super::pass::{sync_account, Ctl, End, Stop};
+use super::super::pass::{run_pass, Ctl, End, Stop};
 use super::super::test_support::{
     changed, contact, groups_page, in_groups, linked_store, page, user_group, TestStore, ACCOUNT,
     ACCT,
@@ -82,7 +82,7 @@ impl Env {
 
     async fn pass(&self, steps: Vec<Step>) -> End {
         let script = Script::new(steps);
-        let end = sync_account(&self.store, &script, ACCOUNT, &ctl()).await;
+        let end = run_pass(&self.store, &script, ACCOUNT, &ctl()).await;
         script.finished();
         end
     }

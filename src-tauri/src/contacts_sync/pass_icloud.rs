@@ -645,7 +645,7 @@ async fn gives_another<T: Transport>(
 // --- the pass --------------------------------------------------------------------------------------------
 
 /// Run one pass for `acct` (an Apple ID) through `client`.
-pub async fn sync_account<S: Store, T: Transport>(
+pub async fn run_pass<S: Store, T: Transport>(
     store: &S,
     client: &Client<T>,
     acct: Acct<'_>,

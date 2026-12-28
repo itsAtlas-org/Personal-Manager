@@ -8,7 +8,7 @@
 use serde_json::{json, Value};
 
 use super::super::super::super::both_sides_tests::Google;
-use super::super::super::super::pass::sync_account as sync_google;
+use super::super::super::super::pass::run_pass as sync_google;
 use super::*;
 use crate::google::CONTACTS_SCOPE;
 

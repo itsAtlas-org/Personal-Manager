@@ -16,7 +16,7 @@ use super::answers::{
 };
 use super::fake::{error_body, Answer, Script, Step};
 use super::outbound;
-use super::pass::{sync_account, Ctl, End, Stop, UndoOpen};
+use super::pass::{run_pass, Ctl, End, Stop, UndoOpen};
 use super::test_support::{
     as_written_before_country_order, changed, contact, groups_page, in_groups, linked_store, page,
     user_group, TestStore, ACCOUNT, ACCT,
@@ -169,7 +169,7 @@ impl Env {
     /// One pass, sending, at `now`.
     async fn pass(&self, steps: Vec<Step>, now: DateTime<Utc>) -> (End, Script) {
         let script = Script::new(steps);
-        let end = sync_account(&self.store, &script, ACCOUNT, &ctl_at(now)).await;
+        let end = run_pass(&self.store, &script, ACCOUNT, &ctl_at(now)).await;
         (end, script)
     }
 
@@ -179,7 +179,7 @@ impl Env {
             Step::groups(Answer::Json(groups_page(vec![], Some("gt0")))),
             Step::full(Answer::Json(page(contacts, None, Some("s0")))),
         ]);
-        let end = sync_account(
+        let end = run_pass(
             &self.store,
             &script,
             ACCOUNT,
@@ -314,7 +314,7 @@ async fn star_labels_and_merges_mark_the_link_and_the_syncs_own_apply_never_does
             )),
         ),
     ]);
-    let end = sync_account(&env.store, &script, ACCOUNT, &ctl_at(Utc::now())).await;
+    let end = run_pass(&env.store, &script, ACCOUNT, &ctl_at(Utc::now())).await;
     assert_eq!(end.stop, None);
     script.finished();
     assert!(
@@ -496,7 +496,7 @@ async fn nothing_is_sent_unless_the_account_is_sending() {
     let script = Script::new(tail());
     let mut ctl = ctl_at(Utc::now());
     ctl.scope = Some(crate::google::CONTACTS_READONLY_SCOPE.to_string());
-    let end = sync_account(&env.store, &script, ACCOUNT, &ctl).await;
+    let end = run_pass(&env.store, &script, ACCOUNT, &ctl).await;
     assert_eq!(end.stop, None);
     script.finished();
     assert!(env.dirty("people/c1"));
@@ -608,7 +608,7 @@ async fn a_merge_made_while_the_pass_runs_is_held_before_its_send() {
     let script = Script::new(tail());
     let ctl = ctl_at(Utc::now());
     assert!(ctl.held.is_empty());
-    let end = sync_account(&env.store, &script, ACCOUNT, &ctl).await;
+    let end = run_pass(&env.store, &script, ACCOUNT, &ctl).await;
     assert_eq!(end.stop, None);
     script.finished();
     assert_eq!(end.report.sent, 0);
@@ -624,7 +624,7 @@ async fn nothing_is_sent_while_a_merge_undo_strip_is_showing() {
     let script = Script::new(tail());
     let mut ctl = ctl_at(Utc::now());
     ctl.held = vec![id];
-    let end = sync_account(&env.store, &script, ACCOUNT, &ctl).await;
+    let end = run_pass(&env.store, &script, ACCOUNT, &ctl).await;
     assert_eq!(end.stop, None);
     script.finished();
     assert!(env.dirty("people/c1"));
@@ -667,7 +667,7 @@ async fn a_bulk_merge_marks_every_link_and_nothing_is_sent_until_its_undo_has_go
     let mut ctl = ctl_at(Utc::now());
     ctl.held = shelf.held_people(epoch, shown_at + Wait::from_secs(1));
     assert!(!ctl.held.is_empty());
-    let end = sync_account(&env.store, &script, ACCOUNT, &ctl).await;
+    let end = run_pass(&env.store, &script, ACCOUNT, &ctl).await;
     assert_eq!(end.stop, None);
     script.finished();
     assert_eq!(end.report.sent, 0);
@@ -688,7 +688,7 @@ async fn a_bulk_merge_marks_every_link_and_nothing_is_sent_until_its_undo_has_go
             .body("/phoneNumbers/0/value", json!("555-0101")),
         Step::get("people/c3", Answer::Json(twin)),
     ]));
-    let end = sync_account(&env.store, &script, ACCOUNT, &ctl).await;
+    let end = run_pass(&env.store, &script, ACCOUNT, &ctl).await;
     assert_eq!(end.stop, None);
     script.finished();
     // Both marks are settled; the script allows one update only, so the second contact was read and
@@ -1330,7 +1330,7 @@ async fn a_retry_that_creates_two_contacts_makes_one_new_person() {
             Answer::Json(page(vec![created(7, "Nia", &ident)], None, Some("s2"))),
         ),
     ]);
-    let end = sync_account(
+    let end = run_pass(
         &env.store,
         &script,
         ACCOUNT,
@@ -1395,7 +1395,7 @@ async fn a_ticked_delete_survives_a_failed_send_and_never_returns() {
         Step::groups_since("gt0", Answer::Json(groups_page(vec![], Some("gt0")))),
         Step::since("s0", Answer::Json(page(vec![alex()], None, Some("s0")))),
     ]);
-    let end = sync_account(&env.store, &script, ACCOUNT, &ctl_at(Utc::now())).await;
+    let end = run_pass(&env.store, &script, ACCOUNT, &ctl_at(Utc::now())).await;
     assert_eq!(end.stop, None);
     script.finished();
     assert_eq!(
@@ -1571,7 +1571,7 @@ async fn switching_off_a_pending_create_never_relinks_a_late_contact() {
             Answer::Json(page(vec![created(7, "Nia", &ident)], None, Some("s0"))),
         ),
     ]);
-    let end = sync_account(&env.store, &script, ACCOUNT, &ctl_at(Utc::now())).await;
+    let end = run_pass(&env.store, &script, ACCOUNT, &ctl_at(Utc::now())).await;
     assert_eq!(end.stop, None);
     script.finished();
     assert_eq!(env.state("people/c7"), "local_only");
@@ -1731,7 +1731,7 @@ async fn a_lost_create_after_a_confirmed_delete_still_links() {
         Step::groups_since("gt0", Answer::Json(groups_page(vec![], Some("gt0")))),
         Step::since("s0", Answer::Json(page(vec![found], None, Some("s0")))),
     ]);
-    let end = sync_account(&env.store, &script, ACCOUNT, &ctl_at(Utc::now())).await;
+    let end = run_pass(&env.store, &script, ACCOUNT, &ctl_at(Utc::now())).await;
     assert_eq!(end.stop, None);
     script.finished();
     assert_eq!(env.state("people/c9"), "linked");
@@ -1753,7 +1753,7 @@ async fn gone_contact(env: &Env) -> (i64, i64) {
             )),
         ),
     ]);
-    let end = sync_account(&env.store, &script, ACCOUNT, &ctl_at(Utc::now())).await;
+    let end = run_pass(&env.store, &script, ACCOUNT, &ctl_at(Utc::now())).await;
     assert_eq!(end.stop, None);
     script.finished();
     assert_eq!(env.state("people/c1"), "gone");
@@ -1771,7 +1771,7 @@ async fn keep_in_pm_only_turns_gone_into_a_tombstone() {
         Step::groups_since("gt0", Answer::Json(groups_page(vec![], Some("gt0")))),
         Step::since("s0", Answer::Json(page(vec![alex()], None, Some("s0")))),
     ]);
-    let end = sync_account(&env.store, &script, ACCOUNT, &ctl_at(Utc::now())).await;
+    let end = run_pass(&env.store, &script, ACCOUNT, &ctl_at(Utc::now())).await;
     assert_eq!(end.stop, None);
     script.finished();
     assert_eq!(env.state("people/c1"), "ignored");
@@ -1891,7 +1891,7 @@ async fn linked_label_with(env: &Env, name: &str, id: &str, contacts: Vec<Value>
         ))),
         Step::full(Answer::Json(page(contacts, None, Some("s0")))),
     ]);
-    let end = sync_account(
+    let end = run_pass(
         &env.store,
         &script,
         ACCOUNT,
@@ -2056,7 +2056,7 @@ async fn a_label_that_comes_back_before_sending_is_on_is_not_deleted_afterwards(
     ]);
     let mut ctl = ctl_at(Utc::now());
     ctl.scope = None;
-    let end = sync_account(&env.store, &script, ACCOUNT, &ctl).await;
+    let end = run_pass(&env.store, &script, ACCOUNT, &ctl).await;
     assert_eq!(end.stop, None);
     script.finished();
     assert_eq!(env.n("SELECT COUNT(*) FROM contact_labels"), 1);
@@ -2077,7 +2077,7 @@ async fn the_label_answers_retire_their_notes() {
     ]);
     let mut ctl = ctl_at(Utc::now());
     ctl.scope = None;
-    let end = sync_account(&env.store, &script, ACCOUNT, &ctl).await;
+    let end = run_pass(&env.store, &script, ACCOUNT, &ctl).await;
     assert_eq!(end.stop, None);
     script.finished();
     assert_eq!(
@@ -2113,7 +2113,7 @@ async fn a_google_rename_onto_another_label_is_kept_or_merged() {
     ]);
     let mut ctl = ctl_at(Utc::now());
     ctl.scope = None;
-    let end = sync_account(&env.store, &script, ACCOUNT, &ctl).await;
+    let end = run_pass(&env.store, &script, ACCOUNT, &ctl).await;
     assert_eq!(end.stop, None);
     script.finished();
     let items = env.run(|c| super::status::changes(c, None).unwrap());
@@ -2170,7 +2170,7 @@ async fn a_google_rename_onto_another_label_is_kept_or_merged() {
     ]);
     let mut ctl = ctl_at(Utc::now());
     ctl.scope = None;
-    let end = sync_account(&env.store, &script, ACCOUNT, &ctl).await;
+    let end = run_pass(&env.store, &script, ACCOUNT, &ctl).await;
     assert_eq!(end.stop, None);
     script.finished();
     env.tx(|tx| answers::answer_label_collision(tx, ACCOUNT, label, CollisionAnswer::MergeThem));
@@ -2330,7 +2330,7 @@ async fn a_rename_that_meets_a_stale_group_etag_survives_and_goes_next_pass() {
         Step::groups_since("gt0", Answer::Json(groups_page(vec![theirs], Some("gt0")))),
         Step::since("s0", Answer::Json(page(vec![], None, Some("s0")))),
     ]);
-    let end = sync_account(&env.store, &script, ACCOUNT, &ctl).await;
+    let end = run_pass(&env.store, &script, ACCOUNT, &ctl).await;
     assert_eq!(end.stop, None);
     script.finished();
     assert_eq!(
@@ -2354,7 +2354,7 @@ async fn a_rename_of_a_label_adopted_with_another_case_survives_a_group_etag_cha
         ))),
         Step::full(Answer::Json(page(vec![], None, Some("s0")))),
     ]);
-    let end = sync_account(
+    let end = run_pass(
         &env.store,
         &script,
         ACCOUNT,
@@ -2379,7 +2379,7 @@ async fn a_rename_of_a_label_adopted_with_another_case_survives_a_group_etag_cha
     ]);
     let mut ctl = ctl_at(Utc::now());
     ctl.scope = None;
-    let end = sync_account(&env.store, &script, ACCOUNT, &ctl).await;
+    let end = run_pass(&env.store, &script, ACCOUNT, &ctl).await;
     assert_eq!(end.stop, None);
     script.finished();
     assert_eq!(
@@ -2401,7 +2401,7 @@ async fn a_label_kept_in_pm_only_stays_with_the_people_who_carry_it() {
     ]);
     let mut ctl = ctl_at(Utc::now());
     ctl.scope = None;
-    let end = sync_account(&env.store, &script, ACCOUNT, &ctl).await;
+    let end = run_pass(&env.store, &script, ACCOUNT, &ctl).await;
     assert_eq!(end.stop, None);
     script.finished();
     env.tx(|tx| {
@@ -2429,7 +2429,7 @@ async fn conflicted(env: &Env) -> (i64, i64, ConflictRef) {
     ]);
     let mut ctl = ctl_at(Utc::now());
     ctl.scope = None;
-    let end = sync_account(&env.store, &script, ACCOUNT, &ctl).await;
+    let end = run_pass(&env.store, &script, ACCOUNT, &ctl).await;
     assert_eq!(end.stop, None);
     script.finished();
     let c: Vec<super::status::ChangeItem> = env.run(|c| super::status::changes(c, None).unwrap());
@@ -2585,7 +2585,7 @@ async fn label_changes_are_counted_apart_from_people_and_contacts() {
         ))),
         Step::full(Answer::Json(page(vec![], None, Some("s0")))),
     ]);
-    let end = sync_account(
+    let end = run_pass(
         &env.store,
         &script,
         ACCOUNT,
@@ -2664,7 +2664,7 @@ async fn an_update_with_lists_left_alone_sends_no_memberships() {
         // No group is made and none is listed.
         Step::since("s0", Answer::Json(page(vec![], None, Some("s0")))),
     ]);
-    let end = sync_account(&env.store, &script, ACCOUNT, &ctl_at(Utc::now())).await;
+    let end = run_pass(&env.store, &script, ACCOUNT, &ctl_at(Utc::now())).await;
     assert_eq!(end.stop, None);
     script.finished();
     assert!(!env.dirty("people/c1"));
@@ -2705,7 +2705,7 @@ async fn a_create_with_lists_left_alone_goes_into_no_list() {
             Step::create(Answer::Json(created(9, "Cy", &ident_of(&env, id)))),
             Step::since("s0", Answer::Json(page(vec![], None, Some("s0")))),
         ]);
-        let end = sync_account(&env.store, &script, ACCOUNT, &ctl_at(Utc::now())).await;
+        let end = run_pass(&env.store, &script, ACCOUNT, &ctl_at(Utc::now())).await;
         assert_eq!(end.stop, None);
         script.finished();
         assert_eq!(members_of(script.sent()[0].body.as_ref().unwrap()), members);
@@ -2733,7 +2733,7 @@ async fn a_star_sent_with_lists_left_alone_keeps_every_list_google_has() {
         Step::update("people/c1", "memberships", Answer::Json(starred)),
         Step::since("s0", Answer::Json(page(vec![], None, Some("s0")))),
     ]);
-    let end = sync_account(&env.store, &script, ACCOUNT, &ctl_at(Utc::now())).await;
+    let end = run_pass(&env.store, &script, ACCOUNT, &ctl_at(Utc::now())).await;
     assert_eq!(end.stop, None);
     script.finished();
     assert_eq!(

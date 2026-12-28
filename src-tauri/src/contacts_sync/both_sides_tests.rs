@@ -18,7 +18,7 @@ use serde_json::{json, Value};
 use super::choices;
 use super::fake::error_body;
 use super::outbound::{self, Waiting};
-use super::pass::{sync_account, Ctl, End, Stop};
+use super::pass::{run_pass, Ctl, End, Stop};
 use super::test_support::{contact, linked_store, TestStore, ACCOUNT, ACCT};
 use super::wire::{PeopleWire, Reply, WireError};
 use crate::calendar_editing::Choice;
@@ -581,7 +581,7 @@ impl Env {
         let wire = self.google.wire_at(at);
         let mut ctl = ctl(full);
         ctl.now += chrono::Duration::minutes(self.later.load(Ordering::SeqCst) as i64);
-        sync_account(&self.store, &wire, ACCOUNT, &ctl).await
+        run_pass(&self.store, &wire, ACCOUNT, &ctl).await
     }
 
     /// Passes until one has nothing left to do.
@@ -1858,7 +1858,7 @@ async fn a_group_that_was_never_made_is_not_looked_for_for_good() {
         let mut ctl = ctl(false);
         ctl.now = Utc::now() + chrono::Duration::minutes(minutes);
         let store = &env.store;
-        async move { sync_account(store, &wire, ACCOUNT, &ctl).await }
+        async move { run_pass(store, &wire, ACCOUNT, &ctl).await }
     };
     // It may still turn up: no second group is asked for.
     assert_eq!(pass_at(5).await.stop, None);
@@ -1952,7 +1952,7 @@ async fn one_label_in_two_accounts_follows_the_one_whose_lists_are_kept() {
             asked: AtomicUsize::new(0),
         };
         for _ in 0..3 {
-            let end = sync_account(&env.store, &wire, OTHER, &ctl(false)).await;
+            let end = run_pass(&env.store, &wire, OTHER, &ctl(false)).await;
             assert_eq!(end.stop, None);
         }
     };
@@ -2002,7 +2002,7 @@ async fn two_labels_merged_rename_the_group_in_a_second_google_account() {
         });
         let settled = || async {
             for _ in 0..3 {
-                let end = sync_account(&env.store, &other.wire(), OTHER, &ctl(false)).await;
+                let end = run_pass(&env.store, &other.wire(), OTHER, &ctl(false)).await;
                 assert_eq!(end.stop, None);
                 env.quiet().await;
             }

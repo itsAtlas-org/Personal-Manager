@@ -415,7 +415,7 @@ pub async fn run_turn<S: Store, W: PeopleWire>(
         scope: run.scope.clone(),
         held: run.held.clone(),
     };
-    let end = pass::sync_account(store, wire, due.acct.as_acct(), &ctl).await;
+    let end = pass::run_pass(store, wire, due.acct.as_acct(), &ctl).await;
     settle_turn(store, due, run, now, end)
 }
 
@@ -450,9 +450,7 @@ async fn run_turn_icloud_with<S: Store, T: crate::dav::client::Transport>(
         held: run.held.clone(),
     };
     let end = match client {
-        Ok(Some(client)) => {
-            pass_icloud::sync_account(store, &client, due.acct.as_acct(), &ctl).await
-        }
+        Ok(Some(client)) => pass_icloud::run_pass(store, &client, due.acct.as_acct(), &ctl).await,
         Ok(None) => stopped(Stop::SignedOut),
         Err(_) => stopped(Stop::Failed("PM couldn't read the app-specific password.")),
     };
