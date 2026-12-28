@@ -19,8 +19,20 @@ import type {
   DeletePreview,
   FileDisposition,
   NameDisposition,
+  NameFate,
 } from "../lib/types";
 import { Button, Callout, Dialog, RadioChoice } from "./ui";
+
+/** What becomes of the name where the user has no say in it. */
+function nameOutcome(project: string, fate: Exclude<NameFate, { kind: "choice" }>): string {
+  if (fate.kind === "freed") {
+    return "Another project has this name with different capital letters, so the name is only set free, and a later document spelled exactly this way can start a new project.";
+  }
+  if (fate.owner === "Unsorted") {
+    return `“${project}” already points to your inbox and stays that way, so a future document naming it files to Unsorted.`;
+  }
+  return `“${project}” is also another name for “${fate.owner}” and stays that way, so a future document naming it files there.`;
+}
 
 export function DeleteProjectDialog({
   project,
@@ -117,7 +129,8 @@ export function DeleteProjectDialog({
             <span className="font-medium text-ink2">
               {preview.tasks} task{preview.tasks === 1 ? "" : "s"}
             </span>
-            . Choose what happens to its files, chats and name.
+            . Choose what happens to its files{preview.name_fate.kind === "choice" ? "," : " and"}{" "}
+            chats{preview.name_fate.kind === "choice" ? " and name" : ""}.
           </p>
 
           <fieldset className="mt-4">
@@ -164,27 +177,36 @@ export function DeleteProjectDialog({
             />
           </fieldset>
 
-          <fieldset className="mt-3">
-            <legend className="text-xs font-medium text-ink3">Its name</legend>
-            <RadioChoice
-              name="pname"
-              value="unsorted"
-              current={name}
-              onSelect={setName}
-              label="Send anything naming it to Unsorted"
-              detail="If this name turns up in a future document, it files to your inbox instead of quietly recreating the project."
-              disabled={busy}
-            />
-            <RadioChoice
-              name="pname"
-              value="free"
-              current={name}
-              onSelect={setName}
-              label="Free the name"
-              detail="The name is available again; a future document naming it starts a brand-new project."
-              disabled={busy}
-            />
-          </fieldset>
+          {preview.name_fate.kind === "choice" ? (
+            <fieldset className="mt-3">
+              <legend className="text-xs font-medium text-ink3">Its name</legend>
+              <RadioChoice
+                name="pname"
+                value="unsorted"
+                current={name}
+                onSelect={setName}
+                label="Send anything naming it to Unsorted"
+                detail="If this name turns up in a future document, it files to your inbox instead of quietly recreating the project."
+                disabled={busy}
+              />
+              <RadioChoice
+                name="pname"
+                value="free"
+                current={name}
+                onSelect={setName}
+                label="Free the name"
+                detail="The name is available again; a future document naming it starts a brand-new project."
+                disabled={busy}
+              />
+            </fieldset>
+          ) : (
+            <div className="mt-3">
+              <p className="text-xs font-medium text-ink3">Its name</p>
+              <p className="mt-1 text-sm leading-relaxed text-ink3">
+                {nameOutcome(preview.canonical, preview.name_fate)}
+              </p>
+            </div>
+          )}
 
           {/* Not a choice — so it is stated, not offered. `live={false}`: this is consequence
                 prose that is present at mount, not a failure that appeared. */}

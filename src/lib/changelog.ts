@@ -24,6 +24,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.264.9-alpha",
+    date: "2026-12-28",
+    highlights: [
+      'Every project on your list can now be deleted, including one PM answered with "no project named". Merging finds them too.',
+      "Deleting or merging a project now acts on the card you picked, even when its name is also another name for a different project.",
+      "PM now refuses to rename a project to a name another project already answers to, and says which one.",
+      "When you delete a project whose name another project uses too, the window now says what will happen to that name.",
+    ],
+  },
+  {
     version: "3.264.8-alpha",
     date: "2026-12-28",
     highlights: [

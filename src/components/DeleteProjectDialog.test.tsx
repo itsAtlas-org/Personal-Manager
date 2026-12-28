@@ -18,6 +18,7 @@ vi.mock("../lib/ipc", () => ({
     milestones: 2,
     tasks: 3,
     canonical: "Atlas",
+    name_fate: { kind: "choice" },
   })),
 }));
 
@@ -63,10 +64,35 @@ describe("DeleteProjectDialog", () => {
       milestones: 0,
       tasks: 1,
       canonical: "Atlas",
+      name_fate: { kind: "choice" },
     });
     render(<DeleteProjectDialog project="Atlas" onClose={() => {}} onDeleted={() => {}} />);
     expect(await screen.findByText(/Its 1 task stays, without a project\./)).toBeTruthy();
     expect(screen.queryByText(/followed one of its milestones/)).toBeNull();
+  });
+
+  it.each([
+    [{ kind: "kept", owner: "Marketing" }, /is also another name for “Marketing” and stays/],
+    [{ kind: "kept", owner: "Unsorted" }, /already points to your inbox and stays/],
+    [{ kind: "freed" }, /with different capital letters, so the name is only set free/],
+  ] as const)("states what becomes of the name instead of asking: %o", async (fate, sentence) => {
+    vi.mocked(ipc.deleteProjectPreview).mockResolvedValueOnce({
+      files: 0,
+      chats: 0,
+      milestones: 0,
+      tasks: 0,
+      canonical: "Atlas",
+      name_fate: fate,
+    });
+    render(<DeleteProjectDialog project="Atlas" onClose={() => {}} onDeleted={() => {}} />);
+    expect(await screen.findByText(sentence)).toBeTruthy();
+    expect(screen.queryByText("Free the name")).toBeNull();
+    expect(screen.queryByText("Send anything naming it to Unsorted")).toBeNull();
+  });
+
+  it("offers the choice about the name where there is one", async () => {
+    render(<DeleteProjectDialog project="Atlas" onClose={() => {}} onDeleted={() => {}} />);
+    expect(await screen.findByText("Free the name")).toBeTruthy();
   });
 
   it("says its meetings stay in the calendar, unlinked", async () => {

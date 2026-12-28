@@ -1482,10 +1482,10 @@ impl AppState {
         // The rules reconcile re-locks both guards to (re)build the rules file or restore the mirror
         // from it. The index-only manifest reconcile runs AFTER it (it resolves item projects
         // through the rebuilt aliases).
-        self.reconcile_entity_rules();
+        let rules_reconciled = self.reconcile_entity_rules();
         self.reconcile_index_only();
         // After both, so it reads the aliases they rebuilt.
-        self.register_unlisted_projects();
+        self.register_unlisted_projects(rules_reconciled);
         // Repair chat vault files stripped by the pre-3.81.2 organisation-write bug. Runs on every
         // open, launch included, so an affected store is healed during ordinary use, before the user
         // can reach any surface that would make the damage permanent and well before anyone reaches
@@ -1519,12 +1519,25 @@ impl AppState {
         }
     }
 
-    /// Register any project that only has its row ([`projects::register_unlisted`]). Best-effort like
-    /// every open-time step: a failure is logged and never blocks the open.
-    fn register_unlisted_projects(&self) {
+    /// Register any project that only has its row ([`projects::register_unlisted`]), then give any
+    /// with no identity record one ([`projects::mint_unlisted_entities`]) and write the rules file.
+    /// The second half only after a rules reconcile that succeeded. Best-effort like every open-time
+    /// step: a failure is logged and never blocks the open.
+    fn register_unlisted_projects(&self, rules_reconciled: bool) {
         let Ok(conn) = self.conn() else { return };
         if let Err(e) = projects::register_unlisted(&conn) {
             eprintln!("projects: registering document-less projects skipped ({e})");
+        }
+        if !rules_reconciled {
+            return;
+        }
+        let made = projects::mint_unlisted_entities(&conn);
+        // The rules sync takes the guard itself.
+        drop(conn);
+        match made {
+            Ok(0) => {}
+            Ok(_) => self.sync_entity_rules(),
+            Err(e) => eprintln!("projects: giving projects their record skipped ({e})"),
         }
     }
 
@@ -1800,20 +1813,17 @@ impl AppState {
     /// Reconcile the encrypted rules file with the DB mirror for the active session: write it on
     /// first run, rebuild the mirror from it on later opens, or heal it after a key rotation. A
     /// no-op when the vault is locked. Best-effort — the DB mirror is the live truth, so a failure
-    /// is logged, never propagated to block opening the vault.
-    pub fn reconcile_entity_rules(&self) {
-        // DB guard first, then the vault's file under it (see `reconcile_index_only`).
-        let conn = match self.conn() {
-            Ok(c) => c,
-            Err(_) => return,
+    /// is logged, never propagated to block opening the vault. Returns whether it succeeded.
+    pub fn reconcile_entity_rules(&self) -> bool {
+        let reconcile = || {
+            // DB guard first, then the vault's file under it (see `reconcile_index_only`).
+            let conn = self.conn().ok()?;
+            let (vault_root, rules_cipher) = self.rules_io().ok()?;
+            entities::reconcile_on_open(&conn, &vault_root, &rules_cipher)
+                .map_err(|e| eprintln!("entities: rules reconcile skipped ({e})"))
+                .ok()
         };
-        let (vault_root, rules_cipher) = match self.rules_io() {
-            Ok(v) => v,
-            Err(_) => return,
-        };
-        if let Err(e) = entities::reconcile_on_open(&conn, &vault_root, &rules_cipher) {
-            eprintln!("entities: rules reconcile skipped ({e})");
-        }
+        reconcile().is_some()
     }
 
     /// The setting key holding the most recent [`chat::ChatIdentityHeal`] as JSON, so the Developer
@@ -3552,6 +3562,58 @@ mod tests {
             tags::project_names(&conn).unwrap(),
             vec!["Atlas".to_string()]
         );
+    }
+
+    /// The open gives a project with only its row a record and writes it to the rules file, but
+    /// leaves the file alone when the table could not be rebuilt from it.
+    #[test]
+    fn opening_a_store_writes_a_missing_record_only_after_the_rules_reconciled() {
+        for broken in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let sidecar = SidecarManager::new(SidecarPaths {
+                source_dir: dir.path().join("sidecar"),
+                venv_dir: dir.path().join("runtime").join("venv"),
+            });
+            let key = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+            let conn = db::open(&dir.path().join("pm.sqlite"), key).unwrap();
+            conn.execute("INSERT INTO projects(name) VALUES ('Atlas')", [])
+                .unwrap();
+            let root = dir.path().join("vault-root");
+            std::fs::create_dir_all(&root).unwrap();
+            let meta = vault::ensure_device_meta(&root).unwrap();
+            let master = vault::master_from_db_key_hex(&"00".repeat(32)).unwrap();
+            let runtime = VaultRuntime::build(&vault::resolve_layout(&root, None), &meta, &master);
+            let cipher = runtime.rules_cipher.clone();
+            let root = runtime.vault_root.clone();
+            // Two records of one name can't be rebuilt into the table.
+            let twice = entities::RuleEntity {
+                kind: entities::TYPE_PROJECT.into(),
+                canonical_name: "Twice".into(),
+                aliases: Vec::new(),
+                user_confirmed: false,
+            };
+            let rules = entities::Rules {
+                schema: 2,
+                entities: if broken {
+                    vec![twice.clone(), twice]
+                } else {
+                    Vec::new()
+                },
+            };
+            entities::write_rules_file(&root, &cipher, &rules).unwrap();
+            let file = root.join(entities::RULES_FILENAME);
+            let before = std::fs::read(&file).unwrap();
+            let state = AppState::new(Some(conn), Some(runtime), sidecar, None, None);
+
+            state.after_store_open();
+
+            let conn = state.conn().unwrap();
+            let minted = entities::resolve_project(&conn, "Atlas", false)
+                .unwrap()
+                .is_some();
+            assert_eq!(minted, !broken);
+            assert_eq!(std::fs::read(&file).unwrap() == before, broken);
+        }
     }
 
     #[test]

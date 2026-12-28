@@ -13,7 +13,9 @@ use crate::ingest;
 use crate::llm_gateway::{self, Role};
 use crate::mods::api::events::{self, ProjectChange};
 use crate::projects::{self, ProjectOverview, ProjectProposalEvent};
-use crate::{chat, clock, db, entities, index_only, openrouter, vault, AppState};
+use crate::{
+    chat, clock, db, entities, event_projects, index_only, openrouter, tags, vault, AppState,
+};
 
 use super::shared::resolve_zone;
 use super::spend::log_background_usage;
@@ -183,6 +185,7 @@ fn rename_rekey(tx: &Connection, entity_id: i64, new_name: &str) -> Result<Rekey
     // Captured before the satellites (and with them the project tag) are re-keyed.
     let members = crate::tags::documents_tagged(tx, &old)?;
     let canonical = entities::rename_entity(tx, entity_id, new_name)?;
+    projects::carry_triage_on_rename(tx, &old, &canonical)?;
     projects::rename_project_satellites(tx, &old, &canonical)?;
     Ok(Rekey {
         change: renamed(&old, &canonical),
@@ -265,17 +268,111 @@ pub struct MergePreview {
     pub into_canonical: String,
 }
 
+// --- which project a card's name means ------------------------------------------------------
+
+/// What a project name stands for, for Merge and Delete.
+enum Named {
+    /// A project with an identity record: its id and canonical name.
+    Project(i64, String),
+    /// A listed name that is another name for `owner` (Unsorted's included) with no files filed
+    /// under it. Only its row, and what is keyed by that exact name, is its own.
+    Leftover { owner: String },
+}
+
+/// The project `name` means. A project's own name wins over an alias, and a listed name (a row, a
+/// tag or a file goes by it) never reaches another project's contents through one.
+///
+/// **It writes.** A listed name with no record is given one, and another casing of a project is
+/// folded into it, so the merge and delete machinery works on either unchanged. A preview or a check
+/// calls this inside a transaction it drops.
+fn resolve_named(conn: &Connection, name: &str) -> Result<Named> {
+    if let Some(id) = canonical_id(conn, name)? {
+        return Ok(Named::Project(id, name.to_string()));
+    }
+    let row = projects::has_row(conn, name)?;
+    let filed = projects::has_members(conn, name)?;
+    let owner = entities::resolve_project(conn, name, false)?;
+    if !row && !filed {
+        let id = owner.ok_or_else(|| Error::Other(format!("no project named \"{name}\"")))?;
+        return Ok(Named::Project(id, entities::canonical_name(conn, id)?));
+    }
+    for other in entities::canonical_project_names(conn)? {
+        // With a row each and no file under either, the two spellings are two cards too.
+        if !projects::same_card(conn, name, &other)?
+            || (row && !filed && projects::has_row(conn, &other)?)
+        {
+            continue;
+        }
+        if let Some(id) = canonical_id(conn, &other)? {
+            // The card shows the row of its own casing, so its triage is what stays.
+            projects::carry_triage_on_rename(conn, name, &other)?;
+            projects::rename_project_satellites(conn, name, &other)?;
+            claim(conn, id, &other)?;
+            // An accented capital gives the clicked name another tag key, so its files are apart.
+            claim(conn, id, name)?;
+            return Ok(Named::Project(id, other));
+        }
+    }
+    let Some(owner) = owner else {
+        let id = entities::resolve_project(conn, name, true)?
+            .ok_or_else(|| Error::Other(format!("no project named \"{name}\"")))?;
+        claim(conn, id, name)?;
+        return Ok(Named::Project(id, name.to_string()));
+    };
+    let has_files: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM documents WHERE project = ?1)",
+        params![name],
+        |r| r.get(0),
+    )?;
+    let owner_name = entities::canonical_name(conn, owner)?;
+    Ok(if has_files {
+        Named::Project(owner, owner_name)
+    } else {
+        Named::Leftover { owner: owner_name }
+    })
+}
+
+/// The project whose own name is exactly `name`.
+fn canonical_id(conn: &Connection, name: &str) -> Result<Option<i64>> {
+    Ok(conn
+        .query_row(
+            "SELECT id FROM entities WHERE type = 'project' AND canonical_name = ?1",
+            params![name],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
+/// Point the files and the row of `name` that have no record yet at `id`.
+fn claim(conn: &Connection, id: i64, name: &str) -> Result<()> {
+    conn.execute(
+        "UPDATE documents SET entity_id = ?1 WHERE entity_id IS NULL AND lower(trim(project)) = ?2",
+        params![id, tags::normalize(name)],
+    )?;
+    conn.execute(
+        "UPDATE projects SET entity_id = ?1 WHERE entity_id IS NULL AND name = ?2",
+        params![id, name],
+    )?;
+    Ok(())
+}
+
 /// Resolve the two project names a merge names, applying the same guards `merge_projects` will,
-/// so the UI can refuse an impossible merge before the ceremony rather than after it.
+/// so the UI can refuse an impossible merge before the ceremony rather than after it. It writes
+/// what [`resolve_named`] writes.
 fn resolve_merge_pair(conn: &Connection, from: &str, into: &str) -> Result<(i64, i64, String)> {
     let (from, into) = (from.trim(), into.trim());
     if from.is_empty() || into.is_empty() {
         return Err(Error::Other("both projects must be named".into()));
     }
-    let from_id = entities::resolve_project(conn, from, false)?
-        .ok_or_else(|| Error::Other(format!("no project named \"{from}\"")))?;
-    let into_id = entities::resolve_project(conn, into, false)?
-        .ok_or_else(|| Error::Other(format!("no project named \"{into}\"")))?;
+    let side = |name: &str| match resolve_named(conn, name)? {
+        Named::Project(id, canonical) => Ok((id, canonical)),
+        Named::Leftover { owner } => Err(Error::Other(format!(
+            "\"{name}\" is another name for \"{owner}\", so it can't be merged on its own. \
+             Delete it instead."
+        ))),
+    };
+    let (from_id, _) = side(from)?;
+    let (into_id, into_canonical) = side(into)?;
     if from_id == into_id {
         return Err(Error::Other(
             "that is the same project — pick a different one to merge into".into(),
@@ -289,7 +386,6 @@ fn resolve_merge_pair(conn: &Connection, from: &str, into: &str) -> Result<(i64,
             "Unsorted is PM's inbox and can't be merged into another project".into(),
         ));
     }
-    let into_canonical = entities::canonical_name(conn, into_id)?;
     Ok((from_id, into_id, into_canonical))
 }
 
@@ -334,10 +430,16 @@ pub fn merge_project_preview(
     into: String,
 ) -> Result<MergePreview> {
     let conn = state.conn()?;
-    let (from_id, _, into_canonical) = resolve_merge_pair(&conn, &from, &into)?;
-    let from_canonical = entities::canonical_name(&conn, from_id)?;
-    let (files, chats, milestones, tasks) =
-        project_content_counts(&conn, from_id, &from_canonical)?;
+    preview_merge(&conn, &from, &into)
+}
+
+/// [`merge_project_preview`] on a connection.
+fn preview_merge(conn: &Connection, from: &str, into: &str) -> Result<MergePreview> {
+    // Never committed: it is dropped with what the resolving wrote.
+    let tx = conn.unchecked_transaction()?;
+    let (from_id, _, into_canonical) = resolve_merge_pair(&tx, from, into)?;
+    let from_canonical = entities::canonical_name(&tx, from_id)?;
+    let (files, chats, milestones, tasks) = project_content_counts(&tx, from_id, &from_canonical)?;
     Ok(MergePreview {
         files,
         milestones,
@@ -362,7 +464,9 @@ pub async fn merge_projects(app: AppHandle, from: String, into: String) -> Resul
     {
         let state = app.state::<AppState>();
         let conn = state.conn()?;
-        resolve_merge_pair(&conn, &from, &into)?;
+        // Never committed: the check keeps nothing the resolving wrote.
+        let tx = conn.unchecked_transaction()?;
+        resolve_merge_pair(&tx, &from, &into)?;
     }
     let notify = app.clone();
     let change = spawn_entity_mutation(
@@ -446,25 +550,46 @@ pub struct DeletePreview {
     /// Tasks linked to the project. They are kept, without a project (the FK's ON DELETE SET NULL).
     pub tasks: i64,
     pub canonical: String,
+    pub name_fate: NameFate,
+}
+
+/// What a delete will do with the project's name, so the dialog offers a choice only where
+/// there is one.
+#[derive(Debug, PartialEq, serde::Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum NameFate {
+    /// The user's [`NameDisposition`] decides.
+    Choice,
+    /// It is another name for `owner`, and stays one.
+    Kept { owner: String },
+    /// Another casing of it is another project, so it is only freed.
+    Freed,
 }
 
 /// Resolve a project that is allowed to be deleted, applying the guards up front so an impossible
-/// delete fails before the confirmation ceremony rather than during it.
-fn resolve_deletable_project(conn: &Connection, project: &str) -> Result<(i64, String)> {
+/// delete fails before the confirmation ceremony rather than during it. `None` for the id is a
+/// leftover name ([`Named::Leftover`]): only what is keyed by that exact name goes. It writes what
+/// [`resolve_named`] writes.
+fn resolve_deletable_project(conn: &Connection, project: &str) -> Result<(Option<i64>, String)> {
     let project = project.trim();
     if project.is_empty() {
         return Err(Error::Other("no project named".into()));
     }
-    let id = entities::resolve_project(conn, project, false)?
-        .ok_or_else(|| Error::Other(format!("no project named \"{project}\"")))?;
     // Same reasoning as the merge guard: Unsorted is the inbox every unfiled document lands in.
     // Deleting it would destroy or strand the entire unreviewed queue.
-    if entities::resolve_project(conn, UNSORTED, false)? == Some(id) {
-        return Err(Error::Other(
-            "Unsorted is PM's inbox and can't be deleted".into(),
-        ));
+    let inbox = || Error::Other("Unsorted is PM's inbox and can't be deleted".into());
+    if event_projects::is_inbox(project) {
+        return Err(inbox());
     }
-    Ok((id, entities::canonical_name(conn, id)?))
+    match resolve_named(conn, project)? {
+        Named::Project(id, canonical) => {
+            if entities::resolve_project(conn, UNSORTED, false)? == Some(id) {
+                return Err(inbox());
+            }
+            Ok((Some(id), canonical))
+        }
+        Named::Leftover { .. } => Ok((None, project.to_string())),
+    }
 }
 
 /// Count what deleting `project` would affect. Read-only.
@@ -474,15 +599,104 @@ pub fn delete_project_preview(
     project: String,
 ) -> Result<DeletePreview> {
     let conn = state.conn()?;
-    let (id, canonical) = resolve_deletable_project(&conn, &project)?;
-    let (files, chats, milestones, tasks) = project_content_counts(&conn, id, &canonical)?;
+    preview_delete(&conn, &project)
+}
+
+/// [`delete_project_preview`] on a connection.
+fn preview_delete(conn: &Connection, project: &str) -> Result<DeletePreview> {
+    // Never committed: it is dropped with what the resolving wrote.
+    let tx = conn.unchecked_transaction()?;
+    let (id, canonical) = resolve_deletable_project(&tx, project)?;
+    // Entity ids start at 1, so 0 matches no file.
+    let (files, chats, milestones, tasks) =
+        project_content_counts(&tx, id.unwrap_or(0), &canonical)?;
+    let name_fate = match id {
+        None => {
+            let owner = entities::resolve_project(&tx, &canonical, false)?
+                .ok_or_else(|| Error::Other(format!("no project named \"{canonical}\"")))?;
+            NameFate::Kept {
+                owner: entities::canonical_name(&tx, owner)?,
+            }
+        }
+        Some(_) if has_case_twin(&tx, &canonical)? => NameFate::Freed,
+        Some(_) => NameFate::Choice,
+    };
     Ok(DeletePreview {
         files,
         chats,
         milestones,
         tasks,
         canonical,
+        name_fate,
     })
+}
+
+/// Whether another project's name differs from `canonical` only in letter case.
+fn has_case_twin(conn: &Connection, canonical: &str) -> Result<bool> {
+    let folded = canonical.to_lowercase();
+    Ok(entities::canonical_project_names(conn)?
+        .iter()
+        .any(|n| n != canonical && n.to_lowercase() == folded))
+}
+
+/// The chats a delete is about to destroy, checked before the mutation starts. Read-only.
+fn chats_going(conn: &Connection, project: &str, chats: ChatDisposition) -> Result<Vec<i64>> {
+    // Never committed: it is dropped with what the resolving wrote.
+    let tx = conn.unchecked_transaction()?;
+    let (id, canonical) = resolve_deletable_project(&tx, project)?;
+    match chats {
+        ChatDisposition::Delete => chat::conversations_in_project(&tx, &canonical, id.unwrap_or(0)),
+        ChatDisposition::Global => Ok(Vec::new()),
+    }
+}
+
+/// [`projects::delete_project_satellites`], then the tag back for another spelling with a row of its
+/// own: the two share one tag key, so dropping one's drops the other's.
+fn delete_satellites(conn: &Connection, name: &str) -> Result<()> {
+    projects::delete_project_satellites(conn, name)?;
+    let survivor: Option<String> = conn
+        .query_row(
+            "SELECT name FROM projects WHERE lower(trim(name)) = ?1 ORDER BY name LIMIT 1",
+            params![tags::normalize(name)],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if let Some(survivor) = survivor {
+        tags::intern(conn, tags::KIND_PROJECT, &survivor)?;
+    }
+    Ok(())
+}
+
+/// What becomes of the deleted project's name.
+fn dispose_of_name(
+    conn: &Connection,
+    entity_id: i64,
+    canonical: &str,
+    unsorted_id: i64,
+    name: NameDisposition,
+) -> Result<()> {
+    // Another casing of the name is another project's own: Unsorted must not catch what is typed
+    // for it, so the name is only freed.
+    let twin = has_case_twin(conn, canonical)?;
+    match if twin { NameDisposition::Free } else { name } {
+        NameDisposition::Unsorted => {
+            // Literally a merge into the inbox: the aliases (including this project's own
+            // canonical) fold onto Unsorted, so the old name keeps resolving there forever.
+            entities::merge_entities(conn, entity_id, unsorted_id)?;
+        }
+        NameDisposition::Free => {
+            // Free the name. `documents.entity_id` REFERENCES entities(id) with NO ON DELETE
+            // action and `PRAGMA foreign_keys = ON`, so this DELETE fails outright while any row
+            // still points at the entity — which is exactly why it comes after the document and
+            // preference steps of [`delete_project`] rather than before them.
+            conn.execute(
+                "DELETE FROM entity_aliases WHERE entity_id = ?1",
+                params![entity_id],
+            )?;
+            conn.execute("DELETE FROM entities WHERE id = ?1", params![entity_id])?;
+        }
+    }
+    Ok(())
 }
 
 /// Delete a project, disposing of its contents as the user chose (#573).
@@ -510,19 +724,15 @@ pub async fn delete_project(
     let going = {
         let state = app.state::<AppState>();
         let conn = state.conn()?;
-        let (entity_id, canonical) = resolve_deletable_project(&conn, &project)?;
-        match chats {
-            ChatDisposition::Delete => {
-                chat::conversations_in_project(&conn, &canonical, entity_id)?
-            }
-            ChatDisposition::Global => Vec::new(),
-        }
+        chats_going(&conn, &project, chats)?
     };
     let notify = app.clone();
     let change = spawn_entity_mutation(
         app,
         move |tx, vault, cipher, vault_root, manifest_cipher, out| {
-            let (entity_id, canonical) = resolve_deletable_project(tx, &project)?;
+            let (record, canonical) = resolve_deletable_project(tx, &project)?;
+            // A leftover name has no record, and entity ids start at 1, so 0 matches no file.
+            let entity_id = record.unwrap_or(0);
             let unsorted_id = entities::resolve_project(tx, UNSORTED, true)?
                 .ok_or_else(|| Error::Other("could not resolve the Unsorted inbox".into()))?;
             // Documents that survive and move; rewritten to their new name after the moves, so the
@@ -649,7 +859,7 @@ pub async fn delete_project(
             // re-derive each document's `linked_projects:` line FROM the membership join, so the
             // dying project's tag has to be gone by then or every rewritten file would name it
             // again — and the next Rebuild would read it back and re-mint the project just deleted.
-            projects::delete_project_satellites(tx, &canonical)?;
+            delete_satellites(tx, &canonical)?;
 
             // --- 4. Rewrite the vault truth of everything the deletion touched ---------------
             //
@@ -704,23 +914,9 @@ pub async fn delete_project(
             )?;
 
             // --- 6. The name ----------------------------------------------------------------
-            match name {
-                NameDisposition::Unsorted => {
-                    // Literally a merge into the inbox: the aliases (including this project's own
-                    // canonical) fold onto Unsorted, so the old name keeps resolving there forever.
-                    entities::merge_entities(tx, entity_id, unsorted_id)?;
-                }
-                NameDisposition::Free => {
-                    // Free the name. `documents.entity_id` REFERENCES entities(id) with NO ON
-                    // DELETE action and `PRAGMA foreign_keys = ON`, so this DELETE fails outright
-                    // while any row still points at the entity — which is exactly why it comes
-                    // after the document and preference steps above rather than before them.
-                    tx.execute(
-                        "DELETE FROM entity_aliases WHERE entity_id = ?1",
-                        params![entity_id],
-                    )?;
-                    tx.execute("DELETE FROM entities WHERE id = ?1", params![entity_id])?;
-                }
+            // A leftover name is its owner's alias, and stays where it is.
+            if let Some(record) = record {
+                dispose_of_name(tx, record, &canonical, unsorted_id, name)?;
             }
             Ok(project_deleted(&canonical))
         },
@@ -930,6 +1126,7 @@ mod merge_project_tests {
     use super::resolve_merge_pair;
     use crate::commands::shared::temp_db;
     use crate::entities;
+    use rusqlite::Connection;
 
     /// A throwaway store holding these projects. The caller holds the folder, so it is removed
     /// when the test ends.
@@ -1000,7 +1197,7 @@ mod merge_project_tests {
     fn delete_resolves_a_real_project_to_its_canonical() {
         let (_dir, conn) = conn_with_projects(&["Marketing"]);
         let (id, canonical) = super::resolve_deletable_project(&conn, "Marketing").unwrap();
-        assert!(id > 0);
+        assert!(id.is_some_and(|id| id > 0));
         assert_eq!(canonical, "Marketing");
     }
 
@@ -1014,7 +1211,7 @@ mod merge_project_tests {
             .unwrap();
         entities::add_alias(&conn, id, "PM").unwrap();
         let (resolved, canonical) = super::resolve_deletable_project(&conn, "PM").unwrap();
-        assert_eq!(resolved, id);
+        assert_eq!(resolved, Some(id));
         assert_eq!(canonical, "Personal Manager");
     }
 
@@ -1032,6 +1229,292 @@ mod merge_project_tests {
         let (_dir, conn) = conn_with_projects(&["Marketing"]);
         assert!(super::resolve_deletable_project(&conn, "Ghost").is_err());
         assert!(super::resolve_deletable_project(&conn, "   ").is_err());
+    }
+
+    // --- cards with no record, and names that are another project's ------------------
+
+    fn count(conn: &Connection, sql: &str) -> i64 {
+        conn.query_row(sql, [], |r| r.get(0)).unwrap()
+    }
+
+    fn id_of(conn: &Connection, name: &str) -> Option<i64> {
+        entities::resolve_project(conn, name, false).unwrap()
+    }
+
+    fn rows(conn: &Connection) -> Vec<String> {
+        conn.prepare("SELECT name FROM projects ORDER BY name")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<std::result::Result<_, _>>()
+            .unwrap()
+    }
+
+    /// What the command does with a resolved name, without the files and chats.
+    fn delete(conn: &Connection, project: &str) {
+        let (id, canonical) = super::resolve_deletable_project(conn, project).unwrap();
+        super::delete_satellites(conn, &canonical).unwrap();
+        if let Some(id) = id {
+            let inbox = entities::resolve_project(conn, "Unsorted", true)
+                .unwrap()
+                .unwrap();
+            super::dispose_of_name(
+                conn,
+                id,
+                &canonical,
+                inbox,
+                super::NameDisposition::Unsorted,
+            )
+            .unwrap();
+        }
+    }
+
+    #[test]
+    fn a_project_with_only_its_row_and_an_event_is_previewed_and_deleted() {
+        let (_dir, conn) = conn_with_projects(&["Atlas 2"]);
+        conn.execute_batch(
+            "INSERT INTO projects(name) VALUES ('Atlas 2'), ('atlas');
+             INSERT INTO tags(kind, name, norm) VALUES ('project', 'atlas', 'atlas');",
+        )
+        .unwrap();
+        // Written directly: linking through `event_projects::set` would make the record too.
+        conn.execute(
+            "INSERT INTO event_projects(event_uid, project_name) VALUES ('kickoff', 'atlas')",
+            [],
+        )
+        .unwrap();
+
+        let preview = super::preview_delete(&conn, "atlas").unwrap();
+        assert_eq!((preview.files, preview.chats), (0, 0));
+        assert_eq!(preview.canonical, "atlas");
+        assert_eq!(preview.name_fate, super::NameFate::Choice);
+        assert_eq!(id_of(&conn, "atlas"), None, "the preview keeps nothing");
+
+        delete(&conn, "atlas");
+
+        assert_eq!(rows(&conn), ["Atlas 2"]);
+        assert_eq!(count(&conn, "SELECT count(*) FROM event_projects"), 0);
+        assert_eq!(
+            count(&conn, "SELECT count(*) FROM tags WHERE norm = 'atlas'"),
+            0
+        );
+        assert!(id_of(&conn, "Atlas 2").is_some());
+    }
+
+    #[test]
+    fn a_card_in_another_casing_takes_its_milestones_and_chats_with_it() {
+        let (_dir, conn) = conn_with_projects(&["Atlas"]);
+        conn.execute_batch(
+            "INSERT INTO projects(name) VALUES ('atlas');
+             INSERT INTO project_milestones(project_name, label) VALUES ('atlas', 'pitch');
+             INSERT INTO conversations(project) VALUES ('atlas');
+             INSERT INTO documents(vault_path, content_hash, project) VALUES ('a.md', 'a', 'atlas');",
+        )
+        .unwrap();
+
+        let preview = super::preview_delete(&conn, "atlas").unwrap();
+        assert_eq!(preview.canonical, "Atlas");
+        assert_eq!(
+            (preview.files, preview.chats, preview.milestones),
+            (1, 1, 1)
+        );
+        assert_eq!(rows(&conn), ["atlas"], "the preview keeps nothing");
+
+        let (id, canonical) = super::resolve_deletable_project(&conn, "atlas").unwrap();
+        assert_eq!(id, id_of(&conn, "Atlas"));
+        assert_eq!(
+            crate::chat::conversations_in_project(&conn, &canonical, id.unwrap())
+                .unwrap()
+                .len(),
+            1
+        );
+        // The command moves or deletes the file before the name goes.
+        conn.execute("DELETE FROM documents", []).unwrap();
+        delete(&conn, "Atlas");
+        assert!(rows(&conn).is_empty());
+        assert_eq!(count(&conn, "SELECT count(*) FROM project_milestones"), 0);
+    }
+
+    #[test]
+    fn of_two_cards_that_differ_in_case_only_the_clicked_one_goes() {
+        let (_dir, conn) = conn_with_projects(&["Atlas"]);
+        conn.execute_batch(
+            "INSERT INTO projects(name) VALUES ('Atlas'), ('atlas');
+             INSERT INTO tags(kind, name, norm) VALUES ('project', 'Atlas', 'atlas');",
+        )
+        .unwrap();
+
+        let preview = super::preview_delete(&conn, "atlas").unwrap();
+        assert_eq!(preview.name_fate, super::NameFate::Freed);
+
+        delete(&conn, "atlas");
+
+        assert_eq!(rows(&conn), ["Atlas"]);
+        assert!(id_of(&conn, "Atlas").is_some());
+        assert_eq!(id_of(&conn, "atlas"), None, "not an alias of Unsorted");
+        assert_eq!(crate::tags::project_names(&conn).unwrap(), ["Atlas"]);
+    }
+
+    /// The tag key folds only A to Z, so these two are two cards.
+    #[test]
+    fn a_card_is_not_reached_through_another_accented_casing() {
+        let (_dir, conn) = conn_with_projects(&["Café"]);
+        conn.execute(
+            "INSERT INTO documents(vault_path, content_hash, project, entity_id) \
+             VALUES ('a.md', 'a', 'Café', ?1)",
+            [id_of(&conn, "Café")],
+        )
+        .unwrap();
+        conn.execute("INSERT INTO projects(name) VALUES ('CAFÉ')", [])
+            .unwrap();
+
+        let preview = super::preview_delete(&conn, "CAFÉ").unwrap();
+        assert_eq!((preview.canonical.as_str(), preview.files), ("CAFÉ", 0));
+        assert_eq!(preview.name_fate, super::NameFate::Freed);
+
+        // With a file of its own, only that one is counted and moved.
+        conn.execute(
+            "INSERT INTO documents(vault_path, content_hash, project) VALUES ('b.md', 'b', 'CAFÉ')",
+            [],
+        )
+        .unwrap();
+        let preview = super::preview_delete(&conn, "CAFÉ").unwrap();
+        assert_eq!((preview.canonical.as_str(), preview.files), ("CAFÉ", 1));
+        let merge = super::preview_merge(&conn, "CAFÉ", "Café").unwrap();
+        assert_eq!((merge.into_canonical.as_str(), merge.files), ("Café", 1));
+    }
+
+    /// With nothing listed under the project's own spelling, the two are one card.
+    #[test]
+    fn a_lone_card_in_another_accented_casing_takes_its_files_with_it() {
+        let (_dir, conn) = conn_with_projects(&["CAFÉ"]);
+        conn.execute(
+            "INSERT INTO documents(vault_path, content_hash, project) VALUES ('a.md', 'a', 'Café')",
+            [],
+        )
+        .unwrap();
+
+        let preview = super::preview_delete(&conn, "Café").unwrap();
+
+        assert_eq!((preview.canonical.as_str(), preview.files), ("CAFÉ", 1));
+    }
+
+    /// "PM" is another name for "Personal Manager", and also an old row of its own.
+    fn with_a_leftover_row() -> (tempfile::TempDir, Connection) {
+        let (dir, conn) = conn_with_projects(&["Personal Manager", "Marketing"]);
+        let id = id_of(&conn, "Personal Manager").unwrap();
+        entities::add_alias(&conn, id, "PM").unwrap();
+        conn.execute_batch(
+            "INSERT INTO projects(name) VALUES ('Personal Manager'), ('PM');
+             INSERT INTO project_milestones(project_name, label) VALUES ('PM', 'pitch');",
+        )
+        .unwrap();
+        (dir, conn)
+    }
+
+    #[test]
+    fn a_leftover_row_deletes_only_itself() {
+        let (_dir, conn) = with_a_leftover_row();
+        let owner = id_of(&conn, "Personal Manager");
+        let preview = super::preview_delete(&conn, "PM").unwrap();
+        assert_eq!(preview.canonical, "PM");
+        let owner_name = "Personal Manager".to_string();
+        assert_eq!(
+            preview.name_fate,
+            super::NameFate::Kept { owner: owner_name }
+        );
+        assert_eq!((preview.files, preview.milestones), (0, 1));
+
+        delete(&conn, "PM");
+
+        assert_eq!(rows(&conn), ["Personal Manager"]);
+        assert_eq!(id_of(&conn, "PM"), owner);
+    }
+
+    #[test]
+    fn a_leftover_row_is_not_merged_from_or_into() {
+        let (_dir, conn) = with_a_leftover_row();
+        for (from, into) in [("PM", "Marketing"), ("Marketing", "PM")] {
+            let err = resolve_merge_pair(&conn, from, into).unwrap_err();
+            assert!(
+                err.to_string().contains("Delete it instead"),
+                "unexpected error: {err}"
+            );
+        }
+        assert_eq!(rows(&conn), ["PM", "Personal Manager"]);
+    }
+
+    /// Files filed under the other name are the owner's, so the card means the owner.
+    #[test]
+    fn a_listed_other_name_with_files_still_means_its_owner() {
+        let (_dir, conn) = with_a_leftover_row();
+        conn.execute(
+            "INSERT INTO documents(vault_path, content_hash, project, entity_id) \
+             VALUES ('a.md', 'a', 'PM', ?1)",
+            [id_of(&conn, "PM")],
+        )
+        .unwrap();
+        let (_, canonical) = super::resolve_deletable_project(&conn, "PM").unwrap();
+        assert_eq!(canonical, "Personal Manager");
+    }
+
+    /// The damaged state an older rename could leave: "Y" is a project's own name and another
+    /// project's alias.
+    #[test]
+    fn a_projects_own_name_wins_over_another_projects_alias() {
+        let (_dir, conn) = conn_with_projects(&["Y", "Z"]);
+        let (y, z) = (id_of(&conn, "Y").unwrap(), id_of(&conn, "Z").unwrap());
+        conn.execute(
+            "UPDATE entity_aliases SET entity_id = ?1 WHERE alias = 'Y'",
+            [z],
+        )
+        .unwrap();
+
+        let deletable = super::resolve_deletable_project(&conn, "Y").unwrap();
+        assert_eq!(deletable, (Some(y), "Y".to_string()));
+        let (from, into, _) = resolve_merge_pair(&conn, "Y", "Z").unwrap();
+        assert_eq!((from, into), (y, z));
+        let (from, into, canonical) = resolve_merge_pair(&conn, "Z", "Y").unwrap();
+        assert_eq!((from, into), (z, y));
+        assert_eq!(canonical, "Y");
+    }
+
+    /// The card shows the row of its own casing, so that is the triage the survivor keeps.
+    #[test]
+    fn a_merge_into_a_card_of_another_casing_keeps_the_cards_triage() {
+        let (_dir, conn) = conn_with_projects(&["Atlas", "Marketing"]);
+        conn.execute_batch(
+            "INSERT INTO projects(name, deadline, size, importance) \
+                 VALUES ('Atlas', NULL, 'quick', 'low'), ('atlas', '2026-11-05', 'large', 'high');
+             INSERT INTO documents(vault_path, content_hash, project) \
+                 VALUES ('a.md', 'a', 'atlas');",
+        )
+        .unwrap();
+
+        resolve_merge_pair(&conn, "Marketing", "atlas").unwrap();
+
+        let row: (String, String, String) = conn
+            .query_row(
+                "SELECT deadline, size, importance FROM projects WHERE name = 'Atlas'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(row, ("2026-11-05".into(), "large".into(), "high".into()));
+    }
+
+    #[test]
+    fn a_merge_takes_a_row_with_no_record_and_its_preview_keeps_nothing() {
+        let (_dir, conn) = conn_with_projects(&["Marketing"]);
+        conn.execute_batch(
+            "INSERT INTO projects(name) VALUES ('Old');
+             INSERT INTO project_milestones(project_name, label) VALUES ('Old', 'pitch');",
+        )
+        .unwrap();
+        let preview = super::preview_merge(&conn, "Old", "Marketing").unwrap();
+        assert_eq!(preview.milestones, 1);
+        assert_eq!(id_of(&conn, "Old"), None);
+        assert!(resolve_merge_pair(&conn, "Old", "Marketing").is_ok());
     }
 }
 
@@ -1173,6 +1656,95 @@ mod project_change_tests {
                 only_this: false
             }
         );
+    }
+
+    #[test]
+    fn a_rename_onto_a_name_with_its_own_row_keeps_the_renamed_projects_triage() {
+        for archived in [true, false] {
+            let (_dir, conn) = temp_db();
+            let id = project(&conn, "Personal Manager");
+            entities::add_alias(&conn, id, "PM").unwrap();
+            conn.execute_batch(
+                "INSERT INTO projects(name, size, importance, last_touched) \
+                     VALUES ('Personal Manager', 'quick', 'high', '2026-10-02T00:00:00.000Z'); \
+                 INSERT INTO projects(name, size, importance, blocked_by) \
+                     VALUES ('PM', 'large', 'low', 'Beacon');",
+            )
+            .unwrap();
+            projects::set_archived(&conn, "Personal Manager", archived).unwrap();
+            projects::set_archived(&conn, "PM", !archived).unwrap();
+            crate::milestones::add(&conn, "PM", "pitch", None, None).unwrap();
+
+            rename_rekey(&conn, id, "PM").unwrap();
+
+            let row: (String, String, String, String, bool) = conn
+                .query_row(
+                    "SELECT size, importance, blocked_by, last_touched, archived_at IS NOT NULL \
+                       FROM projects WHERE name = 'PM'",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+                )
+                .unwrap();
+            assert_eq!(
+                row,
+                (
+                    "quick".into(),
+                    "high".into(),
+                    "Beacon".into(),
+                    "2026-10-02T00:00:00.000Z".into(),
+                    archived
+                )
+            );
+            assert!(!projects::has_row(&conn, "Personal Manager").unwrap());
+            let milestones = crate::milestones::list_for_project(&conn, "PM", "2026-11-01");
+            assert_eq!(milestones.unwrap().len(), 1);
+        }
+    }
+
+    #[test]
+    fn a_rename_onto_an_archived_card_leaves_it_archived_unless_the_project_showed_its_own() {
+        // Where the renamed project's one file is listed, and whether the card stays archived.
+        for (files, archived) in [(None, true), (Some("atlas"), true), (Some("Atlas"), false)] {
+            let (_dir, conn) = temp_db();
+            let id = project(&conn, "Atlas");
+            projects::set_archived(&conn, "atlas", true).unwrap();
+            if let Some(name) = files {
+                conn.execute(
+                    "INSERT INTO documents(id, vault_path, content_hash, project, entity_id) \
+                     VALUES (1, 'v1', 'h1', ?1, ?2)",
+                    rusqlite::params![name, id],
+                )
+                .unwrap();
+                crate::tags::set_document_projects(&conn, 1, name, &[]).unwrap();
+            }
+
+            rename_rekey(&conn, id, "atlas").unwrap();
+
+            let names = projects::archived_names(&conn).unwrap();
+            assert_eq!(names == ["atlas"], archived, "files under {files:?}");
+        }
+    }
+
+    /// Files under another name are a second card: its being archived is not the renamed one's.
+    #[test]
+    fn a_rename_onto_an_archived_other_name_with_files_leaves_the_project_active() {
+        let (_dir, conn) = temp_db();
+        let id = project(&conn, "Personal Manager");
+        entities::add_alias(&conn, id, "PM").unwrap();
+        for (doc, name) in [(1, "Personal Manager"), (2, "PM")] {
+            conn.execute(
+                "INSERT INTO documents(id, vault_path, content_hash, project, entity_id) \
+                 VALUES (?1, ?2, ?2, ?2, ?3)",
+                rusqlite::params![doc, name, id],
+            )
+            .unwrap();
+            crate::tags::set_document_projects(&conn, doc, name, &[]).unwrap();
+        }
+        projects::set_archived(&conn, "PM", true).unwrap();
+
+        rename_rekey(&conn, id, "PM").unwrap();
+
+        assert!(projects::archived_names(&conn).unwrap().is_empty());
     }
 
     #[test]
