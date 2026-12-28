@@ -18,6 +18,7 @@ import { useHold } from "./useHold";
 
 export function AreaList({
   areas,
+  asking,
   busy,
   focusOn,
   wentWrong,
@@ -28,6 +29,8 @@ export function AreaList({
   onDelete,
 }: {
   areas: MapAreaInfo[];
+  /** The form for one more is above, and says what an area is. */
+  asking: boolean;
   /** Something the window asked for is on its way. */
   busy: boolean;
   /** The area that was just begun here: its button takes the focus Download had. */
@@ -72,9 +75,11 @@ export function AreaList({
     // Focusable, for when the row that had the focus goes.
     <section ref={section} tabIndex={-1} className="focus:outline-none">
       <SectionLabel as="h3">Map areas</SectionLabel>
-      <p className="mt-2 text-xs text-ink3">
-        {AREA_IS} To get another, go close to the place on the map and press Download there.
-      </p>
+      {!asking && (
+        <p className="mt-2 text-xs text-ink3">
+          {AREA_IS} To get another, go close to the place on the map and press Download there.
+        </p>
+      )}
       {wentWrong}
       <ul className="mt-2 divide-y divide-border rounded-[var(--radius)] border border-border">
         {areas.map((area) => (

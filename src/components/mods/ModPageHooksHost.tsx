@@ -35,10 +35,6 @@ import {
 /** What is open: an existing task, or a new one starting from what the mod prefilled. */
 type Editing = { task: Task } | { defaults: Partial<TaskInput> };
 
-/** How long a mod can't open the "Map data" window again after the person closed the one it had opened:
- *  a mod that reopens it at once would wear them down until they turn streaming on, or download. */
-export const REOPEN_AFTER_MS = 10_000;
-
 export function ModPageHooksHost({
   children,
   onOpenEngineSetup,
@@ -89,28 +85,22 @@ export function ModPageHooksHost({
   }, []);
 
   // Asked for again while it is open, it stays as it is, on another area too: a form must not change under
-  // the person's hand. The refs answer a second request in the same tick, as `busy` does above.
+  // the person's hand. The ref answers a second request in the same tick, as `busy` does above.
   const [mapData, setMapData] = useState<{ area?: AreaRequest; country?: string } | null>(null);
-  const mapDataFor = useRef<string | null>(null);
-  const mapDataClosedAt = useRef(new Map<string, number>());
+  const mapDataOpen = useRef(false);
   const openMapData = useCallback(
-    (from: ModSource, area: AreaRequest | undefined, country?: string): boolean => {
-      if (mapDataFor.current !== null) return true;
+    (_from: ModSource, area: AreaRequest | undefined, country?: string): boolean => {
+      if (mapDataOpen.current) return true;
       // Beside another dialog it would open under that one, or take the keyboard from it.
       if (isAnyDialogOpen()) return false;
-      const closedAt = mapDataClosedAt.current.get(from.modId);
-      if (closedAt !== undefined && performance.now() - closedAt < REOPEN_AFTER_MS) return false;
-      mapDataFor.current = from.modId;
+      mapDataOpen.current = true;
       setMapData({ area, country });
       return true;
     },
     [],
   );
   const closeMapData = useCallback(() => {
-    if (mapDataFor.current !== null) {
-      mapDataClosedAt.current.set(mapDataFor.current, performance.now());
-    }
-    mapDataFor.current = null;
+    mapDataOpen.current = false;
     setMapData(null);
   }, []);
 

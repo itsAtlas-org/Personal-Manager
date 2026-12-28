@@ -297,7 +297,7 @@ function performPageAction(action: PageAction, args: unknown, ctx: PageContext):
     }
     case "ui.openMapData": {
       // PM's own window, which lives on when this tab closes. One already open simply stays open. Only
-      // the page knows what else is open, and when the person last closed it.
+      // the page knows what else is open.
       const country = readMapCountry(args);
       const area = country === undefined ? readMapArea(args) : undefined;
       if (!ctx.hooks.openMapData)
@@ -309,7 +309,7 @@ function performPageAction(action: PageAction, args: unknown, ctx: PageContext):
       if (!opened) {
         throw new PageRefusal(
           "rateLimited",
-          "PM can't open the Map data window now: it was just closed, or something else is open.",
+          "PM can't open the Map data window now: something else is open.",
         );
       }
       return { opened: true };

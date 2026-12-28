@@ -2,6 +2,13 @@
 
 World Map's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.2.1
+
+- The help for Download this area says what it is for: it keeps a part of the map on your computer, nothing
+  is downloaded until you press Download, and the download goes on when you close the window.
+- When PM's Map data window doesn't open, the line under the map says what to do, and no longer that the
+  window was closed too recently.
+
 ## 1.2.0
 
 - Show on map: a button beside an address on somebody's record in PM's People tab, and beside where they are

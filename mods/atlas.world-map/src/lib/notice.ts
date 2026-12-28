@@ -116,10 +116,10 @@ function aboutMap(state: MapState): Notice | null {
         blocked(error, "people") ?? { text: "PM couldn't open its People tab. Try once more." }
       );
     }
-    // A mod can't open the window again and again: for ten seconds after it was closed, PM says no.
+    // PM says "too fast" while something else of its own is open, and to a mod that calls too much.
     const text =
       error.code === CODE.tooFast
-        ? "PM can't open its Map data window again so soon after it was closed. Try once more in a few seconds."
+        ? "PM couldn't open its Map data window just now. If something else is open in PM, close it, then try again."
         : "PM couldn't open its Map data window. Try once more.";
     return blocked(error, "map") ?? { text };
   }

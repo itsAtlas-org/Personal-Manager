@@ -122,7 +122,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe("Download an area", () => {
+describe("Download this area", () => {
   it("shows the area it was opened on, what it comes to and who would hear, and begins nothing", async () => {
     await open([], asked);
     const text = said();
@@ -132,8 +132,7 @@ describe("Download an area", () => {
     expect(text).toContain(
       "PM asks OpenFreeMap for every square of this area. OpenFreeMap, and Cloudflare, which carries its " +
         "traffic, can see your internet address and which area you ask for. With streaming off, looking " +
-        "at it afterwards asks nobody, and it works without the internet. With streaming on, PM still " +
-        "asks for what the area doesn't have.",
+        "at it afterwards asks nobody. With streaming on, PM still asks for what the area doesn't have.",
     );
     expect(text).toContain(
       "Anyone who can open a folder you choose can read the area there, and see which place interested you.",
@@ -142,6 +141,33 @@ describe("Download an area", () => {
     expect(ipc.downloadMapArea).not.toHaveBeenCalled();
     expect(ipc.setMapStreaming).not.toHaveBeenCalled();
     expect(text).not.toContain("somebody's home tells");
+  });
+
+  it("says at the top what it is for and that Download starts it, and under Download what goes on", async () => {
+    await open([area], asked);
+    const is =
+      "This keeps the part of the map you were looking at on this computer, so you can look at it without the internet.";
+    const starts = " Nothing is downloaded until you press Download.";
+    const goesOn =
+      "After you press Download, you can close this window. The download goes on while PM is open.";
+    const text = said() ?? "";
+    expect(screen.getByRole("heading", { name: "Download this area" })).toBeTruthy();
+    expect(text).toContain(`Download this area${is}${starts}About 41 by 22 km`);
+    expect(text.indexOf(goesOn)).toBeGreaterThan(text.indexOf("PM asks OpenFreeMap for every"));
+    // The areas below don't say again what one is, until the form is gone.
+    expect(text).not.toContain("An area is the map itself");
+    await press(button("Download"));
+    expect(said()).not.toContain(is);
+    expect(said()).toContain("An area is the map itself");
+    cleanup();
+    ipc.sizeMapArea.mockResolvedValue(sizes.map((size) => ({ ...size, tooLarge: true })));
+    await open([], asked);
+    // Nothing of this area can be kept, so only what a download is for is said.
+    expect(said()).toContain(
+      "A download keeps a part of the map on this computer, so you can look at it without the internet.",
+    );
+    expect(said()).not.toContain(is);
+    expect(said()).not.toContain(starts);
   });
 
   it("says what an area round a home gives away, to whom PM holds streets back for people", async () => {

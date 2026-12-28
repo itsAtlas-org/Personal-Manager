@@ -24,6 +24,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.264.2-alpha",
+    date: "2026-12-28",
+    highlights: [
+      "The Map data window opens whenever you ask for it. You no longer have to wait a few seconds after closing it.",
+      "Download this area now says what it does: it keeps that part of the map on your computer, and nothing is downloaded until you press Download. You can close the window while it downloads.",
+    ],
+  },
+  {
     version: "3.264.1-alpha",
     date: "2026-12-28",
     highlights: [

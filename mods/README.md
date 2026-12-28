@@ -309,9 +309,8 @@ For PM's own mods. The shapes, the limits and readers that check every answer ar
   what the map shows, says what it comes to, and the person presses Download or doesn't. PM shows `name`
   as plain text of at most 60 characters, and the person can change it. That is the only way to an area,
   and it works with streaming off, so offer it wherever your map can show a place. Ask for the window on a
-  click, and go on: it doesn't wait for the window to close. For 10 seconds after the person closed the one
-  your mod opened, and while another of PM's dialogs is open, it is refused with `MOD-3001`; one that is
-  open stays as it is. `map.changed` says when to ask `map.status` again: also when an area begins, ends,
+  click, and go on: it doesn't wait for the window to close. While another of PM's dialogs is open, it is
+  refused with `MOD-3001`; one that is open stays as it is. `map.changed` says when to ask `map.status` again: also when an area begins, ends,
   goes missing or is deleted, and not for each square that comes. While your mod shows people, PM leaves the
   `name` out, because it could be somebody's and areas aren't encrypted. An area drawn closely round
   somebody's home tells the site roughly where that is, and a whole town doesn't, so offer the town there;

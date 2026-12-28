@@ -15,7 +15,7 @@ import {
   type ModPageHooks,
   type ModSource,
 } from "./modPageHooks";
-import { ModPageHooksHost, REOPEN_AFTER_MS } from "./ModPageHooksHost";
+import { ModPageHooksHost } from "./ModPageHooksHost";
 import type { Task, TaskInput } from "../../lib/types";
 import { Modal } from "../ui";
 
@@ -141,21 +141,17 @@ describe("ModPageHooksHost", () => {
       expect(windows()).toHaveLength(1);
     });
 
-    it("isn't opened again by the mod whose window the person just closed, for ten seconds", async () => {
-      expect(REOPEN_AFTER_MS).toBe(10_000);
-      await ask();
-      await close();
-      expect(windows()).toHaveLength(0);
-      expect(await ask()).toBe(false);
-      act(() => void vi.advanceTimersByTime(REOPEN_AFTER_MS - 1));
-      expect(await ask()).toBe(false);
-      expect(windows()).toHaveLength(0);
-      act(() => void vi.advanceTimersByTime(1));
-      expect(await ask()).toBe(true);
-      await close();
-      // Another mod's window wasn't the one that was closed.
-      expect(await ask(OTHER)).toBe(true);
-      expect(windows()).toHaveLength(1);
+    it("opens again for the same mod straight after the person closed it", async () => {
+      const onArea: AreaRequest = { bounds: [4.5, 52.2, 5.1, 52.4], name: "Amsterdam" };
+      for (const area of [undefined, onArea]) {
+        expect(await ask(SOURCE, area)).toBe(true);
+        await close();
+        expect(windows()).toHaveLength(0);
+        // No time has passed since.
+        expect(await ask(SOURCE, area)).toBe(true);
+        expect(windows()).toHaveLength(1);
+        await close();
+      }
     });
 
     it("doesn't open while another of PM's dialogs is", async () => {

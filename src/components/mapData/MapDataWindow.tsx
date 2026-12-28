@@ -273,6 +273,7 @@ export function MapDataWindow({
     (info.areas.length > 0 ? (
       <AreaList
         areas={info.areas}
+        asking={!!form}
         busy={busy}
         focusOn={begun}
         wentWrong={wentWrong("areas")}
