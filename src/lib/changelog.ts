@@ -24,6 +24,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.266.4-alpha",
+    date: "2026-12-28",
+    highlights: [
+      "A school or job you dated with only a year, such as 2026, no longer gets stuck on “Waiting to go to Google”. Google can't keep a year on its own, so the school or job goes without its date. PM keeps the date, and that person's Sources says Google has it without its dates.",
+      "A school or job dated with a month and a year goes to Google with its date, and later changes to it go too.",
+      "The same goes for other dates on a person, such as an anniversary. One you know only the year of stays in PM and no longer holds up the rest of the contact.",
+    ],
+  },
+  {
     version: "3.266.3-alpha",
     date: "2026-12-28",
     highlights: [

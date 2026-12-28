@@ -176,13 +176,14 @@ fn address_key(parts: Option<&Value>, value: &str) -> String {
 
 /// The matching key of one detail (spec 2.2): an email is trimmed lowercase; a phone is its digits
 /// with a leading `+` kept; an address is its folded street, city and postal code (or, with none of
-/// those, its other parts); work and school are the folded organisation name; everything else is
-/// `fold_key(value)`.
+/// those, its other parts); work and school are the folded organisation name; a date of a year and a
+/// month is the first of that month, as Google keeps it; everything else is `fold_key(value)`.
 pub fn value_key(kind: &str, value: &str, parts: Option<&Value>) -> String {
     match kind {
         "email" => email_key(value),
         "phone" => digits_key(value),
         "address" => address_key(parts, value),
+        "date" if value.len() == 7 && !value.starts_with('-') => format!("{value}-01"),
         _ => fold_key(value),
     }
 }

@@ -32,11 +32,12 @@ use crate::ingest::iso_now;
 use crate::people::card::CardDetail;
 use crate::people::fold::{fold_key, value_key};
 use crate::people::{
-    self, deletes, outbox, pairs, sources, unreadable, LABELS_PER_PERSON_MAX, PROVIDER_VCARD,
-    STATE_GONE, STATE_LINKED, STATE_LOCAL_ONLY, STATE_PENDING_CREATE, STATE_PENDING_DELETE,
+    self, deletes, outbox, pairs, sources, unreadable, LABELS_PER_PERSON_MAX, PROVIDER_ICLOUD,
+    PROVIDER_VCARD, STATE_GONE, STATE_LINKED, STATE_LOCAL_ONLY, STATE_PENDING_CREATE,
+    STATE_PENDING_DELETE,
 };
 use crate::people_google::map::Snap;
-use crate::people_google::merge::{copy_attr, Conflict, Single, LABEL_KIND};
+use crate::people_google::merge::{copy_attr, date_google_lacks, Conflict, Single, LABEL_KIND};
 
 fn refuse(message: &str) -> Error {
     Error::Other(message.into())
@@ -310,8 +311,9 @@ fn use_google(tx: &Connection, about: Asked, entry: &Conflict, snap: Option<&Sna
             let google = google_item(snap, entry, &entry.field, key);
             let mine = pm_row(tx, about, &entry.field, key)?;
             match (google, mine) {
-                (Some(g), Some((id, _))) => {
-                    apply::edit_item(tx, person_id, id, &g, false, &stamp)?;
+                (Some(g), Some((id, mine))) => {
+                    let to = with_own_dates(tx, about, &mine, &g)?;
+                    apply::edit_item(tx, person_id, id, &to, false, &stamp)?;
                     pair_with(tx, about, id, &g)?;
                 }
                 (Some(g), None) => take_item(tx, about, &g, &stamp)?,
@@ -337,6 +339,34 @@ fn use_google(tx: &Connection, about: Asked, entry: &Conflict, snap: Option<&Sna
         (None, Some(_)) => return Err(refuse(NOT_OFFERED)),
     }
     finish_person(tx, about, followed)
+}
+
+/// The provider's item with the dates of PM's own row that the provider has no place for: it lacks them
+/// whatever the user answers, so taking its item is no word on them.
+fn with_own_dates(
+    tx: &Connection,
+    about: Asked,
+    mine: &CardDetail,
+    theirs: &CardDetail,
+) -> Result<CardDetail> {
+    let provider: String = tx.query_row(
+        "SELECT provider FROM person_sources WHERE id = ?1",
+        params![about.link],
+        |r| r.get(0),
+    )?;
+    let own = |attr: &str| provider == PROVIDER_ICLOUD || date_google_lacks(mine, attr);
+    let mut to = theirs.clone();
+    // Nor has iCloud one for a job that has ended: it reads each as a current one.
+    if provider == PROVIDER_ICLOUD {
+        to.is_current = mine.is_current;
+    }
+    if to.from_date.is_none() && own("from") {
+        to.from_date.clone_from(&mine.from_date);
+    }
+    if to.to_date.is_none() && own("to") {
+        to.to_date.clone_from(&mine.to_date);
+    }
+    Ok(to)
 }
 
 /// PM gains the provider's item, as the item it is there.

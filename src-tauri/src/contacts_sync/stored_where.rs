@@ -38,11 +38,13 @@ use crate::people::card::{Card, CardDetail};
 use crate::people::fold::{fold_key, value_key};
 use crate::people::outbox::{self, OP_RENAME};
 use crate::people::{
-    self, unreadable, DETAIL_KINDS, PROVIDER_ICLOUD, PROVIDER_VCARD, STATE_GONE, STATE_IGNORED,
-    STATE_LINKED, STATE_PENDING_CREATE,
+    self, unreadable, DETAIL_KINDS, PROVIDER_GOOGLE, PROVIDER_ICLOUD, PROVIDER_VCARD, STATE_GONE,
+    STATE_IGNORED, STATE_LINKED, STATE_PENDING_CREATE,
 };
 use crate::people_google::map::{new_item, Snap, ADDRESS_PARTS, BIRTHDAY_AS_WRITTEN, MAPPED_KINDS};
-use crate::people_google::merge::{merge, Conflict, Send, Side, Single, LABEL_KIND};
+use crate::people_google::merge::{
+    date_google_lacks, merge, Conflict, Send, Side, Single, LABEL_KIND,
+};
 use crate::people_google::plan::OneName;
 use crate::people_icloud::{patch, plan};
 
@@ -102,7 +104,7 @@ pub struct At {
     pub state: State,
     /// The place has something different for the same thing (an older address, another birthday).
     pub other: bool,
-    /// What the place lacks of it: `"dates"`, `"label"` or `"parts"`.
+    /// What the place lacks of it: `"dates"`, `"date"` (one of its two), `"label"` or `"parts"`.
     pub lacks: Vec<&'static str>,
 }
 
@@ -395,8 +397,33 @@ fn compare(link: &Link<'_>, theirs: &Card) -> BTreeMap<What, At> {
             At::with_other(State::Asked, asked.iter().any(|c| !c.google.is_null()))
         } else {
             match change.map(|at| (at, &sends[at])) {
-                Some((at, Send::EditItem { attrs, .. })) => {
-                    let boxed = |attr: &&String| has_box(link.provider, &d.kind, attr);
+                Some((
+                    at,
+                    Send::EditItem {
+                        attrs,
+                        google_key,
+                        nth,
+                        ..
+                    },
+                )) => {
+                    let mut items = theirs.details.iter().filter(|t| {
+                        t.kind == d.kind
+                            && value_key(&t.kind, &t.value, t.parts.as_ref()) == *google_key
+                    });
+                    let there = items.nth(*nth);
+                    // A date Google can't keep. The one it still has in its place is yet to be taken off.
+                    let no_date = |attr: &str| {
+                        link.provider == PROVIDER_GOOGLE
+                            && date_google_lacks(d, attr)
+                            && !there.is_some_and(|t| match attr {
+                                "from" => t.from_date.is_some(),
+                                "to" => t.to_date.is_some(),
+                                // Not a part of the entry but all of it: that isn't there.
+                                _ => true,
+                            })
+                    };
+                    let boxed =
+                        |attr: &&String| has_box(link.provider, &d.kind, attr) && !no_date(attr);
                     // Which of several comes first is no part of what one says.
                     let mut attrs = attrs.iter().filter(|attr| *attr != "primary").peekable();
                     if attrs.peek().is_some() && attrs.clone().any(|attr| boxed(&attr)) {
@@ -431,10 +458,22 @@ fn compare(link: &Link<'_>, theirs: &Card) -> BTreeMap<What, At> {
 /// of them counts: that a job is a current one is what its being there says.
 fn partly<'a>(d: &CardDetail, attrs: impl Iterator<Item = &'a String>) -> At {
     let mut lacks = Vec::new();
+    let attrs: Vec<&String> = attrs.collect();
+    let both = d.from_date.is_some() && d.to_date.is_some();
+    // One of the two is there.
+    let dates = if both
+        && ["from", "to"]
+            .iter()
+            .any(|end| !attrs.iter().any(|a| *a == end))
+    {
+        "date"
+    } else {
+        "dates"
+    };
     for attr in attrs {
         let word = match attr.as_str() {
-            "from" if d.from_date.is_some() => "dates",
-            "to" if d.to_date.is_some() => "dates",
+            "from" if d.from_date.is_some() => dates,
+            "to" if d.to_date.is_some() => dates,
             // The record shows no label on a job.
             "label" if d.kind != "work" && !d.label.is_empty() => "label",
             a if a.starts_with("parts.") => "parts",
@@ -466,11 +505,11 @@ fn has_box(provider: &str, kind: &str, attr: &str) -> bool {
 }
 
 /// Whether Google could take this change: it has a field for all that the merge compares, but for a
-/// detail that makes no item of its ([`new_item`]).
+/// detail that makes no item of its ([`new_item`]), and a date it can't keep.
 fn google_could_take(change: &Send) -> bool {
     match change {
         Send::AddItem { detail, .. } => new_item(detail).is_some(),
-        _ => true,
+        _ => !change.keeps_a_date_back(),
     }
 }
 

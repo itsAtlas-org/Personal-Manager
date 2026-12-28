@@ -198,6 +198,19 @@ pub fn date_value(text: &str) -> Option<Value> {
     Some(Value::Object(o))
 }
 
+/// Whether a date is one Google can't keep: it answers a year alone, as when a job or a school began or ended
+/// or as a date of its own, with an error (500) and takes nothing of the entry (seen on a live account,
+/// 28-12-2026). A year and a month are fine; it keeps those as the first of the month.
+pub fn is_year_alone(date: Option<&str>) -> bool {
+    date.and_then(PartialDate::parse)
+        .is_some_and(|d| d.year.is_some() && d.month.is_none())
+}
+
+/// A date as Google takes it. A year alone is left out, and stays PM's.
+fn kept_date(date: Option<&str>) -> Option<Value> {
+    date.filter(|_| !is_year_alone(date)).and_then(date_value)
+}
+
 fn dated(item: &Value, key: &str) -> Option<String> {
     item.get(key)
         .and_then(date_text)
@@ -770,10 +783,10 @@ pub fn new_item(d: &CardDetail) -> Option<(&'static str, Value)> {
                     put(&mut o, google, v);
                 }
             }
-            if let Some(v) = d.from_date.as_deref().and_then(date_value) {
+            if let Some(v) = kept_date(d.from_date.as_deref()) {
                 o.insert("startDate".into(), v);
             }
-            if let Some(v) = d.to_date.as_deref().and_then(date_value) {
+            if let Some(v) = kept_date(d.to_date.as_deref()) {
                 o.insert("endDate".into(), v);
             }
             if d.is_current {
@@ -801,7 +814,7 @@ pub fn new_item(d: &CardDetail) -> Option<(&'static str, Value)> {
             "nicknames"
         }
         "date" => {
-            o.insert("date".into(), date_value(&d.value)?);
+            o.insert("date".into(), kept_date(Some(&d.value))?);
             put(&mut o, "type", &d.label);
             "events"
         }
@@ -867,7 +880,7 @@ pub fn set_attr(field: &str, item: &mut Value, attr: &str, to: &CardDetail) -> b
             o.insert("key".into(), json!(custom_key(&to.label)));
         }
         ("events", "value") => {
-            if let Some(d) = date_value(&to.value) {
+            if let Some(d) = kept_date(Some(&to.value)) {
                 o.insert("date".into(), d);
             }
         }
@@ -964,7 +977,7 @@ fn set_or_drop(o: &mut Map<String, Value>, key: &str, text: &str) {
 }
 
 fn set_date(o: &mut Map<String, Value>, key: &str, iso: Option<&str>) {
-    match iso.and_then(date_value) {
+    match kept_date(iso) {
         Some(d) => {
             o.insert(key.to_string(), d);
         }

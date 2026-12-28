@@ -133,6 +133,9 @@ describe("thingWords", () => {
     expect(said(at("same"), at("partly", { lacks: ["dates"] }))).toBe(
       "iCloud has it without its dates",
     );
+    expect(said(at("partly", { lacks: ["date"] }), at("same"))).toBe(
+      "Google has it without one of its dates",
+    );
   });
 
   it("doesn't say only in PM when a copy PM can't vouch for may have it", () => {

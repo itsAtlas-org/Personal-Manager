@@ -886,6 +886,62 @@ pub fn add_pm_only(conn: &Connection, source_id: i64, fields: &[String]) -> Resu
     write_pm_only(conn, &all)
 }
 
+/// Set once [`retry_dated_entries`] has run.
+const DATED_RETRIED_KEY: &str = "contacts_dated_entries_retried";
+
+/// Until 3.266.4 a job, a school or a date known by its month read as one Google hadn't kept, because Google
+/// gives a month back as its first day, and PM stopped sending that kind for the contact. Which marks came of
+/// that can't be told any more, so all of the three kinds go, once: what Google really doesn't keep is noted
+/// again at the next send. But a date since cut to a year is no longer known for the one Google has, which
+/// the next send would remove: with a year alone in PM and any date in Google, dates stay marked. The keys
+/// kept for such a date are made anew as well, as `value_key` makes them now. Returns how many contacts.
+pub(crate) fn retry_dated_entries(conn: &Connection) -> Result<usize> {
+    if db::get_setting(conn, DATED_RETRIED_KEY)?.is_some() {
+        return Ok(0);
+    }
+    super::in_tx(conn, |tx| {
+        let mut all = read_pm_only(tx)?;
+        let google: HashSet<i64> = tx
+            .prepare("SELECT id FROM person_sources WHERE provider = ?1")?
+            .query_map(params![PROVIDER_GOOGLE], |r| r.get(0))?
+            .collect::<std::result::Result<_, _>>()?;
+        let cut: HashSet<i64> = tx
+            .prepare(
+                "SELECT s.id FROM person_sources s JOIN person_details d ON d.person_id = s.person_id \
+                  WHERE d.kind = 'date' AND d.value GLOB '[0-9][0-9][0-9][0-9]' \
+                    AND instr(s.snapshot, '\"kind\":\"date\"') > 0",
+            )?
+            .query_map([], |r| r.get(0))?
+            .collect::<std::result::Result<_, _>>()?;
+        let mut again = Vec::new();
+        for (source, fields) in &mut all {
+            let before = fields.len();
+            if google.contains(source) {
+                fields.retain(|f| match f.as_str() {
+                    "work" | "school" => false,
+                    "date" => cut.contains(source),
+                    _ => true,
+                });
+            }
+            if fields.len() < before {
+                again.push(*source);
+            }
+        }
+        all.retain(|_, fields| !fields.is_empty());
+        write_pm_only(tx, &all)?;
+        mark_sources(tx, &again)?;
+        tx.execute(
+            "UPDATE person_details SET value_key = value || '-01', \
+                    src_key = CASE WHEN src_key = value THEN value || '-01' \
+                         ELSE replace(src_key, '\"' || value || '\"', '\"' || value || '-01\"') END \
+              WHERE kind = 'date' AND value GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]'",
+            [],
+        )?;
+        db::set_setting(tx, DATED_RETRIED_KEY, "1")?;
+        Ok(again.len())
+    })
+}
+
 // --- what stays in PM, and what PM called someone -------------------------------------------------
 
 /// Both are settings keyed by source id, holding contact values: the settings browser redacts them.

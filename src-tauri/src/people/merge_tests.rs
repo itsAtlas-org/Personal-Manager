@@ -689,6 +689,20 @@ fn a_merge_keeps_the_label_of_the_dropped_duplicate() {
     );
 }
 
+/// A month and the first of it are one date, and the day says more: that is what stays, whoever had it.
+#[test]
+fn a_merge_keeps_the_day_of_a_date_one_side_has_the_month_of() {
+    for (stays, goes) in [("2019-06", "2019-06-01"), ("2019-06-01", "2019-06")] {
+        let (_d, conn) = store();
+        let dated = |on: &str| create_person(&conn, &with("Sam", "Reed", vec![detail("date", on)]));
+        let (a, b) = (dated(stays).unwrap(), dated(goes).unwrap());
+        merge_ab(&conn, a, b);
+        let dates = "SELECT group_concat(value) FROM person_details WHERE kind = 'date'";
+        let left: String = conn.query_row(dates, [], |r| r.get(0)).unwrap();
+        assert_eq!(left, "2019-06-01");
+    }
+}
+
 #[test]
 fn a_detail_with_no_key_is_never_deduplicated() {
     let (_d, conn) = store();

@@ -1506,6 +1506,18 @@ impl AppState {
         self.purge_expired_people();
         // Social rows an older PM stored in a form the address books no longer read them as.
         self.repair_social_rows();
+        // Jobs, schools and dates an older PM wrongly took for ones Google doesn't keep.
+        self.retry_dated_entries();
+    }
+
+    /// [`people::outbox::retry_dated_entries`]. Best-effort, and the line holds a count.
+    fn retry_dated_entries(&self) {
+        let Ok(conn) = self.conn() else { return };
+        match people::outbox::retry_dated_entries(&conn) {
+            Ok(0) => {}
+            Ok(n) => eprintln!("people: {n} contacts send their work, school and dates again"),
+            Err(e) => eprintln!("people: contact dates retry skipped ({e})"),
+        }
     }
 
     /// [`people::social::repair_stored`]. Best-effort like every open-time step, and the line holds

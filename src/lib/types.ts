@@ -5019,7 +5019,7 @@ export interface StoredAt {
   state: "same" | "partly" | "waiting" | "unheard" | "asked" | "not_there" | "apart";
   /** The place has something different for the same thing. */
   other: boolean;
-  lacks: ("dates" | "label" | "parts")[];
+  lacks: ("dates" | "date" | "label" | "parts")[];
 }
 
 export type StoredField =

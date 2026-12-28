@@ -353,9 +353,11 @@ pub struct Merged {
 
 impl Merged {
     /// The rows these changes of [`Self::send`] are about, each with the key of the item it is once they
-    /// have been made.
+    /// have been made. A date neither provider can hold didn't go with the rest: its row is still the item
+    /// it was, or the next send would remove that one.
     pub fn items_of(&self, made: &[Send]) -> Vec<(i64, String)> {
-        let items = made.iter().filter_map(|s| match s {
+        let went = made.iter().filter(|s| !s.keeps_a_date_back());
+        let items = went.filter_map(|s| match s {
             Send::EditItem { row, to, .. } => Some((row, to)),
             Send::AddItem { row, detail, .. } => Some((row, detail)),
             _ => None,
@@ -613,6 +615,18 @@ fn merge_contact_full(
     let keep = outcome.keep_src_rows().into_iter();
     let keep: Vec<i64> = keep.filter_map(|i| pm.ids.get(i).copied()).collect();
     pairs::agree(tx, person_id, link, &keep)?;
+    // One with a change still to be sent is the item as the provider says it now, which may be another key
+    // than before: renamed there, while a date it has no place for keeps the row waiting for good.
+    for change in &outcome.send {
+        if let Send::EditItem {
+            row, google_key, ..
+        } = change
+        {
+            if let Some(id) = pm.ids.get(*row) {
+                pairs::set(tx, person_id, *id, link, Some(google_key))?;
+            }
+        }
+    }
     let merged = Merged {
         rows: pm.ids,
         send: outcome.send,
@@ -684,7 +698,8 @@ pub fn unkept_fields(
         starred: pm.starred,
         src_keys: &pm.src_keys,
     };
-    let outcome = merge(Some(&base), &pm_side, &base, &[], now);
+    let mut outcome = merge(Some(&base), &pm_side, &base, &[], now);
+    outcome.send.retain(|s| !s.is_a_date_google_lacks());
     Ok(outcome
         .changed_fields()
         .into_iter()
