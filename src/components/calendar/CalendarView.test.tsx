@@ -454,14 +454,14 @@ describe("CalendarView: the whole calendar", () => {
   });
 
   it("loads the months after the live band as the view reaches them, and says so meanwhile", async () => {
-    // The live band ended at the start of this month, so the day on show is past it.
-    ipc.calendarOverview.mockResolvedValue({ ...overview, mirror_end: monthStartUtc(0) });
+    // The live band ended a month ago, so the day on show is past it on the 1st too.
+    ipc.calendarOverview.mockResolvedValue({ ...overview, mirror_end: monthStartUtc(-1) });
     let answer: (n: number) => void = () => {};
     ipc.loadCalendarMonths.mockImplementation(() => new Promise<number>((r) => (answer = r)));
     await mount();
     expect(ipc.loadCalendarMonths).toHaveBeenCalledTimes(1);
     const [from, to] = ipc.loadCalendarMonths.mock.calls[0] as [string, string];
-    expect(from).toBe(monthStartUtc(0));
+    expect(from).toBe(monthStartUtc(-1));
     expect(new Date(to).getTime()).toBeGreaterThan(new Date(monthStartUtc(2)).getTime());
     expect(screen.getByText(/Loading these months from your calendars/)).toBeTruthy();
     await act(async () => answer(3));
@@ -472,7 +472,7 @@ describe("CalendarView: the whole calendar", () => {
   });
 
   it("says when the months after the live band couldn't be loaded", async () => {
-    ipc.calendarOverview.mockResolvedValue({ ...overview, mirror_end: monthStartUtc(0) });
+    ipc.calendarOverview.mockResolvedValue({ ...overview, mirror_end: monthStartUtc(-1) });
     ipc.loadCalendarMonths.mockRejectedValue(new Error("offline"));
     await mount();
     expect(await screen.findByText(/Couldn't load these months/)).toBeTruthy();

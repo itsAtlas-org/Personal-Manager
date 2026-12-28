@@ -231,6 +231,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => closeContextMenu());
   cleanup();
+  vi.useRealTimers();
 });
 
 describe("the Possible duplicates button", () => {
@@ -548,6 +549,7 @@ describe("the merge dialog", () => {
   });
 
   it("asks only where a field differs, and says which value is dropped", async () => {
+    vi.setSystemTime(new Date(2026, 11, 20)); // the birthday's age is on show
     ipc.mergePeoplePreview.mockResolvedValue({
       details: 3,
       details_dropped: 0,

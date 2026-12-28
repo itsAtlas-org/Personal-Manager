@@ -180,10 +180,13 @@ beforeAll(() => {
 
 beforeEach(() => {
   localStorage.clear();
+  // The page's dates drop the year while it is the current one.
+  vi.setSystemTime(NOW);
 });
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   localStorage.clear();
 });
 
