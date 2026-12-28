@@ -23,7 +23,7 @@ import { useEffect, useState } from "react";
 
 import { documentLocations } from "../lib/ipc";
 import { formatDateTime } from "../lib/format";
-import { provenanceParts } from "../lib/sourceLabel";
+import { documentBreadcrumb, sourceLabel } from "../lib/sourceLabel";
 import type { DocumentLocation } from "../lib/types";
 import { DocumentBreadcrumb } from "./DocumentBreadcrumb";
 import { Collapsible } from "./ui";
@@ -41,39 +41,40 @@ function reachability(state: DocumentLocation["state"]): string | null {
   }
 }
 
-/** One place, as a line: which account it is in, the folders it sits in there, and anything wrong
- *  with it. */
+/** One place: which account it is in, the folders it sits in there, and anything wrong with it. */
 function PlaceRow({ place }: { place: DocumentLocation }) {
-  // Reuses the document labeller rather than a second copy of the connectors' namespace rules —
-  // `external_ref` stands in for `source_path`, which is what it is for a location.
-  const parts = provenanceParts({
-    source_id: place.source_id,
-    source_parent_folder_name: place.source_parent_folder_name,
-    source_path: place.external_ref,
-  });
   const problem = reachability(place.state);
+  // An empty trail is a file at the top of a tracked folder. Passing none lets the crumbs name that
+  // folder, which is all that tells two such places apart.
+  const trail = place.source_folder_path?.length ? place.source_folder_path : null;
+  const doc = {
+    source_id: place.source_id,
+    source_folder_path: trail,
+    source_parent_folder_name: place.source_parent_folder_name,
+    // A location is always a connector's, so these two only satisfy the shared shape: with no crumbs
+    // at all, they make the line under the account the address.
+    source_type: "index_only" as const,
+    source_path: null,
+    external_ref: place.external_ref,
+  };
+  // With no folder to name, "Shared with you" or "This device" is all the crumbs can say, so the
+  // address goes under them.
+  const address =
+    !trail && !place.source_parent_folder_name && documentBreadcrumb(doc).length > 0
+      ? place.external_ref
+      : null;
   return (
     <li className="border-t border-border py-1.5 first:border-t-0">
+      {/* The account only: the lines under it name the folder, or else give the address. */}
       <p className="break-words text-xs text-ink2">
-        {parts.length > 0 ? parts.join(" · ") : place.source_id}
+        {sourceLabel({ source_id: place.source_id }) ?? place.source_id}
       </p>
       {/* Each place's OWN trail (#736), which is the whole reason a place is worth showing: the same
           Drive file is `My Drive › Projects › Q3` to its owner and `Shared with you › crisis` to
           whoever it was shared with, and until this line the two copies read identically on the one
           screen that asks you to delete one of them. */}
-      <DocumentBreadcrumb
-        doc={{
-          source_id: place.source_id,
-          source_folder_path: place.source_folder_path,
-          source_parent_folder_name: place.source_parent_folder_name,
-          // A location is always a connector's, so the crumbs come from the trail; these two only
-          // satisfy the shared shape and never decide anything here.
-          source_type: "index_only",
-          source_path: null,
-          external_ref: place.external_ref,
-        }}
-        className="mt-0.5"
-      />
+      <DocumentBreadcrumb doc={doc} className="mt-0.5" />
+      {address && <p className="mt-0.5 break-words text-xs text-ink4">{address}</p>}
       <p className="mt-0.5 text-xs text-ink4">
         {place.source_modified_at && <>Changed {formatDateTime(place.source_modified_at)}</>}
         {place.source_modified_at && problem && " · "}
