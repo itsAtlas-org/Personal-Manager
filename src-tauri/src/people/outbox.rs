@@ -886,6 +886,41 @@ pub fn add_pm_only(conn: &Connection, source_id: i64, fields: &[String]) -> Resu
     write_pm_only(conn, &all)
 }
 
+/// Set once [`retry_dated_entries`] has run.
+const DATED_RETRIED_KEY: &str = "contacts_dated_entries_retried";
+
+/// Until 3.266.4 a job or a school dated by a month read as one Google hadn't kept, because Google gives a
+/// month back as its first day, and PM stopped sending that kind for the contact. Which marks came of that
+/// can't be told any more, so all of the two kinds go, once: what Google really doesn't keep is noted again
+/// at the next send. Returns how many contacts.
+pub(crate) fn retry_dated_entries(conn: &Connection) -> Result<usize> {
+    if db::get_setting(conn, DATED_RETRIED_KEY)?.is_some() {
+        return Ok(0);
+    }
+    super::in_tx(conn, |tx| {
+        let mut all = read_pm_only(tx)?;
+        let google: HashSet<i64> = tx
+            .prepare("SELECT id FROM person_sources WHERE provider = ?1")?
+            .query_map(params![PROVIDER_GOOGLE], |r| r.get(0))?
+            .collect::<std::result::Result<_, _>>()?;
+        let mut again = Vec::new();
+        for (source, fields) in &mut all {
+            let before = fields.len();
+            if google.contains(source) {
+                fields.retain(|f| f != "work" && f != "school");
+            }
+            if fields.len() < before {
+                again.push(*source);
+            }
+        }
+        all.retain(|_, fields| !fields.is_empty());
+        write_pm_only(tx, &all)?;
+        mark_sources(tx, &again)?;
+        db::set_setting(tx, DATED_RETRIED_KEY, "1")?;
+        Ok(again.len())
+    })
+}
+
 // --- what stays in PM, and what PM called someone -------------------------------------------------
 
 /// Both are settings keyed by source id, holding contact values: the settings browser redacts them.

@@ -107,6 +107,16 @@ impl Env {
         self.link_saying(person, acct, at, &snap)
     }
 
+    /// The link says what PM has now, as after a send that arrived.
+    fn agree(&self, person: i64, acct: Acct) {
+        let pm = people::get_person_core(&self.conn, person).unwrap();
+        let snap = as_held(acct, &Card::from_person(&pm), pm.starred);
+        let sql = "UPDATE person_sources SET snapshot = ?2 WHERE person_id = ?1";
+        self.conn
+            .execute(sql, params![person, snap.to_json()])
+            .unwrap();
+    }
+
     fn link_saying(&self, person: i64, acct: Acct, at: &str, snap: &Snap) -> i64 {
         self.tx(|tx| {
             tx.execute(
@@ -265,6 +275,29 @@ fn only_what_is_not_everywhere_is_said() {
         said.iter().all(|(_, at)| !at.contains(&Waiting)),
         "{said:?}"
     );
+}
+
+/// Google can't keep a year alone on a school: the school is there without its dates, and not on its way.
+#[test]
+fn a_school_dated_by_a_year_is_at_google_without_its_dates() {
+    let env = env(&[GOOGLE]);
+    let mut school = detail("school", "Example College");
+    school.from_date = Some("2026".into());
+    let person = env.person(&dee(vec![school]));
+    env.link(person, GOOGLE, "people/c1");
+    env.run("UPDATE person_sources SET dirty_at = '2026-12-18T10:00:00Z'");
+    says(&env.said(person, &[GOOGLE]), &[("school", &[Partly])]);
+    let lacks = || env.stored(person, &[GOOGLE]).things[0].at[0].lacks.clone();
+    assert_eq!(lacks(), ["dates"]);
+
+    // Of a start and an end, the one with a month is there.
+    env.edit(person, |d| d.details[0].to_date = Some("2028-06".into()));
+    env.agree(person, GOOGLE);
+    says(&env.said(person, &[GOOGLE]), &[("school", &[Partly])]);
+    assert_eq!(lacks(), ["date"]);
+    // Known by its year only from now on: Google still has the month, and is yet to be told.
+    env.edit(person, |d| d.details[0].to_date = Some("2028".into()));
+    says(&env.said(person, &[GOOGLE]), &[("school", &[Waiting])]);
 }
 
 /// What the page is handed has field words, ids and accounts in it, and nothing of the person.

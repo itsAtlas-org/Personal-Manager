@@ -36,7 +36,7 @@ use serde_json::{json, Value};
 use crate::people::card::{Card, CardDetail};
 use crate::people::fold::{fold_key, value_key};
 
-use super::map::{address_parts, address_with, BIRTHDAY_AS_WRITTEN, MAPPED_KINDS};
+use super::map::{address_parts, address_with, is_year_alone, BIRTHDAY_AS_WRITTEN, MAPPED_KINDS};
 
 /// The list kind that is the card's labels (by name).
 pub const LABEL_KIND: &str = "label";
@@ -407,6 +407,24 @@ pub enum Send {
     RemoveLabel(String),
 }
 
+impl Send {
+    /// Whether all it would change is a date Google can't keep: that is PM's own, and no sign that Google
+    /// dropped the job or the school.
+    pub fn is_a_date_google_lacks(&self) -> bool {
+        matches!(self, Send::EditItem { attrs, to, .. }
+            if attrs.iter().all(|attr| date_google_lacks(to, attr)))
+    }
+}
+
+/// Whether this attribute of a detail is a date Google can't keep ([`is_year_alone`]).
+pub fn date_google_lacks(d: &CardDetail, attr: &str) -> bool {
+    match attr {
+        "from" => is_year_alone(d.from_date.as_deref()),
+        "to" => is_year_alone(d.to_date.as_deref()),
+        _ => false,
+    }
+}
+
 /// What a merge decided.
 pub struct Outcome {
     /// Changes to make to PM.
@@ -613,7 +631,7 @@ fn value_edit_of(kind: &str, a: &CardDetail, b: &CardDetail) -> bool {
     ma.keys()
         .chain(mb.keys())
         .filter(|k| !is_value(k) && *k != "primary")
-        .all(|k| attr_text(&ma, k) == attr_text(&mb, k))
+        .all(|k| says_the_same(k, &attr_text(&ma, k), &attr_text(&mb, k)))
 }
 
 /// Which of `new` each of `lost` is with its value edited: the only one like it, where no other of `lost` is
@@ -632,6 +650,14 @@ fn edits_of(kind: &str, lost: &[&CardDetail], new: &[&CardDetail]) -> Vec<Option
     lost.iter().map(edit).collect()
 }
 
+/// Whether an attribute says the same on two sides. Google keeps a job's "September 2026" as the first of that
+/// month, so those two are one date: told apart, it would look as if Google never kept what PM sent.
+fn says_the_same(attr: &str, a: &str, b: &str) -> bool {
+    let first_of =
+        |day: &str, month: &str| month.len() == 7 && day.strip_prefix(month) == Some("-01");
+    a == b || (matches!(attr, "from" | "to") && (first_of(a, b) || first_of(b, a)))
+}
+
 fn attr_text(m: &BTreeMap<String, String>, attr: &str) -> String {
     m.get(attr).cloned().unwrap_or_else(|| match attr {
         "primary" | "current" => "0".to_string(),
@@ -645,7 +671,18 @@ fn edited(kind: &str, a: &Item, b: &Item) -> bool {
     ma.keys()
         .chain(mb.keys())
         .filter(|k| *k != "primary")
-        .any(|k| attr_text(&ma, k) != attr_text(&mb, k))
+        .any(|k| !says_the_same(k, &attr_text(&ma, k), &attr_text(&mb, k)))
+}
+
+/// Whether PM changed its row `p` of the base's item `b` in a way Google's own edit of that item could meet.
+/// A date only PM has can't: Google may have no place for it ([`date_google_lacks`]), iCloud never has.
+fn edited_in_pm(kind: &str, p: &Item, b: &Item) -> bool {
+    let (mp, mb) = (attrs_of(kind, p), attrs_of(kind, b));
+    mp.keys()
+        .chain(mb.keys())
+        .filter(|k| *k != "primary")
+        .filter(|k| !(matches!(k.as_str(), "from" | "to") && attr_text(&mb, k).is_empty()))
+        .any(|k| !says_the_same(k, &attr_text(&mp, k), &attr_text(&mb, k)))
 }
 
 /// How much alike two items must be to be taken for one: the closest first, so that of two with the same
@@ -1026,7 +1063,11 @@ fn merge_kind(ctx: &mut Ctx<'_>, kind: &str, b: &[Item], p: &[Item], g: &[Item])
                 } else {
                     let replacement = replaced[bi];
                     g_new.retain(|gi| Some(*gi) != replacement);
-                    if !edited(kind, &p[pi], bitem) {
+                    let edited = match replacement {
+                        Some(_) => edited_in_pm(kind, &p[pi], bitem),
+                        None => edited(kind, &p[pi], bitem),
+                    };
+                    if !edited {
                         // PM left it alone. Google edited its key (an address's street, an
                         // e-mail's text): that is the same row edited, so PM's row (its dates and
                         // everything Google has no place for) stays and takes Google's changes.
@@ -1159,12 +1200,12 @@ fn merge_attrs(
             continue;
         }
         let (bv, pv, gv) = (attr_text(&bm, a), attr_text(&pm, a), attr_text(&gm, a));
-        if pv == gv {
+        if says_the_same(a, &pv, &gv) {
             continue;
         }
-        if gv == bv {
+        if says_the_same(a, &gv, &bv) {
             send_attrs.push(a.clone());
-        } else if pv == bv {
+        } else if says_the_same(a, &pv, &bv) {
             apply_attrs.push(a.clone());
         } else if a == "value" && p.key == g.key {
             // The same item written two ways ("(555) 0101" and "555-0101", or an e-mail in another

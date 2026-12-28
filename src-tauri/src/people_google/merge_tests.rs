@@ -635,6 +635,35 @@ fn a_job_compares_its_dates_and_current_flag() {
     );
 }
 
+/// Google keeps a month as its first day. Neither side is asked, told or taken to have edited it.
+#[test]
+fn a_month_and_its_first_day_are_one_date() {
+    let dated = |from: &str, title: &str| {
+        let mut j = job("Example Works", title, "");
+        j.from_date = Some(from.into());
+        card(&[j])
+    };
+    let (month, first) = (dated("2026-09", "Baker"), dated("2026-09-01", "Baker"));
+    quiet(&run(&first, &month, &[], &first, &[]), "Google's answer");
+    quiet(&run(&month, &month, &[], &first, &[]), "a later read");
+    // Gone from Google and untouched in PM: a removal, and no question.
+    let o = run(&first, &month, &[], &card(&[]), &[]);
+    assert!(matches!(o.apply.as_slice(), [Apply::RemoveItem { row: 0 }]));
+    assert!(o.conflicts.is_empty() && o.send.is_empty());
+    // Any other day of it, or a year alone, is another date.
+    for other in ["2026-09-02", "2026", "2026-10"] {
+        let o = run(&first, &dated(other, "Baker"), &[], &first, &[]);
+        assert!(
+            matches!(o.send.as_slice(), [Send::EditItem { attrs, .. }] if attrs.as_slice() == ["from"]),
+            "{other}"
+        );
+        assert_eq!(o.send[0].is_a_date_google_lacks(), other == "2026");
+    }
+    // A title that changed as well is a change Google can take.
+    let o = run(&first, &dated("2026", "Cook"), &[], &first, &[]);
+    assert!(!o.send.is_empty() && o.send.iter().all(|s| !s.is_a_date_google_lacks()));
+}
+
 /// An address moved to another street is that address, like an email that reads otherwise: PM's row takes
 /// the change, and one changed on both sides is one question.
 #[test]

@@ -1118,3 +1118,27 @@ fn a_label_with_no_group_yet_is_refused_by_name_of_nothing() {
     .unwrap();
     assert!(none.is_none());
 }
+
+/// What a job's month becomes at Google is known before it answers: an update whose answer is lost has
+/// arrived when the contact says the first of that month.
+#[test]
+fn a_month_that_was_sent_is_awaited_as_its_first_day() {
+    let body = json!({ "organizations": [{ "name": "Example Works", "type": "work",
+        "startDate": { "year": 2019, "month": 3 }, "endDate": { "year": 2022, "month": 7, "day": 31 } }] });
+    let request = RequestPlan {
+        verb: Verb::Patch,
+        method: Method::Update,
+        url: String::new(),
+        body: Some(body),
+    };
+    let there = once_updated(&fresh(), &request);
+    let job = &there["organizations"][0];
+    assert_eq!(
+        job["startDate"],
+        json!({ "year": 2019, "month": 3, "day": 1 })
+    );
+    assert_eq!(
+        job["endDate"],
+        json!({ "year": 2022, "month": 7, "day": 31 })
+    );
+}

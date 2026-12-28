@@ -563,7 +563,7 @@ fn a_job_and_a_school_write_with_their_types_dates_and_parts() {
     let job = CardDetail {
         parts: Some(json!({ "title": "Engineer", "department": "Tools" })),
         from_date: Some("2019-03".into()),
-        to_date: Some("2022".into()),
+        to_date: Some("2022-07-31".into()),
         is_current: true,
         ..detail("work", "", "Example Works")
     };
@@ -571,7 +571,8 @@ fn a_job_and_a_school_write_with_their_types_dates_and_parts() {
     assert_eq!(field, "organizations");
     assert!(
         item == json!({ "name": "Example Works", "title": "Engineer", "department": "Tools",
-        "startDate": { "year": 2019, "month": 3 }, "endDate": { "year": 2022 }, "current": true, "type": "work" })
+        "startDate": { "year": 2019, "month": 3 }, "endDate": { "year": 2022, "month": 7, "day": 31 },
+        "current": true, "type": "work" })
     );
     // A school is always typed school, or Google (and PM, reading it back) would take it for a job.
     let school = detail("school", "Night class", "Example College");
@@ -591,6 +592,25 @@ fn a_job_and_a_school_write_with_their_types_dates_and_parts() {
             .1["type"],
         "Volunteer"
     );
+}
+
+/// Google answers a job or a school dated by a year alone with an error of its own, and takes none of it.
+#[test]
+fn a_year_alone_is_no_date_for_a_job_or_a_school() {
+    for kind in ["work", "school"] {
+        let dated = CardDetail {
+            from_date: Some("2025".into()),
+            to_date: Some("2026".into()),
+            ..detail(kind, "", "Example College")
+        };
+        let mut item = new_item(&dated).unwrap().1;
+        assert!(item == json!({ "name": "Example College", "type": kind }));
+        // One Google has is taken off once PM knows the year only: it isn't PM's date any more.
+        item["startDate"] = json!({ "year": 2024, "month": 9, "day": 1 });
+        assert!(set_attr("organizations", &mut item, "from", &dated));
+        assert!(!set_attr("organizations", &mut item, "to", &dated));
+        assert!(item == json!({ "name": "Example College", "type": kind }));
+    }
 }
 
 #[test]
@@ -687,9 +707,12 @@ fn what_pm_writes_reads_back_as_the_same_card() {
             assert_eq!(x.value, y.value, "{kind}");
             assert_eq!(x.label, y.label, "{kind}");
             assert!(x.parts == y.parts, "{kind}");
+            // All but a job's date of a year alone, which Google has no place for.
+            let sent =
+                |date: &Option<String>| date.clone().filter(|_| !is_year_alone(date.as_deref()));
             assert!(
-                (&x.from_date, &x.to_date, x.is_current)
-                    == (&y.from_date, &y.to_date, y.is_current),
+                (sent(&x.from_date), sent(&x.to_date), x.is_current)
+                    == (y.from_date.clone(), y.to_date.clone(), y.is_current),
                 "{kind}"
             );
         }

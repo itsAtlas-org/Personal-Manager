@@ -198,6 +198,19 @@ pub fn date_value(text: &str) -> Option<Value> {
     Some(Value::Object(o))
 }
 
+/// Whether a job's or a school's date is one Google can't keep: it answers a start or end date of a year alone
+/// with an error of its own (500) and takes nothing of the entry (seen on a live account, 28-12-2026). A year
+/// and a month are fine; it keeps those as the first of the month.
+pub fn is_year_alone(date: Option<&str>) -> bool {
+    date.and_then(PartialDate::parse)
+        .is_some_and(|d| d.year.is_some() && d.month.is_none())
+}
+
+/// A job's or a school's date as Google takes it. A year alone is left out, and stays PM's.
+fn work_date(date: Option<&str>) -> Option<Value> {
+    date.filter(|_| !is_year_alone(date)).and_then(date_value)
+}
+
 fn dated(item: &Value, key: &str) -> Option<String> {
     item.get(key)
         .and_then(date_text)
@@ -770,10 +783,10 @@ pub fn new_item(d: &CardDetail) -> Option<(&'static str, Value)> {
                     put(&mut o, google, v);
                 }
             }
-            if let Some(v) = d.from_date.as_deref().and_then(date_value) {
+            if let Some(v) = work_date(d.from_date.as_deref()) {
                 o.insert("startDate".into(), v);
             }
-            if let Some(v) = d.to_date.as_deref().and_then(date_value) {
+            if let Some(v) = work_date(d.to_date.as_deref()) {
                 o.insert("endDate".into(), v);
             }
             if d.is_current {
@@ -964,7 +977,7 @@ fn set_or_drop(o: &mut Map<String, Value>, key: &str, text: &str) {
 }
 
 fn set_date(o: &mut Map<String, Value>, key: &str, iso: Option<&str>) {
-    match iso.and_then(date_value) {
+    match work_date(iso) {
         Some(d) => {
             o.insert(key.to_string(), d);
         }

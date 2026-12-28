@@ -45,6 +45,7 @@ export function placeName(
 
 const LACKS: Record<StoredAt["lacks"][number], string> = {
   dates: "its dates",
+  date: "one of its dates",
   label: "its label",
   parts: "some of its parts",
 };

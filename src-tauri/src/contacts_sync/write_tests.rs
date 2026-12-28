@@ -917,6 +917,243 @@ async fn a_write_google_partly_ignored_becomes_pm_only() {
     assert!(!env.dirty("people/c1"));
 }
 
+/// A school from a year or from a month reaches Google, which keeps no year alone and gives a month back as its
+/// first day. Neither reads as Google not keeping the school: a later change to it still goes.
+#[tokio::test]
+async fn a_school_goes_with_the_dates_google_can_keep() {
+    for (from, there) in [
+        ("2026", None),
+        (
+            "2026-09",
+            Some(json!({ "year": 2026, "month": 9, "day": 1 })),
+        ),
+    ] {
+        let env = env();
+        env.seed(vec![alex()]).await;
+        let (id, source) = (env.person("people/c1"), env.source("people/c1"));
+        env.edit(id, |d| {
+            d.details.push(DetailDraft {
+                kind: "school".into(),
+                value: "Example College".into(),
+                from_date: Some(from.into()),
+                is_current: true,
+                ..DetailDraft::default()
+            });
+        });
+        let with = |title: Option<&str>, version: u32| {
+            changed(alex(), version, |p| {
+                let mut school =
+                    json!({ "name": "Example College", "type": "school", "current": true });
+                if let Some(date) = &there {
+                    school["startDate"] = date.clone();
+                }
+                if let Some(title) = title {
+                    school["title"] = json!(title);
+                }
+                p["organizations"] = json!([school]);
+            })
+        };
+        let sent = Step::update("people/c1", "organizations", Answer::Json(with(None, 2)));
+        let sent = match &there {
+            Some(_) => sent.body(
+                "/organizations/0/startDate",
+                json!({ "year": 2026, "month": 9 }),
+            ),
+            None => sent.body_without("/organizations/0/startDate"),
+        };
+        let steps = vec![Step::get("people/c1", Answer::Json(alex())), sent];
+        let (end, script) = env.pass(then(steps), Utc::now()).await;
+        assert_eq!((end.stop, end.report.send_failed), (None, 0));
+        script.finished();
+        assert!(!env.dirty("people/c1"), "{from}");
+        let only_in_pm = env.run(|c| outbox::pm_only_fields(c, source).unwrap());
+        assert!(only_in_pm.is_empty(), "{from}: {only_in_pm:?}");
+
+        // Marked again with nothing new, it is read and left.
+        env.edit(id, |d| d.details[1].from_date = None);
+        env.edit(id, |d| d.details[1].from_date = Some(from.into()));
+        let steps = vec![Step::get("people/c1", Answer::Json(with(None, 2)))];
+        let (_, script) = env.pass(then(steps), Utc::now()).await;
+        script.finished();
+        assert!(!env.dirty("people/c1"), "{from}");
+
+        env.edit(id, |d| {
+            d.details[1].parts = Some(json!({ "field": "Maths" }))
+        });
+        let steps = vec![
+            Step::get("people/c1", Answer::Json(with(None, 2))),
+            Step::update(
+                "people/c1",
+                "organizations",
+                Answer::Json(with(Some("Maths"), 3)),
+            )
+            .body("/organizations/0/title", json!("Maths")),
+        ];
+        let (_, script) = env.pass(then(steps), Utc::now()).await;
+        script.finished();
+        assert!(!env.dirty("people/c1"), "{from}");
+        assert_eq!(
+            env.text("SELECT from_date FROM person_details WHERE kind = 'school'")
+                .as_deref(),
+            Some(from),
+            "PM keeps its own date"
+        );
+    }
+}
+
+/// Alex at a school PM dates by a year, as Google has it: `name`, and no date.
+async fn alex_at_school(env: &Env) -> impl Fn(&str, u32) -> Value {
+    let at = |name: &str, version: u32| {
+        changed(alex(), version, |p| {
+            p["organizations"] = json!([{ "name": name, "type": "school" }]);
+        })
+    };
+    env.seed(vec![at("Example College", 1)]).await;
+    env.edit(env.person("people/c1"), |d| {
+        d.details[1].from_date = Some("2026".into());
+    });
+    at
+}
+
+fn school(env: &Env) -> (Option<String>, Option<String>) {
+    let read = |what: &str| {
+        env.text(&format!(
+            "SELECT {what} FROM person_details WHERE kind = 'school'"
+        ))
+    };
+    (read("value"), read("from_date"))
+}
+
+/// A date only PM has is no edit of the school Google renames: the new name comes in, and the date stays.
+#[tokio::test]
+async fn a_school_renamed_at_google_keeps_pms_year_and_asks_nothing() {
+    let env = env();
+    let at = alex_at_school(&env).await;
+    let get = Step::get("people/c1", Answer::Json(at("Example Academy", 2)));
+    let (end, script) = env.pass(then(vec![get]), Utc::now()).await;
+    assert_eq!(end.stop, None);
+    script.finished();
+    assert_eq!(
+        env.n("SELECT COUNT(*) FROM person_sources WHERE conflicts IS NOT NULL"),
+        0
+    );
+    let want = (Some("Example Academy".into()), Some("2026".into()));
+    assert_eq!(school(&env), want);
+    assert!(!env.dirty("people/c1"));
+
+    // It is that school from here on: one renamed in PM is renamed there, not taken out and put in anew.
+    env.edit(env.person("people/c1"), |d| {
+        d.details[1].value = "Example University".into();
+    });
+    let held = |name: &str, version: u32| {
+        changed(at(name, version), version, |p| {
+            p["organizations"][0]["costCenter"] = json!("CC-1");
+        })
+    };
+    let steps = vec![
+        Step::get("people/c1", Answer::Json(held("Example Academy", 2))),
+        Step::update(
+            "people/c1",
+            "organizations",
+            Answer::Json(held("Example University", 3)),
+        )
+        .body("/organizations/0/costCenter", json!("CC-1")),
+    ];
+    let (_, script) = env.pass(then(steps), Utc::now()).await;
+    script.finished();
+    assert!(!env.dirty("people/c1"));
+}
+
+/// The field of study changed in PM and the name at Google: that is asked, and Google's answer leaves the year.
+#[tokio::test]
+async fn taking_googles_school_leaves_pms_year() {
+    let env = env();
+    let at = alex_at_school(&env).await;
+    let (id, source) = (env.person("people/c1"), env.source("people/c1"));
+    env.edit(id, |d| {
+        d.details[1].parts = Some(json!({ "field": "Maths" }))
+    });
+    let get = Step::get("people/c1", Answer::Json(at("Example Academy", 2)));
+    env.pass(then(vec![get]), Utc::now()).await;
+    let kept = env.text("SELECT conflicts FROM person_sources").unwrap();
+    let asked: Value = serde_json::from_str(&kept).unwrap();
+    let which = ConflictRef {
+        field: "school".into(),
+        item_key: asked[0]["item_key"].as_str().map(str::to_string),
+        attribute: None,
+    };
+    env.tx(|tx| answers::answer_conflict(tx, source, &which, ConflictAnswer::UseGoogle));
+    let want = (Some("Example Academy".into()), Some("2026".into()));
+    assert_eq!(school(&env), want);
+}
+
+/// iCloud has no place for when a job began or that it ended, so its answer to a question is no word on them.
+#[tokio::test]
+async fn taking_iclouds_job_leaves_when_it_was_and_that_it_ended() {
+    let env = env();
+    env.seed(vec![alex()]).await;
+    let (id, source) = (env.person("people/c1"), env.source("people/c1"));
+    env.edit(id, |d| {
+        d.details.push(DetailDraft {
+            kind: "work".into(),
+            value: "Example Works".into(),
+            from_date: Some("2019-03".into()),
+            to_date: Some("2022".into()),
+            ..DetailDraft::default()
+        });
+    });
+    let which = ConflictRef {
+        field: "work".into(),
+        item_key: Some(crate::people::fold::value_key(
+            "work",
+            "Example Works",
+            None,
+        )),
+        attribute: None,
+    };
+    let asked = json!([{ "field": "work", "item_key": which.item_key, "pm": { "kind": "work",
+        "value": "Example Works" }, "google": { "kind": "work", "value": "Example Bakery",
+        "is_current": true }, "seen_at": "2026-12-28T10:00:00Z" }]);
+    env.run(|c| {
+        c.execute(
+            "UPDATE person_sources SET provider = 'icloud', conflicts = ?1, snapshot = NULL",
+            params![asked.to_string()],
+        )
+        .unwrap()
+    });
+    env.tx(|tx| answers::answer_conflict(tx, source, &which, ConflictAnswer::UseGoogle));
+    let job = env.run(|c| people::get_person(c, id).unwrap()).details;
+    let job = job.iter().find(|d| d.kind == "work").unwrap();
+    assert_eq!(job.value, "Example Bakery");
+    assert_eq!(job.from_date.as_deref(), Some("2019-03"));
+    assert_eq!(job.to_date.as_deref(), Some("2022"));
+    assert!(!job.is_current);
+}
+
+/// A school an older PM stopped sending over its month is sent again, once; what Google refused is not.
+#[tokio::test]
+async fn a_school_given_up_on_over_its_month_is_tried_once_more() {
+    let env = env();
+    let _ = alex_at_school(&env).await;
+    let source = env.source("people/c1");
+    let given_up = || {
+        env.tx(|tx| outbox::add_pm_only(tx, source, &["birthday".into(), "school".into()]));
+        env.run(|c| {
+            c.execute("UPDATE person_sources SET dirty_at = NULL", [])
+                .unwrap()
+        });
+    };
+    let left = || env.run(|c| outbox::pm_only_fields(c, source).unwrap());
+    given_up();
+    assert_eq!(env.run(|c| outbox::retry_dated_entries(c).unwrap()), 1);
+    assert_eq!(left(), ["birthday"]);
+    assert!(env.dirty("people/c1"));
+    given_up();
+    assert_eq!(env.run(|c| outbox::retry_dated_entries(c).unwrap()), 0);
+    assert_eq!(left(), ["birthday", "school"]);
+    assert!(!env.dirty("people/c1"));
+}
+
 #[tokio::test]
 async fn an_open_conflict_keeps_a_partly_ignored_write_from_turning_a_field_pm_only() {
     let env = env();
