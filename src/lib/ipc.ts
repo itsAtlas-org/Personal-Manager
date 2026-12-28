@@ -46,6 +46,7 @@ import type {
   TestModStatus,
   UninstallPreview,
 } from "./modsTypes";
+import type { PlaceKeys } from "./showPlace";
 import type {
   LocalGpuResidency,
   LocalReleaseSettings,
@@ -2746,7 +2747,8 @@ export const sizeMapArea = (bounds: MapAreaBounds) =>
 export const chooseMapFolder = () => invoke<string | null>("choose_map_folder");
 
 /** Download the first part of an area. Only ever from the person's own press on Download. `elsewhere` keeps
- *  it in the folder they chose last, and PM's own otherwise. Resolves once it has begun. */
+ *  it in the folder they chose last, and PM's own otherwise. Resolves once it has begun, or waits for the area
+ *  that is being downloaded. */
 export const downloadMapArea = (
   name: string,
   bounds: MapAreaBounds,
@@ -2754,12 +2756,12 @@ export const downloadMapArea = (
   elsewhere: boolean,
 ) => invoke<MapDataInfo>("download_map_area", { name, bounds, maxZoom, elsewhere });
 
-/** Download the next part of an area that isn't whole: another press. */
+/** Download the next part of an area that isn't whole: another press, which waits its turn too. */
 export const downloadNextMapPart = (id: string) =>
   invoke<MapDataInfo>("download_next_map_part", { id });
 
-/** Stop the download that is going on. What came of it stays. */
-export const stopMapDownload = () => invoke<MapDataInfo>("stop_map_download");
+/** Stop the download of an area, or take back one that waits. What came of it stays. */
+export const stopMapDownload = (id: string) => invoke<MapDataInfo>("stop_map_download", { id });
 
 /** Keep an area in PM's own folder after all, not in the one the person chose for it. `shown` as for
  *  {@link deleteMapArea}. Asks nobody. */
@@ -2775,10 +2777,13 @@ export const deleteMapArea = (id: string, shown: MapAreaPlace) =>
  *  turn it on means only that it couldn't be saved, so ask `getMapData` again. */
 export const setMapTownLevel = (on: boolean) => invoke<MapDataInfo>("set_map_town_level", { on });
 
-/** Download the list of a country's postcodes, or of "towns". Only ever from the person's own press.
- *  Resolves once it is here, which can take minutes. */
-export const downloadPlaceList = (name: string) =>
-  invoke<MapDataInfo>("download_place_list", { name });
+/** Download these lists, one after another: a country's postcodes by its two capitals, or "towns". Only ever
+ *  from the person's own press. Resolves at once; `getMapData` says how far they are. */
+export const downloadPlaceLists = (names: string[]) =>
+  invoke<MapDataInfo>("download_place_lists", { names });
+
+/** Take back a list that waits, or stop the download of the one that is on its way. */
+export const stopPlaceList = (name: string) => invoke<MapDataInfo>("stop_place_list", { name });
 
 /** Delete one of the lists. */
 export const deletePlaceList = (name: string) => invoke<MapDataInfo>("delete_place_list", { name });
@@ -3312,6 +3317,12 @@ export const modEventsAck = (session: string, seq: number) =>
  *  nothing either way. */
 export const modThemeChanged = (session: string, theme: unknown) =>
   invoke<void>("mod_theme_changed", { session, theme });
+
+/** "Show on map" was pressed on somebody's record, and `session`'s frame is there to hear it: `place` is
+ *  the keys `people.places` gives that row (showPlace.ts). The backend tells that frame (`map.showPlace`)
+ *  if its mod may know where people are, and answers nothing either way. */
+export const modShowPlace = (session: string, place: PlaceKeys) =>
+  invoke<void>("mod_show_place", { session, place });
 
 /** End a frame's session: on unmount, and when the frame navigates (its second `load`). Closing an
  *  ended session is fine. */

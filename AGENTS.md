@@ -260,14 +260,15 @@ release remain the open post-v1 work.
     way out to the map's site, shut until the person turns streaming on or presses Download on an area
     in the "Map data" window (`src/components/mapData/`), `cache.rs` the month of squares PM keeps,
     encrypted, on this computer, `download.rs` and `areas.rs` the areas (one press is one part, within
-    the site's terms; each area a plain MBTiles file, in PM's folder or one the person chose, which
+    the site's terms, and presses wait for each other in `line.rs`, as the lists' do; each area a plain MBTiles file, in PM's folder or one the person chose, which
     `folders.rs` checks), and `api/map_calls.rs` the calls. Nothing there may print, or put in an error,
     which square or area was asked for: it is where somebody looked. `people.places` is
     `api/place_calls.rs` over `people/for_mods.rs`, the one read of the address book a mod has (I-40): it
     marks the page and the mod first (`api/people_mark.rs`), and a marked one is streamed nothing nearer
     than a town until it says it shows nobody (`people.done`). An address becomes a
     position on this computer: `map_data/address.rs` reads what it says, and `geo.rs` looks that up in the
-    lists of `lists.rs` (GeoNames, one press each).
+    lists of `lists.rs` (GeoNames, only the ones the person ticked). "Show on map" on a record in People is
+    `src/lib/showPlace.ts`, which holds the press until the map's frame can hear `map.showPlace`.
     `keys.rs` embeds the two Atlas mod keys and builds the trusted set (less the revoked ids) every mod
     signature is checked against; `index.rs` is the signed index's format, verification and acceptance rules, and
     `index_state.rs` its per-machine record, `data_dir/mods-index.json` (INVARIANTS.md I-31).

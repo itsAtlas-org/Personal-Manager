@@ -139,6 +139,7 @@ use tauri::{AppHandle, Manager};
 
 pub use error::{Code, ModError};
 pub use limits::Calls;
+pub use place_calls::show_place;
 
 #[cfg(test)]
 pub(crate) use ai::PromptRoute;

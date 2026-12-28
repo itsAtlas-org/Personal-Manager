@@ -92,7 +92,7 @@ fn area(area: &AreaView) -> Value {
         "name": area.name,
         "bounds": area.bounds,
         "maxZoom": area.max_zoom,
-        "state": area.state,
+        "state": area.state.for_a_mod(),
         "bytes": area.bytes,
     })
 }

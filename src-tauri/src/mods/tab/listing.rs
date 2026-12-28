@@ -24,7 +24,7 @@ use crate::mods::api::permissions::{self, Class, Origin, PolicyTier, When};
 use crate::mods::autoinstall::{self, Pilot};
 use crate::mods::index::Index;
 use crate::mods::ledger::{self, Resumed, Waiting, WaitingKind};
-use crate::mods::package::ApiRange;
+use crate::mods::package::{ApiRange, PEOPLE_PLACES};
 use crate::mods::policy;
 use crate::mods::secrets::{self, SlotStatus};
 use crate::mods::store;
@@ -82,6 +82,10 @@ pub struct ModDto {
     /// The sidebar tab's label, when the mod has one.
     pub nav_tab: Option<String>,
     pub calendar_overlay: Option<String>,
+    /// Whether the mod's tab can open on one of somebody's places now (`map.showPlace`): it is running and
+    /// has a tab, it may know where people are, and it was built for an API that has the event. What
+    /// "Show on map" on a record in People goes by.
+    pub shows_places: bool,
     /// The mod's own help (`contributions.help`), for PM's "About this mod" panel. Author-written
     /// text: the page draws the title as a plain line and the body only through its sanitizing
     /// Markdown component, never as HTML.
@@ -322,6 +326,7 @@ fn pending_dto(pilot: &Pilot) -> ModDto {
         ai_month: String::new(),
         nav_tab: Some(pilot.tab_label.to_owned()),
         calendar_overlay: None,
+        shows_places: false,
         help: Vec::new(),
         has_icon: false,
         update: None,
@@ -586,7 +591,7 @@ fn dto(
     };
     let (declared, _) = grants::manifest_declarations(&row.manifest);
     let contributions = grants::manifest_contributions(&row.manifest);
-    let permissions = m
+    let permissions: Vec<PermissionDto> = m
         .permissions
         .iter()
         .filter_map(|(id, why)| {
@@ -620,6 +625,12 @@ fn dto(
         },
         ctx.index,
     );
+    let shows_places = state.running
+        && m.nav_tab.is_some()
+        && m.api.is_some_and(|a| a.target >= policy::SHOW_PLACE_API)
+        && permissions
+            .iter()
+            .any(|p| p.id == PEOPLE_PLACES && p.access == "allowed");
     ModDto {
         id: row.id.clone(),
         pending: false,
@@ -647,6 +658,7 @@ fn dto(
         ai_month: ledger.map_or_else(|| (*month).to_owned(), |(_, used)| used.month.clone()),
         nav_tab: m.nav_tab.clone(),
         calendar_overlay: m.calendar_overlay.clone(),
+        shows_places,
         help: m.help.clone(),
         has_icon: icon_path(m.icon.as_deref(), &row.files).is_some(),
         update: waiting.and_then(|w| update_dto(&row.version, w)),
@@ -1058,6 +1070,68 @@ mod tests {
                 assert_eq!((p.access, p.when), (access, when), "{} {on}", p.id);
             }
             assert_eq!(map.permissions.len(), 2);
+        }
+    }
+
+    /// What "Show on map" goes by: every part of it has to hold at once, and none of it is the mod's name.
+    #[test]
+    fn a_mod_shows_places_only_while_it_runs_may_know_them_has_a_tab_and_knows_the_event() {
+        let shows = |target: &str, tab: bool, declared: &[&str], decision: &str, row: Row| {
+            let (_dir, c) = test_store();
+            let mut manifest = manifest(declared);
+            manifest["apiVersion"] = json!({"min": "1.3", "target": target});
+            if !tab {
+                manifest["contributions"] = json!({});
+            }
+            let row = Row {
+                id: "atlas.a-map",
+                manifest,
+                ..row
+            };
+            insert(&c, &row);
+            for permission in declared {
+                c.execute(
+                    "INSERT INTO mod_grants(mod_id, permission, decision) VALUES (?1, ?2, ?3)",
+                    rusqlite::params![row.id, permission, decision],
+                )
+                .unwrap();
+            }
+            list(&c, &CTX).unwrap()[0].shows_places
+        };
+        let map = ["map.tiles", "people.places"];
+        let row = Row::default;
+        assert!(shows("1.4", true, &map, "granted", row()));
+        assert!(shows("1.5", true, &map, "granted", row()));
+        assert!(shows("2.0", true, &map, "granted", row()));
+        // Built before there was such an event.
+        assert!(!shows("1.3", true, &map, "granted", row()));
+        assert!(!shows("1.4", false, &map, "granted", row()));
+        assert!(!shows("1.4", true, &map, "denied", row()));
+        assert!(!shows("1.4", true, &["map.tiles"], "granted", row()));
+        // Declared beside something it may not stand beside: refused at every use, whatever was granted.
+        let beside = ["people.places", "tasks.read"];
+        assert!(!shows("1.4", true, &beside, "granted", row()));
+        for not_running in [
+            Row {
+                state: "paused",
+                reason: Some("user"),
+                ..row()
+            },
+            Row {
+                consented: false,
+                ..row()
+            },
+        ] {
+            assert!(!shows("1.4", true, &map, "granted", not_running));
+        }
+        // Somebody else's mod may not know where people are, so it is never offered.
+        for tier in ["second", "third"] {
+            let theirs = Row {
+                tier,
+                signed: tier == "second",
+                ..row()
+            };
+            assert!(!shows("1.4", true, &map, "granted", theirs));
         }
     }
 

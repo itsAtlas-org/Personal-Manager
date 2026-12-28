@@ -3,7 +3,7 @@
 
 // A stand-in for PM's half of the map contract (src/kit/mapData.ts), so a map mod can be built and
 // tested before PM serves all of it, and without the desktop app after (#1269). It answers the six
-// calls and sends the two events by the rules PM will hold them to, and a test turns the switches a
+// calls and sends the three events by the rules PM will hold them to, and a test turns the switches a
 // person or the network would: streaming on or off, the town-level rule, an area that is ready, half
 // here or gone, a square that fails or is slow, a person who changed or went. Its map is an invented
 // town (fakeTown.ts) and its people are invented too. Ships nowhere: only tests import it.
@@ -13,6 +13,7 @@
 //   pm.setStreaming(true);            // sends map.changed
 //   pm.failTiles("MOD-6004");         // as if the network went
 //   pm.removePerson(FAKE_PLACES[0].person); // sends people.changed
+//   pm.showPlace(FAKE_PLACES[1]);     // sends map.showPlace
 //
 // It is the contract only. The port, the pace every call shares (16 at once, 50 a second) and the end
 // of a session are fakePm.ts's to stand in for. Slow squares use `setTimeout`, and the rate reads
@@ -43,6 +44,7 @@ import {
   type MapStatus,
   type MapTile,
   type Place,
+  type PlaceKey,
   type PlacesPage,
   type TileAddress,
 } from "./mapData";
@@ -265,6 +267,12 @@ export class FakeMapData {
     this.setPlaces(this.places.filter((p) => p.person !== person));
   }
 
+  /** The person presses "Show on map" on somebody's record. Sent as PM sends it: the keys, and nothing of
+   *  who that is or where. */
+  showPlace({ person, kind, id }: PlaceKey) {
+    this.announce(MAP_EVENT.showPlace, PLACES_PERMISSION, { person, kind, id });
+  }
+
   /** The calls made to one method, by their arguments. */
   callsTo(method: string): unknown[] {
     return this.calls.filter((c) => c.method === method).map((c) => c.args);
@@ -284,9 +292,9 @@ export class FakeMapData {
     for (const handler of [...this.handlers]) handler(event);
   }
 
-  private announce(name: string, permission: string) {
+  private announce(name: string, permission: string, payload: unknown = {}) {
     if (this.off.has(permission)) return;
-    const event: MapHostEvent = { name, payload: {} };
+    const event: MapHostEvent = { name, payload };
     if (this.handlers.size === 0) this.early.push(event);
     else queueMicrotask(() => this.deliver(event));
   }

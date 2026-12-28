@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // What PM's "Map data" window says of the lists that place people on the map (#1269): which there are to
-// choose from, how big each is and how many people it is for. Pure. The lists are GeoNames'
-// (`src-tauri/src/map_data/lists.rs`).
+// choose from, how big each is and how many people it is for. Each is called what it is, since a country by
+// its name alone reads as the map of it. Pure. The lists are GeoNames' (`src-tauri/src/map_data/lists.rs`).
 
 import { formatBytes, formatDateFull } from "../../lib/format";
-import type { PeopleCountry, PlaceListInfo } from "../../lib/types";
+import type { MapDataInfo, PeopleCountry, PlaceListInfo } from "../../lib/types";
 import { plural } from "../mods/uninstallNote";
 
 /** The list of the world's towns, by the name the backend gives it. */
@@ -32,6 +32,10 @@ export interface PlaceListRow {
   /** How many people it could place, or null where that isn't counted or couldn't be. */
   people: number | null;
   here: PlaceListInfo | null;
+  /** It was asked for: it is being downloaded, or waits for the one that is. */
+  coming: "now" | "waiting" | null;
+  /** Why it didn't come the last time. */
+  missed: string | null;
 }
 
 let regionNames: Intl.DisplayNames | null = null;
@@ -45,26 +49,54 @@ export function countryName(code: string): string {
   }
 }
 
-/** The rows, in the order they are shown: the country asked for, the ones people are in, the others that
- *  are here, and the towns. Nothing else is offered: a list for a country nobody is in is no use. */
+const byCountryName = (a: string, b: string) =>
+  countryName(a).localeCompare(countryName(b), "en") || a.localeCompare(b);
+
+/** What a list is called wherever it is named. */
+export const listTitle = (name: string) =>
+  name === TOWNS ? "List of towns: the whole world" : `Postcode list: ${countryName(name)}`;
+
+/** The rows, in the order they are shown: the country asked for, the ones people are in, the others that are
+ *  here, asked for or `added` by the person, and the towns. A row keeps its place while its list comes in. */
 export function placeRows(
   counts: readonly PeopleCountry[] | null,
-  lists: readonly PlaceListInfo[],
+  { lists, listsComing, listsMissed }: Pick<MapDataInfo, "lists" | "listsComing" | "listsMissed">,
   asked?: string,
+  added: readonly string[] = [],
 ): PlaceListRow[] {
+  const others = [
+    ...lists.map((list) => list.name),
+    ...listsComing,
+    ...listsMissed.map((list) => list.name),
+    ...added,
+  ].filter((name) => name !== TOWNS);
   const names = new Set([
     ...(asked === undefined ? [] : [asked]),
     ...(counts ?? []).map((c) => c.code),
-    ...lists.map((list) => list.name).filter((name) => name !== TOWNS),
+    ...others.sort(byCountryName),
     TOWNS,
   ]);
   return [...names].map((name) => ({
     name,
-    title: name === TOWNS ? "Towns of the world" : countryName(name),
+    title: listTitle(name),
     people:
       name === TOWNS || counts === null ? null : (counts.find((c) => c.code === name)?.people ?? 0),
     here: lists.find((list) => list.name === name) ?? null,
+    coming: listsComing[0] === name ? "now" : listsComing.includes(name) ? "waiting" : null,
+    missed: listsMissed.find((list) => list.name === name)?.why ?? null,
   }));
+}
+
+/** The countries there is a list for, by name, without the ones that have a row already. */
+export function otherCountries(
+  rows: readonly PlaceListRow[],
+  { listCountries }: Pick<MapDataInfo, "listCountries">,
+): { code: string; name: string }[] {
+  const there = new Set(rows.map((row) => row.name));
+  return listCountries
+    .filter((code) => !there.has(code))
+    .sort(byCountryName)
+    .map((code) => ({ code, name: countryName(code) }));
 }
 
 /** What a row says under its title. */
@@ -75,7 +107,7 @@ export function rowWords({ name, people, here }: PlaceListRow): string {
       : people === null
         ? "PM couldn't count the people there"
         : people === 0
-          ? "No one there needs this list"
+          ? "It helps once somebody has an address there"
           : `${plural(people, "person", "people")} with a postcode or a region there`;
   if (here) {
     const at = formatDateFull(new Date(here.at).toISOString());
@@ -85,4 +117,18 @@ export function rowWords({ name, people, here }: PlaceListRow): string {
   return about
     ? `${who}. About ${formatBytes(about)} to download.`
     : `${who}. ${formatBytes(MOST_BYTES)} to download at most, and usually far less.`;
+}
+
+/** What the lists that are ticked come to, beside the button that downloads them. */
+export function totalWords(names: readonly string[]): string {
+  if (names.length === 0) return "Tick the lists you want.";
+  const all = plural(names.length, "list", "lists");
+  const known = names.flatMap((name) => ABOUT_BYTES[name] ?? []);
+  const about = `about ${formatBytes(known.reduce((sum, bytes) => sum + bytes, 0))}`;
+  const unknown = names.length - known.length;
+  if (unknown === 0) return `${all}, ${about}.`;
+  const most = `${formatBytes(MOST_BYTES)} at most${unknown > 1 ? " each" : ""}, and usually far less`;
+  return known.length === 0
+    ? `${all}, ${most}.`
+    : `${all}: ${about}, and ${unknown} more of ${most}.`;
 }

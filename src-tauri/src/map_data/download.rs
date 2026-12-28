@@ -16,14 +16,17 @@
 //! either the part ends and says why ([`End`]). All of a part is of one build of the map, so its squares
 //! fit together; the site makes one a week, and may take an old one away.
 //!
-//! One download at a time ([`Slot`]). It has nothing to do with the streaming switch: it is a yes of its
-//! own, and turns nothing else on.
+//! **One download at a time** ([`Slot`]), so that the terms hold however many areas were asked for. Each of the
+//! others waits in line for the one part it was pressed for ([`super::line`]), and can be taken back until its
+//! turn comes. When a part ends the next one in line begins, and never the next part of the same area.
+//!
+//! It has nothing to do with the streaming switch: it is a yes of its own, and turns nothing else on.
 
 use std::collections::{HashSet, VecDeque};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::stream::{FuturesUnordered, StreamExt};
@@ -31,6 +34,7 @@ use tokio::sync::watch;
 
 use super::areas::{plain_name, stamp, Area, Cut, End, Place};
 use super::grid::{Bounds, DETAILS, MOST_SQUARES};
+use super::line::{Line, Turn};
 use super::mbtiles::{self, Uncounted};
 use super::shelf::{Deleted, Files, Shelf, State};
 use super::source::{Fault, Square, MAX_PACKED};
@@ -61,9 +65,11 @@ const TOGETHER_BYTES: usize = 4 << 20;
 /// disk doesn't answer, and it can't bring anything back after either (`shelf`).
 const END_TAKES: Duration = Duration::from_secs(5);
 
-/// The download that is going on.
+/// A part of an area that was pressed for, and how far it is.
 pub struct Running {
-    pub id: String,
+    id: String,
+    /// It is the first of a new area, so nothing was there before the press.
+    is_first: bool,
     squares: AtomicU64,
     bytes: AtomicU64,
     stop: watch::Sender<bool>,
@@ -72,6 +78,17 @@ pub struct Running {
 }
 
 impl Running {
+    fn of(id: &str, is_first: bool) -> Self {
+        Self {
+            id: id.to_owned(),
+            is_first,
+            squares: AtomicU64::new(0),
+            bytes: AtomicU64::new(0),
+            stop: watch::Sender::new(false),
+            at_folder: AtomicBool::new(false),
+        }
+    }
+
     /// How many of the area's squares are here by now, and how many bytes of them.
     pub fn done(&self) -> u64 {
         self.squares.load(Ordering::Relaxed)
@@ -91,100 +108,67 @@ impl Running {
     }
 }
 
-/// Room for one download.
+/// Room for one download, and the line of those that wait for it.
 #[derive(Default)]
-pub struct Slot {
-    now: Mutex<Option<Arc<Running>>>,
-    ended: Condvar,
+pub struct Slot(Arc<Line<Running>>);
+
+/// Which areas a part was pressed for that hasn't ended: the first is being downloaded, and the others wait.
+#[derive(Default)]
+pub struct Coming(Vec<Arc<Running>>);
+
+impl Coming {
+    /// How far area `id` is, if it is the one that is being downloaded.
+    pub fn running(&self, id: &str) -> Option<&Running> {
+        self.0
+            .first()
+            .map(Arc::as_ref)
+            .filter(|first| first.id == id)
+    }
+
+    pub fn waits(&self, id: &str) -> bool {
+        self.0.iter().skip(1).any(|part| part.id == id)
+    }
 }
 
 impl Slot {
-    fn claim(self: &Arc<Self>, id: &str) -> Option<Claim> {
-        let mut now = self.now.lock().unwrap_or_else(PoisonError::into_inner);
-        if now.is_some() {
-            return None;
+    /// A place in the line for area `id`, unless it has one.
+    fn join(&self, id: &str, is_first: bool) -> Option<Turn<Running>> {
+        self.0
+            .join(Running::of(id, is_first), |other| other.id == id)
+    }
+
+    pub fn coming(&self) -> Coming {
+        Coming(self.0.stand())
+    }
+
+    /// Take the parts that are `which` out of the line, and stop the one that is being downloaded if it is one:
+    /// wait until it has ended, or, unless `for_a_folder`, until it only waits for the folder the person chose.
+    /// Returns the ones that waited. Blocking.
+    fn stop(&self, which: impl Fn(&Running) -> bool, for_a_folder: bool) -> Vec<Arc<Running>> {
+        let out = self.0.take_out(which);
+        if let Some(running) = out.first {
+            running.stop.send_replace(true);
+            self.0.wait_while(END_TAKES, |now| {
+                Arc::ptr_eq(now, &running)
+                    && (for_a_folder || !running.at_folder.load(Ordering::Relaxed))
+            });
         }
-        let running = Arc::new(Running {
-            id: id.to_owned(),
-            squares: AtomicU64::new(0),
-            bytes: AtomicU64::new(0),
-            stop: watch::Sender::new(false),
-            at_folder: AtomicBool::new(false),
-        });
-        *now = Some(Arc::clone(&running));
-        Some(Claim {
-            slot: Arc::clone(self),
-            running,
-        })
-    }
-
-    pub fn running(&self) -> Option<Arc<Running>> {
-        self.now
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
-    }
-
-    /// Stop the download, or only area `id`'s, and wait until it has ended. Blocking.
-    pub fn stop(&self, id: Option<&str>) {
-        self.stop_and_wait(id, true);
-    }
-
-    /// Stop the download. One that is at a folder the person chose ends by itself when that answers, and isn't
-    /// waited for. Blocking.
-    pub fn stop_at_once(&self) {
-        self.stop_and_wait(None, false);
-    }
-
-    fn stop_and_wait(&self, id: Option<&str>, for_a_folder: bool) {
-        let now = self.now.lock().unwrap_or_else(PoisonError::into_inner);
-        let Some(running) = now
-            .as_ref()
-            .filter(|r| id.is_none_or(|id| r.id == id))
-            .cloned()
-        else {
-            return;
-        };
-        running.stop.send_replace(true);
-        let same = |now: &mut Option<Arc<Running>>| {
-            now.as_ref().is_some_and(|now| Arc::ptr_eq(now, &running))
-                && (for_a_folder || !running.at_folder.load(Ordering::Relaxed))
-        };
-        drop(self.ended.wait_timeout_while(now, END_TAKES, same));
+        out.waited
     }
 }
 
-/// The one download there may be, for as long as this is held. A copy to a share that never answers again
-/// holds it until PM is started anew: nothing can call that copy back, and another beside it could meet it.
-struct Claim {
-    slot: Arc<Slot>,
-    running: Arc<Running>,
-}
-
-impl Claim {
-    fn at_folder(&self, is: bool) {
-        let _now = self.slot.now.lock().unwrap_or_else(PoisonError::into_inner);
-        self.running.at_folder.store(is, Ordering::Relaxed);
-        self.slot.ended.notify_all();
-    }
-}
-
-impl Drop for Claim {
-    fn drop(&mut self) {
-        *self.slot.now.lock().unwrap_or_else(PoisonError::into_inner) = None;
-        self.slot.ended.notify_all();
-    }
-}
-
-/// A part that was agreed to, for [`MapData::run`].
+/// A part that was agreed to, for [`MapData::run`]. It keeps its place in the line for as long as it is there,
+/// and the one download there may be once its turn has come. A copy to a share that never answers again keeps
+/// that until PM is started anew: nothing can call that copy back, and another beside it could meet it.
 pub struct Part {
     area: Area,
-    claim: Claim,
+    turn: Turn<Running>,
 }
 
 /// Why a part didn't begin, or an area isn't kept in PM's own folder after all.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Refusal {
+    /// The area has a place in the line already.
     Busy,
     TooLarge,
     /// The area isn't on the list, or it is whole.
@@ -200,7 +184,7 @@ impl Refusal {
     pub fn words(self) -> &'static str {
         match self {
             Self::Busy => {
-                "PM is downloading an area already. Wait until that is done, or stop it first."
+                "PM is downloading that area already, or will when its turn comes. Stop that first."
             }
             Self::TooLarge => {
                 "That's too large for one download. Zoom in on the map, or choose Streets."
@@ -226,7 +210,7 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) 
 
 impl<F: HopFetcher + 'static> MapData<F> {
     /// Agree to the first part of a new area: the person pressed Download on it. It is written down before
-    /// anything is asked for. Blocking.
+    /// anything is asked for, and waits its turn. Blocking.
     pub fn begin(
         &self,
         name: &str,
@@ -257,86 +241,104 @@ impl<F: HopFetcher + 'static> MapData<F> {
             placing: false,
             found: Place::Here,
         };
-        let claim = self.slot.claim(&area.id).ok_or(Refusal::Busy)?;
+        let turn = self.slot.join(&area.id, true).ok_or(Refusal::Busy)?;
         let mut files = self.shelf.files();
         files.areas.push(area.clone());
         if self.shelf.save(&mut files).is_err() {
             files.areas.pop();
             return Err(Refusal::CantSave);
         }
-        Ok(Part { area, claim })
+        Ok(Part { area, turn })
     }
 
-    /// Agree to the next part of an area that isn't whole. Blocking.
+    /// Agree to the next part of an area that isn't whole. It waits its turn too. Blocking.
     pub fn begin_next(&self, id: &str) -> Result<Part, Refusal> {
-        let claim = self.slot.claim(id).ok_or(Refusal::Busy)?;
-        let mut files = self.shelf.files();
-        let area = files
-            .areas
-            .iter_mut()
+        let turn = self.slot.join(id, false).ok_or(Refusal::Busy)?;
+        let files = self.shelf.files();
+        let mut there = files.areas.iter();
+        let area = there
             .find(|a| a.id == id && a.end != End::Ready)
-            .ok_or(Refusal::NothingToGet)?;
-        let was = std::mem::replace(&mut area.end, End::Closed);
-        let going = area.clone();
-        if self.shelf.save(&mut files).is_err() {
-            for area in files.areas.iter_mut().filter(|a| a.id == id) {
-                area.end = was;
-            }
-            return Err(Refusal::CantSave);
-        }
-        Ok(Part { area: going, claim })
+            .ok_or(Refusal::NothingToGet)?
+            .clone();
+        Ok(Part { area, turn })
     }
 
-    /// Download a part. It ends by itself, whole or not, and what came of it stands in the list after.
+    /// Download a part when its turn comes. It ends by itself, whole or not, and what came of it stands in the
+    /// list after. Nothing comes of one that was taken back meanwhile, or whose area was deleted.
     pub async fn run(&self, part: Part) {
-        let Part { area, claim } = part;
-        let end = self.fetch_part(&area, &claim).await;
+        let Part { area, turn } = part;
+        if !turn.comes().await {
+            return;
+        }
+        // As it stands now: it can have waited for long.
+        let shelf = Arc::clone(&self.shelf);
+        let Some(Some(area)) = blocking(move || shelf.set_out(&area.id)).await else {
+            return;
+        };
+        let end = self.fetch_part(&area, &turn).await;
         let shelf = Arc::clone(&self.shelf);
         blocking(move || {
             let end = match end {
                 End::Ready => {
-                    claim.at_folder(area.folder.is_some());
-                    bring_home(&shelf, &area, &claim.running)
+                    at_folder(&turn, area.folder.is_some());
+                    bring_home(&shelf, &area, &turn.me)
                 }
                 end => end,
             };
             settle(&shelf, &area, end);
             // Only now may another begin, and whoever waits for the end go on.
-            drop(claim);
+            drop(turn);
         })
         .await;
     }
 
-    /// Stop the download that is going on, and wait until it has ended, unless it is only waiting for the
-    /// folder the person chose. Blocking.
-    pub fn stop_download(&self) {
-        self.slot.stop_at_once();
+    /// Stop the download of an area, and wait until it has ended, unless it is only waiting for the folder the
+    /// person chose. What came of it stays. One that waits its turn is taken back, and is as it was before the
+    /// press: a new one was nowhere. Blocking.
+    pub fn stop_download(&self, id: &str) {
+        self.take_back(|part| part.id == id, false);
+    }
+
+    /// Stop every download, and take back all that wait. Blocking.
+    pub fn stop_downloads(&self) {
+        self.take_back(|_| true, true);
+    }
+
+    /// [`Slot::stop`], and a new area that only waited is off the list again: nothing of it was ever put
+    /// anywhere, so nobody is told that a file of it may stay.
+    fn take_back(&self, which: impl Fn(&Running) -> bool, for_a_folder: bool) {
+        for part in self.slot.stop(which, for_a_folder) {
+            if part.is_first {
+                self.shelf.take_off(&part.id);
+            }
+        }
     }
 
     /// Delete an area, and stop its download first, when it stands as the person was `shown`. Otherwise it is
     /// left as it is, its download too. Blocking.
     pub fn delete_area(&self, id: &str, shown: Place) -> Deleted {
         // Without the lock first: the folder it is in may take its time, or not answer at all.
-        match self.shelf.place_of(id, self.slot.running().as_deref()) {
+        match self.shelf.place_of(id, &self.slot.coming()) {
             None => return Deleted::Gone,
             Some(now) if now != shown => return Deleted::Differs(now),
             Some(_) => {}
         }
-        self.slot.stop(Some(id));
+        self.slot.stop(|part| part.id == id, true);
         self.shelf.delete(id, shown)
     }
 
     /// Keep an area in PM's own folder after all, whatever folder the person chose for it, and put it in its
     /// place there when all of it is here. Only when it stands as they were `shown`, since PM forgets that
-    /// folder: what is in it goes first, or they were told that it can't. Asks nobody for anything. Blocking.
+    /// folder: what is in it goes first, or they were told that it can't. Asks nobody for anything, so it waits
+    /// for no other area's download, and only keeps this one from beginning meanwhile. Blocking.
     pub fn keep_here(&self, id: &str, shown: Place) -> Result<(), Refusal> {
-        let _claim = self.slot.claim(id).ok_or(Refusal::Busy)?;
+        let _turn = self.slot.join(id, false).ok_or(Refusal::Busy)?;
         let on_its_way = |area: &mut Area| (area.end != End::Ready).then(|| area.clone());
         let Some(mut area) = self.shelf.with_area(id, on_its_way).flatten() else {
             return Ok(());
         };
         // One that turns out to be whole in that folder is settled there by this look.
-        let now = self.shelf.see(&mut area, None, true);
+        let now = self.shelf.see(&mut area, &Coming::default(), true);
         if now.state != State::Partial || now.place != shown {
             return Err(Refusal::Differs);
         }
@@ -382,13 +384,13 @@ impl<F: HopFetcher + 'static> MapData<F> {
     }
 
     /// Fetch what isn't here yet, as far as one part goes. [`End::Ready`] when all of it came.
-    async fn fetch_part(&self, area: &Area, claim: &Claim) -> End {
-        let running = &claim.running;
+    async fn fetch_part(&self, area: &Area, turn: &Turn<Running>) -> End {
+        let running = &turn.me;
         let shelf = Arc::clone(&self.shelf);
         let looked_at = area.clone();
-        claim.at_folder(area.folder.is_some());
+        at_folder(turn, area.folder.is_some());
         let looked = blocking(move || what_is_here(&shelf, &looked_at)).await;
-        claim.at_folder(false);
+        at_folder(turn, false);
         let Some(Some((here, bytes))) = looked else {
             return End::Disk;
         };
@@ -503,6 +505,11 @@ impl<F: HopFetcher + 'static> MapData<F> {
             Some(Some(false)) | None => Err(End::Disk),
         }
     }
+}
+
+/// Say whether a part is at the folder the person chose.
+fn at_folder(turn: &Turn<Running>, is: bool) {
+    turn.change(|part| part.at_folder.store(is, Ordering::Relaxed));
 }
 
 fn why(fault: Fault) -> End {

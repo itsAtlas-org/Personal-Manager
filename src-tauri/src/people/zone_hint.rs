@@ -103,6 +103,20 @@ pub(super) fn now_of<'a>(rows: &'a [Candidate], today: &str) -> Option<&'a Candi
         })
 }
 
+/// Which of a person's rows are places of theirs today: where they are now, and each address that says
+/// something and holds today. Those are the ones a map shows (`people.places`) and the ones their record
+/// offers to show on one.
+pub(super) fn on_map<'a>(
+    rows: &'a [Candidate],
+    today: &'a str,
+) -> impl Iterator<Item = &'a Candidate> {
+    let now = now_of(rows, today).map(|c| c.detail_id);
+    rows.iter().filter(move |c| {
+        Some(c.detail_id) == now
+            || (c.kind == KIND_ADDRESS && says_something(c) && holds_today(c, today))
+    })
+}
+
 /// The one row that answers, from a person's addresses and places in display order.
 fn choose<'a>(rows: &'a [Candidate], today: &str) -> Option<(&'a Candidate, HintSource)> {
     if let Some(c) = now_of(rows, today) {
@@ -233,8 +247,32 @@ fn hint_of(c: &Candidate, source: HintSource) -> ZoneHint {
 /// whatever the number of people, and the map lookup only for a row chosen with a fine pin.
 pub(crate) fn hints(conn: &Connection, ids: &[i64], today: &str) -> Result<HashMap<i64, ZoneHint>> {
     let mut out = HashMap::new();
+    each_of(conn, ids, |id, rows| {
+        if let Some((c, source)) = choose(rows, today) {
+            out.insert(id, hint_of(c, source));
+        }
+    })?;
+    Ok(out)
+}
+
+/// For one person's record: their hint, and the ids of the rows a map would show ([`on_map`]).
+pub(super) fn for_record(
+    conn: &Connection,
+    id: i64,
+    today: &str,
+) -> Result<(Option<ZoneHint>, Vec<i64>)> {
+    let mut out = (None, Vec::new());
+    each_of(conn, &[id], |_, rows| {
+        out.0 = choose(rows, today).map(|(c, source)| hint_of(c, source));
+        out.1 = on_map(rows, today).map(|c| c.detail_id).collect();
+    })?;
+    Ok(out)
+}
+
+/// Hand each of `ids` who has an address or a place to `each`, with those rows in display order.
+fn each_of(conn: &Connection, ids: &[i64], mut each: impl FnMut(i64, &[Candidate])) -> Result<()> {
     if ids.is_empty() {
-        return Ok(out);
+        return Ok(());
     }
     let wanted = serde_json::to_string(ids).unwrap_or_default();
     let mut stmt = conn.prepare(
@@ -247,8 +285,8 @@ pub(crate) fn hints(conn: &Connection, ids: &[i64], today: &str) -> Result<HashM
     let mut person = None;
     let mut mine: Vec<Candidate> = Vec::new();
     let mut settle = |person: Option<i64>, mine: &mut Vec<Candidate>| {
-        if let (Some(id), Some((c, source))) = (person, choose(mine, today)) {
-            out.insert(id, hint_of(c, source));
+        if let Some(id) = person {
+            each(id, mine);
         }
         mine.clear();
     };
@@ -272,7 +310,7 @@ pub(crate) fn hints(conn: &Connection, ids: &[i64], today: &str) -> Result<HashM
         });
     }
     settle(person, &mut mine);
-    Ok(out)
+    Ok(())
 }
 
 /// Today in the zone PM is set to, as `YYYY-MM-DD`: what "has this entry ended" is judged against.

@@ -3,8 +3,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Areas in the "Map data" window: nothing is downloaded but by a press on a button that has been there
-// for a moment, who hears it and what a folder gives away are said beside the choices, a part that ended
-// goes on only by another press, and deleting asks once.
+// for a moment, who hears it and what a folder gives away are said beside the choices, one that is pressed
+// for while another comes in waits its turn, a part that ended goes on only by another press, and deleting
+// asks once.
 
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -60,6 +61,17 @@ const partly: MapAreaInfo = { ...area, state: "partial", squares: 300, end: "lim
 /** All of it came, and not to the folder it was for. */
 const waiting: MapAreaInfo = { ...area, state: "partial", end: "folder", folder: "/media/maps" };
 
+/** Pressed for while Amsterdam comes in. */
+const inLine: MapAreaInfo = {
+  ...area,
+  id: "a2",
+  name: "Haarlem",
+  state: "waiting",
+  squares: 0,
+  bytes: 0,
+  end: null,
+};
+
 let now: MapDataInfo;
 const onClose = vi.fn();
 const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
@@ -92,7 +104,9 @@ beforeEach(() => {
     listUnread: false,
     townLevel: true,
     lists: [],
-    listComing: null,
+    listsComing: [],
+    listsMissed: [],
+    listCountries: ["FR", "GB", "NL"],
   };
   ipc.peopleCountries.mockResolvedValue([]);
   ipc.getMapData.mockImplementation(async () => now);
@@ -230,15 +244,94 @@ describe("Download an area", () => {
     expect(button("Download")).toBeTruthy();
   });
 
-  it("waits for the one that is on its way", async () => {
-    await open([{ ...going, id: "a0", name: "Haarlem" }], asked);
-    await press(button("Download"));
-    expect(ipc.downloadMapArea).not.toHaveBeenCalled();
-    expect(said()).toContain("PM downloads one area at a time.");
+  it("can be pressed while another comes in, and says that this one waits its turn", async () => {
+    ipc.downloadMapArea.mockImplementation(async () => stands(inLine, going));
+    await open([going], { ...asked, name: "Haarlem" });
+    expect(said()).toContain("PM downloads one area at a time, so this one waits its turn.");
+    const get = button("Download");
+    expect(get.getAttribute("aria-disabled")).toBeNull();
+    await press(get);
+    expect(ipc.downloadMapArea).toHaveBeenCalledTimes(1);
+    expect(said()).toContain("Waiting for its turn: PM downloads one area at a time.");
+    // What stands under the finger now takes that one back.
+    expect(document.activeElement).toBe(button("Cancel Haarlem"));
   });
 });
 
-describe("Your areas", () => {
+describe("Map areas", () => {
+  it("says what an area is good for without the internet, and how to get one, with and without any", async () => {
+    const is =
+      "An area is the map itself, of one place. Once it's here you can look at it without the internet, as close as you chose.";
+    await open([]);
+    expect(said()).toContain(
+      `None yet. ${is} To get one, go close to the place on the map and press Download there.`,
+    );
+    cleanup();
+    await open([area]);
+    expect(said()).toContain(
+      `${is} To get another, go close to the place on the map and press Download there.`,
+    );
+  });
+
+  it("lets one that waits be taken back, and says when one ended while the next begins", async () => {
+    const third = { ...inLine, id: "a3", name: "Leiden" };
+    ipc.stopMapDownload.mockImplementation(async () => stands(inLine, going));
+    await open([third, inLine, going]);
+    const back = button("Cancel Leiden");
+    back.focus();
+    await press(back);
+    expect(ipc.stopMapDownload.mock.calls).toEqual([["a3"]]);
+    // Nothing of it was here, so its row went, and the keyboard is still among the areas.
+    expect(said()).not.toContain("Leiden");
+    const heading = screen.getByRole("heading", { name: "Map areas" });
+    expect(document.activeElement).toBe(heading.closest("section"));
+    stands({ ...inLine, state: "downloading", squares: 1 }, area);
+    await wait(LOOK_EVERY_MS);
+    expect(screen.getByTestId("map-area-ended").textContent).toBe(
+      "Amsterdam: 48 MB, downloaded 19-12-2026.",
+    );
+    ipc.stopMapDownload.mockImplementation(async () => stands(area));
+    await press(button("Stop downloading Haarlem"));
+    expect(ipc.stopMapDownload).toHaveBeenLastCalledWith("a2");
+  });
+
+  it("follows one that waits for a download that is no longer shown, and says each that ended", async () => {
+    await open([inLine]);
+    stands(
+      { ...inLine, state: "downloading", squares: 1 },
+      { ...inLine, id: "a3", name: "Leiden" },
+    );
+    await wait(LOOK_EVERY_MS);
+    expect(button("Stop downloading Haarlem")).toBeTruthy();
+    // Both ended between two looks.
+    stands({ ...area, id: "a2", name: "Haarlem" }, { ...partly, id: "a3", name: "Leiden" });
+    await wait(LOOK_EVERY_MS);
+    const ended = screen.getByTestId("map-area-ended").textContent;
+    expect(ended).toContain("Haarlem: 48 MB, downloaded 19-12-2026.");
+    expect(ended).toContain("Leiden: Partly here");
+  });
+
+  it("holds up nothing on the other rows while one comes in", async () => {
+    const whole = { ...area, id: "a4", name: "Utrecht" };
+    const elsewhere = { ...waiting, id: "a5", name: "Delft" };
+    ipc.downloadNextMapPart.mockImplementation(async () => now);
+    ipc.keepMapAreaHere.mockImplementation(async () => now);
+    await open([{ ...partly, id: "a3", name: "Leiden" }, elsewhere, whole, going]);
+    for (const name of [
+      "Download the next part: Leiden",
+      "Put it in the folder: Delft",
+      "Keep Delft in PM's own folder",
+      "Delete Utrecht",
+      "Delete Amsterdam",
+    ]) {
+      expect(button(name).getAttribute("aria-disabled"), name).toBeNull();
+    }
+    await press(button("Download the next part: Leiden"));
+    await press(button("Keep Delft in PM's own folder"));
+    expect(ipc.downloadNextMapPart.mock.calls).toEqual([["a3"]]);
+    expect(ipc.keepMapAreaHere.mock.calls).toEqual([["a5", "here"]]);
+  });
+
   it("follows a download, says when it ended, and looks no more after that", async () => {
     await open([going]);
     expect(screen.getByRole("progressbar").getAttribute("aria-valuetext")).toBe(
@@ -305,7 +398,7 @@ describe("Your areas", () => {
     fireEvent.click(button("Stop downloading Amsterdam"), { detail: 2 });
     expect(ipc.stopMapDownload).not.toHaveBeenCalled();
     await press(button("Stop downloading Amsterdam"));
-    expect(ipc.stopMapDownload).toHaveBeenCalledTimes(1);
+    expect(ipc.stopMapDownload.mock.calls).toEqual([["a1"]]);
   });
 
   it("holds the next part's button too when the window has just opened", async () => {
@@ -354,7 +447,7 @@ describe("Your areas", () => {
     ]);
     expect(said()).toContain("Folder: /media/maps");
     expect(said()).toContain("PM can't find it where it was kept.");
-    expect(said()).toContain("They work with streaming off, and without the internet.");
+    expect(said()).toContain("They work with streaming off too.");
     expect(said()).toContain(
       "A mod that shows the map sees which areas you have and what they are called, but not where you keep them.",
     );

@@ -2676,9 +2676,15 @@ export interface MapDataInfo {
   /** Whether PM streams no nearer than a town for a page that shows people. On until the person turns it
    *  off. */
   townLevel: boolean;
-  /** The lists that say where a postcode or a town is, and the one that is on its way, by name. */
+  /** The lists that say where a postcode or a town is. */
   lists: PlaceListInfo[];
-  listComing: string | null;
+  /** The ones the person asked for that aren't here yet, by name: the first is being downloaded, and the
+   *  others wait for it. */
+  listsComing: string[];
+  /** The ones that didn't come, until they are asked for again or PM closes. */
+  listsMissed: PlaceListMissed[];
+  /** The countries GeoNames has a list of postcodes for, by two capitals. */
+  listCountries: string[];
 }
 
 /** A list of GeoNames' on this computer. PM places an address by it, and asks nobody. */
@@ -2688,6 +2694,12 @@ export interface PlaceListInfo {
   bytes: number;
   /** When it was downloaded, in milliseconds since 1970. */
   at: number;
+}
+
+/** A list that didn't come, and why, in PM's words. */
+export interface PlaceListMissed {
+  name: string;
+  why: string;
 }
 
 /** A country whose list would put somebody on the map, and how many people. */
@@ -2722,8 +2734,9 @@ export interface MapAreaInfo {
   name: string;
   bounds: MapAreaBounds;
   maxZoom: MapAreaZoom;
-  /** `missing`: it was whole, and its file isn't there now, or can't be used. */
-  state: "ready" | "partial" | "downloading" | "missing";
+  /** `waiting`: the person pressed for a part of it, and another area is being downloaded. `missing`: it was
+   *  whole, and its file isn't there now, or can't be used. */
+  state: "ready" | "partial" | "downloading" | "waiting" | "missing";
   /** Goes back with a delete, and with "Keep it in PM's own folder": PM does neither when it finds something
    *  else than the person was shown. */
   place: MapAreaPlace;
@@ -2731,7 +2744,7 @@ export interface MapAreaInfo {
   /** How many of its squares are here, and how many it has. */
   squares: number;
   of: number;
-  /** Null while a part is on its way. */
+  /** Null while a part is on its way, or waits. */
   end: MapAreaEnd | null;
   /** When the last part ended, or began. */
   at: string;
@@ -4945,6 +4958,9 @@ export interface Person {
   projects: string[];
   /** Where on the clock they are (`people::zone_hint`); null with no address or place. */
   zone_hint?: ZoneHint | null;
+  /** The ids of the details a map of Atlas's own shows (`people.places`): each address that holds today,
+   *  and where they are now. Empty for somebody in Trash. */
+  on_map?: number[];
 }
 
 /** What Rust reads of where a person is, for their time difference: a zone name from an address's

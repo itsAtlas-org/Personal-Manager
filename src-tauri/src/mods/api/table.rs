@@ -15,7 +15,7 @@
 //! adds three (`documents.search`, `calendar.agenda`, and the event `calendar.synced`), and API 1.2 the
 //! map's four (`map.status`, `map.tile`, `ui.openMapData`, and the event `map.changed`), and API 1.3 the
 //! four of the people on it (`people.places`, `people.done`, `ui.openPerson`, and the event
-//! `people.changed`).
+//! `people.changed`), and API 1.4 the event that says which of their places to show (`map.showPlace`).
 
 use super::limits::Family;
 use super::permissions::Class;
@@ -129,8 +129,8 @@ const fn since(added: (u16, u16), row: Row) -> Row {
 }
 
 /// Every row. PR B adds the experimental calls; PR C the Pinboard's calls and events, and PR C3 two
-/// more experimental calls and an experimental event; API 1.2 the map's four and 1.3 its people's four,
-/// experimental too.
+/// more experimental calls and an experimental event; API 1.2 the map's four, 1.3 its people's four and
+/// 1.4 one event more, experimental too.
 pub const ROWS: &[Row] = &[
     // The spec's table gives `theme.get` to `storage` and `ui.tab` alike, and its events table
     // gives `theme.changed` to `storage`; the call takes the event's permission, so a mod that may
@@ -297,6 +297,12 @@ pub const ROWS: &[Row] = &[
     since(
         (1, 3),
         experimental_event("people.changed", Some("people.places"), Class::Read),
+    ),
+    // The person pressed "Show on map" on somebody's record. It carries the three keys `people.places`
+    // gives a row, and nothing that says who or where.
+    since(
+        (1, 4),
+        experimental_event("map.showPlace", Some("people.places"), Class::Read),
     ),
     // PM's word to one frame before it takes it down: no permission, `{reason}`, answered `{flushed}`.
     event("lifecycle.suspend", None, Class::Local),
@@ -534,7 +540,7 @@ mod tests {
     }
 
     /// The only experimental rows the live table may ever carry are PR B's four calls, PR C3's two
-    /// calls and one event, the map's three calls and one event, and the three calls and one event of the
+    /// calls and one event, the map's three calls and one event, and the three calls and two events of the
     /// people on it, each under the family its limits are written for; every other row is
     /// general, or (a call only) under one of PR C's families, the ones a call that writes the lists
     /// or waits on the outside uses.
@@ -557,14 +563,15 @@ mod tests {
                     "people.places" | "people.done" | "ui.openPerson" => {
                         (Family::General, Kind::Call)
                     }
-                    "people.changed" => (Family::General, Kind::Event),
-                    other => panic!("{other} is experimental but isn't one of the fifteen"),
+                    "people.changed" | "map.showPlace" => (Family::General, Kind::Event),
+                    other => panic!("{other} is experimental but isn't one of the sixteen"),
                 };
-                // The map came with API 1.2 and the people on it with 1.3; the others were there from the
-                // first.
-                let came = match row.permission {
-                    Some("map.tiles") => (1, 2),
-                    Some("people.places") => (1, 3),
+                // The map came with API 1.2, the people on it with 1.3 and the way to one of their pins with
+                // 1.4; the others were there from the first.
+                let came = match (row.name, row.permission) {
+                    ("map.showPlace", _) => (1, 4),
+                    (_, Some("map.tiles")) => (1, 2),
+                    (_, Some("people.places")) => (1, 3),
                     _ => (1, 0),
                 };
                 assert_eq!(row.added, came, "{}", row.name);
@@ -579,7 +586,7 @@ mod tests {
                 );
             }
         }
-        // Exactly these fifteen, in table order (the Developer tab lists them so).
+        // Exactly these sixteen, in table order (the Developer tab lists them so).
         assert_eq!(
             seen,
             [
@@ -597,7 +604,8 @@ mod tests {
                 "ui.openPerson",
                 "calendar.synced",
                 "map.changed",
-                "people.changed"
+                "people.changed",
+                "map.showPlace"
             ]
         );
     }

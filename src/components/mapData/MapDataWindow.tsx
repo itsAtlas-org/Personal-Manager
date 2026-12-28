@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // PM's own "Map data" window (#1269): whether PM streams the map and how near while people are on it, the
-// areas the person downloaded, the lists that place an address (`PlaceLists.tsx`), and what else it keeps of
-// the map here. A map mod can ask for it, on an area, on a country or on neither (`ui.openMapData`, through
-// ModPageHooksHost), and Settings → Storage opens it. It is the only place that turns streaming on or
-// downloads anything: a mod can't, and nothing else does it for the person.
+// areas the person downloaded (`AreaList.tsx`), the lists that place an address (`PlaceLists.tsx`), and what
+// else it keeps of the map here. The areas always stand before the lists, each under its own heading: a list
+// goes by a country's name, and reads as the map of it otherwise. A map mod can ask for it, on an area, on
+// a country or on neither (`ui.openMapData`, through ModPageHooksHost), and Settings → Storage opens it. It
+// is the only place that turns streaming on or downloads anything: a mod can't, and nothing else does it for
+// the person.
 //
 // Both tell a website which part of the map someone looks at, so who hears that is said beside each and
 // never folded away. What the window says of the kept parts holds with the switch on or off.
@@ -34,7 +36,7 @@ import type { MapAreaSize, MapDataInfo, PeopleCountry } from "../../lib/types";
 import type { AreaRequest } from "../mods/modPageHooks";
 import { Button, Callout, Dialog, SectionLabel, SettingRow, Toggle, VisuallyHidden } from "../ui";
 import { AreaList } from "./AreaList";
-import { isBeingPlaced, LIST_UNREAD } from "./areaWords";
+import { AREA_IS, isBeingPlaced, LIST_UNREAD } from "./areaWords";
 import { DownloadArea } from "./DownloadArea";
 import { PlaceLists } from "./PlaceLists";
 import { useHold } from "./useHold";
@@ -98,7 +100,10 @@ export function MapDataWindow({
   const downloading = running !== undefined;
   // PM gives a folder two seconds, and a drive that slept needs more: what the row says then isn't so for long.
   const unanswered = info?.areas.some((a) => a.place === "unreadable") ?? false;
-  const following = downloading || unanswered || (info !== null && info.listComing !== null);
+  const listsCome = (info?.listsComing.length ?? 0) > 0;
+  // One can wait for a download that isn't on the list any more.
+  const waiting = info?.areas.some((a) => a.state === "waiting") ?? false;
+  const following = downloading || waiting || unanswered || listsCome;
   useEffect(() => {
     if (!following) return;
     let over = false;
@@ -138,6 +143,15 @@ export function MapDataWindow({
   // the rest has been read, and in a small window that is below the edge.
   const text = useRef<HTMLDivElement>(null);
   useEffect(() => text.current?.focus({ preventScroll: true }), []);
+  // Opened on a country, the window begins at the lists, once they are there and unless the person has gone
+  // somewhere in it already.
+  const listSection = useRef<HTMLElement>(null);
+  const isRead = info !== null;
+  useEffect(() => {
+    if (!isRead || country === undefined || document.activeElement !== text.current) return;
+    listSection.current?.focus({ preventScroll: true });
+    listSection.current?.scrollIntoView?.({ block: "start" });
+  }, [isRead, country]);
 
   /** Do one thing at a time. Resolves how things stand after it, or null if it didn't work. */
   async function change(part: Part, what: () => Promise<MapDataInfo>): Promise<MapDataInfo | null> {
@@ -224,10 +238,12 @@ export function MapDataWindow({
       info={info}
       counts={counts}
       asked={country}
+      section={listSection}
       onLists={(now) => {
         turn.current += 1;
-        // The lists and nothing else: the download may have been asked for before a switch was turned.
-        setInfo((was) => was && { ...was, lists: now.lists, listComing: now.listComing });
+        // The lists and nothing else: a switch may have been turned since this was asked for.
+        const { lists, listsComing, listsMissed } = now;
+        setInfo((was) => was && { ...was, lists, listsComing, listsMissed });
       }}
     />
   );
@@ -261,7 +277,7 @@ export function MapDataWindow({
         focusOn={begun}
         wentWrong={wentWrong("areas")}
         onNext={(id) => void change("areas", () => downloadNextMapPart(id))}
-        onStop={() => void change("areas", stopMapDownload)}
+        onStop={(id) => void change("areas", () => stopMapDownload(id))}
         onKeepHere={(id, shown) => void change("areas", () => keepMapAreaHere(id, shown))}
         onLook={async () => (await change("areas", getMapData))?.areas ?? null}
         onDelete={async (id, shown) => void (await change("areas", () => deleteMapArea(id, shown)))}
@@ -269,11 +285,10 @@ export function MapDataWindow({
     ) : (
       !form && (
         <section>
-          <SectionLabel as="h3">Your areas</SectionLabel>
+          <SectionLabel as="h3">Map areas</SectionLabel>
           <p className="mt-2 text-xs text-ink3">
-            {!info?.listUnread && "None yet. "}An area you download works with streaming off, and
-            without the internet. To download one, look at the place in a mod that shows the map,
-            and ask for it there.
+            {!info?.listUnread && "None yet. "}
+            {AREA_IS} To get one, go close to the place on the map and press Download there.
           </p>
         </section>
       )
@@ -305,7 +320,7 @@ export function MapDataWindow({
           !wrong && <p className="text-sm text-ink4">Looking at what is here…</p>
         ) : (
           <>
-            {/* What the person came for stands first. */}
+            {/* What the person came for stands before the switch, and the areas before the lists. */}
             {asked ? (
               <>
                 {form}
@@ -315,9 +330,9 @@ export function MapDataWindow({
               </>
             ) : country !== undefined ? (
               <>
+                {areas}
                 {lists}
                 {stream}
-                {areas}
               </>
             ) : (
               <>

@@ -64,6 +64,22 @@ describe("how an area stands", () => {
     expect(areaWords({ ...area, state: "downloading", squares: 1200, of: 3000, end: null })).toBe(
       "Downloading: 1,200 of 3,000 squares, 48 MB.",
     );
+    // One that waits its turn, new or with some of it here.
+    const waits = { ...area, state: "waiting", end: null, squares: 0, bytes: 0 } as const;
+    expect(areaWords(waits)).toBe("Waiting for its turn: PM downloads one area at a time.");
+    expect(areaWords({ ...waits, squares: 1200, of: 3000, bytes: 48 * MB })).toBe(
+      "Waiting for its turn: PM downloads one area at a time. Partly here: 1,200 of 3,000 squares, 48 MB.",
+    );
+    expect(deleteWords(waits)).toBe("PM won't download it.");
+    expect(deleteWords({ ...waits, bytes: 48 * MB })).toContain("This frees 48 MB.");
+    // Nothing was put on a drive that isn't there yet.
+    expect(folderWords({ ...waits, place: "away", folder: "/media/maps" })).not.toContain("begun");
+    // All of it is here, and only its folder is still to come.
+    const placed = { ...area, state: "waiting", end: null, folder: "/media/maps" } as const;
+    expect(areaWords(placed)).toBe(
+      "All of it is here. PM puts it in its place once the download before it is done.",
+    );
+    expect(folderWords(placed)).toBe("The folder you chose: /media/maps.");
     // A copy to another disk can take a while, and is no download.
     const placing = { ...area, state: "downloading", end: null, folder: "/media/maps" } as const;
     expect(areaWords(placing)).toBe("All of it is here. PM is putting it in its place.");

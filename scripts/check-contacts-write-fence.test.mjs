@@ -32,7 +32,8 @@ const SYNC_MOD = `mod icloud_io;\nfn wire() { crate::commands::contacts_wire(); 
 
 /** The one read a mod has, and the call that hands it over. */
 const FOR_MODS = `// never an email, and it doesn't UPDATE\nuse crate::map_data::address::Wanted; use crate::map_data::geo::Position;\npub fn places() { "SELECT p.uid FROM people p"; }\n`;
-const PLACE_CALLS = `use crate::people::for_mods::Cursor;\nuse crate::map_data::geo::Found;\nfn f() { crate::people::for_mods::places(&conn, after); lists.place(&wanted); }\n`;
+const PLACE_CALLS = `use crate::people::for_mods::Cursor;\nuse crate::map_data::geo::Found;\nfn f() { crate::people::for_mods::places(&conn, after); lists.place(&wanted); }\nfn s() { emit_with(host, MAP_SHOW_PLACE, one, json!({ "person": person, "kind": kind, "id": id })); }\n`;
+const EVENTS = `pub const MAP_SHOW_PLACE: &str = "map.showPlace";\n`;
 
 /** A tree that passes: the write module, its registration, the wrappers, the hook, and enough
  *  model-path modules for the floor. `extra` adds or replaces files (`null` removes one). */
@@ -75,6 +76,7 @@ function fixture(extra = {}) {
     "src-tauri/src/people/mod.rs": `pub mod for_mods;`,
     "src-tauri/src/people/for_mods.rs": FOR_MODS,
     "src-tauri/src/mods/api/place_calls.rs": PLACE_CALLS,
+    "src-tauri/src/mods/api/events.rs": EVENTS,
     "src-tauri/src/mcp_shim.rs": `fn shim() {}`,
     "src/lib/ipc.ts": `export const syncContactsNow = () => invoke<number>("sync_contacts_now");\n${wrappers.join("")}export const last = 1;\n`,
     "src/components/people/useContactsWrites.ts": `import { answerContactsConflict } from "../../lib/ipc";`,
@@ -202,7 +204,7 @@ describe("contacts write fence", () => {
         "crate::commands::people::list_people();",
       ]) {
         expect(problems({ [CALL]: `${PLACE_CALLS}fn g() { ${more} }` }), more).toMatch(
-          /place_calls\.rs:4 is a mod's or the MCP server's Rust and names the address book/,
+          /place_calls\.rs:5 is a mod's or the MCP server's Rust and names the address book/,
         );
       }
     });
@@ -271,7 +273,7 @@ describe("contacts write fence", () => {
           "host.hops()",
         ]) {
           expect(problems({ [path]: `${text}fn g() { ${planted}; }` }), planted).toMatch(
-            /rs:4 is what a mod may read of the address book, and names/,
+            /rs:\d is what a mod may read of the address book, and names/,
           );
         }
       }
@@ -282,6 +284,25 @@ describe("contacts write fence", () => {
         expect(problems({ [path]: null }), path).toContain(`${path} is missing`);
       }
       expect(problems({ [CALL]: `fn f() {}` })).toMatch(/no longer reads people through/);
+    });
+
+    it("holds the event that opens a map on one place to its three keys, sent from one file", () => {
+      const gone =
+        /no longer sends `map\.showPlace` with `person`, `kind` and `id` and nothing else/;
+      for (const more of [`, "name": name`, `, "text": text`, `, "position": at`]) {
+        const said = problems({ [CALL]: PLACE_CALLS.replace(`"id": id`, `"id": id${more}`) });
+        expect(said, more).toMatch(gone);
+      }
+      expect(problems({ [CALL]: PLACE_CALLS.replace("MAP_SHOW_PLACE", "OTHER") })).toMatch(gone);
+      for (const [path, names] of [
+        ["src-tauri/src/mods/api/map_calls.rs", `fn f() { emit(MAP_SHOW_PLACE, everything); }`],
+        ["src-tauri/src/commands/people.rs", `fn f() { emit("map.showPlace", everything); }`],
+      ]) {
+        expect(problems({ [path]: names }), path).toMatch(/rs:1 names `map\.showPlace`/);
+      }
+      // A test of it doesn't ship.
+      const tested = `#[cfg(test)]\nmod tests { fn t() { heard("map.showPlace"); } }`;
+      expect(problems({ "src-tauri/src/mods/api/surface.rs": tested })).toBe("");
     });
   });
 

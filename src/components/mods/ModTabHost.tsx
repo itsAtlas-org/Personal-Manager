@@ -26,6 +26,7 @@ import { useCallback, useEffect, useState } from "react";
 import { suspendModFrames } from "../../lib/ipc";
 import { isModView } from "../../lib/nav";
 import type { View } from "../../lib/nav";
+import type { HeldPlace } from "../../lib/showPlace";
 import type { SettingsTab } from "../settings/registry";
 import { ErrorBoundary } from "../ui";
 import { ModTab } from "./ModTab";
@@ -36,10 +37,15 @@ export function ModTabHost({
   view,
   onOpenMods,
   onOpenSettings,
+  held = null,
+  onPlaceTaken,
 }: {
   view: View;
   onOpenMods: () => void;
   onOpenSettings: (tab: SettingsTab) => void;
+  /** A press of "Show on map" that waits for the frame of the tab on screen (showPlace.ts). */
+  held?: HeldPlace | null;
+  onPlaceTaken?: (press: HeldPlace) => void;
 }) {
   const active = isModView(view) ? view.slice(MOD_PREFIX.length) : null;
   // Every mod tab with a mount, the one on screen and the ones waiting to retire. Adjusted while
@@ -58,6 +64,8 @@ export function ModTabHost({
           onRetired={retire}
           onOpenMods={onOpenMods}
           onOpenSettings={onOpenSettings}
+          held={id === active && held?.modId === id ? held : null}
+          onPlaceTaken={onPlaceTaken}
         />
       ))}
     </>
@@ -70,12 +78,16 @@ function ModSlot({
   onRetired,
   onOpenMods,
   onOpenSettings,
+  held,
+  onPlaceTaken,
 }: {
   modId: string;
   active: boolean;
   onRetired: (id: string) => void;
   onOpenMods: () => void;
   onOpenSettings: (tab: SettingsTab) => void;
+  held: HeldPlace | null;
+  onPlaceTaken?: (press: HeldPlace) => void;
 }) {
   // Not on screen any more: tell the frame, wait for its answer or the deadline, then let it go. A
   // return to the tab before that cancels the retirement (the cleanup), and the wait's end does nothing.
@@ -98,7 +110,13 @@ function ModSlot({
       data-mod-tab={modId}
     >
       <ErrorBoundary what="This mod">
-        <ModTab modId={modId} onOpenMods={onOpenMods} onOpenSettings={onOpenSettings} />
+        <ModTab
+          modId={modId}
+          onOpenMods={onOpenMods}
+          onOpenSettings={onOpenSettings}
+          held={held}
+          onPlaceTaken={onPlaceTaken}
+        />
       </ErrorBoundary>
     </main>
   );

@@ -1,11 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The lists of postcodes and towns: asked for once, by one press, and kept only when they are whole. The
-//! lists here are made up, in GeoNames' format, and the site is scripted: nothing is asked of anyone.
+//! The lists of postcodes and towns: asked for only by a press, one after another, and kept only when they
+//! are whole. The lists here are made up, in GeoNames' format, and the site is scripted: nothing is asked of
+//! anyone.
 
 use std::sync::Arc;
 use std::time::Duration;
+
+use tokio::task::JoinHandle;
 
 use super::super::testing::{country_line, serve_lists, town_line, zipped, LISTS};
 use super::*;
@@ -130,7 +133,7 @@ async fn what_isnt_a_whole_list_leaves_the_one_that_is_here() {
         assert_eq!(map.fetch_list("GB").await, Err(Trouble::Network));
     }
     assert!(fs::read(path_of(dir.path(), "GB")).unwrap() == was);
-    assert!(map.list_on_its_way().is_none());
+    assert!(map.lists_on_their_way().is_empty());
 }
 
 /// A few lines PM can't read are left out, and don't cost the rest.
@@ -172,21 +175,124 @@ fn the_list_in_a_zip_is_its_largest_file() {
     build(&both, "GB", &dir.path().join("a"), || false).unwrap();
 }
 
+/// Press once for these lists, as the command does: each waits its turn by itself.
+fn press(map: &Arc<Scripted>, names: &[&str]) -> Vec<JoinHandle<Result<(), Trouble>>> {
+    map.want_lists(names.iter().copied())
+        .into_iter()
+        .map(|list| {
+            let map = Arc::clone(map);
+            tokio::spawn(async move { map.bring_list(list).await })
+        })
+        .collect()
+}
+
+fn missed(map: &Scripted) -> Vec<(String, &'static str)> {
+    let missed = map.lists_missed();
+    missed.into_iter().map(|m| (m.name, m.why)).collect()
+}
+
+/// One press for four: they come one after another, one that doesn't come keeps none of the others, and it is
+/// said until it is asked for again.
 #[tokio::test(start_paused = true)]
-async fn one_at_a_time_and_a_stop_ends_it() {
+async fn the_lists_of_one_press_come_one_after_another_and_a_failure_stops_none() {
     let (dir, map) = map();
     map.net().send_takes(Duration::from_secs(5));
-    let going = {
-        let map = Arc::clone(&map);
-        tokio::spawn(async move { map.fetch_list("GB").await })
-    };
+    // GeoNames has nothing for France here.
+    let going = press(&map, &["DE", "FR", "nowhere", "GB", TOWNS]);
+    assert_eq!(going.len(), 4);
+    let line = |map: &Scripted| map.lists_on_their_way();
+    assert_eq!(line(&map), ["DE", "FR", "GB", "towns"]);
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    assert_eq!(urls(&map).len(), 1, "one at a time");
+    // Pressed for once more while they are in line: nobody loses their place, or has two.
+    assert!(press(&map, &["GB", "DE"]).is_empty());
+    let mut went = Vec::new();
+    for one in going {
+        went.push(one.await.unwrap());
+    }
+    assert_eq!(went, [Ok(()), Err(Trouble::NoSuchList), Ok(()), Ok(())]);
+    assert!(line(&map).is_empty());
+    let files_asked: Vec<_> = urls(&map)
+        .iter()
+        .map(|url| url.rsplit('/').next().unwrap().to_owned())
+        .collect();
+    assert_eq!(
+        files_asked,
+        ["DE.zip", "FR.zip", "GB_full.csv.zip", "cities500.zip"]
+    );
+    assert_eq!(files(dir.path()), ["DE.db", "GB.db", "towns.db"]);
+    assert_eq!(
+        missed(&map),
+        [("FR".to_owned(), Trouble::NoSuchList.words())]
+    );
+    let again = press(&map, &["FR"]);
+    assert!(missed(&map).is_empty(), "not while it is tried again");
+    for one in again {
+        assert_eq!(one.await.unwrap(), Err(Trouble::NoSuchList));
+    }
+    assert_eq!(missed(&map).len(), 1);
+    map.delete_list("FR").unwrap();
+    assert!(missed(&map).is_empty());
+}
+
+/// While its trouble is written down it is still in the line, or the window would find neither. That holds for one
+/// that didn't arrive, and for one that did and can't be used.
+#[tokio::test]
+async fn a_list_that_doesnt_come_is_said_before_the_next_has_its_turn() {
+    let no_list = Ok(reply(200, &[], b"<!doctype html>"));
+    for (answer, trouble) in [
+        (Err(FetchError::Unavailable), Trouble::Network),
+        (no_list, Trouble::Site),
+    ] {
+        let (_dir, map) = map();
+        map.net().answer(move |_| answer.clone());
+        let turns = map.want_lists(["GB", "DE"]);
+        let [gb, de]: [ListTurn; 2] = turns.try_into().ok().unwrap();
+        let watched = Arc::clone(&map);
+        let next = tokio::spawn(async move {
+            assert!(de.0.comes().await);
+            missed(&watched)
+        });
+        assert_eq!(map.bring_list(gb).await, Err(trouble));
+        assert_eq!(next.await.unwrap(), [("GB".to_owned(), trouble.words())]);
+    }
+}
+
+/// The person takes one back that waits, and stops the one that is coming: the others come all the same.
+#[tokio::test(start_paused = true)]
+async fn one_that_waits_can_be_taken_back_and_the_one_that_comes_stopped() {
+    let (dir, map) = map();
+    map.net().send_takes(Duration::from_secs(5));
+    let going = press(&map, &["GB", "DE", TOWNS]);
     tokio::time::sleep(Duration::from_secs(1)).await;
-    assert_eq!(map.list_on_its_way().as_deref(), Some("GB"));
-    assert_eq!(map.fetch_list("DE").await, Err(Trouble::Busy));
-    map.stop_lists();
-    assert_eq!(going.await.unwrap(), Err(Trouble::Stopped));
-    assert!(map.list_on_its_way().is_none());
-    assert!(files(dir.path()).is_empty());
+    map.stop_list("DE");
+    map.stop_list("FR");
+    assert_eq!(map.lists_on_their_way(), ["GB", "towns"]);
+    map.stop_list("GB");
+    let mut went = Vec::new();
+    for one in going {
+        went.push(one.await.unwrap());
+    }
+    assert_eq!(went, [Err(Trouble::Stopped), Err(Trouble::Stopped), Ok(())]);
+    assert_eq!(files(dir.path()), ["towns.db"]);
+    assert_eq!(urls(&map).len(), 2, "nobody was asked for Germany's");
+    assert!(missed(&map).is_empty(), "their own press is no trouble");
+}
+
+/// "Delete" while the same list is on its way: it is gone, and doesn't come back with what was asked for.
+#[tokio::test(start_paused = true)]
+async fn a_list_that_is_deleted_isnt_downloaded_any_more() {
+    let (dir, map) = map();
+    map.fetch_list("GB").await.unwrap();
+    map.net().send_takes(Duration::from_secs(5));
+    let going = press(&map, &["DE", "GB"]);
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    map.delete_list("DE").unwrap();
+    map.delete_list("GB").unwrap();
+    for one in going {
+        assert_eq!(one.await.unwrap(), Err(Trouble::Stopped));
+    }
+    assert!(files(dir.path()).is_empty() && map.lists_on_their_way().is_empty());
 }
 
 /// "Remove PM data" and the last map mod's uninstall: nothing of them is left, and one that was on its way
@@ -197,17 +303,16 @@ async fn forgetting_the_map_takes_the_lists_and_stops_the_one_that_is_coming() {
     map.fetch_list("DE").await.unwrap();
     map.set_streets(true).unwrap();
     map.net().send_takes(Duration::from_millis(400));
-    let going = {
-        let map = Arc::clone(&map);
-        tokio::spawn(async move { map.fetch_list("GB").await })
-    };
+    let going = press(&map, &["GB", TOWNS]);
     tokio::time::sleep(Duration::from_millis(100)).await;
     let forgotten = {
         let map = Arc::clone(&map);
         tokio::task::spawn_blocking(move || map.forget().is_nothing())
     };
     assert!(forgotten.await.unwrap());
-    assert_eq!(going.await.unwrap(), Err(Trouble::Stopped));
+    for one in going {
+        assert_eq!(one.await.unwrap(), Err(Trouble::Stopped));
+    }
     assert!(!*map.streets().borrow(), "town level again");
     assert!(fs::read_dir(dir.path()).unwrap().next().is_none());
 }
@@ -221,14 +326,14 @@ fn the_lists_are_deleted_once_the_one_that_is_being_made_has_ended() {
     for name in ["GB.part", "DE.db"] {
         fs::write(folder(dir.path()).join(name), "x").unwrap();
     }
-    let stops = map.desk.stops.subscribe();
-    let being_made = map.desk.claim("GB").unwrap();
+    let being_made = map.want_lists(["GB"]).remove(0);
+    let stop = being_made.0.me.stop.subscribe();
     let forgetting = {
         let map = Arc::clone(&map);
         std::thread::spawn(move || map.forget().is_nothing())
     };
     std::thread::sleep(Duration::from_millis(200));
-    assert!(stops.has_changed().unwrap(), "it is asked to stop");
+    assert!(*stop.borrow(), "it is asked to stop");
     assert_eq!(files(dir.path()), ["DE.db", "GB.part"], "and waited for");
     drop(being_made);
     assert!(forgetting.join().unwrap());
@@ -258,10 +363,10 @@ async fn a_list_is_on_its_way_until_its_file_is_in_its_place() {
     }
     going.abort();
     assert!(going.await.is_err());
-    assert_eq!(map.list_on_its_way().as_deref(), Some("GB"));
+    assert_eq!(map.lists_on_their_way(), ["GB"]);
     go.send(()).unwrap();
     holder.join().unwrap();
-    while map.list_on_its_way().is_some() {
+    while !map.lists_on_their_way().is_empty() {
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
     assert_eq!(files(dir.path()), ["GB.db"]);

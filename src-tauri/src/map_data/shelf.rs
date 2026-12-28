@@ -30,7 +30,7 @@ use tokio::sync::watch;
 
 use super::areas::{self, Area, End, Erased, Place};
 use super::choices::{self, Choices, Switches};
-use super::download::Running;
+use super::download::Coming;
 use super::grid::Bounds;
 use super::mbtiles;
 use super::source::{self, Square};
@@ -58,7 +58,8 @@ pub struct Files {
     news: bool,
 }
 
-/// What stands of an area, in the words the map's contract has for it (`src/kit/mapData.ts`).
+/// What stands of an area. The map's contract (`src/kit/mapData.ts`) has the same words but one
+/// ([`State::for_a_mod`]).
 #[derive(Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum State {
@@ -66,8 +67,20 @@ pub enum State {
     /// Some of it is here.
     Partial,
     Downloading,
+    /// The person pressed for a part of it, and another area is being downloaded.
+    Waiting,
     /// It was whole, and its file isn't there now, or what is there can't be used.
     Missing,
+}
+
+impl State {
+    /// As a mod is told: one that waits its turn is on its way.
+    pub fn for_a_mod(self) -> Self {
+        match self {
+            Self::Waiting => Self::Downloading,
+            other => other,
+        }
+    }
 }
 
 /// An area as PM's own window shows it. A mod is told less (`mods/api/map_calls.rs`).
@@ -85,7 +98,7 @@ pub struct AreaView {
     /// How many of its squares are here, and how many it has.
     pub squares: u64,
     pub of: u64,
-    /// How its last part ended, if none is running.
+    /// How its last part ended, if none is running or waits its turn.
     pub end: Option<End>,
     pub at: String,
     /// The folder the person chose for it.
@@ -331,9 +344,9 @@ impl Shelf {
 
     /// Look how an area stands. A folder the person chose is asked only when they can wait for it (`ask`);
     /// otherwise the last look at it stands. The caller doesn't hold the lock: see above.
-    pub fn see(&self, area: &mut Area, running: Option<&Running>, ask: bool) -> Seen {
+    pub fn see(&self, area: &mut Area, coming: &Coming, ask: bool) -> Seen {
         let of = area.bounds.count(area.max_zoom);
-        if let Some(running) = running.filter(|r| r.id == area.id) {
+        if let Some(running) = coming.running(&area.id) {
             return Seen {
                 state: State::Downloading,
                 place: Place::Here,
@@ -365,7 +378,10 @@ impl Shelf {
         let place = area.found;
         if area.end != End::Ready {
             return Seen {
-                state: State::Partial,
+                state: match coming.waits(&area.id) {
+                    true => State::Waiting,
+                    false => State::Partial,
+                },
                 place,
                 squares,
                 bytes,
@@ -412,7 +428,7 @@ impl Shelf {
     }
 
     /// Every area, the newest first. `ask` as in [`Shelf::see`].
-    pub fn views(&self, running: Option<&Running>, ask: bool) -> Vec<AreaView> {
+    pub fn views(&self, coming: &Coming, ask: bool) -> Vec<AreaView> {
         let listed = self.files().areas.clone();
         let mut views: Vec<_> = listed
             .into_iter()
@@ -423,14 +439,15 @@ impl Shelf {
                     place,
                     squares,
                     bytes,
-                } = self.see(&mut area, running, ask);
+                } = self.see(&mut area, coming, ask);
                 AreaView {
                     state,
                     place,
                     bytes,
                     squares,
                     of: area.bounds.count(area.max_zoom),
-                    end: (state != State::Downloading).then_some(area.end),
+                    end: (!matches!(state, State::Downloading | State::Waiting))
+                        .then_some(area.end),
                     id: area.id,
                     name: area.name,
                     bounds: area.bounds,
@@ -462,9 +479,34 @@ impl Shelf {
     }
 
     /// How an area stands before it is deleted. `None` when it isn't on the list.
-    pub fn place_of(&self, id: &str, running: Option<&Running>) -> Option<Place> {
+    pub fn place_of(&self, id: &str, coming: &Coming) -> Option<Place> {
         let mut area = self.with_area(id, |area| area.clone())?;
-        Some(self.see(&mut area, running, true).place)
+        Some(self.see(&mut area, coming, true).place)
+    }
+
+    /// Write down that a part of an area begins, and return the area as it stands then. `None` when it isn't on
+    /// the list any more or is whole, and when that can't be written down.
+    pub fn set_out(&self, id: &str) -> Option<Area> {
+        let mut files = self.files();
+        let find = |area: &&mut Area| area.id == id && area.end != End::Ready;
+        let area = files.areas.iter_mut().find(find)?;
+        let was = std::mem::replace(&mut area.end, End::Closed);
+        let going = area.clone();
+        if was != End::Closed && self.save(&mut files).is_err() {
+            if let Some(area) = files.areas.iter_mut().find(find) {
+                area.end = End::Disk;
+            }
+            return None;
+        }
+        Some(going)
+    }
+
+    /// Take an area off the list that nothing was ever downloaded of. Where that can't be written, it is on it
+    /// the next time PM starts.
+    pub fn take_off(&self, id: &str) {
+        let mut files = self.files();
+        files.areas.retain(|area| area.id != id);
+        let _ = self.save(&mut files);
     }
 
     /// Delete PM's files of an area in the folder the person chose, where they were told of `shown` and PM just

@@ -104,7 +104,9 @@ describe("ModPageHooksHost", () => {
         areas: [],
         townLevel: true,
         lists: [],
-        listComing: null,
+        listsComing: [],
+        listsMissed: [],
+        listCountries: ["FR", "GB", "NL"],
       });
       sizeMapArea.mockResolvedValue([
         { maxZoom: 14, squares: 666, bytes: 40_000_000, parts: 1, tooLarge: false },
@@ -126,8 +128,9 @@ describe("ModPageHooksHost", () => {
 
     it("opens on the country whose list was asked for", async () => {
       expect(await ask(SOURCE, undefined, "NL")).toBe(true);
-      const downloads = screen.getAllByRole("button", { name: /^Download: / });
-      expect(downloads[0].getAttribute("aria-label")).toBe("Download: Netherlands");
+      const [first] = screen.getAllByRole<HTMLInputElement>("checkbox");
+      expect(first.getAttribute("aria-label")).toBe("Postcode list: Netherlands");
+      expect(first.checked).toBe(true);
     });
 
     it("is one, however often it is asked for", async () => {

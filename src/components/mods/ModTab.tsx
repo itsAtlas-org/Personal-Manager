@@ -41,6 +41,7 @@ import { onModsChanged, onVaultFault, repairMod, resumeMod, retryAutoInstall } f
 import { runModAction, useModActions } from "../../lib/modActions";
 import { useModRows } from "../../lib/modRows";
 import { pausedForDevMode, type ModInfo } from "../../lib/modsTypes";
+import type { HeldPlace } from "../../lib/showPlace";
 import { subscribeUntilCleanup } from "../../lib/subscribe";
 import type { SettingsTab } from "../settings/registry";
 import { Button, Callout } from "../ui";
@@ -58,9 +59,18 @@ interface ModTabProps {
   onOpenMods: () => void;
   /** Open Settings on this page (developer mode's switch is on the Developer page). */
   onOpenSettings: (tab: SettingsTab) => void;
+  /** A press of "Show on map" that waits for this mod's frame (showPlace.ts). */
+  held?: HeldPlace | null;
+  onPlaceTaken?: (press: HeldPlace) => void;
 }
 
-export function ModTab({ modId, onOpenMods, onOpenSettings }: ModTabProps) {
+export function ModTab({
+  modId,
+  onOpenMods,
+  onOpenSettings,
+  held = null,
+  onPlaceTaken,
+}: ModTabProps) {
   const { rows, loaded, problem, refresh } = useModRows();
   const mod = rows.find((r) => r.id === modId);
 
@@ -136,7 +146,13 @@ export function ModTab({ modId, onOpenMods, onOpenSettings }: ModTabProps) {
     const name = modText(mod.name) || mod.id;
     return (
       <ModsDisclaimerGate reading={null} shell={(screen) => <Panel title={name}>{screen}</Panel>}>
-        <RunningMod mod={mod} refresh={refresh} onOpenMods={onOpenMods} />
+        <RunningMod
+          mod={mod}
+          refresh={refresh}
+          onOpenMods={onOpenMods}
+          held={held}
+          onPlaceTaken={onPlaceTaken}
+        />
       </ModsDisclaimerGate>
     );
   }
@@ -157,10 +173,14 @@ function RunningMod({
   mod,
   refresh,
   onOpenMods,
+  held,
+  onPlaceTaken,
 }: {
   mod: ModInfo;
   refresh: () => Promise<void>;
   onOpenMods: () => void;
+  held: HeldPlace | null;
+  onPlaceTaken?: (press: HeldPlace) => void;
 }) {
   // Bumped to open a fresh frame (and so a fresh session): after a `replaced`, or "Open it again".
   const [opening, setOpening] = useState(0);
@@ -208,6 +228,8 @@ function RunningMod({
       name={modText(mod.name) || mod.id}
       tier={mod.tier}
       onClosed={onClosed}
+      held={held}
+      onPlaceTaken={onPlaceTaken}
       about={{
         description: mod.description,
         help: mod.help,

@@ -39,7 +39,9 @@ const base: MapDataInfo = {
   listUnread: false,
   townLevel: true,
   lists: [],
-  listComing: null,
+  listsComing: [],
+  listsMissed: [],
+  listCountries: ["FR", "GB", "NL"],
 };
 let now: MapDataInfo;
 const onClose = vi.fn();
@@ -96,13 +98,12 @@ describe("MapDataWindow", () => {
   it("says how to get an area, and offers no download, when it was opened on none", async () => {
     await open({ streaming: true, keptBytes: MB });
     expect(screen.getByRole("dialog").textContent).toContain(
-      "To download one, look at the place in a mod that shows the map, and ask for it there.",
+      "To get one, go close to the place on the map and press Download there.",
     );
-    // Only the list of towns, which is for the people.
-    const downloads = screen.getAllByRole("button", { name: /Download/ });
-    expect(downloads.map((b) => b.getAttribute("aria-label"))).toEqual([
-      "Download: Towns of the world",
-    ]);
+    // Only for the lists, which are for the people, and none of those is ticked.
+    const download = screen.getByRole("button", { name: /Download/ });
+    expect(download.textContent).toBe("Download selected");
+    expect(download.getAttribute("aria-disabled")).toBe("true");
   });
 
   it("shows people at town level until the person says otherwise, on a switch that was there a moment", async () => {

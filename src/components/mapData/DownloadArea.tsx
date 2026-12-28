@@ -38,7 +38,7 @@ export function DownloadArea({
   sizes: MapAreaSize[];
   /** Something the window asked for is on its way. */
   busy: boolean;
-  /** Another area is being downloaded. */
+  /** Another area is being downloaded, so this one would wait for it. */
   downloading: boolean;
   /** Why the last press on Download didn't begin one. */
   wentWrong: ReactNode;
@@ -68,7 +68,7 @@ export function DownloadArea({
     setChoosing(false);
   }
 
-  const cantStart = held || busy || downloading || choosing || chosen === null;
+  const cantStart = held || busy || choosing || chosen === null;
 
   return (
     <section>
@@ -177,7 +177,7 @@ export function DownloadArea({
               </Button>
               {downloading && (
                 <span className="text-xs text-ink3">
-                  PM downloads one area at a time. This one can start after that.
+                  PM downloads one area at a time, so this one waits its turn.
                 </span>
               )}
             </div>

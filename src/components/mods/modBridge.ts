@@ -130,6 +130,7 @@ export const MOD_EVENTS = [
   "calendar.synced",
   "map.changed",
   "people.changed",
+  "map.showPlace",
   "lifecycle.suspend",
 ] as const;
 

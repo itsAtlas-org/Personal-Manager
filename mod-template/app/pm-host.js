@@ -62,6 +62,7 @@ var PmHost = (function(exports) {
 		"calendar.synced",
 		"map.changed",
 		"people.changed",
+		"map.showPlace",
 		"lifecycle.suspend"
 	];
 	/** Method names: what the host API's dotted names look like, bounded. Rust checks each against its

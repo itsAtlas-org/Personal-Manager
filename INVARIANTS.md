@@ -1586,6 +1586,12 @@ network. What keeps the addresses on this computer:
   nearer than a town until it says it shows nobody (I-44); a name it gives an area is not taken meanwhile;
 - nothing in PM keeps the answer, and a person in Trash or deleted is in none after that
   (`people.changed` tells the mod to ask again).
+
+"Show on map" on a record goes the other way, and tells the mod no more than it can ask for: `map.showPlace`
+(API 1.4) carries three keys of one row of `people.places` (`person`, `kind`, `id`), never a name, an address
+or a position, and goes to the one frame of the tab that opens. PM's page holds one such press in memory,
+the newest, until that frame can hear it, and drops it when the tab is left, the mod stops or may no longer
+know where people are, PM locks or the vault closes (`src/lib/showPlace.ts`).
 The MCP server has no such tool, and the fence's rule 9 fails the build when another file names the read.
 
 **Why.** Contacts are third parties' personal data. Each step that would let model output edit or
@@ -1718,13 +1724,21 @@ one of three ways that don't stand in for each other:
   (the site's description is one) and 50 MB (what failed tries brought included), over 4 connections. The
   next part is another press: nothing goes on by itself, not after a
   failure and not at the next start. A part asks for no square that is already here.
-- **A list**, a press for one country's postcodes or for the world's towns (`map_data/lists.rs`). GeoNames
-  hears which country's file, never an address: those are looked up in the lists here (`geo.rs`). An
+- **A list**, which is one country's postcodes or the world's towns (`map_data/lists.rs`): the ones that
+  are ticked when "Download selected" is pressed, each named beside its box. GeoNames
+  hears which countries' files, never an address: those are looked up in the lists here (`geo.rs`). An
   address has a position only where they point to one place, or to a town far larger than any other of its
   name, since a wrong one is worse than none. What they don't have they can't rule out: villages are only
   in their own country's list, so until that one is here a town may be taken for the only one of its name,
   and now and then a village is still taken for a namesake in the same region.
-  The window offers the countries the person's own addresses are in, counted on this computer.
+  The window offers the countries the person's own addresses are in, counted on this computer, and any
+  other one the person adds there.
+
+Lists come one after another, and so do areas (`map_data/line.rs`). What waits is only what was pressed for:
+a press on Download puts one area in the line, and one on "Download selected" the lists that are ticked. A
+waiting one can be taken back, and one that fails doesn't hold the next up. The line is in memory alone, so
+closing PM drops it. An area that waits in it is one part like any other, so the next part of a large one is
+never begun by itself.
 
 **While a mod shows people, streaming goes no nearer than a town** (zoom 10), because the street that is
 looked at would say where somebody lives. Asking for `people.places` marks the page's session, and the mod
@@ -1739,7 +1753,7 @@ here, an area or a kept square, is drawn at any zoom.
 
 A mod gives three whole numbers and gets a square back, or a word for why not. It can't name a site, a
 path or a header. It can ask for the window, on an area or a country, which fills in the form there or
-puts that country first, and starts nothing.
+ticks that country in the list there, and starts nothing.
 PM takes no address from the site's description but one under its own path, follows no redirect, and dials
 no address that isn't on the public internet.
 

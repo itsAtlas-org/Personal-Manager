@@ -2990,7 +2990,8 @@ pub fn run() {
             commands::keep_map_area_here,
             commands::delete_map_area,
             commands::set_map_town_level,
-            commands::download_place_list,
+            commands::download_place_lists,
+            commands::stop_place_list,
             commands::delete_place_list,
             commands::people_countries,
             commands::show_in_main_window,
@@ -3071,6 +3072,7 @@ pub fn run() {
             mods::mod_confirm,
             mods::mod_events_ack,
             mods::mod_theme_changed,
+            mods::mod_show_place,
             // The suspend handshake (K5): the page asks PM to tell frames they are about to retire,
             // and relays a frame's `flushed`.
             mods::suspend::mod_frames_suspend,

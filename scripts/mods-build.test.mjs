@@ -289,6 +289,7 @@ describe("the real mods/atlas.map", () => {
     // a square in `readReply`, and `mapTile()` in the SDK with the reader it checks an answer with.
     // 1.3 moved it again: `people.changed` in MOD_EVENTS, `ui.openPerson` in PAGE_ACTIONS, and `people.done`
     // among the map's calls, whose names come with the reader of a square.
+    // 1.4 moved it by one name: `map.showPlace` in MOD_EVENTS.
     const sha = (f) =>
       createHash("sha256")
         .update(readFileSync(join(MAP, "dist", "app", f)))
@@ -299,11 +300,11 @@ describe("the real mods/atlas.map", () => {
       "assets/style.css": sha("assets/style.css"),
     }).toEqual({
       "index.html": "774b8fd43cc22f9685ab10e2b3076e51ac413c9814a3225e364050ff03baa778",
-      "assets/app.js": "cab912e66dc9fecf879ea3121d696431a25e6eeac01dd9cfa89c23dbb6fa2e60",
+      "assets/app.js": "8f9d0fa553b8c38b34797abebb870eb57794d24f103585fe22751965d648ce62",
       "assets/style.css": "6ced0635ddce0956038955ba48cf573c0d237d2908eec163d662387eab1c844f",
     });
     expect(JSON.parse(readFileSync(join(MAP, MODULES_RECORD), "utf8")).bundle).toBe(
-      "6d1e6f1a87ecb217e73a796125fbcb8dbcbf72890d8452da391cc2d6e8664979",
+      "29ba95095473182a9c367b8cc6c051352376a703cd534e7b25f6ab5203743c1a",
     );
   }, 60_000);
 

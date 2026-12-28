@@ -535,7 +535,7 @@ pub async fn uninstall_preview(webview: Webview, mod_id: String) -> Result<Unins
             let areas = (map.area_count(), map.area_bytes());
             let unread = map.list_unread();
             // In this order, so that one that arrives just now is in one of the two.
-            let list_coming = map.list_on_its_way().is_some();
+            let list_coming = !map.lists_on_their_way().is_empty();
             let lists = (map.list_bytes(), list_coming);
             preview.map = MapKept::of(map.kept_bytes(), areas, lists, map.streaming(), unread);
         }

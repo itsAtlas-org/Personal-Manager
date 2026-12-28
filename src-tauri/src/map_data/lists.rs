@@ -5,24 +5,26 @@
 //! anywhere to be placed: one for each country the person asked for, and one of the towns of the world.
 //! They are PM's own, whichever mod draws a map.
 //!
-//! **They come from GeoNames** (CC BY 4.0; the UK's also has Royal Mail data), one file for one press of a
-//! button in PM's "Map data" window ([`MapData::fetch_list`]). GeoNames hears which country's file is asked
-//! for, and nothing of why: whoever presses is the only one who knows that they know somebody there. The
-//! way out is `source.rs`'s, like the map's.
+//! **They come from GeoNames** (CC BY 4.0; the UK's also has Royal Mail data), one file for each list the
+//! person ticked in PM's "Map data" window before they pressed the button ([`MapData::want_lists`]). GeoNames
+//! hears which countries' files are asked for, and nothing of why: whoever presses is the only one who knows
+//! that they know somebody there. The way out is `source.rs`'s, like the map's.
 //!
 //! **A file is read into a small database** (`data_dir/map/places/<name>.db`), which [`super::geo`] looks
 //! in. GeoNames publishes no checksum, so what PM can check is that the zip's own holds and that most of
 //! its lines are what they should be. It is made beside its place and moved there whole, so one that is
 //! there is good. Everybody who downloads it has the same file, so it isn't encrypted; it is in no backup.
 //!
-//! One at a time. Deleting them all stops one that is on its way ([`MapData::stop_lists`]), and once that
-//! has been asked for nothing of it is written.
+//! One at a time, the others in line behind it ([`super::line`]). One that doesn't come keeps the rest from
+//! nothing, and what went wrong with it is said until it is asked for again. The person can take back one that
+//! waits and stop the one that is on its way ([`MapData::stop_list`]), and deleting them all does both: once
+//! that has been asked for nothing of it is written.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io::{self, BufRead, BufReader, Cursor, Read};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, UNIX_EPOCH};
 
 use rusqlite::{params, Connection};
@@ -33,6 +35,7 @@ use zip::ZipArchive;
 use super::address::{area_key, code_key, first_half, is_letters, key};
 use super::cache::FOLDER;
 use super::geo::{cell, Position, Precision, PER_DEGREE};
+use super::line::{Line, Turn};
 use super::source::Fault;
 use super::{areas, MapData};
 use crate::mods::disk::sync_dir;
@@ -108,6 +111,13 @@ pub struct ListView {
     at: i64,
 }
 
+/// A list that didn't come, for PM's own window.
+#[derive(Serialize)]
+pub struct Missed {
+    name: String,
+    why: &'static str,
+}
+
 /// Every list that is here, by name.
 pub(super) fn views(data_dir: &Path) -> Vec<ListView> {
     let mut lists: Vec<ListView> = fs::read_dir(folder(data_dir))
@@ -154,64 +164,48 @@ pub(super) fn clear(data_dir: &Path) -> io::Result<()> {
 /// thousand lines, and only the last of its work can't be broken off.
 const STOPS_WITHIN: Duration = Duration::from_secs(60);
 
-/// Room for one download of a list.
-pub struct Desk {
-    now: Mutex<Option<String>>,
-    /// `now` is empty again.
-    free: Condvar,
-    /// Goes up when what is on its way isn't wanted any more.
-    stops: watch::Sender<u64>,
+/// A list the person asked for.
+struct Coming {
+    name: String,
+    stop: watch::Sender<bool>,
 }
 
-impl Default for Desk {
-    fn default() -> Self {
-        Self {
-            now: Mutex::new(None),
-            free: Condvar::new(),
-            stops: watch::Sender::new(0),
-        }
-    }
+/// A list's place in the line, from the press that asked for it: for [`MapData::bring_list`].
+pub struct ListTurn(Turn<Coming>);
+
+/// The lists that were asked for and aren't here yet.
+#[derive(Default)]
+pub struct Desk {
+    line: Arc<Line<Coming>>,
+    /// Why one didn't come, until it is asked for again or PM closes.
+    missed: Mutex<BTreeMap<String, Trouble>>,
 }
 
 impl Desk {
-    fn now(&self) -> std::sync::MutexGuard<'_, Option<String>> {
-        self.now.lock().unwrap_or_else(PoisonError::into_inner)
+    fn missed(&self) -> MutexGuard<'_, BTreeMap<String, Trouble>> {
+        self.missed.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Room for the list by that name, unless another is on its way.
-    fn claim(self: &Arc<Self>, name: &str) -> Option<Claim> {
-        let mut now = self.now();
-        if now.is_some() {
-            return None;
+    /// Write down why a list didn't come, while it is still in the line: whoever finds it there no more finds
+    /// this. One the person stopped is no trouble.
+    fn miss(&self, name: &str, why: Trouble) -> Trouble {
+        if why != Trouble::Stopped {
+            self.missed().insert(name.to_owned(), why);
         }
-        *now = Some(name.to_owned());
-        Some(Claim(Arc::clone(self)))
+        why
     }
 
-    /// Wait until nothing is on its way, or for as long as [`STOPS_WITHIN`]. Blocking.
-    fn wait(&self) {
-        drop(
-            self.free
-                .wait_timeout_while(self.now(), STOPS_WITHIN, |now| now.is_some()),
-        );
-    }
-}
-
-/// The one download there may be, for as long as this is held: until its file is in its place or gone,
-/// whatever became of whoever asked for it.
-struct Claim(Arc<Desk>);
-
-impl Drop for Claim {
-    fn drop(&mut self) {
-        *self.0.now() = None;
-        self.0.free.notify_all();
+    /// Take the lists that are `which` out of the line, and stop the one that is on its way if it is one.
+    fn stop(&self, which: impl Fn(&str) -> bool) {
+        if let Some(first) = self.line.take_out(|list| which(&list.name)).first {
+            first.stop.send_replace(true);
+        }
     }
 }
 
 /// Why a list didn't come.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Trouble {
-    Busy,
     /// GeoNames has no such file.
     NoSuchList,
     Network,
@@ -224,7 +218,6 @@ pub enum Trouble {
 impl Trouble {
     pub fn words(self) -> &'static str {
         match self {
-            Self::Busy => "PM is downloading a list already. Wait until that is done.",
             Self::NoSuchList => {
                 "GeoNames has no postcode list for that country. The list of towns can still place people there."
             }
@@ -247,29 +240,48 @@ impl From<rusqlite::Error> for Trouble {
 }
 
 impl<F: HopFetcher + 'static> MapData<F> {
-    /// Download the list by that name, in the place of the one there is: the person pressed the button.
-    pub async fn fetch_list(&self, name: &str) -> Result<(), Trouble> {
-        if !is_name(name) {
-            return Err(Trouble::NoSuchList);
+    /// Put these lists in the line, in this order: the person ticked them and pressed the button. One that is in
+    /// it already keeps its place.
+    pub fn want_lists<'a>(&self, names: impl IntoIterator<Item = &'a str>) -> Vec<ListTurn> {
+        let names = names.into_iter().filter(|name| is_name(name));
+        names
+            .filter_map(|name| {
+                let list = Coming {
+                    name: name.to_owned(),
+                    stop: watch::Sender::new(false),
+                };
+                let turn = self.desk.line.join(list, |other| other.name == name)?;
+                self.desk.missed().remove(name);
+                Some(ListTurn(turn))
+            })
+            .collect()
+    }
+
+    /// Download a list when its turn comes, in the place of the one there is.
+    pub async fn bring_list(&self, ListTurn(turn): ListTurn) -> Result<(), Trouble> {
+        if !turn.comes().await {
+            return Err(Trouble::Stopped);
         }
-        let mut stops = self.desk.stops.subscribe();
-        let claim = self.desk.claim(name).ok_or(Trouble::Busy)?;
+        let name = turn.me.name.clone();
+        let mut stop = turn.me.stop.subscribe();
         let got = tokio::select! {
             biased;
-            _ = stops.changed() => return Err(Trouble::Stopped),
-            got = self.source.list(name) => got,
+            _ = stop.wait_for(|stop| *stop) => Err(Trouble::Stopped),
+            got = self.source.list(&name) => match got {
+                Ok(zipped) => zipped.ok_or(Trouble::NoSuchList),
+                Err(Fault::NoAnswer(_)) => Err(Trouble::Network),
+                Err(Fault::BadAnswer(_)) => Err(Trouble::Site),
+            },
         };
-        let zipped = match got {
-            Ok(Some(zipped)) => zipped,
-            Ok(None) => return Err(Trouble::NoSuchList),
-            Err(Fault::NoAnswer(_)) => return Err(Trouble::Network),
-            Err(Fault::BadAnswer(_)) => return Err(Trouble::Site),
-        };
-        let (shelf, name) = (Arc::clone(&self.shelf), name.to_owned());
+        let zipped = got.map_err(|why| self.desk.miss(&name, why))?;
+        let (shelf, desk, named) = (
+            Arc::clone(&self.shelf),
+            Arc::clone(&self.desk),
+            name.clone(),
+        );
         tokio::task::spawn_blocking(move || {
-            let _claim = claim;
             // One that was asked to stop while it waits for the files can't bring anything back.
-            let stopped = || stops.has_changed().unwrap_or(true);
+            let stopped = || *stop.borrow();
             let place = path_of(&shelf.dir, &name);
             let coming = place.with_extension(COMING);
             let made = areas::make(&shelf.dir, PLACES)
@@ -286,26 +298,43 @@ impl<F: HopFetcher + 'static> MapData<F> {
                 Ok(()) => drop(sync_dir(&folder(&shelf.dir))),
                 Err(_) => drop(fs::remove_file(&coming)),
             }
+            let made = made.map_err(|why| desk.miss(&name, why));
+            // Only now may the next one begin, whatever became of whoever asked for this one.
+            drop(turn);
             made
         })
         .await
-        .unwrap_or(Err(Trouble::Disk))
+        .unwrap_or_else(|_| Err(self.desk.miss(&named, Trouble::Disk)))
     }
 
-    /// The list that is being downloaded, by name.
-    pub fn list_on_its_way(&self) -> Option<String> {
-        self.desk.now().clone()
+    /// The lists that were asked for and aren't here yet, by name: the one that is being downloaded first, and
+    /// then those that wait. Look at this before [`MapData::lists`], and one that arrives just now is in one of
+    /// the two.
+    pub fn lists_on_their_way(&self) -> Vec<String> {
+        let line = self.desk.line.stand();
+        line.iter().map(|list| list.name.clone()).collect()
     }
 
-    /// Stop the download of a list, if one is going on.
-    pub fn stop_lists(&self) {
-        self.desk.stops.send_modify(|stops| *stops += 1);
+    /// The lists that didn't come, and why. Look at this after [`MapData::lists_on_their_way`].
+    pub fn lists_missed(&self) -> Vec<Missed> {
+        let missed = self.desk.missed();
+        let one = |(name, why): (&String, &Trouble)| Missed {
+            name: name.clone(),
+            why: why.words(),
+        };
+        missed.iter().map(one).collect()
     }
 
-    /// Stop it, and wait until nothing of it is written any more. Blocking.
+    /// Take a list back that waits, or stop the download of the one that is on its way.
+    pub fn stop_list(&self, name: &str) {
+        self.desk.stop(|other| other == name);
+    }
+
+    /// Stop them all, and wait until nothing of one is written any more. Blocking.
     pub(super) fn end_lists(&self) {
-        self.stop_lists();
-        self.desk.wait();
+        self.desk.stop(|_| true);
+        self.desk.line.wait_while(STOPS_WITHIN, |_| true);
+        self.desk.missed().clear();
     }
 
     /// Every list that is here. Blocking.
@@ -329,27 +358,27 @@ impl<F: HopFetcher + 'static> MapData<F> {
 
     /// Delete what a crash left of a list. Blocking.
     pub(super) fn drop_stray_lists(&self) {
-        // Held, so that none begins meanwhile.
-        let now = self.desk.now();
-        if now.is_some() {
-            return;
-        }
-        for entry in fs::read_dir(folder(self.dir()))
-            .into_iter()
-            .flatten()
-            .flatten()
-        {
-            if entry.path().extension().is_some_and(|e| e == COMING) {
-                let _ = fs::remove_file(entry.path());
+        // So that none begins meanwhile.
+        self.desk.line.while_empty(|| {
+            for entry in fs::read_dir(folder(self.dir()))
+                .into_iter()
+                .flatten()
+                .flatten()
+            {
+                if entry.path().extension().is_some_and(|e| e == COMING) {
+                    let _ = fs::remove_file(entry.path());
+                }
             }
-        }
+        });
     }
 
-    /// Delete one list. Blocking.
+    /// Delete one list, and don't download it any more. Blocking.
     pub fn delete_list(&self, name: &str) -> io::Result<()> {
         if !is_name(name) {
             return Ok(());
         }
+        self.stop_list(name);
+        self.desk.missed().remove(name);
         let _files = self.shelf.files();
         match fs::remove_file(path_of(self.dir(), name)) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),

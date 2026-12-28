@@ -133,7 +133,9 @@ describe("the map", () => {
       listUnread: false,
       townLevel: true,
       lists: [],
-      listComing: null,
+      listsComing: [],
+      listsMissed: [],
+      listCountries: ["FR", "GB", "NL"],
     });
     const { container } = render(<StorageSettings onNavigate={() => {}} />);
     await screen.findByText(ocr.label);
@@ -174,7 +176,9 @@ describe("the map's row, once its window has turned everything off", () => {
       listUnread: false,
       townLevel: true,
       lists: [],
-      listComing: null,
+      listsComing: [],
+      listsMissed: [],
+      listCountries: ["FR", "GB", "NL"],
     });
     const { container } = render(<StorageSettings onNavigate={() => {}} />);
     await screen.findByText(ocr.label);

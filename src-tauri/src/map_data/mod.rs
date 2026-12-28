@@ -12,13 +12,14 @@
 //!   they may be kept.
 //! - [`lists`]: which postcode and which town is where, for the countries the person asked for; [`address`]
 //!   reads what an address says, and [`geo`] places it by them.
+//! - [`line`]: one at a time and the others behind it, for the areas and for the lists.
 //! - [`choices`]: the small file with the switches and the list of areas, and [`shelf`] the one lock around
 //!   all of the files. `crate::looks` asks a folder the person chose without waiting for it for ever.
 //!
 //! **Nothing is asked of the network until the person says so**, the site's description of itself
 //! included. They say it in one of three ways, all in PM's own window: by turning streaming on, for what
-//! they look at, by pressing Download, for that area and no more, and by pressing it for one country's
-//! list. None does another's work.
+//! they look at, by pressing Download, for that area and no more, and by pressing it for the lists they
+//! ticked. None does another's work, and what has to wait its turn was pressed for all the same.
 //! Turning streaming off stops what is on its way ([`MapData::fetch`]). What was kept is still shown while
 //! it is off, until it is a month old or cleared, and an area until it is deleted.
 //!
@@ -43,6 +44,7 @@ mod download;
 pub mod folders;
 pub mod geo;
 pub mod grid;
+mod line;
 pub mod lists;
 mod mbtiles;
 mod shelf;
@@ -83,9 +85,9 @@ pub struct MapData<F> {
     source: Arc<Source<F>>,
     /// The switch, the areas and the files, and the lock around them.
     shelf: Arc<Shelf>,
-    /// The one download of an area there may be.
-    slot: Arc<Slot>,
-    /// And the one of a list.
+    /// The one download of an area there may be, and the ones that wait.
+    slot: Slot,
+    /// And the lists that were asked for.
     desk: Arc<Desk>,
     /// The folder the person last chose to keep an area in, until PM closes.
     chosen: Mutex<Option<PathBuf>>,
@@ -149,7 +151,7 @@ impl<F: HopFetcher + 'static> MapData<F> {
         Self {
             source: Arc::new(Source::new(net)),
             shelf: Arc::new(Shelf::new(dir)),
-            slot: Arc::default(),
+            slot: Slot::default(),
             desk: Arc::default(),
             chosen: Mutex::default(),
             fetching: Mutex::default(),
@@ -250,13 +252,13 @@ impl<F: HopFetcher + 'static> MapData<F> {
             .send_if_modified(|was| std::mem::replace(was, on) != on);
     }
 
-    /// Be as if the map had never been used on this computer: streaming off, a download stopped, no area,
+    /// Be as if the map had never been used on this computer: streaming off, every download stopped, no area,
     /// no list and nothing kept. What can't be deleted doesn't keep the rest here, and an area whose file
     /// stays is still on the list ([`Left`]). Blocking.
     pub fn forget(&self) -> Left {
         self.turn(false);
         self.shelf.streets.send_replace(false);
-        self.slot.stop(None);
+        self.stop_downloads();
         self.end_lists();
         // The folders the person chose first: nobody waits for those with the files held.
         let there = self.shelf.erase_there();
@@ -316,13 +318,13 @@ impl<F: HopFetcher + 'static> MapData<F> {
 
     /// Every area as it stands, the newest first. Blocking.
     pub fn areas(&self) -> Vec<AreaView> {
-        self.shelf.views(self.slot.running().as_deref(), true)
+        self.shelf.views(&self.slot.coming(), true)
     }
 
     /// The same, with what the last look found in the folders the person chose: for an answer that waits for
     /// none of them. Blocking.
     pub fn areas_as_last_seen(&self) -> Vec<AreaView> {
-        self.shelf.views(self.slot.running().as_deref(), false)
+        self.shelf.views(&self.slot.coming(), false)
     }
 
     /// How many areas there are, whole or not. Blocking.

@@ -458,6 +458,9 @@ pub struct Person {
     pub projects: Vec<String>,
     /// Where on the clock they are, for the record. Only [`get_person`] fills it, like the pins.
     pub zone_hint: Option<zone_hint::ZoneHint>,
+    /// The ids of the details a map of Atlas's own shows (`people.places`), for "Show on map" beside each.
+    /// Only [`get_person`] fills it, and nobody in Trash has any.
+    pub on_map: Vec<i64>,
     /// This person is the user ([`me`]). Only [`get_person`] fills it.
     pub is_me: bool,
 }
@@ -1519,7 +1522,11 @@ pub fn get_person(conn: &Connection, id: i64) -> Result<Person> {
             d.place = place::from_text(Some(&text));
         }
     }
-    person.zone_hint = zone_hint::hints(conn, &[id], &zone_hint::today(conn))?.remove(&id);
+    let (hint, on_map) = zone_hint::for_record(conn, id, &zone_hint::today(conn))?;
+    person.zone_hint = hint;
+    if person.trashed_at.is_none() {
+        person.on_map = on_map;
+    }
     person.is_me = me::me(conn)? == Some(id);
     Ok(person)
 }
@@ -1655,6 +1662,7 @@ pub(crate) fn get_person_core(conn: &Connection, id: i64) -> Result<Person> {
         sources: sources::sources_of(conn, id)?,
         projects,
         zone_hint: None,
+        on_map: Vec::new(),
         is_me: false,
     })
 }
