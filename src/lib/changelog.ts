@@ -24,6 +24,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.264.5-alpha",
+    date: "2026-12-28",
+    highlights: [
+      "Your own record now speaks to you. It says Where you are now, and leaves out where you met and when you last met.",
+      "Where you met and Where they are now are tidier, and more web addresses on a record open with a click.",
+      "When PM can't send a change to Google or iCloud, it now says so. When sending is off, the person's record says how to turn it on.",
+    ],
+  },
+  {
     version: "3.264.4-alpha",
     date: "2026-12-28",
     highlights: [

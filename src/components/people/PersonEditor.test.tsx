@@ -664,6 +664,49 @@ describe("Save and Cancel", () => {
   });
 });
 
+describe("your own record", () => {
+  const me = () =>
+    ada({
+      is_me: true,
+      met_where: "A climbing wall in Leeds",
+      met_on: "2019-05",
+    });
+
+  it("has no Where you met, speaks to you, and saves what was there before", async () => {
+    await open(me());
+    expect(screen.queryByRole("region", { name: "Where you met" })).toBeNull();
+    expect(screen.queryByLabelText("Place")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Where they are now" })).toBeNull();
+    expect(screen.getByRole("region", { name: "Where you are now" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Your relations" })).toBeTruthy();
+    press("Add your relation");
+    expect(screen.getByLabelText("Your relation 1 relationship")).toBeTruthy();
+    press("Remove Your relation 1");
+    await save();
+    expect(sentDraft()).toMatchObject({
+      met_where: "A climbing wall in Leeds",
+      met_on: "2019-05",
+    });
+  });
+
+  it("says your record changed elsewhere", async () => {
+    ipc.updatePerson.mockRejectedValueOnce(CHANGED_ELSEWHERE);
+    await open(me());
+    await save();
+    expect(screen.getByText(/nothing has been saved over your newer details/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Load your latest details" })).toBeTruthy();
+  });
+
+  it("asks anyone else where you met as a place and a time", async () => {
+    await open(ada());
+    const met = within(screen.getByRole("region", { name: "Where you met" }));
+    fireEvent.change(met.getByLabelText("Place"), { target: { value: "Leeds" } });
+    expect(met.getByText("When")).toBeTruthy();
+    await save();
+    expect(sentDraft().met_where).toBe("Leeds");
+  });
+});
+
 describe("changed elsewhere", () => {
   it("keeps the dialog and the edits open, says so, and saves nothing over the newer copy", async () => {
     ipc.updatePerson.mockRejectedValueOnce(CHANGED_ELSEWHERE);

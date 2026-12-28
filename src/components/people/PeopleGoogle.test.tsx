@@ -410,6 +410,87 @@ describe("the record's Sources rows", () => {
     expect(sources().queryByRole("switch")).toBeNull();
   });
 
+  it("says why nothing is sent under a synced row, and what to do", async () => {
+    const linked = person({ sources: [source()] });
+    const said = () => sources().queryByText(/PM isn't sending your changes/)?.textContent ?? null;
+    const cases = [
+      [
+        contactsOf({ accounts: [account({ sending: "paused" })] }),
+        `PM isn't sending your changes to Google. To send them, turn on “Send my PM changes to Google” for ${ME} in Settings, under Connectors.`,
+      ],
+      [
+        contactsOf({ accounts: [account({ sending: "needs_consent" })] }),
+        "PM isn't sending your changes to Google: it needs Google's permission again. Choose “Ask Google again…” in Settings, under Connectors.",
+      ],
+      [
+        contactsOf({
+          statuses: [{ provider: "google", account: ME, signed_out: true } as ContactsSyncStatus],
+        }),
+        `PM isn't sending your changes to Google. Reconnect ${ME} in Settings, under Connectors.`,
+      ],
+      [contactsOf(), null],
+    ] as const;
+    for (const [contacts, words] of cases) {
+      await record(linked, contacts);
+      expect(said()).toBe(words);
+      cleanup();
+    }
+  });
+
+  it("says why a contact waiting to be sent goes nowhere, and what to do", async () => {
+    const waiting = person({ sources: [source({ state: "pending_create", dirty: true })] });
+    const not = "PM isn't sending your changes to Google";
+    const where = "in Settings, under Connectors.";
+    const send = "“Send my PM changes to Google”";
+    const paused = { paused_since: PAUSED };
+    const cases = [
+      [{ sending: "off" }, `${not}. To send them, turn on ${send} for ${ME} ${where}`],
+      [{ needs_reconnect: true, sending: "off", ...paused }, `${not}. Reconnect ${ME} ${where}`],
+      [paused, `${not}. To send them, turn Sync on for ${ME} ${where}`],
+      [
+        { sending: "off", ...paused },
+        `${not}. To send them, turn Sync on for ${ME}, then turn on ${send} ${where}`,
+      ],
+      [
+        { sending: "needs_consent", ...paused },
+        `${not}: it needs Google's permission again. To send them, turn Sync on for ${ME}, then choose “Ask Google again…” ${where}`,
+      ],
+      [
+        { mode: null, signed_in: false, sending: "off" },
+        `${not}, because it isn't keeping ${ME} in sync. To send them, keep it in sync again, then turn on ${send}, ${where}`,
+      ],
+      [{}, null],
+    ] as const;
+    for (const [over, words] of cases) {
+      await record(waiting, contactsOf({ accounts: [account(over)] }));
+      expect(sources().getByText("Waiting to send to Google.")).toBeTruthy();
+      expect(sources().queryByText(/PM isn't sending your changes/)?.textContent ?? null).toBe(
+        words,
+      );
+      cleanup();
+    }
+  });
+
+  it("says nothing about sending for a copy, a file or a person in Trash", async () => {
+    const off = [account({ sending: "off" })];
+    for (const [p, accounts] of [
+      [person({ sources: [source()] }), [account({ mode: "once", sending: "off" })]],
+      [person({ sources: [source({ provider: "vcard", account: "" })] }), off],
+      [person({ sources: [source()], trashed_at: "2026-11-20T10:00:00Z" }), off],
+      [
+        person({
+          sources: [source({ state: "pending_create", dirty: true })],
+          trashed_at: "2026-11-20T10:00:00Z",
+        }),
+        off,
+      ],
+    ] as const) {
+      await record(p, contactsOf({ accounts: [...accounts] }));
+      expect(sources().queryByText(/PM isn't sending your changes/)).toBeNull();
+      cleanup();
+    }
+  });
+
   it("switches a not-syncing row on only for an account that is sending", async () => {
     const p = person({ sources: [source({ state: "local_only" })] });
     await record(p, contactsOf());

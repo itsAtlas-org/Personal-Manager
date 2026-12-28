@@ -7,6 +7,7 @@
 
 import { describe, expect, it } from "vitest";
 import { formatClockIso, formatDateFull as fullDate } from "./format";
+import { contactsApiDisabled } from "./contactsApiDisabled";
 import {
   changeCount,
   changesWords,
@@ -143,9 +144,8 @@ describe("status lines", () => {
     expect(needsReconnect(account(), status({ signed_out: true }))).toBe(true);
   });
 
-  // Apple's pass stops in fixed words of its own (the backend's): the account says which, where
-  // Google's line says it is waiting.
-  it("says why an Apple pass stopped, and Google's line is as it was", () => {
+  // A pass stops, and a send fails, in fixed words of the backend's: the account says which.
+  it("says why a pass stopped", () => {
     const why = "PM couldn't read all of Apple's lists, so it left everyone as they were.";
     const apple = (over: Partial<ContactsAccount> = {}) => account({ provider: "icloud", ...over });
     const failed = (over: Partial<ContactsSyncStatus> = {}) =>
@@ -165,13 +165,34 @@ describe("status lines", () => {
     expect(statusLine(apple(), failed({ error: null }))).toBe(
       "Apple asked PM to slow down. PM tries again soon.",
     );
-    // Google's error (the People API's) is its block's to show, never the status line's.
-    expect(statusLine(account(), status({ backing_off: true, error: "words" }))).toBe(
-      "Google asked PM to slow down. PM tries again soon.",
-    );
+    // Google's sentences are said the same way.
+    expect(statusLine(account(), status({ backing_off: true, error: "words" }))).toBe("words");
     expect(
       statusLine(account({ mode: "once" }), status({ last_synced_at: null, error: "words" })),
-    ).toBe("Not copied yet");
+    ).toBe("Not copied yet. words");
+    expect(statusLine(account(), status({ backing_off: true, error: null }))).toBe(
+      "Google asked PM to slow down. PM tries again soon.",
+    );
+  });
+
+  it("still says a send failed once the wait is over, after the date", () => {
+    const why = "PM couldn't send all your changes to Google.";
+    expect(statusLine(account(), status({ backing_off: true, error: why }))).toBe(why);
+    expect(statusLine(account(), status({ error: why }))).toBe(
+      `Synced ${formatClockIso(AT)}. ${why}`,
+    );
+    expect(statusLine(account(), status({ error: why, skipped: 1 }))).toBe(
+      `Synced ${formatClockIso(AT)}. PM couldn't take 1 contact. ${why}`,
+    );
+  });
+
+  // Its own block says it, with the link that turns the API on.
+  it("leaves the People API being off to its own block", () => {
+    // The backend's own words (`contacts_accounts::api_disabled_error`).
+    const off =
+      "Google's People API isn't turned on for your Google Cloud project, so Contacts can't reach Google yet. Turn it on at https://console.cloud.google.com/apis/library/people.googleapis.com, wait a minute, then try again.";
+    expect(contactsApiDisabled(off)).not.toBeNull();
+    expect(statusLine(account(), status({ error: off }))).toBe(`Synced ${formatClockIso(AT)}`);
   });
 
   it("counts changes in the spec's words", () => {
@@ -461,6 +482,14 @@ describe("what sending to iCloud says", () => {
     expect(consentNote("google")).toContain("Google Contacts");
     expect(sendSwitchWords("icloud")).toBe("Send my PM changes to iCloud");
     expect(sendSwitchWords("google")).toBe("Send my PM changes to Google");
+  });
+
+  it("names everything of PM's own that never leaves it, at either provider", () => {
+    for (const provider of ["google", "icloud"]) {
+      expect(consentNote(provider), provider).toContain(
+        "Relation to you, where you met, where they are now, map pins, your timeline, projects, and which day to mark a 29 February birthday never leave PM.",
+      );
+    }
   });
 
   it("says both ways a list or a Google label is deleted: with its label, and by a merge", () => {

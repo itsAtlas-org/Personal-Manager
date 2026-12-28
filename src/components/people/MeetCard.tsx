@@ -278,6 +278,7 @@ export function MeetCard({
         {picking ? (
           <PersonPicker
             exclude={onCard}
+            leaveOutYou
             label={`Someone else who was at ${title}`}
             onPick={(p) => {
               setExtra((prev) => [...prev, p]);

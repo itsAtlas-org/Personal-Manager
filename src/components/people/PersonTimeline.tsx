@@ -81,6 +81,10 @@ export function PersonTimeline({ person, trashed, today, rev, onLog, onEdit, onD
   }
 
   const entries = [...first.entries, ...more];
+  // You don't meet yourself: no "last met" on your own record, and no Timeline at all until something
+  // is in it (an entry made before you said this is you stays listed).
+  const you = person.is_me === true;
+  if (you && entries.length === 0 && !next) return null;
   const lastMet = <p className="text-sm text-ink2">{lastMetLine(person.last_met, today)}</p>;
   return (
     <section aria-label="Timeline" data-help="people-timeline">
@@ -92,7 +96,7 @@ export function PersonTimeline({ person, trashed, today, rev, onLog, onEdit, onD
       >
         <div className="mt-2 flex flex-col gap-3 pl-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            {open && (person.is_me ? <span /> : lastMet)}
+            {open && (you ? <span /> : lastMet)}
             {!trashed && (
               <Button variant="secondary" size="xs" onClick={onLog}>
                 + Log
@@ -169,7 +173,7 @@ export function PersonTimeline({ person, trashed, today, rev, onLog, onEdit, onD
         </div>
       </Collapsible>
       {/* Folded, the section still says when you last met (spec 6.1 puts it at the top). */}
-      {!open && <div className="mt-1 pl-5">{lastMet}</div>}
+      {!open && !you && <div className="mt-1 pl-5">{lastMet}</div>}
     </section>
   );
 }

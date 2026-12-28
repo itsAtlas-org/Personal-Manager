@@ -13,7 +13,7 @@
 import { useEffect, useRef, useState } from "react";
 import { composeAddress } from "../../lib/ipc";
 import { labelWords } from "../../lib/people";
-import { hasDates, type EditorRow, type Problems } from "../../lib/personDraft";
+import type { EditorRow, Problems } from "../../lib/personDraft";
 import {
   NETWORK_NAMES,
   SOCIAL_SUGGESTIONS,
@@ -346,6 +346,32 @@ export function DetailRow({
         {err("value")}
       </div>
     );
+  } else if (row.kind === "location") {
+    // The place and since when, side by side where there is room.
+    body = (
+      <div className="flex min-w-48 flex-1 flex-col gap-2">
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-2">
+          <div className="min-w-48 flex-1">
+            <Input
+              aria-label={name}
+              placeholder={VALUE_WORDS.location}
+              value={row.value}
+              onChange={(e) => onChange({ value: e.target.value })}
+            />
+          </div>
+          <div className="flex items-baseline gap-1.5 text-xs text-ink3">
+            <span>Since</span>
+            <PartialDateFields
+              name={`${name} since`}
+              fields={row.from}
+              error={at("from")}
+              onChange={(from) => onChange({ from })}
+            />
+          </div>
+        </div>
+        {err("value")}
+      </div>
+    );
   } else {
     body = (
       <div className="flex min-w-0 flex-1 flex-col gap-2">
@@ -362,17 +388,6 @@ export function DetailRow({
           </div>
         )}
         {err("value")}
-        {hasDates(row.kind) && (
-          <div className="flex flex-col gap-1 text-xs text-ink3">
-            <span>Since</span>
-            <PartialDateFields
-              name={`${name} since`}
-              fields={row.from}
-              error={at("from")}
-              onChange={(from) => onChange({ from })}
-            />
-          </div>
-        )}
       </div>
     );
   }

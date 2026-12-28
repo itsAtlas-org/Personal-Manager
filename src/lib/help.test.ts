@@ -521,7 +521,9 @@ describe("the Google Contacts help", () => {
   it("says what turning sending on lets PM do, and what never leaves PM", () => {
     const body = HELP["settings-contacts-writing"].body;
     expect(body).toMatch(/see, edit, download and permanently delete your contacts/);
-    expect(body).toMatch(/never where you met, your timeline, projects or where they are now/);
+    expect(body).toMatch(
+      /never relation to you, where you met, where they are now, map pins, your timeline or projects/,
+    );
     expect(body).toMatch(/only when you tick the box/);
   });
 

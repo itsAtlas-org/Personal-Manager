@@ -314,6 +314,29 @@ describe("the Timeline section", () => {
     expect(screen.getAllByText(/^Last met 12-11/)).toHaveLength(1);
   });
 
+  it("says nothing about meeting on your own record, folded or open", async () => {
+    // With a call logged before you said this is you: it stays listed.
+    store.person = personWith([entry({ kind: "call", note: "Old call" })], { is_me: true });
+    ipc.listPeople.mockImplementation(async () => [{ ...ADA_ROW, is_me: true }]);
+    await view();
+    await openAda();
+    expect(within(timeline()).getByText("Old call")).toBeTruthy();
+    expect(screen.queryByText(/^Last met |^Not met yet/)).toBeNull();
+    fireEvent.click(within(timeline()).getByRole("button", { name: /^Timeline/ }));
+    expect(screen.queryByText(/^Last met |^Not met yet/)).toBeNull();
+  });
+
+  it("draws no Timeline on your own record while nothing is logged", async () => {
+    store.person = personWith([], { is_me: true });
+    ipc.listPeople.mockImplementation(async () => [{ ...ADA_ROW, is_me: true }]);
+    await view();
+    fireEvent.click(screen.getByText("Ada Example"));
+    await screen.findByRole("button", { name: "Edit" });
+    expect(screen.queryByRole("region", { name: "Timeline" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "+ Log" })).toBeNull();
+    expect(screen.queryByText(/^Last met |^Not met yet/)).toBeNull();
+  });
+
   it("leaves a person in Trash read-only", async () => {
     store.person = personWith([entry()], { trashed_at: "2026-11-20T10:00:00Z" });
     ipc.listPeople.mockImplementation(async (filter: unknown) =>

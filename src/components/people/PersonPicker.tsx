@@ -19,11 +19,13 @@ interface Props {
   /** Who is on the card already: left out of the results. */
   exclude: ReadonlySet<number>;
   onPick: (person: PersonRow) => void;
+  /** Leave the user's own record out: for "who else was there", where picking yourself says nothing. */
+  leaveOutYou?: boolean;
   /** What the box is called to a screen reader; the card names its meeting. */
   label?: string;
 }
 
-export function PersonPicker({ exclude, onPick, label = "Search people" }: Props) {
+export function PersonPicker({ exclude, onPick, leaveOutYou, label = "Search people" }: Props) {
   const inputId = useId();
   const [typed, setTyped] = useState("");
   const [found, setFound] = useState<PersonRow[]>([]);
@@ -38,11 +40,13 @@ export function PersonPicker({ exclude, onPick, label = "Search people" }: Props
     }
     let cancelled = false;
     const t = window.setTimeout(() => {
-      void searchPeople(q, RESULTS_MAX + exclude.size)
+      // One row more when you are left out, so the list is still full without you.
+      void searchPeople(q, RESULTS_MAX + exclude.size + (leaveOutYou ? 1 : 0))
         .then((rows) => {
           if (cancelled) return;
           setProblem(null);
-          setFound(rows.filter((r) => !exclude.has(r.id)).slice(0, RESULTS_MAX));
+          const offered = rows.filter((r) => !exclude.has(r.id) && !(leaveOutYou && r.is_me));
+          setFound(offered.slice(0, RESULTS_MAX));
         })
         .catch((err: unknown) => {
           if (!cancelled) setProblem(errorWords(err));
@@ -52,7 +56,7 @@ export function PersonPicker({ exclude, onPick, label = "Search people" }: Props
       cancelled = true;
       window.clearTimeout(t);
     };
-  }, [typed, exclude]);
+  }, [typed, exclude, leaveOutYou]);
 
   return (
     <div className="flex flex-col gap-1.5">

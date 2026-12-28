@@ -46,7 +46,7 @@ import {
   type EditorModel,
   type EditorRow,
 } from "../../lib/personDraft";
-import { SECTION_TITLES, type SectionId } from "../../lib/personRecord";
+import { sectionTitle, type SectionId } from "../../lib/personRecord";
 import { SOCIAL_SUGGESTIONS, isSocial, networkOf, siteName } from "../../lib/social";
 import { relationWord, sameRelation } from "../../lib/relations";
 import { boxesIn } from "../../lib/storedWhere";
@@ -383,11 +383,17 @@ export function PersonEditor({
     }
   }
 
+  // Your own record has no "Relation to you" and no "Where you met" (what was typed before is kept
+  // and saved as it was), and speaks to you rather than of you.
+  const you = person?.is_me === true;
+
   // A social also says which one it is ("Social 2, LinkedIn"): its label is a list of its own beside it,
   // and one from an address book may have none.
   const rowName = (r: EditorRow) => {
     const at = model.rows.filter((x) => sameGroup(x, r)).indexOf(r) + 1;
-    if (!r.social) return `${KIND_NAMES[r.kind]} ${at}`;
+    if (!r.social) {
+      return `${you && r.kind === "relation" ? "Your relation" : KIND_NAMES[r.kind]} ${at}`;
+    }
     const site = isSocial(r.label, "") ? labelWords(r.label) : siteName(r.storedValue);
     return site ? `Social ${at}, ${site}` : `Social ${at}`;
   };
@@ -428,7 +434,7 @@ export function PersonEditor({
     <div data-adders className="flex flex-wrap gap-2">
       {(ADD[id] ?? []).map((a) => (
         <Button key={a.kind} variant="secondary" size="xs" onClick={() => addRow(a.kind)}>
-          {a.words}
+          {you && a.kind === "relation" ? "Add your relation" : a.words}
         </Button>
       ))}
     </div>
@@ -448,7 +454,7 @@ export function PersonEditor({
     </Field>
   );
 
-  const heading = (id: SectionId, title = SECTION_TITLES[id]) => (
+  const heading = (id: SectionId, title = sectionTitle(id, you)) => (
     <h3 className="font-mono text-xs uppercase tracking-wide text-ink4">{title}</h3>
   );
 
@@ -590,10 +596,20 @@ export function PersonEditor({
       </>
     ),
     met: (
-      <>
-        {text("metWhere", "Where you met")}
+      // The heading says where you met, so the fields under it only say "Place" and "When".
+      <div className="flex flex-wrap items-start gap-3">
+        <Field label="Place" error={shown.metWhere} className="min-w-48 flex-1">
+          {(c) => (
+            <Input
+              {...c}
+              value={model.metWhere}
+              data-part="metWhere"
+              onChange={(e) => patch({ metWhere: e.target.value })}
+            />
+          )}
+        </Field>
         <div className="flex flex-col gap-1">
-          <span className="text-sm text-ink2">When you met</span>
+          <span className="text-sm text-ink2">When</span>
           <PartialDateFields
             name="When you met"
             fields={model.met}
@@ -601,7 +617,7 @@ export function PersonEditor({
             onChange={(met) => patch({ met })}
           />
         </div>
-      </>
+      </div>
     ),
     now: (
       <>
@@ -657,8 +673,9 @@ export function PersonEditor({
           {moved && (
             <Callout tone="warning" size="sm" body="ink">
               <p>
-                This person was changed somewhere else since you opened them. What you typed is
-                still here, and nothing has been saved over their newer details.
+                {you
+                  ? "Your record was changed somewhere else since you opened it. What you typed is still here, and nothing has been saved over your newer details."
+                  : "This person was changed somewhere else since you opened them. What you typed is still here, and nothing has been saved over their newer details."}
               </p>
               <div className="mt-2">
                 <Button
@@ -667,7 +684,7 @@ export function PersonEditor({
                   disabled={reloading}
                   onClick={() => void loadLatest()}
                 >
-                  Load their latest details
+                  {you ? "Load your latest details" : "Load their latest details"}
                 </Button>{" "}
                 <span className="text-xs text-ink3">This replaces what you typed.</span>
               </div>
@@ -687,17 +704,18 @@ export function PersonEditor({
                   : `${count} things need a look before you save.`)}
             </Callout>
           )}
-          {/* You have no relation to yourself; what was chosen before stays with the record. */}
-          {ORDER.filter((id) => !(id === "you" && person?.is_me)).map((id) => (
+          {/* You have no relation to yourself and did not meet yourself; what was typed before stays
+              with the record. */}
+          {ORDER.filter((id) => !(you && (id === "you" || id === "met"))).map((id) => (
             <section
               key={id}
               data-section={id}
-              aria-label={SECTION_TITLES[id]}
+              aria-label={sectionTitle(id, you)}
               className="flex flex-col gap-3"
             >
               {heading(id)}
               {sections[id]}
-              <NoBoxNotes linked={linkedBoxes} into={into} boxes={boxesIn(model, id)} />
+              <NoBoxNotes linked={linkedBoxes} into={into} boxes={boxesIn(model, id)} isMe={you} />
             </section>
           ))}
           {offers.map(({ provider, accounts, account, on }) => (

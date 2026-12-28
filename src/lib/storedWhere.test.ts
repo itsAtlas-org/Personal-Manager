@@ -281,6 +281,20 @@ describe("the editor's notes", () => {
     expect(noBoxWords([], [google, icloud], "school")).toBeNull();
   });
 
+  it("speaks to you on your own record", () => {
+    expect(noBoxWords(inBoth.accounts, [google, icloud], "location", true)).toBe(
+      "Google and iCloud have no place for “Where you are now”; this stays in PM.",
+    );
+  });
+
+  it("doesn't count where you met on your own record, which doesn't show it", () => {
+    const met = person({ met_where: "Leeds", met_on: "2019" });
+    expect(closingWords(inGoogle, met)).toMatch(/^Everything else/);
+    expect(closingWords(inGoogle, { ...met, is_me: true })).toBe(
+      "Everything here is in PM and Google.",
+    );
+  });
+
   it("doesn't say it goes to an account PM isn't sending to", () => {
     const linked = [account("google", { sends: false }), account("icloud")];
     expect(noBoxWords(linked, [google, icloud], "school")).toBe(
