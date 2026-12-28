@@ -255,6 +255,28 @@ pub fn seed_plan(
     }
 }
 
+/// The store and model whose last vocabulary reply was unusable (#684), so that the next arrival
+/// batch doesn't ask, and pay, again. In memory only: another model, another vault or a restart asks
+/// once more. A request that failed is never noted, so it is tried again.
+#[derive(Default)]
+pub struct SeedRefusals(std::sync::Mutex<Option<(u64, String)>>);
+
+impl SeedRefusals {
+    /// The reply to the store of `epoch` from `model` held no vocabulary.
+    pub fn note(&self, epoch: u64, model: &str) {
+        if let Ok(mut last) = self.0.lock() {
+            *last = Some((epoch, model.to_string()));
+        }
+    }
+
+    pub fn refused(&self, epoch: u64, model: &str) -> bool {
+        self.0.lock().is_ok_and(|last| {
+            last.as_ref()
+                .is_some_and(|(e, m)| *e == epoch && m == model)
+        })
+    }
+}
+
 /// Streamed to the UI as proposals come back (mirrors `IngestEvent`).
 #[derive(Clone, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -569,7 +591,7 @@ fn normalize_entry(r: RawEntry) -> Proposal {
         .tags
         .unwrap_or_default()
         .into_iter()
-        .map(|t| t.replace(',', "").trim().to_lowercase())
+        .map(|t| crate::retag::model_tag(&t))
         .filter(|t| !t.is_empty())
         .filter(|t| seen.insert(t.clone()))
         .take(5)
@@ -819,6 +841,37 @@ mod tests {
         // Lowercased, commas stripped, de-duplicated.
         assert_eq!(p.tags, vec!["tax".to_string(), "ab".to_string()]);
         assert_eq!(p.importance.as_deref(), Some("high"));
+    }
+
+    #[test]
+    fn an_unusable_vocabulary_reply_is_remembered_for_that_store_and_model() {
+        let refusals = SeedRefusals::default();
+        assert!(!refusals.refused(1, "a/model"));
+        refusals.note(1, "a/model");
+        assert!(refusals.refused(1, "a/model"));
+        assert!(!refusals.refused(2, "a/model"), "another vault");
+        assert!(!refusals.refused(1, "b/model"), "another model");
+    }
+
+    /// `propose_metadata` needs a running app, so its wiring is read.
+    #[test]
+    fn a_noted_model_is_not_asked_for_a_vocabulary_again() {
+        let src = include_str!("commands/organise.rs");
+        let at = |what: &str| src.find(what).unwrap_or_else(|| panic!("{what}"));
+        let skipped = at(".refused(epoch, plan.primary_model_id())");
+        let asked = at("retag::vocabulary_messages(&sample, max)");
+        let noted = at(".note(epoch, plan.primary_model_id())");
+        assert!(skipped < asked && asked < noted);
+        // Only a reply is noted, never a request that failed.
+        assert!(noted < at("Err(_) => Vec::new(),"));
+    }
+
+    #[test]
+    fn a_proposed_tag_is_one_clean_line() {
+        let raw =
+            r#"{"proposals": [{"index": 1, "project": "P", "tags": ["Tax\n\tReturn\u0007"]}]}"#;
+        let p = parse_batch(raw, 1)[0].clone().expect("entry 1 parsed");
+        assert_eq!(p.tags, vec!["tax return".to_string()]);
     }
 
     /// An unparseable reply yields no proposal at all, rather than a confident-looking wrong one.

@@ -152,9 +152,11 @@ async fn propose_for(
 
     // Gather the documents + existing projects + tags + learned profile (+ the seed inputs) under a
     // short lock, then drop it before any network call (rule #4).
-    let (pending, projects, tags, profile, backlog_titles, stored_seed) = {
+    let (pending, projects, tags, profile, backlog_titles, stored_seed, epoch) = {
         let state = app.state::<AppState>();
         let conn = state.conn()?;
+        // Read under the guard, so it is the epoch of exactly the store read below.
+        let epoch = state.store_epoch();
         // Global + context filing preferences only: the target project isn't chosen until the model
         // proposes it, so per-project preferences have nothing to key on yet (a deferred refinement).
         // Still a strict improvement on dumping the whole blob (§4.5).
@@ -238,6 +240,7 @@ async fn propose_for(
             profile,
             backlog_titles,
             stored_seed,
+            epoch,
         )
     };
 
@@ -274,6 +277,15 @@ async fn propose_for(
     ) {
         review::SeedPlan::None => tags,
         review::SeedPlan::Reuse(seeded) => seeded,
+        // This model already answered this store with nothing usable: not asked, or billed, again.
+        review::SeedPlan::Ask
+            if app
+                .state::<AppState>()
+                .seed_refusals
+                .refused(epoch, plan.primary_model_id()) =>
+        {
+            Vec::new()
+        }
         review::SeedPlan::Ask => {
             let max = retag::vocab_max(backlog_titles.len());
             // Sized to the local server's served window when there is one. This is the first
@@ -304,7 +316,11 @@ async fn propose_for(
                         outcome.completion.usage,
                         outcome.meta,
                     ));
-                    if !seeded.is_empty() {
+                    if seeded.is_empty() {
+                        app.state::<AppState>()
+                            .seed_refusals
+                            .note(epoch, plan.primary_model_id());
+                    } else {
                         // Its OWN scope, and taken after the model call has returned: the DB mutex
                         // is non-reentrant and must never be held across an await (rule #4).
                         let state = app.state::<AppState>();

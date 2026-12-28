@@ -773,6 +773,9 @@ pub struct AppState {
     pub web_unanswered: websearch::Unanswered,
     /// The web pages under answers given since PM opened (`websearch::Links`).
     pub web_links: websearch::Links,
+    /// The model whose last filing vocabulary couldn't be used, so it isn't asked again (#684). In
+    /// memory only, bound to the store epoch.
+    pub seed_refusals: review::SeedRefusals,
     /// What the Google Contacts sync remembers between passes (backoff, which pass is running, a
     /// vCard import committing). In memory only, bound to the store epoch it was learned in.
     pub contacts_sync: contacts_sync::Runtime,
@@ -1148,6 +1151,7 @@ impl AppState {
             people_import: Mutex::new(people::import::ImportHold::default()),
             web_unanswered: websearch::Unanswered::default(),
             web_links: websearch::Links::default(),
+            seed_refusals: review::SeedRefusals::default(),
             contacts_sync: contacts_sync::Runtime::default(),
             ingest_job: Mutex::new(IngestJobState::default()),
             retag_job: Mutex::new(RetagJobState::default()),

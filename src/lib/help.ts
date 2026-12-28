@@ -592,7 +592,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "chat-sources": {
     title: "Sources",
-    body: "What this answer cites, each with the number it has in the text. Open one to check it. A web page shows the site it is from and the day PM found it, and opens in your browser: its title is the site's own words, not PM's. PM doesn't store the title or link, because Brave doesn't allow it: once PM closes or locks, an answer says only that it used a web page, and when. If the answer cites nothing, PM says how many files it looked through instead. Copy, Save as note and the thumbs sit under an answer; right-click it (Shift+F10 on one of them) for the same in a menu.",
+    body: "What this answer cites, each with the number it has in the text. Open one to check it. A web page shows the site it is from and the day PM found it, and opens in your browser: its title is the site's own words, not PM's. PM doesn't store the title or link, because Brave doesn't allow it: once PM closes or locks, an answer says only that it used a web page, and when. If the answer cites nothing, PM says how many files it looked through instead. Unless you switch the confidence gate off in Developer mode, some short messages, such as “hi”, “thank you” or “what model are you”, are sent without your files. Copy, Save as note and the thumbs sit under an answer; right-click it (Shift+F10 on one of them) for the same in a menu.",
   },
   // The thumbs named this id since #566; the entry never existed, so hovering them showed nothing.
   "chat-answer-rating": {

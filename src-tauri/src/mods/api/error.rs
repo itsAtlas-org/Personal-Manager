@@ -290,6 +290,12 @@ impl ModError {
         Self::new(Code::NoModel, NO_MODEL_MESSAGE)
     }
 
+    /// The same code as [`Self::no_model`], for a route that would answer but is not one a mod may
+    /// use.
+    pub fn own_key_model() -> Self {
+        Self::new(Code::NoModel, OWN_KEY_MODEL_MESSAGE)
+    }
+
     pub fn price_unknown() -> Self {
         Self::new(
             Code::PriceUnknown,
@@ -405,13 +411,15 @@ impl ModError {
 /// [`Code::Internal`]'s only message.
 pub const INTERNAL_MESSAGE: &str = "PM couldn't complete that call.";
 
-/// [`Code::NoModel`]'s message. It also covers a Background role on a person's own provider key,
-/// which a mod can never use (that route isn't zero data retention), so the person who reads it
-/// isn't sent looking for a model they already set up. Short on purpose: every experimental code's
+/// [`Code::NoModel`] has two sentences, so that the person knows what to change: nothing in the
+/// Background role can answer, or what would answer is on their own provider key, which a mod can
+/// never use (that route isn't zero data retention). Short on purpose: every experimental code's
 /// sentence is held to 80 characters with nothing from a request in it, so ERROR_CODES.md carries
-/// the full explanation ("...which mods can't use").
+/// the full explanation.
 const NO_MODEL_MESSAGE: &str =
-    "PM has no AI model to answer with, or Background uses your own key.";
+    "PM has no AI model to answer with. Check the Background model in Settings.";
+const OWN_KEY_MODEL_MESSAGE: &str =
+    "Mods can't use your own key. In Background, put an OpenRouter model above it.";
 
 impl fmt::Display for ModError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -454,17 +462,12 @@ mod tests {
             .into_iter()
             .find(|(c, _)| c == "MOD-5004")
             .expect("MOD-5004 is documented");
-        // The code's own sentence is short (the 80-character rule), so it says "Background uses your
-        // own key" and the table says why that is no answer: mods can't use it.
         assert!(
-            meaning.contains("Background is on your own key, which mods can't use"),
+            meaning.contains("on your own key, which mods can't use"),
             "{meaning}"
         );
-        let message = ModError::no_model().to_string();
-        assert!(
-            message.contains("Background uses your own key"),
-            "{message}"
-        );
+        let message = ModError::own_key_model().to_string();
+        assert!(message.contains("Mods can't use your own key"), "{message}");
     }
 
     #[test]
@@ -593,7 +596,10 @@ mod tests {
             "a code of the experimental calls has no constructor, or they are out of order"
         );
         let mut sentences = BTreeSet::new();
-        for e in &made {
+        // A code's second sentence is held to the same rules.
+        let second = ModError::own_key_model();
+        assert_eq!(second.code, Code::NoModel);
+        for e in made.iter().chain([&second]) {
             assert!(sentences.insert(e.message.clone()), "{} repeats", e.message);
             assert!(e.message.ends_with('.') && e.message.len() <= 80, "{e}");
             assert!(

@@ -72,7 +72,8 @@ pub struct PromptMessage {
 
 /// Developer-mode grounding-confidence readout for a turn (card #402): the top rerank score of the
 /// retrieved grounding, the active gate threshold (if any), and whether the gate fired (i.e. swapped
-/// in the low-confidence instruction). A `None` top score means the turn was ungrounded or reranking
+/// in the low-confidence instruction, or, for a greeting, a thank-you or a question about PM itself,
+/// left the files out of the message altogether: [`judge_files`]). A `None` top score means the turn was ungrounded or reranking
 /// was off, so there is no signal to gate on. Emitted with the Prompt event so the dev UI can show a
 /// copy-pastable line for calibrating the threshold against real answers. All three are about the
 /// person's own files: web results have no score, and none of this speaks for them.
@@ -899,7 +900,8 @@ fn structured_context(
 /// never in `system`, so untrusted text no longer sits in instruction position. Only genuine
 /// instructions stay in `system`: the learned `profile` (first-party preferences, self-framed as
 /// reference — the card excludes it from the move, matching `briefing.rs`), and, ONLY when sources are
-/// actually grounded, the grounding/citation contract. Returns the message vector plus the cache
+/// actually grounded, the grounding/citation contract (small talk sent without the files gets one line
+/// saying who is answering, [`FileMatch::LeftOut`]). Returns the message vector plus the cache
 /// breakpoint index (the stable system prefix = the profile), or `None` when there is no profile.
 fn assemble_chat_messages(
     profile: Option<&str>,
@@ -938,6 +940,11 @@ fn assemble_chat_messages(
         messages.push(openrouter::ChatMessage {
             role: "system".into(),
             content: instruction.to_string(),
+        });
+    } else if files == FileMatch::LeftOut {
+        messages.push(openrouter::ChatMessage {
+            role: "system".into(),
+            content: retrieval::small_talk_instruction().to_string(),
         });
     }
 
@@ -1285,6 +1292,37 @@ fn file_chunk_ids(retrieved: &[RetrievedChunk]) -> Vec<i64> {
         .collect()
 }
 
+/// What the files found are worth to this turn: what to say of them, and whether the confidence gate
+/// (card #402) fired. It fires when the best FILE scored below the threshold (web results have no
+/// score, see [`Grounding::top_score`]), and for a message that is only small talk (#1289), which
+/// also takes the files out of `retrieved`; web pages stay. A message that names a project or label
+/// keeps its files, and with the gate off (`threshold` is `None`) nothing is taken out.
+fn judge_files(
+    turn: &TurnContext,
+    retrieved: &mut Vec<RetrievedChunk>,
+    files_searched: bool,
+    top_score: Option<f32>,
+    threshold: Option<f32>,
+) -> (FileMatch, bool) {
+    let low_confidence = matches!((threshold, top_score), (Some(t), Some(s)) if s < t);
+    let small_talk =
+        threshold.is_some() && turn.pinned_tags.is_empty() && retrieval::is_small_talk(&turn.typed);
+    if small_talk {
+        retrieved.retain(RetrievedChunk::is_web);
+    }
+    let gated = low_confidence || small_talk;
+    let file_match = if small_talk && retrieved.is_empty() {
+        FileMatch::LeftOut
+    } else if !files_searched {
+        FileMatch::NotSearched
+    } else if gated {
+        FileMatch::Weak
+    } else {
+        FileMatch::Good
+    };
+    (file_match, gated)
+}
+
 /// Persist the user's turn, stream the assistant's reply from OpenRouter (tokens
 /// pushed over `on_event`), then persist the assistant's turn.
 // A Tauri command takes its arguments one by one; the webview names each of them.
@@ -1422,7 +1460,7 @@ pub async fn send_message(
         turn.exclude_chat,
     );
     let Grounding {
-        retrieved,
+        mut retrieved,
         top_score,
         files_searched,
         web_note,
@@ -1432,30 +1470,26 @@ pub async fn send_message(
     if let Some(note) = web_note {
         let _ = on_event.send(ChatEvent::WebNote { note });
     }
-    let citations = retrieval::citations_from(&retrieved);
 
-    // Confidence gate (card #402): when the best retrieved FILE scored below the active threshold (web
-    // results have no score, see `Grounding::top_score`) —
+    // Confidence gate (card #402): when the best retrieved file scored below the active threshold —
     // ON by default at db::DEFAULT_CONFIDENCE_THRESHOLD, tunable/disable-able in Developer mode — swap
     // in the low-confidence grounding instruction so PM hedges ("I don't have that in your files")
-    // instead of grounding on a weak/irrelevant match. Only fires when reranking actually produced a top
-    // score (the gate can't judge an ungrounded turn). One short lock, dropped before the stream await
-    // below (AGENTS rule #4).
+    // instead of grounding on a weak/irrelevant match. A score only fires when reranking actually
+    // produced one (the gate can't judge an ungrounded turn). Small talk sends no files at all
+    // (#1289), so this comes before the citations are read off them. One short lock, dropped before
+    // the stream await below (AGENTS rule #4).
     let confidence_threshold = {
         let conn = state.conn()?;
         db::retrieval_confidence_threshold(&conn)
     };
-    let low_confidence = match (confidence_threshold, top_score) {
-        (Some(t), Some(s)) => s < t,
-        _ => false,
-    };
-    let file_match = if !files_searched {
-        FileMatch::NotSearched
-    } else if low_confidence {
-        FileMatch::Weak
-    } else {
-        FileMatch::Good
-    };
+    let (file_match, gated) = judge_files(
+        &turn,
+        &mut retrieved,
+        files_searched,
+        top_score,
+        confidence_threshold,
+    );
+    let citations = retrieval::citations_from(&retrieved);
 
     // Assemble the request via the pure helper (M-7). Only genuine instructions stay in the `system`
     // role (the learned profile — the cache-marked stable prefix, card 7C — and, when sources are
@@ -1489,7 +1523,7 @@ pub async fn send_message(
             confidence: GroundingConfidence {
                 top_score,
                 threshold: confidence_threshold,
-                gated: low_confidence,
+                gated,
             },
         });
     }
@@ -3778,6 +3812,77 @@ mod tests {
         assert!(msgs
             .iter()
             .any(|m| m.role == "user" && m.content.contains("Sources:")));
+    }
+
+    /// Small talk is sent without the person's files and keeps the web pages (#1289); a message that
+    /// names a project, and a gate that is off, take nothing out.
+    #[test]
+    fn small_talk_is_sent_without_the_files() {
+        let (_dir, mut turn) = a_turn_with_secrets_everywhere("hey, what model are you");
+        let mut web = mk_chunk("PAGE", "page");
+        web.source_type = Some(retrieval::SOURCE_TYPE_WEB.into());
+        let judge = |turn: &TurnContext, threshold: Option<f32>, searched: bool| {
+            let mut found = vec![mk_chunk("Doc", "body"), web.clone()];
+            let verdict = judge_files(turn, &mut found, searched, Some(3.5), threshold);
+            (verdict, found)
+        };
+
+        let (verdict, sent) = judge(&turn, Some(-8.5), true);
+        assert_eq!(verdict, (FileMatch::Weak, true));
+        assert_eq!(sent.len(), 1);
+        assert!(sent[0].is_web());
+        assert!(file_chunk_ids(&sent).is_empty());
+        assert!(matches!(
+            retrieval::citations_from(&sent)[..],
+            [Citation::Web { .. }]
+        ));
+        assert_eq!(judge(&turn, Some(-8.5), false).0 .0, FileMatch::NotSearched);
+
+        // With no web page there is nothing to ground on: no contract and no sources, only who is
+        // answering. That holds when the files couldn't be searched too.
+        for searched in [true, false] {
+            let mut files = vec![mk_chunk("Doc", "body")];
+            let (says, _) = judge_files(&turn, &mut files, searched, Some(3.5), Some(-8.5));
+            let (msgs, _) = assemble_chat_messages(
+                None,
+                None,
+                None,
+                None,
+                &files,
+                says,
+                vec![mk_turn("user", "hi")],
+            );
+            let system: Vec<_> = msgs.iter().filter(|m| m.role == "system").collect();
+            assert_eq!(system.len(), 1);
+            assert_eq!(system[0].content, retrieval::small_talk_instruction());
+            assert!(msgs.iter().all(|m| !m.content.contains("Sources:")));
+        }
+
+        let (verdict, sent) = judge(&turn, None, true);
+        assert_eq!((verdict, sent.len()), ((FileMatch::Good, false), 2));
+
+        turn.pinned_tags = vec![crate::tags::PinnedTag {
+            id: 1,
+            name: "Pitch".into(),
+            kind: "project".into(),
+        }];
+        let (verdict, sent) = judge(&turn, Some(-8.5), true);
+        assert_eq!((verdict, sent.len()), ((FileMatch::Good, false), 2));
+
+        // A weak match to a real question is flagged, never taken away (card #402).
+        let (_other, question) = a_turn_with_secrets_everywhere("what does the lease say?");
+        let (verdict, sent) = judge(&question, Some(4.0), true);
+        assert_eq!((verdict, sent.len()), ((FileMatch::Weak, true), 2));
+    }
+
+    /// The citations are read off what is left, so the files go first. `send_message` needs a running
+    /// app, so its order is read.
+    #[test]
+    fn the_files_are_judged_before_they_are_cited() {
+        let src = include_str!("conversations.rs");
+        let send = src.split("pub async fn send_message(").nth(1).unwrap();
+        let at = |what: &str| send.find(what).unwrap_or_else(|| panic!("{what}"));
+        assert!(at("judge_files(") < at("retrieval::citations_from(&retrieved)"));
     }
 
     #[test]

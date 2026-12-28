@@ -15,7 +15,9 @@ use tauri::http::Request;
 use super::ai::ModelEdge;
 use super::events::Hub;
 use super::{Calls, Host, Point};
-use crate::llm_gateway::{CallMeta, CloudArm, LlmOutcome, LocalArm, Provider, RoutePlan};
+use crate::llm_gateway::{
+    CallMeta, CloudArm, CloudProvider, LlmOutcome, LocalArm, Provider, RoutePlan,
+};
 use crate::local_slot::EndpointClass;
 use crate::map_data::MapData;
 use crate::mods::engine::Platform;
@@ -469,6 +471,10 @@ pub enum PlanSpec {
     LocalThenCloud(&'static [&'static str]),
     /// The On battery policy moved a local request to these cloud models.
     Power(&'static [&'static str]),
+    /// The cloud arm alone, on the person's own key with a provider outside ZDR.
+    OwnKey(&'static [&'static str]),
+    /// The local model, falling back to the person's own key.
+    LocalThenOwnKey(&'static [&'static str]),
 }
 
 /// What the fake model answers the next calls with.
@@ -618,13 +624,15 @@ impl FakeModel {
     }
 
     fn build(spec: PlanSpec) -> Option<RoutePlan> {
-        let cloud = |ids: &[&str]| {
+        let arm = |provider, ids: &[&str]| {
             CloudArm::new(
-                crate::llm_gateway::CloudProvider::OpenRouter,
+                provider,
                 Secret::from("k".to_string()),
                 ids.iter().map(|s| s.to_string()).collect(),
             )
         };
+        let cloud = |ids: &[&str]| arm(CloudProvider::OpenRouter, ids);
+        let own_key = |ids: &[&str]| arm(CloudProvider::Anthropic, ids);
         let local = || LocalArm {
             base_url: "http://127.0.0.1:11434".into(),
             model: "llama".into(),
@@ -641,6 +649,11 @@ impl FakeModel {
             PlanSpec::Power(ids) => Some(RoutePlan::CloudForPower {
                 cloud: cloud(ids),
                 displaced_local_model: "llama".into(),
+            }),
+            PlanSpec::OwnKey(ids) => Some(RoutePlan::Cloud(own_key(ids))),
+            PlanSpec::LocalThenOwnKey(ids) => Some(RoutePlan::LocalThenCloud {
+                local: local(),
+                cloud: own_key(ids),
             }),
         }
     }

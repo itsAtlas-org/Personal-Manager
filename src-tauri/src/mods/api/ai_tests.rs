@@ -347,6 +347,23 @@ async fn no_provider_is_the_same_pick_a_model_error() {
     assert_eq!(host.model().entered(), 0);
 }
 
+/// A route that would answer but is on the person's own key says so, rather than that there is no
+/// model, and the mod's text never reaches it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_route_on_your_own_key_says_so_and_is_never_entered() {
+    for plan in [
+        PlanSpec::OwnKey(&["a/b"]),
+        PlanSpec::LocalThenOwnKey(&["a/b"]),
+    ] {
+        let (host, s) = setup();
+        host.model().set_plan(plan);
+        let e = error(call(&host, &s, ask("hi", 10)).await);
+        assert_eq!(e, ModError::own_key_model(), "{plan:?}");
+        assert_eq!(host.model().entered(), 0, "{plan:?}");
+        assert!(close(booked(&host), 0.0), "{plan:?}");
+    }
+}
+
 /// Anything PM cannot price fails closed with MOD-5005 and books nothing: a model with no price, a
 /// "local" endpoint on a public address (a hosted service, whatever its URL says), and one whose
 /// address cannot be told. The model is never reached.

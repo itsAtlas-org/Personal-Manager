@@ -764,8 +764,9 @@ export interface PromptMessage {
 
 /** Developer-mode grounding-confidence readout for a turn (card #402): the top rerank score of the
  *  retrieved grounding, the active gate threshold, and whether the gate fired (swapping in the
- *  low-confidence instruction). A null top score means the turn was ungrounded or reranking was off.
- *  All of it is about the person's own files: web results have no score. */
+ *  low-confidence instruction, or leaving the files out of a message that is only small talk). A
+ *  null top score means the turn was ungrounded or reranking was off. All of it is about the
+ *  person's own files: web results have no score. */
 export interface GroundingConfidence {
   top_score: number | null;
   threshold: number | null;

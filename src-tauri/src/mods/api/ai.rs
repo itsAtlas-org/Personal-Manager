@@ -405,7 +405,8 @@ pub(super) async fn run<H: Host>(
     still_current(host, auth)?;
     let plan = plan.ok_or_else(ModError::no_model)?;
     if !serves_a_mod(&plan) {
-        return Err(ModError::no_model());
+        // There is a route, so the one thing against it is a cloud arm on the person's own key.
+        return Err(ModError::own_key_model());
     }
 
     // 3. What only the network can say, before any money is held.
