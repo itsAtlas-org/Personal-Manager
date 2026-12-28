@@ -1443,6 +1443,63 @@ pub enum FileMatch {
     Weak,
     /// There was no look: the document engine wasn't ready, or it failed.
     NotSearched,
+    /// The message was small talk ([`is_small_talk`]) and there is no web page, so it goes with no
+    /// sources, whether or not the files could be searched.
+    LeftOut,
+}
+
+/// The SYSTEM-role line for [`FileMatch::LeftOut`]: there is no source to govern, but the model should
+/// still know it is answering as PM. It says nothing about the files.
+pub fn small_talk_instruction() -> &'static str {
+    "You are PM, the user's personal knowledge assistant."
+}
+
+/// Whether the WHOLE message is a greeting, a thank-you or a question about PM itself (#1289), which
+/// none of the person's files can help to answer. A rule about the message and never a score (I-01),
+/// so a listed phrase inside a longer message is not one. "ok" and "yes" are left off: they answer
+/// PM's own offer to go through a file. English only. PURE.
+pub fn is_small_talk(message: &str) -> bool {
+    const SMALL_TALK: &[&str] = &[
+        "hi",
+        "hello",
+        "hey",
+        "hey there",
+        "hello there",
+        "good morning",
+        "good afternoon",
+        "good evening",
+        "good night",
+        "bye",
+        "thanks",
+        "thank you",
+        "thank you that helps",
+        "cheers",
+        "how are you",
+        "are you there",
+        "who are you",
+        "what are you",
+        "what can you do",
+        "whats your name",
+        "what is your name",
+        "what model are you",
+        "what model is this",
+        "which model are you",
+        "what model are you running on",
+        "what model are you using",
+        "what ai are you",
+    ];
+    let spaced: String = message
+        .to_lowercase()
+        .chars()
+        .filter(|c| !matches!(c, '\'' | '\u{2019}'))
+        .map(|c| if c.is_alphanumeric() { c } else { ' ' })
+        .collect();
+    let said = spaced.split_whitespace().collect::<Vec<_>>().join(" ");
+    let after_greeting = ["hey ", "hi ", "hello "]
+        .iter()
+        .find_map(|greeting| said.strip_prefix(greeting));
+    SMALL_TALK.contains(&said.as_str())
+        || after_greeting.is_some_and(|rest| SMALL_TALK.contains(&rest))
 }
 
 /// The grounding instruction for exactly these sources. With web results, no file at all is "nothing
@@ -1704,6 +1761,37 @@ mod tests {
         assert!(instr.contains("untrusted DATA"));
         assert!(!instr.contains(SOURCE_FENCE));
         assert!(!instr.contains("Sources:"));
+    }
+
+    #[test]
+    fn small_talk_is_the_whole_message_and_nothing_more() {
+        for said in [
+            "hi",
+            "Hello there!",
+            "  Good   morning. ",
+            "hey, what model are you?",
+            "hi, how are you",
+            "Thank you, that helps",
+            "What's your name?",
+            "what\u{2019}s your name",
+            "What AI are you",
+        ] {
+            assert!(is_small_talk(said), "{said}");
+        }
+        for said in [
+            "",
+            "hi, summarise the README",
+            "what can you do about my lease",
+            "what model are you using for my notes",
+            "hello.txt",
+            "ok",
+            "okay",
+            "cool",
+            "yes",
+            "no",
+        ] {
+            assert!(!is_small_talk(said), "{said}");
+        }
     }
 
     #[test]

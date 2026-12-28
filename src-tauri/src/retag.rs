@@ -278,6 +278,23 @@ pub fn normalize_tag(raw: &str) -> String {
     raw.trim().to_lowercase().replace(',', "")
 }
 
+/// The longest label a model's reply may hold. Generous, so that a model repeating a long tag of the
+/// person's doesn't make a cut copy of it.
+const MODEL_TAG_CHARS: usize = 60;
+
+/// A label a MODEL wrote, held to one clean line of at most [`MODEL_TAG_CHARS`] before
+/// [`normalize_tag`], since it goes on into the filing prompt's instructions (#684). Never for a tag
+/// the person typed: a cap would cut or merge their own names.
+pub fn model_tag(raw: &str) -> String {
+    // Commas go here too, so that one can't leave a space behind for `normalize_tag` to keep.
+    let clean: String = raw
+        .chars()
+        .filter(|&c| c != ',' && (!c.is_control() || c.is_whitespace()))
+        .collect();
+    let line = clean.split_whitespace().collect::<Vec<_>>().join(" ");
+    normalize_tag(&line.chars().take(MODEL_TAG_CHARS).collect::<String>())
+}
+
 #[derive(Deserialize)]
 struct VocabReply {
     tags: Vec<String>,
@@ -294,7 +311,7 @@ pub fn parse_vocabulary(text: &str, max: usize) -> Vec<String> {
     };
     let mut out: Vec<String> = Vec::new();
     for raw in reply.tags {
-        let t = normalize_tag(&raw);
+        let t = model_tag(&raw);
         if !t.is_empty() && !out.contains(&t) {
             out.push(t);
         }
@@ -536,6 +553,18 @@ mod tests {
         let many: Vec<String> = (0..VOCAB_FLOOR + 10).map(|i| format!("\"t{i}\"")).collect();
         let reply = format!(r#"{{"tags": [{}]}}"#, many.join(","));
         assert_eq!(parse_vocabulary(&reply, VOCAB_FLOOR).len(), VOCAB_FLOOR);
+    }
+
+    #[test]
+    fn a_model_tag_is_one_short_clean_line() {
+        assert_eq!(model_tag(" Tax\n\tReturn\u{7} "), "tax return");
+        assert_eq!(model_tag("a , b\u{1f} \u{7} c"), "a b c");
+        assert_eq!(model_tag(&"x".repeat(200)), "x".repeat(60));
+        let reply = serde_json::json!({ "tags": ["Two\nLines", "y".repeat(200)] }).to_string();
+        assert_eq!(
+            parse_vocabulary(&reply, VOCAB_FLOOR),
+            vec!["two lines".to_string(), "y".repeat(60)]
+        );
     }
 
     /// The cap tracks the library rather than being one constant for every store — a constant is

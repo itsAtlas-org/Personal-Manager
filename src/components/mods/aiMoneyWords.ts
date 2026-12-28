@@ -39,7 +39,7 @@ export const MONEY_PROMPT_WORDS = {
     const mine = localModelWords([local]);
     const names = [...cloud, ...(local ? [`${mine} ${local}`] : [])];
     if (info.route === "none" || names.length === 0) {
-      return `No Background model is set up yet, so its requests fail until you choose one in ${WHERE}.`;
+      return `PM has no Background model a mod can use, so its requests fail until you set one up in ${WHERE}. Mods can't use your own keys.`;
     }
     const many = names.length > 1;
     const head = many
@@ -66,6 +66,9 @@ export const MONEY_PROMPT_WORDS = {
 
   /** What it costs, by the facts. */
   cost: (info: AiPromptInfo): string => {
+    // No route: nothing to say a price of, and a model on this computer is not what it would use.
+    if (info.route === "none")
+      return "PM asks for a monthly limit before it first costs real money.";
     if (info.unpriced)
       return "PM can't tell what this costs, so the mod's requests will be refused.";
     if (info.paid) return "It can cost real money.";

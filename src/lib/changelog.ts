@@ -24,6 +24,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.264.4-alpha",
+    date: "2026-12-28",
+    highlights: [
+      "Say hello, say thanks or ask which model is answering, and PM now replies without bringing your files into it.",
+      "When a mod such as News can't get an AI model, the message now says what to change in Settings.",
+      "If an AI model can't come up with tags for a new library, PM stops asking it again with every batch. The tags a model writes are kept short and tidy.",
+    ],
+  },
+  {
     version: "3.264.3-alpha",
     date: "2026-12-28",
     highlights: [

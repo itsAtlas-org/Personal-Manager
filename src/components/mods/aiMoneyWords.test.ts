@@ -81,11 +81,12 @@ describe("the money prompt's wording", () => {
     expect(said.indexOf("local model llama")).toBeLessThan(said.indexOf("on battery"));
   });
 
-  it("says plainly when no Background model is set up", () => {
+  it("says plainly when there is no Background model a mod can use", () => {
     const none = info({ route: "none", paid: false, cloudModels: [], localModel: null });
     expect(W.models(none)).toBe(
-      `No Background model is set up yet, so its requests fail until you choose one in ${WHERE}.`,
+      `PM has no Background model a mod can use, so its requests fail until you set one up in ${WHERE}. Mods can't use your own keys.`,
     );
+    expect(W.cost(none)).toBe("PM asks for a monthly limit before it first costs real money.");
   });
 
   it("says whether it can cost money from the facts, not from the route's name", () => {

@@ -41,6 +41,9 @@ findable answer.
 score to (or near) zero, it is a filter — put it in `Filters` in `retrieval.rs` where it is
 visible and explainable, not in the scoring pass.
 
+A message that is small talk and nothing more (a whole-message match, `retrieval::is_small_talk`)
+sends no files while the confidence gate is on: that is a rule about the message, not a score.
+
 ### I-02 · One writer owns a document's filing — **Held**
 
 `ingest::write_document_truth` is the single choke-point that files a document: it writes
