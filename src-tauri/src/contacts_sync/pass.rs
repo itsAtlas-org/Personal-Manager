@@ -81,6 +81,22 @@ pub enum Stop {
     Failed(&'static str),
 }
 
+impl Stop {
+    /// Why a pass stopped, in fixed words for the log: never a link or anything a reply said.
+    pub(super) fn log_words(&self) -> &'static str {
+        match self {
+            Stop::StoreChanged => "another vault was opened",
+            Stop::NoStore => "no vault was open",
+            Stop::Stopped => "syncing was changed while it ran",
+            Stop::Offline => "no connection",
+            Stop::SignedOut => "the sign-in no longer works",
+            Stop::Busy => "asked to slow down, or a server error",
+            Stop::ApiDisabled(_) => "the People API is off",
+            Stop::Failed(sentence) => sentence,
+        }
+    }
+}
+
 /// What a store failure is called, whichever provider's pass ran into it: the cause (a constraint, a full
 /// disk) is never put in words.
 pub const DB_FAILED: &str = "PM couldn't save what it read from your contacts.";
@@ -111,6 +127,21 @@ pub trait Store: Sync {
     fn held_people(&self) -> Vec<i64> {
         Vec::new()
     }
+
+    /// The deletes an Undo may still take back: nothing of them is deleted at a provider yet. None,
+    /// for a store with no Undo to offer.
+    fn undo_open(&self) -> UndoOpen {
+        UndoOpen::default()
+    }
+}
+
+/// What a Trash or a deleted label still offers to take back.
+#[derive(Default, Clone)]
+pub struct UndoOpen {
+    /// People just moved to Trash.
+    pub people: Vec<i64>,
+    /// Groups (or iCloud lists) of labels just deleted, by the provider's name for each.
+    pub groups: Vec<String>,
 }
 
 /// What a pass is asked to do.
@@ -147,6 +178,8 @@ pub struct Report {
     /// Items the outbound pass could not send (Google refused one, or it couldn't be read): each
     /// stays waiting, and the account backs off its ladder.
     pub send_failed: usize,
+    /// The HTTP number of the last change Google refused, for the account's sentence.
+    pub refused: Option<u16>,
     /// A throttled pass whose server said how long to wait (Apple's Retry-After, capped): the account
     /// waits at least this long, whatever its ladder says.
     pub wait: Option<std::time::Duration>,

@@ -23,6 +23,8 @@ use crate::people_google::plan::RequestPlan;
 
 /// Google's answer: what it means, and the body. Holds contact values, so no `Debug`.
 pub struct Reply {
+    /// The HTTP number.
+    pub status: u16,
     pub verdict: Verdict,
     pub body: String,
 }
@@ -31,6 +33,7 @@ impl Reply {
     /// An answer to a request of `method`, classified.
     pub fn new(method: Method, status: u16, body: String) -> Reply {
         Reply {
+            status,
             verdict: classify::classify(method, status, &body),
             body,
         }

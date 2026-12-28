@@ -970,6 +970,46 @@ fn a_missing_etag_is_refused_and_says_nothing_of_the_contact() {
     assert!(!err.to_string().contains("people/c1"));
 }
 
+#[test]
+fn the_body_carries_the_contacts_own_etag_and_source_id() {
+    let body_for = |fresh: Value| {
+        update_contact(&UpdateInput {
+            resource: "people/c1234567890",
+            fresh: &fresh,
+            send: &[Send::Set(Single::Notes, Some("x".into()))],
+            groups: &groups(),
+        })
+        .unwrap()
+        .unwrap()
+        .body
+        .unwrap()
+    };
+    let mut given = fresh();
+    given["etag"] = json!("outer-7");
+    // A profile listed first is not the source to name.
+    given["metadata"]["sources"] = json!([
+        { "type": "PROFILE", "id": "99", "etag": "p" },
+        { "type": "CONTACT", "id": "1234567890", "etag": "etag-7", "updateTime": "t" }
+    ]);
+    let body = body_for(given);
+    assert_eq!(body["etag"], "outer-7");
+    assert!(
+        body["metadata"]
+            == json!({ "sources": [{ "type": "CONTACT", "id": "1234567890", "etag": "etag-7" }] })
+    );
+    // What Google didn't give is left out: not null, not empty.
+    for gap in [json!(null), json!("")] {
+        let mut bare = fresh();
+        bare["etag"] = gap.clone();
+        bare["metadata"]["sources"][0]["id"] = gap;
+        let body = body_for(bare);
+        assert!(body.get("etag").is_none());
+        assert!(
+            body["metadata"] == json!({ "sources": [{ "type": "CONTACT", "etag": "etag-7" }] })
+        );
+    }
+}
+
 // --- memberships -----------------------------------------------------------------------------------------------
 
 #[test]

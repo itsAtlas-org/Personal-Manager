@@ -1791,3 +1791,19 @@ async fn two_providers_at_one_address_sync_as_two_accounts() {
     assert_eq!(runtime.run_of(SECOND, 1).failures, 0);
     assert!(!runtime.live_of(SECOND, 1, now()).backing_off);
 }
+
+/// The scheduler's first looks: within seconds of starting, again that soon while no store is open,
+/// then once a tick.
+#[tokio::test(start_paused = true)]
+async fn the_first_look_comes_within_seconds_of_starting() {
+    let started = tokio::time::Instant::now();
+    let looked = std::sync::Mutex::new(Vec::new());
+    let looking = super::keep_looking(|| {
+        let mut looked = looked.lock().unwrap();
+        looked.push(started.elapsed().as_secs());
+        // No store is open at the first two looks.
+        std::future::ready(looked.len() > 2)
+    });
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(140), looking).await;
+    assert_eq!(*looked.lock().unwrap(), [5, 10, 15, 75, 135]);
+}

@@ -224,6 +224,28 @@ export const turnOnWords = (gate: SendGate) =>
       ? "Turn Sync and sending on"
       : "Turn on sending";
 
+/** Why the last pass stopped or a send failed, in the backend's fixed words. The one sentence not
+ *  said this way is the People API being off: in Settings its own block shows it with its link. */
+const whyWords = (s?: ContactsSyncStatus): string | null =>
+  s?.error && contactsApiDisabled(s.error) === null ? s.error : null;
+
+const slowDownWords = (provider: string) =>
+  `${providerCompany(provider)} asked PM to slow down. PM tries again soon.`;
+
+const API_OFF_ON_RECORD =
+  "Google's People API isn't turned on for your Google Cloud project. To turn it on, see Contacts in Settings, under Connectors.";
+
+/** On a person's record, under a contact with a change waiting while PM is sending to its account:
+ *  what the account says of its last try, or `null` when it has nothing to say. */
+export function stillWaitingWords(provider: string, s?: ContactsSyncStatus): string | null {
+  // A record has no block for the API being off, so it says where that block is.
+  if (contactsApiDisabled(s?.error)) return API_OFF_ON_RECORD;
+  const why = whyWords(s);
+  if (why) return why;
+  // Backing off with no sentence is a throttle.
+  return s?.backing_off && !s.error ? slowDownWords(provider) : null;
+}
+
 /**
  * The account's status line, never folded. `null` when there is nothing to say yet (a link with no
  * sign-in and nothing copied). The clock is `formatClock`'s, so 12-hour or 24-hour follows the
@@ -238,9 +260,7 @@ export function statusLine(a: ContactsAccount, s?: ContactsSyncStatus): string |
   // whole, and a Copy once has no sign-in left to try them again with ("Copy again").
   const out = s ? leftOutWords(s) : "";
   const left = out && `. ${out}`;
-  // Why the last pass stopped or a send failed, in the backend's fixed words. The one sentence not
-  // said here is the People API being off, which its own block shows with its link.
-  const why = s?.error && contactsApiDisabled(s.error) === null ? s.error : null;
+  const why = whyWords(s);
   if (a.mode === "once") {
     // A date and a reason together: an earlier copy stands, and copying again has stopped.
     const copied = at ? `Copied on ${formatDateFull(at)}${left}` : "Not copied yet";
@@ -248,8 +268,7 @@ export function statusLine(a: ContactsAccount, s?: ContactsSyncStatus): string |
   }
   if (s?.offline) return at ? `Offline, last synced ${formatClockIso(at)}` : "Offline";
   if (s?.syncing) return "Syncing…";
-  if (s?.backing_off)
-    return why ?? `${providerCompany(a.provider)} asked PM to slow down. PM tries again soon.`;
+  if (s?.backing_off) return why ?? slowDownWords(a.provider);
   // A failed send is still said once the wait is over, after the date of the read that worked.
   const synced = at ? `Synced ${formatClockIso(at)}${left}` : "Not synced yet";
   return why ? `${synced}${synced.endsWith(".") ? "" : "."} ${why}` : synced;

@@ -869,6 +869,14 @@ async fn a_label_deleted_in_pm_takes_an_unchanged_list() {
     apple.sent();
     env.delete("Book Club");
     assert_eq!(env.waiting().labels_deleted, 1);
+    // While its Undo is offered, the list stays where it is.
+    env.store.offer_undo(crate::contacts_sync::pass::UndoOpen {
+        people: Vec::new(),
+        groups: vec![path_of("book")],
+    });
+    env.pass(&apple).await;
+    assert_eq!(apple.sent(), []);
+    env.store.offer_undo(Default::default());
     env.pass(&apple).await;
     assert_eq!(apple.sent(), [Req::Delete(path_of("book"))]);
     env.settled(&apple).await;

@@ -1891,6 +1891,74 @@ fn a_failed_send_is_said_until_a_pass_sends_everything() {
     }
 }
 
+#[test]
+fn a_failed_send_tells_the_screens() {
+    let env = env();
+    let due = Due {
+        acct: Acct::google(APPLE_ID).key(),
+        mode: SyncMode::Live,
+    };
+    let ended = |sent, send_failed, refused, stop| End {
+        report: Report {
+            sent,
+            send_failed,
+            refused,
+            ..Report::default()
+        },
+        stop,
+    };
+    let mut run = AccountRun::default();
+    let _ = settle_turn(&env.store, &due, &mut run, now(), ended(0, 0, None, None));
+    let quiet = run.says();
+    let end = settle_turn(
+        &env.store,
+        &due,
+        &mut run,
+        now(),
+        ended(0, 1, Some(400), None),
+    );
+    let announces = super::super::announces;
+    assert!(announces(&end, &quiet, &run));
+    assert_eq!(
+        run.error.as_deref(),
+        Some("PM couldn't send all your changes to Google (Google error 400).")
+    );
+    let failed = run.says();
+    assert!(failed != quiet);
+    // Without a change in what is said, nobody is told again.
+    let end = settle_turn(
+        &env.store,
+        &due,
+        &mut run,
+        now(),
+        ended(0, 1, Some(400), None),
+    );
+    assert!(!announces(&end, &failed, &run));
+    // The wait alone is something to say: a throttle has no sentence.
+    let mut waiting = AccountRun::default();
+    let before = waiting.says();
+    let busy = ended(0, 0, None, Some(Stop::Busy));
+    let _ = settle_turn(&env.store, &due, &mut waiting, now(), busy);
+    assert!(waiting.error.is_none() && waiting.says() != before);
+    // A change in PM is announced whatever is said of the account.
+    let mut read = ended(0, 0, None, None);
+    read.report.changed = true;
+    assert!(announces(&read, &run.says(), &run));
+
+    // What the log says of a turn: counts and fixed words.
+    let line = |end: End| super::super::end_line(&end);
+    assert_eq!(line(ended(3, 0, None, None)), None);
+    assert_eq!(
+        line(ended(1, 2, Some(400), None)).as_deref(),
+        Some("contacts: pass ended: 1 sent, 2 not sent, stopped: no")
+    );
+    let off = Stop::ApiDisabled("Turn it on: https://example.com/project-7".into());
+    assert_eq!(
+        line(ended(0, 0, None, Some(off))).as_deref(),
+        Some("contacts: pass ended: 0 sent, 0 not sent, stopped: the People API is off")
+    );
+}
+
 /// A dev build refuses every change while the write allow list is unset, and says so.
 #[cfg(debug_assertions)]
 #[test]

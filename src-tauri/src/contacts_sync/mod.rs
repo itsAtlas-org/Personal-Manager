@@ -22,16 +22,22 @@
 //! - [`status`]: what the screens read.
 //! - [`stored_where`]: which of PM, Google and iCloud each thing of a person is in.
 //!
-//! **When it runs.** A 60-second tick (spawned beside the other schedulers in `setup()`) syncs every
-//! Keep in sync account that is due: every 15 minutes while PM is open. The People tab opening and the
-//! window gaining focus ask too, at most once a minute (a main-window command). A pass is skipped while
-//! no store is open or a vCard import is committing, never holds the DB guard across an `.await`, and
-//! re-checks the store epoch under the guard before every write (spec 2.2, 7.6).
+//! **When it runs.** A scheduler (spawned beside the others in `setup()`) looks 5 seconds after PM
+//! starts, again every 5 seconds until a store is open, and then every 60 seconds. At a look, a Keep in
+//! sync account is read every 15 minutes, and sooner when it has something to send and may: at the next
+//! tick once its newest change is 15 seconds old. A ladder (below) holds this back. With the People API
+//! off, only a change marked since the last pass ended brings the account forward. The People tab
+//! opening and the window gaining focus ask too, at most once a minute (a main-window command). A delete
+//! waits while its Undo is offered. A pass is skipped while no store is open or a vCard import is
+//! committing, never holds the DB guard across an `.await`, and re-checks the store epoch under the
+//! guard before every write (spec 2.2, 7.6).
 //!
 //! **When it stops.** Offline is not a refusal: the next tick tries again. A 429 backs off on the
-//! calendar's ladder (30 s doubling to 15 min). A sign-in Google no longer honours (`invalid_grant`,
-//! the Testing-mode 7-day sign-out) pauses that account and changes nothing in PM; reconnecting
-//! resumes it. The People API being off shows the actionable sentence.
+//! calendar's ladder (30 s doubling to 15 min), and so does a change PM couldn't send: it is tried
+//! again each time the wait runs out, so less and less often while it keeps failing. A sign-in Google
+//! no longer honours (`invalid_grant`, the Testing-mode 7-day sign-out) pauses that account and
+//! changes nothing in PM; reconnecting resumes it. The People API being off shows the actionable
+//! sentence.
 //!
 //! **What it never does.** It never deletes a person, never marks for sending the link a change came by
 //! (only the person's other links, which have it to hear), and never puts a token, an address, a
@@ -71,7 +77,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, SubsecRound, Utc};
 use rusqlite::{params, Connection};
 use tauri::{AppHandle, Manager};
 
@@ -79,7 +85,7 @@ use crate::calendar_fresh::backoff;
 use crate::contacts_accounts::{self, Acct, AcctKey, SyncMode, SERVICE};
 use crate::error::Result;
 use crate::AppState;
-use pass::{Ctl, End, Stop, Store};
+use pass::{Ctl, End, Stop, Store, UndoOpen};
 use status::Live;
 use wire::PeopleWire;
 
@@ -87,6 +93,12 @@ use wire::PeopleWire;
 const CADENCE: Duration = Duration::from_secs(15 * 60);
 /// How often the scheduler looks.
 const TICK: Duration = Duration::from_secs(60);
+/// When it first looks, and how soon again while no store is open.
+const FIRST_LOOK: Duration = Duration::from_secs(5);
+/// A change younger than this waits for the next tick: someone may still be typing.
+const QUIET: chrono::Duration = chrono::Duration::seconds(15);
+/// How long a delete waits for its Undo: the notice shows for 12 seconds (`UNDO_NOTICE_MS`).
+const DELETE_UNDO: Duration = Duration::from_secs(15);
 /// The People tab opening and the window gaining focus ask at most this often.
 const POKE_EVERY: Duration = Duration::from_secs(60);
 
@@ -113,6 +125,10 @@ pub struct AccountRun {
     scope: Option<String>,
     /// People whose merge Undo strip is showing, read just before a turn: nothing is sent for them.
     held: Vec<i64>,
+    /// When the last turn ended.
+    ended: Option<DateTime<Utc>>,
+    /// The last turn found the People API off, which asking again doesn't change.
+    api_off: bool,
 }
 
 /// Why a pass is being run.
@@ -137,6 +153,11 @@ impl AccountRun {
             return false;
         }
         trigger == Trigger::Poke || self.next_due.is_none_or(|t| now >= t)
+    }
+
+    /// What the screens say of the account between passes: a change in it is announced.
+    fn says(&self) -> (Option<String>, bool, bool) {
+        (self.error.clone(), self.offline, self.not_before.is_some())
     }
 
     fn full_blocked(&self, now: DateTime<Utc>) -> bool {
@@ -318,6 +339,20 @@ impl Store for AppStore {
             .map(|shelf| shelf.held_people(self.epoch, Instant::now()))
             .unwrap_or_default()
     }
+
+    fn undo_open(&self) -> UndoOpen {
+        let state = self.app.state::<AppState>();
+        // The shelf is let go of before the guard is taken: the commands hold them the other way round.
+        let groups = state
+            .label_undo
+            .lock()
+            .map(|shelf| shelf.held_groups(self.epoch, Instant::now(), DELETE_UNDO))
+            .unwrap_or_default();
+        let people = self
+            .with(|c| outbound::trashed_lately(c, DELETE_UNDO.as_secs()))
+            .unwrap_or_default();
+        UndoOpen { people, groups }
+    }
 }
 
 // --- which accounts, and one account's turn ------------------------------------------------------------------
@@ -444,6 +479,11 @@ fn settle_turn<S: Store>(
         let _ = store.with(|c| pause_account(c, due.acct.as_acct()));
     }
     run.record(&end, now);
+    run.ended = Some(Utc::now().trunc_subsecs(3));
+    run.api_off = matches!(end.stop, Some(Stop::ApiDisabled(_)));
+    if let Some(line) = end_line(&end) {
+        eprintln!("{line}");
+    }
     // A server that said how long to wait is waited for at least that long.
     if let (Some(Stop::Busy), Some(wait)) = (&end.stop, end.report.wait) {
         let asked = now + chrono::Duration::from_std(wait).unwrap_or_default();
@@ -462,12 +502,27 @@ fn settle_turn<S: Store>(
     run.error = match &end.stop {
         Some(Stop::Failed(sentence)) => Some((*sentence).to_string()),
         Some(Stop::Busy) => None,
-        None if end.report.send_failed > 0 => {
-            Some(format!("PM couldn't send all your changes to {company}."))
-        }
+        None if end.report.send_failed > 0 => Some(match end.report.refused {
+            Some(code) => {
+                format!("PM couldn't send all your changes to {company} ({company} error {code}).")
+            }
+            None => format!("PM couldn't send all your changes to {company}."),
+        }),
         _ => run.error.take(),
     };
     end
+}
+
+/// The log's line for a turn that stopped or left something unsent. Counts and fixed words.
+fn end_line(end: &End) -> Option<String> {
+    let (sent, failed) = (end.report.sent, end.report.send_failed);
+    if end.stop.is_none() && failed == 0 {
+        return None;
+    }
+    let stopped = end.stop.as_ref().map_or("no", Stop::log_words);
+    Some(format!(
+        "contacts: pass ended: {sent} sent, {failed} not sent, stopped: {stopped}"
+    ))
 }
 
 /// Dev builds only: why a change wasn't sent when `PM_CONTACTS_WRITE_ALLOW` (`allow`) names nothing,
@@ -535,6 +590,52 @@ fn may_send(state: &AppState, due: &Due) -> bool {
         })
 }
 
+/// Whether an account's turn may be taken: never through a backoff (but by hand), and then on its
+/// cadence, or ahead of it at a tick that `owes` something.
+fn turn_is_due(
+    run: &AccountRun,
+    trigger: Trigger,
+    now: DateTime<Utc>,
+    owes: impl FnOnce() -> bool,
+) -> bool {
+    let ceiling = if trigger == Trigger::Manual {
+        Trigger::Manual
+    } else {
+        Trigger::Poke
+    };
+    run.may_run(now, ceiling) && (run.may_run(now, trigger) || (trigger == Trigger::Tick && owes()))
+}
+
+/// Whether what waits for an account goes at this tick, ahead of its quarter hour: PM may send it, the
+/// newest change is [`QUIET`] old, and, where the last turn found the People API off, something was
+/// marked since that turn ended. The ladder is [`turn_is_due`]'s: once its wait has run out, what
+/// couldn't be sent is tried again, and what a turn didn't get to (a delete whose Undo was still
+/// offered) goes too, though neither is newer than that turn.
+fn owes_now(
+    conn: &Connection,
+    acct: Acct,
+    scope: Option<&str>,
+    held: &[i64],
+    run: &AccountRun,
+    now: DateTime<Utc>,
+) -> Result<bool> {
+    if !outbound::has_work(conn, acct, scope, held)? {
+        return Ok(false);
+    }
+    let newest = outbound::newest_mark(conn, acct, held)?;
+    if newest.is_some_and(|mark| now - mark < QUIET) {
+        return Ok(false);
+    }
+    let since_then = |mark| run.ended.is_none_or(|ended| mark > ended);
+    Ok(!run.api_off || newest.is_some_and(since_then))
+}
+
+/// Whether the screens have something to re-read after a turn: something in PM changed, or what they
+/// say of the account did (a pass that only failed).
+fn announces(end: &End, said: &(Option<String>, bool, bool), run: &AccountRun) -> bool {
+    end.report.changed || run.says() != *said
+}
+
 /// Google no longer honours the account's sign-in: mark it so nothing runs until it is reconnected
 /// (linking again resets it). No person, link or label changes.
 fn pause_account(conn: &Connection, acct: Acct<'_>) -> Result<()> {
@@ -578,24 +679,20 @@ pub async fn run_accounts(
     for due in accounts {
         let now = Utc::now();
         let mut run = runtime.run_of(due.acct.as_acct(), epoch);
+        let said = run.says();
         // The cheap, in-memory answers first: an account backing off waits (a manual read goes
         // through), and one that isn't due on its cadence is read only if it has changes to send.
         // Neither needs the keychain, which a tick would otherwise ask once a minute per account.
-        let ceiling = if trigger == Trigger::Manual {
-            Trigger::Manual
-        } else {
-            Trigger::Poke
-        };
-        if !run.may_run(now, ceiling) {
+        // Off the cadence, only a tick goes on, and only for an account that may send.
+        if !turn_is_due(&run, trigger, now, || may_send(&state, &due)) {
             continue;
         }
         let on_cadence = run.may_run(now, trigger);
-        if !on_cadence && !(trigger == Trigger::Tick && may_send(&state, &due)) {
-            continue;
-        }
         // What the keychain says the token may do, and who is waiting out a merge's Undo strip: read
         // before the turn, never under the guard (a keychain can wait on an unlock prompt).
-        let scope = contacts_accounts::stored_token_scope_for(due.acct.as_acct()).flatten();
+        let token = contacts_accounts::stored_token_scope_for(due.acct.as_acct());
+        let unread = token.is_none() && due.acct.provider == crate::people::PROVIDER_GOOGLE;
+        let scope = token.flatten();
         let held = state
             .people_undo
             .lock()
@@ -606,12 +703,23 @@ pub async fn run_accounts(
         // which the ceiling above honours first.)
         if !on_cadence {
             let owes = state.conn().is_ok_and(|conn| {
-                outbound::has_work(&conn, due.acct.as_acct(), scope.as_deref(), &held)
-                    .unwrap_or(false)
+                let (acct, scope) = (due.acct.as_acct(), scope.as_deref());
+                owes_now(&conn, acct, scope, &held, &run, now).unwrap_or(false)
             });
             if !owes {
                 continue;
             }
+        }
+        // With no sign-in to read its permission from, nothing waiting is sent: say why.
+        if unread
+            && may_send(&state, &due)
+            && state.conn().is_ok_and(|conn| {
+                outbound::anything_waits(&conn, due.acct.as_acct(), &held).unwrap_or(false)
+            })
+        {
+            eprintln!(
+                "contacts: PM couldn't send a change: couldn't read the sign-in's permission"
+            );
         }
         run.scope = scope;
         run.held = held;
@@ -643,7 +751,7 @@ pub async fn run_accounts(
         if copy_complete(due.acct.as_acct(), due.mode, &end) {
             release_finished(app, due.acct.as_acct(), epoch).await;
         }
-        changed |= end.report.changed;
+        changed |= announces(&end, &said, &run);
         let store_moved = matches!(end.stop, Some(Stop::StoreChanged));
         if !store_moved {
             runtime.put_run(due.acct.as_acct(), epoch, run);
@@ -688,14 +796,24 @@ pub fn start_first_sync_for(app: &AppHandle, acct: Acct<'_>) {
     });
 }
 
-/// Spawn the scheduler: a 60-second tick that reads every account that is due.
-pub fn spawn_scheduler(app: AppHandle) {
-    tauri::async_runtime::spawn(async move {
-        loop {
-            tokio::time::sleep(TICK).await;
-            run_accounts(&app, None, Trigger::Tick).await;
+/// Look 5 seconds from now, again every 5 seconds until a look could be made, then every tick.
+async fn keep_looking<F: std::future::Future<Output = bool>>(mut look: impl FnMut() -> F) {
+    let mut wait = FIRST_LOOK;
+    loop {
+        tokio::time::sleep(wait).await;
+        if look().await {
+            wait = TICK;
         }
-    });
+    }
+}
+
+/// Spawn the scheduler: it reads every account that is due, first soon after PM starts and then on a
+/// 60-second tick.
+pub fn spawn_scheduler(app: AppHandle) {
+    tauri::async_runtime::spawn(keep_looking(move || {
+        let app = app.clone();
+        async move { run_accounts(&app, None, Trigger::Tick).await.is_some() }
+    }));
 }
 
 /// The People tab opened or the window gained focus: read what is due, at most once a minute.

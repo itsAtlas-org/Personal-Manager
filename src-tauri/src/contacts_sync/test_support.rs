@@ -10,7 +10,7 @@ use std::sync::Mutex;
 use rusqlite::Connection;
 use serde_json::{json, Value};
 
-use super::pass::{Stop, Store};
+use super::pass::{Stop, Store, UndoOpen};
 use crate::error::Result;
 
 const KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
@@ -92,6 +92,8 @@ pub struct TestStore {
     switch_after: Mutex<Option<usize>>,
     /// The people whose merge Undo strip is "showing now", whatever the pass's list said at its start.
     held_now: Mutex<Vec<i64>>,
+    /// The deletes whose Undo is "offered now".
+    undo_offered: Mutex<UndoOpen>,
 }
 
 impl TestStore {
@@ -103,6 +105,7 @@ impl TestStore {
             calls: AtomicUsize::new(0),
             switch_after: Mutex::new(None),
             held_now: Mutex::new(Vec::new()),
+            undo_offered: Mutex::default(),
         }
     }
 
@@ -110,6 +113,11 @@ impl TestStore {
     /// pass's own list (taken before it began) doesn't name them.
     pub fn hold_now(&self, people: Vec<i64>) {
         *self.held_now.lock().unwrap() = people;
+    }
+
+    /// From now on these deletes have their Undo offered (nothing, to take the offer away).
+    pub fn offer_undo(&self, open: UndoOpen) {
+        *self.undo_offered.lock().unwrap() = open;
     }
 
     /// After `n` more calls the store "changes": every later call is refused.
@@ -149,6 +157,10 @@ impl Store for TestStore {
     fn held_people(&self) -> Vec<i64> {
         self.held_now.lock().unwrap().clone()
     }
+
+    fn undo_open(&self) -> UndoOpen {
+        self.undo_offered.lock().unwrap().clone()
+    }
 }
 
 /// A store shared with the scripted provider, so something can happen in PM while a request is out.
@@ -159,6 +171,10 @@ impl Store for std::sync::Arc<TestStore> {
 
     fn held_people(&self) -> Vec<i64> {
         (**self).held_people()
+    }
+
+    fn undo_open(&self) -> UndoOpen {
+        (**self).undo_open()
     }
 }
 

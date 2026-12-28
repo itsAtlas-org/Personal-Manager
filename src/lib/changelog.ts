@@ -24,6 +24,17 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.265.1-alpha",
+    date: "2026-12-28",
+    highlights: [
+      "PM now looks for contact changes to send a few seconds after it starts, and usually sends a new one within about a minute.",
+      "When Google refuses a change to a contact, Settings and the person's page now say so, with Google's error number.",
+      "One contact that can't be sent no longer holds up the others: the ones PM hasn't tried yet go first.",
+      "Deleting a contact or a label at Google or iCloud now waits until you can no longer press Undo.",
+      "A change PM sends to Google now says exactly which version of the contact it changes.",
+    ],
+  },
+  {
     version: "3.265.0-alpha",
     date: "2026-12-28",
     highlights: [

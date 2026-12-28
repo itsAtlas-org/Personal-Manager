@@ -1386,6 +1386,11 @@ mod contacts_io {
                         dev_allow::note_read(&self.allow, &reply.body, &mut seen);
                     }
                 }
+                // An expired sync token is routine: everything is listed again.
+                if !matches!(reply.verdict, Verdict::Ok | Verdict::ExpiredSyncToken) {
+                    let line = classify::refusal_line(plan.method, status, &reply.body);
+                    eprintln!("{line}");
+                }
                 // Nothing but a success and the enable link leaves with a body.
                 if reply.verdict != Verdict::Ok && reply.verdict != Verdict::ApiDisabled {
                     reply.body = String::new();

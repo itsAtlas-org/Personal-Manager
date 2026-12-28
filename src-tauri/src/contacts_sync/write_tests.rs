@@ -16,13 +16,14 @@ use super::answers::{
 };
 use super::fake::{error_body, Answer, Script, Step};
 use super::outbound;
-use super::pass::{sync_account, Ctl, End, Stop};
+use super::pass::{sync_account, Ctl, End, Stop, UndoOpen};
 use super::test_support::{
     as_written_before_country_order, changed, contact, groups_page, in_groups, linked_store, page,
     user_group, TestStore, ACCOUNT, ACCT,
 };
+use super::{owes_now, run_turn, turn_is_due, AccountRun, Due, Trigger};
 use crate::calendar_editing::Choice;
-use crate::contacts_accounts::{self, Acct};
+use crate::contacts_accounts::{self, Acct, SyncMode};
 use crate::google::CONTACTS_SCOPE;
 use crate::people::{self, outbox, DetailDraft, Person, PersonDraft};
 use crate::people_google::plan::Verb;
@@ -1943,6 +1944,15 @@ async fn a_label_rename_goes_through_group_update_and_a_delete_never_deletes_peo
 
     // Deleting the label: `deleteContacts=false`, always, and before the groups are read.
     env.run(|c| people::delete_label(c, label).unwrap());
+    // While its Undo is offered, the group stays where it is.
+    env.store.offer_undo(UndoOpen {
+        people: Vec::new(),
+        groups: vec!["contactGroups/77".into()],
+    });
+    let (end, script) = env.pass(tail(), Utc::now()).await;
+    assert_eq!(end.stop, None);
+    script.finished();
+    env.store.offer_undo(UndoOpen::default());
     let mut steps = vec![Step::group_delete(
         "contactGroups/77",
         Answer::Json(json!({})),
@@ -2736,4 +2746,336 @@ async fn a_star_sent_with_lists_left_alone_keeps_every_list_google_has() {
         ]
     );
     assert!(!env.dirty("people/c1"));
+}
+
+// --- when a change goes, and what one item's trouble holds back -----------------------------------------------
+
+fn bad_request() -> Answer {
+    Answer::Status(400, error_body(400, "INVALID_ARGUMENT", "badRequest"))
+}
+
+fn alex_new() -> Value {
+    changed(alex(), 2, |p| {
+        p["emailAddresses"][0]["value"] = json!("alex.new@example.com")
+    })
+}
+
+fn bo_new() -> Value {
+    changed(bo(), 2, |p| {
+        p["emailAddresses"][0]["value"] = json!("bo.new@example.com")
+    })
+}
+
+fn bos_email(draft: &mut PersonDraft) {
+    draft.details[0].value = "bo.new@example.com".into();
+}
+
+/// A turn as the scheduler runs one, so the run remembers how it ended.
+async fn turn(env: &Env, run: &mut AccountRun, steps: Vec<Step>) -> End {
+    let due = Due {
+        acct: ACCOUNT.key(),
+        mode: SyncMode::Live,
+    };
+    run.scope = Some(CONTACTS_SCOPE.to_string());
+    let script = Script::new(steps);
+    let end = run_turn(&env.store, &script, &due, run, Utc::now(), false).await;
+    script.finished();
+    // A change made after this is later than the turn's end, to the millisecond.
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    end
+}
+
+/// What the scheduler would ask at a tick `after` seconds from now.
+fn owes(env: &Env, run: &AccountRun, after: i64) -> bool {
+    env.run(|c| {
+        let now = Utc::now() + Duration::seconds(after);
+        owes_now(c, ACCOUNT, Some(CONTACTS_SCOPE), &[], run, now).unwrap()
+    })
+}
+
+#[tokio::test]
+async fn a_change_is_sent_at_the_next_tick_once_the_typing_has_stopped() {
+    let env = env();
+    env.seed(vec![alex()]).await;
+    let mut run = AccountRun::default();
+    turn(&env, &mut run, tail()).await;
+    assert!(!owes(&env, &run, 60), "nothing waits");
+
+    env.edit(env.person("people/c1"), new_email);
+    // Not on the quarter hour, so it is the waiting change that brings the account forward.
+    let tick = Utc::now() + Duration::seconds(60);
+    assert!(!run.may_run(tick, Trigger::Tick));
+    assert!(!owes(&env, &run, 0), "someone may still be typing");
+    assert!(owes(&env, &run, 20));
+    assert!(turn_is_due(&run, Trigger::Tick, tick, || owes(
+        &env, &run, 60
+    )));
+
+    // A label delete or a waiting person carries no newer mark, and still goes.
+    run.ended = Some(Utc::now() + Duration::hours(1));
+    assert!(owes(&env, &run, 60));
+}
+
+/// Whether the scheduler would take the account's turn at a tick `after` seconds from now.
+fn tick_takes(env: &Env, run: &AccountRun, after: i64) -> bool {
+    let tick = Utc::now() + Duration::seconds(after);
+    turn_is_due(run, Trigger::Tick, tick, || owes(env, run, after))
+}
+
+#[tokio::test]
+async fn a_refused_contact_is_tried_again_on_the_ladder_and_not_at_every_tick() {
+    let env = env();
+    env.seed(vec![alex(), bo()]).await;
+    env.edit(env.person("people/c1"), new_email);
+    let mut run = AccountRun::default();
+    let end = turn(
+        &env,
+        &mut run,
+        then(vec![
+            Step::get("people/c1", Answer::Json(alex())),
+            Step::update("people/c1", "emailAddresses", bad_request()),
+        ]),
+    )
+    .await;
+    assert_eq!((end.report.send_failed, end.report.refused), (1, Some(400)));
+    assert!(env.dirty("people/c1"));
+    // Not before the first wait (30 s) has run out, then well ahead of the quarter hour.
+    assert!(!tick_takes(&env, &run, 20));
+    assert!(tick_takes(&env, &run, 40));
+    // The ladder comes before a new change, too.
+    env.edit(env.person("people/c2"), bos_email);
+    assert!(owes(&env, &run, 20));
+    assert!(!tick_takes(&env, &run, 20));
+
+    // Refused again, the next wait is twice as long.
+    let end = turn(
+        &env,
+        &mut run,
+        then(vec![
+            Step::get("people/c1", Answer::Json(alex())),
+            Step::update("people/c1", "emailAddresses", bad_request()),
+            Step::get("people/c2", Answer::Json(bo())),
+            Step::update("people/c2", "emailAddresses", Answer::Json(bo_new())),
+        ]),
+    )
+    .await;
+    assert_eq!((end.report.sent, end.report.send_failed), (1, 1));
+    assert!(!tick_takes(&env, &run, 40));
+    assert!(tick_takes(&env, &run, 70));
+}
+
+#[tokio::test]
+async fn a_delete_held_for_its_undo_goes_after_a_refusal_in_the_same_pass() {
+    let env = env();
+    env.seed(vec![alex(), bo()]).await;
+    env.edit(env.person("people/c1"), new_email);
+    let (id, source) = (env.person("people/c2"), env.source("people/c2"));
+    env.run(|c| people::trash_people(c, &[id], &[source]).unwrap());
+    env.store.offer_undo(UndoOpen {
+        people: vec![id],
+        groups: Vec::new(),
+    });
+    let mut run = AccountRun::default();
+    let end = turn(
+        &env,
+        &mut run,
+        then(vec![
+            Step::get("people/c1", Answer::Json(alex())),
+            Step::update("people/c1", "emailAddresses", bad_request()),
+        ]),
+    )
+    .await;
+    assert_eq!(end.report.send_failed, 1);
+    assert_eq!(env.state("people/c2"), "pending_delete");
+    // Nothing about it is newer than the pass, and it still doesn't wait for the quarter hour.
+    assert!(tick_takes(&env, &run, 40));
+}
+
+#[tokio::test]
+async fn with_the_people_api_off_only_a_new_change_brings_the_account_forward() {
+    let env = env();
+    env.seed(vec![alex()]).await;
+    env.edit(env.person("people/c1"), new_email);
+    let mut run = AccountRun::default();
+    let off = Answer::Status(
+        403,
+        error_body(403, "PERMISSION_DENIED", "accessNotConfigured"),
+    );
+    let end = turn(&env, &mut run, cut_at(vec![Step::get("people/c1", off)])).await;
+    assert!(matches!(end.stop, Some(Stop::ApiDisabled(_))));
+    assert!(!tick_takes(&env, &run, 40));
+    assert!(!owes(&env, &run, 3600));
+
+    env.edit(env.person("people/c1"), |d| d.notes = "later".into());
+    assert!(tick_takes(&env, &run, 20));
+}
+
+#[tokio::test]
+async fn a_throttle_still_delays_a_new_change() {
+    let env = env();
+    env.seed(vec![alex()]).await;
+    env.edit(env.person("people/c1"), new_email);
+    let mut run = AccountRun::default();
+    let end = turn(
+        &env,
+        &mut run,
+        cut_at(vec![Step::get(
+            "people/c1",
+            Answer::Status(
+                429,
+                error_body(429, "RESOURCE_EXHAUSTED", "rateLimitExceeded"),
+            ),
+        )]),
+    )
+    .await;
+    assert_eq!(end.stop, Some(Stop::Busy));
+    env.edit(env.person("people/c1"), |d| d.notes = "later".into());
+    for trigger in [Trigger::Tick, Trigger::Poke] {
+        assert!(!turn_is_due(&run, trigger, Utc::now(), || true));
+    }
+}
+
+#[tokio::test]
+async fn a_delete_brings_the_account_forward_after_a_refusal_too() {
+    let env = env();
+    env.seed(vec![alex(), bo()]).await;
+    env.edit(env.person("people/c1"), new_email);
+    let mut run = AccountRun::default();
+    turn(
+        &env,
+        &mut run,
+        then(vec![
+            Step::get("people/c1", Answer::Json(alex())),
+            Step::update("people/c1", "emailAddresses", bad_request()),
+        ]),
+    )
+    .await;
+    let (id, source) = (env.person("people/c2"), env.source("people/c2"));
+    env.run(|c| people::trash_people(c, &[id], &[source]).unwrap());
+    assert!(!owes(&env, &run, 0));
+    assert!(owes(&env, &run, 20));
+}
+
+#[tokio::test]
+async fn a_contact_that_failed_goes_to_the_back() {
+    let env = env();
+    let cy = contact(3, "Cy", "Example", "cy@example.com");
+    env.seed(vec![alex(), bo(), cy.clone()]).await;
+    env.edit(env.person("people/c1"), new_email);
+    env.edit(env.person("people/c2"), bos_email);
+    env.edit(env.person("people/c3"), |d| {
+        d.details[0].value = "cy.new@example.com".into()
+    });
+    // Marks are kept to the millisecond: the attempt below is later than every one of the edits.
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    // The first is refused at the read, which by itself would leave its mark where it was, and the
+    // second meets a throttle, which ends the pass before the third.
+    let (end, script) = env
+        .pass(
+            cut_at(vec![
+                Step::get("people/c1", bad_request()),
+                Step::get(
+                    "people/c2",
+                    Answer::Status(
+                        429,
+                        error_body(429, "RESOURCE_EXHAUSTED", "rateLimitExceeded"),
+                    ),
+                ),
+            ]),
+            Utc::now(),
+        )
+        .await;
+    assert_eq!(end.stop, Some(Stop::Busy));
+    script.finished();
+    // Next time the two that haven't been refused go first.
+    let cy_new = changed(cy.clone(), 2, |p| {
+        p["emailAddresses"][0]["value"] = json!("cy.new@example.com")
+    });
+    let (end, script) = env
+        .pass(
+            then(vec![
+                Step::get("people/c2", Answer::Json(bo())),
+                Step::update("people/c2", "emailAddresses", Answer::Json(bo_new())),
+                Step::get("people/c3", Answer::Json(cy)),
+                Step::update("people/c3", "emailAddresses", Answer::Json(cy_new)),
+                Step::get("people/c1", Answer::Json(alex())),
+                Step::update("people/c1", "emailAddresses", Answer::Json(alex_new())),
+            ]),
+            Utc::now(),
+        )
+        .await;
+    assert_eq!(end.stop, None);
+    script.finished();
+}
+
+#[tokio::test]
+async fn a_database_error_on_one_contact_does_not_stop_the_others() {
+    let env = env();
+    env.seed(vec![alex(), bo()]).await;
+    env.edit(env.person("people/c1"), new_email);
+    env.edit(env.person("people/c2"), bos_email);
+    env.run(|c| {
+        c.execute_batch(
+            "CREATE TRIGGER broken BEFORE UPDATE ON person_sources \
+              WHEN OLD.external_id = 'people/c1' BEGIN SELECT RAISE(ABORT, 'broken'); END",
+        )
+        .unwrap()
+    });
+    let (end, script) = env
+        .pass(
+            then(vec![
+                Step::get("people/c1", Answer::Json(alex())),
+                Step::get("people/c2", Answer::Json(bo())),
+                Step::update("people/c2", "emailAddresses", Answer::Json(bo_new())),
+            ]),
+            Utc::now(),
+        )
+        .await;
+    assert_eq!(end.stop, None);
+    script.finished();
+    assert_eq!((end.report.sent, end.report.send_failed), (1, 1));
+    assert!(env.dirty("people/c1") && !env.dirty("people/c2"));
+}
+
+#[tokio::test]
+async fn a_delete_waits_while_its_undo_is_offered() {
+    let env = env();
+    env.seed(vec![alex()]).await;
+    let (id, source) = (env.person("people/c1"), env.source("people/c1"));
+    env.run(|c| people::trash_people(c, &[id], &[source]).unwrap());
+    assert_eq!(env.run(|c| outbound::trashed_lately(c, 15).unwrap()), [id]);
+    env.store.offer_undo(UndoOpen {
+        people: vec![id],
+        groups: Vec::new(),
+    });
+    let (end, script) = env.pass(tail(), Utc::now()).await;
+    assert_eq!((end.stop, end.report.send_failed), (None, 0));
+    script.finished();
+    assert_eq!(env.state("people/c1"), "pending_delete");
+
+    env.store.offer_undo(UndoOpen::default());
+    let (end, script) = env
+        .pass(
+            deleting(vec![
+                Step::get("people/c1", Answer::Json(alex())),
+                Step::delete("people/c1", Answer::Json(json!({}))),
+            ]),
+            Utc::now(),
+        )
+        .await;
+    assert_eq!(end.stop, None);
+    script.finished();
+    assert_eq!(env.state("people/c1"), "ignored");
+
+    // The offer is over once the person has been in Trash a while.
+    env.run(|c| {
+        c.execute(
+            "UPDATE people SET trashed_at = '2026-01-01T00:00:00.000Z' WHERE id = ?1",
+            params![id],
+        )
+        .unwrap()
+    });
+    assert!(env
+        .run(|c| outbound::trashed_lately(c, 15).unwrap())
+        .is_empty());
 }

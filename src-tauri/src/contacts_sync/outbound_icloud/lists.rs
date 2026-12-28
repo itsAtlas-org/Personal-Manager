@@ -764,6 +764,10 @@ impl<S: Store, T: Transport> Turn<'_, S, T> {
             if !outbound::may_send(self.store, self.acct, self.ctl, self.began)? {
                 return Ok(());
             }
+            // A label just deleted: its list waits while the Undo is offered.
+            if self.store.undo_open().groups.iter().any(|g| g == path) {
+                continue;
+            }
             let ended = self.delete_list(path).await;
             if !self.count(ended, report).await? {
                 return Ok(());
