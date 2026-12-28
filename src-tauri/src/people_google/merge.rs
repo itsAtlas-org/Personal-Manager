@@ -409,10 +409,15 @@ pub enum Send {
 
 impl Send {
     /// Whether all it would change is a date Google can't keep: that is PM's own, and no sign that Google
-    /// dropped the job or the school.
+    /// dropped the entry it is in.
     pub fn is_a_date_google_lacks(&self) -> bool {
-        matches!(self, Send::EditItem { attrs, to, .. }
-            if attrs.iter().all(|attr| date_google_lacks(to, attr)))
+        match self {
+            Send::AddItem { detail, .. } => date_google_lacks(detail, "value"),
+            Send::EditItem { attrs, to, .. } => {
+                attrs.iter().all(|attr| date_google_lacks(to, attr))
+            }
+            _ => false,
+        }
     }
 }
 
@@ -421,6 +426,7 @@ pub fn date_google_lacks(d: &CardDetail, attr: &str) -> bool {
     match attr {
         "from" => is_year_alone(d.from_date.as_deref()),
         "to" => is_year_alone(d.to_date.as_deref()),
+        "value" => d.kind == "date" && is_year_alone(Some(&d.value)),
         _ => false,
     }
 }
@@ -631,7 +637,7 @@ fn value_edit_of(kind: &str, a: &CardDetail, b: &CardDetail) -> bool {
     ma.keys()
         .chain(mb.keys())
         .filter(|k| !is_value(k) && *k != "primary")
-        .all(|k| says_the_same(k, &attr_text(&ma, k), &attr_text(&mb, k)))
+        .all(|k| says_the_same(kind, k, &attr_text(&ma, k), &attr_text(&mb, k)))
 }
 
 /// Which of `new` each of `lost` is with its value edited: the only one like it, where no other of `lost` is
@@ -650,12 +656,13 @@ fn edits_of(kind: &str, lost: &[&CardDetail], new: &[&CardDetail]) -> Vec<Option
     lost.iter().map(edit).collect()
 }
 
-/// Whether an attribute says the same on two sides. Google keeps a job's "September 2026" as the first of that
-/// month, so those two are one date: told apart, it would look as if Google never kept what PM sent.
-fn says_the_same(attr: &str, a: &str, b: &str) -> bool {
+/// Whether an attribute says the same on two sides. Google keeps "September 2026" as the first of that month,
+/// so those two are one date: told apart, it would look as if Google never kept what PM sent.
+fn says_the_same(kind: &str, attr: &str, a: &str, b: &str) -> bool {
     let first_of =
         |day: &str, month: &str| month.len() == 7 && day.strip_prefix(month) == Some("-01");
-    a == b || (matches!(attr, "from" | "to") && (first_of(a, b) || first_of(b, a)))
+    let dated = matches!(attr, "from" | "to") || (kind == "date" && attr == "value");
+    a == b || (dated && (first_of(a, b) || first_of(b, a)))
 }
 
 fn attr_text(m: &BTreeMap<String, String>, attr: &str) -> String {
@@ -671,7 +678,7 @@ fn edited(kind: &str, a: &Item, b: &Item) -> bool {
     ma.keys()
         .chain(mb.keys())
         .filter(|k| *k != "primary")
-        .any(|k| !says_the_same(k, &attr_text(&ma, k), &attr_text(&mb, k)))
+        .any(|k| !says_the_same(kind, k, &attr_text(&ma, k), &attr_text(&mb, k)))
 }
 
 /// Whether PM changed its row `p` of the base's item `b` in a way Google's own edit of that item could meet.
@@ -682,7 +689,7 @@ fn edited_in_pm(kind: &str, p: &Item, b: &Item) -> bool {
         .chain(mb.keys())
         .filter(|k| *k != "primary")
         .filter(|k| !(matches!(k.as_str(), "from" | "to") && attr_text(&mb, k).is_empty()))
-        .any(|k| !says_the_same(k, &attr_text(&mp, k), &attr_text(&mb, k)))
+        .any(|k| !says_the_same(kind, k, &attr_text(&mp, k), &attr_text(&mb, k)))
 }
 
 /// How much alike two items must be to be taken for one: the closest first, so that of two with the same
@@ -1200,12 +1207,12 @@ fn merge_attrs(
             continue;
         }
         let (bv, pv, gv) = (attr_text(&bm, a), attr_text(&pm, a), attr_text(&gm, a));
-        if says_the_same(a, &pv, &gv) {
+        if says_the_same(kind, a, &pv, &gv) {
             continue;
         }
-        if says_the_same(a, &gv, &bv) {
+        if says_the_same(kind, a, &gv, &bv) {
             send_attrs.push(a.clone());
-        } else if says_the_same(a, &pv, &bv) {
+        } else if says_the_same(kind, a, &pv, &bv) {
             apply_attrs.push(a.clone());
         } else if a == "value" && p.key == g.key {
             // The same item written two ways ("(555) 0101" and "555-0101", or an e-mail in another

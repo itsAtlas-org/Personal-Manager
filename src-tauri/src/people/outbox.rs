@@ -889,10 +889,11 @@ pub fn add_pm_only(conn: &Connection, source_id: i64, fields: &[String]) -> Resu
 /// Set once [`retry_dated_entries`] has run.
 const DATED_RETRIED_KEY: &str = "contacts_dated_entries_retried";
 
-/// Until 3.266.4 a job or a school dated by a month read as one Google hadn't kept, because Google gives a
-/// month back as its first day, and PM stopped sending that kind for the contact. Which marks came of that
-/// can't be told any more, so all of the two kinds go, once: what Google really doesn't keep is noted again
-/// at the next send. Returns how many contacts.
+/// Until 3.266.4 a job, a school or a date known by its month read as one Google hadn't kept, because Google
+/// gives a month back as its first day, and PM stopped sending that kind for the contact. Which marks came of
+/// that can't be told any more, so all of the three kinds go, once: what Google really doesn't keep is noted
+/// again at the next send. The keys kept for such a date are made anew as well, as `value_key` makes them now.
+/// Returns how many contacts.
 pub(crate) fn retry_dated_entries(conn: &Connection) -> Result<usize> {
     if db::get_setting(conn, DATED_RETRIED_KEY)?.is_some() {
         return Ok(0);
@@ -907,7 +908,7 @@ pub(crate) fn retry_dated_entries(conn: &Connection) -> Result<usize> {
         for (source, fields) in &mut all {
             let before = fields.len();
             if google.contains(source) {
-                fields.retain(|f| f != "work" && f != "school");
+                fields.retain(|f| !matches!(f.as_str(), "work" | "school" | "date"));
             }
             if fields.len() < before {
                 again.push(*source);
@@ -916,6 +917,13 @@ pub(crate) fn retry_dated_entries(conn: &Connection) -> Result<usize> {
         all.retain(|_, fields| !fields.is_empty());
         write_pm_only(tx, &all)?;
         mark_sources(tx, &again)?;
+        tx.execute(
+            "UPDATE person_details SET value_key = value || '-01', \
+                    src_key = CASE WHEN src_key = value THEN value || '-01' \
+                         ELSE replace(src_key, '\"' || value || '\"', '\"' || value || '-01\"') END \
+              WHERE kind = 'date' AND value GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]'",
+            [],
+        )?;
         db::set_setting(tx, DATED_RETRIED_KEY, "1")?;
         Ok(again.len())
     })

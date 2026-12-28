@@ -417,7 +417,9 @@ fn compare(link: &Link<'_>, theirs: &Card) -> BTreeMap<What, At> {
                             && date_google_lacks(d, attr)
                             && !there.is_some_and(|t| match attr {
                                 "from" => t.from_date.is_some(),
-                                _ => t.to_date.is_some(),
+                                "to" => t.to_date.is_some(),
+                                // Not a part of the entry but all of it: that isn't there.
+                                _ => true,
                             })
                     };
                     let boxed =
@@ -503,10 +505,13 @@ fn has_box(provider: &str, kind: &str, attr: &str) -> bool {
 }
 
 /// Whether Google could take this change: it has a field for all that the merge compares, but for a
-/// detail that makes no item of its ([`new_item`]).
+/// detail that makes no item of its ([`new_item`]), and a date it can't keep.
 fn google_could_take(change: &Send) -> bool {
     match change {
         Send::AddItem { detail, .. } => new_item(detail).is_some(),
+        Send::EditItem { attrs, to, .. } => {
+            !(attrs.iter().any(|a| a == "value") && date_google_lacks(to, "value"))
+        }
         _ => true,
     }
 }

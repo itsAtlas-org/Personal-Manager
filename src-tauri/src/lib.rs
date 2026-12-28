@@ -1506,7 +1506,7 @@ impl AppState {
         self.purge_expired_people();
         // Social rows an older PM stored in a form the address books no longer read them as.
         self.repair_social_rows();
-        // Jobs and schools an older PM wrongly took for ones Google doesn't keep.
+        // Jobs, schools and dates an older PM wrongly took for ones Google doesn't keep.
         self.retry_dated_entries();
     }
 
@@ -1515,8 +1515,8 @@ impl AppState {
         let Ok(conn) = self.conn() else { return };
         match people::outbox::retry_dated_entries(&conn) {
             Ok(0) => {}
-            Ok(n) => eprintln!("people: {n} contacts send their work and school again"),
-            Err(e) => eprintln!("people: work and school retry skipped ({e})"),
+            Ok(n) => eprintln!("people: {n} contacts send their work, school and dates again"),
+            Err(e) => eprintln!("people: contact dates retry skipped ({e})"),
         }
     }
 

@@ -256,7 +256,7 @@ fn only_what_is_not_everywhere_is_said() {
             &env.said(person, sending),
             &[
                 ("custom", &[Same, NotThere]),
-                ("date", &[Same, NotThere]),
+                ("date", &[NotThere, NotThere]),
                 ("former_name", &[Same, NotThere]),
                 ("school", &[Same, NotThere]),
                 ("star", &[Same, NotThere]),
@@ -275,6 +275,22 @@ fn only_what_is_not_everywhere_is_said() {
         said.iter().all(|(_, at)| !at.contains(&Waiting)),
         "{said:?}"
     );
+}
+
+/// A date known by its year only is PM's own, and one Google has as the first of the month is there.
+#[test]
+fn a_date_known_by_its_year_is_only_in_pm() {
+    let env = env(&[GOOGLE]);
+    let person = env.person(&dee(vec![
+        detail("date", "2021"),
+        detail("date", "2019-06"),
+    ]));
+    env.link(person, GOOGLE, "people/c1");
+    env.run("UPDATE person_sources SET dirty_at = '2026-12-18T10:00:00Z'");
+    says(&env.said(person, &[GOOGLE]), &[("date", &[NotThere])]);
+    env.edit(person, |d| d.details[1].value = "2019".into());
+    let said = [("date", &[NotThere][..]), ("date", &[NotThere][..])];
+    says(&env.said(person, &[GOOGLE]), &said);
 }
 
 /// Google can't keep a year alone on a school: the school is there without its dates, and not on its way.

@@ -1001,6 +1001,111 @@ async fn a_school_goes_with_the_dates_google_can_keep() {
     }
 }
 
+/// A date of its own: a month goes, comes back as its first day and is that date from then on; a year alone
+/// is PM's and nothing is sent for it. Neither is given up on.
+#[tokio::test]
+async fn a_date_goes_unless_only_its_year_is_known() {
+    let env = env();
+    env.seed(vec![alex()]).await;
+    let (id, source) = (env.person("people/c1"), env.source("people/c1"));
+    let date = |value: &str| DetailDraft {
+        kind: "date".into(),
+        label: "Anniversary".into(),
+        value: value.into(),
+        ..DetailDraft::default()
+    };
+    env.edit(id, |d| d.details.extend([date("2021"), date("2019-06")]));
+    let with = |label: &str, version: u32| {
+        changed(alex(), version, |p| {
+            p["events"] =
+                json!([{ "date": { "year": 2019, "month": 6, "day": 1 }, "type": label }]);
+        })
+    };
+    let settled = |what: &str| {
+        assert!(!env.dirty("people/c1"), "{what}");
+        let given_up = env.run(|c| outbox::pm_only_fields(c, source).unwrap());
+        assert!(given_up.is_empty(), "{what}: {given_up:?}");
+        let dates = "SELECT group_concat(value) FROM (SELECT value FROM person_details \
+                      WHERE kind = 'date' ORDER BY value)";
+        assert_eq!(env.text(dates).as_deref(), Some("2019-06,2021"), "{what}");
+    };
+    let steps = vec![
+        Step::get("people/c1", Answer::Json(alex())),
+        Step::update("people/c1", "events", Answer::Json(with("Anniversary", 2)))
+            .body("/events/0/date", json!({ "year": 2019, "month": 6 }))
+            .body_without("/events/1"),
+    ];
+    let (end, script) = env.pass(then(steps), Utc::now()).await;
+    assert_eq!((end.stop, end.report.send_failed), (None, 0));
+    script.finished();
+    settled("sent");
+
+    // As an older version left it: the month's own keys, and dates marked as ones Google doesn't keep.
+    let keys = "SELECT value_key || ' ' || src_key FROM person_details WHERE value = '2019-06'";
+    let now = env.text(keys);
+    env.run(|c| {
+        let old = "UPDATE person_details SET value_key = value, \
+                    src_key = replace(src_key, '2019-06-01', value) WHERE value = '2019-06'";
+        c.execute(old, []).unwrap();
+        outbox::add_pm_only(c, source, &["date".to_string()]).unwrap()
+    });
+    assert_ne!(env.text(keys), now);
+    assert_eq!(env.run(|c| outbox::retry_dated_entries(c).unwrap()), 1);
+    assert_eq!(env.text(keys), now);
+    assert!(env.dirty("people/c1"));
+
+    // Something else changes: the dates are read and left.
+    env.edit(id, |d| d.met_where = "A climbing wall".into());
+    env.run(|c| {
+        c.execute(
+            "UPDATE person_sources SET dirty_at = '2026-12-28T10:00:00.000Z'",
+            [],
+        )
+        .unwrap()
+    });
+    let steps = vec![Step::get("people/c1", Answer::Json(with("Anniversary", 2)))];
+    let (_, script) = env.pass(then(steps), Utc::now()).await;
+    script.finished();
+    settled("read");
+
+    // Its label is a change Google can take, on the date it has.
+    env.edit(id, |d| {
+        let month = d.details.iter_mut().find(|d| d.value == "2019-06");
+        month.unwrap().label = "First met".into();
+    });
+    let steps = vec![
+        Step::get("people/c1", Answer::Json(with("Anniversary", 2))),
+        Step::update("people/c1", "events", Answer::Json(with("First met", 3)))
+            .body("/events/0/type", json!("First met"))
+            .body_without("/events/1"),
+    ];
+    let (_, script) = env.pass(then(steps), Utc::now()).await;
+    script.finished();
+    settled("relabelled");
+
+    // Cut to its year in PM, it stays in Google as it was.
+    env.edit(id, |d| {
+        let month = d.details.iter_mut().find(|d| d.value == "2019-06");
+        month.unwrap().value = "2019".into();
+    });
+    for what in ["cut to its year", "read once more"] {
+        env.run(|c| {
+            c.execute(
+                "UPDATE person_sources SET dirty_at = '2026-12-28T10:00:00.000Z'",
+                [],
+            )
+            .unwrap()
+        });
+        let steps = vec![Step::get("people/c1", Answer::Json(with("First met", 3)))];
+        let (_, script) = env.pass(then(steps), Utc::now()).await;
+        script.finished();
+        assert!(!env.dirty("people/c1"), "{what}");
+        let dates = "SELECT group_concat(value) FROM (SELECT value FROM person_details \
+                      WHERE kind = 'date' ORDER BY value)";
+        assert_eq!(env.text(dates).as_deref(), Some("2019,2021"), "{what}");
+    }
+}
+
 /// Alex at a school PM dates by a year, as Google has it: `name`, and no date.
 async fn alex_at_school(env: &Env) -> impl Fn(&str, u32) -> Value {
     let at = |name: &str, version: u32| {

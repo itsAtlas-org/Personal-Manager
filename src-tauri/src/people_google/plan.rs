@@ -643,10 +643,12 @@ pub fn once_updated(fresh: &Value, request: &RequestPlan) -> Value {
                 let first = meta.get("sourcePrimary").cloned();
                 meta.extend(first.map(|first| ("primary".to_string(), first)));
             }
-            // A job's or a school's month is kept as its first day.
-            for end in ["startDate", "endDate"] {
-                let date = item.get_mut(end).and_then(Value::as_object_mut);
-                if let Some(date) = date.filter(|d| d.contains_key("month")) {
+            // A month is kept as its first day.
+            for key in ["startDate", "endDate", "date"] {
+                let date = item.get_mut(key).and_then(Value::as_object_mut);
+                if let Some(date) =
+                    date.filter(|d| d.contains_key("year") && d.contains_key("month"))
+                {
                     date.entry("day").or_insert(json!(1));
                 }
             }
