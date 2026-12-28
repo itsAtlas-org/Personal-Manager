@@ -1815,20 +1815,15 @@ impl AppState {
     /// no-op when the vault is locked. Best-effort — the DB mirror is the live truth, so a failure
     /// is logged, never propagated to block opening the vault. Returns whether it succeeded.
     pub fn reconcile_entity_rules(&self) -> bool {
-        // DB guard first, then the vault's file under it (see `reconcile_index_only`).
-        let conn = match self.conn() {
-            Ok(c) => c,
-            Err(_) => return false,
+        let reconcile = || {
+            // DB guard first, then the vault's file under it (see `reconcile_index_only`).
+            let conn = self.conn().ok()?;
+            let (vault_root, rules_cipher) = self.rules_io().ok()?;
+            entities::reconcile_on_open(&conn, &vault_root, &rules_cipher)
+                .map_err(|e| eprintln!("entities: rules reconcile skipped ({e})"))
+                .ok()
         };
-        let (vault_root, rules_cipher) = match self.rules_io() {
-            Ok(v) => v,
-            Err(_) => return false,
-        };
-        let done = entities::reconcile_on_open(&conn, &vault_root, &rules_cipher);
-        if let Err(e) = &done {
-            eprintln!("entities: rules reconcile skipped ({e})");
-        }
-        done.is_ok()
+        reconcile().is_some()
     }
 
     /// The setting key holding the most recent [`chat::ChatIdentityHeal`] as JSON, so the Developer
