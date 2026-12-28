@@ -161,7 +161,7 @@ pub struct Ctl {
 }
 
 /// What a pass did. Counts only.
-#[derive(Default, Clone, Copy)]
+#[derive(Default, Clone)]
 pub struct Report {
     /// Anything in PM changed (a person made, a field applied, a link gone, a label made).
     pub changed: bool,
@@ -180,6 +180,11 @@ pub struct Report {
     pub send_failed: usize,
     /// The HTTP number of the last change Google refused, for the account's sentence.
     pub refused: Option<u16>,
+    /// What Google didn't take of the contacts it refused, in PM's words, each once.
+    pub refused_fields: Vec<&'static str>,
+    /// A refused contact was sent field by field and none of it went: the trouble isn't in one field,
+    /// so no other contact of the pass is taken apart.
+    pub apart_in_vain: bool,
     /// A throttled pass whose server said how long to wait (Apple's Retry-After, capped): the account
     /// waits at least this long, whatever its ladder says.
     pub wait: Option<std::time::Duration>,
@@ -484,7 +489,7 @@ async fn list_people<S: Store, W: PeopleWire>(
     report: &mut Report,
 ) -> std::result::Result<Listed, Stop> {
     let sync_token = if full { None } else { cur.token.clone() };
-    let before = *report;
+    let before = report.clone();
     let mut ctx = Ctx {
         acct,
         now: String::new(),

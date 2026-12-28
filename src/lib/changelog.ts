@@ -24,6 +24,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.266.2-alpha",
+    date: "2026-12-28",
+    highlights: [
+      "Contact changes that were stuck on “Waiting to go to Google” now go through. Google was turning them down over one missing piece, which PM has sent since 3.265.1.",
+      "If Google can't take one part of a contact, such as a phone number, the rest of your changes to that person still go. PM tells you which part Google didn't take.",
+    ],
+  },
+  {
     version: "3.266.1-alpha",
     date: "2026-12-28",
     highlights: [

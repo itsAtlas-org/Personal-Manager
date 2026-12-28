@@ -3077,7 +3077,7 @@ dependencies = [
 
 [[package]]
 name = "pm"
-version = "3.266.1-alpha"
+version = "3.266.2-alpha"
 dependencies = [
  "argon2",
  "async-io",

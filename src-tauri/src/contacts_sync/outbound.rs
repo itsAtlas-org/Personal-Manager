@@ -222,6 +222,18 @@ pub(super) fn tried(conn: &Connection, source_id: i64) -> Result<()> {
     Ok(())
 }
 
+/// Put a link's mark behind every other of its account ([`candidates`]).
+fn goes_last(conn: &Connection, acct: Acct, source_id: i64) -> Result<()> {
+    conn.execute(
+        "UPDATE person_sources SET dirty_at = \
+            (SELECT strftime('%Y-%m-%dT%H:%M:%fZ', MAX(dirty_at), '+0.001 seconds') \
+               FROM person_sources WHERE provider = ?2 AND account = ?3) \
+          WHERE id = ?1 AND dirty_at IS NOT NULL",
+        params![source_id, acct.provider, acct.email],
+    )?;
+    Ok(())
+}
+
 /// The people moved to Trash so lately (within `for_secs`, either way of a clock that was corrected)
 /// that the Undo is still offered.
 pub(super) fn trashed_lately(conn: &Connection, for_secs: u64) -> Result<Vec<i64>> {
@@ -516,6 +528,7 @@ pub async fn run<S: Store, W: PeopleWire>(
         let item = rename_group(store, wire, acct, op).await;
         tally(report, one_item(store, item)?);
     }
+    let mut in_vain: Option<i64> = None;
     // One deleted since the deletes went waits for the next pass's.
     for cand in work.iter().filter(|w| w.state != STATE_PENDING_DELETE) {
         if !may_send(store, acct, ctl, began)? {
@@ -530,13 +543,20 @@ pub async fn run<S: Store, W: PeopleWire>(
         let item = if cand.state == STATE_PENDING_CREATE {
             create_one(store, wire, acct, began, cand, report).await
         } else {
-            update_one(store, wire, acct, began, cand, report).await
+            update_one(store, wire, acct, ctl, began, cand, report).await
         };
         tally(report, one_item(store, item)?);
+        if report.apart_in_vain && in_vain.is_none() {
+            in_vain = Some(cand.id);
+        }
         if report.send_failed > failed_before {
             // A store that can't take even this stops at the next item's own questions.
             let _ = store.with(|c| tried(c, cand.id));
         }
+    }
+    if let Some(id) = in_vain {
+        // Those behind it weren't taken apart because of it: next time they go first.
+        let _ = store.with(|c| goes_last(c, acct, id));
     }
     Ok(())
 }
@@ -1420,11 +1440,133 @@ fn notes_of(conn: &Connection, person_id: i64) -> Result<String> {
         .unwrap_or_default())
 }
 
+/// An update taken apart: Google refused it whole, so its fields go one request each. One value Google
+/// can't take then holds back its own field, not everything else PM changed on the contact.
+struct Apart {
+    /// The HTTP number the whole update was refused with.
+    whole: u16,
+    /// Google's fields that have been sent, taken or not.
+    tried: Vec<&'static str>,
+    went: bool,
+    /// The fields Google refused on their own, and the number for each.
+    refused: Vec<(&'static str, u16)>,
+}
+
+/// One field's turn ([`Apart::next`]).
+struct Turn {
+    /// The field to send now. `None`: every field owed has been tried.
+    now: Option<&'static str>,
+    /// Another field waits for its own turn.
+    more: bool,
+    /// The fields tried already that are owed all the same.
+    owed: Vec<&'static str>,
+    /// Something of the kinds sent now, or something that can't be built, stays behind.
+    behind: bool,
+}
+
+impl Apart {
+    /// Leave in `stage` only the first field not tried yet.
+    fn next(&self, resource: &str, fresh: &Value, stage: &mut Stage) -> Turn {
+        let mut behind = false;
+        let mut fields: Vec<Option<&'static str>> = Vec::new();
+        for s in &stage.sends {
+            let alone = plan::update_contact_as(
+                &UpdateInput {
+                    resource,
+                    fresh,
+                    send: std::slice::from_ref(s),
+                    groups: &stage.groups,
+                },
+                None,
+            );
+            // One that can't be built alone couldn't be built with the rest either: it waits.
+            behind |= alone.is_err();
+            let alone = alone.ok().flatten();
+            fields.push(alone.and_then(|r| plan::fields_of(&r).first().copied()));
+        }
+        let name = stage.name.as_ref().map(|_| "names");
+        let (owed, open): (Vec<_>, Vec<_>) = fields
+            .iter()
+            .copied()
+            .flatten()
+            .chain(name)
+            .partition(|f| self.tried.contains(f));
+        let now = open.first().copied();
+        let mut kept: Vec<Send> = Vec::new();
+        let mut left: Vec<String> = Vec::new();
+        for (s, field) in std::mem::take(&mut stage.sends).into_iter().zip(&fields) {
+            if now.is_some() && *field == now {
+                kept.push(s);
+            } else if field.is_some() {
+                left.push(field_word(&s));
+            }
+        }
+        behind |= kept.iter().any(|s| left.contains(&field_word(s)));
+        stage.sends = kept;
+        if now != name {
+            stage.name = None;
+        }
+        Turn {
+            now,
+            more: open.iter().any(|f| Some(*f) != now),
+            owed,
+            behind,
+        }
+    }
+
+    /// How the contact ended, with the fields in `owed` tried and still not at Google. One that is
+    /// there after all, whatever Google answered, is not reported.
+    fn end(&self, report: &mut Report, owed: &[&'static str], behind: bool) -> Item {
+        let mut last = None;
+        for (field, status) in self.refused.iter().filter(|(f, _)| owed.contains(f)) {
+            note_refused(report, *status, &[*field]);
+            last = Some(*status);
+        }
+        match last {
+            Some(code) if !self.went => {
+                report.apart_in_vain = true;
+                Item::Refused(code)
+            }
+            Some(_) => Item::Partial,
+            None if owed.is_empty() && !behind => Item::Done,
+            None if self.went => Item::Partial,
+            None => Item::Failed,
+        }
+    }
+
+    /// The contact is left where it is: the user has stopped it since. What wasn't sent stays marked.
+    fn stopped(&self) -> Item {
+        if self.went {
+            Item::Done
+        } else {
+            Item::Refused(self.whole)
+        }
+    }
+}
+
+/// Whether Google's refusal may be about one value in the update: a request it calls wrong, or an error
+/// of its own over it (500). Any other 5xx is Google being unwell, whatever is sent.
+fn may_be_one_value(reply: &Reply) -> bool {
+    matches!(reply.verdict, Verdict::BadRequest) || reply.status == 500
+}
+
+/// Note what Google didn't take, for the log and for the account's sentence.
+fn note_refused(report: &mut Report, status: u16, fields: &[&'static str]) {
+    report.refused = Some(status);
+    eprintln!("contacts: not taken ({status}): {}", fields.join(", "));
+    for words in fields.iter().map(|f| plan::field_words(f)) {
+        if !report.refused_fields.contains(&words) {
+            report.refused_fields.push(words);
+        }
+    }
+}
+
 /// Send what PM changed on one linked contact.
 async fn update_one<S: Store, W: PeopleWire>(
     store: &S,
     wire: &W,
     acct: Acct<'_>,
+    ctl: &Ctl,
     began: &ListsChoice,
     cand: &Cand,
     report: &mut Report,
@@ -1434,12 +1576,30 @@ async fn update_one<S: Store, W: PeopleWire>(
     };
     // Re-read once after a stale etag or an item that moved: a second time is a conflict.
     let mut reread = false;
+    // Once Google has refused it whole, it goes a field at a time.
+    let mut apart: Option<Apart> = None;
+    // Google's reply to the field before: the contact as it is now, with its new version.
+    let mut replied: Option<Reply> = None;
+    // Labels whose group Google would not make: asked for once.
+    let mut no_group: Vec<String> = Vec::new();
     'again: loop {
-        let Ok(get) = plan::get_person(&resource) else {
-            return Ok(held_back(UNBUILT));
-        };
-        let Some(read) = send(wire, &get).await? else {
-            return Ok(held_back(UNSENT));
+        if let Some(apart) = &apart {
+            // The same questions [`run`] asks before each send.
+            if !may_send(store, acct, ctl, began)? || is_held_now(store, cand)? {
+                return Ok(apart.stopped());
+            }
+        }
+        let read = match replied.take() {
+            Some(reply) => reply,
+            None => {
+                let Ok(get) = plan::get_person(&resource) else {
+                    return Ok(held_back(UNBUILT));
+                };
+                match send(wire, &get).await? {
+                    Some(read) => read,
+                    None => return Ok(held_back(UNSENT)),
+                }
+            }
         };
         match read.verdict {
             Verdict::Ok => {}
@@ -1482,13 +1642,32 @@ async fn update_one<S: Store, W: PeopleWire>(
         stage.name = stage.name.filter(|name| name.is_owed(&fresh));
 
         // Groups for labels that have none yet, made before the contact is told about them.
-        let need = std::mem::take(&mut stage.need_groups);
-        let failed =
+        let mut need = std::mem::take(&mut stage.need_groups);
+        let mut failed: Vec<String> = no_group.clone();
+        failed.retain(|n| need.contains(n));
+        need.retain(|n| !failed.contains(n));
+        let refused =
             make_groups(store, wire, acct, began, &need, &mut stage.groups, report).await?;
+        no_group.extend(refused.iter().cloned());
+        failed.extend(refused);
         let mut leftover = !failed.is_empty();
         stage
             .sends
             .retain(|s| !matches!(s, Send::AddLabel(n) if failed.contains(n)));
+
+        // Other fields of a contact taken apart: owed too, but nothing of what goes now.
+        let (mut more, mut owed) = (false, Vec::new());
+        if let Some(apart) = &apart {
+            let turn = apart.next(&resource, &fresh, &mut stage);
+            leftover |= turn.behind;
+            (more, owed) = (turn.more, turn.owed);
+            if turn.now.is_none() {
+                let still = leftover || !owed.is_empty();
+                store.with(|c| settle(c, cand.id, &stage.taken, still, &[]))?;
+                return Ok(apart.end(report, &owed, leftover));
+            }
+        }
+        let elsewhere = more || !owed.is_empty();
 
         let planned = loop {
             let input = UpdateInput {
@@ -1524,12 +1703,14 @@ async fn update_one<S: Store, W: PeopleWire>(
         };
 
         let Some(request) = planned else {
+            leftover |= elsewhere;
             store.with(|c| settle(c, cand.id, &stage.taken, leftover, &[]))?;
             // Nothing could be sent and something is still owed: the account backs off its ladder
             // rather than reading the contact again every tick.
             return Ok(if leftover { Item::Failed } else { Item::Done });
         };
         let sent_fields: Vec<String> = stage.sends.iter().map(field_word).collect();
+        let fields = plan::fields_of(&request);
         let meant = read_person(&plan::once_updated(&fresh, &request));
         store.with(|c| note_sent(c, acct, cand.id, meant.as_ref(), stage.lists_off))?;
         let answer = wire.send(&request).await;
@@ -1556,8 +1737,22 @@ async fn update_one<S: Store, W: PeopleWire>(
                     return Ok(held_back(UNREAD));
                 };
                 store.with(|c| {
-                    record_reply(c, acct, cand.id, &stage, &after, &sent_fields, leftover)
+                    let owes = Owes {
+                        these: leftover,
+                        others: elsewhere,
+                    };
+                    record_reply(c, acct, cand.id, &stage, &after, &sent_fields, owes)
                 })?;
+                if let Some(apart) = &mut apart {
+                    apart.went = true;
+                    apart.tried.extend(fields);
+                    if more {
+                        reread = false;
+                        replied = Some(reply);
+                        continue 'again;
+                    }
+                    return Ok(apart.end(report, &owed, leftover));
+                }
                 return Ok(if leftover { Item::Partial } else { Item::Done });
             }
             Verdict::Conflict => {
@@ -1566,7 +1761,7 @@ async fn update_one<S: Store, W: PeopleWire>(
                     continue 'again;
                 }
                 // Nothing to ask about a whole name: it waits for another pass.
-                leftover |= stage.name.is_some();
+                leftover |= stage.name.is_some() || elsewhere;
                 let person = stage.taken.person_id;
                 store
                     .with(|c| raise_conflicts(c, cand.id, person, &stage.sends, &mapped, false))?;
@@ -1577,8 +1772,34 @@ async fn update_one<S: Store, W: PeopleWire>(
                 store.with(|c| mark_gone(c, cand.id))?;
                 return Ok(Item::Done);
             }
-            _ => return refusal(&reply),
+            _ if !may_be_one_value(&reply) => return refusal(&reply),
+            _ => match &mut apart {
+                None if fields.len() > 1 && !report.apart_in_vain => {
+                    // Read again first: after an error of its own, Google may have taken it.
+                    apart = Some(Apart {
+                        whole: reply.status,
+                        tried: Vec::new(),
+                        went: false,
+                        refused: Vec::new(),
+                    });
+                }
+                None => {
+                    note_refused(report, reply.status, &fields);
+                    return refusal(&reply);
+                }
+                Some(apart) => {
+                    apart
+                        .refused
+                        .extend(fields.iter().map(|f| (*f, reply.status)));
+                    apart.tried.extend(&fields);
+                    if !more {
+                        owed.extend(fields);
+                        return Ok(apart.end(report, &owed, leftover));
+                    }
+                }
+            },
         }
+        reread = false;
     }
 }
 
@@ -1620,6 +1841,15 @@ fn note_sent(
     Ok(())
 }
 
+/// What a contact still owes once an update has gone.
+#[derive(Clone, Copy)]
+struct Owes {
+    /// Something of the kinds that were sent.
+    these: bool,
+    /// Other fields, which weren't in the request.
+    others: bool,
+}
+
 /// Take Google's reply to an update in (R3: the snapshot comes only from Google's answer), settle the
 /// mark and the pairing, and note any field Google did not keep.
 fn record_reply(
@@ -1629,7 +1859,7 @@ fn record_reply(
     stage: &Stage,
     after: &Mapped,
     sent_fields: &[String],
-    leftover: bool,
+    owes: Owes,
 ) -> Result<()> {
     let tx = conn.unchecked_transaction()?;
     let now = iso_now(&tx)?;
@@ -1651,13 +1881,19 @@ fn record_reply(
           WHERE id = ?1",
         params![source_id, after.resource_name, version, snapshot, now],
     )?;
-    let meanwhile = settle_in(&tx, source_id, &stage.taken, leftover, &stage.sends)?;
+    let meanwhile = settle_in(
+        &tx,
+        source_id,
+        &stage.taken,
+        owes.these || owes.others,
+        &stage.sends,
+    )?;
     if let Some(name) = &stage.name {
         // Google has PM's name for them: should it say one of the earlier ones again, somebody there chose it.
         outbox::forget_former_names(&tx, source_id, &name.former)?;
     }
     // "Google didn't keep it" is judged per kind of field, so it is only said when PM and the reply
-    // can differ for no other reason: nothing was left unsent, PM didn't change meanwhile, and no
+    // can differ for no other reason: nothing of it was left unsent, PM didn't change meanwhile, and no
     // conflict holds another item of the same kind. Otherwise a kind would turn PM-only for good
     // over an item that was never sent.
     let open_conflicts: bool = tx.query_row(
@@ -1665,7 +1901,7 @@ fn record_reply(
         params![source_id],
         |r| r.get(0),
     )?;
-    if !leftover && !meanwhile && !open_conflicts {
+    if !owes.these && !meanwhile && !open_conflicts {
         let person = stage.taken.person_id;
         let unkept: Vec<String> =
             apply::unkept_fields(&tx, person, source_id, after, &labels, &now)?

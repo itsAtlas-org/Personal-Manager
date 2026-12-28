@@ -21,12 +21,13 @@ use super::test_support::{
     as_written_before_country_order, changed, contact, groups_page, in_groups, linked_store, page,
     user_group, TestStore, ACCOUNT, ACCT,
 };
+use super::wire::{PeopleWire, Reply, WireError};
 use super::{owes_now, run_turn, turn_is_due, AccountRun, Due, Trigger};
 use crate::calendar_editing::Choice;
 use crate::contacts_accounts::{self, Acct, SyncMode};
 use crate::google::CONTACTS_SCOPE;
 use crate::people::{self, outbox, DetailDraft, Person, PersonDraft};
-use crate::people_google::plan::Verb;
+use crate::people_google::plan::{RequestPlan, Verb};
 
 struct Env {
     _dir: tempfile::TempDir,
@@ -2862,6 +2863,375 @@ async fn a_refused_contact_is_tried_again_on_the_ladder_and_not_at_every_tick() 
     assert_eq!((end.report.sent, end.report.send_failed), (1, 1));
     assert!(!tick_takes(&env, &run, 40));
     assert!(tick_takes(&env, &run, 70));
+}
+
+/// Google's own error, over one value of an update as far as anyone can tell from outside.
+fn own_error() -> Answer {
+    Answer::Status(500, error_body(500, "INTERNAL", "backendError"))
+}
+
+/// Alex with a new email, a new given name and a note: three fields for one update.
+fn three_changes(env: &Env) {
+    env.edit(env.person("people/c1"), |d| {
+        new_email(d);
+        d.given_name = "Alexa".into();
+        d.notes = "Met at the fair".into();
+    });
+}
+
+/// Alex at Google with those of [`three_changes`] it has taken.
+fn alex_with(name: bool, email: bool, note: bool, version: u32) -> Value {
+    changed(alex(), version, |p| {
+        if name {
+            p["names"][0]["givenName"] = json!("Alexa");
+            p["names"][0]["displayName"] = json!("Alexa Example");
+        }
+        if email {
+            p["emailAddresses"][0]["value"] = json!("alex.new@example.com");
+        }
+        if note {
+            p["biographies"] = json!([{ "value": "Met at the fair", "contentType": "TEXT_PLAIN" }]);
+        }
+    })
+}
+
+const THREE: &str = "names,emailAddresses,biographies";
+
+#[tokio::test]
+async fn one_value_google_cannot_take_holds_back_only_its_own_field() {
+    for trouble in [own_error, bad_request] {
+        let env = env();
+        env.seed(vec![alex()]).await;
+        three_changes(&env);
+        let mut run = AccountRun::default();
+        let end = turn(
+            &env,
+            &mut run,
+            then(vec![
+                Step::get("people/c1", Answer::Json(alex())),
+                Step::update("people/c1", THREE, trouble()),
+                Step::get("people/c1", Answer::Json(alex())),
+                Step::update(
+                    "people/c1",
+                    "names",
+                    Answer::Json(alex_with(true, false, false, 2)),
+                )
+                .body_without("/emailAddresses")
+                .body_without("/biographies"),
+                Step::update("people/c1", "biographies", trouble())
+                    .body("/metadata/sources/0/etag", json!("e1-2")),
+                Step::get("people/c1", Answer::Json(alex_with(true, false, false, 2))),
+                Step::update(
+                    "people/c1",
+                    "emailAddresses",
+                    Answer::Json(alex_with(true, true, false, 3)),
+                ),
+            ]),
+        )
+        .await;
+        assert_eq!(end.stop, None);
+        assert_eq!((end.report.sent, end.report.send_failed), (1, 1));
+        assert_eq!(end.report.refused_fields, ["notes"]);
+        let why = run.error.as_deref().unwrap();
+        assert!(why.ends_with("Google didn't take: notes."), "{why}");
+        assert!(env.dirty("people/c1"), "the note is still owed");
+
+        // The next pass owes the note alone, and once Google takes it nothing is.
+        let end = turn(
+            &env,
+            &mut run,
+            then(vec![
+                Step::get("people/c1", Answer::Json(alex_with(true, true, false, 3))),
+                Step::update(
+                    "people/c1",
+                    "biographies",
+                    Answer::Json(alex_with(true, true, true, 4)),
+                ),
+            ]),
+        )
+        .await;
+        assert_eq!((end.report.sent, end.report.send_failed), (1, 0));
+        assert!(!env.dirty("people/c1"));
+        assert_eq!(run.error, None);
+    }
+}
+
+#[tokio::test]
+async fn an_update_google_took_despite_its_own_error_is_not_sent_again() {
+    let env = env();
+    env.seed(vec![alex()]).await;
+    three_changes(&env);
+    let (end, script) = env
+        .pass(
+            then(vec![
+                Step::get("people/c1", Answer::Json(alex())),
+                Step::update("people/c1", THREE, own_error()),
+                Step::get("people/c1", Answer::Json(alex_with(true, true, true, 2))),
+            ]),
+            Utc::now(),
+        )
+        .await;
+    script.finished();
+    assert_eq!((end.report.sent, end.report.send_failed), (1, 0));
+    assert!(!env.dirty("people/c1"));
+}
+
+#[tokio::test]
+async fn every_field_taken_on_its_own_leaves_nothing_owed() {
+    let env = env();
+    env.seed(vec![alex()]).await;
+    three_changes(&env);
+    let (end, script) = env
+        .pass(
+            then(vec![
+                Step::get("people/c1", Answer::Json(alex())),
+                Step::update("people/c1", THREE, own_error()),
+                Step::get("people/c1", Answer::Json(alex())),
+                Step::update(
+                    "people/c1",
+                    "names",
+                    Answer::Json(alex_with(true, false, false, 2)),
+                ),
+                Step::update(
+                    "people/c1",
+                    "biographies",
+                    Answer::Json(alex_with(true, false, true, 3)),
+                ),
+                Step::update(
+                    "people/c1",
+                    "emailAddresses",
+                    Answer::Json(alex_with(true, true, true, 4)),
+                ),
+            ]),
+            Utc::now(),
+        )
+        .await;
+    script.finished();
+    assert_eq!((end.report.sent, end.report.send_failed), (1, 0));
+    assert_eq!(end.report.refused, None);
+    assert!(!env.dirty("people/c1"));
+}
+
+#[tokio::test]
+async fn when_no_field_goes_the_next_contact_is_not_taken_apart_too() {
+    let env = env();
+    env.seed(vec![alex(), bo()]).await;
+    three_changes(&env);
+    env.edit(env.person("people/c2"), |d| {
+        bos_email(d);
+        d.notes = "Met at the fair".into();
+    });
+    let read = || Step::get("people/c1", Answer::Json(alex()));
+    let (end, script) = env
+        .pass(
+            then(vec![
+                read(),
+                Step::update("people/c1", THREE, own_error()),
+                read(),
+                Step::update("people/c1", "names", own_error()),
+                read(),
+                Step::update("people/c1", "biographies", own_error()),
+                read(),
+                Step::update("people/c1", "emailAddresses", own_error()),
+                Step::get("people/c2", Answer::Json(bo())),
+                Step::update("people/c2", "emailAddresses,biographies", own_error()),
+            ]),
+            Utc::now(),
+        )
+        .await;
+    script.finished();
+    assert_eq!((end.report.sent, end.report.send_failed), (0, 2));
+    assert_eq!(end.report.refused, Some(500));
+    assert!(env.dirty("people/c1") && env.dirty("people/c2"));
+}
+
+#[tokio::test]
+async fn the_contact_not_taken_apart_goes_first_in_the_next_pass() {
+    let env = env();
+    env.seed(vec![alex(), bo()]).await;
+    three_changes(&env);
+    env.edit(env.person("people/c2"), |d| {
+        bos_email(d);
+        d.notes = "Met at the fair".into();
+    });
+    let read = || Step::get("people/c1", Answer::Json(alex()));
+    let nothing_of_alex = || {
+        vec![
+            read(),
+            Step::update("people/c1", THREE, own_error()),
+            read(),
+            Step::update("people/c1", "names", own_error()),
+            read(),
+            Step::update("people/c1", "biographies", own_error()),
+            read(),
+            Step::update("people/c1", "emailAddresses", own_error()),
+        ]
+    };
+    let bo_whole = || {
+        vec![
+            Step::get("people/c2", Answer::Json(bo())),
+            Step::update("people/c2", "emailAddresses,biographies", own_error()),
+        ]
+    };
+    let mut run = AccountRun::default();
+    let first = nothing_of_alex().into_iter().chain(bo_whole()).collect();
+    turn(&env, &mut run, then(first)).await;
+
+    let mut steps = bo_whole();
+    steps.extend([
+        Step::get("people/c2", Answer::Json(bo())),
+        Step::update("people/c2", "biographies", own_error()),
+        Step::get("people/c2", Answer::Json(bo())),
+        Step::update("people/c2", "emailAddresses", Answer::Json(bo_new())),
+    ]);
+    steps.extend(nothing_of_alex());
+    let end = turn(&env, &mut run, then(steps)).await;
+    assert_eq!((end.report.sent, end.report.send_failed), (1, 2));
+}
+
+#[tokio::test]
+async fn a_field_google_took_despite_its_error_is_not_reported() {
+    let env = env();
+    env.seed(vec![alex()]).await;
+    three_changes(&env);
+    let (end, script) = env
+        .pass(
+            then(vec![
+                Step::get("people/c1", Answer::Json(alex())),
+                Step::update("people/c1", THREE, own_error()),
+                Step::get("people/c1", Answer::Json(alex())),
+                Step::update("people/c1", "names", own_error()),
+                Step::get("people/c1", Answer::Json(alex_with(true, false, false, 2))),
+                Step::update(
+                    "people/c1",
+                    "biographies",
+                    Answer::Json(alex_with(true, false, true, 3)),
+                ),
+                Step::update(
+                    "people/c1",
+                    "emailAddresses",
+                    Answer::Json(alex_with(true, true, true, 4)),
+                ),
+            ]),
+            Utc::now(),
+        )
+        .await;
+    script.finished();
+    assert_eq!((end.report.sent, end.report.send_failed), (1, 0));
+    assert!(end.report.refused_fields.is_empty());
+    assert!(!env.dirty("people/c1"));
+}
+
+#[tokio::test]
+async fn a_field_google_did_not_keep_turns_pm_only_beside_one_it_refuses() {
+    let env = env();
+    env.seed(vec![alex()]).await;
+    let id = env.person("people/c1");
+    env.edit(id, |d| {
+        new_email(d);
+        d.born_on = Some("1990-04-05".into());
+    });
+    let both = "birthdays,emailAddresses";
+    let (end, script) = env
+        .pass(
+            then(vec![
+                Step::get("people/c1", Answer::Json(alex())),
+                Step::update("people/c1", both, own_error()),
+                Step::get("people/c1", Answer::Json(alex())),
+                // Google answers without the birthday.
+                Step::update(
+                    "people/c1",
+                    "birthdays",
+                    Answer::Json(changed(alex(), 2, |_| {})),
+                ),
+                Step::update("people/c1", "emailAddresses", own_error()),
+            ]),
+            Utc::now(),
+        )
+        .await;
+    script.finished();
+    assert_eq!((end.report.sent, end.report.send_failed), (1, 1));
+    let kept = env.run(|c| people::sources::sources_of(c, id).unwrap());
+    assert_eq!(kept[0].didnt_keep, vec!["birthday".to_string()]);
+    assert!(env.dirty("people/c1"), "the email is still owed");
+}
+
+/// A script that lets something happen in PM right after its request number `after` was answered.
+struct Meanwhile<'a, F: Fn() + Sync> {
+    script: &'a Script,
+    after: usize,
+    happens: F,
+}
+
+impl<F: Fn() + Sync> PeopleWire for Meanwhile<'_, F> {
+    fn send(
+        &self,
+        plan: &RequestPlan,
+    ) -> impl std::future::Future<Output = Result<Reply, WireError>> + Send {
+        let answer = self.script.send(plan);
+        if self.script.sent().len() == self.after {
+            (self.happens)();
+        }
+        answer
+    }
+}
+
+#[tokio::test]
+async fn a_merge_or_the_switch_between_two_fields_stops_the_rest() {
+    for switch in [false, true] {
+        let env = env();
+        env.seed(vec![alex()]).await;
+        three_changes(&env);
+        let id = env.person("people/c1");
+        let script = Script::new(then(vec![
+            Step::get("people/c1", Answer::Json(alex())),
+            Step::update("people/c1", THREE, own_error()),
+            Step::get("people/c1", Answer::Json(alex())),
+            Step::update(
+                "people/c1",
+                "names",
+                Answer::Json(alex_with(true, false, false, 2)),
+            ),
+        ]));
+        let wire = Meanwhile {
+            script: &script,
+            // The groups, two reads, the refused update and the name.
+            after: 5,
+            happens: || {
+                if switch {
+                    env.run(|c| {
+                        contacts_accounts::set_writing_choice(c, ACCT, Some(Choice::Paused))
+                            .unwrap()
+                    });
+                } else {
+                    env.store.hold_now(vec![id]);
+                }
+            },
+        };
+        let end = run_pass(&env.store, &wire, ACCOUNT, &ctl_at(Utc::now())).await;
+        script.finished();
+        assert_eq!((end.report.sent, end.report.send_failed), (1, 0));
+        assert!(env.dirty("people/c1"), "the note and the email wait");
+    }
+}
+
+#[tokio::test]
+async fn google_being_unwell_does_not_take_a_contact_apart() {
+    let env = env();
+    env.seed(vec![alex()]).await;
+    three_changes(&env);
+    let unwell = Answer::Status(503, error_body(503, "UNAVAILABLE", "backendError"));
+    let (end, script) = env
+        .pass(
+            then(vec![
+                Step::get("people/c1", Answer::Json(alex())),
+                Step::update("people/c1", THREE, unwell),
+            ]),
+            Utc::now(),
+        )
+        .await;
+    script.finished();
+    assert_eq!((end.report.sent, end.report.send_failed), (0, 1));
 }
 
 #[tokio::test]
