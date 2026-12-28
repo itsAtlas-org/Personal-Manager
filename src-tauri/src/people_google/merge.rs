@@ -289,6 +289,111 @@ pub fn changed_unheard(agreed: &Card, sent: &Card, now: &Card, pm: &Card) -> Vec
     out
 }
 
+/// What a provider didn't keep of a write it took. `was` is the contact as it was before, `sent` what PM made
+/// of it and `now` what it says when it is first read again: a value PM had just put there that is missing,
+/// cut short, or what it was before, was dropped by the provider and not by a person, and so is a removal of
+/// PM's that hasn't happened. Against what PM sent, each would read as a change made there, and PM would
+/// follow it. The agreed copy for those fields is therefore what the contact says now, and their words come
+/// with it: they are PM's own.
+///
+/// An item PM sent that isn't there, with one that is new to both in its place, is left to the merge: that
+/// one can be PM's in other words, or somebody's change.
+pub fn not_kept(was: &Card, sent: &Card, now: &Card) -> Option<(Card, Vec<String>)> {
+    let cut = |left: &str, text: &str| {
+        text.starts_with(left) && left.trim_end().len() < text.trim_end().len()
+    };
+    let mut agreed = sent.clone();
+    let mut fields = Vec::new();
+    // The name shown has no word of its own: it goes with the parts, where there are any.
+    let (before, put, there) = (&was.display_name, &sent.display_name, &now.display_name);
+    let renamed_back = put != before && put != there && (there == before || cut(there, put));
+    if renamed_back {
+        agreed.display_name.clone_from(there);
+    }
+    for f in Single::ALL.into_iter().filter(|f| *f != Single::Starred) {
+        let of = |card: &Card| f.get(card, false);
+        let (before, put, there) = (of(was), of(sent), of(now));
+        if put == before || put == there {
+            continue;
+        }
+        let text = |of: &Option<String>| of.clone().unwrap_or_default();
+        if there == before || cut(&text(&there), &text(&put)) {
+            f.set(&mut agreed, there);
+            fields.push(f.word().to_string());
+        }
+    }
+    for kind in MAPPED_KINDS {
+        let of = |card: &Card| -> Vec<CardDetail> {
+            let details = card.details.iter().filter(|d| d.kind == *kind);
+            details.cloned().collect()
+        };
+        let (before, put, there) = (of(was), of(sent), of(now));
+        let key = |d: &CardDetail| value_key(kind, &d.value, d.parts.as_ref());
+        let has = |items: &[CardDetail], d: &CardDetail| items.iter().any(|x| key(x) == key(d));
+        let made = less(&put, &before);
+        let missing: Vec<_> = made.iter().filter(|d| !has(&there, d)).collect();
+        let new = there.iter().filter(|d| !has(&before, d) && !has(&put, d));
+        let new: Vec<_> = new.collect();
+        // What is there of a value that was cut short.
+        let of_it: Vec<_> = new
+            .iter()
+            .filter(|n| missing.iter().any(|d| cut(&n.value, &d.value)))
+            .map(|n| (*n).clone())
+            .collect();
+        let dropped = missing.len() > new.len() || !of_it.is_empty();
+        // One that is there without what PM changed of it.
+        let undone = |d: &CardDetail| {
+            let says = |d: &CardDetail| attrs_for(kind, d, false);
+            let mine = says(d);
+            let old = before.iter().find(|b| key(b) == key(d)).map(says);
+            let lost = |t: &CardDetail| {
+                let theirs = says(t);
+                let mut words = mine.iter().chain(old.iter().flatten()).map(|(k, _)| k);
+                words.any(|k| {
+                    let (put, left) = (attr_text(&mine, k), attr_text(&theirs, k));
+                    let back = old.as_ref().map(|old| attr_text(old, k));
+                    let none = attr_text(&BTreeMap::new(), k);
+                    put != left
+                        && ((back.is_some()
+                            && back != Some(put.clone())
+                            && back == Some(left.clone()))
+                            || (put != none && left == none)
+                            || cut(&left, &put))
+                })
+            };
+            let mut same = there.iter().filter(|t| key(t) == key(d)).peekable();
+            same.peek().is_some() && same.all(lost)
+        };
+        let removed = less(&before, &put);
+        let still_there: Vec<_> = removed
+            .into_iter()
+            .filter(|d| !has(&put, d) && there.contains(d))
+            .collect();
+        if !dropped && still_there.is_empty() && !made.iter().any(undone) {
+            continue;
+        }
+        // Only what PM's write did is taken back. An item it left alone that has gone since, and one that
+        // is new there, are somebody's doing, and PM still has to hear of them.
+        let mut kept: Vec<CardDetail> = Vec::new();
+        for d in &put {
+            let same = there.iter().find(|t| key(t) == key(d));
+            match same {
+                _ if !made.contains(d) => kept.push(d.clone()),
+                Some(t) if undone(d) => kept.push(t.clone()),
+                Some(_) => kept.push(d.clone()),
+                None => {}
+            }
+        }
+        kept.extend(still_there);
+        kept.extend(of_it);
+        kept.sort_by_key(|d| there.iter().position(|t| t == d).unwrap_or(usize::MAX));
+        agreed.details.retain(|d| d.kind != *kind);
+        agreed.details.extend(kept);
+        fields.push((*kind).to_string());
+    }
+    (renamed_back || !fields.is_empty()).then_some((agreed, fields))
+}
+
 /// An item of the agreed copy, by its key, that is now the item with another ([`base_after`]).
 pub struct Renamed {
     pub kind: String,

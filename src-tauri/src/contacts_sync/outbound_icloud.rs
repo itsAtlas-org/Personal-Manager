@@ -69,10 +69,10 @@ use crate::people::{
     self, deletes, outbox, pairs, sources, unreadable, STATE_GONE, STATE_IGNORED, STATE_LINKED,
     STATE_LOCAL_ONLY, STATE_PENDING_CREATE, STATE_PENDING_DELETE,
 };
-use crate::people_google::map::{Mapped, Snap};
-use crate::people_google::merge::{merge, Conflict, Send, Side};
+use crate::people_google::map::{Mapped, Snap, Unchecked};
+use crate::people_google::merge::{merge, Conflict, Send, Side, Single};
 use crate::people_icloud::map::{self as card_map, Group};
-use crate::people_icloud::plan;
+use crate::people_icloud::{plan, untouched};
 
 /// How a card's lists read while it is merged for sending: not at all.
 fn labels_apart() -> LabelMap {
@@ -237,6 +237,7 @@ impl<S: Store, T: Transport> Turn<'_, S, T> {
     /// another pass, and this one goes on to read. (So much of it isn't the cards' own trouble, and each
     /// silence can last half a minute.)
     async fn count(&self, ended: Asked<Item>, report: &mut Report) -> Res<bool> {
+        let refusal = self.sender.refusal();
         let item = match ended {
             Ok(item) => item,
             Err(Trouble::Stop(stop)) => outbound::one_item(self.store, Err(stop))?,
@@ -245,6 +246,10 @@ impl<S: Store, T: Transport> Turn<'_, S, T> {
                 Item::Failed
             }
         };
+        let item = match (item, refusal) {
+            (Item::Failed, Some(status)) => Item::Refused(status),
+            (item, _) => item,
+        };
         outbound::tally(report, item);
         Ok(self.sender.silences() <= items::FEW)
     }
@@ -252,6 +257,61 @@ impl<S: Store, T: Transport> Turn<'_, S, T> {
     /// The deletes the user asked for, then each marked link, then the new people. `false`: the sends are
     /// over for this pass.
     async fn send_people(&self, books: &[Url], at: usize, report: &mut Report) -> Res<bool> {
+        if !self.check_last_writes(books, at).await? {
+            return Ok(false);
+        }
+        let mut in_vain = None;
+        let ended = self.send_each(books, at, report, &mut in_vain).await;
+        if let Some(id) = in_vain {
+            // Those behind it weren't taken apart because of it: next time they go first.
+            let last = |c: &Connection| outbound::goes_last(c, self.acct, id);
+            let _ = self.store.with(last);
+        }
+        ended
+    }
+
+    /// Read the cards an earlier pass wrote and couldn't read again ([`Snap::unchecked`]) before anything else
+    /// goes: one that has lost something ends the sends. One that still can't be had is left for the
+    /// next listing, and holds nobody up. `false`: too many were met with silence for this pass to send.
+    async fn check_last_writes(&self, books: &[Url], at: usize) -> Res<bool> {
+        let waiting = self.store.with(|c| {
+            let mut all = c.prepare(
+                "SELECT id, external_id FROM person_sources \
+                  WHERE provider = ?1 AND account = ?2 AND state = ?3 AND person_id IS NOT NULL \
+                    AND etag IS NULL AND external_id IS NOT NULL \
+                    AND snapshot LIKE '%\"unchecked\":{%'",
+            )?;
+            let linked = params![self.acct.provider, self.acct.email, STATE_LINKED];
+            let rows = all.query_map(linked, |r| Ok((r.get(0)?, r.get(1)?)))?;
+            Ok(rows.collect::<std::result::Result<Vec<(i64, String)>, _>>()?)
+        })?;
+        for (link, path) in waiting {
+            let here = std::slice::from_ref(&path);
+            if items::items_in(&books[at], here).is_empty() {
+                continue;
+            }
+            match self.read_again(link, &path, false).await {
+                Ok(()) => {}
+                Err(Trouble::Silent) => {}
+                Err(Trouble::Stop(stop)) => return Err(stop),
+            }
+            if self.sender.silences() > items::FEW {
+                return Ok(false);
+            }
+        }
+        // What Apple said of these is no answer to what goes next.
+        self.sender.refusal();
+        Ok(true)
+    }
+
+    /// `in_vain` is told whose change was the first to be taken apart for nothing.
+    async fn send_each(
+        &self,
+        books: &[Url],
+        at: usize,
+        report: &mut Report,
+        in_vain: &mut Option<i64>,
+    ) -> Res<bool> {
         let (acct, ctl) = (self.acct, self.ctl);
         let work = self
             .store
@@ -280,12 +340,15 @@ impl<S: Store, T: Transport> Turn<'_, S, T> {
             if waits {
                 continue;
             }
-            let failed_before = report.send_failed;
+            let (failed_before, vain_before) = (report.send_failed, report.apart_in_vain);
             let ended = match cand.state.as_str() {
                 STATE_PENDING_DELETE => self.delete_one(cand).await,
                 STATE_PENDING_CREATE => self.create_one(cand).await,
                 _ => self.update_one(cand, report).await,
             };
+            if report.apart_in_vain && !vain_before {
+                *in_vain = Some(cand.id);
+            }
             let go_on = self.count(ended, report).await?;
             if report.send_failed > failed_before {
                 // A store that can't take even this stops at the next item's own questions.
@@ -346,6 +409,11 @@ impl<S: Store, T: Transport> Turn<'_, S, T> {
             if !versioned {
                 forget_version(&tx, source_id)?;
             }
+            if !outbound::sending_now(&tx, self.acct, self.ctl.scope.as_deref())? {
+                // What this card has lost since PM's last write has just ended the sends.
+                tx.commit()?;
+                return Ok(Some(Took::Nobody));
+            }
             let pm_only = outbox::pm_only_fields(&tx, source_id)?;
             let owed = |s: &&Send| !pm_only.contains(&field_word(s));
             let sends: Vec<Send> = taken.merged.send.iter().filter(owed).cloned().collect();
@@ -387,7 +455,63 @@ impl<S: Store, T: Transport> Turn<'_, S, T> {
         })
     }
 
+    /// Send what PM changed of one person. Refused whole over what may be one value, it goes a field at a
+    /// time: that value then holds back its own field, and not everything else PM changed on the card.
     async fn update_one(&self, cand: &Cand, report: &mut Report) -> Asked<Item> {
+        let mut fields = Vec::new();
+        let whole = self.update_with(cand, report, None, &mut fields).await?;
+        let (Item::Failed, Some(status)) = (&whole, self.sender.may_be_one_value()) else {
+            return Ok(whole);
+        };
+        if let [field] = &fields[..] {
+            note_refused(report, status, field);
+        }
+        if fields.len() < 2 || report.apart_in_vain {
+            return Ok(whole);
+        }
+        let (mut went, mut refused) = (false, None);
+        for field in &fields {
+            // The same questions [`Self::send_people`] asks before each send.
+            if !outbound::may_send(self.store, self.acct, self.ctl, self.began)?
+                || outbound::is_held_now(self.store, cand)?
+            {
+                return Ok(if went { Item::Partial } else { Item::Failed });
+            }
+            self.sender.refusal();
+            let ended = self
+                .update_with(cand, report, Some(field), &mut Vec::new())
+                .await?;
+            match ended {
+                Item::Failed => {
+                    let status = self.sender.refusal().unwrap_or(status);
+                    note_refused(report, status, field);
+                    refused = Some(status);
+                }
+                Item::Asked => report.changed = true,
+                _ => went = true,
+            }
+        }
+        match refused {
+            // Nothing is left to send: this says so, and clears the mark.
+            None => self.update_with(cand, report, None, &mut Vec::new()).await,
+            Some(_) if went => Ok(Item::Partial),
+            Some(status) => {
+                report.apart_in_vain = true;
+                Ok(Item::Refused(status))
+            }
+        }
+    }
+
+    /// [`Self::update_one`] with everything PM changed, or with `only` one field of it, which leaves the
+    /// person marked for the rest. `fields` is told what was in a change Apple didn't take.
+    async fn update_with(
+        &self,
+        cand: &Cand,
+        report: &mut Report,
+        only: Option<&str>,
+        fields: &mut Vec<String>,
+    ) -> Asked<Item> {
+        let rest = only.is_some();
         let Some(path) = cand.resource.as_deref() else {
             return Ok(Item::Failed);
         };
@@ -422,6 +546,10 @@ impl<S: Store, T: Transport> Turn<'_, S, T> {
                 Took::Nobody => return Ok(Item::Done),
                 Took::NoRoom => return Ok(outbound::held_back(outbound::NOT_TAKEN)),
             };
+            let (sends, known) = match only {
+                Some(field) => only_field(field, sends, known),
+                None => (sends, known),
+            };
             // A card whose bytes aren't text PM can give back is never written to.
             let planned = if fresh.exact {
                 plan::update_with(&fresh.text, &sends, &known)
@@ -443,13 +571,18 @@ impl<S: Store, T: Transport> Turn<'_, S, T> {
             let made = these(&planned.made);
             let Some(text) = planned.text else {
                 self.store
-                    .with(|c| outbound::settle(c, cand.id, &taken, false, &made))?;
+                    .with(|c| outbound::settle(c, cand.id, &taken, rest, &made))?;
                 return Ok(if asks { Item::Asked } else { Item::Done });
             };
             // What the two agree on once it arrives: the card, but for what of Apple's PM has yet to
             // learn from it.
             let meant = planned.agreed.as_deref().unwrap_or(&text);
-            self.store.with(|c| note_sent(c, cand.id, path, meant))?;
+            let unchecked = Unchecked {
+                was: person.card.clone().unwrap_or_default(),
+                left_alone: untouched::sent_back(&fresh.text, &text),
+            };
+            self.store
+                .with(|c| note_sent(c, cand.id, path, meant, unchecked))?;
             let about = About::Card(person.ident.as_deref());
             let answer = self.sender.change(&fresh, &text, about).await;
             // Turned away, for whatever reason, it never happened. Kept noted, it would be weighed against
@@ -459,32 +592,48 @@ impl<S: Store, T: Transport> Turn<'_, S, T> {
             }
             match answer {
                 Ok(Sent::Done(version)) => {
-                    self.agree(cand.id, path, meant, version.as_ref(), &taken, &made)?;
+                    self.agree(
+                        cand.id,
+                        path,
+                        meant,
+                        version.as_ref(),
+                        (&taken, rest),
+                        &made,
+                    )?;
                     self.read_again(cand.id, path, cand.versioned).await?;
                     return Ok(Item::Done);
                 }
                 Ok(Sent::Moved) if refused.is_none() => refused = Some(fresh.version),
                 // It never moved: Apple won't take the change, whatever it calls the reason.
                 Ok(Sent::Moved) if refused.as_ref() == Some(&fresh.version) => {
-                    return Ok(Item::Failed)
+                    *fields = fields_of(&made, person.card.as_ref(), &known);
+                    return Ok(Item::Failed);
                 }
                 // Nothing to ask about (only the name was going): it waits for another pass.
                 Ok(Sent::Moved) if planned.made.is_empty() => return Ok(Item::Failed),
                 Ok(Sent::Moved) => {
                     ask(&made, false)?;
                     self.store
-                        .with(|c| outbound::settle(c, cand.id, &taken, false, &[]))?;
+                        .with(|c| outbound::settle(c, cand.id, &taken, rest, &[]))?;
                     return Ok(Item::Asked);
                 }
-                Ok(Sent::Refused) => return Ok(Item::Failed),
+                Ok(Sent::Refused) => {
+                    *fields = fields_of(&made, person.card.as_ref(), &known);
+                    return Ok(Item::Failed);
+                }
                 // Apple may have it all the same: the card says.
                 Err(Trouble::Silent) => {
                     return Ok(match self.sender.read(path).await? {
                         Got::Card(now) if now.text == text => {
                             let version = Some(&now.version);
-                            self.agree(cand.id, path, meant, version, &taken, &made)?;
+                            self.agree(cand.id, path, meant, version, (&taken, rest), &made)?;
                             self.took(cand.id, path, &now, cand.versioned)?;
                             Item::Done
+                        }
+                        // It answers, and the card is as it was: the change is what it can't take.
+                        Got::Card(now) if now.version == fresh.version => {
+                            *fields = fields_of(&made, person.card.as_ref(), &known);
+                            Item::Failed
                         }
                         _ => Item::Failed,
                     });
@@ -495,22 +644,25 @@ impl<S: Store, T: Transport> Turn<'_, S, T> {
     }
 
     /// Apple has the text PM sent: it is what the two agree on now. The mark is cleared, unless PM changed
-    /// the person while the request was out. The link's own version waits for the card to be read again
-    /// ([`Self::read_again`]): without one, the next listing reads it.
+    /// the person while the request was out, or there is more of it to send (`rest`). The
+    /// link's own version waits for the card to be read again ([`Self::read_again`]): without one, the next
+    /// listing reads it, and either checks it against what PM sent ([`Snap::unchecked`]).
     fn agree(
         &self,
         source_id: i64,
         path: &str,
         text: &str,
         version: Option<&Version>,
-        taken: &Taken,
+        (taken, rest): (&Taken, bool),
         made: &[Send],
     ) -> Res<()> {
         self.store.with(|c| {
             let tx = c.unchecked_transaction()?;
-            let labels = matching::source_by_row(&tx, source_id)?
-                .and_then(|row| Snap::parse(row.snapshot.as_deref()?))
-                .map(|agreed| agreed.card.labels);
+            let noted = matching::source_by_row(&tx, source_id)?
+                .and_then(|row| Snap::parse(row.snapshot.as_deref()?));
+            let (labels, unchecked) = noted
+                .map(|s| (s.card.labels, s.unchecked))
+                .unwrap_or_default();
             // Whatever became of the link meanwhile (deleted in PM, switched off), this is what the card
             // says there: a delete is checked against it. But nothing of someone PM has deleted for
             // good is written back to it.
@@ -519,14 +671,14 @@ impl<S: Store, T: Transport> Turn<'_, S, T> {
                   WHERE id = ?1 AND person_id IS NOT NULL AND state IN (?4, ?5, ?6)",
                 params![
                     source_id,
-                    snapshot_of(path, text, version, labels.unwrap_or_default()),
+                    snapshot_of(path, text, version, labels, unchecked),
                     iso_now(&tx)?,
                     STATE_LINKED,
                     STATE_PENDING_DELETE,
                     STATE_LOCAL_ONLY
                 ],
             )?;
-            outbound::settle_in(&tx, source_id, taken, false, made)?;
+            outbound::settle_in(&tx, source_id, taken, rest, made)?;
             tx.commit()?;
             Ok(())
         })
@@ -572,6 +724,28 @@ impl<S: Store, T: Transport> Turn<'_, S, T> {
                 Got::Gone => again = true,
             }
         }
+        let ended = self.create_with(cand, again, false).await?;
+        // Refused over what may be one value: the name goes alone, and the rest follows as a change, which
+        // says what Apple doesn't take.
+        if !matches!(ended, Item::Failed) || self.sender.may_be_one_value().is_none() {
+            return Ok(ended);
+        }
+        let waits = self.store.with(|c| {
+            let sql = "SELECT EXISTS(SELECT 1 FROM person_sources WHERE id = ?1 AND state = ?2)";
+            Ok(
+                c.query_row(sql, params![cand.id, STATE_PENDING_CREATE], |r| {
+                    r.get::<_, bool>(0)
+                })?,
+            )
+        })?;
+        if !waits || outbound::is_held_now(self.store, cand)? {
+            return Ok(ended);
+        }
+        self.create_with(cand, true, true).await
+    }
+
+    /// Make the card, with everything iCloud has a place for or (`bare`) with nothing but the name.
+    async fn create_with(&self, cand: &Cand, again: bool, bare: bool) -> Asked<Item> {
         let prep = self.store.with(|c| {
             if !choices::still_wanted(c, self.acct, self.began)? {
                 return Ok(None);
@@ -579,10 +753,11 @@ impl<S: Store, T: Transport> Turn<'_, S, T> {
             if !outbound::sending_now(c, self.acct, self.ctl.scope.as_deref())? {
                 return Ok(Some(None));
             }
-            Ok(Some(self.prepare_and_mark(c, cand.id, again)?))
+            Ok(Some(self.prepare_and_mark(c, cand.id, again, bare)?))
         })?;
         let Some(prep) = prep.ok_or(Stop::Stopped)? else {
-            return Ok(Item::Done);
+            // With nothing but a name to them, there is nothing to leave out.
+            return Ok(if bare { Item::Failed } else { Item::Done });
         };
         let path = self.path_of(&prep.card.name);
         let about = About::New(&prep.labels);
@@ -667,6 +842,7 @@ impl<S: Store, T: Transport> Turn<'_, S, T> {
         conn: &Connection,
         source_id: i64,
         again: bool,
+        bare: bool,
     ) -> Result<Option<Prep>> {
         let tx = conn.unchecked_transaction()?;
         let Some(row) = matching::source_by_row(&tx, source_id)? else {
@@ -694,9 +870,22 @@ impl<S: Store, T: Transport> Turn<'_, S, T> {
         let went_by = went_to.and_then(|at| ident_at(&at).map(str::to_string));
         let theirs = sources::idents_of(&tx, person_id)?.unwrap_or_default();
         let ident = went_by.filter(|ident| again && theirs.contains(ident));
-        let Some(card) = plan::new_card(ident.as_ref().unwrap_or(&person.ident), &all) else {
+        let named = Card {
+            details: Vec::new(),
+            notes: String::new(),
+            born_on: None,
+            ..all.clone()
+        };
+        let whole = named == all;
+        if bare && whole {
+            return Ok(None);
+        }
+        let shows = if bare { &named } else { &all };
+        let made = plan::new_card(ident.as_ref().unwrap_or(&person.ident), shows);
+        let Some(mut card) = made else {
             return Ok(None);
         };
+        card.left_out |= bare;
         let path = self.path_of(&card.name);
         let had_one = matching::source_by_name(&tx, self.acct, &path)?.is_some();
         let noted = if again || had_one {
@@ -706,6 +895,7 @@ impl<S: Store, T: Transport> Turn<'_, S, T> {
         };
         let noted = Snap {
             at: Some(path),
+            unchecked: new_card(),
             ..noted
         };
         tx.execute(
@@ -754,7 +944,7 @@ impl<S: Store, T: Transport> Turn<'_, S, T> {
                 source_id,
                 STATE_LINKED,
                 path,
-                snapshot_of(path, &prep.card.text, version, Vec::new()),
+                snapshot_of(path, &prep.card.text, version, Vec::new(), new_card()),
                 now,
                 owes,
                 STATE_PENDING_CREATE
@@ -879,6 +1069,72 @@ impl<S: Store, T: Transport> Turn<'_, S, T> {
     }
 }
 
+/// The name, however much of it there is to send: half of a new name is nobody's.
+const NAME: &str = "name";
+
+/// The part of a card a change goes with when it is sent in parts.
+fn part_of(change: &Send) -> String {
+    match change {
+        Send::Set(
+            Single::GivenName
+            | Single::MiddleName
+            | Single::FamilyName
+            | Single::NamePrefix
+            | Single::NameSuffix,
+            _,
+        ) => NAME.to_string(),
+        other => field_word(other),
+    }
+}
+
+/// What a change Apple didn't take was about, each part once. The name other apps show can be all of it
+/// ([`plan::would_rename`]).
+fn fields_of(made: &[Send], was: Option<&Card>, known: &plan::Known) -> Vec<String> {
+    let mut fields: Vec<String> = Vec::new();
+    let shown = was.is_some_and(|card| plan::would_rename(card, known));
+    let words = made.iter().map(part_of);
+    for word in words.chain(shown.then(|| NAME.to_string())) {
+        if !fields.contains(&word) {
+            fields.push(word);
+        }
+    }
+    fields
+}
+
+/// Of what PM owes a card, only what is about `field`.
+fn only_field(field: &str, sends: Vec<Send>, mut known: plan::Known) -> (Vec<Send>, plan::Known) {
+    let mut kept = known.kept.into_iter();
+    let each = sends.into_iter().map(|s| (s, kept.next() == Some(true)));
+    let (sends, kept) = each.filter(|(s, _)| part_of(s) == field).unzip();
+    known.kept = kept;
+    if field != NAME {
+        known.former.clear();
+    }
+    (sends, known)
+}
+
+/// Note what Apple didn't take, for the log and for the account's sentence.
+fn note_refused(report: &mut Report, status: u16, field: &str) {
+    let words = match field {
+        "birthday" => "the birthday",
+        "notes" => "notes",
+        "email" => "email addresses",
+        "phone" => "phone numbers",
+        "address" => "addresses",
+        "web" => "websites and socials",
+        "date" => "dates",
+        "relation" => "relations",
+        "nickname" => "nicknames",
+        "work" => "work",
+        _ => "the name",
+    };
+    eprintln!("contacts: iCloud didn't take ({status}): {words}");
+    report.refused = Some(status);
+    if !report.refused_fields.contains(&words) {
+        report.refused_fields.push(words);
+    }
+}
+
 fn same_path(a: &str, b: &str) -> bool {
     href::comparable(a) == href::comparable(b)
 }
@@ -904,14 +1160,21 @@ fn snap_of(path: &str, text: &str, version: Option<&Version>, labels: Vec<String
     Snap::of(&mapped, labels)
 }
 
-/// [`snap_of`], as it is stored.
+/// [`snap_of`], as it is stored, with what the card's next reading is checked against.
 fn snapshot_of(
     path: &str,
     text: &str,
     version: Option<&Version>,
     labels: Vec<String>,
+    unchecked: Option<Unchecked>,
 ) -> Option<String> {
-    snap_of(path, text, version, labels).map(|s| s.to_json())
+    let snap = snap_of(path, text, version, labels)?;
+    Some(Snap { unchecked, ..snap }.to_json())
+}
+
+/// What a card PM makes is checked against: there was nothing before it.
+fn new_card() -> Option<Unchecked> {
+    Some(Unchecked::default())
 }
 
 /// Make `path` free for the link `source_id`. The tombstone of an earlier link of the same person to the
@@ -941,20 +1204,26 @@ fn sent_snap(path: &str, text: &str, agreed: Snap) -> Snap {
     }
 }
 
-/// Note what a card will say if the change about to go reaches it.
-fn note_sent(conn: &Connection, source_id: i64, path: &str, text: &str) -> Result<()> {
+/// Note what a card will say if the change about to go reaches it, and what it is checked against.
+fn note_sent(
+    conn: &Connection,
+    source_id: i64,
+    path: &str,
+    text: &str,
+    unchecked: Unchecked,
+) -> Result<()> {
     let row = matching::source_by_row(conn, source_id)?;
     let agreed = row.and_then(|r| Snap::parse(r.snapshot.as_deref()?));
     let Some(agreed) = agreed else {
         return Ok(());
     };
+    let noted = Snap {
+        unchecked: Some(unchecked),
+        ..sent_snap(path, text, agreed)
+    };
     conn.execute(
         "UPDATE person_sources SET snapshot = ?2 WHERE id = ?1 AND state = ?3",
-        params![
-            source_id,
-            sent_snap(path, text, agreed).to_json(),
-            STATE_LINKED
-        ],
+        params![source_id, noted.to_json(), STATE_LINKED],
     )?;
     Ok(())
 }
@@ -967,6 +1236,7 @@ pub(super) fn nothing_went(conn: &Connection, source_id: i64, lists_off: bool) -
         let agreed = Snap {
             sent: None,
             sent_starred: None,
+            unchecked: None,
             sent_labels: agreed.sent_labels.take().filter(|_| lists_off),
             ..agreed
         };

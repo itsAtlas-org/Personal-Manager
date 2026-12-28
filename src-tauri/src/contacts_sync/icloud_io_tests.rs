@@ -197,6 +197,33 @@ fn a_dev_build_names_one_icloud_list_or_may_change_nothing() {
     ));
 }
 
+/// A card that was read at another address is changed there, not sent round by the old one.
+#[tokio::test]
+async fn a_change_goes_to_the_address_that_gave_the_card() {
+    const MOVED: &str = "https://p99-contacts.icloud.com/1/carddavhome/card/a.vcf";
+    let went = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = went.clone();
+    let client = client(ScriptedHops::new(move |seen| {
+        log.lock().unwrap().push((seen.method, seen.url.clone()));
+        Ok(match (seen.method, seen.url == MOVED) {
+            (_, false) => reply(301, &[("Location", MOVED)], ""),
+            ("PUT", true) => reply(204, &[("ETag", "\"v2\"")], ""),
+            (_, true) => reply(200, &[("ETag", "\"v1\"")], "BEGIN:VCARD"),
+        })
+    }));
+    let book = book();
+    let sender = Sender::new(&client, &book, Gate::Open);
+    let Ok(Got::Card(fresh)) = sender.read(CARD).await else {
+        panic!("read");
+    };
+    went.lock().unwrap().clear();
+    let sent = sender
+        .change(&fresh, "BEGIN:VCARD", About::Card(None))
+        .await;
+    assert!(matches!(sent, Ok(Sent::Done(_))));
+    assert_eq!(*went.lock().unwrap(), [("PUT", MOVED.to_string())]);
+}
+
 #[tokio::test]
 async fn a_dev_build_changes_only_who_is_in_the_list() {
     let members = "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:PM test\r\nX-ADDRESSBOOKSERVER-KIND:group\r\n\

@@ -286,10 +286,10 @@ describe("the question before sending turns on (E21)", () => {
   });
 
   it("names the fields Google didn't keep in plain words, never the backend's", () => {
-    expect(didntKeepWords(["given_name", "former_name", "birthday", "notes"])).toBe(
+    expect(didntKeepWords("google", ["given_name", "former_name", "birthday", "notes"])).toBe(
       "Google didn't keep: first name, former name, birthday, notes",
     );
-    expect(didntKeepWords(["something_new"])).toBe("Google didn't keep: field");
+    expect(didntKeepWords("icloud", ["something_new"])).toBe("iCloud didn't keep: field");
   });
 });
 

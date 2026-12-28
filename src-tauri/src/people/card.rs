@@ -278,6 +278,16 @@ impl Card {
     }
 }
 
+impl Card {
+    /// Whether the name shown is only what stands in for one: an email address or a phone number of theirs.
+    pub fn goes_by_a_detail(&self) -> bool {
+        let stands_in = |d: &CardDetail| {
+            matches!(d.kind.as_str(), "email" | "phone") && d.value == self.display_name
+        };
+        self.details.iter().any(stands_in)
+    }
+}
+
 /// One cleaned single-line value, cut to the cap (counted in `cuts`).
 fn cut_chars(s: &str, cuts: &mut Cuts) -> String {
     let (kept, was_cut) = truncate_chars(&clean_text(s), VALUE_MAX);

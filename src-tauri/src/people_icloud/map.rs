@@ -23,6 +23,8 @@
 use crate::people::vcard::parse_vcf;
 use crate::people_google::map::Mapped;
 
+use super::untouched;
+
 /// The longest list card PM reads: a list of 25,000 people is about 1.5 MB.
 const GROUP_CARD_MAX: usize = 4 * 1024 * 1024;
 /// The most members of one list PM keeps (the most people it holds).
@@ -197,6 +199,7 @@ pub fn read_person(path: &str, etag: Option<&str>, text: &str) -> Option<Mapped>
         starred: false,
         groups: Vec::new(),
         may_be_cut: false,
+        left_alone: untouched::on(text),
     })
 }
 
@@ -213,6 +216,7 @@ pub fn deleted(path: &str) -> Mapped {
         starred: false,
         groups: Vec::new(),
         may_be_cut: false,
+        left_alone: Default::default(),
     }
 }
 

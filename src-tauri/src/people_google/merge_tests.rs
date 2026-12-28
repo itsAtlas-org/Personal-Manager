@@ -1448,3 +1448,112 @@ fn an_order_pm_sent_is_agreed_on_only_when_it_is_there() {
     };
     assert!(base == labelled);
 }
+
+/// What a provider lost of a write it took is told from what a person did there: a value PM had just put
+/// that is missing, cut or what it was before. Anything else there is somebody's word, and read as such.
+#[test]
+fn what_a_provider_lost_of_a_write_is_told_from_a_change() {
+    let noted = |notes: &str, details: &[CardDetail]| Card {
+        notes: notes.into(),
+        ..card(details)
+    };
+    let (one, two) = (d("phone", "", "0111"), d("phone", "", "0222"));
+    let was = noted("Old", std::slice::from_ref(&one));
+    let sent = noted("A new note", &[one.clone(), two.clone()]);
+    let lost = |now: &Card| not_kept(&was, &sent, now).map(|(_, fields)| fields);
+    assert_eq!(lost(&sent), None);
+    for (left, told) in [
+        ("", true),
+        ("A new", true),
+        ("Old", true),
+        ("A newer note", false),
+        ("Theirs", false),
+    ] {
+        let there = noted(left, &sent.details);
+        let want = told.then(|| vec!["notes".to_string()]);
+        assert_eq!(lost(&there), want, "{left:?}");
+    }
+    // The number PM added is gone; or it is, with another there that is somebody's.
+    let gone = noted("A new note", std::slice::from_ref(&one));
+    let (agreed, fields) = not_kept(&was, &sent, &gone).unwrap();
+    assert_eq!(fields, ["phone"]);
+    assert!(agreed == gone);
+    let other = noted("A new note", &[one.clone(), d("phone", "", "0333")]);
+    assert_eq!(lost(&other), None);
+    // One that was there before PM wrote was not PM's to lose: somebody took it off.
+    let without = noted("A new note", std::slice::from_ref(&two));
+    assert_eq!(lost(&without), None);
+    // One of two PM added is gone, and the other is there in another form.
+    let three = noted(
+        "A new note",
+        &[one.clone(), two.clone(), d("phone", "", "0444")],
+    );
+    assert_eq!(
+        not_kept(&was, &three, &other).map(|(_, fields)| fields),
+        Some(vec!["phone".to_string()])
+    );
+    // Where another came as well, that one is not part of the agreed copy: PM has yet to hear of it.
+    let (agreed, _) = not_kept(&was, &three, &other).unwrap();
+    assert!(agreed.details == [one.clone()]);
+    // One PM sent and one PM left alone are gone: the second is somebody's doing, and stays a removal.
+    let (agreed, _) = not_kept(
+        &was,
+        &three,
+        &noted("A new note", std::slice::from_ref(&two)),
+    )
+    .unwrap();
+    assert!(agreed.details == [two.clone(), one.clone()]);
+    // A label PM put on it that isn't kept.
+    let labelled = card(&[d("phone", "Boat", "0111")]);
+    let bare = card(&[one]);
+    let (agreed, fields) = not_kept(&card(&[]), &labelled, &bare).unwrap();
+    assert!(agreed == bare && fields == ["phone"]);
+}
+
+/// Apple giving back what was there before PM's write is no change made there either: a label or a title, a
+/// value cut short, something PM took off, the one name of somebody without parts.
+#[test]
+fn a_change_the_provider_undid_is_not_followed() {
+    let lost = |was: &[CardDetail], sent: &[CardDetail], now: &[CardDetail]| {
+        let kept = not_kept(&card(was), &card(sent), &card(now));
+        kept.map(|(agreed, fields)| {
+            assert!(agreed == card(now));
+            fields
+        })
+    };
+    let mail = |label: &str| [d("email", label, "a@example.org")];
+    let told = |kind: &str| Some(vec![kind.to_string()]);
+    assert_eq!(
+        lost(&mail("home"), &mail("work"), &mail("home")),
+        told("email")
+    );
+    assert_eq!(lost(&mail("home"), &mail("work"), &mail("school")), None);
+    let at = |title: &str| [job("Acme", title, "")];
+    assert_eq!(lost(&at("Clerk"), &at("Boss"), &at("Clerk")), told("work"));
+    assert_eq!(
+        lost(&at("Clerk"), &at("Kite maker"), &at("Kite")),
+        told("work")
+    );
+    assert_eq!(lost(&at("Clerk"), &at("Boss"), &at("Chair")), None);
+    let web = |url: &str| [d("web", "", url)];
+    let (long, short) = ("https://example.org/a/long/one", "https://example.org/a/lo");
+    assert_eq!(lost(&[], &web(long), &web(short)), told("web"));
+    // Taken off in PM, and still there; and gone, as it should be.
+    assert_eq!(lost(&mail("home"), &[], &mail("home")), told("email"));
+    assert_eq!(lost(&mail("home"), &[], &[]), None);
+
+    let named = |name: &str| Card {
+        display_name: name.into(),
+        ..Card::default()
+    };
+    let (was, sent) = (named("The plumber"), named("The roofer"));
+    let (agreed, fields) = not_kept(&was, &sent, &was).unwrap();
+    assert!(agreed == was && fields.is_empty());
+    assert!(not_kept(&was, &sent, &named("Bob the roofer")).is_none());
+    let cleared = Card {
+        notes: "Old".into(),
+        ..Card::default()
+    };
+    let (_, fields) = not_kept(&cleared, &Card::default(), &cleared).unwrap();
+    assert_eq!(fields, ["notes"]);
+}

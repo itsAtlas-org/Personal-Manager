@@ -27,6 +27,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 use super::groups::LabelMap;
 use super::matching::{self, Index, Match, SourceRow};
+use super::sending_stopped;
 use crate::contacts_accounts::Acct;
 use crate::error::{Error, Result};
 use crate::ingest::iso_now;
@@ -38,9 +39,10 @@ use crate::people::{
 };
 use crate::people_google::map::{Mapped, Snap};
 use crate::people_google::merge::{
-    base_after, changed_unheard, labels_after, merge, yes_after, Apply, Conflict, Instead, Outcome,
-    Renamed, Send, Side, Single, LABEL_KIND,
+    base_after, changed_unheard, labels_after, merge, not_kept, yes_after, Apply, Conflict,
+    Instead, Outcome, Renamed, Send, Side, Single, LABEL_KIND,
 };
+use crate::people_icloud::untouched;
 
 /// Why a contact is skipped when the person has no room for one more detail or label. Fixed words.
 const NO_ROOM: &str = "That person has no room for more.";
@@ -396,6 +398,34 @@ pub fn merge_for_send(
     merge_contact_full(tx, ctx, m, person_id, Some(row), Mode::Found).map(|(_, merged)| merged)
 }
 
+/// The first time a contact is read since PM wrote it (Apple's): what of the write it doesn't say stays PM's
+/// own, and if it has lost something PM can't put back, the account sends nothing more.
+fn check_last_write(
+    tx: &Connection,
+    acct: Acct,
+    row: &SourceRow,
+    snap: &mut Snap,
+    now: &Card,
+    m: &Mapped,
+) -> Result<()> {
+    let Some(unchecked) = snap.unchecked.take() else {
+        return Ok(());
+    };
+    // Of a write nobody answered, [`base_after`] weighs what arrived.
+    if snap.sent.is_none() {
+        if let Some((agreed, fields)) = not_kept(&unchecked.was, &snap.card, now) {
+            snap.card = agreed;
+            outbox::add_pm_only(tx, row.id, &fields)?;
+            eprintln!("contacts: iCloud didn't keep: {}", fields.join(", "));
+        }
+    }
+    if let Some(what) = untouched::lost(&unchecked.left_alone, &m.left_alone) {
+        eprintln!("contacts: iCloud lost {what} of a card: sending is paused");
+        sending_stopped::stop(tx, acct, row.person_id.unwrap_or_default(), what)?;
+    }
+    Ok(())
+}
+
 fn merge_contact_full(
     tx: &Connection,
     ctx: &mut Ctx<'_>,
@@ -436,6 +466,9 @@ fn merge_contact_full(
             Some(put) => snap.card.labels = labels_after(&snap.card.labels, &put, &names),
             None => {}
         }
+    }
+    if let (Some(row), Some(snap)) = (&row, &mut base_snap) {
+        check_last_write(tx, ctx.acct, row, snap, &card, m)?;
     }
     if let Some(row) = &row {
         let sent = base_snap.as_mut().and_then(|snap| snap.sent.take());
@@ -996,10 +1029,13 @@ pub(super) fn remove_label(tx: &Connection, person_id: i64, name: &str) -> Resul
 /// The single-string name Google now holds for a contact whose name has no parts, when PM should
 /// follow it. The merge compares name parts only, so a rename of such a name arrives here: PM follows
 /// when its own person has no parts either and still carries the name the snapshot had (nobody typed
-/// another).
+/// another). A contact left with no name at all goes by a number or an address of its own
+/// ([`Card::goes_by_a_detail`]), which nobody called them: whoever had a name keeps it.
 fn unstructured_rename(google: &Card, base: Option<&Snap>, pm: &Card) -> Option<String> {
-    let before = base?.card.display_name.as_str();
-    (no_parts(google)
+    let base = &base?.card;
+    let before = base.display_name.as_str();
+    (!(google.goes_by_a_detail() && !base.goes_by_a_detail())
+        && no_parts(google)
         && no_parts(pm)
         && !google.display_name.is_empty()
         && google.display_name != before

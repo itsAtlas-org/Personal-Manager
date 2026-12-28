@@ -377,12 +377,15 @@ fn retry_offered_for(
 /// at the provider meanwhile was passed over, and no later change list will name it: the link is marked,
 /// so the next send reads the contact and merges it. An Apple link lets go of its version too, which has
 /// the next pass read the card and the lists it is in, whether or not anything is sent
-/// (`contacts_sync::pass_icloud`).
+/// (`contacts_sync::pass_icloud`), and of what PM's last write was to be checked against: by now nobody can
+/// tell what Apple made of it from what a person has done there since.
 pub fn live_again(tx: &Connection, source_id: i64) -> Result<()> {
     require_transaction(tx)?;
     unreadable::forget(tx, source_id)?;
     tx.execute(
         "UPDATE person_sources SET state = ?2, dirty_at = ?3, \
+                snapshot = CASE WHEN json_valid(snapshot) \
+                    THEN json_remove(snapshot, '$.unchecked') ELSE snapshot END, \
                 etag = CASE WHEN provider = ?4 THEN NULL ELSE etag END \
           WHERE id = ?1",
         params![source_id, STATE_LINKED, super::now(tx)?, PROVIDER_ICLOUD],

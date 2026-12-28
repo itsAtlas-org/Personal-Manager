@@ -201,7 +201,9 @@ export function SourcesSection({ person, contacts, trashed, run }: Props) {
               {notSending && <span className="text-xs text-ink3">{notSending}</span>}
               {stillWaiting && <span className="text-xs text-ink3">{stillWaiting}</span>}
               {s.didnt_keep && s.didnt_keep.length > 0 && (
-                <span className="text-xs text-ink3">{didntKeepWords(s.didnt_keep)}</span>
+                <span className="text-xs text-ink3">
+                  {didntKeepWords(s.provider, s.didnt_keep)}
+                </span>
               )}
             </li>
           );
