@@ -24,6 +24,25 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.266.6-alpha",
+    date: "2026-12-28",
+    release: true,
+    highlights: [
+      "On a Mac, PM now needs Apple Silicon (M1 or later) and macOS 14 or newer. Update macOS before you restart PM into this version, or it won't open. An Intel Mac keeps the version it has. Nothing changes on Windows and Linux.",
+      "Update PM everywhere you use it. Once this version has opened a vault you share with another account, an older PM can't open it, and says to update. The same goes for restoring a new backup on another computer.",
+      "You can write in PM. Open a text or Markdown document you added and press Edit, or start one with New document, on a proper page with headings, lists, checkboxes, tables and links. Edit a copy does the same for a PDF, a chat's answer or a Pinboard note.",
+      "Chat can search the web with your own Brave Search key: press Web beside the message box, or let PM decide when a question needs it. It is off until you turn it on in Settings › Search. What you type in that message, or search words from what you typed in the chat if PM decides, goes to Brave, which charges per search.",
+      "Open PM from anywhere with a key you choose in Settings › General. Ctrl K (⌘K on a Mac) now does things too: “add task buy milk” opens a new task with its title filled in.",
+      "People has a Social section, what someone is to you, This is me for your own record, and a person's sections in the order you like. Find, which looked addresses up online, is gone.",
+      "Contact changes that were stuck on “Waiting to go to Google” now go through, and one detail that Google or iCloud won't take no longer holds up the rest. Sending to iCloud is off until you turn it on: save a copy of your contacts from iCloud.com first, because a PM backup can't put iCloud back.",
+      "Link a calendar event to a project, drag a milestone to another day, and see everything on a full day in Month. Focus tells you when a deadline is close and nothing has moved.",
+      "PM can encrypt the files of your documents, chats and photos as well as its database, if you turn that on. Make a backup first: if your computer's keychain is ever lost, only a backup brings those files back. Backups can go to a folder or a USB drive, PM keeps working while it makes one, and it tells you when one didn't arrive.",
+      "Changing your vault's passphrase is safe while PM is busy: it waits for what it is still writing, and puts a change that was cut off right the next time you open the vault.",
+      "PM can time a model on your own computer, and asks before a Local only job uses a model that runs in Ollama's cloud. If you use your own Gemini key and never chose a model for Background, it now uses Gemini 3.5 Flash-Lite, which costs a little more.",
+      "Any mod can show its dates on your Calendar, and use your own AI key once you say yes. News is a new mod, and World Map follows shortly after this release.",
+    ],
+  },
+  {
     version: "3.266.5-alpha",
     date: "2026-12-28",
     highlights: [
