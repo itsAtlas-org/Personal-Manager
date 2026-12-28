@@ -49,10 +49,7 @@ import { assertPublic } from "./report.mjs";
 quiet();
 
 const SOURCES = loadSources();
-// Google's page of 24-12-2026 has no Argon section at all, so the committed row for it is a real
-// finding ("no row"). Left out here so that each test reports only what the test itself changed.
 const CATALOGUE = loadCatalogue();
-for (const p of CATALOGUE.providers) p.models = p.models.filter((m) => m.wire !== "gemini-4-argon");
 const PAGES = SOURCES.drift.pages;
 const U = {
   anthropic: PAGES["anthropic-pricing"].url,
@@ -499,13 +496,6 @@ describe("a page that was restructured is an alert, never silence", () => {
     assert.ok(!r.findings.some((f) => f.id === "price-drift"));
   });
 
-  it("the committed catalogue differs from the page in one thing: the Argon row Google took off it", async () => {
-    // Delete this, and the filter at the top, with the row in direct_models.json.
-    const r = await run({}, { catalogue: loadCatalogue() });
-    assert.deepEqual(ids(r), ["source-unparsable"]);
-    assert.match(r.findings[0].fields.what, /gemini-4-argon/);
-  });
-
   it("OpenAI's Standard section moving, and Gemini's Standard line being renamed, are each found", async () => {
     const o = await run({
       [U.openai]: drifted(OPENAI, "### Standard pricing data", "### Standard prices"),
@@ -552,7 +542,7 @@ describe("a price column or row PM does not know on a model PM lists", () => {
       [U.openai]: addColumn(OPENAI, "| gpt-", "Short context 24h write", "$1.00"),
     });
     const hits = r.findings.filter((f) => f.id === "new-price-dimension");
-    assert.equal(hits.length, 4);
+    assert.equal(hits.length, 5);
     assert.ok(hits.every((f) => f.fields.header === "short-context-24h-write"));
   });
 
@@ -642,6 +632,27 @@ describe("new models, free tier and cache storage", () => {
       ),
     });
     assert.equal(one(g, "new-model").fields.model, "gemini-4-helium");
+  });
+
+  it("a Gemini name with no version number is new too, and a 2.5 one is not", async () => {
+    const section = (id, name) =>
+      GEMINI.slice(GEMINI.indexOf("## Gemini Hydrogen"), GEMINI.indexOf("## Gemini 4 Live"))
+        .replace("## Gemini Hydrogen {#gemini-4-hydrogen}", `## ${name} {#${id}}`)
+        .replace(/gemini-4-hydrogen/g, id);
+    for (const [id, name, found] of [
+      ["gemini-helium", "Gemini Helium", ["gemini-helium"]],
+      ["gemini-2.5-helium", "Gemini 2.5 Helium", []],
+      ["gemini-2-helium", "Gemini 2 Helium", []],
+    ]) {
+      const page = drifted(GEMINI, "## Gemini Hydrogen", `${section(id, name)}## Gemini Hydrogen`);
+      assert.ok(parseGeminiPricing(page, PAGES["gemini-pricing"].known).rows.has(id), id);
+      const r = await run({ [U.gemini]: page });
+      assert.deepEqual(
+        r.findings.filter((f) => f.id === "new-model").map((f) => f.fields.model),
+        found,
+        id,
+      );
+    }
   });
 
   it("a Gemini model that gains or loses its free tier is a finding (the free-key refusal and the picker read it)", async () => {

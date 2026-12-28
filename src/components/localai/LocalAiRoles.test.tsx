@@ -7,7 +7,7 @@
 // design fell into: a role set to Local with no model was said to "use the cloud", when the gateway
 // gives it nothing to answer with; and "on this computer" was said of a server on someone's LAN.
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { HELP } from "../../lib/help";
@@ -216,6 +216,59 @@ describe("a model that runs in Ollama's cloud", () => {
     show();
     fireEvent.click(screen.getByRole("button", { name: /How .* is used/ }));
     expect(document.body.textContent).toContain("it tries local first and hands off");
+  });
+});
+
+describe("a Local only job picking a model in Ollama's cloud", () => {
+  const CLOUD: LocalServedModel = { id: "gpt-oss:120b-cloud", embedding: false, cloud: true };
+  const ASK = "Use a model in Ollama's cloud?";
+  const both = [...SERVED, CLOUD];
+  const localOnly = () => cfg({ chat_routing: "local", background_routing: "local" });
+  const pick = (name: string) =>
+    fireEvent.change(screen.getByRole("combobox", { name }), { target: { value: CLOUD.id } });
+
+  beforeEach(() => localStorage.clear());
+
+  it("asks first, and Cancel writes nothing", () => {
+    show({ config: localOnly(), served: both });
+    pick("Chat model");
+    const dialog = screen.getByRole("dialog", { name: ASK });
+    expect(dialog.textContent).toContain(
+      "gpt-oss:120b-cloud runs in Ollama's cloud, not on this computer. Even on Local only, what chat reads is sent there.",
+    );
+    expect(dialog.textContent).toContain("PM asks this once for each model on this computer.");
+    expect(setLocalLlmRoleModel).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(setLocalLlmRoleModel).not.toHaveBeenCalled();
+    const select = screen.getByRole("combobox", { name: "Chat model" }) as HTMLSelectElement;
+    expect(select.value).toBe("tiny-chat:1b");
+  });
+
+  it("writes once on a yes, and does not ask for that model on the other job", () => {
+    show({ config: localOnly(), served: both });
+    pick("Chat model");
+    fireEvent.click(screen.getByRole("button", { name: "Use this model" }));
+    expect(setLocalLlmRoleModel.mock.calls).toEqual([["chat", CLOUD.id]]);
+    pick("Background work model");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(setLocalLlmRoleModel.mock.calls[1]).toEqual(["background", CLOUD.id]);
+  });
+
+  it("names background work for the background job", () => {
+    show({ config: localOnly(), served: both });
+    pick("Background work model");
+    expect(screen.getByRole("dialog").textContent).toContain(
+      "what background work reads is sent there.",
+    );
+  });
+
+  it("never asks for a job that may use the cloud anyway", () => {
+    show({ config: cfg(), served: both });
+    pick("Chat model");
+    pick("Background work model");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(setLocalLlmRoleModel).toHaveBeenCalledTimes(2);
   });
 });
 

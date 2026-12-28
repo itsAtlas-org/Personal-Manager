@@ -79,6 +79,13 @@
       "shutdown_date": null
     },
     {
+      "id": "gpt-6.3-astra",
+      "object": "model",
+      "created": 1795000000,
+      "owned_by": "system",
+      "shutdown_date": null
+    },
+    {
       "id": "gpt-6.2-astra",
       "object": "model",
       "created": 1793430042,

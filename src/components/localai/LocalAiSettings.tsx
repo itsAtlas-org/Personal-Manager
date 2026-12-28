@@ -21,7 +21,7 @@ import {
   setLocalModelScanDir,
 } from "../../lib/ipc";
 import type { LocalRole } from "../../lib/localModelState";
-import { rememberServed } from "../../lib/ollamaCloud";
+import { needsCloudAsk, rememberServed } from "../../lib/ollamaCloud";
 import { placeThisComputer } from "../../lib/routeSteps";
 import type {
   LocalBetterFit,
@@ -40,6 +40,7 @@ import { LocalAiEndpoint } from "./LocalAiEndpoint";
 import { LocalAiLifecycle } from "./LocalAiLifecycle";
 import { LocalAiMachine } from "./LocalAiMachine";
 import { LocalAiPower } from "./LocalAiPower";
+import { CloudModelDialog, type CloudAsk } from "./CloudModelDialog";
 import { LocalAiRoles } from "./LocalAiRoles";
 import { LocalAiStart } from "./LocalAiStart";
 import { recCardId, TUNING_ID, type LocalAiTarget } from "./locate";
@@ -226,6 +227,7 @@ function LocalAiTab({
   /** The start card's two writes in flight: the address a Connect is for, and a "Use … for both". */
   const [connecting, setConnecting] = useState<string | null>(null);
   const [assigning, setAssigning] = useState(false);
+  const [cloudAsk, setCloudAsk] = useState<CloudAsk | null>(null);
   /** Bumped whenever the stored endpoint or its token changes. The role tests reset on it, so
    *  anything proved about the OLD server — a passing test — goes with it rather than having to be
    *  remembered and invalidated piecemeal. */
@@ -579,6 +581,19 @@ function LocalAiTab({
     }
   }
 
+  /** "Use … for both" is PM's own suggestion, so it asks like the selects do before a Local only
+   *  job gets a model in Ollama's cloud: once, before anything is written. */
+  function askThenAssign(plan: AssignPlan) {
+    const roles = (["chat", "background"] as const).filter(
+      (role) =>
+        (plan.routing[role] ?? config?.[`${role}_routing`]) === "local" &&
+        needsCloudAsk(plan.models[role], served),
+    );
+    const model = roles.length > 0 ? plan.models[roles[0]] : null;
+    if (model) setCloudAsk({ model, roles, go: () => void assignBoth(plan) });
+    else void assignBoth(plan);
+  }
+
   /** Put one model on both jobs — the writes Assign roles' selects make, model first, then the
    *  routing of each job the plan switches. Optimistic, like those selects. */
   async function assignBoth(plan: AssignPlan) {
@@ -664,7 +679,7 @@ function LocalAiTab({
         actions={{
           connect: (url) => void connectTo(url),
           connecting,
-          assign: (plan) => void assignBoth(plan),
+          assign: askThenAssign,
           assigning,
           test: (role) => void roleTests.runTest(role),
           detect: () => void detect.detect(),
@@ -676,6 +691,8 @@ function LocalAiTab({
           measuring,
         }}
       />
+
+      <CloudModelDialog ask={cloudAsk} onClose={() => setCloudAsk(null)} />
 
       <LocalAiEndpoint
         config={config}

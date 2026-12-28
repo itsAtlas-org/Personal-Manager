@@ -284,7 +284,8 @@ export function newModels({ provider, section, parsed, page, pageKey }) {
 const FAMILY = {
   anthropic: (key) => /^claude (fable|opus|sonnet|haiku) \d/.test(key.toLowerCase()),
   openai: (key) => /^gpt-[6-9](\.\d+)?(-[a-z]+)+$/.test(key),
-  gemini: (key) => /^gemini-([3-9]|[1-9]\d)(\.\d+)?-[a-z]+(-[a-z]+)*$/.test(key),
+  // Google also names models with no version (gemini-helium), so anything but a 1 or 2 series counts.
+  gemini: (key) => /^gemini-(?![12](\.\d+)?-)[a-z0-9]+([.-][a-z0-9]+)*$/.test(key),
 };
 
 /** Catalogue steps due within 14 days: a notice each ("confirm on the vendor page"). Needs no page. */

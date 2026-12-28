@@ -132,7 +132,9 @@ export function statusText(status: RouteRowStatus, provider: string): string {
     }
     // The company has retired the model. The row stays where the person put it; Remove is the way out.
     case "retired":
-      return `No longer offered by ${name}`;
+      // An OpenRouter row reads this way only because PM refuses the model (Anthropic's Mythos), so
+      // OpenRouter is not named as the one that stopped.
+      return provider === "openrouter" ? "No longer offered" : `No longer offered by ${name}`;
     case "local_off":
       return "Local AI is off";
     case "no_local_model":

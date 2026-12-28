@@ -1626,7 +1626,16 @@ pub(crate) fn openrouter_offer_model(app: &AppHandle, role: Role) -> Option<Stri
     drop(key);
     let state = app.state::<AppState>();
     let conn = state.conn().ok()?;
-    role_openrouter_ids(&conn, role).ok()?.into_iter().next()
+    first_offerable_openrouter(&conn, role)
+}
+
+/// The first of a role's OpenRouter models PM would send. A stored list can hold a row naming
+/// Anthropic's Mythos, which is never offered. DB read only.
+fn first_offerable_openrouter(conn: &Connection, role: Role) -> Option<String> {
+    role_openrouter_ids(conn, role)
+        .ok()?
+        .into_iter()
+        .find(|id| !crate::direct_models::names_anthropic_mythos(id))
 }
 
 /// The OpenRouter models a role has: the OpenRouter rows of its list when it has one of its own
@@ -3814,6 +3823,13 @@ pub(crate) fn no_provider_message_with(prefs: &RoutingPrefs, role: Role) -> Stri
     }
 }
 
+/// Whether a role with nothing to answer says why row by row: the person's own list, or one nobody
+/// edited whose direct provider's default model has retired, where "no provider is set up" would be
+/// untrue of a saved key.
+fn explains_by_row(route: &crate::route::RoleRoute) -> bool {
+    !route.derived || route.entries.iter().any(crate::route::is_retired)
+}
+
 /// [`no_provider_message_with`] for the open store. Takes the DB guard for one read and lets it go,
 /// so a caller must not be holding it (the mutex is not reentrant). A store that cannot be read
 /// gets the general message.
@@ -3841,8 +3857,8 @@ pub fn no_provider_message_for(app: &AppHandle, role: Role) -> String {
         return no_provider_message();
     };
     // A list the person wrote says which of ITS rows can't answer and why, in one line. A list nobody
-    // has edited keeps the sentences below, unchanged.
-    if let Some(route) = route.filter(|r| !r.derived) {
+    // has edited keeps the sentences below, unless it shows a retired model ([`explains_by_row`]).
+    if let Some(route) = route.filter(explains_by_row) {
         let local_off_with_row = route
             .entries
             .iter()
@@ -5347,6 +5363,29 @@ mod tests {
             "openrouter"
         );
         assert_eq!(CloudProvider::OpenAi.display_name(), "OpenAI");
+    }
+
+    /// A list nobody edited keeps its own sentences, except when its direct default has retired.
+    #[test]
+    fn a_list_nobody_edited_explains_itself_only_when_its_model_has_retired() {
+        // A provider whose default has no announced shutdown, so the first half holds on any day.
+        let provider = CloudProvider::Anthropic;
+        let id = crate::direct_models::default_for(provider, Role::Background)
+            .unwrap()
+            .id
+            .clone();
+        let list = |derived| crate::route::RoleRoute {
+            entries: vec![crate::route::Entry::Cloud {
+                provider,
+                model: id.clone(),
+                effort: None,
+            }],
+            derived,
+        };
+        assert!(explains_by_row(&list(false)));
+        assert!(!explains_by_row(&list(true)));
+        let _retired = crate::direct_models::RetiredForTest::ids(&[id.as_str()]);
+        assert!(explains_by_row(&list(true)));
     }
 
     /// A list whose every row is a model that is no longer offered stops the role with the ONE
@@ -7176,6 +7215,21 @@ mod tests {
             &crate::route::to_json(entries).unwrap(),
         )
         .unwrap();
+    }
+
+    /// A stored list can hold a row naming Anthropic's Mythos, which the not-working card must never
+    /// offer as "OpenRouter": it offers the next one, or nothing.
+    #[test]
+    fn the_openrouter_way_out_is_never_a_mythos_model() {
+        let (_d, conn) = temp_conn();
+        let mythos = or_entry("anthropic/claude-mythos-5-2");
+        write_list(&conn, Role::Chat, &[mythos.clone(), or_entry("v/a")]);
+        assert_eq!(
+            first_offerable_openrouter(&conn, Role::Chat),
+            Some("v/a".into())
+        );
+        write_list(&conn, Role::Chat, &[mythos]);
+        assert_eq!(first_offerable_openrouter(&conn, Role::Chat), None);
     }
 
     fn claude_entry() -> crate::route::Entry {

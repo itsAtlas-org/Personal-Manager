@@ -307,9 +307,69 @@ describe("every status is said in words", () => {
     expect(within(items[1]).getByRole("button", { name: /^Remove/ })).toBeTruthy();
   });
 
+  it("greys the name of a model that is no longer offered, and only that one", () => {
+    render(
+      <Harness
+        entries={[
+          orRow("a/one"),
+          orRow("anthropic/claude-mythos-5-2", { status: { kind: "retired" } }),
+        ]}
+      />,
+    );
+    const items = screen.getAllByRole("listitem");
+    expect(within(items[0]).getByText("a/one").className).toContain("text-ink");
+    expect(within(items[0]).getByText("a/one").className).not.toContain("text-ink4");
+    const gone = within(items[1]).getByText("anthropic/claude-mythos-5-2");
+    expect(gone.className).toContain("text-ink4");
+    expect(items[1].textContent).toContain("No longer offered");
+    expect(items[1].textContent).not.toContain("No longer offered by");
+  });
+
   it("is never colour alone: a row that can't answer has its words in the text", () => {
     render(<Harness entries={[claudeRow({ status: { kind: "paused_limit" } }), orRow("a/one")]} />);
     expect(screen.getAllByRole("listitem")[0].textContent).toContain("Paused for today");
+  });
+});
+
+describe("removing the row that leaves a job Local only", () => {
+  const cloudLocal = () => localRow({ model: "gpt-oss:120b-cloud", name: "gpt-oss:120b-cloud" });
+  const remove = (name: string) => button(new RegExp(`^Remove ${name}`));
+  beforeEach(() => localStorage.clear());
+
+  it("asks when this computer's model is in Ollama's cloud, and Cancel keeps the row", async () => {
+    render(<Harness entries={[orRow("a/one"), cloudLocal()]} />);
+    fireEvent.click(remove("a/one"));
+    const dialog = screen.getByRole("dialog", { name: "Use a model in Ollama's cloud?" });
+    expect(dialog.textContent).toContain(
+      "Without this row, Chat is Local only. gpt-oss:120b-cloud runs in Ollama's cloud, not on this computer, so what chat reads is still sent there.",
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(m.routeRemove).not.toHaveBeenCalled();
+    fireEvent.click(remove("a/one"));
+    fireEvent.click(button("Remove the row"));
+    await waitFor(() => expect(m.routeRemove).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getAllByRole("listitem")).toHaveLength(1));
+  });
+
+  it("names background work for that list", () => {
+    render(<Harness role="background" entries={[orRow("a/one"), cloudLocal()]} />);
+    fireEvent.click(remove("a/one"));
+    expect(screen.getByRole("dialog").textContent).toContain(
+      "Without this row, Background work is Local only.",
+    );
+  });
+
+  it("removes at once when another cloud row stays, or the model is on this computer", async () => {
+    render(<Harness entries={[orRow("a/one"), orRow("a/two"), cloudLocal()]} />);
+    fireEvent.click(remove("a/one"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(m.routeRemove).toHaveBeenCalledTimes(1));
+    cleanup();
+    render(<Harness entries={[orRow("a/one"), localRow()]} />);
+    fireEvent.click(remove("a/one"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(m.routeRemove).toHaveBeenCalledTimes(2));
   });
 });
 

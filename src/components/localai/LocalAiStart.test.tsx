@@ -132,6 +132,7 @@ vi.mock("../../kit/theme", async (importOriginal) => ({
   }),
 }));
 
+import { rememberServed } from "../../lib/ollamaCloud";
 import { LocalAiSettings } from "./LocalAiSettings";
 import { MEASURING } from "./measureWords";
 import {
@@ -654,6 +655,31 @@ describe("step 3 — one model for both jobs", () => {
     );
     await waitFor(() => expect(calls).toHaveLength(4));
     expect(calls.slice(2)).toEqual(["routing chat local", "routing background local"]);
+  });
+
+  it("asks before putting a cloud model on jobs that would be Local only", async () => {
+    localStorage.clear();
+    const calls = record();
+    getLocalLlmConfig.mockResolvedValue(cfg());
+    listLocalLlmModels.mockResolvedValue([
+      { id: "gpt-oss:120b-cloud", embedding: false, cloud: true },
+    ]);
+    localModelRecommendations.mockResolvedValue(recs({ pick: undefined }));
+    localLlmStatus.mockResolvedValue(status({ effective: "nothing", cloud_key: "absent" }));
+    await mount();
+    const use = () => within(start()).findByRole("button", { name: /^Use .* for both$/ });
+    fireEvent.click(await use());
+    const dialog = screen.getByRole("dialog", { name: "Use a model in Ollama's cloud?" });
+    expect(dialog.textContent).toContain("what chat and background work read is sent there.");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(calls).toEqual([]);
+    fireEvent.click(await use());
+    fireEvent.click(screen.getByRole("button", { name: "Use this model" }));
+    await waitFor(() => expect(calls).toHaveLength(4));
+    expect(calls.slice(2)).toEqual(["routing chat local", "routing background local"]);
+    localStorage.clear();
+    rememberServed([]);
   });
 
   it("leaves a job already routed locally as it is", async () => {

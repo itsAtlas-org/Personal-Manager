@@ -444,7 +444,7 @@ pub fn route_status(app: AppHandle) -> Result<RouteStatus> {
 // ---- the writes -----------------------------------------------------------------------------------
 
 /// A row the webview names, as a list row. An allow-list on the provider; nothing else it sends is
-/// trusted (the model is checked against the catalogue by `normalise` when the row is stored).
+/// trusted (the model is checked against the catalogue by `normalise_keeping` when the row is stored).
 fn entry_from(provider: &str, model: &str, effort: Option<String>) -> Result<Entry> {
     let target = EntryRef {
         provider: provider.to_string(),
@@ -731,13 +731,19 @@ mod tests {
         assert_eq!(status_of(&row, &w).kind, "not_on");
         let _retired = direct_models::RetiredForTest::ids(&[m.id.as_str()]);
         assert_eq!(status_of(&row, &w).kind, "retired");
-        // An OpenRouter row is never retired by this rule.
-        let or = Entry::Cloud {
+        // An OpenRouter row does not follow PM's catalogue, so this does not retire it...
+        let or = |model: &str| Entry::Cloud {
             provider: CloudProvider::OpenRouter,
-            model: m.id.clone(),
+            model: model.into(),
             effort: None,
         };
-        assert_eq!(status_of(&or, &w).kind, "ready");
+        assert_eq!(status_of(&or(&m.id), &w).kind, "ready");
+        // ...but one naming Anthropic's Mythos, which PM never sends, reads the same as a retired one.
+        assert_eq!(
+            status_of(&or("anthropic/claude-mythos-5-2"), &w).kind,
+            "retired"
+        );
+        assert_eq!(status_of(&or("openai/mythos"), &w).kind, "ready");
     }
 
     /// The Settings payload is read on every settings call, so an unedited list is built with no

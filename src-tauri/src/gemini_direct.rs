@@ -2588,25 +2588,23 @@ mod tests {
         assert_eq!((c.outcome, c.tier), (KeyOutcome::Busy, None));
     }
 
-    /// With all four probe models listed, every one is tried until one decides, so one model's bad
+    /// With all three probe models listed, every one is tried until one decides, so one model's bad
     /// second can't decide a person's tier.
     #[tokio::test]
-    async fn all_four_probe_models_are_asked_when_none_of_the_first_three_decides() {
-        let all_four = r#"{"models":[
+    async fn every_probe_model_is_asked_when_none_of_the_first_two_decides() {
+        let all_three = r#"{"models":[
             {"name":"models/gemini-3.1-pro-preview","supportedGenerationMethods":["generateContent"]},
             {"name":"models/gemini-4-carbon","supportedGenerationMethods":["generateContent"]},
-            {"name":"models/gemini-4-argon","supportedGenerationMethods":["generateContent"]},
             {"name":"models/gemini-4-neon","supportedGenerationMethods":["generateContent"]}]}"#;
         let (url, seen) = serve_scripted(vec![
-            (200, all_four.into()),
+            (200, all_three.into()),
             (503, BUSY_503_NATIVE.into()),
             (404, "{}".into()),
-            (503, BUSY_503_NATIVE.into()),
             (200, PAID_NATIVE_PRO.into()),
         ]);
         let c = check_key_at(KEY_A, &urls(url)).await;
         assert_eq!((c.outcome, c.tier), (KeyOutcome::Ok, Some(KeyTier::Paid)));
-        assert_eq!(seen.load(std::sync::atomic::Ordering::SeqCst), 5);
+        assert_eq!(seen.load(std::sync::atomic::Ordering::SeqCst), 4);
     }
 
     #[tokio::test]
@@ -2653,14 +2651,14 @@ mod tests {
             assert_eq!(v["usageMetadata"]["serviceTier"], "standard", "{wire}");
         }
         assert!(reply(PAID_PROBE_200_PRO)["usageMetadata"]["candidatesTokenCount"].is_null());
-        // The same four, in the catalogue's order, are the ones the check asks.
+        // The check asks these in the catalogue's order. Argon is not among them now: Google has
+        // retired it, and its captured reply above stays as a real body to read.
         let section = direct_models::section(CloudProvider::Gemini).unwrap();
         assert_eq!(
             section.probe_models,
             [
                 "gemini/gemini-3.1-pro-preview",
                 "gemini/gemini-4-carbon",
-                "gemini/gemini-4-argon",
                 "gemini/gemini-4-neon"
             ]
         );
@@ -2809,12 +2807,12 @@ mod tests {
         }
     }
 
-    /// Step 1 and 9: each row sends its OWN listed limit as `max_tokens` (Carbon and Argon stop at
-    /// 32,768), and that limit is what Google accepted on all eight.
+    /// Step 1 and 9: each row sends its OWN listed limit as `max_tokens` (Carbon stops at 32,768),
+    /// and that limit is what Google accepted on every one.
     #[test]
     fn each_row_sends_its_own_listed_output_limit() {
         for m in direct_models::models(CloudProvider::Gemini) {
-            let want = if m.wire == "gemini-4-carbon" || m.wire == "gemini-4-argon" {
+            let want = if m.wire == "gemini-4-carbon" {
                 32_768
             } else {
                 65_536

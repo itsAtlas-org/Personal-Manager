@@ -847,7 +847,7 @@ pub(crate) fn effort_for(
 
 /// The effort a role sends when nothing valid is stored: Chat omits the field (the model's own
 /// default), Background asks for "low" where the model has it. The ONE copy of that rule, shared by
-/// [`effort_for`] and by the list's own coercion (`route::normalise`), so the two can never differ.
+/// [`effort_for`] and by the list's own coercion (`route::normalise_keeping`), so the two can never differ.
 pub(crate) fn default_effort(role: Role, model: &DirectModel) -> Option<String> {
     match role {
         Role::Chat => None,
@@ -1476,18 +1476,17 @@ mod tests {
     /// What Google's compatible endpoint answered 200 to, per model, for each `reasoning_effort` word
     /// (build day, 2026-11-26, paid key, step 5): `none` and `minimal` and `xhigh` are each refused by
     /// some models with a 400 that would end a person's chat. Every level PM OFFERS, every model's own
-    /// default and every role's default must sit inside the accepted set; `none` is accepted on six
+    /// default and every role's default must sit inside the accepted set; `none` is accepted on five
     /// models but is deliberately never offered.
     #[test]
     fn every_level_pm_offers_and_every_default_is_one_google_accepted() {
-        const ACCEPTED: [(&str, &[&str]); 8] = [
+        const ACCEPTED: [(&str, &[&str]); 7] = [
             (
                 "gemini-4-hydrogen",
                 &["none", "low", "medium", "high", "xhigh"],
             ),
             ("gemini-4-neon", &["none", "low", "medium", "high", "xhigh"]),
             ("gemini-4-carbon", &["none", "low", "medium", "high"]),
-            ("gemini-4-argon", &["none", "low", "medium", "high"]),
             ("gemini-3.8-flash", &["none", "low", "medium", "high"]),
             (
                 "gemini-3.5-flash-lite",
@@ -1520,13 +1519,13 @@ mod tests {
         }
     }
 
-    /// Output limits from Google's own native list for the key (build day, step 1): Carbon and Argon
-    /// stop at 32,768, the rest at 65,536, and every row reads 1,048,576 in. `max_output` goes on every
-    /// call, and the build day sent each listed limit as `max_tokens` and got 200 on all eight.
+    /// Output limits from Google's own native list for the key (build day, step 1): Carbon stops at
+    /// 32,768, the rest at 65,536, and every row reads 1,048,576 in. `max_output` goes on every call,
+    /// and the build day sent each listed limit as `max_tokens` and got 200 on every one.
     #[test]
     fn the_listed_output_limits_are_googles_own() {
         for m in direct_models::models(GM) {
-            let want = if m.wire == "gemini-4-carbon" || m.wire == "gemini-4-argon" {
+            let want = if m.wire == "gemini-4-carbon" {
                 32_768
             } else {
                 65_536
@@ -1726,7 +1725,7 @@ mod tests {
         assert!(p.opted_in && p.key == KeyPresence::Present);
         assert_eq!(p.key_check.as_ref().unwrap().listed_total, 9);
         assert!(p.roles.chat.uses_this_provider && !p.roles.background.uses_this_provider);
-        assert_eq!(p.models.len(), 4);
+        assert_eq!(p.models.len(), 5);
         assert_eq!(s.roles.chat.stored, OA);
         assert_eq!(s.roles.chat.effective, OA);
         // OpenAI has no tiers: nothing about one, in any place.
