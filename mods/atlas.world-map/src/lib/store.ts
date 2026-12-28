@@ -14,7 +14,7 @@ import type { HostEvent, ModHost } from "../../../../src/kit/host";
 import { TileDesk, type Clock } from "../map/tiles";
 import { FIRST_VIEW, clipBounds, readView, squaresIn, townView, type View } from "../map/view";
 import { Keeper } from "./keep";
-import { KINDS, Numbering, readPlaces, type Kind, type Spot } from "./people";
+import { findSpot, KINDS, Numbering, readPlaces, type Kind, type Spot } from "./people";
 import {
   mapStatus,
   mapTile,
@@ -22,9 +22,11 @@ import {
   openPerson,
   peopleDone,
   PmError,
+  readShowPlace,
   TOWN_ZOOM,
   type Bounds,
   type MapStatus,
+  type PlaceKey,
 } from "./pm";
 
 /** How long the map must rest before its place is stored. */
@@ -68,6 +70,12 @@ function readShown(raw: unknown): Shown {
   };
 }
 
+/** A press of "Show on map" beside an address on somebody's record in PM. */
+export interface Asked extends PlaceKey {
+  /** Another one for each press. */
+  press: number;
+}
+
 export interface MapState extends Shown {
   /** What was stored has been read, so the map may start. */
   isReady: boolean;
@@ -84,12 +92,16 @@ export interface MapState extends Shown {
   /** Whether PM has any of the map to give, also a coarser part than the one in view. Null until it was
    *  asked for some, and as it was before while a change is being looked into. */
   hasPieces: boolean | null;
-  /** The person said that they want to download an area, and hasn't got one yet. */
-  wantsArea: boolean;
+  /** The person said that they want to download an area, `only` that or streaming `too`, and hasn't got one
+   *  yet. */
+  wantsArea: "only" | "too" | null;
   /** Everyone's places, in the order of the list. Null while they are off, and until PM has said. */
   spots: readonly Spot[] | null;
   /** Why PM couldn't say, the last time it was asked. */
   peopleProblem: PmError | null;
+  /** The place the person asked PM to show here, until it is in front of them, has turned out to be gone, or
+   *  they went on to something else. */
+  asked: Asked | null;
   /** Goes up when what is on the map must be asked for again. */
   round: number;
 }
@@ -105,7 +117,7 @@ export const hasSource = (status: MapStatus): boolean =>
 
 /** The person has the choice still to make: there is nothing but the outline, nor will there be. */
 export const mustChoose = ({ status, hasPieces, wantsArea }: MapState): boolean =>
-  isUndecided(status) && hasPieces === false && !wantsArea;
+  isUndecided(status) && hasPieces === false && wantsArea !== "only";
 
 /** Neither streaming nor any area, one that can't be found included. */
 export const isUndecided = (status: MapStatus | null): status is MapStatus =>
@@ -148,13 +160,15 @@ export class MapStore {
     ...FIRST_SHOWN,
     missing: NOTHING_MISSING,
     hasPieces: null,
-    wantsArea: false,
+    wantsArea: null,
     spots: null,
     peopleProblem: null,
+    asked: null,
     round: 0,
   };
   private isAsking = false;
   private askAgain = false;
+  private presses = 0;
   private readonly numbering = new Numbering();
   private isAskingPeople = false;
   private askPeopleAgain = false;
@@ -197,6 +211,8 @@ export class MapStore {
       this.settingsKeeper.read(),
     ]);
     this.set({ isReady: true, view: readView(view) ?? FIRST_VIEW, ...readShown(settings) });
+    // Pressed before this tab was open: PM said so as soon as the page could hear it.
+    if (this.state.asked && !this.state.showPeople) this.choose({ showPeople: true });
     // PM holds streets back from the start when people were shown the last time. If it doesn't know that any
     // more, it does once they are asked for: so they come first, and nothing closer than a town is fetched
     // before that.
@@ -211,18 +227,49 @@ export class MapStore {
     await this.refresh();
   }
 
-  private hear({ name, missed }: HostEvent): void {
+  private hear({ name, payload, missed }: HostEvent): void {
     // PM dropped events before this one: any of them may have been one of these.
     const isAnything = missed !== undefined || name === "grants.changed";
     // The lists that people are placed by have a credit, which is in what PM says about the map.
     if (isAnything || name === "map.changed" || name === "people.changed") void this.refresh();
     if (isAnything || name === "people.changed") void this.refreshPeople();
+    if (name === "map.showPlace") {
+      const place = readShowPlace(payload);
+      if (place) this.show(place);
+    }
     if (name === "lifecycle.suspend") {
       // PM waits for this before it takes the page down.
       void Promise.all([this.viewKeeper.flush(), this.settingsKeeper.flush()]).then(() =>
         this.host.flushed(),
       );
     }
+  }
+
+  /** "Show on map" was pressed on somebody's record. It asks for people to be shown, and for this place. */
+  private show(place: PlaceKey): void {
+    this.presses += 1;
+    this.set({ asked: { ...place, press: this.presses } });
+    // Whether people are shown isn't known yet. The start goes on from here.
+    if (!this.state.isReady) return;
+    if (!this.state.showPeople) this.setShowPeople(true);
+    else if (this.state.spots && findSpot(this.state.spots, place)) this.reveal();
+    // It may be new, and PM will say so.
+    else void this.refreshPeople();
+  }
+
+  /** Now that everyone is known: show the kind of place that was asked for, also if that was turned off. One that
+   *  isn't there has gone since, or its person has, and the map is simply open. */
+  private reveal(): void {
+    const { asked, spots, hidden } = this.state;
+    if (!asked || !spots) return;
+    const spot = findSpot(spots, asked);
+    if (!spot) this.doneAsking();
+    else if (hidden.includes(spot.group)) this.setKindShown(spot.group, true);
+  }
+
+  /** What was asked for is in front of the person now, or they went on to something else. */
+  doneAsking(): void {
+    if (this.state.asked) this.set({ asked: null });
   }
 
   /** Ask PM what there is to draw from. Asked again while the answer is on its way, it asks once more. */
@@ -241,6 +288,12 @@ export class MapStore {
     this.isAsking = false;
   }
 
+  private stillWants(status: MapStatus): MapState["wantsArea"] {
+    const { wantsArea } = this.state;
+    const isMet = wantsArea === "only" ? !isUndecided(status) : status.areas.length > 0;
+    return isMet ? null : wantsArea;
+  }
+
   private take(status: MapStatus): void {
     const before = this.state.status;
     // Turned on and off again at once, people leave no trace in what PM says, but their squares were held back.
@@ -254,7 +307,7 @@ export class MapStore {
       status,
       statusProblem: null,
       // There is an area now, or the map is streamed after all.
-      wantsArea: this.state.wantsArea && isUndecided(status),
+      wantsArea: this.stillWants(status),
       ...(isNew ? { missing: NOTHING_MISSING, drawProblem: null, windowProblem: null } : {}),
       // The first time the map asks by itself.
       ...(isNew && before !== null ? { round: this.state.round + 1 } : {}),
@@ -300,7 +353,10 @@ export class MapStore {
     };
     try {
       const places = await readPlaces(isWanted, this.clock, onFirst);
-      if (places) this.set({ spots: this.numbering.give(places), peopleProblem: null });
+      if (places) {
+        this.set({ spots: this.numbering.give(places), peopleProblem: null });
+        this.reveal();
+      }
     } catch (error) {
       // Somebody in the last answer may be gone by now: nobody is shown rather than them.
       if (isWanted()) this.set({ spots: null, peopleProblem: pmError(error) });
@@ -420,19 +476,35 @@ export class MapStore {
     const missing = { ...this.state.missing, held: false };
     this.set({ spots: null, peopleProblem: null, ...(showPeople ? {} : { missing }) });
     this.numbering.forget();
-    if (!showPeople) this.goOn();
+    if (!showPeople) {
+      this.doneAsking();
+      this.goOn();
+    }
     void this.refreshPeople();
   }
 
   setKindShown(kind: Kind, isShown: boolean): void {
-    const { hidden } = this.state;
+    const { asked, spots, hidden } = this.state;
+    if (!isShown && asked && spots && findSpot(spots, asked)?.group === kind) this.doneAsking();
     this.choose({ hidden: KINDS.filter((k) => (k === kind ? !isShown : hidden.includes(k))) });
   }
 
   /** The person would rather have an area on this computer: from here on the map is there to find it on. */
   wantArea(bounds?: Bounds): void {
-    this.set({ wantsArea: true });
+    this.set({ wantsArea: "only" });
     void this.openWindow(bounds);
+  }
+
+  /** The person wants the map streamed, and an area on this computer besides. Streaming comes first, since that
+   *  is what they find their way to the area on. */
+  wantBoth(): void {
+    this.set({ wantsArea: "too" });
+    void this.openWindow();
+  }
+
+  /** The person doesn't want an area after all, or not now. */
+  leaveArea(): void {
+    this.set({ wantsArea: null });
   }
 
   private async open(window: WindowProblem["window"], opening: () => Promise<void>): Promise<void> {

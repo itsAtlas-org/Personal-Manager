@@ -7,11 +7,11 @@
 // else: in a window too small for all of them the buttons, the choice, the card and the list give way and
 // scroll, and the credit is the last to go.
 
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Button, cn } from "../../../../src/kit";
 import type { FrameThemeStore } from "../frame/theme";
 import { noticeFor, whyNobody, type Notice } from "../lib/notice";
-import type { Spot } from "../lib/people";
+import { findSpot, type Spot } from "../lib/people";
 import { TOWN_ZOOM } from "../lib/pm";
 import { downloaded, isUndecided, mustChoose, type MapStore } from "../lib/store";
 import type { MapEngine, StartEngine } from "../map/engine";
@@ -19,7 +19,7 @@ import { onMap, townBounds, zoomToward } from "../map/view";
 import { Choices } from "./Choices";
 import { Passing, useWish } from "./keyboard";
 import { MapButtons } from "./MapButtons";
-import { PeoplePanel } from "./PeoplePanel";
+import { PeoplePanel, type Unplaced } from "./PeoplePanel";
 import { GroupCard, PlaceCard } from "./PlaceCard";
 import { useCard, type Card } from "./useCard";
 import { useIsWide } from "./useIsWide";
@@ -118,7 +118,7 @@ export function WorldMap({
   startEngine: StartEngine;
 }) {
   const state = useMapState(store);
-  const { status, spots, hidden, showPeople } = state;
+  const { status, statusProblem, hasPieces, spots, hidden, showPeople, asked } = state;
   const look = useSyncExternalStore(theme.subscribe, theme.snapshot);
   const isWide = useIsWide(look?.textScale ?? 1);
 
@@ -127,13 +127,14 @@ export function WorldMap({
     [spots, hidden],
   );
   const placed = useMemo(() => listed?.filter(({ position }) => position !== null) ?? [], [listed]);
-  const { card: open, wish: cardWish, press, openRow, turnTo, close } = useCard(placed);
+  const { card: open, wish: cardWish, press, openSpot, turnTo, close } = useCard(placed);
   /** The person hid the list or asked for it; until then it is there where there is room for it. */
   const [listChoice, setListChoice] = useState<boolean | null>(null);
   // Where there is room for it, it is there by itself. What was asked for in a narrow window ends there, or the
   // list would lie over the map again as soon as the window is made narrow.
   if (isWide && listChoice === true) setListChoice(null);
   const listWish = useWish();
+  const rowWish = useWish();
   const isListOpen = showPeople && (listChoice ?? isWide);
   // Without room beside the map, the list has the page to itself but for the credit.
   const isListOver = isListOpen && !isWide;
@@ -146,13 +147,16 @@ export function WorldMap({
     {
       spots: placed,
       chosen: card?.spot?.n ?? card?.members[0].n ?? null,
-      onPicked: press,
+      onPicked: (members) => {
+        store.doneAsking();
+        press(members);
+      },
     },
   );
   const notice = noticeFor(state, isListOpen);
   const isChoosing = mustChoose(state);
   // Whether there is a choice to make isn't known before PM has looked for what it kept.
-  const isSettled = status !== null && !(isUndecided(status) && state.hasPieces === null);
+  const isSettled = status !== null && !(isUndecided(status) && hasPieces === null);
   const isDrawn = picture === "drawn";
 
   /** The part of the world in view. While PM holds streets back for the people on it, a whole town of it: the
@@ -165,6 +169,7 @@ export function WorldMap({
   const openPlain = () => void store.openWindow();
   const act = () => {
     if (notice?.action?.does === "retry") store.retry();
+    else if (notice?.action?.does === "leave") store.leaveArea();
     else if (notice?.action?.does === "area") openHere();
     else openPlain();
   };
@@ -188,11 +193,14 @@ export function WorldMap({
     setListChoice(true);
   };
 
-  const goTo = ({ position }: Spot) => {
-    if (!position) return;
-    const { lon: lng, lat } = position;
-    engine()?.goTo({ lng, lat: onMap(lat), zoom: zoomToward(position, status, state.hasPieces) });
-  };
+  const goTo = useCallback(
+    ({ position }: Spot) => {
+      if (!position) return;
+      const { lon: lng, lat } = position;
+      engine()?.goTo({ lng, lat: onMap(lat), zoom: zoomToward(position, status, hasPieces) });
+    },
+    [engine, status, hasPieces],
+  );
   /** To where the group comes apart, or as near to that as the map goes by itself to its middle and to each of
    *  those in it. */
   const goToGroup = (members: readonly Spot[]) => {
@@ -201,7 +209,7 @@ export function WorldMap({
     const { lng, lat } = pin;
     const places = [{ lon: lng, lat }, ...members.flatMap(({ position }) => position ?? [])];
     const most = Math.min(
-      ...places.map((at) => zoomToward({ ...at, precision: "building" }, status, state.hasPieces)),
+      ...places.map((at) => zoomToward({ ...at, precision: "building" }, status, hasPieces)),
     );
     const zoom = pins.apart(
       members.map(({ n }) => n),
@@ -210,27 +218,63 @@ export function WorldMap({
     );
     engine()?.goTo({ lng, lat, zoom });
   };
-  const pickRow = (spot: Spot) => {
-    openRow(spot);
-    goTo(spot);
-    // Over the map the list has done its work; beside it, it stays.
-    if (!isWide) setListChoice(null);
+  const show = useCallback(
+    (spot: Spot, row?: Element | null) => {
+      openSpot(spot, row);
+      goTo(spot);
+      // Over the map the list has done its work; beside it, it stays.
+      if (!isWide) setListChoice(null);
+    },
+    [openSpot, goTo, isWide],
+  );
+
+  // "Show on map" was pressed on somebody's record in PM. With a pin, its card opens and the map goes there: that
+  // waits until it is known how close it may go. Without one, the list opens on it, with what would help: when
+  // that has come, the pin is still what was asked for.
+  const askedSpot = asked && spots ? findSpot(spots, asked) : undefined;
+  const canGo = isSettled || !isDrawn || statusProblem !== null;
+  /** The press that the list was opened for. The wish for the keyboard stands before the row does. */
+  const [listedFor, setListedFor] = useState(0);
+  useEffect(() => {
+    if (!asked || !askedSpot) return;
+    if (askedSpot.position) {
+      if (!canGo) return;
+      store.doneAsking();
+      show(askedSpot);
+    } else if (listedFor !== asked.press) {
+      press(null);
+      rowWish.make();
+      setListedFor(asked.press);
+      setListChoice(true);
+    }
+  }, [store, asked, askedSpot, listedFor, canGo, show, press, rowWish]);
+  const unplaced: Unplaced | null =
+    asked && askedSpot && listedFor === asked.press
+      ? { press: asked.press, spot: askedSpot, wish: rowWish }
+      : null;
+  const hideList = () => {
+    store.doneAsking();
+    setListChoice(isWide ? false : null);
   };
 
   const list = isListOpen && (
     <PeoplePanel
       spots={listed}
       placed={placed}
+      asked={unplaced}
       whyNobody={whyNobody(state)}
       isShown={(kind) => !hidden.includes(kind)}
       wish={listWish}
       engine={engine}
       chosen={card?.spot?.n ?? null}
-      onPick={pickRow}
+      onPick={(spot) => {
+        store.doneAsking();
+        show(spot, document.activeElement);
+      }}
       onShowKind={(kind, on) => store.setKindShown(kind, on)}
       onOpenCountry={(country) => void store.openCountry(country)}
       onOpenPerson={openPerson}
-      onHide={() => setListChoice(isWide ? false : null)}
+      onHide={hideList}
     />
   );
   const cardOf = ({ members, spot, after }: Card) =>
@@ -263,7 +307,7 @@ export function WorldMap({
       onKeyDown={(event) => {
         if (event.key !== "Escape") return;
         if (card) close();
-        else if (isListOver) setListChoice(null);
+        else if (isListOver) hideList();
       }}
     >
       <div className="relative min-w-0 flex-1 overflow-hidden">
@@ -299,7 +343,14 @@ export function WorldMap({
               isChoosing &&
               !card && (
                 <Passing key="choice" engine={engine}>
-                  <Choices onStream={openPlain} onDownload={() => store.wantArea(areaHere())} />
+                  <Choices
+                    onStream={() => {
+                      store.leaveArea();
+                      openPlain();
+                    }}
+                    onDownload={() => store.wantArea(areaHere())}
+                    onBoth={() => store.wantBoth()}
+                  />
                 </Passing>
               )
             )}

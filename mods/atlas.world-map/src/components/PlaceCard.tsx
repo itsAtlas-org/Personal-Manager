@@ -5,7 +5,7 @@
 
 import { useId, useRef, type ReactNode } from "react";
 import { Button } from "../../../../src/kit";
-import { PRECISION_WORDS, labelOf, sinceOf, type Spot } from "../lib/people";
+import { PRECISION_WORDS, labelOf, sinceOf, whoseWords, type Spot } from "../lib/people";
 import type { MapEngine } from "../map/engine";
 import { CloseIcon, PinIcon } from "./icons";
 import { Passing, useWished, type Wish } from "./keyboard";
@@ -125,7 +125,7 @@ export function GroupCard({
   onClose: () => void;
 }) {
   return (
-    <Card title={`${spots.length} places here`} wish={wish} onClose={onClose}>
+    <Card title={`${whoseWords(spots)} here`} wish={wish} onClose={onClose}>
       {/* Before the list, which may be long: it is what takes the group apart. */}
       {onGo && (
         <Passing engine={engine}>

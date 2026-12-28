@@ -21,8 +21,9 @@ const say = (over: Partial<MapState>, isListOpen = false) =>
       missing: NOTHING_MISSING,
       spots: null,
       peopleProblem: null,
+      asked: null,
       hasPieces: true,
-      wantsArea: false,
+      wantsArea: null,
       round: 0,
       ...over,
     },
@@ -42,11 +43,23 @@ describe("the one line under the map", () => {
     const bare = { status: status(), hasPieces: false, missing: missing({ unavailable: "all" }) };
     expect(say(bare)).toBeNull();
     expect(say({ ...bare, hasPieces: null })).toBeNull();
-    expect(say({ ...bare, wantsArea: true })).toEqual({
+    expect(say({ ...bare, wantsArea: "only" })).toEqual({
       text: "Go to the place you want on this outline, then choose Download this area.",
     });
     // With streaming off, what PM kept is still there: then this is a map like any other.
     expect(say({ ...bare, hasPieces: true })?.text).toBe("This part isn't on your computer.");
+  });
+
+  it("tells whoever wants both how to get an area, once the map is streamed, and lets them leave it", () => {
+    const both = { wantsArea: "too" } as const;
+    expect(say(both)).toEqual({
+      text: "The map is streamed now. To keep a place on your computer too, go close to it, then choose Download this area.",
+      action: { does: "leave", label: "Not now" },
+    });
+    // Not before that: the choice still stands there.
+    expect(say({ ...both, status: status(), hasPieces: false })).toBeNull();
+    // Whatever is wrong with the map comes first.
+    expect(say({ ...both, missing: missing({ failed: true }) })?.text).toMatch(/^Part of the map/);
   });
 
   it("says what isn't on this computer, with a way to get it", () => {
@@ -185,7 +198,7 @@ describe("the one line under the map", () => {
       expect(say({ ...gone, status }, true)?.text).toContain(text);
     }
     // What to do on the outline does go first: nobody else says it.
-    const outline = { ...gone, status: status(), hasPieces: false, wantsArea: true };
+    const outline = { ...gone, status: status(), hasPieces: false, wantsArea: "only" as const };
     expect(say(outline)?.text).toMatch(/^Go to the place/);
   });
 
