@@ -502,7 +502,13 @@ fn settle_turn<S: Store>(
         Some(Stop::Busy) => None,
         None if end.report.send_failed > 0 => Some(match end.report.refused {
             Some(code) => {
-                format!("PM couldn't send all your changes to {company} ({company} error {code}).")
+                let not_taken = match end.report.refused_fields.join(", ") {
+                    none if none.is_empty() => none,
+                    fields => format!(" {company} didn't take: {fields}."),
+                };
+                format!(
+                    "PM couldn't send all your changes to {company} ({company} error {code}).{not_taken}"
+                )
             }
             None => format!("PM couldn't send all your changes to {company}."),
         }),

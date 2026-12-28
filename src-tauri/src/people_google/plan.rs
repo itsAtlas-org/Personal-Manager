@@ -598,6 +598,35 @@ pub fn update_contact_as(
     )))
 }
 
+/// The Google fields an update sets, in the order it lists them.
+pub fn fields_of(request: &RequestPlan) -> Vec<&'static str> {
+    let body = request.body.as_ref();
+    UPDATE_ORDER
+        .into_iter()
+        .filter(|f| body.is_some_and(|b| b.get(f).is_some()))
+        .collect()
+}
+
+/// What PM calls a Google field, for a sentence about one Google didn't take.
+pub fn field_words(field: &str) -> &'static str {
+    match field {
+        "names" => "the name",
+        "nicknames" => "nicknames",
+        "birthdays" => "the birthday",
+        "events" => "dates",
+        "emailAddresses" => "email addresses",
+        "phoneNumbers" => "phone numbers",
+        "addresses" => "addresses",
+        "organizations" => "work and school",
+        "urls" => "websites and socials",
+        "imClients" => "chat names",
+        "relations" => "relations",
+        "biographies" => "notes",
+        "userDefined" => "custom details",
+        _ => "labels",
+    }
+}
+
 /// The contact read as `fresh`, with what `request` ([`update_contact`]) sets in place of what was there: what
 /// it says if the request arrives. Its version stays the old one, for nobody knows the new one yet.
 pub fn once_updated(fresh: &Value, request: &RequestPlan) -> Value {
