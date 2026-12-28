@@ -21,7 +21,7 @@ use crate::google;
 use crate::vault::hold::HeldFor;
 use crate::{ingest, pathguard, paths, secrets, vault, AppState, BusyGuard, VaultRuntime};
 
-use super::shared::store_unchanged;
+use super::shared::{store_unchanged, NewSignIn};
 use super::vaults::attach_profile_here;
 use super::vaults::engage_or_warn;
 
@@ -1657,13 +1657,24 @@ pub async fn backup_gdrive_connect(
         }
     }
     store_unchanged(&state, epoch, "Google")?;
-    google::save_consented_token(&crate::drive::account_token_key(&learned_email), &token).await?;
-    let conn = state.conn()?;
-    // Another vault's backups would go to this account.
-    store_unchanged(&state, epoch, "Google")?;
-    crate::db::set_setting(&conn, BACKUP_GDRIVE_ACCOUNT_KEY, &learned_email)?;
-    crate::db::set_bool(&conn, BACKUP_GDRIVE_ENABLED_KEY, true)?;
-    read_gdrive_status(&conn)
+    let token_key = crate::drive::account_token_key(&learned_email);
+    let sign_in = NewSignIn::before_save(
+        &*state.conn()?,
+        &token_key,
+        secrets::get_google_token_for,
+        secrets::clear_google_token_for,
+    )?;
+    google::save_consented_token(&token_key, &token).await?;
+    let written = async {
+        let conn = state.conn()?;
+        // Another vault's backups would go to this account.
+        store_unchanged(&state, epoch, "Google")?;
+        crate::db::set_setting(&conn, BACKUP_GDRIVE_ACCOUNT_KEY, &learned_email)?;
+        crate::db::set_bool(&conn, BACKUP_GDRIVE_ENABLED_KEY, true)?;
+        read_gdrive_status(&conn)
+    }
+    .await;
+    sign_in.settle_locked(&state, written).await
 }
 
 /// Stop backing up to Google Drive: disable it and forget the chosen account. The OAuth token is

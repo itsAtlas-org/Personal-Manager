@@ -36,7 +36,7 @@ use super::shared::resolve_zone;
 use super::shared::{
     caller_may_write, forget_write_grants, google_account_emails, google_grant_token_keys,
     google_grant_users, pin_existing_grants, release_plan, require_calendar_window,
-    saved_project_account, store_unchanged, wrong_account, GoogleDisconnect, GoogleUse,
+    saved_project_account, store_unchanged, wrong_account, GoogleDisconnect, GoogleUse, NewSignIn,
 };
 use super::vaults::require_vault_owner;
 
@@ -409,31 +409,47 @@ async fn do_connect_google_calendar(
         pin_existing_grants(&keys).await?;
         secrets::set_google_client_for_account(&email, id, secret)?;
     }
-    google::save_consented_token(&google_calendar_token_key(&email), &token).await?;
-    // Google's default length for a new event, read now so a new account has it before its first
-    // full sync (C10b); one that can't be read leaves any stored one, and the editor uses an hour.
-    // The same for its Meet setting (C18b): unread, a new event starts with no call.
-    let default_length = calendar::fetch_default_length(&google_calendar_token_key(&email)).await;
-    let auto_meet = calendar::fetch_auto_meet(&google_calendar_token_key(&email)).await;
-    let conn = state.conn()?;
-    store_unchanged(&state, epoch, "Google")?;
-    calendar::upsert_source(&conn, &account, "google", Some(&email), &email)?;
-    // A nicety, so a store that can't take it never fails the connect. The same guarded store as a
-    // sync's (the source was registered just above, under this lock).
-    let _ = calendar::remember_default_length_if_connected(&conn, &account, &email, default_length);
-    let _ = calendar::remember_auto_meet_if_connected(&conn, &account, &email, auto_meet);
-    // A read-only connect asked Google for reading only, so it turns editing off even when the
-    // account had it: only the "Turn on editing" consent sets the choice.
-    calendar_editing::set_choice(&conn, &email, None)?;
-    let inputs: Vec<_> = raw.iter().map(|c| c.to_input()).collect();
-    // Connect UPSERTS the (in-hand, single-page) list but never prunes: a reconnect must not delete
-    // page-two calendars a prior full sync registered. The first `sync_calendar` reconcile prunes off
-    // a proper paginated, complete list.
-    calendar::register_calendars(&conn, &account, "google", &inputs, false, |_| true)?;
-    calendar::list_sources(&conn, Some("google"))?
-        .into_iter()
-        .find(|a| a.id == account)
-        .ok_or_else(|| Error::Other("the account registration could not be read back".into()))
+    let token_key = google_calendar_token_key(&email);
+    let sign_in = NewSignIn::before_save(
+        &*state.conn()?,
+        &token_key,
+        secrets::get_google_token_for,
+        secrets::clear_google_token_for,
+    )?;
+    google::save_consented_token(&token_key, &token).await?;
+    let written = async {
+        // Google's default length for a new event, read now so a new account has it before its first
+        // full sync (C10b); one that can't be read leaves any stored one, and the editor uses an hour.
+        // The same for its Meet setting (C18b): unread, a new event starts with no call.
+        let default_length = calendar::fetch_default_length(&token_key).await;
+        let auto_meet = calendar::fetch_auto_meet(&token_key).await;
+        // As `connect_onedrive`: the key's refresh lock, then the DB guard, so no Disconnect can land
+        // between the check that the sign-in is still saved and the row.
+        let _refresh = crate::oauth_loopback::refresh_lock(&token_key).await;
+        let conn = state.conn()?;
+        store_unchanged(&state, epoch, "Google")?;
+        google::require_sign_in(&token_key)?;
+        calendar::upsert_source(&conn, &account, "google", Some(&email), &email)?;
+        // A nicety, so a store that can't take it never fails the connect. The same guarded store as a
+        // sync's (the source was registered just above, under this lock).
+        let _ =
+            calendar::remember_default_length_if_connected(&conn, &account, &email, default_length);
+        let _ = calendar::remember_auto_meet_if_connected(&conn, &account, &email, auto_meet);
+        // A read-only connect asked Google for reading only, so it turns editing off even when the
+        // account had it: only the "Turn on editing" consent sets the choice.
+        calendar_editing::set_choice(&conn, &email, None)?;
+        let inputs: Vec<_> = raw.iter().map(|c| c.to_input()).collect();
+        // Connect UPSERTS the (in-hand, single-page) list but never prunes: a reconnect must not delete
+        // page-two calendars a prior full sync registered. The first `sync_calendar` reconcile prunes off
+        // a proper paginated, complete list.
+        calendar::register_calendars(&conn, &account, "google", &inputs, false, |_| true)?;
+        calendar::list_sources(&conn, Some("google"))?
+            .into_iter()
+            .find(|a| a.id == account)
+            .ok_or_else(|| Error::Other("the account registration could not be read back".into()))
+    }
+    .await;
+    sign_in.settle_locked(&state, written).await
 }
 
 /// Connect a Google Calendar account (multi-account). Optionally signs in with the account's OWN
@@ -694,18 +710,32 @@ pub async fn connect_outlook_calendar(app: AppHandle) -> Result<calendar::Calend
     let email = email.trim().to_lowercase();
     let token_key = outlook_calendar::account_token_key(&email);
     store_unchanged(&state, epoch, "Microsoft")?;
-    microsoft::save_token(&token_key, &token)?;
-    let (raw, _) = outlook_calendar::list_calendars(&token_key).await?;
-    let account = outlook_calendar::account_id(&email);
-    let conn = state.conn()?;
-    store_unchanged(&state, epoch, "Microsoft")?;
-    calendar::upsert_source(&conn, &account, "microsoft", Some(&email), &name)?;
-    // Upsert-only on connect (never prune); the first `sync_calendar` reconcile prunes off a complete list.
-    calendar::register_calendars(&conn, &account, "microsoft", &raw, false, |_| true)?;
-    calendar::list_sources(&conn, Some("microsoft"))?
-        .into_iter()
-        .find(|a| a.id == account)
-        .ok_or_else(|| Error::Other("the account registration could not be read back".into()))
+    let sign_in = NewSignIn::before_save(
+        &*state.conn()?,
+        &token_key,
+        secrets::get_microsoft_token_for,
+        secrets::clear_microsoft_token_for,
+    )?;
+    microsoft::save_consented_token(&token_key, &token).await?;
+    let written = async {
+        let (raw, _) = outlook_calendar::list_calendars(&token_key).await?;
+        let account = outlook_calendar::account_id(&email);
+        // As `connect_onedrive`: the key's refresh lock, then the DB guard, so no Disconnect can land
+        // between the check that the sign-in is still saved and the row.
+        let _refresh = crate::oauth_loopback::refresh_lock(&token_key).await;
+        let conn = state.conn()?;
+        store_unchanged(&state, epoch, "Microsoft")?;
+        microsoft::require_sign_in(&token_key)?;
+        calendar::upsert_source(&conn, &account, "microsoft", Some(&email), &name)?;
+        // Upsert-only on connect (never prune); the first `sync_calendar` reconcile prunes off a complete list.
+        calendar::register_calendars(&conn, &account, "microsoft", &raw, false, |_| true)?;
+        calendar::list_sources(&conn, Some("microsoft"))?
+            .into_iter()
+            .find(|a| a.id == account)
+            .ok_or_else(|| Error::Other("the account registration could not be read back".into()))
+    }
+    .await;
+    sign_in.settle_locked(&state, written).await
 }
 
 /// Disconnect one Outlook calendar account.

@@ -517,6 +517,116 @@ impl SecretCache {
     }
 }
 
+// Whatever reads a saved value and then writes by what it read does both under one guard: a method
+// here, never two of `get`, `set` and `delete`. A method calls nothing that locks: the cache's lock
+// can't be taken twice.
+impl SecretCache {
+    /// [`set`](Self::set), but only over a value that is still saved. `false`, with nothing written,
+    /// when there is none: a token refresh must not save a sign-in back after a disconnect.
+    fn replace_if_saved(&mut self, name: &str, value: &str) -> Result<bool> {
+        if self.get(name)?.is_none() {
+            return Ok(false);
+        }
+        self.set(name, value)?;
+        Ok(true)
+    }
+
+    /// The value of `name`, or else a fresh 256-bit random key saved under it. For the database key
+    /// ([`get_or_create_db_key`]).
+    fn get_or_create_key(&mut self, name: &str) -> Result<Secret> {
+        if let Some(key) = self.get(name)? {
+            return Ok(Secret::from(key));
+        }
+        // FAIL CLOSED — the single most destructive branch in this module.
+        //
+        // Reaching here means "no DB key is stored", but on the bundled platform that answer is only as
+        // good as the bundle read behind it, and the response to it is irreversible: the fresh key is
+        // written straight back over the same item, taking the real key — and every other secret — with
+        // it, after which the encrypted store can never be opened again. A vault that is merely
+        // UNREACHABLE (a locked login keychain, a corrupt item) must never be silently converted into a
+        // vault that is UNRECOVERABLE. `persist` refuses the write too; refusing here is what turns that
+        // into an honest boot error the UI can offer Retry on, instead of a store quietly re-keyed.
+        if absent_is_ambiguous_for(BUNDLED, self.bundle) {
+            return Err(Error::Other(
+                "PM can't read its saved keys from the keychain, so it won't create a new database key \
+                 over the top of the existing one. Your vault hasn't been touched — unlock your login \
+                 keychain and choose Retry."
+                    .into(),
+            ));
+        }
+        let mut bytes = Zeroizing::new([0u8; 32]);
+        getrandom::fill(bytes.as_mut_slice())
+            .map_err(|e| Error::Other(format!("rng failure: {e}")))?;
+        let key = Zeroizing::new(hex::encode(*bytes));
+        self.set(name, &key)?;
+        // No read-back race guard here, deliberately. The one that used to sit at this spot re-read
+        // the key hoping to spot one another launch had stored, but `set` populates the cache before
+        // it touches the keychain, so the re-read was always a cache hit and could never observe another
+        // process — it read as defence-in-depth while being a no-op. The cache's lock keeps two threads
+        // from each making a key, and the single-instance plugin in `lib.rs` keeps two processes from it.
+        Ok(Secret::from(key))
+    }
+
+    /// The registry's parsed contents; an unreadable or absent registry reads as empty, never an
+    /// error — it is a best-effort index over the real entries, not a source of truth.
+    fn vault_ids(&mut self) -> Vec<String> {
+        self.get(VAULT_KEY_IDS)
+            .ok()
+            .flatten()
+            .and_then(|raw| serde_json::from_str::<Vec<String>>(&raw).ok())
+            .unwrap_or_default()
+    }
+
+    /// The registry, for who can't go by "none" when the keychain doesn't say.
+    fn vault_ids_for_sure(&mut self) -> Result<Vec<String>> {
+        let Some(raw) = self.get_known(VAULT_KEY_IDS, BUNDLED)? else {
+            return Ok(Vec::new());
+        };
+        serde_json::from_str(&raw)
+            .map_err(|e| Error::Other(format!("PM's list of saved vault keys is unreadable: {e}")))
+    }
+
+    /// Record (or forget) a vault id in the registry. Best-effort by design: it mirrors the
+    /// cache-first posture of every caller — a registry failure must never fail an unlock or an
+    /// adopt, because the cost of a miss is one extra passphrase prompt, while the cost of a hard
+    /// error here is a vault the user can't open at all.
+    fn remember_vault_id(&mut self, vault_id: &str, present: bool) {
+        let read = self.get_known(VAULT_KEY_IDS, BUNDLED);
+        let Some(next) = next_ids(read, vault_id, present) else {
+            return;
+        };
+        if let Ok(json) = serde_json::to_string(&next) {
+            let _ = self.set(VAULT_KEY_IDS, &json);
+        }
+    }
+
+    /// Cache a vault's derived key under its id, and list it.
+    fn cache_vault_key(&mut self, vault_id: &str, key_hex: &str) -> Result<()> {
+        self.set(&vault_key_entry(vault_id), key_hex)?;
+        self.remember_vault_id(vault_id, true);
+        Ok(())
+    }
+
+    /// Keep `key` under `id`, which is no vault's own. The registry first: a key that isn't in it would
+    /// outlive "Remove PM data".
+    fn keep_under(&mut self, id: &str, key: &str) -> Result<()> {
+        let ids = with_id(&self.vault_ids_for_sure()?, id);
+        let json = serde_json::to_string(&ids)
+            .map_err(|e| Error::Other(format!("could not encode the saved vault keys: {e}")))?;
+        self.set(VAULT_KEY_IDS, &json)?;
+        self.set(&vault_key_entry(id), key)
+    }
+
+    /// The keys that were kept for folders the vault `vault_id` was put in.
+    fn kept_keys(&mut self, vault_id: &str) -> Vec<Secret> {
+        kept_of_vault(&self.vault_ids(), vault_id)
+            .iter()
+            .filter_map(|id| self.get(&vault_key_entry(id)).ok().flatten())
+            .map(Secret::from)
+            .collect()
+    }
+}
+
 /// Process-wide secret cache: one bundle read, served from memory (see [`BUNDLE_KEY`]). A poisoned
 /// lock is recovered rather than propagated — a panic elsewhere must not make every secret
 /// unreadable and brick the app.
@@ -549,13 +659,6 @@ fn delete(name: &str) -> Result<()> {
     cache().delete(name)
 }
 
-/// Drop the in-memory secret cache — the wipe calls this after erasing the keychain items so a
-/// later read can't serve a just-deleted secret from memory (the app quits right after a wipe, but
-/// the invariant shouldn't depend on that timing).
-fn clear_cache() {
-    cache().clear();
-}
-
 /// Allow one more keychain read after a failed one, for an EXPLICIT user-initiated retry.
 ///
 /// Call this from a retry command and nowhere else — see [`SecretCache::rearm_if_untrusted`] for why
@@ -571,13 +674,10 @@ pub fn rearm_for_retry() {
 /// Bundled platforms only: everywhere else each secret is its own keychain item, so a leftover or
 /// damaged bundle cannot hide one — an absent item is genuinely absent, and a keychain that is
 /// unreachable fails the per-item read outright rather than answering "absent".
-fn absent_is_ambiguous() -> bool {
-    absent_is_ambiguous_for(BUNDLED, cache().bundle)
-}
-
-/// The rule behind [`absent_is_ambiguous`], split out as a pure function of the two inputs that
-/// decide it. The keychain has no test shim, so the guard on the one irreversible branch in this
-/// module is unit-tested here rather than left to be reasoned about at the call site.
+///
+/// A pure function of the two inputs that decide it. The keychain has no test shim, so the guard on
+/// the one irreversible branch in this module is unit-tested here rather than left to be reasoned
+/// about at the call site.
 fn absent_is_ambiguous_for(bundled: bool, state: BundleState) -> bool {
     bundled && state == BundleState::Untrusted
 }
@@ -833,6 +933,12 @@ pub fn set_google_token_for(key: &str, value: &str) -> Result<()> {
     set(key, value)
 }
 
+/// Save a refreshed token over the one still saved under `key`; `false`, with nothing saved, if it
+/// has been removed meanwhile (see [`SecretCache::replace_if_saved`]).
+pub fn replace_google_token_for(key: &str, value: &str) -> Result<bool> {
+    cache().replace_if_saved(key, value)
+}
+
 /// Forget a per-service Google OAuth token (disconnect that service/account). The provider
 /// client credentials are left in place so the user can reconnect without re-entering them.
 /// Absent is success, so disconnect is idempotent.
@@ -941,6 +1047,11 @@ pub fn set_microsoft_token_for(key: &str, value: &str) -> Result<()> {
     set(key, value)
 }
 
+/// [`replace_google_token_for`], for a Microsoft account's token.
+pub fn replace_microsoft_token_for(key: &str, value: &str) -> Result<bool> {
+    cache().replace_if_saved(key, value)
+}
+
 /// Forget a per-account Microsoft OAuth token (disconnect that account). Absent is success, so
 /// disconnect is idempotent.
 pub fn clear_microsoft_token_for(key: &str) -> Result<()> {
@@ -960,36 +1071,7 @@ pub fn set_ics_feeds(value: &str) -> Result<()> {
 /// Returned as a [`Secret`] so the in-memory copy is zeroized once the caller drops
 /// it (as before) and can never be printed to a log or error.
 pub fn get_or_create_db_key() -> Result<Secret> {
-    if let Some(key) = get(DB_KEY)? {
-        return Ok(Secret::from(key));
-    }
-    // FAIL CLOSED — the single most destructive branch in this module.
-    //
-    // Reaching here means "no DB key is stored", but on the bundled platform that answer is only as
-    // good as the bundle read behind it, and the response to it is irreversible: the fresh key is
-    // written straight back over the same item, taking the real key — and every other secret — with
-    // it, after which the encrypted store can never be opened again. A vault that is merely
-    // UNREACHABLE (a locked login keychain, a corrupt item) must never be silently converted into a
-    // vault that is UNRECOVERABLE. `persist` refuses the write too; refusing here is what turns that
-    // into an honest boot error the UI can offer Retry on, instead of a store quietly re-keyed.
-    if absent_is_ambiguous() {
-        return Err(Error::Other(
-            "PM can't read its saved keys from the keychain, so it won't create a new database key \
-             over the top of the existing one. Your vault hasn't been touched — unlock your login \
-             keychain and choose Retry."
-                .into(),
-        ));
-    }
-    let mut bytes = Zeroizing::new([0u8; 32]);
-    getrandom::fill(bytes.as_mut_slice()).map_err(|e| Error::Other(format!("rng failure: {e}")))?;
-    let key = Zeroizing::new(hex::encode(*bytes));
-    set(DB_KEY, &key)?;
-    // No read-back race guard here, deliberately. The one that used to sit at this spot re-read
-    // `DB_KEY` hoping to spot a key another launch had stored, but `set` populates the cache before
-    // it touches the keychain, so the re-read was always a cache hit and could never observe another
-    // process — it read as defence-in-depth while being a no-op. Concurrent first runs are prevented
-    // properly, one layer up, by the single-instance plugin in `lib.rs`.
-    Ok(Secret::from(key))
+    cache().get_or_create_key(DB_KEY)
 }
 
 // --- Per-profile cache of a shareable vault's derived key (spec §2.2) ---
@@ -1015,16 +1097,6 @@ fn vault_key_entry(vault_id: &str) -> String {
 /// registry is the list of names the wipe needs.
 const VAULT_KEY_IDS: &str = "vault_key_ids";
 
-/// The registry's parsed contents; an unreadable or absent registry reads as empty, never an
-/// error — it is a best-effort index over the real entries, not a source of truth.
-fn cached_vault_ids() -> Vec<String> {
-    get(VAULT_KEY_IDS)
-        .ok()
-        .flatten()
-        .and_then(|raw| serde_json::from_str::<Vec<String>>(&raw).ok())
-        .unwrap_or_default()
-}
-
 /// Add an id to a registry list, deduplicated and sorted. Pure — the string handling is the part
 /// that can be wrong, and it is the part the keychain can't be tested against.
 fn with_id(ids: &[String], vault_id: &str) -> Vec<String> {
@@ -1039,21 +1111,6 @@ fn with_id(ids: &[String], vault_id: &str) -> Vec<String> {
 /// Remove an id from a registry list. Pure.
 fn without_id(ids: &[String], vault_id: &str) -> Vec<String> {
     ids.iter().filter(|i| *i != vault_id).cloned().collect()
-}
-
-/// Record (or forget) a vault id in the registry. Best-effort by design: it mirrors the
-/// cache-first posture of every caller — a registry failure must never fail an unlock or an
-/// adopt, because the cost of a miss is one extra passphrase prompt, while the cost of a hard
-/// error here is a vault the user can't open at all.
-fn remember_vault_id(vault_id: &str, present: bool) {
-    // A statement of its own, or the cache would stay locked for `set`.
-    let read = cache().get_known(VAULT_KEY_IDS, BUNDLED);
-    let Some(next) = next_ids(read, vault_id, present) else {
-        return;
-    };
-    if let Ok(json) = serde_json::to_string(&next) {
-        let _ = set(VAULT_KEY_IDS, &json);
-    }
 }
 
 /// What the registry should say next, or `None` to leave it alone. A list that couldn't be `read` isn't an
@@ -1074,26 +1131,26 @@ fn next_ids(read: Result<Option<String>>, vault_id: &str, present: bool) -> Opti
 
 /// This profile's cached derived key for a shareable vault, if it has unlocked it before.
 pub fn get_cached_vault_key(vault_id: &str) -> Result<Option<Secret>> {
-    let value = get(&vault_key_entry(vault_id))?;
+    let mut cache = cache();
+    let value = cache.get(&vault_key_entry(vault_id))?;
     // Self-heal: a key cached before the registry existed is still real, and a successful read
     // is proof it is there. This is how pre-existing installs become wipeable without a migration.
     if value.is_some() {
-        remember_vault_id(vault_id, true);
+        cache.remember_vault_id(vault_id, true);
     }
     Ok(value.map(Secret::from))
 }
 
 /// Cache the derived key (64-hex) for a shareable vault in this profile's keychain.
 pub fn set_cached_vault_key(vault_id: &str, key_hex: &str) -> Result<()> {
-    set(&vault_key_entry(vault_id), key_hex)?;
-    remember_vault_id(vault_id, true);
-    Ok(())
+    cache().cache_vault_key(vault_id, key_hex)
 }
 
 /// Forget this profile's cached key for a vault ("forget passphrase on this device").
 pub fn clear_cached_vault_key(vault_id: &str) -> Result<()> {
-    delete(&vault_key_entry(vault_id))?;
-    remember_vault_id(vault_id, false);
+    let mut cache = cache();
+    cache.delete(&vault_key_entry(vault_id))?;
+    cache.remember_vault_id(vault_id, false);
     Ok(())
 }
 
@@ -1101,7 +1158,7 @@ pub fn clear_cached_vault_key(vault_id: &str) -> Result<()> {
 /// Best-effort: the caller unions this with the ids it can resolve from disk, so a lost registry
 /// degrades to the old behaviour rather than skipping the current vault.
 pub fn known_cached_vault_ids() -> Vec<String> {
-    cached_vault_ids()
+    cache().vault_ids()
 }
 
 // --- The key of a vault that is put aside (`vault::kept`, `vault::old`) ---
@@ -1130,73 +1187,54 @@ fn kept_of_vault(ids: &[String], vault_id: &str) -> Vec<String> {
     ids.iter().filter(is_of).cloned().collect()
 }
 
-/// The registry, for who can't go by "none" when the keychain doesn't say.
-fn vault_ids_for_sure() -> Result<Vec<String>> {
-    let Some(raw) = cache().get_known(VAULT_KEY_IDS, BUNDLED)? else {
-        return Ok(Vec::new());
-    };
-    serde_json::from_str(&raw)
-        .map_err(|e| Error::Other(format!("PM's list of saved vault keys is unreadable: {e}")))
-}
-
-/// Keep `key` under `id`, which is no vault's own. The registry first: a key that isn't in it would
-/// outlive "Remove PM data".
-fn keep_under(id: &str, key: &str) -> Result<()> {
-    let ids = with_id(&vault_ids_for_sure()?, id);
-    let json = serde_json::to_string(&ids)
-        .map_err(|e| Error::Other(format!("could not encode the saved vault keys: {e}")))?;
-    set(VAULT_KEY_IDS, &json)?;
-    set(&vault_key_entry(id), key)
-}
-
 /// Keep the key of the vault `vault_id` for the `folder` it was put in, if it has one of its own and that
 /// hasn't been done.
 pub fn keep_vault_key_for(vault_id: &str, folder: &str) -> Result<()> {
     let id = kept_id(vault_id, folder);
-    if get(&vault_key_entry(&id))?.is_some() {
+    let mut cache = cache();
+    if cache.get(&vault_key_entry(&id))?.is_some() {
+        // Its name can have fallen off the list, and a wipe goes by the list.
+        cache.remember_vault_id(&id, true);
         return Ok(());
     }
-    // A statement of its own: as what a `match` looks at, the cache would stay locked in its arms.
-    let its_own = cache().get_known(&vault_key_entry(vault_id), BUNDLED)?;
+    let its_own = cache.get_known(&vault_key_entry(vault_id), BUNDLED)?;
     match its_own.map(Zeroizing::new) {
-        Some(key) => keep_under(&id, &key),
+        Some(key) => cache.keep_under(&id, &key),
         None => Ok(()),
     }
 }
 
 /// Forget what was kept for `folder`, whose files are being deleted.
 pub fn forget_vault_key_for(folder: &str) -> Result<()> {
-    for id in kept_for_folder(&vault_ids_for_sure()?, folder) {
-        cache().delete_known(&vault_key_entry(&id), BUNDLED)?;
-        remember_vault_id(&id, false);
+    let mut cache = cache();
+    for id in kept_for_folder(&cache.vault_ids_for_sure()?, folder) {
+        cache.delete_known(&vault_key_entry(&id), BUNDLED)?;
+        cache.remember_vault_id(&id, false);
     }
     Ok(())
 }
 
 /// The keys that were kept for folders the vault `vault_id` was put in.
 pub fn kept_vault_keys(vault_id: &str) -> Vec<Secret> {
-    kept_of_vault(&cached_vault_ids(), vault_id)
-        .iter()
-        .filter_map(|id| get(&vault_key_entry(id)).ok().flatten())
-        .map(Secret::from)
-        .collect()
+    cache().kept_keys(vault_id)
 }
 
 /// The vault `vault_id` is back in its place and opens with `key`, one of those: it is the vault's own
 /// again. What is there instead by now can be the only key of another copy of it, so that is kept too.
 pub fn go_back_to_vault_key(vault_id: &str, key: &Secret) -> Result<()> {
-    let there = cache().get_known(&vault_key_entry(vault_id), BUNDLED)?;
+    let mut cache = cache();
+    let there = cache.get_known(&vault_key_entry(vault_id), BUNDLED)?;
     if let Some(other) = there.map(Zeroizing::new) {
         let is_kept = |kept: &Secret| kept.expose() == other.as_str();
-        if !kept_vault_keys(vault_id).iter().any(is_kept) {
-            let ids = vault_ids_for_sure()?;
+        if !cache.kept_keys(vault_id).iter().any(is_kept) {
+            let ids = cache.vault_ids_for_sure()?;
             let free = (1u32..).map(|n| kept_id(vault_id, &n.to_string()));
             if let Some(id) = free.into_iter().find(|id| !ids.contains(id)) {
-                keep_under(&id, &other)?;
+                cache.keep_under(&id, &other)?;
             }
         }
     }
-    set_cached_vault_key(vault_id, key.expose())
+    cache.cache_vault_key(vault_id, key.expose())
 }
 
 // --- Full keychain teardown ("Remove PM data" → OS keychain, spec §6/§8.7) ---
@@ -1274,6 +1312,8 @@ pub fn wipe_all_secrets(
     vault_ids: &[String],
 ) -> usize {
     let mut deleted = 0usize;
+    // Held from the first delete to the clear: a save in between would write the cached secrets back.
+    let mut held = cache();
 
     {
         // Delete one entry, counting it only if it was actually there. An error (rare — the
@@ -1297,7 +1337,7 @@ pub fn wipe_all_secrets(
     }
 
     // Drop the in-memory copies so nothing can be read back from the cache after the erase.
-    clear_cache();
+    held.clear();
 
     deleted
 }
@@ -1559,7 +1599,9 @@ mod tests {
 
             forget_vault_key_for(folder).unwrap();
             assert_eq!(kept(), [another]);
-            assert!(!cached_vault_ids().iter().any(|id| id.contains(folder)));
+            assert!(!known_cached_vault_ids()
+                .iter()
+                .any(|id| id.contains(folder)));
             assert_eq!(under_its_id().expose(), its_own, "not the folder's to take");
             let _ = done.send(());
         });
@@ -1875,5 +1917,204 @@ mod tests {
         assert!(
             encode_bundle(&m).find("a_key").unwrap() < encode_bundle(&m).find("z_key").unwrap()
         );
+    }
+
+    /// Many at once, each with names of its own: the list a wipe goes by says exactly what is saved.
+    #[cfg(not(windows))]
+    #[test]
+    fn keys_saved_and_forgotten_at_once_are_all_listed_right() {
+        pretend_keychain();
+        const THREADS: usize = 8;
+        const ROUNDS: usize = 40;
+        let start = std::sync::Barrier::new(THREADS);
+        std::thread::scope(|scope| {
+            for t in 0..THREADS {
+                let start = &start;
+                scope.spawn(move || {
+                    start.wait();
+                    for n in 0..ROUNDS {
+                        let vault = format!("at-once-{t}-{n}");
+                        let folder = format!("at-once-folder-{t}-{n}");
+                        set_cached_vault_key(&vault, &"44".repeat(32)).unwrap();
+                        keep_vault_key_for(&vault, &folder).unwrap();
+                        if n % 2 == 0 {
+                            forget_vault_key_for(&folder).unwrap();
+                        }
+                        if n % 5 == 0 {
+                            clear_cached_vault_key(&vault).unwrap();
+                        }
+                    }
+                });
+            }
+        });
+        let mut wanted = std::collections::BTreeSet::new();
+        for t in 0..THREADS {
+            for n in 0..ROUNDS {
+                let vault = format!("at-once-{t}-{n}");
+                if n % 2 != 0 {
+                    wanted.insert(kept_id(&vault, &format!("at-once-folder-{t}-{n}")));
+                }
+                if n % 5 != 0 {
+                    wanted.insert(vault);
+                }
+            }
+        }
+        let listed: std::collections::BTreeSet<String> = known_cached_vault_ids()
+            .into_iter()
+            .filter(|id| id.starts_with("at-once-"))
+            .collect();
+        let lost = wanted.difference(&listed).count();
+        let back = listed.difference(&wanted).count();
+        assert_eq!((lost, back), (0, 0), "names lost, names come back");
+    }
+
+    /// Copies of one vault going back at once: no key is written over before it has been kept.
+    #[cfg(not(windows))]
+    #[test]
+    fn going_back_at_once_loses_no_key() {
+        pretend_keychain();
+        for round in 0..50 {
+            let vault = format!("going-back-{round}");
+            let keys: Vec<String> = (0..9).map(|n| format!("{n:064}")).collect();
+            set_cached_vault_key(&vault, &keys[0]).unwrap();
+            let start = std::sync::Barrier::new(keys.len() - 1);
+            std::thread::scope(|scope| {
+                for key in &keys[1..] {
+                    let (start, vault) = (&start, &vault);
+                    scope.spawn(move || {
+                        start.wait();
+                        go_back_to_vault_key(vault, &Secret::from(key.as_str())).unwrap();
+                    });
+                }
+            });
+            let mut there = kept_vault_keys(&vault);
+            there.push(get_cached_vault_key(&vault).unwrap().unwrap());
+            for key in &keys {
+                let found = there.iter().any(|held| held.expose() == key);
+                assert!(found, "round {round}: a key is gone");
+            }
+        }
+    }
+
+    /// A key kept before its name fell off the list gets its name back.
+    #[cfg(not(windows))]
+    #[test]
+    fn a_kept_key_missing_from_the_list_is_listed_again() {
+        pretend_keychain();
+        let (vault, folder) = ("a-vault-fallen-off", "a-folder-fallen-off");
+        set_cached_vault_key(vault, &"55".repeat(32)).unwrap();
+        keep_vault_key_for(vault, folder).unwrap();
+        cache().remember_vault_id(&kept_id(vault, folder), false);
+        keep_vault_key_for(vault, folder).unwrap();
+        assert!(known_cached_vault_ids().contains(&kept_id(vault, folder)));
+    }
+
+    /// Never under [`DB_KEY`]: the cache is the whole run's, and other tests share it.
+    #[cfg(not(windows))]
+    #[test]
+    fn a_key_made_by_many_at_once_is_one_key() {
+        pretend_keychain();
+        for round in 0..50 {
+            let name = format!("a-new-key-of-this-test-{round}");
+            let start = std::sync::Barrier::new(16);
+            let made: HashSet<String> = std::thread::scope(|scope| {
+                let all: Vec<_> = (0..16)
+                    .map(|_| {
+                        scope.spawn(|| {
+                            start.wait();
+                            cache()
+                                .get_or_create_key(&name)
+                                .unwrap()
+                                .expose()
+                                .to_owned()
+                        })
+                    })
+                    .collect();
+                all.into_iter().map(|t| t.join().unwrap()).collect()
+            });
+            assert_eq!(made.len(), 1, "round {round}");
+        }
+    }
+
+    /// A refresh saves over a sign-in that is still there, and never brings a removed one back.
+    #[cfg(not(windows))]
+    #[test]
+    fn a_removed_sign_in_is_not_saved_back() {
+        pretend_keychain();
+        let google = "a-google-sign-in-of-this-test";
+        let microsoft = "a-microsoft-sign-in-of-this-test";
+        set_google_token_for(google, "old").unwrap();
+        assert!(replace_google_token_for(google, "new").unwrap());
+        assert_eq!(
+            get_google_token_for(google).unwrap().unwrap().expose(),
+            "new"
+        );
+        clear_google_token_for(google).unwrap();
+        assert!(!replace_google_token_for(google, "late").unwrap());
+        assert!(get_google_token_for(google).unwrap().is_none());
+
+        set_microsoft_token_for(microsoft, "old").unwrap();
+        assert!(replace_microsoft_token_for(microsoft, "new").unwrap());
+        clear_microsoft_token_for(microsoft).unwrap();
+        assert!(!replace_microsoft_token_for(microsoft, "late").unwrap());
+        assert!(get_microsoft_token_for(microsoft).unwrap().is_none());
+    }
+
+    /// A refresh needs the network and a consent the browser, so which save each uses is held by text.
+    #[test]
+    fn a_refresh_only_replaces_and_a_consent_saves_under_the_refresh_lock() {
+        let google = include_str!("google.rs");
+        let microsoft = include_str!("microsoft.rs");
+        for (source, function) in [
+            (google, "async fn do_refresh("),
+            (google, "pub async fn pin_legacy_token("),
+            (microsoft, "async fn do_refresh("),
+        ] {
+            let body = &source[source.find(function).unwrap()..];
+            let body = &body[..body.find("\n}\n").unwrap()];
+            assert!(body.contains("replace_token("), "{function}");
+            assert!(!body.contains("save_token("), "{function}");
+        }
+        for (source, call) in [
+            (google, "secrets::replace_google_token_for("),
+            (microsoft, "secrets::replace_microsoft_token_for("),
+        ] {
+            let body = &source[source.find("fn replace_token(").unwrap()..];
+            assert!(body[..body.find("\n}\n").unwrap()].contains(call), "{call}");
+        }
+        let body = |source: &'static str, function: &str| {
+            let body = &source[source.find(function).unwrap()..];
+            &body[..body.find("\n}\n").unwrap()]
+        };
+        let in_order = |body: &str, steps: &[&str]| {
+            let mut rest = body;
+            for step in steps {
+                let at = rest.find(step).unwrap_or_else(|| panic!("{step}"));
+                rest = &rest[at + step.len()..];
+            }
+        };
+        in_order(
+            body(microsoft, "pub async fn save_consented_token("),
+            &[
+                "let _guard = oauth_loopback::refresh_lock(",
+                "save_token(token_key",
+            ],
+        );
+        let calendars = include_str!("commands/calendars.rs");
+        assert!(calendars.contains("microsoft::save_consented_token("));
+        assert!(!calendars.contains("microsoft::save_token("));
+        // OneDrive takes the lock itself, to make the save and the account's row one step.
+        let connectors = include_str!("commands/connectors.rs");
+        in_order(
+            body(connectors, "pub async fn connect_onedrive("),
+            &[
+                "let _refresh = crate::oauth_loopback::refresh_lock(",
+                "let conn = state.conn()?;",
+                "store_unchanged(",
+                "microsoft::save_token(",
+                "upsert_account(",
+            ],
+        );
+        assert_eq!(connectors.matches("microsoft::save_token(").count(), 1);
     }
 }

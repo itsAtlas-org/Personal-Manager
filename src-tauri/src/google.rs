@@ -751,7 +751,10 @@ async fn do_refresh(token_key: &str, force: bool) -> Result<Token> {
     if token.client_id.is_none() {
         token.client_id = current.client_id.clone();
     }
-    save_token(token_key, &token)?;
+    if !replace_token(token_key, &token)? {
+        // Disconnected while Google was answering: the sign-in stays gone.
+        return Err(not_connected());
+    }
     Ok(token)
 }
 
@@ -785,10 +788,13 @@ async fn token_from_response(resp: reqwest::Response) -> Result<Token> {
     })
 }
 
+fn not_connected() -> Error {
+    Error::Reauth("Not connected to Google. Connect in Settings.".into())
+}
+
 /// The stored token. No token, or one PM can't read, is a sign-in to redo (`Error::Reauth`).
 fn load_token(token_key: &str) -> Result<Token> {
-    let raw = secrets::get_google_token_for(token_key)?
-        .ok_or_else(|| Error::Reauth("Not connected to Google. Connect in Settings.".into()))?;
+    let raw = secrets::get_google_token_for(token_key)?.ok_or_else(not_connected)?;
     serde_json::from_str(raw.expose())
         .map_err(|e| Error::Reauth(format!("stored Google token unreadable: {e}")))
 }
@@ -813,14 +819,32 @@ pub async fn pin_legacy_token(token_key: &str) -> Result<()> {
         return Ok(());
     };
     token.client_id = Some(client_id);
-    save_token(token_key, &token)
+    // Removed since it was read: nothing left to pin.
+    replace_token(token_key, &token)?;
+    Ok(())
+}
+
+/// Fails as not connected once no sign-in is saved under `token_key`: what a connect asks before it
+/// writes the row, when the network was waited on since the save.
+pub(crate) fn require_sign_in(token_key: &str) -> Result<()> {
+    load_token(token_key).map(drop)
 }
 
 /// Persist a token blob under its service/account keychain key. Public so a connector can save
 /// the token returned by [`run_consent`] once it knows which account/key it belongs to.
 pub fn save_token(token_key: &str, token: &Token) -> Result<()> {
-    let json = serde_json::to_string(token).map_err(|e| Error::Other(e.to_string()))?;
-    secrets::set_google_token_for(token_key, &json)
+    secrets::set_google_token_for(token_key, &token_json(token)?)
+}
+
+/// [`save_token`] for a token read from the keychain and changed: it writes only while one is still
+/// saved there, and says `false` when it isn't. Not every disconnect takes the refresh lock, so a
+/// plain save could put back a sign-in that was removed meanwhile.
+fn replace_token(token_key: &str, token: &Token) -> Result<bool> {
+    secrets::replace_google_token_for(token_key, &token_json(token)?)
+}
+
+fn token_json(token: &Token) -> Result<String> {
+    serde_json::to_string(token).map_err(|e| Error::Other(e.to_string()))
 }
 
 /// Save a token a consent just returned, under the key's refresh lock. A refresh already running for

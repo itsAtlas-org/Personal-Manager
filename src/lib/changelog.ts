@@ -24,6 +24,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.264.6-alpha",
+    date: "2026-12-28",
+    highlights: [
+      'Fixed: vault keys saved at the same moment could drop off PM\'s list of saved keys, so "Remove PM data" could leave one behind.',
+      "Fixed: disconnecting an Outlook or OneDrive account while PM was renewing its sign-in could leave the sign-in on this computer.",
+      "Fixed: when connecting a new Google, Outlook or OneDrive account fails half-way, PM no longer leaves its sign-in behind.",
+    ],
+  },
+  {
     version: "3.264.5-alpha",
     date: "2026-12-28",
     highlights: [

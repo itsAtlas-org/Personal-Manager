@@ -352,7 +352,10 @@ async fn do_refresh(client_id: &str, token_key: &str, force: bool) -> Result<Tok
     if token.refresh_token.is_none() {
         token.refresh_token = Some(refresh);
     }
-    save_token(token_key, &token)?;
+    if !replace_token(token_key, &token)? {
+        // Disconnected while Microsoft was answering: the sign-in stays gone.
+        return Err(not_connected());
+    }
     Ok(token)
 }
 
@@ -373,18 +376,48 @@ async fn token_from_response(resp: reqwest::Response) -> Result<Token> {
     })
 }
 
+fn not_connected() -> Error {
+    Error::Other("Not connected to Microsoft. Connect in Settings.".into())
+}
+
 fn load_token(token_key: &str) -> Result<Token> {
-    let raw = secrets::get_microsoft_token_for(token_key)?
-        .ok_or_else(|| Error::Other("Not connected to Microsoft. Connect in Settings.".into()))?;
+    let raw = secrets::get_microsoft_token_for(token_key)?.ok_or_else(not_connected)?;
     serde_json::from_str(raw.expose())
         .map_err(|e| Error::Other(format!("stored Microsoft token unreadable: {e}")))
 }
 
-/// Persist a token blob under its account keychain key. Public so the connector can save the token
+/// Fails as not connected once no sign-in is saved under `token_key`: what a connect asks before it
+/// writes the row, when the network was waited on since the save.
+pub(crate) fn require_sign_in(token_key: &str) -> Result<()> {
+    load_token(token_key).map(drop)
+}
+
+/// Persist a token blob under its account keychain key. A consent's token is saved under the key's
+/// refresh lock: through [`save_consented_token`], or by a caller that already holds the lock to make
+/// the save and the account's row one step (the OneDrive connect).
+pub(crate) fn save_token(token_key: &str, token: &Token) -> Result<()> {
+    secrets::set_microsoft_token_for(token_key, &token_json(token)?)
+}
+
+/// [`save_token`] for a refreshed token: it writes only while one is still saved there, and says
+/// `false` when it isn't. Not every disconnect takes the refresh lock, so a plain save could put
+/// back a sign-in that was removed meanwhile.
+fn replace_token(token_key: &str, token: &Token) -> Result<bool> {
+    secrets::replace_microsoft_token_for(token_key, &token_json(token)?)
+}
+
+fn token_json(token: &Token) -> Result<String> {
+    serde_json::to_string(token).map_err(|e| Error::Other(e.to_string()))
+}
+
+/// Save a token a consent just returned, under the key's refresh lock (as
+/// `google::save_consented_token`). A refresh already running for the key loaded the OLD blob and
+/// saves over it when its round-trip ends, so a consent saved outside the lock could be overwritten
+/// by a refreshed copy of the sign-in it replaced. Public so a connect command can save the token
 /// returned by [`run_consent`] once it knows which account it belongs to.
-pub fn save_token(token_key: &str, token: &Token) -> Result<()> {
-    let json = serde_json::to_string(token).map_err(|e| Error::Other(e.to_string()))?;
-    secrets::set_microsoft_token_for(token_key, &json)
+pub async fn save_consented_token(token_key: &str, token: &Token) -> Result<()> {
+    let _guard = oauth_loopback::refresh_lock(token_key).await;
+    save_token(token_key, token)
 }
 
 // --- auth URL (PKCE + loopback machinery live in `crate::oauth_loopback`) ---
