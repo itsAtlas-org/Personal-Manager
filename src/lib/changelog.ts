@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.264.7-alpha",
+    date: "2026-12-28",
+    highlights: [
+      "Under-the-hood tidying: a few of PM's own checks would have started failing on New Year's Day, or on the first of a month. They no longer mind the date.",
+    ],
+  },
+  {
     version: "3.264.6-alpha",
     date: "2026-12-28",
     highlights: [
