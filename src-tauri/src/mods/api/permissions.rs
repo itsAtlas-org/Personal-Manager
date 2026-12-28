@@ -289,7 +289,9 @@ pub struct Exclusion {
 }
 
 /// D3: unsigned mods may read the user's data or reach outside PM, never both. `ai` is money, not
-/// egress: its provider is PM's own ZDR route and the answer comes back only to the mod.
+/// egress: it goes only to a model the person chose (PM's zero-retention route, their own machine,
+/// or their own provider key once they have said yes to that mod and company by name, I-13), and the
+/// answer comes back only to the mod.
 pub const EXCLUSIONS: &[Exclusion] = &[Exclusion {
     tier: PolicyTier::Unsigned,
     one: &[Read],

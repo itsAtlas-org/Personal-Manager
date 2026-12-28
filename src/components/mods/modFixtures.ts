@@ -60,6 +60,7 @@ export function mod(extra: Partial<ModInfo> = {}): ModInfo {
     internetHosts: [],
     secrets: [],
     aiCapUsd: null,
+    aiOwnKeys: [],
     aiSpentUsd: 0,
     aiMonth: "2026-11",
     navTab: "Acme Tool",

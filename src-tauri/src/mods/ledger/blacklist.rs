@@ -38,6 +38,7 @@ use serde::{Deserialize, Serialize};
 use super::{time_text, Ledger, LedgerStore};
 use crate::mods::ids::ModId;
 use crate::mods::index::Index;
+use crate::mods::own_key;
 use crate::mods::safety::{self, Action, ModNotice, RowView, SafetyCheck};
 use crate::mods::{disk, store};
 
@@ -272,6 +273,11 @@ fn remove_row(
         }
     }
     tx.execute("DELETE FROM mod_grants WHERE mod_id = ?1", [&view.id])?;
+    // Its yes to the person's own key goes with its grants. A record that can't be written must not
+    // keep the mod's permissions alive, so that is logged and the removal goes on.
+    if let Err(e) = own_key::forget_mod(&tx, &view.id) {
+        eprintln!("mods: a removed mod's key answers couldn't be forgotten: {e}");
+    }
     tx.execute(
         "DELETE FROM mod_kv WHERE mod_id = ?1 AND class = ?2",
         params![view.id, store::KV_CACHE],

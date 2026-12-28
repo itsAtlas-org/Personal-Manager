@@ -91,7 +91,7 @@ import {
   modThemeChanged,
 } from "../../lib/ipc";
 import { MOD_TAB_HELP_ID } from "../../lib/nav";
-import { failureText, type ModHelpEntry } from "../../lib/modsTypes";
+import { failureText, type AiOwnKey, type ModHelpEntry } from "../../lib/modsTypes";
 import { frameMounted } from "../../lib/modWatchdog";
 import { useTopmostModalDialog } from "../../lib/useDialogLayer";
 import { useReader } from "../../lib/reader";
@@ -582,14 +582,18 @@ function SealedFrame({
     });
   }, []);
 
-  async function answerQuestion(allow: boolean, capUsd?: number) {
+  async function answerQuestion(allow: boolean, capUsd?: number, ownKey?: AiOwnKey) {
     const permission = asking[0];
     if (permission === undefined || deciding) return;
     setDeciding(true);
     setDecideError(null);
     try {
       // The money prompt's monthly limit rides with the yes, written in the same transaction.
-      if (capUsd === undefined) await modPermissionDecide(modId, permission, allow);
+      // So does the answer about the person's own key, with what the question showed.
+      if (ownKey) {
+        const { provider, terms } = ownKey;
+        await modPermissionDecide(modId, permission, allow, capUsd, { provider, terms });
+      } else if (capUsd === undefined) await modPermissionDecide(modId, permission, allow);
       else await modPermissionDecide(modId, permission, allow, capUsd);
     } catch (e) {
       // Nothing was recorded: the question stays, with the backend's reason, and can be tried again
@@ -598,7 +602,9 @@ function SealedFrame({
       setDecideError(failureText(e, "PM couldn't save that."));
       return;
     }
-    settle(permission, allow ? "allowed" : "denied");
+    // A no that was only about the key leaves the AI allowed: the held call runs again, and PM's
+    // own refusal says why if nothing else can answer it.
+    settle(permission, allow || ownKey?.aiAllowed ? "allowed" : "denied");
   }
   // What a page action reads: the theme on screen when the answer is made, not when the frame's
   // listener was set up, and the app's own document reader.
@@ -891,7 +897,7 @@ function SealedFrame({
           permission={asking[0]}
           working={deciding}
           error={decideError}
-          onAnswer={(allow, capUsd) => void answerQuestion(allow, capUsd)}
+          onAnswer={(allow, capUsd, ownKey) => void answerQuestion(allow, capUsd, ownKey)}
           onLater={() => settle(asking[0], "later")}
         />
       )}

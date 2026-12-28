@@ -1115,6 +1115,7 @@ fn the_icon_is_read_through_the_row_only_and_only_when_it_is_a_real_png() {
             &listing::Ctx {
                 index: None,
                 engine_sealed: true,
+                device: None,
             },
         )
         .unwrap()
@@ -1165,6 +1166,7 @@ fn a_manifest_that_names_an_svg_icon_gets_none() {
             &listing::Ctx {
                 index: None,
                 engine_sealed: true,
+                device: None,
             },
         )
         .unwrap()
@@ -1191,6 +1193,7 @@ fn the_listing_over_a_real_install_tells_what_the_row_says() {
         &listing::Ctx {
             index: None,
             engine_sealed: true,
+            device: None,
         },
     )
     .unwrap();

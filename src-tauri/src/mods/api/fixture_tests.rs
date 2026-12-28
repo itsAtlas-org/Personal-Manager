@@ -350,7 +350,7 @@ impl World {
     /// writes it.
     fn allow(&self, permission: &str, cap: Option<f64>) {
         let mut conn = self.host.store().conn().unwrap();
-        consent::decide(&mut conn, &id(), permission, true, cap, true).unwrap();
+        consent::decide(&mut conn, &id(), permission, true, cap, None, true).unwrap();
     }
 
     fn allow_all(&self) {

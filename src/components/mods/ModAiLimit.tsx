@@ -11,17 +11,23 @@
 // paid requests until the month rolls or it is raised; emptying it takes the limit away, so the next
 // paid request asks for one. A model on the person's own computer never counts. The caller keys this
 // by the stored limit, so the field starts again from the stored number after every save.
+//
+// Under it, what the person answered about the mod using their own provider key: "Stop" turns a yes
+// into a no, "Ask me again" takes a no away so the mod's next request asks.
 
 import { useState } from "react";
+import { DIRECT_PROVIDERS, type DirectProviderId } from "../../lib/directProviders";
 import type { ModInfo } from "../../lib/modsTypes";
 import { Button, Field, Input } from "../ui";
 import { formatUsd, readLimitField } from "./aiCap";
+import { MONEY_PROMPT_WORDS as WORDS } from "./aiMoneyWords";
 
 export function ModAiLimit({
   mod,
   disabled,
   localModelInCloud,
   onSave,
+  onOwnKey,
 }: {
   mod: ModInfo;
   /** A command for this mod is running, or the mod can't be changed now. */
@@ -30,6 +36,8 @@ export function ModAiLimit({
   localModelInCloud: boolean;
   /** Send the new limit (null takes it away). */
   onSave: (capUsd: number | null) => void;
+  /** Stop a yes (`forget` false), or take a no away (`forget` true). */
+  onOwnKey: (provider: DirectProviderId, forget: boolean) => void;
 }) {
   const stored = mod.aiCapUsd;
   const [text, setText] = useState(stored === null ? "" : formatUsd(stored));
@@ -84,6 +92,20 @@ export function ModAiLimit({
             : ""}
         </p>
       )}
+      {mod.aiOwnKeys.map(({ provider, yes }) => (
+        <div key={provider} className="flex flex-wrap items-center gap-2">
+          <p className="text-xs text-ink3">{WORDS.ownSaid(provider, yes)}</p>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={disabled}
+            aria-label={`${yes ? "Stop" : "Ask me again"}: ${mod.name}, your ${DIRECT_PROVIDERS[provider].name} key`}
+            onClick={() => onOwnKey(provider, !yes)}
+          >
+            {yes ? "Stop" : "Ask me again"}
+          </Button>
+        </div>
+      ))}
     </div>
   );
 }

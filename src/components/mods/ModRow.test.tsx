@@ -26,11 +26,14 @@ const approveUpdate = vi.fn();
 const modPermissionDecide = vi.fn();
 const modIcon = vi.fn();
 const modAiCapSet = vi.fn();
+const modOwnKeyClear = vi.fn();
 const modSecretSave = vi.fn();
 const modSecretClear = vi.fn();
 
 vi.mock("../../lib/ipc", () => ({
   modAiCapSet: (id: string, cap: number | null) => modAiCapSet(id, cap),
+  modOwnKeyClear: (id: string, provider: string, forget: boolean) =>
+    modOwnKeyClear(id, provider, forget),
   modSecretSave: (id: string, name: string, value: string) => modSecretSave(id, name, value),
   modSecretClear: (id: string, name: string) => modSecretClear(id, name),
   resumeMod: (id: string) => resumeMod(id),
@@ -643,6 +646,40 @@ describe("the monthly AI limit", () => {
       expect(document.body.textContent).toContain(words);
       cleanup();
     }
+  });
+
+  const askingAi = (extra: Partial<ModInfo> = {}) =>
+    mod({
+      permissions: [perm("ai", { access: "asks", when: "first-use", class: "money" })],
+      ...extra,
+    });
+
+  it("lists each answer about your own key, with a way to take it back", async () => {
+    modOwnKeyClear.mockResolvedValue(undefined);
+    draw(
+      askingAi({
+        aiOwnKeys: [
+          { provider: "openai", yes: true },
+          { provider: "anthropic", yes: false },
+        ],
+      }),
+    );
+    openDetails();
+    expect(screen.getByText("Your OpenAI key: you said yes.")).toBeTruthy();
+    expect(screen.getByText("Your Anthropic key: you said no.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Stop: Acme Tool, your OpenAI key" }));
+    await waitFor(() =>
+      expect(modOwnKeyClear).toHaveBeenLastCalledWith("acme.tool", "openai", false),
+    );
+    await waitFor(() => expect(refresh).toHaveBeenCalled());
+    const again = screen.getByRole("button", {
+      name: "Ask me again: Acme Tool, your Anthropic key",
+    }) as HTMLButtonElement;
+    await waitFor(() => expect(again.disabled).toBe(false));
+    fireEvent.click(again);
+    await waitFor(() =>
+      expect(modOwnKeyClear).toHaveBeenLastCalledWith("acme.tool", "anthropic", true),
+    );
   });
 
   const withAi = (extra: Partial<ModInfo> = {}) =>

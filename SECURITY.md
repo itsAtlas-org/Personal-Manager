@@ -110,12 +110,16 @@ holds your API key, the database key, and any OAuth tokens), and the **signed
 release / auto-updater pipeline** (a bad update is the highest-leverage way to
 reach a user's machine). Reports that touch those areas are the most valuable.
 
-**A mod's AI use and its money limit.** A mod that asks for `ai` uses your own Background AI route
-(Settings → AI & Models), every model in that list including a local one, and PM asks for a
-monthly limit in US dollars before it first can cost money. Cloud calls ask for zero data retention
-and a local model stays on your own endpoint. The limit and the spend are kept in PM's database
-with the mod's record, so two edges are accepted: uninstalling and reinstalling a mod starts its month's spend at
-zero again, and restoring an older backup puts the spend back to what it was then.
+**A mod's AI use and its money limit.** A mod that asks for `ai` uses your Background AI route
+(Settings → AI & Models), or the part of it a mod may use: a local model and the OpenRouter models,
+or, when your first cloud model is on your own key, a local model above it and that one model. A mod
+never moves on to another company. PM asks for a monthly limit in US dollars before it first can
+cost money. Calls through OpenRouter ask for zero data retention and a local model stays on your own
+endpoint. A model on your own OpenAI, Google Gemini or Anthropic key follows that company's terms,
+which are not zero data retention, so PM asks you by name, once for each mod and company, before the
+mod's first request to it. That yes is kept for the computer you gave it on. The limit and the spend
+are kept in PM's database with the mod's record, so two edges are accepted: uninstalling and
+reinstalling a mod starts its month's spend at zero again, and restoring an older backup puts the spend back to what it was then.
 
 **Web search.** With a key for Brave's Search API saved, a chat message can be searched for on the
 web, one message at a time: you switch it on beside the message box, and it is off again once the

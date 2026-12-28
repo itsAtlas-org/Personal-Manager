@@ -8,6 +8,8 @@
 // Two of these are pinned to Rust by tests: `ModsErrorCode` to `mods::tab::error::Code`, and the
 // `ModsChangedCause` union to `mods::refresh`'s `CHANGED_*` constants.
 
+import type { DirectProviderId } from "./directProviders";
+
 /** Why a Mods command refused: the stable code to branch on (what button to draw, whether to retry)
  *  and the sentence to show as it is. */
 export type ModsErrorCode =
@@ -227,6 +229,8 @@ export interface ModInfo {
   secrets: ModSecretSlot[];
   /** The monthly AI limit in dollars, or null until the person sets one (a paid call asks first). */
   aiCapUsd: number | null;
+  /** What the person answered, on this computer, about the mod using their own key. */
+  aiOwnKeys: AiOwnKeyAnswer[];
   /** What counts against the limit now: this month's settled spend plus the bookings still held.
    *  The limit's own ledger, which can differ from the Usage and cost table's best-effort log. */
   aiSpentUsd: number;
@@ -264,6 +268,35 @@ export interface AiPromptInfo {
   /** The Background role's local model (on battery, the one the policy set aside), or none. */
   localModel: string | null;
   suggestedCapUsd: number;
+  /** The route's cloud model is on the person's own key, so the prompt names the company and asks.
+   *  `cloudModels` is then that one model. */
+  ownKey: AiOwnKey | null;
+  /** The mod's monthly limit, when it has one: the prompt never writes over it. */
+  capUsd: number | null;
+}
+
+/** On whose terms the person's key is: paid, a Gemini key that reads as free, or an OpenAI project
+ *  they said shares data. */
+export type AiKeyTerms = "paid" | "free" | "shared";
+
+/** What the person was asked about their own key: sent back with their answer. */
+export interface AiOwnKeyChoice {
+  provider: DirectProviderId;
+  terms: AiKeyTerms;
+}
+
+/** The own key a mod's request would go to. */
+export interface AiOwnKey extends AiOwnKeyChoice {
+  /** A free Gemini key on a free model: PM counts an answer as costing nothing. */
+  countsNothing: boolean;
+  /** The mod may already use AI, so a no keeps it off this key and changes nothing else. */
+  aiAllowed: boolean;
+}
+
+/** An answer about a mod using the person's own key, given on this computer. */
+export interface AiOwnKeyAnswer {
+  provider: DirectProviderId;
+  yes: boolean;
 }
 
 /** The largest monthly limit PM stores (`mods::ai::MAX_CAP_USD`; a Rust test holds them equal). */

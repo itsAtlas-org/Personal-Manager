@@ -53,7 +53,7 @@ export function howParagraphs(elsewhere = false, model?: string): string[] {
     "PM starts at the top. If a row can't answer, it goes down to the next one, but only when it knows the one above did not charge for this request: a key that is turned away, a service that is busy, a model that has gone. If a reply had already started, or PM can't tell, it stops and asks you instead, so one request is never charged twice.",
     "Rows from OpenRouter that sit together are sent as one request, and OpenRouter tries them in that order.",
     `A daily limit stops a request. PM won't move it to another company's paid model by itself. ${Row} is the one row it does move on to, because ${cloud ? "PM has no cost to count for it" : "that costs nothing"}.`,
-    `A mod that asks for AI uses the OpenRouter rows, and ${row} when it sits above them, but only when your first cloud row is OpenRouter, or the list is only ${row}. A mod never uses a model you reach with your own key.`,
+    `A mod that asks for AI uses the OpenRouter rows or, when your first cloud row uses your own key, that one row, after ${row} if it sits above. A list that is only ${row} serves it too. A mod never moves on to another company, and PM asks you before it first uses your key.`,
     `${Row} can sit anywhere in the list, once.`,
     "Effort. How hard a model thinks before it answers, on rows that use your own key; more is slower and costs more. Chat sends none until you pick a level, so the model uses its own default, named in brackets where PM knows it. Background always sends one: Low, unless you pick another, because it runs often with nobody waiting. That is why it has no Model default; to match the model's own, pick that level by name.",
   ];
@@ -259,10 +259,10 @@ export async function upgradeChatModel(
 
 export const ONE_ROW_HINT = "Add a second model so a reply doesn't stop when this one is down.";
 
-/** The standing line for Background when its first cloud row is a provider of the person's own: mods
- *  get no AI then, and the person is told where they will notice it. */
-export function modsGetNoAnswer(provider: string): string {
-  return `Mods can't use your own keys. While Background is on ${providerName(provider)}, a mod that asks for AI gets no answer.`;
+/** The standing line for Background when its first cloud row is a provider of the person's own: a
+ *  mod may use that key only on their yes, and they are told where they will notice it. */
+export function modsUseOwnKey(provider: string): string {
+  return `A mod that asks for AI can use your own ${providerName(provider)} key here. PM asks you first, once for each mod, because your own key isn't zero data retention.`;
 }
 
 /** The heading of a role's section, and the name its controls carry. */
@@ -277,9 +277,10 @@ export function firstCloud(route: RouteView): RouteRow | undefined {
   return route.entries.find((e) => e.kind === "cloud");
 }
 
-/** Whether mods get no AI from this role: its first cloud row is a provider of the person's own
- *  (6.9). Only the role a mod can ask for matters to the sentence, which is Background's. */
-export function modsBlocked(route: RouteView): RouteRow | undefined {
+/** This role's first cloud row when it is a provider of the person's own: the one a mod's request
+ *  would go to (6.9). Only the role a mod can ask for matters to the sentence, which is
+ *  Background's. */
+export function modsOnOwnKey(route: RouteView): RouteRow | undefined {
   const c = firstCloud(route);
   return c && isDirect(c.provider) ? c : undefined;
 }

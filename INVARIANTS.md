@@ -591,12 +591,26 @@ a row of such a provider only through the same entry gate (opted in, a readable 
 the person is) at the moment it is written AND again when it is read, a row that fails the gate at
 read time is passed over and said so, and turning the provider off or removing its key takes its rows
 out of the lists; the On battery consent is kept per provider, so a yes about a zero-retention route
-never covers one that isn't; and a mod can never use it. A mod's plan is the type `RoutePlan`, which a
-list's walk is not (the walk is `Plan::Ladder`, which only the person's own chat and background paths
-build); a mod gets a plan from a list only when the list's first cloud row is OpenRouter or the list
-has no cloud row, and then from its OpenRouter and local rows alone; if the first cloud row is a
-direct provider the mod gets no AI (`MOD-5004`), as before (`serves_a_mod` refuses every
-non-OpenRouter arm, and `llm_gateway::resolve` is the only planner a mod calls).
+never covers one that isn't; and a mod uses it only after the person said yes for that mod and
+provider on this computer (`mods::own_key`), asked by name before the first call; an `ai` grant or a
+monthly limit is not that yes, and a yes given on better terms than the key has now is not one either.
+A mod's plan is the type `RoutePlan`, which a list's walk is not (the walk is `Plan::Ladder`, which
+only the person's own chat and background paths build): the first cloud row decides the company, a
+direct row serves alone (This computer may stand before it), and no failure crosses to another
+company. With no yes, a route with a local arm runs on that alone and any other is refused
+(`MOD-2002` to ask, `MOD-5004` after a no). A route with a local arm asks again before that arm hands
+the job to the cloud one, OpenRouter's too: an `ai` grant taken back while the local model ran sends
+nothing, and neither does a yes to the key taken back, or a monthly limit removed or lowered below
+what the call booked and the month has used. The call is booked anew there, so a month that began
+during the local run counts it. If that local run
+fails and nobody has answered yet, the reply is `MOD-2002` with nothing booked, so the question comes
+when the key is needed. A failure the
+key would not have been handed asks nothing and stays `MOD-5006`: a chat had the model, and the
+person does not let such a job go to the cloud, or Local AI is off (both `Error::NoFallback`), or
+today's limit for the key's company is reached, or the mod has a monthly limit with less left than
+the call's worst case on that key (a mod with no limit is asked, and the prompt sets one). A key PM
+may not use where the person is is never asked about. Its worst case is priced from `direct_models.json` and booked before the send
+(`llm_gateway::resolve` is the only planner a mod calls).
 
 A Gemini key follows Google's terms, which differ by tier: Google may train on what a FREE key sends,
 and does not on a paid one. A free Gemini key is refused in the UK, the EEA and Switzerland (PM's own

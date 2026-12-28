@@ -203,8 +203,8 @@ mod tests {
         assert!(!body.contains(".send()"));
     }
 
-    /// The streamed request is announced too (hardening: no mod reaches a direct arm today, but if
-    /// one ever does, its booking is only refunded correctly when the stream's send is marked), and
+    /// The streamed request is announced too (a mod reaches a direct arm on a yes, and its booking
+    /// is only refunded correctly when the stream's send is marked), and
     /// your own OpenAI key's one-shot completion is a call into that stream, with no send of its
     /// own. The key check is not a paid request and stays a plain send outside these slices.
     #[test]
@@ -237,6 +237,23 @@ mod tests {
             .expect("complete comes before stream_chat");
         assert!(complete.contains("cloud_openai::stream("));
         assert!(!complete.contains(".send()"));
+
+        // Your own Anthropic key has a loop of its own, which its one-shot completion runs.
+        let anthropic = include_str!("anthropic_direct.rs");
+        let complete = anthropic
+            .split("pub(crate) async fn complete(")
+            .nth(1)
+            .and_then(|rest| rest.split("pub(crate) async fn stream_chat").next())
+            .expect("complete comes before stream_chat");
+        assert!(complete.contains("run("));
+        assert!(!complete.contains(".send()"));
+        let send = anthropic
+            .split("async fn send_with_one_retry<")
+            .nth(1)
+            .and_then(|rest| rest.split("\n}\n").next())
+            .expect("the send");
+        assert!(send.contains("crate::wire_mark::send("));
+        assert!(!send.contains(".send()"));
     }
 
     #[test]

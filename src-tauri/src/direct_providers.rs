@@ -950,6 +950,9 @@ pub(crate) fn set_role_model(
 /// Returns what happened to each role it touched.
 fn retire_in(conn: &Connection, p: CloudProvider) -> Result<Vec<crate::route::edit::Retired>> {
     forget_battery_yes(conn, p)?;
+    // A mod's yes goes with the key: turned on again, or a key saved after removal, asks again. A
+    // key pasted over a saved one doesn't come through here, so the yes stands.
+    crate::mods::own_key::forget_provider(conn, p)?;
     crate::route::edit::retire_provider(conn, p)
 }
 

@@ -290,10 +290,10 @@ impl ModError {
         Self::new(Code::NoModel, NO_MODEL_MESSAGE)
     }
 
-    /// The same code as [`Self::no_model`], for a route that would answer but is not one a mod may
-    /// use.
-    pub fn own_key_model() -> Self {
-        Self::new(Code::NoModel, OWN_KEY_MODEL_MESSAGE)
+    /// The same code as [`Self::no_model`], for a route that would answer on the person's own key,
+    /// which they said this mod may not use.
+    pub fn own_key_declined() -> Self {
+        Self::new(Code::NoModel, OWN_KEY_DECLINED_MESSAGE)
     }
 
     pub fn price_unknown() -> Self {
@@ -412,14 +412,14 @@ impl ModError {
 pub const INTERNAL_MESSAGE: &str = "PM couldn't complete that call.";
 
 /// [`Code::NoModel`] has two sentences, so that the person knows what to change: nothing in the
-/// Background role can answer, or what would answer is on their own provider key, which a mod can
-/// never use (that route isn't zero data retention). Short on purpose: every experimental code's
+/// Background role can answer, or what would answer is on their own provider key and they said no
+/// to this mod using it. Short on purpose: every experimental code's
 /// sentence is held to 80 characters with nothing from a request in it, so ERROR_CODES.md carries
 /// the full explanation.
 const NO_MODEL_MESSAGE: &str =
     "PM has no AI model to answer with. Check the Background model in Settings.";
-const OWN_KEY_MODEL_MESSAGE: &str =
-    "Mods can't use your own key. In Background, put an OpenRouter model above it.";
+const OWN_KEY_DECLINED_MESSAGE: &str =
+    "You said no to this mod using your own key. Change that in the Mods tab.";
 
 impl fmt::Display for ModError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -454,8 +454,8 @@ mod tests {
     }
 
     /// The sentence a mod sees for MOD-5004 and the one ERROR_CODES.md gives it are the same words:
-    /// a Background role on your own key refuses a mod's AI call with this code, and the
-    /// explanation has to be where the person looks.
+    /// a no to a mod using your own key refuses its AI call with this code, and the explanation
+    /// has to be where the person looks.
     #[test]
     fn the_no_model_sentence_and_its_documented_meaning_agree() {
         let (_, meaning) = documented()
@@ -463,11 +463,14 @@ mod tests {
             .find(|(c, _)| c == "MOD-5004")
             .expect("MOD-5004 is documented");
         assert!(
-            meaning.contains("on your own key, which mods can't use"),
+            meaning.contains("you said no to this mod using your own key"),
             "{meaning}"
         );
-        let message = ModError::own_key_model().to_string();
-        assert!(message.contains("Mods can't use your own key"), "{message}");
+        let message = ModError::own_key_declined().to_string();
+        assert!(
+            message.contains("You said no to this mod using your own key"),
+            "{message}"
+        );
     }
 
     #[test]
@@ -597,7 +600,7 @@ mod tests {
         );
         let mut sentences = BTreeSet::new();
         // A code's second sentence is held to the same rules.
-        let second = ModError::own_key_model();
+        let second = ModError::own_key_declined();
         assert_eq!(second.code, Code::NoModel);
         for e in made.iter().chain([&second]) {
             assert!(sentences.insert(e.message.clone()), "{} repeats", e.message);

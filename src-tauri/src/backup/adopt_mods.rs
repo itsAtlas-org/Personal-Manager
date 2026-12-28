@@ -82,6 +82,8 @@ pub fn reset_for_adopt(conn: &Connection, data_dir: &Path, vault_id: &str) -> Re
     // id survives a restore onto it, so a restored record listing its credential would otherwise
     // switch location reads back on without anyone choosing it here (`location::opt_in`).
     crate::location::opt_in::all_off(&tx)?;
+    // And every yes to a mod running on the person's own provider key, for the same reason.
+    crate::mods::own_key::all_off(&tx)?;
     // The MCP switch, this device's file, after every store step above: a reset that fails there
     // changes nothing in the file, and one that fails below leaves the server OFF, the safe side.
     switch_mcp_off(data_dir, vault_id)?;
@@ -527,6 +529,32 @@ mod tests {
         assert!(auto.switch(&conn, &me, true).unwrap());
         reset_for_adopt(&conn, &data_dir, VAULT).unwrap();
         assert!(!auto.is_on(&conn, &me).unwrap());
+    }
+
+    /// A yes to a mod running on the person's own key is this computer's: a restore asks again.
+    #[test]
+    fn a_restore_forgets_every_yes_to_your_own_key() {
+        use crate::llm_gateway::CloudProvider::Anthropic;
+        use crate::mods::own_key;
+        let (_d, conn) = store_conn();
+        let data_dir = dir_of(&_d, A);
+        let me = crate::mods::tab::device::device_id(&data_dir).unwrap();
+        crate::mods::api::test_support::insert_mod(
+            &conn,
+            &crate::mods::api::test_support::ModRow::signed("acme.chat", "second", &["ai"]),
+        );
+        own_key::record(
+            &conn,
+            "acme.chat",
+            Anthropic,
+            &me,
+            true,
+            own_key::Terms::Paid,
+        )
+        .unwrap();
+        assert!(!own_key::listed(&conn, &me).unwrap().is_empty());
+        reset_for_adopt(&conn, &data_dir, VAULT).unwrap();
+        assert!(own_key::listed(&conn, &me).unwrap().is_empty());
     }
 
     /// The MCP switch and the pairings are in this device's own file. A restore keeps the vault id, so

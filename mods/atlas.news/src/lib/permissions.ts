@@ -28,5 +28,6 @@ export const LINKS_OFF = `News isn't allowed to open links. ${WHERE} allow “${
 
 /** True of both reasons, since MOD-2002 can be either: it isn't allowed, or the model is a paid one and
  *  has no limit yet (PM asks for one, and "Not now" is the same refusal). A released News has the
- *  permission from the start, so there the limit is the usual reason. */
-export const AI_OFF = `News can't use your AI model yet. ${WHERE} check that “${PERMISSION.ai}” is allowed. A paid model also needs a monthly AI limit, just below that. Then write the briefing again.`;
+ *  permission from the start, so there the limit is the usual reason, or PM's question about the
+ *  person's own provider key, which it asks again only once News is opened anew. */
+export const AI_OFF = `News can't use your AI model yet. ${WHERE} check that “${PERMISSION.ai}” is allowed. A paid model also needs a monthly AI limit, just below that. Then write the briefing again. If your model is on your own OpenAI, Google Gemini or Anthropic key, leave News and open it again first, so PM can ask you.`;

@@ -3116,6 +3116,7 @@ pub fn run() {
             mods::tab::commands::mod_permission_decide,
             mods::tab::commands::mod_ai_prompt_info,
             mods::tab::commands::mod_ai_cap_set,
+            mods::tab::commands::mod_own_key_clear,
             mods::tab::commands::mod_secret_save,
             mods::tab::commands::mod_secret_clear,
             mods::tab::commands::mod_secret_status,

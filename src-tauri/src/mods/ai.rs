@@ -50,7 +50,7 @@ use chrono::{DateTime, Utc};
 use chrono_tz::Tz;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
-use crate::llm_gateway::{CallMeta, Provider, RoutePlan};
+use crate::llm_gateway::{CallMeta, CloudProvider, Provider, RoutePlan};
 use crate::local_slot::EndpointClass;
 use crate::openrouter::{Completion, Usage};
 
@@ -88,6 +88,52 @@ pub fn model_price(conn: &Connection, model: &str) -> Option<Price> {
         .flatten();
     let (prompt, completion) = row?;
     Price::new(prompt?, completion?)
+}
+
+/// The most a token of `model` can cost on the person's own `provider` key, from the bundled
+/// catalogue (`direct_models.json`); `None` for a model it doesn't list, which refuses the call.
+/// `prompt_bytes` bounds the prompt's tokens, so it also says whether the long-context rates can
+/// apply. Input is the dearest of plain, cached and written; output covers thinking, which every
+/// provider counts inside the answer's bound.
+pub fn direct_price(provider: CloudProvider, model: &str, prompt_bytes: u64) -> Option<Price> {
+    let today = chrono::Utc::now().date_naive();
+    let tomorrow = today.succ_opt().unwrap_or(today);
+    direct_price_on(
+        provider,
+        model,
+        prompt_bytes,
+        &[today.to_string(), tomorrow.to_string()],
+    )
+}
+
+/// [`direct_price`] on given days: the dearest of them, so a call booked just before an announced
+/// price change is not under-booked (Google dates its bills in Pacific time).
+fn direct_price_on(
+    provider: CloudProvider,
+    model: &str,
+    prompt_bytes: u64,
+    days: &[String],
+) -> Option<Price> {
+    let m = crate::direct_models::models(provider)
+        .iter()
+        .find(|m| m.id == model)?;
+    let lc = &m.long_context;
+    let long = i64::try_from(prompt_bytes).map_or(true, |b| b > lc.threshold);
+    let (in_m, cached_m, write_m, out_m) = if long {
+        (lc.in_mult, lc.cached_mult, lc.write_mult, lc.out_mult)
+    } else {
+        (1.0, 1.0, 1.0, 1.0)
+    };
+    let (mut input, mut output) = (m.price_cache_write * write_m, 0.0_f64);
+    for day in days {
+        let p = m.prices_on(day);
+        input = input
+            .max(p.price_in * in_m)
+            .max(p.price_cached_in.unwrap_or(0.0) * cached_m);
+        output = output.max(p.price_out * out_m);
+    }
+    // The file's prices are per million tokens.
+    Price::new(input / 1_000_000.0, output / 1_000_000.0)
 }
 
 // --- the route's cost shape -------------------------------------------------------------------
@@ -411,6 +457,29 @@ pub fn reserve_in(
     }
 }
 
+/// `res` booked anew, in one transaction, for a call about to send what it booked a while ago. Its
+/// old row goes first and the gate runs as for a new call, so a month that began since is judged by
+/// the limit and counted like any other, whether or not another call has rolled it (which drops the
+/// row). A refusal changes nothing: `res` stays what it was.
+pub fn rebook(
+    conn: &mut Connection,
+    epoch: u64,
+    month: &str,
+    res: &Reservation,
+) -> Result<Reservation, ReserveError> {
+    if res.epoch != epoch {
+        return Err(ReserveError::ModGone);
+    }
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    tx.execute(
+        "DELETE FROM ai_reservations WHERE id = ?1 AND mod_id = ?2",
+        params![res.id, res.mod_id],
+    )?;
+    let new = reserve_in(&tx, epoch, &res.mod_id, month, res.usd, res.id.is_some())?;
+    tx.commit()?;
+    Ok(new)
+}
+
 // --- settle -------------------------------------------------------------------------------------
 
 /// Which rule fixed what a call cost, for the tests and for a reader of the log.
@@ -567,10 +636,17 @@ pub fn settle_and_log(
     if res.epoch != epoch {
         return Ok(Settled::foreign());
     }
-    let served = completion
-        .model
-        .as_deref()
-        .and_then(|m| model_price(conn, m));
+    // A call on the person's own key is costed by its adapter from the bundled catalogue. When the
+    // adapter gives no cost (some of the usage is missing or can't be priced), OpenRouter's price
+    // for a model of the same name is no measure of the bill: the whole booking counts.
+    let served = if meta.cloud_provider.is_some_and(CloudProvider::is_direct) {
+        None
+    } else {
+        completion
+            .model
+            .as_deref()
+            .and_then(|m| model_price(conn, m))
+    };
     let (usd, _basis) = settle_amount(meta.provider, &completion.usage, served, res.usd);
     let mod_id = res.mod_id.clone();
     let settled = settle(conn, epoch, res, usd);
@@ -739,6 +815,93 @@ mod tests {
 
     fn price(prompt: f64, completion: f64) -> Price {
         Price { prompt, completion }
+    }
+
+    /// The own-key ceiling against what each catalogue row can bill: the prompt's bytes as tokens,
+    /// plain or written to the cache, and a full answer, today and after any announced change. A
+    /// model the catalogue doesn't list under that provider has no price.
+    #[test]
+    fn an_own_keys_ceiling_covers_every_catalogue_row() {
+        use crate::direct_models as catalogue;
+        let days = ["2026-12-28".to_string(), "2027-01-02".to_string()];
+        let mut rows = 0;
+        for provider in [
+            CloudProvider::OpenAi,
+            CloudProvider::Gemini,
+            CloudProvider::Anthropic,
+        ] {
+            for m in catalogue::models(provider) {
+                rows += 1;
+                let long = u64::try_from(m.long_context.threshold).unwrap() + 1;
+                for bytes in [200, long] {
+                    for max_tokens in [1_u32, 1500, 4096] {
+                        for day in &days {
+                            let one = std::slice::from_ref(day);
+                            let p = direct_price_on(provider, &m.id, bytes, one).unwrap();
+                            let booked =
+                                bytes as f64 * p.prompt + f64::from(max_tokens) * p.completion;
+                            for written in [0, bytes as i64] {
+                                let billed = catalogue::cost_usd(
+                                    m,
+                                    &Usage {
+                                        prompt_tokens: Some(bytes as i64),
+                                        completion_tokens: Some(i64::from(max_tokens)),
+                                        cache_write_tokens: Some(written),
+                                        ..Default::default()
+                                    },
+                                    day,
+                                )
+                                .unwrap();
+                                assert!(
+                                    booked >= billed * (1.0 - 1e-12),
+                                    "{} {bytes} {max_tokens} {day}: {booked} < {billed}",
+                                    m.id
+                                );
+                            }
+                        }
+                    }
+                }
+                assert!(direct_price(provider, &m.id, 200).is_some());
+            }
+        }
+        assert!(rows > 10, "{rows}");
+        assert!(direct_price(CloudProvider::OpenAi, "openai/unheard-of", 200).is_none());
+        assert!(
+            direct_price(CloudProvider::Anthropic, "openai/gpt-6-luna", 200).is_none(),
+            "another provider's model"
+        );
+        assert!(direct_price(CloudProvider::OpenRouter, "openai/gpt-6-luna", 200).is_none());
+    }
+
+    /// By hand: a change that lands tomorrow is already booked, and a prompt past the long-context
+    /// line is booked at the long rates.
+    #[test]
+    fn an_own_keys_price_takes_the_dearer_day_and_the_long_rates() {
+        let price = |id: &str, bytes, days: &[&str]| {
+            let days: Vec<String> = days.iter().map(|d| (*d).to_owned()).collect();
+            let provider = if id.starts_with("gemini") {
+                CloudProvider::Gemini
+            } else {
+                CloudProvider::Anthropic
+            };
+            let p = direct_price_on(provider, id, bytes, &days).unwrap();
+            (p.prompt * 1e6, p.completion * 1e6)
+        };
+        let near = |got: (f64, f64), want: (f64, f64)| {
+            assert!(
+                (got.0 - want.0).abs() < 1e-9 && (got.1 - want.1).abs() < 1e-9,
+                "{got:?} is not {want:?}"
+            );
+        };
+        let flash = "gemini/gemini-3.8-flash";
+        near(
+            price(flash, 100, &["2026-12-30", "2026-12-31"]),
+            (0.75, 3.75),
+        );
+        near(price(flash, 100, &["2026-12-31", "2027-01-01"]), (1.5, 7.5));
+        let haiku = "anthropic/claude-haiku-5-5";
+        near(price(haiku, 100_000, &["2026-12-28"]), (0.125, 0.5));
+        near(price(haiku, 100_001, &["2026-12-28"]), (0.625, 2.5));
     }
 
     fn models(ids: &[&str]) -> Vec<String> {

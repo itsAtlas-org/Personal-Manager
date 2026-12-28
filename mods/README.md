@@ -215,7 +215,7 @@ lasting on them yet:
 
 | Surface | Permission | What it does |
 |---------|------------|--------------|
-| `ai.complete` | `ai` | Ask an AI model. May cost money; PM asks the person first. |
+| `ai.complete` | `ai` | Ask an AI model. May cost money; PM asks the person first, and by name before it uses their own OpenAI, Google Gemini or Anthropic key (not zero data retention). After a no, a local model above that key still answers; without one, or on battery when PM sends work to the cloud instead, the call is refused with `MOD-5004`. |
 | `net.fetch` | `internet` | Fetch from a site the manifest names (`internetHosts`). |
 | `secrets.set` | `internet` | Ask PM to show its own field where the person types a key for one of the manifest's named slots. |
 | `notify` | `notify` | Show a short notice inside PM. |

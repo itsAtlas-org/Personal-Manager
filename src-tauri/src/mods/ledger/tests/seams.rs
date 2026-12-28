@@ -101,6 +101,24 @@ fn a_frame_of_a_mod_the_blacklist_removes_hears_uninstalled_and_nothing_after() 
     w.install(&pkg("1.0.0", |_| {}), Approval::Approved)
         .unwrap();
     let (session, rec) = live_frame(&w);
+    let device = "a".repeat(32);
+    let answered = |w: &World| {
+        let c = w.store.conn.lock().unwrap();
+        crate::mods::own_key::listed(&c, &device).unwrap().len()
+    };
+    {
+        let c = w.store.conn.lock().unwrap();
+        crate::mods::own_key::record(
+            &c,
+            "atlas.map",
+            crate::llm_gateway::CloudProvider::Anthropic,
+            &device,
+            true,
+            crate::mods::own_key::Terms::Paid,
+        )
+        .unwrap();
+    }
+    assert_eq!(answered(&w), 1);
 
     let index = removal_index();
     let report = w.ledger().apply_blacklist(&index, list_now());
@@ -112,6 +130,7 @@ fn a_frame_of_a_mod_the_blacklist_removes_hears_uninstalled_and_nothing_after() 
     // The row waits for the user's answer, paused; the repeat pass (finishing the removal) and a
     // startup load have no frame to tell.
     assert_eq!(row_state(&w), "paused:blacklist-removed");
+    assert_eq!(answered(&w), 0, "its yes to your own key went too");
     assert!(w.ledger().apply_blacklist(&index, list_now()).is_empty());
     w.ledger().startup(now(), &SafetyCheck::serve(Some(&index)));
     assert_eq!(rec.names(), CLOSED_ONLY);

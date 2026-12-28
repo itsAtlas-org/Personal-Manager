@@ -345,8 +345,8 @@ where
     // Non-streaming `complete` keeps its total deadline via its own per-request `.timeout()`: there the
     // whole answer arrives at once, so a total bound fits.
     // Through `wire_mark::send`: a plain send outside a mod's scope, so OpenRouter's chat stream
-    // behaves exactly as before. It is hardening for a direct arm (mods never reach one today): it
-    // keeps the booking-refund rule correct if a later change gives mods a paid stream.
+    // behaves exactly as before. A mod's call on the person's own key comes through here, so the
+    // mark is what keeps its booking-refund rule correct.
     let response = crate::wire_mark::send(
         (flavour.auth)(client(flavour).post(flavour.endpoint), api_key)
             .header(reqwest::header::ACCEPT, "text/event-stream")

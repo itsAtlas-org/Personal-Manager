@@ -1839,6 +1839,32 @@ async fn a_failed_status_is_rejected_only_for_the_documented_unbilled_ones() {
     }
 }
 
+/// A retried call bills what either attempt may have: a first answer that left billing open is not
+/// cleared by a second one that is unbilled.
+#[tokio::test]
+async fn the_retrys_status_never_clears_a_first_attempt_that_may_have_billed() {
+    use crate::error::Billing::{MaybeBilled, Rejected};
+    for (first, second, want) in [
+        (500u16, 429u16, MaybeBilled),
+        (502, 503, MaybeBilled),
+        (504, 529, MaybeBilled),
+        (529, 429, Rejected),
+        (429, 500, MaybeBilled),
+    ] {
+        let (base, seen) = serve(vec![
+            Reply::Http(first, body("overloaded_error", "x")),
+            Reply::Http(second, body("overloaded_error", "x")),
+        ]);
+        let p = prepared(SONNET, Role::Chat, None, &user_list());
+        let mut tokens = Vec::new();
+        let (c, _) = run_at(&format!("{base}/v1/messages"), &p, &mut tokens).await;
+        let e = c.err().expect("an error");
+        assert_eq!(seen.lock().unwrap().len(), 2, "{first} then {second}");
+        let f = e.provider_failure().expect("typed");
+        assert_eq!(f.billing, want, "{first} then {second}");
+    }
+}
+
 /// Anthropic can send an `overloaded_error` as an event AFTER a 200: PM cannot prove that unbilled,
 /// so it is class Busy and `MaybeBilled` (not `Rejected`), and nothing is tried after it.
 #[tokio::test]
@@ -2202,4 +2228,26 @@ fn the_wire_has_one_thinking_form_and_one_cache_mark() {
     assert_eq!(src.matches("[\"thinking\"] =").count(), 1);
     assert_eq!(src.matches("[\"cache_control\"] =").count(), 2);
     assert_eq!(src.matches("fn ephemeral()").count(), 1);
+}
+
+/// A mod's booking covers one bill: its call is retried only after a status that isn't billed.
+#[tokio::test]
+async fn a_bounded_call_is_not_resent_after_a_status_that_may_have_billed() {
+    for (status, requests) in [(500u16, 1), (502, 1), (504, 1), (429, 2), (529, 2)] {
+        let (base, seen) = serve(vec![
+            Reply::Http(status, body("overloaded_error", "x")),
+            Reply::Http(429, body("overloaded_error", "x")),
+        ]);
+        let p = prepare(
+            &arm(SONNET, Some(Role::Background), None),
+            &user_list(),
+            None,
+            Some(64),
+        )
+        .unwrap();
+        let mut tokens = Vec::new();
+        let (c, _) = run_at(&format!("{base}/v1/messages"), &p, &mut tokens).await;
+        c.err().expect("an error");
+        assert_eq!(seen.lock().unwrap().len(), requests, "{status}");
+    }
 }

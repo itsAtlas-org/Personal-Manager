@@ -2,6 +2,10 @@
 
 News's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.0.1
+
+- When PM still has to ask about your own AI key, the message now says to open News again so it can.
+
 ## 1.0.0
 
 - The first version. News on the topics you choose (World, UK, India, Tech and AI), read straight from

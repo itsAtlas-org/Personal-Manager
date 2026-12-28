@@ -18,6 +18,7 @@
 import {
   approveUpdate,
   modAiCapSet,
+  modOwnKeyClear,
   modPermissionDecide,
   pauseMod,
   repairMod,
@@ -384,6 +385,11 @@ export function ModRow({
                 localModelInCloud={localModelInCloud}
                 onSave={(cap) =>
                   act("Saving", "PM couldn't save that limit.", () => modAiCapSet(mod.id, cap))
+                }
+                onOwnKey={(provider, forget) =>
+                  act("Saving", "PM couldn't change that.", () =>
+                    modOwnKeyClear(mod.id, provider, forget),
+                  )
                 }
               />
             )}

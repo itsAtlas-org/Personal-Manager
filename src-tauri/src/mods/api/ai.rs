@@ -7,17 +7,26 @@
 //! **The flow**, each step refusing with a fixed PM sentence under a `MOD-####` code (D-25):
 //! 1. The arguments are parsed strictly (`{messages:[{role,content}], maxTokens}`, unknown fields
 //!    refused), sized, and `maxTokens` is clamped, never refused for being large.
-//! 2. The route is PM's own Background route ([`ModelEdge::resolve`]); none is `MOD-5004`. Only a
-//!    route PM can vouch for may carry a mod's text ([`serves_a_mod`]).
+//! 2. The route is PM's own Background route ([`ModelEdge::resolve`]); none is `MOD-5004`. It is
+//!    one company's, never a ladder. A cloud arm on the person's own key ([`own_key_arm`]) is
+//!    outside zero data retention, so it carries a mod's text only after they said yes to that mod
+//!    and that company on this computer ([`own_key`]).
 //! 3. What only the network can say: the local arm's address class (a PUBLIC "local" endpoint is a
 //!    paid hosted service PM cannot price, so it fails closed) and fresh prices, both bounded and
 //!    both before any money is held. A lookup that fails or runs long leaves the route unpriced,
 //!    which refuses; nothing here can make a call cheaper.
-//! 4. ONE blocking step under the DB guard: `recheck` (the grant and the mod, as of now), the worst
-//!    case price over EVERY model the route may fall through to, the cap check and the booking
-//!    ([`money::reserve`]), so N parallel calls cannot each see the same headroom. The guard is
-//!    never held across an await (I-14).
-//! 5. The model call, under [`limits::CALL_TIMEOUT`], bounded by `maxTokens` on every leg.
+//! 4. ONE blocking step under the DB guard: `recheck` (the grant and the mod, as of now), the
+//!    person's answer about their own key, the worst case price over EVERY model the route may fall
+//!    through to, the cap check and the booking ([`money::reserve`]), so N parallel calls cannot
+//!    each see the same headroom. The guard is never held across an await (I-14). With no yes, a
+//!    route that has a local arm runs on that alone; any other is refused. If that local run fails
+//!    and nobody has answered yet, the call asks (`MOD-2002`): the key is what could answer it. A
+//!    failure the key would not have been handed asks nothing: a job `Error::NoFallback` keeps off
+//!    the cloud, a company at today's limit ([`ModelEdge::limit_reached`]), or a call the mod's
+//!    monthly limit has no room for on that key ([`key_could_take`]).
+//! 5. The model call, under [`limits::CALL_TIMEOUT`], bounded by `maxTokens` on every leg. A local
+//!    run can take minutes, so before it hands the job to a cloud arm the call asks again whether
+//!    it still may, its monthly limit included ([`may_still_send`]).
 //! 6. The settle: what the call cost replaces the booking, and the usage row is written with the
 //!    mod's id, whether or not the mod still exists. Then `still_current`, and only then the reply.
 //!
@@ -37,7 +46,8 @@
 //! as spent. A request that provably never reached the provider (Local AI switched off, no
 //! connection, a deadline hit while still queued behind a chat) costs nothing and its booking is
 //! released (plan D-19), so being offline cannot drain a cap. [`WireMark`] is how the model call
-//! says which; with no word, it counts as spent.
+//! says which; with no word, it counts as spent. A request on the person's own key that the
+//! provider turned away with a status it doesn't bill ([`Billing::Rejected`]) is released too.
 //!
 //! **What the mod gets back** is `{text, truncated, model?}` and nothing else. Provider text never
 //! reaches a mod (`openrouter.rs` embeds provider detail in its errors): every failure is one of
@@ -56,10 +66,13 @@ use serde_json::{json, Value};
 
 use super::handlers::{parse, within};
 use super::limits;
-use super::{blocking, recheck, still_current, Authorised, Code, Host, ModError, Reply};
-use crate::llm_gateway::{CallMeta, CloudArm, CloudProvider, LlmOutcome, RoutePlan};
+use super::{blocking, grants, recheck, still_current, Authorised, Code, Host, ModError, Reply};
+use crate::error::Billing;
+use crate::llm_gateway::{CallMeta, CloudArm, CloudProvider, LlmOutcome, Provider, RoutePlan};
 use crate::local_slot::EndpointClass;
 use crate::mods::ai as money;
+use crate::mods::ids::ModId;
+use crate::mods::own_key::{self, Terms};
 use crate::openrouter::{ChatMessage, Completion};
 use crate::wire_mark::WireMark;
 
@@ -74,6 +87,9 @@ const PREP_TIMEOUT: Duration = Duration::from_secs(15);
 const MESSAGE_OVERHEAD_BYTES: u64 = 16;
 /// The same, once per call, for the template's own start and end.
 const CALL_OVERHEAD_BYTES: u64 = 32;
+/// And once more on the person's own key: Anthropic's adapter adds a short opening turn to a
+/// conversation that starts with the assistant's.
+const OWN_KEY_EXTRA_BYTES: u64 = 128;
 
 /// The longest answer text PM hands a mod, in bytes. `maxTokens` bounds the model, but a server
 /// that ignores it must not be able to send a mod (or PM's reply cap) more: the text is cut here,
@@ -111,18 +127,32 @@ pub trait ModelEdge: Send + Sync {
     /// key contacts nothing. Best effort: the caller prices from whatever the cache holds.
     fn refresh_prices(&self) -> impl Future<Output = ()> + Send;
 
+    /// This computer's id, which the yes to a mod using the person's own key is kept under. `None`
+    /// when it can't be read, and then nothing of a mod's runs on that key. A small file read.
+    fn device(&self) -> Option<String>;
+
+    /// Whether PM may not use this arm's key where the person is (a free Gemini key in a region
+    /// where PM only uses paid ones).
+    fn paused(&self, arm: &CloudArm) -> bool;
+
+    /// Whether the person's daily limit has stopped `provider` for today. A store read.
+    fn limit_reached(&self, provider: CloudProvider) -> bool;
+
     /// Run the call on `plan`, every leg bounded by `max_tokens`. No cache prefix, nothing added
     /// to `messages`. `wire` is told when a paid request is about to be written, and when one
     /// failed before it connected, so the caller can give the booking back for a call that never
-    /// left. Only a request that can be BILLED is announced (the OpenRouter one: a local endpoint
-    /// is on the person's own side and costs nothing), and a new paid arm must announce itself
-    /// too, or a call that fails on it would be given back as free.
+    /// left. Only a request that can be BILLED is announced (OpenRouter's and each own-key
+    /// provider's: a local endpoint is on the person's own side and costs nothing), and a new paid
+    /// arm must announce itself too, or a call that fails on it would be given back as free.
+    /// `still_allowed` is asked when a plan's local arm is about to hand the job to its cloud arm:
+    /// on `false` nothing is sent and the call fails.
     fn complete(
         &self,
         plan: &RoutePlan,
         messages: &[ChatMessage],
         max_tokens: u32,
         wire: &WireMark,
+        still_allowed: &(dyn Fn() -> bool + Sync),
     ) -> impl Future<Output = crate::error::Result<LlmOutcome>> + Send;
 }
 
@@ -144,12 +174,25 @@ impl ModelEdge for tauri::AppHandle {
         let _ = crate::commands::ensure_pricing_fresh(self).await;
     }
 
+    fn device(&self) -> Option<String> {
+        crate::location::commands::this_device(self).ok()
+    }
+
+    fn paused(&self, arm: &CloudArm) -> bool {
+        crate::direct_providers::arm_paused(arm)
+    }
+
+    fn limit_reached(&self, provider: CloudProvider) -> bool {
+        crate::llm_gateway::limit_paused(self, provider)
+    }
+
     async fn complete(
         &self,
         plan: &RoutePlan,
         messages: &[ChatMessage],
         max_tokens: u32,
         wire: &WireMark,
+        still_allowed: &(dyn Fn() -> bool + Sync),
     ) -> crate::error::Result<LlmOutcome> {
         wire.scope(crate::llm_gateway::complete_capped(
             self,
@@ -159,26 +202,44 @@ impl ModelEdge for tauri::AppHandle {
             Some(max_tokens),
             // A mod reads its own replies: PM doesn't know what one should look like.
             None,
+            still_allowed,
         ))
         .await
     }
 }
 
-/// Whether `plan` may carry a mod's text. A cloud arm goes through OpenRouter, whose body pins
-/// zero-data-retention on every request (`openrouter::chat_body`, held by its tests), and a local arm
-/// stays on the user's own endpoint. A direct provider (the person's own Anthropic, Gemini or OpenAI
-/// key) is outside ZDR by design and is a [`CloudProvider`] on an ordinary cloud arm, not a route of
-/// its own, so the arm's provider is asked too: a route with ANY non-OpenRouter arm, including the
-/// cloud fallback of a local-first one, serves no mod. The match is exhaustive on purpose: adding a
-/// variant fails to compile here until someone decides whether a mod may use it (I-13: a mod call
-/// never runs on a non-ZDR arm). A new PAID arm must also announce its requests on the call's
-/// [`WireMark`] (`wire_mark::send`), or a call that fails on it would be given back as free.
-pub(super) fn serves_a_mod(plan: &RoutePlan) -> bool {
-    let zdr_pinned = |arm: &CloudArm| arm.provider == CloudProvider::OpenRouter;
+/// The plan's cloud arm, if it has one.
+fn cloud_arm(plan: &RoutePlan) -> Option<&CloudArm> {
     match plan {
-        RoutePlan::Cloud(arm) | RoutePlan::CloudForPower { cloud: arm, .. } => zdr_pinned(arm),
-        RoutePlan::LocalOnly(_) => true,
-        RoutePlan::LocalThenCloud { cloud, .. } => zdr_pinned(cloud),
+        RoutePlan::Cloud(arm) | RoutePlan::CloudForPower { cloud: arm, .. } => Some(arm),
+        RoutePlan::LocalOnly(_) => None,
+        RoutePlan::LocalThenCloud { cloud, .. } => Some(cloud),
+    }
+}
+
+/// The plan's cloud arm when it is on the person's own key: the one a mod needs their yes for. An
+/// OpenRouter arm pins zero data retention on every request (`openrouter::chat_body`, held by its
+/// tests) and a local arm stays on the person's own endpoint; a direct provider's is outside that by
+/// design. The match is exhaustive on purpose: adding a provider fails to compile here until someone
+/// decides which it is (I-13). A new PAID arm must also announce its requests on the call's
+/// [`WireMark`] (`wire_mark::send`), or a call that fails on it would be given back as free.
+pub(super) fn own_key_arm(plan: &RoutePlan) -> Option<&CloudArm> {
+    let arm = cloud_arm(plan)?;
+    match arm.provider {
+        CloudProvider::OpenRouter => None,
+        CloudProvider::Anthropic | CloudProvider::Gemini | CloudProvider::OpenAi => Some(arm),
+    }
+}
+
+/// `plan` without an own-key arm PM may not use where the person is: the local arm stands alone, and
+/// with none there is no model. Nobody is asked about a company that could not answer.
+fn without_a_paused_key(model: &impl ModelEdge, plan: RoutePlan) -> Option<RoutePlan> {
+    if !own_key_arm(&plan).is_some_and(|arm| model.paused(arm)) {
+        return Some(plan);
+    }
+    match plan {
+        RoutePlan::LocalThenCloud { local, .. } => Some(RoutePlan::LocalOnly(local)),
+        _ => None,
     }
 }
 
@@ -403,11 +464,9 @@ pub(super) async fn run<H: Host>(
         blocking(move || host.model().resolve().map_err(ModError::internal)).await?
     };
     still_current(host, auth)?;
-    let plan = plan.ok_or_else(ModError::no_model)?;
-    if !serves_a_mod(&plan) {
-        // There is a route, so the one thing against it is a cloud arm on the person's own key.
-        return Err(ModError::own_key_model());
-    }
+    let plan = plan
+        .and_then(|p| without_a_paused_key(host.model(), p))
+        .ok_or_else(ModError::no_model)?;
 
     // 3. What only the network can say, before any money is held.
     let class = match local_url(&plan) {
@@ -417,34 +476,48 @@ pub(super) async fn run<H: Host>(
             .flatten(),
         None => None,
     };
-    if has_cloud_arm(&plan) {
+    // OpenRouter's price list: a call on the person's own key is priced from PM's bundled one.
+    if has_cloud_arm(&plan) && own_key_arm(&plan).is_none() {
         let _ = tokio::time::timeout(PREP_TIMEOUT, host.model().refresh_prices()).await;
     }
     still_current(host, auth)?;
 
-    // 4. Price, check the cap and book, in one step.
-    let plan = Arc::new(plan);
+    // 4. The person's answer, the price, the cap and the booking, in one step. What comes back is
+    // the plan the person allows, and the only one that runs.
     let booking = Booking::new(host);
-    {
-        let (host, auth, plan, slot) = (
-            host.clone(),
-            auth.clone(),
-            Arc::clone(&plan),
-            Arc::clone(&booking.slot),
-        );
+    let (plan, ask_if_it_fails) = {
+        let (host, auth, slot) = (host.clone(), auth.clone(), Arc::clone(&booking.slot));
         let (prompt_bytes, max_tokens) = (request.prompt_bytes, request.max_tokens);
-        blocking(move || reserve(&host, &auth, &plan, class, prompt_bytes, max_tokens, &slot))
-            .await?;
-    }
+        blocking(move || reserve(&host, &auth, plan, class, prompt_bytes, max_tokens, &slot))
+            .await?
+    };
+    let plan = Arc::new(plan);
+    let own_key = own_key_arm(&plan).is_some();
+    // Asked only between a local arm and the cloud arm behind it.
+    let still_allowed = || may_still_send(host, auth, &plan, &booking.slot);
+    // Set when the person's own provider turned the request away without billing it.
+    let turned_away = AtomicBool::new(false);
 
     // 5. The model call, its requests recorded on the booking's mark.
     let answered = within(limit, async {
         host.model()
-            .complete(&plan, &request.messages, request.max_tokens, &booking.wire)
+            .complete(
+                &plan,
+                &request.messages,
+                request.max_tokens,
+                &booking.wire,
+                &still_allowed,
+            )
             .await
             .map_err(|e| {
                 // What a provider said can echo the prompt, so none of it is logged or sent on.
                 eprintln!("mods: an ai.complete model call failed");
+                if own_key
+                    && e.provider_failure()
+                        .is_some_and(|f| f.billing == Billing::Rejected)
+                {
+                    turned_away.store(true, Ordering::SeqCst);
+                }
                 // The person's daily limit paused the provider before anything was sent: say so in
                 // the money code's fixed words, never the limit's own sentence (it names today's
                 // spend). The booking comes back through the wire mark like any call that never left.
@@ -453,6 +526,16 @@ pub(super) async fn run<H: Host>(
                     .is_some_and(|f| f.class == crate::error::FailureClass::LimitReached);
                 if paused {
                     ModError::ai_provider_paused()
+                } else if !matches!(e, crate::error::Error::NoFallback(_))
+                    && ask_if_it_fails.as_ref().is_some_and(|arm| {
+                        // Read again: another call's question may have been answered meanwhile.
+                        !host.model().limit_reached(arm.provider)
+                            && own_key_answer(host, auth, arm) == Some(None)
+                    })
+                {
+                    // Only the local model ran, and nobody has said yet whether the key behind
+                    // it may: ask now, when it is needed.
+                    needs_ai_prompt()
                 } else {
                     ModError::model_call_failed()
                 }
@@ -464,7 +547,7 @@ pub(super) async fn run<H: Host>(
     let outcome = match answered {
         Ok(outcome) => outcome,
         Err(e) => {
-            settle_failed(host, &booking).await;
+            settle_failed(host, &booking, turned_away.load(Ordering::SeqCst)).await;
             return Err(e);
         }
     };
@@ -477,7 +560,7 @@ pub(super) async fn run<H: Host>(
     completion.model = completion
         .model
         .take()
-        .filter(|m| plan.models().contains(m));
+        .filter(|m| answering_models(&plan, meta.provider).contains(m));
     let text = std::mem::take(&mut completion.text);
     let (truncated, model) = (completion.truncated, completion.model.clone());
     settle(host, &booking.slot, &plan, completion, meta).await;
@@ -490,13 +573,22 @@ pub(super) async fn run<H: Host>(
     Ok(reply(text, truncated, model))
 }
 
+/// The models of the arm that answered. On a local-then-cloud route [`RoutePlan::models`] is the
+/// local model alone, and a cloud answer must never be logged under its name.
+fn answering_models(plan: &RoutePlan, answered: Provider) -> &[String] {
+    match cloud_arm(plan) {
+        Some(arm) if answered == Provider::Cloud => &arm.models,
+        _ => plan.models(),
+    }
+}
+
 // --- what the money prompt is told ----------------------------------------------------------------
 
 /// The shape of the route a mod's call would take now, in the words' own terms.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum PromptRoute {
-    /// Nothing can answer (Local AI off, no model picked), or the route may not carry a mod's text.
+    /// Nothing can answer (Local AI off, no model picked, a key PM may not use here).
     None,
     /// A model on this machine or the person's own network.
     Local,
@@ -529,6 +621,23 @@ pub struct PromptInfo {
     pub local_model: Option<String>,
     /// The limit the prompt starts from.
     pub suggested_cap_usd: f64,
+    /// The route's cloud arm is on the person's own key: the prompt names the company and asks.
+    pub own_key: Option<OwnKeyInfo>,
+    /// The mod's monthly limit, when it has one: the prompt never writes over it.
+    pub cap_usd: Option<f64>,
+}
+
+/// The own key a mod's request would go to, as the prompt needs it. The page holds the company's
+/// names and what it keeps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OwnKeyInfo {
+    pub provider: CloudProvider,
+    pub terms: Terms,
+    /// A free Gemini key on a free model: PM counts an answer as costing nothing.
+    pub counts_nothing: bool,
+    /// The mod may already use AI, so a no keeps it off this key and changes nothing else.
+    pub ai_allowed: bool,
 }
 
 /// [`PromptInfo`] from the resolved route, the class of its local arm's address (the same rule the
@@ -540,8 +649,7 @@ pub(crate) fn describe(
     listed: &[String],
 ) -> PromptInfo {
     let suggested_cap_usd = money::SUGGESTED_CAP_USD;
-    // A route that cannot carry a mod's text is no route: the call answers "pick a model".
-    let Some(plan) = plan.filter(|p| serves_a_mod(p)) else {
+    let Some(plan) = plan else {
         return PromptInfo {
             route: PromptRoute::None,
             paid: false,
@@ -549,6 +657,8 @@ pub(crate) fn describe(
             cloud_models: Vec::new(),
             local_model: None,
             suggested_cap_usd,
+            own_key: None,
+            cap_usd: None,
         };
     };
     let cost = money::RouteCost::of(plan, local_class);
@@ -571,8 +681,9 @@ pub(crate) fn describe(
         } => (cloud.models.clone(), Some(displaced_local_model.clone())),
     };
     // The whole list, then any model the route has that the list read missed (the setting moved
-    // between the two reads): never fewer names than the call will really use.
-    let cloud_models = if cloud_models.is_empty() {
+    // between the two reads): never fewer names than the call will really use. On the person's own
+    // key the arm's model is the whole of it: that list is OpenRouter's, which nothing here reaches.
+    let cloud_models = if cloud_models.is_empty() || own_key_arm(plan).is_some() {
         cloud_models
     } else {
         let mut all: Vec<String> = listed.to_vec();
@@ -590,17 +701,21 @@ pub(crate) fn describe(
         cloud_models: cloud_models.into_iter().filter(named).collect(),
         local_model: local_model.filter(named),
         suggested_cap_usd,
+        own_key: None,
+        cap_usd: None,
     }
 }
 
 /// What the prompt for `ai` needs: resolve the route as a call would (a blocking read of the store
 /// and the keychain), look up the local arm's address class off the DB lock under a deadline, and
-/// describe it. Reads only; contacts nothing but the local endpoint's name.
-pub(crate) async fn prompt_info<H: Host>(host: &H) -> Result<PromptInfo, ModError> {
+/// describe it, with the mod's own key question and limit read from the store. Reads only; contacts
+/// nothing but the local endpoint's name.
+pub(crate) async fn prompt_info<H: Host>(host: &H, id: &ModId) -> Result<PromptInfo, ModError> {
     let plan = {
         let host = host.clone();
         blocking(move || host.model().resolve().map_err(ModError::internal)).await?
     };
+    let plan = plan.and_then(|p| without_a_paused_key(host.model(), p));
     let class = match plan.as_ref().and_then(local_url) {
         Some(url) => tokio::time::timeout(PREP_TIMEOUT, host.model().local_class(url))
             .await
@@ -610,13 +725,38 @@ pub(crate) async fn prompt_info<H: Host>(host: &H) -> Result<PromptInfo, ModErro
     };
     // A list that can't be read falls back to the route's own names (never a failure: the route
     // already says what will answer).
-    let listed = if plan.as_ref().is_some_and(has_cloud_arm) {
+    let listed = if plan
+        .as_ref()
+        .is_some_and(|p| has_cloud_arm(p) && own_key_arm(p).is_none())
+    {
         let host = host.clone();
         blocking(move || Ok(host.model().listed_models().unwrap_or_default())).await?
     } else {
         Vec::new()
     };
-    Ok(describe(plan.as_ref(), class, &listed))
+    let mut info = describe(plan.as_ref(), class, &listed);
+    let (host, id) = (host.clone(), id.clone());
+    blocking(move || {
+        let conn = host.store().conn().map_err(|_| ModError::locked())?;
+        let facts = grants::read_mod(&conn, &id)
+            .map_err(ModError::internal)?
+            .ok_or_else(ModError::session_ended)?;
+        info.cap_usd = conn
+            .query_row(
+                "SELECT ai_cap_usd FROM mods WHERE id = ?1",
+                [id.as_str()],
+                |r| r.get(0),
+            )
+            .map_err(ModError::internal)?;
+        info.own_key = plan.as_ref().and_then(own_key_arm).map(|arm| OwnKeyInfo {
+            provider: arm.provider,
+            terms: own_key::terms(&conn, arm),
+            counts_nothing: own_key::counts_nothing(arm),
+            ai_allowed: grants::check(&conn, &facts, "ai", host.engine_sealed()).is_ok(),
+        });
+        Ok(info)
+    })
+    .await
 }
 
 /// The local arm's endpoint, if the plan has one.
@@ -634,28 +774,183 @@ fn has_cloud_arm(plan: &RoutePlan) -> bool {
     !matches!(plan, RoutePlan::LocalOnly(_))
 }
 
-/// Step 4, in a blocking task: under one DB guard, recheck, price, check the cap and book. The
-/// booking goes into `slot` before anything else can fail, and is released (it never reached the
-/// wire) if the call stopped being current.
+/// What the person's answer about their own key leaves of a mod's route.
+struct Allowed {
+    plan: RoutePlan,
+    /// Nothing may run.
+    refused: Option<ModError>,
+    /// A key left out only because nobody has answered yet: a failure of what does run may ask
+    /// about it ([`key_could_take`]).
+    ask_if_it_fails: Option<CloudArm>,
+}
+
+/// The plan a mod may run, by the person's answer about their own key. With no yes, a route with a
+/// local arm runs on that alone (no request leaves, nothing is booked); any other keeps its plan and
+/// comes back with the refusal. On battery there is no local arm to fall back to: the policy that
+/// moved the request says nothing tries the local model on it.
+fn allowed_plan(
+    conn: &rusqlite::Connection,
+    mod_id: &str,
+    plan: RoutePlan,
+    device: Option<&str>,
+) -> Allowed {
+    let as_it_is = |plan| Allowed {
+        plan,
+        refused: None,
+        ask_if_it_fails: None,
+    };
+    let Some(arm) = own_key_arm(&plan) else {
+        return as_it_is(plan);
+    };
+    let answer = device.and_then(|device| {
+        let terms = own_key::terms(conn, arm);
+        own_key::answer(conn, mod_id, arm.provider, device, terms)
+    });
+    if answer == Some(true) {
+        return as_it_is(plan);
+    }
+    match plan {
+        RoutePlan::LocalThenCloud { local, cloud } => Allowed {
+            plan: RoutePlan::LocalOnly(local),
+            refused: None,
+            // A no is never asked again.
+            ask_if_it_fails: (answer.is_none() && device.is_some()).then_some(cloud),
+        },
+        plan => {
+            let refused = match (answer, device) {
+                (Some(_), _) => ModError::own_key_declined(),
+                (None, Some(_)) => needs_ai_prompt(),
+                (None, None) => ModError::internal("this computer's id can't be read"),
+            };
+            Allowed {
+                plan,
+                refused: Some(refused),
+                ask_if_it_fails: None,
+            }
+        }
+    }
+}
+
+/// What the person has said, as of now, about this mod using `arm`'s key: `Some(None)` is
+/// unanswered. `None` when the call may not go on at all, or that can't be read: the session ended,
+/// the mod or its `ai` grant is gone, or this computer's id or the store can't be read. Takes the
+/// guard itself and drops it, so no caller may hold one.
+fn own_key_answer<H: Host>(host: &H, auth: &Authorised, arm: &CloudArm) -> Option<Option<bool>> {
+    // A file read, before the store's guard.
+    let device = host.model().device()?;
+    let store = host.store();
+    let conn = store.conn().ok()?;
+    let facts = recheck(host, &conn, auth).ok()?;
+    let terms = own_key::terms(&conn, arm);
+    Some(own_key::answer(
+        &conn,
+        facts.id.as_str(),
+        arm.provider,
+        &device,
+        terms,
+    ))
+}
+
+/// Whether a call booked behind a local model may still be sent to the plan's cloud arm, whose it
+/// is: the mod, its `ai` grant and its monthly limit are read again, and the booking is made anew
+/// ([`money::rebook`]). The person's own key also needs their yes still and must not be paused.
+/// Turning the company off or removing its key forgets the yes, so the answer covers both.
+fn may_still_send<H: Host>(host: &H, auth: &Authorised, plan: &RoutePlan, slot: &Slot) -> bool {
+    if let Some(arm) = own_key_arm(plan) {
+        if host.model().paused(arm) || own_key_answer(host, auth, arm) != Some(Some(true)) {
+            return false;
+        }
+    }
+    let store = host.store();
+    // The store's guard before the slot: a settle takes the slot while it holds that guard.
+    let Ok(mut conn) = store.conn() else {
+        return false;
+    };
+    if recheck(host, &conn, auth).is_err() {
+        return false;
+    }
+    let month = money::current_month(&conn, chrono::Utc::now());
+    let mut held = slot.held();
+    let Some(booking) = held.as_ref() else {
+        return false;
+    };
+    match money::rebook(&mut conn, store.store_epoch(), &month, booking) {
+        Ok(anew) => {
+            *held = Some(anew);
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+/// Whether the key behind a local model could be handed this call, so that there is something to
+/// ask about: PM has a price for its model, and the most the call could cost there fits what is left
+/// of the mod's monthly limit. A mod with no limit yet fits, since the question is what sets one.
+fn key_could_take(
+    conn: &rusqlite::Connection,
+    mod_id: &str,
+    month: &str,
+    arm: &CloudArm,
+    prompt_bytes: u64,
+    max_tokens: u32,
+) -> bool {
+    let bytes = prompt_bytes + OWN_KEY_EXTRA_BYTES;
+    let cost = money::RouteCost::Cloud(arm.models.clone());
+    let Ok(usd) = money::worst_case_usd(&cost, bytes, max_tokens, |m| {
+        money::direct_price(arm.provider, m, bytes)
+    }) else {
+        return false;
+    };
+    let Ok(ledgers) = money::read_ledgers(conn, month) else {
+        return false;
+    };
+    ledgers.get(mod_id).is_some_and(|(cap, used)| {
+        money::gate(true, *cap, used.used_usd, 0.0, usd) != money::Gate::CapReached
+    })
+}
+
+/// MOD-2002 for `ai`: the page asks.
+fn needs_ai_prompt() -> ModError {
+    ModError::new(Code::NeedsPrompt, "This needs your permission first (ai).").with_permission("ai")
+}
+
+/// Step 4, in a blocking task: under one DB guard, recheck, ask what the person allows, price, check
+/// the cap and book. The booking goes into `slot` before anything else can fail, and is released (it
+/// never reached the wire) if the call stopped being current. Answers the plan to run, and the
+/// arm a failure of that plan asks about, if any ([`Allowed::ask_if_it_fails`]).
 fn reserve<H: Host>(
     host: &H,
     auth: &Authorised,
-    plan: &RoutePlan,
+    plan: RoutePlan,
     class: Option<EndpointClass>,
     prompt_bytes: u64,
     max_tokens: u32,
     slot: &Slot,
-) -> Result<(), ModError> {
+) -> Result<(RoutePlan, Option<CloudArm>), ModError> {
+    // A file read, before the store's guard.
+    let device = own_key_arm(&plan).and_then(|_| host.model().device());
     let store = host.store();
     let mut conn = store.conn().map_err(|_| ModError::locked())?;
     let facts = recheck(host, &conn, auth)?;
     // Read under this guard: the epoch of the store the booking is made in.
     let epoch = store.store_epoch();
-    let cost = money::RouteCost::of(plan, class);
-    let usd = money::worst_case_usd(&cost, prompt_bytes, max_tokens, |m| {
-        money::model_price(&conn, m)
+    let Allowed {
+        plan,
+        refused,
+        ask_if_it_fails,
+    } = allowed_plan(&conn, facts.id.as_str(), plan, device.as_deref());
+    let cost = money::RouteCost::of(&plan, class);
+    let own = own_key_arm(&plan).map(|arm| arm.provider);
+    let bytes = prompt_bytes + own.map_or(0, |_| OWN_KEY_EXTRA_BYTES);
+    let usd = money::worst_case_usd(&cost, bytes, max_tokens, |m| match own {
+        Some(provider) => money::direct_price(provider, m, bytes),
+        None => money::model_price(&conn, m),
     })
     .map_err(|_| ModError::price_unknown())?;
+    // After the price (no question about a model PM won't run), before the limit.
+    if let Some(refused) = refused {
+        return Err(refused);
+    }
     let month = money::current_month(&conn, chrono::Utc::now());
     let reservation = money::reserve(
         &mut conn,
@@ -686,7 +981,11 @@ fn reserve<H: Host>(
         }
         return Err(stopped);
     }
-    Ok(())
+    let ask_if_it_fails = ask_if_it_fails.filter(|arm| {
+        let id = facts.id.as_str();
+        key_could_take(&conn, id, &month, arm, prompt_bytes, max_tokens)
+    });
+    Ok((plan, ask_if_it_fails))
 }
 
 /// A refused booking as the mod is told it.
@@ -696,10 +995,7 @@ fn reserve_refusal(e: money::ReserveError) -> ModError {
         money::ReserveError::ModGone => ModError::session_ended(),
         // A priced route with no cap yet: the page asks (state-based, so a mod moved from a local
         // route to a cloud one asks at that moment, however it was granted before).
-        money::ReserveError::NeedsCap => {
-            ModError::new(Code::NeedsPrompt, "This needs your permission first (ai).")
-                .with_permission("ai")
-        }
+        money::ReserveError::NeedsCap => needs_ai_prompt(),
         money::ReserveError::CapReached => ModError::ai_cap_reached(),
         money::ReserveError::BadAmount => {
             ModError::internal("a worst-case price that was not a number")
@@ -730,10 +1026,11 @@ async fn settle<H: Host>(
             return Ok(());
         };
         let epoch = store.store_epoch();
-        let served = completion
-            .model
-            .as_deref()
-            .unwrap_or_else(|| plan.primary_model_id());
+        let served = completion.model.as_deref().unwrap_or_else(|| {
+            answering_models(&plan, meta.provider)
+                .first()
+                .map_or_else(|| plan.primary_model_id(), String::as_str)
+        });
         if let Err(e) = money::settle_and_log(
             &mut conn,
             epoch,
@@ -752,9 +1049,9 @@ async fn settle<H: Host>(
 /// A call that ended with no answer (a model error or the deadline): see [`settle_failed_in`]. What
 /// the call's requests did is read here, once the model future is gone, and the work itself runs
 /// as a blocking task that is not skipped if this future is dropped at the await.
-async fn settle_failed<H: Host>(host: &H, booking: &Booking<H>) {
+async fn settle_failed<H: Host>(host: &H, booking: &Booking<H>, turned_away: bool) {
     let (host, slot) = (host.clone(), Arc::clone(&booking.slot));
-    let reached_wire = booking.wire.may_have_reached_the_wire();
+    let reached_wire = !turned_away && booking.wire.may_have_reached_the_wire();
     let _ = blocking(move || {
         settle_failed_in(&host, &slot, reached_wire);
         Ok(())

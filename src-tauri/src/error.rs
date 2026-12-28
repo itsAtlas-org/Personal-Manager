@@ -176,6 +176,12 @@ pub enum Error {
 
     #[error("{0}")]
     Other(String),
+
+    /// This computer's model did not answer, and a cloud model behind it would not have been handed
+    /// the job either: a chat had the model, or Local AI is off. It Displays and serialises exactly
+    /// as the `Other` string it replaced.
+    #[error("{0}")]
+    NoFallback(String),
 }
 
 /// Why a provider's call failed, as a class the code can branch on (the sentence is `message`, for
