@@ -24,6 +24,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.265.0-alpha",
+    date: "2026-12-28",
+    highlights: [
+      "You can now put a person's sections in your own order. Open Edit and use the arrows beside each heading.",
+      "In Contact, the arrows move phones, emails, addresses and links past each other too, so a phone number can come first. The same goes for work and school, and for nicknames and former names.",
+      "The order is kept for that person only, and is never sent to Google or iCloud.",
+      'In a narrow window, your own name in the People list is no longer hidden behind "You".',
+    ],
+  },
+  {
     version: "3.264.9-alpha",
     date: "2026-12-28",
     highlights: [

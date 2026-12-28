@@ -20,7 +20,17 @@ import {
   type DateFields,
   type DateMode,
 } from "./partialDate";
-import { SECTION_KINDS, type SectionId } from "./personRecord";
+import {
+  isGrouped,
+  movePast,
+  recordOrder,
+  SECTION_KINDS,
+  sectionKinds,
+  sectionOfKind,
+  type GroupedSection,
+  type RecordOrder,
+  type SectionId,
+} from "./personRecord";
 import { insertFlatLine } from "./places";
 import { isSocial, networkOf, shownName, siteName, socialValue } from "./social";
 import type { LeapDay, Person, PersonDetailDraft, PersonDetailKind, PersonDraft } from "./types";
@@ -115,6 +125,8 @@ export interface EditorModel {
   notes: string;
   starred: boolean;
   rows: EditorRow[];
+  /** Their own order of the record. Sent beside the draft, never in it. */
+  order: RecordOrder;
 }
 
 /** Whether the editor draws from/to date fields for this kind. */
@@ -169,13 +181,14 @@ export function modelFromPerson(person: Person | null): EditorModel {
       notes: "",
       starred: false,
       rows: [],
+      order: recordOrder(null),
     };
   }
   // The same order the record lists them in: by kind in section order, then position.
-  const order = Object.values(SECTION_KINDS).flat();
+  const kinds = Object.values(SECTION_KINDS).flat();
   const details = [...person.details].sort(
     (a, b) =>
-      order.indexOf(a.kind) - order.indexOf(b.kind) || a.position - b.position || a.id - b.id,
+      kinds.indexOf(a.kind) - kinds.indexOf(b.kind) || a.position - b.position || a.id - b.id,
   );
   return {
     display: person.display_name,
@@ -190,6 +203,7 @@ export function modelFromPerson(person: Person | null): EditorModel {
     met: fieldsFromIso(person.met_on),
     notes: person.notes,
     starred: person.starred,
+    order: recordOrder(person.order),
     rows: details.map((d) => {
       const parts = d.parts ?? null;
       const social = d.kind === "web" && isSocial(d.label, d.value);
@@ -403,20 +417,23 @@ export function modelToDraft(model: EditorModel): PersonDraft {
   };
 }
 
-/** A section's rows as the editor draws them, and as a save will number them: grouped by kind in the
- *  section's order, each kind in the order the rows are held in. */
-export function rowsOfSection(rows: readonly EditorRow[], id: SectionId): EditorRow[] {
+/** A section's rows as the editor draws them: grouped by kind in the section's order (the person's
+ *  own, `order`), each kind in the order the rows are held in, which a save numbers. */
+export function rowsOfSection(
+  rows: readonly EditorRow[],
+  id: SectionId,
+  order: RecordOrder = recordOrder(null),
+): EditorRow[] {
   if (id === "social") return rows.filter((r) => r.social);
-  const kinds = SECTION_KINDS[id];
-  return kinds.flatMap((k) => rows.filter((r) => r.kind === k && !r.social));
+  return sectionKinds(id, order).flatMap((k) => rows.filter((r) => r.kind === k && !r.social));
 }
 
 /** Whether two rows are neighbours in the editor: the same kind, under the same heading. */
 export const sameGroup = (a: EditorRow, b: EditorRow) => a.kind === b.kind && a.social === b.social;
 
-/** Swap a row with the next one of its own kind (`by` -1 up, +1 down). Order only means something
- *  within a kind (the first email is the primary one), so that is the only neighbour there is; a row
- *  at the end of its kind stays put. */
+/** Swap a row with the next one of its own kind (`by` -1 up, +1 down). This is the order that is
+ *  stored with the value (the first email is the primary one); a row at the end of its kind stays
+ *  put here, and [`stepRow`] moves its whole group. */
 export function moveRow(rows: readonly EditorRow[], key: number, by: -1 | 1): EditorRow[] {
   const next = [...rows];
   const i = next.findIndex((r) => r.key === key);
@@ -426,6 +443,26 @@ export function moveRow(rows: readonly EditorRow[], key: number, by: -1 | 1): Ed
   if (j < 0 || j >= next.length) return next;
   [next[i], next[j]] = [next[j], next[i]];
   return next;
+}
+
+/** What an arrow on a row does: move the row among its own kind, move its whole kind past the
+ *  next one in its section (`group`, that section's new order), or nothing (null: it is at the
+ *  end). */
+export function stepRow(
+  model: Pick<EditorModel, "rows" | "order">,
+  key: number,
+  by: -1 | 1,
+): { rows: EditorRow[] } | { section: GroupedSection; group: PersonDetailKind[] } | null {
+  const row = model.rows.find((r) => r.key === key);
+  if (!row) return null;
+  const own = model.rows.filter((r) => sameGroup(r, row));
+  if (own[own.indexOf(row) + by]) return { rows: moveRow(model.rows, key, by) };
+  const section = sectionOfKind(row.kind);
+  if (row.social || !isGrouped(section)) return null;
+  const held = model.order[section];
+  const shown = rowsOfSection(model.rows, section, model.order).map((r) => r.kind);
+  const next = movePast(held, row.kind, by, shown, SECTION_KINDS[section]);
+  return next.join() === held.join() ? null : { section, group: next };
 }
 
 /** Whether two models hold the same edits (is there anything to lose by closing?). */

@@ -12,11 +12,11 @@
 //
 // "Add details" on a record opens this at the section it names (`section`), scrolled to and focused.
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPerson, getPerson, updatePerson } from "../../lib/ipc";
 import { LeapDayChoice } from "./LeapDayChoice";
 import { PartialDateFields } from "./PartialDateFields";
-import { DetailRow } from "./DetailRow";
+import { ARROW_END, DetailRow } from "./DetailRow";
 import { errorWords, labelWords } from "../../lib/people";
 import { loadPhoneLib, savedPhone, zoneCountry } from "../../lib/phoneNumber";
 import {
@@ -37,16 +37,16 @@ import {
   isChangedElsewhere,
   modelFromPerson,
   modelToDraft,
-  moveRow,
   readsLeapDay,
   rowsOfSection,
   sameGroup,
   sameModel,
+  stepRow,
   validateModel,
   type EditorModel,
   type EditorRow,
 } from "../../lib/personDraft";
-import { sectionTitle, type SectionId } from "../../lib/personRecord";
+import { DEFAULT_SECTIONS, movePast, sectionTitle, type SectionId } from "../../lib/personRecord";
 import { SOCIAL_SUGGESTIONS, isSocial, networkOf, siteName } from "../../lib/social";
 import { relationWord, sameRelation } from "../../lib/relations";
 import { boxesIn } from "../../lib/storedWhere";
@@ -86,6 +86,18 @@ const KIND_NAMES: Record<PersonDetailKind, string> = {
   to_you: "Relation to you",
 };
 
+/** A group of rows, as its arrows name it. */
+const GROUP_WORDS: Partial<Record<PersonDetailKind, string>> = {
+  email: "emails",
+  phone: "phone numbers",
+  address: "addresses",
+  web: "links",
+  nickname: "nicknames",
+  former_name: "former names",
+  work: "work",
+  school: "schools",
+};
+
 /** The buttons that add a row, per section. */
 const ADD: Partial<Record<SectionId, { kind: PersonDetailKind; words: string }[]>> = {
   name: [
@@ -107,21 +119,6 @@ const ADD: Partial<Record<SectionId, { kind: PersonDetailKind; words: string }[]
   relations: [{ kind: "relation", words: "Add their relation" }],
   custom: [{ kind: "custom", words: "Add a custom field" }],
 };
-
-/** The order the dialog lists its sections in. */
-const ORDER: SectionId[] = [
-  "name",
-  "you",
-  "contact",
-  "social",
-  "work",
-  "dates",
-  "met",
-  "now",
-  "relations",
-  "custom",
-  "notes",
-];
 
 interface Props {
   /** The person to change, or null to add one. */
@@ -221,6 +218,8 @@ export function PersonEditor({
   const socialPanel = useRef<HTMLDivElement>(null);
   // The section whose add buttons take focus after its last row was removed.
   const focusAdders = useRef<SectionId | null>(null);
+  // The arrow that moved something, to keep in view once the page is in its new order.
+  const movedBy = useRef<HTMLElement | null>(null);
 
   const problems = useMemo(() => validateModel(model), [model]);
   const shown = attempted ? problems : {};
@@ -295,6 +294,12 @@ export function PersonEditor({
         ?.focus();
     }
   }, [model.rows]);
+  // A move can carry the pressed arrow out of view. Focus stays on it by itself (React puts it
+  // back), and React holds the scroll where it was, so follow it.
+  useLayoutEffect(() => {
+    movedBy.current?.scrollIntoView?.({ block: "nearest" });
+    movedBy.current = null;
+  }, [model.rows, model.order]);
   useEffect(() => {
     // Someone new starts at their name, not at Cancel, the dialog's first control.
     if (!person && !section) {
@@ -304,7 +309,7 @@ export function PersonEditor({
     if (!section) return;
     const at = body.current?.querySelector<HTMLElement>(`[data-section="${section}"]`);
     at?.scrollIntoView?.({ block: "start" });
-    at?.querySelector<HTMLElement>("input, textarea, select, button")?.focus();
+    at?.querySelector<HTMLElement>("input, textarea, select, button:not([data-move])")?.focus();
     // Only the first draw lands on the section; later edits must not pull the dialog back.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -330,11 +335,14 @@ export function PersonEditor({
         return;
       }
       const draft = modelToDraft(saving);
+      // Sent only when it was changed here, so a save leaves an order it never touched alone.
+      const order =
+        JSON.stringify(saving.order) === JSON.stringify(initial.order) ? undefined : saving.order;
       if (person) {
-        await updatePerson(person.id, draft, base);
+        await updatePerson(person.id, draft, base, order);
         onSaved(person.id, false);
       } else {
-        const id = await createPerson(draft);
+        const id = await createPerson(draft, order);
         const missed: string[] = [];
         for (const { provider, account, on } of offers) {
           // The tick is remembered whether or not it was used this time, and so is the account.
@@ -399,12 +407,19 @@ export function PersonEditor({
   };
 
   function rowsFor(id: SectionId): ReactNode {
-    const rows = rowsOfSection(model.rows, id);
+    const rows = rowsOfSection(model.rows, id, model.order);
     if (rows.length === 0) return null;
     return (
       <ul className="m-0 flex list-none flex-col gap-3 p-0">
         {rows.map((r) => {
-          const sameKind = model.rows.filter((x) => sameGroup(x, r));
+          const alone = model.rows.filter((x) => sameGroup(x, r)).length === 1;
+          const up = stepRow(model, r.key, -1);
+          const down = stepRow(model, r.key, 1);
+          // A lone row is its group, so its own name says enough.
+          const words = (step: typeof up, way: "up" | "down") =>
+            step && "group" in step && !alone
+              ? `Move all ${GROUP_WORDS[r.kind]} ${way}`
+              : undefined;
           return (
             <DetailRow
               key={r.key}
@@ -412,10 +427,21 @@ export function PersonEditor({
               name={rowName(r)}
               problems={shown}
               numbers={numbers}
-              first={sameKind[0] === r}
-              last={sameKind[sameKind.length - 1] === r}
+              first={!up}
+              last={!down}
+              upWords={words(up, "up")}
+              downWords={words(down, "down")}
               onChange={(p) => patchRow(r.key, p)}
-              onMove={(by) => setModel((m) => ({ ...m, rows: moveRow(m.rows, r.key, by) }))}
+              onMove={(by, arrow) => {
+                const step = by < 0 ? up : down;
+                if (!step) return;
+                movedBy.current = arrow;
+                setModel((m) =>
+                  "rows" in step
+                    ? { ...m, rows: step.rows }
+                    : { ...m, order: { ...m.order, [step.section]: step.group } },
+                );
+              }}
               onRemove={() => {
                 const at = rows.indexOf(r);
                 const next = rows[at + 1] ?? rows[at - 1];
@@ -651,6 +677,48 @@ export function PersonEditor({
     ),
   };
 
+  // Names and Relation to you stay at the top; the rest follow the person's own order. You have
+  // no relation to yourself and did not meet yourself; what was typed before stays with the record.
+  const hidden = (id: SectionId) => you && (id === "you" || id === "met");
+  const movable = model.order.sections.filter((id) => !hidden(id));
+  const drawn = (["name", "you"] as SectionId[]).filter((id) => !hidden(id)).concat(movable);
+
+  const sectionArrows = (id: SectionId) => {
+    const at = movable.indexOf(id);
+    if (at < 0) return null;
+    return (
+      <div className="flex shrink-0 items-center gap-0.5">
+        {([-1, 1] as const).map((by) => {
+          const end = movable[at + by] === undefined;
+          return (
+            <Button
+              key={by}
+              data-move
+              variant="tertiary"
+              size="xs"
+              aria-label={`Move ${sectionTitle(id, you)} ${by < 0 ? "up" : "down"}`}
+              aria-disabled={end}
+              className={ARROW_END}
+              onClick={(e) => {
+                if (end) return;
+                movedBy.current = e.currentTarget;
+                setModel((m) => ({
+                  ...m,
+                  order: {
+                    ...m.order,
+                    sections: movePast(m.order.sections, id, by, movable, DEFAULT_SECTIONS),
+                  },
+                }));
+              }}
+            >
+              {by < 0 ? "↑" : "↓"}
+            </Button>
+          );
+        })}
+      </div>
+    );
+  };
+
   const count = Object.keys(shown).length;
   return (
     <>
@@ -704,16 +772,17 @@ export function PersonEditor({
                   : `${count} things need a look before you save.`)}
             </Callout>
           )}
-          {/* You have no relation to yourself and did not meet yourself; what was typed before stays
-              with the record. */}
-          {ORDER.filter((id) => !(you && (id === "you" || id === "met"))).map((id) => (
+          {drawn.map((id) => (
             <section
               key={id}
               data-section={id}
               aria-label={sectionTitle(id, you)}
               className="flex flex-col gap-3"
             >
-              {heading(id)}
+              <div className="flex items-center justify-between gap-2">
+                {heading(id)}
+                {sectionArrows(id)}
+              </div>
               {sections[id]}
               <NoBoxNotes linked={linkedBoxes} into={into} boxes={boxesIn(model, id)} isMe={you} />
             </section>

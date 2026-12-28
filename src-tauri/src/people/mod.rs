@@ -48,6 +48,7 @@ pub mod me;
 pub mod meet;
 pub mod merge;
 pub mod name_check;
+pub mod order;
 pub mod outbox;
 pub mod pairs;
 pub mod partial_date;
@@ -74,6 +75,8 @@ mod me_tests;
 mod meet_tests;
 #[cfg(test)]
 mod merge_tests;
+#[cfg(test)]
+mod order_tests;
 #[cfg(test)]
 mod pin_tests;
 #[cfg(test)]
@@ -184,9 +187,12 @@ pub const STATE_LOCAL_ONLY: &str = "local_only";
 const KIND_EMAIL: &str = "email";
 const KIND_PHONE: &str = "phone";
 const KIND_ADDRESS: &str = "address";
+const KIND_WEB: &str = "web";
 const KIND_LOCATION: &str = "location";
 const KIND_WORK: &str = "work";
 const KIND_NICKNAME: &str = "nickname";
+const KIND_FORMER_NAME: &str = "former_name";
+const KIND_SCHOOL: &str = "school";
 const KIND_DATE: &str = "date";
 const KIND_TO_YOU: &str = "to_you";
 
@@ -463,6 +469,9 @@ pub struct Person {
     pub on_map: Vec<i64>,
     /// This person is the user ([`me`]). Only [`get_person`] fills it.
     pub is_me: bool,
+    /// Their own order of the record ([`order`]), or none for the usual one. Only [`get_person`]
+    /// fills it.
+    pub order: Option<order::PersonOrder>,
 }
 
 impl std::fmt::Debug for Person {
@@ -1235,11 +1244,9 @@ pub fn create_person_in(tx: &Connection, draft: &PersonDraft) -> Result<i64> {
 }
 
 /// Create a person. Returns the new id.
+#[cfg(test)]
 pub fn create_person(conn: &Connection, draft: &PersonDraft) -> Result<i64> {
-    let tx = conn.unchecked_transaction()?;
-    let id = create_person_in(&tx, draft)?;
-    tx.commit()?;
-    Ok(id)
+    order::create(conn, draft, None)
 }
 
 /// The page edits an address as one text and drops the parts it was read from once that changes. Where
@@ -1472,16 +1479,14 @@ pub fn update_person_in(
 }
 
 /// Save a person. See [`update_person_in`].
+#[cfg(test)]
 pub fn update_person(
     conn: &Connection,
     id: i64,
     draft: &PersonDraft,
     base_updated_at: &str,
 ) -> Result<PersonSaved> {
-    let tx = conn.unchecked_transaction()?;
-    let saved = update_person_in(&tx, id, draft, base_updated_at)?;
-    tx.commit()?;
-    Ok(saved)
+    order::update(conn, id, draft, base_updated_at, None)
 }
 
 // --- reading one person -----------------------------------------------------------------------------------
@@ -1528,6 +1533,7 @@ pub fn get_person(conn: &Connection, id: i64) -> Result<Person> {
         person.on_map = on_map;
     }
     person.is_me = me::me(conn)? == Some(id);
+    person.order = order::of(conn, &person.ident)?;
     Ok(person)
 }
 
@@ -1664,6 +1670,7 @@ pub(crate) fn get_person_core(conn: &Connection, id: i64) -> Result<Person> {
         zone_hint: None,
         on_map: Vec::new(),
         is_me: false,
+        order: None,
     })
 }
 
@@ -2392,7 +2399,7 @@ pub fn restore_people_in(tx: &Connection, ids: &[i64]) -> Result<usize> {
 /// 3. delete the people (the FK nulls `person_id` on the tombstones and cascades details, labels,
 ///    project links and `interaction_people`);
 /// 4. delete, of the interactions from step 1, only those left with nobody;
-/// 5. delete the "not the same person" pairs naming a removed uid.
+/// 5. delete the "not the same person" pairs naming a removed uid, and its order of the record.
 ///
 /// Returns how many people were deleted. Unknown ids are skipped.
 pub fn delete_people_in(tx: &Connection, ids: &[i64]) -> Result<usize> {
@@ -2452,6 +2459,10 @@ pub fn delete_people_in(tx: &Connection, ids: &[i64]) -> Result<usize> {
         for ident in &idents {
             stmt.execute(params![ident])?;
         }
+    }
+    // Their own order of the record, and that of anyone merged into them.
+    for ident in &idents {
+        order::forget(tx, ident)?;
     }
     tx.execute_batch("DELETE FROM people_doomed; DELETE FROM people_doomed_ix;")?;
     Ok(removed)

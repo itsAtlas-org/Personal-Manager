@@ -12,6 +12,8 @@ import {
   mailTarget,
   rangeText,
   emptySections,
+  movePast,
+  recordOrder,
   sectionTitle,
   sourceLine,
 } from "./personRecord";
@@ -156,5 +158,102 @@ describe("your own record", () => {
     expect(sectionTitle("contact", true)).toBe("Contact");
     expect(sectionTitle("now", false)).toBe("Where they are now");
     expect(sectionTitle("relations", undefined)).toBe("Their relations");
+  });
+});
+
+describe("the person's own order", () => {
+  it("is the usual one with nothing stored, and leaves out what it doesn't know", () => {
+    expect(recordOrder(null)).toEqual(recordOrder(undefined));
+    expect(recordOrder(null).contact).toEqual(["email", "phone", "address", "web"]);
+    const got = recordOrder({
+      sections: ["notes", "name", "x", "notes"],
+      contact: ["web", "fax"],
+      name: [],
+      work: [],
+    });
+    expect(got.sections).toEqual([
+      "notes",
+      "contact",
+      "social",
+      "work",
+      "dates",
+      "met",
+      "now",
+      "relations",
+      "custom",
+    ]);
+    expect(got.contact).toEqual(["web", "email", "phone", "address"]);
+    expect(got.name).toEqual(["nickname", "former_name"]);
+    expect(got.work).toEqual(["work", "school"]);
+  });
+
+  it("offers the empty sections in it", () => {
+    const person = {
+      birthday: null,
+      met_where: "",
+      met_on: null,
+      notes: "",
+      details: [],
+      order: { sections: ["notes", "contact"], contact: [], name: [], work: [] },
+    } as unknown as Person;
+    expect(emptySections(person).slice(0, 3)).toEqual(["you", "notes", "contact"]);
+  });
+
+  it("swaps with the next one shown, the hidden staying behind what they follow", () => {
+    const all = ["a", "b", "c", "d"];
+    const move = (from: string[], item: string, by: -1 | 1, shown: string[]) =>
+      movePast(from, item, by, shown, all);
+    const up = move(all, "c", -1, ["a", "c"]);
+    expect(up).toEqual(["c", "a", "b", "d"]);
+    // Back down again is the order there was.
+    expect(move(up, "c", 1, ["a", "c"])).toEqual(all);
+    expect(move(all, "a", 1, ["a", "c"])).toEqual(["c", "a", "b", "d"]);
+    // One that follows nothing stays at the start.
+    expect(move(all, "d", -1, ["b", "d"])).toEqual(["a", "d", "b", "c"]);
+    // One put ahead of its usual place earlier stays ahead.
+    expect(move(["b", "a", "c", "d"], "d", -1, ["a", "d"])).toEqual(["b", "d", "a", "c"]);
+    expect(move(all, "a", -1, all)).toEqual(all);
+    expect(move(all, "d", 1, all)).toEqual(all);
+  });
+
+  const usual = ["email", "phone", "address", "web"];
+  const press = (from: string[], item: string, by: -1 | 1, gone: string[] = []) =>
+    movePast(
+      from,
+      item,
+      by,
+      usual.filter((k) => !gone.includes(k)),
+      usual,
+    );
+
+  it("keeps a removed kind under the one that was put above it", () => {
+    const addressTop = press(press(usual, "address", -1), "address", -1);
+    expect(addressTop).toEqual(["address", "email", "phone", "web"]);
+    // The email is removed, and an unrelated move follows: an email added later is still under.
+    expect(press(addressTop, "web", -1, ["email"])).toEqual(["address", "email", "web", "phone"]);
+  });
+
+  it("keeps phones above a removed email through a move and back", () => {
+    const phoneTop = press(usual, "phone", -1);
+    const down = press(phoneTop, "phone", 1, ["email"]);
+    expect(press(down, "phone", -1, ["email"])).toEqual(phoneTop);
+  });
+
+  it("is back as it was after any move and back, with the same kinds shown all along", () => {
+    for (let mask = 0; mask < 2 ** usual.length; mask++) {
+      const gone = usual.filter((_, i) => mask & (1 << i));
+      // Every order the arrows reach from the usual one.
+      const seen = new Map([[usual.join(), usual]]);
+      for (const from of seen.values()) {
+        for (const item of usual.filter((k) => !gone.includes(k))) {
+          for (const by of [-1, 1] as const) {
+            const to = press(from, item, by, gone);
+            if (to.join() === from.join()) continue;
+            expect(press(to, item, by < 0 ? 1 : -1, gone)).toEqual(from);
+            seen.set(to.join(), to);
+          }
+        }
+      }
+    }
   });
 });

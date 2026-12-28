@@ -802,3 +802,139 @@ describe("relation to you", () => {
     expect(sentDraft().details.map((d: PersonDetail) => d.value)).toEqual(["partner"]);
   });
 });
+
+describe("putting things in your own order", () => {
+  const sections = () =>
+    [...document.querySelectorAll("[data-section]")].map((el) => el.getAttribute("data-section"));
+  const values = () =>
+    [...document.querySelectorAll<HTMLInputElement>('[data-section="contact"] input')]
+      .map((el) => el.value)
+      .filter((v) => v.includes("@") || v.startsWith("+"));
+  const button = (name: string) => screen.getByRole("button", { name });
+  /** A real click gives the button focus first; a synthetic one doesn't. */
+  const click = async (name: string) => {
+    const b = button(name);
+    b.focus();
+    fireEvent.click(b);
+    await act(async () => {});
+    return b;
+  };
+  const both = () =>
+    ada({
+      details: [detail("email", "ada@example.com"), detail("phone", "+442079460000")],
+    });
+
+  it("moves a section by the arrows beside its heading, keeping focus on the one pressed", async () => {
+    const seen = vi.spyOn(Element.prototype, "scrollIntoView");
+    await open(ada());
+    expect(button("Move Contact up").getAttribute("aria-disabled")).toBe("true");
+    expect(button("Move Notes down").getAttribute("aria-disabled")).toBe("true");
+    expect(screen.queryByRole("button", { name: "Move Names up" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Move Relation to you down" })).toBeNull();
+
+    const down = await click("Move Contact down");
+    expect(sections().slice(0, 4)).toEqual(["name", "you", "social", "contact"]);
+    expect(document.activeElement).toBe(down);
+    expect(seen.mock.contexts).toEqual([down]);
+    seen.mockRestore();
+    await save();
+    expect(ipc.updatePerson.mock.calls[0][3].sections.slice(0, 2)).toEqual(["social", "contact"]);
+  });
+
+  it("moves a whole group from the end of its kind, keeping focus and the values", async () => {
+    await open(both());
+    const up = await click("Move Phone 1 up");
+    expect(values()).toEqual(["+442079460000", "ada@example.com"]);
+    expect(document.activeElement).toBe(up);
+    expect(up.getAttribute("aria-disabled")).toBe("true");
+    await save();
+    expect(ipc.updatePerson.mock.calls[0][3].contact).toEqual(["phone", "email", "address", "web"]);
+    // The values themselves are sent as they were, each still the main one of its kind.
+    expect(
+      sentDraft()
+        .details.map((d: { id: number }) => d.id)
+        .sort(),
+    ).toEqual([1, 2]);
+  });
+
+  it("names the arrow that moves several rows together", async () => {
+    await open(
+      ada({
+        details: [
+          detail("email", "ada@example.com"),
+          detail("email", "ada.home@example.com", { position: 1 }),
+          detail("phone", "+442079460000"),
+        ],
+      }),
+    );
+    expect(button("Move all emails down")).toBeTruthy();
+    expect(button("Move Email 1 down")).toBeTruthy();
+    expect(button("Move Phone 1 up")).toBeTruthy();
+    await click("Move all emails down");
+    expect(values()).toEqual(["+442079460000", "ada@example.com", "ada.home@example.com"]);
+    expect(button("Move all emails up")).toBeTruthy();
+  });
+
+  it("moves schools above work, and former names above nicknames", async () => {
+    await open(
+      ada({
+        details: [
+          detail("work", "Example Ltd"),
+          detail("school", "Example College"),
+          detail("nickname", "Addie"),
+          detail("former_name", "Ada Sample"),
+        ],
+      }),
+    );
+    await click("Move School 1 up");
+    await click("Move Former name 1 up");
+    const rows = (id: string) =>
+      [...document.querySelectorAll(`[data-section="${id}"] [data-row] input`)]
+        .map((el) => (el as HTMLInputElement).value)
+        .filter((v) => /Ada|Addie|Example/.test(v));
+    expect(rows("name")).toEqual(["Ada Sample", "Addie"]);
+    expect(rows("work")).toEqual(["Example College", "Example Ltd"]);
+    await save();
+    expect(ipc.updatePerson.mock.calls[0][3].work).toEqual(["school", "work"]);
+    expect(ipc.updatePerson.mock.calls[0][3].name).toEqual(["former_name", "nickname"]);
+  });
+
+  it("opens in the person's own order, and says nothing of it on a save that left it alone", async () => {
+    await open({
+      ...both(),
+      order: { sections: ["notes", "contact"], contact: ["phone", "email"], name: [], work: [] },
+    });
+    expect(sections().slice(0, 4)).toEqual(["name", "you", "notes", "contact"]);
+    expect(values()).toEqual(["+442079460000", "ada@example.com"]);
+    fireEvent.change(notes(), { target: { value: "Changed." } });
+    await save();
+    expect(ipc.updatePerson.mock.calls[0][3]).toBeUndefined();
+  });
+
+  it("counts a move as a change to ask about", async () => {
+    await open(ada());
+    await click("Move Notes up");
+    press("Cancel");
+    expect(screen.getByRole("dialog", { name: "Throw away your changes?" })).toBeTruthy();
+  });
+
+  it("sends the order of somebody new", async () => {
+    await open(null);
+    type("Given name", "Ada");
+    await click("Move Social up");
+    await save("Save");
+    expect(ipc.createPerson.mock.calls[0][1].sections.slice(0, 2)).toEqual(["social", "contact"]);
+  });
+
+  it("skips Where you met on your own record", async () => {
+    await open(ada({ is_me: true }));
+    await click("Move Dates down");
+    expect(sections()).not.toContain("met");
+    expect(sections().indexOf("now")).toBeLessThan(sections().indexOf("dates"));
+  });
+
+  it("opens at the section asked for on its fields, not on its arrows", async () => {
+    await open(ada(), "notes");
+    expect(document.activeElement).toBe(notes());
+  });
+});

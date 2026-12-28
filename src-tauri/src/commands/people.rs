@@ -33,6 +33,7 @@ use crate::people::export::{ExportDone, ExportScope, TableRow};
 use crate::people::import::{ImportOptions, ImportPreview, ImportResult};
 use crate::people::meet::{EventGuests, MeetingAnswer, MeetingAnswered, OwedMeeting, PersonRef};
 use crate::people::merge::{MergeChoices, MergeDone, MergePreview};
+use crate::people::order::PersonOrder;
 use crate::people::timeline::{InteractionDraft, TimelineCursor, TimelinePage};
 use crate::people::{
     self, Label, ListFilter, ListSort, Person, PersonDraft, PersonRow, PersonSaved,
@@ -122,24 +123,26 @@ pub async fn people_countries(
 
 // --- people (main window) ---------------------------------------------------------------------------------------
 
-/// Add a person. Returns their id.
+/// Add a person, with the order of their record if one was set. Returns their id.
 #[tauri::command]
 pub fn create_person(
     window: tauri::Window,
     app: AppHandle,
     state: State<'_, AppState>,
     draft: PersonDraft,
+    order: Option<PersonOrder>,
 ) -> Result<i64> {
     require_people_main_window(&window)?;
     let conn = state.conn()?;
-    let id = people::create_person(&conn, &draft)?;
+    let id = people::order::create(&conn, &draft, order.as_ref())?;
     drop(conn);
     people::announce_changed(&app);
     Ok(id)
 }
 
 /// Save the whole record. Refuses with "changed elsewhere" when `base_updated_at` is no longer the
-/// record's `updated_at` (the editor was opened on an older copy).
+/// record's `updated_at` (the editor was opened on an older copy). `order` is the record's order
+/// when the editor changed it; absent leaves it as it is.
 #[tauri::command]
 pub fn update_person(
     window: tauri::Window,
@@ -148,10 +151,11 @@ pub fn update_person(
     id: i64,
     draft: PersonDraft,
     base_updated_at: String,
+    order: Option<PersonOrder>,
 ) -> Result<PersonSaved> {
     require_people_main_window(&window)?;
     let conn = state.conn()?;
-    let saved = people::update_person(&conn, id, &draft, &base_updated_at)?;
+    let saved = people::order::update(&conn, id, &draft, &base_updated_at, order.as_ref())?;
     drop(conn);
     people::announce_changed(&app);
     Ok(saved)

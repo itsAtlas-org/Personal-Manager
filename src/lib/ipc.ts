@@ -216,6 +216,7 @@ import type {
   PeopleSort,
   Person,
   PersonDraft,
+  PersonOrder,
   PersonLabel,
   PersonRow,
   PersonSaved,
@@ -1567,13 +1568,18 @@ export const listPeople = (filter: PeopleFilter, query: string | null, sort: Peo
 /** One person with everything (also one in Trash). */
 export const getPerson = (id: number) => invoke<Person>("get_person", { id });
 
-/** Add a person. Resolves to their id. */
-export const createPerson = (draft: PersonDraft) => invoke<number>("create_person", { draft });
+/** Add a person, with the order of their record if one was set. Resolves to their id. */
+export const createPerson = (draft: PersonDraft, order?: PersonOrder) =>
+  invoke<number>("create_person", { draft, order });
 
 /** Save the whole record. Refused ("changed somewhere else") when `baseUpdatedAt` is no longer the
- *  record's `updated_at`. */
-export const updatePerson = (id: number, draft: PersonDraft, baseUpdatedAt: string) =>
-  invoke<PersonSaved>("update_person", { id, draft, baseUpdatedAt });
+ *  record's `updated_at`. Without `order` the order of their record stays as it is. */
+export const updatePerson = (
+  id: number,
+  draft: PersonDraft,
+  baseUpdatedAt: string,
+  order?: PersonOrder,
+) => invoke<PersonSaved>("update_person", { id, draft, baseUpdatedAt, order });
 
 /** Move people to Trash. `googleDelete` names the Google sources ticked under "Also delete them from
  *  Google Contacts"; empty when nothing is ticked. Resolves to how many moved. */

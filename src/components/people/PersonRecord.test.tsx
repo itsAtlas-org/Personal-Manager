@@ -358,6 +358,60 @@ describe("the sections", () => {
   });
 });
 
+describe("the person's own order", () => {
+  const titles = () =>
+    [...document.querySelectorAll('[data-help="people-record"] section[aria-label]')].map((el) =>
+      el.getAttribute("aria-label"),
+    );
+  const before = (a: string, b: string) => titles().indexOf(a) < titles().indexOf(b);
+  const textBefore = (a: string, b: string) => {
+    const all = document.body.textContent ?? "";
+    expect(all).toContain(a);
+    expect(all).toContain(b);
+    return all.indexOf(a) < all.indexOf(b);
+  };
+
+  it("draws the sections and Contact's groups in it", async () => {
+    await show({
+      ...full(),
+      order: {
+        // An id PM doesn't know is left out; the ones missing follow in the usual order.
+        sections: ["notes", "shoes", "contact"],
+        contact: ["phone", "email"],
+        name: [],
+        work: [],
+      },
+    });
+    expect(before("Notes", "Contact")).toBe(true);
+    expect(before("Contact", "Work and school")).toBe(true);
+    expect(before("Work and school", "Projects")).toBe(true);
+    expect(before("Projects", "Sources")).toBe(true);
+    expect(textBefore("555-0101", "ada@example.com")).toBe(true);
+    expect(textBefore("ada@example.com", "1 Example Road")).toBe(true);
+  });
+
+  it("draws work and school, and the other names, in it", async () => {
+    await show({
+      ...full(),
+      details: [
+        detail("work", "Example Ltd"),
+        detail("school", "Example College"),
+        detail("nickname", "Addie"),
+        detail("former_name", "Ada Sample"),
+      ],
+      order: { sections: [], contact: [], work: ["school"], name: ["former_name"] },
+    });
+    expect(textBefore("Example College", "Example Ltd")).toBe(true);
+    expect(textBefore("Formerly Ada Sample", "Also known as Addie")).toBe(true);
+  });
+
+  it("is the usual order with none", async () => {
+    await show(full());
+    expect(before("Contact", "Notes")).toBe(true);
+    expect(textBefore("ada@example.com", "555-0101")).toBe(true);
+  });
+});
+
 describe("dates", () => {
   it("shows a birthday with its year as DD-MM-YYYY and the age, as of today", async () => {
     await show(full());

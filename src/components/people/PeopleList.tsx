@@ -170,7 +170,10 @@ export function PeopleList({
               // Less in a narrow list, where a time beside it would push the star off the row.
               className="min-w-[min(7rem,24%)] flex-1 text-left"
             >
-              <span className="flex items-center gap-1.5 text-sm text-ink">
+              {/* Your own row wraps: in a narrow list the badge goes under the name, not in its place. */}
+              <span
+                className={`flex items-center gap-x-1.5 text-sm text-ink ${row.is_me ? "flex-wrap" : ""}`}
+              >
                 <span className="truncate">{row.display_name}</span>
                 {row.is_me && <YouBadge />}
                 {/* What they are to you, quietly; it narrows before the name does. */}
