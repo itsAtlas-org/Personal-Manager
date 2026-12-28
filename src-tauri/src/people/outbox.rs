@@ -892,9 +892,9 @@ const DATED_RETRIED_KEY: &str = "contacts_dated_entries_retried";
 /// Until 3.266.4 a job, a school or a date known by its month read as one Google hadn't kept, because Google
 /// gives a month back as its first day, and PM stopped sending that kind for the contact. Which marks came of
 /// that can't be told any more, so all of the three kinds go, once: what Google really doesn't keep is noted
-/// again at the next send. But a date since cut to its year is no longer known for the one Google has, which
-/// the next send would remove: where Google has one of that year, dates stay marked. The keys kept for such a date are made anew as well, as `value_key` makes them now.
-/// Returns how many contacts.
+/// again at the next send. But a date since cut to a year is no longer known for the one Google has, which
+/// the next send would remove: with a year alone in PM and any date in Google, dates stay marked. The keys
+/// kept for such a date are made anew as well, as `value_key` makes them now. Returns how many contacts.
 pub(crate) fn retry_dated_entries(conn: &Connection) -> Result<usize> {
     if db::get_setting(conn, DATED_RETRIED_KEY)?.is_some() {
         return Ok(0);
@@ -909,7 +909,7 @@ pub(crate) fn retry_dated_entries(conn: &Connection) -> Result<usize> {
             .prepare(
                 "SELECT s.id FROM person_sources s JOIN person_details d ON d.person_id = s.person_id \
                   WHERE d.kind = 'date' AND d.value GLOB '[0-9][0-9][0-9][0-9]' \
-                    AND instr(s.snapshot, '\"' || d.value || '-') > 0",
+                    AND instr(s.snapshot, '\"kind\":\"date\"') > 0",
             )?
             .query_map([], |r| r.get(0))?
             .collect::<std::result::Result<_, _>>()?;

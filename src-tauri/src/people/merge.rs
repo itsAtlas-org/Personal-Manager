@@ -264,6 +264,8 @@ pub(crate) enum Fate {
 /// What a dropped duplicate hands to the row that stays: only blanks are filled.
 #[derive(Clone, Default)]
 pub(crate) struct Fill {
+    /// The day, where the row that stays has only the month of it: they are one date (`fold::value_key`).
+    pub value: Option<String>,
     pub label: Option<String>,
     pub from_date: Option<String>,
     pub to_date: Option<String>,
@@ -275,7 +277,8 @@ pub(crate) struct Fill {
 
 impl Fill {
     fn is_empty(&self) -> bool {
-        self.label.is_none()
+        self.value.is_none()
+            && self.label.is_none()
             && self.from_date.is_none()
             && self.to_date.is_none()
             && !self.is_current
@@ -297,9 +300,8 @@ pub(crate) struct DetailPlan {
 
 /// The identity two details share to count as the same (spec 4.3): the kind and a **non-empty**
 /// `value_key`, and for work, school and address their structured part too (a job's title, a
-/// school's field, the address's parts) with the from date for work and school. A date is its own text: a
-/// month and the first of it share a key, and the one kept could be the one that says less. A row with an
-/// empty key has no identity and is never de-duplicated.
+/// school's field, the address's parts) with the from date for work and school. A row with an empty
+/// key has no identity and is never de-duplicated.
 fn identity(d: &DetailFacts) -> Option<String> {
     if d.value_key.is_empty() {
         return None;
@@ -316,7 +318,6 @@ fn identity(d: &DetailFacts) -> Option<String> {
     let extra = match d.kind.as_str() {
         "work" => format!("{}\u{1f}{from}", part("title")),
         "school" => format!("{}\u{1f}{from}", part("field")),
-        "date" => d.value.clone(),
         "address" => {
             let mut all: Vec<String> = d
                 .parts
@@ -362,7 +363,13 @@ fn fill_for(kept: &DetailFacts, dropped: &DetailFacts, lossy: &mut bool) -> Fill
     // order of their own still reads the old way: its text says nothing the parts don't, and those
     // are compared below.
     let composed = kept.kind == "address" && kept.parts.is_some() && dropped.parts.is_some();
-    if !composed && kept.value.trim() != dropped.value.trim() {
+    let month_of = |month: &str, day: &str| kept.kind == "date" && day.starts_with(month);
+    if month_of(&kept.value, &dropped.value) && kept.value.len() < dropped.value.len() {
+        fill.value = Some(dropped.value.clone());
+    } else if !composed
+        && kept.value.trim() != dropped.value.trim()
+        && !month_of(&dropped.value, &kept.value)
+    {
         // Same key, different text ("A@x.com" and "a@x.com"): the other spelling would be lost.
         *lossy = true;
     }
@@ -952,7 +959,8 @@ fn apply(tx: &Connection, plan: Plan) -> Result<UndoStep> {
                              label = COALESCE(?2, label), from_date = COALESCE(?3, from_date), \
                              to_date = COALESCE(?4, to_date), is_current = (is_current OR ?5), \
                              parts = COALESCE(?6, parts), updated_at = ?7, \
-                             place = COALESCE(place, ?8) WHERE id = ?1",
+                             place = COALESCE(place, ?8), value = COALESCE(?9, value) \
+                          WHERE id = ?1",
                         params![
                             kept.id,
                             fill.label,
@@ -961,7 +969,8 @@ fn apply(tx: &Connection, plan: Plan) -> Result<UndoStep> {
                             fill.is_current,
                             fill.parts.as_ref().map(Value::to_string),
                             stamp,
-                            fill.place
+                            fill.place,
+                            fill.value
                         ],
                     )?;
                 }

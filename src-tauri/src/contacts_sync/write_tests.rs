@@ -1040,14 +1040,14 @@ async fn a_date_goes_unless_only_its_year_is_known() {
     script.finished();
     settled("sent");
 
-    // As an older version left it: the month's own keys, and dates marked as ones Google doesn't keep.
+    // As an older version left it: the month's own keys, and a kind marked as one Google doesn't keep.
     let keys = "SELECT value_key || ' ' || src_key FROM person_details WHERE value = '2019-06'";
     let now = env.text(keys);
     env.run(|c| {
         let old = "UPDATE person_details SET value_key = value, \
                     src_key = replace(src_key, '2019-06-01', value) WHERE value = '2019-06'";
         c.execute(old, []).unwrap();
-        outbox::add_pm_only(c, source, &["date".to_string()]).unwrap()
+        outbox::add_pm_only(c, source, &["school".to_string()]).unwrap()
     });
     assert_ne!(env.text(keys), now);
     assert_eq!(env.run(|c| outbox::retry_dated_entries(c).unwrap()), 1);
@@ -1161,19 +1161,29 @@ async fn a_date_goes_unless_only_its_year_is_known() {
 /// longer known, and sending would remove that one.
 #[tokio::test]
 async fn a_date_cut_to_its_year_while_given_up_on_removes_nothing() {
-    let env = env();
-    let mut there = alex();
-    there["events"] = json!([{ "date": { "year": 2019, "month": 6, "day": 1 } }]);
-    env.seed(vec![there]).await;
-    let (id, source) = (env.person("people/c1"), env.source("people/c1"));
-    env.edit(id, |d| {
-        let date = d.details.iter_mut().find(|d| d.kind == "date");
-        date.unwrap().value = "2019".into();
-    });
-    env.tx(|tx| outbox::add_pm_only(tx, source, &["date".into(), "work".into()]));
-    assert_eq!(env.run(|c| outbox::retry_dated_entries(c).unwrap()), 1);
-    let left = env.run(|c| outbox::pm_only_fields(c, source).unwrap());
-    assert_eq!(left, ["date"]);
+    // (A date known by its month is tried again.)
+    for (now, left) in [
+        ("2019", &["date"][..]),
+        ("2020", &["date"]),
+        ("2019-06", &[]),
+    ] {
+        let env = env();
+        let mut there = alex();
+        there["events"] = json!([{ "date": { "year": 2019, "month": 6, "day": 1 } }]);
+        env.seed(vec![there]).await;
+        let (id, source) = (env.person("people/c1"), env.source("people/c1"));
+        env.edit(id, |d| {
+            let date = d.details.iter_mut().find(|d| d.kind == "date");
+            date.unwrap().value = now.into();
+        });
+        env.tx(|tx| outbox::add_pm_only(tx, source, &["date".into(), "work".into()]));
+        assert_eq!(env.run(|c| outbox::retry_dated_entries(c).unwrap()), 1);
+        assert_eq!(
+            env.run(|c| outbox::pm_only_fields(c, source).unwrap()),
+            left,
+            "{now}"
+        );
+    }
 }
 
 /// Alex at a school PM dates by a year, as Google has it: `name`, and no date.
