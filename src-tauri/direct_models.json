@@ -140,7 +140,7 @@
       "provider": "gemini",
       "terms_checked_on": "2026-11-26",
       "default_chat": "gemini/gemini-3.8-flash",
-      "default_background": "gemini/gemini-3.1-flash-lite",
+      "default_background": "gemini/gemini-3.5-flash-lite",
       "probe_models": [
         "gemini/gemini-3.1-pro-preview",
         "gemini/gemini-4-carbon",

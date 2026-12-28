@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.266.3-alpha",
+    date: "2026-12-28",
+    highlights: [
+      "If you use your own Google Gemini key and never chose a model for Background, PM now uses Gemini 3.5 Flash-Lite there. Google switches off the older one in May. The new one costs a little more: $0.30 per million tokens in and $2.50 out, where it was $0.25 and $1.50. A model you chose yourself stays as it is.",
+    ],
+  },
+  {
     version: "3.266.2-alpha",
     date: "2026-12-28",
     highlights: [
