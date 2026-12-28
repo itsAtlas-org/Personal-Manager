@@ -1678,9 +1678,7 @@ impl LocksOfAMove<'_> {
 
     fn check_the_new_place(&self, to_root: &Path) -> Result<()> {
         match &self.arriving {
-            Some(me) if lock::standing(to_root, &me.instance_id)? != lock::Standing::Owned => {
-                Err(somebody_is_there())
-            }
+            Some(me) if !lock::is_still_with(to_root, &me.instance_id)? => Err(somebody_is_there()),
             _ => Ok(()),
         }
     }

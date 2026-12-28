@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.263.1-alpha",
+    date: "2026-12-27",
+    highlights: [
+      'On Windows, when two accounts opened the same shared vault at the same moment, one of them could be told "Access is denied". PM now waits a moment and looks again, so one gets the vault and the other sees who has it.',
+    ],
+  },
+  {
     version: "3.263.0-alpha",
     date: "2026-12-27",
     highlights: [

@@ -636,7 +636,7 @@ fn keep_the_others_out(
     let gone = match lock::standing_for_sure(&root, &us)? {
         lock::Standing::HeldByLive(_) => return Err(wait_for_them(&root)),
         lock::Standing::HeldByStale(gone) => Some(gone),
-        lock::Standing::Owned => lock::read_lock(&root)?,
+        lock::Standing::Owned => lock::read_lock_patiently(&root)?,
         lock::Standing::Free => None,
     };
     let me = lock::Me {

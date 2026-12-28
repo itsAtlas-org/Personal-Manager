@@ -455,7 +455,7 @@ fn look_and_take(
             lock::Standing::HeldByStale(gone) => Some(gone),
             lock::Standing::Free => None,
             // Written by this run already, for a move to here.
-            lock::Standing::Owned => lock::read_lock(root)?,
+            lock::Standing::Owned => lock::read_lock_patiently(root)?,
         };
         if let Some(ours) = lock::take(root, me, gone.as_ref())? {
             return Ok(Ok(ours));
@@ -475,7 +475,7 @@ fn open_under_the_lock(
     open: &dyn Fn() -> Result<Store>,
     close: &dyn Fn(),
 ) -> Result<Opened> {
-    let is_ours = || lock::standing(root, &me.instance_id).map(|now| now == lock::Standing::Owned);
+    let is_ours = || lock::is_still_with(root, &me.instance_id);
     if session(state).is(root, LockMode::Active) && is_ours()? {
         // The ticks keep it so: only the store was closed.
         return Ok(match open()? {
@@ -511,7 +511,7 @@ fn open_under_the_lock(
             lock::release(root, &me.instance_id)?;
             Ok(Opened::Locked)
         }
-        Ok(None) => match lock::read_lock(root)? {
+        Ok(None) => match lock::read_lock_patiently(root)? {
             Some(theirs) if theirs.instance_id != me.instance_id => Ok(Opened::Theirs(theirs)),
             _ => {
                 lock::release(root, &me.instance_id)?;
@@ -1685,6 +1685,29 @@ mod tests {
             let ours = lock::read_lock(&root).unwrap().is_some();
             assert_eq!(ours, matches!(done, Ok(Opened::Here)), "{done:?}");
             assert_eq!(ours, mode(&state) == Some(LockMode::Active));
+        }
+    }
+
+    /// Whatever Windows refuses for a moment on the way, because another PM is at the lock as well, the
+    /// vault opens here.
+    #[test]
+    fn a_refusal_for_a_moment_does_not_keep_the_vault_from_opening() {
+        for after in 0.. {
+            let (_dir, state, root) = writer();
+            lock::release(&root, &state.instance_id).unwrap();
+            *session(&state) = LockSession::default();
+            let me = lock::Me::for_tests(&state.instance_id, "Me");
+            lock::REFUSED_AFTER.set(Some(after));
+            let done = open_under_the_lock(&state, &root, &me, &|| Ok(Store::Open), &|| ());
+            let was_refused = lock::REFUSED_AFTER.take().is_none();
+            assert!(matches!(done, Ok(Opened::Here)), "{after}: {done:?}");
+            if !was_refused {
+                assert!(
+                    after >= 7,
+                    "a look, the taking, and two looks more: {after}"
+                );
+                break;
+            }
         }
     }
 

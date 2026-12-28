@@ -254,11 +254,11 @@ fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<()> {
     Ok(())
 }
 
-fn read_if_there(path: &Path) -> Result<Option<Vec<u8>>> {
+fn read_if_there(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
     match std::fs::read(path) {
         Ok(bytes) => Ok(Some(bytes)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(e.into()),
+        Err(e) => Err(e),
     }
 }
 
@@ -268,11 +268,32 @@ fn read_note<T: DeserializeOwned>(path: &Path) -> Result<Option<T>> {
 }
 
 fn remove_if_exists(path: &Path) -> Result<()> {
-    match std::fs::remove_file(path) {
-        Ok(()) => Ok(()),
+    Ok(gone_by_now(std::fs::remove_file(path))?)
+}
+
+/// [`remove_if_exists`], tried again for a moment ([`patiently`]). Only for a file that is to go whoever
+/// wrote it: by the next try somebody else's can be there. So never for the lock.
+fn remove_patiently(path: &Path) -> Result<()> {
+    Ok(gone_by_now(patiently(|| std::fs::remove_file(path)))?)
+}
+
+fn gone_by_now(removed: std::io::Result<()>) -> std::io::Result<()> {
+    match removed {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(e.into()),
+        removed => removed,
     }
+}
+
+/// One step with a file that others may be at in the same instant: Windows refuses it then, and it is tried
+/// again for a moment.
+fn patiently<T>(mut step: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
+    super::once_it_is_free(|| {
+        #[cfg(test)]
+        if is_refused() {
+            return Err(std::io::ErrorKind::ResourceBusy.into());
+        }
+        step()
+    })
 }
 
 /// What this PM has seen of somebody else's lock.
@@ -419,11 +440,28 @@ pub(crate) fn take_away(vault_root: &Path, seen: Option<&LockFile>) -> Result<()
 /// The lock file as it is now. An error is the folder's own trouble (this account may not read it, a share
 /// has gone), which has its own way out; what is in the file never is one ([`LockFile::unreadable`]).
 pub fn read_lock(vault_root: &Path) -> Result<Option<LockFile>> {
+    lock_in(vault_root, read_if_there)
+}
+
+/// [`read_lock`], tried again for a moment ([`patiently`]). For whoever is about to take the vault, or just
+/// has, and not for the ticks: where this account may not read it, each of them would wait.
+pub(crate) fn read_lock_patiently(vault_root: &Path) -> Result<Option<LockFile>> {
+    lock_in(vault_root, |path| patiently(|| read_if_there(path)))
+}
+
+fn lock_in(
+    vault_root: &Path,
+    read: impl FnOnce(&Path) -> std::io::Result<Option<Vec<u8>>>,
+) -> Result<Option<LockFile>> {
     let path = lock_path(vault_root);
-    match read_if_there(&path) {
-        Err(Error::Io(e)) => Err(crate::error::io_at("see who has the vault open", &path)(e)),
-        read => Ok(read?.map(|bytes| LockFile::from_bytes(&bytes))),
-    }
+    let bytes = read(&path).map_err(crate::error::io_at("see who has the vault open", &path))?;
+    Ok(bytes.map(|bytes| LockFile::from_bytes(&bytes)))
+}
+
+/// Whether the lock is `my_instance_id`'s, as [`Standing::Owned`] says it, for whoever has just taken it.
+pub(crate) fn is_still_with(vault_root: &Path, my_instance_id: &str) -> Result<bool> {
+    let now = read_lock_patiently(vault_root)?;
+    Ok(now.is_some_and(|now| now.instance_id == my_instance_id))
 }
 
 /// Classify the current standing of the vault folder for `my_instance_id`. Somebody else's lock counts as
@@ -436,8 +474,15 @@ pub fn standing(vault_root: &Path, my_instance_id: &str) -> Result<Standing> {
 /// [`standing`], for a PM about to open the vault: the lock its own last run left is known for that, by
 /// this look and the ones that follow.
 pub(crate) fn standing_for(vault_root: &Path, me: &Me) -> Result<Standing> {
+    let there = read_lock_patiently(vault_root)?;
     let last_run = me.last_run();
-    standing_at(vault_root, &me.instance_id, last_run.as_deref(), clocks())
+    Ok(standing_of(
+        there,
+        vault_root,
+        &me.instance_id,
+        last_run.as_deref(),
+        clocks(),
+    ))
 }
 
 /// Whether anybody writes the lock file while we look, for as long as a holder ever leaves between two
@@ -459,7 +504,9 @@ pub(crate) fn is_being_written(vault_root: &Path) -> Result<bool> {
 pub(crate) fn standing_for_sure(vault_root: &Path, my_instance_id: &str) -> Result<Standing> {
     let mut first = None;
     loop {
-        let now = standing(vault_root, my_instance_id)?;
+        // A holder can be at its lock at any of these looks.
+        let there = read_lock_patiently(vault_root)?;
+        let now = standing_of(there, vault_root, my_instance_id, None, clocks());
         let Standing::HeldByLive(holder) = &now else {
             return Ok(now);
         };
@@ -522,14 +569,31 @@ pub(crate) fn standing_at(
     last_run: Option<&str>,
     clocks: (u64, Instant),
 ) -> Result<Standing> {
-    Ok(match read_lock(vault_root)? {
+    let there = read_lock(vault_root)?;
+    Ok(standing_of(
+        there,
+        vault_root,
+        my_instance_id,
+        last_run,
+        clocks,
+    ))
+}
+
+fn standing_of(
+    there: Option<LockFile>,
+    vault_root: &Path,
+    my_instance_id: &str,
+    last_run: Option<&str>,
+    clocks: (u64, Instant),
+) -> Standing {
+    match there {
         None => Standing::Free,
         Some(lock) if lock.instance_id == my_instance_id => Standing::Owned,
         Some(lock) if is_abandoned(vault_root, my_instance_id, last_run, &lock, clocks) => {
             Standing::HeldByStale(lock)
         }
         Some(lock) => Standing::HeldByLive(lock),
-    })
+    }
 }
 
 /// Take the lock, from `gone` if there is one (a holder [`standing`] found to have gone). `None` when
@@ -543,6 +607,10 @@ pub(crate) fn standing_at(
 /// has it, and one who is so slow between looking at the old file and moving it that it is the next one's by
 /// then (it is put back, unless a third has come). So whoever takes it looks whether it is still its own
 /// before it opens the store and again after, and its first heartbeat is due at once.
+///
+/// Windows refuses a step while somebody else is at the same file, so each is tried again for a moment
+/// ([`patiently`]). The old file is looked at again before each try to move it: by then it can be the next
+/// one's.
 pub(crate) fn take(
     vault_root: &Path,
     me: &Me,
@@ -551,20 +619,31 @@ pub(crate) fn take(
     let path = lock_path(vault_root);
     let mine = |what: &str| vault_root.join(format!("{LOCK_FILE}.{}.{what}.tmp", me.instance_id));
     if let Some(gone) = gone {
-        if read_lock(vault_root)?.is_some_and(|now| now != *gone) {
-            return Ok(None);
-        }
         let aside = mine("old");
-        let moved = std::fs::rename(&path, &aside);
-        #[cfg(test)]
-        if let Some(meanwhile) = WHILE_MOVING.take() {
-            meanwhile();
-        }
+        let mut was_refused = false;
+        let moved = patiently(|| {
+            match read_if_there(&path)?.map(|bytes| LockFile::from_bytes(&bytes)) {
+                Some(now) if now != *gone => return Ok(false),
+                // Whoever was at it when we were refused has it.
+                None if was_refused => return Ok(false),
+                _ => {}
+            }
+            let moved = std::fs::rename(&path, &aside);
+            #[cfg(test)]
+            let moved = match WHILE_MOVING.take() {
+                Some(meanwhile) => meanwhile(moved),
+                None => moved,
+            };
+            was_refused = moved.is_err();
+            moved.map(|()| true)
+        });
         match moved {
-            Ok(()) => {
-                let was = std::fs::read(&aside).map(|bytes| LockFile::from_bytes(&bytes));
+            Ok(false) => return Ok(None),
+            Ok(true) => {
+                let was = patiently(|| std::fs::read(&aside));
+                let was = was.map(|bytes| LockFile::from_bytes(&bytes));
                 if was.is_ok_and(|was| was == *gone) {
-                    remove_if_exists(&aside)?;
+                    remove_patiently(&aside)?;
                 } else {
                     // Somebody has taken it since we looked, or has moved it on from where we put it.
                     put_there(&aside, &path)?;
@@ -572,10 +651,7 @@ pub(crate) fn take(
                 }
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            // Refused because somebody else was at it at that moment.
-            Err(_) if read_lock(vault_root).is_ok_and(|now| now.as_ref() != Some(gone)) => {
-                return Ok(None);
-            }
+            Err(_) if read_lock_patiently(vault_root)?.as_ref() != Some(gone) => return Ok(None),
             Err(e) => return Err(e.into()),
         }
     }
@@ -598,14 +674,22 @@ pub(crate) fn take(
 /// way, and may have been already. Where files can't be linked it is moved there, and then replaces what
 /// somebody else puts there at that very moment.
 fn put_there(from: &Path, to: &Path) -> Result<bool> {
-    let linked = std::fs::hard_link(from, to);
+    let linked = patiently(|| std::fs::hard_link(from, to));
     let there_already = matches!(&linked, Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists);
-    // Neither end is in the way, so it is the file system that can't.
-    if linked.is_err() && !there_already && from.exists() && !to.exists() {
-        std::fs::rename(from, to)?;
-        return Ok(true);
+    if linked.is_err() && !there_already {
+        let moved = patiently(|| {
+            // Neither end is in the way, so it is the file system that can't.
+            let cannot_link = from.exists() && !to.exists();
+            if cannot_link {
+                std::fs::rename(from, to)?;
+            }
+            Ok(cannot_link)
+        })?;
+        if moved {
+            return Ok(true);
+        }
     }
-    remove_if_exists(from)?;
+    remove_patiently(from)?;
     Ok(linked.is_ok())
 }
 
@@ -715,9 +799,23 @@ thread_local! {
     /// What others do while the next heartbeat is on its way to the disk.
     static WHILE_WRITING: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
         const { std::cell::RefCell::new(None) };
-    /// And right after the next [`take`] has moved an old lock file away, or tried to.
-    static WHILE_MOVING: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+    /// And right after the next [`take`] has moved an old lock file away, or tried to. Told how that went,
+    /// it says how [`take`] is to find that it went.
+    static WHILE_MOVING: std::cell::RefCell<Option<WhileMoving>> =
         const { std::cell::RefCell::new(None) };
+    /// How many more tries of [`patiently`] go through before one is refused.
+    pub(crate) static REFUSED_AFTER: std::cell::Cell<Option<usize>> =
+        const { std::cell::Cell::new(None) };
+}
+
+#[cfg(test)]
+type WhileMoving = Box<dyn FnOnce(std::io::Result<()>) -> std::io::Result<()>>;
+
+#[cfg(test)]
+fn is_refused() -> bool {
+    let after = REFUSED_AFTER.get();
+    REFUSED_AFTER.set(after.and_then(|tries| tries.checked_sub(1)));
+    after == Some(0)
 }
 
 /// Release the lock, but only if it is still ours — never delete another instance's lock.
@@ -849,8 +947,8 @@ pub fn read_ack(vault_root: &Path) -> Result<Option<BatonAck>> {
 
 /// Clear both hand-off files (after a completed hand-off or a force-take).
 pub fn clear_baton_files(vault_root: &Path) -> Result<()> {
-    remove_if_exists(&request_path(vault_root))?;
-    remove_if_exists(&ack_path(vault_root))
+    remove_patiently(&request_path(vault_root))?;
+    remove_patiently(&ack_path(vault_root))
 }
 
 #[cfg(test)]
@@ -1134,6 +1232,70 @@ mod tests {
         assert_eq!(read_lock(dir.path()).unwrap(), Some(theirs));
     }
 
+    /// Whichever step Windows refuses for a moment, because somebody else is at the same file, whoever takes
+    /// the lock still gets it and leaves nothing else behind.
+    #[test]
+    fn a_step_that_is_refused_for_a_moment_is_tried_again() {
+        for (left, steps) in [(false, 4), (true, 7)] {
+            for after in 0..=steps {
+                let dir = tempfile::tempdir().unwrap();
+                let root = dir.path();
+                let gone = left.then(|| acquire(root, "gone", "Ghost").unwrap());
+                REFUSED_AFTER.set(Some(after));
+                let ours = take(root, &Me::for_tests("me", "Me"), gone.as_ref());
+                let was_refused = REFUSED_AFTER.take().is_none();
+                assert_eq!(was_refused, after < steps, "{after} of {steps}");
+                assert!(
+                    ours.as_ref().is_ok_and(Option::is_some),
+                    "{after}: {ours:?}"
+                );
+                assert_eq!(read_lock(root).unwrap(), ours.unwrap());
+                assert_eq!(std::fs::read_dir(root).unwrap().count(), 1, "{after}");
+            }
+        }
+    }
+
+    /// Looking for as long as it takes isn't cut short by a look that comes while the holder writes.
+    #[test]
+    fn a_look_that_is_refused_for_a_moment_does_not_end_the_wait() {
+        let dir = tempfile::tempdir().unwrap();
+        let gone = acquire(dir.path(), "gone", "Ghost").unwrap();
+        for after in [0, 3] {
+            REFUSED_AFTER.set(Some(after));
+            let now = standing_for_sure(dir.path(), &format!("me{after}")).unwrap();
+            assert_eq!(REFUSED_AFTER.take(), None, "{after}");
+            assert_eq!(now, Standing::HeldByStale(gone.clone()));
+        }
+    }
+
+    /// The move is refused because somebody else is at the old lock, and by the next try it is theirs, or
+    /// they have moved it and theirs is on its way. Neither is taken from them.
+    #[test]
+    fn a_move_that_was_refused_leaves_what_has_come_since() {
+        for theirs_is_there in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path().to_path_buf();
+            let gone = acquire(&root, "gone", "Ghost").unwrap();
+            let (path, aside) = (lock_path(&root), root.join("vault.lock.me.old.tmp"));
+            WHILE_MOVING.set(Some(Box::new(move |moved| {
+                moved.unwrap();
+                std::fs::remove_file(aside).unwrap();
+                if theirs_is_there {
+                    acquire(path.parent().unwrap(), "them", "Ramit").unwrap();
+                }
+                WHILE_MOVING.set(Some(Box::new(|_| panic!("moved again"))));
+                Err(std::io::ErrorKind::ResourceBusy.into())
+            })));
+            let ours = take(&root, &Me::for_tests("me", "Me"), Some(&gone)).unwrap();
+            WHILE_MOVING.take();
+            assert_eq!(ours, None);
+            let has_it = read_lock(&root).unwrap().map(|lock| lock.instance_id);
+            assert_eq!(has_it.as_deref(), theirs_is_there.then_some("them"));
+            let left = std::fs::read_dir(&root).unwrap().count();
+            assert_eq!(left, usize::from(theirs_is_there));
+        }
+    }
+
     /// What Windows lets happen when two take the lock of somebody who has gone: the second moves the file
     /// on from where the first put it, or has its move refused. One of them goes on, and the other gives
     /// way. It isn't told that something is wrong.
@@ -1145,7 +1307,10 @@ mod tests {
         let aside = root.join("vault.lock.me.old.tmp");
         let gone = acquire(&root, "gone", "Ghost").unwrap();
         let (from, to) = (aside.clone(), root.join("vault.lock.them.old.tmp"));
-        WHILE_MOVING.set(Some(Box::new(move || std::fs::rename(from, to).unwrap())));
+        WHILE_MOVING.set(Some(Box::new(move |moved| {
+            std::fs::rename(from, to).unwrap();
+            moved
+        })));
         assert_eq!(take(&root, &me, Some(&gone)).unwrap(), None);
         assert_eq!(read_lock(&root).unwrap(), None, "left to the other one");
         assert!(!aside.exists());
@@ -1154,8 +1319,9 @@ mod tests {
         std::fs::create_dir(&aside).unwrap();
         let gone = acquire(&root, "gone", "Ghost").unwrap();
         let (their_root, before) = (root.clone(), gone.clone());
-        WHILE_MOVING.set(Some(Box::new(move || {
+        WHILE_MOVING.set(Some(Box::new(move |moved| {
             assert!(take(&their_root, &them, Some(&before)).unwrap().is_some());
+            moved
         })));
         assert_eq!(take(&root, &me, Some(&gone)).unwrap(), None);
         let theirs = read_lock(&root).unwrap().unwrap();
