@@ -290,6 +290,8 @@ describe("the real mods/atlas.map", () => {
     // 1.3 moved it again: `people.changed` in MOD_EVENTS, `ui.openPerson` in PAGE_ACTIONS, and `people.done`
     // among the map's calls, whose names come with the reader of a square.
     // 1.4 moved it by one name: `map.showPlace` in MOD_EVENTS.
+    // The dependency batch of 28-12-2026 moved app.js with no source change: Vite 8.4.5 (rolldown 1.5.1)
+    // gives the same code other short names, and folds one function into its caller.
     const sha = (f) =>
       createHash("sha256")
         .update(readFileSync(join(MAP, "dist", "app", f)))
@@ -300,11 +302,11 @@ describe("the real mods/atlas.map", () => {
       "assets/style.css": sha("assets/style.css"),
     }).toEqual({
       "index.html": "774b8fd43cc22f9685ab10e2b3076e51ac413c9814a3225e364050ff03baa778",
-      "assets/app.js": "8f9d0fa553b8c38b34797abebb870eb57794d24f103585fe22751965d648ce62",
+      "assets/app.js": "c5d0c73e70a9942b592ba290dd2a11730c750845a12d65b369b00b68beb0ea21",
       "assets/style.css": "6ced0635ddce0956038955ba48cf573c0d237d2908eec163d662387eab1c844f",
     });
     expect(JSON.parse(readFileSync(join(MAP, MODULES_RECORD), "utf8")).bundle).toBe(
-      "29ba95095473182a9c367b8cc6c051352376a703cd534e7b25f6ab5203743c1a",
+      "feb6167efa76430890bb892a5cfe62dbb084fbe966c2bda5487d4a5a90afe3ca",
     );
   }, 60_000);
 

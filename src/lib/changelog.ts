@@ -24,6 +24,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.266.1-alpha",
+    date: "2026-12-28",
+    highlights: [
+      "Under-the-hood tidying: routine updates to the building blocks underneath PM, among them the one that keeps your data encrypted. Files from before this version open as they always did.",
+      "On Linux, another program on your computer can no longer stop PM from noticing that you opened it a second time. We wrote that fault down a few days ago, and the fixed version is now in.",
+    ],
+  },
+  {
     version: "3.266.0-alpha",
     date: "2026-12-28",
     highlights: [
