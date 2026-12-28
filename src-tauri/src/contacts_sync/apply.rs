@@ -353,9 +353,11 @@ pub struct Merged {
 
 impl Merged {
     /// The rows these changes of [`Self::send`] are about, each with the key of the item it is once they
-    /// have been made.
+    /// have been made. A date neither provider can hold didn't go with the rest: its row is still the item
+    /// it was, or the next send would remove that one.
     pub fn items_of(&self, made: &[Send]) -> Vec<(i64, String)> {
-        let items = made.iter().filter_map(|s| match s {
+        let went = made.iter().filter(|s| !s.keeps_a_date_back());
+        let items = went.filter_map(|s| match s {
             Send::EditItem { row, to, .. } => Some((row, to)),
             Send::AddItem { row, detail, .. } => Some((row, detail)),
             _ => None,

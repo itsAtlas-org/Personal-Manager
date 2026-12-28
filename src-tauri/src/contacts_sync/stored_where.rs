@@ -509,10 +509,7 @@ fn has_box(provider: &str, kind: &str, attr: &str) -> bool {
 fn google_could_take(change: &Send) -> bool {
     match change {
         Send::AddItem { detail, .. } => new_item(detail).is_some(),
-        Send::EditItem { attrs, to, .. } => {
-            !(attrs.iter().any(|a| a == "value") && date_google_lacks(to, "value"))
-        }
-        _ => true,
+        _ => !change.keeps_a_date_back(),
     }
 }
 

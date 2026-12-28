@@ -1104,6 +1104,76 @@ async fn a_date_goes_unless_only_its_year_is_known() {
                       WHERE kind = 'date' ORDER BY value)";
         assert_eq!(env.text(dates).as_deref(), Some("2019,2021"), "{what}");
     }
+
+    // Nor does it go when something else does, and it is still that date of Google's afterwards.
+    let noted = |note: &str, version: u32| {
+        let mut p = with("Married", version);
+        p["biographies"] = json!([{ "value": note, "contentType": "TEXT_PLAIN" }]);
+        p
+    };
+    let year = |d: &&mut DetailDraft| d.value == "2019";
+    env.edit(id, |d| {
+        d.notes = "Tea".into();
+        d.details.iter_mut().find(year).unwrap().label = "Married".into();
+    });
+    let steps = vec![
+        Step::get("people/c1", Answer::Json(with("First met", 3))),
+        Step::update(
+            "people/c1",
+            "events,biographies",
+            Answer::Json(noted("Tea", 4)),
+        )
+        .body(
+            "/events/0/date",
+            json!({ "year": 2019, "month": 6, "day": 1 }),
+        )
+        .body_without("/events/1"),
+    ];
+    let (_, script) = env.pass(then(steps), Utc::now()).await;
+    script.finished();
+    let given_up = env.run(|c| outbox::pm_only_fields(c, source).unwrap());
+    assert!(
+        !env.dirty("people/c1") && given_up.is_empty(),
+        "{given_up:?}"
+    );
+
+    // Known in full after all, it is a change to that date.
+    env.edit(id, |d| {
+        d.details.iter_mut().find(year).unwrap().value = "2019-07-02".into();
+    });
+    let mut full = noted("Tea", 5);
+    full["events"][0]["date"] = json!({ "year": 2019, "month": 7, "day": 2 });
+    let steps = vec![
+        Step::get("people/c1", Answer::Json(noted("Tea", 4))),
+        Step::update("people/c1", "events", Answer::Json(full))
+            .body(
+                "/events/0/date",
+                json!({ "year": 2019, "month": 7, "day": 2 }),
+            )
+            .body_without("/events/1"),
+    ];
+    let (_, script) = env.pass(then(steps), Utc::now()).await;
+    script.finished();
+    assert!(!env.dirty("people/c1"));
+}
+
+/// Dates an older PM gave up on stay so where one was cut to its year since: which of Google's it was is no
+/// longer known, and sending would remove that one.
+#[tokio::test]
+async fn a_date_cut_to_its_year_while_given_up_on_removes_nothing() {
+    let env = env();
+    let mut there = alex();
+    there["events"] = json!([{ "date": { "year": 2019, "month": 6, "day": 1 } }]);
+    env.seed(vec![there]).await;
+    let (id, source) = (env.person("people/c1"), env.source("people/c1"));
+    env.edit(id, |d| {
+        let date = d.details.iter_mut().find(|d| d.kind == "date");
+        date.unwrap().value = "2019".into();
+    });
+    env.tx(|tx| outbox::add_pm_only(tx, source, &["date".into(), "work".into()]));
+    assert_eq!(env.run(|c| outbox::retry_dated_entries(c).unwrap()), 1);
+    let left = env.run(|c| outbox::pm_only_fields(c, source).unwrap());
+    assert_eq!(left, ["date"]);
 }
 
 /// Alex at a school PM dates by a year, as Google has it: `name`, and no date.

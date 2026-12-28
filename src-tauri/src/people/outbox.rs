@@ -892,7 +892,8 @@ const DATED_RETRIED_KEY: &str = "contacts_dated_entries_retried";
 /// Until 3.266.4 a job, a school or a date known by its month read as one Google hadn't kept, because Google
 /// gives a month back as its first day, and PM stopped sending that kind for the contact. Which marks came of
 /// that can't be told any more, so all of the three kinds go, once: what Google really doesn't keep is noted
-/// again at the next send. The keys kept for such a date are made anew as well, as `value_key` makes them now.
+/// again at the next send. But a date since cut to its year is no longer known for the one Google has, which
+/// the next send would remove: where Google has one of that year, dates stay marked. The keys kept for such a date are made anew as well, as `value_key` makes them now.
 /// Returns how many contacts.
 pub(crate) fn retry_dated_entries(conn: &Connection) -> Result<usize> {
     if db::get_setting(conn, DATED_RETRIED_KEY)?.is_some() {
@@ -904,11 +905,23 @@ pub(crate) fn retry_dated_entries(conn: &Connection) -> Result<usize> {
             .prepare("SELECT id FROM person_sources WHERE provider = ?1")?
             .query_map(params![PROVIDER_GOOGLE], |r| r.get(0))?
             .collect::<std::result::Result<_, _>>()?;
+        let cut: HashSet<i64> = tx
+            .prepare(
+                "SELECT s.id FROM person_sources s JOIN person_details d ON d.person_id = s.person_id \
+                  WHERE d.kind = 'date' AND d.value GLOB '[0-9][0-9][0-9][0-9]' \
+                    AND instr(s.snapshot, '\"' || d.value || '-') > 0",
+            )?
+            .query_map([], |r| r.get(0))?
+            .collect::<std::result::Result<_, _>>()?;
         let mut again = Vec::new();
         for (source, fields) in &mut all {
             let before = fields.len();
             if google.contains(source) {
-                fields.retain(|f| !matches!(f.as_str(), "work" | "school" | "date"));
+                fields.retain(|f| match f.as_str() {
+                    "work" | "school" => false,
+                    "date" => cut.contains(source),
+                    _ => true,
+                });
             }
             if fields.len() < before {
                 again.push(*source);

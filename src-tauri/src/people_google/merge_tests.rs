@@ -664,6 +664,17 @@ fn a_month_and_its_first_day_are_one_date() {
     assert!(!o.send.is_empty() && o.send.iter().all(|s| !s.is_a_date_google_lacks()));
 }
 
+/// A date only PM can hold comes first in PM: that is no word on which of Google's comes first.
+#[test]
+fn a_year_listed_first_moves_none_of_googles_dates() {
+    let dates = |all: &[&str]| card(&all.iter().map(|v| d("date", "", v)).collect::<Vec<_>>());
+    let google = dates(&["2019-06-10", "2020-01-01"]);
+    let pm = dates(&["2021", "2019-06-10", "2020-01-01"]);
+    let o = run(&google, &pm, &[], &google, &[]);
+    assert!(o.send.iter().all(Send::is_a_date_google_lacks));
+    assert!(o.send.len() == 1 && o.apply.is_empty() && o.conflicts.is_empty());
+}
+
 /// An address moved to another street is that address, like an email that reads otherwise: PM's row takes
 /// the change, and one changed on both sides is one question.
 #[test]

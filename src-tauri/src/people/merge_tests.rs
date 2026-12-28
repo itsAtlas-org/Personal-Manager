@@ -689,6 +689,17 @@ fn a_merge_keeps_the_label_of_the_dropped_duplicate() {
     );
 }
 
+/// A month and the first of it are one date to a provider, but the day is more than the month says.
+#[test]
+fn a_merge_keeps_both_a_month_and_its_first_day() {
+    let (_d, conn) = store();
+    let dated = |on: &str| create_person(&conn, &with("Sam", "Reed", vec![detail("date", on)]));
+    let (a, b) = (dated("2019-06").unwrap(), dated("2019-06-01").unwrap());
+    merge_ab(&conn, a, b);
+    let dates = "SELECT COUNT(DISTINCT value) FROM person_details WHERE kind = 'date'";
+    assert_eq!(count(&conn, dates), 2);
+}
+
 #[test]
 fn a_detail_with_no_key_is_never_deduplicated() {
     let (_d, conn) = store();

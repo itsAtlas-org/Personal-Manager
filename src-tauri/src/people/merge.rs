@@ -297,8 +297,9 @@ pub(crate) struct DetailPlan {
 
 /// The identity two details share to count as the same (spec 4.3): the kind and a **non-empty**
 /// `value_key`, and for work, school and address their structured part too (a job's title, a
-/// school's field, the address's parts) with the from date for work and school. A row with an empty
-/// key has no identity and is never de-duplicated.
+/// school's field, the address's parts) with the from date for work and school. A date is its own text: a
+/// month and the first of it share a key, and the one kept could be the one that says less. A row with an
+/// empty key has no identity and is never de-duplicated.
 fn identity(d: &DetailFacts) -> Option<String> {
     if d.value_key.is_empty() {
         return None;
@@ -315,6 +316,7 @@ fn identity(d: &DetailFacts) -> Option<String> {
     let extra = match d.kind.as_str() {
         "work" => format!("{}\u{1f}{from}", part("title")),
         "school" => format!("{}\u{1f}{from}", part("field")),
+        "date" => d.value.clone(),
         "address" => {
             let mut all: Vec<String> = d
                 .parts

@@ -419,6 +419,17 @@ impl Send {
             _ => false,
         }
     }
+
+    /// Whether it is about a date Google can't keep, whatever else it changes: the date itself doesn't go.
+    pub fn keeps_a_date_back(&self) -> bool {
+        match self {
+            Send::AddItem { detail, .. } => date_google_lacks(detail, "value"),
+            Send::EditItem { attrs, to, .. } => {
+                attrs.iter().any(|a| a == "value") && date_google_lacks(to, "value")
+            }
+            _ => false,
+        }
+    }
 }
 
 /// Whether this attribute of a detail is a date Google can't keep ([`is_year_alone`]).
@@ -946,7 +957,9 @@ fn merge_single(
 
 #[allow(clippy::too_many_lines)] // one pass over one kind; split by phase in the comments
 fn merge_kind(ctx: &mut Ctx<'_>, kind: &str, b: &[Item], p: &[Item], g: &[Item]) {
-    ctx.primary_ok = b.len() >= 2 && p.len() >= 2 && g.len() >= 2;
+    // With a date only PM can hold among them, which comes first there says nothing of the others.
+    let pm_only_date = p.iter().any(|it| date_google_lacks(&it.d, "value"));
+    ctx.primary_ok = b.len() >= 2 && p.len() >= 2 && g.len() >= 2 && !pm_only_date;
     let mut skip_p: HashSet<usize> = HashSet::new();
     let mut skip_g: HashSet<usize> = HashSet::new();
     let mut skip_attr: HashSet<(String, String)> = HashSet::new();
