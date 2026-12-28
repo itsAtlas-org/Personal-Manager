@@ -24,6 +24,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.266.0-alpha",
+    date: "2026-12-28",
+    highlights: [
+      "Mods can now use your own OpenAI, Google Gemini or Anthropic key when it comes first among Background's cloud models. PM asks you first, once for each mod and company.",
+      "In the Mods tab you can stop a mod from using your key, or have PM ask you again.",
+      "A mod's monthly AI limit and your daily limits count for your own keys too.",
+      "After you choose a model in the Local AI tab, the line under it now names the right one at once.",
+    ],
+  },
+  {
     version: "3.265.1-alpha",
     date: "2026-12-28",
     highlights: [

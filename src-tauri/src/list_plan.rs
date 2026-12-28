@@ -26,7 +26,8 @@
 //!   the old shapes (a derived list) it is dropped silently, exactly as the old resolver did.
 //! - A mod's plan ([`Mode::Mod`]) is the list minus every direct row, arranged as an old shape, and
 //!   only when the first cloud row is OpenRouter or the list is local only; a direct first cloud row
-//!   gives the plan the old resolver gave (which serves no mod).
+//!   gives the plan the old resolver gave (which a mod uses only on the person's yes,
+//!   `mods::own_key`).
 
 use crate::direct_models::names_anthropic_mythos;
 use crate::direct_providers::KeyTier;
@@ -200,9 +201,10 @@ pub(crate) struct Inputs<'a> {
 /// The list a mod's call may use: [Local?, the first run of OpenRouter rows], and nothing else, so
 /// no direct row, no second company and no Local row after the cloud run can reach it. Only when the
 /// first cloud row is OpenRouter or there is no cloud row. A direct FIRST cloud row keeps just that
-/// row (and a Local row before it), which is the old resolver's plan and serves no mod. A row naming
-/// Anthropic's Mythos is left out: PM refuses the request that names one, so it would fail every
-/// call, and the mod's permission prompt would list a model that is never used.
+/// row (and a Local row before it): the person's own key, which a mod uses only on their yes
+/// (`mods::own_key`). A row naming Anthropic's Mythos is left out: PM refuses the request that names
+/// one, so it would fail every call, and the mod's permission prompt would list a model that is never
+/// used.
 fn mod_entries(entries: &[Entry]) -> Vec<Entry> {
     let first_cloud = entries
         .iter()
@@ -241,7 +243,7 @@ fn mod_entries(entries: &[Entry]) -> Vec<Entry> {
 }
 
 /// The OpenRouter models a mod's call may use under a person's list, in order: the models of
-/// [`mod_entries`]. A direct first cloud row leaves none.
+/// [`mod_entries`]. A direct first cloud row leaves no OpenRouter model.
 pub(crate) fn mod_openrouter_models(entries: &[Entry]) -> Vec<String> {
     mod_entries(entries)
         .into_iter()
@@ -1402,10 +1404,10 @@ mod tests {
         );
     }
 
-    /// I-13: a mod's plan never holds a direct row and never a ladder. It is the list's first run of
-    /// OpenRouter rows (plus this computer when it comes first), and only when the FIRST cloud row is
-    /// OpenRouter; a direct first cloud row gives a plan that serves no mod (what the old resolver
-    /// gave), whatever follows it.
+    /// I-13: a mod's plan is never a ladder. With an OpenRouter first cloud row it is the list's
+    /// first run of OpenRouter rows (plus this computer when it comes first) and holds no direct row;
+    /// a direct first cloud row gives that one row (what the old resolver gave), whatever follows
+    /// it, and a mod uses it only on the person's yes (`mods::own_key`).
     #[test]
     fn a_mods_plan_never_holds_a_direct_row_or_a_ladder() {
         let at = || direct(CloudProvider::Anthropic);
@@ -1420,8 +1422,8 @@ mod tests {
                 true,
             ))
         };
-        // [Claude, OpenRouter]: the first cloud row is direct, so the mod plan is Claude's alone,
-        // which serves no mod: the OpenRouter row written as a chat fallback is not a mod's route.
+        // [Claude, OpenRouter]: the first cloud row is direct, so the mod plan is Claude's alone:
+        // the OpenRouter row written as a chat fallback is not a mod's route.
         assert!(mod_plan(vec![at(), or("v/a")]).starts_with("Cloud[anthropic|"));
         // [OpenRouter, Claude]: only the OpenRouter run.
         assert!(mod_plan(vec![or("v/a"), at()]).starts_with("Cloud[openrouter|"));
@@ -1436,7 +1438,7 @@ mod tests {
         assert!(mod_plan(vec![or("v/a"), Entry::Local]).starts_with("Cloud[openrouter|"));
         // Local only is local only.
         assert!(mod_plan(vec![Entry::Local]).starts_with("LocalOnly["));
-        // No OpenRouter and no local row: nothing for a mod (MOD-5004 upstream).
+        // No OpenRouter and no local row: the plan holds no OpenRouter arm.
         assert!(!mod_plan(vec![at(), direct(CloudProvider::Gemini)]).contains("openrouter"));
         // Whatever the list, a mod plan is one of the four old shapes and every cloud arm it holds is
         // OpenRouter unless the first cloud row was direct.
@@ -1450,7 +1452,7 @@ mod tests {
             assert!(!got.contains("anthropic"), "{got}");
         }
         // A direct FIRST cloud row keeps only that row (and a Local row before it): the old plan,
-        // which serves no mod, and never a ladder.
+        // never a ladder.
         let got = mod_plan(vec![Entry::Local, at(), or("v/a")]);
         assert!(got.starts_with("LocalThenCloud["), "{got}");
         assert!(!got.contains("openrouter"), "{got}");

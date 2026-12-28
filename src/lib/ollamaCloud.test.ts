@@ -178,6 +178,8 @@ describe("a model in Ollama's cloud is never called this computer's", () => {
       cloudModels: [],
       localModel: ID,
       suggestedCapUsd: 0,
+      ownKey: null,
+      capUsd: null,
     };
     expect(MONEY_PROMPT_WORDS.models(info)).toContain(`your model in Ollama's cloud ${ID}`);
     expect(MONEY_PROMPT_WORDS.sends(info)).toContain("except Ollama's cloud: what that keeps");

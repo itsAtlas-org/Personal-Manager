@@ -42,6 +42,8 @@ struct Rig {
     /// A request is being worked on.
     working: Notify,
     mark: crate::wire_mark::WireMark,
+    /// [`Around::still_allowed`].
+    still_allowed: AtomicBool,
 }
 
 impl Rig {
@@ -70,6 +72,7 @@ impl Rig {
             then,
             working: Notify::new(),
             mark: crate::wire_mark::WireMark::new(),
+            still_allowed: AtomicBool::new(true),
         };
         if switch {
             rig.set_switch(true);
@@ -119,6 +122,7 @@ impl Rig {
             },
             changed: &|| {},
             probe_window: &|| {},
+            still_allowed: &|| self.still_allowed.load(Ordering::SeqCst),
         };
         let messages = [ChatMessage {
             role: "user".into(),
@@ -190,6 +194,11 @@ fn cloud_arm() -> CloudArm {
 fn busy(out: Result<LlmOutcome>) {
     let e = out.err().expect("the job gives up for now");
     assert!(e.to_string().contains("busy with a chat"), "{e}");
+}
+
+/// The error says no cloud model would have been handed this job.
+fn stays_local(out: Result<LlmOutcome>) -> bool {
+    matches!(out.err().expect("the job fails"), Error::NoFallback(_))
 }
 
 /// Off, and chat never lets go: the job waits out its budget and gives up for the next round.
@@ -318,6 +327,35 @@ async fn switched_on_a_local_only_job_never_falls_back() {
     let rig = Rig::new(true, &[], Say::Works);
     busy(rig.job_pushed_every_time(CloudTail::None).await);
     rig.nothing_left();
+}
+
+/// What a mod is asked about turns on this mark. Its key is left out of its plan until a yes, so the
+/// leg has no cloud row and goes by the switch alone: would a job like this have left?
+#[tokio::test(start_paused = true)]
+async fn a_failure_no_cloud_model_would_be_handed_is_marked_as_one() {
+    for switch in [false, true] {
+        let rig = Rig::new(switch, &[], Say::Works);
+        let out = rig.job_pushed_every_time(CloudTail::None).await;
+        assert_eq!(stays_local(out), !switch, "pushed aside, switch {switch}");
+
+        for kind in [LocalFailKind::Timeout, LocalFailKind::ModelLoading] {
+            let rig = Rig::new(switch, &[Say::Works], Say::Fails(kind));
+            let out = rig.job_pushed_once(CloudTail::None).await;
+            assert_eq!(stays_local(out), !switch, "after a push, switch {switch}");
+        }
+    }
+    // With no chat in the way, a cloud model would have taken it over.
+    let rig = Rig::new(false, &[], Say::Fails(LocalFailKind::Timeout));
+    assert!(!stays_local(rig.job(CloudTail::None).await));
+
+    let rig = Rig::new(false, &[], Say::Works);
+    let switch_off = async {
+        rig.working.notified().await;
+        rig.rt.set_local_ai_on(false);
+    };
+    let (out, ()) = tokio::join!(rig.job(CloudTail::None), switch_off);
+    assert!(stays_local(out), "switched off during the call");
+    assert!(stays_local(rig.job(CloudTail::None).await), "off before it");
 }
 
 /// The daily limit holds here as it does anywhere: a job it would stop keeps waiting for the local
@@ -495,4 +533,21 @@ async fn switched_on_a_pushed_row_further_down_the_list_hands_the_job_to_the_wal
     assert!(!stay.load(Ordering::SeqCst));
     assert!(local_row_failure(Error::Other("busy".into()), &stay, true).walks());
     rig.nothing_left();
+}
+
+/// What a caller has withdrawn while the local model ran is not handed to the cloud: nothing is
+/// sent. With it still standing, the cloud leg goes.
+#[tokio::test]
+async fn a_job_is_handed_over_only_while_it_still_may_be() {
+    for allowed in [false, true] {
+        let rig = Rig::new(false, &[], Say::Fails(LocalFailKind::Timeout));
+        rig.still_allowed.store(allowed, Ordering::SeqCst);
+        let out = rig.job(CloudTail::One(&cloud_arm())).await;
+        if allowed {
+            rig.one_cloud_request(&out.expect("handed over"), "hard_failure:timeout");
+        } else {
+            assert!(out.is_err(), "withheld");
+            rig.nothing_left();
+        }
+    }
 }

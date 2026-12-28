@@ -601,7 +601,7 @@ describe("the hint, the first edit and the mods line", () => {
     );
   });
 
-  it("tells Background that mods get no answer while its first cloud row is a direct provider", () => {
+  it("tells Background that a mod can use your own key when that is its first cloud row", () => {
     render(
       <Harness
         role="background"
@@ -611,15 +611,15 @@ describe("the hint, the first edit and the mods line", () => {
     );
     expect(
       screen.getByText(
-        "Mods can't use your own keys. While Background is on Anthropic, a mod that asks for AI gets no answer.",
+        "A mod that asks for AI can use your own Anthropic key here. PM asks you first, once for each mod, because your own key isn't zero data retention.",
       ),
     ).toBeTruthy();
     cleanup();
     render(<Harness role="background" entries={[orRow("a/one"), claudeRow()]} />);
-    expect(screen.queryByText(/Mods can't use your own keys/)).toBeNull();
+    expect(screen.queryByText(/A mod that asks for AI can use your own/)).toBeNull();
     cleanup();
     render(<Harness role="chat" entries={[claudeRow()]} />);
-    expect(screen.queryByText(/Mods can't use your own keys/)).toBeNull();
+    expect(screen.queryByText(/A mod that asks for AI can use your own/)).toBeNull();
   });
 
   it("offers Reset only when the list differs from a fresh install's", () => {

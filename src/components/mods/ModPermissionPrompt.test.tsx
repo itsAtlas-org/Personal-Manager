@@ -11,7 +11,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { AiPromptInfo } from "../../lib/modsTypes";
+import type { AiOwnKey, AiPromptInfo } from "../../lib/modsTypes";
 
 const modAiPromptInfo = vi.fn();
 vi.mock("../../lib/ipc", () => ({
@@ -31,6 +31,8 @@ const info = (extra: Partial<AiPromptInfo> = {}): AiPromptInfo => ({
   cloudModels: ["a/cheap"],
   localModel: null,
   suggestedCapUsd: 1,
+  ownKey: null,
+  capUsd: null,
   ...extra,
 });
 
@@ -187,14 +189,15 @@ describe("the money question", () => {
     }
   });
 
-  it("cannot be allowed until PM has said what the route is, and a failed lookup never can", async () => {
+  it("cannot be answered until PM has said what the route is, and a failed lookup never can", async () => {
     let resolve: (i: AiPromptInfo) => void = () => {};
     modAiPromptInfo.mockReturnValue(new Promise<AiPromptInfo>((r) => (resolve = r)));
     draw("ai");
     waitOut();
-    // Loading: No is open (it records only a refusal), Allow is not.
+    // Loading: a No now could not say whether it means the AI or only your own key.
     expect(button("Allow").disabled).toBe(true);
-    expect(button("No").disabled).toBe(false);
+    expect(button("No").disabled).toBe(true);
+    expect(button("Not now").disabled).toBe(false);
     await act(async () => resolve(info()));
     expect(screen.getByRole("textbox")).toBeTruthy();
 
@@ -204,7 +207,7 @@ describe("the money question", () => {
     await flush();
     waitOut();
     expect(button("Allow").disabled).toBe(true);
-    expect(button("No").disabled).toBe(false);
+    expect(button("No").disabled).toBe(true);
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(document.body.textContent).not.toContain("TEXT-THAT-MUST-NOT-SHOW");
     expect(screen.getByRole("dialog").textContent).toContain("PM couldn't check which AI model");
@@ -215,8 +218,6 @@ describe("the money question", () => {
     modAiPromptInfo.mockReturnValue(new Promise<AiPromptInfo>((r) => (resolve = r)));
     draw("ai");
     waitOut();
-    // The first content has been on screen long enough: No answers.
-    expect(button("No").disabled).toBe(false);
     // The route arrives and adds a field and sentences: the buttons are held again, for a full guard.
     await act(async () => resolve(info()));
     expect(button("No").disabled).toBe(true);
@@ -255,5 +256,64 @@ describe("the money question", () => {
     expect(button("Saving…").disabled).toBe(true);
     expect(button("No").disabled).toBe(true);
     expect((screen.getByRole("textbox") as HTMLInputElement).disabled).toBe(true);
+  });
+});
+
+describe("a question about your own key", () => {
+  const own = (extra: Partial<AiPromptInfo> = {}, key: Partial<AiOwnKey> = {}) =>
+    info({
+      cloudModels: ["anthropic/claude-haiku-5-5"],
+      ownKey: {
+        provider: "anthropic",
+        terms: "paid",
+        countsNothing: false,
+        aiAllowed: false,
+        ...key,
+      },
+      ...extra,
+    });
+
+  it("names the company, and both answers carry what was shown", async () => {
+    modAiPromptInfo.mockResolvedValue(own());
+    draw("ai");
+    await flush();
+    const said = screen.getByRole("dialog").textContent ?? "";
+    expect(said).toContain("on your own Anthropic key");
+    expect(said).toContain("goes to Anthropic on your own key");
+    expect(said).toContain("for the first time");
+    expect(said).not.toContain("No keeps this mod off");
+    waitOut();
+    fireEvent.click(button("Allow"));
+    expect(onAnswer).toHaveBeenLastCalledWith(true, 1, own().ownKey);
+    fireEvent.click(button("No"));
+    expect(onAnswer).toHaveBeenLastCalledWith(false, undefined, own().ownKey);
+  });
+
+  it("of a mod that may already use AI says what No does, and never writes over its limit", async () => {
+    modAiPromptInfo.mockResolvedValue(own({ capUsd: 2.5 }, { aiAllowed: true }));
+    draw("ai");
+    await flush();
+    const said = screen.getByRole("dialog").textContent ?? "";
+    expect(said).toContain("This would use your own Anthropic key. The mod is asking to:");
+    expect(said).not.toContain("for the first time");
+    expect(said).toContain("No keeps this mod off your Anthropic key and changes nothing else.");
+    expect(said).toContain("It counts against the monthly limit you set for this mod: $2.50.");
+    expect(screen.queryByRole("textbox")).toBeNull();
+    waitOut();
+    fireEvent.click(button("Allow"));
+    expect(onAnswer).toHaveBeenLastCalledWith(true, undefined, expect.anything());
+  });
+
+  it("shows a limit already set, and no field, on an OpenRouter route too", async () => {
+    modAiPromptInfo.mockResolvedValue(info({ capUsd: 0 }));
+    draw("ai");
+    await flush();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.getByTestId("money-prompt").textContent).toContain(
+      "the monthly limit you set for this mod: $0.00.",
+    );
+    waitOut();
+    fireEvent.click(button("Allow"));
+    expect(onAnswer).toHaveBeenCalledWith(true, undefined);
   });
 });

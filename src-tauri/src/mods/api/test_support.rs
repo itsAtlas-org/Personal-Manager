@@ -15,6 +15,7 @@ use tauri::http::Request;
 use super::ai::ModelEdge;
 use super::events::Hub;
 use super::{Calls, Host, Point};
+use crate::direct_providers::KeyTier;
 use crate::llm_gateway::{
     CallMeta, CloudArm, CloudProvider, LlmOutcome, LocalArm, Provider, RoutePlan,
 };
@@ -475,6 +476,8 @@ pub enum PlanSpec {
     OwnKey(&'static [&'static str]),
     /// The local model, falling back to the person's own key.
     LocalThenOwnKey(&'static [&'static str]),
+    /// The On battery policy moved a local request to the person's own key.
+    PowerOwnKey(&'static [&'static str]),
 }
 
 /// What the fake model answers the next calls with.
@@ -501,6 +504,8 @@ pub enum Answer {
     HangBeforeWire,
     /// The request could not connect (offline): it was announced, and failed before a connection.
     ConnectFail,
+    /// The provider answered with a status it doesn't bill (a rate limit), before any reply.
+    TurnedAway,
     /// The person's daily spending limit paused the provider: refused before anything was sent,
     /// with the limit's own sentence (today's spend and the limit in dollars) that a mod must not see.
     LimitReached,
@@ -540,6 +545,8 @@ pub struct Sent {
     pub max_tokens: u32,
     /// The models of the plan it ran on.
     pub models: Vec<String>,
+    /// The plan had no cloud to fall back to.
+    pub local_only: bool,
 }
 
 /// The model edge of a [`TestHost`]: scripted routes and answers, and a record of what it was asked.
@@ -553,6 +560,8 @@ pub struct FakeModel {
     pub refreshes: std::sync::atomic::AtomicUsize,
     /// Calls that reached the model.
     pub entered: std::sync::atomic::AtomicUsize,
+    /// Calls a local arm handed on to the cloud arm behind it.
+    pub handed_over: std::sync::atomic::AtomicUsize,
     /// When set, a call waits at the model until a permit is added to [`Self::gate`].
     pub gated: AtomicBool,
     pub gate: tokio::sync::Semaphore,
@@ -566,7 +575,21 @@ pub struct FakeModel {
     pub stall_class: AtomicBool,
     /// When set, the price refresh never returns.
     pub stall_prices: AtomicBool,
+    /// This computer's id, or none when it can't be read.
+    pub device: Mutex<Option<String>>,
+    /// The provider and tier of the arm the own-key plans carry.
+    pub own_key: Mutex<(CloudProvider, Option<KeyTier>)>,
+    /// PM may not use the own key where the person is.
+    pub paused: AtomicBool,
+    /// The person's daily limit has stopped the own key's company for today.
+    pub limit_reached: AtomicBool,
 }
+
+/// The id of the computer a [`TestHost`] is.
+pub const DEVICE: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+/// The key on a test's own-key arm: nothing else learns a tier for it.
+pub const OWN_KEY: &str = "mods-test-own-key";
 
 impl Default for FakeModel {
     fn default() -> Self {
@@ -579,6 +602,7 @@ impl Default for FakeModel {
             class_lookups: Default::default(),
             refreshes: Default::default(),
             entered: Default::default(),
+            handed_over: Default::default(),
             gated: AtomicBool::new(false),
             gate: tokio::sync::Semaphore::new(0),
             on_complete: Mutex::new(None),
@@ -586,6 +610,10 @@ impl Default for FakeModel {
             listed: Mutex::new(None),
             stall_class: AtomicBool::new(false),
             stall_prices: AtomicBool::new(false),
+            device: Mutex::new(Some(DEVICE.to_owned())),
+            own_key: Mutex::new((CloudProvider::Anthropic, None)),
+            paused: AtomicBool::new(false),
+            limit_reached: AtomicBool::new(false),
         }
     }
 }
@@ -623,7 +651,11 @@ impl FakeModel {
         self.resolves.load(Ordering::SeqCst)
     }
 
-    fn build(spec: PlanSpec) -> Option<RoutePlan> {
+    pub fn set_own_key(&self, provider: CloudProvider, tier: Option<KeyTier>) {
+        *self.own_key.lock().unwrap() = (provider, tier);
+    }
+
+    fn build(&self, spec: PlanSpec) -> Option<RoutePlan> {
         let arm = |provider, ids: &[&str]| {
             CloudArm::new(
                 provider,
@@ -632,7 +664,13 @@ impl FakeModel {
             )
         };
         let cloud = |ids: &[&str]| arm(CloudProvider::OpenRouter, ids);
-        let own_key = |ids: &[&str]| arm(CloudProvider::Anthropic, ids);
+        let (provider, tier) = *self.own_key.lock().unwrap();
+        let own_key = |ids: &[&str]| {
+            let mut own = arm(provider, ids);
+            own.key = Secret::from(OWN_KEY.to_string());
+            own.tier = tier;
+            own
+        };
         let local = || LocalArm {
             base_url: "http://127.0.0.1:11434".into(),
             model: "llama".into(),
@@ -655,6 +693,10 @@ impl FakeModel {
                 local: local(),
                 cloud: own_key(ids),
             }),
+            PlanSpec::PowerOwnKey(ids) => Some(RoutePlan::CloudForPower {
+                cloud: own_key(ids),
+                displaced_local_model: "llama".into(),
+            }),
         }
     }
 }
@@ -665,7 +707,7 @@ impl ModelEdge for FakeModel {
             return Ok(listed);
         }
         // Unless a test sets the person's list, it is what the plan carries.
-        Ok(match Self::build(*self.plan.lock().unwrap()) {
+        Ok(match self.build(*self.plan.lock().unwrap()) {
             Some(
                 RoutePlan::Cloud(cloud)
                 | RoutePlan::LocalThenCloud { cloud, .. }
@@ -681,7 +723,7 @@ impl ModelEdge for FakeModel {
         if let Some(hook) = hook {
             hook();
         }
-        Ok(Self::build(*self.plan.lock().unwrap()))
+        Ok(self.build(*self.plan.lock().unwrap()))
     }
 
     async fn local_class(&self, _base_url: &str) -> Option<EndpointClass> {
@@ -699,19 +741,38 @@ impl ModelEdge for FakeModel {
         }
     }
 
+    fn device(&self) -> Option<String> {
+        self.device.lock().unwrap().clone()
+    }
+
+    fn paused(&self, _arm: &CloudArm) -> bool {
+        self.paused.load(Ordering::SeqCst)
+    }
+
+    fn limit_reached(&self, _provider: CloudProvider) -> bool {
+        self.limit_reached.load(Ordering::SeqCst)
+    }
+
     async fn complete(
         &self,
         plan: &RoutePlan,
         messages: &[ChatMessage],
         max_tokens: u32,
         wire: &WireMark,
+        still_allowed: &(dyn Fn() -> bool + Sync),
     ) -> crate::error::Result<LlmOutcome> {
-        // A request goes out unless the script says it was stopped first.
+        // A cloud answer behind a local arm is sent only after the local run (the hook and the
+        // gate below) and only if the call still may.
         let answer = self.answer.lock().unwrap().clone();
-        if !matches!(
-            answer,
-            Answer::FailBeforeWire | Answer::HangBeforeWire | Answer::LimitReached
-        ) {
+        let second_leg = matches!(plan, RoutePlan::LocalThenCloud { .. })
+            && matches!(answer, Answer::Text { local: false, .. });
+        // A request goes out unless the script says it was stopped first.
+        if !second_leg
+            && !matches!(
+                answer,
+                Answer::FailBeforeWire | Answer::HangBeforeWire | Answer::LimitReached
+            )
+        {
             wire.sending();
         }
         self.sent.lock().unwrap().push(Sent {
@@ -721,6 +782,7 @@ impl ModelEdge for FakeModel {
                 .collect(),
             max_tokens,
             models: plan.models().to_vec(),
+            local_only: matches!(plan, RoutePlan::LocalOnly(_)),
         });
         self.entered.fetch_add(1, Ordering::SeqCst);
         let hook = self.on_complete.lock().unwrap().clone();
@@ -729,6 +791,13 @@ impl ModelEdge for FakeModel {
         }
         if self.gated.load(Ordering::SeqCst) {
             self.gate.acquire().await.unwrap().forget();
+        }
+        if second_leg {
+            if !still_allowed() {
+                return Err(crate::error::Error::Other("PROVIDER-TEXT withheld".into()));
+            }
+            wire.sending();
+            self.handed_over.fetch_add(1, Ordering::SeqCst);
         }
         let answer = self.answer.lock().unwrap().clone();
         match answer {
@@ -760,11 +829,20 @@ impl ModelEdge for FakeModel {
                     latency_ms: 5,
                     fallback: None,
                     displaced_local_model: None,
-                    cloud_provider: None,
+                    cloud_provider: match plan {
+                        _ if local => None,
+                        RoutePlan::Cloud(arm)
+                        | RoutePlan::CloudForPower { cloud: arm, .. }
+                        | RoutePlan::LocalThenCloud { cloud: arm, .. } => Some(arm.provider),
+                        RoutePlan::LocalOnly(_) => None,
+                    },
                 },
             }),
-            Answer::Fail | Answer::FailBeforeWire => Err(crate::error::Error::Other(
+            Answer::Fail => Err(crate::error::Error::Other(
                 "PROVIDER-TEXT openrouter said: your prompt was refused".into(),
+            )),
+            Answer::FailBeforeWire => Err(crate::error::Error::NoFallback(
+                crate::local_ai_switch::LOCAL_AI_OFF_MESSAGE.into(),
             )),
             Answer::ConnectFail => {
                 wire.never_left();
@@ -772,6 +850,15 @@ impl ModelEdge for FakeModel {
                     "PROVIDER-TEXT error sending request".into(),
                 ))
             }
+            Answer::TurnedAway => Err(crate::error::Error::Provider(Box::new(
+                crate::error::ProviderFailure {
+                    class: crate::error::FailureClass::Busy,
+                    billing: crate::error::Billing::Rejected,
+                    provider: self.own_key.lock().unwrap().0,
+                    model: None,
+                    message: "PROVIDER-TEXT too many requests".into(),
+                },
+            ))),
             Answer::LimitReached => Err(crate::error::Error::Provider(Box::new(
                 crate::error::ProviderFailure {
                     class: crate::error::FailureClass::LimitReached,

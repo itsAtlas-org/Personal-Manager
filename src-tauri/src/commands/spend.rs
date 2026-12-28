@@ -737,8 +737,8 @@ impl GroupSpend {
 fn spend_by_mod(conn: &Connection) -> Result<Vec<ModAiSpend>> {
     // Any note makes a line a floor here too (see [`spend_rows`]): a cost with a `partial_usage` note
     // is a known under-count.
-    // Joined like [`spend_rows`]: an OpenRouter price only for an OpenRouter row (a mod never reaches a
-    // direct provider, but the rule is the same one), and none for a local row, which costs nothing.
+    // Joined like [`spend_rows`]: an OpenRouter price only for an OpenRouter row (a mod's row on the
+    // person's own key gets none), and none for a local row, which costs nothing.
     let types = unpriced_type_slugs();
     let mut stmt = conn.prepare(&format!(
         "SELECT u.mod_id, m.name, \

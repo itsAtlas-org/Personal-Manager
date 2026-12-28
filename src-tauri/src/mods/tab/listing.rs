@@ -24,6 +24,7 @@ use crate::mods::api::permissions::{self, Class, Origin, PolicyTier, When};
 use crate::mods::autoinstall::{self, Pilot};
 use crate::mods::index::Index;
 use crate::mods::ledger::{self, Resumed, Waiting, WaitingKind};
+use crate::mods::own_key;
 use crate::mods::package::{ApiRange, PEOPLE_PLACES};
 use crate::mods::policy;
 use crate::mods::secrets::{self, SlotStatus};
@@ -79,6 +80,8 @@ pub struct ModDto {
     pub ai_spent_usd: f64,
     /// The month that number is for (`YYYY-MM`, the person's own time zone).
     pub ai_month: String,
+    /// What the person answered, on this computer, about the mod using their own key.
+    pub ai_own_keys: Vec<own_key::Answered>,
     /// The sidebar tab's label, when the mod has one.
     pub nav_tab: Option<String>,
     pub calendar_overlay: Option<String>,
@@ -190,6 +193,8 @@ impl RawRow {
 pub struct Ctx<'a> {
     pub index: Option<&'a Index>,
     pub engine_sealed: bool,
+    /// This computer's id, when it can be read: whose answers about own keys are listed.
+    pub device: Option<&'a str>,
 }
 
 fn read_rows(conn: &Connection) -> rusqlite::Result<Vec<RawRow>> {
@@ -256,11 +261,16 @@ pub fn list(conn: &Connection, ctx: &Ctx<'_>) -> rusqlite::Result<Vec<ModDto>> {
     let month = money::current_month(conn, Utc::now());
     let ledgers = money::read_ledgers(conn, &month)?;
     let landed = autoinstall::handover_state(conn)?.landed;
+    // This computer's answers about own keys. A record that can't be read lists none.
+    let mut own_keys = ctx
+        .device
+        .and_then(|d| own_key::listed(conn, d).ok())
+        .unwrap_or_default();
     let mut out: Vec<ModDto> = rows
         .iter()
         .map(|row| {
             let own = decisions.get(&row.id);
-            dto(
+            let mut listed = dto(
                 row,
                 own,
                 waiting.get(&row.id),
@@ -273,7 +283,9 @@ pub fn list(conn: &Connection, ctx: &Ctx<'_>) -> rusqlite::Result<Vec<ModDto>> {
                     landed: &landed,
                 },
                 ctx,
-            )
+            );
+            listed.ai_own_keys = own_keys.remove(&row.id).unwrap_or_default();
+            listed
         })
         .collect();
     // A pilot whose marker is set and whose row isn't there yet. Never a row: a fake one in a
@@ -324,6 +336,7 @@ fn pending_dto(pilot: &Pilot) -> ModDto {
         ai_cap_usd: None,
         ai_spent_usd: 0.0,
         ai_month: String::new(),
+        ai_own_keys: Vec::new(),
         nav_tab: Some(pilot.tab_label.to_owned()),
         calendar_overlay: None,
         shows_places: false,
@@ -656,6 +669,7 @@ fn dto(
         ai_cap_usd: ledger.and_then(|(cap, _)| *cap),
         ai_spent_usd: ledger.map_or(0.0, |(_, used)| used.used_usd),
         ai_month: ledger.map_or_else(|| (*month).to_owned(), |(_, used)| used.month.clone()),
+        ai_own_keys: Vec::new(),
         nav_tab: m.nav_tab.clone(),
         calendar_overlay: m.calendar_overlay.clone(),
         shows_places,
@@ -914,6 +928,7 @@ mod tests {
     }
 
     const CTX: Ctx<'static> = Ctx {
+        device: None,
         index: None,
         engine_sealed: true,
     };

@@ -33,11 +33,20 @@ fn info(
         cloud_models: cloud.iter().map(|m| (*m).to_owned()).collect(),
         local_model: local.map(str::to_owned),
         suggested_cap_usd: 1.0,
+        own_key: None,
+        cap_usd: None,
     }
 }
 
+/// What the page is told for [`MOD`], which gets its row on the first ask.
 async fn told(host: &TestHost) -> super::ai::PromptInfo {
-    prompt_info(host).await.unwrap()
+    let id = crate::mods::ids::ModId::parse(MOD).unwrap();
+    host.sql(|c| {
+        if grants::read_mod(c, &id).unwrap().is_none() {
+            insert_mod(c, &ModRow::signed(MOD, "second", &["ai"]));
+        }
+    });
+    prompt_info(host, &id).await.unwrap()
 }
 
 /// Every route shape with every class of local address, as the prompt describes it. The cloud arm
@@ -158,6 +167,8 @@ fn the_answer_is_camel_case_with_kebab_routes() {
             "cloudModels": ["a/b", "c/d"],
             "localModel": "llama",
             "suggestedCapUsd": 1.0,
+            "ownKey": null,
+            "capUsd": null,
         })
     );
     for (route, word) in [

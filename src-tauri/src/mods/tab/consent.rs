@@ -30,10 +30,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rusqlite::Connection;
 
+use crate::llm_gateway::CloudProvider;
 use crate::mods::ai as money;
 use crate::mods::api::grants::{self, Decision, GrantError};
 use crate::mods::api::permissions::{self, Class, Origin, PolicyTier, When};
 use crate::mods::ids::ModId;
+use crate::mods::own_key::{self, Terms};
 use crate::mods::store;
 
 use super::error::ModsError;
@@ -327,14 +329,27 @@ fn announce_with(
 /// ledger can use ([`money::valid_cap`]); anything else is refused before the store is read. With
 /// no limit the grant is written and the limit stays as it was (none, or the one already set), and
 /// a paid call still asks for one: the handler's state rule, not this write, is what stops spending.
+///
+/// **The person's own key.** `own_key` is set when the question named the company
+/// ([`OwnKeyChoice`]), which only `ai` can. A yes writes the grant, the limit and that answer
+/// together. A no to a mod that may already use the AI writes the answer alone: the mod keeps the
+/// AI and stays off the key. A no to one that may not is a no to `ai`, as ever. Nothing else writes
+/// a yes there ([`own_key`]).
+#[allow(clippy::too_many_arguments)]
 pub fn decide(
     conn: &mut Connection,
     id: &ModId,
     permission: &str,
     granted: bool,
     cap_usd: Option<f64>,
+    own_key: Option<(OwnKeyChoice, &str)>,
     engine_sealed: bool,
 ) -> Result<Vec<ModId>, DecideError> {
+    if let Some((choice, _)) = own_key {
+        if permission != "ai" || !choice.provider.is_direct() {
+            return Err(DecideError::NotAKeyQuestion);
+        }
+    }
     if let Some(cap) = cap_usd {
         if permission != "ai" || !granted {
             return Err(DecideError::Limit(LimitRefusal::NotWithThis));
@@ -362,6 +377,26 @@ pub fn decide(
         }
         Some(_) => {}
     }
+    let answer = |tx: &Connection, device: &str, choice: OwnKeyChoice| {
+        own_key::record(
+            tx,
+            id.as_str(),
+            choice.provider,
+            device,
+            granted,
+            choice.terms,
+        )
+        .map_err(|e| DecideError::Grant(GrantError::Db(e.to_string())))
+    };
+    if let (false, Some((choice, device))) = (granted, own_key) {
+        let facts =
+            grants::read_mod(&tx, id)?.ok_or(DecideError::Grant(GrantError::NotInstalled))?;
+        if grants::check(&tx, &facts, "ai", engine_sealed).is_ok() {
+            answer(&tx, device, choice)?;
+            tx.commit()?;
+            return Ok(vec![id.clone()]);
+        }
+    }
     let decision = if granted {
         Decision::Granted
     } else {
@@ -375,9 +410,20 @@ pub fn decide(
             money::CapError::Db(e) => DecideError::Grant(e.into()),
         })?;
     }
+    if let (true, Some((choice, device))) = (granted, own_key) {
+        answer(&tx, device, choice)?;
+    }
     let tell = announce(&tx, id, [permission])?;
     tx.commit()?;
     Ok(tell)
+}
+
+/// What the person was asked about their own key: the company and the terms the question showed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OwnKeyChoice {
+    pub provider: CloudProvider,
+    pub terms: Terms,
 }
 
 /// Why a limit sent with a decision was refused.
@@ -396,6 +442,9 @@ pub enum DecideError {
     Removed,
     /// The limit sent with the decision can't be used; nothing was written.
     Limit(LimitRefusal),
+    /// An answer about an own key that isn't one: sent with another permission, or naming
+    /// OpenRouter. Nothing was written.
+    NotAKeyQuestion,
 }
 
 impl From<GrantError> for DecideError {
@@ -620,10 +669,11 @@ mod tests {
             "documents.meta",
             true,
             None,
+            None,
             true,
         )
         .unwrap();
-        let refused = decide(&mut c, &id("acme.web"), "internet", true, None, true);
+        let refused = decide(&mut c, &id("acme.web"), "internet", true, None, None, true);
         assert!(
             matches!(refused, Err(DecideError::Grant(GrantError::Refused(_, _)))),
             "{refused:?}"
@@ -636,10 +686,11 @@ mod tests {
             "documents.meta",
             false,
             None,
+            None,
             true,
         )
         .unwrap();
-        decide(&mut c, &id("acme.web"), "internet", true, None, true).unwrap();
+        decide(&mut c, &id("acme.web"), "internet", true, None, None, true).unwrap();
     }
 
     #[test]
@@ -654,11 +705,19 @@ mod tests {
             },
         );
         assert!(matches!(
-            decide(&mut c, &id("atlas.map"), "storage", true, None, true),
+            decide(&mut c, &id("atlas.map"), "storage", true, None, None, true),
             Err(DecideError::Removed)
         ));
         assert!(matches!(
-            decide(&mut c, &id("nobody.here"), "storage", true, None, true),
+            decide(
+                &mut c,
+                &id("nobody.here"),
+                "storage",
+                true,
+                None,
+                None,
+                true
+            ),
             Err(DecideError::Grant(GrantError::NotInstalled))
         ));
         assert!(grants_of(&c, "atlas.map").is_empty());
@@ -717,14 +776,14 @@ mod tests {
     fn a_yes_to_ai_carries_the_limit_and_both_are_written() {
         let (_dir, mut c) = test_store();
         chat(&c);
-        decide(&mut c, &id("acme.chat"), "ai", true, Some(2.5), true).unwrap();
+        decide(&mut c, &id("acme.chat"), "ai", true, Some(2.5), None, true).unwrap();
         assert_eq!(
             grants_of(&c, "acme.chat"),
             BTreeMap::from([("ai".into(), "granted".into())])
         );
         assert_eq!(cap_of(&c, "acme.chat"), Some(2.5));
         // Zero is a limit: it allows the AI and no cloud spend.
-        decide(&mut c, &id("acme.chat"), "ai", true, Some(0.0), true).unwrap();
+        decide(&mut c, &id("acme.chat"), "ai", true, Some(0.0), None, true).unwrap();
         assert_eq!(cap_of(&c, "acme.chat"), Some(0.0));
     }
 
@@ -735,7 +794,15 @@ mod tests {
         let (_dir, mut c) = test_store();
         chat(&c);
         let refuse = |c: &mut Connection, permission: &str, granted, cap| {
-            decide(c, &id("acme.chat"), permission, granted, Some(cap), true)
+            decide(
+                c,
+                &id("acme.chat"),
+                permission,
+                granted,
+                Some(cap),
+                None,
+                true,
+            )
         };
         for bad in [
             -0.01,
@@ -776,7 +843,7 @@ mod tests {
                 ..Row::default()
             },
         );
-        let e = decide(&mut c, &id("acme.noai"), "ai", true, Some(1.0), true);
+        let e = decide(&mut c, &id("acme.noai"), "ai", true, Some(1.0), None, true);
         assert!(matches!(
             e,
             Err(DecideError::Grant(GrantError::Undeclared(_)))
@@ -795,7 +862,7 @@ mod tests {
              BEGIN SELECT RAISE(ABORT, 'no'); END;",
         )
         .unwrap();
-        let failed = decide(&mut c, &id("acme.chat"), "ai", true, Some(1.0), true);
+        let failed = decide(&mut c, &id("acme.chat"), "ai", true, Some(1.0), None, true);
         assert!(matches!(failed, Err(DecideError::Grant(GrantError::Db(_)))));
         assert!(grants_of(&c, "acme.chat").is_empty(), "the yes was undone");
         assert_eq!(cap_of(&c, "acme.chat"), None);
@@ -807,16 +874,104 @@ mod tests {
     fn a_decision_with_no_limit_leaves_the_limit_alone() {
         let (_dir, mut c) = test_store();
         chat(&c);
-        decide(&mut c, &id("acme.chat"), "ai", true, None, true).unwrap();
+        decide(&mut c, &id("acme.chat"), "ai", true, None, None, true).unwrap();
         assert_eq!(cap_of(&c, "acme.chat"), None);
         c.execute("UPDATE mods SET ai_cap_usd = 4.0", []).unwrap();
-        decide(&mut c, &id("acme.chat"), "ai", false, None, true).unwrap();
+        decide(&mut c, &id("acme.chat"), "ai", false, None, None, true).unwrap();
         assert_eq!(cap_of(&c, "acme.chat"), Some(4.0));
-        decide(&mut c, &id("acme.chat"), "ai", true, None, true).unwrap();
+        decide(&mut c, &id("acme.chat"), "ai", true, None, None, true).unwrap();
         assert_eq!(cap_of(&c, "acme.chat"), Some(4.0));
         // A new limit replaces it.
-        decide(&mut c, &id("acme.chat"), "ai", true, Some(0.5), true).unwrap();
+        decide(&mut c, &id("acme.chat"), "ai", true, Some(0.5), None, true).unwrap();
         assert_eq!(cap_of(&c, "acme.chat"), Some(0.5));
+    }
+
+    const DEVICE: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+    fn own_key() -> Option<(OwnKeyChoice, &'static str)> {
+        Some((
+            OwnKeyChoice {
+                provider: CloudProvider::Anthropic,
+                terms: Terms::Paid,
+            },
+            DEVICE,
+        ))
+    }
+
+    fn key_said(c: &Connection) -> Option<bool> {
+        own_key::answer(
+            c,
+            "acme.chat",
+            CloudProvider::Anthropic,
+            DEVICE,
+            Terms::Paid,
+        )
+    }
+
+    /// The yes to the person's own key is written with the grant and the limit, or not at all; an
+    /// `ai` grant or a limit without the question writes none.
+    #[test]
+    fn a_yes_about_your_own_key_rides_with_the_grant_and_the_limit() {
+        let (_dir, mut c) = test_store();
+        chat(&c);
+        let ai = id("acme.chat");
+        decide(&mut c, &ai, "ai", true, Some(1.0), None, true).unwrap();
+        assert_eq!(key_said(&c), None, "a grant and a limit are not that yes");
+        decide(&mut c, &ai, "ai", true, None, own_key(), true).unwrap();
+        assert_eq!(key_said(&c), Some(true));
+        assert_eq!(cap_of(&c, "acme.chat"), Some(1.0));
+        // Turned off, it is forgotten, and turning the AI on again does not bring it back.
+        decide(&mut c, &ai, "ai", false, None, None, true).unwrap();
+        assert_eq!(key_said(&c), None);
+        decide(&mut c, &ai, "ai", true, None, None, true).unwrap();
+        assert_eq!(key_said(&c), None);
+
+        c.execute_batch(
+            "CREATE TRIGGER refuse_cap BEFORE UPDATE OF ai_cap_usd ON mods \
+             BEGIN SELECT RAISE(ABORT, 'no'); END;",
+        )
+        .unwrap();
+        assert!(decide(&mut c, &ai, "ai", true, Some(2.0), own_key(), true).is_err());
+        assert_eq!(key_said(&c), None, "the yes was undone with the limit");
+    }
+
+    /// A no to a mod that may already use the AI keeps it off the key and changes nothing else; a
+    /// no to one that may not is a no to the AI.
+    #[test]
+    fn a_no_about_your_own_key_leaves_an_allowed_ai_alone() {
+        let (_dir, mut c) = test_store();
+        chat(&c);
+        let ai = id("acme.chat");
+        decide(&mut c, &ai, "ai", false, None, own_key(), true).unwrap();
+        assert_eq!(grants_of(&c, "acme.chat")["ai"], "denied");
+        assert_eq!(key_said(&c), None);
+
+        decide(&mut c, &ai, "ai", true, None, None, true).unwrap();
+        let tell = decide(&mut c, &ai, "ai", false, None, own_key(), true).unwrap();
+        assert_eq!(tell, std::slice::from_ref(&ai));
+        assert_eq!(grants_of(&c, "acme.chat")["ai"], "granted");
+        assert_eq!(key_said(&c), Some(false));
+    }
+
+    #[test]
+    fn an_own_key_answer_goes_with_ai_and_a_provider_of_your_own_only() {
+        let (_dir, mut c) = test_store();
+        chat(&c);
+        let ai = id("acme.chat");
+        let openrouter = Some((
+            OwnKeyChoice {
+                provider: CloudProvider::OpenRouter,
+                terms: Terms::Paid,
+            },
+            DEVICE,
+        ));
+        for (permission, choice) in [("storage", own_key()), ("ai", openrouter)] {
+            assert!(matches!(
+                decide(&mut c, &ai, permission, true, None, choice, true),
+                Err(DecideError::NotAKeyQuestion)
+            ));
+        }
+        assert!(grants_of(&c, "acme.chat").is_empty());
     }
 
     /// A mod the safety list removed takes no limit either.
@@ -836,7 +991,7 @@ mod tests {
             },
         );
         assert!(matches!(
-            decide(&mut c, &id("acme.chat"), "ai", true, Some(1.0), true),
+            decide(&mut c, &id("acme.chat"), "ai", true, Some(1.0), None, true),
             Err(DecideError::Removed)
         ));
         assert_eq!(cap_of(&c, "acme.chat"), None);
@@ -886,7 +1041,7 @@ mod tests {
         // A signed mod's read says nothing to the unsigned ones: no exclusion applies to it.
         assert_eq!(told(&c, "atlas.map", &["documents.meta"]), ["atlas.map"]);
         // And the decide command returns the same set.
-        let tell = decide(&mut c, &id("acme.two"), "internet", true, None, true).unwrap();
+        let tell = decide(&mut c, &id("acme.two"), "internet", true, None, None, true).unwrap();
         let mut tell: Vec<&str> = tell.iter().map(ModId::as_str).collect();
         tell.sort();
         assert_eq!(tell, ["acme.one", "acme.two"]);

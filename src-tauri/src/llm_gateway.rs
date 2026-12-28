@@ -1078,7 +1078,7 @@ pub(crate) fn ping_status(app: &AppHandle) {
 /// requests fall under. Every arm is OpenRouter today; the others are the providers a person's own
 /// key will be able to reach, named now so the seams (the two dispatch functions below, and what a
 /// mod may use) decide about them in one place each instead of by accident later.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum CloudProvider {
     OpenRouter,
@@ -1101,7 +1101,7 @@ impl CloudProvider {
     }
 
     /// Everything but OpenRouter is a provider the person's own key reaches: no zero-data-retention
-    /// pin, opt-in, and never served to a mod.
+    /// pin, opt-in, and served to a mod only after the person said yes to that mod (I-13).
     pub fn is_direct(self) -> bool {
         self != CloudProvider::OpenRouter
     }
@@ -1241,10 +1241,12 @@ fn local_ai_gate(rt: &crate::local_slot::LocalRuntime) -> Result<()> {
     if rt.local_ai_on() {
         Ok(())
     } else {
-        Err(Error::Other(
-            crate::local_ai_switch::LOCAL_AI_OFF_MESSAGE.into(),
-        ))
+        Err(local_ai_off())
     }
+}
+
+fn local_ai_off() -> Error {
+    Error::NoFallback(crate::local_ai_switch::LOCAL_AI_OFF_MESSAGE.into())
 }
 
 /// Settings keys for the per-role routing preference. Absent → `Cloud`, which is what makes the seam
@@ -1599,7 +1601,8 @@ pub(crate) fn power_hint(conn: &Connection, plan: &Plan) -> Result<Option<String
 /// was: the Background role's whole saved list in the person's order, with auto-switch ignored, so
 /// the prompt stays true when the person turns auto-switch on later. A list the person wrote is its
 /// own source: the first run of OpenRouter rows when the list's first cloud row is OpenRouter, and
-/// nothing when it is a direct provider's (the mod gets no AI then, and the prompt is never shown).
+/// nothing when it is a direct provider's (the prompt then names that one row's model, from the
+/// plan itself).
 pub(crate) fn background_model_list(app: &AppHandle) -> Result<Vec<String>> {
     let state = app.state::<AppState>();
     let conn = state.conn()?;
@@ -1611,8 +1614,9 @@ pub(crate) fn background_model_list(app: &AppHandle) -> Result<Vec<String>> {
 }
 
 /// Whether the person's daily limit has paused a provider right now, for the not-working card (it
-/// never offers a provider that is paused). The limit's read takes the guard itself, so this is
-/// called with none held, like the readiness reads; it lives here because the gateway is the one
+/// never offers a provider that is paused) and for a mod's call (behind a local model, it never
+/// asks about a key that is). The limit's read takes the guard itself, so this is called with none held, like the
+/// readiness reads; it lives here because the gateway is the one
 /// place allowed to ask (a scan pins that).
 pub(crate) fn limit_paused(app: &AppHandle, p: CloudProvider) -> bool {
     crate::daily_limit::is_paused(app, p)
@@ -2023,7 +2027,9 @@ pub async fn complete(
     shape: Option<&ReplyShape>,
 ) -> Result<LlmOutcome> {
     match plan {
-        Plan::Route(plan) => complete_capped(app, plan, messages, cache_prefix, None, shape).await,
+        Plan::Route(plan) => {
+            complete_capped(app, plan, messages, cache_prefix, None, shape, &|| true).await
+        }
         Plan::Ladder(ladder) => {
             // A list with a local row exists only because Local AI was on when it was resolved.
             if plan.needs_local_ai() {
@@ -2039,7 +2045,8 @@ pub async fn complete(
 /// request body changes: the other callers' bodies are held byte for byte by tests in
 /// `openrouter.rs` and `openai_compat.rs`); only a mod's `ai.complete` bounds an answer, because
 /// the worst-case price PM books for it is a bound only if the answer is. `shape` goes to the local
-/// arm and to nothing else.
+/// arm and to nothing else. `still_allowed` is asked when a local arm is about to hand the job to
+/// its cloud arm ([`Around::still_allowed`]).
 pub async fn complete_capped(
     app: &AppHandle,
     plan: &RoutePlan,
@@ -2047,6 +2054,7 @@ pub async fn complete_capped(
     cache_prefix: bool,
     max_tokens: Option<u32>,
     shape: Option<&ReplyShape>,
+    still_allowed: StillAllowed<'_>,
 ) -> Result<LlmOutcome> {
     if plan.needs_local_ai() {
         local_ai_gate(&app.state::<AppState>().local_ai)?;
@@ -2061,11 +2069,12 @@ pub async fn complete_capped(
             })
         }
         RoutePlan::LocalOnly(local) => {
-            run_local_complete(app, local, messages, CloudTail::None, max_tokens, shape).await
+            let tail = CloudTail::None;
+            run_local_complete(app, local, messages, tail, max_tokens, shape, &|| true).await
         }
         RoutePlan::LocalThenCloud { local, cloud } => {
             let tail = CloudTail::One(cloud);
-            run_local_complete(app, local, messages, tail, max_tokens, shape).await
+            run_local_complete(app, local, messages, tail, max_tokens, shape, still_allowed).await
         }
         // Straight to the cloud arm with the caller's own `cache_prefix`, NOT through `cloud_complete`,
         // which hard-codes `false`: the review and retag batches ask for the cached prefix and a
@@ -2114,6 +2123,7 @@ async fn run_local_complete(
     tail: CloudTail<'_>,
     max_tokens: Option<u32>,
     shape: Option<&ReplyShape>,
+    still_allowed: StillAllowed<'_>,
 ) -> Result<LlmOutcome> {
     let state = app.state::<AppState>();
     let rt = &state.local_ai;
@@ -2131,6 +2141,7 @@ async fn run_local_complete(
         },
         changed: &|| ping_status(app),
         probe_window: &|| ensure_local_window_cached(app, local),
+        still_allowed,
     };
     local_leg(
         &around,
@@ -2174,6 +2185,23 @@ struct Around<'a> {
     changed: &'a (dyn Fn() + Sync),
     /// The cached context window may be due another look.
     probe_window: &'a (dyn Fn() + Sync),
+    /// Whether the job may still go to what follows the local model. Asked as it is handed over,
+    /// since the local run may have taken minutes.
+    still_allowed: StillAllowed<'a>,
+}
+
+/// [`Around::still_allowed`], as a caller hands it in. Only a mod's call ever says no.
+type StillAllowed<'a> = &'a (dyn Fn() -> bool + Sync);
+
+/// The error of a job a chat got in the way of, which stays with the local model. It is marked as one
+/// no cloud model would have been handed, unless the person lets such a job go to theirs: asked even
+/// with no cloud row behind, because a mod's key is left out of its plan until they say yes to it.
+fn kept_local(around: &Around<'_>, message: String) -> Error {
+    if (around.cloud_when_pushed)() {
+        Error::Other(message)
+    } else {
+        Error::NoFallback(message)
+    }
 }
 
 /// [`run_local_complete`] with its wire in the caller's hands: `request` makes one call to the local
@@ -2191,6 +2219,19 @@ where
     R: std::future::Future<Output = openai_compat::LocalResult<Completion>>,
     C: std::future::Future<Output = Result<LlmOutcome>>,
 {
+    // Every way out of this leg to another model goes through here.
+    let hand_over = to_cloud;
+    let to_cloud = |reason| {
+        let next = (around.still_allowed)().then(|| hand_over(reason));
+        async move {
+            match next {
+                Some(next) => next.await,
+                None => Err(Error::Other(
+                    "The cloud model may no longer be used.".into(),
+                )),
+            }
+        }
+    };
     // Cooldown gate: skip the local attempt entirely while the host rests after repeated failures.
     if !rt.background_available() {
         return if tail.exists() {
@@ -2256,7 +2297,7 @@ where
         let ran = tokio::select! {
             ran = rt.slot.run_background(crate::local_slot::Lane::Background, attempt) => ran,
             _ = rt.wait_local_ai_off() => {
-                return Err(Error::Other(crate::local_ai_switch::LOCAL_AI_OFF_MESSAGE.into()));
+                return Err(local_ai_off());
             }
         };
         match ran {
@@ -2313,7 +2354,7 @@ where
                     continue;
                 }
                 tail.stop_the_walk();
-                return Err(Error::Other(busy.into()));
+                return Err(kept_local(around, busy.into()));
             }
             SlotOutcome::Ran(Err(failure)) => {
                 // Running out of time, or still loading, after chat has had the model may well be
@@ -2346,7 +2387,8 @@ where
                 // Reported as what it is: the server did not deliver.
                 if held {
                     tail.stop_the_walk();
-                    return Err(local_failure_to_error(&failure, &local.model));
+                    let said = local_failure_to_error(&failure, &local.model);
+                    return Err(kept_local(around, said.to_string()));
                 }
                 return if tail.exists() {
                     to_cloud(FallbackReason::HardFailure(failure.kind)).await
@@ -3335,7 +3377,8 @@ async fn attempt_complete(
             let state = app.state::<AppState>();
             let stay = AtomicBool::new(false);
             let tail = CloudTail::Walk { after, stay: &stay };
-            let ran = run_local_complete(app, local, messages, tail, max_tokens, shape).await;
+            let ran =
+                run_local_complete(app, local, messages, tail, max_tokens, shape, &|| true).await;
             ran.map_err(|e| local_row_failure(e, &stay, state.local_ai.local_ai_on()))
         }
         other => attempt_complete_cloud(other, messages, cache_prefix, max_tokens).await,
@@ -3521,6 +3564,7 @@ pub(crate) async fn complete_ladder(
             CloudTail::Ladder(&ladder.rungs[1..], local_is_elsewhere(local)),
             max_tokens,
             shape,
+            &|| true,
         )
         .await;
     }
@@ -4203,7 +4247,9 @@ mod tests {
             .and_then(|rest| rest.split("pub async fn complete_capped(").next())
             .expect("complete is followed by complete_capped");
         assert!(
-            plain.contains("complete_capped(app, plan, messages, cache_prefix, None, shape)"),
+            plain.contains(
+                "complete_capped(app, plan, messages, cache_prefix, None, shape, &|| true)"
+            ),
             "{plain}"
         );
         // A person's list is no different: `complete` hands its ladder no bound either.
@@ -4815,7 +4861,7 @@ mod tests {
             "an effort this model does not offer is dropped"
         );
         assert_eq!(arm.role, Some(Role::Chat));
-        // A plan that is not power-routed and serves no mod.
+        // A plan that is not power-routed.
         assert!(!RoutePlan::Cloud(arm).is_power_routed());
     }
 
@@ -4886,7 +4932,7 @@ mod tests {
 
     /// A mod can never come through the override: the plan builder is named only by the chat send,
     /// and nothing under `mods/` names it or the argument. (A mod's call is built from `resolve`, and
-    /// `serves_a_mod` refuses any direct arm besides.)
+    /// a direct arm runs for it only on the person's yes, `mods::own_key`.)
     #[test]
     fn no_mod_path_can_name_the_route_override() {
         fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {

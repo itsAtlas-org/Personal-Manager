@@ -20,7 +20,7 @@ import {
   localFailureLine,
   localLinkText,
   localPlaceLine,
-  modsBlocked,
+  modsOnOwnKey,
   movedAnnouncement,
   moveName,
   pickerSections,
@@ -79,7 +79,7 @@ describe("chips and names", () => {
     );
     const away = howParagraphs(true).join(" ");
     expect(away).toContain("Your Local AI server can sit anywhere in the list, once.");
-    expect(away).toContain("and your Local AI server when it sits above them");
+    expect(away).toContain("after your Local AI server if it sits above.");
     expect(away).not.toMatch(/this computer/i);
   });
 
@@ -236,11 +236,11 @@ describe("the list's shape", () => {
     ).toBeNull();
   });
 
-  it("mods get no AI while the first cloud row is a direct provider", () => {
-    expect(modsBlocked(routeView([claudeRow(), orRow("a/1")]))?.provider).toBe("anthropic");
-    expect(modsBlocked(routeView([localRow(), claudeRow()]))?.provider).toBe("anthropic");
-    expect(modsBlocked(routeView([orRow("a/1"), claudeRow()]))).toBeUndefined();
-    expect(modsBlocked(routeView([localRow()]))).toBeUndefined();
+  it("names the row a mod's request would go to when it is on your own key", () => {
+    expect(modsOnOwnKey(routeView([claudeRow(), orRow("a/1")]))?.provider).toBe("anthropic");
+    expect(modsOnOwnKey(routeView([localRow(), claudeRow()]))?.provider).toBe("anthropic");
+    expect(modsOnOwnKey(routeView([orRow("a/1"), claudeRow()]))).toBeUndefined();
+    expect(modsOnOwnKey(routeView([localRow()]))).toBeUndefined();
   });
 
   it("the Local AI tab's line says where this computer sits", () => {

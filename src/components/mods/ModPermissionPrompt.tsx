@@ -16,11 +16,17 @@
 // take (`mod_ai_prompt_info`: the person's own settings, not anything the mod said) and, when the
 // route can cost money, shows a monthly limit field that rides with the Allow, written in the same
 // transaction as the grant. A route that costs nothing asks for no limit, so a mod moved to a paid
-// route later is asked then (the call's own state check). Its sentences are in `aiMoneyWords`.
+// route later is asked then (the call's own state check). A mod that already has a limit is shown
+// it, and no field: an Allow never writes over it. Its sentences are in `aiMoneyWords`.
+//
+// **The person's own key.** When the request would go to it, the prompt names the company and what
+// it keeps, and the answer carries what was shown (`ownKey`). It can be asked of a mod that may
+// already use AI: No then keeps the mod off that key and nothing more. No stays off until PM has
+// said what the route is, so a No can't be taken for a No to AI as a whole.
 
 import { useEffect, useLayoutEffect, useState } from "react";
 import { modAiPromptInfo } from "../../lib/ipc";
-import type { AiPromptInfo } from "../../lib/modsTypes";
+import type { AiOwnKey, AiPromptInfo } from "../../lib/modsTypes";
 import { Button, Callout, Dialog, Field, Input } from "../ui";
 import { formatUsd, parseCapUsd } from "./aiCap";
 import { MONEY_PROMPT_WORDS as WORDS } from "./aiMoneyWords";
@@ -61,8 +67,9 @@ export function ModPermissionPrompt({
   working: boolean;
   /** Why recording the last answer failed, in the backend's words. */
   error: string | null;
-  /** `capUsd` is the monthly limit that goes with an Allow of `ai` on a route that can cost money. */
-  onAnswer: (allow: boolean, capUsd?: number) => void;
+  /** `capUsd` is the monthly limit that goes with an Allow of `ai` on a route that can cost money,
+   *  and `ownKey` the own key the question named, when it named one. */
+  onAnswer: (allow: boolean, capUsd?: number, ownKey?: AiOwnKey) => void;
   onLater: () => void;
 }) {
   const words = permissionWords(permission);
@@ -100,7 +107,13 @@ export function ModPermissionPrompt({
   const armed = armedFor === content;
 
   const info = route.kind === "ready" ? route.info : null;
-  const needsCap = money && info !== null && info.paid;
+  const needsCap = money && info !== null && info.paid && info.capUsd === null;
+  const ownKey = info?.ownKey ?? null;
+  const answer = (allow: boolean, capUsd?: number) => {
+    if (ownKey) onAnswer(allow, capUsd, ownKey);
+    else if (allow) onAnswer(true, capUsd);
+    else onAnswer(false);
+  };
   const cap = needsCap ? parseCapUsd(capText) : null;
   // A money question can be answered yes only once PM knows the route, and, on a route that can
   // cost money, once the field holds a limit PM will store.
@@ -123,12 +136,16 @@ export function ModPermissionPrompt({
           <Button variant="tertiary" onClick={onLater} disabled={working} data-autofocus>
             Not now
           </Button>
-          <Button variant="secondary" onClick={() => onAnswer(false)} disabled={held}>
+          <Button
+            variant="secondary"
+            onClick={() => answer(false)}
+            disabled={held || (money && info === null)}
+          >
             No
           </Button>
           <Button
             variant="primary"
-            onClick={() => onAnswer(true, needsCap && cap !== null ? cap : undefined)}
+            onClick={() => answer(true, needsCap && cap !== null ? cap : undefined)}
             disabled={held || !canAllow}
           >
             {working ? "Saving…" : "Allow"}
@@ -140,7 +157,11 @@ export function ModPermissionPrompt({
         <p className="flex flex-wrap items-center gap-2 text-xs text-ink3">
           <TierBadge tier={tier} />
         </p>
-        <p>The mod is asking, for the first time, to:</p>
+        <p>
+          {ownKey?.aiAllowed
+            ? WORDS.ownLead(ownKey.provider)
+            : "The mod is asking, for the first time, to:"}
+        </p>
         <p className="rounded-[var(--radius-sm)] border border-border p-2 font-medium text-ink">
           {words}
         </p>
@@ -154,6 +175,7 @@ export function ModPermissionPrompt({
                 <p>{WORDS.models(info)}</p>
                 <p>{WORDS.sends(info)}</p>
                 <p className="font-medium text-ink">{WORDS.cost(info)}</p>
+                {info.paid && info.capUsd !== null && <p>{WORDS.limit(info.capUsd)}</p>}
                 {needsCap && (
                   <Field
                     label={WORDS.capLabel()}
@@ -181,6 +203,7 @@ export function ModPermissionPrompt({
             )}
           </div>
         )}
+        {info && ownKey?.aiAllowed && <p>{WORDS.ownNo(info, ownKey.provider)}</p>}
         {tier !== "first" && tier !== "second" && (
           <p className="text-ink3">Nobody has checked this mod, so PM can&apos;t vouch for it.</p>
         )}

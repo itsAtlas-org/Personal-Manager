@@ -34,6 +34,7 @@ use super::error::{Code, ModError};
 use super::people_mark;
 use super::permissions::{self, Class, Origin, Policy, PolicyTier, When};
 use crate::mods::ids::ModId;
+use crate::mods::own_key;
 use crate::mods::package::{not_beside_people_places, DataClass, PEOPLE_PLACES};
 use crate::mods::store;
 
@@ -568,6 +569,10 @@ pub fn set_decision(
             grantable(conn, &facts, policy, engine_sealed)?;
         }
         write_row(conn, id, policy.id, decision)?;
+        if decision == Decision::Denied && policy.id == "ai" {
+            // A later yes to the AI must not bring back a yes to the person's own key.
+            own_key::forget_mod(conn, id.as_str()).map_err(|e| GrantError::Db(e.to_string()))?;
+        }
         if decision == Decision::Denied && policy.id == PEOPLE_PLACES {
             // A map that may show nobody isn't held to towns the next time it is opened.
             people_mark::drop_it(conn, id)?;

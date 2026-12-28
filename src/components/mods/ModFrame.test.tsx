@@ -1337,6 +1337,8 @@ describe("the first-use question", () => {
       cloudModels: ["a/b"],
       localModel: null,
       suggestedCapUsd: 1,
+      ownKey: null,
+      capUsd: null,
     });
     modCall.mockResolvedValueOnce(NEEDS_AI).mockResolvedValueOnce(VALUE);
     mount();
@@ -1370,6 +1372,8 @@ describe("the first-use question", () => {
       cloudModels: ["a/b"],
       localModel: null,
       suggestedCapUsd: 1,
+      ownKey: null,
+      capUsd: null,
     });
     modCall.mockResolvedValue(NEEDS_AI);
     mount();
@@ -1382,6 +1386,38 @@ describe("the first-use question", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "No" }));
     await waitFor(() => expect(got).toHaveLength(1));
     expect(modPermissionDecide).toHaveBeenCalledWith("acme.tool", "ai", false);
+  });
+
+  it("sends what it was asked about your own key, and a no that only concerns the key runs the call again", async () => {
+    const NEEDS_AI = {
+      kind: "error",
+      error: { code: "MOD-2002", message: "x", permission: "ai" },
+    };
+    modAiPromptInfo.mockResolvedValue({
+      route: "cloud",
+      paid: true,
+      unpriced: false,
+      cloudModels: ["anthropic/claude-haiku-5-5"],
+      localModel: null,
+      suggestedCapUsd: 1,
+      ownKey: { provider: "anthropic", terms: "paid", countsNothing: false, aiAllowed: true },
+      capUsd: 3,
+    });
+    modCall.mockResolvedValueOnce(NEEDS_AI).mockResolvedValueOnce(VALUE);
+    mount();
+    const { port } = connect(await theFrame());
+    const got = listen(port);
+    call(port);
+    const dialog = await freshQuestion();
+    await within(dialog).findByText(/This would use your own Anthropic key/);
+    act(() => void vi.advanceTimersByTime(PROMPT_GUARD_MS));
+    fireEvent.click(within(dialog).getByRole("button", { name: "No" }));
+    await waitFor(() => expect(got).toHaveLength(1));
+    expect(modPermissionDecide).toHaveBeenCalledWith("acme.tool", "ai", false, undefined, {
+      provider: "anthropic",
+      terms: "paid",
+    });
+    expect(modCall).toHaveBeenCalledTimes(2);
   });
 
   it("No records the no and tells the mod it isn't granted, without a retry", async () => {

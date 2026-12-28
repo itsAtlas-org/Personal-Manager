@@ -20,8 +20,9 @@
 //!
 //! Three things worth knowing before editing:
 //!   * Thinking tokens count toward `max_tokens` and are billed as output, so a bounded caller on a
-//!     direct arm could end with empty text; that already reaches `empty_reply_error`. Today only
-//!     mods bound a call, and mods never reach this arm (`serves_a_mod`).
+//!     direct arm could end with empty text; that already reaches `empty_reply_error`. Only mods
+//!     bound a call, and reach this arm once the person has said yes (`mods::own_key`); the
+//!     bound is also what their booking's ceiling rests on.
 //!   * A NEW paid arm must announce its requests on the wire mark, as every send here does.
 //!   * No request carries an `Origin` header: an organisation with zero data retention answers a
 //!     request that has one with a 401. reqwest sends none, and a scan keeps it so.
@@ -345,6 +346,8 @@ struct Prepared {
     model: &'static DirectModel,
     effort: Option<String>,
     body: Value,
+    /// The answer's length is bounded: a mod's call, whose booking covers one billed request.
+    bounded: bool,
 }
 
 fn prepare(
@@ -369,6 +372,7 @@ fn prepare(
         model,
         effort: effort.map(str::to_string),
         body,
+        bounded: bound.is_some(),
     })
 }
 
@@ -435,7 +439,8 @@ pub(crate) fn settle(completion: Completion, requested: &DirectModel) -> Complet
 /// Send the request, with ONE retry of a request refused BEFORE its stream starts (a 429, 529 or
 /// other 5xx answered as the HTTP response: nothing streamed, nothing billed). The retry waits
 /// `retry-after` seconds (a plain integer, default 2, capped at 20). A failure after the first body
-/// byte is never retried: it is billed, and PM never doubles a bill. `sleeper` is the wait, so a test
+/// byte is never retried: it is billed, and PM never doubles a bill. A bounded call is retried only
+/// after a status that isn't billed. `sleeper` is the wait, so a test
 /// never sleeps.
 async fn send_with_one_retry<S, Fut>(
     endpoint: &str,
@@ -448,6 +453,9 @@ where
     Fut: Future<Output = ()>,
 {
     let mut attempt = 0;
+    // The first attempt's status left open that it billed: then so does the call, whatever the
+    // second one answers.
+    let mut may_have_billed = false;
     loop {
         // Through the wire mark: every paid request announces itself (see the module header).
         let response = crate::wire_mark::send(
@@ -469,9 +477,13 @@ where
         let raw = bounded_error_body(&response.text().await.unwrap_or_default());
         let fields = fields_from_body(&raw);
         let failure = classify(Some(status), &fields);
-        if attempt == 0 {
+        // A mod's booking is for one bill, so its call is not sent again after a status that may
+        // have billed the first.
+        let billed = crate::error::billing_for_status(status).may_have_billed();
+        if attempt == 0 && !(prepared.bounded && billed) {
             if let Some(wait) = retry_delay(status, retry_after.as_deref(), &failure) {
                 attempt += 1;
+                may_have_billed = billed;
                 sleeper(wait).await;
                 continue;
             }
@@ -483,15 +495,19 @@ where
         {
             crate::wire_mark::note_retry_after_for(wait);
         }
-        // A failed STATUS with no body streamed: the one site that may call it unbilled.
-        return Err(failure_error(
+        let error = failure_error(
             &failure,
             Some(status),
             &fields,
             prepared.model,
             prepared.effort.as_deref(),
-        )
-        .with_response_status(status));
+        );
+        // A failed STATUS with no body streamed: the one site that may call it unbilled.
+        return Err(if may_have_billed {
+            error
+        } else {
+            error.with_response_status(status)
+        });
     }
 }
 

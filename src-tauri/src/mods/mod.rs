@@ -26,6 +26,8 @@
 //!   its IPC surface.
 //! - [`ai`]: what a mod's AI call may cost and the reserve-then-settle ledger that holds it under
 //!   the mod's monthly cap (§1.6); pure, with no dispatch row until `ai.complete`.
+//! - [`own_key`]: the person's yes to a mod running on their own provider key, per computer
+//!   (INVARIANTS.md I-13).
 //! - [`netfetch`]: the one HTTPS fetch that follows its redirects itself, every hop checked,
 //!   screened and pinned (calendar feeds and a mod's `net.fetch` share it), and the hop-fetcher
 //!   seam that lets its rules be tested with no network.
@@ -81,6 +83,7 @@ pub mod mcp;
 pub mod netfetch;
 pub mod outbox;
 pub mod overlay;
+pub mod own_key;
 pub mod package;
 pub mod pinboard_move;
 pub mod policy;

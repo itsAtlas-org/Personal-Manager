@@ -23,8 +23,8 @@ import {
   howParagraphs,
   LIST_RULE,
   type LocalFacts,
-  modsBlocked,
-  modsGetNoAnswer,
+  modsOnOwnKey,
+  modsUseOwnKey,
   movedAnnouncement,
   ONE_ROW_HINT,
   removedAnnouncement,
@@ -231,7 +231,7 @@ export function RoleRoute({
     route !== null && defaultRoute !== undefined && !atDefaultCloudRows(route, defaultRoute);
   const lone =
     count === 1 && route !== null && somethingElseUsable(route, dp, openRouterKey, local);
-  const mods = role === "background" && route ? modsBlocked(route) : undefined;
+  const mods = role === "background" && route ? modsOnOwnKey(route) : undefined;
 
   return (
     // The id is how "Edit my list" on the not-working card lands on THIS role's list.
@@ -296,7 +296,7 @@ export function RoleRoute({
 
       {firstEdit && <p className="text-xs text-ink3">{firstEdit}</p>}
       {lone && <p className="text-xs text-ink3">{ONE_ROW_HINT}</p>}
-      {mods && <p className="text-xs text-ink4">{modsGetNoAnswer(mods.provider)}</p>}
+      {mods && <p className="text-xs text-ink4">{modsUseOwnKey(mods.provider)}</p>}
 
       {route && (
         <Button

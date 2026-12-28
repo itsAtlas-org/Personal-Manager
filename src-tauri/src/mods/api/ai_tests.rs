@@ -15,9 +15,11 @@ use serde_json::{json, Value};
 
 use super::test_support::{insert_mod, live_session, serve, Answer, ModRow, PlanSpec, TestHost};
 use super::*;
+use crate::llm_gateway::CloudProvider;
 use crate::local_slot::EndpointClass;
 use crate::mods::ai as money;
 use crate::mods::ids::ModId;
+use crate::mods::own_key::{self, Terms};
 
 const MOD: &str = "acme.chat";
 const CLOUD: &[&str] = &["a/cheap", "b/dear"];
@@ -187,6 +189,7 @@ async fn a_local_route_runs_free_asks_nothing_and_books_nothing() {
             messages: vec![("user".into(), "hi".into())],
             max_tokens: 100,
             models: vec!["llama".into()],
+            local_only: true,
         }]
     );
     assert_eq!(ledger(&host), (None, 0.0));
@@ -345,23 +348,6 @@ async fn no_provider_is_the_same_pick_a_model_error() {
     assert_eq!(e, ModError::no_model());
     assert_eq!(host.model().resolves(), 1);
     assert_eq!(host.model().entered(), 0);
-}
-
-/// A route that would answer but is on the person's own key says so, rather than that there is no
-/// model, and the mod's text never reaches it.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_route_on_your_own_key_says_so_and_is_never_entered() {
-    for plan in [
-        PlanSpec::OwnKey(&["a/b"]),
-        PlanSpec::LocalThenOwnKey(&["a/b"]),
-    ] {
-        let (host, s) = setup();
-        host.model().set_plan(plan);
-        let e = error(call(&host, &s, ask("hi", 10)).await);
-        assert_eq!(e, ModError::own_key_model(), "{plan:?}");
-        assert_eq!(host.model().entered(), 0, "{plan:?}");
-        assert!(close(booked(&host), 0.0), "{plan:?}");
-    }
 }
 
 /// Anything PM cannot price fails closed with MOD-5005 and books nothing: a model with no price, a
@@ -1126,7 +1112,9 @@ async fn a_stalled_address_lookup_tells_the_prompt_the_route_is_unpriced() {
     let (host, _s) = setup();
     host.model().set_plan(PlanSpec::Local);
     host.model().stall_class.store(true, Ordering::SeqCst);
-    let told = ai::prompt_info(&host).await.unwrap();
+    let told = ai::prompt_info(&host, &ModId::parse(MOD).unwrap())
+        .await
+        .unwrap();
     assert!(told.unpriced, "{told:?}");
     assert!(!told.paid);
 }
@@ -1239,48 +1227,418 @@ fn the_row_is_experimental_under_the_ai_family() {
     assert_eq!(row.kind, table::Kind::Call);
 }
 
-/// Only a route PM can vouch for may carry a mod's text: every route PM has today is ZDR-pinned
-/// (cloud through OpenRouter) or local. The match behind this is exhaustive, so a new kind of route
-/// does not compile until it is decided.
-#[test]
-fn every_route_pm_has_may_serve_a_mod() {
-    use crate::llm_gateway::{CloudArm, CloudProvider, LocalArm, RoutePlan};
-    use crate::secret::Secret;
-    let cloud = || {
-        CloudArm::new(
-            CloudProvider::OpenRouter,
-            Secret::from("k".to_string()),
-            vec!["a/b".into()],
-        )
-    };
-    let local = || LocalArm {
-        base_url: "http://127.0.0.1:1".into(),
-        model: "m".into(),
-        token: None,
-    };
+// --- the person's own key ----------------------------------------------------------------------
+
+const HAIKU: &str = "anthropic/claude-haiku-5-5";
+const OWN: &[&str] = &[HAIKU];
+
+/// What `ask("hi", 100)` books on Haiku 5.5: the prompt is 54 bytes and 128 more on an own key, a
+/// token written to the cache costs $0.125 a million and one of output $0.50. By hand.
+const OWN_WORST: f64 = 182.0 * 0.125e-6 + 100.0 * 0.5e-6;
+
+/// [`setup`] with a limit set and the route on the person's own key.
+fn own_key_setup(plan: PlanSpec) -> (TestHost, String) {
+    let (host, s) = setup();
+    set_cap(&host, Some(1.0));
+    host.model().set_plan(plan);
+    (host, s)
+}
+
+/// What the person says when PM asks about Haiku's company on this computer.
+fn say(host: &TestHost, provider: CloudProvider, yes: bool) {
+    host.sql(|c| {
+        own_key::record(c, MOD, provider, test_support::DEVICE, yes, Terms::Paid).unwrap()
+    });
+}
+
+fn assert_asks(e: &ModError) {
+    assert_eq!(
+        (e.code, e.permission),
+        (Code::NeedsPrompt, Some("ai")),
+        "{e}"
+    );
+}
+
+fn nothing_left(host: &TestHost, label: &str) {
+    assert_eq!(host.model().entered(), 0, "{label}");
+    assert!(close(booked(host), 0.0), "{label}");
+    assert_eq!(ledger(host).1, 0.0, "{label}");
+}
+
+fn served_provider(host: &TestHost) -> Option<String> {
+    host.sql(|c| {
+        c.query_row("SELECT served_provider FROM usage_log", [], |r| r.get(0))
+            .unwrap()
+    })
+}
+
+/// An `ai` grant and a monthly limit are not a yes to the person's own key: PM asks, and nothing
+/// is booked or sent. Nor is first party's standing right to ask.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn your_own_key_is_asked_about_before_anything_is_sent() {
+    for plan in [PlanSpec::OwnKey(OWN), PlanSpec::PowerOwnKey(OWN)] {
+        let (host, s) = own_key_setup(plan);
+        assert_asks(&error(call(&host, &s, ask("hi", 100)).await));
+        nothing_left(&host, &format!("{plan:?}"));
+    }
+    let host = TestHost::new();
+    host.sql(|c| insert_mod(c, &ModRow::signed("atlas.news", "first", &["ai"])));
+    serve(&host, "atlas.news");
+    let s = live_session(
+        &host,
+        "atlas.news",
+        crate::mods::outbox::testing::discarding(),
+    );
+    host.sql(|c| {
+        c.execute("UPDATE mods SET ai_cap_usd = 1.0", []).unwrap();
+    });
+    host.model().set_plan(PlanSpec::OwnKey(OWN));
+    assert_asks(&error(call(&host, &s, ask("hi", 100)).await));
+    assert_eq!(host.model().entered(), 0);
+}
+
+/// A yes runs the call on that one model, books the ceiling before it is sent, and logs it under
+/// the company that answered and the mod's id.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_yes_serves_the_call_and_books_the_ceiling() {
+    let (host, s) = own_key_setup(PlanSpec::OwnKey(OWN));
+    say(&host, CloudProvider::Anthropic, true);
+    host.model()
+        .set_answer(Answer::cloud("hello", HAIKU, 0.000_02));
+    let seen = Arc::new(std::sync::Mutex::new(0.0));
+    let (inside, kept) = (host.clone(), Arc::clone(&seen));
+    *host.model().on_complete.lock().unwrap() = Some(Arc::new(move || {
+        *kept.lock().unwrap() = booked(&inside);
+    }));
+    let reply = value(call(&host, &s, ask("hi", 100)).await);
+    assert_eq!(reply["text"], "hello");
+    assert_eq!(reply["model"], HAIKU);
+    let held = *seen.lock().unwrap();
+    assert!(close(held, OWN_WORST), "{held} is not {OWN_WORST}");
+    assert_eq!(
+        host.model().refreshes(),
+        0,
+        "OpenRouter's prices aren't asked"
+    );
+    assert!(close(ledger(&host).1, 0.000_02));
+    let rows = usage(&host);
+    assert_eq!(rows[0].0.as_deref(), Some(HAIKU));
+    assert_eq!(rows[0].4.as_deref(), Some(MOD));
+    assert_eq!(served_provider(&host).as_deref(), Some("anthropic"));
+}
+
+/// A local-first route with no yes runs on the local model alone, whether unanswered or refused:
+/// nothing is booked, and nothing is asked while the local model answers. With a yes it may fall
+/// back to the key, and the answer that did is logged under the cloud model, never the local one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_local_first_route_without_a_yes_stays_local() {
+    for answer in [None, Some(false)] {
+        let (host, s) = own_key_setup(PlanSpec::LocalThenOwnKey(OWN));
+        if let Some(yes) = answer {
+            say(&host, CloudProvider::Anthropic, yes);
+        }
+        host.model().set_answer(Answer::local("from here"));
+        assert_eq!(
+            value(call(&host, &s, ask("hi", 100)).await)["text"],
+            "from here"
+        );
+        assert_eq!(host.model().sent()[0].models, ["llama"], "{answer:?}");
+        assert!(
+            host.model().sent()[0].local_only,
+            "the key stays in reach: {answer:?}"
+        );
+        assert!(close(booked(&host), 0.0));
+        assert_eq!(usage(&host)[0].3.as_deref(), Some("local"));
+    }
     for plan in [
-        RoutePlan::Cloud(cloud()),
-        RoutePlan::LocalOnly(local()),
-        RoutePlan::LocalThenCloud {
-            local: local(),
-            cloud: cloud(),
-        },
-        RoutePlan::CloudForPower {
-            cloud: cloud(),
-            displaced_local_model: "m".into(),
-        },
+        PlanSpec::LocalThenOwnKey(OWN),
+        PlanSpec::LocalThenCloud(CLOUD),
     ] {
-        assert!(ai::serves_a_mod(&plan));
+        let (host, s) = own_key_setup(plan);
+        say(&host, CloudProvider::Anthropic, true);
+        let cloud = if matches!(plan, PlanSpec::LocalThenCloud(_)) {
+            "b/dear"
+        } else {
+            HAIKU
+        };
+        host.model()
+            .set_answer(Answer::cloud("from there", cloud, 0.000_02));
+        assert_eq!(value(call(&host, &s, ask("hi", 100)).await)["model"], cloud);
+        assert_eq!(usage(&host)[0].0.as_deref(), Some(cloud), "{plan:?}");
+    }
+    // A cloud answer that names no model is still not the local model's.
+    let (host, s) = own_key_setup(PlanSpec::LocalThenOwnKey(OWN));
+    say(&host, CloudProvider::Anthropic, true);
+    host.model()
+        .set_answer(Answer::cloud("x", "not/listed", 0.000_02));
+    value(call(&host, &s, ask("hi", 100)).await);
+    assert_eq!(usage(&host)[0].0.as_deref(), Some(HAIKU));
+}
+
+/// With a local model first and nobody asked yet, a local model that fails is the moment the key
+/// would be used: PM asks then, with nothing booked or sent beyond this computer. A no is never
+/// asked again, and nor is a model PM has no price for.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_failed_local_model_asks_about_the_key_behind_it() {
+    let (host, s) = own_key_setup(PlanSpec::LocalThenOwnKey(OWN));
+    // A chat had the model, or Local AI went off: the key would not have been handed that job.
+    host.model().set_answer(Answer::FailBeforeWire);
+    assert_eq!(
+        error(call(&host, &s, ask("hi", 100)).await),
+        ModError::model_call_failed()
+    );
+
+    host.model().set_answer(Answer::Fail);
+    assert_asks(&error(call(&host, &s, ask("hi", 100)).await));
+    assert!(host.model().sent()[0].local_only);
+    assert!(close(booked(&host), 0.0));
+    assert_eq!(ledger(&host).1, 0.0);
+
+    say(&host, CloudProvider::Anthropic, false);
+    assert_eq!(
+        error(call(&host, &s, ask("hi", 100)).await),
+        ModError::model_call_failed()
+    );
+
+    // A yes leaves the key in the route, so its failure is a failure like any other.
+    say(&host, CloudProvider::Anthropic, true);
+    assert_eq!(
+        error(call(&host, &s, ask("hi", 100)).await),
+        ModError::model_call_failed()
+    );
+    assert!(!host.model().sent()[3].local_only);
+
+    // A company at today's limit would be handed nothing, so there is nothing to ask until it lifts.
+    let (host, s) = own_key_setup(PlanSpec::LocalThenOwnKey(OWN));
+    host.model().limit_reached.store(true, Ordering::SeqCst);
+    host.model().set_answer(Answer::Fail);
+    assert_eq!(
+        error(call(&host, &s, ask("hi", 100)).await),
+        ModError::model_call_failed()
+    );
+    host.model().limit_reached.store(false, Ordering::SeqCst);
+    assert_asks(&error(call(&host, &s, ask("hi", 100)).await));
+
+    // Nor is there while the mod's monthly limit has no room for the call on the key. No limit yet
+    // asks, since the question is what sets one.
+    for (cap, asks) in [
+        (Some(0.0), false),
+        (Some(OWN_WORST * 0.99), false),
+        (Some(OWN_WORST * 1.01), true),
+        (None, true),
+    ] {
+        set_cap(&host, cap);
+        let e = error(call(&host, &s, ask("hi", 100)).await);
+        if asks {
+            assert_asks(&e);
+        } else {
+            assert_eq!(e, ModError::model_call_failed(), "{cap:?}");
+        }
+    }
+    // What this month has used counts, and what an earlier month used does not.
+    set_cap(&host, Some(1.0));
+    host.sql(|c| c.execute("UPDATE mods SET ai_spent_usd = 1", []).unwrap());
+    assert_eq!(
+        error(call(&host, &s, ask("hi", 100)).await),
+        ModError::model_call_failed()
+    );
+    host.sql(|c| {
+        c.execute("UPDATE mods SET ai_month = '2000-01'", [])
+            .unwrap()
+    });
+    assert_asks(&error(call(&host, &s, ask("hi", 100)).await));
+
+    let (host, s) = own_key_setup(PlanSpec::LocalThenOwnKey(&["anthropic/not-a-model"]));
+    host.model().set_answer(Answer::Fail);
+    assert_eq!(
+        error(call(&host, &s, ask("hi", 100)).await),
+        ModError::model_call_failed()
+    );
+}
+
+/// A no is told as a no. Another company, another computer, a new install or terms that got worse
+/// ask again; a computer whose id can't be read sends nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_no_refuses_and_anything_new_asks_again() {
+    let (host, s) = own_key_setup(PlanSpec::OwnKey(OWN));
+    say(&host, CloudProvider::Anthropic, false);
+    let e = error(call(&host, &s, ask("hi", 100)).await);
+    assert_eq!(e, ModError::own_key_declined());
+    assert_eq!(e.code, Code::NoModel);
+    nothing_left(&host, "no");
+
+    say(&host, CloudProvider::Anthropic, true);
+    host.model().set_answer(Answer::cloud("ok", HAIKU, 0.0));
+    host.model().set_own_key(CloudProvider::OpenAi, None);
+    host.model()
+        .set_plan(PlanSpec::OwnKey(&["openai/gpt-6-luna"]));
+    assert_asks(&error(call(&host, &s, ask("hi", 100)).await));
+
+    host.model().set_own_key(CloudProvider::Anthropic, None);
+    host.model().set_plan(PlanSpec::OwnKey(OWN));
+    *host.model().device.lock().unwrap() = Some("b".repeat(32));
+    assert_asks(&error(call(&host, &s, ask("hi", 100)).await));
+
+    *host.model().device.lock().unwrap() = None;
+    assert_eq!(
+        error(call(&host, &s, ask("hi", 100)).await).code,
+        Code::Internal
+    );
+    nothing_left(&host, "other company, computer, none");
+
+    // A yes given on paid terms, and a key that now reads as free.
+    *host.model().device.lock().unwrap() = Some(test_support::DEVICE.to_owned());
+    say(&host, CloudProvider::Gemini, true);
+    host.model().set_own_key(CloudProvider::Gemini, None);
+    host.model()
+        .set_plan(PlanSpec::OwnKey(&["gemini/gemini-3.8-flash"]));
+    assert_asks(&error(call(&host, &s, ask("hi", 100)).await));
+    nothing_left(&host, "worse terms");
+}
+
+/// A key PM may not use where the person is: nothing to ask about. Behind a local model the local
+/// one still answers; alone, there is no model.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_paused_key_is_never_asked_about() {
+    let (host, s) = own_key_setup(PlanSpec::OwnKey(OWN));
+    host.model().paused.store(true, Ordering::SeqCst);
+    assert_eq!(
+        error(call(&host, &s, ask("hi", 100)).await),
+        ModError::no_model()
+    );
+    nothing_left(&host, "alone");
+    let told = ai::prompt_info(&host, &ModId::parse(MOD).unwrap())
+        .await
+        .unwrap();
+    assert_eq!((told.route, told.own_key), (ai::PromptRoute::None, None));
+
+    host.model().set_plan(PlanSpec::LocalThenOwnKey(OWN));
+    host.model().set_answer(Answer::local("here"));
+    value(call(&host, &s, ask("hi", 100)).await);
+    assert_eq!(host.model().sent()[0].models, ["llama"]);
+    let told = ai::prompt_info(&host, &ModId::parse(MOD).unwrap())
+        .await
+        .unwrap();
+    assert_eq!((told.route, told.own_key), (ai::PromptRoute::Local, None));
+}
+
+/// A model PM has no price for is refused before the person is asked about it, and a limit the
+/// ceiling would pass stops the call before anything is sent.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_unpriced_model_and_a_reached_limit_send_nothing() {
+    let (host, s) = own_key_setup(PlanSpec::OwnKey(&["anthropic/not-a-model"]));
+    assert_eq!(
+        error(call(&host, &s, ask("hi", 100)).await),
+        ModError::price_unknown()
+    );
+    say(&host, CloudProvider::Anthropic, true);
+    assert_eq!(
+        error(call(&host, &s, ask("hi", 100)).await),
+        ModError::price_unknown()
+    );
+    nothing_left(&host, "unpriced");
+
+    host.model().set_plan(PlanSpec::OwnKey(OWN));
+    set_cap(&host, Some(OWN_WORST / 2.0));
+    assert_eq!(
+        error(call(&host, &s, ask("hi", 100)).await),
+        ModError::ai_cap_reached()
+    );
+    nothing_left(&host, "limit");
+}
+
+/// A request the person's own provider turned away with a status it doesn't bill costs nothing;
+/// one that may have been billed counts the whole booking, and so does one OpenRouter turned away,
+/// as before.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_request_turned_away_unbilled_gives_its_booking_back() {
+    for (plan, answer, spent) in [
+        (PlanSpec::OwnKey(OWN), Answer::TurnedAway, 0.0),
+        (PlanSpec::OwnKey(OWN), Answer::Fail, OWN_WORST),
+        (PlanSpec::Cloud(CLOUD), Answer::TurnedAway, WORST),
+    ] {
+        let (host, s) = own_key_setup(plan);
+        say(&host, CloudProvider::Anthropic, true);
+        host.model().set_answer(answer.clone());
+        let e = error(call(&host, &s, ask("hi", 100)).await);
+        assert_eq!(e, ModError::model_call_failed(), "{plan:?} {answer:?}");
+        assert!(!e.to_string().contains(test_support::OWN_KEY));
+        assert!(close(booked(&host), 0.0), "{plan:?} {answer:?}");
+        let got = ledger(&host).1;
+        assert!(close(got, spent), "{plan:?} {answer:?}: {got}");
     }
 }
 
-/// A person's own key (a provider outside ZDR) never carries a mod's text, on any route that can
-/// reach it: the cloud arm, the power route, and the cloud fallback of a local-first route, which
-/// would send the mod's prompt there the moment the local server failed. A local-only route has no
-/// cloud arm and stays served.
+/// When the adapter reports tokens but no cost, the booking counts: OpenRouter's price for a model
+/// of the same name is no measure of the person's own bill.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_own_key_answer_with_no_cost_counts_the_booking() {
+    let (host, s) = own_key_setup(PlanSpec::OwnKey(OWN));
+    say(&host, CloudProvider::Anthropic, true);
+    price(&host, HAIKU, 1e-12, 1e-12);
+    host.model().set_answer(Answer::Text {
+        text: "ok".into(),
+        model: Some(HAIKU),
+        cost: None,
+        tokens: Some((10, 5)),
+        truncated: false,
+        local: false,
+    });
+    value(call(&host, &s, ask("hi", 100)).await);
+    let got = ledger(&host).1;
+    assert!(close(got, OWN_WORST), "{got}");
+}
+
+/// The prompt names the company, the terms and the arm's one model, says whether a no would leave
+/// the AI allowed, and carries the mod's limit. It never carries the key.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_prompt_says_whose_key_it_would_be() {
+    let (host, _s) = own_key_setup(PlanSpec::OwnKey(OWN));
+    host.model().set_listed_models(&["a/cheap", "b/dear"]);
+    let id = ModId::parse(MOD).unwrap();
+    let told = ai::prompt_info(&host, &id).await.unwrap();
+    assert_eq!(told.cloud_models, OWN, "OpenRouter's list is no part of it");
+    assert!(told.paid && !told.unpriced);
+    assert_eq!(told.cap_usd, Some(1.0));
+    assert_eq!(
+        told.own_key,
+        Some(ai::OwnKeyInfo {
+            provider: CloudProvider::Anthropic,
+            terms: Terms::Paid,
+            counts_nothing: false,
+            ai_allowed: true,
+        })
+    );
+    let wire = serde_json::to_string(&told).unwrap();
+    assert!(!wire.contains(test_support::OWN_KEY), "{wire}");
+    assert!(
+        wire.contains(r#""ownKey":{"provider":"anthropic","terms":"paid","countsNothing":false,"aiAllowed":true}"#),
+        "{wire}"
+    );
+    // A mod that may not use the AI yet: a no to it is a no to the AI.
+    host.sql(|c| c.execute("DELETE FROM mod_grants", []).unwrap());
+    set_cap(&host, None);
+    let told = ai::prompt_info(&host, &id).await.unwrap();
+    assert!(!told.own_key.unwrap().ai_allowed);
+    assert_eq!(told.cap_usd, None);
+}
+
+/// Removing the key or turning the company off takes the yes with it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_retired_provider_is_asked_about_again() {
+    let (host, s) = own_key_setup(PlanSpec::OwnKey(OWN));
+    say(&host, CloudProvider::Anthropic, true);
+    host.sql(|c| crate::direct_providers::retire_roles(c, CloudProvider::Anthropic).unwrap());
+    assert_asks(&error(call(&host, &s, ask("hi", 100)).await));
+    nothing_left(&host, "retired");
+}
+
+/// Which plans need the person's yes: a cloud arm on their own key, wherever it sits. OpenRouter
+/// pins zero data retention and a local model is their own, so neither does. The match behind this
+/// is exhaustive, so a new provider does not compile until it is decided.
 #[test]
-fn a_route_with_a_non_openrouter_arm_never_serves_a_mod() {
-    use crate::llm_gateway::{CloudArm, CloudProvider, LocalArm, RoutePlan};
+fn only_an_arm_on_your_own_key_needs_a_yes() {
+    use crate::llm_gateway::{CloudArm, LocalArm, RoutePlan};
     use crate::secret::Secret;
     let cloud =
         |provider| CloudArm::new(provider, Secret::from("k".to_string()), vec!["a/b".into()]);
@@ -1290,6 +1648,7 @@ fn a_route_with_a_non_openrouter_arm_never_serves_a_mod() {
         token: None,
     };
     for provider in [
+        CloudProvider::OpenRouter,
         CloudProvider::Anthropic,
         CloudProvider::Gemini,
         CloudProvider::OpenAi,
@@ -1305,8 +1664,184 @@ fn a_route_with_a_non_openrouter_arm_never_serves_a_mod() {
                 displaced_local_model: "m".into(),
             },
         ] {
-            assert!(!ai::serves_a_mod(&plan), "{}", provider.as_str());
+            assert_eq!(
+                ai::own_key_arm(&plan).is_some(),
+                provider.is_direct(),
+                "{}",
+                provider.as_str()
+            );
         }
     }
-    assert!(ai::serves_a_mod(&RoutePlan::LocalOnly(local())));
+    assert!(ai::own_key_arm(&RoutePlan::LocalOnly(local())).is_none());
+}
+
+/// The yes is asked for again when the local model hands a call to the person's own key: one taken
+/// back while the local model ran sends nothing and books nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_yes_withdrawn_during_the_local_run_sends_nothing() {
+    type Withdraw = fn(&TestHost);
+    let withdrawals: [(&str, Withdraw); 12] = [
+        ("limit lowered to 0", |h| set_cap(h, Some(0.0))),
+        ("limit removed", |h| set_cap(h, None)),
+        // The new month counts nothing as used; the booking still has to fit the limit.
+        ("limit lowered as a month began", |h| {
+            set_cap(h, Some(0.0));
+            h.sql(|c| {
+                c.execute("UPDATE mods SET ai_month = '2000-01'", [])
+                    .unwrap()
+            });
+        }),
+        // A reset drops the month's bookings, this call's too: it must fit again without one.
+        ("another call's reset dropped the booking", |h| {
+            h.sql(|c| {
+                c.execute("DELETE FROM ai_reservations", []).unwrap();
+                c.execute("UPDATE mods SET ai_spent_usd = 1.0", []).unwrap()
+            });
+        }),
+        ("Stop", |h| {
+            h.sql(|c| {
+                let device = test_support::DEVICE;
+                own_key::clear(c, MOD, CloudProvider::OpenAi, device, false).unwrap()
+            })
+        }),
+        ("ai turned off", |h| {
+            h.sql(|c| {
+                c.execute(
+                    "UPDATE mod_grants SET decision = 'denied' WHERE permission = 'ai'",
+                    [],
+                )
+                .unwrap()
+            });
+        }),
+        ("key removed", |h| {
+            h.sql(|c| crate::direct_providers::retire_roles(c, CloudProvider::OpenAi).unwrap());
+        }),
+        ("data sharing ticked", |h| {
+            h.sql(|c| {
+                crate::direct_providers::set_shares_data(c, CloudProvider::OpenAi, true).unwrap()
+            });
+        }),
+        ("key paused", |h| {
+            h.model().paused.store(true, Ordering::SeqCst)
+        }),
+        ("uninstalled", |h| {
+            h.sql(|c| c.execute("DELETE FROM mods", []).unwrap());
+        }),
+        ("blocked", |h| {
+            h.sql(|c| {
+                let blocked =
+                    "UPDATE mods SET state = 'paused', state_reason = 'blacklist-removed'";
+                c.execute(blocked, []).unwrap()
+            });
+        }),
+        ("nothing", |_| {}),
+    ];
+    for (label, withdraw) in withdrawals {
+        let (host, s) = own_key_setup(PlanSpec::LocalThenOwnKey(&["openai/gpt-6-luna"]));
+        host.model().set_own_key(CloudProvider::OpenAi, None);
+        say(&host, CloudProvider::OpenAi, true);
+        host.model()
+            .set_answer(Answer::cloud("there", "openai/gpt-6-luna", 0.000_02));
+        let inside = host.clone();
+        *host.model().on_complete.lock().unwrap() = Some(Arc::new(move || withdraw(&inside)));
+        let reply = call(&host, &s, ask("hi", 100)).await;
+        let sent = host.model().handed_over.load(Ordering::SeqCst);
+        if label == "nothing" {
+            assert_eq!(value(reply)["text"], "there");
+            assert_eq!(sent, 1);
+        } else {
+            assert_eq!(error(reply), ModError::model_call_failed(), "{label}");
+            assert_eq!(sent, 0, "{label}");
+            assert!(close(booked(&host), 0.0), "{label}");
+            assert!(usage(&host).is_empty(), "{label}");
+        }
+    }
+}
+
+/// The hand-over to OpenRouter spends the person's money too: the grant and the monthly limit are
+/// read again, and a call no longer covered sends nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_limit_taken_back_during_the_local_run_keeps_openrouter_out_too() {
+    type Withdraw = fn(&TestHost);
+    let withdrawals: [(&str, Withdraw); 4] = [
+        ("limit lowered to 0", |h| set_cap(h, Some(0.0))),
+        ("limit removed", |h| set_cap(h, None)),
+        ("ai turned off", |h| {
+            h.sql(|c| {
+                c.execute(
+                    "UPDATE mod_grants SET decision = 'denied' WHERE permission = 'ai'",
+                    [],
+                )
+                .unwrap()
+            });
+        }),
+        ("nothing", |_| {}),
+    ];
+    for (label, withdraw) in withdrawals {
+        let (host, s) = setup();
+        set_cap(&host, Some(1.0));
+        host.model().set_plan(PlanSpec::LocalThenCloud(CLOUD));
+        host.model()
+            .set_answer(Answer::cloud("there", "a/cheap", 0.000_02));
+        let inside = host.clone();
+        *host.model().on_complete.lock().unwrap() = Some(Arc::new(move || withdraw(&inside)));
+        let reply = call(&host, &s, ask("hi", 100)).await;
+        let sent = host.model().handed_over.load(Ordering::SeqCst);
+        if label == "nothing" {
+            assert_eq!(value(reply)["text"], "there");
+            assert_eq!(sent, 1);
+        } else {
+            assert_eq!(error(reply), ModError::model_call_failed(), "{label}");
+            assert_eq!(sent, 0, "{label}");
+            assert!(close(booked(&host), 0.0), "{label}");
+            assert!(usage(&host).is_empty(), "{label}");
+        }
+    }
+}
+
+/// A month that began during the local run, with no other call to roll it: the send is booked and
+/// counted in the new month, not in the one that ended.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_hand_over_in_a_new_month_counts_in_that_month() {
+    let (host, s) = setup();
+    set_cap(&host, Some(1.0));
+    host.model().set_plan(PlanSpec::LocalThenCloud(CLOUD));
+    host.model()
+        .set_answer(Answer::cloud("there", "a/cheap", 0.000_02));
+    let inside = host.clone();
+    *host.model().on_complete.lock().unwrap() = Some(Arc::new(move || {
+        inside.sql(|c| {
+            c.execute("UPDATE mods SET ai_month = '2000-01'", [])
+                .unwrap()
+        });
+    }));
+    value(call(&host, &s, ask("hi", 100)).await);
+    let month: String = host.sql(|c| {
+        c.query_row("SELECT ai_month FROM mods WHERE id = ?1", [MOD], |r| {
+            r.get(0)
+        })
+        .unwrap()
+    });
+    assert_ne!(month, "2000-01");
+    assert!(close(ledger(&host).1, 0.000_02));
+    assert!(close(booked(&host), 0.0));
+}
+
+/// A question another call's failure raised may be answered while this one still runs: it is not
+/// asked a second time, whether the answer was yes or no.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_answer_given_during_the_local_run_is_not_asked_again() {
+    for yes in [false, true] {
+        let (host, s) = own_key_setup(PlanSpec::LocalThenOwnKey(OWN));
+        host.model().set_answer(Answer::Fail);
+        let inside = host.clone();
+        *host.model().on_complete.lock().unwrap() = Some(Arc::new(move || {
+            say(&inside, CloudProvider::Anthropic, yes)
+        }));
+        assert_eq!(
+            error(call(&host, &s, ask("hi", 100)).await),
+            ModError::model_call_failed(),
+            "{yes}"
+        );
+    }
 }

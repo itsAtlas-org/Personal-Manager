@@ -9,13 +9,50 @@
 //
 // The model sentence names the WHOLE Background list, local models included, rather than the one
 // model the next call would try first, so it stays true if the person changes models later.
+//
+// A request that would go to the person's own provider key (`info.ownKey`) is worded apart: it
+// names the company and what it keeps, because that key isn't zero data retention, and it is one
+// model, never a list.
 
+import { DIRECT_PROVIDERS, type DirectProviderId } from "../../lib/directProviders";
 import { inOllamaCloud, localModelWords } from "../../lib/ollamaCloud";
-import type { AiPromptInfo } from "../../lib/modsTypes";
+import type { AiOwnKey, AiPromptInfo } from "../../lib/modsTypes";
 import { MAX_AI_CAP_USD } from "../../lib/modsTypes";
+import { formatUsd } from "./aiCap";
 
 /** Where the person sets the Background models. */
 const WHERE = "Settings → AI & Models";
+
+const nameOf = (provider: DirectProviderId): string => DIRECT_PROVIDERS[provider].name;
+
+/** The model sentence for a request on the person's own key. */
+function ownModels(info: AiPromptInfo, key: AiOwnKey): string {
+  const name = nameOf(key.provider);
+  const local = info.localModel;
+  const now =
+    info.route === "local-then-cloud"
+      ? ` It tries ${localModelWords([local])} ${local} first.`
+      : info.route === "cloud-for-power"
+        ? ` You are on battery, so right now it uses only your ${name} key.`
+        : "";
+  return `It uses your Background model (${WHERE}): ${info.cloudModels[0]}, on your own ${name} key.${now} PM asks you again before this mod uses another company's key.`;
+}
+
+/** Where the text goes on the person's own key, and what that company keeps. */
+function ownSends(info: AiPromptInfo, key: AiOwnKey): string {
+  const { company, retention } = DIRECT_PROVIDERS[key.provider];
+  const what =
+    info.route === "local-then-cloud" ? "If your local model can't answer, what" : "What";
+  const kept = key.terms === "free" ? retention.free : retention.paid;
+  const shared =
+    key.terms === "shared"
+      ? " You told PM your OpenAI project shares data, so OpenAI may train on it."
+      : "";
+  const ollama = inOllamaCloud(info.localModel)
+    ? " Your local model runs in Ollama's cloud, and what that keeps is up to Ollama."
+    : "";
+  return `${what} the mod writes for the model goes to ${company} on your own key, under ${company}'s terms, not the zero data retention PM asks for on OpenRouter. It can include anything of yours this mod is allowed to read. ${kept}${shared}${ollama}`;
+}
 
 /** "A", "A and B", "A, B and C". */
 function list(items: string[]): string {
@@ -39,8 +76,9 @@ export const MONEY_PROMPT_WORDS = {
     const mine = localModelWords([local]);
     const names = [...cloud, ...(local ? [`${mine} ${local}`] : [])];
     if (info.route === "none" || names.length === 0) {
-      return `PM has no Background model a mod can use, so its requests fail until you set one up in ${WHERE}. Mods can't use your own keys.`;
+      return `PM has no Background model a mod can use, so its requests fail until you set one up in ${WHERE}.`;
     }
+    if (info.ownKey) return ownModels(info, info.ownKey);
     const many = names.length > 1;
     const head = many
       ? `It uses your Background models (${WHERE})${local && !inOllamaCloud(local) ? ", local ones included" : ""}: ${list(names)}.`
@@ -59,10 +97,12 @@ export const MONEY_PROMPT_WORDS = {
   },
 
   /** Where the mod's text goes. */
-  sends: (info?: AiPromptInfo) =>
-    inOllamaCloud(info?.localModel)
+  sends: (info?: AiPromptInfo): string => {
+    if (info?.ownKey) return ownSends(info, info.ownKey);
+    return inOllamaCloud(info?.localModel)
       ? "PM sends the text the mod writes to that model and nothing else of yours. It uses only providers that keep nothing, except Ollama's cloud: what that keeps is up to Ollama."
-      : "PM sends the text the mod writes to that model and nothing else of yours, and sends it only to providers that keep nothing.",
+      : "PM sends the text the mod writes to that model and nothing else of yours, and sends it only to providers that keep nothing.";
+  },
 
   /** What it costs, by the facts. */
   cost: (info: AiPromptInfo): string => {
@@ -71,6 +111,10 @@ export const MONEY_PROMPT_WORDS = {
       return "PM asks for a monthly limit before it first costs real money.";
     if (info.unpriced)
       return "PM can't tell what this costs, so the mod's requests will be refused.";
+    if (info.ownKey?.countsNothing)
+      return "PM counts nothing for an answer on a free Gemini key. It holds the listed price against the limit while a request runs, and keeps it if the request fails in a way that may have cost money.";
+    if (info.ownKey)
+      return `It can cost real money, which ${DIRECT_PROVIDERS[info.ownKey.provider].company} bills to you.`;
     if (info.paid) return "It can cost real money.";
     return inOllamaCloud(info.localModel)
       ? "PM counts no cost for a model in Ollama's cloud."
@@ -80,7 +124,25 @@ export const MONEY_PROMPT_WORDS = {
   /** The standing line of `ai` for a mod that needs no first-use question (first party): the
    *  table lets it ask, and the money question comes when a request would cost money. */
   standingAuto: () =>
-    "It can use a local model for free. Before it first costs real money, PM asks you for a monthly limit.",
+    "It can use a local model for free. Before it first costs real money, PM asks you for a monthly limit, and before it first uses your own key, PM asks you by name.",
+
+  /** Said in place of the limit field when the mod already has a limit. */
+  limit: (capUsd: number) =>
+    `It counts against the monthly limit you set for this mod: $${formatUsd(capUsd)}.`,
+
+  /** The line above the permission, when the mod may already use AI and only the key is asked. */
+  ownLead: (provider: DirectProviderId) =>
+    `This would use your own ${nameOf(provider)} key. The mod is asking to:`,
+
+  /** What No does then. On battery there is no local model to fall back to. */
+  ownNo: (info: AiPromptInfo, provider: DirectProviderId) =>
+    info.route === "cloud-for-power"
+      ? `No keeps this mod off your ${nameOf(provider)} key. While you are on battery it then gets no AI.`
+      : `No keeps this mod off your ${nameOf(provider)} key and changes nothing else.`,
+
+  /** The Mods tab's line for an answer, beside its button. */
+  ownSaid: (provider: DirectProviderId, yes: boolean) =>
+    `Your ${nameOf(provider)} key: you said ${yes ? "yes" : "no"}.`,
 
   capLabel: () => "Monthly limit",
   capHelp: () => "You can change it any time in the Mods tab.",

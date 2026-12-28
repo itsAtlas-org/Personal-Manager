@@ -126,6 +126,7 @@ function mod(extra: Partial<ModInfo> = {}): ModInfo {
     secrets: [],
     aiCapUsd: null,
     aiSpentUsd: 0,
+    aiOwnKeys: [],
     aiMonth: "2026-11",
     navTab: "Acme Tool",
     calendarOverlay: null,

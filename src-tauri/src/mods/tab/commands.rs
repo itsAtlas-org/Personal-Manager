@@ -42,6 +42,7 @@ use super::stage::{Stage, Staged, Trust};
 use super::status::{self, SafetyStatus};
 use super::uninstall::{self, MapKept, MapLeft, UninstallPreview, Uninstalled};
 use super::uninstall_notes;
+use crate::llm_gateway::CloudProvider;
 use crate::map_data::Map;
 use crate::mods::ai as money;
 use crate::mods::api::events::{self as mod_events, SuspendReason};
@@ -54,6 +55,7 @@ use crate::mods::index::Index;
 use crate::mods::index_state::{self, Loaded};
 use crate::mods::keys::TrustedKeys;
 use crate::mods::ledger::{self, Ledger, Mint, Source, Standing};
+use crate::mods::own_key;
 use crate::mods::refresh::{self, RefreshError};
 use crate::mods::safety::{self, Mode, SafetyCheck};
 use crate::mods::secrets;
@@ -219,9 +221,12 @@ pub async fn list_mods(webview: Webview) -> Result<Vec<ModDto>> {
     blocking(&webview, |app| {
         // The index is read before the DB lock is taken: a file read never holds the store.
         let view = View::read(app)?;
+        // Without it no answers about own keys are listed; the tab still lists the mods.
+        let device = this_device(app).ok();
         let ctx = listing::Ctx {
             index: view.index(),
             engine_sealed: Host::engine_sealed(app),
+            device: device.as_deref(),
         };
         let state = app.state::<AppState>();
         let conn = state.conn().map_err(|_| ModsError::no_store())?;
@@ -770,7 +775,8 @@ pub async fn consent_mod(
 ///
 /// `cap_usd` is the monthly AI limit the money prompt's field held, written in the same transaction
 /// as a yes to `ai` (see [`consent::decide`]); it is refused with anything else. The Mods row's
-/// plain Allow and Turn off send none.
+/// plain Allow and Turn off send none. `own_key` is what that prompt said about the person's own
+/// key, when the request would go to it: kept for this computer only.
 #[tauri::command]
 pub async fn mod_permission_decide(
     webview: Webview,
@@ -778,25 +784,71 @@ pub async fn mod_permission_decide(
     permission: String,
     granted: bool,
     cap_usd: Option<f64>,
+    own_key: Option<consent::OwnKeyChoice>,
 ) -> Result<()> {
     let id = parse_id(&mod_id)?;
     blocking(&webview, move |app| {
         let sealed = Host::engine_sealed(app);
+        // A file read, before the store is touched.
+        let own_key = match own_key {
+            Some(choice) => Some((choice, this_device(app)?)),
+            None => None,
+        };
         let told = {
             let state = app.state::<AppState>();
             let mut conn = state.conn().map_err(|_| ModsError::no_store())?;
-            consent::decide(&mut conn, &id, &permission, granted, cap_usd, sealed).map_err(|e| {
-                match e {
-                    consent::DecideError::Grant(g) => ModsError::from(g),
-                    consent::DecideError::Removed => ModsError::new(
-                        Code::NotAllowed,
-                        "PM's safety list removed this mod, so its permissions stay off.",
-                    ),
-                    consent::DecideError::Limit(l) => ModsError::from(l),
+            let own_key = own_key.as_ref().map(|(c, d)| (*c, d.as_str()));
+            consent::decide(
+                &mut conn,
+                &id,
+                &permission,
+                granted,
+                cap_usd,
+                own_key,
+                sealed,
+            )
+            .map_err(|e| match e {
+                consent::DecideError::Grant(g) => ModsError::from(g),
+                consent::DecideError::Removed => ModsError::new(
+                    Code::NotAllowed,
+                    "PM's safety list removed this mod, so its permissions stay off.",
+                ),
+                consent::DecideError::Limit(l) => ModsError::from(l),
+                consent::DecideError::NotAKeyQuestion => {
+                    ModsError::bad_request("That answer isn't about an AI model.")
                 }
             })?
         };
         announce(app, &told);
+        refresh::emit_changed(app, refresh::CHANGED_DECIDED);
+        Ok(())
+    })
+    .await
+}
+
+/// This computer's id, which the answer about a mod using the person's own key is kept under.
+fn this_device(app: &AppHandle) -> Result<String> {
+    let dir = crate::paths::data_dir(app).map_err(ModsError::internal)?;
+    device::device_id(&dir).map_err(ModsError::internal)
+}
+
+/// The Mods tab's two buttons beside a mod's answer about the person's own key: `forget` takes the
+/// answer away, so the mod's next request asks again; otherwise it becomes a no. This computer's
+/// answer only.
+#[tauri::command]
+pub async fn mod_own_key_clear(
+    webview: Webview,
+    mod_id: String,
+    provider: CloudProvider,
+    forget: bool,
+) -> Result<()> {
+    let id = parse_id(&mod_id)?;
+    blocking(&webview, move |app| {
+        let device = this_device(app)?;
+        let state = app.state::<AppState>();
+        let conn = state.conn().map_err(|_| ModsError::no_store())?;
+        own_key::clear(&conn, id.as_str(), provider, &device, forget)
+            .map_err(ModsError::internal)?;
         refresh::emit_changed(app, refresh::CHANGED_DECIDED);
         Ok(())
     })
@@ -812,14 +864,15 @@ pub async fn mod_permission_decide(
 #[tauri::command]
 pub async fn mod_ai_prompt_info(webview: Webview, mod_id: String) -> Result<PromptInfo> {
     let id = parse_id(&mod_id)?;
-    blocking(&webview, move |app| {
+    let id = blocking(&webview, move |app| {
         let state = app.state::<AppState>();
         let conn = state.conn().map_err(|_| ModsError::no_store())?;
-        consent::ai_prompt_target(&conn, &id)
+        consent::ai_prompt_target(&conn, &id)?;
+        Ok(id)
     })
     .await?;
     // The DB guard is gone: the route's address lookup is a network wait.
-    api::prompt_info(webview.app_handle())
+    api::prompt_info(webview.app_handle(), &id)
         .await
         .map_err(|e| ModsError::internal(e.message))
 }

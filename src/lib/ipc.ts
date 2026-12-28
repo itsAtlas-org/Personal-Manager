@@ -21,6 +21,7 @@ import type {
   DevKitInfo,
   DevModeState,
   DevSwitch,
+  AiOwnKeyChoice,
   AiPromptInfo,
   ExportOutcome,
   InstallResult,
@@ -47,6 +48,7 @@ import type {
   UninstallPreview,
 } from "./modsTypes";
 import type { PlaceKeys } from "./showPlace";
+import type { DirectProviderId } from "./directProviders";
 import type {
   LocalGpuResidency,
   LocalReleaseSettings,
@@ -3551,13 +3553,20 @@ export const consentMod = (modId: string, decisions: Record<string, boolean>) =>
  *
  *  `capUsd` is the monthly AI limit the money prompt's field held: only with a yes to `ai`, and
  *  written in the same transaction as the grant (a refused grant leaves no limit, a refused limit
- *  no grant). Anything else sends none. */
+ *  no grant). Anything else sends none. `ownKey` is what that prompt said about the person's own
+ *  key, when the request would go to it: the answer is kept for this computer. */
 export const modPermissionDecide = (
   modId: string,
   permission: string,
   granted: boolean,
   capUsd?: number,
-) => invoke<void>("mod_permission_decide", { modId, permission, granted, capUsd });
+  ownKey?: AiOwnKeyChoice,
+) => invoke<void>("mod_permission_decide", { modId, permission, granted, capUsd, ownKey });
+
+/** The Mods row's buttons beside an answer about the person's own key: `forget` takes it away, so
+ *  the mod's next request asks again; otherwise it becomes a no. This computer's answer only. */
+export const modOwnKeyClear = (modId: string, provider: DirectProviderId, forget: boolean) =>
+  invoke<void>("mod_own_key_clear", { modId, provider, forget });
 
 /** What the money prompt says about the route a mod's AI call would take now (the person's own
  *  settings). Reads only; rejects for a mod that is not installed or never asked for the AI. */

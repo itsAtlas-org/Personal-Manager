@@ -131,6 +131,27 @@ const CALLS: [string, () => Promise<unknown>, string, Record<string, unknown> | 
     { modId: "acme.tool", permission: "ai", granted: true, capUsd: 2.5 },
   ],
   [
+    "modPermissionDecide (with the answer about your own key)",
+    () =>
+      ipc.modPermissionDecide("acme.tool", "ai", false, undefined, {
+        provider: "openai",
+        terms: "paid",
+      }),
+    "mod_permission_decide",
+    {
+      modId: "acme.tool",
+      permission: "ai",
+      granted: false,
+      ownKey: { provider: "openai", terms: "paid" },
+    },
+  ],
+  [
+    "modOwnKeyClear",
+    () => ipc.modOwnKeyClear("acme.tool", "gemini", true),
+    "mod_own_key_clear",
+    { modId: "acme.tool", provider: "gemini", forget: true },
+  ],
+  [
     "modAiPromptInfo",
     () => ipc.modAiPromptInfo("acme.tool"),
     "mod_ai_prompt_info",

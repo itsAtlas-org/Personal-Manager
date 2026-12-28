@@ -535,6 +535,8 @@ pub fn clear_local_llm_endpoint(app: AppHandle) -> Result<()> {
     openai_compat::forget_thinking();
     // A forgotten endpoint should drop the chat sidebar's provider line to zero pixels at once.
     crate::llm_gateway::ping_status(&app);
+    // The roles' lists name the local model too.
+    crate::llm_gateway::route_changed(&app);
     Ok(())
 }
 
@@ -580,6 +582,8 @@ pub fn set_local_llm_role_model(app: AppHandle, role: String, model: String) -> 
     // the OLD model until the next real call — for the background role, potentially hours. Same
     // rule as the endpoint set/clear above: a settings change the sidebar reports must show at once.
     crate::llm_gateway::ping_status(&app);
+    // The roles' lists name the local model too.
+    crate::llm_gateway::route_changed(&app);
     Ok(())
 }
 
@@ -4290,6 +4294,21 @@ pub struct Recommendations {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The two commands that change the local row's model without editing a list tell the Settings
+    /// page to read the lists again.
+    #[test]
+    fn a_new_local_model_is_told_to_the_role_lists() {
+        let src = include_str!("local_ai.rs");
+        for command in ["clear_local_llm_endpoint", "set_local_llm_role_model"] {
+            let body = src
+                .split(&format!("pub fn {command}("))
+                .nth(1)
+                .and_then(|rest| rest.split("\n}\n").next())
+                .unwrap();
+            assert!(body.contains("route_changed(&app)"), "{command}");
+        }
+    }
 
     #[test]
     fn a_split_cards_second_rung_gets_its_own_download() {
