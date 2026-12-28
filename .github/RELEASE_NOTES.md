@@ -1,4 +1,4 @@
-PM desktop release — **v3.235.1-alpha**.
+PM desktop release — **v3.266.6-alpha**.
 
 ## Install
 
@@ -27,39 +27,43 @@ PM updates itself. Open your installed copy and it downloads this version quietl
 
 **🍎 If the banner says the update couldn't apply** (possible on macOS while PM is unsigned): download the `.dmg` above and drag **PM** to **Applications** again, choosing **Replace** when asked. Everything you have is kept — just replace the old copy rather than keeping two around. **Not on macOS 13 or older:** this version won't open there, so update macOS first (next paragraph).
 
-**🍎 On macOS 13 or older? Update macOS first.** PM now needs macOS 14 or newer, because the engine behind its search and photo models no longer supports older Macs. Update macOS in **System Settings → General → Software Update** (on macOS 12 or older, **Apple menu → System Preferences → Software Update**) before you click **Restart now**: macOS won't open the new PM until it's on macOS 14. **Intel Macs** no longer receive updates and keep the version they have.
+**🍎 On macOS 13 or older? Update macOS first.** PM now needs macOS 14 or newer, because the engine behind its search and photo models no longer supports older Macs. Update macOS in **System Settings → General → Software Update** (on macOS 12 or older, **Apple menu → System Preferences → Software Update**) before you click **Restart now**: macOS won't open the new PM until it's on macOS 14. PM 3.221 and later waits by itself and tells you; an older PM would install an update that macOS won't open. **Intel Macs** no longer receive updates and keep the version they have.
 
-Already clicked **Restart now** on macOS 13 or older, and PM won't open? Update macOS to 14 and PM opens as the new version. If you need PM before you can do that, reinstall the version you had from its release page (everything you have is kept) — but that copy will offer this version again, so don't click **Restart now**, **Restart to update**, **Try again** or **Download it manually** on it until macOS is on 14.
+Already clicked **Restart now** on macOS 13 or older, and PM won't open? Update macOS to 14 and PM opens as the new version. If you need PM before you can do that, reinstall the version you had from its release page (everything you have is kept) — but a copy older than 3.221 will offer this version again, so don't click **Restart now**, **Restart to update**, **Try again** or **Download it manually** on it until macOS is on 14.
 
 **🐧 Linux.** The **AppImage** updates itself exactly like the Windows app. A **package** install (**`.rpm`** or **`.deb`**) can't self-update — PM only shows a small "reinstall to update" note when a new version lands; download the new package (see the Linux guide below) and run the same install command. Your notes, projects and settings are kept.
 
-## What's new in 3.235.1-alpha
+## What's new in 3.266.6-alpha
 
-**Your iPhone's contacts and calendars**, an address book that does much more, today's tasks on Focus, and the fixes since v3.221.0.
+**Write documents in PM, let chat search the web, open PM from anywhere**, contacts that reach Google and iCloud reliably, and a long list of fixes since v3.235.1.
 
 Three things to know when you update:
 
-- **The document engine sets itself up again, once.** That happens the next time PM needs it, and it needs the internet. **Documents** offers **Set it up now** if you'd rather do it first.
-- **Update PM everywhere you use it.** If you share your vault with another account on this computer, update PM there too: once this version has opened the vault, PM 3.221.0 can't open it, and says to update. The same goes for backups: update PM on any computer before you restore a new backup there.
-- **Before you change your vault's passphrase, share the vault or make it private,** let any imports and syncs finish and have a recent backup. While it runs, don't add files, chat or save notes. In this version and the ones before it, a file PM writes during the change can end up unreadable. The fix is on its way.
+- **On a Mac, PM now needs Apple Silicon (M1 or later) and macOS 14 or newer.** Update macOS before you click **Restart now**: the section above says how. An Intel Mac keeps the version it has. Nothing changes on Windows and Linux.
+- **Update PM everywhere you use it.** If you share your vault with another account on this computer, update PM there too: once this version has opened the vault, an older one can't, and says to update. The same goes for backups: update PM on any computer before you restore a new backup there.
+- **If you use your own Google Gemini key** and never chose a model for Background, PM now uses Gemini 3.5 Flash-Lite there, because Google switches the older one off in May. It costs a little more: $0.30 per million tokens in and $2.50 out, where it was $0.25 and $1.50. If you chose Gemini 4 Argon for anything, pick another model in **Settings › AI & Models**: Google has retired it.
 
 And here's what's new:
 
-- **Apple (iCloud).** Link your Apple account in **Settings › Connectors › Apple (iCloud)** with an app-specific password you make for PM at account.apple.com. Your iCloud calendars show in PM, read-only. Your Apple contacts can be copied in once or kept in sync, and the lists you made on your iPhone arrive as labels. PM sends your changes to iCloud only if you turn that on. Sending is brand new and has had little use on real accounts, so save a copy of your contacts from iCloud.com first (a PM backup can't put iCloud back), and check your first change on your iPhone.
+- **Write in PM.** Open a text or Markdown document you added and press **Edit**, or start one with **New document**. You get a proper page with headings, lists, checkboxes, tables and links. For a PDF, a chat's answer or a Pinboard note, **Edit a copy** makes a document of your own. Files in Google Drive, OneDrive or a folder PM watches are still edited there.
 
-- **People.** Labels can sit under other labels, as deep as you like. Phone numbers carry their country, lay themselves out as you type, and are found however you type them. **Find** looks an address up with komoot's search of OpenStreetMap places and fills it in the way that country writes it; the first time, PM says what it sends and to whom, and asks. Where PM can tell from someone's address or where they are now, it shows how far ahead or behind you they are, like "3 hours ahead · 18:40 there". Every row has a tick box, **Starred first** keeps your favourites at the top, and **Export…** has **Copy as table** for a spreadsheet, a document or a Pinboard note.
+- **Chat can search the web.** Save your own Brave Search key in **Settings › Search** and press **Web** beside the message box, or let PM decide when a question needs it. It is off until you turn it on. What you type in that message goes to Brave with your key, or, if you let PM decide, words from what you typed in the chat. Your files never do. Brave charges per search, and PM doesn't count that in its spending. The pages an answer used are linked under it until PM closes or locks.
 
-- **Contacts that stay in step.** Every account you keep in sync, Google or Apple, has a **Sync** switch to pause it, a choice of what happens to its lists, and one **Remove…** choice. A person's record says when a detail isn't in all of PM, Google and iCloud. If a contact's details changed in two places, PM asks instead of writing over them. And linking Google Contacts, which could stop with "leave every box ticked", should work now.
+- **Open PM from anywhere.** Choose a key, and what it opens, in **Settings › General**. **Ctrl K** (⌘K on a Mac) now does things too: type "add task buy milk", press Enter, and a new task opens with its title filled in, ready to save.
 
-- **Focus and the briefing.** **Today's tasks** sits under the briefing: tick tasks off, edit them or add one. The briefing now takes in your tasks and the week ahead in your calendar, so those go to the model that writes it (make a calendar Quiet to keep it out). It gives clock times, and on an empty day says so instead of holding on to an old one.
+- **People.** A Social section for Instagram, LinkedIn, Facebook and WhatsApp, what someone is to you (Mum, Flatmate, or your own word), **This is me** for your own record, and a person's sections in the order you like. **Find**, which looked addresses up online, is gone, because PM couldn't say what the service behind it kept.
 
-- **The Calendar and the sidebar.** Day, Week, Month, Year and Agenda share one top bar. **Hide done** is now **Show done**, under **Options**, and so are the All or All-day choice, the hours and the Agenda's layout. New events and tasks come from one add button, with more choices behind its arrow. In the sidebar, hold a tab for a second until it lifts, then drag it into place.
+- **Contacts that arrive.** Changes that were stuck on "Waiting to go to Google" now go through, usually within a minute. One detail that Google or iCloud won't take no longer holds up the rest, and PM says which it was. If iCloud ever loses a photo or something else PM left alone, PM stops sending to it and tells you. Sending to iCloud is off until you turn it on, and has had little use on real accounts: save a copy of your contacts from iCloud.com first (a PM backup can't put iCloud back).
 
-- **Chat.** The **Sources** under a reply list only what the reply cited, under the same numbers as in the text. If it cited nothing, PM just says how many files it looked through. A project with only a milestone or a task in it now shows up when you type @.
+- **Calendar, projects and Focus.** Link an event to a project, and drag a milestone to another day. Month shows as many events as fit, with **+N more** to see the rest. Focus tells you when a deadline is close and nothing has moved. Every project can now be deleted.
 
-- **The Pinboard and the Document Map.** The Pinboard works from the keyboard: the arrow keys go from card to card, and **Shift+F10** opens a card's menu to move, resize or file it. Boxes and lists work inside table cells. PM's **Reduced motion** setting now reaches both mods. PM downloads their latest versions by itself.
+- **Your files.** PM can encrypt the files of your documents, chats and photos as well as its database: off unless you turn it on, with no password to type. Make a backup first: if your computer's keychain is ever lost, only a backup brings the files back. Backups can go to a folder or a USB drive, and PM keeps working while it makes one. PM also tells you when a backup didn't get somewhere, and why.
 
-- **Quieter fixes.** Backups say when a destination can't be reached and when each last received one, watched folders cope with a file that has two names, AI & Models updates without reopening, each model on your own key explains its Effort choice, the numbers in Usage & cost no longer run together, and the parts PM is built on are up to date.
+- **Changing your vault's passphrase is safe while PM is busy.** PM waits for what it is still writing first. If a change is cut off half-way, PM puts it right the next time you open the vault. (The last release asked you to be careful here.)
+
+- **AI on your terms.** PM can time a model on your own computer and correct its advice with the result. It says plainly when a model from Ollama runs in the cloud, and asks before a Local only job uses one.
+
+- **Mods.** Any mod can show its dates on your Calendar. A mod can use your own AI key once you say yes, for that mod and that company, and your spending limits count it. Two mods are new: **News**, and a **World Map** that follows shortly after this release. It can show your people if you turn that on: PM works out on your computer where their addresses are, and the map itself comes from OpenFreeMap once you choose it.
 
 Every line above has its full story inside the app: open **What's New** from the sidebar for the release-by-release detail.
 
