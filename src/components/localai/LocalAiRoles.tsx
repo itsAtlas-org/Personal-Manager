@@ -1,10 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { useState } from "react";
+
 import { localRowName } from "../../lib/directProviders";
 import { setLocalLlmRoleModel } from "../../lib/ipc";
 import type { LocalRole } from "../../lib/localModelState";
-import { inOllamaCloud, namesACloudModel } from "../../lib/ollamaCloud";
+import { inOllamaCloud, namesACloudModel, needsCloudAsk } from "../../lib/ollamaCloud";
 import { localLinkText, localPlaceLine } from "../../lib/roleRoute";
 import { useRoutes } from "../../lib/useRoutes";
 import type {
@@ -17,6 +19,7 @@ import type {
 } from "../../lib/types";
 import { formatGib } from "../../lib/format";
 import { powerOf } from "../../lib/powerRoute";
+import { CloudModelDialog, type CloudAsk } from "./CloudModelDialog";
 import { TUNING_TITLE } from "./locate";
 import { CLOUD_READS, inCloudName, MEASURING } from "./measureWords";
 import { COMFORTABLE_WINDOW, whereOf } from "./readiness";
@@ -91,8 +94,20 @@ export function LocalAiRoles({
   const notServed = (model: string, routing: string) =>
     servedLoaded && routing !== "cloud" && model !== "" && !served.some((m) => m.id === model);
 
-  // Each write clears this section's last error first: it was about a write this one supersedes.
+  const [cloudAsk, setCloudAsk] = useState<CloudAsk | null>(null);
+
+  /** A model in Ollama's cloud on a Local only job is asked about first; until the yes nothing is
+   *  written and the Select keeps showing the old model. */
   function changeRoleModel(role: "chat" | "background", model: string) {
+    const routing = role === "chat" ? config?.chat_routing : config?.background_routing;
+    const write = () => writeRoleModel(role, model);
+    if (routing === "local" && needsCloudAsk(model, served))
+      setCloudAsk({ model, roles: [role], go: write });
+    else write();
+  }
+
+  // Each write clears this section's last error first: it was about a write this one supersedes.
+  function writeRoleModel(role: "chat" | "background", model: string) {
     onError(null);
     onConfigPatch({ [`${role}_model`]: model || null });
     clearTest(role);
@@ -273,6 +288,7 @@ export function LocalAiRoles({
           )}
         </div>
       )}
+      <CloudModelDialog ask={cloudAsk} onClose={() => setCloudAsk(null)} />
       <SectionInfo title={`How ${row} is used`}>
         <p>
           {Row} answers a job only where it is a row in that job&apos;s list in AI &amp; Models, and

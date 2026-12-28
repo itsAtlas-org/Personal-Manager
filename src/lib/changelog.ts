@@ -24,6 +24,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.264.8-alpha",
+    date: "2026-12-28",
+    highlights: [
+      "PM now asks once before a Local only job uses a model that runs in Ollama's cloud, so you know that what it reads will leave this computer.",
+      'A Mythos model in one of your lists now stays where you put it and says "No longer offered", with Remove beside it.',
+      "Google has retired Gemini 4 Argon, so PM no longer offers it. Gemini 3.1 Flash-Lite now says it retires on 07-05-2027.",
+      "GPT-6.3 Astra is now in the list for OpenAI keys.",
+    ],
+  },
+  {
     version: "3.264.7-alpha",
     date: "2026-12-28",
     highlights: [

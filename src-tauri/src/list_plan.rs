@@ -28,6 +28,7 @@
 //!   only when the first cloud row is OpenRouter or the list is local only; a direct first cloud row
 //!   gives the plan the old resolver gave (which serves no mod).
 
+use crate::direct_models::names_anthropic_mythos;
 use crate::direct_providers::KeyTier;
 use crate::error::{AttemptEntry, Error, Result, SkipReason};
 use crate::llm_gateway::{
@@ -199,7 +200,9 @@ pub(crate) struct Inputs<'a> {
 /// The list a mod's call may use: [Local?, the first run of OpenRouter rows], and nothing else, so
 /// no direct row, no second company and no Local row after the cloud run can reach it. Only when the
 /// first cloud row is OpenRouter or there is no cloud row. A direct FIRST cloud row keeps just that
-/// row (and a Local row before it), which is the old resolver's plan and serves no mod.
+/// row (and a Local row before it), which is the old resolver's plan and serves no mod. A row naming
+/// Anthropic's Mythos is left out: PM refuses the request that names one, so it would fail every
+/// call, and the mod's permission prompt would list a model that is never used.
 fn mod_entries(entries: &[Entry]) -> Vec<Entry> {
     let first_cloud = entries
         .iter()
@@ -222,8 +225,13 @@ fn mod_entries(entries: &[Entry]) -> Vec<Entry> {
                 match e {
                     Entry::Cloud {
                         provider: CloudProvider::OpenRouter,
+                        model,
                         ..
-                    } => out.push(e.clone()),
+                    } => {
+                        if !names_anthropic_mythos(model) {
+                            out.push(e.clone());
+                        }
+                    }
                     _ => break,
                 }
             }
@@ -781,6 +789,8 @@ mod tests {
     /// no change in what is sent, to whom, or in what order.
     #[test]
     fn the_golden_plan_is_what_the_old_resolver_built_for_every_old_configuration() {
+        // The old resolver knew no shutdown dates, so none may pass while the two are compared.
+        let _live = direct_models::NothingRetiredForTest::hold();
         let (_d, conn) = temp_db();
         let direct_ps = [
             CloudProvider::OpenAi,
@@ -1454,6 +1464,20 @@ mod tests {
             mod_openrouter_models(&[Entry::Local, or("v/a")]),
             vec!["v/a".to_string()]
         );
+    }
+
+    /// A list can keep a row naming Anthropic's Mythos, which PM refuses to send. A mod's request is
+    /// built without it, so the other models still answer and the permission prompt never names it.
+    #[test]
+    fn a_mods_list_leaves_out_a_row_naming_mythos() {
+        let mythos = || or("anthropic/claude-mythos-5-2");
+        assert_eq!(
+            mod_openrouter_models(&[mythos(), or("v/a"), mythos(), or("v/b")]),
+            vec!["v/a".to_string(), "v/b".to_string()]
+        );
+        assert_eq!(mod_entries(&[Entry::Local, mythos()]), vec![Entry::Local]);
+        // With nothing but that row the mod gets no AI; a later company is still not reached.
+        assert!(mod_entries(&[mythos(), direct(CloudProvider::Anthropic)]).is_empty());
     }
 
     /// On battery, a list whose head is Local moves onto its FIRST cloud row only (one request, with

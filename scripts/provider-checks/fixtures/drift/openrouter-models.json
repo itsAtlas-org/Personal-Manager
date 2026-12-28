@@ -19,6 +19,25 @@
       "expiration_date": null
     },
     {
+      "id": "openai/gpt-6.3-astra",
+      "pricing": {
+        "prompt": "0.000008",
+        "completion": "0.00004",
+        "input_cache_read": "0.0000004",
+        "input_cache_write": "0.00001",
+        "overrides": [
+          {
+            "min_prompt_tokens": 272000,
+            "prompt": "0.000016",
+            "completion": "0.00006",
+            "input_cache_read": "0.0000008",
+            "input_cache_write": "0.00002"
+          }
+        ]
+      },
+      "expiration_date": null
+    },
+    {
       "id": "openai/gpt-6.2-astra",
       "canonical_slug": "openai/gpt-6.2-astra-20261117",
       "name": "OpenAI: GPT-6.2 Astra",

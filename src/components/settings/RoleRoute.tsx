@@ -12,6 +12,7 @@ import {
   routeSetEffort,
   routeTryAgain,
 } from "../../lib/ipc";
+import { needsCloudAsk } from "../../lib/ollamaCloud";
 import {
   ADD_LABEL,
   addedAnnouncement,
@@ -38,6 +39,7 @@ import type {
   RouteEdited,
   RouteView,
 } from "../../lib/types";
+import { CloudModelDialog, type CloudAsk } from "../localai/CloudModelDialog";
 import { Button, SectionInfo, VisuallyHidden } from "../ui";
 import { ResetLink } from "./ResetControls";
 import { AddModelPicker } from "./AddModelPicker";
@@ -93,6 +95,7 @@ export function RoleRoute({
   const [announce, setAnnounce] = useState("");
   const [firstEdit, setFirstEdit] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
+  const [cloudAsk, setCloudAsk] = useState<CloudAsk | null>(null);
   const focus = useRef<Focus>({ kind: "none" });
   const working = useRef(false);
   const listRef = useRef<HTMLOListElement>(null);
@@ -161,14 +164,21 @@ export function RoleRoute({
   function remove(index: number) {
     const row = entries[index];
     const neighbour = entries[index + 1] ?? entries[index - 1];
-    void edit(
-      () => routeRemove(role, index, row.key),
-      (e) => removedAnnouncement(rowName(row), e.route.entries.length, role),
-      // Focus stays in the list, where the person was: on the Remove button of the row that took the
-      // removed one's place (the row above when it was the last). "Add a model" only when no other
-      // row is left to land on.
-      neighbour ? { kind: "row", key: neighbour.key, act: "remove" } : { kind: "add" },
-    );
+    const go = () =>
+      void edit(
+        () => routeRemove(role, index, row.key),
+        (e) => removedAnnouncement(rowName(row), e.route.entries.length, role),
+        // Focus stays in the list, where the person was: on the Remove button of the row that took
+        // the removed one's place (the row above when it was the last). "Add a model" only when no
+        // other row is left to land on.
+        neighbour ? { kind: "row", key: neighbour.key, act: "remove" } : { kind: "add" },
+      );
+    // Taking out the last cloud row makes the job Local only, which is asked about when the model
+    // left on this computer's row runs in Ollama's cloud.
+    const left = entries.filter((_, i) => i !== index);
+    if (left.length === 1 && left[0].kind === "local" && needsCloudAsk(left[0].model))
+      setCloudAsk({ model: left[0].model, roles: [role], removingRow: true, go });
+    else go();
   }
 
   function effort(index: number, value: string | null) {
@@ -281,6 +291,8 @@ export function RoleRoute({
           ))}
         </ol>
       )}
+
+      <CloudModelDialog ask={cloudAsk} onClose={() => setCloudAsk(null)} />
 
       {firstEdit && <p className="text-xs text-ink3">{firstEdit}</p>}
       {lone && <p className="text-xs text-ink3">{ONE_ROW_HINT}</p>}

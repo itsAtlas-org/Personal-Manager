@@ -879,7 +879,8 @@ fn list_row(
                         })
                     })
             } else {
-                (openrouter_ok && !down(*provider, model)).then(|| openrouter_offer(model))
+                (openrouter_ok && !down(*provider, model) && !crate::route::is_retired(entry))
+                    .then(|| openrouter_offer(model))
             };
             ListRow {
                 provider: provider.as_str().to_string(),
@@ -1113,6 +1114,24 @@ mod tests {
         assert!(r.offer.is_none());
         // It keeps its place in the list so the rows after it are still found by position.
         assert_eq!(r.model, CLAUDE[0].0);
+    }
+
+    /// An OpenRouter row naming Anthropic's Mythos stays in the list too (PM refuses to send it), so
+    /// it is never a way out either.
+    #[test]
+    fn a_mythos_row_of_the_list_is_never_offered_by_the_card() {
+        use crate::route::Entry;
+        let row = |model: &str| Entry::Cloud {
+            provider: CloudProvider::OpenRouter,
+            model: model.into(),
+            effort: None,
+        };
+        assert!(list_row(&row("openai/mythos"), &[], None, true)
+            .offer
+            .is_some());
+        let r = list_row(&row("anthropic/claude-mythos-5-2"), &[], None, true);
+        assert!(r.offer.is_none());
+        assert_eq!(r.model, "anthropic/claude-mythos-5-2");
     }
 
     /// Rows already named as tried (a whole OpenRouter run, as the chat widens it) are not offered

@@ -64,6 +64,37 @@ export function inOllamaCloud(
   );
 }
 
+// The models the person has said yes to using in Ollama's cloud on a job that is Local only. Once
+// per model id, on this computer, shared by both jobs. It is in no backup and no vault, and Reset to
+// defaults leaves it.
+const ACCEPTED_KEY = "pm.ollamaCloud.accepted";
+
+function acceptedCloudModels(): unknown[] {
+  try {
+    const list: unknown = JSON.parse(localStorage.getItem(ACCEPTED_KEY) ?? "[]");
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Whether PM has to ask before a Local only job uses this model: it runs in Ollama's cloud and
+ *  nobody has said yes to it here. */
+export function needsCloudAsk(
+  model: string | null | undefined,
+  served?: readonly LocalServedModel[],
+): model is string {
+  return inOllamaCloud(model, served) && !acceptedCloudModels().includes(model);
+}
+
+export function acceptCloudModel(model: string): void {
+  try {
+    localStorage.setItem(ACCEPTED_KEY, JSON.stringify([...acceptedCloudModels(), model]));
+  } catch {
+    // Not kept, so PM asks again next time.
+  }
+}
+
 /** What a sentence calls the model or models a person chose in Local AI: theirs on the computer,
  *  theirs in Ollama's cloud, or one of each. Empty slots don't count. */
 export function localModelWords(models: readonly (string | null | undefined)[]): string {

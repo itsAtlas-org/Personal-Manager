@@ -1,13 +1,22 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+// @vitest-environment jsdom
+
 // The one rule for "this model runs in Ollama's cloud", and every place that words itself from it:
 // such a model is never "This computer", "local" or saving power.
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { footerRow, localRowName } from "./directProviders";
-import { inOllamaCloud, localModelWords, namesACloudModel, rememberServed } from "./ollamaCloud";
+import {
+  acceptCloudModel,
+  inOllamaCloud,
+  localModelWords,
+  namesACloudModel,
+  needsCloudAsk,
+  rememberServed,
+} from "./ollamaCloud";
 import { composerPowerTitle, consentText, powerDetail, powerSummary } from "./powerRoute";
 import { INERT_POWER_VIEW } from "./powerRoute";
 import {
@@ -53,6 +62,34 @@ describe("whether a model runs in Ollama's cloud", () => {
     expect(localModelWords([ID, ID])).toBe("your model in Ollama's cloud");
     expect(localModelWords([ID, "llama3.2"])).toBe("your Local AI models");
     expect(localModelWords(["llama3.2", null])).toBe("your local model");
+  });
+});
+
+describe("asking before a Local only job uses a cloud model", () => {
+  beforeEach(() => localStorage.clear());
+
+  it("asks until a yes, once for each model, and never for a model on the computer", () => {
+    expect(needsCloudAsk("llama3.2")).toBe(false);
+    expect(needsCloudAsk(null)).toBe(false);
+    expect(needsCloudAsk(ID)).toBe(true);
+    expect(
+      needsCloudAsk("mine:latest", [{ id: "mine:latest", embedding: false, cloud: true }]),
+    ).toBe(true);
+    acceptCloudModel(ID);
+    expect(needsCloudAsk(ID)).toBe(false);
+    expect(needsCloudAsk("glm-4.6:cloud")).toBe(true);
+    acceptCloudModel("glm-4.6:cloud");
+    expect(needsCloudAsk(ID)).toBe(false);
+    expect(needsCloudAsk("glm-4.6:cloud")).toBe(false);
+  });
+
+  it("counts a stored value it can't read as no yes yet, and can still keep one", () => {
+    for (const bad of ["not json", '{"a":1}', `"${ID}"`]) {
+      localStorage.setItem("pm.ollamaCloud.accepted", bad);
+      expect(needsCloudAsk(ID)).toBe(true);
+    }
+    acceptCloudModel(ID);
+    expect(needsCloudAsk(ID)).toBe(false);
   });
 });
 

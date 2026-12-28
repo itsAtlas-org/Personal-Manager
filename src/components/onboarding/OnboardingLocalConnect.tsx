@@ -9,8 +9,9 @@ import {
   setLocalLlmEndpoint,
   setLocalLlmRoleModel,
 } from "../../lib/ipc";
-import { inOllamaCloud, rememberServed } from "../../lib/ollamaCloud";
+import { inOllamaCloud, needsCloudAsk, rememberServed } from "../../lib/ollamaCloud";
 import { placeThisComputer } from "../../lib/routeSteps";
+import { CloudModelDialog, type CloudAsk } from "../localai/CloudModelDialog";
 import { inCloudName } from "../localai/measureWords";
 import { Button, Input, Select } from "../ui";
 
@@ -34,6 +35,7 @@ export function OnboardingLocalConnect({
   const [embeddersOnly, setEmbeddersOnly] = useState(false);
   const [model, setModel] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [cloudAsk, setCloudAsk] = useState<CloudAsk | null>(null);
   // The server answers on the network as well as on this computer. Connect's check asks for that
   // (#1214), so what it finds is said here, as the Local AI tab's Check says it.
   const [exposure, setExposure] = useState<string | null>(null);
@@ -73,6 +75,15 @@ export function OnboardingLocalConnect({
     }
   }
 
+  /** A pick from the Select. Both jobs become Local only, so a model in Ollama's cloud is asked
+   *  about first. */
+  function choose(m: string) {
+    if (!m) return;
+    if (needsCloudAsk(m))
+      setCloudAsk({ model: m, roles: ["chat", "background"], go: () => void pick(m) });
+    else void pick(m);
+  }
+
   async function connect() {
     setConnecting(true);
     setError(null);
@@ -103,13 +114,17 @@ export function OnboardingLocalConnect({
       // chat. `assignable` is that list minus the embedders.
       setModels(check.assignable);
       setEmbeddersOnly(check.assignable.length === 0 && check.models.length > 0);
-      if (check.assignable.length > 0) await pick(check.assignable[0]);
+      // PM never picks a model in Ollama's cloud by itself. With only those, the person chooses.
+      const own = check.assignable.find((m) => !inOllamaCloud(m));
+      if (own) await pick(own);
     } catch (e) {
       setError(String(e));
     } finally {
       setConnecting(false);
     }
   }
+
+  const onlyCloud = !!models?.length && models.every((m) => inOllamaCloud(m));
 
   return (
     <div className="mt-3 space-y-3">
@@ -126,7 +141,9 @@ export function OnboardingLocalConnect({
         , LM Studio, or any OpenAI-compatible server, then point PM at it.{" "}
         {inOllamaCloud(model)
           ? "The model picked below runs in Ollama's cloud, so what it reads leaves this computer."
-          : "With a server on this computer, nothing leaves it."}{" "}
+          : !model && onlyCloud
+            ? "The models on that server run in Ollama's cloud, so what they read leaves this computer."
+            : "With a server on this computer, nothing leaves it."}{" "}
         You can fine-tune this later in Settings → Local AI.
       </p>
       <div className="flex items-center gap-2">
@@ -152,11 +169,8 @@ export function OnboardingLocalConnect({
         (models.length > 0 ? (
           <label className="block text-xs text-ink3">
             Model
-            <Select
-              value={model}
-              onChange={(e) => void pick(e.target.value)}
-              className="mt-1 w-full"
-            >
+            <Select value={model} onChange={(e) => choose(e.target.value)} className="mt-1 w-full">
+              {!model && <option value="">Choose a model</option>}
               {models.map((m) => (
                 <option key={m} value={m}>
                   {inOllamaCloud(m) ? inCloudName(m) : m}
@@ -177,6 +191,7 @@ export function OnboardingLocalConnect({
           </p>
         ))}
 
+      <CloudModelDialog ask={cloudAsk} onClose={() => setCloudAsk(null)} />
       {exposure && <p className="text-xs text-st-look">{exposure}</p>}
       {error && <p className="text-xs text-st-due">{error}</p>}
     </div>

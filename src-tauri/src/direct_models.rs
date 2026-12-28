@@ -157,8 +157,8 @@ pub(crate) fn names_anthropic_mythos(id: &str) -> bool {
 
 #[cfg(test)]
 thread_local! {
-    /// Catalogue ids a test declares retired, for the rows the committed catalogue has none to
-    /// show (no row there carries a shutdown date yet). Per thread, so a parallel test never sees
+    /// Catalogue ids a test declares retired, so it needn't wait for a row's own day (one committed
+    /// row carries a shutdown date, still ahead). Per thread, so a parallel test never sees
     /// another's.
     static RETIRED_FOR_TEST: std::cell::RefCell<Vec<String>> =
         const { std::cell::RefCell::new(Vec::new()) };
@@ -180,6 +180,32 @@ impl RetiredForTest {
 impl Drop for RetiredForTest {
     fn drop(&mut self) {
         RETIRED_FOR_TEST.with(|r| r.borrow_mut().clear());
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Set while a test wants no row to count as retired, whatever the day.
+    static NOTHING_RETIRED_FOR_TEST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// No catalogue row is retired on this thread until the guard drops (tests only). For a test that
+/// compares whole configurations and must read the same after a committed shutdown date.
+#[cfg(test)]
+pub(crate) struct NothingRetiredForTest;
+
+#[cfg(test)]
+impl NothingRetiredForTest {
+    pub(crate) fn hold() -> Self {
+        NOTHING_RETIRED_FOR_TEST.set(true);
+        NothingRetiredForTest
+    }
+}
+
+#[cfg(test)]
+impl Drop for NothingRetiredForTest {
+    fn drop(&mut self) {
+        NOTHING_RETIRED_FOR_TEST.set(false);
     }
 }
 
@@ -218,6 +244,10 @@ impl DirectModel {
 
     /// Whether the provider's announced shutdown date has come.
     pub(crate) fn retired(&self, today: &str) -> bool {
+        #[cfg(test)]
+        if NOTHING_RETIRED_FOR_TEST.get() {
+            return false;
+        }
         #[cfg(test)]
         if RETIRED_FOR_TEST.with(|r| r.borrow().contains(&self.id)) {
             return true;
@@ -569,7 +599,6 @@ mod tests {
             "gemini/gemini-3.8-flash",
             "gemini/gemini-3.1-pro-preview",
             "gemini/gemini-4-carbon",
-            "gemini/gemini-4-argon",
         ] {
             assert_eq!(levels(id), ["low", "medium", "high"], "{id}");
         }

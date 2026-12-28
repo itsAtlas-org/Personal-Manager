@@ -11,12 +11,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const checkLocalLlmEndpoint = vi.hoisted(() => vi.fn());
 const listLocalLlmModels = vi.hoisted(() => vi.fn());
+const setLocalLlmRoleModel = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/ipc", () => ({
   listLocalLlmModels: () => listLocalLlmModels(),
   checkLocalLlmEndpoint: () => checkLocalLlmEndpoint(),
   probeLocalLlmPorts: () => Promise.resolve([]),
   setLocalLlmEndpoint: (url: string) => Promise.resolve(url),
-  setLocalLlmRoleModel: () => Promise.resolve(),
+  setLocalLlmRoleModel: (...a: unknown[]) => setLocalLlmRoleModel(...a),
 }));
 vi.mock("../../lib/routeSteps", () => ({ placeThisComputer: () => Promise.resolve() }));
 vi.mock("../../kit/theme", async (importOriginal) => ({
@@ -50,10 +51,13 @@ async function connect() {
 beforeEach(() => {
   checkLocalLlmEndpoint.mockResolvedValue(check(true));
   listLocalLlmModels.mockResolvedValue([]);
+  setLocalLlmRoleModel.mockResolvedValue(undefined);
 });
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  localStorage.clear();
+  rememberServed([]);
 });
 
 describe("first-run Connect", () => {
@@ -72,8 +76,51 @@ describe("first-run Connect", () => {
     render(<OnboardingLocalConnect onConfigured={() => {}} />);
     await connect();
     expect(listLocalLlmModels).toHaveBeenCalledTimes(1);
-    expect(screen.getByText(/runs in Ollama's cloud, so what it reads leaves/)).toBeTruthy();
-    rememberServed([]);
+    expect(screen.getByRole("option", { name: "tiny:1b (runs in Ollama's cloud)" })).toBeTruthy();
+    expect(screen.getByText(/run in Ollama's cloud, so what they read leaves/)).toBeTruthy();
+    expect(screen.queryByText(/nothing leaves it/)).toBeNull();
+  });
+
+  it("picks a model on this computer ahead of one in Ollama's cloud", async () => {
+    checkLocalLlmEndpoint.mockResolvedValue({
+      ...check(false),
+      assignable: ["big:cloud", "tiny:1b"],
+    });
+    const onConfigured = vi.fn();
+    render(<OnboardingLocalConnect onConfigured={onConfigured} />);
+    await connect();
+    await waitFor(() => expect(onConfigured).toHaveBeenLastCalledWith(true));
+    expect(setLocalLlmRoleModel.mock.calls).toEqual([
+      ["chat", "tiny:1b"],
+      ["background", "tiny:1b"],
+    ]);
+    expect(screen.queryByRole("option", { name: "Choose a model" })).toBeNull();
+  });
+
+  it("writes nothing for a cloud model until the person says yes", async () => {
+    checkLocalLlmEndpoint.mockResolvedValue({ ...check(false), assignable: ["big:cloud"] });
+    const onConfigured = vi.fn();
+    render(<OnboardingLocalConnect onConfigured={onConfigured} />);
+    await connect();
+    const select = () => screen.getByRole("combobox") as HTMLSelectElement;
+    expect(select().value).toBe("");
+    expect(screen.getByRole("option", { name: "Choose a model" })).toBeTruthy();
+    const pick = () => fireEvent.change(select(), { target: { value: "big:cloud" } });
+    pick();
+    expect(screen.getByRole("dialog").textContent).toContain(
+      "what chat and background work read is sent there.",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(setLocalLlmRoleModel).not.toHaveBeenCalled();
+    expect(onConfigured).not.toHaveBeenCalledWith(true);
+    expect(select().value).toBe("");
+    pick();
+    fireEvent.click(screen.getByRole("button", { name: "Use this model" }));
+    await waitFor(() => expect(onConfigured).toHaveBeenLastCalledWith(true));
+    expect(setLocalLlmRoleModel.mock.calls).toEqual([
+      ["chat", "big:cloud"],
+      ["background", "big:cloud"],
+    ]);
   });
 
   it("says nothing for a server only this computer can reach", async () => {

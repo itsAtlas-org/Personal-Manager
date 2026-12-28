@@ -97,7 +97,31 @@
             "context caching price": "cached"
           }
         },
-        "known_other_models": ["gemini-3.6-flash"],
+        "known_other_models": [
+          "gemini-3.6-flash",
+          "gemini-4-live-translate",
+          "gemini-transcribe-1",
+          "gemini-transcribe-live-1",
+          "gemini-3.5-transcribe",
+          "gemini-3.5-transcribe-live",
+          "gemini-omni-1.2-flash",
+          "gemini-3.5-live-translate-preview",
+          "gemini-nano-banana-3",
+          "gemini-nano-banana-2.1",
+          "gemini-3.1-flash-image",
+          "gemini-3.1-flash-lite-image",
+          "gemini-3.8-flash-tts",
+          "gemini-3.8-flash-lite-tts",
+          "gemini-3.1-flash-tts-preview",
+          "gemini-3-flash-preview",
+          "gemini-3-pro-image",
+          "gemini-decision-2",
+          "gemini-decision",
+          "gemini-embedding-2",
+          "gemini-embedding",
+          "gemini-robotics-er-2",
+          "gemini-robotics-er-2-streaming"
+        ],
         "cache_storage_per_hour": {
           "gemini-3.8-flash": 0.5,
           "gemini-3.5-flash-lite": 1,

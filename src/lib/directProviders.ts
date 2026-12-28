@@ -295,7 +295,7 @@ export const DIRECT_PROVIDERS: Record<DirectProviderId, DirectProviderInfo> = {
       "Anthropic deletes the inputs and outputs on its systems within 30 days. If a request is flagged for breaking Anthropic's usage policy, it can keep that content for up to 2 years. You can't change either yourself.",
       "Zero data retention only exists by agreement with Anthropic. Ask Anthropic if you need it.",
       "Claude Fable 5.2 is a model Anthropic only runs with 30-day retention switched on. If your workspace is set to zero retention, Fable fails and the other models carry on working. In the Anthropic Console, put your key in a workspace with Standard data retention.",
-      "PM keeps the part of a request that doesn't change in Anthropic's prompt cache for five minutes, so repeat requests cost less. Anthropic says it holds cached prompts in memory for that time.",
+      "PM asks Anthropic to keep the part of a request that doesn't change in its prompt cache for five minutes, so repeat requests cost less. In chat that part is your learned profile (your preferences in Teach), and caching only helps once your learned profile is long enough. Anthropic says it holds cached prompts in memory for that time.",
       'Checking a key sends Anthropic one tiny test message ("Reply with OK."), which costs a tiny fraction of a cent and isn\'t listed in Usage.',
       "These are Anthropic's terms when this version of PM was built. They can change. Anthropic's privacy centre is the one to trust.",
     ],

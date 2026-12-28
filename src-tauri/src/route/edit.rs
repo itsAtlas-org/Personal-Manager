@@ -8,9 +8,10 @@
 //! keyed and not paused where the person is; is Local AI on with a model chosen) and then call in
 //! here. Everything here is a function of the stored list and its arguments:
 //!
-//! - **One gate.** Every write goes through [`save`], which runs [`super::normalise_keeping`] and REFUSES a
-//!   list that loses a row to it or ends up empty, so a stored list always satisfies every limit and
-//!   a write never quietly repairs one row into another company's model.
+//! - **One gate.** Every write goes through [`save_keeping`] (mostly as [`save`]), which runs
+//!   [`super::normalise_keeping`] and REFUSES a list that loses a row to it or ends up empty, so a
+//!   stored list always satisfies every limit and a write never quietly repairs one row into another
+//!   company's model.
 //! - **The first edit materialises.** A role nobody has edited reads from the older rows; the first
 //!   write stores the WHOLE list that read gave, with the edit applied, and says how many saved
 //!   OpenRouter models that list leaves out (they were never in use, owner Q7).
@@ -24,8 +25,8 @@
 use rusqlite::Connection;
 
 use super::{
-    derive_cloud, entries_for, normalise_keeping, route_key, stored_entries, to_json, DropReason,
-    Entry, RoleRoute,
+    clean_older, derive_cloud, entries_for, normalise_keeping, route_key, stored_entries, to_json,
+    DropReason, Entry, RoleRoute,
 };
 use crate::direct_models;
 use crate::direct_providers;
@@ -111,10 +112,23 @@ fn unused_saved(conn: &Connection, role: Role, derived: &[Entry]) -> Result<usiz
 /// The one write. Normalises, refuses a list that loses a row or has none, stores it, and forgets
 /// what was remembered about rows not working. Returns the stored list.
 fn save(conn: &Connection, role: Role, entries: Vec<Entry>) -> Result<Vec<Entry>> {
+    save_keeping(conn, role, entries, &[])
+}
+
+/// [`save`], for a write that brings back rows the person chose with the older controls: those in
+/// `older` count as theirs too.
+fn save_keeping(
+    conn: &Connection,
+    role: Role,
+    entries: Vec<Entry>,
+    older: &[Entry],
+) -> Result<Vec<Entry>> {
     // A model that has retired since the person wrote their list may stay in it (they can move the
     // rows around it, or take it out); only a retired model that is NOT already theirs is refused.
     // Without this one allowance a list holding a retired row could never be edited at all.
-    let theirs = stored_entries(conn, role)?.unwrap_or_default();
+    // A list nobody has edited counts too: it shows a direct provider's retired default.
+    let mut theirs = entries_for(conn, role)?.entries;
+    theirs.extend_from_slice(older);
     let clean = normalise_keeping(role, entries, &direct_models::utc_today(), &theirs);
     if let Some(first) = clean.dropped.first() {
         return Err(Error::Other(drop_sentence(first.why).into()));
@@ -144,6 +158,20 @@ fn edit_with<F>(conn: &Connection, role: Role, always_write: bool, change: F) ->
 where
     F: FnOnce(Vec<Entry>) -> Result<Option<Vec<Entry>>>,
 {
+    edit_with_keeping(conn, role, always_write, &[], change)
+}
+
+/// [`edit_with`] with the `older` rows of [`save_keeping`].
+fn edit_with_keeping<F>(
+    conn: &Connection,
+    role: Role,
+    always_write: bool,
+    older: &[Entry],
+    change: F,
+) -> Result<Edited>
+where
+    F: FnOnce(Vec<Entry>) -> Result<Option<Vec<Entry>>>,
+{
     let current = load(conn, role)?;
     let derived = current.derived;
     let unused = if derived {
@@ -164,7 +192,7 @@ where
             unused_saved: 0,
         });
     }
-    let entries = save(conn, role, next.unwrap_or(before))?;
+    let entries = save_keeping(conn, role, next.unwrap_or(before), older)?;
     Ok(Edited {
         entries,
         materialised: derived,
@@ -455,26 +483,37 @@ fn is_cloud(e: &Entry) -> bool {
 /// behind it. What a Local AI reset needs ([`local_reset`]); no command sets a routing word any
 /// more, the Local AI cards and the setup make the equivalent list edits.
 pub(crate) fn set_routing(conn: &Connection, role: Role, pref: ProviderPref) -> Result<Edited> {
-    edit_with(conn, role, false, |list| {
+    // The older setting's cloud rows, read only when the list has none of its own to keep, and
+    // cleaned as [`super::derive`] cleans them, so one bad saved value can't refuse the whole write.
+    let older = if pref != ProviderPref::Local && !load(conn, role)?.entries.iter().any(is_cloud) {
+        clean_older(role, derive_cloud(conn, role)?)
+    } else {
+        Vec::new()
+    };
+    // They are the person's own choice, so a direct model that has retired since comes back too and
+    // reads "No longer offered", as in a list nobody has edited. An add still refuses it.
+    let theirs: Vec<Entry> = older
+        .iter()
+        .filter(|e| matches!(e, Entry::Cloud { provider, .. } if provider.is_direct()))
+        .cloned()
+        .collect();
+    edit_with_keeping(conn, role, false, &theirs, |list| {
         let cloud: Vec<Entry> = list.iter().filter(|e| is_cloud(e)).cloned().collect();
-        let cloud_back = |cloud: Vec<Entry>| -> Result<Vec<Entry>> {
-            if cloud.is_empty() {
-                let rows = derive_cloud(conn, role)?;
-                Ok(if rows.is_empty() {
-                    default_entries()
-                } else {
-                    rows
-                })
+        let cloud_back = |cloud: Vec<Entry>| -> Vec<Entry> {
+            if !cloud.is_empty() {
+                cloud
+            } else if older.is_empty() {
+                default_entries()
             } else {
-                Ok(cloud)
+                older.clone()
             }
         };
         Ok(Some(match pref {
-            ProviderPref::Cloud => cloud_back(cloud)?,
+            ProviderPref::Cloud => cloud_back(cloud),
             ProviderPref::Local => vec![Entry::Local],
             ProviderPref::LocalThenCloud => {
                 let mut out = vec![Entry::Local];
-                out.extend(cloud_back(cloud)?);
+                out.extend(cloud_back(cloud));
                 out
             }
         }))
@@ -627,6 +666,28 @@ mod tests {
         // But a retired model that is NOT in their list cannot be added.
         let err = add(&conn, Role::Chat, gone, None).unwrap_err().to_string();
         assert!(err.contains("retired"), "{err}");
+    }
+
+    /// A stored OpenRouter row naming Anthropic's Mythos can be edited around and removed like a
+    /// retired one. Adding it, again or afresh, is refused.
+    #[test]
+    fn a_list_holding_a_mythos_row_can_still_be_edited_but_it_cannot_be_added() {
+        let gone = or("anthropic/claude-mythos-5-2");
+        let (_d, conn) = temp_db();
+        let list = vec![gone.clone(), or("v/a"), or("v/b")];
+        db::set_setting(&conn, route_key(Role::Chat), &to_json(&list).unwrap()).unwrap();
+        let moved = move_entry(&conn, Role::Chat, 2, 1).unwrap();
+        assert_eq!(moved.entries, vec![gone.clone(), or("v/b"), or("v/a")]);
+        let removed = remove(&conn, Role::Chat, 2).unwrap();
+        assert_eq!(removed.entries, vec![gone.clone(), or("v/b")]);
+        assert!(add(&conn, Role::Chat, gone.clone(), None).is_err());
+        assert_eq!(
+            stored(&conn, Role::Chat),
+            Some(vec![gone.clone(), or("v/b")])
+        );
+        remove(&conn, Role::Chat, 0).unwrap();
+        assert!(add(&conn, Role::Chat, gone, None).is_err());
+        assert_eq!(stored(&conn, Role::Chat), Some(vec![or("v/b")]));
     }
 
     #[test]
@@ -958,6 +1019,53 @@ mod tests {
         assert_eq!(stored(&conn, Role::Chat), Some(default_entries()));
     }
 
+    /// A reset must not fail because the older provider setting points at a model that has since
+    /// retired: the row comes back and says so, and nothing else can add it.
+    #[test]
+    fn the_local_ai_reset_brings_back_an_older_choice_that_has_retired() {
+        let (_d, conn) = temp_db();
+        let p = CloudProvider::Gemini;
+        let default = direct_models::default_for(p, Role::Background).unwrap();
+        db::set_setting(&conn, llm_gateway::BACKGROUND_CLOUD_PROVIDER_KEY, "gemini").unwrap();
+        direct_providers::set_opt_in(&conn, p, true).unwrap();
+        add(&conn, Role::Background, Entry::Local, Some(0)).unwrap();
+        remove(&conn, Role::Background, 1).unwrap();
+        assert_eq!(stored(&conn, Role::Background), Some(vec![Entry::Local]));
+        let _retired = direct_models::RetiredForTest::ids(&[default.id.as_str()]);
+        local_reset(&conn).unwrap();
+        let list = stored(&conn, Role::Background).unwrap();
+        assert_eq!(list.len(), 1);
+        assert!(matches!(&list[0], Entry::Cloud { provider, model, .. }
+            if *provider == p && *model == default.id));
+        assert!(crate::route::is_retired(&list[0]));
+        // Taken out again, it can't be added back.
+        add(&conn, Role::Background, or("a/1"), None).unwrap();
+        remove(&conn, Role::Background, 0).unwrap();
+        assert!(add(&conn, Role::Background, list[0].clone(), None).is_err());
+    }
+
+    /// A reset must not fail because the older model setting holds a value PM would not add: that
+    /// value is left out, as in a list nobody has edited, and the rest come back.
+    #[test]
+    fn the_local_ai_reset_leaves_out_an_older_model_pm_does_not_offer() {
+        const MYTHOS: &str = "anthropic/claude-mythos-5-2";
+        let long = "v/".repeat(crate::route::MAX_MODEL_ID_CHARS);
+        for (auto, saved, back) in [
+            (true, vec![MYTHOS, "a/1", "a/1", &long], vec![or("a/1")]),
+            // The only id in use is left out, so the default comes back.
+            (false, vec![MYTHOS, "a/1"], default_entries()),
+        ] {
+            let (_d, conn) = temp_db();
+            let saved = serde_json::to_string(&saved).unwrap();
+            db::set_setting(&conn, settings::CHAT_MODELS_KEY, &saved).unwrap();
+            db::set_bool(&conn, llm_gateway::openrouter_keys(Role::Chat).1, auto).unwrap();
+            let local = to_json(&[Entry::Local]).unwrap();
+            db::set_setting(&conn, route_key(Role::Chat), &local).unwrap();
+            local_reset(&conn).unwrap();
+            assert_eq!(stored(&conn, Role::Chat), Some(back), "{saved}");
+        }
+    }
+
     #[test]
     fn the_older_openrouter_list_control_never_adds_a_row_to_a_list_without_one() {
         let (_d, conn) = temp_db();
@@ -1073,6 +1181,23 @@ mod tests {
         assert!(!e.entries.contains(&Entry::Local));
     }
 
+    /// The way out of a retired default is the same as for a stored list: add another model, then
+    /// take the old one out.
+    #[test]
+    fn a_list_nobody_edited_with_a_retired_default_can_be_edited() {
+        let (_d, conn) = temp_db();
+        let p = CloudProvider::Gemini;
+        let default = direct_models::default_for(p, Role::Background).unwrap();
+        db::set_setting(&conn, llm_gateway::BACKGROUND_CLOUD_PROVIDER_KEY, "gemini").unwrap();
+        direct_providers::set_opt_in(&conn, p, true).unwrap();
+        let _retired = direct_models::RetiredForTest::ids(&[default.id.as_str()]);
+        add(&conn, Role::Background, or("a/1"), None).unwrap();
+        let list = stored(&conn, Role::Background).unwrap();
+        assert_eq!(list.len(), 2);
+        assert!(crate::route::is_retired(&list[0]));
+        assert_eq!(list[1], or("a/1"));
+    }
+
     #[test]
     fn a_role_with_a_list_reads_its_routing_and_provider_from_it() {
         let (_d, conn) = temp_db();
@@ -1113,7 +1238,7 @@ mod tests {
             .next()
             .unwrap();
         let body = live
-            .split("fn save(conn: &Connection")
+            .split("fn save_keeping(")
             .nth(1)
             .unwrap()
             .split("\n}\n")
@@ -1123,7 +1248,7 @@ mod tests {
         // The one gate is still the list's own normalise; it now keeps a retired row the person
         // already has (`normalise_keeping`), and nothing else.
         assert!(body.contains("normalise_keeping(role, entries,"));
-        // And no other function here stores a list: `save` is the only writer of the row.
+        // And no other function here stores a list: `save_keeping` is the only writer of the row.
         assert_eq!(live.matches("set_setting(conn, route_key(").count(), 1);
     }
 

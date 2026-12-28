@@ -613,7 +613,8 @@ Claude Mythos is never offered or sent: the catalogue refuses the name, and so d
 and the adapter. The same holds for an OpenRouter model id: the list refuses one that names
 Anthropic's Mythos (an `anthropic/` id or a `claude-mythos` one, never a bare word another vendor's
 model might carry), the picker does not offer it, and OpenRouter's request is refused before it is
-built. There is no data-sharing tick-box for Anthropic, since it has no such programme.
+built. A stored one stays in its place, reads No longer offered, and the request naming it is
+refused. There is no data-sharing tick-box for Anthropic, since it has no such programme.
 
 **Co-signers.** Any carve-out from that filter (today: router models, whose pins apply to whatever
 they resolve to, and a person's own provider key) is named in code with its reason. A silent
