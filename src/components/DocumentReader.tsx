@@ -18,6 +18,7 @@ import type {
   ImageData,
 } from "../lib/types";
 import { Button, IconButton, Popover } from "./ui";
+import { intoPanel, outOfPanel } from "./ui/panelKeys";
 import {
   documentChunkSpans,
   documentEditPolicy,
@@ -611,6 +612,9 @@ function InlineAction({ label, onClick }: { label: string; onClick: () => void }
  * user gesture, over a same-origin page — the conditions the API requires. A failure is reported in
  * place rather than silently, since "I clicked Copy and pasted the old thing" is the one outcome
  * worth protecting against.
+ *
+ * The panel is portalled to the end of the page, so the keys put it back after its caret: opened from
+ * the keyboard it takes focus, Tab or ↓ goes into it from the caret, and Tab out of it closes it.
  */
 function OpenSourceButton({
   docId,
@@ -624,6 +628,10 @@ function OpenSourceButton({
   isLocal: boolean;
 }) {
   const [copied, setCopied] = useState<"idle" | "done" | "failed">("idle");
+  const caretRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  // Opened from the keyboard, the panel takes focus; opened by the pointer, the caret keeps it.
+  const byKeyboard = useRef(false);
   return (
     <div className="flex items-stretch">
       <button
@@ -633,14 +641,25 @@ function OpenSourceButton({
       >
         {label}
       </button>
+      {/* The reader's body scrolls, so an ordinary panel is cut off on a narrow reader (#745). */}
       <Popover
         align="left"
+        escapeClipping
         panelClassName="max-w-[24rem] p-2"
         ariaLabel={isLocal ? "Full file path" : "Full source address"}
         trigger={({ open, toggle }) => (
           <button
+            ref={caretRef}
             type="button"
-            onClick={toggle}
+            onClick={(e) => {
+              // WebKit doesn't focus a button it is clicked on, and the keys below need it to.
+              e.currentTarget.focus();
+              byKeyboard.current = e.detail === 0;
+              toggle();
+            }}
+            onKeyDown={(e) => {
+              if (open) intoPanel(e, panelRef.current);
+            }}
             aria-expanded={open}
             aria-label={isLocal ? "Show the full file path" : "Show the full address"}
             title={isLocal ? "Show the full file path" : "Show the full address"}
@@ -650,34 +669,42 @@ function OpenSourceButton({
           </button>
         )}
       >
-        <p className="break-all text-xs text-ink2">{location}</p>
-        <div className="mt-2 flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              // `?.`, like every other clipboard call site here. `navigator.clipboard` is
-              // SecureContext-gated and PM is served over a custom scheme on macOS and Linux, so
-              // where it is absent an unguarded property access throws SYNCHRONOUSLY out of the
-              // handler — before any `.catch` exists — and the fallback message below, which is the
-              // whole reason the address is also selectable, would never appear.
-              if (!navigator.clipboard) {
-                setCopied("failed");
-                return;
-              }
-              navigator.clipboard
-                .writeText(location)
-                .then(() => setCopied("done"))
-                .catch(() => setCopied("failed"));
-            }}
-            className="rounded-[var(--radius-sm)] border border-ink4 px-2 py-1 text-xs text-ink2 hover:bg-surface"
+        {({ close }) => (
+          <div
+            ref={panelRef}
+            onKeyDown={(e) => outOfPanel(e, panelRef.current, caretRef.current, close)}
           >
-            Copy
-          </button>
-          {copied === "done" && <span className="text-xs text-ink4">Copied</span>}
-          {copied === "failed" && (
-            <span className="text-xs text-st-due">Couldn’t copy — select it above instead</span>
-          )}
-        </div>
+            <p className="break-all text-xs text-ink2">{location}</p>
+            <div className="mt-2 flex items-center gap-2">
+              <button
+                type="button"
+                autoFocus={byKeyboard.current}
+                onClick={() => {
+                  // `?.`, like every other clipboard call site here. `navigator.clipboard` is
+                  // SecureContext-gated and PM is served over a custom scheme on macOS and Linux, so
+                  // where it is absent an unguarded property access throws SYNCHRONOUSLY out of the
+                  // handler — before any `.catch` exists — and the fallback message below, which is the
+                  // whole reason the address is also selectable, would never appear.
+                  if (!navigator.clipboard) {
+                    setCopied("failed");
+                    return;
+                  }
+                  navigator.clipboard
+                    .writeText(location)
+                    .then(() => setCopied("done"))
+                    .catch(() => setCopied("failed"));
+                }}
+                className="rounded-[var(--radius-sm)] border border-ink4 px-2 py-1 text-xs text-ink2 hover:bg-surface"
+              >
+                Copy
+              </button>
+              {copied === "done" && <span className="text-xs text-ink4">Copied</span>}
+              {copied === "failed" && (
+                <span className="text-xs text-st-due">Couldn’t copy — select it above instead</span>
+              )}
+            </div>
+          </div>
+        )}
       </Popover>
     </div>
   );

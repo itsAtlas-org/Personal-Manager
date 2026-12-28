@@ -1,7 +1,7 @@
 {
   "name": "pm",
   "private": true,
-  "version": "3.264.2-alpha",
+  "version": "3.264.3-alpha",
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "engines": {
@@ -57,6 +57,7 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "axe-core": "^4.14.1",
     "d3-force": "^3.0.1",
     "d3-quadtree": "^3.0.2",
     "eslint": "^10.17.0",

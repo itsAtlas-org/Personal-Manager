@@ -2246,6 +2246,7 @@ fn commit_reembed(conn: &mut Connection, r: ReEmbedded<'_>, input: &PointerInput
     }
     ingest::replace_chunks(&tx, doc_id, chunks, embeddings, true, Some(summary))?;
     let now = ingest::iso_now(&tx)?;
+    let anchor = anchor_id == source_id;
     // The source facts ride along. This statement used to update the hash, summary and title and
     // silently drop the author, last editor, created date, size and parent folder it had just been
     // handed in `input` — so the columns #704 added were correct at first sight and then frozen
@@ -2256,6 +2257,9 @@ fn commit_reembed(conn: &mut Connection, r: ReEmbedded<'_>, input: &PointerInput
     // `source_content_hash` and `source_modified_at` describe one LOCATION, and
     // `locations::record` below owns them along with the reachability rollup. One writer for the
     // mirror is the only thing keeping the two from drifting.
+    //
+    // A folder belongs to one place, so only the anchor's goes on the document (#745). A re-read of
+    // another place leaves the three folder columns as they are; `record` keeps that place's own.
     tx.execute(
         "UPDATE documents SET content_hash = ?2, stored_summary = ?3, title = ?4, \
                 source_author             = COALESCE(?5, source_author), \
@@ -2276,11 +2280,12 @@ fn commit_reembed(conn: &mut Connection, r: ReEmbedded<'_>, input: &PointerInput
             input.source_last_modified_by,
             input.source_created_at,
             input.source_size_bytes,
-            input.source_parent_folder_id,
-            input.source_parent_folder_name,
+            input.source_parent_folder_id.as_ref().filter(|_| anchor),
+            input.source_parent_folder_name.as_ref().filter(|_| anchor),
             input
                 .source_folder_path
                 .as_deref()
+                .filter(|_| anchor)
                 .map(crate::locations::encode_folder_path),
             now,
         ],
@@ -2300,7 +2305,7 @@ fn commit_reembed(conn: &mut Connection, r: ReEmbedded<'_>, input: &PointerInput
             source_parent_folder_id: input.source_parent_folder_id.clone(),
             source_parent_folder_name: input.source_parent_folder_name.clone(),
             source_folder_path: input.source_folder_path.clone(),
-            anchor: anchor_id == source_id,
+            anchor,
         },
     )?;
     tx.commit()?;
@@ -4302,5 +4307,112 @@ mod tests {
             )
             .unwrap();
         assert_eq!(hash, "hash-salted");
+    }
+
+    #[test]
+    fn a_re_embed_from_a_second_place_leaves_the_documents_folder_alone() {
+        // One Drive file reached through two accounts (#745). The second account's folder is that
+        // place's own: the document keeps the anchor's.
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
+        let first = "gdrive:a@example.org:f1";
+        let second = "gdrive:b@example.org:f1";
+        conn.execute(
+            "INSERT INTO documents(source_type, source_id, title, project, tags, vault_path, \
+                 content_hash, source_state, source_parent_folder_id, \
+                 source_parent_folder_name, source_folder_path) \
+             VALUES ('index_only', ?1, 'notes', 'Birchfield', '[]', 'idx://f1', 'hash-before', \
+                 'ok', 'folder-a', 'Plans', ?2)",
+            params![
+                first,
+                crate::locations::encode_folder_path(&["My Drive".into(), "Plans".into()])
+            ],
+        )
+        .unwrap();
+        let doc = conn.last_insert_rowid();
+        for (id, anchor) in [(first, true), (second, false)] {
+            crate::locations::record(
+                &conn,
+                doc,
+                &crate::locations::Location {
+                    source_id: id.to_string(),
+                    state: SourceState::Ok,
+                    external_ref: Some(format!("where/{id}")),
+                    source_modified_at: None,
+                    source_content_hash: None,
+                    source_parent_folder_id: None,
+                    source_parent_folder_name: None,
+                    source_folder_path: None,
+                    anchor,
+                },
+            )
+            .unwrap();
+        }
+        let input = PointerInput {
+            source_id: second.to_string(),
+            title: "notes".into(),
+            external_ref: Some(format!("where/{second}")),
+            source_modified_at: Some("2026-12-10T05:00:00.000Z".into()),
+            source_content_hash: None,
+            body: "Revised. Invented.".into(),
+            source_parent_folder_id: Some("folder-b".into()),
+            source_parent_folder_name: Some("Inbox".into()),
+            source_folder_path: Some(vec!["Shared".into(), "Inbox".into()]),
+            source_author: None,
+            source_last_modified_by: None,
+            source_created_at: None,
+            source_size_bytes: None,
+        };
+        let wrote = commit_reembed(
+            &mut conn,
+            ReEmbedded {
+                doc_id: doc,
+                anchor_id: first,
+                source_id: second,
+                new_content_hash: "bytes-after",
+                content_hash: "hash-after",
+                summary: "Revised.",
+                chunks: &[],
+                embeddings: &[],
+            },
+            &input,
+        )
+        .unwrap();
+        assert!(wrote);
+        let folder = |sql: &str| -> (Option<String>, Option<String>, Option<String>) {
+            conn.query_row(sql, [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+                .unwrap()
+        };
+        assert_eq!(
+            folder(
+                "SELECT source_parent_folder_id, source_parent_folder_name, source_folder_path \
+                 FROM documents"
+            ),
+            (
+                Some("folder-a".into()),
+                Some("Plans".into()),
+                Some(crate::locations::encode_folder_path(&[
+                    "My Drive".into(),
+                    "Plans".into()
+                ])),
+            )
+        );
+        let at_second = crate::locations::list(&conn, doc)
+            .unwrap()
+            .into_iter()
+            .find(|l| l.source_id == second)
+            .unwrap();
+        assert_eq!(
+            (
+                at_second.source_parent_folder_id.as_deref(),
+                at_second.source_parent_folder_name.as_deref(),
+                at_second.source_folder_path,
+            ),
+            (
+                Some("folder-b"),
+                Some("Inbox"),
+                Some(vec!["Shared".to_string(), "Inbox".to_string()]),
+            )
+        );
     }
 }

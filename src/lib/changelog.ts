@@ -24,6 +24,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.264.3-alpha",
+    date: "2026-12-28",
+    highlights: [
+      "In the reader, the box with a file's full address is no longer cut off when the reader is narrow, and the keyboard can reach it.",
+      "When a file is in more than one place, the list names each folder or address once instead of twice.",
+      "Re-reading a shared Google Drive file from a second account no longer puts that account's folder on the document.",
+    ],
+  },
+  {
     version: "3.264.2-alpha",
     date: "2026-12-28",
     highlights: [

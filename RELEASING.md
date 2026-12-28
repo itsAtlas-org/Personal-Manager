@@ -275,8 +275,8 @@ broken release; the Windows path must apply in-place.
 
 ## Publishing a mod *(maintainer's hands — a published version is burned)*
 
-A first-party mod (`mods/atlas.*/`, today the Document Map, `atlas.map`, and the Pinboard,
-`atlas.pinboard`) never ships in the installer. PM downloads it from the signed catalogue in the separate `itsAtlas-org/PM-Mods` repo,
+A first-party mod (`mods/atlas.*/`: the Document Map, the Pinboard, News and World Map) never ships
+in the installer. PM downloads it from the signed catalogue in the separate `itsAtlas-org/PM-Mods` repo,
 and PM's own release job never touches the mod signing key. So a PM release that depends on a mod
 version (for example, one that moves a feature out of core and into a mod) needs that version
 **published first**, and the app tag comes after. Nothing here is automatic and no agent runs it.
@@ -404,7 +404,8 @@ git push origin v2.0.4-alpha                 # CI ships it (maintainer's go-ahea
 
 - [ ] All lockstep files read the release version, and they agree.
 - [ ] The version in `mods/atlas.map/manifest.json` (and any other `mods/atlas.*` folder) is listed
-      in the PM-Mods signed index (see "Publishing a mod").
+      in the PM-Mods signed index, except one that has to wait for the app (see "Publishing a mod",
+      step 3).
 - [ ] `MIN_INDEX_SEQ` equals the live PM-Mods index's `seq` (never above it), and the index is
       not about to expire (see "Publishing a mod").
 - [ ] Release PR merged to `main`; post-merge CI green.

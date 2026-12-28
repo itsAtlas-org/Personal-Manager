@@ -43,6 +43,7 @@ import {
   openaiView,
   stateWith,
 } from "../../lib/directProvidersFixture";
+import { violations } from "../../test/axe";
 import { claudeRow, geminiRow, localRow, orRow, routeView } from "../../lib/routeFixture";
 import type {
   DirectProvidersState,
@@ -470,7 +471,7 @@ describe("moving and removing, for the keyboard and a screen reader", () => {
     ]);
   });
 
-  it("names every control, ids nothing twice, and keeps one polite status region", () => {
+  it("names every control, ids nothing twice, and keeps one polite status region", async () => {
     const { container } = render(
       <Harness
         entries={[claudeRow(), geminiRow(), orRow("a/one"), localRow()]}
@@ -486,6 +487,7 @@ describe("moving and removing, for the keyboard and a screen reader", () => {
     expect(new Set(ids).size).toBe(ids.length);
     expect(screen.getAllByRole("status")).toHaveLength(1);
     expect(screen.getByRole("list", { name: "Chat model" }).tagName).toBe("OL");
+    expect(await violations(document.body)).toEqual([]);
   });
 });
 

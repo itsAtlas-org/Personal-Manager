@@ -84,6 +84,13 @@ async function read(doc = row(), over: { policy?: DocumentEditPolicy; dialog?: b
   await act(async () => void fireEvent.click(screen.getByText("Read")));
 }
 
+// jsdom has no ResizeObserver, which a panel that escapes clipping watches itself with.
+globalThis.ResizeObserver = class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+} as unknown as typeof ResizeObserver;
+
 beforeEach(() => {
   vi.clearAllMocks();
   data.body = "First words";
@@ -142,6 +149,43 @@ describe("after the editor saves", () => {
     expect(screen.getByText("Mine")).toBeTruthy();
     await act(async () => announceWritten(row({ id: 12, title: "Other" }), 7));
     expect(screen.queryByText("Other")).toBeNull();
+  });
+});
+
+describe("the full address", () => {
+  const external_ref = "https://drive.example/file/abc";
+  async function caret() {
+    await read(row({ source_type: "index_only", source_id: "gdrive:a:b", external_ref }));
+    return screen.getByRole("button", { name: "Show the full address" });
+  }
+  const copy = () => screen.queryByRole("button", { name: "Copy" });
+
+  it("opens outside the reader's scrolling body, so a narrow reader can't cut it off", async () => {
+    fireEvent.click(await caret());
+    const panel = screen.getByRole("group", { name: "Full source address" });
+    expect(panel.parentElement).toBe(document.body);
+  });
+
+  it("takes focus when opened from the keyboard, and Escape gives it back", async () => {
+    const button = await caret();
+    button.focus();
+    fireEvent.click(button);
+    expect(document.activeElement).toBe(copy());
+    fireEvent.keyDown(copy()!, { key: "Escape" });
+    expect(copy()).toBeNull();
+    expect(document.activeElement).toBe(button);
+    expect(screen.getByText("Notes")).toBeTruthy();
+  });
+
+  it("is next after its caret for Tab, and closes as Tab leaves it", async () => {
+    const button = await caret();
+    fireEvent.click(button, { detail: 1 });
+    expect(document.activeElement).toBe(button);
+    fireEvent.keyDown(button, { key: "Tab" });
+    expect(document.activeElement).toBe(copy());
+    fireEvent.keyDown(copy()!, { key: "Tab" });
+    expect(copy()).toBeNull();
+    expect(document.activeElement).toBe(button);
   });
 });
 
