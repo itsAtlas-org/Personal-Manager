@@ -943,6 +943,8 @@ fn feed_provider(provider: &str) -> Result<String> {
 }
 
 /// Persist a freshly built feed to the keychain list.
+/// Its caller and [`remove_feed`]'s both hold the store's lock, which keeps the two from writing over
+/// each other's list.
 pub fn save_new_feed(feed: &IcsFeed) -> Result<()> {
     let mut feeds = load_feeds()?;
     feeds.push(feed.clone());

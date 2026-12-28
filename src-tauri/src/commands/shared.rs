@@ -14,6 +14,7 @@ use serde::Serialize;
 use crate::backup::schedule::gdrive_account as backup_account;
 use crate::db;
 use crate::error::{Error, Result};
+use crate::secret::Secret;
 use crate::settings::TIME_ZONE_KEY;
 
 /// Normalize the optional per-account client (id + secret) passed at connect time into
@@ -47,6 +48,94 @@ pub(super) fn store_unchanged(state: &crate::AppState, epoch: u64, who: &str) ->
             "The vault changed while {who} was asking, so PM didn't keep the sign-in."
         )))
     }
+}
+
+// --- a sign-in saved by a connect that then fails ---
+//
+// A connect saves the account's sign-in first and writes its row after. Disconnect and "Remove PM
+// data" go by the rows, so a sign-in saved for an account that never got one could not be named again.
+
+/// Taken just before a connect saves a sign-in, so that a connect that then fails can remove it. It
+/// is removed only when the keychain held none under its key before, and PM listed no account under
+/// it, then and now. The keychain's keys are the account's, not the vault's, while "listed" covers only
+/// the store that is open: a sign-in held before may be one another vault still uses.
+pub(super) struct NewSignIn {
+    token_key: String,
+    clear: fn(&str) -> Result<()>,
+    had: bool,
+    was_listed: bool,
+}
+
+impl NewSignIn {
+    pub(super) fn before_save(
+        conn: &Connection,
+        token_key: &str,
+        saved: fn(&str) -> Result<Option<Secret>>,
+        clear: fn(&str) -> Result<()>,
+    ) -> Result<Self> {
+        Ok(Self {
+            token_key: token_key.to_string(),
+            clear,
+            // A keychain that can't say is read as holding one.
+            had: !matches!(saved(token_key), Ok(None)),
+            was_listed: lists_sign_in(conn, token_key)?,
+        })
+    }
+
+    /// `outcome`, unchanged, once the sign-in of a failed connect is gone. Best effort: the error the
+    /// person sees is the one that stopped the connect. The caller holds the key's refresh lock, and
+    /// `conn` is `None` when the store can't be had.
+    pub(super) fn settle<T>(&self, conn: Option<&Connection>, outcome: Result<T>) -> Result<T> {
+        if outcome.is_err()
+            && !self.had
+            && !self.was_listed
+            && !conn.is_some_and(|c| lists_sign_in(c, &self.token_key).unwrap_or(false))
+        {
+            let _ = (self.clear)(&self.token_key);
+        }
+        outcome
+    }
+
+    /// [`Self::settle`] for a connect that holds neither the key's refresh lock nor the DB guard.
+    pub(super) async fn settle_locked<T>(
+        &self,
+        state: &crate::AppState,
+        outcome: Result<T>,
+    ) -> Result<T> {
+        if outcome.is_ok() {
+            return outcome;
+        }
+        let _refresh = crate::oauth_loopback::refresh_lock(&self.token_key).await;
+        let conn = state.conn();
+        self.settle(conn.ok().as_deref(), outcome)
+    }
+}
+
+/// Whether PM lists an account under the keychain key `token_key`: a connector row, or the backup's
+/// account, which signs in through its Drive key and may have no row. Case is ignored, as Windows
+/// ignores it in a credential's name.
+fn lists_sign_in(conn: &Connection, token_key: &str) -> Result<bool> {
+    let mut stmt = conn.prepare(
+        "SELECT provider, service, account_email FROM connector_sources \
+         WHERE account_email IS NOT NULL",
+    )?;
+    let rows = stmt
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    let mut listed: Vec<String> = rows
+        .iter()
+        .filter_map(|(provider, service, email)| {
+            crate::secrets::token_key_for(provider, service, email)
+        })
+        .collect();
+    listed.extend(backup_account(conn)?.map(|b| crate::drive::account_token_key(&b)));
+    Ok(listed.iter().any(|k| k.eq_ignore_ascii_case(token_key)))
 }
 
 // --- one Google grant, several PM features ---
@@ -661,5 +750,220 @@ mod tests {
             json,
             r#"{"kept_for":["calendar"],"calendar_write":false,"contacts_write":true}"#
         );
+    }
+
+    #[cfg(not(windows))]
+    fn new_sign_in(conn: &Connection, key: &str) -> NewSignIn {
+        use crate::secrets;
+        NewSignIn::before_save(
+            conn,
+            key,
+            secrets::get_google_token_for,
+            secrets::clear_google_token_for,
+        )
+        .unwrap()
+    }
+
+    /// A connect's row write, failed, for a sign-in saved under `key`: whether it is still saved.
+    #[cfg(not(windows))]
+    fn kept_after_a_failure(
+        conn: &Connection,
+        key: &str,
+        in_between: impl FnOnce(&Connection),
+    ) -> bool {
+        use crate::secrets;
+        secrets::pretend_keychain();
+        let sign_in = new_sign_in(conn, key);
+        secrets::set_google_token_for(key, "token").unwrap();
+        in_between(conn);
+        let failed: Result<()> =
+            sign_in.settle(Some(conn), Err(Error::Other("the row write".into())));
+        assert_eq!(failed.unwrap_err().to_string(), "the row write");
+        secrets::get_google_token_for(key).unwrap().is_some()
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn a_failed_connect_takes_a_new_accounts_sign_in_with_it() {
+        use crate::secrets;
+        let (_dir, conn) = temp_db();
+        let key = crate::drive::account_token_key("new@failed-connect.test");
+        // Another account's row, and this address under another service, name other keys.
+        crate::drive::upsert_account(&conn, "other@failed-connect.test", "Other").unwrap();
+        crate::onedrive::upsert_account(&conn, "new@failed-connect.test", "New").unwrap();
+        assert!(!kept_after_a_failure(&conn, &key, |_| {}));
+
+        // A store that can't be had lists nothing.
+        let sign_in = new_sign_in(&conn, &key);
+        secrets::set_google_token_for(&key, "token").unwrap();
+        assert!(sign_in
+            .settle::<()>(None, Err(Error::Other("no store".into())))
+            .is_err());
+        assert!(secrets::get_google_token_for(&key).unwrap().is_none());
+
+        // A connect that worked keeps it.
+        secrets::set_google_token_for(&key, "token").unwrap();
+        sign_in.settle(Some(&conn), Ok(())).unwrap();
+        assert!(secrets::get_google_token_for(&key).unwrap().is_some());
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn a_failed_connect_keeps_a_listed_accounts_sign_in() {
+        let (_dir, conn) = temp_db();
+        let drive = crate::drive::account_token_key;
+        let row = |email: &str| crate::drive::upsert_account(&conn, email, "Row").unwrap();
+
+        row("Listed@kept-sign-in.test");
+        // Listed all along, whatever the case of the address.
+        assert!(kept_after_a_failure(
+            &conn,
+            &drive("listed@kept-sign-in.test"),
+            |_| {}
+        ));
+        // Listed by the time it failed: the row was written and a later step failed.
+        assert!(kept_after_a_failure(
+            &conn,
+            &drive("late@kept-sign-in.test"),
+            |_| row("late@kept-sign-in.test")
+        ));
+        // Listed only before: the store open now is another vault's.
+        row("before@kept-sign-in.test");
+        assert!(kept_after_a_failure(
+            &conn,
+            &drive("before@kept-sign-in.test"),
+            |c| {
+                c.execute("DELETE FROM connector_sources", []).unwrap();
+            }
+        ));
+        // The backup's account signs in through its Drive key with no row.
+        db::set_setting(
+            &conn,
+            crate::backup::schedule::BACKUP_GDRIVE_ACCOUNT_KEY,
+            "backup@kept-sign-in.test",
+        )
+        .unwrap();
+        assert!(kept_after_a_failure(
+            &conn,
+            &drive("backup@kept-sign-in.test"),
+            |_| {}
+        ));
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn a_failed_connect_keeps_a_sign_in_the_keychain_already_held() {
+        use crate::secrets;
+        secrets::pretend_keychain();
+        let (_dir, conn) = temp_db();
+        // Saved, and no row here lists it: another vault's.
+        let key = crate::drive::account_token_key("elsewhere@held-sign-in.test");
+        secrets::set_google_token_for(&key, "the other vault's").unwrap();
+        assert!(kept_after_a_failure(&conn, &key, |_| {}));
+
+        // A keychain that can't say whether it held one is read as holding one.
+        let key = crate::drive::account_token_key("unread@held-sign-in.test");
+        let sign_in = NewSignIn::before_save(
+            &conn,
+            &key,
+            |_| Err(Error::Other("locked".into())),
+            secrets::clear_google_token_for,
+        )
+        .unwrap();
+        secrets::set_google_token_for(&key, "token").unwrap();
+        assert!(sign_in
+            .settle::<()>(Some(&conn), Err(Error::Other("the row write".into())))
+            .is_err());
+        assert!(secrets::get_google_token_for(&key).unwrap().is_some());
+    }
+
+    /// A connect needs a browser and the network, so what each one does is held by its text.
+    #[test]
+    fn every_connect_that_saves_a_sign_in_first_settles_it() {
+        let in_order = |source: &str, function: &str, steps: &[&str]| {
+            let body = &source[source.find(function).unwrap()..];
+            let mut rest = &body[..body.find("\n}\n").unwrap()];
+            for step in steps {
+                let at = rest
+                    .find(step)
+                    .unwrap_or_else(|| panic!("{function} {step}"));
+                rest = &rest[at + step.len()..];
+            }
+        };
+        let connectors = include_str!("connectors.rs");
+        let calendars = include_str!("calendars.rs");
+        let contacts = include_str!("contacts_google.rs");
+        let backups = include_str!("backups.rs");
+        for (source, function, save) in [
+            (
+                backups,
+                "pub async fn backup_gdrive_connect(",
+                "google::save_consented_token(",
+            ),
+            (
+                connectors,
+                "pub async fn connect_drive(",
+                "google::save_consented_token(",
+            ),
+            (
+                calendars,
+                "async fn do_connect_google_calendar(",
+                "google::save_consented_token(",
+            ),
+            (
+                calendars,
+                "pub async fn connect_outlook_calendar(",
+                "microsoft::save_consented_token(",
+            ),
+            (
+                contacts,
+                "pub async fn link_google_contacts(",
+                "google::save_consented_token(",
+            ),
+        ] {
+            in_order(
+                source,
+                function,
+                &[
+                    "NewSignIn::before_save(",
+                    save,
+                    "sign_in.settle_locked(&state, written)",
+                ],
+            );
+        }
+        in_order(
+            connectors,
+            "pub async fn connect_onedrive(",
+            &[
+                "NewSignIn::before_save(",
+                "microsoft::save_token(",
+                "sign_in.settle(Some(&conn), written)",
+            ],
+        );
+        // The network is waited on between these two saves and their rows.
+        for (function, waits, still_saved) in [
+            (
+                "async fn do_connect_google_calendar(",
+                "calendar::fetch_auto_meet(",
+                "google::require_sign_in(&token_key)?;",
+            ),
+            (
+                "pub async fn connect_outlook_calendar(",
+                "outlook_calendar::list_calendars(",
+                "microsoft::require_sign_in(&token_key)?;",
+            ),
+        ] {
+            in_order(
+                calendars,
+                function,
+                &[
+                    waits,
+                    "refresh_lock(&token_key).await;",
+                    "let conn = state.conn()?;",
+                    still_saved,
+                    "calendar::upsert_source(",
+                ],
+            );
+        }
     }
 }

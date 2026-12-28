@@ -24,7 +24,7 @@ use super::shared::own_client;
 use super::shared::{
     forget_write_grants, google_grant_token_keys, google_grant_users, pin_existing_grants,
     release_plan, saved_project_account, store_unchanged, wrong_account, GoogleDisconnect,
-    GoogleUse, GrantRelease,
+    GoogleUse, GrantRelease, NewSignIn,
 };
 use super::vaults::require_vault_owner;
 
@@ -100,14 +100,25 @@ pub async fn connect_drive(
         pin_existing_grants(&keys).await?;
         secrets::set_google_client_for_account(&email, id, secret)?;
     }
-    google::save_consented_token(&drive::account_token_key(&email), &token).await?;
-    let conn = state.conn()?;
-    store_unchanged(&state, epoch, "Google")?;
-    drive::upsert_account(&conn, &email, &name)?;
-    drive::list_accounts(&conn)?
-        .into_iter()
-        .find(|a| a.email == email)
-        .ok_or_else(|| Error::Other("the account registration could not be read back".into()))
+    let token_key = drive::account_token_key(&email);
+    let sign_in = NewSignIn::before_save(
+        &*state.conn()?,
+        &token_key,
+        secrets::get_google_token_for,
+        secrets::clear_google_token_for,
+    )?;
+    google::save_consented_token(&token_key, &token).await?;
+    let written = async {
+        let conn = state.conn()?;
+        store_unchanged(&state, epoch, "Google")?;
+        drive::upsert_account(&conn, &email, &name)?;
+        drive::list_accounts(&conn)?
+            .into_iter()
+            .find(|a| a.email == email)
+            .ok_or_else(|| Error::Other("the account registration could not be read back".into()))
+    }
+    .await;
+    sign_in.settle_locked(&state, written).await
 }
 
 /// Disconnect one Drive account: forget its token and registry row, and soft-flag its indexed items
@@ -971,14 +982,29 @@ pub async fn connect_onedrive(app: AppHandle) -> Result<onedrive::OneDriveAccoun
     let epoch = state.store_epoch();
     let token = microsoft::run_consent(&app, microsoft::ONEDRIVE_SCOPE, "OneDrive").await?;
     let (email, name) = onedrive::me_account(&token).await?;
+    // Check, save and record as one step, as `enable_calendar_editing` does: the key's refresh lock
+    // (so a refresh in flight can't save the old token over this one), then the DB guard, which
+    // Disconnect and Clear client hold across their own delete. So neither can get in between the save
+    // and the row. A row write that fails takes a new account's saved token with it.
+    let token_key = onedrive::account_token_key(&email);
+    let _refresh = crate::oauth_loopback::refresh_lock(&token_key).await;
     let conn = state.conn()?;
     store_unchanged(&state, epoch, "Microsoft")?;
-    microsoft::save_token(&onedrive::account_token_key(&email), &token)?;
-    onedrive::upsert_account(&conn, &email, &name)?;
-    onedrive::list_accounts(&conn)?
-        .into_iter()
-        .find(|a| a.email == email)
-        .ok_or_else(|| Error::Other("the account registration could not be read back".into()))
+    let sign_in = NewSignIn::before_save(
+        &conn,
+        &token_key,
+        secrets::get_microsoft_token_for,
+        secrets::clear_microsoft_token_for,
+    )?;
+    microsoft::save_token(&token_key, &token)?;
+    let written = onedrive::upsert_account(&conn, &email, &name)
+        .and_then(|()| onedrive::list_accounts(&conn))
+        .and_then(|all| {
+            all.into_iter().find(|a| a.email == email).ok_or_else(|| {
+                Error::Other("the account registration could not be read back".into())
+            })
+        });
+    sign_in.settle(Some(&conn), written)
 }
 
 /// Disconnect one OneDrive account: forget its token and registry row, and soft-flag its indexed

@@ -39,7 +39,7 @@ use crate::{google, oauth_loopback, secrets, AppState};
 use super::shared::{
     forget_write_grants, google_grant_token_keys, google_grant_users, own_client,
     pin_existing_grants, release_plan, require_people_main_window, store_unchanged, wrong_account,
-    GoogleDisconnect, GoogleUse, GrantRelease,
+    GoogleDisconnect, GoogleUse, GrantRelease, NewSignIn,
 };
 use super::vaults::require_vault_owner;
 
@@ -183,14 +183,23 @@ pub async fn link_google_contacts(
         pin_existing_grants(&keys).await?;
         secrets::set_google_client_for_account(&email, id, secret)?;
     }
-    google::save_consented_token(&contacts_accounts::token_key(&email), &token).await?;
-    let (read, sending_turned_off) = {
+    let token_key = contacts_accounts::token_key(&email);
+    let sign_in = NewSignIn::before_save(
+        &*state.conn()?,
+        &token_key,
+        secrets::get_google_token_for,
+        secrets::clear_google_token_for,
+    )?;
+    google::save_consented_token(&token_key, &token).await?;
+    let written = async {
         let conn = state.conn()?;
         // Checked again under the guard: the save above awaited.
         require_same_store(&state, epoch)?;
         let had_sending = record_link(&conn, &email, mode)?;
-        (AccountsRead::read(&conn)?, had_sending)
-    };
+        Ok::<_, Error>((AccountsRead::read(&conn)?, had_sending))
+    }
+    .await;
+    let (read, sending_turned_off) = sign_in.settle_locked(&state, written).await?;
     let account = account_from(&read, &email)?;
     contacts_sync::start_first_sync(&app, &email);
     Ok(LinkedContacts {
