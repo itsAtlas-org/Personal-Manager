@@ -311,6 +311,42 @@ pub fn rename_entity(conn: &Connection, entity_id: i64, new_canonical: &str) -> 
             )));
         }
     }
+    let bare_row: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM projects WHERE name = ?1) \
+            AND NOT EXISTS(SELECT 1 FROM entities WHERE type = 'project' AND canonical_name = ?1)",
+        params![new_canonical],
+        |r| r.get(0),
+    )?;
+    let old = canonical_name(conn, entity_id)?;
+    // A row of exactly the new name with no record of its own would be folded in silently. Where the
+    // name is already this project's (another name for it, or another casing of its own) the row
+    // is its own, and folding it is right. Not another casing with a row on each side and no file:
+    // those are two cards.
+    if bare_row
+        && lookup_alias(conn, new_canonical)? != Some(entity_id)
+        && (!crate::projects::same_card(conn, new_canonical, &old)?
+            || (crate::projects::has_row(conn, &old)?
+                && !crate::projects::has_members(conn, new_canonical)?))
+    {
+        return Err(Error::Other(format!(
+            "a project named \"{new_canonical}\" already exists — merge instead of renaming"
+        )));
+    }
+    // Another project's alias of the new name would keep answering to it. Unsorted gives it back.
+    if let Some(owner) = lookup_alias(conn, new_canonical)?.filter(|o| *o != entity_id) {
+        if resolve_project(conn, "Unsorted", false)? == Some(owner) {
+            conn.execute(
+                "DELETE FROM entity_aliases WHERE entity_id = ?1 AND alias = ?2",
+                params![owner, new_canonical],
+            )?;
+        } else {
+            let owner = canonical_name(conn, owner)?;
+            return Err(Error::Other(format!(
+                "\"{new_canonical}\" is already another name for \"{owner}\". \
+                 Remove it there first, or merge the two projects."
+            )));
+        }
+    }
     conn.execute(
         "UPDATE entities SET canonical_name = ?2, \
          updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?1",
@@ -1190,6 +1226,115 @@ mod tests {
             entity, None,
             "an unresolved project preference is kept dormant, never silently deleted"
         );
+    }
+
+    #[test]
+    fn a_rename_onto_another_projects_name_is_refused() {
+        let (_d, conn) = store_with_doc("PM");
+        let pm = resolve_project(&conn, "PM", false).unwrap().unwrap();
+        let other = resolve_project(&conn, "Marketing", true).unwrap().unwrap();
+        add_alias(&conn, other, "Outreach").unwrap();
+        let err = rename_entity(&conn, pm, "Outreach").unwrap_err();
+        assert!(
+            err.to_string().contains("another name for \"Marketing\""),
+            "unexpected error: {err}"
+        );
+        // An old row with no record would be folded in without a word.
+        conn.execute("INSERT INTO projects(name) VALUES ('Old')", [])
+            .unwrap();
+        let err = rename_entity(&conn, pm, "Old").unwrap_err();
+        assert!(
+            err.to_string().contains("merge instead"),
+            "unexpected error: {err}"
+        );
+        assert_eq!(canonical_name(&conn, pm).unwrap(), "PM");
+    }
+
+    #[test]
+    fn a_rename_onto_its_own_other_name_folds_the_old_row_of_that_name() {
+        let (_d, conn) = store_with_doc("Personal Manager");
+        let id = resolve_project(&conn, "Personal Manager", false)
+            .unwrap()
+            .unwrap();
+        add_alias(&conn, id, "PM").unwrap();
+        conn.execute("INSERT INTO projects(name) VALUES ('PM')", [])
+            .unwrap();
+
+        rename_entity(&conn, id, "PM").unwrap();
+
+        assert_eq!(canonical_name(&conn, id).unwrap(), "PM");
+    }
+
+    #[test]
+    fn a_rename_of_letter_case_alone_folds_the_old_row_of_that_casing() {
+        let (_d, conn) = store_with_doc("Atlas");
+        let id = resolve_project(&conn, "Atlas", false).unwrap().unwrap();
+        conn.execute("INSERT INTO projects(name) VALUES ('atlas')", [])
+            .unwrap();
+
+        rename_entity(&conn, id, "atlas").unwrap();
+
+        assert_eq!(canonical_name(&conn, id).unwrap(), "atlas");
+    }
+
+    #[test]
+    fn a_rename_of_letter_case_alone_does_not_fold_another_accented_card() {
+        let (_d, conn) = store_with_doc("PM");
+        let id = resolve_project(&conn, "Café", true).unwrap().unwrap();
+        conn.execute("INSERT INTO projects(name) VALUES ('Café')", [])
+            .unwrap();
+
+        rename_entity(&conn, id, "CAFÉ").unwrap();
+        // With its own spelling listed, a row in another accented casing is another card.
+        conn.execute("UPDATE projects SET name = 'CAFÉ' WHERE name = 'Café'", [])
+            .unwrap();
+        conn.execute("INSERT INTO projects(name) VALUES ('café')", [])
+            .unwrap();
+        let err = rename_entity(&conn, id, "café").unwrap_err();
+        assert!(
+            err.to_string().contains("merge instead"),
+            "unexpected error: {err}"
+        );
+    }
+
+    #[test]
+    fn a_rename_of_letter_case_alone_is_refused_where_another_project_has_that_casing() {
+        let (_d, conn) = store_with_doc("Atlas");
+        let id = resolve_project(&conn, "Atlas", false).unwrap().unwrap();
+        let other = resolve_project(&conn, "Marketing", true).unwrap().unwrap();
+        add_alias(&conn, other, "atlas").unwrap();
+
+        let err = rename_entity(&conn, id, "atlas").unwrap_err();
+
+        assert!(
+            err.to_string().contains("another name for \"Marketing\""),
+            "unexpected error: {err}"
+        );
+    }
+
+    #[test]
+    fn a_rename_of_letter_case_alone_does_not_fold_a_second_card_with_no_files() {
+        let (_d, conn) = store_with_doc("PM");
+        let id = resolve_project(&conn, "Atlas", true).unwrap().unwrap();
+        conn.execute_batch("INSERT INTO projects(name) VALUES ('Atlas'), ('atlas')")
+            .unwrap();
+
+        let err = rename_entity(&conn, id, "atlas").unwrap_err();
+
+        assert!(
+            err.to_string().contains("merge instead"),
+            "unexpected error: {err}"
+        );
+    }
+
+    #[test]
+    fn a_rename_takes_a_name_back_from_unsorted() {
+        let (_d, conn) = store_with_doc("PM");
+        let pm = resolve_project(&conn, "PM", false).unwrap().unwrap();
+        let inbox = resolve_project(&conn, "Unsorted", true).unwrap().unwrap();
+        add_alias(&conn, inbox, "Atlas").unwrap();
+        rename_entity(&conn, pm, "Atlas").unwrap();
+        assert_eq!(resolve_project(&conn, "Atlas", false).unwrap(), Some(pm));
     }
 
     #[test]

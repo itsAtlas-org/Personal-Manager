@@ -1556,7 +1556,13 @@ export interface DeletePreview {
   /** Tasks linked to the project. They stay, without a project. */
   tasks: number;
   canonical: string;
+  name_fate: NameFate;
 }
+
+/** What a delete will do with the project's name. Only `choice` leaves it to the user; `kept` means
+ *  it is another name for `owner` and stays one, and `freed` that another project has the same name
+ *  in different capital letters, so it is only set free. */
+export type NameFate = { kind: "choice" } | { kind: "kept"; owner: string } | { kind: "freed" };
 
 /** The AI's proposed triage metadata for a project (AI-proposes-you-confirm). */
 export interface ProjectProposal {

@@ -550,8 +550,8 @@ pub fn ensure_named(conn: &Connection, name_as_given: &str) -> Result<()> {
 /// its `projects` row alone, and with no documents nothing else ever registered it. Run at every open
 /// of a store: a registered project is not looked at again, so a second run changes nothing.
 ///
-/// Only the registry row, never the whole of [`ensure_named`]: an entity minted here would need the
-/// rules file rewritten, or the next open would roll it back and mint it again. As there, an alias
+/// Only the registry row, never the whole of [`ensure_named`]: an entity needs the rules file
+/// rewritten too, so the open mints those apart ([`mint_unlisted_entities`]). As there, an alias
 /// registers the project it means, and the row itself is left as it is. The inbox and a blank name
 /// get nothing.
 pub fn register_unlisted(conn: &Connection) -> Result<()> {
@@ -590,6 +590,89 @@ pub fn register_unlisted(conn: &Connection) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Whether a `projects` row is exactly this name.
+pub fn has_row(conn: &Connection, name: &str) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM projects WHERE name = ?1)",
+        params![name],
+        |r| r.get(0),
+    )?)
+}
+
+/// Whether a document or a project tag goes by this name, under its tag key.
+pub fn has_members(conn: &Connection, name: &str) -> Result<bool> {
+    Ok(conn.query_row(
+        &format!(
+            "SELECT EXISTS(SELECT 1 FROM ({}) WHERE norm = ?1)",
+            crate::tags::MEMBERSHIPS_SQL
+        ),
+        params![crate::tags::normalize(name)],
+        |r| r.get(0),
+    )?)
+}
+
+/// Whether `name` and `other` are one card in two casings. Cards are told apart by their tag key,
+/// which folds only the letters A to Z, so "Café" and "CAFÉ" are two cards once `other` is listed
+/// (a row, a tag or a file goes by it).
+pub fn same_card(conn: &Connection, name: &str, other: &str) -> Result<bool> {
+    Ok(name.to_lowercase() == other.to_lowercase()
+        && (crate::tags::normalize(name) == crate::tags::normalize(other)
+            || !(has_row(conn, other)? || has_members(conn, other)?)))
+}
+
+/// Give every project a list can show an identity record, where it has none. [`ensure_named`] makes
+/// the record in the database only, so one first named on a task, a milestone, a person, an event or
+/// by a mod was rolled back by the next open's rebuild from the rules file, and the project could
+/// then not be deleted or merged. Returns how many it made. The caller writes the rules file when
+/// that is above zero, and calls this only after a rules reconcile that succeeded: a table that
+/// could not be rebuilt would otherwise overwrite the file.
+///
+/// The inbox, a blank name, another name for a project and another casing of one get none.
+pub fn mint_unlisted_entities(conn: &Connection) -> Result<usize> {
+    // A spelling files are filed under goes first, so it wins over another casing of it.
+    let names = conn
+        .prepare(&format!(
+            "SELECT name FROM ( \
+                 SELECT project AS name, 0 AS place FROM documents \
+                 UNION ALL SELECT name, 1 FROM ({memberships}) \
+                 UNION ALL SELECT name, 2 FROM projects \
+             ) WHERE name IS NOT NULL GROUP BY name ORDER BY MIN(place), name",
+            memberships = crate::tags::MEMBERSHIPS_SQL
+        ))?
+        .query_map([], |r| r.get::<_, String>(0))?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    let mut taken: std::collections::HashSet<String> =
+        crate::entities::canonical_project_names(conn)?
+            .iter()
+            .map(|n| n.trim().to_lowercase())
+            .collect();
+    let mut made = 0;
+    for name in names {
+        let folded = name.trim().to_lowercase();
+        if folded.is_empty()
+            || event_projects::is_inbox(&name)
+            || taken.contains(&folded)
+            || crate::entities::resolve_project(conn, &name, false)?.is_some()
+        {
+            continue;
+        }
+        let Some(id) = crate::entities::resolve_project(conn, &name, true)? else {
+            continue;
+        };
+        conn.execute(
+            "UPDATE documents SET entity_id = ?1 WHERE entity_id IS NULL AND project = ?2",
+            params![id, name],
+        )?;
+        conn.execute(
+            "UPDATE projects SET entity_id = ?1 WHERE entity_id IS NULL AND name = ?2",
+            params![id, name],
+        )?;
+        taken.insert(folded);
+        made += 1;
+    }
+    Ok(made)
 }
 
 /// Bump a project's `last_touched` to now, creating a bare row if needed. Called when the
@@ -650,6 +733,49 @@ pub fn set_metadata(
     Ok(())
 }
 
+/// For a rename onto a name that already has a row of its own (another name for the project, or
+/// another casing of it): put the renamed project's triage on that row, which
+/// [`rename_project_satellites`] keeps. Run it first. A blank value takes what the row had, while
+/// archived or not is the renamed project's alone, unless it had no card of its own (no row, and
+/// no files listed apart from that row's). The row is updated, never replaced: its milestones would
+/// go with it. `resolve_named` also runs this to fold a clicked card into its project's other
+/// casing. The merge of two projects (`fold_rekey`) does not: the survivor keeps its own.
+pub fn carry_triage_on_rename(conn: &Connection, old: &str, new: &str) -> Result<()> {
+    let old = old.trim();
+    let new = new.trim();
+    if old == new {
+        return Ok(());
+    }
+    // Another casing's files under exactly the new name are listed with that row already. Another
+    // name's are a second card.
+    let listed_as_new: bool = crate::tags::normalize(old) == crate::tags::normalize(new)
+        && conn.query_row(
+            &format!(
+                "SELECT EXISTS(SELECT 1 FROM ({}) WHERE name = ?1)",
+                crate::tags::MEMBERSHIPS_SQL
+            ),
+            params![new],
+            |r| r.get(0),
+        )?;
+    let own_card = has_row(conn, old)? || (has_members(conn, old)? && !listed_as_new);
+    conn.execute(
+        "UPDATE projects SET \
+            deadline = COALESCE((SELECT deadline FROM projects WHERE name = ?1), deadline), \
+            size = COALESCE((SELECT size FROM projects WHERE name = ?1), size), \
+            importance = COALESCE((SELECT importance FROM projects WHERE name = ?1), importance), \
+            blocked_by = NULLIF(NULLIF( \
+                COALESCE((SELECT blocked_by FROM projects WHERE name = ?1), blocked_by), ?1), ?2), \
+            last_touched = \
+                COALESCE((SELECT last_touched FROM projects WHERE name = ?1), last_touched), \
+            archived_at = CASE WHEN ?3 \
+                THEN (SELECT archived_at FROM projects WHERE name = ?1) ELSE archived_at END, \
+            updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') \
+          WHERE name = ?2",
+        params![old, new, own_card],
+    )?;
+    Ok(())
+}
+
 /// Re-key every name-keyed project satellite from `old` to `new` inside the caller's transaction —
 /// the migration a rename/merge was silently skipping (F-05). Renaming (or merging) a project
 /// rewrites the vault-truth `documents.project` + frontmatter, but the DB-derived satellites are
@@ -664,7 +790,8 @@ pub fn set_metadata(
 /// first would cascade-wipe them. So: create the destination row, move the children onto it, then
 /// drop the now-childless source.
 ///
-/// On a plain rename the destination doesn't exist yet, so the source's triage carries across. On a
+/// On a plain rename the destination doesn't exist yet, so the source's triage carries across (a
+/// rename onto a name that does have a row calls [`carry_triage_on_rename`] first). On a
 /// merge the survivor's row already exists, so `INSERT OR IGNORE` keeps it (survivor wins its own
 /// triage) while the folded project's children still move onto the survivor name.
 pub fn rename_project_satellites(conn: &Connection, old: &str, new: &str) -> Result<()> {
@@ -1909,6 +2036,71 @@ mod tests {
         assert_eq!(registry(&conn), expected);
         assert_eq!(archived_names(&conn).unwrap(), vec!["Shelved".to_string()]);
         assert_eq!(entities(&conn), entities_before, "no entity is minted");
+    }
+
+    /// A record made by naming a project in a task or an event is gone at the next open, because
+    /// the rules file never heard of it. The mint brings it back, and into the file.
+    #[test]
+    fn a_project_the_rules_file_rolled_back_gets_its_record_again() {
+        use crate::entities;
+        let dir = tempfile::tempdir().unwrap();
+        let conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
+        let cipher = entities::RulesCipher::from_master("vault-xyz", &[7u8; 32]);
+        let resolves = |conn: &Connection| entities::resolve_project(conn, "atlas", false).unwrap();
+        entities::reconcile_on_open(&conn, dir.path(), &cipher).unwrap();
+
+        ensure_named(&conn, "atlas").unwrap();
+        let ev = crate::calendar::CalendarEvent {
+            uid: Some("kickoff@example.org".into()),
+            start: "2026-11-03T09:00:00Z".into(),
+            ..Default::default()
+        };
+        crate::event_projects::set(
+            &conn,
+            &ev,
+            Some("atlas"),
+            crate::event_projects::Reach::Every,
+        )
+        .unwrap();
+        entities::reconcile_on_open(&conn, dir.path(), &cipher).unwrap();
+        assert_eq!(resolves(&conn), None, "rolled back");
+
+        assert_eq!(mint_unlisted_entities(&conn).unwrap(), 1);
+        let rules = entities::rules_from_mirror(&conn).unwrap();
+        entities::write_rules_file(dir.path(), &cipher, &rules).unwrap();
+        entities::reconcile_on_open(&conn, dir.path(), &cipher).unwrap();
+        assert!(resolves(&conn).is_some());
+
+        let writes = conn.total_changes();
+        assert_eq!(mint_unlisted_entities(&conn).unwrap(), 0);
+        assert_eq!(conn.total_changes(), writes, "a second run writes nothing");
+    }
+
+    #[test]
+    fn the_mint_skips_the_inbox_other_names_and_other_casings() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
+        let id = crate::entities::resolve_project(&conn, "Personal Manager", true)
+            .unwrap()
+            .unwrap();
+        crate::entities::add_alias(&conn, id, "PM").unwrap();
+        conn.execute_batch(
+            "INSERT INTO projects(name) VALUES ('PM'), ('personal manager'), ('Unsorted'), \
+                 ('unsorted'), ('  '), ('Atlas'), ('atlas');
+             INSERT INTO documents(vault_path, content_hash, project) VALUES ('a.md', 'a', 'ATLAS');",
+        )
+        .unwrap();
+
+        assert_eq!(mint_unlisted_entities(&conn).unwrap(), 1);
+
+        // The spelling the file is under won.
+        let names = crate::entities::canonical_project_names(&conn).unwrap();
+        // "Unsorted" is the inbox the store was made with.
+        assert_eq!(names, ["ATLAS", "Personal Manager", "Unsorted"]);
+        let filed: Option<i64> = conn
+            .query_row("SELECT entity_id FROM documents", [], |r| r.get(0))
+            .unwrap();
+        assert!(filed.is_some());
     }
 
     /// Another casing that SQLite's `lower()` can't fold is the same project all the same.
