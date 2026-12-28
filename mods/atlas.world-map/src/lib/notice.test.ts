@@ -139,10 +139,10 @@ describe("the one line under the map", () => {
     expect(say({ windowProblem: { window: "data", error } })?.text).toMatch(
       /couldn't open its Map data window/,
     );
-    // PM keeps a window that was just closed shut for ten seconds.
-    const soon = new PmError("No.", CODE.tooFast);
-    expect(say({ windowProblem: { window: "data", error: soon } })?.text).toMatch(
-      /so soon after it was closed. Try once more in a few seconds/,
+    // PM opens no window beside another of its dialogs, and says so as "too fast".
+    const refused = new PmError("No.", CODE.tooFast);
+    expect(say({ windowProblem: { window: "data", error: refused } })?.text).toBe(
+      "PM couldn't open its Map data window just now. If something else is open in PM, close it, then try again.",
     );
     expect(say({ windowProblem: { window: "person", error } })?.text).toMatch(
       /couldn't open its People tab/,

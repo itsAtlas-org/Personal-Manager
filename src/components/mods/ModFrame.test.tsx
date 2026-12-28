@@ -720,8 +720,7 @@ describe("ModFrame", () => {
         ok: false,
         error: {
           code: MOD_ERRORS.rateLimited,
-          message:
-            "PM can't open the Map data window now: it was just closed, or something else is open.",
+          message: "PM can't open the Map data window now: something else is open.",
         },
       });
     });

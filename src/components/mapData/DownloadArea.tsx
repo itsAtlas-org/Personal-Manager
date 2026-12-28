@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// "Download an area" in PM's "Map data" window (#1269). The area is the one the map showed, or none; its
+// "Download this area" in PM's "Map data" window (#1269). The area is the one the map showed, or none; its
 // name, how near it goes and where it is kept are the person's to choose here, and nothing is asked of
 // anyone until they press Download. That press is a yes of its own: it needs no streaming switch and turns
 // none on. Who hears it, and what a folder of their own gives away, are said beside the choices and never
@@ -72,7 +72,12 @@ export function DownloadArea({
 
   return (
     <section>
-      <SectionLabel as="h3">Download an area</SectionLabel>
+      <SectionLabel as="h3">Download this area</SectionLabel>
+      <p className="mt-2 text-sm text-ink2">
+        {chosen === null
+          ? "A download keeps a part of the map on this computer, so you can look at it without the internet."
+          : "This keeps the part of the map you were looking at on this computer, so you can look at it without the internet. Nothing is downloaded until you press Download."}
+      </p>
       <p className="mt-2 text-sm text-ink2">{areaPlace(area.bounds)}</p>
       {chosen === null ? (
         <p className="mt-1 text-sm text-ink3">
@@ -155,8 +160,8 @@ export function DownloadArea({
             <p className="text-xs text-ink3">
               PM asks OpenFreeMap for every square of this area. OpenFreeMap, and Cloudflare, which
               carries its traffic, can see your internet address and which area you ask for. With
-              streaming off, looking at it afterwards asks nobody, and it works without the
-              internet. With streaming on, PM still asks for what the area doesn&apos;t have.
+              streaming off, looking at it afterwards asks nobody. With streaming on, PM still asks
+              for what the area doesn&apos;t have.
             </p>
             {nearPeople && (
               <p className="mt-2 text-xs text-ink3">
@@ -181,6 +186,10 @@ export function DownloadArea({
                 </span>
               )}
             </div>
+            <p className="mt-2 text-xs text-ink3">
+              After you press Download, you can close this window. The download goes on while PM is
+              open.
+            </p>
             {wentWrong}
           </div>
         </div>

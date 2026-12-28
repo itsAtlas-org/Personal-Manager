@@ -66,10 +66,9 @@ export interface ModPageHooks {
    *  root, beside the reader) draws it; the call does not wait for the editor to close. */
   openTaskEditor?: (from: ModSource, request: TaskEditorRequest) => boolean;
   /** Open PM's own "Map data" window for `from`, on `area` if the mod gave one, or leave it open as it is.
-   *  Returns false while another of PM's dialogs is open, and for a while after the person closed the
-   *  window this mod had opened: the frame is then told it is asking too fast. An area only fills in the
-   *  window's form: downloading it is the person's own press there. `country` opens it on that country's
-   *  list of postcodes instead (ISO 3166-1, two capitals). */
+   *  Returns false while another of PM's dialogs is open: the frame is then told it is asking too fast.
+   *  An area only fills in the window's form: downloading it is the person's own press there. `country`
+   *  opens it on that country's list of postcodes instead (ISO 3166-1, two capitals). */
   openMapData?: (from: ModSource, area: AreaRequest | undefined, country?: string) => boolean;
   /** Show PM's own People tab on the person by that uid. A uid that names nobody opens the tab with nobody
    *  selected, and the mod isn't told which it was. */
