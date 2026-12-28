@@ -102,7 +102,7 @@ export function openaiView(over: Partial<DirectProviderView> = {}): DirectProvid
   };
 }
 
-// Gemini's rows, with the levels and prices the bundled catalogue carries: 3.8 Flash and 3.1
+// Gemini's rows, with the levels and prices the bundled catalogue carries: 3.8 Flash and 3.5
 // Flash-Lite have a free allowance, 3.1 Pro only answers a paid key, and 3.8 Flash has a dated price
 // step coming.
 export const FLASH: DirectModelView = {
@@ -125,11 +125,11 @@ export const FLASH: DirectModelView = {
 
 export const FLASH_LITE: DirectModelView = {
   ...FLASH,
-  id: "gemini/gemini-3.1-flash-lite",
-  name: "Gemini 3.1 Flash-Lite",
-  price_in: 0.25,
-  price_cached_in: 0.025,
-  price_out: 1.5,
+  id: "gemini/gemini-3.5-flash-lite",
+  name: "Gemini 3.5 Flash-Lite",
+  price_in: 0.3,
+  price_cached_in: 0.03,
+  price_out: 2.5,
   effort_levels: ["minimal", "low", "medium", "high"],
   effort_default: "minimal",
   next_price: null,
@@ -149,7 +149,7 @@ export const PRO: DirectModelView = {
 };
 
 /** A Google Gemini view: opted in with a PAID key that checked out, Chat on 3.8 Flash and Background
- *  on 3.1 Flash-Lite, neither role using it yet. Every field is set, so a test can't pass on a field
+ *  on 3.5 Flash-Lite, neither role using it yet. Every field is set, so a test can't pass on a field
  *  the backend would have sent and a mock forgot. Override any part. */
 export function geminiView(over: Partial<DirectProviderView> = {}): DirectProviderView {
   return {

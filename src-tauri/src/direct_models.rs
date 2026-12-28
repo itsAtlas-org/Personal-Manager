@@ -566,6 +566,13 @@ mod tests {
                 assert!(s.probe_models.is_empty());
             }
         }
+        // PM never chooses a model its company has already said it will switch off.
+        for s in &cat.providers {
+            for id in [&s.default_chat, &s.default_background] {
+                let m = s.models.iter().find(|m| &m.id == id).unwrap();
+                assert_eq!(m.retires_on, None, "{id} is a default and has an end date");
+            }
+        }
         // Wires are global (`find_wire` is): no wire in two sections.
         let mut wires = std::collections::HashSet::new();
         for m in cat.providers.iter().flat_map(|s| s.models.iter()) {

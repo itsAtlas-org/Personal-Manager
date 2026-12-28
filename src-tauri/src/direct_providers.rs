@@ -2470,7 +2470,7 @@ mod tests {
         );
         assert_eq!(
             models_for(&conn, GM, Role::Background).unwrap(),
-            ["gemini/gemini-3.1-flash-lite"]
+            ["gemini/gemini-3.5-flash-lite"]
         );
         assert_eq!(effort_for(&conn, GM, Role::Chat).unwrap(), None);
         assert_eq!(

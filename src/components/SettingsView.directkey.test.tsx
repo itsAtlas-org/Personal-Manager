@@ -391,7 +391,7 @@ describe("a Google Gemini key in the wizard", () => {
           key_check: {
             at: "x",
             outcome: "ok",
-            listed: ["gemini/gemini-3.8-flash", "gemini/gemini-3.1-flash-lite"],
+            listed: ["gemini/gemini-3.8-flash", "gemini/gemini-3.5-flash-lite"],
             listed_total: 49,
             tier,
             flipped_free_at: null,
@@ -401,7 +401,7 @@ describe("a Google Gemini key in the wizard", () => {
       return {
         outcome: "ok",
         saved: true,
-        listed: ["gemini/gemini-3.8-flash", "gemini/gemini-3.1-flash-lite"],
+        listed: ["gemini/gemini-3.8-flash", "gemini/gemini-3.5-flash-lite"],
         listed_total: 49,
         tier,
       };

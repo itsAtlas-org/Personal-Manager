@@ -199,7 +199,7 @@ describe("placeThisComputer", () => {
     await placeThisComputer("chat", "cloud");
     await placeThisComputer("background", "cloud");
     expect(keys("chat")).toEqual(["gemini:gemini/gemini-3.8-flash"]);
-    expect(keys("background")).toEqual(["gemini:gemini/gemini-3.1-flash-lite"]);
+    expect(keys("background")).toEqual(["gemini:gemini/gemini-3.5-flash-lite"]);
   });
 
   it("cloud: a free Gemini key gets Chat back and never Background (documents are not sent to be trained on)", async () => {
