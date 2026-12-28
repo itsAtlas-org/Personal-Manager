@@ -34,6 +34,7 @@ import {
   sourceKind,
   sourceWords,
   statusLine,
+  stillWaitingWords,
   waitingWords,
 } from "./contactsWords";
 import { HELP } from "./help";
@@ -142,6 +143,30 @@ describe("status lines", () => {
       sentence,
     );
     expect(needsReconnect(account(), status({ signed_out: true }))).toBe(true);
+  });
+
+  it("shows the number Google refused a change with", () => {
+    const why = "PM couldn't send all your changes to Google (Google error 400).";
+    expect(statusLine(account(), status({ backing_off: true, error: why }))).toBe(why);
+    expect(statusLine(account(), status({ error: why }))).toBe(
+      `Synced ${formatClockIso(AT)}. ${why}`,
+    );
+    expect(stillWaitingWords("google", status({ error: why }))).toBe(why);
+  });
+
+  it("says on a record why a change still waits, only when the account has something to say", () => {
+    const slow = "Google asked PM to slow down. PM tries again soon.";
+    expect(stillWaitingWords("google", status({ backing_off: true }))).toBe(slow);
+    expect(stillWaitingWords("google", status())).toBeNull();
+    expect(stillWaitingWords("google", undefined)).toBeNull();
+    // With the API off the record says where to turn it on, and nobody was throttled.
+    const off =
+      "PM couldn't read your contacts: the People API isn't turned on for your Google Cloud project.";
+    expect(contactsApiDisabled(off)).not.toBeNull();
+    const where =
+      "Google's People API isn't turned on for your Google Cloud project. To turn it on, see Contacts in Settings, under Connectors.";
+    expect(stillWaitingWords("google", status({ error: off }))).toBe(where);
+    expect(stillWaitingWords("google", status({ backing_off: true, error: off }))).toBe(where);
   });
 
   // A pass stops, and a send fails, in fixed words of the backend's: the account says which.

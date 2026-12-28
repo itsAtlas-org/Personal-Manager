@@ -23,6 +23,8 @@
 //!
 //! [`LabelOp::at`]: crate::people::outbox::LabelOp::at
 
+use std::time::{Duration, Instant};
+
 use rusqlite::{params, Connection, OptionalExtension};
 
 use super::groups::{self, SeenVersion};
@@ -344,14 +346,16 @@ fn label_again(tx: &Connection, label: i64, people: &[i64], settled: &[i64]) -> 
 /// and let go when the store changes or 20 newer ones push them out.
 #[derive(Default)]
 pub struct LabelShelf {
-    held: Vec<(String, u64, DeletedLabel)>,
+    /// Token, store epoch, when it was put here, and the label.
+    held: Vec<(String, u64, Instant, DeletedLabel)>,
 }
 
 impl LabelShelf {
     /// Hold a label for the store open now (`epoch`), under the token its Undo names it by.
     pub fn put(&mut self, epoch: u64, label: DeletedLabel) -> Result<String> {
         let token = people::new_ident()?;
-        self.held.push((token.clone(), epoch, label));
+        self.held
+            .push((token.clone(), epoch, Instant::now(), label));
         if self.held.len() > SHELF_MAX {
             self.held.remove(0);
         }
@@ -363,9 +367,19 @@ impl LabelShelf {
         let at = self
             .held
             .iter()
-            .position(|(t, e, _)| t == token && *e == epoch)
+            .position(|(t, e, ..)| t == token && *e == epoch)
             .ok_or_else(|| refuse("That label can't be put back any more."))?;
-        Ok(self.held.remove(at).2)
+        Ok(self.held.remove(at).3)
+    }
+
+    /// The groups of the labels deleted less than `offered` before `at`, in the store open now: their
+    /// Undo may still be showing, so none is deleted at a provider yet.
+    pub fn held_groups(&self, epoch: u64, at: Instant, offered: Duration) -> Vec<String> {
+        self.held
+            .iter()
+            .filter(|(_, e, put, _)| *e == epoch && at.saturating_duration_since(*put) < offered)
+            .flat_map(|(.., label)| label.groups.iter().filter_map(|w| w.group.clone()))
+            .collect()
     }
 
     /// Let go of everything: the store has closed.

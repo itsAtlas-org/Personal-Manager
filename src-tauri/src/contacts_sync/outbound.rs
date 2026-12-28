@@ -33,8 +33,9 @@
 //! by its `pm.uid`; if it doesn't, the record offers Retry.
 //!
 //! **One stuck item never blocks the rest.** A contact Google refuses, or whose item or note PM
-//! can't write back, is counted and left waiting; the other contacts are still sent, and the
-//! account backs off its ladder.
+//! can't write back, or that the database fails on while it still answers for others, is counted and
+//! left waiting; the other contacts are still sent, and the account backs off its ladder. What was
+//! tried and didn't go moves behind what hasn't been tried ([`tried`]).
 //!
 //! No contact value, token or response body reaches an error or a log: every [`Stop`] is fixed
 //! words, and a reply's body is parsed here for the data it carries and dropped.
@@ -51,7 +52,7 @@ use super::cursor;
 use super::groups;
 use super::matching;
 use super::outbound_icloud;
-use super::pass::{parse_json, stop_for, Ctl, Report, Stop, Store};
+use super::pass::{parse_json, stop_for, Ctl, Report, Stop, Store, DB_FAILED};
 use super::wire::{PeopleWire, Reply, WireError};
 use crate::calendar_editing::EditingStatus;
 use crate::contacts_accounts::{self, Acct, ListsChoice};
@@ -71,6 +72,12 @@ use crate::people_google::plan::{self, OneName, PlanError, RequestPlan, UpdateIn
 
 /// Why a pass stops when Google says the sign-in may not change contacts.
 const NOT_ALLOWED: &str = "Google didn't allow PM to change your contacts.";
+/// Why PM couldn't send an item, as the log says it ([`held_back`]).
+pub(super) const NOT_TAKEN: &str = "PM couldn't take in the contact";
+const UNREAD: &str = "Google's reply couldn't be read";
+const NO_VERSION: &str = "the contact has no version";
+const UNBUILT: &str = "PM couldn't build the request";
+const UNSENT: &str = "the request couldn't be made";
 /// A create goes unanswered this long before the next pass lists everything to find it.
 const LOST_AFTER_MINUTES: i64 = 15;
 
@@ -80,8 +87,10 @@ pub(super) type Res<T> = std::result::Result<T, Stop>;
 pub(super) enum Item {
     /// Sent, or settled without needing to be.
     Done,
-    /// Left waiting: Google refused it, or PM couldn't build it.
+    /// Left waiting: PM couldn't send it (an iCloud card: or Apple refused it).
     Failed,
+    /// Left waiting: Google refused it, with this HTTP number.
+    Refused(u16),
     /// Something was sent and something is still owed (a label Google would not make, an item that
     /// moved twice): counted as sent, and the account backs off its ladder for the rest.
     Partial,
@@ -112,16 +121,21 @@ pub(super) struct Cand {
     pub(super) sent: bool,
     /// PM holds the contact's version: it has read it whole since the link was last live.
     pub(super) versioned: bool,
+    /// Since when it has waited, as PM stores an instant: the link's mark, or for a delete when the
+    /// person went to Trash.
+    pub(super) since: Option<String>,
 }
 
-/// The sources an account is owed: waiting deletes first, then marked links, then creates. A person
+/// The sources an account is owed: waiting deletes first, then marked links and creates, the one whose
+/// mark is oldest first (so what was tried and didn't go comes after what wasn't, [`tried`]). A person
 /// in Trash is out (a waiting delete excepted), and so is one whose merge Undo strip is showing. A
 /// delete the user has been asked about waits for their answer, and a change for a contact PM can't read
 /// waits until it can ([`unreadable`]).
 pub(super) fn candidates(conn: &Connection, acct: Acct, held: &[i64]) -> Result<Vec<Cand>> {
     let mut stmt = conn.prepare(
         "SELECT s.id, s.person_id, s.state, s.external_id, s.dirty_at IS NULL, s.conflicts, \
-                s.etag IS NOT NULL \
+                s.etag IS NOT NULL, \
+                CASE WHEN s.state = ?3 THEN p.trashed_at ELSE s.dirty_at END \
            FROM person_sources s LEFT JOIN people p ON p.id = s.person_id \
           WHERE s.provider = ?1 AND s.account = ?2 AND ( \
                 (s.state = ?3 AND s.external_id IS NOT NULL) \
@@ -129,7 +143,7 @@ pub(super) fn candidates(conn: &Connection, acct: Acct, held: &[i64]) -> Result<
                  AND p.trashed_at IS NULL) \
              OR (s.state = ?5 AND p.trashed_at IS NULL AND (s.dirty_at IS NOT NULL \
                  OR (s.provider = ?6 AND s.synced_at IS NOT NULL AND s.external_id IS NULL)))) \
-          ORDER BY (s.state = ?3) DESC, s.id",
+          ORDER BY (s.state = ?3) DESC, s.dirty_at, s.id",
     )?;
     let rows = stmt
         .query_map(
@@ -149,6 +163,7 @@ pub(super) fn candidates(conn: &Connection, acct: Acct, held: &[i64]) -> Result<
                         resource: r.get(3)?,
                         sent: state == STATE_PENDING_CREATE && r.get(4)?,
                         versioned: r.get(6)?,
+                        since: r.get(7)?,
                         state,
                     },
                     r.get::<_, Option<i64>>(1)?,
@@ -174,10 +189,71 @@ pub(super) fn candidates(conn: &Connection, acct: Acct, held: &[i64]) -> Result<
 /// Whether the account has anything to send and may send it: the scheduler runs a pass for it at
 /// the next tick rather than at the next 15 minutes.
 pub fn has_work(conn: &Connection, acct: Acct, scope: Option<&str>, held: &[i64]) -> Result<bool> {
-    if !sending_now(conn, acct, scope)? {
-        return Ok(false);
-    }
+    Ok(sending_now(conn, acct, scope)? && anything_waits(conn, acct, held)?)
+}
+
+/// Whether anything waits to be sent for the account, whether or not PM may send it.
+pub(super) fn anything_waits(conn: &Connection, acct: Acct, held: &[i64]) -> Result<bool> {
     Ok(!candidates(conn, acct, held)?.is_empty() || !owed_ops(conn, acct)?.is_empty())
+}
+
+/// The latest instant one of the account's waiting contacts was marked (or, for a delete, moved to
+/// Trash). Label changes carry no time.
+pub(super) fn newest_mark(
+    conn: &Connection,
+    acct: Acct,
+    held: &[i64],
+) -> Result<Option<DateTime<Utc>>> {
+    Ok(candidates(conn, acct, held)?
+        .iter()
+        .filter_map(|c| DateTime::parse_from_rfc3339(c.since.as_deref()?).ok())
+        .map(|t| t.with_timezone(&Utc))
+        .max())
+}
+
+/// An attempt that didn't send: the link's mark moves to now, so those not tried yet go first
+/// ([`candidates`]). One with no mark keeps none.
+pub(super) fn tried(conn: &Connection, source_id: i64) -> Result<()> {
+    conn.execute(
+        "UPDATE person_sources SET dirty_at = ?2 \
+          WHERE id = ?1 AND dirty_at IS NOT NULL AND dirty_at < ?2",
+        params![source_id, iso_now(conn)?],
+    )?;
+    Ok(())
+}
+
+/// The people moved to Trash so lately (within `for_secs`, either way of a clock that was corrected)
+/// that the Undo is still offered.
+pub(super) fn trashed_lately(conn: &Connection, for_secs: u64) -> Result<Vec<i64>> {
+    let mut stmt = conn.prepare(
+        "SELECT id FROM people WHERE trashed_at IS NOT NULL \
+            AND ABS(julianday('now') - julianday(trashed_at)) * 86400 < ?1",
+    )?;
+    let ids = stmt
+        .query_map(params![for_secs as i64], |r| r.get(0))?
+        .collect::<std::result::Result<Vec<i64>, _>>()?;
+    Ok(ids)
+}
+
+/// Why PM itself couldn't send one item, said to the log in fixed words: nothing of the contact.
+pub(super) fn held_back(why: &'static str) -> Item {
+    eprintln!("contacts: PM couldn't send a change: {why}");
+    Item::Failed
+}
+
+/// A database error on one item is that item's trouble while the store still answers: the pass goes on
+/// to the others.
+pub(super) fn one_item<S: Store>(store: &S, ended: Res<Item>) -> Res<Item> {
+    match ended {
+        Err(Stop::Failed(why)) if why == DB_FAILED => {
+            store.with(|c| {
+                c.query_row("SELECT COUNT(*) FROM person_sources", [], |_| Ok(()))?;
+                Ok(())
+            })?;
+            Ok(held_back("the database failed on it"))
+        }
+        other => other,
+    }
 }
 
 /// Whether a send may go out this moment: sending is On and the account's Sync isn't Paused.
@@ -345,6 +421,10 @@ pub(super) fn tally(report: &mut Report, item: Item) {
             report.changed = true;
         }
         Item::Failed => report.send_failed += 1,
+        Item::Refused(code) => {
+            report.send_failed += 1;
+            report.refused = Some(code);
+        }
         Item::Partial => {
             report.sent += 1;
             report.changed = true;
@@ -392,14 +472,23 @@ pub async fn run_deletes<S: Store, W: PeopleWire>(
         if !may_send(store, acct, ctl, began)? {
             return Ok(());
         }
-        let item = delete_one(store, wire, acct, ctl, began, cand).await?;
-        tally(report, item);
+        // Just moved to Trash: the delete waits while the Undo is offered.
+        if is_undo_open(store, cand)? {
+            continue;
+        }
+        let item = delete_one(store, wire, acct, ctl, began, cand).await;
+        tally(report, one_item(store, item)?);
     }
     for op in ops.iter().filter(|o| o.kind == OP_DELETE) {
         if !may_send(store, acct, ctl, began)? {
             return Ok(());
         }
-        tally(report, delete_group(store, wire, acct, op).await?);
+        // So does the group of a label just deleted.
+        if store.undo_open().groups.contains(&op.external_id) {
+            continue;
+        }
+        let item = delete_group(store, wire, acct, op).await;
+        tally(report, one_item(store, item)?);
     }
     Ok(())
 }
@@ -424,7 +513,8 @@ pub async fn run<S: Store, W: PeopleWire>(
         if !may_send(store, acct, ctl, began)? {
             return Ok(());
         }
-        tally(report, rename_group(store, wire, acct, op).await?);
+        let item = rename_group(store, wire, acct, op).await;
+        tally(report, one_item(store, item)?);
     }
     // One deleted since the deletes went waits for the next pass's.
     for cand in work.iter().filter(|w| w.state != STATE_PENDING_DELETE) {
@@ -436,12 +526,17 @@ pub async fn run<S: Store, W: PeopleWire>(
         if is_held_now(store, cand)? {
             continue;
         }
+        let failed_before = report.send_failed;
         let item = if cand.state == STATE_PENDING_CREATE {
-            create_one(store, wire, acct, began, cand).await?
+            create_one(store, wire, acct, began, cand, report).await
         } else {
-            update_one(store, wire, acct, began, cand).await?
+            update_one(store, wire, acct, began, cand, report).await
         };
-        tally(report, item);
+        tally(report, one_item(store, item)?);
+        if report.send_failed > failed_before {
+            // A store that can't take even this stops at the next item's own questions.
+            let _ = store.with(|c| tried(c, cand.id));
+        }
     }
     Ok(())
 }
@@ -452,7 +547,11 @@ pub(super) fn is_held_now<S: Store>(store: &S, cand: &Cand) -> Res<bool> {
     if held.is_empty() {
         return Ok(false);
     }
-    let person = store.with(|c| {
+    Ok(person_of(store, cand)?.is_some_and(|p| held.contains(&p)))
+}
+
+fn person_of<S: Store>(store: &S, cand: &Cand) -> Res<Option<i64>> {
+    store.with(|c| {
         Ok(c.query_row(
             "SELECT person_id FROM person_sources WHERE id = ?1",
             params![cand.id],
@@ -460,8 +559,13 @@ pub(super) fn is_held_now<S: Store>(store: &S, cand: &Cand) -> Res<bool> {
         )
         .optional()?
         .flatten())
-    })?;
-    Ok(person.is_some_and(|p| held.contains(&p)))
+    })
+}
+
+/// Whether the person a source belongs to was moved to Trash so lately that the Undo is still offered.
+pub(super) fn is_undo_open<S: Store>(store: &S, cand: &Cand) -> Res<bool> {
+    let open = store.undo_open().people;
+    Ok(person_of(store, cand)?.is_some_and(|p| open.contains(&p)))
 }
 
 /// Send a request. `None`: it was not sent (the sender refused it, or couldn't build it). A request
@@ -480,7 +584,7 @@ fn refusal(reply: &Reply) -> Res<Item> {
     match reply.verdict {
         Verdict::RateLimited | Verdict::ApiDisabled | Verdict::Reauth => Err(stop_for(reply)),
         Verdict::InsufficientScope => Err(Stop::Failed(NOT_ALLOWED)),
-        _ => Ok(Item::Failed),
+        _ => Ok(Item::Refused(reply.status)),
     }
 }
 
@@ -539,24 +643,24 @@ async fn delete_one<S: Store, W: PeopleWire>(
     cand: &Cand,
 ) -> Res<Item> {
     let Some(resource) = cand.resource.as_deref() else {
-        return Ok(Item::Failed);
+        return Ok(held_back(UNBUILT));
     };
     let Ok(get) = plan::get_person(resource) else {
-        return Ok(Item::Failed);
+        return Ok(held_back(UNBUILT));
     };
     let Some(read) = send(wire, &get).await? else {
-        return Ok(Item::Failed);
+        return Ok(held_back(UNSENT));
     };
     match read.verdict {
         Verdict::Ok => {
             let fresh = serde_json::from_str::<Value>(&read.body).ok();
             let Some(fresh) = fresh.as_ref().and_then(read_person) else {
-                return Ok(Item::Failed);
+                return Ok(held_back(UNREAD));
             };
             if !fresh.deleted {
                 // A contact Google gives no version for can't be checked, so it isn't deleted.
                 let Some(version) = fresh.etag.as_deref() else {
-                    return Ok(Item::Failed);
+                    return Ok(held_back(NO_VERSION));
                 };
                 match judge_delete(store, acct, ctl, began, cand.id, version, true)? {
                     Some(deletes::Verdict::Go) => {}
@@ -565,10 +669,10 @@ async fn delete_one<S: Store, W: PeopleWire>(
                     Some(deletes::Verdict::CalledOff) | None => return Ok(Item::Done),
                 }
                 let Ok(del) = plan::delete_contact(resource) else {
-                    return Ok(Item::Failed);
+                    return Ok(held_back(UNBUILT));
                 };
                 let Some(done) = send(wire, &del).await? else {
-                    return Ok(Item::Failed);
+                    return Ok(held_back(UNSENT));
                 };
                 if !matches!(done.verdict, Verdict::Ok | Verdict::Gone) {
                     return refusal(&done);
@@ -634,7 +738,7 @@ async fn delete_group<S: Store, W: PeopleWire>(
         match answer {
             Ok(r) if matches!(r.verdict, Verdict::Ok | Verdict::Gone) => {}
             Ok(r) => return refusal(&r),
-            Err(WireError::Failed) => return Ok(Item::Failed),
+            Err(WireError::Failed) => return Ok(held_back(UNSENT)),
             Err(e) => return Err(Stop::from(e)),
         }
     }
@@ -674,10 +778,10 @@ async fn rename_group<S: Store, W: PeopleWire>(
         return Ok(Item::Done);
     };
     let Some(etag) = etag else {
-        return Ok(Item::Failed);
+        return Ok(held_back(UNBUILT));
     };
     let Ok(rename) = plan::rename_group(&op.external_id, &etag, &name) else {
-        return Ok(Item::Failed);
+        return Ok(held_back(UNBUILT));
     };
     let again = store.with(|c| outbox::note_rename_sent(c, acct, group, &name))?;
     let reply = send(wire, &rename).await?;
@@ -688,7 +792,7 @@ async fn rename_group<S: Store, W: PeopleWire>(
         store.with(|c| outbox::forget_rename_sent(c, acct, group, Some(&name)))?;
     }
     let Some(reply) = reply else {
-        return Ok(Item::Failed);
+        return Ok(held_back(UNSENT));
     };
     match reply.verdict {
         Verdict::Ok => {
@@ -723,7 +827,7 @@ async fn rename_group<S: Store, W: PeopleWire>(
             Ok(Item::Done)
         }
         // Google changed the group meanwhile: its version is read next, and PM's rename is moot.
-        Verdict::Conflict => Ok(Item::Failed),
+        Verdict::Conflict => Ok(Item::Refused(reply.status)),
         _ => refusal(&reply),
     }
 }
@@ -743,6 +847,7 @@ async fn make_groups<S: Store, W: PeopleWire>(
     began: &ListsChoice,
     names: &[String],
     groups: &mut BTreeMap<String, String>,
+    report: &mut Report,
 ) -> Res<Vec<String>> {
     let mut failed = Vec::new();
     for name in names {
@@ -772,8 +877,15 @@ async fn make_groups<S: Store, W: PeopleWire>(
                 store.with(|c| outbox::forget_group_asked(c, acct, label))?;
             }
             // (`refusal` stops the whole pass for what stops the account; the rest is this label's.)
-            if let Some(reply) = reply {
-                refusal(&reply)?;
+            match reply {
+                Some(reply) => {
+                    if let Item::Refused(code) = refusal(&reply)? {
+                        report.refused = Some(code);
+                    }
+                }
+                None => {
+                    held_back(UNSENT);
+                }
             }
             continue;
         }
@@ -786,6 +898,7 @@ async fn make_groups<S: Store, W: PeopleWire>(
                 plan::is_group_resource(&resource).then_some((resource, etag))
             });
         let Some((resource, etag)) = made else {
+            held_back(UNREAD);
             failed.push(name.clone());
             continue;
         };
@@ -1314,18 +1427,19 @@ async fn update_one<S: Store, W: PeopleWire>(
     acct: Acct<'_>,
     began: &ListsChoice,
     cand: &Cand,
+    report: &mut Report,
 ) -> Res<Item> {
     let Some(resource) = cand.resource.clone() else {
-        return Ok(Item::Failed);
+        return Ok(held_back(UNBUILT));
     };
     // Re-read once after a stale etag or an item that moved: a second time is a conflict.
     let mut reread = false;
     'again: loop {
         let Ok(get) = plan::get_person(&resource) else {
-            return Ok(Item::Failed);
+            return Ok(held_back(UNBUILT));
         };
         let Some(read) = send(wire, &get).await? else {
-            return Ok(Item::Failed);
+            return Ok(held_back(UNSENT));
         };
         match read.verdict {
             Verdict::Ok => {}
@@ -1336,10 +1450,10 @@ async fn update_one<S: Store, W: PeopleWire>(
             _ => return refusal(&read),
         }
         let Ok(fresh) = serde_json::from_str::<Value>(&read.body) else {
-            return Ok(Item::Failed);
+            return Ok(held_back(UNREAD));
         };
         let Some(mapped) = read_person(&fresh) else {
-            return Ok(Item::Failed);
+            return Ok(held_back(UNREAD));
         };
         if mapped.deleted {
             store.with(|c| mark_gone(c, cand.id))?;
@@ -1362,14 +1476,15 @@ async fn update_one<S: Store, W: PeopleWire>(
         let mut stage = match stage.ok_or(Stop::Stopped)? {
             Took::In(stage) => stage,
             Took::Nobody => return Ok(Item::Done),
-            Took::NoRoom => return Ok(Item::Failed),
+            Took::NoRoom => return Ok(held_back(NOT_TAKEN)),
         };
 
         stage.name = stage.name.filter(|name| name.is_owed(&fresh));
 
         // Groups for labels that have none yet, made before the contact is told about them.
         let need = std::mem::take(&mut stage.need_groups);
-        let failed = make_groups(store, wire, acct, began, &need, &mut stage.groups).await?;
+        let failed =
+            make_groups(store, wire, acct, began, &need, &mut stage.groups, report).await?;
         let mut leftover = !failed.is_empty();
         stage
             .sends
@@ -1403,7 +1518,8 @@ async fn update_one<S: Store, W: PeopleWire>(
                     stage.sends.retain(|s| !matches!(s, Send::AddLabel(_)));
                     leftover = true;
                 }
-                Err(_) => return Ok(Item::Failed),
+                Err(PlanError::MissingEtag) => return Ok(held_back(NO_VERSION)),
+                Err(_) => return Ok(held_back(UNBUILT)),
             }
         };
 
@@ -1428,16 +1544,16 @@ async fn update_one<S: Store, W: PeopleWire>(
         }
         let reply = match answer {
             Ok(reply) => reply,
-            Err(WireError::Failed) => return Ok(Item::Failed),
+            Err(WireError::Failed) => return Ok(held_back(UNSENT)),
             Err(e) => return Err(Stop::from(e)),
         };
         match reply.verdict {
             Verdict::Ok => {
                 let Ok(body) = parse_json(&reply.body) else {
-                    return Ok(Item::Failed);
+                    return Ok(held_back(UNREAD));
                 };
                 let Some(after) = read_person(&body) else {
-                    return Ok(Item::Failed);
+                    return Ok(held_back(UNREAD));
                 };
                 store.with(|c| {
                     record_reply(c, acct, cand.id, &stage, &after, &sent_fields, leftover)
@@ -1693,12 +1809,13 @@ async fn create_one<S: Store, W: PeopleWire>(
     acct: Acct<'_>,
     began: &ListsChoice,
     cand: &Cand,
+    report: &mut Report,
 ) -> Res<Item> {
     let Some(mut prep) = store.with(|c| prepare_create(c, acct, cand.id))? else {
         return Ok(Item::Done);
     };
     let need = std::mem::take(&mut prep.need_groups);
-    prep.left_out = !make_groups(store, wire, acct, began, &need, &mut prep.groups)
+    prep.left_out = !make_groups(store, wire, acct, began, &need, &mut prep.groups, report)
         .await?
         .is_empty();
     let group_resources: Vec<String> = prep
@@ -1718,7 +1835,7 @@ async fn create_one<S: Store, W: PeopleWire>(
         Err(e @ (WireError::Offline | WireError::SignedOut | WireError::Failed)) => {
             store.with(|c| unsend(c, cand.id, &was))?;
             return match e {
-                WireError::Failed => Ok(Item::Failed),
+                WireError::Failed => Ok(held_back(UNSENT)),
                 other => Err(Stop::from(other)),
             };
         }
@@ -1736,13 +1853,13 @@ async fn create_one<S: Store, W: PeopleWire>(
             return refusal(&reply);
         }
         // Google answered with a refusal (or a failure that may have applied): never sent again.
-        _ => return Ok(Item::Failed),
+        _ => return Ok(Item::Refused(reply.status)),
     }
     let Ok(body) = parse_json(&reply.body) else {
-        return Ok(Item::Failed);
+        return Ok(held_back(UNREAD));
     };
     let Some(made) = read_person(&body) else {
-        return Ok(Item::Failed);
+        return Ok(held_back(UNREAD));
     };
     store.with(|c| link_created(c, acct, cand.id, &prep, &made))?;
     Ok(Item::Done)

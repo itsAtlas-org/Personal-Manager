@@ -22,6 +22,8 @@
 
 use serde_json::Value;
 
+use crate::google_refusal::is_reason_code;
+
 /// The request a verdict is about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Method {
@@ -111,6 +113,39 @@ impl Words {
 /// with that reason on the list page, and `authorized_get_dated` already maps 410 to `Gone`).
 pub fn is_expired_sync_token(status: u16, body: &str) -> bool {
     status == 410 || (status >= 400 && Words::of(body).has("EXPIRED_SYNC_TOKEN"))
+}
+
+/// What the log says of a refused request: the HTTP number, then Google's `status` word and each
+/// `reason`, only where they read as codes. Never `message`, which can repeat a contact's fields.
+fn log_words(status: u16, body: &str) -> String {
+    let words = Words::of(body);
+    let mut codes: Vec<&str> = Vec::new();
+    for reason in &words.reasons {
+        if is_reason_code(reason) && !codes.contains(&reason.as_str()) {
+            codes.push(reason);
+        }
+    }
+    let status_word = Some(words.status.as_str()).filter(|w| is_reason_code(w));
+    let number = status_word.map_or_else(|| status.to_string(), |w| format!("{status} {w}"));
+    std::iter::once(number.as_str())
+        .chain(codes)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// The log's line for a request Google refused.
+pub fn refusal_line(method: Method, status: u16, body: &str) -> String {
+    let kind = match method {
+        Method::Get => "a read",
+        Method::List => "a listing",
+        Method::Create => "a create",
+        Method::Update => "an update",
+        Method::Delete => "a delete",
+    };
+    format!(
+        "contacts: Google refused {kind} ({})",
+        log_words(status, body)
+    )
 }
 
 /// Read Google's verdict on a request from its method, status and body.
@@ -396,5 +431,28 @@ mod tests {
         let verdict = classify(Method::Update, 400, echo);
         assert_eq!(verdict, Verdict::BadRequest);
         assert!(!format!("{verdict:?}").contains("example.com"));
+    }
+
+    #[test]
+    fn the_log_words_are_status_and_reason_codes_and_nothing_else() {
+        let body = r#"{"error":{"code":400,"message":"Sam Example has a bad number","status":"INVALID_ARGUMENT",
+            "errors":[{"reason":"badRequest","message":"sam@example.com"}],
+            "details":[{"reason":"badRequest"},{"reason":"people/c1 is wrong"},
+                       {"reason":"a_very_long_word_that_is_not_a_code_at_all_no"}]}}"#;
+        assert_eq!(
+            refusal_line(Method::Update, 400, body),
+            "contacts: Google refused an update (400 INVALID_ARGUMENT, badRequest)"
+        );
+        // A reply that isn't Google's error page gives the number alone.
+        for body in [
+            "",
+            "<html>sam@example.com</html>",
+            r#"{"error":{"status":"no such one"}}"#,
+        ] {
+            assert_eq!(
+                refusal_line(Method::List, 503, body),
+                "contacts: Google refused a listing (503)"
+            );
+        }
     }
 }

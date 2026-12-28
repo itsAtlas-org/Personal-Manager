@@ -323,6 +323,31 @@ describe("the record's Sources rows", () => {
     expect(screen.queryByRole("checkbox", { name: /Also delete them/ })).toBeNull();
   });
 
+  it("says why a change still waits, under that contact alone, while PM is sending", async () => {
+    const why = "PM couldn't send all your changes to Google (Google error 400).";
+    const status = (over: Partial<ContactsSyncStatus> = {}) =>
+      [{ provider: "google", account: ME, error: why, ...over }] as ContactsSyncStatus[];
+    const waiting = person({ sources: [source({ dirty: true })] });
+    await record(waiting, contactsOf({ statuses: status() }));
+    expect(sources().getByText(why)).toBeTruthy();
+    cleanup();
+    await record(waiting, contactsOf({ statuses: status({ error: null, backing_off: true }) }));
+    expect(sources().getByText("Google asked PM to slow down. PM tries again soon.")).toBeTruthy();
+    cleanup();
+    // Nothing waits for this contact, or nothing is being sent: the account's trouble isn't this one's.
+    const sent = person({ sources: [source()] });
+    for (const [p, contacts] of [
+      [sent, contactsOf({ statuses: status() })],
+      [waiting, contactsOf({ accounts: [account({ sending: "paused" })], statuses: status() })],
+      [waiting, contactsOf({ statuses: status({ error: null }) })],
+    ] as const) {
+      await record(p, contacts);
+      expect(sources().queryByText(why)).toBeNull();
+      expect(sources().queryByText(/slow down/)).toBeNull();
+      cleanup();
+    }
+  });
+
   it("does not say Google keeps a copy of a create that was never sent", async () => {
     await record(
       person({ sources: [source({ state: "pending_create", dirty: true })] }),

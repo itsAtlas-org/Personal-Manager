@@ -263,6 +263,28 @@ pub fn contact_etag(person: &Value) -> Option<String> {
         .map(str::to_string)
 }
 
+/// A text `value` holds under `key`, if it holds one that isn't empty.
+fn given<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
+    value
+        .get(key)
+        .and_then(Value::as_str)
+        .filter(|text| !text.is_empty())
+}
+
+/// The CONTACT source an update names: its type, its id where Google gave one, and `etag`.
+fn contact_source(person: &Value, etag: &str) -> Value {
+    let id = person
+        .pointer("/metadata/sources")
+        .and_then(Value::as_array)
+        .and_then(|s| s.iter().find(|s| given(s, "type") == Some("CONTACT")))
+        .and_then(|s| given(s, "id"));
+    let mut source = json!({ "type": "CONTACT", "etag": etag });
+    if let Some(id) = id {
+        source["id"] = json!(id);
+    }
+    source
+}
+
 /// The fields `updatePersonFields` may list, in the order PM lists them.
 const UPDATE_ORDER: [&str; 14] = [
     "names",
@@ -544,9 +566,14 @@ pub fn update_contact_as(
     }
     let mut body = Map::new();
     body.insert("resourceName".into(), json!(resource));
+    // The version as Google gave it: the person's own etag, and the CONTACT source with its type, id
+    // and etag. One Google didn't give is left out, never sent empty.
+    if let Some(own) = given(input.fresh, "etag") {
+        body.insert("etag".into(), json!(own));
+    }
     body.insert(
         "metadata".into(),
-        json!({ "sources": [{ "type": "CONTACT", "etag": etag }] }),
+        json!({ "sources": [contact_source(input.fresh, &etag)] }),
     );
     for f in &fields {
         let arr = match *f {

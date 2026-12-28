@@ -239,3 +239,18 @@ async fn an_undo_is_offered_once_and_for_its_own_store() {
     env.delete("Tea");
     env.tx(|tx| assert!(label_undo::delete(tx, gone).unwrap().is_none()));
 }
+
+#[tokio::test]
+async fn a_deleted_labels_group_is_held_only_while_its_undo_is_offered() {
+    let (env, _apple) = clubs().await;
+    let mut shelf = LabelShelf::default();
+    shelf.put(1, env.drop_label("Book Club")).unwrap();
+    let offered = std::time::Duration::from_secs(15);
+    let now = std::time::Instant::now();
+    assert!(!shelf.held_groups(1, now, offered).is_empty());
+    assert!(
+        shelf.held_groups(2, now, offered).is_empty(),
+        "another store"
+    );
+    assert!(shelf.held_groups(1, now + offered, offered).is_empty());
+}

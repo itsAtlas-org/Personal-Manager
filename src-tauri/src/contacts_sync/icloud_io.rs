@@ -191,8 +191,14 @@ impl<'a, T: Transport> Sender<'a, T> {
                     });
                 }
                 404 | 410 => {}
-                status if is_silence(status) => return Err(self.silent()),
-                _ => return Ok(Got::Refused),
+                status if is_silence(status) => {
+                    eprintln!("contacts: iCloud didn't give a contact ({status})");
+                    return Err(self.silent());
+                }
+                status => {
+                    eprintln!("contacts: iCloud refused a read ({status})");
+                    return Ok(Got::Refused);
+                }
             }
         }
         Ok(Got::Gone)
@@ -259,7 +265,11 @@ impl<'a, T: Transport> Sender<'a, T> {
         if !self.allows(about).await? {
             return Ok(Sent::Refused);
         }
-        match self.client.write_to_icloud(write, at).await {
+        let answered = self.client.write_to_icloud(write, at).await;
+        if let Some(answer) = answered.as_ref().ok().filter(|a| !a.accepted()) {
+            eprintln!("contacts: iCloud didn't take a change ({})", answer.status);
+        }
+        match answered {
             Ok(answer) if answer.accepted() => Ok(Sent::Done(answer.version)),
             Ok(answer) if moved.contains(&answer.status) => Ok(Sent::Moved),
             Ok(answer) if is_silence(answer.status) => Err(self.silent()),

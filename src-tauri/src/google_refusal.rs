@@ -149,6 +149,14 @@ pub(crate) fn enable_link(reply: &str) -> Option<String> {
     (link.len() > host.len()).then_some(link)
 }
 
+/// Whether a word from a reply is safe to log as one of Google's codes: one short word of letters,
+/// digits and `_`.
+pub(crate) fn is_reason_code(word: &str) -> bool {
+    !word.is_empty()
+        && word.len() <= 40
+        && word.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
 /// The `"reason": "…"` codes in a reply. A code is one short word of letters, digits and `_`;
 /// anything else isn't a code, and is left out of the log.
 fn reason_codes(reply: &str) -> Vec<String> {
@@ -162,10 +170,7 @@ fn reason_codes(reply: &str) -> Vec<String> {
         else {
             continue;
         };
-        let word = !code.is_empty()
-            && code.len() <= 40
-            && code.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
-        if word && !codes.iter().any(|c| c == code) {
+        if is_reason_code(code) && !codes.iter().any(|c| c == code) {
             codes.push(code.to_string());
         }
     }

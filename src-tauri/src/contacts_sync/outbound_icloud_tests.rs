@@ -17,6 +17,7 @@ use super::super::super::status::{changes, ChangeItem};
 use super::super::super::write_tests::draft_of;
 use super::*;
 use crate::calendar_editing::Choice;
+use crate::contacts_sync::pass::UndoOpen;
 use crate::people::card::Card;
 use crate::people::PROVIDER_GOOGLE;
 use crate::people_google::map::Snap;
@@ -1489,6 +1490,22 @@ async fn a_ticked_delete_of_an_unchanged_card_goes_after_a_fresh_read() {
         .read(|c| people::trash_people(c, &[ramit], &[]).unwrap());
     env.pass(&apple).await;
     assert!(apple.has("ramit") && apple.sent().is_empty());
+}
+
+#[tokio::test]
+async fn a_ticked_delete_waits_while_its_undo_is_offered() {
+    let (env, apple) = sending().await;
+    let dee = env.who("dee");
+    env.delete_both(dee);
+    env.store.offer_undo(UndoOpen {
+        people: vec![dee],
+        groups: Vec::new(),
+    });
+    env.pass(&apple).await;
+    assert!(apple.has("dee") && apple.sent().is_empty());
+    env.store.offer_undo(UndoOpen::default());
+    env.pass(&apple).await;
+    assert!(!apple.has("dee"));
 }
 
 /// Changed at Apple since the tick, whatever changed: nothing is deleted, and the user is asked, once.

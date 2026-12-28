@@ -26,6 +26,7 @@ import {
   notSendingWords,
   sourceKind,
   sourceWords,
+  stillWaitingWords,
   switchOffWords,
   type SendGate,
   type SourceRowKind,
@@ -159,6 +160,14 @@ export function SourcesSection({ person, contacts, trashed, run }: Props) {
             (kind === "synced" || kind === "unsent") && acct && !trashed && gate !== "open"
               ? notSendingWords(acct, gate, needsReconnect(acct, statusOf(contacts.statuses, acct)))
               : null;
+          // A change waiting on an account PM is sending to: why the last try didn't send it.
+          const stillWaiting =
+            s.dirty && (kind === "synced" || kind === "unsent") && !trashed && gate === "open"
+              ? stillWaitingWords(
+                  s.provider,
+                  statusOf(contacts.statuses, { provider: s.provider, email: s.account }),
+                )
+              : null;
           return (
             <li key={s.id} className="flex flex-col gap-1">
               {kind === "file" || kind === "other" ? (
@@ -190,6 +199,7 @@ export function SourcesSection({ person, contacts, trashed, run }: Props) {
                 />
               )}
               {notSending && <span className="text-xs text-ink3">{notSending}</span>}
+              {stillWaiting && <span className="text-xs text-ink3">{stillWaiting}</span>}
               {s.didnt_keep && s.didnt_keep.length > 0 && (
                 <span className="text-xs text-ink3">{didntKeepWords(s.didnt_keep)}</span>
               )}

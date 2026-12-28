@@ -239,7 +239,7 @@ impl<S: Store, T: Transport> Turn<'_, S, T> {
     async fn count(&self, ended: Asked<Item>, report: &mut Report) -> Res<bool> {
         let item = match ended {
             Ok(item) => item,
-            Err(Trouble::Stop(stop)) => return Err(stop),
+            Err(Trouble::Stop(stop)) => outbound::one_item(self.store, Err(stop))?,
             Err(Trouble::Silent) => {
                 self.sender.answers().await?;
                 Item::Failed
@@ -271,16 +271,27 @@ impl<S: Store, T: Transport> Turn<'_, S, T> {
                 return Ok(false);
             }
             // A merge made since the list was read has its Undo strip showing: this one stays marked for a
-            // later pass.
-            if cand.state != STATE_PENDING_DELETE && outbound::is_held_now(self.store, cand)? {
+            // later pass. So does the delete of somebody just moved to Trash.
+            let waits = if cand.state == STATE_PENDING_DELETE {
+                outbound::is_undo_open(self.store, cand)?
+            } else {
+                outbound::is_held_now(self.store, cand)?
+            };
+            if waits {
                 continue;
             }
+            let failed_before = report.send_failed;
             let ended = match cand.state.as_str() {
                 STATE_PENDING_DELETE => self.delete_one(cand).await,
                 STATE_PENDING_CREATE => self.create_one(cand).await,
                 _ => self.update_one(cand, report).await,
             };
-            if !self.count(ended, report).await? {
+            let go_on = self.count(ended, report).await?;
+            if report.send_failed > failed_before {
+                // A store that can't take even this stops at the next item's own questions.
+                let _ = self.store.with(|c| outbound::tried(c, cand.id));
+            }
+            if !go_on {
                 return Ok(false);
             }
         }
@@ -409,7 +420,7 @@ impl<S: Store, T: Transport> Turn<'_, S, T> {
             let (taken, sends, known) = match stage {
                 Took::In(stage) => stage,
                 Took::Nobody => return Ok(Item::Done),
-                Took::NoRoom => return Ok(Item::Failed),
+                Took::NoRoom => return Ok(outbound::held_back(outbound::NOT_TAKEN)),
             };
             // A card whose bytes aren't text PM can give back is never written to.
             let planned = if fresh.exact {
