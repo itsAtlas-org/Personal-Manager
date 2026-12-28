@@ -116,7 +116,7 @@ export function atScrollEdge(
  * 100 px on Chromium and 120 to 150 on WebKitGTK (1.5 × the pane's height to the ⅔); a touchpad's
  * events are a few pixels to a few tens each, a great many a second. Lines and pages are notches
  * whatever their pixels. (macOS WebKit's 40 px notch can't be told from a touchpad's frame, so a notch
- * there is not stepped: it keeps the snap's own mind about it.)
+ * there is not stepped: it is added up like a touchpad's travel, see {@link snapWheel}.)
  */
 export const MIN_NOTCH_PX = 100;
 
@@ -144,20 +144,76 @@ export function snapStride(el: HTMLElement): number | null {
  * a notch of 120 to 150 was thrown away and the mouse wheel did nothing (#1231). So a NOTCH that is
  * short of half a row steps to the next row in its direction: just past half (a write of exactly half
  * snaps either way). What already clears half a row is written as it always was (Month's 144 px rows
- * take every notch whole, a week each), and a touchpad's small deltas are left to the snap, not made a
- * row apiece.
+ * take every notch whole, a week each). A touchpad's small deltas never come here: {@link snapWheel}
+ * adds them up, so they are not made a row apiece.
  *
  * Kept as a write, not handed to the browser: Month's one-week-a-notch settling was measured with
  * these writes, and the runaway it had (the drawn rows were the snap points) came when the engine
  * itself scrolled and re-snapped. A pixel notch in Month is written exactly as before; a line-mode
  * notch (3 lines, 48 px), which used to snap back and do nothing, now steps one week like the rest.
  */
-export function snapWheelPixels(px: number, discrete: boolean, stride: number): number {
+export function snapWheelPixels(px: number, stride: number): number {
   const hold = Math.floor(stride / 2) + 1;
   if (Math.abs(px) >= hold) return px;
-  if (!discrete && Math.abs(px) < MIN_NOTCH_PX) return px;
   return Math.sign(px) * hold;
 }
+
+/** A silence longer than this ends a touchpad gesture (the figure of `wheelShift.ts`'s swipe gap). */
+export const GESTURE_PAUSE_MS = 150;
+
+/** What one snapping scroller remembers between wheel events. */
+export interface SnapGesture {
+  /** Travel not yet written, in pixels: under half a row either way. */
+  carry: number;
+  /** Direction of the last event (-1, 1; 0 before the first). */
+  dir: number;
+  /** When the last event was raised (`e.timeStamp`) and handled (`performance.now()`). */
+  raisedAt: number;
+  seenAt: number;
+}
+
+export const SNAP_IDLE: SnapGesture = {
+  carry: 0,
+  dir: 0,
+  raisedAt: -Infinity,
+  seenAt: -Infinity,
+};
+
+/**
+ * What one wheel event writes to a snapping scroller, and what is remembered for the next.
+ *
+ * An event that moves a row by itself (a notch, or half a row and more) is written as
+ * {@link snapWheelPixels} says. Anything smaller would be snapped straight back, so it is added up
+ * instead and written in whole rows: the first at half a row of travel, then one per further row.
+ * A pause or a change of direction starts the sum afresh. So a slow swipe moves too (#1245).
+ */
+export function snapWheel(
+  state: SnapGesture,
+  e: { px: number; discrete: boolean; raisedAt: number; seenAt: number },
+  stride: number,
+): { state: SnapGesture; px: number } {
+  const dir = Math.sign(e.px);
+  const times = { raisedAt: e.raisedAt, seenAt: e.seenAt };
+  if (e.discrete || Math.abs(e.px) >= Math.min(MIN_NOTCH_PX, Math.floor(stride / 2) + 1)) {
+    return {
+      state: { carry: 0, dir, ...times },
+      px: snapWheelPixels(e.px, stride),
+    };
+  }
+  // The smaller of the two gaps: a redraw holds events back, so the handled times alone would show a
+  // pause the hand never made, while the raised times show none. A real pause shows on both.
+  const paused = Math.min(e.raisedAt - state.raisedAt, e.seenAt - state.seenAt);
+  const fresh = paused > GESTURE_PAUSE_MS || dir !== state.dir;
+  const travel = (fresh ? 0 : state.carry) + e.px;
+  const rows = Math.trunc((travel + (dir * stride) / 2) / stride);
+  return {
+    state: { carry: travel - rows * stride, dir, ...times },
+    px: rows === 0 ? 0 : rows * stride, // never -0
+  };
+}
+
+/** Each snapping scroller's own gesture, so Month and Year never share one. */
+const snapGestures = new WeakMap<HTMLElement, SnapGesture>();
 
 function onWheel(e: WheelEvent): void {
   // Zoom (Ctrl) and the native shift-to-scroll-horizontally convention are left to the browser /
@@ -191,7 +247,18 @@ function onWheel(e: WheelEvent): void {
       }
       const px = deltaToPixels(e.deltaY, e.deltaMode, near.el.clientHeight);
       const stride = snapStride(near.el);
-      near.el.scrollTop += stride === null ? px : snapWheelPixels(px, e.deltaMode !== 0, stride);
+      let move = px;
+      if (stride !== null) {
+        const next = snapWheel(
+          snapGestures.get(near.el) ?? SNAP_IDLE,
+          { px, discrete: e.deltaMode !== 0, raisedAt: e.timeStamp, seenAt: performance.now() },
+          stride,
+        );
+        snapGestures.set(near.el, next.state);
+        move = next.px;
+      }
+      // No write of zero: a write may cut a glide under way. The event is still ours.
+      if (move !== 0) near.el.scrollTop += move;
       e.preventDefault();
       return;
     }

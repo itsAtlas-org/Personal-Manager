@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.264.1-alpha",
+    date: "2026-12-28",
+    highlights: [
+      "A slow two-finger swipe on a touchpad now moves the Calendar’s Month and Year. Before, most of it was ignored and only a fast swipe got anywhere.",
+    ],
+  },
+  {
     version: "3.264.0-alpha",
     date: "2026-12-27",
     highlights: [
