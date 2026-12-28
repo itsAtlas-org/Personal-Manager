@@ -23,6 +23,7 @@ import {
   checkingWords,
   didntKeepWords,
   needsReconnect,
+  notSendingWords,
   sourceKind,
   sourceWords,
   switchOffWords,
@@ -151,6 +152,13 @@ export function SourcesSection({ person, contacts, trashed, run }: Props) {
           // plain line, never as a state PM can't vouch for.
           const acct = accountOf(s.provider, s.account);
           const kind = s.provider !== "vcard" && !acct ? "other" : sourceKind(s, acct);
+          // A row reads as synced, or waiting to send, whether or not anything is sent: say so where
+          // it isn't.
+          const gate = gateOf(contacts, s.provider, s.account);
+          const notSending =
+            (kind === "synced" || kind === "unsent") && acct && !trashed && gate !== "open"
+              ? notSendingWords(acct, gate, needsReconnect(acct, statusOf(contacts.statuses, acct)))
+              : null;
           return (
             <li key={s.id} className="flex flex-col gap-1">
               {kind === "file" || kind === "other" ? (
@@ -161,7 +169,7 @@ export function SourcesSection({ person, contacts, trashed, run }: Props) {
                   account={s.account}
                   provider={s.provider}
                   at={s.synced_at}
-                  gate={gateOf(contacts, s.provider, s.account)}
+                  gate={gate}
                   busy={trashed || pending}
                   onAnswer={(a) => void act(() => writes.answerDeleted(s.id, a))}
                 />
@@ -171,7 +179,7 @@ export function SourcesSection({ person, contacts, trashed, run }: Props) {
                   kind={kind}
                   trashed={trashed}
                   pending={pending}
-                  gate={gateOf(contacts, s.provider, s.account)}
+                  gate={gate}
                   which={which(s)}
                   onSwitchOn={() => switchOn(s.provider, s.account, s.id)}
                   onSwitchOff={() => {
@@ -181,6 +189,7 @@ export function SourcesSection({ person, contacts, trashed, run }: Props) {
                   onRetry={() => void act(() => writes.retryCreate(s.id))}
                 />
               )}
+              {notSending && <span className="text-xs text-ink3">{notSending}</span>}
               {s.didnt_keep && s.didnt_keep.length > 0 && (
                 <span className="text-xs text-ink3">{didntKeepWords(s.didnt_keep)}</span>
               )}

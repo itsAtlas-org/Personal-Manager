@@ -116,6 +116,21 @@ describe("social profiles", () => {
     expect(isSocial("Website", "https://example.org")).toBe(false);
   });
 
+  it("gives an address on a site it knows its https, and leaves anything else alone", () => {
+    expect(socialAddress(null, "open.spotify.com/user/ada")).toBe(
+      "https://open.spotify.com/user/ada",
+    );
+    for (const stored of [
+      "ada",
+      "@ada",
+      "javascript:alert(1)",
+      "evil.example/ada",
+      "http://GitHub.com/Ada",
+    ]) {
+      expect(socialAddress(null, stored), stored).toBe(stored);
+    }
+  });
+
   it("keeps a row's stored text until it is changed", () => {
     const stored = "http://instagram.com/ada?igsh=1";
     expect(shownName("instagram", stored)).toBe("ada");

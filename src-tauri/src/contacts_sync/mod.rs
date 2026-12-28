@@ -452,17 +452,34 @@ fn settle_turn<S: Store>(
             run.next_due = Some(asked);
         }
     }
-    // Apple's pass ends in fixed sentences (a list PM couldn't read, a listing cut short, cards left
-    // for the next pass): the account says which, rather than only that it is waiting. Google's are
-    // as they were.
-    if due.acct.provider == crate::people::PROVIDER_ICLOUD {
-        run.error = match &end.stop {
-            Some(Stop::Failed(sentence)) => Some((*sentence).to_string()),
-            Some(Stop::Busy) => None,
-            _ => run.error.take(),
-        };
-    }
+    // A pass that stops ends in a fixed sentence, and a change PM couldn't send gets one too: the
+    // account says which, rather than only that it is waiting. Only a throttle has none.
+    let company = if due.acct.provider == crate::people::PROVIDER_ICLOUD {
+        "iCloud"
+    } else {
+        "Google"
+    };
+    run.error = match &end.stop {
+        Some(Stop::Failed(sentence)) => Some((*sentence).to_string()),
+        Some(Stop::Busy) => None,
+        None if end.report.send_failed > 0 => {
+            Some(format!("PM couldn't send all your changes to {company}."))
+        }
+        _ => run.error.take(),
+    };
     end
+}
+
+/// Dev builds only: why a change wasn't sent when `PM_CONTACTS_WRITE_ALLOW` (`allow`) names nothing,
+/// which makes both senders refuse every change. Without this the account would only say that the send
+/// failed.
+#[cfg(debug_assertions)]
+fn dev_refusal(end: &End, allow: Option<String>) -> Option<&'static str> {
+    let unset = allow.is_none_or(|v| v.trim().is_empty());
+    (end.report.send_failed > 0 && unset).then_some(
+        "This development build changes no contacts unless PM_CONTACTS_WRITE_ALLOW names a label, \
+         so nothing was sent.",
+    )
 }
 
 /// Whether a Copy once account's copy is whole: a full sync that ended without a stop and stored its
@@ -607,6 +624,10 @@ pub async fn run_accounts(
             };
             run_turn(&store, &wire, &due, &mut run, now, false).await
         };
+        #[cfg(debug_assertions)]
+        if let Some(why) = dev_refusal(&end, std::env::var("PM_CONTACTS_WRITE_ALLOW").ok()) {
+            run.error = Some(why.to_string());
+        }
         // A complete full sync is remembered with what it left out: a Copy once account's row goes
         // with its sign-in below, and its screen still says when it was copied and how many weren't.
         if end.stop.is_none() && end.report.full {

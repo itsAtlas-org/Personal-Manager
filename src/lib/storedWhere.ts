@@ -111,10 +111,10 @@ const onlyInPm = (stored: StoredWhere) => stored.places.length === 0 && !stored.
 export const ownNote = (stored: StoredWhere | null): string | null =>
   stored && stored.accounts.length > 0 && !onlyInPm(stored) ? "Only in PM" : null;
 
-/** Whether the person has anything under PM's own headings, which each say so for themselves. */
+/** Whether the person has anything under PM's own headings, which each say so for themselves. Where you
+ *  met has no heading on your own record. */
 export const hasOwnThings = (p: Person): boolean =>
-  p.met_where.trim() !== "" ||
-  !!p.met_on ||
+  (!p.is_me && (p.met_where.trim() !== "" || !!p.met_on)) ||
   p.leap_day !== null ||
   p.projects.length > 0 ||
   p.timeline.entries.length > 0 ||
@@ -220,6 +220,7 @@ export function noBoxWords(
   linked: readonly StoredAccount[],
   into: readonly { provider: string; account: string }[],
   box: Box,
+  isMe = false,
 ): string | null {
   const theirs = linked.filter((a) =>
     into.some((i) => i.provider === a.provider && i.account === a.account),
@@ -229,5 +230,6 @@ export function noBoxWords(
   const names = (accounts: StoredAccount[]) => accounts.map((a) => placeName(linked, a));
   const stays = theirs.filter((a) => a.sends && !without.includes(a));
   const has = without.length > 1 ? "have" : "has";
-  return `${list(names(without))} ${has} no place for ${BOXES[box]}; this stays in ${inPmAnd(names(stays))}.`;
+  const what = isMe && box === "location" ? "“Where you are now”" : BOXES[box];
+  return `${list(names(without))} ${has} no place for ${what}; this stays in ${inPmAnd(names(stays))}.`;
 }

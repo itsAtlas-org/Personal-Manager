@@ -1827,9 +1827,9 @@ async fn a_throttle_waits_at_least_what_apple_asked() {
     assert!(run.error.is_none(), "a throttle says it is waiting");
 }
 
-/// Apple's fixed sentences reach the account's status; Google's turn is as it was.
+/// A pass's fixed sentence reaches the account's status, whichever provider's it is.
 #[test]
-fn apples_failure_sentence_reaches_the_status_and_googles_does_not() {
+fn a_failure_sentence_reaches_the_status_of_either_provider() {
     let env = env();
     let failed = || End {
         report: Report::default(),
@@ -1855,7 +1855,63 @@ fn apples_failure_sentence_reaches_the_status_and_googles_does_not() {
     };
     let mut run = AccountRun::default();
     let _ = settle_turn(&env.store, &google, &mut run, now(), failed());
-    assert!(run.error.is_none());
+    assert_eq!(run.error.as_deref(), Some(LISTS_UNREADABLE));
+}
+
+/// A change that couldn't be sent is said as that, not left to read as a throttle: it backs off, a
+/// clean pass clears the sentence, and a real throttle has none.
+#[test]
+fn a_failed_send_is_said_until_a_pass_sends_everything() {
+    let env = env();
+    let ended = |send_failed, stop| End {
+        report: Report {
+            send_failed,
+            ..Report::default()
+        },
+        stop,
+    };
+    for (acct, company) in [
+        (ACCOUNT.key(), "iCloud"),
+        (Acct::google(APPLE_ID).key(), "Google"),
+    ] {
+        let due = Due {
+            acct,
+            mode: SyncMode::Live,
+        };
+        let mut run = AccountRun::default();
+        let mut turn = |end| {
+            let _ = settle_turn(&env.store, &due, &mut run, now(), end);
+            (run.error.clone(), run.live(now(), false).backing_off)
+        };
+        let said = format!("PM couldn't send all your changes to {company}.");
+        assert_eq!(turn(ended(1, None)), (Some(said.clone()), true));
+        assert_eq!(turn(ended(0, None)), (None, false));
+        assert_eq!(turn(ended(2, None)), (Some(said), true));
+        assert_eq!(turn(ended(1, Some(Stop::Busy))), (None, true));
+    }
+}
+
+/// A dev build refuses every change while the write allow list is unset, and says so.
+#[cfg(debug_assertions)]
+#[test]
+fn a_dev_build_says_it_sent_nothing_without_the_write_allow_list() {
+    let ended = |send_failed| End {
+        report: Report {
+            send_failed,
+            ..Report::default()
+        },
+        stop: None,
+    };
+    for unset in [None, Some("  ".to_string())] {
+        let why = super::super::dev_refusal(&ended(1), unset);
+        assert!(why.is_some_and(|w| w.contains("so nothing was sent")));
+    }
+    // A label is named: the failure is Google's or iCloud's, and keeps the usual words.
+    assert_eq!(
+        super::super::dev_refusal(&ended(1), Some("Test".into())),
+        None
+    );
+    assert_eq!(super::super::dev_refusal(&ended(0), None), None);
 }
 
 /// No password in the keychain: the turn is signed out and the account paused, and nothing is asked.

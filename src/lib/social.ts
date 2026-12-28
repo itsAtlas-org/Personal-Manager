@@ -255,7 +255,12 @@ export function shownName(network: Network | null, stored: string): string {
 /** What a link row may open, before `linkTarget` judges it; null to show it as text. A row for a
  *  network PM knows opens only the profile it reads, or another page of that network's own site. */
 export function socialAddress(network: Network | null, stored: string): string | null {
-  if (!network) return stored;
+  if (!network) {
+    // An address on a social site PM knows, written without "https://", gets it, so that it opens.
+    // Anything else, and anything already written with it, is returned as it is.
+    if (/^https?:\/\//i.test(stored.trim())) return stored;
+    return asUrl(stored)?.href ?? stored;
+  }
   const profile = readProfile(network, stored);
   if (profile) return profile.url;
   const url = asUrl(stored);

@@ -61,6 +61,13 @@ export const SECTION_TITLES: Record<SectionId, string> = {
   notes: "Notes",
 };
 
+/** A section's title on this record: yours does not speak of you as somebody else. */
+export function sectionTitle(id: SectionId, isMe: boolean | undefined): string {
+  if (isMe && id === "now") return "Where you are now";
+  if (isMe && id === "relations") return "Your relations";
+  return SECTION_TITLES[id];
+}
+
 /** The section a kind of detail belongs to. */
 export function sectionOfKind(kind: PersonDetailKind): SectionId {
   for (const id of Object.keys(SECTION_KINDS) as SectionId[]) {
@@ -117,9 +124,9 @@ export function emptySections(person: Person): SectionId[] {
     "custom",
     "notes",
   ];
-  // You have no relation to yourself.
+  // You have no relation to yourself, and did not meet yourself.
   const out = order.filter(
-    (id) => !(id === "you" && person.is_me) && !sectionHasContent(person, id),
+    (id) => !(person.is_me && (id === "you" || id === "met")) && !sectionHasContent(person, id),
   );
   // Nicknames and former names show in the name block, so they are offered here, not as a section.
   if (!sectionHasContent(person, "name")) out.push("name");

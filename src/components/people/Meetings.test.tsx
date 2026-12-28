@@ -225,6 +225,22 @@ describe("the meeting dialog's cards", () => {
     expect(ipc.answerMeeting.mock.calls[0][2]).toEqual([{ id: 3 }, { id: 5 }]);
   });
 
+  it("never offers you as someone you met, and still fills the list", async () => {
+    const you = { ...row(1, "Me Myself"), is_me: true };
+    const others = [2, 3, 4, 5, 6, 7].map((id) => row(id, `Person ${id}`));
+    ipc.searchPeople.mockResolvedValue([you, ...others]);
+    dialog([meeting()]);
+    fireEvent.click(screen.getByRole("button", { name: "Someone else…" }));
+    fireEvent.change(screen.getByLabelText("Someone else who was at Standup"), {
+      target: { value: "e" },
+    });
+    const found = await screen.findByRole("list", { name: "People found" });
+    expect(within(found).getAllByRole("button")).toHaveLength(6);
+    expect(within(found).queryByRole("button", { name: /Me Myself/ })).toBeNull();
+    // One row more than the six it lists, so leaving you out costs nobody their place.
+    expect(ipc.searchPeople).toHaveBeenLastCalledWith("e", 7);
+  });
+
   it("Skip writes a skip with nobody, and offers the series only for a repeating meeting", async () => {
     dialog([meeting({ known: [ANN] })]);
     expect(screen.queryByRole("button", { name: "Don't ask about this series" })).toBeNull();

@@ -11,8 +11,11 @@ import {
   lastMetLine,
   mailTarget,
   rangeText,
+  emptySections,
+  sectionTitle,
   sourceLine,
 } from "./personRecord";
+import type { Person } from "./types";
 
 describe("linkTarget", () => {
   it("opens only http, https and mailto", () => {
@@ -127,5 +130,31 @@ describe("words", () => {
     expect(copiedWords("email")).toBe("Email address copied");
     expect(copiedWords("web")).toBe("Link copied");
     expect(copiedWords("custom")).toBe("Copied");
+  });
+});
+
+describe("your own record", () => {
+  const person = (is_me: boolean) =>
+    ({
+      is_me,
+      met_where: "",
+      met_on: null,
+      notes: "",
+      birthday: null,
+      details: [],
+    }) as unknown as Person;
+
+  it("is offered neither a relation to you nor where you met", () => {
+    expect(emptySections(person(false))).toEqual(expect.arrayContaining(["you", "met"]));
+    expect(emptySections(person(true))).not.toContain("you");
+    expect(emptySections(person(true))).not.toContain("met");
+  });
+
+  it("titles its sections to you", () => {
+    expect(sectionTitle("now", true)).toBe("Where you are now");
+    expect(sectionTitle("relations", true)).toBe("Your relations");
+    expect(sectionTitle("contact", true)).toBe("Contact");
+    expect(sectionTitle("now", false)).toBe("Where they are now");
+    expect(sectionTitle("relations", undefined)).toBe("Their relations");
   });
 });

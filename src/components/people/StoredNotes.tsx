@@ -101,12 +101,15 @@ export function NoBoxNotes({
   linked,
   into,
   boxes,
+  isMe,
 }: {
   linked: readonly StoredAccount[];
   /** The accounts the person is in, or is being added to. */
   into: readonly { provider: string; account: string }[];
   boxes: readonly Box[];
+  /** The user's own record. */
+  isMe: boolean;
 }) {
-  const notes = boxes.flatMap((box) => noBoxWords(linked, into, box) ?? []);
+  const notes = boxes.flatMap((box) => noBoxWords(linked, into, box, isMe) ?? []);
   return notes.map((note) => <Note key={note}>{note}</Note>);
 }

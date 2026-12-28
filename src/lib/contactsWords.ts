@@ -10,6 +10,7 @@
 // never logged and never put in an error: the screens render them as React text.
 
 import { formatClockIso, formatDateFull } from "./format";
+import { contactsApiDisabled } from "./contactsApiDisabled";
 import { contactsBookName, providerCompany, providerName, providerNames } from "./contactsProvider";
 import { formatPartial } from "./partialDate";
 import type {
@@ -53,12 +54,12 @@ export const CONTACTS_BLURB =
 
 /** Beside the sending switch, always showing. */
 export const CONSENT_NOTE =
-  "Google will ask to let PM see, edit, download and permanently delete your contacts. PM sends names and nicknames, phone numbers, emails, addresses, websites and social handles, companies, job titles and schools, birthdays and other dates, relatives, labels, stars, notes and custom fields. Where you met, your timeline, projects, where they are now, and which day to mark a 29 February birthday never leave PM. PM only deletes a contact when you tick “Also delete them from Google Contacts”, and only deletes a Google label when you delete that label in PM or merge it with another.";
+  "Google will ask to let PM see, edit, download and permanently delete your contacts. PM sends names and nicknames, phone numbers, emails, addresses, websites and social handles, companies, job titles and schools, birthdays and other dates, relatives, labels, stars, notes and custom fields. Relation to you, where you met, where they are now, map pins, your timeline, projects, and which day to mark a 29 February birthday never leave PM. PM only deletes a contact when you tick “Also delete them from Google Contacts”, and only deletes a Google label when you delete that label in PM or merge it with another.";
 
 /** The same for an Apple account. Its note also says what iCloud has no box for: those are never
  *  written there as something else. */
 export const APPLE_CONSENT_NOTE =
-  "PM sends names and nicknames, phone numbers, emails, addresses, websites and social handles, companies and job titles, birthdays and other dates, relatives, notes and, while you keep lists in sync, labels. iCloud has no box for stars, schools, former names or custom fields, so those stay in PM, as do a second company or nickname, a job that has ended, when a job began, and a date with no day. Where you met, your timeline, projects, where they are now, and which day to mark a 29 February birthday never leave PM. PM only deletes a contact when you tick “Also delete them from iCloud Contacts”, and only deletes an iCloud list when you delete that label in PM or merge it with another.";
+  "PM sends names and nicknames, phone numbers, emails, addresses, websites and social handles, companies and job titles, birthdays and other dates, relatives, notes and, while you keep lists in sync, labels. iCloud has no box for stars, schools, former names or custom fields, so those stay in PM, as do a second company or nickname, a job that has ended, when a job began, and a date with no day. Relation to you, where you met, where they are now, map pins, your timeline, projects, and which day to mark a 29 February birthday never leave PM. PM only deletes a contact when you tick “Also delete them from iCloud Contacts”, and only deletes an iCloud list when you delete that label in PM or merge it with another.";
 
 /** The note beside the sending switch, for a provider. */
 export const consentNote = (provider: string) =>
@@ -193,6 +194,28 @@ export function sendGate(a: ContactsAccount | undefined, s?: ContactsSyncStatus)
   return isSending({ ...a, paused_since: null }, s) ? "sync" : "both";
 }
 
+/** On a person's record, under a contact that reads as synced, or waits to be sent, while PM sends
+ *  nothing to its account (`gate` isn't `"open"`): why, and what to do. */
+export function notSendingWords(a: ContactsAccount, gate: SendGate, reconnect: boolean): string {
+  const not = `PM isn't sending your changes to ${providerName(a.provider)}`;
+  const where = "in Settings, under Connectors.";
+  const send = `turn on “${sendSwitchWords(a.provider)}”`;
+  // Stopped or copied once: two steps, because keeping it in sync again leaves sending off.
+  if (a.mode !== "live") {
+    return `${not}, because it isn't keeping ${a.email} in sync. To send them, keep it in sync again, then ${send}, ${where}`;
+  }
+  if (reconnect) return `${not}. Reconnect ${a.email} ${where}`;
+  // Paused: Sync comes first, because the sending switch waits for it.
+  if (gate === "sync") return `${not}. To send them, turn Sync on for ${a.email} ${where}`;
+  const sync = `turn Sync on for ${a.email}, then`;
+  if (a.sending === "needs_consent") {
+    const ask = gate === "both" ? `To send them, ${sync} choose` : "Choose";
+    return `${not}: it needs Google's permission again. ${ask} “Ask Google again…” ${where}`;
+  }
+  const how = gate === "both" ? `${sync} ${send}` : `${send} for ${a.email}`;
+  return `${not}. To send them, ${how} ${where}`;
+}
+
 /** The start of "Turn … on to add back": what an account that isn't sending is waiting for. */
 export const turnOnWords = (gate: SendGate) =>
   gate === "sync"
@@ -215,9 +238,9 @@ export function statusLine(a: ContactsAccount, s?: ContactsSyncStatus): string |
   // whole, and a Copy once has no sign-in left to try them again with ("Copy again").
   const out = s ? leftOutWords(s) : "";
   const left = out && `. ${out}`;
-  // Why Apple's last pass stopped, in the backend's fixed words (a list PM couldn't read, a listing
-  // cut short, cards left for the next pass). Google's own sentence is shown by its block.
-  const why = a.provider === "icloud" && s?.error ? s.error : null;
+  // Why the last pass stopped or a send failed, in the backend's fixed words. The one sentence not
+  // said here is the People API being off, which its own block shows with its link.
+  const why = s?.error && contactsApiDisabled(s.error) === null ? s.error : null;
   if (a.mode === "once") {
     // A date and a reason together: an earlier copy stands, and copying again has stopped.
     const copied = at ? `Copied on ${formatDateFull(at)}${left}` : "Not copied yet";
@@ -227,7 +250,9 @@ export function statusLine(a: ContactsAccount, s?: ContactsSyncStatus): string |
   if (s?.syncing) return "Syncing…";
   if (s?.backing_off)
     return why ?? `${providerCompany(a.provider)} asked PM to slow down. PM tries again soon.`;
-  return at ? `Synced ${formatClockIso(at)}${left}` : "Not synced yet";
+  // A failed send is still said once the wait is over, after the date of the read that worked.
+  const synced = at ? `Synced ${formatClockIso(at)}${left}` : "Not synced yet";
+  return why ? `${synced}${synced.endsWith(".") ? "" : "."} ${why}` : synced;
 }
 
 /** The sentence that says an account "isn't syncing": links kept with no sign-in. */

@@ -45,8 +45,8 @@ import {
   mailTarget,
   rangeText,
   sectionHasContent,
+  sectionTitle,
   SECTION_KINDS,
-  SECTION_TITLES,
   type SectionId,
 } from "../../lib/personRecord";
 import type { LeapDay, Person, PersonDetail, PersonLabel, PersonRow } from "../../lib/types";
@@ -194,7 +194,7 @@ export function PersonRecord({
               <span className="min-w-0 break-words">{name}</span>
               {isMe && <YouBadge />}
             </h2>
-            {person && <NameLines person={person} today={today} lastMet={!timeline} />}
+            {person && <NameLines person={person} today={today} lastMet={!timeline && !isMe} />}
             {person && !trashed && !isMe && <PersonTimeLine person={person} />}
           </div>
           <div className="flex flex-wrap items-center gap-1">
@@ -353,7 +353,7 @@ function NameLines({
 }: {
   person: Person;
   today: Date;
-  /** Say when you last met: not when the Timeline section does. */
+  /** Say when you last met: not when the Timeline section does, and never on your own record. */
   lastMet: boolean;
 }) {
   const parts = [
@@ -393,15 +393,19 @@ function NameLines({
 /** One folding section; the fold is remembered on this device. */
 function RecordSection({
   id,
+  isMe,
   count,
   children,
 }: {
   id: SectionId | "projects" | "sources";
+  /** The user's own record words some titles differently. */
+  isMe?: boolean;
   count?: number;
   children: ReactNode;
 }) {
   const [open, setOpen] = useRememberedFold(`people.record.${id}`, true);
-  const title = id === "projects" ? "Projects" : id === "sources" ? "Sources" : SECTION_TITLES[id];
+  const title =
+    id === "projects" ? "Projects" : id === "sources" ? "Sources" : sectionTitle(id, isMe);
   return (
     <section aria-label={title}>
       <Collapsible title={title} open={open} onOpenChange={setOpen} meta={count}>
@@ -560,26 +564,33 @@ function Sections({
         </RecordSection>
       )}
 
-      {has("met") && (
+      {/* You did not meet yourself: what was typed before stays with the record, unshown. */}
+      {has("met") && !person.is_me && (
         <RecordSection id="met">
-          <div className="flex flex-col gap-0.5 text-sm">
+          <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
             {person.met_where.trim() !== "" && (
-              <p className="whitespace-pre-line break-words text-ink2">{person.met_where}</p>
+              <Pair
+                name="Place"
+                value={<span className="whitespace-pre-line">{person.met_where}</span>}
+              />
             )}
-            {person.met_on && <p className="text-ink3">{formatPartial(person.met_on)}</p>}
-            <OwnNote />
-          </div>
+            {person.met_on && <Pair name="When" value={formatPartial(person.met_on)} />}
+          </ul>
+          <OwnNote />
         </RecordSection>
       )}
 
       {has("now") && (
-        <RecordSection id="now">
+        <RecordSection id="now" isMe={person.is_me}>
           <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
             {detailsOfKinds(person, SECTION_KINDS.now).map((d) => (
-              <li key={d.id} className="flex flex-wrap items-baseline gap-2 text-sm text-ink2">
-                <div className="min-w-[min(100%,8rem)] flex-1 break-words">
-                  {d.value}
-                  {rangeText(d) !== "" && <span className="text-ink3"> ({rangeText(d)})</span>}
+              <li key={d.id} className="flex flex-wrap items-baseline gap-2 text-sm">
+                {/* "Place" with no date, not "Now": an earlier place can be listed too. */}
+                <span className="w-24 shrink-0 break-words text-xs text-ink3">
+                  {d.from_date ? `Since ${formatPartial(d.from_date)}` : "Place"}
+                </span>
+                <div className="min-w-[min(100%,8rem)] flex-1 break-words text-ink2">
+                  <span>{d.value}</span>
                   <AddressPin d={d} />
                 </div>
                 {showOnMap(d)}
@@ -591,7 +602,7 @@ function Sections({
       )}
 
       {has("relations") && (
-        <RecordSection id="relations">
+        <RecordSection id="relations" isMe={person.is_me}>
           <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
             {detailsOfKinds(person, SECTION_KINDS.relations).map((d) => (
               <Pair
@@ -670,7 +681,7 @@ function Sections({
                       onEdit(person, id);
                     }}
                   >
-                    {id === "name" ? "Other names" : SECTION_TITLES[id]}
+                    {id === "name" ? "Other names" : sectionTitle(id, person.is_me)}
                   </Button>
                 ))}
               </div>
@@ -728,7 +739,9 @@ function LeapDayQuestion({
       </div>
       {moved && (
         <p role="status" className="text-xs text-ink3">
-          They were changed somewhere else, so their latest details are showing. Choose again.
+          {person.is_me
+            ? "Your record was changed somewhere else, so the latest details are showing. Choose again."
+            : "They were changed somewhere else, so their latest details are showing. Choose again."}
         </p>
       )}
     </li>
@@ -736,7 +749,7 @@ function LeapDayQuestion({
 }
 
 /** A name and a value on one line, and where it is stored under the value. */
-function Pair({ name, value, note }: { name: string; value: string; note: ReactNode }) {
+function Pair({ name, value, note }: { name: string; value: ReactNode; note?: ReactNode }) {
   return (
     <li className="flex flex-wrap items-baseline gap-2 text-sm">
       <span className="w-24 shrink-0 break-words text-xs text-ink3">{name}</span>

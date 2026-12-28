@@ -498,6 +498,44 @@ describe("dates", () => {
   });
 });
 
+describe("your own record", () => {
+  it("leaves out where you met and when, and speaks to you", async () => {
+    await show({ ...full(), is_me: true });
+    expect(region("Where you met")).toBeNull();
+    expect(screen.queryByText("A climbing wall in Leeds")).toBeNull();
+    expect(screen.queryByText(/^Last met |^Not met yet/)).toBeNull();
+    expect(region("Where they are now")).toBeNull();
+    expect(region("Their relations")).toBeNull();
+    expect(within(region("Where you are now")!).getByText("Leeds")).toBeTruthy();
+    expect(within(region("Your relations")!).getByText("Bea Example")).toBeTruthy();
+  });
+
+  it("offers Add details in your own words, and never Where you met", async () => {
+    await show(bare({ is_me: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Add details" }));
+    expect(screen.getByRole("button", { name: "Where you are now" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Your relations" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Where you met" })).toBeNull();
+  });
+});
+
+describe("where you met, and where they are now", () => {
+  /** The small column's word beside a value. */
+  const beside = (section: string, value: string) =>
+    within(region(section)!).getByText(value).closest("li")!.firstElementChild!.textContent;
+
+  it("names the place and the time of a meeting, and since when somewhere", async () => {
+    const person = full();
+    person.details.push(detail("location", "York", { position: 1 }));
+    await show(person);
+    expect(beside("Where you met", "A climbing wall in Leeds")).toBe("Place");
+    expect(beside("Where you met", "05-2019")).toBe("When");
+    expect(beside("Where they are now", "Leeds")).toBe("Since 03-2026");
+    // With no date: not "Now", since an earlier place can be listed too.
+    expect(beside("Where they are now", "York")).toBe("Place");
+  });
+});
+
 describe("socials", () => {
   const social = () =>
     bare({
@@ -525,6 +563,14 @@ describe("socials", () => {
     expect(opened).toHaveBeenLastCalledWith("https://wa.me/442079460000");
     fireEvent.click(list.getByRole("button", { name: "Copy +44 20 7946 0000" }));
     expect(copied).toHaveBeenLastCalledWith("+44 20 7946 0000", "Phone number copied");
+  });
+
+  it("opens a site PM knows, written without https", async () => {
+    await show(bare({ details: [detail("web", "github.com/ada-example", { label: "GitHub" })] }));
+    fireEvent.click(
+      within(region("Social")!).getByRole("button", { name: "github.com/ada-example" }),
+    );
+    expect(opened).toHaveBeenLastCalledWith("https://github.com/ada-example");
   });
 
   it("never links another site under a network's name", async () => {
