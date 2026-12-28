@@ -15,7 +15,7 @@
 // (http, https or mailto); anything else, a handle or a `javascript:` string, is text with Copy.
 // There are no `tel:` links.
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { copyViaHost, openContextMenu } from "../../lib/contextMenu";
 import { meMenuItem } from "../../lib/personMenu";
 import { useRememberedFold } from "../../lib/foldPrefs";
@@ -44,6 +44,7 @@ import {
   linkTarget,
   mailTarget,
   rangeText,
+  recordOrder,
   sectionHasContent,
   sectionTitle,
   SECTION_KINDS,
@@ -365,8 +366,11 @@ function NameLines({
   ]
     .filter((s) => s.trim() !== "")
     .join(" ");
-  const nicknames = detailsOfKinds(person, ["nickname"]).map((d) => d.value);
-  const former = detailsOfKinds(person, ["former_name"]).map((d) => d.value);
+  // Nicknames and former names, in the person's own order.
+  const otherNames = recordOrder(person.order).name.map((kind) => ({
+    lead: kind === "nickname" ? "Also known as" : "Formerly",
+    names: detailsOfKinds(person, [kind]).map((d) => d.value),
+  }));
   // Yours, if you chose one before saying this is you, is hidden.
   const toYou = person.is_me ? [] : detailsOfKinds(person, ["to_you"]).map((d) => d.value);
   return (
@@ -381,8 +385,14 @@ function NameLines({
         </div>
       )}
       {parts !== "" && parts !== person.display_name && <p className="break-words">{parts}</p>}
-      {nicknames.length > 0 && <p className="break-words">Also known as {nicknames.join(", ")}</p>}
-      {former.length > 0 && <p className="break-words">Formerly {former.join(", ")}</p>}
+      {otherNames.map(
+        ({ lead, names }) =>
+          names.length > 0 && (
+            <p key={lead} className="break-words">
+              {lead} {names.join(", ")}
+            </p>
+          ),
+      )}
       {lastMet && <p>{lastMetLine(person.last_met, today)}</p>}
     </div>
   );
@@ -474,170 +484,169 @@ function Sections({
     answerAt.current?.focus();
   }, [person.leap_day]);
 
+  // Drawn in the person's own order; an empty one is not drawn.
+  const blocks: Partial<Record<SectionId, ReactNode>> = {
+    contact: has("contact") && (
+      <RecordSection id="contact">
+        <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+          {detailsOfSection(person, "contact").map((d) => (
+            <ContactLine key={d.id} d={d} action={showOnMap(d)} />
+          ))}
+        </ul>
+        {detailsOfKinds(person, SECTION_KINDS.contact).some((d) => d.place) && (
+          <div className="mt-1.5">
+            <OwnNote what="Map pins" />
+          </div>
+        )}
+      </RecordSection>
+    ),
+    social: has("social") && (
+      <RecordSection id="social">
+        <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+          {detailsOfSection(person, "social").map((d) => (
+            <ContactLine key={d.id} d={d} />
+          ))}
+        </ul>
+      </RecordSection>
+    ),
+    work: has("work") && (
+      <RecordSection id="work">
+        <ul className="m-0 flex list-none flex-col gap-2 p-0">
+          {detailsOfSection(person, "work").map((d) => {
+            const role = [d.parts?.title ?? d.parts?.field, d.parts?.department]
+              .filter((s): s is string => !!s)
+              .join(", ");
+            const span = rangeText(d);
+            return (
+              <li key={d.id} className="text-sm">
+                <p className="break-words font-medium text-ink">{d.value}</p>
+                {role !== "" && <p className="break-words text-ink3">{role}</p>}
+                {span !== "" && <p className="text-xs text-ink3">{span}</p>}
+                <StoredNote field="detail" id={d.id} />
+              </li>
+            );
+          })}
+        </ul>
+      </RecordSection>
+    ),
+    dates: has("dates") && (
+      <RecordSection id="dates">
+        <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+          {birthday !== null && (
+            <Pair name="Birthday" value={birthday} note={<StoredNote field="birthday" />} />
+          )}
+          {leapling && person.leap_day !== null && (
+            <li
+              ref={answerAt}
+              tabIndex={-1}
+              className="flex items-baseline gap-2 text-sm outline-none"
+            >
+              <span className="w-24 shrink-0" aria-hidden="true" />
+              <div className="min-w-0 flex-1 break-words text-ink2">
+                <span>
+                  {`In years without 29 February, marked on ${LEAP_DAY_WORDS[person.leap_day]}.`}
+                </span>
+                <OwnNote />
+              </div>
+            </li>
+          )}
+          {leapling && person.leap_day === null && !trashed && (
+            <LeapDayQuestion
+              person={person}
+              run={run}
+              onAnswered={() => {
+                refocusAnswer.current = true;
+              }}
+            />
+          )}
+          {detailsOfKinds(person, SECTION_KINDS.dates).map((d) => (
+            <Pair
+              key={d.id}
+              name={d.label || "Date"}
+              value={formatPartial(d.value)}
+              note={<StoredNote field="detail" id={d.id} />}
+            />
+          ))}
+        </ul>
+      </RecordSection>
+    ),
+    // You did not meet yourself: what was typed before stays with the record, unshown.
+    met: has("met") && !person.is_me && (
+      <RecordSection id="met">
+        <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+          {person.met_where.trim() !== "" && (
+            <Pair
+              name="Place"
+              value={<span className="whitespace-pre-line">{person.met_where}</span>}
+            />
+          )}
+          {person.met_on && <Pair name="When" value={formatPartial(person.met_on)} />}
+        </ul>
+        <OwnNote />
+      </RecordSection>
+    ),
+    now: has("now") && (
+      <RecordSection id="now" isMe={person.is_me}>
+        <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+          {detailsOfKinds(person, SECTION_KINDS.now).map((d) => (
+            <li key={d.id} className="flex flex-wrap items-baseline gap-2 text-sm">
+              {/* "Place" with no date, not "Now": an earlier place can be listed too. */}
+              <span className="w-24 shrink-0 break-words text-xs text-ink3">
+                {d.from_date ? `Since ${formatPartial(d.from_date)}` : "Place"}
+              </span>
+              <div className="min-w-[min(100%,8rem)] flex-1 break-words text-ink2">
+                <span>{d.value}</span>
+                <AddressPin d={d} />
+              </div>
+              {showOnMap(d)}
+            </li>
+          ))}
+        </ul>
+        <OwnNote />
+      </RecordSection>
+    ),
+    relations: has("relations") && (
+      <RecordSection id="relations" isMe={person.is_me}>
+        <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+          {detailsOfKinds(person, SECTION_KINDS.relations).map((d) => (
+            <Pair
+              key={d.id}
+              name={d.label || "Relation"}
+              value={d.value}
+              note={<StoredNote field="detail" id={d.id} />}
+            />
+          ))}
+        </ul>
+      </RecordSection>
+    ),
+    custom: has("custom") && (
+      <RecordSection id="custom">
+        <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+          {detailsOfKinds(person, SECTION_KINDS.custom).map((d) => (
+            <Pair
+              key={d.id}
+              name={d.label || "Field"}
+              value={d.value}
+              note={<StoredNote field="detail" id={d.id} />}
+            />
+          ))}
+        </ul>
+      </RecordSection>
+    ),
+    notes: has("notes") && (
+      <RecordSection id="notes">
+        {/* Plain text, as typed: notes are not Markdown here, and a file's notes are untrusted. */}
+        <p className="whitespace-pre-wrap break-words text-sm text-ink2">{person.notes}</p>
+        <StoredNote field="notes" />
+      </RecordSection>
+    ),
+  };
+
   return (
     <>
-      {has("contact") && (
-        <RecordSection id="contact">
-          <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
-            {detailsOfSection(person, "contact").map((d) => (
-              <ContactLine key={d.id} d={d} action={showOnMap(d)} />
-            ))}
-          </ul>
-          {detailsOfKinds(person, SECTION_KINDS.contact).some((d) => d.place) && (
-            <div className="mt-1.5">
-              <OwnNote what="Map pins" />
-            </div>
-          )}
-        </RecordSection>
-      )}
-
-      {has("social") && (
-        <RecordSection id="social">
-          <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
-            {detailsOfSection(person, "social").map((d) => (
-              <ContactLine key={d.id} d={d} />
-            ))}
-          </ul>
-        </RecordSection>
-      )}
-
-      {has("work") && (
-        <RecordSection id="work">
-          <ul className="m-0 flex list-none flex-col gap-2 p-0">
-            {detailsOfKinds(person, SECTION_KINDS.work).map((d) => {
-              const role = [d.parts?.title ?? d.parts?.field, d.parts?.department]
-                .filter((s): s is string => !!s)
-                .join(", ");
-              const span = rangeText(d);
-              return (
-                <li key={d.id} className="text-sm">
-                  <p className="break-words font-medium text-ink">{d.value}</p>
-                  {role !== "" && <p className="break-words text-ink3">{role}</p>}
-                  {span !== "" && <p className="text-xs text-ink3">{span}</p>}
-                  <StoredNote field="detail" id={d.id} />
-                </li>
-              );
-            })}
-          </ul>
-        </RecordSection>
-      )}
-
-      {has("dates") && (
-        <RecordSection id="dates">
-          <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
-            {birthday !== null && (
-              <Pair name="Birthday" value={birthday} note={<StoredNote field="birthday" />} />
-            )}
-            {leapling && person.leap_day !== null && (
-              <li
-                ref={answerAt}
-                tabIndex={-1}
-                className="flex items-baseline gap-2 text-sm outline-none"
-              >
-                <span className="w-24 shrink-0" aria-hidden="true" />
-                <div className="min-w-0 flex-1 break-words text-ink2">
-                  <span>
-                    {`In years without 29 February, marked on ${LEAP_DAY_WORDS[person.leap_day]}.`}
-                  </span>
-                  <OwnNote />
-                </div>
-              </li>
-            )}
-            {leapling && person.leap_day === null && !trashed && (
-              <LeapDayQuestion
-                person={person}
-                run={run}
-                onAnswered={() => {
-                  refocusAnswer.current = true;
-                }}
-              />
-            )}
-            {detailsOfKinds(person, SECTION_KINDS.dates).map((d) => (
-              <Pair
-                key={d.id}
-                name={d.label || "Date"}
-                value={formatPartial(d.value)}
-                note={<StoredNote field="detail" id={d.id} />}
-              />
-            ))}
-          </ul>
-        </RecordSection>
-      )}
-
-      {/* You did not meet yourself: what was typed before stays with the record, unshown. */}
-      {has("met") && !person.is_me && (
-        <RecordSection id="met">
-          <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
-            {person.met_where.trim() !== "" && (
-              <Pair
-                name="Place"
-                value={<span className="whitespace-pre-line">{person.met_where}</span>}
-              />
-            )}
-            {person.met_on && <Pair name="When" value={formatPartial(person.met_on)} />}
-          </ul>
-          <OwnNote />
-        </RecordSection>
-      )}
-
-      {has("now") && (
-        <RecordSection id="now" isMe={person.is_me}>
-          <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
-            {detailsOfKinds(person, SECTION_KINDS.now).map((d) => (
-              <li key={d.id} className="flex flex-wrap items-baseline gap-2 text-sm">
-                {/* "Place" with no date, not "Now": an earlier place can be listed too. */}
-                <span className="w-24 shrink-0 break-words text-xs text-ink3">
-                  {d.from_date ? `Since ${formatPartial(d.from_date)}` : "Place"}
-                </span>
-                <div className="min-w-[min(100%,8rem)] flex-1 break-words text-ink2">
-                  <span>{d.value}</span>
-                  <AddressPin d={d} />
-                </div>
-                {showOnMap(d)}
-              </li>
-            ))}
-          </ul>
-          <OwnNote />
-        </RecordSection>
-      )}
-
-      {has("relations") && (
-        <RecordSection id="relations" isMe={person.is_me}>
-          <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
-            {detailsOfKinds(person, SECTION_KINDS.relations).map((d) => (
-              <Pair
-                key={d.id}
-                name={d.label || "Relation"}
-                value={d.value}
-                note={<StoredNote field="detail" id={d.id} />}
-              />
-            ))}
-          </ul>
-        </RecordSection>
-      )}
-
-      {has("custom") && (
-        <RecordSection id="custom">
-          <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
-            {detailsOfKinds(person, SECTION_KINDS.custom).map((d) => (
-              <Pair
-                key={d.id}
-                name={d.label || "Field"}
-                value={d.value}
-                note={<StoredNote field="detail" id={d.id} />}
-              />
-            ))}
-          </ul>
-        </RecordSection>
-      )}
-
-      {has("notes") && (
-        <RecordSection id="notes">
-          {/* Plain text, as typed: notes are not Markdown here, and a file's notes are untrusted. */}
-          <p className="whitespace-pre-wrap break-words text-sm text-ink2">{person.notes}</p>
-          <StoredNote field="notes" />
-        </RecordSection>
-      )}
+      {recordOrder(person.order).sections.map((id) => (
+        <Fragment key={id}>{blocks[id]}</Fragment>
+      ))}
 
       {/* Projects is always drawn: it is where a person gets linked, so it can't wait to be offered. */}
       <RecordSection id="projects" count={person.projects.length || undefined}>

@@ -11,6 +11,7 @@ import {
   modelFromPerson,
   modelToDraft,
   moveRow,
+  stepRow,
   NOTES_MAX,
   rowsOfSection,
   sameModel,
@@ -313,6 +314,71 @@ describe("reordering", () => {
   it("lists a section's rows grouped by kind in the section's order", () => {
     const { a, b, c, d, all } = rows();
     expect(rowsOfSection(all, "contact").map((r) => r.key)).toEqual([a.key, c.key, d.key, b.key]);
+  });
+
+  it("moves a whole group past the next one in Contact, from the end of its kind", () => {
+    const { a, b, c, d, all } = rows();
+    const at = { rows: all, order: modelFromPerson(null).order };
+    // The first phone goes up: phones above emails. Kinds with no rows are stepped over.
+    const swapped = { section: "contact", group: ["phone", "email", "address", "web"] };
+    expect(stepRow(at, b.key, -1)).toEqual(swapped);
+    expect(stepRow(at, d.key, 1)).toEqual(swapped);
+    // Inside its kind a row still moves on its own.
+    expect(stepRow(at, c.key, -1)).toEqual({ rows: moveRow(all, c.key, -1) });
+    // The top and the bottom of the section.
+    expect(stepRow(at, a.key, -1)).toBeNull();
+    expect(stepRow(at, b.key, 1)).toBeNull();
+  });
+
+  it("moves work past school, and nicknames past former names", () => {
+    const rows = [blankRow("work"), blankRow("school"), blankRow("nickname")];
+    rows.push(blankRow("former_name"));
+    const at = { rows, order: modelFromPerson(null).order };
+    expect(stepRow(at, rows[1].key, -1)).toEqual({ section: "work", group: ["school", "work"] });
+    expect(stepRow(at, rows[2].key, 1)).toEqual({
+      section: "name",
+      group: ["former_name", "nickname"],
+    });
+    expect(stepRow(at, rows[0].key, -1)).toBeNull();
+    expect(stepRow(at, rows[3].key, 1)).toBeNull();
+  });
+
+  it("is back as it was after up and down again, past a kind with no rows", () => {
+    const email = blankRow("email");
+    const address = blankRow("address");
+    const at = { rows: [email, address], order: modelFromPerson(null).order };
+    const up = stepRow(at, address.key, -1);
+    if (!up || !("group" in up)) throw new Error("no group move");
+    const moved = { ...at, order: { ...at.order, contact: up.group } };
+    expect(stepRow(moved, address.key, 1)).toEqual({
+      section: "contact",
+      group: at.order.contact,
+    });
+  });
+
+  it("draws a phone added after the move below the email, as it usually is", () => {
+    const email = blankRow("email");
+    const address = blankRow("address");
+    const at = { rows: [email, address], order: modelFromPerson(null).order };
+    const up = stepRow(at, address.key, -1);
+    if (!up || !("group" in up)) throw new Error("no group move");
+    expect(up.group).toEqual(["address", "email", "phone", "web"]);
+    const phone = blankRow("phone");
+    const order = { ...at.order, contact: up.group };
+    expect(rowsOfSection([email, address, phone], "contact", order).map((r) => r.kind)).toEqual([
+      "address",
+      "email",
+      "phone",
+    ]);
+  });
+
+  it("moves no group for a social", () => {
+    const social = { ...blankRow("web"), social: true };
+    const email = blankRow("email");
+    const at = { rows: [email, social], order: modelFromPerson(null).order };
+    expect(stepRow(at, social.key, -1)).toBeNull();
+    // A social is not a link, so there is no group of links under the email to move past.
+    expect(stepRow(at, email.key, 1)).toBeNull();
   });
 
   it("changes the order a save sends: the first of a kind is the primary", () => {

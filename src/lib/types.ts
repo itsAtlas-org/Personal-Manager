@@ -4968,6 +4968,17 @@ export interface Person {
   /** The ids of the details a map of Atlas's own shows (`people.places`): each address that holds today,
    *  and where they are now. Empty for somebody in Trash. */
   on_map?: number[];
+  /** Their own order of the record (`people::order`); absent or null is the usual one. */
+  order?: PersonOrder | null;
+}
+
+/** A person's own order of the record's sections and of the groups inside them. Kept in PM only;
+ *  `personRecord.recordOrder` reads it, leaving out what it doesn't know. */
+export interface PersonOrder {
+  sections: string[];
+  name: string[];
+  contact: string[];
+  work: string[];
 }
 
 /** What Rust reads of where a person is, for their time difference: a zone name from an address's

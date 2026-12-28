@@ -12,7 +12,7 @@
 import { formatDate, formatDateOnly } from "./format";
 import { formatPartial } from "./partialDate";
 import { isSocial } from "./social";
-import type { Person, PersonDetail, PersonDetailKind, PersonSource } from "./types";
+import type { Person, PersonDetail, PersonDetailKind, PersonOrder, PersonSource } from "./types";
 
 // --- sections ----------------------------------------------------------------------------------------
 
@@ -61,6 +61,87 @@ export const SECTION_TITLES: Record<SectionId, string> = {
   notes: "Notes",
 };
 
+// --- the person's own order ----------------------------------------------------------------------------
+
+/** The sections that can move, in the usual order (`people::order` in Rust holds the same list).
+ *  Names and Relation to you stay in the name block. */
+export const DEFAULT_SECTIONS: readonly SectionId[] = [
+  "contact",
+  "social",
+  "work",
+  "dates",
+  "met",
+  "now",
+  "relations",
+  "custom",
+  "notes",
+];
+
+/** The sections holding more than one group, which a person can put in their own order too. */
+export type GroupedSection = "name" | "contact" | "work";
+
+export const isGrouped = (id: SectionId): id is GroupedSection =>
+  id === "name" || id === "contact" || id === "work";
+
+export interface RecordOrder {
+  sections: SectionId[];
+  /** The groups inside Names, Contact, and Work and school. */
+  name: PersonDetailKind[];
+  contact: PersonDetailKind[];
+  work: PersonDetailKind[];
+}
+
+/** `given` with anything unknown or repeated left out and anything missing put at the end. */
+function whole<T extends string>(given: readonly string[] | undefined, all: readonly T[]): T[] {
+  const known = (given ?? []).filter((id): id is T => (all as readonly string[]).includes(id));
+  return [...new Set([...known, ...all])];
+}
+
+/** A person's own order, or the usual one. */
+export function recordOrder(stored: PersonOrder | null | undefined): RecordOrder {
+  return {
+    sections: whole(stored?.sections, DEFAULT_SECTIONS),
+    name: whole(stored?.name, SECTION_KINDS.name),
+    contact: whole(stored?.contact, SECTION_KINDS.contact),
+    work: whole(stored?.work, SECTION_KINDS.work),
+  };
+}
+
+/** A section's kinds of detail, its groups in the order given. */
+export function sectionKinds(id: SectionId, order: RecordOrder): readonly PersonDetailKind[] {
+  return isGrouped(id) ? order[id] : SECTION_KINDS[id];
+}
+
+/** `item` swapped with its neighbour (`by` -1 earlier, +1 later) among those `shown`; unchanged when
+ *  it has none that way. What isn't shown stays behind the one just ahead of it (an email stays
+ *  under an address that was put above it) and behind all that it follows both now and in the
+ *  `usual` order (a phone added later is not found above an email it was never moved past). Moving
+ *  back restores an order reached from the usual one with the same ones shown all along; after some
+ *  were added or removed it may not. */
+export function movePast<T>(
+  all: readonly T[],
+  item: T,
+  by: -1 | 1,
+  shown: readonly T[],
+  usual: readonly T[],
+): T[] {
+  const visible = all.filter((x) => shown.includes(x));
+  const at = visible.indexOf(item);
+  const neighbour = at < 0 ? undefined : visible[at + by];
+  if (neighbour === undefined) return [...all];
+  const next = visible.map((x) => (x === item ? neighbour : x === neighbour ? item : x));
+  // In the order held now, so those not shown also keep their order among themselves.
+  for (const [i, hidden] of all.entries()) {
+    if (shown.includes(hidden)) continue;
+    const usually = usual.slice(0, usual.indexOf(hidden));
+    const ahead = all
+      .slice(0, i)
+      .filter((x, j) => j === i - 1 || !shown.includes(x) || usually.includes(x));
+    next.splice(Math.max(-1, ...ahead.map((x) => next.indexOf(x))) + 1, 0, hidden);
+  }
+  return next;
+}
+
 /** A section's title on this record: yours does not speak of you as somebody else. */
 export function sectionTitle(id: SectionId, isMe: boolean | undefined): string {
   if (isMe && id === "now") return "Where you are now";
@@ -89,11 +170,16 @@ export function detailsOfKinds(
   );
 }
 
-/** What one section lists: its kinds, with the link rows split between Contact and Social. */
-export function detailsOfSection(person: Pick<Person, "details">, id: SectionId): PersonDetail[] {
+/** What one section lists: its kinds, with the link rows split between Contact and Social, and its
+ *  groups in the person's own order. */
+export function detailsOfSection(
+  person: Pick<Person, "details" | "order">,
+  id: SectionId,
+): PersonDetail[] {
   const social = (d: PersonDetail) => d.kind === "web" && isSocial(d.label, d.value);
   if (id === "social") return detailsOfKinds(person, ["web"]).filter(social);
-  return detailsOfKinds(person, SECTION_KINDS[id]).filter((d) => !social(d));
+  const kinds = sectionKinds(id, recordOrder(person.order));
+  return detailsOfKinds(person, kinds).filter((d) => !social(d));
 }
 
 /** Whether a section has anything to show on this person. */
@@ -112,18 +198,7 @@ export function sectionHasContent(person: Person, id: SectionId): boolean {
 
 /** The sections "Add details" offers: the ones the person has nothing in yet, in the record's order. */
 export function emptySections(person: Person): SectionId[] {
-  const order: SectionId[] = [
-    "you",
-    "contact",
-    "social",
-    "work",
-    "dates",
-    "met",
-    "now",
-    "relations",
-    "custom",
-    "notes",
-  ];
+  const order: SectionId[] = ["you", ...recordOrder(person.order).sections];
   // You have no relation to yourself, and did not meet yourself.
   const out = order.filter(
     (id) => !(person.is_me && (id === "you" || id === "met")) && !sectionHasContent(person, id),

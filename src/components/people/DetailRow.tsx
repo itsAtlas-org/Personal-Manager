@@ -40,9 +40,9 @@ const SUGGESTIONS: Partial<Record<PersonDetailKind, readonly string[]>> = {
 
 const OTHER = "__other__";
 
-// An arrow at the end of its kind is aria-disabled, not disabled (so it can keep focus), and Button
+// An arrow with nowhere to go is aria-disabled, not disabled (so it can keep focus), and Button
 // styles only `:disabled`: this gives it the same inert look, hover included.
-const ARROW_END =
+export const ARROW_END =
   "aria-disabled:cursor-not-allowed aria-disabled:text-faint aria-disabled:hover:text-faint";
 
 /** Placeholders and the word each kind's value field is known by. */
@@ -61,11 +61,16 @@ interface Props {
   /** What the row is called to a screen reader: "Email 1". */
   name: string;
   problems: Problems;
-  /** First and last of its kind, for the arrows. */
+  /** Nowhere to go that way, for the arrows. */
   first: boolean;
   last: boolean;
+  /** What an arrow is called when it moves the row's whole group ("Move all emails up"), else the
+   *  row's own name is used. */
+  upWords?: string;
+  downWords?: string;
   onChange: (patch: Partial<EditorRow>) => void;
-  onMove: (by: -1 | 1) => void;
+  /** `arrow` is the button pressed, kept in view after the move. */
+  onMove: (by: -1 | 1, arrow: HTMLElement) => void;
   onRemove: () => void;
   /** The person's own phone numbers, offered beside a WhatsApp box. */
   numbers?: readonly { value: string; country: string | null }[];
@@ -77,6 +82,8 @@ export function DetailRow({
   problems,
   first,
   last,
+  upWords,
+  downWords,
   onChange,
   onMove,
   onRemove,
@@ -134,7 +141,7 @@ export function DetailRow({
   function editAddressText(value: string) {
     onChange({ value, ...(row.parts ? { parts: null, flat: "" } : {}) });
   }
-  // aria-disabled, not disabled, on the arrows (below): a row that reaches the end of its kind would
+  // aria-disabled, not disabled, on the arrows (below): a row that reaches the end would
   // otherwise disable the very button that has focus, and focus would fall to the page.
 
   const trimmed = row.label.trim();
@@ -401,11 +408,12 @@ export function DetailRow({
         <Button
           variant="tertiary"
           size="xs"
-          aria-label={`Move ${name} up`}
+          aria-label={upWords ?? `Move ${name} up`}
+          title={upWords}
           aria-disabled={first}
           className={ARROW_END}
-          onClick={() => {
-            if (!first) onMove(-1);
+          onClick={(e) => {
+            if (!first) onMove(-1, e.currentTarget);
           }}
         >
           ↑
@@ -413,11 +421,12 @@ export function DetailRow({
         <Button
           variant="tertiary"
           size="xs"
-          aria-label={`Move ${name} down`}
+          aria-label={downWords ?? `Move ${name} down`}
+          title={downWords}
           aria-disabled={last}
           className={ARROW_END}
-          onClick={() => {
-            if (!last) onMove(1);
+          onClick={(e) => {
+            if (!last) onMove(1, e.currentTarget);
           }}
         >
           ↓
