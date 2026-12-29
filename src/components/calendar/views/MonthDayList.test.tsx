@@ -13,7 +13,6 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import type { CalendarEvent } from "../../../lib/types";
 import { formatClock } from "../../../lib/format";
 import { CalendarEventPopover } from "../parts/CalendarEventPopover";
-import { TerminalMonthTable } from "../terminal/TerminalMonthTable";
 import { longDay } from "../parts/useMonthGrid";
 
 let depth = "standard";
@@ -294,10 +293,12 @@ describe("Month's +N more", () => {
   });
 });
 
-// The table of text's Month: one month's table, the same button and list.
+// The table of text's Month: the same stream, button and list.
 describe("the Terminal Month's +N more", () => {
   const table = (cursor = new Date(2026, 9, 1)) => (
-    <TerminalMonthTable
+    <MonthView
+      text
+      onFocusDate={() => {}}
       cursor={cursor}
       events={five}
       colorOf={() => "#336699"}
@@ -320,7 +321,9 @@ describe("the Terminal Month's +N more", () => {
   it("is the +N beside the dots at Minimal depth", () => {
     depth = "min";
     render(
-      <TerminalMonthTable
+      <MonthView
+        text
+        onFocusDate={() => {}}
         cursor={new Date(2026, 9, 1)}
         events={[...five, ev("At 13", "2026-10-13T13:00:00")]}
         colorOf={() => "#336699"}

@@ -24,6 +24,19 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.286.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "Shown as text, the Calendar scrolls on to the next day, week, month or year, as the grid does.",
+      "On Focus, what needs you first is now a panel like the others: Upcoming starts beside it, and you can drag anything to its left or right. In Skylight its sky stands beside the words where there is room.",
+      "Today's plan is drawn in each look's own style, and writes its dates like the rest of PM.",
+      "Today's tasks can hide what is done. It is the same choice as Show done in the Calendar's Agenda, and there is a button for it under the list.",
+      "Right-click the sidebar for a list of every tab with a tick box, and tick one to bring it back. The menu stays open while you choose.",
+      "In Settings, every look shows its example page at any window size, right under the looks where there is no room beside them, and nothing in it is squashed.",
+      "Click ripples show in Skylight's light mode, and in Daybook and Poster on their own bright cards.",
+    ],
+  },
+  {
     version: "3.285.0-alpha",
     date: "2026-12-29",
     highlights: [

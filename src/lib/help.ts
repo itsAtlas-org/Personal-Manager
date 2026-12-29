@@ -368,11 +368,11 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-sidebar-placement": {
     title: "Sidebar tabs",
-    body: "Right-click a tab (or Shift+F10, or the Menu key) to pin or hide it, or to move it up or down. You can also hold a tab for a second and drag it; Escape cancels. Hidden tabs can still be found with Ctrl K (⌘K on a Mac), and 'Show' on any tab brings one back. Review and Teach move together; hiding them also hides filing controls in Documents and project files. They start hidden at Glance. Focus always stays. 'Reset sidebar placement' restores the original order. Remembered on this device.",
+    body: "Right-click a tab (or Shift+F10, or the Menu key) to pin or hide it, or to move it up or down. You can also hold a tab for a second and drag it; Escape cancels. Hidden tabs can still be found with Ctrl K (⌘K on a Mac), and the right-click menu lists every tab with a tick: tick one to bring it back. Review and Teach move together; hiding them also hides filing controls in Documents and project files. They start hidden at Glance. Focus always stays. 'Reset sidebar placement' restores the original order. Remembered on this device.",
   },
   "focus-panels": {
     title: "Panels",
-    body: "Choose what the Focus tab shows: today's briefing, today's tasks, Who did you meet?, the focus box, Upcoming and projects. The count is how many are on. One must stay on. Drag a panel by its heading to move it, or press Alt (Option on a Mac) with an arrow key here; Everything keeps a layout of its own. Remembered on this device; 'Reset Focus' in Settings → General puts it all back.",
+    body: "Choose what the Focus tab shows: what needs you first, today's briefing, today's tasks, Who did you meet?, the focus box, Upcoming and projects. The count is how many are on. One must stay on. Drag a panel by its heading to move it, up beside the top one too, or press Alt (Option on a Mac) with an arrow key here; Everything keeps a layout of its own. Remembered on this device; 'Reset Focus' in Settings → General puts it all back.",
   },
   "settings-briefing-sidebar": {
     title: "Today's briefing in the sidebar",
@@ -1172,7 +1172,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "focus-today": {
     title: "Today's tasks",
-    body: "Tasks planned or due today, unfinished ones from earlier, and milestones due or late. Tick to move a task from to do, to doing, to done; click a title to edit it; + New task adds one for today. It matches the Runway's Today column.",
+    body: "Tasks planned or due today, unfinished ones from earlier, and milestones due or late. Tick to move a task from to do, to doing, to done; click a title to edit it; + New task adds one for today. It matches the Runway's Today column, and follows its Show done: Hide completed here hides them there too.",
   },
   "focus-suggest": {
     title: "Suggest attributes",

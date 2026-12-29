@@ -34,6 +34,9 @@ export type MenuItem =
       /** Set (either way) to make this one choice among several, such as a task's status: drawn
        *  with a tick when true and announced as a radio. Left out, it is an ordinary action. */
       checked?: boolean;
+      /** With `checked`: a tick box of its own and not one choice among several. The menu stays open
+       *  after a tick when its items came as a function, so the next can be set too. */
+      toggle?: boolean;
     }
   | { kind: "separator" }
   /** A row of colour choices (a note's tint), each a radio. */
@@ -49,6 +52,8 @@ export interface OpenMenu {
   /** The menu's accessible name, such as "Note" or "Table". */
   label: string;
   items: MenuItem[];
+  /** The items afresh, where the surface gave a function for them (`refreshContextMenu`). */
+  read?: () => MenuItem[];
   /** Focus before the menu opened, given back when it closes without a choice. */
   returnFocus: HTMLElement | null;
   /** Opened from the keyboard, so focus goes to the first item (the menu pattern's rule). A menu
@@ -99,23 +104,26 @@ export function currentContextMenu(): OpenMenu | null {
   return current;
 }
 
-/** Open `items` at the pointer of the `contextmenu` event `e`, in place of the system menu. */
+/** Open `items` at the pointer of the `contextmenu` event `e`, in place of the system menu. Give them as a
+ *  function where some are tick boxes (`toggle`): it is asked again after each tick. */
 export function openContextMenu(
   e: { clientX: number; clientY: number; preventDefault: () => void; target?: EventTarget | null },
   label: string,
-  items: MenuItem[],
+  source: MenuItem[] | (() => MenuItem[]),
   options: ContextMenuOptions = {},
 ): void {
   e.preventDefault();
+  let extra: MenuItem[] = [];
   if (options.withFallback && fallbackActions) {
-    const extra = fallbackItems(
+    extra = fallbackItems(
       e.target ?? null,
       window.getSelection()?.toString() ?? "",
       fallbackActions,
     );
-    // A separator only when both halves have something; `tidy` below drops a stray one.
-    if (extra.length) items = [...items, { kind: "separator" }, ...extra];
   }
+  // A separator only when both halves have something: `tidy` drops a stray one.
+  const whole = (own: MenuItem[]) => tidy([...own, { kind: "separator" }, ...extra]);
+  const items = whole(typeof source === "function" ? source() : source);
   if (!items.some((i) => i.kind !== "separator")) return closeContextMenu();
   const active = document.activeElement;
   let { clientX: x, clientY: y } = e;
@@ -144,7 +152,8 @@ export function openContextMenu(
     x,
     y,
     label,
-    items: tidy(items),
+    items,
+    read: typeof source === "function" ? () => whole(source()) : undefined,
     returnFocus: active instanceof HTMLElement ? active : null,
     viaKeyboard,
   };
@@ -208,6 +217,13 @@ export function openMenuFromKeyboard(target: Element | null): boolean {
     fromKeyboard = false;
   }
   return ev.defaultPrevented;
+}
+
+/** Read the open menu's items again, after one of its tick boxes was pressed. */
+export function refreshContextMenu(): void {
+  if (!current?.read) return;
+  current = { ...current, items: current.read() };
+  emit();
 }
 
 export function closeContextMenu(): void {
