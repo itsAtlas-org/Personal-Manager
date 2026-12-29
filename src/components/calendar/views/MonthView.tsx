@@ -53,6 +53,7 @@ import {
   focusRow,
   glideOrJump,
   nextSlice,
+  ROW_LAYER,
   rowAtTop,
   sliceRows,
   STREAM_OVERSCAN,
@@ -489,7 +490,10 @@ export function MonthView({
               const made = (
                 <div
                   key={dayKey(week.cells[0].date)}
-                  className="pm-cal-week absolute inset-x-0 grid grid-cols-7 border-b border-rule"
+                  className={cn(
+                    "pm-cal-week absolute inset-x-0 grid grid-cols-7 border-b border-rule",
+                    ROW_LAYER,
+                  )}
                   style={{ top: `${row * weekH}px`, height: `${weekH}px` }}
                 >
                   {week.cells.map((cell) => {

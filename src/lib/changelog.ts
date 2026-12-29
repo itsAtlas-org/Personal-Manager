@@ -24,6 +24,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.279.1-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "On Linux, scrolling through the Calendar's months and years is smoother.",
+      "Settings opens faster the first time, most of all in Skylight.",
+    ],
+  },
+  {
     version: "3.278.0-alpha",
     date: "2026-12-29",
     highlights: [
