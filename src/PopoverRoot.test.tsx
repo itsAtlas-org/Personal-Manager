@@ -13,18 +13,23 @@
 // is stubbed with the one thing that matters about it — an anchor of the shape `<Markdown>` produces
 // — so the assertion is about PopoverRoot's own wiring rather than about the briefing's contents.
 
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PopoverRoot } from "./PopoverRoot";
-import { openUrl } from "./lib/ipc";
+import { openUrl, resolveFlag, routeFocusInput, showInMainWindow } from "./lib/ipc";
 import { setVaultChange } from "./lib/vaultChange";
 
 vi.mock("./lib/ipc", () => ({
   openUrl: vi.fn(async () => undefined),
   closeBriefingWindow: vi.fn(async () => undefined),
   showMainWindow: vi.fn(async () => undefined),
+  showInMainWindow: vi.fn(async () => undefined),
+  routeFocusInput: vi.fn(),
+  resolveFlag: vi.fn(async () => undefined),
+  addPreference: vi.fn(async () => undefined),
 }));
+const refresh = vi.hoisted(() => vi.fn(async () => {}));
 
 // The providers each reach for IPC of their own (theme prefs, user settings, the briefing itself);
 // none of that is what this test is about, so they are reduced to pass-throughs. Each factory
@@ -36,6 +41,7 @@ vi.mock("./theme", () => ({
 }));
 vi.mock("./lib/briefing", () => ({
   BriefingProvider: ({ children }: Wrap) => <>{children}</>,
+  useBriefing: () => ({ refresh }),
 }));
 vi.mock("./components/ui", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -80,6 +86,36 @@ describe("the briefing window's root", () => {
     expect(screen.getByRole("alert").textContent).toContain("from its main window");
     act(() => setVaultChange("still"));
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  // This window can't send an event or open a page of PM's, so both go through one of PM's own commands.
+  it("has the Focus box, whose questions and projects open in the main window", async () => {
+    render(<PopoverRoot />);
+    const type = async (text: string) => {
+      const line = screen.getByLabelText("Tell PM what changed, or ask");
+      fireEvent.change(line, { target: { value: text } });
+      await act(async () => fireEvent.keyDown(line, { key: "Enter" }));
+    };
+    vi.mocked(routeFocusInput).mockResolvedValue({ kind: "ask", text: "what is due?" });
+    await type("what is due?");
+    expect(showInMainWindow).toHaveBeenLastCalledWith({ view: "chat", question: "what is due?" });
+    vi.mocked(routeFocusInput).mockResolvedValue({ kind: "edit", project: "Atlas" });
+    await type("change the pitch");
+    expect(showInMainWindow).toHaveBeenLastCalledWith({ view: "project", project: "Atlas" });
+
+    vi.mocked(routeFocusInput).mockResolvedValue({ kind: "resolve", flag_id: 4, label: "pitch" });
+    await type("the pitch is done");
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Mark done" })));
+    expect(resolveFlag).toHaveBeenCalledWith(4);
+    // Written again without it, for this window and, through the backend's event, for the others.
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  it("covers the Focus box with the briefing while PM changes the vault", () => {
+    render(<PopoverRoot />);
+    act(() => setVaultChange("changing"));
+    expect(screen.getByLabelText("Tell PM what changed, or ask").closest("[inert]")).toBeTruthy();
+    act(() => setVaultChange("still"));
   });
 
   it("still renders its own chrome", () => {

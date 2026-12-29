@@ -6,7 +6,7 @@
 //
 // Deliberately tiny. It is NOT `<App/>`: booting the real app in a second webview would repeat the
 // whole startup batch — vault + lock status, the shared-vault list, the 15-minute calendar poll, the
-// resume effects, the activity throttle — in a window showing one card. `main.tsx` branches on the
+// resume effects, the activity throttle — in a window showing one card and one line to type in. `main.tsx` branches on the
 // `?window=briefing` query and renders this instead, with `App` behind a lazy import so this root
 // never even downloads the main bundle.
 //
@@ -21,18 +21,34 @@
 // UserTimeProvider (with no `surface`, so it neither writes the zone nor asks the OS for it) only
 // get_time_zone_setting — app commands, both.
 
-import { BriefingProvider } from "./lib/briefing";
+import { BriefingProvider, useBriefing } from "./lib/briefing";
 import { Briefing } from "./components/Briefing";
+import { FocusBox } from "./components/FocusBox";
 import {
   UnderVaultChangeCover,
   VaultChangeCover,
   VaultChangeFailedStrip,
 } from "./components/VaultChange";
-import { closeBriefingWindow, showMainWindow } from "./lib/ipc";
+import { closeBriefingWindow, showInMainWindow, showMainWindow } from "./lib/ipc";
 import { ThemeProvider, UserTimeProvider } from "./theme";
 import { ErrorBoundary } from "./components/ui";
 import { useEdgeResizeCursor } from "./components/ui/useEdgeResizeCursor";
 import { useExternalLinks } from "./lib/useExternalLinks";
+
+/** The Focus tab's box, under the briefing. What it opens is the main window's to show, so a question or a
+ *  project goes there through Rust (`show_in_main_window`): this window may not send events. */
+function PopoverBox() {
+  const { refresh } = useBriefing();
+  return (
+    <FocusBox
+      compact
+      onAsk={(question) => showInMainWindow({ view: "chat", question })}
+      onOpenProject={(project) => showInMainWindow({ view: "project", project })}
+      // As on the Focus tab: what was marked done leaves the briefing, in every window that shows it.
+      onResolved={() => void refresh()}
+    />
+  );
+}
 
 export function PopoverRoot() {
   // This window is frameless AND resizable, so on Linux it had the same invisible edges the main
@@ -53,7 +69,7 @@ export function PopoverRoot() {
       <UserTimeProvider>
         {/* autoRefresh off: the main window's provider owns the launch check. Since #540 the
             backend is single-flighted, so a second check here would fold rather than race — but a
-            display-only window still shouldn't be the one deciding when the model runs. It shows
+            window this small still shouldn't be the one deciding when the model runs. It shows
             what is stored, follows `briefing://updated` for regenerations it didn't start, and
             calls the model only when the user clicks its own Refresh. */}
         <BriefingProvider autoRefresh={false}>
@@ -101,12 +117,22 @@ export function PopoverRoot() {
             <VaultChangeFailedStrip canRestart={false} />
             {/* overflow-hidden, not -y-auto: with `fill` the Briefing owns its own scroller, and
                 nesting two would give this frameless window a second scrollbar. */}
-            <UnderVaultChangeCover className="min-h-0 flex-1 overflow-hidden px-3 py-2">
-              {/* The body only — the drag strip above stays outside, so a throw in the briefing
-                  can never take this frameless window's only way to be moved or closed. */}
-              <ErrorBoundary what="The briefing">
-                <Briefing variant="panel" fill />
-              </ErrorBoundary>
+            <UnderVaultChangeCover className="flex min-h-0 flex-1 flex-col overflow-hidden">
+              <div className="min-h-0 flex-1 overflow-hidden px-3 py-2">
+                {/* The body only — the drag strip above stays outside, so a throw in the briefing
+                    can never take this frameless window's only way to be moved or closed. */}
+                <ErrorBoundary what="The briefing">
+                  <Briefing variant="panel" fill />
+                </ErrorBoundary>
+              </div>
+              {/* Always in reach, however long the briefing above it is. While it asks for a yes it
+                  takes what room that needs, so the two answers are on screen at the window's smallest
+                  too, and the briefing gives way until one is pressed. */}
+              <div className="max-h-full shrink-0 overflow-y-auto border-t border-border px-3 py-2">
+                <ErrorBoundary what="The Focus box">
+                  <PopoverBox />
+                </ErrorBoundary>
+              </div>
             </UnderVaultChangeCover>
           </div>
           {/* This window's commands are held during a change of the vault too (lib/ipc), so it says so. */}

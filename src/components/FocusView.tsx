@@ -4,7 +4,6 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import {
   addMilestone,
-  addPreference,
   calendarOverview,
   checkGoogleCalendars,
   checkIcloudCalendars,
@@ -14,8 +13,6 @@ import {
   onEventProjectsChanged,
   onTasksChanged,
   proposeProjectMetadata,
-  resolveFlag,
-  routeFocusInput,
   setProjectMetadata,
 } from "../lib/ipc";
 import { useArchiveProject } from "../lib/archiveProject";
@@ -29,13 +26,13 @@ import { DeleteProjectDialog } from "./DeleteProjectDialog";
 import { FocusUpcoming } from "./FocusUpcoming";
 import { FocusToday } from "./FocusToday";
 import { Briefing } from "./Briefing";
+import { FocusBox } from "./FocusBox";
 import { FocusLead } from "./FocusLead";
 import { MeetPanel } from "./people/MeetPanel";
 import { ZoneNotice } from "./ZoneNotice";
 import type {
   AgendaEvent,
   Calendar,
-  FocusRoute,
   Importance,
   OwedMeeting,
   ProjectOverview,
@@ -60,7 +57,6 @@ import {
   Card,
   Collapsible,
   Explain,
-  Input,
   Popover,
   Skeleton,
   StatusMark,
@@ -115,15 +111,6 @@ interface Props {
 // background. Memory-only (cleared on app reload), so the first open still loads.
 let cachedProjects: ProjectOverview[] | null = null;
 let cachedEvents: AgendaEvent[] = [];
-// The focus box's in-progress text and any staged suggestion (a pending confirm / a note) must outlive a
-// tab switch too — the whole view unmounts, so component-local state would be dropped. Same lifetime as
-// the loads above: remembered until the app reloads, so a suggestion you haven't acted on is still there
-// when you come back.
-let cachedFocusBox: { text: string; pending: FocusRoute | null; note: string | null } = {
-  text: "",
-  pending: null,
-  note: null,
-};
 
 const NO_MEETINGS: readonly OwedMeeting[] = [];
 
@@ -464,7 +451,15 @@ export function FocusView({
   // the "Focus box" panel on look like a dead toggle for anyone who hadn't sorted anything yet.
   // Still gated on `loading` so it doesn't flash in beside the skeletons.
   const focusBox = shown("actions") && !loading && (
-    <FocusBox onAsk={onAsk} onOpenProject={onOpenProject} onResolved={onFlagResolved} />
+    <FocusBox
+      className="mb-6"
+      // Braces: App's `onAsk` lasts until the answer is in, and the box is not to wait for that.
+      onAsk={(text) => {
+        onAsk(text);
+      }}
+      onOpenProject={onOpenProject}
+      onResolved={onFlagResolved}
+    />
   );
 
   // The two columns, split out so the side-by-side and stacked layouts arrange the same JSX without
@@ -1361,180 +1356,5 @@ function ProjectSelect({
         </option>
       ))}
     </Select>
-  );
-}
-
-/** The polymorphic focus box (board card 9, decisions 6–7). One typed line is classified by a
- *  background router and placed: mark a visible flag done (a deliberate user assertion — confirmed here
- *  before it commits, so nothing is ever crossed off without a vouch), capture a durable preference,
- *  ask a flag-grounded question (routed to a fresh chat), or edit a project. No pre-scoping click —
- *  natural language picks the target from the visible flag set. */
-function FocusBox({
-  onAsk,
-  onOpenProject,
-  onResolved,
-}: {
-  onAsk: (text: string) => void;
-  onOpenProject: (project: string) => void;
-  onResolved: () => void;
-}) {
-  // Seed from the module cache so a suggestion survives leaving and returning to the tab (see
-  // cachedFocusBox). `busy` is transient and deliberately not cached.
-  const [text, setText] = useState(cachedFocusBox.text);
-  const [busy, setBusy] = useState(false);
-  // A proposed write awaiting the user's one-tap confirm. Resolve/prefer are the only writes, and both
-  // pass through here — so a flag only leaves the set on an explicit vouch (HITL-confirm, decision 5).
-  const [pending, setPending] = useState<FocusRoute | null>(cachedFocusBox.pending);
-  const [note, setNote] = useState<string | null>(cachedFocusBox.note);
-
-  // Mirror the staged suggestion into the module cache on every change, so it's restored on remount.
-  useEffect(() => {
-    cachedFocusBox = { text, pending, note };
-  }, [text, pending, note]);
-
-  async function submit() {
-    const trimmed = text.trim();
-    if (!trimmed || busy) return;
-    setBusy(true);
-    setNote(null);
-    setPending(null);
-    try {
-      const route = await routeFocusInput(trimmed);
-      switch (route.kind) {
-        case "resolve":
-        case "prefer":
-          setPending(route); // stage it — the confirm strip below commits it
-          break;
-        case "ask":
-          onAsk(route.text); // navigates to a fresh, flag-grounded chat
-          setText("");
-          break;
-        case "edit":
-          if (route.project) {
-            onOpenProject(route.project); // navigates to the project's view
-            setText("");
-          } else {
-            setNote("Open the project to edit its milestones.");
-          }
-          break;
-        case "unclear":
-          setNote("Not sure what to do with that — try rephrasing, or ask it as a question.");
-          break;
-      }
-    } catch (e) {
-      setNote(String(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function confirmPending() {
-    if (!pending) return;
-    setBusy(true);
-    try {
-      if (pending.kind === "resolve") {
-        await resolveFlag(pending.flag_id);
-        setNote(`Marked done: ${pending.label}`);
-        onResolved(); // regenerate the briefing so the resolved flag drops out of it
-      } else if (pending.kind === "prefer") {
-        const { scope, entity_id, condition, value, ends_on } = pending.draft;
-        await addPreference(scope, entity_id, condition, value, ends_on);
-        setNote("Saved — PM will keep that in mind.");
-      }
-      setPending(null);
-      setText("");
-    } catch (e) {
-      setNote(String(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <div className="pm-box mb-6" data-help="focus-box">
-      <div className="pm-box-field flex items-center gap-2">
-        <Input
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) {
-              e.preventDefault();
-              void submit();
-            }
-          }}
-          disabled={busy}
-          aria-label="Tell PM what changed, or ask"
-          placeholder="Mark something done, set a reminder preference, or ask…"
-          data-help="focus-box-input"
-        />
-        <Button variant="secondary" onClick={submit} disabled={busy || !text.trim()}>
-          {busy ? "…" : "Go"}
-        </Button>
-      </div>
-
-      {pending?.kind === "resolve" && (
-        <ConfirmRow
-          prompt={
-            <>
-              Mark <span className="font-medium text-ink2">{pending.label}</span> as done?
-            </>
-          }
-          confirmLabel="Mark done"
-          onConfirm={confirmPending}
-          onCancel={() => setPending(null)}
-          busy={busy}
-        />
-      )}
-      {pending?.kind === "prefer" && (
-        <ConfirmRow
-          prompt={
-            <>
-              Remember: <span className="font-medium text-ink2">“{pending.draft.value}”</span>
-              {pending.draft.project_name ? ` · for ${pending.draft.project_name}` : ""}
-              {pending.draft.condition ? ` · when ${pending.draft.condition}` : ""}
-              {pending.draft.ends_on ? ` · until ${formatDateOnly(pending.draft.ends_on)}` : ""}
-            </>
-          }
-          confirmLabel="Save"
-          onConfirm={confirmPending}
-          onCancel={() => setPending(null)}
-          busy={busy}
-        />
-      )}
-      {note && !pending && (
-        <p role="status" className="mt-2 text-sm text-ink2">
-          {note}
-        </p>
-      )}
-    </div>
-  );
-}
-
-/** A one-tap confirm strip for a proposed write (resolve/prefer) staged by the focus box. */
-function ConfirmRow({
-  prompt,
-  confirmLabel,
-  onConfirm,
-  onCancel,
-  busy,
-}: {
-  prompt: React.ReactNode;
-  confirmLabel: string;
-  onConfirm: () => void;
-  onCancel: () => void;
-  busy: boolean;
-}) {
-  return (
-    <div className="mt-2 flex items-center justify-between gap-3 text-sm text-ink3">
-      <span className="min-w-0">{prompt}</span>
-      <span className="flex shrink-0 gap-2">
-        <Button variant="primary" size="sm" onClick={onConfirm} disabled={busy}>
-          {confirmLabel}
-        </Button>
-        <Button variant="tertiary" size="sm" onClick={onCancel} disabled={busy}>
-          Cancel
-        </Button>
-      </span>
-    </div>
   );
 }

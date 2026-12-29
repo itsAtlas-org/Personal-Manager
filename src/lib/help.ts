@@ -348,7 +348,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-briefing-window": {
     title: "Floating briefing",
-    body: "'Inside PM' is a small panel you can drag and resize within PM's window. 'Always on top' is a separate window that floats over other apps, and uses more memory. 'Off', the default, shows the briefing on the Focus tab only.",
+    body: "'Inside PM' is a small panel you can drag and resize within PM's window. 'Always on top' is a separate window that floats over other apps, with the focus box under the briefing; it uses more memory. 'Off', the default, shows the briefing on the Focus tab only.",
   },
   "settings-tray-icon": {
     title: "Tray / menu bar icon",
