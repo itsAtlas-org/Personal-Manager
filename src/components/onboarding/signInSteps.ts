@@ -1,0 +1,152 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// What setup can link, and which steps each still needs. Every step is asked for only when it is left to
+// do: Google's own project is made once and every Google service uses it, Microsoft's app the same, and
+// one Apple password opens calendars and contacts. So linking Google Calendar first leaves Google Contacts
+// with two steps, not five.
+
+export type Provider = "google" | "microsoft" | "apple";
+export type Service =
+  | "google-calendar"
+  | "outlook-calendar"
+  | "apple-calendar"
+  | "google-contacts"
+  | "apple-contacts"
+  | "google-drive"
+  | "onedrive";
+
+export interface ServiceInfo {
+  provider: Provider;
+  name: string;
+  /** What PM does with it, in one sentence. */
+  brings: string;
+}
+
+export const SERVICES: Record<Service, ServiceInfo> = {
+  "google-calendar": {
+    provider: "google",
+    name: "Google Calendar",
+    brings: "PM shows your events and only reads them.",
+  },
+  "outlook-calendar": {
+    provider: "microsoft",
+    name: "Outlook Calendar",
+    brings: "PM shows your events and only reads them.",
+  },
+  "apple-calendar": {
+    provider: "apple",
+    name: "iCloud Calendar",
+    brings: "PM shows your events and only reads them.",
+  },
+  "google-contacts": {
+    provider: "google",
+    name: "Google Contacts",
+    brings: "PM copies your contacts into People. It changes nothing in Google.",
+  },
+  "apple-contacts": {
+    provider: "apple",
+    name: "iCloud Contacts",
+    brings: "PM copies your contacts into People. It changes nothing in iCloud.",
+  },
+  "google-drive": {
+    provider: "google",
+    name: "Google Drive",
+    brings: "PM makes your files searchable and only reads them. They stay in Drive.",
+  },
+  onedrive: {
+    provider: "microsoft",
+    name: "OneDrive",
+    brings: "PM makes your files searchable and only reads them. They stay in OneDrive.",
+  },
+};
+
+export const COMPANY: Record<Provider, string> = {
+  google: "Google",
+  microsoft: "Microsoft",
+  apple: "Apple",
+};
+
+/** The page's groups, by kind of thing. */
+export const GROUPS: { title: string; services: Service[] }[] = [
+  { title: "Calendar", services: ["google-calendar", "outlook-calendar", "apple-calendar"] },
+  { title: "Contacts", services: ["google-contacts", "apple-contacts"] },
+  { title: "Files", services: ["google-drive", "onedrive"] },
+];
+
+/** One account a service is linked to. `ok` is false when it has to be signed in to again. */
+export interface LinkedAccount {
+  name: string;
+  ok: boolean;
+}
+
+/** What PM holds already, as far as the guides care. */
+export interface SignInState {
+  googleReady: boolean;
+  microsoftReady: boolean;
+  linked: Record<Service, LinkedAccount[]>;
+  /** The Apple ID whose password PM holds and can use, by the service it is NOT used for yet. */
+  appleHeld: { calendar: string | null; contacts: string | null };
+}
+
+export type StepId =
+  "project" | "api" | "audience" | "client" | "register" | "client-id" | "password" | "sign-in";
+
+/** The steps this service still needs, in order. `askApple`: Apple refused the password PM holds. */
+export function guideSteps(service: Service, state: SignInState, askApple = false): StepId[] {
+  switch (SERVICES[service].provider) {
+    case "google":
+      return state.googleReady
+        ? ["api", "sign-in"]
+        : ["project", "api", "audience", "client", "sign-in"];
+    case "microsoft":
+      return state.microsoftReady ? ["sign-in"] : ["register", "client-id", "sign-in"];
+    case "apple":
+      return heldFor(service, state) !== null && !askApple ? ["sign-in"] : ["password", "sign-in"];
+  }
+}
+
+/** The Apple ID this service can be turned on for with no password typed, if there is one. */
+export const heldFor = (service: Service, state: SignInState): string | null =>
+  service === "apple-calendar"
+    ? state.appleHeld.calendar
+    : service === "apple-contacts"
+      ? state.appleHeld.contacts
+      : null;
+
+/** Whether the provider's one-time part is behind the person, so the guide is the short one. */
+export const isShort = (service: Service, state: SignInState): boolean =>
+  SERVICES[service].provider === "google"
+    ? state.googleReady
+    : SERVICES[service].provider === "microsoft"
+      ? state.microsoftReady
+      : heldFor(service, state) !== null;
+
+/** The line under a service on the list: what linking it takes from here. */
+export function effortLine(service: Service, state: SignInState): string {
+  const n = guideSteps(service, state).length;
+  const steps = `${n} ${n === 1 ? "step" : "steps"}`;
+  switch (SERVICES[service].provider) {
+    case "google":
+      return state.googleReady
+        ? `${steps}. Google sign-in is already set up.`
+        : `${steps} the first time. You make a free Google project of your own.`;
+    case "microsoft":
+      return state.microsoftReady
+        ? `${steps}. Microsoft sign-in is already set up.`
+        : `${steps} the first time. You register an app of your own with Microsoft.`;
+    case "apple":
+      return heldFor(service, state) !== null
+        ? `${steps}. PM already has a password for ${heldFor(service, state)}.`
+        : `${steps}, with a password Apple makes for PM.`;
+  }
+}
+
+/** The provider's other services that aren't linked yet: what is quick to add next. */
+export const siblings = (service: Service, state: SignInState): Service[] =>
+  (Object.keys(SERVICES) as Service[]).filter(
+    (s) =>
+      s !== service &&
+      SERVICES[s].provider === SERVICES[service].provider &&
+      state.linked[s].length === 0,
+  );

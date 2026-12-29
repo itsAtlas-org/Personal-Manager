@@ -22,6 +22,8 @@ const { world } = vi.hoisted(() => ({
     switchOn: false,
     /** Whether an OpenRouter key is kept, where that differs from the chat model having a key. */
     openRouterKey: null as boolean | null,
+    /** The projects PM holds. */
+    projects: [] as Record<string, unknown>[],
     /** A command that fails the next time it is called. */
     failOnce: null as string | null,
   },
@@ -57,6 +59,7 @@ vi.mock("@tauri-apps/api/core", () => ({
       list_local_folders: () => [],
       list_ics_feeds: () => [],
       add_local_folder: () => "key-1",
+      list_project_overviews: () => world.projects,
     };
     if (world.failOnce === cmd) {
       world.failOnce = null;
@@ -85,13 +88,14 @@ beforeEach(() => {
   world.switchOn = false;
   world.openRouterKey = null;
   world.failOnce = null;
+  world.projects = [];
   world.status.has_cloud_key = false;
   world.status.local_configured = false;
 });
 afterEach(cleanup);
 
 const WRITES =
-  /^(set_|add_|remove_|save_|delete_|reset_|clear_|sync_|promote_|route_(?!status)|adopt_|mark_)/;
+  /^(set_|connect_|link_|turn_on_|add_|remove_|save_|delete_|reset_|clear_|sync_|promote_|route_(?!status)|adopt_|mark_)/;
 // The theme keeps itself in the settings table under its own key, which is the look being chosen.
 const writes = () =>
   world.calls
@@ -229,7 +233,7 @@ describe("a first run", () => {
 });
 
 describe("run setup again", () => {
-  const STEPS = 4;
+  const STEPS = 5;
 
   it.each([
     ["nothing set up", false, false],
@@ -247,7 +251,7 @@ describe("run setup again", () => {
     expect(writes()).toEqual([]);
   });
 
-  it.each([1, 2, 3, 4])("writes nothing when left at step %i", async (step) => {
+  it.each([1, 2, 3, 4, 5])("writes nothing when left at step %i", async (step) => {
     world.status.has_cloud_key = true;
     const onDone = await open(true);
     for (let i = 1; i < step; i++) await next();
@@ -259,6 +263,7 @@ describe("run setup again", () => {
   it("opens the card that matches today, and pressing another one changes nothing", async () => {
     world.status.has_cloud_key = true;
     await open(true);
+    await next();
     await next();
     await next();
     expect(screen.getByRole("radio", { name: "A cloud model" }).getAttribute("aria-checked")).toBe(
@@ -275,6 +280,7 @@ describe("run setup again", () => {
     await open(true);
     await next();
     await next();
+    await next();
     pick("This computer");
     await settle();
     expect(writes()).toEqual([]);
@@ -285,6 +291,7 @@ describe("run setup again", () => {
 
   it("saves a key only by the button that says so", async () => {
     await open(true);
+    await next();
     await next();
     await next();
     pick("A cloud model");
@@ -301,6 +308,7 @@ describe("run setup again", () => {
 
 describe("what setup says is set up", () => {
   const think = async () => {
+    await next();
     await next();
     await next();
   };
@@ -350,5 +358,57 @@ describe("a finish that failed part of the way", () => {
     expect(
       world.calls.filter((c) => c.cmd === "set_vault_embedder").map((c) => Object.values(c.args)),
     ).toEqual([["e5"], ["bge"]]);
+  });
+});
+
+describe("the projects PM found", () => {
+  const project = (name: string, doc_count: number, more = {}) => ({
+    name,
+    doc_count,
+    archived: false,
+    governing_milestone: null,
+    ...more,
+  });
+  beforeEach(() => {
+    world.projects = [
+      project("Garden", 3),
+      project("Unsorted", 7),
+      project("Spring launch", 14, {
+        governing_milestone: { id: 1, label: "Contract signed", due_date: "2031-03-09" },
+      }),
+      project("Old flat", 2, { archived: true }),
+    ];
+  });
+
+  it("are shown when setup is run again, and nothing there writes", async () => {
+    await open(true);
+    await next();
+    await next();
+    expect(heading()).toBe("What PM has found");
+    const names = screen.getAllByRole("listitem").map((li) => li.textContent);
+    expect(names.filter((n) => n?.includes("files"))).toEqual([
+      "Spring launchNext: Contract signed, 09-03-203114 files",
+      "Garden3 files",
+    ]);
+    expect(screen.getByText(/7 files are not in a project yet/)).toBeTruthy();
+    expect(screen.getByText(/1 more is in Focus/)).toBeTruthy();
+    expect(writes()).toEqual([]);
+  });
+
+  it("are shown on a first run over a vault that already has some", async () => {
+    await open();
+    await next();
+    press("Skip for now");
+    await settle();
+    expect(heading()).toBe("What PM has found");
+  });
+
+  it("have no page on a first run with an empty vault", async () => {
+    world.projects = [];
+    await open();
+    await next();
+    press("Skip for now");
+    await settle();
+    expect(heading()).toBe("Who should do the thinking?");
   });
 });

@@ -1382,7 +1382,7 @@ export default function App() {
             {!showSettings && <FileRunStrip />}
             {/* A browser sign-in in progress, with its link for another browser. Settings shows it
                 itself while open, as its scrim covers this; renders nothing otherwise. */}
-            {!showSettings && <SignInStrip />}
+            {!showSettings && !runningSetup && <SignInStrip />}
             {/* The safety list's notices (a mod paused or removed), on every tab but the Mods tab,
                 which draws them itself. Settings draws its own copy while it is open, as its scrim
                 covers this one. */}

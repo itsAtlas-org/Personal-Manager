@@ -3,6 +3,7 @@
 
 import { useState } from "react";
 import { clearGoogleClient, setGoogleClient } from "../lib/ipc";
+import { GOOGLE_PAGES } from "../lib/providerPages";
 import { useBusyRun } from "../lib/useBusyRun";
 import { Button, Callout, ConfirmDialog, Explain, Input } from "./ui";
 
@@ -154,51 +155,26 @@ function ClientSetupGuide() {
       <ol className="list-decimal space-y-1.5 pl-5">
         <li>
           Open the{" "}
-          <a
-            href="https://console.cloud.google.com/projectcreate"
-            target="_blank"
-            rel="noreferrer"
-            className={link}
-          >
+          <a href={GOOGLE_PAGES.project} target="_blank" rel="noreferrer" className={link}>
             Google Cloud Console
           </a>{" "}
           and create a project (or reuse one).
         </li>
         <li>
           <span className="text-ink2">Enable the API</span> for each service you’ll use:{" "}
-          <a
-            href="https://console.cloud.google.com/apis/library/drive.googleapis.com"
-            target="_blank"
-            rel="noreferrer"
-            className={link}
-          >
+          <a href={GOOGLE_PAGES.driveApi} target="_blank" rel="noreferrer" className={link}>
             Google Drive API
           </a>{" "}
           ,{" "}
-          <a
-            href="https://console.cloud.google.com/apis/library/calendar-json.googleapis.com"
-            target="_blank"
-            rel="noreferrer"
-            className={link}
-          >
+          <a href={GOOGLE_PAGES.calendarApi} target="_blank" rel="noreferrer" className={link}>
             Google Calendar API
           </a>{" "}
           ,{" "}
-          <a
-            href="https://console.cloud.google.com/apis/library/people.googleapis.com"
-            target="_blank"
-            rel="noreferrer"
-            className={link}
-          >
+          <a href={GOOGLE_PAGES.peopleApi} target="_blank" rel="noreferrer" className={link}>
             Google People API
           </a>{" "}
           (that is Google Contacts) and/or{" "}
-          <a
-            href="https://console.cloud.google.com/apis/library/sheets.googleapis.com"
-            target="_blank"
-            rel="noreferrer"
-            className={link}
-          >
+          <a href={GOOGLE_PAGES.sheetsApi} target="_blank" rel="noreferrer" className={link}>
             Google Sheets API
           </a>{" "}
           (select your project, then <span className="text-ink2">Enable</span>). Sheets is what lets
@@ -207,12 +183,7 @@ function ClientSetupGuide() {
         </li>
         <li>
           Configure the{" "}
-          <a
-            href="https://console.cloud.google.com/auth/audience"
-            target="_blank"
-            rel="noreferrer"
-            className={link}
-          >
+          <a href={GOOGLE_PAGES.audience} target="_blank" rel="noreferrer" className={link}>
             OAuth consent screen
           </a>{" "}
           (User type <span className="text-ink2">External</span>), then under{" "}
@@ -233,7 +204,10 @@ function ClientSetupGuide() {
           <span className="text-ink2">OAuth client ID</span>, choose application type{" "}
           <span className="text-ink2">Desktop app</span>.
         </li>
-        <li>Copy the Client ID + Client secret and paste them below.</li>
+        <li>
+          Copy the Client ID + Client secret and paste them below. Do it before you close Google’s
+          window: it shows the whole secret only once.
+        </li>
         <li>
           <span className="text-ink2">More than one Google account?</span> You don’t need a new
           project or new credentials: reuse the same Client ID + secret (it stays saved here, shared

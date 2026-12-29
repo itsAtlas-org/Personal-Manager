@@ -3,11 +3,12 @@
 
 // Setup: what every new download and every new vault goes through, and what "Run setup again" in Settings
 // opens over a vault already in use (`again`). One question a screen: how it looks, what to look after,
-// who does the thinking, how files are kept, then a recap.
+// who does the thinking, how files are kept, then a recap. A vault that already holds projects (run again,
+// or restored on a new computer) also shows them.
 //
 // On a first run the answers are kept here and written together by "Open PM", so Back and a change of mind
 // cost nothing. (The exceptions write when pressed, as they do in Settings: the look, Local AI and its
-// model, an own provider's key and the model lists, a calendar link.) Run again, nothing is written
+// model, an own provider's key and the model lists, an account or a calendar link.) Run again, nothing is written
 // except by a button that says what it does.
 
 import { useEffect, useRef, useState } from "react";
@@ -18,6 +19,7 @@ import {
   languageOptions,
   listIcsFeeds,
   listLocalFolders,
+  listProjectOverviews,
   setFilesEncrypted,
   setOnboardingDone,
   setOpenRouterKey,
@@ -28,13 +30,26 @@ import {
 import { refreshLocalAiSwitch, setLocalAiEnabled, useLocalAiSwitch } from "../../lib/localAiSwitch";
 import { directReady } from "../../lib/directProviders";
 import { placeThisComputer } from "../../lib/routeSteps";
-import type { AiProviderStatus, IcsFeedInfo, LanguageOptions, LocalFolder } from "../../lib/types";
+import type {
+  AiProviderStatus,
+  IcsFeedInfo,
+  LanguageOptions,
+  LocalFolder,
+  ProjectOverview,
+} from "../../lib/types";
 import { useDirectProviders } from "../../lib/useDirectProviders";
 import { LOOK_NAMES, accentName, useTheme } from "../../theme";
+import { IcsFeedSubscription } from "../IcsFeedSubscription";
 import { LookPicker, ModePicker, SchemePicker } from "../look/LookPicker";
+import { SignInStrip } from "../SignInStrip";
 import { Button, Callout } from "../ui";
 import { AddStep } from "./AddStep";
+import { foundProjects } from "./foundProjects";
+import { ProjectsStep } from "./ProjectsStep";
+import { SignInGuide } from "./SignInGuide";
+import { SERVICES, type Service } from "./signInSteps";
 import { ThinkStep, type Thinker } from "./ThinkStep";
+import { useSignIns } from "./useSignIns";
 import { VaultStep } from "./VaultStep";
 
 export interface SetupFlowProps {
@@ -45,11 +60,12 @@ export interface SetupFlowProps {
   again?: boolean;
 }
 
-type Step = "look" | "add" | "think" | "vault" | "done";
+type Step = "look" | "add" | "projects" | "think" | "vault" | "done";
 
 const STEP_NAMES: Record<Step, string> = {
   look: "Look",
   add: "Your things",
+  projects: "Your projects",
   think: "Thinking",
   vault: "Your vault",
   done: "Done",
@@ -58,9 +74,16 @@ const STEP_NAMES: Record<Step, string> = {
 const MODE_NAMES = { light: "Light", dark: "Dark", system: "Computer", auto: "Sunrise" } as const;
 
 export function SetupFlow({ onDone, again = false }: SetupFlowProps) {
-  const steps: Step[] = again
-    ? ["look", "add", "think", "done"]
-    : ["look", "add", "think", "vault", "done"];
+  const [projects, setProjects] = useState<ProjectOverview[]>([]);
+  const found = foundProjects(projects).length;
+  const steps: Step[] = [
+    "look",
+    "add",
+    ...(again || found > 0 ? (["projects"] as const) : []),
+    "think",
+    ...(again ? [] : (["vault"] as const)),
+    "done",
+  ];
   const [step, setStep] = useState<Step>("look");
   const at = steps.indexOf(step);
   const { system, accent, modePref } = useTheme();
@@ -92,6 +115,10 @@ export function SetupFlow({ onDone, again = false }: SetupFlowProps) {
   const [pending, setPending] = useState<string[]>([]);
   const [folders, setFolders] = useState<LocalFolder[]>([]);
   const [feeds, setFeeds] = useState<IcsFeedInfo[]>([]);
+  // The page over "What should PM look after?" that links one thing: an account, or a calendar link.
+  const [linking, setLinking] = useState<Service | "link" | null>(null);
+  const signIns = useSignIns();
+  const [owner, setOwner] = useState(true);
 
   useEffect(() => {
     void (async () => {
@@ -114,15 +141,25 @@ export function SetupFlow({ onDone, again = false }: SetupFlowProps) {
         setJoinedVault(vs.mode === "passphrase");
         setFilesEncryptedNow(vs.markdown_encrypted);
         setEncryptFiles(vs.markdown_encrypted);
+        setOwner(vs.is_owner !== false);
       } catch {
         /* standard setup */
+      }
+      try {
+        const all = await listProjectOverviews();
+        if (Array.isArray(all)) setProjects(all);
+      } catch {
+        /* setup goes without them */
       }
     })();
   }, []);
 
-  // What is connected and what answers, read again on the steps that show them.
+  // What is connected and what answers, read again on the steps that show them (and once a page that
+  // links something closes).
+  const { refresh: readAccounts } = signIns;
   useEffect(() => {
-    if (step === "look" || step === "vault") return;
+    if (step === "look" || step === "vault" || linking !== null) return;
+    if (step === "add" || step === "done") void readAccounts();
     void (async () => {
       try {
         const [f, c] = await Promise.all([listLocalFolders(), listIcsFeeds()]);
@@ -142,18 +179,30 @@ export function SetupFlow({ onDone, again = false }: SetupFlowProps) {
         /* the step says nothing about today then */
       }
     })();
-  }, [step, again]);
+  }, [step, again, linking, readAccounts]);
 
   // A new question takes the keyboard, so it is read and Tab starts from it.
   const heading = useRef<HTMLDivElement>(null);
   const moved = useRef(false);
   useEffect(() => {
     if (moved.current) heading.current?.focus();
-  }, [step]);
+  }, [step, linking]);
   function go(next: Step) {
     moved.current = true;
     setError(null);
+    setLinking(null);
     setStep(next);
+  }
+  function openLinking(next: Service | "link" | null) {
+    moved.current = true;
+    setError(null);
+    signIns.clearError();
+    setLinking(next);
+  }
+  async function addFolderNow(path: string) {
+    const folder = await addLocalFolder(path);
+    void syncLocalFolder(folder).catch(() => {});
+    setFolders(await listLocalFolders());
   }
 
   /** "This computer" switches Local AI on (D7), before the local pane mounts: everything that pane
@@ -277,11 +326,24 @@ export function SetupFlow({ onDone, again = false }: SetupFlowProps) {
 
   const title: Record<Step, string> = {
     look: "How should PM look?",
-    add: "What should PM look after?",
+    add:
+      linking === null
+        ? "What should PM look after?"
+        : linking === "link"
+          ? "Add a calendar link"
+          : signIns.state.linked[linking].length > 0
+            ? `${SERVICES[linking].name} is linked`
+            : `Link ${SERVICES[linking].name}`,
+    projects: found > 0 ? "What PM has found" : "Your projects",
     think: "Who should do the thinking?",
     vault: joinedVault ? "What is yours alone here?" : "How should PM keep your files?",
     done: again ? "That's everything" : "You're set",
   };
+
+  const linkedNames = (Object.keys(SERVICES) as Service[])
+    .filter((s) => signIns.state.linked[s].length > 0)
+    .map((s) => SERVICES[s].name);
+  const nothingAdded = pending.length + folders.length + feeds.length + linkedNames.length === 0;
 
   const recap: { step: Step; name: string; value: string }[] = [
     {
@@ -294,6 +356,7 @@ export function SetupFlow({ onDone, again = false }: SetupFlowProps) {
       name: "Your things",
       value:
         [
+          ...linkedNames,
           pending.length + folders.length > 0 &&
             `${pending.length + folders.length} ${pending.length + folders.length === 1 ? "folder" : "folders"}`,
           feeds.length > 0 && `${feeds.length} calendar ${feeds.length === 1 ? "link" : "links"}`,
@@ -301,6 +364,15 @@ export function SetupFlow({ onDone, again = false }: SetupFlowProps) {
           .filter(Boolean)
           .join(", ") || "Nothing yet. Settings → Connectors, any time.",
     },
+    ...(steps.includes("projects")
+      ? [
+          {
+            step: "projects" as const,
+            name: "Projects",
+            value: found > 0 ? `${found} found` : "None yet",
+          },
+        ]
+      : []),
     {
       step: "think",
       name: "Thinking",
@@ -346,6 +418,8 @@ export function SetupFlow({ onDone, again = false }: SetupFlowProps) {
 
   return (
     <div className="pm-page flex h-full flex-col">
+      {/* App draws its own under setup, or not yet: a sign-in started here is followed here. */}
+      <SignInStrip />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className={`mx-auto w-full max-w-3xl px-6 py-6 ${wide}`}>
           <header className="flex flex-wrap items-center justify-between gap-3">
@@ -406,16 +480,33 @@ export function SetupFlow({ onDone, again = false }: SetupFlowProps) {
                 </div>
               </div>
             )}
-            {step === "add" && (
+            {step === "add" && linking === null && (
               <AddStep
                 again={again}
                 pending={pending}
                 setPending={setPending}
                 folders={folders}
                 feeds={feeds}
+                signIns={signIns}
+                owner={owner}
+                onOpen={openLinking}
+                onAddLink={() => openLinking("link")}
+                onAddFolder={addFolderNow}
                 onError={setError}
               />
             )}
+            {step === "add" && linking === "link" && <IcsFeedSubscription />}
+            {step === "add" && linking !== null && linking !== "link" && (
+              // Its own per service: "Also from Google" goes from one straight to the next.
+              <SignInGuide
+                key={linking}
+                service={linking}
+                signIns={signIns}
+                again={again}
+                onOpen={openLinking}
+              />
+            )}
+            {step === "projects" && <ProjectsStep projects={projects} />}
             {step === "think" && (
               <ThinkStep
                 again={again}
@@ -458,11 +549,11 @@ export function SetupFlow({ onDone, again = false }: SetupFlowProps) {
                       <Button
                         variant="tertiary"
                         size="sm"
-                        aria-label={`Change ${r.name.toLowerCase()}`}
+                        aria-label={`${r.step === "projects" ? "See" : "Change"} ${r.name.toLowerCase()}`}
                         onClick={() => go(r.step)}
                         disabled={saving}
                       >
-                        Change
+                        {r.step === "projects" ? "See" : "Change"}
                       </Button>
                     </dd>
                   </div>
@@ -480,51 +571,65 @@ export function SetupFlow({ onDone, again = false }: SetupFlowProps) {
               {error}
             </Callout>
           )}
-          <div className="flex flex-wrap items-center gap-3">
-            {at > 0 && (
-              <Button variant="tertiary" onClick={() => go(steps[at - 1])} disabled={saving}>
-                Back
-              </Button>
-            )}
-            {step === "done" ? (
-              <Button
-                variant="primary"
-                size="lg"
-                onClick={() => void finish()}
-                disabled={saving || !ready}
-              >
-                {saving ? "Saving…" : again ? "Done" : "Open PM"}
-              </Button>
-            ) : (
-              <Button
-                variant="primary"
-                size="lg"
-                onClick={() => go(steps[at + 1])}
-                disabled={step === "think" && !ready}
-              >
-                Continue
-              </Button>
-            )}
-            {step === "add" && !again && pending.length + feeds.length === 0 && (
-              <Button variant="tertiary" onClick={() => go(steps[at + 1])}>
-                Skip for now
-              </Button>
-            )}
-            {step === "think" && !again && (
-              <Button
-                variant="tertiary"
-                onClick={() => {
-                  choose("none");
-                  go(steps[at + 1]);
-                }}
-              >
-                Set up AI later
-              </Button>
-            )}
-            {(step === "think" || step === "done") && !ready && (
-              <p className="text-sm text-ink3">{waitingFor}</p>
-            )}
-          </div>
+          {linking !== null ? (
+            // One way out, whether it was linked or left for later: a sign-in still waiting goes on.
+            <Button
+              variant={
+                linking !== "link" && signIns.state.linked[linking].length > 0
+                  ? "primary"
+                  : "secondary"
+              }
+              onClick={() => openLinking(null)}
+            >
+              Back to the list
+            </Button>
+          ) : (
+            <div className="flex flex-wrap items-center gap-3">
+              {at > 0 && (
+                <Button variant="tertiary" onClick={() => go(steps[at - 1])} disabled={saving}>
+                  Back
+                </Button>
+              )}
+              {step === "done" ? (
+                <Button
+                  variant="primary"
+                  size="lg"
+                  onClick={() => void finish()}
+                  disabled={saving || !ready}
+                >
+                  {saving ? "Saving…" : again ? "Done" : "Open PM"}
+                </Button>
+              ) : (
+                <Button
+                  variant="primary"
+                  size="lg"
+                  onClick={() => go(steps[at + 1])}
+                  disabled={step === "think" && !ready}
+                >
+                  Continue
+                </Button>
+              )}
+              {step === "add" && !again && nothingAdded && (
+                <Button variant="tertiary" onClick={() => go(steps[at + 1])}>
+                  Skip for now
+                </Button>
+              )}
+              {step === "think" && !again && (
+                <Button
+                  variant="tertiary"
+                  onClick={() => {
+                    choose("none");
+                    go(steps[at + 1]);
+                  }}
+                >
+                  Set up AI later
+                </Button>
+              )}
+              {(step === "think" || step === "done") && !ready && (
+                <p className="text-sm text-ink3">{waitingFor}</p>
+              )}
+            </div>
+          )}
         </div>
       </footer>
     </div>

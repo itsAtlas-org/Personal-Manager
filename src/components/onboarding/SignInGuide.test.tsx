@@ -1,0 +1,357 @@
+// @vitest-environment jsdom
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// Linking accounts from setup. What matters most: a guide asks only for what is left to do, a sign-in is
+// never started by walking past it, and an account already linked is never offered again (connecting it a
+// second time would turn off editing or sending). The mock is Tauri's `invoke`, holding a small backend.
+
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const { world } = vi.hoisted(() => ({
+  world: {
+    calls: [] as { cmd: string; args: Record<string, unknown> }[],
+    google: false,
+    microsoft: false,
+    owner: true,
+    calendars: [] as { id: string; email: string; state: string }[],
+    contacts: [] as Record<string, unknown>[],
+    statuses: [] as Record<string, unknown>[],
+    apples: [] as Record<string, unknown>[],
+    drive: [] as Record<string, unknown>[],
+    /** What a command fails with, the next time it is called. */
+    fail: {} as Record<string, string>,
+    /** What the held Apple password is good for. */
+    applePassword: "good" as "good" | "refused",
+  },
+}));
+
+vi.mock("@tauri-apps/api/core", () => ({
+  Channel: class {},
+  invoke: (cmd: string, args: Record<string, unknown> = {}) => {
+    world.calls.push({ cmd, args });
+    if (world.fail[cmd]) {
+      const why = world.fail[cmd];
+      delete world.fail[cmd];
+      return Promise.reject(why);
+    }
+    const person = (provider: string, email: string, mode: unknown) => ({
+      provider,
+      email,
+      mode,
+      signed_in: true,
+      needs_reconnect: false,
+      sending: "off",
+    });
+    const apple = (part: Record<string, unknown>) => {
+      const id = args.appleId as string;
+      const row = world.apples.find((a) => a.apple_id === id) ?? {
+        apple_id: id,
+        contacts: false,
+        calendar: false,
+        has_password: true,
+        needs_reconnect: false,
+      };
+      const now = { ...row, ...part, has_password: true };
+      world.apples = [...world.apples.filter((a) => a.apple_id !== id), now];
+      if (part.calendar) world.calendars.push({ id: `icloudcal:${id}`, email: id, state: "ok" });
+      if (part.contacts) world.contacts.push(person("icloud", id, args.mode));
+      return { apple: now, contacts: null };
+    };
+    const answers: Record<string, () => unknown> = {
+      language_options: () => ({ selected: "bge", current: "bge", options: [] }),
+      vault_status: () => ({
+        mode: "device",
+        markdown_encrypted: false,
+        is_owner: world.owner,
+      }),
+      ai_provider_status: () => ({}),
+      list_project_overviews: () => [],
+      list_local_folders: () => [],
+      list_ics_feeds: () => [],
+      calendar_overview: () => ({
+        google_client_configured: world.google,
+        microsoft_client_configured: world.microsoft,
+        accounts: world.calendars,
+        calendars: [],
+        editing: {},
+      }),
+      contacts_google_status: () => world.contacts,
+      contacts_sync_status: () => world.statuses,
+      icloud_accounts_status: () => world.apples,
+      drive_status: () => ({ oauth_client_configured: world.google, accounts: world.drive }),
+      onedrive_status: () => ({ oauth_client_configured: world.microsoft, accounts: [] }),
+      set_google_client: () => void (world.google = true),
+      set_microsoft_client: () => void (world.microsoft = true),
+      connect_google_calendar_account: () => {
+        const a = { id: "gcal:sam@example.com", email: "sam@example.com", state: "ok" };
+        world.calendars.push(a);
+        return a;
+      },
+      link_google_contacts: () => {
+        const account = person("google", "sam@example.com", args.mode);
+        world.contacts.push(account);
+        return { account, sending_turned_off: false };
+      },
+      connect_drive: () => {
+        const a = { id: "d", email: "sam@example.com", state: "ok" };
+        world.drive.push(a);
+        return a;
+      },
+      link_icloud_account: () =>
+        apple({
+          ...(args.calendar ? { calendar: true } : {}),
+          ...(args.mode ? { contacts: true } : {}),
+        }),
+      add_icloud_contacts: () =>
+        world.applePassword === "good"
+          ? { outcome: "on", ...apple({ contacts: true }) }
+          : { outcome: "needs_password", refused: true },
+      turn_on_icloud_calendar: () => ({ outcome: "on", ...apple({ calendar: true }) }),
+    };
+    return Promise.resolve(answers[cmd]?.() ?? null);
+  },
+}));
+vi.mock("@tauri-apps/api/event", () => ({ listen: () => Promise.resolve(() => {}) }));
+vi.mock("@tauri-apps/plugin-dialog", () => ({ open: () => Promise.resolve(null) }));
+vi.mock("../settings/OnboardingModels", () => ({ OnboardingModels: () => null }));
+vi.mock("../DriveSharedDrives", () => ({ SharedDrivesManager: () => null }));
+
+import { ThemeProvider } from "../../theme";
+import { SetupFlow } from "./SetupFlow";
+
+beforeEach(() => {
+  localStorage.clear();
+  Object.assign(world, {
+    calls: [],
+    google: false,
+    microsoft: false,
+    owner: true,
+    calendars: [],
+    contacts: [],
+    statuses: [],
+    apples: [],
+    drive: [],
+    fail: {},
+    applePassword: "good",
+  });
+});
+afterEach(cleanup);
+
+const settle = () => act(async () => {});
+const press = async (name: string | RegExp) => {
+  fireEvent.click(screen.getByRole("button", { name }));
+  await settle();
+};
+const type = (label: string, value: string) =>
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+const heading = () => screen.getByRole("heading", { level: 1 }).textContent;
+const called = (cmd: string) => world.calls.filter((c) => c.cmd === cmd);
+/** The guide's steps, as their titles, with a tick on those done. */
+const steps = () =>
+  Array.from(document.querySelectorAll("ol:not([aria-label]) > li > button")).map((b) =>
+    (b.textContent ?? "").replace(/^\d/, "").replace(" (done)", ""),
+  );
+
+async function openList(again = false) {
+  render(
+    <ThemeProvider>
+      <SetupFlow onDone={() => {}} again={again} />
+    </ThemeProvider>,
+  );
+  await settle();
+  await press("Continue");
+}
+
+describe("the list", () => {
+  it("is grouped by kind of thing, with what each offers", async () => {
+    await openList();
+    const groups = screen.getAllByRole("heading", { level: 2 }).map((h) => ({
+      title: h.textContent,
+      offers: Array.from(h.parentElement!.querySelectorAll("li button")).map(
+        (b) => b.getAttribute("aria-label") ?? b.textContent,
+      ),
+    }));
+    expect(groups).toEqual([
+      {
+        title: "Calendar",
+        offers: [
+          "Add a calendar link",
+          "Link Google Calendar",
+          "Link Outlook Calendar",
+          "Link iCloud Calendar",
+        ],
+      },
+      { title: "Contacts", offers: ["Link Google Contacts", "Link iCloud Contacts"] },
+      { title: "Files", offers: ["Choose a folder", "Link Google Drive", "Link OneDrive"] },
+    ]);
+  });
+
+  it("does not offer an account that is linked already, or one signed out", async () => {
+    world.google = true;
+    world.calendars = [{ id: "gcal:sam@example.com", email: "sam@example.com", state: "ok" }];
+    world.drive = [{ id: "d", email: "sam@example.com", state: "unreachable" }];
+    await openList(true);
+    expect(screen.queryByRole("button", { name: "Link Google Calendar" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Link Google Drive" })).toBeNull();
+    expect(screen.getByText(/Sign in again in Settings/)).toBeTruthy();
+  });
+
+  it("does not take a calendar link for a signed-in account", async () => {
+    world.calendars = [{ id: "ics:1", email: "", state: "ok" }];
+    await openList();
+    expect(screen.getByRole("button", { name: "Link iCloud Calendar" })).toBeTruthy();
+  });
+
+  it("offers nothing to link on a vault someone else owns, and says who can", async () => {
+    world.owner = false;
+    await openList();
+    expect(screen.queryByRole("button", { name: /^Link / })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Choose a folder" })).toBeNull();
+    expect(screen.getByText(/its owner links accounts/)).toBeTruthy();
+  });
+});
+
+describe("Google", () => {
+  it("goes through the whole setup once, and is short for the next service", async () => {
+    await openList();
+    await press("Link Google Calendar");
+    expect(steps()).toEqual([
+      "Make a Google project",
+      "Turn on the Calendar API",
+      "Say who can use it",
+      "Make the sign-in and paste it here",
+      "Sign in with Google",
+    ]);
+    await press("Done, next");
+    await press("Done, next");
+    await press("Done, next");
+    type("Client ID", " made-up.apps.googleusercontent.com ");
+    type("Client secret", "made-up-secret");
+    await press("Save");
+    expect(called("set_google_client")[0].args).toEqual({
+      clientId: "made-up.apps.googleusercontent.com",
+      clientSecret: "made-up-secret",
+    });
+    // The list stays put as it is ticked: only the sign-in is left.
+    expect(steps().filter((s) => !s.startsWith("✓"))).toEqual(["Sign in with Google"]);
+    const signIn = () =>
+      screen
+        .getAllByRole("button", { name: /Sign in with Google/ })
+        .find((b) => !b.hasAttribute("aria-expanded"))!;
+    expect(called("connect_google_calendar_account")).toEqual([]);
+    fireEvent.click(signIn());
+    await settle();
+    expect(heading()).toBe("Google Calendar is linked");
+    expect(called("sync_calendar")).toHaveLength(1);
+
+    // Contacts next, straight from here: the project, the test users and the client are behind them.
+    await press("Link Google Contacts");
+    expect(heading()).toBe("Link Google Contacts");
+    expect(steps()).toEqual(["Turn on the People API", "Sign in with Google"]);
+    expect(screen.getByText(/already set up/)).toBeTruthy();
+    await press("Done, next");
+    fireEvent.click(screen.getByRole("radio", { name: /Keep in sync/ }));
+    fireEvent.click(signIn());
+    await settle();
+    expect(called("link_google_contacts")[0].args.mode).toBe("live");
+    await press("Back to the list");
+    expect(screen.queryByRole("button", { name: "Link Google Contacts" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Link Google Drive" })).toBeTruthy();
+  });
+
+  it("keeps the steps ticked and the ID typed for another Google service", async () => {
+    await openList();
+    await press("Link Google Calendar");
+    await press("Done, next");
+    await press("Back to the list");
+    await press("Link Google Drive");
+    expect(steps()[0]).toBe("✓Make a Google project");
+    expect(steps()[1]).toBe("2Turn on the Drive and Sheets APIs".slice(1));
+  });
+
+  it("links to the API when it was off, and nothing is linked", async () => {
+    world.google = true;
+    world.fail.connect_google_calendar_account =
+      "The Google API this needs isn't turned on in your Google Cloud project";
+    await openList();
+    await press("Link Google Calendar");
+    await press("Done, next");
+    fireEvent.click(
+      screen
+        .getAllByRole("button", { name: /Sign in with Google/ })
+        .find((b) => !b.hasAttribute("aria-expanded"))!,
+    );
+    await settle();
+    expect(screen.getByRole("link", { name: "Turn it on" }).getAttribute("href")).toContain(
+      "calendar-json.googleapis.com",
+    );
+    expect(heading()).toBe("Link Google Calendar");
+  });
+});
+
+describe("Microsoft", () => {
+  it("asks for the app once", async () => {
+    await openList();
+    await press("Link OneDrive");
+    expect(steps()).toEqual([
+      "Register an app with Microsoft",
+      "Paste its ID",
+      "Sign in with Microsoft",
+    ]);
+    await press("Done, next");
+    type("Application (client) ID", "made-up-id");
+    await press("Save");
+    await press("Back to the list");
+    await press("Link Outlook Calendar");
+    expect(steps()).toEqual(["Sign in with Microsoft"]);
+  });
+});
+
+describe("Apple", () => {
+  const linkCalendar = async () => {
+    await press("Link iCloud Calendar");
+    expect(steps()).toEqual(["Make a password for PM", "Link your Apple account"]);
+    await press("Done, next");
+    type("Apple Account email", "sam@example.com");
+    type("App-specific password", "made-up");
+    await press("Link");
+  };
+
+  it("needs no second password for contacts", async () => {
+    await openList();
+    await linkCalendar();
+    expect(called("link_icloud_account")[0].args).toEqual({
+      appleId: "sam@example.com",
+      appSecret: "made-up",
+      mode: null,
+      calendar: true,
+    });
+    await press("Link iCloud Contacts");
+    expect(steps()).toEqual(["Add your contacts"]);
+    expect(screen.queryByLabelText("App-specific password")).toBeNull();
+    await press("Add contacts");
+    expect(called("add_icloud_contacts")[0].args).toEqual({
+      appleId: "sam@example.com",
+      mode: "once",
+    });
+    expect(heading()).toBe("iCloud Contacts is linked");
+  });
+
+  it("asks for a new password when Apple refuses the one PM has", async () => {
+    await openList();
+    await linkCalendar();
+    world.applePassword = "refused";
+    await press("Link iCloud Contacts");
+    await press("Add contacts");
+    expect(screen.getByText(/Apple refused the password PM has/)).toBeTruthy();
+    expect(steps()).toEqual(["Make a password for PM", "Link your Apple account"]);
+    await press("Done, next");
+    expect((screen.getByLabelText("Apple Account email") as HTMLInputElement).value).toBe(
+      "sam@example.com",
+    );
+    // The password went as it was sent, so nothing of it is left on the page.
+    expect((screen.getByLabelText("App-specific password") as HTMLInputElement).value).toBe("");
+  });
+});

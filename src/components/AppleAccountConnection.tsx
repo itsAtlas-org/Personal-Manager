@@ -36,6 +36,7 @@ import {
   modeWords,
   needsReconnect,
 } from "../lib/contactsWords";
+import { APPLE_ACCOUNT_URL } from "../lib/providerPages";
 import { subscribeUntilCleanup } from "../lib/subscribe";
 import type { AppleAccount, CalendarOverview, ContactsAccount, ContactsMode } from "../lib/types";
 import { useBusyRun } from "../lib/useBusyRun";
@@ -48,9 +49,6 @@ import { useContactsAsks } from "./useContactsAsks";
 import { CONNECTOR_ANCHORS } from "./settings/registry";
 import { Button, Callout, ConfirmDialog, Explain, Input, RadioChoice, Skeleton } from "./ui";
 import { newest, useConnectorSummary } from "./connectorSummary";
-
-/** Where an Apple ID's app-specific passwords are made. */
-const APPLE_ACCOUNT_URL = "https://account.apple.com";
 
 /** Which step is open. `new` asks for everything; the others are for an Apple ID PM knows:
  *  `reconnect` keeps the account's mode, `link` sets one (Copy again, Keep in sync, Link again),

@@ -3,6 +3,7 @@
 
 import { useState } from "react";
 import { clearMicrosoftClient, setMicrosoftClient } from "../lib/ipc";
+import { MICROSOFT_REGISTER_URL } from "../lib/providerPages";
 import { useBusyRun } from "../lib/useBusyRun";
 import { Button, Callout, ConfirmDialog, Explain, Input } from "./ui";
 
@@ -146,12 +147,7 @@ function ClientSetupGuide() {
       <ol className="list-decimal space-y-1.5 pl-5">
         <li>
           Open{" "}
-          <a
-            href="https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade"
-            target="_blank"
-            rel="noreferrer"
-            className={link}
-          >
+          <a href={MICROSOFT_REGISTER_URL} target="_blank" rel="noreferrer" className={link}>
             Entra ID → App registrations
           </a>{" "}
           and choose <span className="text-ink2">New registration</span>.
