@@ -438,6 +438,28 @@ fn an_archived_project_takes_everything_in_it_out() {
     }
 }
 
+/// A project says since when it is worked on (#1453), and one that was left says nothing of the kind.
+#[test]
+fn a_project_that_is_worked_on_says_since_when() {
+    let (_d, conn) = store();
+    for name in ["Thesis", "Attic"] {
+        project(&conn, name);
+    }
+    let now = at("2026-12-29T09:00:00Z").timestamp();
+    for (name, days_ago) in [("Thesis", 0), ("Thesis", 4), ("Thesis", 9), ("Attic", 40)] {
+        for _ in 0..3 {
+            run(
+                &conn,
+                "INSERT INTO project_activity(project, kind, occurred_at) VALUES (?1, 'chat', ?2)",
+                params![name, now - days_ago * 86_400],
+            );
+        }
+    }
+    let part = what_changed(&conn);
+    assert!(line(&part, Kind::Projects, "Thesis").contains("busy since 2026-12-20"));
+    assert!(!line(&part, Kind::Projects, "Attic").contains("busy"));
+}
+
 /// Only the current version is worth the room (#1452). With it gone, the old one is current again.
 #[test]
 fn a_document_that_a_newer_one_replaced_is_left_out() {

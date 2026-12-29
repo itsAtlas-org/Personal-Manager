@@ -30,6 +30,7 @@ use crate::milestones::{self, Milestone};
 use crate::openrouter::clip_prompt_line;
 use crate::pinboard_legacy::{pinboard_notes, stored_board, PINBOARD_MOD_ID};
 use crate::preferences::{preferences_preamble, PrefContext};
+use crate::project_activity::heat;
 use crate::projects::{self, ProjectOverview, ProjectStatus};
 use crate::retag::PROMPT_TITLE_CHARS;
 use crate::tasks::{self, Task};
@@ -448,6 +449,7 @@ impl Reading {
 
     fn projects(&self, conn: &Connection, projects: &[ProjectOverview]) -> Result<Gathered> {
         let activity = self.activity(conn)?;
+        let heat = heat::of_all(conn, self.now)?;
         let items = projects.iter().map(|p| {
             let mut said = vec![match (p.status, p.blocked_by.as_deref()) {
                 (ProjectStatus::DueSoon, _) => "due soon".to_owned(),
@@ -466,6 +468,11 @@ impl Reading {
             }
             let last = briefing::day_of(p.last_activity.as_deref());
             said.extend(last.map(|d| format!("last active {d}")));
+            let busy = heat.get(&p.name).filter(|h| h.active);
+            said.extend(
+                busy.and_then(|h| h.since)
+                    .map(|d| format!("busy since {d}")),
+            );
             said.extend(
                 p.standing_still
                     .map(|days| format!("nothing has moved for {}", count(days, "day"))),

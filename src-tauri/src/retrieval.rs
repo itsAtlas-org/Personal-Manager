@@ -1077,7 +1077,14 @@ fn apply_recency(conn: &Connection, fused: Vec<(i64, f64)>) -> Result<Vec<i64>> 
 /// fresh, decaying toward `MIN_DECAY` as it ages, halving the decayable part each
 /// `half_life_days`. Pure (age is passed in) so it's deterministically testable.
 fn decay_factor(age_days: f64, half_life_days: f64) -> f64 {
-    MIN_DECAY + (1.0 - MIN_DECAY) * 0.5_f64.powf(age_days / half_life_days)
+    MIN_DECAY + (1.0 - MIN_DECAY) * half_life_factor(age_days, half_life_days)
+}
+
+/// `1.0` when fresh, halving each `half_life_days`, all the way to nothing. [`decay_factor`] is this
+/// above a floor, which keeps an old document findable; project heat has none, or nothing would ever
+/// cool (`project_activity::heat`).
+pub(crate) fn half_life_factor(age_days: f64, half_life_days: f64) -> f64 {
+    0.5_f64.powf(age_days / half_life_days)
 }
 
 /// The most chunks from one `(document, section-heading)` allowed into the final top-k. A long

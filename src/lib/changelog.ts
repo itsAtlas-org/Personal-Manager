@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.274.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "PM works out which projects you are busy with, and since when, from the chats, files and milestones it already keeps track of. What it collects for the assistant now says so for each project.",
+    ],
+  },
+  {
     version: "3.273.0-alpha",
     date: "2026-12-29",
     highlights: [
