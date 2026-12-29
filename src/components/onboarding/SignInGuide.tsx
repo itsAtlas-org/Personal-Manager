@@ -9,7 +9,12 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { calendarApiDisabled } from "../../lib/calendarApiDisabled";
 import { contactsApiDisabled } from "../../lib/contactsApiDisabled";
 import { modeWords } from "../../lib/contactsWords";
-import { APPLE_ACCOUNT_URL, GOOGLE_PAGES, MICROSOFT_REGISTER_URL } from "../../lib/providerPages";
+import {
+  APPLE_ACCOUNT_URL,
+  AZURE_FREE_URL,
+  GOOGLE_PAGES,
+  MICROSOFT_REGISTER_URL,
+} from "../../lib/providerPages";
 import { SharedDrivesManager } from "../DriveSharedDrives";
 import { OneDriveFolders } from "../OneDriveFolders";
 import {
@@ -89,6 +94,14 @@ const GOOGLE_APIS: Partial<Record<Service, { name: string; url: string }[]>> = {
     { name: "Google Drive API", url: GOOGLE_PAGES.driveApi },
     { name: "Google Sheets API", url: GOOGLE_PAGES.sheetsApi },
   ],
+};
+
+/** How a service of Microsoft's comes into PM with no app registered, where there is a way. */
+const MICROSOFT_WITHOUT: Partial<Record<Service, string>> = {
+  "outlook-calendar":
+    "Publish your calendar on Outlook’s website and give PM its link: go back to the list and pick A calendar link. PM then reads that calendar only, and anyone who has the link can too.",
+  onedrive:
+    "Let the OneDrive app keep your files on this computer, then add that folder to PM: go back to the list and pick A folder.",
 };
 
 /** The page that turns on the API a failed sign-in or read was missing, or null for any other error. */
@@ -316,7 +329,20 @@ export function SignInGuide({
       body: (
         <>
           <p>
-            Press <span className={strong}>New registration</span> and name it anything, such as PM.
+            With a personal Microsoft account, make a free Azure account first: Microsoft no longer
+            lets you register an app without one. Azure asks for a phone number and a bank card to
+            check who you are. A work or school account doesn&rsquo;t need this, but its admin may
+            have to let you register apps.
+          </p>
+          <PageLink href={AZURE_FREE_URL}>Open Azure free account</PageLink>
+          {MICROSOFT_WITHOUT[service] && (
+            <SectionInfo title="Rather not make an Azure account?">
+              <p>{MICROSOFT_WITHOUT[service]}</p>
+            </SectionInfo>
+          )}
+          <p>
+            On Microsoft&rsquo;s App registrations page, press{" "}
+            <span className={strong}>New registration</span> and name it anything, such as PM.
           </p>
           <ul className="list-disc space-y-1 pl-5">
             <li>
