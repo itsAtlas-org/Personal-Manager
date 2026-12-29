@@ -15,6 +15,7 @@ const bundle = vi.fn<(...args: unknown[]) => Promise<AssistantPart[]>>();
 const setContacts = vi.fn<(on: boolean) => Promise<AssistantSwitches>>();
 const setSmall = vi.fn<(atOnce: boolean) => Promise<AssistantSwitches>>();
 const waiting = vi.fn<() => Promise<AssistantEntry[]>>();
+const routes = vi.fn();
 vi.mock("../../lib/ipc", () => ({
   assistantState: () => state(),
   setAssistantOn: (on: boolean) => setOn(on),
@@ -24,10 +25,14 @@ vi.mock("../../lib/ipc", () => ({
   assistantWaiting: () => waiting(),
   assistantLog: async () => ({ entries: [], standing: 0 }),
   onAssistantChanged: async () => () => {},
+  chatAccess: () => Promise.resolve([]),
+  routeStatus: () => routes(),
+  onRouteChanged: () => Promise.resolve(() => {}),
 }));
 let devMode = false;
 vi.mock("../../lib/capabilities", () => ({ useDevMode: () => ({ devMode }) }));
 
+import { localRow, orRow, routeView } from "../../lib/routeFixture";
 import { AssistantView } from "./AssistantView";
 
 beforeEach(() => {
@@ -36,6 +41,7 @@ beforeEach(() => {
   bundle.mockReset().mockResolvedValue([]);
   waiting.mockReset().mockResolvedValue([]);
   state.mockResolvedValue({ on: false, contacts: true, small: "not_said" });
+  routes.mockReset().mockRejectedValue(new Error("not in this test"));
 });
 afterEach(cleanup);
 
@@ -55,7 +61,9 @@ describe("AssistantView", () => {
     expect(contacts().hasAttribute("disabled")).toBe(true);
     expect(checked(contacts())).toBe("false");
     // Nothing is read while it is off; the tab only names what would be.
-    expect(screen.getByRole("heading", { name: "What it reads once it is on" })).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { name: "What the assistant reads once it is on" }),
+    ).toBeTruthy();
     expect(bundle).not.toHaveBeenCalled();
   });
 
@@ -115,5 +123,21 @@ describe("AssistantView", () => {
     devMode = true;
     render(<AssistantView />);
     expect(await screen.findByText("Try the changes")).toBeTruthy();
+  });
+
+  it("names the model the assistant uses, and links to where it is changed", async () => {
+    const cloud = routeView([orRow("a/one")]);
+    routes.mockResolvedValue({
+      chat: cloud,
+      background: cloud,
+      assistant: routeView([localRow({ model: "llama3.2" })]),
+      assistant_own: true,
+    });
+    const open = vi.fn();
+    render(<AssistantView onOpenModels={open} />);
+    expect(await screen.findByText("llama3.2 on this computer")).toBeTruthy();
+    expect(screen.getByText(/stays on this computer/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Change it in AI & Models/ }));
+    expect(open).toHaveBeenCalled();
   });
 });

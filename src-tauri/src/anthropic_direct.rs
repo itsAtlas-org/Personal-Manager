@@ -158,7 +158,7 @@ fn thinking_setting(
     role: Option<Role>,
     effort: Option<&str>,
 ) -> Option<&'static str> {
-    (role == Some(Role::Background)
+    (matches!(role, Some(Role::Background | Role::Assistant))
         && m.thinking_off.as_deref() == Some("disabled")
         && effort == Some("low"))
     .then_some("disabled")

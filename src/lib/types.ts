@@ -139,6 +139,11 @@ export interface RouteEdited {
 export interface RouteStatusResult {
   chat: RouteView;
   background: RouteView;
+  /** Background's list again while the assistant follows it. Optional so an older-shaped mock still
+   *  types; PM always sends both. */
+  assistant?: RouteView;
+  /** The assistant has a list of its own. */
+  assistant_own?: boolean;
 }
 
 // ---- Your own provider keys (opt-in; commands/direct_keys.rs, direct_providers.rs) --------------
@@ -149,6 +154,9 @@ export interface RouteStatusResult {
 export type CloudProviderId = "openrouter" | "openai" | "gemini" | "anthropic";
 /** The two AI roles a provider is chosen for. */
 export type RoleName = "chat" | "background";
+/** The roles with an ordered list of models. The assistant's is Background's until the person gives it
+ *  one of its own (`RouteStatusResult.assistant_own`). */
+export type ListRole = RoleName | "assistant";
 /** What a key check found. OPEN: a newer PM adds words (Gemini's tier and region), so render an
  *  unknown string as itself and never throw on it. `unexpected` is the object form `{unexpected: 418}`;
  *  narrow with `typeof`. */
@@ -189,7 +197,7 @@ export type KeyNote = "chat_untried" | "read_only" | "no_access";
 /** A role moved off a provider, in the same transaction as the change that moved it. `to` is
  *  "openrouter" in this version. The UI never computes a move: this is the command's own answer. */
 export interface RoleMove {
-  role: RoleName;
+  role: ListRole;
   from: CloudProviderId;
   to: CloudProviderId;
   /** The role's list would have been empty, so OpenRouter's default came back. False means the
@@ -271,7 +279,8 @@ export interface DirectProviderView {
   limit: LimitView;
   catalogue_checked_on: string;
   terms_checked_on: string;
-  roles: { chat: DirectRoleView; background: DirectRoleView };
+  /** `assistant` only while it has a list of its own. */
+  roles: { chat: DirectRoleView; background: DirectRoleView; assistant?: DirectRoleView | null };
   models: DirectModelView[];
 }
 /** A provider's daily spend limit as the card, the chip and the Usage read-out show it
@@ -864,7 +873,13 @@ export type ChatEvent =
   // Only for a message sent with Web on, before the reply: the web couldn't be searched and why, or was
   // searched for the beginning of the message only. A whole sentence of PM's. NOT an error: the reply
   // follows.
-  | { type: "web_note"; note: string };
+  | { type: "web_note"; note: string }
+  // The question needs something of PM this chat may not see, and the person hasn't said (#1442). There is
+  // no reply and nothing was sent: the chat asks, and sends the message again once it is answered.
+  // `project` is the one whose chat this is, which is all it would see.
+  | { type: "ask_access"; areas: ChatArea[]; project: string | null }
+  // Before the reply: the parts of PM that were looked in for this message, by title. Not persisted.
+  | { type: "looked_in"; parts: string[] };
 
 /** Frontend-only: where the user left the live thinking fold. The live fold and the settled one are
  *  separate mounts with a gap between them, so this is how a fold opened to read mid-answer stays
@@ -4501,8 +4516,11 @@ export interface LocalLlmConfig {
   base_url: string | null;
   chat_model: string | null;
   background_model: string | null;
+  /** The model the assistant uses once it has a list of its own. */
+  assistant_model?: string | null;
   chat_routing: string;
   background_routing: string;
+  assistant_routing?: string;
   has_token: boolean;
   /** The saved server is not this computer, by the backend's test, which the model lists use too
    *  (`local_is_elsewhere_url`). Every place that names the server or its row words it from this.
@@ -4517,6 +4535,8 @@ export interface LocalAiSwitch {
    *  is picked. Always false while on. */
   chat_needs_model: boolean;
   background_needs_model: boolean;
+  /** Only ever true for an assistant with a list of its own. */
+  assistant_needs_model?: boolean;
   /** A server address or token is still saved, so "Forget server and token" has something to do. */
   server_saved: boolean;
 }
@@ -5509,6 +5529,20 @@ export interface AssistantSwitches {
 /** What happens with one small change the person asked for: they haven't said yet, it is made at once, or
  *  PM asks every time. */
 export type AssistantSmall = "not_said" | "at_once" | "ask";
+
+/** One kind of data a chat may see or not (#1442): `assistant/access.rs`. */
+export type ChatArea = "calendar" | "work" | "files" | "people" | "notes" | "learned";
+
+/** What holds for every chat: PM asks when a question needs it, or it is always or never allowed. */
+export type ChatAccessRule = "ask" | "always" | "never";
+
+export interface ChatAreaState {
+  area: ChatArea;
+  rule: ChatAccessRule;
+  /** This chat's own answer, or null where it was given none. */
+  here: boolean | null;
+  allowed: boolean;
+}
 
 /** "What changed" is one text; "everything" is one for each project. */
 export type AssistantMode = "what_changed" | "everything";

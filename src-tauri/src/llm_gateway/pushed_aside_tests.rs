@@ -110,7 +110,13 @@ impl Rig {
 
     /// One background job through the real leg.
     async fn job(&self, tail: CloudTail<'_>) -> Result<LlmOutcome> {
+        self.job_of(Role::Background, tail).await
+    }
+
+    /// [`Rig::job`], for the role the local model was chosen for.
+    async fn job_of(&self, role: Role, tail: CloudTail<'_>) -> Result<LlmOutcome> {
         let local = LocalArm {
+            role,
             base_url: "http://127.0.0.1:1".into(),
             model: "llama3".into(),
             token: None,
@@ -270,6 +276,19 @@ async fn switched_off_a_load_that_never_ends_after_a_push_never_leaves() {
     let out = rig.job_pushed_once(CloudTail::One(&cloud)).await;
     let e = out.err().expect("the job fails for now").to_string();
     assert!(e.contains("still loading"), "{e}");
+    rig.nothing_left();
+}
+
+/// The yes was given for background work: an assistant with a list of its own waits its turn.
+#[tokio::test(start_paused = true)]
+async fn switched_on_the_assistants_own_job_still_waits_for_its_local_model() {
+    let rig = Rig::new(true, &[Say::Works], Say::Answers);
+    let cloud = cloud_arm();
+    let (out, ()) = tokio::join!(
+        rig.job_of(Role::Assistant, CloudTail::One(&cloud)),
+        rig.push()
+    );
+    assert_eq!(out.expect("local answers").meta.provider, Provider::Local);
     rig.nothing_left();
 }
 
@@ -465,6 +484,7 @@ async fn a_reply_past_a_pushed_row_is_tagged_by_the_row_that_failed_above_it() {
     let rungs = [
         Rung::Cloud(cloud_arm()),
         Rung::Local(LocalArm {
+            role: Role::Background,
             base_url: "http://127.0.0.1:1".into(),
             model: "llama3".into(),
             token: None,

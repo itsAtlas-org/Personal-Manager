@@ -34,6 +34,23 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
+    version: "3.283.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "Chats see nothing of what you keep in PM until you allow it, old chats included. When a question needs your calendar, tasks, files, contacts, notes or what PM learned about you, PM asks first, and you allow it for that chat or for every chat.",
+      "Once you allow it, chats can answer much more: what is on this week, which tasks are open, who someone is, what a note says. A line under the answer says where PM looked.",
+      "To have chats use your files as before without being asked, set Files and past chats to Always in the Assistant tab, under What chats can see. PM data, by the message box, changes it for one chat.",
+    ],
+  },
+  {
+    version: "3.282.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "The assistant can have its own AI model, in Settings › AI & Models, below Chat and Background. For example, a model on your own computer for the assistant, and cloud models for the rest. Until you pick one, it uses the same as Background.",
+      "Settings and the Assistant tab now say where the assistant's data goes with the model it uses. If its list has only a local model, it never moves to a cloud model: when that model can't answer, it stops and says so.",
+    ],
+  },
+  {
     version: "3.281.1-alpha",
     date: "2026-12-29",
     highlights: [
@@ -63,7 +80,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     version: "3.279.0-alpha",
     date: "2026-12-29",
     highlights: [
-      "The assistant's text now says how far a document has moved on since the last look: about how long it was then, how long it is now, and under which headings the most was written. Look under What it reads in the Assistant tab. It works for files in Google Drive, OneDrive and linked folders too. PM keeps only headings and lengths for this, never an older copy of the text, and it starts with the next change to each document.",
+      "The assistant's text now says how far a document has moved on since the last look: about how long it was then, how long it is now, and under which headings the most was written. Look under What the assistant reads in the Assistant tab. It works for files in Google Drive, OneDrive and linked folders too. PM keeps only headings and lengths for this, never an older copy of the text, and it starts with the next change to each document.",
     ],
   },
   {

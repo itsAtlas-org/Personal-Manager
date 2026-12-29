@@ -922,6 +922,7 @@ mod tests {
         use crate::llm_gateway::{CloudArm, CloudProvider, LocalArm, RoutePlan};
         let plan = RoutePlan::LocalThenCloud {
             local: LocalArm {
+                role: crate::llm_gateway::Role::Chat,
                 base_url: "http://127.0.0.1:1".into(),
                 model: "qwen-local".into(),
                 token: None,

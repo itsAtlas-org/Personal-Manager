@@ -27,6 +27,7 @@ import type {
   CloudProviderId,
   DirectProvidersState,
   DirectProviderView,
+  ListRole,
   RoleName,
   RouteRow,
   RouteRowStatus,
@@ -55,7 +56,7 @@ export function howParagraphs(elsewhere = false, model?: string): string[] {
     `A daily limit stops a request. PM won't move it to another company's paid model by itself. ${Row} is the one row it does move on to, because ${cloud ? "PM has no cost to count for it" : "that costs nothing"}.`,
     `A mod that asks for AI uses the OpenRouter rows or, when your first cloud row uses your own key, that one row, after ${row} if it sits above. A list that is only ${row} serves it too. A mod never moves on to another company, and PM asks you before it first uses your key.`,
     `${Row} can sit anywhere in the list, once.`,
-    "Effort. How hard a model thinks before it answers, on rows that use your own key; more is slower and costs more. Chat sends none until you pick a level, so the model uses its own default, named in brackets where PM knows it. Background always sends one: Low, unless you pick another, because it runs often with nobody waiting. That is why it has no Model default; to match the model's own, pick that level by name.",
+    "Effort. How hard a model thinks before it answers, on rows that use your own key; more is slower and costs more. Chat sends none until you pick a level, so the model uses its own default, named in brackets where PM knows it. Background and the assistant always send one: Low, unless you pick another, because they run often with nobody waiting. That is why they have no Model default; to match the model's own, pick that level by name.",
   ];
 }
 
@@ -222,7 +223,7 @@ export function movedAnnouncement(name: string, place: number, count: number): s
   return `${name} is now number ${place} of ${count}`;
 }
 
-export function removedAnnouncement(name: string, left: number, role: RoleName): string {
+export function removedAnnouncement(name: string, left: number, role: ListRole): string {
   return `Removed ${name}. ${left} ${left === 1 ? "model" : "models"} left in ${roleName(role)}`;
 }
 
@@ -266,8 +267,70 @@ export function modsUseOwnKey(provider: string): string {
 }
 
 /** The heading of a role's section, and the name its controls carry. */
-export function sectionName(role: RoleName): string {
-  return role === "chat" ? "Chat model" : "Background model";
+export function sectionName(role: ListRole): string {
+  return `${roleName(role)} model`;
+}
+
+// ---- Where the assistant's data goes --------------------------------------------------------------
+
+/** Who gets what a row is sent, in the middle of a sentence. */
+function goesTo(row: RouteRow): string {
+  return row.provider === "openrouter" ? "OpenRouter" : companyOf(row.provider);
+}
+
+/** Every company the list's cloud rows send to, once each, in the list's order. */
+export function cloudCompanies(route: RouteView): string[] {
+  return [...new Set(route.entries.filter((e) => e.kind === "cloud").map(goesTo))];
+}
+
+/** Where what the assistant reads goes, from the list it uses: always on screen beside its models. A
+ *  list with no cloud row says that it stops there, because that is what the person chose it for. */
+export function assistantDataLine(route: RouteView): string {
+  const rows = route.entries;
+  const at = rows.findIndex((e) => e.kind === "local");
+  const local = rows[at];
+  const companies = cloudCompanies(route);
+  const what = "What the assistant reads";
+  if (!local) {
+    const [first, ...rest] = companies;
+    if (!first) return "";
+    if (rest.length === 0) return `${what} goes to ${first}.`;
+    return `${what} goes to ${first}, or to ${orList(rest)} when that can't answer.`;
+  }
+  const inCloud = inOllamaCloud(local.model);
+  const place = inCloud
+    ? `goes to ${OLLAMA_CLOUD}`
+    : local.local_elsewhere
+      ? "goes to your Local AI server"
+      : "stays on this computer";
+  if (companies.length === 0) {
+    const never = inCloud ? "It isn't sent anywhere else." : "It never moves to a cloud model.";
+    return `${what} ${place}. If that model can't answer, the assistant stops and says so. ${never}`;
+  }
+  if (at === 0) return `${what} ${place}, or goes to ${orList(companies)} when that can't answer.`;
+  const last = inCloud
+    ? OLLAMA_CLOUD
+    : local.local_elsewhere
+      ? "your Local AI server"
+      : "the model on this computer";
+  return `${what} goes to ${orList(companies)}. PM also asks ${last}, but only when a model above it can't answer.`;
+}
+
+function orList(names: string[]): string {
+  if (names.length < 2) return names[0] ?? "";
+  return `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}`;
+}
+
+/** An assistant that keeps to a local model doesn't make all of PM local: Background still reads the
+ *  documents and chats. Null when there is nothing of the kind to say. */
+export function backgroundStillSends(
+  assistant: RouteView | null,
+  background: RouteView | null,
+): string | null {
+  if (!assistant || !background || cloudCompanies(assistant).length > 0) return null;
+  const companies = cloudCompanies(background);
+  if (companies.length === 0) return null;
+  return `This is only the assistant. Background work still sends your documents and chats to ${orList(companies)}.`;
 }
 
 // ---- What the page asks of the list --------------------------------------------------------------
@@ -529,7 +592,7 @@ export function localLinkText(elsewhere: boolean, model?: string | null): string
 /** The Local AI tab's one line for a role: where this computer (or, with `elsewhere`, your Local AI
  *  server) sits in that role's list. It names the row the way the list itself does. */
 export function localPlaceLine(
-  role: RoleName,
+  role: ListRole,
   route: RouteView | null,
   elsewhere = false,
 ): string | null {

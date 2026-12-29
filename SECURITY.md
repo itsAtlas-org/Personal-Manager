@@ -179,7 +179,7 @@ fixed sentence, because Google can echo contact fields back in a refusal; the on
 parties' personal data: they live in the encrypted store, travel in every backup and export, and can
 be read by everyone who can open a shared vault; Google sync runs only on the profile that holds the
 account's sign-in. They never reach a mod or the connected-apps socket, but for the names and places a
-map of Atlas's own may show once you allow it, and they reach no model but the assistant's, below: no code
+map of Atlas's own may show once you allow it, and they reach no model but the assistant's, and a chat's once you allow chats to see contacts, both below: no code
 on a model path, in a mod or on that socket may name the address book, the People API or the sender beyond
 those named reads, and `just contacts-write-fence` fails the build if it does, and also if any other Rust
 file names the address book without a reasoned entry on its allow-list (INVARIANTS.md I-40, I-17). Reports of a
@@ -190,8 +190,17 @@ reads everything in PM: your calendar, tasks, projects, chat summaries, document
 what mods have saved, and your contacts with their phone numbers, addresses, birthdays and your notes. It is
 made to give that to the AI model you chose, and if that model is in the cloud, the text leaves your
 computer; the switch says so. Today it only collects it: nothing is sent, and its tab shows the exact
-text. Contacts have a switch of their own, which keeps them out. Only the people who matter now are read, the
+text. You can give the assistant models of its own, apart from Chat's and Background's: with only a local
+model in its list, nothing it reads goes to a cloud model. Contacts have a switch of their own, which keeps them out. Only the people who matter now are read, the
 assistant can't change a contact, and a restored backup starts with the assistant off.
+
+**Chats** see nothing of what you keep in PM until you allow it, because a chat can search the web and its
+model may be in the cloud. When a question needs your calendar, tasks and projects, files and past chats,
+contacts, notes and mods, or what PM learned about you, PM asks first, before anything is sent. You allow it
+for that chat or for every chat, one kind at a time, and can take it back by the message box or in the
+Assistant tab. What you allowed goes to the model only when a question needs it, and the answer says where PM
+looked. PM's Rust side does the checking, and only its main window can change the answers. A way for a chat, a web page, a
+document or a mod to see something you didn't allow is in scope.
 
 **Apple (iCloud) Contacts and Calendar.** Apple has no sign-in a desktop app can use, so you link an Apple account
 with your Apple Account email and an **app-specific password** you make at account.apple.com

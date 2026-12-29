@@ -15,6 +15,9 @@ import type {
   AssistantPart,
   AssistantProposed,
   AssistantSwitches,
+  ChatAccessRule,
+  ChatArea,
+  ChatAreaState,
   FollowOutcome,
   LocationReason,
   LocationState,
@@ -100,6 +103,7 @@ import type {
   KeyCheckResult,
   LimitView,
   RoleMove,
+  ListRole,
   RoleName,
   RouteEdited,
   RouteStatusResult,
@@ -463,14 +467,14 @@ export const clearWebSearchKey = () => invoke<void>("clear_web_search_key");
 // its own results. Every row is checked in Rust before it is stored (a provider must be on, keyed and
 // not paused; this computer needs Local AI on and a model); nothing the page sends is trusted.
 
-/** Both roles' lists and every row's status. Read again on `route://changed`. */
+/** Every role's list and every row's status. Read again on `route://changed`. */
 export const routeStatus = () => invoke<RouteStatusResult>("route_status");
 
 /** Add a model to a role's list (at `at`, the end by default). `provider` is `local` for this
  *  computer (model ignored). The answer says how many saved OpenRouter models the FIRST edit left
  *  out, once. */
 export const routeAdd = (
-  role: RoleName,
+  role: ListRole,
   provider: CloudProviderId | "local",
   model: string,
   effort: string | null = null,
@@ -480,19 +484,24 @@ export const routeAdd = (
 /** Move the row at `from` so it sits at `to`. `key` is the row (`RouteRow.key`) the person means:
  *  when the list changed under the page the backend refuses ("Your list changed. Here it is
  *  again.") and writes nothing, so a stale position never moves the wrong row. */
-export const routeMove = (role: RoleName, from: number, to: number, key: string) =>
+export const routeMove = (role: ListRole, from: number, to: number, key: string) =>
   invoke<RouteEdited>("route_move", { role, from, to, key });
 
 /** Take a row out. The last row cannot go. Carries the row's key, like `routeMove`. */
-export const routeRemove = (role: RoleName, index: number, key: string) =>
+export const routeRemove = (role: ListRole, index: number, key: string) =>
   invoke<RouteEdited>("route_remove", { role, index, key });
 
 /** Set a direct row's effort; null is the role's default. Carries the row's key, like `routeMove`. */
-export const routeSetEffort = (role: RoleName, index: number, key: string, effort: string | null) =>
+export const routeSetEffort = (role: ListRole, index: number, key: string, effort: string | null) =>
   invoke<RouteEdited>("route_set_effort", { role, index, key, effort });
 
 /** Write the default list (what a fresh install uses) as the role's own. */
-export const routeReset = (role: RoleName) => invoke<RouteEdited>("route_reset", { role });
+export const routeReset = (role: ListRole) => invoke<RouteEdited>("route_reset", { role });
+
+/** Give the assistant a list of its own (it starts as a copy of Background's), or take it away so that it
+ *  follows Background again. Answers with every list as it now is. */
+export const routeAssistantOwn = (own: boolean) =>
+  invoke<RouteStatusResult>("route_assistant_own", { own });
 
 /** "Use {model} from now on": put the row first in the role's list (inserted, or moved there). The
  *  not-working card calls this and then re-sends the failed message. */
@@ -3217,7 +3226,7 @@ export const setLocalLlmEndpoint = (url: string) =>
 export const clearLocalLlmEndpoint = () => invoke<void>("clear_local_llm_endpoint");
 
 /** Assign (or clear, with an empty string) the model for a role. */
-export const setLocalLlmRoleModel = (role: "chat" | "background", model: string) =>
+export const setLocalLlmRoleModel = (role: ListRole, model: string) =>
   invoke<void>("set_local_llm_role_model", { role, model });
 
 /** Store / clear the optional bearer token for a remote OpenAI-compatible endpoint (OS keychain). */
@@ -3477,6 +3486,21 @@ export const setAssistantOn = (enabled: boolean) =>
   invoke<AssistantSwitches>("set_assistant_on", { enabled });
 export const setAssistantContacts = (enabled: boolean) =>
   invoke<AssistantSwitches>("set_assistant_contacts", { enabled });
+
+/** What a chat may see of PM (#1442); with null, what holds for a chat that isn't there yet. */
+export const chatAccess = (conversationId: number | null) =>
+  invoke<ChatAreaState[]>("chat_access", { conversationId });
+
+/** This chat's own answer for `areas`; `allowed` null takes it back, so the rule for every chat holds. */
+export const answerChatAccess = (
+  conversationId: number,
+  areas: ChatArea[],
+  allowed: boolean | null,
+) => invoke<ChatAreaState[]>("answer_chat_access", { conversationId, areas, allowed });
+
+/** The rule for every chat. "never" also stops what a single chat was allowed. */
+export const setChatAccessRule = (areas: ChatArea[], rule: ChatAccessRule) =>
+  invoke<ChatAreaState[]>("set_chat_access_rule", { areas, rule });
 
 /** What the assistant would read now, exactly, for a model served with `modelWindow` tokens (null: not
  *  known), marking what is newer than `since`. Nothing is sent. Rejects while the assistant is off. */

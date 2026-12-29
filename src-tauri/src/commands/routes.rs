@@ -108,11 +108,15 @@ pub struct RouteEdited {
     pub unused_saved: usize,
 }
 
-/// Both lists, for `route_status`.
+/// Every list, for `route_status`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RouteStatus {
     pub chat: RouteView,
     pub background: RouteView,
+    /// Background's list again while the assistant follows it.
+    pub assistant: RouteView,
+    /// The assistant has a list of its own.
+    pub assistant_own: bool,
 }
 
 /// The facts one row's status is judged from. Read with no guard held across the keychain.
@@ -386,11 +390,13 @@ fn light_view(entries: &[Entry]) -> RouteView {
 
 /// A role's list as the page draws it, from the store and the keychain.
 pub(crate) fn route_view(app: &AppHandle, role: Role) -> Result<RouteView> {
-    let (current, local_on, waiting) = {
+    let (role, current, local_on, waiting) = {
         let state = app.state::<AppState>();
         let conn = state.conn()?;
+        let role = route::serving_role(&conn, role)?;
         let (_, emptied_key) = llm_gateway::local_model_keys(role);
         (
+            role,
             route::entries_for(&conn, role)?,
             crate::local_ai_switch::read(&conn)?,
             crate::db::get_bool(&conn, emptied_key, false)?,
@@ -432,12 +438,24 @@ fn mark_after_stop(rows: &mut [RowView], local_on: bool, waiting: bool) {
     }
 }
 
-/// Both roles' lists and their rows' status. Read-only; the page asks again on `route://changed`.
+/// Every role's list and its rows' status. Read-only; the page asks again on `route://changed`.
 #[tauri::command]
 pub fn route_status(app: AppHandle) -> Result<RouteStatus> {
+    let assistant_own = {
+        let state = app.state::<AppState>();
+        let conn = state.conn()?;
+        route::serving_role(&conn, Role::Assistant)? == Role::Assistant
+    };
+    let background = route_view(&app, Role::Background)?;
     Ok(RouteStatus {
         chat: route_view(&app, Role::Chat)?,
-        background: route_view(&app, Role::Background)?,
+        assistant: if assistant_own {
+            route_view(&app, Role::Assistant)?
+        } else {
+            background.clone()
+        },
+        background,
+        assistant_own,
     })
 }
 
@@ -482,6 +500,7 @@ pub(crate) fn gate_for_write(app: &AppHandle, role: Role, entry: &Entry) -> Resu
                     match role {
                         Role::Chat => "Chat",
                         Role::Background => "Background",
+                        Role::Assistant => "the assistant",
                     }
                 )));
             }
@@ -600,6 +619,20 @@ pub fn route_reset(app: AppHandle, role: String) -> Result<RouteEdited> {
         edit::reset(&conn, role)?
     };
     finish(&app, role, edited)
+}
+
+/// Give the assistant models of its own (`own`), starting from the list it was following, or let it
+/// follow Background again. Answers with every list as it now is.
+#[tauri::command]
+pub fn route_assistant_own(app: AppHandle, own: bool) -> Result<RouteStatus> {
+    {
+        let state = app.state::<AppState>();
+        let conn = state.conn()?;
+        edit::assistant_own(&conn, own)?;
+    }
+    llm_gateway::ping_status(&app);
+    llm_gateway::route_changed(&app);
+    route_status(app)
 }
 
 /// "Use {model} from now on": put the row first in the role's list (insert it, or move it there).

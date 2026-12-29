@@ -27,7 +27,7 @@ import {
   tryAgainName,
 } from "../../lib/roleRoute";
 import { inOllamaCloud } from "../../lib/ollamaCloud";
-import type { DirectProviderView, RoleName, RouteRow as RowData } from "../../lib/types";
+import type { DirectProviderView, ListRole, RouteRow as RowData } from "../../lib/types";
 import { Button, Select, VisuallyHidden } from "../ui";
 
 /** Why the only row has no working Remove. */
@@ -78,7 +78,7 @@ export function RouteRow({
   view,
   actions,
 }: {
-  role: RoleName;
+  role: ListRole;
   row: RowData;
   index: number;
   count: number;

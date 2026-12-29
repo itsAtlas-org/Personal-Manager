@@ -95,8 +95,8 @@ pub(crate) fn stamp_default(conn: &Connection) -> Result<bool> {
     Ok(on)
 }
 
-/// The store half of switching off, in one transaction so it is never half done: the switch, both
-/// chosen local models, a record of each role that loses its model, and onboarding marked done.
+/// The store half of switching off, in one transaction so it is never half done: the switch, every
+/// chosen local model, a record of each role that loses its model, and onboarding marked done.
 /// The last because a keyless local user who predates that flag was kept out of the first-run
 /// wizard only by their local model, and the wizard is not how anyone should be told to pick
 /// another one.
@@ -112,10 +112,13 @@ pub(crate) fn stamp_default(conn: &Connection) -> Result<bool> {
 pub(crate) fn write_off(conn: &Connection) -> Result<()> {
     let tx = conn.unchecked_transaction()?;
     let prefs = llm_gateway::routing_prefs(&tx)?;
-    for role in [Role::Chat, Role::Background] {
+    for role in [Role::Chat, Role::Background, Role::Assistant] {
         let (model_key, emptied_key) = llm_gateway::local_model_keys(role);
         let had_model = db::get_setting(&tx, model_key)?.is_some_and(|m| !m.trim().is_empty());
-        if had_model && prefs.for_role(role) != ProviderPref::Cloud {
+        // A model picked for an assistant that follows Background is not in use.
+        let uses_it = prefs.for_role(role) != ProviderPref::Cloud
+            && (role != Role::Assistant || prefs.assistant_own);
+        if had_model && uses_it {
             db::set_bool(&tx, emptied_key, true)?;
         }
         db::delete_setting(&tx, model_key)?;
@@ -150,6 +153,8 @@ pub struct LocalAiSwitch {
     /// picked. Always false while on.
     pub chat_needs_model: bool,
     pub background_needs_model: bool,
+    /// Only for an assistant with a list of its own: one that follows Background is Background.
+    pub assistant_needs_model: bool,
     /// A server address or a token is still saved, so "Forget server and token" has something to
     /// forget.
     pub server_saved: bool,
@@ -166,6 +171,7 @@ fn switch_view(prefs: &RoutingPrefs, server_saved: bool) -> LocalAiSwitch {
         on: prefs.local_ai_on,
         chat_needs_model: needs(Role::Chat),
         background_needs_model: needs(Role::Background),
+        assistant_needs_model: prefs.assistant_own && needs(Role::Assistant),
         server_saved,
     }
 }
@@ -386,6 +392,7 @@ mod tests {
             Emptied {
                 chat: true,
                 background: true,
+                assistant: true,
             },
             "both roles lost a model they were routed to"
         );
@@ -493,6 +500,7 @@ mod tests {
             Emptied {
                 chat: true,
                 background: false,
+                assistant: false,
             }
         );
         let ctx = RuntimeContext::default();
@@ -521,6 +529,7 @@ mod tests {
             Emptied {
                 chat: true,
                 background: false,
+                assistant: false,
             }
         );
     }
@@ -530,6 +539,8 @@ mod tests {
         let prefs = |chat, background, on| RoutingPrefs {
             chat,
             background,
+            assistant: background,
+            assistant_own: false,
             local_ai_on: on,
             emptied: llm_gateway::Emptied::default(),
             local_behind: llm_gateway::Emptied::default(),
@@ -541,6 +552,7 @@ mod tests {
                 on: false,
                 chat_needs_model: true,
                 background_needs_model: false,
+                assistant_needs_model: false,
                 server_saved: true,
             }
         );
@@ -550,6 +562,7 @@ mod tests {
                 on: false,
                 chat_needs_model: false,
                 background_needs_model: true,
+                assistant_needs_model: false,
                 server_saved: false,
             }
         );

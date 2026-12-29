@@ -18,7 +18,7 @@ import {
 import type {
   CloudProviderId,
   DirectProvidersState,
-  RoleName,
+  ListRole,
   RouteRow as RowData,
 } from "../../lib/types";
 import { ModelPicker } from "../ModelPicker";
@@ -45,7 +45,7 @@ export function AddModelPicker({
   onClose,
   onAdd,
 }: {
-  role: RoleName;
+  role: ListRole;
   open: boolean;
   /** The list as it is, to tell what is already in it. */
   entries: RowData[];

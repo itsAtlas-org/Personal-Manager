@@ -3,9 +3,10 @@
 
 // The Assistant tab (#1440): the assistant's one home. You talk to it in the Focus box, not here; this is
 // where you see what it is allowed to do and what it knows. Its switches are first, with the notice of
-// where things may go, and below them one section for each thing there is to look at: what waits for a yes
-// and what it changed (#1445), and what it reads (#1441). Another section goes above "What it reads",
-// another choice in the card with the switches.
+// where things may go and the model it uses, and below them one section for each thing there is to look at:
+// what waits for a yes and what it changed (#1445), what chats may see, which is not the assistant's (#1442),
+// and what it reads (#1441). Another section goes above "What the assistant reads", another choice in the
+// card with the switches.
 //
 // PM keeps the answers to the switches, for this computer only; what shows here is what PM said back.
 
@@ -21,10 +22,12 @@ import { useDevMode } from "../../lib/capabilities";
 import type { AssistantSwitches as Switches } from "../../lib/types";
 import { Callout, Explain } from "../ui";
 import { AssistantLog } from "./AssistantLog";
+import { AssistantModel } from "./AssistantModel";
 import { AssistantReads } from "./AssistantReads";
 import { AssistantSwitches } from "./AssistantSwitches";
 import { AssistantTry } from "./AssistantTry";
 import { AssistantWaiting } from "./AssistantWaiting";
+import { ChatsMaySee } from "./ChatsMaySee";
 import { SOURCES, SourceIcon } from "./sources";
 
 const standing = (now: Switches | null) => {
@@ -33,7 +36,7 @@ const standing = (now: Switches | null) => {
   return now.contacts ? "On" : "On, without your contacts";
 };
 
-export function AssistantView() {
+export function AssistantView({ onOpenModels }: { onOpenModels?: () => void }) {
   const { devMode } = useDevMode();
   const [switches, setSwitches] = useState<Switches | null>(null);
   const [busy, setBusy] = useState(false);
@@ -94,9 +97,11 @@ export function AssistantView() {
             onContacts={(on) => void change(setAssistantContacts(on))}
             onSmall={(atOnce) => void change(setAssistantSmall(atOnce))}
           />
+          <AssistantModel onOpenModels={onOpenModels} />
           {switches?.on && devMode && <AssistantTry />}
           {switches?.on && <AssistantWaiting />}
           <AssistantLog />
+          <ChatsMaySee />
           {switches?.on && <AssistantReads contacts={switches.contacts} />}
           {switches && !switches.on && <WouldRead />}
         </div>
@@ -110,7 +115,7 @@ function WouldRead() {
   return (
     <section aria-labelledby="assistant-would-read">
       <h2 id="assistant-would-read" className="pm-h2">
-        What it reads once it is on
+        What the assistant reads once it is on
       </h2>
       <ul className="mt-3 grid gap-x-6 gap-y-2.5 text-sm text-ink2 @[30rem]:grid-cols-2 @[48rem]:grid-cols-3">
         {Object.entries(SOURCES).map(([kind, { label, d }]) => (

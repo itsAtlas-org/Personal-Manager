@@ -4,18 +4,23 @@
 //! The assistant (#1440). It thinks once over the whole picture, so PM's own code does the collecting:
 //! [`gather`] reads everything relevant and [`bundle`] cuts it to a size a model can hold and says what it
 //! left out (#1441). [`changes`] is the one way anything the assistant wants changed is changed: suggested,
-//! asked about, made, and undone (#1445). Nothing here calls a model or sends anything.
+//! asked about, made, and undone (#1445). Chat asks a narrower thing of the same reads: [`for_chat`] works
+//! out what one question is about and looks up only that (#1442), and only what the person lets that chat
+//! see ([`access`]). Nothing here calls a model or sends anything.
 //!
 //! **Two switches, per computer** (`location::opt_in`): the assistant, off until it is turned on in
 //! its tab, and its reading of the address book, on with it until it is turned off.
 //! Turning the assistant on is where the screen says that contacts are read and may go to a cloud model
 //! (Atlas, 29-12-2026), so a later step that calls a model must ask [`Switches::read`] first.
 
+pub mod access;
 pub mod bundle;
 pub mod changes;
 pub mod cite;
+pub mod for_chat;
 pub mod gather;
 mod mod_data;
+pub mod question;
 
 use rusqlite::Connection;
 use serde::Serialize;
