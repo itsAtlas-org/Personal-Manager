@@ -9,8 +9,8 @@ import { Button, Callout, ConfirmDialog, Explain, Input } from "./ui";
 
 /**
  * The shared **BYO Google OAuth client** credential block — one Google Cloud "Desktop app"
- * client (id + secret) the user pastes once and that every Google service reuses (Calendar
- * now, Drive in PR2, Gmail later). It is **provider-level**: `google::has_client()` is a single
+ * client (id + secret) the user pastes once and that every Google service reuses (Calendar,
+ * Contacts, Drive and Gmail). It is **provider-level**: `google::has_client()` is a single
  * global flag, so configuring it from any Google service block enables them all, and clearing it
  * signs every Google service out.
  *
@@ -55,7 +55,7 @@ export function GoogleCredentialBlock({
           <Explain title="What is the Google sign-in?">
             <p>
               A “Desktop app” client that you make in your own Google Cloud project. You paste it
-              once and Calendar, Drive and Contacts all use it.
+              once and Calendar, Drive, Contacts and Gmail all use it.
             </p>
             <p>
               PM ships no Google secret: you supply your own, and it stays in your keychain. Setting
@@ -138,10 +138,10 @@ export function GoogleCredentialBlock({
         onClose={() => setConfirmClear(false)}
       >
         This forgets your Google client ID + secret and signs out every connected Google service
-        (Calendar, Drive, Contacts), clearing its mirrored data. Google Drive backups are turned off
-        and their sign-in is removed; the backups already in your Drive are kept. Your people stay
-        in PM. They keep their links to their Google contacts, shown as Not syncing. Calendar
-        subscriptions (iCal) are unaffected. You can re-enter the credentials anytime.
+        (Calendar, Drive, Contacts, Gmail), clearing its mirrored data. Google Drive backups are
+        turned off and their sign-in is removed; the backups already in your Drive are kept. Your
+        people stay in PM. They keep their links to their Google contacts, shown as Not syncing.
+        Calendar subscriptions (iCal) are unaffected. You can re-enter the credentials anytime.
       </ConfirmDialog>
     </div>
   );
@@ -164,6 +164,10 @@ function ClientSetupGuide() {
           <span className="text-ink2">Enable the API</span> for each service you’ll use:{" "}
           <a href={GOOGLE_PAGES.driveApi} target="_blank" rel="noreferrer" className={link}>
             Google Drive API
+          </a>{" "}
+          ,{" "}
+          <a href={GOOGLE_PAGES.gmailApi} target="_blank" rel="noreferrer" className={link}>
+            Gmail API
           </a>{" "}
           ,{" "}
           <a href={GOOGLE_PAGES.calendarApi} target="_blank" rel="noreferrer" className={link}>
@@ -229,8 +233,8 @@ function ClientSetupGuide() {
         can actually use it. <span className="text-ink2">Advanced Protection</span> accounts can’t
         use a shared project at all. Connect each one with{" "}
         <span className="text-ink2">“Advanced Protection account? Use its own project”</span> under
-        the Drive/Calendar connect button, pasting a Client ID + secret from a project that account
-        owns (one project per such account; it can’t be shared).
+        the Drive, Calendar or Gmail connect button, pasting a Client ID + secret from a project
+        that account owns (one project per such account; it can’t be shared).
       </p>
     </div>
   );

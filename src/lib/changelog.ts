@@ -24,6 +24,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.292.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "The Mail tab reads Gmail. Link as many accounts as you have in Settings › Connectors › Google, and they join your iCloud Mail in All inboxes. Labels show as folders, and each mail says which labels it has.",
+      "It uses the Google sign-in you already made: turn on the Gmail API in your project, then sign in once per account. PM only reads: a mail you open here stays unread in Gmail.",
+      "Setup can link mail too, Gmail and iCloud. It first asks how many Google accounts you have. For one, Google now has a much shorter way; for more, one project of yours covers all of them.",
+    ],
+  },
+  {
     version: "3.289.0-alpha",
     date: "2026-12-29",
     highlights: [

@@ -181,7 +181,8 @@ export function MailBoxes({ accounts, colors, scope, prefs, onPick, onFold, onSh
                           {row({
                             key: String(f.id),
                             label: f.name,
-                            count: f.role === "sent" ? 0 : f.unread,
+                            // Nobody waits for the unread in Sent, and All mail would count the inbox again.
+                            count: f.role === "sent" || f.role === "all" ? 0 : f.unread,
                             on: isOn(f.id),
                             entry: folderEntry(a, f),
                             className: "pl-[1.625rem]",

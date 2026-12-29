@@ -5,7 +5,7 @@
 // in the Mail tab; PM only reads the mailbox, so there is nothing to choose here.
 
 import type { Ref } from "react";
-import { formatWhen } from "../lib/format";
+import { mailboxState } from "../lib/mail";
 import type { MailAccount } from "../lib/types";
 import { Button } from "./ui";
 
@@ -35,14 +35,7 @@ export function AppleMailPart({
   onReconnect: () => void;
   onRemove: () => void;
 }) {
-  const state = !mailbox
-    ? null
-    : mailbox.live.reading && mailbox.live.more
-      ? "Copying your mail…"
-      : (mailbox.live.error ??
-        (mailbox.last_synced_at
-          ? `Last read ${formatWhen(mailbox.last_synced_at)}`
-          : "Not read yet"));
+  const state = mailbox ? mailboxState(mailbox) : null;
   return (
     <div
       ref={partRef}

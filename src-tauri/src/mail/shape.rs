@@ -11,9 +11,9 @@ use super::imap::parse::Value;
 use super::text::{clean_line, header_words};
 
 /// Deeper than any real message nests.
-const MAX_DEPTH: usize = 20;
+pub(super) const MAX_DEPTH: usize = 20;
 /// The most files PM names for one message.
-const MAX_FILES: usize = 50;
+pub(super) const MAX_FILES: usize = 50;
 /// A plain part this small beside a page many times its size only says that the mail has a page.
 const STUB: u64 = 200;
 
@@ -26,6 +26,19 @@ pub struct TextPart {
     pub charset: String,
     pub encoding: String,
     pub size: u64,
+}
+
+impl TextPart {
+    /// PM has only the mail's headers: what is in it is found out when somebody opens it.
+    pub fn unknown() -> TextPart {
+        TextPart {
+            part: String::new(),
+            html: false,
+            charset: String::new(),
+            encoding: String::new(),
+            size: 0,
+        }
+    }
 }
 
 /// A file that came with a message. PM shows its name and size, and never fetches it.
@@ -47,14 +60,29 @@ pub fn shape(structure: &Value) -> Shape {
     if let Some(items) = structure.list() {
         walk(items, "", 0, &mut found);
     }
-    let text = match (found.plain, found.html) {
+    Shape {
+        text: choose(found.plain, found.html),
+        files: found.files,
+    }
+}
+
+/// Which of a mail's two texts to show.
+pub(super) fn choose(plain: Option<TextPart>, html: Option<TextPart>) -> Option<TextPart> {
+    match (plain, html) {
         (Some(plain), Some(html)) if plain.size < STUB && html.size > plain.size * 20 => Some(html),
         (Some(plain), _) => Some(plain),
         (None, html) => html,
-    };
-    Shape {
-        text,
-        files: found.files,
+    }
+}
+
+/// A file as PM names it.
+pub(super) fn file(name: Option<&str>, size: u64) -> MailFile {
+    MailFile {
+        name: name
+            .map(clean_line)
+            .filter(|n| !n.is_empty())
+            .unwrap_or_else(|| "A file with no name".into()),
+        size,
     }
 }
 
@@ -132,17 +160,13 @@ fn walk(items: &[Value], at: &str, depth: usize, found: &mut Found) {
     }
     // A picture that belongs to the page, not to the reader, has no name and is not "attached".
     if (attached || name.is_some()) && found.files.len() < MAX_FILES {
-        let name = name
-            .map(|n| clean_line(&n))
-            .filter(|n| !n.is_empty())
-            .unwrap_or_else(|| "A file with no name".into());
         // Written as text, a file is a third larger than it is.
         let size = if word(5) == "base64" {
             size / 4 * 3
         } else {
             size
         };
-        found.files.push(MailFile { name, size });
+        found.files.push(file(name.as_deref(), size));
     }
 }
 

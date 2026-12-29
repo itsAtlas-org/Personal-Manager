@@ -54,6 +54,30 @@ export function textPieces(text: string): TextPiece[] {
   return out;
 }
 
+/** Where an account's mail is read when PM can't show all of a mail. */
+export const MAIL_PROVIDER: Record<MailAccount["provider"], string> = {
+  icloud: "iCloud Mail",
+  gmail: "Gmail",
+};
+
+/** Whether a read failed because the user's Google project hasn't the Gmail API on (`gmail::API_OFF`). */
+export const gmailApiOff = (error: string | null | undefined) =>
+  /Gmail API isn.t turned on/i.test(error ?? "");
+
+/** One mailbox's state on its row in Settings. */
+export const mailboxState = (m: Pick<MailAccount, "live" | "last_synced_at">): string =>
+  m.live.reading && m.live.more
+    ? "Copying your mail…"
+    : (m.live.error ??
+      (m.last_synced_at ? `Last read ${formatWhen(m.last_synced_at)}` : "Not read yet"));
+
+/** The labels a row still has to name: not the one that is open, nor the folder it names already. */
+export const labelsToShow = (
+  row: Pick<MailRow, "labels" | "folder">,
+  withFolder: boolean,
+  openLabel: string | null,
+): string[] => row.labels.filter((l) => l !== openLabel && !(withFolder && l === row.folder));
+
 /** The line beside the search: what PM is doing with the mailboxes, the worst first. */
 export function statusLine(accounts: readonly MailAccount[]): string {
   const live = accounts.filter((a) => !a.needs_reconnect);

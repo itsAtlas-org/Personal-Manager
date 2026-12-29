@@ -591,7 +591,7 @@ fn leftover(conn: &Connection, keep_content: bool, blanked: &Blanked) -> Result<
     let mut sql = format!(
         "SELECT (SELECT count(*) FROM mod_secrets) + (SELECT count(*) FROM mcp_clients) \
          + (SELECT count(*) FROM mail_messages) + (SELECT count(*) FROM mail_folders) \
-         + (SELECT count(*) FROM mod_doc_data) \
+         + (SELECT count(*) FROM mail_labels) + (SELECT count(*) FROM mod_doc_data) \
          + (SELECT count(*) FROM settings WHERE key = '{}') \
          + (SELECT count(*) FROM mods WHERE installed_from = '{}') \
          + (SELECT count(*) FROM mod_kv WHERE class = '{}')",
@@ -735,6 +735,7 @@ fn strip(conn: &Connection, keep_content: bool) -> Result<Blanked> {
     tx.execute("DELETE FROM mod_secrets", [])?;
     tx.execute("DELETE FROM mcp_clients", [])?;
     // The mail (I-47): the mailbox has it, and PM reads it again once the account is reconnected.
+    tx.execute("DELETE FROM mail_labels", [])?;
     tx.execute("DELETE FROM mail_messages", [])?;
     tx.execute("DELETE FROM mail_folders", [])?;
     // What this computer's automatic backups didn't reach, which is nothing to say on another one.

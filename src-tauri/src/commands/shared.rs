@@ -140,7 +140,7 @@ fn lists_sign_in(conn: &Connection, token_key: &str) -> Result<bool> {
 
 // --- one Google grant, several PM features ---
 //
-// Calendar, Drive (with Sheets), the Drive backup and Contacts all sign in to a Google account through
+// Calendar, Drive (with Sheets), the Drive backup, Contacts and Mail all sign in to a Google account through
 // the same OAuth client, so they share one grant at Google — and revoking ANY of their tokens removes
 // that whole grant ("Revocation removes all OAuth 2.0 scopes previously granted to a project", per
 // Google's native-app OAuth guide). They also share the account's own client when it has one (an
@@ -158,8 +158,10 @@ pub enum GoogleUse {
     Calendar,
     Drive,
     Backup,
-    /// Last, so adding it reorders nothing a disconnect already reported.
+    /// After the others, so adding it reorders nothing a disconnect already reported.
     Contacts,
+    /// The same.
+    Mail,
 }
 
 /// What a Google disconnect returns: the features that still use the account, and so kept PM's grant
@@ -189,6 +191,7 @@ pub(super) fn google_grant_users(conn: &Connection, email: &str) -> Result<BTree
             crate::drive::SERVICE => Some(GoogleUse::Drive),
             // Without this arm a Calendar disconnect would revoke Contacts' access, and the reverse.
             crate::contacts_accounts::SERVICE => Some(GoogleUse::Contacts),
+            crate::google::MAIL_SERVICE => Some(GoogleUse::Mail),
             _ => None,
         })
         .collect();
@@ -427,7 +430,7 @@ pub(super) fn temp_db() -> (tempfile::TempDir, Connection) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use GoogleUse::{Backup, Calendar, Contacts, Drive};
+    use GoogleUse::{Backup, Calendar, Contacts, Drive, Mail};
 
     fn set(uses: &[GoogleUse]) -> BTreeSet<GoogleUse> {
         uses.iter().copied().collect()
@@ -481,13 +484,13 @@ mod tests {
     /// Drive token outlives a Drive disconnect only while backup signs in through it (#600).
     #[test]
     fn release_plan_releases_the_grant_only_for_the_last_user() {
-        let all = [Calendar, Drive, Backup, Contacts];
-        for mask in 0..16u8 {
-            let users: BTreeSet<GoogleUse> = (0..4)
+        let all = [Calendar, Drive, Backup, Contacts, Mail];
+        for mask in 0..32u8 {
+            let users: BTreeSet<GoogleUse> = (0..5)
                 .filter(|i| mask & (1 << i) != 0)
                 .map(|i| all[i])
                 .collect();
-            for leaving in [Calendar, Drive, Contacts] {
+            for leaving in [Calendar, Drive, Contacts, Mail] {
                 let plan = release_plan(&users, leaving);
                 let others: Vec<GoogleUse> =
                     users.iter().copied().filter(|u| *u != leaving).collect();

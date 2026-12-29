@@ -6,9 +6,10 @@
 
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { markMailOpened, openMail, syncMailNow } from "../../lib/ipc";
-import { statusLine } from "../../lib/mail";
+import { gmailApiOff, statusLine } from "../../lib/mail";
 import { folderEntry, inboxEntry, useMailPrefs } from "../../lib/mailPrefs";
-import type { MailRow, MailScope, OpenedMail } from "../../lib/types";
+import { GOOGLE_PAGES } from "../../lib/providerPages";
+import type { MailAccount, MailRow, MailScope, OpenedMail } from "../../lib/types";
 import { useTheme } from "../../theme";
 import { sourceColors } from "../../theme/sourcePalette";
 import { Button, Callout, Explain, Input, Skeleton } from "../ui";
@@ -21,7 +22,17 @@ const INBOXES: MailScope = { kind: "inboxes" };
 /** Long enough that a word typed at speed is one search. */
 const SEARCH_DELAY_MS = 200;
 
-export function MailView({ onLinkAccount }: { onLinkAccount: () => void }) {
+/** Which accounts have to be signed in to again, and why, by provider. */
+const STUCK: { provider: MailAccount["provider"]; why: string }[] = [
+  { provider: "icloud", why: "Apple needs a new app-specific password for" },
+  { provider: "gmail", why: "PM is signed out of Gmail for" },
+];
+
+export function MailView({
+  onLinkAccount,
+}: {
+  onLinkAccount: (provider: MailAccount["provider"]) => void;
+}) {
   const prefs = useMailPrefs();
   const [scope, setScope] = useState<MailScope>(INBOXES);
   const [typed, setTyped] = useState("");
@@ -128,7 +139,10 @@ export function MailView({ onLinkAccount }: { onLinkAccount: () => void }) {
   // The first copy of a big mailbox takes a while: an empty list then isn't an empty mailbox.
   const copying = accounts?.some((a) => a.live.more || a.last_synced_at === null) === true;
   const rows = useDeferredValue(data.rows);
-  const inbox = opened && accounts?.find((a) => a.source_id === opened.mail.row.source_id);
+  const openFolder =
+    scope.kind === "folder"
+      ? accounts?.flatMap((a) => a.folders).find((f) => f.id === scope.id)
+      : undefined;
 
   const head = (
     <header className="pm-people-head flex flex-wrap items-center justify-between gap-3 border-b border-border px-6 py-3">
@@ -137,7 +151,7 @@ export function MailView({ onLinkAccount }: { onLinkAccount: () => void }) {
         <Explain title="What does PM do with mail?">
           <p>
             PM copies your mail to this computer, encrypted, and only reads your mailbox: it
-            changes, moves, deletes and sends nothing. A mail you open here stays unread in iCloud.
+            changes, moves, deletes and sends nothing. A mail you open here stays unread there.
           </p>
         </Explain>
       </div>
@@ -185,14 +199,19 @@ export function MailView({ onLinkAccount }: { onLinkAccount: () => void }) {
             <Skeleton className="h-7 w-full" />
           ) : (
             <>
-              <h2 className="pm-h2">Read your iCloud Mail here</h2>
+              <h2 className="pm-h2">Read your mail here</h2>
               <p className="text-sm text-ink2">
                 Every inbox in one list, copied to this computer and encrypted. PM only reads it.
-                Gmail and Outlook come later.
+                Outlook comes later.
               </p>
-              <Button variant="primary" onClick={onLinkAccount}>
-                Link iCloud Mail
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="primary" onClick={() => onLinkAccount("gmail")}>
+                  Link Gmail
+                </Button>
+                <Button variant="primary" onClick={() => onLinkAccount("icloud")}>
+                  Link iCloud Mail
+                </Button>
+              </div>
             </>
           )}
         </div>
@@ -204,22 +223,39 @@ export function MailView({ onLinkAccount }: { onLinkAccount: () => void }) {
       {head}
       {(stuck.length > 0 || failed || syncError || data.accountsError) && (
         <div className="flex flex-col gap-2 border-b border-border px-6 py-2">
-          {stuck.length > 0 && (
-            <Callout>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span>
-                  Apple needs a new app-specific password for{" "}
-                  {stuck.map((a) => a.address).join(", ")}. The mail already here is kept.
-                </span>
-                <Button size="sm" onClick={onLinkAccount}>
-                  Reconnect
-                </Button>
-              </div>
-            </Callout>
-          )}
+          {STUCK.map(({ provider, why }) => {
+            const these = stuck.filter((a) => a.provider === provider);
+            return (
+              these.length > 0 && (
+                <Callout key={provider}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      {why} {these.map((a) => a.address).join(", ")}. The mail already here is kept.
+                    </span>
+                    <Button size="sm" onClick={() => onLinkAccount(provider)}>
+                      Reconnect
+                    </Button>
+                  </div>
+                </Callout>
+              )
+            );
+          })}
           {failed && (
             <p className="text-xs text-ink3">
               {failed.address}: {failed.live.error}
+              {gmailApiOff(failed.live.error) && (
+                <>
+                  {" "}
+                  <a
+                    href={GOOGLE_PAGES.gmailApi}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-accent-text underline hover:brightness-110"
+                  >
+                    Open the Gmail API
+                  </a>
+                </>
+              )}
             </p>
           )}
           {(syncError ?? data.accountsError) && (
@@ -282,6 +318,7 @@ export function MailView({ onLinkAccount }: { onLinkAccount: () => void }) {
               openId={openId}
               withFolder={searching}
               oneAccount={!searching && scope.kind === "folder"}
+              openLabel={searching ? null : (openFolder?.name ?? null)}
               more={data.more}
               loadingMore={data.loadingMore}
               now={new Date()}
@@ -300,7 +337,7 @@ export function MailView({ onLinkAccount }: { onLinkAccount: () => void }) {
           {opened ? (
             <MailReader
               opened={opened}
-              address={inbox?.address ?? ""}
+              account={accounts.find((a) => a.source_id === opened.mail.row.source_id)}
               color={colors.get(opened.mail.row.source_id) ?? "currentColor"}
               onUnread={() => void markUnread(opened.mail.row)}
               onRetry={() => void open(opened.mail.row.id)}

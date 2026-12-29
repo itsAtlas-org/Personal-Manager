@@ -1979,6 +1979,20 @@ export const turnOnIcloudMail = (appleId: string, address: string | null) =>
 export const removeIcloudMail = (appleId: string) =>
   invoke<AppleRelease>("remove_icloud_mail", { appleId });
 
+/** Read a Google account's mail, after its sign-in in the browser. `reconnect` names an account PM knows,
+ *  so signing in as another is refused; a Client ID and secret, or `projectOf` (an account whose own
+ *  project is saved), sign in through that account's own project. Answers with the address. */
+export const linkGoogleMail = (o: {
+  reconnect?: string;
+  clientId?: string;
+  clientSecret?: string;
+  projectOf?: string;
+}) => invoke<string>("link_google_mail", o);
+
+/** Take PM's copy of a Google account's mail away, and its sign-in. Nothing in the mailbox changes. */
+export const unlinkGoogleMail = (email: string) =>
+  invoke<GoogleDisconnect>("unlink_google_mail", { email });
+
 // Mail. Read-only: none of these changes a mailbox. The main window's and the vault owner's.
 
 /** The linked mailboxes with their folders, and what PM is doing with each. No network. */
