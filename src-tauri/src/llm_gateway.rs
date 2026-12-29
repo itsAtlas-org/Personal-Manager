@@ -47,13 +47,21 @@ use crate::{db, secrets, AppState};
 
 pub use crate::list_plan::{Ladder, Plan, Rung};
 
-/// Which of PM's two AI roles a request belongs to. Chat is the interactive, user-facing model;
-/// Background is every unattended `complete()` consumer (summaries, titles, briefing, proposals).
+/// Which of PM's AI roles a request belongs to. Chat is the interactive, user-facing model;
+/// Background is every unattended `complete()` consumer (summaries, titles, filing, proposals);
+/// Assistant is what Focus shows and what is typed there (#1440).
+///
+/// The assistant FOLLOWS Background until the person gives it a list of its own
+/// ([`crate::route::serving_role`]). Everything that serves a request turns the one into the other
+/// first, so a following assistant runs on Background's list, its local model, its key and its
+/// battery answer, exactly as Focus did before the role existed. Past that point `Role::Assistant`
+/// always means "its own list".
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Role {
     Chat,
     Background,
+    Assistant,
 }
 
 /// A role's provider preference. `Cloud` is the default for any role whose routing setting is unset
@@ -71,6 +79,10 @@ pub enum ProviderPref {
 pub struct RoutingPrefs {
     pub chat: ProviderPref,
     pub background: ProviderPref,
+    /// Background's, while the assistant follows it.
+    pub assistant: ProviderPref,
+    /// The assistant has a list of its own.
+    pub assistant_own: bool,
     /// The Local AI switch (D7, [`crate::local_ai_switch`]). Read with the preferences, on the same
     /// guard, because it decides what a local preference MEANS: while it is off, a role routed to a
     /// local model has nothing to answer it.
@@ -95,6 +107,7 @@ pub struct RoutingPrefs {
 pub struct Emptied {
     pub chat: bool,
     pub background: bool,
+    pub assistant: bool,
 }
 
 impl RoutingPrefs {
@@ -102,6 +115,7 @@ impl RoutingPrefs {
         match role {
             Role::Chat => self.chat,
             Role::Background => self.background,
+            Role::Assistant => self.assistant,
         }
     }
 
@@ -110,6 +124,7 @@ impl RoutingPrefs {
         match role {
             Role::Chat => self.emptied.chat,
             Role::Background => self.emptied.background,
+            Role::Assistant => self.emptied.assistant,
         }
     }
 
@@ -134,6 +149,7 @@ impl RoutingPrefs {
         match role {
             Role::Chat => self.local_behind.chat,
             Role::Background => self.local_behind.background,
+            Role::Assistant => self.local_behind.assistant,
         }
     }
 
@@ -148,6 +164,8 @@ impl RoutingPrefs {
         Self {
             chat: pref,
             background: pref,
+            assistant: pref,
+            assistant_own: false,
             local_ai_on: true,
             emptied: Emptied::default(),
             local_behind: Emptied::default(),
@@ -475,11 +493,12 @@ pub fn power_route(role: Role, ctx: &RuntimeContext, blocked: Option<PowerBlocke
 pub(crate) const CHAT_CLOUD_PROVIDER_KEY: &str = "chat_cloud_provider";
 pub(crate) const BACKGROUND_CLOUD_PROVIDER_KEY: &str = "background_cloud_provider";
 
-/// The role's cloud-provider setting key. Exhaustive, so a third role fails to compile here.
+/// The role's cloud-provider setting key. The assistant has no older rows of its own: it reads
+/// Background's, and nothing ever writes them for it.
 pub(crate) fn cloud_provider_key(role: Role) -> &'static str {
     match role {
         Role::Chat => CHAT_CLOUD_PROVIDER_KEY,
-        Role::Background => BACKGROUND_CLOUD_PROVIDER_KEY,
+        Role::Background | Role::Assistant => BACKGROUND_CLOUD_PROVIDER_KEY,
     }
 }
 
@@ -577,7 +596,9 @@ impl RoleProviders {
     pub fn for_role(&self, role: Role) -> CloudProvider {
         match role {
             Role::Chat => self.chat,
-            Role::Background => self.background,
+            // Nothing asks for the assistant: the battery policy never moves one with a list of its
+            // own ([`crate::power::PowerScope::covers`]), and one without is Background.
+            Role::Background | Role::Assistant => self.background,
         }
     }
 }
@@ -593,7 +614,7 @@ fn key_for(provider: CloudProvider, role: Role) -> Result<Option<Secret>> {
     match provider {
         CloudProvider::OpenRouter => match role {
             Role::Chat => secrets::get_openrouter_key(),
-            Role::Background => secrets::get_background_or_primary_key(),
+            Role::Background | Role::Assistant => secrets::get_background_or_primary_key(),
         },
         direct => match crate::direct_providers::provider(direct) {
             Some(row) => (row.get_key)(),
@@ -661,7 +682,7 @@ fn is_one_of(candidate: &str, stored: &[&str]) -> bool {
 fn role_providers_now(app: &AppHandle, role: Role) -> Result<Vec<CloudProvider>> {
     let state = app.state::<AppState>();
     let conn = state.conn()?;
-    providers_in(&conn, role)
+    providers_in(&conn, crate::route::serving_role(&conn, role)?)
 }
 
 /// [`role_providers_now`] on a connection, so the rule is a plain test.
@@ -1173,6 +1194,9 @@ pub struct LocalArm {
     pub base_url: String,
     pub model: String,
     pub token: Option<Secret>,
+    /// The role this model was chosen for. A job a chat pushed off it asks, because the yes to use
+    /// the cloud then was given for Background only.
+    pub role: Role,
 }
 
 /// The resolved route for a request — which provider to use, hydrated with what it needs. Cloud is
@@ -1259,6 +1283,7 @@ pub(crate) const BACKGROUND_ROUTING_KEY: &str = "local_llm_background_routing";
 pub(crate) const LOCAL_BASE_URL_KEY: &str = "local_llm_base_url";
 pub(crate) const LOCAL_CHAT_MODEL_KEY: &str = "local_llm_chat_model";
 pub(crate) const LOCAL_BACKGROUND_MODEL_KEY: &str = "local_llm_background_model";
+pub(crate) const LOCAL_ASSISTANT_MODEL_KEY: &str = "local_llm_assistant_model";
 
 /// Settings keys for [`Emptied`], `"true"` or absent. Written by `local_ai_switch::write_off`;
 /// deleted when a model is chosen for the role (`local_ai::set_local_llm_role_model`) or a list edit
@@ -1267,12 +1292,14 @@ pub(crate) const LOCAL_BACKGROUND_MODEL_KEY: &str = "local_llm_background_model"
 /// (`clear_local_llm_endpoint`), and by the Local AI tab's reset.
 pub(crate) const CHAT_MODEL_EMPTIED_KEY: &str = "local_llm_chat_model_emptied";
 pub(crate) const BACKGROUND_MODEL_EMPTIED_KEY: &str = "local_llm_background_model_emptied";
+pub(crate) const ASSISTANT_MODEL_EMPTIED_KEY: &str = "local_llm_assistant_model_emptied";
 
 /// The local model key for a role, and its [`Emptied`] key.
 pub(crate) fn local_model_keys(role: Role) -> (&'static str, &'static str) {
     match role {
         Role::Chat => (LOCAL_CHAT_MODEL_KEY, CHAT_MODEL_EMPTIED_KEY),
         Role::Background => (LOCAL_BACKGROUND_MODEL_KEY, BACKGROUND_MODEL_EMPTIED_KEY),
+        Role::Assistant => (LOCAL_ASSISTANT_MODEL_KEY, ASSISTANT_MODEL_EMPTIED_KEY),
     }
 }
 
@@ -1290,13 +1317,18 @@ fn parse_pref(raw: Option<String>) -> ProviderPref {
 /// nobody has edited (`route::derive`) and by [`routing_prefs`] for such a role, never for a role
 /// that has a stored list.
 pub(crate) fn legacy_routing_prefs(conn: &rusqlite::Connection) -> Result<RoutingPrefs> {
+    let background = parse_pref(crate::db::get_setting(conn, BACKGROUND_ROUTING_KEY)?);
+    let background_emptied = crate::db::get_bool(conn, BACKGROUND_MODEL_EMPTIED_KEY, false)?;
     Ok(RoutingPrefs {
         chat: parse_pref(crate::db::get_setting(conn, CHAT_ROUTING_KEY)?),
-        background: parse_pref(crate::db::get_setting(conn, BACKGROUND_ROUTING_KEY)?),
+        background,
+        assistant: background,
+        assistant_own: false,
         local_ai_on: crate::local_ai_switch::read(conn)?,
         emptied: Emptied {
             chat: crate::db::get_bool(conn, CHAT_MODEL_EMPTIED_KEY, false)?,
-            background: crate::db::get_bool(conn, BACKGROUND_MODEL_EMPTIED_KEY, false)?,
+            background: background_emptied,
+            assistant: background_emptied,
         },
         local_behind: Emptied::default(),
     })
@@ -1341,6 +1373,15 @@ pub(crate) fn routing_prefs(conn: &rusqlite::Connection) -> Result<RoutingPrefs>
         prefs.background = pref_of_list(&list);
         prefs.local_behind.background = local_is_behind(&list);
     }
+    if let Some(list) = crate::route::stored_entries(conn, Role::Assistant)? {
+        prefs.assistant = pref_of_list(&list);
+        prefs.assistant_own = true;
+        prefs.emptied.assistant = crate::db::get_bool(conn, ASSISTANT_MODEL_EMPTIED_KEY, false)?;
+        prefs.local_behind.assistant = local_is_behind(&list);
+    } else {
+        prefs.assistant = prefs.background;
+        prefs.local_behind.assistant = prefs.local_behind.background;
+    }
     Ok(prefs)
 }
 
@@ -1381,6 +1422,8 @@ pub fn resolve_plan(app: &AppHandle, role: Role) -> Result<Option<Plan>> {
 
 /// What the store says about a role's request, read under ONE short guard.
 struct Read {
+    /// The role that serves it: the one asked for, or Background for an assistant that follows it.
+    role: Role,
     prefs: RoutingPrefs,
     ctx: RuntimeContext,
     route: crate::route::RoleRoute,
@@ -1389,19 +1432,21 @@ struct Read {
     direct: Vec<(CloudProvider, bool, crate::direct_providers::ArmInputs)>,
 }
 
-fn resolve_in(app: &AppHandle, role: Role, mode: Mode) -> Result<Option<Plan>> {
+fn resolve_in(app: &AppHandle, asked: Role, mode: Mode) -> Result<Option<Plan>> {
     let state = app.state::<AppState>();
     // In-memory and read BEFORE the DB guard, so no lock is ever taken while another is held.
     let snap = state.local_ai.power_snapshot(Instant::now());
     let keep_local = state.local_ai.keep_local();
 
     let Read {
+        role,
         prefs,
         ctx,
         route,
         direct,
     } = {
         let conn = state.conn()?;
+        let role = crate::route::serving_role(&conn, asked)?;
         // Write what earlier calls learned about a key's tier BEFORE the consent is read: a paid key
         // that a call just found free drops its On battery yes here, so this very plan can't still
         // send under that yes. Cheap when nothing is pending (no key read, no DB write).
@@ -1422,6 +1467,7 @@ fn resolve_in(app: &AppHandle, role: Role, mode: Mode) -> Result<Option<Plan>> {
             }
         }
         Read {
+            role,
             prefs,
             ctx,
             route,
@@ -1669,7 +1715,7 @@ pub(crate) fn role_openrouter_ids(conn: &Connection, role: Role) -> Result<Vec<S
 pub(crate) fn openrouter_keys(role: Role) -> (&'static str, &'static str) {
     match role {
         Role::Chat => (CHAT_MODELS_KEY, CHAT_AUTO_SWITCH_KEY),
-        Role::Background => (BACKGROUND_MODELS_KEY, BACKGROUND_AUTO_SWITCH_KEY),
+        Role::Background | Role::Assistant => (BACKGROUND_MODELS_KEY, BACKGROUND_AUTO_SWITCH_KEY),
     }
 }
 
@@ -1819,11 +1865,7 @@ fn local_arm(app: &AppHandle, role: Role) -> Result<Option<LocalArm>> {
     let (base_url, model) = {
         let conn = state.conn()?;
         let base_url = db::get_setting(&conn, LOCAL_BASE_URL_KEY)?;
-        let model_key = match role {
-            Role::Chat => LOCAL_CHAT_MODEL_KEY,
-            Role::Background => LOCAL_BACKGROUND_MODEL_KEY,
-        };
-        let model = db::get_setting(&conn, model_key)?;
+        let model = db::get_setting(&conn, local_model_keys(role).0)?;
         (base_url, model)
     };
     let (Some(base_url), Some(model)) = (base_url, model) else {
@@ -1837,6 +1879,7 @@ fn local_arm(app: &AppHandle, role: Role) -> Result<Option<LocalArm>> {
         base_url,
         model,
         token,
+        role,
     }))
 }
 
@@ -2219,6 +2262,13 @@ where
     R: std::future::Future<Output = openai_compat::LocalResult<Completion>>,
     C: std::future::Future<Output = Result<LlmOutcome>>,
 {
+    // The yes was given for background work, so it doesn't speak for an assistant with a list of its
+    // own (one that follows Background is Background here).
+    let may_push = || local.role != Role::Assistant && (around.cloud_when_pushed)();
+    let around = &Around {
+        cloud_when_pushed: &may_push,
+        ..*around
+    };
     // Every way out of this leg to another model goes through here.
     let hand_over = to_cloud;
     let to_cloud = |reason| {
@@ -3877,10 +3927,11 @@ fn explains_by_row(route: &crate::route::RoleRoute) -> bool {
 /// [`no_provider_message_with`] for the open store. Takes the DB guard for one read and lets it go,
 /// so a caller must not be holding it (the mutex is not reentrant). A store that cannot be read
 /// gets the general message.
-pub fn no_provider_message_for(app: &AppHandle, role: Role) -> String {
-    let (prefs, provider, route, on) = {
+pub fn no_provider_message_for(app: &AppHandle, asked: Role) -> String {
+    let (role, prefs, provider, route, on) = {
         let state = app.state::<AppState>();
         let read = state.conn().map(|conn| {
+            let role = crate::route::serving_role(&conn, asked).unwrap_or(asked);
             let route = crate::route::entries_for(&conn, role).ok();
             // Which direct providers are turned on, read with the list under the one guard.
             let on: Vec<CloudProvider> = crate::direct_providers::PROVIDERS
@@ -3889,13 +3940,14 @@ pub fn no_provider_message_for(app: &AppHandle, role: Role) -> String {
                 .map(|d| d.provider)
                 .collect();
             (
+                role,
                 routing_prefs(&conn).ok(),
                 role_cloud_provider(&conn, role).ok(),
                 route,
                 on,
             )
         });
-        read.unwrap_or((None, None, None, Vec::new()))
+        read.unwrap_or((asked, None, None, None, Vec::new()))
     };
     let Some(prefs) = prefs else {
         return no_provider_message();
@@ -5501,6 +5553,7 @@ mod tests {
 
     fn arm() -> LocalArm {
         LocalArm {
+            role: Role::Chat,
             base_url: "http://127.0.0.1:11434".into(),
             model: "qwen2.5:7b-instruct-q4_K_M".into(),
             token: None,
@@ -5969,10 +6022,13 @@ mod tests {
         let prefs = RoutingPrefs {
             chat: ProviderPref::Local,
             background: ProviderPref::Cloud,
+            assistant: ProviderPref::Cloud,
+            assistant_own: false,
             local_ai_on: true,
             emptied: Emptied {
                 chat: false,
                 background: true,
+                assistant: true,
             },
             local_behind: Emptied::default(),
         };
@@ -6018,6 +6074,7 @@ mod tests {
                 emptied: Emptied {
                     chat: true,
                     background: true,
+                    assistant: true,
                 },
                 ..RoutingPrefs::uniform(ProviderPref::LocalThenCloud)
             };
@@ -6568,6 +6625,7 @@ mod tests {
         behind.local_behind = Emptied {
             chat: true,
             background: true,
+            assistant: true,
         };
         let inert = RuntimeContext::default();
         for role in [Role::Chat, Role::Background] {
@@ -6583,6 +6641,7 @@ mod tests {
             behind.emptied = Emptied {
                 chat: true,
                 background: true,
+                assistant: true,
             };
             assert_eq!(
                 resolve_provider(role, &behind, &inert),
@@ -6901,6 +6960,7 @@ mod tests {
                                     emptied: Emptied {
                                         chat: emptied,
                                         background: emptied,
+                                        assistant: emptied,
                                     },
                                     ..RoutingPrefs::uniform(pref)
                                 };
@@ -6992,6 +7052,7 @@ mod tests {
         match hydrate_local_then_cloud(
             true,
             Some(LocalArm {
+                role: Role::Chat,
                 model: "gemma".into(),
                 ..arm()
             }),

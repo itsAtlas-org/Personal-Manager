@@ -309,6 +309,7 @@ fn the_models_told_are_the_routes_own_names_in_order_with_blanks_left_out() {
         )
     };
     let local = |model: &str| LocalArm {
+        role: crate::llm_gateway::Role::Background,
         base_url: "http://127.0.0.1:1".into(),
         model: model.into(),
         token: None,

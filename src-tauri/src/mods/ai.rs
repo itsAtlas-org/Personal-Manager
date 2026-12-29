@@ -982,6 +982,7 @@ mod tests {
 
     fn local_arm() -> LocalArm {
         LocalArm {
+            role: crate::llm_gateway::Role::Background,
             base_url: "http://127.0.0.1:11434".into(),
             model: "llama".into(),
             token: None,

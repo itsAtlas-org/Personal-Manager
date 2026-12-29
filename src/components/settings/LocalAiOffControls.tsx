@@ -4,10 +4,12 @@
 import { useState } from "react";
 
 import { shortModel } from "../../lib/format";
-import { clearLocalLlmEndpoint } from "../../lib/ipc";
+import { andList } from "../../lib/directProviders";
+import { clearLocalLlmEndpoint, routeAssistantOwn } from "../../lib/ipc";
+import { cloudCompanies } from "../../lib/roleRoute";
 import { placeThisComputer } from "../../lib/routeSteps";
 import { refreshLocalAiSwitch, setLocalAiEnabled } from "../../lib/localAiSwitch";
-import type { LocalAiSwitch } from "../../lib/types";
+import type { LocalAiSwitch, RouteView } from "../../lib/types";
 import { Button, Callout, ConfirmDialog, Explain, SettingRow } from "../ui";
 
 // What AI & Models shows while Local AI is switched off (D7). The Local AI tab, and with it the
@@ -35,6 +37,7 @@ export function LocalAiPickPrompt({
   sw,
   chatModel,
   backgroundModel,
+  background,
   onError,
 }: {
   sw: LocalAiSwitch;
@@ -42,19 +45,23 @@ export function LocalAiPickPrompt({
    *  will answer. `null` while the lists load or when a role's list is empty. */
   chatModel: string | null;
   backgroundModel: string | null;
+  /** Background's list, which the assistant can go back to. Left out where the assistant isn't shown. */
+  background?: RouteView | null;
   onError: (message: string | null) => void;
 }) {
   const [busy, setBusy] = useState<string | null>(null);
+  const companies = background ? cloudCompanies(background) : [];
   const needs = ROLES.filter(({ role }) =>
     role === "chat" ? sw.chat_needs_model : sw.background_needs_model,
   );
-  if (sw.on || needs.length === 0) return null;
+  const assistantNeeds = !!sw.assistant_needs_model;
+  if (sw.on || (needs.length === 0 && !assistantNeeds)) return null;
 
-  async function pickCloud(role: "chat" | "background") {
+  async function pick(role: string, write: () => Promise<unknown>) {
     onError(null);
     setBusy(role);
     try {
-      await placeThisComputer(role, "cloud");
+      await write();
       await refreshLocalAiSwitch();
     } catch (e) {
       onError(String(e));
@@ -78,7 +85,7 @@ export function LocalAiPickPrompt({
                 size="sm"
                 variant="secondary"
                 disabled={busy !== null}
-                onClick={() => void pickCloud(role)}
+                onClick={() => void pick(role, () => placeThisComputer(role, "cloud"))}
               >
                 {busy === role
                   ? "Saving…"
@@ -89,6 +96,22 @@ export function LocalAiPickPrompt({
             </li>
           );
         })}
+        {assistantNeeds && (
+          <li className="flex flex-wrap items-center justify-between gap-2">
+            <span className="min-w-0">
+              <span className="font-medium">Assistant.</span> Nothing answers for the assistant.
+              {companies.length > 0 && ` Background's models are at ${andList(companies)}.`}
+            </span>
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={busy !== null}
+              onClick={() => void pick("assistant", () => routeAssistantOwn(false))}
+            >
+              {busy === "assistant" ? "Saving…" : "Use the same as Background"}
+            </Button>
+          </li>
+        )}
       </ul>
       <p className="mt-2 text-xs text-ink3">
         The cloud models are the ones listed below. To use your own model instead, turn Local AI

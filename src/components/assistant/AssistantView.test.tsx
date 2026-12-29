@@ -13,19 +13,24 @@ const state = vi.fn<() => Promise<AssistantSwitches>>();
 const setOn = vi.fn<(on: boolean) => Promise<AssistantSwitches>>();
 const bundle = vi.fn<(...args: unknown[]) => Promise<AssistantPart[]>>();
 const setContacts = vi.fn<(on: boolean) => Promise<AssistantSwitches>>();
+const routes = vi.fn();
 vi.mock("../../lib/ipc", () => ({
   assistantState: () => state(),
   setAssistantOn: (on: boolean) => setOn(on),
   setAssistantContacts: (on: boolean) => setContacts(on),
   assistantBundle: (...args: unknown[]) => bundle(...args),
+  routeStatus: () => routes(),
+  onRouteChanged: () => Promise.resolve(() => {}),
 }));
 
+import { localRow, orRow, routeView } from "../../lib/routeFixture";
 import { AssistantView } from "./AssistantView";
 
 beforeEach(() => {
   for (const f of [state, setOn, setContacts]) f.mockReset();
   bundle.mockReset().mockResolvedValue([]);
   state.mockResolvedValue({ on: false, contacts: true });
+  routes.mockReset().mockRejectedValue(new Error("not in this test"));
 });
 afterEach(cleanup);
 
@@ -74,5 +79,21 @@ describe("AssistantView", () => {
     fireEvent.click(assistant());
     expect((await screen.findByRole("alert")).textContent).toContain("locked");
     expect(checked(assistant())).toBe("false");
+  });
+
+  it("names the model the assistant uses, and links to where it is changed", async () => {
+    const cloud = routeView([orRow("a/one")]);
+    routes.mockResolvedValue({
+      chat: cloud,
+      background: cloud,
+      assistant: routeView([localRow({ model: "llama3.2" })]),
+      assistant_own: true,
+    });
+    const open = vi.fn();
+    render(<AssistantView onOpenModels={open} />);
+    expect(await screen.findByText("llama3.2 on this computer")).toBeTruthy();
+    expect(screen.getByText(/stays on this computer/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Change it in AI & Models/ }));
+    expect(open).toHaveBeenCalled();
   });
 });

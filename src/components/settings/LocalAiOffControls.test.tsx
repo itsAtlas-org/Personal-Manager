@@ -15,6 +15,7 @@ const getLocalAiSwitch = vi.fn();
 const setLocalAiSwitch = vi.fn();
 const placeThisComputer = vi.fn();
 const clearLocalLlmEndpoint = vi.fn();
+const routeAssistantOwn = vi.fn();
 // Where this computer sits in a list is a list edit now (lib/routeSteps.ts, tested on its own);
 // these tests only watch WHAT it was asked to do.
 vi.mock("../../lib/routeSteps", () => ({
@@ -24,6 +25,7 @@ vi.mock("../../lib/ipc", () => ({
   getLocalAiSwitch: () => getLocalAiSwitch(),
   setLocalAiSwitch: (on: boolean) => setLocalAiSwitch(on),
   clearLocalLlmEndpoint: () => clearLocalLlmEndpoint(),
+  routeAssistantOwn: (own: boolean) => routeAssistantOwn(own),
 }));
 
 // The primitives reach for `useTheme`; the real provider pulls in IPC.
@@ -32,6 +34,7 @@ vi.mock("../../kit/theme", async (importOriginal) => ({
   useTheme: () => ({ system: "daybook", mode: "dark", accent: "ink", depth: "standard" }),
 }));
 
+import { orRow, routeView } from "../../lib/routeFixture";
 import { LOCAL_AI_OFF_MESSAGE, LocalAiOffRow, LocalAiPickPrompt } from "./LocalAiOffControls";
 import { LocalAiSwitchBar } from "../localai/LocalAiSwitchBar";
 
@@ -90,6 +93,25 @@ describe("the pick-a-model prompt", () => {
     await waitFor(() => expect(getLocalAiSwitch).toHaveBeenCalled());
     expect(placeThisComputer).not.toHaveBeenCalledWith("background", expect.anything());
     expect(onError).not.toHaveBeenCalledWith(expect.stringMatching(/./));
+  });
+
+  it("offers an assistant with nothing to answer it Background's list, naming where that sends", async () => {
+    routeAssistantOwn.mockResolvedValue({});
+    getLocalAiSwitch.mockResolvedValue(sw());
+    render(
+      <LocalAiPickPrompt
+        sw={sw({ assistant_needs_model: true })}
+        chatModel="a/b"
+        backgroundModel="c/d"
+        background={routeView([orRow("c/d")])}
+        onError={() => {}}
+      />,
+    );
+    expect(screen.getByText(/Background's models are at OpenRouter/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Use d" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Use the same as Background" }));
+    await waitFor(() => expect(routeAssistantOwn).toHaveBeenCalledWith(false));
+    expect(placeThisComputer).not.toHaveBeenCalled();
   });
 
   it("offers nothing for a role the cloud already answers, and nothing at all while on", () => {

@@ -53,13 +53,27 @@ const STORED_VERSION: u32 = 1;
 
 pub(crate) const CHAT_ROUTE_KEY: &str = "role_route_chat";
 pub(crate) const BACKGROUND_ROUTE_KEY: &str = "role_route_background";
+pub(crate) const ASSISTANT_ROUTE_KEY: &str = "role_route_assistant";
 
-/// The role's list row. Exhaustive, so a third role fails to compile here.
+/// The role's list row. Exhaustive, so another role fails to compile here.
 pub(crate) fn route_key(role: Role) -> &'static str {
     match role {
         Role::Chat => CHAT_ROUTE_KEY,
         Role::Background => BACKGROUND_ROUTE_KEY,
+        Role::Assistant => ASSISTANT_ROUTE_KEY,
     }
+}
+
+/// The role that serves a request for `role`: itself, except an assistant with no list of its own,
+/// which FOLLOWS Background in everything (its list, its local model, its key, its battery answer).
+///
+/// Background and not Chat, because Focus ran on Background before the assistant could be given
+/// models: an update must never move a person's text to another company, or off their computer.
+pub(crate) fn serving_role(conn: &Connection, role: Role) -> Result<Role> {
+    if role == Role::Assistant && db::get_setting(conn, ASSISTANT_ROUTE_KEY)?.is_none() {
+        return Ok(Role::Background);
+    }
+    Ok(role)
 }
 
 /// One row of a role's list.
@@ -407,7 +421,10 @@ fn check(
 /// today's rows. A stored list that reads as nothing is treated like an unreadable one (a role is
 /// never empty by accident, and the derived rows are the configuration the person last set with the
 /// older controls). Never writes.
+///
+/// An assistant that follows Background has Background's list ([`serving_role`]).
 pub(crate) fn entries_for(conn: &Connection, role: Role) -> Result<RoleRoute> {
+    let role = serving_role(conn, role)?;
     if let Some(entries) = stored_entries(conn, role)? {
         return Ok(RoleRoute {
             entries,
@@ -426,19 +443,27 @@ pub(crate) fn entries_for(conn: &Connection, role: Role) -> Result<RoleRoute> {
 /// nothing). This is the only place that decides
 /// derived-or-stored, so the readers that must not derive (the provider shown for a role, the
 /// routing the Local AI tab reads) agree with [`entries_for`] by construction. Never writes.
+///
+/// The assistant's row fails closed: one PM can't read (a later version's, a damaged one) reads as
+/// this computer alone. The person did choose models for it, perhaps so that nothing leaves this
+/// computer, and Background's list in its place could send it to a company.
 pub(crate) fn stored_entries(conn: &Connection, role: Role) -> Result<Option<Vec<Entry>>> {
     let Some(raw) = db::get_setting(conn, route_key(role))? else {
         return Ok(None);
     };
+    let unreadable = || (role == Role::Assistant).then(|| vec![Entry::Local]);
     let Some(parsed) = parse(&raw) else {
-        return Ok(None);
+        return Ok(unreadable());
     };
     // The person's own rows are the ones a retired model may stay among (`normalise_keeping`): a
     // model that has retired since they wrote the list is theirs to see and to remove, not PM's to
     // drop, so a list of only retired rows is still THEIR list and the role stops rather than
     // falling back to a derived default (a model that isn't in the list is never used).
     let clean = normalise_keeping(role, parsed.clone(), &direct_models::utc_today(), &parsed);
-    Ok((!clean.entries.is_empty()).then_some(clean.entries))
+    if clean.entries.is_empty() {
+        return Ok(unreadable());
+    }
+    Ok(Some(clean.entries))
 }
 
 /// Whether a row is a model that can no longer answer: a direct catalogue row whose shutdown has
@@ -1212,7 +1237,7 @@ mod tests {
             Some(l) if model.offers(l) => Some(l.to_string()),
             _ => match role {
                 Role::Chat => None,
-                Role::Background => {
+                Role::Background | Role::Assistant => {
                     if model.offers("low") {
                         Some("low".into())
                     } else {
@@ -1253,7 +1278,7 @@ mod tests {
                     llm_gateway::CHAT_ROUTING_KEY,
                     llm_gateway::CHAT_MODEL_EMPTIED_KEY,
                 ),
-                Role::Background => (
+                Role::Background | Role::Assistant => (
                     llm_gateway::BACKGROUND_ROUTING_KEY,
                     llm_gateway::BACKGROUND_MODEL_EMPTIED_KEY,
                 ),
@@ -1504,3 +1529,7 @@ mod tests {
         assert!(cases > 4000, "the sweep ran {cases} cases");
     }
 }
+
+#[cfg(test)]
+#[path = "route/assistant_tests.rs"]
+mod assistant_tests;

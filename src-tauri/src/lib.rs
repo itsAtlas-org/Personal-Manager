@@ -2605,6 +2605,7 @@ pub fn run() {
             commands::route_remove,
             commands::route_set_effort,
             commands::route_reset,
+            commands::route_assistant_own,
             commands::route_try_again,
             commands::promote_entry,
             // Local AI endpoint (#297): detection, the posture-checked endpoint check, config
