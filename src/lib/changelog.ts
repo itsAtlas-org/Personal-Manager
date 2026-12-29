@@ -24,6 +24,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.267.1-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "PM no longer uses its own old answers as a source. Answers from chats before the middle of July 2026 could still come back as one; PM takes them out by itself in the background, without a rebuild. Your chats stay as they are, and PM still finds one when you ask about it.",
+      "Asking the same question in a new chat no longer fills the sources with the times you asked it before, so there is more room for your documents.",
+    ],
+  },
+  {
     version: "3.267.0-alpha",
     date: "2026-12-29",
     highlights: [

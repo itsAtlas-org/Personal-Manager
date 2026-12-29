@@ -2294,6 +2294,7 @@ async fn retrieve_grounding(
                 project: project.clone(),
                 pinned_tags: pinned_tags.clone(),
                 exclude_chat,
+                drop_echoes: true,
                 ..Default::default()
             },
             strategy: retrieval::Strategy::HybridRrf,
