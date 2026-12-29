@@ -145,6 +145,7 @@ export function ReaderProvider({
           onClose={closeReader}
           onOpenProject={onOpenProject}
           onOpenPinboard={onOpenPinboard}
+          onOpenDocument={openReaderById}
         />
       )}
     </ReaderContext.Provider>

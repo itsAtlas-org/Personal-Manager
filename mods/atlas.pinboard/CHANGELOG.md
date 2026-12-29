@@ -3,6 +3,11 @@
 The Pinboard's own history. Its version is the one in `manifest.json`, separate from PM's (spec D12): a
 change that touches only this folder bumps this version and adds an entry here.
 
+## 1.3.0
+
+- Alt with an arrow key moves the card you are on, and Shift with an arrow key resizes it, on the board
+  and on a folder's own board. A run of steps is one undo. The card's menu shows the keys.
+
 ## 1.2.0
 
 - In Skylight, the cards are clear glass, as in PM.

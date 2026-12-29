@@ -238,6 +238,22 @@ pub fn set_status(conn: &Connection, id: i64, status: &str) -> Result<Aftermath>
     Ok(CHANGED)
 }
 
+/// "Not now" on the reminder that a milestone has been in progress for a long time (see
+/// [`milestones::quiet_in_progress`]). Putting a reminder off isn't work on the project, so its
+/// activity stays as it is.
+pub fn quiet_in_progress(conn: &Connection, id: i64, today: &str) -> Result<Aftermath> {
+    if !milestones::quiet_in_progress(conn, id, today)? {
+        return Err(Error::Other(
+            "That milestone isn't in progress any more.".into(),
+        ));
+    }
+    flags::drop_long_in_progress(conn, id)?;
+    Ok(Aftermath {
+        briefing: true,
+        ..Aftermath::default()
+    })
+}
+
 /// Delete a milestone by id. A task linked to it loses the link (the FK nulls it), so the task views
 /// re-read.
 pub fn remove(conn: &Connection, id: i64) -> Result<Aftermath> {
@@ -669,6 +685,45 @@ mod tests {
         );
     }
 
+    /// "Not now": quiet at once and for a week, and it isn't work on the project.
+    #[test]
+    fn not_now_is_quiet_for_a_week_and_no_activity() {
+        let (_dir, conn) = store();
+        let (id, _) = add(&conn, "Atlas", "Launch", None, None).unwrap();
+        assert!(
+            quiet_in_progress(&conn, id, "2026-12-29").is_err(),
+            "not in progress"
+        );
+        let _ = set_status(&conn, id, "in_progress").unwrap();
+        conn.execute(
+            "UPDATE project_milestones SET status_changed_at = '2026-12-01T12:00:00.000Z'",
+            [],
+        )
+        .unwrap();
+        let days = |today: &str| milestones::list_all(&conn, today).unwrap()[0].in_progress_days;
+        let detect = |today: &str| {
+            flags::run_detection(&conn, today, chrono_tz::Tz::UTC).unwrap();
+            flags::list_active(&conn, None).unwrap().len()
+        };
+        assert_eq!(days("2026-12-29"), Some(28));
+        assert_eq!(detect("2026-12-29"), 1);
+
+        let logged = activity_rows(&conn);
+        let after = quiet_in_progress(&conn, id, "2026-12-29").unwrap();
+        assert!(after.briefing && !after.tasks);
+        assert_eq!(activity_rows(&conn), logged);
+        assert!(
+            flags::list_active(&conn, None).unwrap().is_empty(),
+            "at once"
+        );
+        assert_eq!((days("2027-01-04"), detect("2027-01-04")), (None, 0));
+        assert_eq!((days("2027-01-05"), detect("2027-01-05")), (Some(35), 1));
+
+        // Moving it on takes the flag down with the next look.
+        let _ = set_status(&conn, id, "almost_done").unwrap();
+        assert_eq!(detect("2027-01-05"), 0);
+    }
+
     /// No test can build the commands' `State`, so this reads the file's own text (the precedent in
     /// `commands/assistant.rs`): the milestone commands reach the database ONLY through this module.
     /// A second copy of a side effect in a command body is the drift this layer exists to stop.
@@ -683,6 +738,7 @@ mod tests {
             "set_milestone_event",
             "set_milestone_state",
             "set_milestone_status",
+            "quiet_milestone_in_progress",
             "delete_milestone",
             "reorder_milestones",
         ] {
@@ -701,6 +757,7 @@ mod tests {
                 "milestones::update",
                 "milestones::move_date",
                 "milestones::set_",
+                "milestones::quiet_",
                 "milestones::remove",
                 "milestones::reorder",
                 "flags::reopen_milestone",

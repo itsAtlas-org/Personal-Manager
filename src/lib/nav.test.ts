@@ -67,8 +67,10 @@ const SPARE_TAB: NavEntryDef = {
   hideable: true,
   defaultShown: (depth) => depth !== "min",
 };
-const WITH_SPARE: readonly NavEntryDef[] = CORE_NAV.flatMap((e) =>
-  e.id === "mods" ? [SPARE_TAB, e] : [e],
+// The Assistant's tab is left out of it: it brings no rule of its own, and the slots below are counted
+// against the tabs as they were before it.
+const WITH_SPARE: readonly NavEntryDef[] = CORE_NAV.filter((e) => e.id !== "assistant").flatMap(
+  (e) => (e.id === "mods" ? [SPARE_TAB, e] : [e]),
 );
 
 const NONE: NavPlacement = { hidden: [], pinned: [] };
@@ -108,6 +110,17 @@ describe("resolveNav: the default", () => {
   it("adds Dev last, and only in developer mode", () => {
     expect(shown(NONE, { depth: "standard", devMode: true })).toEqual([...BEFORE, "dev"]);
     expect(shown(NONE)).not.toContain("dev");
+  });
+});
+
+describe("the Assistant's tab", () => {
+  it("comes after Chats at every Depth, developer mode or not, and can be hidden", () => {
+    for (const depth of ["min", "standard", "power"] as const) {
+      const r = resolveNav(CORE_NAV, NONE, { depth, devMode: false });
+      expect(ids(r.shown).slice(0, 4)).toEqual(["focus", "chat", "assistant", "calendar"]);
+    }
+    const hidden = resolveNav(CORE_NAV, hideEntry(NONE, "assistant", CORE_NAV), STANDARD);
+    expect(ids(hidden.hidden)).toEqual(["assistant"]);
   });
 });
 

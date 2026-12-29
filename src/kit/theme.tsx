@@ -32,10 +32,13 @@ import {
   DENSITIES,
   CONTRASTS,
   CORNERS,
+  DEFAULT_DOTS,
+  DOT_SIZES,
   FONT_CHOICES,
   MOTIONS,
   LEGACY_SYSTEMS,
   type Corners,
+  type Dots,
   type FontChoice,
   type Motion,
   type System,
@@ -128,6 +131,9 @@ export interface ThemeState {
   /** The corners over the look's own. */
   corners: Corners;
   setCorners: (v: Corners) => void;
+  /** How far apart the dots on Daybook's page are. */
+  dots: Dots;
+  setDots: (v: Dots) => void;
   /** Control density / touch-target size. `standard` (WCAG 2.5.8's 24px target) is the default. */
   density: Density;
   setDensity: (v: Density) => void;
@@ -227,6 +233,7 @@ const KEY = {
   ripples: "pm:theme:ripples",
   font: "pm:theme:font",
   corners: "pm:theme:corners",
+  dots: "pm:theme:dots",
   density: "pm:a11y:density",
   colorblind: "pm:a11y:colorblind",
   contrast: "pm:a11y:contrast",
@@ -323,6 +330,7 @@ export function ThemeProvider({ store, children }: { store: ThemeStore; children
     fontOf(read(KEY.font), read(KEY.legibleFont) === "true"),
   );
   const [corners, setCorners] = useState<Corners>(() => oneOf(read(KEY.corners), CORNERS, "theme"));
+  const [dots, setDots] = useState<Dots>(() => oneOf(read(KEY.dots), DOT_SIZES, DEFAULT_DOTS));
   const reduceMotion = motion === "off";
   const legibleFont = font === "atkinson";
   // Plain says what matters by size alone, so it has no levels to pick from. What the person picked is
@@ -383,6 +391,7 @@ export function ThemeProvider({ store, children }: { store: ThemeStore; children
     setRipples(b.ripples !== false);
     setFont(fontOf(textOf(b.font), b.legibleFont === true));
     setCorners(oneOf(textOf(b.corners), CORNERS, "theme"));
+    setDots(oneOf(textOf(b.dots), DOT_SIZES, DEFAULT_DOTS));
     // A blob predating these axes — or carrying a withdrawn `compact`/`legacy` — lands on the
     // compliant default, exactly as the localStorage read above does.
     setDensity(storedDensity(typeof b.density === "string" ? b.density : null));
@@ -510,6 +519,7 @@ export function ThemeProvider({ store, children }: { store: ThemeStore; children
     modePref === DEFAULT_MODE_PREF &&
     depthPref === DEFAULT_DEPTH &&
     corners === "theme" &&
+    dots === DEFAULT_DOTS &&
     (font === "theme" || legibleFont) &&
     motion !== "calm" &&
     ripples &&
@@ -549,6 +559,7 @@ export function ThemeProvider({ store, children }: { store: ThemeStore; children
     setAutoLocationState("");
     setModelsPrefState(DEFAULT_MODELS);
     setCorners("theme");
+    setDots(DEFAULT_DOTS);
     // The legible font and no motion are the Accessibility page's to reset, whichever page set them.
     if (!legibleFont) setFont("theme");
     if (!reduceMotion) setMotion("full");
@@ -565,6 +576,7 @@ export function ThemeProvider({ store, children }: { store: ThemeStore; children
       ripples,
       font,
       corners,
+      dots,
       density,
       colorblind,
       contrast,
@@ -588,6 +600,7 @@ export function ThemeProvider({ store, children }: { store: ThemeStore; children
     write(KEY.ripples, String(ripples));
     write(KEY.font, font);
     write(KEY.corners, corners);
+    write(KEY.dots, dots);
     write(KEY.density, density);
     write(KEY.colorblind, String(colorblind));
     write(KEY.contrast, contrast);
@@ -606,6 +619,7 @@ export function ThemeProvider({ store, children }: { store: ThemeStore; children
         ripples,
         font,
         corners,
+        dots,
         density,
         colorblind,
         contrast,
@@ -629,6 +643,7 @@ export function ThemeProvider({ store, children }: { store: ThemeStore; children
     font,
     legibleFont,
     corners,
+    dots,
     density,
     colorblind,
     contrast,
@@ -672,6 +687,8 @@ export function ThemeProvider({ store, children }: { store: ThemeStore; children
     setLegibleFont: (v) => setFont(v ? "atkinson" : "theme"),
     corners,
     setCorners,
+    dots,
+    setDots,
     density,
     setDensity,
     colorblind,

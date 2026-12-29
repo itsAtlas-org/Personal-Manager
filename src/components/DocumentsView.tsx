@@ -121,6 +121,7 @@ import {
   DeleteUnreachableDialog,
   deadSources,
 } from "./DeleteDocumentDialog";
+import { OldVersionBadge } from "./DocumentVersion";
 import {
   ResetConnectorDocumentsDialog,
   connectorDocumentCount,
@@ -1647,6 +1648,9 @@ export function DocumentsView({ onReviewClick }: Props) {
                                 alignment is the whole value of the badge; ragged, it may as well not
                                 be there. */}
                                 <div className="ml-auto flex shrink-0 items-center gap-2">
+                                  {doc.newer_version && (
+                                    <OldVersionBadge newer={doc.newer_version.title} />
+                                  )}
                                   {doc.source_type === "index_only" && <SourceBadge doc={doc} />}
                                   <DeleteDocumentButton onClick={() => setDeletingDoc(doc)} />
                                   {teachVisible && (
@@ -2099,6 +2103,7 @@ const WidestCells = memo(function WidestCells({
       }
     }
   };
+  const replaced = docs.find((d) => d.newer_version);
   const indexOnly = docs.find((d) => d.source_type === "index_only");
   return (
     <tbody aria-hidden inert className="invisible">
@@ -2107,6 +2112,7 @@ const WidestCells = memo(function WidestCells({
           <div className="flex h-0 items-center gap-2 overflow-hidden">
             <div className={`truncate ${DOC_TITLE_CAP}`}>{longest(docs, (d) => d.title).title}</div>
             <div className="flex shrink-0 items-center gap-2">
+              {replaced?.newer_version && <OldVersionBadge newer={replaced.newer_version.title} />}
               {indexOnly && <SourceBadge doc={indexOnly} />}
               <span className="px-1.5 text-xs">Delete</span>
               {teachVisible && <span className="text-xs">Edit</span>}

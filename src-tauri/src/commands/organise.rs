@@ -996,6 +996,94 @@ fn rewrite_document_tags(
     Ok(applied)
 }
 
+/// Mark a document as replaced by another, a newer version of it (#1452), or take that mark off with
+/// `replaced_by: None`. The link is truth, so the vault files or the manifest are written in the same
+/// step as the rows. Returns the older document as it now stands.
+#[tauri::command]
+pub async fn set_document_replaced_by(
+    app: AppHandle,
+    document_id: i64,
+    replaced_by: Option<i64>,
+) -> Result<Document> {
+    spawn_blocking_result("document version", move || {
+        set_replaced_by(&app.state::<AppState>(), document_id, replaced_by)
+    })
+    .await
+}
+
+/// [`set_document_replaced_by`].
+pub(crate) fn set_replaced_by(
+    state: &AppState,
+    document_id: i64,
+    replaced_by: Option<i64>,
+) -> Result<Document> {
+    let mut conn = state.conn()?;
+    write_versions(state, &mut conn, |tx| match replaced_by {
+        Some(newer) => crate::versions::mark(tx, document_id, newer),
+        None => crate::versions::unmark(tx, document_id),
+    })?;
+    ingest::load_document(&conn, document_id)
+}
+
+/// Write the version links that a delete changed in the database and couldn't write to the older
+/// documents' own files ([`crate::versions::close_gap`]). Best-effort: what can't be written now stays
+/// owed. Called after a delete, around a Rebuild and by the idle sweep.
+pub(crate) fn carry_owed_versions(state: &AppState) {
+    let carried = state.conn().and_then(|mut conn| {
+        if crate::versions::owed(&conn)?.is_empty() {
+            return Ok(());
+        }
+        write_versions(state, &mut conn, |tx| {
+            let owed = crate::versions::owed(tx)?;
+            crate::versions::settle(tx)?;
+            Ok(owed)
+        })
+    });
+    if let Err(e) = carried {
+        eprintln!("versions: some links are not in their documents' files yet ({e})");
+    }
+}
+
+/// Run `change` on the version links and write the documents it names to their files or the manifest,
+/// all or nothing. Each keeps the rest of its filing as it is, through the one filing writer (I-02).
+fn write_versions(
+    state: &AppState,
+    conn: &mut Connection,
+    change: impl FnOnce(&Connection) -> Result<Vec<i64>>,
+) -> Result<()> {
+    // The guard first, then the vault's files under it, as `open_session` takes them.
+    let (vault, cipher) = state.markdown_io(conn)?;
+    let (vault_root, manifest_cipher) = state.manifest_io()?;
+    let tx = conn.transaction()?;
+    let mut written: Vec<(std::path::PathBuf, Vec<u8>)> = Vec::new();
+    let result: Result<()> = (|| {
+        let mut same_tags: Vec<(i64, Vec<String>)> = Vec::new();
+        for id in change(&tx)? {
+            let tags: Option<String> = tx
+                .query_row(
+                    "SELECT tags FROM documents WHERE id = ?1",
+                    params![id],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if let Some(tags) = tags {
+                same_tags.push((id, serde_json::from_str(&tags).unwrap_or_default()));
+            }
+        }
+        rewrite_document_tags(
+            &tx,
+            &vault,
+            &cipher,
+            &vault_root,
+            &manifest_cipher,
+            &same_tags,
+            &mut written,
+        )?;
+        Ok(())
+    })();
+    finish_vault_transaction(tx, written, None, result)
+}
+
 /// Remove a free-form tag from every document that carries it (#579).
 ///
 /// "Everywhere" is the whole point, and it is three places, not one: the vault front-matter (the

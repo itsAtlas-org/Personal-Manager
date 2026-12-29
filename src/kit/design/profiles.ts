@@ -84,6 +84,11 @@ export const LEGACY_SYSTEMS: Readonly<Record<string, System>> = {
 /** The corners a person can choose over the look's own ("theme"). */
 export type Corners = "theme" | "square" | "soft" | "round";
 export const CORNERS: readonly Corners[] = ["theme", "square", "soft", "round"];
+/** How far apart the dots on Daybook's page are. */
+export type Dots = "small" | "medium" | "large";
+export const DOT_SIZES: readonly Dots[] = ["small", "medium", "large"];
+export const DEFAULT_DOTS: Dots = "medium";
+export const DOT_GRID: Record<Dots, string> = { small: "14px", medium: "22px", large: "34px" };
 /** The font a person can choose over the look's own ("theme"). `atkinson` is the legible one. */
 export type FontChoice = "theme" | "serif" | "mono" | "system" | "atkinson";
 export const FONT_CHOICES: readonly FontChoice[] = ["theme", "serif", "mono", "system", "atkinson"];

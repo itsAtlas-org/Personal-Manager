@@ -138,6 +138,7 @@ describe("CommandPalette's Go to", () => {
     expect(await gotoLabels()).toEqual([
       "Focus",
       "Chats",
+      "Assistant",
       "Calendar",
       "People",
       "Documents",
@@ -203,6 +204,7 @@ describe("CommandPalette's Go to", () => {
     expect(await gotoLabels()).toEqual([
       "Focus",
       "Chats",
+      "Assistant",
       "Calendar",
       "People",
       "Documents",
@@ -217,6 +219,7 @@ describe("CommandPalette's Go to", () => {
       "Documents",
       "Focus",
       "Chats",
+      "Assistant",
       "People",
       "Review",
       "Teach",
@@ -233,6 +236,7 @@ describe("CommandPalette's Go to", () => {
       "Calendar",
       "Focus",
       "Chats",
+      "Assistant",
       "People",
       "Documents",
       "Review",

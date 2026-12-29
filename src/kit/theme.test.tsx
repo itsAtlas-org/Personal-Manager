@@ -103,6 +103,7 @@ describe("ThemeProvider with a ThemeStore", () => {
         "corners",
         "density",
         "depth",
+        "dots",
         "font",
         "fontScale",
         "legibleFont",

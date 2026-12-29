@@ -11,6 +11,7 @@ import { MadeByChip } from "../kit/tasks/TaskBits";
 import {
   addMilestone,
   deleteMilestone,
+  quietMilestoneInProgress,
   reorderMilestones,
   setMilestoneEvent,
   setMilestoneStatus,
@@ -129,9 +130,11 @@ function MilestoneSummary({ milestones }: { milestones: Milestone[] }) {
         // already carried by the strike-through, so naming either would just be noise.
         const status = milestoneStatus(m);
         const progress =
-          status === "in_progress" || status === "almost_done"
-            ? MILESTONE_STATUSES.find((s) => s.value === status)?.label
-            : null;
+          m.in_progress_days != null
+            ? `In progress for ${m.in_progress_days} days`
+            : status === "in_progress" || status === "almost_done"
+              ? MILESTONE_STATUSES.find((s) => s.value === status)?.label
+              : null;
         return (
           <li key={m.id} className={m.state === "met" ? "line-through opacity-60" : ""}>
             {m.label}
@@ -209,6 +212,15 @@ function MilestoneRow({
     void runMutation(async () => {
       await setMilestoneStatus(m.id, next);
       onChanged();
+    }, onError);
+
+  // The line goes with the refetch, and its button with it: focus goes to the row's progress, as it does
+  // after an unlink.
+  const notNow = () =>
+    void runMutation(async () => {
+      await quietMilestoneInProgress(m.id);
+      onChanged();
+      rowRef.current?.querySelector<HTMLElement>('[aria-label="Milestone progress"]')?.focus();
     }, onError);
 
   // The row's menu: from a right-click on its padding or gaps, or the Menu key / Shift+F10 on one of
@@ -400,6 +412,24 @@ function MilestoneRow({
               </div>
             )}
           </div>
+
+          {m.in_progress_days != null && (
+            <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 text-xs text-ink3">
+              <span>
+                In progress for <span className="font-num">{m.in_progress_days}</span> days
+              </span>
+              <Button
+                variant="tertiary"
+                size="xs"
+                onClick={notNow}
+                title="Say no more about it for a week, or until its progress changes"
+                aria-label={`Not now: ${m.label} has been in progress for ${m.in_progress_days} days`}
+                className="shrink-0"
+              >
+                Not now
+              </Button>
+            </div>
+          )}
         </div>
       </div>
       <ConfirmDialog
