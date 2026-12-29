@@ -7,6 +7,7 @@ import {
   chipsShown,
   dayList,
   MONTH_MAX_BAND_LANES,
+  weekRowBuilder,
   weekStartMonday,
 } from "./useMonthGrid";
 import { dayKey, DRAFT_EVENT_ID } from "../../../lib/calendar-layout";
@@ -42,6 +43,12 @@ describe("buildWeekRows (continuous stream)", () => {
     expect(weeks[1].cells[0].date.getTime() - weeks[0].cells[0].date.getTime()).toBe(
       7 * 86_400_000,
     );
+  });
+
+  it("gives the same row again when it is asked again, so a week already drawn can be left alone", () => {
+    const rowAt = weekRowBuilder(start, 10, []);
+    expect(rowAt(4)).toBe(rowAt(4));
+    expect(rowAt(4)).toEqual(buildWeekRows(start, 10, [])[4]);
   });
 
   it("marks every day in-month when no focus month is given (the stream case)", () => {

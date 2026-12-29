@@ -377,9 +377,15 @@
   --glass-float: var(--glass-shine), color-mix(in srgb, var(--mn-bg) 80%, transparent);
   /* A drop on a pane: the page you are on, the chosen segment. */
   --glass-drop: var(--glass-shine), color-mix(in srgb, var(--pp-bg) 84%, transparent);
+  /* The lit edges are two lines each at half strength, side by side, which is what a 1px blur of one line
+   * comes to. The blur itself took three quarters of the time a pane takes to draw on Linux. */
+  --glass-lit-half: color-mix(in srgb, var(--glass-lit) 50%, transparent);
+  --glass-lit-low-half: color-mix(in srgb, var(--glass-lit-low) 50%, transparent);
   --glass-rim:
-    inset 0 0 0 1px var(--glass-edge), inset 1.5px 1.5px 1px -1px var(--glass-lit),
-    inset -1.5px -1.5px 1px -1px var(--glass-lit-low), inset 0 0 16px -4px var(--glass-lit-low);
+    inset 0 0 0 1px var(--glass-edge), inset 1.25px 1.25px 0 -1px var(--glass-lit-half),
+    inset 1.75px 1.75px 0 -1px var(--glass-lit-half),
+    inset -1.25px -1.25px 0 -1px var(--glass-lit-low-half),
+    inset -1.75px -1.75px 0 -1px var(--glass-lit-low-half), inset 0 0 16px -4px var(--glass-lit-low);
   --glass-shadow:
     var(--glass-rim), 0 1px 2px var(--glass-press), 0 12px 32px -6px var(--glass-shade);
   --glass-shadow-low: var(--glass-rim), 0 2px 8px -1px var(--glass-shade);

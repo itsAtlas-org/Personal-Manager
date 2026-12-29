@@ -345,8 +345,8 @@ describe("the list", () => {
     expect(
       screen.getByRole("button", { name: "Star Ben Sample" }).getAttribute("aria-pressed"),
     ).toBe("false");
-    // content-visibility keeps a long list cheap without a virtualiser.
-    expect((rowOf("Ben Sample") as HTMLElement).style.contentVisibility).toBe("auto");
+    // It would redraw the pane behind the list as it scrolls; `LongRows` keeps a long list cheap.
+    expect((rowOf("Ben Sample") as HTMLElement).style.contentVisibility).toBe("");
   });
 
   it("stars and unstars from the row", async () => {
@@ -940,6 +940,25 @@ describe("reveal", () => {
     expect(open).toHaveLength(1);
     expect(open[0].textContent).toContain("Ben Sample");
     expect(screen.getByRole("region", { name: "Ben Sample" })).toBeTruthy();
+  });
+
+  it("scrolls to a person so far down that their row wasn't on the page yet", async () => {
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    const many = Array.from({ length: 300 }, (_, i) => person(100 + i, `Person ${1000 + i}`));
+    (store.rows as PersonRow[]).push(...many);
+    const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+    await view({ reveal: { uid: many[250].uid, nonce: 1 }, onRevealTaken: () => {} });
+    expect(list().querySelectorAll("[data-person-id]").length).toBeLessThan(150);
+    expect((scroll.mock.contexts[0] as HTMLElement).dataset.personId).toBe("350");
+    scroll.mockRestore();
+    vi.unstubAllGlobals();
   });
 
   it("opens the tab with nothing selected for a uid that names nobody", async () => {

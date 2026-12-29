@@ -24,6 +24,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.278.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "PM is quicker to move around in, most of all on Linux. Documents, People and the Ctrl+K search open without the pause a long list used to cause, and Skylight no longer redraws the whole page when you point at a project or scroll. Every look still looks the same.",
+      "The Calendar opens sooner.",
+      "Click ripples, the small mark a click leaves, can be switched off in Settings › Look, under Motion. The soft light that follows the pointer stays.",
+    ],
+  },
+  {
     version: "3.277.0-alpha",
     date: "2026-12-29",
     highlights: [

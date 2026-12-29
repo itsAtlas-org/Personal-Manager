@@ -4,7 +4,8 @@
 // What the pointer leaves on the page: a soft light that follows it across the panel it is over, and a
 // small mark where a control was pressed. Each look draws both in its own manner (looks.css, "Motion"); this
 // file only says where. The computer's own pointer is never replaced, nothing here takes a click, and
-// nothing is drawn unless the person has motion on Full and their computer doesn't ask for less.
+// nothing is drawn unless the person has motion on Full and their computer doesn't ask for less. The mark
+// has a switch of its own besides (Settings, Look, "Click ripples").
 
 /** What the light falls on: the things a look draws as raised. */
 const LIT =
@@ -23,6 +24,10 @@ const lively = (win: Window): boolean => {
     !win.matchMedia?.("(prefers-reduced-motion: reduce)").matches
   );
 };
+
+/** The person's own switch for the mark. Without it (a mod in an older PM) the mark is drawn. */
+const ripples = (win: Window): boolean =>
+  win.document.documentElement.style.getPropertyValue("--pm-ripples") !== "off";
 
 const usable = (el: Element | null): el is HTMLElement =>
   el !== null && !el.matches(":disabled, [aria-disabled=true]") && el.closest("[inert]") === null;
@@ -82,7 +87,7 @@ export function pointerFeedback(win: Window & typeof globalThis): () => void {
   };
   const onDown = (e: PointerEvent) => {
     if (e.button !== 0 || !(e.target instanceof win.Element)) return;
-    if (!usable(e.target.closest(PRESSED)) || !lively(win)) return;
+    if (!usable(e.target.closest(PRESSED)) || !lively(win) || !ripples(win)) return;
     const mark = doc.createElement("span");
     mark.className = "pm-press";
     mark.setAttribute("aria-hidden", "true");

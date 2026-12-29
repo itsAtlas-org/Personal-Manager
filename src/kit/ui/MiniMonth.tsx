@@ -17,8 +17,11 @@ import {
   startOfDay,
   type BandInput,
 } from "../lib/calendar-layout";
-import { formatDateLocal } from "../lib/format";
+import { formatDateLocal, localFormat } from "../lib/format";
 import { cn } from "./cn";
+
+const weekdayNarrow = localFormat({ weekday: "narrow" });
+const weekdayLong = localFormat({ weekday: "long" });
 
 export interface MiniSpan {
   startDay: Date;
@@ -78,9 +81,7 @@ export function MiniMonth({
     for (let r = 0; r < rows; r++) {
       weeks.push(Array.from({ length: 7 }, (_, i) => addDays(gridStart, r * 7 + i)));
     }
-    const weekdayLabels = Array.from({ length: 7 }, (_, i) =>
-      addDays(gridStart, i).toLocaleDateString(undefined, { weekday: "narrow" }),
-    );
+    const weekdayLabels = Array.from({ length: 7 }, (_, i) => weekdayNarrow(addDays(gridStart, i)));
     return { weeks, weekdayLabels };
   }, [year, month]);
 
@@ -178,9 +179,7 @@ export function MiniMonth({
                         off ? "cursor-not-allowed opacity-40" : "hover:bg-surface",
                         round,
                       )}
-                      aria-label={`${date.toLocaleDateString(undefined, {
-                        weekday: "long",
-                      })} ${formatDateLocal(date)}`}
+                      aria-label={`${weekdayLong(date)} ${formatDateLocal(date)}`}
                     >
                       {numberEl}
                     </button>

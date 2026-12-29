@@ -25,8 +25,10 @@ import {
   packBands,
   parseLocal,
   startOfDay,
+  weekdayShort,
   type BandInput,
 } from "../../../lib/calendar-layout";
+import { localFormat } from "../../../lib/format";
 
 /** How many band lanes a month cell shows before extra bands fold into the "+N more" count. */
 export const MONTH_MAX_BAND_LANES = 3;
@@ -93,6 +95,21 @@ export function buildWeekRows(
   only?: { from: number; to: number },
   maxLanes: number = MONTH_MAX_BAND_LANES,
 ): MonthWeekRow[] {
+  const rowAt = weekRowBuilder(gridStart, rows, events, focus, maxLanes);
+  const from = Math.max(0, only?.from ?? 0);
+  const to = Math.min(rows, only?.to ?? rows);
+  return Array.from({ length: Math.max(0, to - from) }, (_, i) => rowAt(from + i));
+}
+
+/** {@link buildWeekRows} a row at a time: the lanes are packed once, and a row asked for again is the
+ *  very object it was, so a stream that has scrolled a few weeks draws only the weeks that are new. */
+export function weekRowBuilder(
+  gridStart: Date,
+  rows: number,
+  events: CalendarEvent[],
+  focus?: { year: number; month: number },
+  maxLanes: number = MONTH_MAX_BAND_LANES,
+): (row: number) => MonthWeekRow {
   const lastIdx = rows * 7 - 1;
   const todayKey = dayKey(startOfDay(new Date()));
 
@@ -152,10 +169,8 @@ export function buildWeekRows(
   const ghost = bandMeta.get(DRAFT_EVENT_ID);
   const ghostLanes = ghost ? lanesOf(DRAFT_EVENT_ID) : plainLanes;
 
-  const weeks: MonthWeekRow[] = [];
-  const from = Math.max(0, only?.from ?? 0);
-  const to = Math.min(rows, only?.to ?? rows);
-  for (let r = from; r < to; r++) {
+  const built = new Map<number, MonthWeekRow>();
+  const build = (r: number): MonthWeekRow => {
     const weekStartIdx = r * 7;
     const weekEndIdx = weekStartIdx + 6;
     const weekStart = addDays(gridStart, weekStartIdx);
@@ -202,10 +217,13 @@ export function buildWeekRows(
         hiddenBands: hiddenByCol[i],
       };
     });
-    weeks.push({ cells, bands: bars, laneCount });
-  }
-
-  return weeks;
+    return { cells, bands: bars, laneCount };
+  };
+  return (r) => {
+    let row = built.get(r);
+    if (!row) built.set(r, (row = build(r)));
+    return row;
+  };
 }
 
 /** The chips a day draws when it has room for `max`, the rest counted as "+N more": the first `max`,
@@ -242,15 +260,12 @@ export function dayList(events: readonly CalendarEvent[], day: Date): CalendarEv
 }
 
 /** "Friday 25 December", in the reader's own words for it. */
-export const longDay = (d: Date) =>
-  d.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
+export const longDay = localFormat({ weekday: "long", day: "numeric", month: "long" });
 
 /** Monday-first weekday labels ("Mon"…"Sun"), for the grid/stream header. */
 export function weekdayLabels(): string[] {
   const monday = weekStartMonday(new Date());
-  return Array.from({ length: 7 }, (_, i) =>
-    addDays(monday, i).toLocaleDateString(undefined, { weekday: "short" }),
-  );
+  return Array.from({ length: 7 }, (_, i) => weekdayShort(addDays(monday, i)));
 }
 
 /** How many week rows `cursor`'s month takes, Monday-first. */

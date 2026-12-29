@@ -65,12 +65,31 @@ export function formatDateLocal(d: Date): string {
 }
 
 /**
+ * `d.toLocaleString(undefined, options)` for a local `Date`, with the formatter made once and kept: the
+ * `toLocale…` calls make a new one each time, and a month of events asks for hundreds. The kept one is given
+ * the date's own local fields as if they were UTC, so it holds no time zone, and stays right when the
+ * computer's changes while PM is open.
+ */
+export function localFormat(options: Intl.DateTimeFormatOptions): (d: Date) => string {
+  let made: Intl.DateTimeFormat | undefined;
+  return (d) => {
+    if (Number.isNaN(d.getTime())) return "Invalid Date";
+    made ??= new Intl.DateTimeFormat(undefined, { ...options, timeZone: "UTC" });
+    return made.format(
+      Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes()),
+    );
+  };
+}
+
+const clockTime = localFormat({ hour: "2-digit", minute: "2-digit" });
+
+/**
  * A local `Date`'s clock time as locale `HH:MM`. Empty string for an invalid date. Shared by the
  * calendar views (time-grid, month chips, both agendas) so the one clock format never drifts.
  */
 export function formatClock(d: Date): string {
   if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  return clockTime(d);
 }
 
 /** {@link formatClock} from an ISO/date string; empty string if unparseable. */

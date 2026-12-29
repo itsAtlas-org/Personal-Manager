@@ -951,23 +951,24 @@
   background: transparent;
 }
 
-/* A project under the pointer comes forward a little, each look's own way. Moved with `top` and `left` and not
- * a transform, which would take a menu open inside the row along with it. */
-:root[data-motion="full"] .pm-projects .pm-proj-li {
-  position: relative;
-  top: 0;
-  left: 0;
-  transition:
-    top 0.2s cubic-bezier(0.2, 1.4, 0.4, 1),
-    left 0.2s cubic-bezier(0.2, 1.4, 0.4, 1);
+/* A project under the pointer comes forward a little, each look's own way. The row is a finished picture on a
+ * layer of its own that is only shifted. Moved with `top` and `left` it was laid out again at every step, and
+ * the whole list was drawn again with it: in Skylight, on Linux, that took most of a second of the processor's
+ * time for each step. The layer is the row's own box and not the list item's, whose dialogs lie beside it, and
+ * not while Triage is open, because a menu open inside the row would be held to it. */
+:root[data-motion="full"] .pm-projects .pm-proj-li:not([data-editing]) > :first-child {
+  transition: transform 0.2s cubic-bezier(0.2, 1.4, 0.4, 1);
+  will-change: transform;
 }
 :root[data-motion="full"]:is([data-system="daybook"], [data-system="sky"], [data-system="poster"])
   .pm-projects
-  .pm-proj-li:hover {
-  top: -3px;
+  .pm-proj-li:not([data-editing]):hover
+  > :first-child {
+  transform: translateY(-3px);
 }
 :root[data-motion="full"]:is([data-system="strip"], [data-system="margin"])
   .pm-projects
-  .pm-proj-li:hover {
-  left: 6px;
+  .pm-proj-li:not([data-editing]):hover
+  > :first-child {
+  transform: translateX(6px);
 }

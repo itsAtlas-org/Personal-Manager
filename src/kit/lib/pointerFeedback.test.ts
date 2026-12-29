@@ -31,6 +31,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   delete root.dataset.motion;
   delete root.dataset.reducedMotion;
+  root.style.removeProperty("--pm-ripples");
 });
 
 describe("pointer feedback", () => {
@@ -96,6 +97,18 @@ describe("pointer feedback", () => {
     root.dataset.motion = "full";
     less = true;
     nothing();
+  });
+
+  it("leaves the mark out where ripples are switched off, and keeps the light", () => {
+    const go = document.querySelector("button")!;
+    root.style.setProperty("--pm-ripples", "off");
+    point("pointerdown", go);
+    expect(marks()).toBe(0);
+    point("pointermove", go);
+    expect(light().hidden).toBe(false);
+    root.style.setProperty("--pm-ripples", "on");
+    point("pointerdown", go);
+    expect(marks()).toBe(1);
   });
 
   it("is out of a screen reader's way, and leaves with its window", () => {

@@ -97,12 +97,15 @@ export function lchHex([L, C0, H]: LCH): string {
 
 const channels = (hex: string): number[] => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 
+/** Every channel value there is, linear. A look's colours are found by trying thousands of them. */
+const LINEAR = Float64Array.from({ length: 256 }, (_, v) => {
+  const x = v / 255;
+  return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+});
+
 /** WCAG relative luminance of a `#rrggbb`. */
 export function hexLuminance(hex: string): number {
-  const [r, g, b] = channels(hex).map((v) => {
-    const x = v / 255;
-    return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
-  });
+  const [r, g, b] = channels(hex).map((v) => LINEAR[v]);
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 

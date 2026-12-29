@@ -407,10 +407,16 @@ export function PeopleView({
     }
     setActiveId(row.id);
     anchor.current = row.id;
-    listRef.current
-      ?.querySelector(`[data-person-id="${row.id}"]`)
-      ?.scrollIntoView?.({ block: "nearest" });
+    setBringUp({ id: row.id });
   }, [wanted, data.settled, filter, searching, rows]);
+  // Once they are the open one: a row far down a long list is only then on the page.
+  const [bringUp, setBringUp] = useState<{ id: number } | null>(null);
+  useEffect(() => {
+    if (!bringUp) return;
+    listRef.current
+      ?.querySelector(`[data-person-id="${bringUp.id}"]`)
+      ?.scrollIntoView?.({ block: "nearest" });
+  }, [bringUp]);
 
   // --- what is ticked or open must still be in the list ------------------------------------------------
   useEffect(() => {

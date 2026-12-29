@@ -116,6 +116,9 @@ export interface ThemeState {
    *  counts whatever this says. */
   motion: Motion;
   setMotion: (v: Motion) => void;
+  /** A click leaves a small mark. Drawn only while `motion` is "full", whatever this says. */
+  ripples: boolean;
+  setRipples: (v: boolean) => void;
   /** `motion` is "off". The Accessibility page's switch is this one; turning it off means "full". */
   reduceMotion: boolean;
   setReduceMotion: (v: boolean) => void;
@@ -227,6 +230,7 @@ const KEY = {
   // Three that came with the looks. `reduceMotion` and `legibleFont` above are still written, as what
   // these two say, so an older PM on the same data folder reads them as it always did.
   motion: "pm:theme:motion",
+  ripples: "pm:theme:ripples",
   font: "pm:theme:font",
   corners: "pm:theme:corners",
   dots: "pm:theme:dots",
@@ -321,6 +325,7 @@ export function ThemeProvider({ store, children }: { store: ThemeStore; children
   const [motion, setMotion] = useState<Motion>(() =>
     motionOf(read(KEY.motion), read(KEY.reduceMotion) === "true"),
   );
+  const [ripples, setRipples] = useState<boolean>(() => read(KEY.ripples) !== "false");
   const [font, setFont] = useState<FontChoice>(() =>
     fontOf(read(KEY.font), read(KEY.legibleFont) === "true"),
   );
@@ -383,6 +388,7 @@ export function ThemeProvider({ store, children }: { store: ThemeStore; children
       oneOf(typeof b.fontScale === "string" ? b.fontScale : null, FONT_SCALES, DEFAULT_FONT_SCALE),
     );
     setMotion(motionOf(textOf(b.motion), b.reduceMotion === true));
+    setRipples(b.ripples !== false);
     setFont(fontOf(textOf(b.font), b.legibleFont === true));
     setCorners(oneOf(textOf(b.corners), CORNERS, "theme"));
     setDots(oneOf(textOf(b.dots), DOT_SIZES, DEFAULT_DOTS));
@@ -516,6 +522,7 @@ export function ThemeProvider({ store, children }: { store: ThemeStore; children
     dots === DEFAULT_DOTS &&
     (font === "theme" || legibleFont) &&
     motion !== "calm" &&
+    ripples &&
     accent === defaultAccentFor(DEFAULT_SYSTEM) &&
     autoLocation === "" &&
     modelsPref === DEFAULT_MODELS;
@@ -556,6 +563,7 @@ export function ThemeProvider({ store, children }: { store: ThemeStore; children
     // The legible font and no motion are the Accessibility page's to reset, whichever page set them.
     if (!legibleFont) setFont("theme");
     if (!reduceMotion) setMotion("full");
+    setRipples(true);
   }
 
   // Apply + persist whenever an axis (or the resolved Mode) changes (also runs on mount → themed
@@ -565,6 +573,7 @@ export function ThemeProvider({ store, children }: { store: ThemeStore; children
     applyTheme(document.documentElement, system, mode, accent, depth, {
       fontScale: FONT_SCALE_VALUES[fontScale],
       motion,
+      ripples,
       font,
       corners,
       dots,
@@ -588,6 +597,7 @@ export function ThemeProvider({ store, children }: { store: ThemeStore; children
     write(KEY.reduceMotion, String(reduceMotion));
     write(KEY.legibleFont, String(legibleFont));
     write(KEY.motion, motion);
+    write(KEY.ripples, String(ripples));
     write(KEY.font, font);
     write(KEY.corners, corners);
     write(KEY.dots, dots);
@@ -606,6 +616,7 @@ export function ThemeProvider({ store, children }: { store: ThemeStore; children
         reduceMotion,
         legibleFont,
         motion,
+        ripples,
         font,
         corners,
         dots,
@@ -627,6 +638,7 @@ export function ThemeProvider({ store, children }: { store: ThemeStore; children
     depthPref,
     fontScale,
     motion,
+    ripples,
     reduceMotion,
     font,
     legibleFont,
@@ -665,6 +677,8 @@ export function ThemeProvider({ store, children }: { store: ThemeStore; children
     setFontScale,
     motion,
     setMotion,
+    ripples,
+    setRipples,
     reduceMotion,
     setReduceMotion: (v) => setMotion(v ? "off" : "full"),
     font,

@@ -201,7 +201,8 @@ export function DeleteUnreachableDialog({
 
 /** The per-row trigger. Deliberately quiet until hover/focus — a permanently-visible destructive
  *  control on every row invites the mis-click the dialog then has to catch — but always reachable by
- *  keyboard, so it never becomes a pointer-only action. */
+ *  keyboard, so it never becomes a pointer-only action. Hidden by its colour, not its opacity: a
+ *  see-through element is a layer of its own, and there is one on every row. */
 export function DeleteDocumentButton({ onClick }: { onClick: () => void }) {
   return (
     <button
@@ -213,7 +214,7 @@ export function DeleteDocumentButton({ onClick }: { onClick: () => void }) {
       data-help="documents-row-delete"
       title="Delete this document"
       aria-label="Delete this document"
-      className="shrink-0 rounded-[var(--radius-sm)] px-1.5 py-0.5 text-xs text-ink4 opacity-0 transition-opacity hover:text-st-due focus-visible:opacity-100 group-hover:opacity-100"
+      className="shrink-0 rounded-[var(--radius-sm)] px-1.5 py-0.5 text-xs text-transparent transition-colors focus-visible:text-ink4 group-hover:text-ink4 hover:text-st-due"
     >
       Delete
     </button>
