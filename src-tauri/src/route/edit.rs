@@ -25,8 +25,8 @@
 use rusqlite::Connection;
 
 use super::{
-    clean_older, derive_cloud, entries_for, normalise_keeping, route_key, stored_entries, to_json,
-    DropReason, Entry, RoleRoute,
+    clean_older, derive_cloud, entries_for, normalise_keeping, route_key, serving_role,
+    stored_entries, to_json, DropReason, Entry, RoleRoute,
 };
 use crate::direct_models;
 use crate::direct_providers;
@@ -59,6 +59,7 @@ fn role_word(role: Role) -> &'static str {
     match role {
         Role::Chat => "Chat",
         Role::Background => "Background",
+        Role::Assistant => "The assistant",
     }
 }
 
@@ -139,6 +140,9 @@ fn save_keeping(
             role_word(role)
         )));
     }
+    if serving_role(conn, role)? != role && clean.entries.contains(&Entry::Local) {
+        carry_local_model(conn)?;
+    }
     db::set_setting(conn, route_key(role), &to_json(&clean.entries)?)?;
     // A list with no this-computer row is a choice made after switching Local AI off, so the
     // "pick a model" wait that switching off left this role in (D7) is over: it only ever applied to
@@ -149,6 +153,45 @@ fn save_keeping(
     }
     crate::entry_health::global().clear_all();
     Ok(clean.entries)
+}
+
+/// The assistant's first list of its own holds Background's this-computer row, which names "this
+/// role's local model": the assistant gets the model Background has, unless one was already picked
+/// for it, and Background's wait for one, so nothing it runs on changes until the person changes it.
+fn carry_local_model(conn: &Connection) -> Result<()> {
+    let (from, from_emptied) = llm_gateway::local_model_keys(Role::Background);
+    let (to, to_emptied) = llm_gateway::local_model_keys(Role::Assistant);
+    if db::get_setting(conn, to)?.is_some_and(|m| !m.trim().is_empty()) {
+        return Ok(());
+    }
+    if let Some(model) = db::get_setting(conn, from)? {
+        db::set_setting(conn, to, &model)?;
+    }
+    if db::get_bool(conn, from_emptied, false)? {
+        db::set_bool(conn, to_emptied, true)?;
+    }
+    Ok(())
+}
+
+/// Give the assistant a list of its own (it starts as a copy of Background's, which is what it was
+/// running on), or take it away so that it follows Background again. A local model picked for it
+/// stays picked, as Chat's does while Chat's list is all cloud. Doing what is already so writes
+/// nothing.
+pub(crate) fn assistant_own(conn: &Connection, own: bool) -> Result<()> {
+    let has = serving_role(conn, Role::Assistant)? == Role::Assistant;
+    if own == has {
+        return Ok(());
+    }
+    let tx = conn.unchecked_transaction()?;
+    if own {
+        edit_with(&tx, Role::Assistant, true, |_| Ok(None))?;
+    } else {
+        db::delete_setting(&tx, route_key(Role::Assistant))?;
+        db::delete_setting(&tx, llm_gateway::local_model_keys(Role::Assistant).1)?;
+        crate::entry_health::global().clear_all();
+    }
+    tx.commit()?;
+    Ok(())
 }
 
 /// Apply `change` to the role's list and store the result. `change` returns the new list, or `None`
@@ -173,8 +216,10 @@ where
     F: FnOnce(Vec<Entry>) -> Result<Option<Vec<Entry>>>,
 {
     let current = load(conn, role)?;
-    let derived = current.derived;
-    let unused = if derived {
+    // The assistant's first edit stores a list too: the copy of Background's it was following.
+    let following = serving_role(conn, role)? != role;
+    let derived = current.derived || following;
+    let unused = if derived && !following {
         unused_saved(conn, role, &current.entries)?
     } else {
         0
@@ -313,7 +358,20 @@ pub(crate) fn promote(conn: &Connection, role: Role, entry: Entry) -> Result<Edi
 /// turn a local-first role into a cloud-only one. A list with no cloud row at all ("Local only")
 /// has nothing to reset: the default's cloud row would be a fallback the person never chose, so
 /// Reset leaves it exactly as it is and writes nothing (review round 2, N1).
+///
+/// The assistant's default is to follow Background. One that uses this computer at all keeps its
+/// list: Background's may be all cloud, and a Reset never sends anything further away.
 pub(crate) fn reset(conn: &Connection, role: Role) -> Result<Edited> {
+    if role == Role::Assistant {
+        if !load(conn, role)?.entries.contains(&Entry::Local) {
+            assistant_own(conn, false)?;
+        }
+        return Ok(Edited {
+            entries: load(conn, role)?.entries,
+            materialised: false,
+            unused_saved: 0,
+        });
+    }
     let current = load(conn, role)?;
     if current.entries.iter().all(|e| *e == Entry::Local) {
         return Ok(Edited {
@@ -534,13 +592,15 @@ pub(crate) struct Retired {
     pub restored_default: bool,
 }
 
-/// Remove a provider's rows from both roles' lists, putting OpenRouter's default back where that
+/// Remove a provider's rows from every role's list, putting OpenRouter's default back where that
 /// would leave a role with nothing. A role nobody has edited is moved back to OpenRouter the way it
 /// always was (its provider row goes). Runs inside the caller's transaction.
 pub(crate) fn retire_provider(conn: &Connection, p: CloudProvider) -> Result<Vec<Retired>> {
     let mut out = Vec::new();
-    for role in [Role::Chat, Role::Background] {
+    for role in [Role::Chat, Role::Background, Role::Assistant] {
         match stored_entries(conn, role)? {
+            // It follows Background, which the round before this one has dealt with.
+            None if role == Role::Assistant => {}
             Some(list) => {
                 let kept: Vec<Entry> = list
                     .iter()
@@ -583,9 +643,18 @@ pub(crate) fn retire_provider(conn: &Connection, p: CloudProvider) -> Result<Vec
 /// puts routing back to the cloud. A role with a list of its own loses this computer's row the same
 /// way (and gets the cloud default if that was its only row), so no list names a model that no
 /// longer exists. A role nobody has edited already reads cloud from the deleted rows.
+///
+/// An assistant that may ONLY use this computer keeps its row and stops until a model is picked for
+/// it: nobody chose a cloud model for it, and this reset is no place to start sending its text away.
 pub(crate) fn local_reset(conn: &Connection) -> Result<()> {
-    for role in [Role::Chat, Role::Background] {
-        if stored_entries(conn, role)?.is_some_and(|l| l.contains(&Entry::Local)) {
+    for role in [Role::Chat, Role::Background, Role::Assistant] {
+        let Some(list) = stored_entries(conn, role)? else {
+            continue;
+        };
+        if role == Role::Assistant && !list.iter().any(is_cloud) {
+            continue;
+        }
+        if list.contains(&Entry::Local) {
             set_routing(conn, role, ProviderPref::Cloud)?;
         }
     }

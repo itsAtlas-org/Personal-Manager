@@ -175,6 +175,7 @@ fn ollama(reply: &str) -> (String, crate::direct_test_support::Seen) {
 
 fn local(base_url: &str) -> LocalArm {
     LocalArm {
+        role: crate::llm_gateway::Role::Chat,
         base_url: base_url.into(),
         model: "gemma".into(),
         token: None,

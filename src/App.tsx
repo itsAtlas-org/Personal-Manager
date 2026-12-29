@@ -1549,7 +1549,9 @@ export default function App() {
                   </main>
                 ) : view === "assistant" ? (
                   <main className="flex h-full min-w-0 flex-1 flex-col">
-                    <AssistantView onOpenModels={() => openSettings("ai")} />
+                    <AssistantView
+                      onOpenModels={() => openSettings("ai", "sec-ai-route-assistant")}
+                    />
                   </main>
                 ) : view === "people" ? (
                   // Before the final Chat branch: a view with no branch here draws Chats.

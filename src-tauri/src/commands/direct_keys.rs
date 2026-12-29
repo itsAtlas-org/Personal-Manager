@@ -22,11 +22,12 @@ use crate::llm_gateway::{self, CloudProvider, KeyPresence, Role};
 use crate::region::{self, Region, RegionRefusal};
 use crate::AppState;
 
-/// "chat" or "background". Anything else is refused rather than guessed.
+/// "chat", "background" or "assistant". Anything else is refused rather than guessed.
 pub(crate) fn parse_role(role: &str) -> Result<Role> {
     match role.trim() {
         "chat" => Ok(Role::Chat),
         "background" => Ok(Role::Background),
+        "assistant" => Ok(Role::Assistant),
         _ => Err(Error::Other("unknown role".into())),
     }
 }
@@ -42,6 +43,7 @@ fn role_name(role: Role) -> &'static str {
     match role {
         Role::Chat => "Chat",
         Role::Background => "Background",
+        Role::Assistant => "the assistant",
     }
 }
 

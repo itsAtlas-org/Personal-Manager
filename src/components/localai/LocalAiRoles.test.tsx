@@ -507,3 +507,34 @@ describe("before a server is connected", () => {
     expect(container.textContent).not.toMatch(/\b(above|below)\b/);
   });
 });
+
+describe("the assistant's own model", () => {
+  const cloud = routeView([orRow("a/one")]);
+
+  it("has nothing to pick while the assistant uses Background's list", async () => {
+    routeStatus.mockResolvedValue({
+      chat: cloud,
+      background: cloud,
+      assistant: cloud,
+      assistant_own: false,
+    });
+    show();
+    expect(await screen.findByText(/uses the same models as Background/)).toBeTruthy();
+    expect(screen.queryByRole("combobox", { name: "Assistant model" })).toBeNull();
+  });
+
+  it("is picked here once the assistant has a list of its own", async () => {
+    setLocalLlmRoleModel.mockResolvedValue(undefined);
+    routeStatus.mockResolvedValue({
+      chat: cloud,
+      background: cloud,
+      assistant: routeView([localRow({ model: "tiny-chat:1b" })]),
+      assistant_own: true,
+    });
+    show({ config: cfg({ assistant_model: null, assistant_routing: "local" }) });
+    const pick = await screen.findByRole("combobox", { name: "Assistant model" });
+    expect(screen.getByText(/is Assistant's only row/)).toBeTruthy();
+    fireEvent.change(pick, { target: { value: "tiny-chat:1b" } });
+    expect(setLocalLlmRoleModel).toHaveBeenCalledWith("assistant", "tiny-chat:1b");
+  });
+});

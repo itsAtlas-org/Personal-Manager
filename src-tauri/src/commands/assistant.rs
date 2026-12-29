@@ -334,9 +334,9 @@ pub(crate) async fn refresh_briefing_auto(app: &AppHandle) -> Result<briefing::D
 /// again, and by itself this does nothing while today's stands or is about to be made. When the plan can't be
 /// made, the ordinary briefing takes over, as it does with the assistant off.
 async fn run_briefing_refresh(app: &AppHandle, force: bool) -> Result<briefing::DailyBriefing> {
-    let (mut on, mut started, mut planned, mut stands_down) = (false, false, false, false);
+    let (mut started, mut planned, mut stands_down) = (false, false, false);
     let stored = with_the_plan(app, |s| {
-        (on, started, planned, stands_down) = (s.on, s.started, s.plan.is_some(), s.stands_down);
+        (started, planned, stands_down) = (s.started, s.plan.is_some(), s.stands_down);
     })?;
     if force && started {
         match assistant_report::run(app).await {
@@ -347,25 +347,14 @@ async fn run_briefing_refresh(app: &AppHandle, force: bool) -> Result<briefing::
     } else if stands_down {
         return Ok(stored);
     }
-    let role = if on {
-        assistant_report::role()
-    } else {
-        Role::Background
-    };
     // One vault's day isn't written into another that is opened while the model is at it.
     app.state::<AppState>()
-        .in_one_vault(refresh_briefing_now(app, force, role))
+        .in_one_vault(refresh_briefing_now(app, force))
         .await?;
     with_the_plan(app, |_| ())
 }
 
-/// `role` is whose model writes it: the assistant's while it is on, so that a day which it may not send to a
-/// cloud model isn't sent to one by the briefing that stands in for it.
-async fn refresh_briefing_now(
-    app: &AppHandle,
-    force: bool,
-    role: Role,
-) -> Result<briefing::DailyBriefing> {
+async fn refresh_briefing_now(app: &AppHandle, force: bool) -> Result<briefing::DailyBriefing> {
     let state = app.state::<AppState>();
 
     // SINGLE-FLIGHT. The briefing renders in up to three places at once (Focus card, sidebar
@@ -455,13 +444,14 @@ async fn refresh_briefing_now(
         return Ok(fresh);
     };
 
-    let Some(plan) = llm_gateway::resolve_plan(app, role)? else {
+    let Some(plan) = llm_gateway::resolve_plan(app, Role::Assistant)? else {
         // There are facts now, but nothing can write about them: a stored empty day would go on
         // saying "nothing needs you" over them, so it is cleared.
         retire_empty_day(app, &state)?;
         if force {
             return Err(Error::Other(llm_gateway::no_provider_message_for(
-                app, role,
+                app,
+                Role::Assistant,
             )));
         }
         let conn = state.conn()?;
@@ -603,10 +593,10 @@ pub async fn route_focus_input(app: AppHandle, text: String) -> Result<flags::Fo
         let day = clock::today_in_at(zone, chrono::Utc::now());
         (candidates, project_names, day)
     };
-    let Some(plan) = llm_gateway::resolve_plan(&app, Role::Background)? else {
+    let Some(plan) = llm_gateway::resolve_plan(&app, Role::Assistant)? else {
         return Err(Error::Other(llm_gateway::no_provider_message_for(
             &app,
-            Role::Background,
+            Role::Assistant,
         )));
     };
 

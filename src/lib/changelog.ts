@@ -24,12 +24,20 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    version: "3.282.0-alpha",
+    version: "3.283.0-alpha",
     date: "2026-12-29",
     highlights: [
       "The assistant can plan your day. Turn it on in the Assistant tab and press Plan my day: it looks over everything in PM and says what to do first and why, what you may have missed (two things at once, something gone quiet, something not prepared), and what only you can answer. Press a line to open what it is about.",
       "After the first one it makes a new plan every day at the hour you set, and it shows on the Focus tab and in the small briefing window in place of the briefing. If a plan can't be made, the briefing is there as before.",
       "You see what a plan is likely to cost before you press the button, and you can set the most it may cost in a month.",
+    ],
+  },
+  {
+    version: "3.282.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "The assistant can have its own AI model, in Settings › AI & Models, below Chat and Background. For example, a model on your own computer for the assistant, and cloud models for the rest. Until you pick one, it uses the same as Background.",
+      "Settings and the Assistant tab now say where the assistant's data goes with the model it uses. If its list has only a local model, it never moves to a cloud model: when that model can't answer, it stops and says so.",
     ],
   },
   {

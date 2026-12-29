@@ -346,8 +346,9 @@ impl Reading {
     fn events(&self, conn: &Connection) -> Result<Vec<Event>> {
         let from = self.date.pred_opt().unwrap_or(self.date);
         let agenda = calendar::agenda_from(conn, from, FAR_DAYS, EVENTS_MOST, self.zone)?;
-        let mut stamps =
-            conn.prepare("SELECT created, updated, attendees FROM calendar_events WHERE id = ?1")?;
+        let mut stamps = conn.prepare(
+            "SELECT created, updated, attendees, show_as IS 'free' FROM calendar_events WHERE id = ?1",
+        )?;
         let near = self.days_ahead(NEAR_DAYS);
         let guests_until = self.days_ahead(PEOPLE_DAYS);
         // A series that was moved is one piece of news, not one for each time it happens.
@@ -355,12 +356,13 @@ impl Reading {
         let mut out = Vec::new();
         for a in agenda.into_iter().filter(|a| !a.declined) {
             let e = &a.event;
-            let (created, updated, guests) = stamps.query_row([&e.id], |r| {
+            let (created, updated, guests, leaves_free) = stamps.query_row([&e.id], |r| {
                 Ok((
                     r.get::<_, Option<String>>(0)?,
                     r.get::<_, Option<String>>(1)?,
                     // Packed away for an old event, and then not text.
                     r.get::<_, Option<String>>(2).unwrap_or_default(),
+                    r.get::<_, bool>(3)?,
                 ))
             })?;
             let began = clock::zone_date_of(&e.start, self.zone);
@@ -403,8 +405,7 @@ impl Reading {
             out.push(Event {
                 id: e.id.clone(),
                 span: span
-                    .filter(|(from, to)| !e.all_day && !over && from < to)
-                    .filter(|_| e.show_as.as_deref() != Some("free")),
+                    .filter(|(from, to)| !e.all_day && !over && !leaves_free && from < to),
                 line,
                 title: e.summary.clone(),
                 guests: if day.as_str() >= self.today.as_str() && day <= guests_until {

@@ -121,7 +121,10 @@ describe("DailyPlan", () => {
     ipc.routeStatus.mockResolvedValue({
       chat: { entries: [], derived: true },
       background: {
-        entries: [{ key: "a", provider: "openrouter", model: "other/model", name: "Other" }],
+        entries: [
+          { key: "a", provider: "openrouter", model: "vendor/model", name: "First" },
+          { key: "b", provider: "openrouter", model: "other/model", name: "Other" },
+        ],
         derived: true,
       },
     });

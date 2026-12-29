@@ -106,9 +106,9 @@ export function DailyPlan({ onOpenModels }: { onOpenModels?: () => void }) {
           <div className="grid gap-3 border-t border-rule pt-4 text-sm text-ink2">
             <p>
               {takes(now)}{" "}
-              {onOpenModels && (
+              {onOpenModels && !now.estimate && (
                 <button type="button" className="underline" onClick={onOpenModels}>
-                  {now.estimate ? "Change the model" : "Choose a model"}
+                  Choose a model
                 </button>
               )}
             </p>
@@ -215,7 +215,7 @@ function Choices({
   );
 }
 
-/** Developer mode: the same facts to a second model. */
+/** Developer mode: the same facts to another model of the assistant's list. */
 function Compare() {
   const [rows, setRows] = useState<RouteRow[]>([]);
   const [at, setAt] = useState(0);
@@ -226,7 +226,10 @@ function Compare() {
   useEffect(() => {
     let here = true;
     routeStatus()
-      .then((r) => here && setRows(r.background.entries.filter((e) => e.model)))
+      .then(
+        (r) =>
+          here && setRows((r.assistant ?? r.background).entries.slice(1).filter((e) => e.model)),
+      )
       .catch(() => {});
     return () => {
       here = false;
@@ -246,7 +249,12 @@ function Compare() {
     }
   }
 
-  if (rows.length === 0) return null;
+  if (rows.length === 0)
+    return (
+      <p className="mt-4 text-xs text-ink3" data-testid="compare-plans">
+        Developer mode: put a second model on the assistant's list to compare the two.
+      </p>
+    );
   return (
     <div className="mt-4" data-testid="compare-plans">
       <div className="flex flex-wrap items-center gap-3 text-sm text-ink2">

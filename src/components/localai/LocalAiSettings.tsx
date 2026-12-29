@@ -288,7 +288,8 @@ function LocalAiTab({
   // never arrive, because the gateway treats an absent model as unconfigured.
   const anyLocalRoleWithModel =
     (config?.chat_routing !== "cloud" && !!config?.chat_model?.trim()) ||
-    (config?.background_routing !== "cloud" && !!config?.background_model?.trim());
+    (config?.background_routing !== "cloud" && !!config?.background_model?.trim()) ||
+    (config?.assistant_routing !== "cloud" && !!config?.assistant_model?.trim());
   // Whether the connected endpoint is an Ollama server (the only runner with a one-click pull API).
   // By its port, parsed rather than matched (`runnerOf`). An Ollama on a custom port degrades
   // honestly to the copy-paste command; anything else on 11434 gets a button whose pull fails with
@@ -660,7 +661,8 @@ function LocalAiTab({
     },
     lastPulledTag: pull.lastPulledTag,
     tests: {
-      running: roleTests.testing as LocalRole | null,
+      // The start card's own test is of Chat's or Background's model.
+      running: roleTests.testing === "assistant" ? null : (roleTests.testing as LocalRole | null),
       chat: roleTests.tests.chat,
       background: roleTests.tests.background,
     },

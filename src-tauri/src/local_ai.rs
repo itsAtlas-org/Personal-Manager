@@ -20,7 +20,8 @@ use tauri::{AppHandle, Manager, State};
 use crate::error::{Error, Result};
 use crate::llm_gateway::{
     self, KeyPresence, PowerRoute, Role, BACKGROUND_ROUTING_KEY, CHAT_ROUTING_KEY,
-    LOCAL_BACKGROUND_MODEL_KEY, LOCAL_BASE_URL_KEY, LOCAL_CHAT_MODEL_KEY,
+    LOCAL_ASSISTANT_MODEL_KEY, LOCAL_BACKGROUND_MODEL_KEY, LOCAL_BASE_URL_KEY,
+    LOCAL_CHAT_MODEL_KEY,
 };
 use crate::local_slot::{
     classify_ip, posture_for, EndpointClass, LocalRuntime, PostureVerdict, StopReason,
@@ -437,9 +438,13 @@ pub struct LocalLlmConfig {
     pub base_url: Option<String>,
     pub chat_model: Option<String>,
     pub background_model: Option<String>,
+    /// Picked for the assistant. In use only once it has a list of its own with this computer in it.
+    pub assistant_model: Option<String>,
     /// `"cloud"` | `"local"` | `"local-then-cloud"` (absent → `"cloud"`).
     pub chat_routing: String,
     pub background_routing: String,
+    /// Background's while the assistant follows it.
+    pub assistant_routing: String,
     /// A bearer token is stored (presence only — the value never leaves Rust).
     pub has_token: bool,
     /// The saved server is not this computer, by the test the model lists use (#1202). The webview
@@ -463,8 +468,10 @@ pub fn get_local_llm_config(state: State<'_, AppState>) -> Result<LocalLlmConfig
         base_url,
         chat_model: db::get_setting(&conn, LOCAL_CHAT_MODEL_KEY)?,
         background_model: db::get_setting(&conn, LOCAL_BACKGROUND_MODEL_KEY)?,
+        assistant_model: db::get_setting(&conn, LOCAL_ASSISTANT_MODEL_KEY)?,
         chat_routing: routing(Role::Chat)?,
         background_routing: routing(Role::Background)?,
+        assistant_routing: routing(Role::Assistant)?,
         has_token: secrets::has_local_llm_endpoint_token()?,
     })
 }
@@ -556,12 +563,14 @@ fn forget_endpoint_rows(conn: &rusqlite::Connection) -> Result<()> {
         LOCAL_BASE_URL_KEY,
         LOCAL_CHAT_MODEL_KEY,
         LOCAL_BACKGROUND_MODEL_KEY,
+        LOCAL_ASSISTANT_MODEL_KEY,
     ] {
         db::delete_setting(&tx, key)?;
     }
     if on {
         db::delete_setting(&tx, llm_gateway::CHAT_MODEL_EMPTIED_KEY)?;
         db::delete_setting(&tx, llm_gateway::BACKGROUND_MODEL_EMPTIED_KEY)?;
+        db::delete_setting(&tx, llm_gateway::ASSISTANT_MODEL_EMPTIED_KEY)?;
     }
     tx.commit()?;
     Ok(())
@@ -633,6 +642,7 @@ fn role_model_key(role: &str) -> Result<&'static str> {
     match role {
         "chat" => Ok(LOCAL_CHAT_MODEL_KEY),
         "background" => Ok(LOCAL_BACKGROUND_MODEL_KEY),
+        "assistant" => Ok(LOCAL_ASSISTANT_MODEL_KEY),
         other => Err(Error::Other(format!("unknown role '{other}'"))),
     }
 }
@@ -641,6 +651,7 @@ fn role_emptied_key(role: &str) -> Result<&'static str> {
     match role {
         "chat" => Ok(llm_gateway::CHAT_MODEL_EMPTIED_KEY),
         "background" => Ok(llm_gateway::BACKGROUND_MODEL_EMPTIED_KEY),
+        "assistant" => Ok(llm_gateway::ASSISTANT_MODEL_EMPTIED_KEY),
         other => Err(Error::Other(format!("unknown role '{other}'"))),
     }
 }
@@ -676,10 +687,11 @@ fn role_emptied_key(role: &str) -> Result<&'static str> {
 /// The endpoint token is not a row — it lives in the OS keychain — so the reset clears it beside
 /// these, and "at its defaults" asks after it too.
 const LOCAL_AI_SETTINGS: &[&str] = &[
-    // Model server, and the two roles.
+    // Model server, and the roles.
     LOCAL_BASE_URL_KEY,
     LOCAL_CHAT_MODEL_KEY,
     LOCAL_BACKGROUND_MODEL_KEY,
+    LOCAL_ASSISTANT_MODEL_KEY,
     CHAT_ROUTING_KEY,
     BACKGROUND_ROUTING_KEY,
     // The "pick a model" state switching Local AI off leaves a role in: nobody sets it on the tab,
@@ -687,6 +699,7 @@ const LOCAL_AI_SETTINGS: &[&str] = &[
     // about. Only ever written beside the switch's own row, so it can't move D7's default.
     llm_gateway::CHAT_MODEL_EMPTIED_KEY,
     llm_gateway::BACKGROUND_MODEL_EMPTIED_KEY,
+    llm_gateway::ASSISTANT_MODEL_EMPTIED_KEY,
     // Model memory: the release policy and both quiet periods.
     residency::RELEASE_POLICY_KEY,
     residency::RELEASE_IDLE_MINUTES_KEY,
@@ -1112,11 +1125,11 @@ pub(crate) fn power_view_with(
         let pref = prefs.served_pref(role);
         let route_terms = match role {
             Role::Chat => terms.0,
-            Role::Background => terms.1,
+            Role::Background | Role::Assistant => terms.1,
         };
         let limit_reached = match role {
             Role::Chat => limited.0,
-            Role::Background => limited.1,
+            Role::Background | Role::Assistant => limited.1,
         };
         // A role on a paused provider (a free Gemini key where only paid ones are used, or one the
         // daily limit has paused) is never one the policy can move: it would fail every call.
@@ -2452,6 +2465,7 @@ pub async fn test_local_llm(app: AppHandle, role: String) -> Result<LocalTestRes
         let (routing_role, model_key) = match role.as_str() {
             "chat" => (Role::Chat, LOCAL_CHAT_MODEL_KEY),
             "background" => (Role::Background, LOCAL_BACKGROUND_MODEL_KEY),
+            "assistant" => (Role::Assistant, LOCAL_ASSISTANT_MODEL_KEY),
             other => return Err(Error::Other(format!("unknown role '{other}'"))),
         };
         role_local_model(
@@ -4820,6 +4834,8 @@ mod tests {
         RoutingPrefs {
             chat: pref,
             background: pref,
+            assistant: pref,
+            assistant_own: false,
             local_ai_on: true,
             emptied: llm_gateway::Emptied::default(),
             local_behind: llm_gateway::Emptied::default(),
@@ -4854,6 +4870,7 @@ mod tests {
         behind.local_behind = llm_gateway::Emptied {
             chat: true,
             background: false,
+            assistant: false,
         };
         let v = view(&behind);
         assert_eq!(v.chat.blocked, Some(PowerBlocked::CloudRouting));
@@ -5281,6 +5298,8 @@ mod tests {
             &RoutingPrefs {
                 chat: ProviderPref::LocalThenCloud,
                 background: ProviderPref::Cloud,
+                assistant: ProviderPref::Cloud,
+                assistant_own: false,
                 local_ai_on: true,
                 emptied: llm_gateway::Emptied::default(),
                 local_behind: llm_gateway::Emptied::default(),
@@ -5335,6 +5354,8 @@ mod tests {
             &RoutingPrefs {
                 chat: ProviderPref::Local,
                 background: ProviderPref::Cloud,
+                assistant: ProviderPref::Cloud,
+                assistant_own: false,
                 local_ai_on: true,
                 emptied: llm_gateway::Emptied::default(),
                 local_behind: llm_gateway::Emptied::default(),
@@ -7229,11 +7250,13 @@ mod tests {
         ("local_llm_base_url", "http://127.0.0.1:11434"),
         ("local_llm_chat_model", "llama3.2:1b"),
         ("local_llm_background_model", "qwen2.5:7b"),
+        ("local_llm_assistant_model", "tiny-assistant:1b"),
         ("local_llm_chat_routing", "local"),
         ("local_llm_background_routing", "local-then-cloud"),
         // Written by switching Local AI off, not on the tab, but the reset clears them too.
         ("local_llm_chat_model_emptied", "true"),
         ("local_llm_background_model_emptied", "true"),
+        ("local_llm_assistant_model_emptied", "true"),
         ("local_llm_release_policy", "idle"),
         ("local_llm_release_idle_minutes", "10"),
         ("local_llm_battery_idle_minutes", "3"),
@@ -7339,6 +7362,7 @@ mod tests {
             llm_gateway::Emptied {
                 chat: false,
                 background: true,
+                assistant: true,
             }
         );
 
@@ -7389,6 +7413,7 @@ mod tests {
             llm_gateway::Emptied {
                 chat: true,
                 background: true,
+                assistant: true,
             }
         );
         assert_eq!(

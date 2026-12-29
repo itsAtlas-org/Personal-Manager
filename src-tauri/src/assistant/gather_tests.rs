@@ -693,7 +693,7 @@ fn what_is_on_at_the_same_time_says_so() {
     );
     let part = what_changed(&conn);
     let of = |word| line(&part, Kind::Calendar, word).to_owned();
-    let dentist = of(" Dentist");
+    let dentist = of("30 Dentist");
     assert!(
         dentist.ends_with("Dentist (at the same time as Site visit)"),
         "{dentist}"

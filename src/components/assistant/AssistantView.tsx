@@ -13,6 +13,7 @@ import { useEffect, useState } from "react";
 import { assistantState, setAssistantContacts, setAssistantOn } from "../../lib/ipc";
 import type { AssistantSwitches as Switches } from "../../lib/types";
 import { Callout, Explain } from "../ui";
+import { AssistantModel } from "./AssistantModel";
 import { AssistantReads } from "./AssistantReads";
 import { AssistantSwitches } from "./AssistantSwitches";
 import { DailyPlan } from "./DailyPlan";
@@ -79,6 +80,7 @@ export function AssistantView({ onOpenModels }: { onOpenModels?: () => void }) {
             onContacts={(on) => void change(setAssistantContacts(on))}
           />
           {switches?.on && <DailyPlan onOpenModels={onOpenModels} />}
+          <AssistantModel onOpenModels={onOpenModels} />
           {switches?.on && <AssistantReads contacts={switches.contacts} />}
           {switches && !switches.on && <WouldRead />}
         </div>

@@ -139,9 +139,11 @@ impl PowerScope {
         }
     }
 
+    /// Never the assistant: the question names Chat and background work, so no answer to it moves
+    /// an assistant with a list of its own. One that follows Background is asked about as Background.
     pub fn covers(self, role: Role) -> bool {
         match self {
-            Self::Both => true,
+            Self::Both => role != Role::Assistant,
             Self::Chat => role == Role::Chat,
             Self::Background => role == Role::Background,
         }
@@ -186,6 +188,7 @@ impl Consent {
         match role {
             Role::Chat => self.chat,
             Role::Background => self.background,
+            Role::Assistant => false,
         }
     }
 

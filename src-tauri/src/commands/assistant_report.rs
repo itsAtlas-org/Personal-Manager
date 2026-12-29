@@ -9,7 +9,7 @@
 //! ordinary briefing (`AppState::briefing_refresh`), and none holds the store across a request.
 //!
 //! The switch is read again before every request, so switching the assistant off stops a run that is under
-//! way. What it asks is the assistant's own model ([`role`]) and never another one's: a person who keeps the
+//! way. What it asks is the assistant's own model ([`Role::Assistant`]) and never another one's: a person who keeps the
 //! assistant on this computer must not have their day sent to a cloud model because the local one failed.
 
 use chrono::{DateTime, Utc};
@@ -40,11 +40,6 @@ use super::spend::log_usage;
 const PROJECTS_MOST: usize = 30;
 
 const OFF: &str = "The assistant is off on this computer. Turn it on in the Assistant tab.";
-
-/// Whose model answers. The one place that says so.
-pub(super) fn role() -> Role {
-    Role::Background
-}
 
 // --- what the page gets ---
 
@@ -183,8 +178,6 @@ fn today(conn: &Connection, now: DateTime<Utc>) -> Result<String> {
 
 /// How the day's plan stands, for the briefing that shows it or stands in for it.
 pub(super) struct Standing {
-    /// The assistant is on here, so its model writes the ordinary briefing too.
-    pub on: bool,
     /// There is a plan, so the days have been planned since the user asked for the first.
     pub started: bool,
     /// Today's plan, if there is one.
@@ -195,8 +188,7 @@ pub(super) struct Standing {
     pub stands_down: bool,
 }
 
-const NOT_ON: Standing = Standing {
-    on: false,
+const NOTHING_YET: Standing = Standing {
     started: false,
     plan: None,
     note: None,
@@ -205,17 +197,16 @@ const NOT_ON: Standing = Standing {
 
 pub(super) fn standing(conn: &Connection, device: &str, now: DateTime<Utc>) -> Result<Standing> {
     if !Switches::read(conn, device)?.on {
-        return Ok(NOT_ON);
+        return Ok(NOTHING_YET);
     }
     let Some(last) = daily::last_plan(conn)? else {
-        return Ok(Standing { on: true, ..NOT_ON });
+        return Ok(NOTHING_YET);
     };
     let today = today(conn, now)?;
     let runs = daily::runs(conn)?;
     let failed = runs.error.filter(|_| runs.day == today);
     let current = last.day == today;
     Ok(Standing {
-        on: true,
         started: true,
         stands_down: current || failed.is_none(),
         note: failed
@@ -365,8 +356,8 @@ fn room_for(app: &AppHandle, plan: &Plan) -> Room {
 }
 
 fn the_plan(app: &AppHandle) -> Result<Plan> {
-    llm_gateway::resolve_plan(app, role())?
-        .ok_or_else(|| Error::Other(llm_gateway::no_provider_message_for(app, role())))
+    llm_gateway::resolve_plan(app, Role::Assistant)?
+        .ok_or_else(|| Error::Other(llm_gateway::no_provider_message_for(app, Role::Assistant)))
 }
 
 /// Make today's plan and keep it. An `Err` leaves the last one as it was.
@@ -514,7 +505,9 @@ pub(crate) async fn plan_the_day_if_due(app: &AppHandle) {
 fn state_of(app: &AppHandle) -> Result<PlanState> {
     let device = crate::location::commands::this_device(app)?;
     // Both ask the keychain or the runtime, so before the store is taken.
-    let plan = llm_gateway::resolve_plan(app, role()).ok().flatten();
+    let plan = llm_gateway::resolve_plan(app, Role::Assistant)
+        .ok()
+        .flatten();
     let room = plan.as_ref().map(|plan| room_for(app, plan));
     let state = app.state::<AppState>();
     let conn = state.conn()?;
@@ -603,7 +596,7 @@ async fn compare(app: &AppHandle, entry: &EntryRef) -> Result<Vec<Compared>> {
     let state = app.state::<AppState>();
     let device = crate::location::commands::this_device(app)?;
     let mine = the_plan(app)?;
-    let other: Plan = llm_gateway::plan_for_entry(app, role(), entry)?.into();
+    let other: Plan = llm_gateway::plan_for_entry(app, Role::Assistant, entry)?.into();
     let room = room_for(app, &mine).min(room_for(app, &other));
     let (part, month) = {
         let conn = state.conn()?;
@@ -717,11 +710,11 @@ mod tests {
         let conn = state.conn().unwrap();
         keep(&conn, "2026-12-29");
         let off = stands(&conn);
-        assert!(!off.on && off.plan.is_none() && !off.stands_down);
+        assert!(!off.started && off.plan.is_none() && !off.stands_down);
 
         ASSISTANT.switch(&conn, ME, true).unwrap();
         let there = stands(&conn);
-        assert!(there.on && there.stands_down && there.note.is_none());
+        assert!(there.started && there.stands_down && there.note.is_none());
         let plan = there.plan.unwrap();
         // Its task doesn't exist, so it is over.
         assert!(plan.current && plan.lists.focus[0].over);
@@ -745,7 +738,7 @@ mod tests {
         let conn = state.conn().unwrap();
         ASSISTANT.switch(&conn, ME, true).unwrap();
         let first = stands(&conn);
-        assert!(first.on && !first.started && !first.stands_down && first.note.is_none());
+        assert!(!first.started && !first.stands_down && first.note.is_none());
     }
 
     /// A first look asks about each project there is something to say about, then for the day. After that

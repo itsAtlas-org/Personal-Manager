@@ -19,6 +19,7 @@ import type {
   ModelInfo,
   RegionRefusal,
   RoleMove,
+  ListRole,
   RoleName,
   RouteTerms,
   RouteView,
@@ -347,8 +348,14 @@ export function providerName(id: CloudProviderId | string): string {
   return directInfo(id)?.name ?? id;
 }
 
-export function roleName(role: RoleName): string {
-  return role === "chat" ? "Chat" : "Background";
+/** "Chat", "Chat and Background", "Chat, Background and Assistant". */
+export function andList(names: string[]): string {
+  if (names.length < 2) return names[0] ?? "";
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+export function roleName(role: ListRole): string {
+  return role === "chat" ? "Chat" : role === "background" ? "Background" : "Assistant";
 }
 
 // ---- Effort -------------------------------------------------------------------------------------
@@ -378,7 +385,7 @@ export function effortLabel(level: string): string {
  *  background starts on `low`, or on the model's lowest level when `low` isn't offered. Mirrors
  *  `direct_providers::effort_for`; the backend is the one that sends it, this only words it. */
 export function roleDefaultEffort(
-  role: RoleName,
+  role: ListRole,
   model: DirectModelView | undefined,
 ): string | null {
   if (role === "chat" || !model) return null;
@@ -394,7 +401,7 @@ export interface EffortOption {
 
 /** The effort Select's options, in the model's own levels. Chat's first is "Model default" (value
  *  ""); background has no such option, and marks its own default instead. */
-export function effortOptions(role: RoleName, model: DirectModelView | undefined): EffortOption[] {
+export function effortOptions(role: ListRole, model: DirectModelView | undefined): EffortOption[] {
   if (!model || model.effort_levels.length === 0) return [];
   const def = roleDefaultEffort(role, model);
   const levels = model.effort_levels.map((l) => ({
@@ -422,7 +429,7 @@ function namedModelDefault(model: DirectModelView): string | null {
  *  Provider-neutral: the same words for every provider's rows, with the model's own names. `null`
  *  when the row has no effort to choose. */
 export function effortCaption(
-  role: RoleName,
+  role: ListRole,
   model: DirectModelView | undefined,
   effective: string | null,
 ): string | null {
@@ -431,18 +438,20 @@ export function effortCaption(
   const def = roleDefaultEffort(role, model);
   let line = "Effort is how hard the model thinks.";
   if (effective !== null && effective !== def) {
-    const where = role === "chat" ? "Chat" : "Background work";
+    const where =
+      role === "chat" ? "Chat" : role === "background" ? "Background work" : "The assistant";
     const same = effective === own ? ", which is also the model's own default" : "";
     line += ` ${where} uses ${effortLabel(effective)}, your choice${same}.`;
   } else if (role === "chat") {
     line += ` Chat uses the model's own default${own ? `, ${effortLabel(own)},` : ""} unless you pick one.`;
   } else {
-    line += ` Background work runs on ${effortLabel(def ?? "")} to stay quick and cheap.`;
+    const where = role === "background" ? "Background work" : "The assistant";
+    line += ` ${where} runs on ${effortLabel(def ?? "")} to stay quick and cheap.`;
     if (own && own !== def) line += ` Pick ${effortLabel(own)} for the model's own default.`;
   }
   // A model whose thinking Low switches off in the background ("Haiku" from "Claude Haiku 5.5"):
   // said beside the knob, so it isn't hidden.
-  if (role === "background" && model.thinking_off) {
+  if (role !== "chat" && model.thinking_off) {
     const family = model.name.replace(/^Claude /, "").split(" ")[0];
     line += ` Low also switches ${family}'s thinking off.`;
   }
@@ -452,7 +461,7 @@ export function effortCaption(
 /** The effort to WRITE when the person picks `value` in the Select. The role default is written as
  *  null, so a role on its default keeps tracking it. */
 export function effortToWrite(
-  role: RoleName,
+  role: ListRole,
   model: DirectModelView | undefined,
   value: string,
 ): string | null {
@@ -996,17 +1005,12 @@ export function movedLine(
   if (moves.length === 0) return null;
   const restored = moves.filter((m) => m.restored_default !== false).map((m) => m.role);
   const removed = moves.filter((m) => m.restored_default === false).map((m) => m.role);
-  const names = (roles: RoleName[]) =>
-    roles.includes("chat") && roles.includes("background")
-      ? "Chat and Background"
-      : roleName(roles[0]);
+  const names = (roles: ListRole[]) => andList(roles.map(roleName));
   const lines: string[] = [];
   if (restored.length > 0) {
-    const lead =
-      restored.includes("chat") && restored.includes("background")
-        ? "Chat and Background are back on OpenRouter"
-        : `${roleName(restored[0])} is back on OpenRouter`;
-    const lacking = restored.some((r) => !orKey[r]);
+    const lead = `${names(restored)} ${restored.length === 1 ? "is" : "are"} back on OpenRouter`;
+    // The assistant uses the background key.
+    const lacking = restored.some((r) => !orKey[r === "assistant" ? "background" : r]);
     lines.push(
       lacking
         ? `${lead}, but there's no OpenRouter key yet. Add one above, or choose another provider.`
