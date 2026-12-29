@@ -101,9 +101,10 @@ impl Kind {
     }
 
     /// The same in a small room, where one long line would be the whole section: short enough that a few
-    /// fit in its share.
-    fn line_max_in(self, room: Room) -> usize {
-        let share = usize::try_from(room.0 * self.weight() / 100).unwrap_or(0);
+    /// fit in its share. `weights` is what the sections beside it weigh, itself included: with only a few
+    /// of them, as in chat, each has more room.
+    fn line_max_in(self, room: Room, weights: i64) -> usize {
+        let share = usize::try_from(room.0 * self.weight() / weights.max(1)).unwrap_or(0);
         self.line_max().min(share.max(80))
     }
 }
@@ -171,6 +172,11 @@ impl Room {
             return Self(MOST_TOKENS);
         };
         Self((ceiling - INSTRUCTIONS_TOKENS.min(ceiling / 2)).min(MOST_TOKENS))
+    }
+
+    /// Room for `tokens` and no more.
+    pub fn of(tokens: i64) -> Self {
+        Self(tokens.clamp(0, MOST_TOKENS))
     }
 
     #[cfg(test)]
@@ -277,10 +283,11 @@ fn left_out_line(n: usize) -> String {
 /// Put `gathered` in one text that fits `room`. `opening` is PM's own words (the date, what the marks
 /// mean); a project's name goes in as data.
 fn fit(opening: &str, project: Option<&str>, gathered: &[&Gathered], room: Room) -> Part {
+    let weights: Vec<i64> = gathered.iter().map(|g| g.kind.weight()).collect();
     let lines: Vec<Vec<String>> = gathered
         .iter()
         .map(|g| {
-            let max = g.kind.line_max_in(room);
+            let max = g.kind.line_max_in(room, weights.iter().sum());
             g.items.iter().map(|i| data_line(&i.text, max)).collect()
         })
         .collect();
@@ -329,7 +336,6 @@ fn fit(opening: &str, project: Option<&str>, gathered: &[&Gathered], room: Room)
             .sum::<i64>();
 
     let needs: Vec<i64> = costs.iter().map(|of| of.iter().sum()).collect();
-    let weights: Vec<i64> = gathered.iter().map(|g| g.kind.weight()).collect();
     let budgets = share_out(&needs, &weights, room.0 - fixed);
 
     let mut text = start;

@@ -36,6 +36,8 @@ const PLACE_CALLS = `use crate::people::for_mods::Cursor;\nuse crate::map_data::
 /** The one read the assistant has, and the gatherer that takes it (a model path: it cuts text for one). */
 const FOR_ASSISTANT = `// it doesn't UPDATE\npub fn who_matters() { "SELECT display_name FROM people"; }\n`;
 const GATHER = `use crate::openrouter::clip_prompt_line;\nfn f() { crate::people::for_assistant::who_matters(&conn, &crate::people::for_assistant::Now { today }); }\n`;
+/** What a chat takes: whoever its question is about. */
+const FOR_CHAT = `use crate::openrouter::clip_prompt_line;\nfn f() { crate::people::for_assistant::asked_about(&conn, &crate::people::for_assistant::Asked { typed }); }\n`;
 const EVENTS = `pub const MAP_SHOW_PLACE: &str = "map.showPlace";\n`;
 
 /** A tree that passes: the write module, its registration, the wrappers, the hook, and enough
@@ -79,6 +81,7 @@ function fixture(extra = {}) {
     "src-tauri/src/people/mod.rs": `pub mod for_assistant;\npub mod for_mods;`,
     "src-tauri/src/people/for_assistant.rs": FOR_ASSISTANT,
     "src-tauri/src/assistant/gather.rs": GATHER,
+    "src-tauri/src/assistant/for_chat.rs": FOR_CHAT,
     "src-tauri/src/people/for_mods.rs": FOR_MODS,
     "src-tauri/src/mods/api/place_calls.rs": PLACE_CALLS,
     "src-tauri/src/mods/api/events.rs": EVENTS,
@@ -196,7 +199,7 @@ describe("contacts write fence", () => {
     ).toMatch(/tools\.rs:1 is a mod's or the MCP server's Rust and names the address book/);
   });
 
-  describe("the one read the assistant has", () => {
+  describe("the two reads a model has", () => {
     const READ = "src-tauri/src/people/for_assistant.rs";
     const GATHERER = "src-tauri/src/assistant/gather.rs";
     const names = `fn f() { crate::people::for_assistant::who_matters(&conn, &now); }`;
@@ -213,6 +216,19 @@ describe("contacts write fence", () => {
       ]) {
         expect(problems({ [GATHERER]: `${GATHER}fn g() { ${more} }` }), more).toMatch(
           /gather\.rs:3 is on a model path/,
+        );
+      }
+    });
+
+    it("lets a chat take its own functions and not the gatherer's", () => {
+      const CHAT = "src-tauri/src/assistant/for_chat.rs";
+      for (const more of [
+        "crate::people::get_person(&conn, 1);",
+        "crate::people::for_assistant::who_matters(&conn, &now);",
+        "crate::people::search_people(&conn, typed);",
+      ]) {
+        expect(problems({ [CHAT]: `${FOR_CHAT}fn g() { ${more} }` }), more).toMatch(
+          /for_chat\.rs:3 is on a model path/,
         );
       }
     });
@@ -241,6 +257,7 @@ describe("contacts write fence", () => {
         for (const taken of [
           "crate::assistant::gather::gather(&conn)",
           "crate::assistant::{gather}",
+          "crate::assistant::for_chat::look_up(&conn, &ask)",
         ]) {
           expect(problems({ [`src-tauri/src/${path}`]: `fn f() { ${taken}; }` }), taken).toMatch(
             /tools\.rs:1 .* names the assistant's gatherer/,
@@ -752,7 +769,7 @@ describe("contacts write fence", () => {
   it("fails when too few model-path modules are found, which means the matching broke", () => {
     const gone = {};
     for (let i = 0; i < 10; i++) gone[`src-tauri/src/model_${i}.rs`] = null;
-    // The one left is the gatherer the baseline has.
-    expect(problems(gone)).toMatch(/only 1 model-path modules found/);
+    // The two left are the gatherer and what a chat is given, which the baseline has.
+    expect(problems(gone)).toMatch(/only 2 model-path modules found/);
   });
 });

@@ -92,7 +92,8 @@ release remain the open post-v1 work.
     `RetrievalExplainPanel`), `DocumentsView` + `DocumentReader`, `ReviewView`,
     `calendar/` (the unified calendar view, incl. the text table, `terminal/`), `people/` (the People tab: list,
     record, editor, duplicates and merge, import and export, the timeline and the meeting prompt),
-    `assistant/` (the Assistant tab: its switches and what it reads),
+    `assistant/` (the Assistant tab: its switches, what chats can see and what it reads),
+    `ChatAccessCard` (PM asking what a chat may see) and `ChatAccessButton` ("PM data", by the message box),
     `docEditor/` (the document editor, over `src/lib/docEditor/`: the Markdown codec, the commands and
     the session that holds unsaved text; ProseMirror, loaded when a document is opened),
     `TeachView` / `TeachPreferences` (entities + preferences), `DevView`
@@ -147,14 +148,20 @@ release remain the open post-v1 work.
     Its screen is a tab of its own, `src/components/assistant/`: the switches with the notice of where
     things may go, and what it reads. Anything new to see or choose about the assistant goes there, not in
     Settings; it is talked to in the Focus box. It calls no model yet.
+  - **What a chat may see of PM** (#1442) — nothing, until the person allows it: `assistant/access.rs`
+    (the answers, one per kind of data, for a chat or for every chat), `assistant/question.rs` (what a
+    question needs, by its words, with no model), `assistant/for_chat.rs` (looks that up, of the allowed
+    kinds only) and `commands/chat_access.rs`. `send_message` asks with an `ask_access` event before any
+    model call or web search, and the screen sends the message again once it is answered
+    (`useChatStream`). A lookup that isn't a person's own chat passes an `Access` of its own.
   - **People** — `people/` (the address book: tables of v63, one owner per vocabulary const
     (INVARIANTS.md I-12), write-time search keys in `fold.rs`, the 30-day Trash, `dupes.rs` and
     `merge.rs`, `timeline.rs` and `meet.rs` for the timeline and the meetings owed an answer) and
     `people/vcard.rs` (the byte-level vCard parser and writer, no crate); `commands/people.rs` is the thin
     command surface. People are NOT `entities` rows (`entities.rs`), and no model path, mod or MCP
     tool names them (INVARIANTS.md I-17), but for `people/for_mods.rs`, which one file of the mod API reads
-    for a map of Atlas's own, `people/for_assistant.rs`, which `assistant/gather.rs` alone reads for the
-    assistant, and `people/name_check.rs`, a yes or no `web_decide.rs` asks so that a web
+    for a map of Atlas's own, `people/for_assistant.rs`, which only `assistant/gather.rs` (for the
+    assistant) and `assistant/for_chat.rs` (for a chat that may see contacts) read, and `people/name_check.rs`, a yes or no `web_decide.rs` asks so that a web
     search PM chose by itself never holds a contact's name (I-40). `people/address_format.rs` is the table of how each country writes
     an address (generated once from OpenCage's address-formatting data, MIT) behind `vcard::address_value`, the
     one composer every path calls, and `people/place.rs` the pin an address can carry (`person_details.place`,

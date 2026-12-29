@@ -864,7 +864,13 @@ export type ChatEvent =
   // Only for a message sent with Web on, before the reply: the web couldn't be searched and why, or was
   // searched for the beginning of the message only. A whole sentence of PM's. NOT an error: the reply
   // follows.
-  | { type: "web_note"; note: string };
+  | { type: "web_note"; note: string }
+  // The question needs something of PM this chat may not see, and the person hasn't said (#1442). There is
+  // no reply and nothing was sent: the chat asks, and sends the message again once it is answered.
+  // `project` is the one whose chat this is, which is all it would see.
+  | { type: "ask_access"; areas: ChatArea[]; project: string | null }
+  // Before the reply: the parts of PM that were looked in for this message, by title. Not persisted.
+  | { type: "looked_in"; parts: string[] };
 
 /** Frontend-only: where the user left the live thinking fold. The live fold and the settled one are
  *  separate mounts with a gap between them, so this is how a fold opened to read mid-answer stays
@@ -5503,6 +5509,20 @@ export interface OpenAnywhereStatus extends OpenAnywhereChoice {
 export interface AssistantSwitches {
   on: boolean;
   contacts: boolean;
+}
+
+/** One kind of data a chat may see or not (#1442): `assistant/access.rs`. */
+export type ChatArea = "calendar" | "work" | "files" | "people" | "notes" | "learned";
+
+/** What holds for every chat: PM asks when a question needs it, or it is always or never allowed. */
+export type ChatAccessRule = "ask" | "always" | "never";
+
+export interface ChatAreaState {
+  area: ChatArea;
+  rule: ChatAccessRule;
+  /** This chat's own answer, or null where it was given none. */
+  here: boolean | null;
+  allowed: boolean;
 }
 
 /** "What changed" is one text; "everything" is one for each project. */

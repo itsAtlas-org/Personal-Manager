@@ -24,6 +24,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.283.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "Chats see nothing of what you keep in PM until you allow it, old chats included. When a question needs your calendar, tasks, files, contacts, notes or what PM learned about you, PM asks first, and you allow it for that chat or for every chat.",
+      "Once you allow it, chats can answer much more: what is on this week, which tasks are open, who someone is, what a note says. A line under the answer says where PM looked.",
+      "To have chats use your files as before without being asked, set Files and past chats to Always in the Assistant tab, under What chats can see. PM data, by the message box, changes it for one chat.",
+    ],
+  },
+  {
     version: "3.278.0-alpha",
     date: "2026-12-29",
     highlights: [
