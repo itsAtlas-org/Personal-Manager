@@ -126,6 +126,9 @@ export function FocusBox({
             set({ note: "Open the project to edit its milestones." });
           }
           break;
+        case "change":
+          set({ note: "PM can't add or change things from this box yet." });
+          break;
         case "unclear":
           set({ note: "Not sure what to do with that — try rephrasing, or ask it as a question." });
           break;

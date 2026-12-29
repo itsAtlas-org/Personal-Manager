@@ -67,7 +67,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tauri::{AppHandle, Manager};
 
-use crate::assistant::question::Question;
+use crate::assistant::question::{fold, Question};
 use crate::calendar::{self, CalendarEvent};
 use crate::context_budget::est_tokens_upper;
 use crate::error::Result;
@@ -432,6 +432,9 @@ pub enum FocusRoute {
     Choose { text: String, world: bool },
     /// An edit to a project/milestone → the frontend opens that project (when the router named one).
     Edit { project: Option<String> },
+    /// Something is to be added, moved or deleted. The box can't do that yet, and says so: asked for it, a
+    /// small model answers as if it had.
+    Change { text: String },
     /// The router couldn't confidently place the input — the frontend nudges the user to rephrase.
     Unclear,
 }
@@ -442,7 +445,9 @@ impl FocusRoute {
     pub fn with_assistant(self, on: bool, typed: &str) -> Self {
         match self {
             FocusRoute::Ask { text } if on => FocusRoute::Answer { text },
-            FocusRoute::Choose { text, .. } if !on => FocusRoute::Ask { text },
+            FocusRoute::Choose { text, .. } | FocusRoute::Change { text } if !on => {
+                FocusRoute::Ask { text }
+            }
             FocusRoute::Unclear if on => FocusRoute::Choose {
                 text: typed.trim().to_string(),
                 world: false,
@@ -502,8 +507,10 @@ const ROUTE_SYSTEM: &str = "You are the router for PM's focus box: the user type
        goes on from the line before it (\"and on Thursday?\"), and any question you doubt about.\n\
      - \"lookup\": a question about the world alone, which nothing the user keeps could answer: the \
        weather, the news, a fact, a price, how something works.\n\
-     - \"edit\": the user wants to change a project or milestone (a date, a status, a blocker). Set \
-       project to the named project if any.\n\
+     - \"edit\": the user wants to open a project (\"open Harbour\"), or to change a project or \
+       milestone (a date, a status, a blocker). Set project to the named project if any.\n\
+     - \"change\": the user wants a task, an event, a reminder or a note added, moved, changed or \
+       deleted (\"add a task to buy bread\").\n\
      - \"unclear\": none of the above fits confidently.\n\
      The next message lists the flags you may resolve (ONLY these ids), one per line as \
      `id=<number>: [type] label` — resolve ONLY an id that literally appears in that list.\n\n\
@@ -616,7 +623,7 @@ pub fn render_route_request(
         background_user_message(
             &user,
             "Route the line after \"The user typed:\". Reply with only the JSON object {\"kind\": \
-             \"resolve\"|\"prefer\"|\"ask\"|\"lookup\"|\"edit\"|\"unclear\", \"flag_id\": number|null, \
+             \"resolve\"|\"prefer\"|\"ask\"|\"lookup\"|\"edit\"|\"change\"|\"unclear\", \"flag_id\": number|null, \
              \"scope\": \"global\"|\"project\"|\"context\"|null, \"project\": string|null, \
              \"condition\": string|null, \"value\": string|null, \
              \"ends_on\": string|null}.",
@@ -633,7 +640,7 @@ pub fn route_shape() -> ReplyShape {
         schema: object(&[
             (
                 "kind",
-                json!({ "enum": ["resolve", "prefer", "ask", "lookup", "edit", "unclear"] }),
+                json!({ "enum": ["resolve", "prefer", "ask", "lookup", "edit", "change", "unclear"] }),
             ),
             ("flag_id", json!({ "type": ["integer", "null"] })),
             (
@@ -666,6 +673,14 @@ pub fn parse_route(
         return FocusRoute::Unclear;
     };
     match r.kind.as_deref().map(str::trim) {
+        // A question marks nothing done, whatever the model made of it ("what is due first?").
+        Some("resolve") if original.trim_end().ends_with('?') => FocusRoute::Ask {
+            text: original.trim().to_string(),
+        },
+        // And "why is that first?" sets no preference. "Can you stop reminding me?" may.
+        Some("prefer" | "change" | "edit") if asks_what(original) => FocusRoute::Ask {
+            text: original.trim().to_string(),
+        },
         Some("resolve") => match r
             .flag_id
             .and_then(|id| candidates.iter().find(|c| c.id == id))
@@ -696,14 +711,41 @@ pub fn parse_route(
             text: original.trim().to_string(),
             world: true,
         },
+        // A small model picks any project for "add a task to buy bread". Nothing of its name is in the line.
+        Some("edit") if r.project.as_deref().is_some_and(|p| !hints_at(p, original)) => {
+            FocusRoute::Change {
+                text: original.trim().to_string(),
+            }
+        }
         Some("edit") => FocusRoute::Edit {
             project: r
                 .project
                 .map(|p| p.trim().to_string())
                 .filter(|p| !p.is_empty()),
         },
+        Some("change") => FocusRoute::Change {
+            text: original.trim().to_string(),
+        },
         _ => FocusRoute::Unclear,
     }
+}
+
+/// Whether the line is plainly a question about something, and not a request put as one.
+fn asks_what(line: &str) -> bool {
+    let line = line.trim().to_lowercase();
+    let first = line.split(|c: char| !c.is_alphabetic()).next();
+    line.ends_with('?')
+        && first
+            .is_some_and(|w| ["why", "what", "when", "who", "where", "which", "how"].contains(&w))
+}
+
+/// Whether the line has a word of `project`'s name. An empty name hints at nothing in particular.
+fn hints_at(project: &str, line: &str) -> bool {
+    let words =
+        |text: &str| -> Vec<String> { fold(text).split_whitespace().map(str::to_owned).collect() };
+    let line = words(line);
+    let name = words(project);
+    name.is_empty() || name.iter().any(|w| line.contains(w))
 }
 
 /// The outermost `{ … }` substring of a model reply that may wrap it in prose/code fences.
@@ -3112,6 +3154,48 @@ mod tests {
         );
         let edit = FocusRoute::Edit { project: None };
         assert_eq!(edit.clone().with_assistant(true, "q"), edit);
+        let change = FocusRoute::Change { text: "q".into() };
+        assert_eq!(change.clone().with_assistant(true, "q"), change);
+        assert_eq!(change.with_assistant(false, "q"), ask());
+    }
+
+    #[test]
+    fn a_project_the_line_does_not_name_is_not_opened() {
+        let edit = r#"{"kind":"edit","project":"Harbour works"}"#;
+        assert!(matches!(
+            parse_route(edit, &[], "open harbour"),
+            FocusRoute::Edit { project: Some(_) }
+        ));
+        assert!(matches!(
+            parse_route(edit, &[], "add a task to buy bread"),
+            FocusRoute::Change { .. }
+        ));
+    }
+
+    /// A small model took "what is due first?" for a task that is done.
+    #[test]
+    fn a_question_never_marks_something_done() {
+        let wish = r#"{"kind":"prefer","scope":"global","value":"no early reminders"}"#;
+        assert!(matches!(
+            parse_route(wish, &[], "Why is that first?"),
+            FocusRoute::Ask { .. }
+        ));
+        assert!(matches!(
+            parse_route(wish, &[], "Can you stop reminding me so early?"),
+            FocusRoute::Prefer { .. }
+        ));
+        let flags = [candidate(9, "due_soon", "Call the plumber")];
+        let done = r#"{"kind":"resolve","flag_id":9}"#;
+        assert_eq!(
+            parse_route(done, &flags, "what is due first? "),
+            FocusRoute::Ask {
+                text: "what is due first?".into()
+            }
+        );
+        assert!(matches!(
+            parse_route(done, &flags, "the plumber is sorted"),
+            FocusRoute::Resolve { flag_id: 9, .. }
+        ));
     }
 
     /// The line before goes in as the user's own, above the new one, and only when there is one.
@@ -3225,7 +3309,11 @@ mod tests {
 
         // edit → the named project (trimmed away when blank).
         assert_eq!(
-            parse_route("{\"kind\":\"edit\",\"project\":\"PM v1\"}", &cands, "x"),
+            parse_route(
+                "{\"kind\":\"edit\",\"project\":\"PM v1\"}",
+                &cands,
+                "open pm v1"
+            ),
             FocusRoute::Edit {
                 project: Some("PM v1".into())
             }

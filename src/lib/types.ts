@@ -3694,6 +3694,8 @@ export type FocusRoute =
   /** `world`: it is about something outside PM. Otherwise PM couldn't place it. */
   | { kind: "choose"; text: string; world: boolean }
   | { kind: "edit"; project: string | null }
+  /** Something is to be added, moved or deleted, which the box can't do yet. */
+  | { kind: "change"; text: string }
   | { kind: "unclear" };
 
 /** One question typed in the Focus box and the assistant's answer. Mirrors `Exchange` in
