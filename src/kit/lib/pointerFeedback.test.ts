@@ -52,6 +52,33 @@ describe("pointer feedback", () => {
     expect(light().hidden).toBe(false);
     point("pointermove", document.body);
     expect(light().hidden).toBe(true);
+    // A click may have taken the panel away, with the pointer lying still.
+    point("pointermove", document.querySelector("p")!);
+    point("click", document.querySelector("p")!);
+    expect(light().hidden).toBe(true);
+  });
+
+  it("lays the light over the panel once, and only shifts it as the pointer moves", () => {
+    const p = document.querySelector("p")!;
+    const card = document.querySelector<HTMLElement>(".pm-card")!;
+    const spot = () => document.querySelector<HTMLElement>(".pm-glow-spot")!.style.transform;
+    let left = 10;
+    card.getBoundingClientRect = () => ({ left, top: 5, width: 200, height: 100 }) as DOMRect;
+    point("pointermove", p);
+    expect(light().style.left).toBe("10px");
+    expect(spot()).toBe("translate3d(20px, 15px, 0px)");
+    const written = vi.spyOn(window, "getComputedStyle");
+    point("pointermove", p, { clientX: 50 });
+    expect(spot()).toBe("translate3d(40px, 15px, 0px)");
+    expect(written).not.toHaveBeenCalled();
+    // The panel moved under it (a scroll, a new size), or the pointer left and came back.
+    left = 30;
+    point("pointermove", p);
+    expect(light().style.left).toBe("30px");
+    point("pointermove", document.body);
+    point("pointermove", p);
+    expect(written).toHaveBeenCalledTimes(2);
+    expect(light().hidden).toBe(false);
   });
 
   it("draws nothing with motion on Calm or Off, or when the computer asks for less", () => {

@@ -120,7 +120,13 @@
 }
 
 /* Skylight's sky. PM paints it behind its whole window, which a sealed frame can't show through, so
- * the frame paints its own. */
-:root[data-system="sky"] body {
-  background: linear-gradient(180deg, var(--sky0), var(--sky1) 55%, var(--sky2)) fixed;
+ * the frame paints its own: a layer behind the page, drawn once, as PM's is. */
+:root[data-system="sky"] body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  will-change: transform;
+  background: linear-gradient(180deg, var(--sky0), var(--sky1) 55%, var(--sky2));
 }

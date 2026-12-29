@@ -387,21 +387,37 @@
     var(--glass-rim), 0 2px 6px var(--glass-press), 0 28px 64px -8px var(--glass-shade),
     0 12px 28px var(--glass-shade);
 }
+/* The sky is a layer of its own behind the window, drawn once. As the window's own background, held still
+ * with `fixed`, all of it was drawn again for every small change on top of it: a card lifting, a light
+ * moving. On Linux that is the processor's work, and it stuttered. The window makes no stacking context for
+ * it: what is laid over the app from outside the window would then change places with what is inside. */
 :root[data-system="sky"] .pm-shell {
+  background: none;
+}
+:root[data-system="sky"] .pm-shell::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  will-change: transform;
   background:
     radial-gradient(
-        58rem 34rem at 86% -8%,
-        color-mix(in srgb, var(--sky2) 72%, transparent),
-        transparent 72%
-      )
-      fixed,
+      58rem 34rem at 86% -8%,
+      color-mix(in srgb, var(--sky2) 72%, transparent),
+      transparent 72%
+    ),
     radial-gradient(
-        52rem 38rem at 4% 74%,
-        color-mix(in srgb, var(--accent) 13%, transparent),
-        transparent 72%
-      )
-      fixed,
-    linear-gradient(180deg, var(--sky0), var(--sky1) 55%, var(--sky2)) fixed;
+      52rem 38rem at 4% 74%,
+      color-mix(in srgb, var(--accent) 13%, transparent),
+      transparent 72%
+    ),
+    linear-gradient(180deg, var(--sky0), var(--sky1) 55%, var(--sky2));
+}
+/* A dialog that fills the window below the title bar: the same sky, cut off where the dialog starts. */
+:root[data-system="sky"] .pm-dialog.pm-shell::before {
+  position: absolute;
+  top: -2.25rem;
 }
 :root[data-system="sky"] :is(.pm-titlebar, .pm-app, .pm-app main, .pm-page) {
   background: transparent;
@@ -901,14 +917,19 @@
 }
 
 /* What the pointer does, in the look's own manner. A control answers it: it moves a little under a press,
- * and the picture in a tab stirs as the pointer reaches it. Plain keeps still, and answers in ink. */
+ * and the picture in a tab stirs as the pointer reaches it. Plain keeps still, and answers in ink.
+ * The light lies over the words as well, so its shares are what leaves the smallest of them at 4.5:1
+ * (design-tokens.test.mjs measures them), which is less in the dark. */
 :root {
   --press: none;
   --glow: transparent;
 }
 :root[data-system="daybook"] {
   --press: translateY(1px) scale(0.98);
-  --glow: color-mix(in oklab, var(--hot) 16%, transparent);
+  --glow: color-mix(in oklab, var(--accent) 5%, transparent);
+}
+:root[data-system="daybook"][data-mode="dark"] {
+  --glow: color-mix(in oklab, var(--hot) 3%, transparent);
 }
 :root[data-system="front"] {
   --press: translateY(1px);
@@ -916,24 +937,33 @@
 }
 :root[data-system="strip"] {
   --press: translateX(2px);
-  --glow: color-mix(in oklab, var(--accent) 9%, transparent);
+  --glow: color-mix(in oklab, var(--accent) 4%, transparent);
+}
+:root[data-system="strip"][data-mode="dark"] {
+  --glow: color-mix(in oklab, var(--accent) 2%, transparent);
 }
 :root[data-system="sky"] {
   --press: scale(0.96);
-  --glow: rgb(255 255 255 / 0.22);
+  --glow: color-mix(in oklab, var(--ink) 4%, transparent);
 }
 :root[data-system="sky"][data-mode="dark"] {
-  --glow: rgb(255 255 255 / 0.07);
+  --glow: rgb(255 255 255 / 0.02);
 }
 :root[data-system="poster"] {
   --press: translate(2px, 2px);
-  --glow: color-mix(in oklab, var(--accent) 9%, transparent);
+  --glow: color-mix(in oklab, var(--accent) 4%, transparent);
+}
+:root[data-system="poster"][data-mode="dark"] {
+  --glow: color-mix(in oklab, var(--accent) 2%, transparent);
 }
 :root[data-system="margin"] {
   --press: rotate(-1deg) scale(0.98);
   --glow: color-mix(in oklab, var(--ink) 5%, transparent);
 }
-:root[data-contrast="high"] {
+:root[data-system="margin"][data-mode="dark"] {
+  --glow: color-mix(in oklab, var(--ink) 2%, transparent);
+}
+:root[data-contrast="high"][data-mode] {
   --glow: transparent;
 }
 :root[data-motion="full"] :is(.pm-btn, .pm-icon-btn, .pm-seg > button) {
@@ -965,21 +995,19 @@
   pointer-events: none;
 }
 .pm-glow {
-  background: radial-gradient(
-    circle 11rem at var(--pointer-x, 0) var(--pointer-y, 0),
-    var(--glow),
-    transparent
-  );
+  overflow: hidden;
+  contain: strict;
 }
-/* Blended so that it falls on the paper and leaves the writing on it alone. */
-:root[data-mode="light"] .pm-glow {
-  mix-blend-mode: multiply;
-}
-:root[data-mode="dark"] .pm-glow {
-  mix-blend-mode: screen;
-}
-:root[data-system="sky"][data-mode="light"] .pm-glow {
-  mix-blend-mode: overlay;
+/* One finished picture that is only ever shifted. Neither a gradient drawn again at each step nor a blend
+ * with the page below: on Linux both are worked out on the processor, for every frame. */
+.pm-glow-spot {
+  position: absolute;
+  top: -11rem;
+  left: -11rem;
+  width: 22rem;
+  height: 22rem;
+  background: radial-gradient(circle closest-side, var(--glow), transparent);
+  will-change: transform;
 }
 .pm-press {
   width: 2.25rem;

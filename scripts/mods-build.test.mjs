@@ -307,6 +307,8 @@ describe("the real mods/atlas.map", () => {
     // per look, and app.js carries the looks' faces and reads the look, motion and corners.
     // The dependency batch of 28-12-2026 moved app.js with no source change: Vite 8.4.5 (rolldown 1.5.1)
     // gives the same code other short names, and folds one function into its caller.
+    // 1.3.0 moved both again before it was published: the light under the pointer is one picture that is
+    // shifted, and Skylight's sky a layer of its own (mods/look.css), so neither is drawn at every move.
     const sha = (f) =>
       createHash("sha256")
         .update(readFileSync(join(MAP, "dist", "app", f)))
@@ -317,11 +319,11 @@ describe("the real mods/atlas.map", () => {
       "assets/style.css": sha("assets/style.css"),
     }).toEqual({
       "index.html": "774b8fd43cc22f9685ab10e2b3076e51ac413c9814a3225e364050ff03baa778",
-      "assets/app.js": "13b4353e900c5dee6001bf6100bde0648a01fcf17763902f7a5dcdfd60c5eba2",
-      "assets/style.css": "63f088b61e371201afda9ca3db0c8f94c015a4beb0008cdaa272e8b808af77fb",
+      "assets/app.js": "59d605a6723fcad7017d251dca0cee4ab56ec6665b29f0b980bf05c5dcb6f8a9",
+      "assets/style.css": "6718551975531f79333d4369b1577e773cdd008eed1d27bfd869211eca7e9568",
     });
     expect(JSON.parse(readFileSync(join(MAP, MODULES_RECORD), "utf8")).bundle).toBe(
-      "9523f7d7d02ea29c4e365245d25cde79ad86bbd08e0d459652d10cbac7b70843",
+      "f283991f1f79e5b3a23db5d3b9685520d61ca81b81c124b1ac3851c5a099d219",
     );
   }, 60_000);
 

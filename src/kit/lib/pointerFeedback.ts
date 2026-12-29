@@ -34,12 +34,19 @@ export function pointerFeedback(win: Window & typeof globalThis): () => void {
   light.className = "pm-glow";
   light.setAttribute("aria-hidden", "true");
   light.hidden = true;
+  const spot = doc.createElement("div");
+  spot.className = "pm-glow-spot";
+  light.append(spot);
   doc.body.append(light);
 
   let frame = 0;
   let last: PointerEvent | null = null;
+  /** The panel the light is laid over now, and where that panel was. */
+  let on: HTMLElement | null = null;
+  let where = "";
   const dim = () => {
     last = null;
+    on = null;
     light.hidden = true;
   };
   const draw = () => {
@@ -47,17 +54,24 @@ export function pointerFeedback(win: Window & typeof globalThis): () => void {
     if (!last) return;
     const over = last.target instanceof win.Element ? last.target.closest(LIT) : null;
     if (!usable(over) || !lively(win)) {
+      on = null;
       light.hidden = true;
       return;
     }
     const box = over.getBoundingClientRect();
-    light.style.left = `${box.left}px`;
-    light.style.top = `${box.top}px`;
-    light.style.width = `${box.width}px`;
-    light.style.height = `${box.height}px`;
-    light.style.borderRadius = win.getComputedStyle(over).borderRadius;
-    light.style.setProperty("--pointer-x", `${last.clientX - box.left}px`);
-    light.style.setProperty("--pointer-y", `${last.clientY - box.top}px`);
+    // Laid over the panel once, and again only when the panel is another one or has moved: a new size is a
+    // new drawing. Following the pointer is then a shift of a finished picture, which costs next to nothing.
+    const now = `${box.left} ${box.top} ${box.width} ${box.height}`;
+    if (over !== on || now !== where) {
+      light.style.left = `${box.left}px`;
+      light.style.top = `${box.top}px`;
+      light.style.width = `${box.width}px`;
+      light.style.height = `${box.height}px`;
+      light.style.borderRadius = win.getComputedStyle(over).borderRadius;
+      on = over;
+      where = now;
+    }
+    spot.style.transform = `translate3d(${last.clientX - box.left}px, ${last.clientY - box.top}px, 0)`;
     light.hidden = false;
   };
   const onMove = (e: PointerEvent) => {
@@ -84,11 +98,14 @@ export function pointerFeedback(win: Window & typeof globalThis): () => void {
   doc.addEventListener("pointermove", onMove, quiet);
   doc.addEventListener("pointerdown", onDown, quiet);
   doc.addEventListener("scroll", dim, quiet);
+  // A click may take the panel away or give it another look: the next move lights what is there then.
+  doc.addEventListener("click", dim, quiet);
   doc.documentElement.addEventListener("pointerleave", dim, quiet);
   return () => {
     doc.removeEventListener("pointermove", onMove, quiet);
     doc.removeEventListener("pointerdown", onDown, quiet);
     doc.removeEventListener("scroll", dim, quiet);
+    doc.removeEventListener("click", dim, quiet);
     doc.documentElement.removeEventListener("pointerleave", dim, quiet);
     if (frame) win.cancelAnimationFrame(frame);
     light.remove();
