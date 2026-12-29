@@ -346,7 +346,7 @@ describe("the build of a React and Tailwind mod", () => {
   const css = () => read(REACT_FIXTURE, "assets/style.css");
   // A class that only src/kit/ui/Button.tsx uses (the fixture's own source never writes it), so it
   // reaches the stylesheet only if the build scans the kit.
-  const KIT_CLASS = "enabled:hover:bg-[color-mix(in_oklab,var(--st-due)_24%,transparent)]";
+  const KIT_CLASS = "enabled:hover:bg-[color-mix(in_oklab,var(--st-due)_18%,transparent)]";
 
   beforeAll(async () => {
     await buildMod(REACT_FIXTURE);
@@ -391,7 +391,7 @@ describe("the build of a React and Tailwind mod", () => {
     expect(css()).toContain("13px"); // p-[13px], written in the fixture's own main.tsx
     expect(css()).toContain("c0ffee"); // text-[#c0ffee], the same
     expect(readFileSync(join(repoRoot, "src/kit/ui/Button.tsx"), "utf8")).toContain(KIT_CLASS);
-    expect(css()).toContain("var(--st-due) 24%");
+    expect(css()).toContain("var(--st-due) 18%");
   });
 
   it("scans only the kit and the mod's own src/: a class anywhere else never reaches the stylesheet", () => {

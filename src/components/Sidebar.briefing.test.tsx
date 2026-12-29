@@ -63,6 +63,7 @@ function mount() {
         onNewProjectChat={noop}
         onOpenProject={noop}
         onOpenSettings={noop}
+        onOpenModels={noop}
         onOpenWhatsNew={noop}
         onOpenPalette={noop}
         onStartResize={noop}

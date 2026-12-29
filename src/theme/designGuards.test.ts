@@ -156,7 +156,6 @@ const DECORATIVE_FAINT: ReadonlySet<string> = new Set([
   // The "·" standing in for a day with no events — the empty section above it already says so.
   "src/components/calendar/terminal/TerminalAgenda.tsx ×1",
   // The " · " between key/value pairs; its own parent is already `text-ink4`.
-  "src/components/dev/DevRaw.tsx ×1",
   // `disabled:text-faint` on primary / secondary / tertiary / danger.
   "src/kit/ui/Button.tsx ×4",
   // The single `disabled:text-faint` in IconButton's base — one entry, not one per variant,

@@ -251,6 +251,8 @@ interface Props {
    *  (the same `openProject` the Focus cards and the command palette use). */
   onOpenProject: (project: string) => void;
   onOpenSettings: () => void;
+  /** The models named in the footer: Settings, on the page that chooses them. */
+  onOpenModels: () => void;
   onOpenWhatsNew: () => void;
   onOpenPalette: () => void;
   /** A better-fitting local model is available (#437) — marks the Settings row with a quiet dot. */
@@ -301,6 +303,7 @@ export function Sidebar({
   onNewProjectChat,
   onOpenProject,
   onOpenSettings,
+  onOpenModels,
   onOpenWhatsNew,
   onOpenPalette,
   betterFit,
@@ -753,13 +756,13 @@ export function Sidebar({
           />
         )}
         {/* The model footer is an optional feature reveal. It follows the Depth preset by default,
-            but is now a switch of its own in Settings → General → Appearance — so you can see which
+            but is a switch of its own in Settings → Look — so you can see which
             model is answering on Minimal, or hide it on Power. Gate the entire button (not just the
             rows) so no empty, hover-highlighting ghost box is left behind and the divider sits
             directly above "What's New". */}
         {modelsVisible && (
           <button
-            onClick={onOpenSettings}
+            onClick={onOpenModels}
             data-help="sidebar-models"
             title="Models in use — click to change"
             // A container, so a row with no room for the model's name beside its label puts it below.

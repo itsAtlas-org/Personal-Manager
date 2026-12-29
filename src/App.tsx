@@ -64,7 +64,7 @@ import { FreshStartStrip } from "./components/OldVaults";
 import { DeletedVaultNotice } from "./components/VaultRecovery";
 import { VaultUnlock } from "./components/VaultUnlock";
 import { WhatsNew } from "./components/WhatsNew";
-import { Callout, ErrorBoundary, Skeleton } from "./components/ui";
+import { Callout, ErrorBoundary, Modal, Skeleton } from "./components/ui";
 import { ListNotice } from "./components/ListNotice";
 import { HelpContext } from "./lib/help";
 import { ReaderProvider } from "./lib/reader";
@@ -232,14 +232,18 @@ export default function App() {
   const [showSettings, setShowSettings] = useState(false);
   // The Settings page the next open lands on. Every way in names one (`openSettings`), so a deep link
   // (a mod paused for developer mode points at "developer") never leaves the NEXT plain open there.
-  const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>("look");
   // An element on that page to scroll to ("Edit my list" lands on the role's own list); cleared by
   // every other way in, for the same reason as the tab.
   const [settingsSection, setSettingsSection] = useState<string | null>(null);
-  const openSettings = (tab: SettingsTab = "general", section: string | null = null) => {
+  const openSettings = (tab: SettingsTab = "look", section: string | null = null) => {
     setSettingsTab(tab);
     setSettingsSection(section);
     setShowSettings(true);
+  };
+  const closeSetupAgain = () => {
+    setRunningSetup(false);
+    refreshSettings();
   };
   const [view, setView] = useState<View>("focus");
   const [selectedProject, setSelectedProject] = useState<string | null>(null);
@@ -1317,20 +1321,6 @@ export default function App() {
     );
   }
 
-  // Settings' "Run setup again": the same steps over the vault in use, in place of the app until it is
-  // done. Nothing of the vault or its settings is changed by opening it.
-  if (runningSetup) {
-    return (
-      <SetupFlow
-        again
-        onDone={() => {
-          setRunningSetup(false);
-          refreshSettings();
-        }}
-      />
-    );
-  }
-
   return (
     <HelpContext.Provider value={{ enabled: helpMode, setEnabled: updateHelpMode }}>
       {/* The document reader mounts once here so any surface — Documents, a project's file list, a
@@ -1459,6 +1449,7 @@ export default function App() {
                   onNew={startGlobalChat}
                   onNewProjectChat={projectChat.newChat}
                   onOpenSettings={() => openSettings()}
+                  onOpenModels={() => openSettings("ai")}
                   onOpenWhatsNew={() => setShowWhatsNew(true)}
                   onOpenPalette={() => setShowPalette(true)}
                   chatModel={footerRow(settings, "chat").id}
@@ -1496,6 +1487,8 @@ export default function App() {
                     <FocusView
                       onOpenProject={openProject}
                       onAsk={askInChat}
+                      onOpenDocuments={() => setView("documents")}
+                      onConnectCalendar={() => openSettings("connectors")}
                       onOpenTimeZoneSettings={() => openSettings("general", "sec-general-timezone")}
                       owed={owedMeetings.meetings}
                       zone={userZone}
@@ -1513,6 +1506,7 @@ export default function App() {
                       onOpenChatCitation={openChatCitation}
                       onUpgrade={handleUpgrade}
                       onBack={() => setView("focus")}
+                      onOpenDocuments={() => setView("documents")}
                     />
                   </main>
                 ) : view === "calendar" ? (
@@ -1564,12 +1558,13 @@ export default function App() {
                   <main className="flex h-full flex-1 flex-col">
                     <ReviewView
                       onChanged={refreshReviewCount}
-                      onOpenSettings={() => openSettings()}
+                      onOpenSettings={() => openSettings("ai")}
+                      onOpenDocuments={() => setView("documents")}
                     />
                   </main>
                 ) : view === "teach" ? (
                   <main className="flex h-full flex-1 flex-col">
-                    <TeachView />
+                    <TeachView onOpenDocuments={() => setView("documents")} />
                   </main>
                 ) : view === "dev" ? (
                   <main className="flex h-full flex-1 flex-col">
@@ -1741,6 +1736,23 @@ export default function App() {
                     onBetterFitChange={() => void refreshBetterFit()}
                   />
                 </SettingsPendingProvider>
+              )}
+
+              {/* "Run setup again", from Settings. Over the app like Settings, not in place of it, so a
+                  chat being answered, a draft or an open mod is still there afterwards. */}
+              {runningSetup && (
+                <Modal
+                  open
+                  onClose={closeSetupAgain}
+                  widthClassName="max-w-none"
+                  heightClassName="max-h-none"
+                  overflowClassName="overflow-hidden"
+                  className="pm-settings pm-shell"
+                  style={{ position: "fixed", top: "2.25rem", right: 0, bottom: 0, left: 0 }}
+                  label="Run setup again"
+                >
+                  <SetupFlow again onDone={closeSetupAgain} />
+                </Modal>
               )}
 
               {/* WhatsNew renders its own Modal (scrim + centering, kept below the title bar), so it

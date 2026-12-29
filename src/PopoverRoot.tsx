@@ -66,11 +66,8 @@ export function PopoverRoot() {
               data-tauri-drag-region
               className="flex shrink-0 cursor-grab items-center justify-between gap-2 border-b border-border px-3 py-1.5 active:cursor-grabbing"
             >
-              <span
-                data-tauri-drag-region
-                className="font-mono text-[0.6875rem] uppercase tracking-wide text-ink4"
-              >
-                Briefing — Today
+              <span data-tauri-drag-region className="font-head text-sm font-semibold text-ink">
+                Today's briefing
               </span>
               {/* Both buttons live INSIDE the drag strip and deliberately carry no
                   `data-tauri-drag-region` — the ✕ already proves a real <button> in here still gets

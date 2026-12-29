@@ -58,6 +58,7 @@ function renderSidebar(props: Partial<Parameters<typeof Sidebar>[0]> = {}) {
       onNewProjectChat={() => {}}
       onOpenProject={() => {}}
       onOpenSettings={() => {}}
+      onOpenModels={() => {}}
       onOpenWhatsNew={() => {}}
       onOpenPalette={() => {}}
       betterFit={false}

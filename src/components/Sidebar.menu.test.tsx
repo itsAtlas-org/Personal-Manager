@@ -60,6 +60,7 @@ const handlers = {
   onNewProjectChat: vi.fn(),
   onOpenProject: vi.fn(),
   onOpenSettings: vi.fn(),
+  onOpenModels: vi.fn(),
   onOpenWhatsNew: vi.fn(),
   onOpenPalette: vi.fn(),
   onStartResize: vi.fn(),

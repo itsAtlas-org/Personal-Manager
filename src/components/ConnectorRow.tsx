@@ -9,7 +9,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 import { useRememberedFold, connectorFoldKey } from "../lib/foldPrefs";
 import { formatWhen } from "../lib/format";
 import type { RowState } from "./connectorSummary";
-import { Button } from "./ui";
+import { Button, SectionLabel } from "./ui";
 
 export function ConnectorRow({
   title,
@@ -85,7 +85,7 @@ export function ConnectorRow({
           {icon}
         </span>
         <div className="min-w-0 flex-1 basis-40">
-          <h3 className="pm-h3 font-head text-base font-semibold text-ink">{title}</h3>
+          <SectionLabel as="h3">{title}</SectionLabel>
           <p className="truncate text-xs text-ink3" title={line}>
             {line}
           </p>
