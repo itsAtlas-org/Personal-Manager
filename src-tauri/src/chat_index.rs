@@ -904,6 +904,8 @@ fn run_sweep_guarded(state: &AppState, label: &str) {
         return; // another sweep is already in flight
     };
     // `_guard` resets the flag on drop — including if the sweep panics — so indexing can't wedge.
+    // Version links a delete couldn't write to the older documents' files (#1452).
+    crate::commands::carry_owed_versions(state);
     match clear_indexed_answers(state) {
         Ok(s) if s.sessions > 0 || s.failed > 0 => eprintln!(
             "chat-index: {label} took PM's own answers out of {} turn(s) across {} session(s) ({} failed)",

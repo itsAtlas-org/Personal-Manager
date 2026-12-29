@@ -47,6 +47,12 @@ sends no files while the confidence gate is on: that is a rule about the message
 An answer leaves out the same question asked before in another chat (`Filters::drop_echoes`, #392). It
 is a filter, so it is in `Filters`, and the Retrieval-explain panel applies it too.
 
+A document the user marked as replaced by a newer one (`versions.rs`, #1452) is a score, never a filter.
+It gets the recency floor whatever its date, and loses a fixed amount after the rerank
+(`OLD_VERSION_PENALTY`). It is labelled in the prompt, among the sources and in the lists, and the
+confidence gate judges it by the score it had. Something that gathers documents by itself, with no
+question asked, may leave old versions out: it asks `versions::replaced`.
+
 ### I-02 · One writer owns a document's filing — **Held**
 
 `ingest::write_document_truth` is the single choke-point that files a document: it writes
@@ -71,6 +77,10 @@ field — a user re-tags a document and a connector's pointer disappears.
 
 **Co-signers.** Any PR adding a new front-matter key adds it to both the parse and the emit side,
 and covers it with a round-trip test that writes → rebuilds → asserts the key survived.
+
+A link from one document to another (`version_key:` / `replaced_by:`, #1452) names a key the other one
+carries, never its path or source id, which change. When a delete changes a link, the row is right at
+once and the older document's file is owed (`versions::owed`) until `carry_owed_versions` writes it.
 
 ### I-43 · A stored document's text is overwritten in one place, and only where the policy says so — **Held**
 

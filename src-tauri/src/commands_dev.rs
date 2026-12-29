@@ -842,8 +842,11 @@ pub(crate) fn run_retrieval_explain(
                     *slot = Some(*s);
                 }
                 scored.sort_by(|a, b| {
-                    b.1.unwrap_or(f32::MIN)
-                        .partial_cmp(&a.1.unwrap_or(f32::MIN))
+                    let at = |c: &(retrieval::ExplainCandidate, Option<f32>)| {
+                        c.1.map_or(f32::MIN, |s| retrieval::rank_score(&c.0.chunk, s))
+                    };
+                    at(b)
+                        .partial_cmp(&at(a))
                         .unwrap_or(std::cmp::Ordering::Equal)
                         .then(a.0.chunk.chunk_id.cmp(&b.0.chunk.chunk_id))
                 });

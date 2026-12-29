@@ -1622,7 +1622,11 @@ mod tests {
             // points at `projects` and every other one at `people` or `contact_labels`.
             // v70: `event_projects` points at `projects` too.
             // v71: the one column `preferences` gained.
-            "ALTER TABLE preferences DROP COLUMN ends_on; \
+            "DROP INDEX idx_documents_version_key; \
+             DROP INDEX idx_documents_replaced_by; \
+             ALTER TABLE documents DROP COLUMN version_key; \
+             ALTER TABLE documents DROP COLUMN replaced_by; \
+             ALTER TABLE preferences DROP COLUMN ends_on; \
              DROP TABLE event_projects; \
              DROP TABLE person_distinct_pairs; \
              DROP TABLE person_projects; \
@@ -1862,7 +1866,11 @@ mod tests {
             // points at `projects` and every other one at `people` or `contact_labels`.
             // v70: `event_projects` points at `projects` too.
             // v71: the one column `preferences` gained.
-            "ALTER TABLE preferences DROP COLUMN ends_on; \
+            "DROP INDEX idx_documents_version_key; \
+             DROP INDEX idx_documents_replaced_by; \
+             ALTER TABLE documents DROP COLUMN version_key; \
+             ALTER TABLE documents DROP COLUMN replaced_by; \
+             ALTER TABLE preferences DROP COLUMN ends_on; \
              DROP TABLE event_projects; \
              DROP TABLE person_distinct_pairs; \
              DROP TABLE person_projects; \
