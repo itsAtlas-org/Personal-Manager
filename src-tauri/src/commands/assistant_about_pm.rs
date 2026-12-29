@@ -24,12 +24,13 @@ use crate::llm_gateway::{self, LlmOutcome, Plan, Provider, Role};
 use crate::location::commands::this_device;
 use crate::openrouter::ChatMessage;
 use crate::reply_shape::ReplyShape;
-use crate::{clock, db, local_ai_switch, pm_public, route, websearch, AppState};
+use crate::{clock, db, local_ai_switch, pm_public, route, AppState};
 
 use super::assistant_changes::require_changes_window;
 use super::assistant_focus::in_turn;
 use super::shared::resolve_zone;
 use super::spend::log_usage;
+use super::web_search::web_switches;
 
 /// Answer one line about PM. `guide` is what PM says about itself, from the page, and `idea` whether the router
 /// took the line for a wish. `None` when the person stopped it.
@@ -220,10 +221,11 @@ fn read(app: &AppHandle) -> Result<Read> {
         });
     }
     here.extend(connected(&conn)?);
+    let (web_on, web_auto) = web_switches(&conn, device.as_deref())?;
     here.push(format!(
         "Web search in chats is {}, and \"Let PM decide when to search\" is {}",
-        on(db::get_bool(&conn, websearch::ENABLED_KEY, true)?),
-        on(websearch::decides_on_its_own(&conn, device.as_deref())?)
+        on(web_on),
+        on(web_auto)
     ));
     let backups = db::get_setting(&conn, crate::backup::schedule::BACKUP_FREQUENCY_KEY)?;
     here.push(match backups.as_deref() {
