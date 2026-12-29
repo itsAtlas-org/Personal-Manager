@@ -24,7 +24,7 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    version: "3.268.0-alpha",
+    version: "3.269.0-alpha",
     date: "2026-12-29",
     highlights: [
       "The small briefing window that stays on top has the Focus box under the briefing. Tell it something is done, how you like to be reminded, or ask it a question, without opening PM first. It still asks before it crosses anything off.",
