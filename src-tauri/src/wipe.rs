@@ -2381,13 +2381,14 @@ mod tests {
             ("google", "calendar", "b@gmail.com"),
             ("microsoft", "onedrive", "c@outlook.com"),
             ("microsoft", "calendar", "d@outlook.com"),
+            ("microsoft", "contacts", "f@outlook.com"),
             ("apple", "calendar", "e@icloud.com"), // subscription — no keychain token
             ("local", "folder", "some-folder"),    // local folder — no keychain token
         ]);
         let accounts = enumerate_oauth_accounts(&conn).unwrap();
 
-        // Only the four OAuth connectors produce a token key; apple/local carry none.
-        assert_eq!(accounts.len(), 4);
+        // Only the five OAuth connectors produce a token key; apple/local carry none.
+        assert_eq!(accounts.len(), 5);
 
         let key_for = |email: &str| {
             accounts
@@ -2413,9 +2414,13 @@ mod tests {
             key_for("d@outlook.com"),
             format!("{}d@outlook.com", secrets::MICROSOFT_TOKEN_CALENDAR_PREFIX)
         );
+        assert_eq!(
+            key_for("f@outlook.com"),
+            format!("{}f@outlook.com", secrets::MICROSOFT_TOKEN_CONTACTS_PREFIX)
+        );
 
         // Providers are classified so only Google is revoked at the provider's end (Microsoft has no
-        // programmatic revoke), and the two Microsoft accounts fall to the manual-link path.
+        // programmatic revoke), and the three Microsoft accounts fall to the manual-link path.
         let google = accounts
             .iter()
             .filter(|a| a.provider == Provider::Google)
@@ -2424,7 +2429,7 @@ mod tests {
             .iter()
             .filter(|a| a.provider == Provider::Microsoft)
             .count();
-        assert_eq!((google, microsoft), (2, 2));
+        assert_eq!((google, microsoft), (2, 3));
     }
 
     /// An Apple ID's Contacts and Calendar rows name ONE keychain item. The wipe classifies it as Apple's

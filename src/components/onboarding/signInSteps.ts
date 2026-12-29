@@ -12,6 +12,7 @@ export type Service =
   | "outlook-calendar"
   | "apple-calendar"
   | "google-contacts"
+  | "outlook-contacts"
   | "apple-contacts"
   | "google-drive"
   | "onedrive";
@@ -44,6 +45,11 @@ export const SERVICES: Record<Service, ServiceInfo> = {
     name: "Google Contacts",
     brings: "PM copies your contacts into People. It changes nothing in Google.",
   },
+  "outlook-contacts": {
+    provider: "microsoft",
+    name: "Outlook Contacts",
+    brings: "PM copies your contacts into People. It changes nothing in Outlook.",
+  },
   "apple-contacts": {
     provider: "apple",
     name: "iCloud Contacts",
@@ -70,7 +76,7 @@ export const COMPANY: Record<Provider, string> = {
 /** The page's groups, by kind of thing. */
 export const GROUPS: { title: string; services: Service[] }[] = [
   { title: "Calendar", services: ["google-calendar", "outlook-calendar", "apple-calendar"] },
-  { title: "Contacts", services: ["google-contacts", "apple-contacts"] },
+  { title: "Contacts", services: ["google-contacts", "outlook-contacts", "apple-contacts"] },
   { title: "Files", services: ["google-drive", "onedrive"] },
 ];
 

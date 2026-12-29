@@ -28,6 +28,8 @@ calendars of an Apple (iCloud) account you link (PM talks only to Apple's own iC
 `contacts.icloud.com`, `caldav.icloud.com` and the `*.icloud.com` servers they send PM on to, with an
 app-specific password you made for PM, and, only if you turn on sending changes for that account's
 contacts, also writes the contact changes you make in PM there; its calendars are only ever read),
+a read of the contacts of a Microsoft account you link for People (from Microsoft Graph,
+`graph.microsoft.com`; PM asks for no permission to change them),
 the parts of a map you look at, if you turn on streaming it for one of PM's own mods, and the parts of an
 area of it you press Download for (each fetched by its
 place in the map's grid from OpenFreeMap, `tiles.openfreemap.org`, with a fixed `PM-map/1` user agent and
@@ -233,6 +235,14 @@ keychain item and names the Apple IDs so you can do the same. A backup never hol
 restored or joined vault shows Reconnect. Contacts are third parties' personal data and are guarded as
 above (INVARIANTS.md I-40, I-42): no code on a model path, in a mod or on the connected-apps socket may name the
 DAV client, the Apple host or the Apple account code, and `just contacts-write-fence` fails the build if it does.
+
+**Outlook contacts.** Linking a Microsoft account for People asks Microsoft for `Contacts.Read`, in a sign-in
+of its own apart from OneDrive's and Outlook Calendar's, so PM can read that account's contacts and can't change
+one. The sign-in is kept only in your keychain, as `microsoft_oauth_token_contacts::<email>`, never in the
+database, a backup or a log, and a reply's body never reaches an error message or a log. Microsoft has no call
+that lets PM give a permission back: Stop syncing and Copy once delete PM's copy, and you take PM off
+Microsoft's own list at account.live.com. The contacts are guarded as Google's and Apple's are
+(INVARIANTS.md I-40).
 
 **Connected apps: the one standing inbound surface.** Everything above is traffic PM sends. PM can also
 answer an AI app running on the same computer, over MCP, through a local Unix socket (no network

@@ -1581,7 +1581,12 @@ export default function App() {
                         // Unfold the provider's group first, or the link lands on a group folded to
                         // nothing. Settings mounts on open, so the group reads the fold then.
                         const group =
-                          anchor === CONNECTOR_ANCHORS.appleContacts ? "Apple" : "Google";
+                          anchor === CONNECTOR_ANCHORS.appleContacts
+                            ? "Apple"
+                            : anchor === CONNECTOR_ANCHORS.outlookContacts ||
+                                anchor === CONNECTOR_ANCHORS.microsoft
+                              ? "Microsoft"
+                              : "Google";
                         writeFold(connectorFoldKey(group), true);
                         openSettings("connectors", anchor);
                       }}

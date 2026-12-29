@@ -51,6 +51,10 @@
 //      and names nothing that reaches the network or a model, and only those two files may name it, each for
 //      its own functions. What they make is off-limits to a mod's Rust and the MCP server. Every other path
 //      to a model is as closed as before.
+//  11. Outlook contacts are only read. What does it (`people_microsoft/`, `contacts_sync/pass_microsoft.rs`
+//      and `commands/contacts_microsoft.rs`) names no way to change anything over the network, and all of
+//      it is as off-limits to a model path, a mod and the MCP server as Google's and Apple's (rules 4, 5
+//      and 7). Sending to Outlook, once it is built, gets a path of its own here.
 // And the gate checks its own lists against the code, so a new or renamed write command can't
 // quietly fall outside it: the commands contacts_google.rs defines, the wrappers ipc.ts declares and
 // the names eslint.config.js restricts must all be the ones listed here.
@@ -127,8 +131,26 @@ export const ICLOUD_COMMANDS = [
   "sync_icloud_contacts_now",
 ];
 
+/** The Outlook contacts commands (`commands/contacts_microsoft.rs`): link, copy once, stop, forget the
+ *  links and a read now. PM only reads Outlook, so none of them writes a contact there; they are listed
+ *  and kept off every model path like Apple's. */
+export const MICROSOFT_COMMANDS = [
+  "link_outlook_contacts",
+  "switch_outlook_contacts_to_copy_once",
+  "stop_outlook_contacts",
+  "forget_outlook_contacts_links",
+  "sync_outlook_contacts_now",
+];
+
 const COMMANDS_RS = "src-tauri/src/commands/contacts_google.rs";
 const ICLOUD_COMMANDS_RS = "src-tauri/src/commands/icloud.rs";
+const MICROSOFT_COMMANDS_RS = "src-tauri/src/commands/contacts_microsoft.rs";
+/** What reads Outlook contacts (rule 11): the mapping, the pass and the commands. */
+const READS_OUTLOOK = (path) =>
+  path === MICROSOFT_COMMANDS_RS ||
+  path === OUTLOOK_PASS ||
+  path.startsWith("src-tauri/src/people_microsoft/");
+const OUTLOOK_PASS = "src-tauri/src/contacts_sync/pass_microsoft.rs";
 /** The DAV client for Apple (iCloud), and the one file of it that names PUT and DELETE (rule 8). */
 const DAV_DIR = "src-tauri/src/dav/";
 const DAV_CLIENT = "src-tauri/src/dav/client.rs";
@@ -150,6 +172,8 @@ const WIRE_TAKEN_BY = "src-tauri/src/contacts_sync/mod.rs";
 const WRITE_PATH = (path) =>
   path === COMMANDS_RS ||
   path === ICLOUD_COMMANDS_RS ||
+  path === MICROSOFT_COMMANDS_RS ||
+  path.startsWith("src-tauri/src/people_microsoft/") ||
   path === "src-tauri/src/icloud_accounts.rs" ||
   path === "src-tauri/src/calendar_icloud.rs" ||
   path.startsWith(DAV_DIR) ||
@@ -198,11 +222,17 @@ const FOR_CHAT = "src-tauri/src/assistant/for_chat.rs";
  *  - the assistant's gatherer reads the people who matter now, in full (#1441), through one function that
  *    only reads;
  *  - a chat that may see contacts reads whoever its question is about (#1442), or how many there are, and
- *    asks first when the question names somebody. */
+ *    asks first when the question names somebody;
+ *  - clearing the Microsoft client id (`connectors.rs`) lets go of the Outlook contacts sign-ins with it and
+ *    says People changed: no contact value either way. */
 const MAY_NAME_PEOPLE = new Map([
   ["src-tauri/src/projects.rs", /\bcrate::people::touch_people\b/g],
   [PLACE_CALLS, /\bcrate::people::for_mods::(places|Cursor)\b/g],
   ["src-tauri/src/web_decide.rs", /\bcrate::people::name_check::names_a_contact\b/g],
+  [
+    "src-tauri/src/commands/connectors.rs",
+    /\bcontacts_microsoft::release_every_account\b|\bcrate::people::announce_changed\b/g,
+  ],
   [GATHER, /\bcrate::people::for_assistant::(who_matters|Now)\b/g],
   [
     FOR_CHAT,
@@ -262,6 +292,8 @@ const ADDRESS_BOOK = [
   [/\bcontacts_sync\b/, "the Google Contacts sync"],
   [/\bpeople_google\b/, "the Google Contacts core"],
   [/\bpeople_icloud\b/, "the Apple Contacts core"],
+  [/\bcontacts_microsoft\b/, "the Outlook contacts commands' module"],
+  [/\bpeople_microsoft\b/, "the Outlook contacts core"],
   [/\bicloud_accounts\b/, "the Apple (iCloud) accounts"],
   [/\bicloud_io\b/, "the iCloud contacts sender"],
   [/\bpeople::/, "the address book (E13)"],
@@ -280,7 +312,11 @@ export const MAY_NAME_ADDRESS_BOOK = [
     "src-tauri/src/people_icloud/",
     "the Apple Contacts core: an iCloud card as a person or a list, no network and no model",
   ],
-  ["src-tauri/src/contacts_sync/", "the Google and Apple Contacts sync"],
+  [
+    "src-tauri/src/people_microsoft/",
+    "the Outlook contacts core: a contact read as a person, no network and no model",
+  ],
+  ["src-tauri/src/contacts_sync/", "the Google, Apple and Outlook contacts sync"],
   ["src-tauri/src/contacts_accounts.rs", "the accounts' links and sync settings"],
   [
     "src-tauri/src/icloud_accounts.rs",
@@ -299,6 +335,10 @@ export const MAY_NAME_ADDRESS_BOOK = [
   [
     "src-tauri/src/commands/icloud.rs",
     "the Apple account commands (link, reconnect, stop, unlink)",
+  ],
+  [
+    "src-tauri/src/commands/contacts_microsoft.rs",
+    "the Outlook contacts commands (link, copy once, stop, forget, read now)",
   ],
   ["src-tauri/src/commands/mod.rs", "declares the command modules and re-exports them"],
   ["src-tauri/src/lib.rs", "names every module and registers every command"],
@@ -319,6 +359,7 @@ const FORBIDDEN_ON_MODEL_PATH = [
   [/\bpeople_icloud\b/, "the Apple Contacts core"],
   ...COMMANDS.map((c) => [new RegExp(`\\b${c}\\b`), `the \`${c}\` command`]),
   ...ICLOUD_COMMANDS.map((c) => [new RegExp(`\\b${c}\\b`), `the \`${c}\` command`]),
+  ...MICROSOFT_COMMANDS.map((c) => [new RegExp(`\\b${c}\\b`), `the \`${c}\` command`]),
 ];
 
 /** A People API URL, and what could send something other than a read with it. */
@@ -334,6 +375,11 @@ const DAV_OTHER_WRITE_METHOD =
   /"(?:POST|PATCH|PROPPATCH|MKCOL|MKCALENDAR|MOVE|COPY|LOCK|UNLOCK)"|\.(?:put|delete|post|patch)\(|Method::(?:PUT|DELETE|POST|PATCH)\b/;
 /** A write over whatever is there: `If-Match: *`, which iCloud has backwards. */
 const DAV_ANY_VERSION = /if-match"\s*,\s*"\*/i;
+
+/** What the code that only reads Outlook contacts may not name (rule 11): another HTTP method, a request
+ *  body, or the network library itself (less its `Url`, which only reads an address), since every read goes through `microsoft::authorized_read`. */
+const OUTLOOK_NEVER =
+  /"(?:PUT|DELETE|POST|PATCH)"|\.(?:put|delete|post|patch)\(|Method::(?:PUT|DELETE|POST|PATCH)\b|\breqwest\b(?!::Url;)|\bauthorized_(?!read\b)\w+/;
 
 /** A People API request plan in hand (it carries its own URL), and sending an authorised request. */
 const PLAN_USE = /\bpeople_google\b/;
@@ -609,32 +655,37 @@ export function scan(root) {
       }
     }
   }
-  // The Apple account commands: the module defines exactly the commands listed, none of them is a
+  // The Apple account commands and the Outlook contacts ones: each module defines exactly the commands listed, none of them is a
   // plain `pub fn` the commands glob would re-export, and lib.rs registers each.
-  const apple = sources.get(ICLOUD_COMMANDS_RS);
-  if (apple === undefined) {
-    problems.push(`${ICLOUD_COMMANDS_RS} is missing`);
-  } else {
+  for (const [file, commands, list] of [
+    [ICLOUD_COMMANDS_RS, ICLOUD_COMMANDS, "ICLOUD_COMMANDS"],
+    [MICROSOFT_COMMANDS_RS, MICROSOFT_COMMANDS, "MICROSOFT_COMMANDS"],
+  ]) {
+    const text = sources.get(file);
+    if (text === undefined) {
+      problems.push(`${file} is missing`);
+      continue;
+    }
     const defined = [
-      ...shipped(apple).matchAll(/#\[tauri::command\]\s*pub\s+(?:async\s+)?fn\s+(\w+)/g),
+      ...shipped(text).matchAll(/#\[tauri::command\]\s*pub\s+(?:async\s+)?fn\s+(\w+)/g),
     ].map((m) => m[1]);
-    if (!sameSet(defined, ICLOUD_COMMANDS)) {
+    if (!sameSet(defined, commands)) {
       problems.push(
-        `${ICLOUD_COMMANDS_RS} defines the commands [${defined.join(", ")}] but this fence lists ` +
-          `[${ICLOUD_COMMANDS.join(", ")}]; add a new command to ICLOUD_COMMANDS`,
+        `${file} defines the commands [${defined.join(", ")}] but this fence lists ` +
+          `[${commands.join(", ")}]; add a new command to ${list}`,
       );
     }
-    for (const m of shipped(apple).matchAll(/^pub\s+(?:async\s+)?fn\s+(\w+)/gm)) {
+    for (const m of shipped(text).matchAll(/^pub\s+(?:async\s+)?fn\s+(\w+)/gm)) {
       if (!defined.includes(m[1])) {
         problems.push(
-          `${ICLOUD_COMMANDS_RS}:${lineOf(apple, m.index)} has a plain \`pub fn ${m[1]}\`, which the ` +
+          `${file}:${lineOf(text, m.index)} has a plain \`pub fn ${m[1]}\`, which the ` +
             `commands glob re-exports; make it \`pub(crate)\` or narrower`,
         );
       }
     }
   }
   const lib = sources.get(LIB_RS) ?? "";
-  for (const command of [...COMMANDS, ...ICLOUD_COMMANDS]) {
+  for (const command of [...COMMANDS, ...ICLOUD_COMMANDS, ...MICROSOFT_COMMANDS]) {
     if (!new RegExp(`commands::${command}\\b`).test(lib)) {
       problems.push(`${LIB_RS} doesn't register \`commands::${command}\``);
     }
@@ -692,6 +743,21 @@ export function scan(root) {
   }
   if (!holds(ICLOUD_SENDER_TAKEN_BY[0], /^mod icloud_io;/m)) {
     problems.push(`${ICLOUD_SENDER_TAKEN_BY[0]} no longer keeps \`mod icloud_io\` to itself`);
+  }
+
+  // 11. Outlook contacts are only read: nothing that does it can change anything there.
+  for (const [path, text] of rust) {
+    if (!READS_OUTLOOK(path)) continue;
+    const at = where(path, codeOf(text), OUTLOOK_NEVER);
+    if (at) {
+      problems.push(
+        `${at} reads Outlook contacts and names a way to change something over the network; PM ` +
+          `only reads them`,
+      );
+    }
+  }
+  if (!holds(OUTLOOK_PASS, /\bauthorized_read\b/)) {
+    problems.push(`${OUTLOOK_PASS} no longer reads through \`microsoft::authorized_read\``);
   }
 
   // 9. The one read a mod has. What ships is read, comments aside.

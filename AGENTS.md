@@ -203,6 +203,15 @@ release remain the open post-v1 work.
     `outbound_icloud.rs` (sending) and `icloud_io.rs`, the only code that changes a card
     (INVARIANTS.md I-40, I-42; the same fence). The merge, the matching and the answers are Google's
     code, by provider. A dev build changes only people in the iCloud list `PM_CONTACTS_WRITE_ALLOW` names.
+  - **Outlook contacts** (Microsoft 365 and personal accounts), **read only** —
+    `commands/contacts_microsoft.rs` (link, Copy once, stop, forget the links, read now; the sign-in is
+    `microsoft_oauth_token_contacts::<email>` in the keychain, `Contacts.Read` alone),
+    `people_microsoft/` (pure: a contact as Microsoft Graph gives it, read as a person) and
+    `contacts_sync/pass_microsoft.rs` (reading, through `microsoft::authorized_read`). The merge, the
+    matching and the answers are Google's code, by provider. Every contact folder is read, not only the
+    first. A category is a label, by its name. `contacts_accounts::can_send` is false for it, so no
+    switch, tick or answer in the UI offers to send (`canSendTo` in `lib/contactsProvider.ts`): sending
+    needs its own consent, its own path in the fence and a new decision (INVARIANTS.md I-40).
   - **Chat pipeline** — `chat.rs` (turn model, vault-as-truth), `chat_index.rs` (append-only
     indexing), `chat_summary.rs` (rolling summary), `chat_title.rs`, `chat_prefs.rs`,
     `context_budget.rs`, and `websearch.rs`, the one Brave client: a message sent with the composer's

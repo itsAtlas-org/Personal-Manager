@@ -1613,11 +1613,20 @@ check both passes make), and a contact PM can no longer read as anybody is never
 what protects it. The iCloud list of a label deleted in PM goes by the same rule
 (`people::outbox::ListCheck`).
 
+**Outlook contacts are only read.** The sign-in asks Microsoft for `Contacts.Read` and nothing that
+changes a contact, `contacts_accounts::can_send` says no for the provider whatever a store's settings
+hold, and what reads them (`people_microsoft/`, `contacts_sync/pass_microsoft.rs`,
+`commands/contacts_microsoft.rs`) names no other HTTP method, no network library and no function of
+`microsoft.rs` but `authorized_read` to reach Graph with: the fence's rule 11. The same files are as
+off-limits to a model path, a mod and the MCP server as Google's and Apple's. Sending to Outlook, if it
+is ever built, gets one path of its own here first.
+
 The webview's wrappers (answers, the switch, what waits) only queue work in the store, are imported
 only by `useContactsWrites.ts`, and nothing is sent until the outbound pass finds the account's sending
 On. No module that calls a model, no mod's Rust and not the MCP server names any of it, sends an
 authorised Google request, holds the People API URL or the `icloud.com` host, names the DAV client, the
-Apple account code (`icloud_accounts`, `people_icloud`) or the Apple commands, or names the address book
+Apple account code (`icloud_accounts`, `people_icloud`) or the Apple commands, the Outlook contacts
+code (`people_microsoft`) or its commands, or names the address book
 (`people::`, `commands::people`: E13); and no other module holds Google's URL beside anything that could
 send more than a read. `scripts/check-contacts-write-fence.mjs`
 (`just contacts-write-fence`) and an `eslint.config.js` import rule fail the build when any of that

@@ -172,6 +172,7 @@ mod people;
 mod people_google;
 // Apple (iCloud) Contacts, the pure core: a card from iCloud's address book as a person or a list.
 mod people_icloud;
+mod people_microsoft;
 mod photos;
 mod pinboard_legacy;
 /// The Calendar in a window of its own (#1039).
@@ -2898,6 +2899,11 @@ pub fn run() {
             commands::switch_icloud_contacts_to_copy_once,
             commands::switch_icloud_contacts_sending,
             commands::sync_icloud_contacts_now,
+            commands::link_outlook_contacts,
+            commands::switch_outlook_contacts_to_copy_once,
+            commands::stop_outlook_contacts,
+            commands::forget_outlook_contacts_links,
+            commands::sync_outlook_contacts_now,
             commands::calendar_overview,
             commands::request_calendar_access,
             commands::set_calendar_selected,

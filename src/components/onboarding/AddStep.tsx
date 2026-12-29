@@ -251,7 +251,7 @@ export function AddStep({
     ),
   };
   const missing: Record<string, string> = {
-    Contacts: "Outlook contacts can’t be read yet. A contacts file can be imported in People.",
+    Contacts: "A contacts file can be imported in People.",
     Files: "iCloud Drive can’t be read yet.",
   };
 

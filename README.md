@@ -107,6 +107,7 @@ not an exhaustive list; the in-app **What's New** is the complete, current recor
   Link a Google account to copy its contacts in once, or keep them in sync: PM keeps its own
   copy, sends your changes back only after a separate switch, deletes a Google contact only when
   you tick the box, and asks you which side to keep when you and Google changed the same detail.
+  Outlook contacts, personal or Microsoft 365, come in the same way, and PM only reads those.
 - **Bring your own model.** Choose your model through OpenRouter — separate chat and
   background models, spend at a glance, and zero-data-retention requested on every call. The
   list offers only models a provider will actually serve on those terms, so a model can't
@@ -361,7 +362,8 @@ when your chat runs on a local model. If you turn on "Let PM decide when to sear
 asked before each answer whether the web would help, and search words taken from what you typed in the
 last few messages of the chat can go to Brave without you pressing Web), a calendar fetch (plus the event changes you make,
 if you turn on editing for a Google account), a read of the contacts of a Google account you link
-for People (plus the changes you make in PM, if you turn on sending them for that account), the parts
+for People (plus the changes you make in PM, if you turn on sending them for that account), a read of
+the contacts of a Microsoft account you link for People, the parts
 of a map you look at in one of PM's own mods (from OpenFreeMap, if you turn on streaming) or of an
 area of it you choose to download, the lists of postcodes and towns you choose to download so that PM can
 place your people on it (from GeoNames), a read-only sync of the cloud accounts you connect

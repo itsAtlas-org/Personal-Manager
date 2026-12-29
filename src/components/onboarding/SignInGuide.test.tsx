@@ -94,6 +94,11 @@ vi.mock("@tauri-apps/api/core", () => ({
         world.contacts.push(account);
         return { account, sending_turned_off: false };
       },
+      link_outlook_contacts: () => {
+        const account = person("microsoft", "sam@example.com", args.mode);
+        world.contacts.push(account);
+        return account;
+      },
       connect_drive: () => {
         const a = { id: "d", email: "sam@example.com", state: "ok" };
         world.drive.push(a);
@@ -183,9 +188,31 @@ describe("the list", () => {
           "Link iCloud Calendar",
         ],
       },
-      { title: "Contacts", offers: ["Link Google Contacts", "Link iCloud Contacts"] },
+      {
+        title: "Contacts",
+        offers: ["Link Google Contacts", "Link Outlook Contacts", "Link iCloud Contacts"],
+      },
       { title: "Files", offers: ["Choose a folder", "Link Google Drive", "Link OneDrive"] },
     ]);
+  });
+
+  it("links Outlook contacts in the mode chosen, and says whose they are", async () => {
+    world.microsoft = true;
+    await openList();
+    await press("Link Outlook Contacts");
+    expect(screen.getByText(/PM copies your Outlook contacts now/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: /Keep in sync/ }));
+    fireEvent.click(
+      screen
+        .getAllByRole("button", { name: /Sign in with Microsoft/ })
+        .find((b) => !b.hasAttribute("aria-expanded"))!,
+    );
+    await settle();
+    expect(called("link_outlook_contacts").map((c) => c.args)).toEqual([
+      { email: undefined, mode: "live" },
+    ]);
+    expect(screen.getByText(/sam@example.com is linked/)).toBeTruthy();
+    expect(screen.getByText(/PM is reading your contacts now/)).toBeTruthy();
   });
 
   it("does not offer an account that is linked already, or one signed out", async () => {

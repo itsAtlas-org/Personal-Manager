@@ -9,8 +9,7 @@ import { Button, Callout, ConfirmDialog, Explain, Input } from "./ui";
 
 /**
  * The shared **BYO Microsoft OAuth client** credential block — one Microsoft Entra "Mobile & desktop"
- * app registration the user pastes once and that OneDrive and Outlook Calendar (and any future
- * Microsoft service) reuse.
+ * app registration the user pastes once and that OneDrive, Outlook Calendar and Outlook Contacts reuse.
  * Unlike Google's block this is a **public client**: there is no secret to copy — just the
  * Application (client) ID. It is **provider-level**: `microsoft::has_client()` is a single global
  * flag, so clearing it signs every Microsoft service out.
@@ -59,7 +58,7 @@ export function MicrosoftCredentialBlock({
           <Explain title="What is the Microsoft sign-in?">
             <p>
               An app registration that you make in your own Microsoft Entra account. You paste it
-              once and OneDrive and Outlook Calendar both use it.
+              once, and OneDrive, Outlook Calendar and Outlook Contacts all use it.
             </p>
             <p>
               It is a desktop app, so there is no secret, only the client ID, which stays in your
@@ -130,10 +129,10 @@ export function MicrosoftCredentialBlock({
         }}
         onClose={() => setConfirmClear(false)}
       >
-        This forgets your Microsoft client ID and signs out every connected OneDrive and Outlook
-        Calendar account — they all sign in through it. OneDrive&rsquo;s indexed items are kept and
-        stay findable; Outlook&rsquo;s mirrored events are cleared. You can re-enter the client ID
-        anytime and reconnect.
+        This forgets your Microsoft client ID and signs out every connected OneDrive, Outlook
+        Calendar and Outlook Contacts account, because they all sign in through it. OneDrive&rsquo;s
+        indexed items stay findable, and people from Outlook stay in PM. Outlook&rsquo;s events are
+        cleared. You can enter the client ID again anytime and reconnect.
       </ConfirmDialog>
     </div>
   );

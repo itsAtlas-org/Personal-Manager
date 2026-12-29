@@ -19,6 +19,7 @@ import {
   driveStatus,
   icloudAccountsStatus,
   linkGoogleContacts,
+  linkOutlookContacts,
   linkIcloudAccount,
   oneDriveStatus,
   setGoogleClient,
@@ -124,6 +125,7 @@ export function useSignIns() {
         "outlook-calendar": known("outlook-calendar", calendars("outlook:")),
         "apple-calendar": known("apple-calendar", calendars("icloudcal:")),
         "google-contacts": known("google-contacts", linkedPeople("google")),
+        "outlook-contacts": known("outlook-contacts", linkedPeople("microsoft")),
         "apple-contacts": known("apple-contacts", linkedPeople("icloud")),
         "google-drive": known("google-drive", files(drive)),
         onedrive: known("onedrive", files(oneDrive)),
@@ -181,6 +183,8 @@ export function useSignIns() {
       }
       case "google-contacts":
         return (await linkGoogleContacts(mode)).account.email;
+      case "outlook-contacts":
+        return (await linkOutlookContacts(mode)).email;
       case "google-drive":
         return (await connectDrive()).email;
       case "onedrive":

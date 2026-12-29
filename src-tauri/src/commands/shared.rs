@@ -893,6 +893,7 @@ mod tests {
         let connectors = include_str!("connectors.rs");
         let calendars = include_str!("calendars.rs");
         let contacts = include_str!("contacts_google.rs");
+        let outlook_contacts = include_str!("contacts_microsoft.rs");
         let backups = include_str!("backups.rs");
         for (source, function, save) in [
             (
@@ -919,6 +920,11 @@ mod tests {
                 contacts,
                 "pub async fn link_google_contacts(",
                 "google::save_consented_token(",
+            ),
+            (
+                outlook_contacts,
+                "pub async fn link_outlook_contacts(",
+                "microsoft::save_consented_token(",
             ),
         ] {
             in_order(

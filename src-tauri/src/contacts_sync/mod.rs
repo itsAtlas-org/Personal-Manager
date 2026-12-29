@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Syncing with Google Contacts and iCloud Contacts (Contacts PR B, spec 7.3 to 7.6): the scheduler,
+//! Syncing with Google Contacts, iCloud Contacts and Outlook's contacts (Contacts PR B, spec 7.3 to 7.6): the scheduler,
 //! one pass per account (its lists read, PM's changes sent, then its people read), matching its
 //! contacts to PM's people, applying them with the three-way merge, and the status the screens read.
 //!
@@ -11,6 +11,8 @@
 //!   sends and the reads go in.
 //! - [`pass_icloud`]: one Apple (iCloud) account's pass, lists then people: the same matching and
 //!   merge, over CardDAV instead of the People API.
+//! - [`pass_microsoft`]: one Outlook or Microsoft 365 account's pass over Microsoft Graph. It only reads:
+//!   there is no sending half for it, and its sending is never On.
 //! - [`outbound`]: the sending half, run before the people are read in each pass and only for an
 //!   account whose sending is On (I-40: the one sender is private to `commands/contacts_google.rs`).
 //! - [`outbound_icloud`]: the same for an Apple account, through `icloud_io`, its one sender.
@@ -55,6 +57,7 @@ pub mod outbound;
 mod outbound_icloud;
 pub mod pass;
 pub mod pass_icloud;
+pub mod pass_microsoft;
 pub mod sending_stopped;
 pub mod status;
 pub mod stored_where;
@@ -458,6 +461,27 @@ async fn run_turn_icloud_with<S: Store, T: crate::dav::client::Transport>(
     settle_turn(store, due, run, now, end)
 }
 
+/// [`run_turn`] for an Outlook account, which only reads: a sign-in that is missing or no longer honoured
+/// pauses it until it is reconnected, and nothing in PM changes.
+pub async fn run_turn_microsoft<S: Store, W: pass_microsoft::ReadWire>(
+    store: &S,
+    wire: &W,
+    due: &Due,
+    run: &mut AccountRun,
+    now: DateTime<Utc>,
+    force_full: bool,
+) -> End {
+    let ctl = Ctl {
+        now,
+        force_full: force_full || due.mode == SyncMode::Once,
+        full_blocked: false,
+        scope: None,
+        held: run.held.clone(),
+    };
+    let end = pass_microsoft::run_pass(store, wire, due.acct.as_acct(), &ctl).await;
+    settle_turn(store, due, run, now, end)
+}
+
 fn stopped(stop: Stop) -> End {
     End {
         report: pass::Report::default(),
@@ -493,10 +517,10 @@ fn settle_turn<S: Store>(
     }
     // A pass that stops ends in a fixed sentence, and a change PM couldn't send gets one too: the
     // account says which, rather than only that it is waiting. Only a throttle has none.
-    let company = if due.acct.provider == crate::people::PROVIDER_ICLOUD {
-        "iCloud"
-    } else {
-        "Google"
+    let company = match due.acct.provider.as_str() {
+        crate::people::PROVIDER_ICLOUD => "iCloud",
+        crate::people::PROVIDER_MICROSOFT => "Outlook",
+        _ => "Google",
     };
     run.error = match &end.stop {
         Some(Stop::Failed(sentence)) => Some((*sentence).to_string()),
@@ -544,25 +568,31 @@ fn dev_refusal(end: &End, allow: Option<String>) -> Option<&'static str> {
 
 /// Whether a Copy once account's copy is whole: a full sync that ended without a stop and stored its
 /// token. Only then is the sign-in let go; a copy that stopped early is tried again at the next tick.
-/// Google's and Apple's: each releases its own sign-in ([`release_finished`]), and another provider's
-/// finished copy must never reach either, whatever address it shares.
+/// Each provider releases its own sign-in ([`release_finished`]), and a finished copy of one that has no
+/// release here must never reach another's, whatever address it shares.
 fn copy_complete(acct: Acct<'_>, mode: SyncMode, end: &End) -> bool {
     matches!(
         acct.provider,
-        crate::people::PROVIDER_GOOGLE | crate::people::PROVIDER_ICLOUD
+        crate::people::PROVIDER_GOOGLE
+            | crate::people::PROVIDER_ICLOUD
+            | crate::people::PROVIDER_MICROSOFT
     ) && mode == SyncMode::Once
         && end.stop.is_none()
         && end.report.full
 }
 
-/// Let go of a finished Copy once account's sign-in: Google's token, or PM's copy of the Apple password
-/// (unless Calendar uses it too). Each checks, under its own locks, that the account is still what the
+/// Let go of a finished Copy once account's sign-in: Google's or Microsoft's token, or PM's copy of the
+/// Apple password (unless Calendar uses it too). Each checks, under its own locks, that the account is still what the
 /// copy ran for.
 async fn release_finished(app: &AppHandle, acct: Acct<'_>, epoch: u64) {
-    let _ = if acct.provider == crate::people::PROVIDER_ICLOUD {
-        crate::commands::release_finished_icloud_copy(app, acct.email, epoch).await
-    } else {
-        crate::commands::release_finished_copy(app, acct.email, epoch).await
+    let _ = match acct.provider {
+        crate::people::PROVIDER_ICLOUD => {
+            crate::commands::release_finished_icloud_copy(app, acct.email, epoch).await
+        }
+        crate::people::PROVIDER_MICROSOFT => {
+            crate::commands::release_finished_microsoft_copy(app, acct.email, epoch).await
+        }
+        _ => crate::commands::release_finished_copy(app, acct.email, epoch).await,
     };
 }
 
@@ -728,9 +758,13 @@ pub async fn run_accounts(
         }
         run.scope = scope;
         run.held = held;
-        // Apple reads over CardDAV with its own client; Google's account has the People API's wire.
+        // Apple reads over CardDAV with its own client, and Outlook over Graph; Google's account has the
+        // People API's wire.
         let end = if due.acct.provider == crate::people::PROVIDER_ICLOUD {
             run_turn_icloud(&store, &due, &mut run, now, false).await
+        } else if due.acct.provider == crate::people::PROVIDER_MICROSOFT {
+            let wire = pass_microsoft::GraphWire::new(&due.acct.email);
+            run_turn_microsoft(&store, &wire, &due, &mut run, now, false).await
         } else {
             let Ok(wire) = crate::commands::contacts_wire(app, due.acct.as_acct()) else {
                 continue;

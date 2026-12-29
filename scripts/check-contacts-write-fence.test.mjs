@@ -15,6 +15,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   ACCOUNT_COMMANDS,
   ICLOUD_COMMANDS,
+  MICROSOFT_COMMANDS,
   MAY_NAME_ADDRESS_BOOK,
   scan,
   WRITE_COMMANDS,
@@ -50,13 +51,19 @@ function fixture(extra = {}) {
     ([c, w]) => `export const ${w} = (id: string) =>\n  invoke<void>("${c}", { id });\n`,
   );
   const icloudCommands = ICLOUD_COMMANDS.map((c) => `#[tauri::command]\npub async fn ${c}() {}\n`);
+  const outlookCommands = MICROSOFT_COMMANDS.map(
+    (c) => `#[tauri::command]\npub async fn ${c}() {}\n`,
+  );
   const files = {
     "src-tauri/src/lib.rs":
       `mod contacts_sync;\nmod llm_gateway;\n` +
-      [...WRITE_COMMANDS.map(([c]) => c), ...ICLOUD_COMMANDS]
+      [...WRITE_COMMANDS.map(([c]) => c), ...ICLOUD_COMMANDS, ...MICROSOFT_COMMANDS]
         .map((c) => `commands::${c},\n`)
         .join(""),
     "src-tauri/src/commands/icloud.rs": `use crate::icloud_accounts;\n${icloudCommands.join("")}`,
+    "src-tauri/src/commands/contacts_microsoft.rs": `use crate::contacts_sync;\n${outlookCommands.join("")}`,
+    "src-tauri/src/contacts_sync/pass_microsoft.rs": `use crate::people_microsoft::map;\nfn read() { crate::microsoft::authorized_read(key, url, prefer); }`,
+    "src-tauri/src/people_microsoft/map.rs": `use crate::people::card::CardDetail;`,
     "src-tauri/src/icloud_accounts.rs": `const HOST: &str = "https://contacts.icloud.com/";`,
     "src-tauri/src/calendar_icloud.rs": `pub use crate::icloud_accounts::client_for;`,
     "src-tauri/src/calendar_icloud/tests.rs": `use crate::icloud_accounts;`,
@@ -764,6 +771,84 @@ describe("contacts write fence", () => {
           .join("")}`,
       }),
     ).toMatch(/doesn't register `commands::icloud_accounts_status`/);
+  });
+
+  it("keeps Outlook contacts off every model path, mod and module off the allow-list", () => {
+    const briefing = (body) =>
+      problems({ "src-tauri/src/briefing.rs": `use crate::openrouter::complete;\n${body}` });
+    expect(briefing(`use crate::people_microsoft::map;`)).toMatch(
+      /briefing\.rs:2 is on a model path .* names the Outlook contacts core/,
+    );
+    expect(briefing(`link_outlook_contacts(app)`)).toMatch(
+      /names the `link_outlook_contacts` command/,
+    );
+    expect(
+      problems({ "src-tauri/src/mods/net.rs": `use crate::commands::contacts_microsoft::x;` }),
+    ).toMatch(
+      /is a mod's or the MCP server's Rust and names the Outlook contacts commands' module/,
+    );
+    expect(
+      problems({
+        "src-tauri/src/new_helper.rs": `use crate::people_microsoft::map::read_contact;`,
+      }),
+    ).toMatch(/names the Outlook contacts core but is not on MAY_NAME_ADDRESS_BOOK/);
+    // Clearing the client id lets go of the sign-ins, and takes nothing else of it.
+    const connectors = "src-tauri/src/commands/connectors.rs";
+    const lets = `fn f() { super::contacts_microsoft::release_every_account(&conn, x); crate::people::announce_changed(&app); }`;
+    expect(problems({ [connectors]: lets })).toBe("");
+    expect(
+      problems({ [connectors]: `fn f() { super::contacts_microsoft::link_token(&conn); }` }),
+    ).toMatch(/connectors\.rs:1 names the Outlook contacts commands' module/);
+    for (const path of [
+      "src-tauri/src/commands/contacts_microsoft.rs",
+      "src-tauri/src/people_microsoft/map.rs",
+      "src-tauri/src/contacts_sync/pass_microsoft.rs",
+    ]) {
+      expect(problems({ [path]: `use crate::openrouter::chat;` }), path).toMatch(
+        /is on the contacts write path and calls a model/,
+      );
+    }
+  });
+
+  it("lets what reads Outlook contacts change nothing there", () => {
+    const pass = "src-tauri/src/contacts_sync/pass_microsoft.rs";
+    const read = `fn read() { crate::microsoft::authorized_read(key, url, prefer); }\n`;
+    for (const body of [
+      `fn f(c: C) { c.patch(u); }`,
+      `fn f(c: C) { c.delete(u); }`,
+      `let m = Method::POST;`,
+      `const M: &str = "PATCH";`,
+      `use reqwest::Client;`,
+      `fn f() { crate::microsoft::authorized_write(key, url); }`,
+    ]) {
+      expect(problems({ [pass]: `${read}${body}` }), body).toMatch(
+        /pass_microsoft\.rs:2 reads Outlook contacts and names a way to change something/,
+      );
+    }
+    expect(problems({ "src-tauri/src/people_microsoft/map.rs": `const M: &str = "PUT";` })).toMatch(
+      /people_microsoft\/map\.rs:1 reads Outlook contacts and names a way/,
+    );
+    // A link can be read without the network library's client.
+    expect(problems({ [pass]: `use reqwest::Url;\n${read}` })).toBe("");
+    // The rule needs the read to be where it looks.
+    expect(problems({ [pass]: `fn read() {}` })).toMatch(/no longer reads through/);
+  });
+
+  it("fails when the Outlook commands drift from the fence's list, or aren't registered", () => {
+    const listed = MICROSOFT_COMMANDS.map(
+      (c) => `#[tauri::command]\npub async fn ${c}() {}\n`,
+    ).join("");
+    const file = "src-tauri/src/commands/contacts_microsoft.rs";
+    expect(
+      problems({ [file]: `${listed}#[tauri::command]\npub async fn send_to_outlook() {}\n` }),
+    ).toMatch(/contacts_microsoft\.rs defines the commands \[.*send_to_outlook.*\] but this fence/);
+    expect(problems({ [file]: `${listed}pub fn sneaky() {}\n` })).toMatch(
+      /has a plain `pub fn sneaky`/,
+    );
+    expect(problems({ [file]: null })).toMatch(/contacts_microsoft\.rs is missing/);
+    expect(problems({ "src-tauri/src/lib.rs": `mod llm_gateway;\n` })).toMatch(
+      /doesn't register `commands::sync_outlook_contacts_now`/,
+    );
   });
 
   it("fails when too few model-path modules are found, which means the matching broke", () => {

@@ -14,6 +14,7 @@ import { ContactsConnection } from "./ContactsConnection";
 import { LocalFolderConnection } from "./LocalFolderConnection";
 import { GoogleCredentialBlock } from "./GoogleCredentialBlock";
 import { MicrosoftCredentialBlock } from "./MicrosoftCredentialBlock";
+import { OutlookContactsConnection } from "./OutlookContactsConnection";
 import { IcsFeedSubscription } from "./IcsFeedSubscription";
 import { ConnectorRow } from "./ConnectorRow";
 import {
@@ -70,7 +71,7 @@ export function ConnectorsSettings({
 /** The blocks each row waits to hear from before the list is put in order. */
 const PARTS = {
   google: ["google-calendar", "google-contacts", "google-drive"],
-  microsoft: ["microsoft-drive", "microsoft-calendar"],
+  microsoft: ["microsoft-drive", "microsoft-calendar", "microsoft-contacts"],
   apple: ["apple-accounts", "apple-links"],
   device: ["folders"],
   links: ["links"],
@@ -283,7 +284,7 @@ function MicrosoftProvider({ state }: { state: RowState }) {
     <ConnectorRow
       title="Microsoft"
       id={CONNECTOR_ANCHORS.microsoft}
-      brings="OneDrive and Outlook Calendar"
+      brings="OneDrive, Outlook Calendar and Contacts"
       icon={<CloudGlyph />}
       state={state}
     >
@@ -292,6 +293,8 @@ function MicrosoftProvider({ state }: { state: RowState }) {
       <CloudDriveConnection provider="microsoft" refreshSignal={signal} />
       <Divider />
       <CalendarConnection provider="microsoft" refreshSignal={signal} />
+      <Divider />
+      <OutlookContactsConnection configured={configured} refreshSignal={signal} />
       <Divider />
       <ComingSoonRow name="Outlook Mail" />
     </ConnectorRow>
