@@ -294,13 +294,14 @@ export function SignInGuide({
         <>
           <p>
             Count them for everything: calendar, contacts, mail and files. Google has a shorter way
-            for one, but then no other account can ever use it.
+            for one, but it can&rsquo;t be changed later: a second account would need a project of
+            its own.
           </p>
           <div className="flex flex-wrap gap-2">
             {howMany("one", "One")}
             {howMany("several", "More than one")}
           </div>
-          <p className="text-ink3">Not sure? Choose More than one.</p>
+          <p className="text-ink3">Not sure, or a work or school account? Choose More than one.</p>
         </>
       ),
     }),
@@ -485,7 +486,7 @@ export function SignInGuide({
               {provider === "google" && short && googleAccounts === null && (
                 <p>
                   A Personal project only lets in the account that made it, and one in Testing only
-                  its test users.
+                  its test users. Give another account its own project in Settings → Connectors.
                 </p>
               )}
               {service === "google-mail" && (

@@ -358,6 +358,12 @@ function GoogleMultiAccountHelp() {
       helpId="connectors-google-multiaccount"
     >
       <p>You don’t need a new project or new credentials: every account uses the ones you saved.</p>
+      <p>
+        The exception is a project you made as <span className="text-ink2">Personal</span>, which
+        only lets in the account that made it. Give the other account a project of its own, with{" "}
+        <span className="text-ink2">“Advanced Protection account? Use its own project”</span> under
+        Drive, Calendar or Gmail.
+      </p>
       <ol className="list-decimal space-y-1.5 pl-5">
         <li>
           Allow the account in Google Cloud. If your app is still in{" "}
