@@ -74,7 +74,7 @@ export function IngestProgress({
       {(showText || elapsed || showLabel) && (
         // Rendered whenever there's a count line OR an elapsed timer — so at Power the timer is visible
         // even during the shimmer phase, where the count line (which needs a total) is not.
-        <div className="mt-1 flex items-center justify-between gap-2 font-mono text-xs text-ink4">
+        <div className="mt-1 flex items-center justify-between gap-2 font-num text-xs text-ink3">
           <span>
             {showLabel && <span className="font-ui">{label}</span>}
             {showLabel && showText && " · "}

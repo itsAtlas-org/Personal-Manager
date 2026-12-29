@@ -12,7 +12,7 @@
 // the picker only invited someone to pick one. Everyone lands on AA / Standard (see ThemeContext for
 // how a stored value migrates), and the copy below no longer mentions the levels that are gone.
 
-import { SectionInfo, SectionLabel, SegmentedControl, SettingRow, Toggle } from "../ui";
+import { Explain, SectionLabel, SegmentedControl, SettingRow, Toggle } from "../ui";
 import { useTheme, type FontScale, type Density, type Contrast } from "../../theme";
 import {
   resetKeyboardPrefs,
@@ -21,7 +21,7 @@ import {
 } from "../../lib/keyboardPrefs";
 import { ResetLink, TabResetSection } from "./ResetControls";
 
-// The Text-size steps. Kept here (and mirrored inline in GeneralSettings' Appearance section) rather
+// The Text-size steps. Kept here (and mirrored in LookSettings) rather
 // than exported, so this component file exports only its component (react-refresh hygiene).
 const FONT_SIZE_OPTIONS: ReadonlyArray<{ value: FontScale; label: string; title: string }> = [
   { value: "small", label: "Small", title: "90%" },
@@ -50,6 +50,8 @@ export function AccessibilitySettings() {
     setFontScale,
     density,
     setDensity,
+    motion,
+    setMotion,
     reduceMotion,
     setReduceMotion,
     legibleFont,
@@ -67,8 +69,18 @@ export function AccessibilitySettings() {
 
   return (
     <>
-      <div id="sec-a11y-text" data-settings-section className="pt-1">
+      <div id="sec-a11y-text" data-settings-section className="pm-set-section">
         <SectionLabel
+          explain={
+            <Explain title="What does text size change?" helpId="settings-a11y-text">
+              <p>
+                All of PM’s text and spacing together, like a browser’s zoom. It is the same setting
+                as on the Look page.
+              </p>
+              <p>At very large sizes a few places may not yet fit neatly.</p>
+            </Explain>
+          }
+
           action={fontScale !== "default" && <ResetLink onReset={() => setFontScale("default")} />}
         >
           Text size
@@ -83,21 +95,21 @@ export function AccessibilitySettings() {
             />
           )}
         </SettingRow>
-        <SectionInfo helpId="settings-a11y-text">
-          <p>
-            Scales all of PM's text and spacing together, like your browser's zoom — it's the same
-            control as “Text size” under Appearance. Very large sizes may reveal a few spots that
-            don't reflow perfectly yet.
-          </p>
-        </SectionInfo>
       </div>
 
-      <div
-        id="sec-a11y-contrast"
-        data-settings-section
-        className="mt-5 border-t border-border pt-4"
-      >
-        <SectionLabel action={contrast !== "aa" && <ResetLink onReset={() => setContrast("aa")} />}>
+      <div id="sec-a11y-contrast" data-settings-section className="pm-set-section">
+        <SectionLabel
+          explain={
+            <Explain title="What does High contrast do?" helpId="settings-a11y-contrast">
+              <p>AA is the standard: body text stands out at least 4.5 to 1.</p>
+              <p>
+                High goes to 7 to 1 and firms up the faintest text and the edges. Good in a bright
+                room or on a dim screen.
+              </p>
+            </Explain>
+          }
+          action={contrast !== "aa" && <ResetLink onReset={() => setContrast("aa")} />}
+        >
           Contrast
         </SectionLabel>
         <SettingRow label="Text & edge contrast">
@@ -110,18 +122,20 @@ export function AccessibilitySettings() {
             />
           )}
         </SettingRow>
-        <SectionInfo helpId="settings-a11y-contrast">
-          <p>
-            Sets how strongly PM's text and edges stand out from the background. “AA” is the default
-            and meets the recommended 4.5:1 for body text. “High” goes further (AAA, 7:1) and firms
-            up the faintest text and the borders — worth choosing in a bright room, or on a dim
-            screen.
-          </p>
-        </SectionInfo>
       </div>
 
-      <div id="sec-a11y-density" data-settings-section className="mt-5 border-t border-border pt-4">
+      <div id="sec-a11y-density" data-settings-section className="pm-set-section">
         <SectionLabel
+          explain={
+            <Explain title="What is density?" helpId="settings-a11y-density">
+              <p>How big buttons and other targets are.</p>
+              <p>
+                Standard meets the recommended 24px minimum. Comfortable makes them 44px, which
+                helps if precise clicking is hard, or on a touchscreen.
+              </p>
+            </Explain>
+          }
+
           action={density !== "standard" && <ResetLink onReset={() => setDensity("standard")} />}
         >
           Controls &amp; touch targets
@@ -136,85 +150,105 @@ export function AccessibilitySettings() {
             />
           )}
         </SettingRow>
-        <SectionInfo helpId="settings-a11y-density">
-          <p>
-            Sets how large PM's controls and their tap/click targets are. “Standard” is the default
-            and meets the recommended 24px minimum. “Comfortable” grows them to 44px, which helps a
-            lot when precise clicking is hard, or on a touchscreen.
-          </p>
-        </SectionInfo>
       </div>
 
-      <div id="sec-a11y-motion" data-settings-section className="mt-5 border-t border-border pt-4">
-        <SectionLabel action={reduceMotion && <ResetLink onReset={() => setReduceMotion(false)} />}>
+      <div id="sec-a11y-motion" data-settings-section className="pm-set-section">
+        <SectionLabel
+          explain={
+            <Explain title="What do the motion choices do?" helpId="settings-a11y-motion">
+              <p>
+                Full includes each look’s own small flourishes. Calm keeps only movement that says
+                something happened. Off stops it all.
+              </p>
+              <p>
+                If your computer asks for less motion, PM always listens. It is the same setting as
+                on the Look page.
+              </p>
+            </Explain>
+          }
+          action={reduceMotion && <ResetLink onReset={() => setReduceMotion(false)} />}
+        >
           Motion
         </SectionLabel>
         <SettingRow label="Animations">
           {(a11y) => (
             <SegmentedControl
               {...a11y}
-              value={reduceMotion ? "reduced" : "system"}
-              onChange={(v) => setReduceMotion(v === "reduced")}
+              value={motion}
+              onChange={setMotion}
               options={[
-                { value: "system", label: "System", title: "Follow your device's motion setting" },
-                {
-                  value: "reduced",
-                  label: "Reduced",
-                  title: "Turn animations and transitions off",
-                },
+                { value: "full", label: "Full" },
+                { value: "calm", label: "Calm" },
+                { value: "off", label: "Off" },
               ]}
             />
           )}
         </SettingRow>
-        <SectionInfo helpId="settings-a11y-motion">
-          <p>
-            “System” follows your device's reduce-motion setting. “Reduced” turns PM's animations
-            and transitions off regardless — useful if motion is distracting or causes discomfort.
-          </p>
-        </SectionInfo>
       </div>
 
-      <div id="sec-a11y-font" data-settings-section className="mt-5 border-t border-border pt-4">
-        <SectionLabel action={legibleFont && <ResetLink onReset={() => setLegibleFont(false)} />}>
+      <div id="sec-a11y-font" data-settings-section className="pm-set-section">
+        <SectionLabel
+          explain={
+            <Explain title="What is Atkinson Hyperlegible?" helpId="settings-a11y-font">
+              <p>A typeface drawn to be easy to read, with letters that are easy to tell apart.</p>
+              <p>It replaces PM’s text and heading fonts. Code keeps its fixed-width font.</p>
+            </Explain>
+          }
+          action={legibleFont && <ResetLink onReset={() => setLegibleFont(false)} />}
+        >
           Legible font
         </SectionLabel>
         <SettingRow label="Use Atkinson Hyperlegible">
           {(a11y) => <Toggle {...a11y} checked={legibleFont} onChange={setLegibleFont} />}
         </SettingRow>
-        <SectionInfo helpId="settings-a11y-font">
-          <p>
-            Switches PM's interface and heading text to Atkinson Hyperlegible — a typeface designed
-            for high legibility, with letterforms that are easy to tell apart. Numbers and code keep
-            their monospaced font.
-          </p>
-        </SectionInfo>
       </div>
 
-      <div id="sec-a11y-color" data-settings-section className="mt-5 border-t border-border pt-4">
-        <SectionLabel action={colorblind && <ResetLink onReset={() => setColorblind(false)} />}>
+      <div id="sec-a11y-color" data-settings-section className="pm-set-section">
+        <SectionLabel
+          explain={
+            <Explain
+              title="What does the colour-blind palette change?"
+              helpId="settings-a11y-color"
+            >
+              <p>
+                The colours that tell things apart: status badges, Map nodes and the calendar
+                colours. They switch to the Okabe–Ito set, chosen to stay distinct with common kinds
+                of colour vision.
+              </p>
+              <p>
+                Your look, colour scheme and light or dark stay as you chose them. Words and icons
+                stay too, so nothing relies on colour alone.
+              </p>
+            </Explain>
+          }
+          action={colorblind && <ResetLink onReset={() => setColorblind(false)} />}
+        >
           Colour
         </SectionLabel>
         <SettingRow label="Colour-blind-safe palette">
           {(a11y) => <Toggle {...a11y} checked={colorblind} onChange={setColorblind} />}
         </SettingRow>
-        <SectionInfo helpId="settings-a11y-color">
-          <p>
-            Swaps the colours PM uses to tell things apart — status badges (Due soon, Blocked, Quick
-            win…), Map nodes, and the per-calendar colours on the Calendar and Upcoming grids — for
-            a colour-blind-safe (Okabe–Ito) set chosen to stay distinct under the common types of
-            colour vision.
-          </p>
-          <p>
-            It deliberately leaves your <em>theme</em> alone: System, Mode and Accent under
-            Appearance are a matter of taste, not of telling two things apart, so PM keeps the look
-            you chose and only re-colours the things that carry meaning. Text labels and icons are
-            unaffected too — nothing here has ever relied on colour alone.
-          </p>
-        </SectionInfo>
       </div>
 
-      <div id="sec-a11y-keys" data-settings-section className="mt-5 border-t border-border pt-4">
+      <div id="sec-a11y-keys" data-settings-section className="pm-set-section">
         <SectionLabel
+          explain={
+            <Explain title="Which keys are single-key shortcuts?" helpId="settings-a11y-keys">
+              <p>
+                On the Calendar, t jumps to today, c starts a new event and Shift+C a quick one, j
+                or n goes forward and k or p back.
+              </p>
+              <p>
+                A word spoken to speech input, or a key pressed by accident, can set one off.
+                Turning this off removes them (WCAG 2.2, 2.1.4).
+              </p>
+              <p>
+                The arrow keys, shortcuts with Ctrl or Cmd, and keys that only work inside a field
+                you are typing in still work.
+              </p>
+            </Explain>
+          }
+
           action={
             !characterShortcuts && <ResetLink onReset={() => writeCharacterShortcuts(true)} />
           }
@@ -229,16 +263,6 @@ export function AccessibilitySettings() {
             <Toggle {...a11y} checked={characterShortcuts} onChange={writeCharacterShortcuts} />
           )}
         </SettingRow>
-        <SectionInfo helpId="settings-a11y-keys">
-          <p>
-            With this on, a single letter pressed anywhere on the Calendar does something: t jumps
-            to today, c starts a new event, Shift+C a quick one, j or n goes forward and k or p
-            back. A word spoken to speech input, or a key pressed by accident, can set one off, so
-            turning this off removes them (WCAG 2.2, 2.1.4). The arrow keys, shortcuts that hold
-            Ctrl or Cmd, and the keys that only work inside a field you are typing in are not
-            affected.
-          </p>
-        </SectionInfo>
       </div>
 
       <TabResetSection
@@ -252,7 +276,7 @@ export function AccessibilitySettings() {
           <p>
             This sets text size, contrast, density, motion, the legible font and the colour-blind
             palette to their defaults. The Calendar's single-key shortcuts are turned back on. Your
-            theme (system, mode, accent) isn't affected.
+            look, colours and light or dark aren't affected.
           </p>
         }
       />

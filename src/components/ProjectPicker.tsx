@@ -113,7 +113,7 @@ export function ProjectPicker({
                 : "border border-ink4 bg-surface text-ink3"
             }`}
           >
-            {primary && <span className="text-[0.625rem] uppercase tracking-wide">Primary</span>}
+            {primary && <span className="text-[0.625rem] font-semibold">Primary</span>}
             {primary ? (
               project
             ) : (
@@ -139,7 +139,7 @@ export function ProjectPicker({
                 // Persistently visible with hit padding, not a hover-revealed glyph: TeachView's
                 // alias chips learned that the hard way — an under-sized target had people
                 // clicking the chip body and reporting that removal did nothing.
-                className="-mr-0.5 px-1 text-ink4 transition hover:text-ink disabled:opacity-50"
+                className="-mr-0.5 px-1 text-ink3 transition hover:text-ink disabled:opacity-50"
                 aria-label={
                   primary
                     ? `Remove ${project}; ${value[1]} becomes the primary project`
@@ -210,7 +210,7 @@ export function ProjectSummary({
     <span className={className} title={extra ? projectsOf(doc).join(", ") : undefined}>
       {doc.project}
       {extra > 0 && (
-        <span className="ml-1 text-ink4">
+        <span className="ml-1 text-ink3">
           +{extra} more project{extra === 1 ? "" : "s"}
         </span>
       )}
@@ -228,7 +228,7 @@ export function ProjectSummary({
 export function LinkedBadge({ home }: { home: string }) {
   return (
     <span
-      className="shrink-0 rounded-[var(--radius-sm)] border border-border2 px-1.5 py-0.5 text-[0.625rem] uppercase tracking-wide text-ink4"
+      className="shrink-0 rounded-[var(--radius-sm)] border border-border2 px-1.5 py-0.5 text-[0.625rem] text-ink3"
       title={`Linked here. Its primary project is ${home}.`}
     >
       Linked

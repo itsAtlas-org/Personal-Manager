@@ -12,7 +12,7 @@
 // one it is a choice, off unless somebody turns it on. The
 // plaintext export is always offered — the promise that the user is never locked in.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import {
   adoptSharedVault,
@@ -38,7 +38,25 @@ import { markJustJoinedVault } from "../lib/joinedVault";
 /** Which inline form/confirmation is currently open (only one at a time). */
 type Pending = "files" | "change" | "private" | "adopt" | "delete" | null;
 
-export function VaultCard() {
+/** One line of the state of things: what it is on the left, how it stands on the right. */
+function Fact({ name, children }: { name: string; children: ReactNode }) {
+  return (
+    <>
+      <dt className="text-ink3">{name}</dt>
+      <dd className="min-w-0 text-ink [overflow-wrap:anywhere]">{children}</dd>
+    </>
+  );
+}
+
+export function VaultCard({
+  location,
+  appLock,
+}: {
+  /** Where the data is, with the way to open it: the first rows of the state of things. */
+  location?: ReactNode;
+  /** App lock's state in a word or two. Its switch is a section of its own. */
+  appLock?: string | null;
+} = {}) {
   const [status, setStatus] = useState<VaultStatus | null>(null);
   const [pending, setPending] = useState<Pending>(null);
   const [pass, setPass] = useState("");
@@ -178,24 +196,37 @@ export function VaultCard() {
   const joined = status?.ownership === "joined";
 
   return (
-    <div ref={card} className="mt-4" data-help="settings-vault">
-      {/* No heading and no rule of its own since #712: this card now sits INSIDE the one "Your
-          data" section, whose heading already names the folder these controls act on, and a second
-          heading here is what made one subject read as two. The status line stays — it is a state
-          readout, not commentary, and never folds. The path is deliberately gone: the section above
-          shows it once, on the button that opens it, which was the whole point of merging them. */}
-      {status && (
-        <p className="text-xs text-ink4">
-          This vault is{" "}
-          <span className="font-medium text-ink3">
-            {shareable ? "shareable (passphrase-protected)" : "private to this device"}
-          </span>
-          . PM&rsquo;s database is encrypted.{" "}
-          {status.markdown_encrypted
-            ? "So are the Markdown files of your documents and chats."
-            : "The Markdown files of your documents and chats are not, so any tool can read them."}
-        </p>
-      )}
+    <div ref={card} className="mt-3" data-help="settings-vault">
+      {/* What is true now, before anything to press: where the data is, what is encrypted and whether a
+          passphrase exists. Status, so none of it folds. No heading of its own since #712: it sits inside
+          the one "Your data" section. */}
+      <dl
+        aria-label="How your data is kept"
+        className="grid grid-cols-[minmax(6rem,max-content)_1fr] gap-x-4 gap-y-1.5 border-y border-border py-3 text-sm"
+      >
+        {location}
+        {status && (
+          <>
+            <Fact name="Vault">
+              {shareable ? "Shareable (passphrase-protected)" : "Private to this device"}
+            </Fact>
+            <Fact name="PM’s database">Encrypted</Fact>
+            <Fact name="Documents and chats">
+              {status.markdown_encrypted
+                ? "Encrypted Markdown files"
+                : "Not encrypted: any tool can read these Markdown files"}
+            </Fact>
+            <Fact name="Passphrase">
+              {shareable
+                ? "Set. PM has no recovery key, so a lost passphrase can’t be recovered."
+                : status.markdown_encrypted
+                  ? "None. The key is in this computer’s keychain. If it is lost, only a PM backup brings your files back."
+                  : "None. The key is in this computer’s keychain."}
+            </Fact>
+          </>
+        )}
+        {appLock && <Fact name="App lock">{appLock}</Fact>}
+      </dl>
 
       {status && !shareable && !status.needs_unlock && !status.fault && (
         <SettingRow
@@ -324,13 +355,19 @@ export function VaultCard() {
       >
         <div className="pt-1">
           {PLATFORM !== "windows" && (
-            <p className="text-xs text-ink4">
-              On {PLATFORM === "mac" ? "macOS" : "Linux"} PM can open a shared vault that already
-              exists, but it can&rsquo;t set one up for you: finding the other accounts on this
-              machine, choosing a folder they can all reach, and checking who owns the vault are
-              Windows-only today. The permissions themselves work here — it is the setting-up that
-              doesn&rsquo;t.
-            </p>
+            <>
+              <p className="text-xs text-ink3">
+                On {PLATFORM === "mac" ? "macOS" : "Linux"} PM can open a shared vault that already
+                exists, but it can&rsquo;t set one up: that is Windows-only today.
+              </p>
+              <SectionInfo title="Why only Windows?">
+                <p>
+                  Finding the other accounts on this computer, choosing a folder they can all reach,
+                  and checking who owns the vault only work on Windows so far. The permissions
+                  themselves work here. It is the setting-up that doesn&rsquo;t.
+                </p>
+              </SectionInfo>
+            </>
           )}
           {/* Device-only → the guided share flow (passphrase → shared folder → accounts). */}
           {status && !shareable && PLATFORM === "windows" && (
@@ -639,7 +676,7 @@ export function VaultCard() {
             </p>
             <p>
               Your files stay yours either way. Export to plaintext Markdown any time from{" "}
-              <span className="font-medium">Export</span> above — encryption protects them at rest,
+              <span className="font-medium">Export</span> below — encryption protects them at rest,
               it doesn&rsquo;t lock you in.
             </p>
           </SectionInfo>

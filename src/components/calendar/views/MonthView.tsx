@@ -389,11 +389,11 @@ export function MonthView({
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col">
       {/* Weekday header (fixed above the scroll) */}
-      <div className="grid grid-cols-7 border-b border-rule">
+      <div className="pm-cal-week-head grid grid-cols-7 border-b border-rule">
         {labels.map((w, i) => (
           <div
             key={i}
-            className="px-2 py-1 text-center font-head text-[0.6875rem] uppercase tracking-wide text-ink3"
+            className="pm-cal-wd px-2 py-1 text-center font-head text-[0.6875rem] text-ink3"
           >
             {w}
           </div>
@@ -438,7 +438,7 @@ export function MonthView({
               return (
                 <div
                   key={dayKey(week.cells[0].date)}
-                  className="absolute inset-x-0 grid grid-cols-7 border-b border-rule"
+                  className="pm-cal-week absolute inset-x-0 grid grid-cols-7 border-b border-rule"
                   style={{ top: `${(slice.first + i) * weekH}px`, height: `${weekH}px` }}
                 >
                   {week.cells.map((cell) => {
@@ -472,11 +472,13 @@ export function MonthView({
                       <div
                         key={dayKey(cell.date)}
                         className={cn(
-                          "@container flex min-h-0 flex-col overflow-hidden border-l border-rule px-1 py-1 first:border-l-0",
+                          "pm-cal-cell @container flex min-h-0 flex-col overflow-hidden border-l border-rule px-1 py-1 first:border-l-0",
                           tint && "bg-panel",
                         )}
                         data-day={interaction ? dayKey(cell.date) : undefined}
                         data-month-cell=""
+                        data-tint={tint ? "" : undefined}
+                        data-today={cell.isToday ? "" : undefined}
                       >
                         <div
                           className="flex shrink-0 items-start justify-between"
@@ -485,7 +487,7 @@ export function MonthView({
                           <span className="flex items-center gap-1 overflow-hidden">
                             {firstOfM && (
                               <span
-                                className="truncate font-head text-[0.625rem] uppercase tracking-wide text-accent-text"
+                                className="pm-cal-first truncate font-head text-[0.625rem] text-accent-text"
                                 data-no-create={noCreate}
                               >
                                 {cell.date.toLocaleDateString(undefined, { month: "short" })}
@@ -494,12 +496,13 @@ export function MonthView({
                             )}
                             <span
                               className={cn(
-                                "flex h-5 w-5 shrink-0 items-center justify-center font-mono text-xs",
+                                "pm-cal-num flex h-5 w-5 shrink-0 items-center justify-center font-num text-xs",
                                 cell.isToday
                                   ? "rounded-full bg-accent font-medium text-accent-ink"
                                   : "text-ink2",
                               )}
                               data-no-create={noCreate}
+                              data-today={cell.isToday ? "" : undefined}
                             >
                               {cell.date.getDate()}
                             </span>
@@ -509,13 +512,13 @@ export function MonthView({
                                 cell.date,
                                 hidden,
                                 `+${hidden}`,
-                                "font-mono text-[0.625rem]",
+                                "font-num text-[0.625rem]",
                                 noCreate,
                               )
                             : showPower &&
                               cell.chips.length > 0 && (
                                 <span
-                                  className="font-mono text-[0.625rem] text-ink4"
+                                  className="font-num text-[0.625rem] text-ink3"
                                   data-no-create={noCreate}
                                 >
                                   {cell.chips.length}
@@ -567,7 +570,7 @@ export function MonthView({
                                 cell.date,
                                 dotsHidden,
                                 `+${dotsHidden}`,
-                                "font-mono text-[0.5625rem]",
+                                "font-num text-[0.5625rem]",
                                 noCreate,
                               )}
                           </div>
@@ -607,7 +610,7 @@ export function MonthView({
                                 cell.date,
                                 hidden,
                                 moreWords(hidden),
-                                "self-start pl-1 font-mono text-[0.625rem]",
+                                "self-start pl-1 font-num text-[0.625rem]",
                                 noCreate,
                               )}
                           </div>
@@ -634,7 +637,7 @@ export function MonthView({
                           className={cn(
                             // The band overlay is pointer-events-none so day cells stay clickable; a band
                             // re-enables its own pointer events to open the event popup.
-                            "absolute overflow-hidden px-1.5 text-[0.6875rem] leading-[0.875rem]",
+                            "pm-ev pm-ev-band absolute overflow-hidden px-1.5 text-[0.6875rem] leading-[0.875rem]",
                             onEventClick && `pointer-events-auto cursor-pointer ${eventHover(own)}`,
                             draft !== null
                               ? DRAFT_EVENT_CLASS
@@ -642,7 +645,9 @@ export function MonthView({
                           )}
                           data-draft-event={draft !== null ? "" : undefined}
                           data-event-id={interaction ? b.ev.id : undefined}
+                          data-own={own ? "" : undefined}
                           style={{
+                            ["--ev" as string]: color,
                             top: `${b.lane * heights.band}px`,
                             left: `${leftPct}%`,
                             width: `${widthPct}%`,
@@ -694,7 +699,7 @@ export function MonthView({
                             {/* A timed event across days says when it starts, so it doesn't read as
                             an all-day one. --ink2: small text on the tint needs it for 4.5:1. */}
                             {!b.ev.all_day && !b.continuesLeft && (
-                              <span className="font-mono text-ink2" style={inkOn(own)}>
+                              <span className="font-num text-ink2" style={inkOn(own)}>
                                 {formatClockIso(b.ev.start)}{" "}
                               </span>
                             )}

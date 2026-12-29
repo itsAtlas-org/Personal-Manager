@@ -54,12 +54,7 @@ export function EventsStrip({
         terminal ? "pl-2" : "border-b border-rule px-2 pb-1.5 pt-1",
       )}
     >
-      <p
-        className={cn(
-          "text-ink4",
-          terminal ? "" : "font-mono text-[0.625rem] uppercase tracking-wide",
-        )}
-      >
+      <p className={cn("text-ink3", terminal ? "" : "font-num text-[0.625rem]")}>
         {terminal ? "events" : "Events"}
       </p>
       <ul className={cn("flex flex-col", terminal ? "pl-3" : "gap-0.5")}>
@@ -74,7 +69,7 @@ export function EventsStrip({
           const words = (
             <>
               {terminal ? (
-                <span aria-hidden className="text-ink4">
+                <span aria-hidden className="text-ink3">
                   ·
                 </span>
               ) : (
@@ -84,7 +79,7 @@ export function EventsStrip({
                   style={color ? { background: color } : undefined}
                 />
               )}
-              <span className="shrink-0 font-mono text-[0.6875rem] text-ink3">{when}</span>
+              <span className="shrink-0 font-num text-[0.6875rem] text-ink3">{when}</span>
               <span className="min-w-0 truncate">{ev.summary}</span>
             </>
           );
@@ -114,12 +109,12 @@ export function EventsStrip({
           <button
             type="button"
             onClick={onShowList}
-            className="self-start font-mono text-[0.6875rem] text-ink3 hover:text-ink"
+            className="self-start font-num text-[0.6875rem] text-ink3 hover:text-ink"
           >
             {moreWords}
           </button>
         ) : (
-          <p className="font-mono text-[0.6875rem] text-ink4">{moreWords}</p>
+          <p className="font-num text-[0.6875rem] text-ink3">{moreWords}</p>
         ))}
     </div>
   );
@@ -196,7 +191,7 @@ export function MoveMenu({
             }}
           >
             {c.label}
-            {c.sub && <span className="ml-1 text-ink4">{c.sub}</span>}
+            {c.sub && <span className="ml-1 text-ink3">{c.sub}</span>}
           </button>
         );
         const steps = choices.filter((c) => c.part === "step");
@@ -208,7 +203,7 @@ export function MoveMenu({
                 <div className="my-1 border-t border-rule" />
               </>
             )}
-            <p className="px-2 pb-1 pt-0.5 text-[0.6875rem] text-ink4">Move to</p>
+            <p className="px-2 pb-1 pt-0.5 text-[0.6875rem] text-ink3">Move to</p>
             {choices.filter((c) => c.part === "column").map(row)}
             <div className="my-1 border-t border-rule" />
             {choices.filter((c) => c.part === "other").map(row)}

@@ -71,6 +71,7 @@ export function RoleRoute({
   onError,
   defaultRoute,
   failed = false,
+  notes = true,
 }: {
   role: RoleName;
   /** null until the backend has answered: the heading shows and the list is not guessed. */
@@ -90,6 +91,9 @@ export function RoleRoute({
   /** The lists could not be read (and none ever was): say so, with a way to try again, instead of a
    *  heading over nothing. `onChanged` is the retry (it reads the lists again). */
   failed?: boolean;
+  /** The rule under the heading and the fold about the order. AI & Models says both once for the
+   *  two lists, and leaves them off here. */
+  notes?: boolean;
 }) {
   const headingId = useId();
   const [announce, setAnnounce] = useState("");
@@ -243,12 +247,12 @@ export function RoleRoute({
     >
       <div className="flex items-center justify-between gap-2">
         {/* tabIndex -1: "Edit my list" lands focus here (SettingsView's deep link); not a Tab stop. */}
-        <h2 id={headingId} tabIndex={-1} className="text-sm font-medium text-ink2">
+        <h2 id={headingId} tabIndex={-1} className="pm-h3 font-head text-sm font-semibold text-ink">
           {sectionName(role)}
         </h2>
         {differs && <ResetLink onReset={() => void reset()} />}
       </div>
-      <p className="text-xs text-ink3">{LIST_RULE}</p>
+      {notes && <p className="text-xs text-ink3">{LIST_RULE}</p>}
 
       {!route && failed && (
         <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-ink3">
@@ -266,7 +270,7 @@ export function RoleRoute({
           role="list"
           aria-labelledby={headingId}
           data-help="settings-role-route"
-          className="space-y-1.5"
+          className="border-b border-rule"
         >
           {entries.map((row, i) => (
             <RouteRow
@@ -296,7 +300,7 @@ export function RoleRoute({
 
       {firstEdit && <p className="text-xs text-ink3">{firstEdit}</p>}
       {lone && <p className="text-xs text-ink3">{ONE_ROW_HINT}</p>}
-      {mods && <p className="text-xs text-ink4">{modsUseOwnKey(mods.provider)}</p>}
+      {mods && <p className="text-xs text-ink3">{modsUseOwnKey(mods.provider)}</p>}
 
       {route && (
         <Button
@@ -315,14 +319,16 @@ export function RoleRoute({
         </Button>
       )}
 
-      <SectionInfo title={HOW_TITLE}>
-        {howParagraphs(
-          local.elsewhere,
-          entries.find((e) => e.kind === "local")?.model ?? local.model ?? undefined,
-        ).map((p) => (
-          <p key={p}>{p}</p>
-        ))}
-      </SectionInfo>
+      {notes && (
+        <SectionInfo title={HOW_TITLE}>
+          {howParagraphs(
+            local.elsewhere,
+            entries.find((e) => e.kind === "local")?.model ?? local.model ?? undefined,
+          ).map((p) => (
+            <p key={p}>{p}</p>
+          ))}
+        </SectionInfo>
+      )}
 
       {route && (
         <AddModelPicker

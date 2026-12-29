@@ -202,7 +202,7 @@ export function WriteNotices({
                 type="button"
                 onClick={() => onDismiss(n.id)}
                 aria-label="Dismiss"
-                className="text-ink4 hover:text-ink"
+                className="text-ink3 hover:text-ink"
               >
                 ×
               </button>

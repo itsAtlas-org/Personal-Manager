@@ -543,7 +543,7 @@ export function CalendarEventPopover({
       // Month's "+N more" list (DayListPanel) leaves a press or an Escape here to these details.
       data-event-details=""
       // A short window gives it all but the margin it's placed with (MARGIN, twice).
-      className="fixed z-50 flex max-h-[75vh] [@media(max-height:700px)]:max-h-[calc(100vh-16px)] w-[340px] flex-col overflow-hidden rounded-[var(--radius)] border border-border2 bg-panel shadow-2xl focus:outline-none"
+      className="pm-paper pm-cal-pop fixed z-50 flex max-h-[75vh] [@media(max-height:700px)]:max-h-[calc(100vh-16px)] w-[340px] flex-col overflow-hidden rounded-[var(--radius)] border border-border2 bg-panel shadow-2xl focus:outline-none"
       style={{
         left: pos?.left ?? anchor.left,
         top: pos?.top ?? anchor.bottom + 6,
@@ -554,7 +554,7 @@ export function CalendarEventPopover({
       <div className="flex items-start justify-between gap-2 border-b border-border px-3 py-2.5">
         <div className="min-w-0">
           <h2 className="break-words font-head text-sm font-semibold text-ink">{title}</h2>
-          <div className="mt-0.5 flex items-center gap-1.5 text-xs text-ink4">
+          <div className="mt-0.5 flex items-center gap-1.5 text-xs text-ink3">
             <span
               className="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
               style={{ background: color }}
@@ -571,7 +571,7 @@ export function CalendarEventPopover({
       <div className="flex flex-col gap-2 overflow-y-auto px-3 py-3">
         <Field label="When">
           <div>{whenText(event)}</div>
-          {event.recurring && <div className="mt-0.5 text-ink4">{words ?? repeatsText(event)}</div>}
+          {event.recurring && <div className="mt-0.5 text-ink3">{words ?? repeatsText(event)}</div>}
         </Field>
 
         {event.show_as && <Field label="Shows as">{showAsLabel(event.show_as)}</Field>}
@@ -617,7 +617,7 @@ export function CalendarEventPopover({
                       )}
                       {a.optional ? " (optional)" : ""}
                     </span>
-                    {resp ? <span className="shrink-0 text-ink4">— {resp}</span> : null}
+                    {resp ? <span className="shrink-0 text-ink3">— {resp}</span> : null}
                   </li>
                 );
               })}
@@ -632,9 +632,7 @@ export function CalendarEventPopover({
             data-help="people-meet"
             className="mt-1 flex flex-col gap-2 border-t border-border pt-2"
           >
-            <h3 className="font-mono text-xs uppercase tracking-wide text-ink4">
-              Who did you meet?
-            </h3>
+            <h3 className="font-num text-xs text-ink3">Who did you meet?</h3>
             <MeetCard
               meeting={owedHere}
               bare
@@ -727,7 +725,7 @@ export function CalendarEventPopover({
 
         {/* Power-depth provenance: status, visibility, recurrence UID, timestamps. */}
         {showPower && (
-          <div className="mt-1 flex flex-col gap-1 border-t border-border pt-2 text-[0.6875rem] text-ink4">
+          <div className="mt-1 flex flex-col gap-1 border-t border-border pt-2 text-[0.6875rem] text-ink3">
             {event.status && <div>Status: {event.status}</div>}
             {event.visibility && <div>Visibility: {event.visibility}</div>}
             {event.uid && <div className="break-all">UID: {event.uid}</div>}
@@ -846,7 +844,7 @@ export function CalendarEventPopover({
         </p>
       )}
       {editing?.reason && (
-        <div className="border-t border-border px-3 py-2 text-[0.6875rem] leading-relaxed text-ink4">
+        <div className="border-t border-border px-3 py-2 text-[0.6875rem] leading-relaxed text-ink3">
           {editing.ask && !editing.ask.connected ? (
             <AskLine key={event.id} reason={editing.reason} ask={editing.ask} />
           ) : (

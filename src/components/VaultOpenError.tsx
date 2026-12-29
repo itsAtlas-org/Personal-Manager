@@ -50,6 +50,7 @@ import {
 } from "../lib/ipc";
 import type { VaultStatus } from "../lib/types";
 import { UnsavedKept } from "./docEditor/UnsavedQuestion";
+import { GateScreen } from "./GateScreen";
 import { Button, Callout, Field, Input } from "./ui";
 import { DetachConfirm, LeaveConfirm, RepairAccessButton } from "./VaultRecovery";
 
@@ -86,7 +87,7 @@ function CheckVault({
   if (!open)
     return (
       <button
-        className="text-xs text-ink4 underline underline-offset-2 hover:text-ink3"
+        className="text-xs text-ink3 underline underline-offset-2 hover:text-ink"
         disabled={disabled}
         onClick={() => setOpen(true)}
       >
@@ -259,23 +260,25 @@ export function VaultOpenError({
   }
 
   return (
-    <div className="flex h-full flex-col items-center justify-center gap-4 bg-bg px-6 text-center">
-      <div className="flex h-12 w-12 items-center justify-center rounded-full border border-border text-ink2">
-        {/* Warning-triangle glyph — no icon dependency (matches the other vault gates). */}
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <path
-            d="M12 4 3 19h18L12 4Z"
-            stroke="currentColor"
-            strokeWidth="1.6"
-            strokeLinejoin="round"
-          />
-          <path d="M12 10v4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-          <circle cx="12" cy="16.6" r="0.9" fill="currentColor" />
-        </svg>
-      </div>
-
+    <GateScreen
+      icon={
+        <>
+          {/* Warning-triangle glyph — no icon dependency (matches the other vault gates). */}
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path
+              d="M12 4 3 19h18L12 4Z"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinejoin="round"
+            />
+            <path d="M12 10v4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+            <circle cx="12" cy="16.6" r="0.9" fill="currentColor" />
+          </svg>
+        </>
+      }
+    >
       <div>
-        <h1 className="font-ui text-lg font-semibold text-ink">
+        <h1 className="pm-h1">
           {denied
             ? "PM can't reach your vault right now"
             : storeMissing
@@ -290,7 +293,7 @@ export function VaultOpenError({
                       ? "Your vault's folder isn't answering"
                       : "Couldn't open your vault"}
         </h1>
-        <p className="mt-1 max-w-xs text-sm text-ink4">
+        <p className="mt-1 max-w-xs text-sm text-ink3">
           {denied
             ? "This computer is refusing this account access to the vault folder. Your documents " +
               "are still there and still encrypted — nothing has been deleted."
@@ -361,7 +364,7 @@ export function VaultOpenError({
           >
             Start a new empty store
           </Button>
-          <p className="mt-1 text-xs text-ink4">
+          <p className="mt-1 text-xs text-ink3">
             Nothing is deleted. Your notes, your vault settings and your saved keys stay exactly
             where they are — so if the missing file turns up, or you restore a backup, it still
             opens. If your notes are still in the vault folder, Rebuild in Settings puts your
@@ -381,7 +384,7 @@ export function VaultOpenError({
           >
             Leave this vault and keep the copy
           </Button>
-          <p className="mt-1 text-xs text-ink4">
+          <p className="mt-1 text-xs text-ink3">
             {silent
               ? "Only for when its drive won't come back: PM then stops trying to put this vault " +
                 "right. Nothing is deleted."
@@ -400,7 +403,7 @@ export function VaultOpenError({
           >
             Use a vault on this account instead
           </Button>
-          <p className="mt-1 text-xs text-ink4">
+          <p className="mt-1 text-xs text-ink3">
             PM points at a shared folder right now. This steps back to a vault of your own — the
             shared folder isn't touched, and you can rejoin it any time from Settings.
           </p>
@@ -417,7 +420,7 @@ export function VaultOpenError({
           pointed at. */}
       {status.pointed_root || denied || storeMissing || newer || half ? null : !showReset ? (
         <button
-          className="text-xs text-ink4 underline underline-offset-2 hover:text-ink3"
+          className="text-xs text-ink3 underline underline-offset-2 hover:text-ink"
           disabled={busy || resetting}
           onClick={() => {
             setError(null);
@@ -468,7 +471,7 @@ export function VaultOpenError({
         onConfirm={() => beforeLosingText("restart", () => void leave())}
       />
 
-      {status.location && <p className="max-w-xs break-all text-xs text-ink4">{status.location}</p>}
-    </div>
+      {status.location && <p className="max-w-xs break-all text-xs text-ink3">{status.location}</p>}
+    </GateScreen>
   );
 }

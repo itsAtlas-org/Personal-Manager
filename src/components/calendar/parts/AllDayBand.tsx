@@ -155,7 +155,9 @@ export function AllDayBand({
         className="flex shrink-0 items-start justify-end pr-2 pt-1"
         style={{ width: gutterWidth }}
       >
-        {showLabel && <span className="font-mono text-[0.5625rem] text-ink4">all-day</span>}
+        {showLabel && (
+          <span className="pm-cal-hour-label font-num text-[0.5625rem] text-ink3">all-day</span>
+        )}
       </div>
       <div
         className={cn("relative flex-1", drag && "select-none")}
@@ -176,7 +178,7 @@ export function AllDayBand({
             <div
               key={b.ev.id}
               className={cn(
-                "absolute overflow-hidden px-1.5 text-[0.6875rem] leading-[1.125rem]",
+                "pm-ev pm-ev-band absolute overflow-hidden px-1.5 text-[0.6875rem] leading-[1.125rem]",
                 clickable && `cursor-pointer ${eventHover(own)}`,
                 // One look, so only one opacity utility is ever on the bar.
                 ghost !== null
@@ -189,7 +191,9 @@ export function AllDayBand({
               )}
               data-draft-event={ghost !== null ? "" : undefined}
               data-event-id={drag ? b.ev.id : undefined}
+              data-own={own ? "" : undefined}
               style={{
+                ["--ev" as string]: color,
                 top: `${b.lane * LANE_H}px`,
                 left: `${leftPct}%`,
                 width: `${widthPct}%`,

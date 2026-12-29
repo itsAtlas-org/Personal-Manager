@@ -24,13 +24,29 @@ import { useDepth } from "../theme";
 import { TeachPreferences } from "./TeachPreferences";
 import { TeachTags } from "./TeachTags";
 import { DevRaw } from "./dev/DevRaw";
-import { Button, Callout, Card, Dialog, Input, Select, Skeleton, cn, useFieldA11y } from "./ui";
+import {
+  Button,
+  Callout,
+  Card,
+  Dialog,
+  Explain,
+  Input,
+  Select,
+  Skeleton,
+  cn,
+  useFieldA11y,
+} from "./ui";
 import { CHIP_INPUT } from "./ui/chipInput";
 
 /** The always-present fallback bucket; we don't nudge merges for it. */
 const UNSORTED = "Unsorted";
 
-export function TeachView() {
+interface TeachViewProps {
+  /** Go to Documents, from a Teach tab with no projects yet. Absent: it offers no button. */
+  onOpenDocuments?: () => void;
+}
+
+export function TeachView({ onOpenDocuments }: TeachViewProps = {}) {
   const { showPower } = useDepth();
   // null = first load (skeleton); [] = loaded-but-empty.
   const [entities, setEntities] = useState<Entity[] | null>(null);
@@ -124,10 +140,20 @@ export function TeachView() {
 
   return (
     <div className="flex h-full flex-col">
-      <header className="flex items-center justify-between border-b border-border px-6 py-3">
-        <div>
-          <h1 className="font-head text-sm font-semibold text-ink">Teach</h1>
-          <p className="text-xs text-ink3">
+      <header className="pm-screen-head pm-screen-head--column">
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5">
+            <h1 className="pm-h1">Teach</h1>
+            <Explain title="What is Teach?">
+              <p>This is where you tell PM how your projects are named.</p>
+              <p>
+                Merge a second spelling into the real project so it stops coming back. Rename a
+                project everywhere at once. Add another name that means the same project.
+              </p>
+              <p>Correcting a project in Review does this too.</p>
+            </Explain>
+          </div>
+          <p className="mt-1 text-sm text-ink3">
             {entities == null
               ? "Loading…"
               : entities.length === 0
@@ -139,10 +165,8 @@ export function TeachView() {
 
       <div className="flex-1 overflow-y-auto">
         <div className="mx-auto max-w-3xl px-6 py-6">
-          <p className="mb-5 text-sm leading-relaxed text-ink3" data-help="teach-intro">
-            Teach PM how your projects are named. Merge a name variant into the real project so it
-            stops coming back, rename a project everywhere at once, or add a name you know means the
-            same thing. Correcting a project in Review does this too — here you can do it directly.
+          <p className="mb-5 text-sm text-ink2" data-help="teach-intro">
+            Teach PM how your projects are named.
           </p>
 
           {error && (
@@ -163,24 +187,29 @@ export function TeachView() {
               ))}
             </ul>
           ) : entities.length === 0 ? (
-            <p className="text-sm text-ink4">
-              No projects yet. As you ingest and sort documents, the projects you file them under
-              appear here — ready to rename, merge, and teach.
-            </p>
+            <div className="flex flex-col items-center gap-2 py-6 text-center">
+              <h2 className="pm-h2">No projects yet.</h2>
+              <p className="max-w-sm text-sm text-ink3">
+                Add documents and sort them. The projects you file them under appear here.
+              </p>
+              {onOpenDocuments && (
+                <Button variant="secondary" onClick={onOpenDocuments}>
+                  Add documents
+                </Button>
+              )}
+            </div>
           ) : (
             <>
               {suggestions.length > 0 && (
                 <div className="mb-5" data-help="teach-suggestions">
-                  <p className="pb-2 font-mono text-xs uppercase tracking-wide text-ink4">
-                    These look like the same project
-                  </p>
+                  <h2 className="pm-h2 pb-2">These look like the same project</h2>
                   <ul className="flex flex-col gap-2">
                     {suggestions.map(([a, b]) => (
                       <li key={`${a.id}-${b.id}`}>
                         <Card className="flex items-center justify-between gap-3 px-4 py-2.5">
                           <span className="min-w-0 truncate text-sm text-ink2">
                             <span className="text-ink">{a.canonical_name}</span>
-                            <span className="text-ink4"> ↔ </span>
+                            <span className="text-ink3"> ↔ </span>
                             <span className="text-ink">{b.canonical_name}</span>
                           </span>
                           <Button
@@ -364,8 +393,8 @@ function EntityCard({
   return (
     <li>
       <Card className="p-4" data-help="teach-entity">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 flex-1 basis-48">
             {renaming != null ? (
               <div className="flex items-center gap-2">
                 <Input
@@ -388,10 +417,7 @@ function EntityCard({
               </div>
             ) : (
               <div className="flex items-center gap-1.5">
-                <span
-                  className="min-w-0 truncate font-head text-sm font-medium text-ink"
-                  title={entity.canonical_name}
-                >
+                <span className="pm-h2 min-w-0 truncate" title={entity.canonical_name}>
                   {entity.canonical_name}
                 </span>
                 {entity.user_confirmed && (
@@ -404,7 +430,7 @@ function EntityCard({
                 )}
               </div>
             )}
-            <p className="mt-1 font-mono text-xs text-ink4">
+            <p className="mt-1 font-num text-xs text-ink3">
               {docCount} document{docCount === 1 ? "" : "s"}
               {showPower ? ` · id ${entity.id}` : ""}
             </p>
@@ -439,11 +465,17 @@ function EntityCard({
           )}
         </div>
 
-        <div className="mt-3">
-          <p className="pb-1.5 text-xs text-ink4">Also known as</p>
+        {isUnsorted && (
+          <p className="mt-1 text-xs text-ink3">
+            PM&rsquo;s inbox, so it can&rsquo;t be renamed or merged.
+          </p>
+        )}
+
+        <div className="mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-1">
+          <p className="text-xs font-semibold text-ink3">Also known as</p>
           <div className="flex flex-wrap items-center gap-1.5">
             {variants.length === 0 && aliasing == null && (
-              <span className="text-xs text-ink4">No other names yet.</span>
+              <span className="text-xs text-ink3">No other names yet.</span>
             )}
             {variants.map((alias) => (
               <span

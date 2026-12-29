@@ -6,7 +6,7 @@
 // the "Back up now" inside a connected destination panel, which uses the STORED passphrase and
 // prunes to keep-last-N.)
 
-import { Button, SectionInfo, SectionLabel } from "../ui";
+import { Button, Explain, SectionLabel } from "../ui";
 
 export interface SaveBackupNowSectionProps {
   backupValid: boolean;
@@ -36,8 +36,21 @@ export function SaveBackupNowSection({
 }: SaveBackupNowSectionProps) {
   return (
     <div className="mt-6">
-      <SectionLabel>Save a backup now</SectionLabel>
-      <div className="mt-2 flex max-w-sm flex-col gap-2">
+      <SectionLabel
+        explain={
+          <Explain title="What gets saved?">
+            <p>
+              Your whole vault, compressed into one encrypted{" "}
+              <span className="font-mono">.pmbackup</span> file and locked with the passphrase
+              above.
+            </p>
+            <p>That file is your data, not your passphrase. You need both to restore.</p>
+          </Explain>
+        }
+      >
+        Save a backup now
+      </SectionLabel>
+      <div className="mt-2 flex max-w-md flex-col gap-2">
         <div className="flex flex-wrap gap-2">
           <Button variant="primary" onClick={onSaveLocal} disabled={!backupValid}>
             Save to this computer…
@@ -70,14 +83,6 @@ export function SaveBackupNowSection({
           </p>
         )}
       </div>
-      <SectionInfo title="What gets saved?">
-        <p>
-          Packs your whole vault into one encrypted <span className="font-mono">.pmbackup</span>{" "}
-          file and locks it with the passphrase above. That file{" "}
-          <span className="font-medium">is your data</span> — compressed and encrypted — not your
-          passphrase; you need both to restore.
-        </p>
-      </SectionInfo>
     </div>
   );
 }

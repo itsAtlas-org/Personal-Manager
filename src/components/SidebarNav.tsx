@@ -161,7 +161,7 @@ export function SidebarNav({ view, onNavigate, reviewCount, peopleCount, onNew }
               data-nav-nodrag=""
               title="New conversation"
               aria-label="New conversation"
-              className="shrink-0 rounded-[var(--radius-sm)] px-1.5 py-1.5 text-xs text-ink4 transition hover:bg-surface hover:text-ink"
+              className="shrink-0 rounded-[var(--radius-sm)] px-1.5 py-1.5 text-xs text-ink3 transition hover:bg-surface hover:text-ink"
             >
               +<span className="hidden @[7.5rem]:inline"> New</span>
             </button>
@@ -197,7 +197,7 @@ export function SidebarNav({ view, onNavigate, reviewCount, peopleCount, onNew }
 function CountBadge({ count }: { count?: number }) {
   if (count == null || count <= 0) return null;
   return (
-    <span className="ml-2 rounded-[var(--radius-sm)] bg-accent-soft px-2 py-0.5 font-mono text-xs font-medium text-accent-text">
+    <span className="ml-2 rounded-[var(--radius-sm)] bg-accent-soft px-2 py-0.5 font-num text-xs font-medium text-accent-text">
       {count}
     </span>
   );

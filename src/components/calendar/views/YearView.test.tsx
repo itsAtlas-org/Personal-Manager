@@ -87,7 +87,7 @@ const stream = () => document.querySelector<HTMLElement>(".overflow-y-auto")!;
 const settle = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
 /** The year labels of the drawn months (each mini-month's title carries its year). */
 const years = () =>
-  [...document.querySelectorAll<HTMLElement>("span.font-mono")]
+  [...document.querySelectorAll<HTMLElement>("span.font-num")]
     .map((el) => el.textContent ?? "")
     .filter((t) => /^\d{4}$/.test(t));
 const drawn = () => stream().firstElementChild!.children.length;

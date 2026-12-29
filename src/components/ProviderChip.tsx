@@ -29,7 +29,7 @@ export function ProviderChip({ status }: { status: LocalLlmStatus | null }) {
 
   return (
     <span
-      className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] px-1.5 py-0.5 text-[0.625rem] font-medium"
+      className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] px-1.5 py-0.5 text-xs font-medium"
       style={tintedBadge(token)}
       title={
         onBattery
@@ -39,9 +39,7 @@ export function ProviderChip({ status }: { status: LocalLlmStatus | null }) {
             : "Local model endpoint status — manage it in Settings → Local AI"
       }
     >
-      <span className="font-mono opacity-70">
-        {onBattery ? "Cloud" : inCloud ? "Ollama" : "Local"}
-      </span>
+      <span className="opacity-80">{onBattery ? "Cloud" : inCloud ? "Ollama" : "Local"}</span>
       <span>·</span>
       {label}
     </span>

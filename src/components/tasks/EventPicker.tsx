@@ -142,7 +142,7 @@ export function EventPicker({
           className="max-h-48 overflow-y-auto rounded-[var(--radius-sm)] border border-border bg-surface py-1"
         >
           {matches.length === 0 ? (
-            <li className="px-3 py-1 text-xs text-ink4">
+            <li className="px-3 py-1 text-xs text-ink3">
               {choices.length === 0
                 ? "No calendar events to link yet. Connect a calendar on the Calendar tab."
                 : "No event matches that."}

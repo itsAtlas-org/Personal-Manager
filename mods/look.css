@@ -1,0 +1,126 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Bobby Yu
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+/* What the four mods add to PM's looks (src/kit/looks.css), loaded after it and before each mod's own
+ * sheet. Plain CSS: no Tailwind here.
+ *
+ * The :root blocks are the first paint only: a page asks PM for its theme (theme.get) before it draws
+ * and sets every token on <html> from it, so these are what a PM that never answered leaves. They are
+ * themeVars("daybook", "light" | "dark", "ink"), written in OKLCH (a mod's stylesheet holds no hex). */
+
+:root {
+  color-scheme: light;
+
+  --bg: oklch(0.985 0.009 93.6);
+  --panel: oklch(0.956 0.017 88);
+  --surface: oklch(0.945 0.007 97.4);
+  --ink: oklch(0.27 0.055 266.6);
+  --ink2: oklch(0.399 0.039 267.3);
+  --ink3: oklch(0.485 0.031 266.3);
+  --ink4: oklch(0.514 0.028 267.7);
+  --faint: oklch(0.734 0.009 264.5);
+  --border: oklch(0.888 0.003 106.5);
+  --border2: oklch(0.829 0.002 247.8);
+  --rule: oklch(0.915 0.005 106.5);
+  --st-due: oklch(0.435 0.17 29);
+  --st-blocked: oklch(0.442 0.15 350.3);
+  --st-quick: oklch(0.421 0.11 139.8);
+  --st-look: oklch(0.436 0.089 78);
+  --st-part: oklch(0.42 0.074 214.6);
+  --st-track: oklch(0.433 0.015 259.8);
+  --accent: oklch(0.429 0.14 264);
+  --accent-text: oklch(0.429 0.14 264);
+  --accent-ink: oklch(1 0 89.9);
+  --accent-soft: oklch(0.429 0.14 264 / 0.12);
+  --hot: oklch(0.899 0.155 98);
+  --hot-ink: oklch(0.202 0.03 266);
+  --hot-text: oklch(0.503 0.103 98.1);
+  --hot-soft: oklch(0.899 0.155 98 / 0.22);
+  --ruled: transparent;
+  --margin-line: transparent;
+  --hole: transparent;
+  --sky0: oklch(0.985 0.009 93.6);
+  --sky1: oklch(0.985 0.009 93.6);
+  --sky2: oklch(0.985 0.009 93.6);
+  --block0: oklch(0.945 0.007 97.4);
+  --block0-ink: oklch(0.27 0.055 266.6);
+  --block1: oklch(0.945 0.007 97.4);
+  --block1-ink: oklch(0.27 0.055 266.6);
+  --block2: oklch(0.945 0.007 97.4);
+  --block2-ink: oklch(0.27 0.055 266.6);
+  --block3: oklch(0.945 0.007 97.4);
+  --block3-ink: oklch(0.27 0.055 266.6);
+  --block4: oklch(0.945 0.007 97.4);
+  --block4-ink: oklch(0.27 0.055 266.6);
+  --head: "Familjen Grotesk", system-ui, sans-serif;
+  --ui: "Figtree", system-ui, sans-serif;
+  --mono: "JetBrains Mono", monospace;
+  --num: "Figtree", system-ui, sans-serif;
+  --radius: 16px;
+  --radius-sm: 10px;
+  --radius-page: 28px;
+  --scrim: oklch(0.17 0.006 60 / 0.5);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+
+    --bg: oklch(0.269 0.015 71.4);
+    --panel: oklch(0.226 0.014 72.1);
+    --surface: oklch(0.317 0.016 75);
+    --ink: oklch(0.929 0.021 85.9);
+    --ink2: oklch(0.835 0.021 84.6);
+    --ink3: oklch(0.75 0.02 83.1);
+    --ink4: oklch(0.698 0.019 81.3);
+    --faint: oklch(0.544 0.017 80.7);
+    --border: oklch(0.383 0.016 75.1);
+    --border2: oklch(0.449 0.016 78.1);
+    --rule: oklch(0.352 0.016 75.1);
+    --st-due: oklch(0.857 0.076 29.8);
+    --st-blocked: oklch(0.862 0.086 349.7);
+    --st-quick: oklch(0.843 0.121 139.9);
+    --st-look: oklch(0.863 0.12 78.2);
+    --st-part: oklch(0.848 0.08 215.1);
+    --st-track: oklch(0.853 0.015 260.7);
+    --accent: oklch(0.799 0.085 262.3);
+    --accent-text: oklch(0.854 0.069 262.1);
+    --accent-ink: oklch(0.269 0.015 71.4);
+    --accent-soft: oklch(0.799 0.085 262.3 / 0.16);
+    --hot: oklch(0.86 0.15 94.7);
+    --hot-ink: oklch(0.191 0.014 291.6);
+    --hot-text: oklch(0.86 0.15 94.7);
+    --hot-soft: oklch(0.86 0.15 94.7 / 0.18);
+    --ruled: transparent;
+    --margin-line: transparent;
+    --hole: transparent;
+    --sky0: oklch(0.269 0.015 71.4);
+    --sky1: oklch(0.269 0.015 71.4);
+    --sky2: oklch(0.269 0.015 71.4);
+    --block0: oklch(0.317 0.016 75);
+    --block0-ink: oklch(0.929 0.021 85.9);
+    --block1: oklch(0.317 0.016 75);
+    --block1-ink: oklch(0.929 0.021 85.9);
+    --block2: oklch(0.317 0.016 75);
+    --block2-ink: oklch(0.929 0.021 85.9);
+    --block3: oklch(0.317 0.016 75);
+    --block3-ink: oklch(0.929 0.021 85.9);
+    --block4: oklch(0.317 0.016 75);
+    --block4-ink: oklch(0.929 0.021 85.9);
+    --head: "Familjen Grotesk", system-ui, sans-serif;
+    --ui: "Figtree", system-ui, sans-serif;
+    --mono: "JetBrains Mono", monospace;
+    --num: "Figtree", system-ui, sans-serif;
+    --radius: 16px;
+    --radius-sm: 10px;
+    --radius-page: 28px;
+  }
+}
+
+/* Skylight's sky. PM paints it behind its whole window, which a sealed frame can't show through, so
+ * the frame paints its own. */
+:root[data-system="sky"] body {
+  background: linear-gradient(180deg, var(--sky0), var(--sky1) 55%, var(--sky2)) fixed;
+}

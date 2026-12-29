@@ -19,8 +19,8 @@ const SNAPSHOT = {
     "--ui": '"Atkinson Hyperlegible", system-ui',
   },
   mode: "light",
-  system: "terminal",
-  accent: "mono",
+  system: "strip",
+  accent: "tower",
   colorblind: true,
   depth: "power",
 };
@@ -29,9 +29,9 @@ describe("readSnapshot", () => {
   it("reads the axes into the blob the provider takes, and the text size and density from the variables", () => {
     const snap = readSnapshot(SNAPSHOT);
     expect(JSON.parse(snap?.blob ?? "null")).toEqual({
-      system: "terminal",
+      system: "strip",
       modePref: "light",
-      accent: "mono",
+      accent: "tower",
       depth: "power",
       colorblind: true,
       reduceMotion: false,
@@ -110,7 +110,7 @@ describe("frameThemeStore", () => {
     const pm = await memoryPm({ answers: { "theme.get": SNAPSHOT } });
     const store = frameThemeStore(pm.host);
     await store.ready;
-    expect(JSON.parse((await store.get()) ?? "null").system).toBe("terminal");
+    expect(JSON.parse((await store.get()) ?? "null").system).toBe("strip");
     expect(store.vars?.()?.["--bg"]).toBe("oklch(0.2 0 0)");
     expect(pm.of("theme.get")).toHaveLength(1);
   });

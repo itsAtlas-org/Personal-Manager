@@ -153,10 +153,10 @@ export function ModelPicker({
       >
         <span className="min-w-0 flex-1 truncate">
           {selected ? selected.name : value || triggerLabel}
-          {selected && <span className="ml-2 font-mono text-xs text-ink4">{selected.id}</span>}
+          {selected && <span className="ml-2 font-mono text-xs text-ink3">{selected.id}</span>}
         </span>
         {/* Decoration: aria-expanded already says it, and the glyph would read into the name. */}
-        <span aria-hidden="true" className="shrink-0 text-ink4">
+        <span aria-hidden="true" className="shrink-0 text-ink3">
           {open ? "▴" : "▾"}
         </span>
       </button>
@@ -178,8 +178,8 @@ export function ModelPicker({
 
           {/* Count, a price-sort toggle, and the column hint for the prices. */}
           {models && !error && (
-            <div className="flex items-center gap-2 px-3 py-1 font-mono text-[0.625rem] uppercase tracking-wide text-ink4">
-              <span>
+            <div className="flex items-center gap-2 px-3 py-1 text-xs text-ink3">
+              <span className="font-num">
                 {filtered.length} model{filtered.length === 1 ? "" : "s"}
               </span>
               <Button
@@ -189,13 +189,11 @@ export function ModelPicker({
                   setSort((s) => (s === "default" ? "asc" : s === "asc" ? "desc" : "default"))
                 }
                 title="Sort by input price"
-                className="normal-case tracking-normal hover:bg-surface"
+                className="hover:bg-surface"
               >
                 Sort: {sort === "asc" ? "price ↑" : sort === "desc" ? "price ↓" : "default"}
               </Button>
-              <span className="ml-auto normal-case tracking-normal">
-                price / 1M tokens · in → out
-              </span>
+              <span className="ml-auto">price / 1M tokens · in → out</span>
             </div>
           )}
 
@@ -238,7 +236,7 @@ export function ModelPicker({
                           <span className="shrink-0 text-xs text-st-quick">✓</span>
                         )}
                       </div>
-                      <div className="truncate font-mono text-xs text-ink4">{m.id}</div>
+                      <div className="truncate font-mono text-xs text-ink3">{m.id}</div>
                       <div className="mt-1 flex flex-wrap gap-1">
                         {modelTags(m).map((t) => (
                           <span
@@ -256,9 +254,9 @@ export function ModelPicker({
                         )}
                       </div>
                     </div>
-                    <div className="shrink-0 whitespace-nowrap pt-0.5 text-right font-mono text-xs text-ink3">
+                    <div className="shrink-0 whitespace-nowrap pt-0.5 text-right font-num text-xs text-ink3">
                       {fmtPerM(m.prompt_price)}
-                      <span className="text-ink4"> → </span>
+                      <span className="text-ink3"> → </span>
                       {fmtPerM(m.completion_price)}
                     </div>
                   </button>
@@ -266,14 +264,14 @@ export function ModelPicker({
               })}
 
             {!loading && !error && filtered.length > MAX_SHOWN && (
-              <div className="px-3 py-2 text-center text-xs text-ink4">
+              <div className="px-3 py-2 text-center text-xs text-ink3">
                 {filtered.length - MAX_SHOWN} more — keep typing to narrow it down.
               </div>
             )}
 
             {!loading && !error && filtered.length === 0 && !customAvailable && (
-              <div className="px-3 py-6 text-center text-sm text-ink4">
-                No models match “{query}”.
+              <div className="px-3 py-6 text-center text-sm text-ink3">
+                {query ? `No models match “${query}”.` : "No models to show."}
               </div>
             )}
 

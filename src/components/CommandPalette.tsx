@@ -541,7 +541,7 @@ export function CommandPalette({
         aria-describedby={showHint ? "pm-cmdk-hint" : undefined}
         aria-activedescendant={flat.length > 0 ? `pm-cmdk-opt-${active}` : undefined}
         placeholder="Jump to a project, file, conversation, event, person…"
-        className="w-full border-b border-border bg-transparent px-4 py-3 text-sm text-ink placeholder:text-ink4 focus:outline-none"
+        className="pm-palette-input w-full border-b border-border bg-transparent px-4 py-3 text-base text-ink placeholder:text-ink3 focus:outline-none"
       />
 
       <div
@@ -552,11 +552,11 @@ export function CommandPalette({
         className="flex-1 overflow-y-auto py-1"
       >
         {flat.length === 0 && asked.why === undefined ? (
-          <p className="px-4 py-6 text-center text-sm text-ink4">No matches.</p>
+          <p className="px-4 py-6 text-center text-sm text-ink3">No matches.</p>
         ) : (
           groups.map((group) => (
             <div key={group.kind} role="group" aria-label={KIND_HEADING[group.kind]}>
-              <p className="px-3 pb-1 pt-2 font-mono text-xs uppercase tracking-wide text-ink4">
+              <p className="pm-palette-head px-3 pb-1 pt-3 text-xs font-semibold text-ink3">
                 {KIND_HEADING[group.kind]}
               </p>
               {group.items.map((item) => {
@@ -574,11 +574,11 @@ export function CommandPalette({
                     tabIndex={-1}
                     onMouseMove={() => setActiveId(item.id)}
                     onClick={item.activate}
-                    className={`flex w-full items-center gap-3 px-3 py-2 text-left ${
+                    className={`pm-palette-row flex w-full items-center gap-3 px-3 py-2 text-left ${
                       idx === active ? "bg-accent-soft" : "hover:bg-surface"
                     }`}
                   >
-                    <span className="w-12 shrink-0 font-mono text-[0.625rem] uppercase tracking-wide text-ink4">
+                    <span className="w-12 shrink-0 text-[0.6875rem] text-ink3">
                       {KIND_BADGE[item.kind]}
                     </span>
                     <span className="min-w-0 flex-1 truncate text-sm text-ink" title={item.label}>
@@ -606,13 +606,13 @@ export function CommandPalette({
       {/* Nothing typed offers no "Do" rows, only the word that there are some. Outside the list,
           which holds options alone. */}
       {showHint && (
-        <p id="pm-cmdk-hint" className="px-4 pb-2 pt-1 text-xs text-ink4">
+        <p id="pm-cmdk-hint" className="px-4 pb-2 pt-1 text-xs text-ink3">
           Type “add a task” to do things from here
         </p>
       )}
 
       {showPower && (
-        <div className="flex items-center gap-3 border-t border-border px-3 py-1.5 text-[0.6875rem] text-ink4">
+        <div className="flex items-center gap-3 border-t border-border px-3 py-1.5 text-[0.6875rem] text-ink3">
           <span>↑↓ navigate</span>
           <span>↵ open</span>
           <span>esc close</span>

@@ -30,7 +30,7 @@ vi.mock("../../../lib/ipc", () => ({
 
 vi.mock("../../../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useTheme: () => ({ system: "terminal", depth: "standard", accent: "mono", colorblind: false }),
+  useTheme: () => ({ system: "strip", depth: "standard", accent: "ink", colorblind: false }),
 }));
 
 import * as ipc from "../../../lib/ipc";

@@ -64,7 +64,7 @@ import {
 } from "../lib/backup";
 import { readReconcileDismissed, writeReconcileDismissed } from "../lib/backupPrefs";
 import { dismissFileRun } from "../lib/fileRun";
-import { Button, SectionInfo } from "./ui";
+import { Button, Explain, SectionInfo, SectionLabel } from "./ui";
 import { AutomaticBackupsSection } from "./backup/AutomaticBackupsSection";
 import { BackupModDataSection } from "./backup/BackupModDataSection";
 import { BackupPassphraseSection } from "./backup/BackupPassphraseSection";
@@ -484,26 +484,33 @@ export function BackupSettings() {
   }
 
   return (
-    <div ref={top} className="mt-5 border-t border-border pt-4" data-help="settings-backup">
-      <h2 className="block text-sm font-medium text-ink2">Encrypted backup</h2>
-      {/* The no-recovery sentence stays inline and unfoldable — the one line whose absence
-          costs a vault. The description of what a backup *is* folds beneath it. */}
+    <div
+      ref={top}
+      className="mt-5 max-w-2xl border-t border-border pt-4"
+      data-help="settings-backup"
+    >
+      <SectionLabel
+        explain={
+          <Explain title="What is a backup?">
+            <p>
+              One encrypted file holding a complete copy of your vault: every note, the database and
+              your settings.
+            </p>
+            <p>
+              You lock it with a passphrase you choose. To restore it, here or on another computer,
+              you need that file and that passphrase.
+            </p>
+          </Explain>
+        }
+      >
+        Encrypted backup
+      </SectionLabel>
+      {/* The no-recovery sentence stays on the page: the one line whose absence costs a vault. */}
       <p className="mt-1 text-sm text-ink3">
         There&rsquo;s no way to recover a backup without its passphrase, so keep it somewhere safe.
       </p>
-      <SectionInfo title="What is a backup?">
-        <p>
-          A backup is a single encrypted file that holds a complete copy of your whole vault — every
-          note, the database, and your settings. You lock it with a passphrase you choose; restoring
-          needs that same file and passphrase, here or on any other computer.
-        </p>
-      </SectionInfo>
 
-      <BackupStatusSummary
-        show={sched.showStatus}
-        schedule={schedule}
-        destinations={destinations}
-      />
+      <BackupStatusSummary schedule={schedule} destinations={destinations} />
 
       {running && kind === "export" && (
         <p className="mt-3 text-sm text-ink3">PM is exporting your data.</p>
@@ -544,106 +551,117 @@ export function BackupSettings() {
       <RestoredVaultCard restored={restored} setError={setError} />
 
       {/* --- 1 · Backup passphrase --- */}
-      <BackupPassphraseSection
-        pass={pass}
-        setPass={setPass}
-        confirm={confirm}
-        setConfirm={setConfirm}
-        setPassScore={setPassScore}
-        passphraseStored={passphraseStored}
-        savingSchedule={savingSchedule}
-        busy={busy}
-        backupValid={backupValid}
-        onRemember={() => void doRememberPass()}
-        onForget={() => setConfirmForget(true)}
-      />
-
-      {/* --- What goes in (the mods' saved data), then 2 · Save a backup now --- */}
-      <BackupModDataSection busy={busy} />
+      <div id="sec-backup-passphrase" data-settings-section>
+        <BackupPassphraseSection
+          pass={pass}
+          setPass={setPass}
+          confirm={confirm}
+          setConfirm={setConfirm}
+          setPassScore={setPassScore}
+          passphraseStored={passphraseStored}
+          savingSchedule={savingSchedule}
+          busy={busy}
+          backupValid={backupValid}
+          onRemember={() => void doRememberPass()}
+          onForget={() => setConfirmForget(true)}
+        />
+      </div>
 
       {/* --- 2 · Save a backup now --- */}
-      <SaveBackupNowSection
-        backupValid={backupValid}
-        running={running}
-        busy={busy}
-        protonConnected={protonConnected}
-        gdriveGranted={gdriveGranted}
-        folderHere={folderHere}
-        onSaveLocal={() => void doBackup()}
-        onSaveProton={() => {
-          showTop();
-          void protonDest.doProtonBackup(pass);
-        }}
-        onSaveGdrive={() => {
-          showTop();
-          void gdriveDest.doGdriveBackup(pass);
-        }}
-        onSaveFolder={() => {
-          showTop();
-          void folderDest.doFolderBackup(pass);
-        }}
-      />
-
-      {/* --- Restore a backup --- */}
-      <RestoreFromFileSection
-        running={running}
-        setRunning={setRunning}
-        setError={setError}
-        setMessage={setMessage}
-        setRestored={setRestored}
-      />
+      <div id="sec-backup-save" data-settings-section>
+        <SaveBackupNowSection
+          backupValid={backupValid}
+          running={running}
+          busy={busy}
+          protonConnected={protonConnected}
+          gdriveGranted={gdriveGranted}
+          folderHere={folderHere}
+          onSaveLocal={() => void doBackup()}
+          onSaveProton={() => {
+            showTop();
+            void protonDest.doProtonBackup(pass);
+          }}
+          onSaveGdrive={() => {
+            showTop();
+            void gdriveDest.doGdriveBackup(pass);
+          }}
+          onSaveFolder={() => {
+            showTop();
+            void folderDest.doFolderBackup(pass);
+          }}
+        />
+      </div>
 
       {/* --- Proton Drive (off-machine destination + automatic backups) --- */}
-      <ProtonDriveSection
-        state={protonDest}
-        busy={busy}
-        running={running}
-        passphraseStored={passphraseStored}
-        keepN={keepN}
-        banner={reconcileBanner("proton")}
-        onDisconnect={() => setConfirmDisconnect("proton")}
-        progress={activeDest === "proton" ? { phase, fraction, startedAt } : null}
-        onBackupNow={() => void doBackupNow("proton")}
-        onClearRestored={() => setRestored(null)}
-      />
+      <div id="sec-backup-places" data-settings-section>
+        <ProtonDriveSection
+          state={protonDest}
+          busy={busy}
+          running={running}
+          passphraseStored={passphraseStored}
+          keepN={keepN}
+          banner={reconcileBanner("proton")}
+          onDisconnect={() => setConfirmDisconnect("proton")}
+          progress={activeDest === "proton" ? { phase, fraction, startedAt } : null}
+          onBackupNow={() => void doBackupNow("proton")}
+          onClearRestored={() => setRestored(null)}
+        />
 
-      {/* --- Google Drive (off-machine destination via the Drive API — already connected, so this
+        {/* --- Google Drive (off-machine destination via the Drive API — already connected, so this
           only grants the one extra write permission and reflects status; no install flow) --- */}
-      <GoogleDriveSection
-        state={gdriveDest}
-        busy={busy}
-        running={running}
-        passphraseStored={passphraseStored}
-        keepN={keepN}
-        banner={reconcileBanner("gdrive")}
-        onDisconnect={() => setConfirmDisconnect("gdrive")}
-        progress={activeDest === "gdrive" ? { phase, fraction, startedAt } : null}
-        onBackupNow={() => void doBackupNow("gdrive")}
-        onClearRestored={() => setRestored(null)}
-      />
+        <GoogleDriveSection
+          state={gdriveDest}
+          busy={busy}
+          running={running}
+          passphraseStored={passphraseStored}
+          keepN={keepN}
+          banner={reconcileBanner("gdrive")}
+          onDisconnect={() => setConfirmDisconnect("gdrive")}
+          progress={activeDest === "gdrive" ? { phase, fraction, startedAt } : null}
+          onBackupNow={() => void doBackupNow("gdrive")}
+          onClearRestored={() => setRestored(null)}
+        />
 
-      {/* --- A folder or a USB drive (chosen in the system's own window; this computer's choice) --- */}
-      <FolderSection
-        state={folderDest}
-        busy={busy}
-        running={running}
-        passphraseStored={passphraseStored}
-        keepN={keepN}
-        banner={reconcileBanner("folder")}
-        onForget={() => setConfirmDisconnect("folder")}
-        progress={activeDest === "folder" ? { phase, fraction, startedAt } : null}
-        onBackupNow={() => void doBackupNow("folder")}
-        onClearRestored={() => setRestored(null)}
-      />
+        {/* --- A folder or a USB drive (chosen in the system's own window; this computer's choice) --- */}
+        <FolderSection
+          state={folderDest}
+          busy={busy}
+          running={running}
+          passphraseStored={passphraseStored}
+          keepN={keepN}
+          banner={reconcileBanner("folder")}
+          onForget={() => setConfirmDisconnect("folder")}
+          progress={activeDest === "folder" ? { phase, fraction, startedAt } : null}
+          onBackupNow={() => void doBackupNow("folder")}
+          onClearRestored={() => setRestored(null)}
+        />
+      </div>
 
       {/* --- Automatic backups — one schedule fans out to every destination you turn on --- */}
-      <AutomaticBackupsSection
-        state={sched}
-        busy={busy}
-        protonConnected={protonConnected}
-        gdriveGranted={gdriveGranted}
-        destinations={destinations}
-      />
+      <div id="sec-backup-auto" data-settings-section>
+        <AutomaticBackupsSection
+          state={sched}
+          busy={busy}
+          protonConnected={protonConnected}
+          gdriveGranted={gdriveGranted}
+          destinations={destinations}
+        />
+      </div>
+
+      {/* --- What goes in: the mods' saved data --- */}
+      <BackupModDataSection busy={busy} />
+
+      {/* --- Restore a backup: last, being the one that replaces what you have --- */}
+      <div id="sec-backup-restore" data-settings-section>
+        <RestoreFromFileSection
+          running={running}
+          setRunning={setRunning}
+          setError={setError}
+          setMessage={setMessage}
+          setRestored={setRestored}
+          onStart={showTop}
+        />
+      </div>
 
       <div className="mt-4">
         <SectionInfo title="How encrypted backup works">
@@ -654,11 +672,10 @@ export function BackupSettings() {
             computer with only the passphrase.
           </p>
           <p>
-            This is different from <span className="font-medium">Export all data</span> (a plain
-            .zip that only opens on this machine) and from{" "}
-            <span className="font-medium">Export plaintext Markdown</span> (a readable, unencrypted
-            copy of your notes). Keep your passphrase safe — a backup can&rsquo;t be recovered
-            without it.
+            An export (Settings → Data &amp; Security) is something else. A plain .zip of everything
+            stays locked to your vault&rsquo;s key. A plain export of just your documents is
+            readable and not encrypted. Keep your backup passphrase safe: a backup can&rsquo;t be
+            recovered without it.
           </p>
         </SectionInfo>
       </div>

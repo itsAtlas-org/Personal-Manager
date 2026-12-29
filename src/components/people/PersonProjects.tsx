@@ -96,7 +96,7 @@ export function PersonProjects({ personId, projects, run, onOpenProject, readOnl
                 <button
                   type="button"
                   data-unlink
-                  className="px-1 text-ink4 hover:text-ink"
+                  className="px-1 text-ink3 hover:text-ink"
                   aria-label={`Unlink ${p}`}
                   onClick={() => {
                     refocus.current = i;

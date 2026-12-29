@@ -29,7 +29,7 @@ vi.mock("../lib/ipc", () => ({
 }));
 vi.mock("../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useTheme: () => ({ system: "slate", mode: "dark", accent: "mono", depth: "standard" }),
+  useTheme: () => ({ system: "daybook", mode: "dark", accent: "ink", depth: "standard" }),
 }));
 
 import { answering, whileAnswering } from "../lib/chatAnswering";
@@ -263,10 +263,10 @@ describe("the chips", () => {
     render(chips(() => {}));
     const rows = [...document.querySelectorAll('[data-help="chat-queue"] li')];
     expect(rows.map((r) => r.textContent)).toEqual([
-      expect.stringMatching(/^queued ?one/),
-      expect.stringMatching(/^queued · web ?two/),
+      expect.stringMatching(/^Queued ?one/),
+      expect.stringMatching(/^Queued · web ?two/),
       // Left to PM, nothing is promised either way.
-      expect.stringMatching(/^queued ?three/),
+      expect.stringMatching(/^Queued ?three/),
     ]);
   });
 

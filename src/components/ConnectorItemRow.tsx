@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { ReactNode } from "react";
-import { Button, Popover } from "./ui";
+import { Button, Popover, VisuallyHidden } from "./ui";
 
 /**
  * One row of a connector's item list (a Drive/OneDrive account, or a local folder): the title + a
@@ -59,10 +59,14 @@ export function ConnectorItemRow({
           <div className="flex items-center gap-2">
             <span className="truncate text-sm text-ink">{title}</span>
             {reachable ? (
-              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--st-quick)]" />
+              <span className="shrink-0 text-xs text-st-quick">
+                <span aria-hidden>✓</span>
+                <VisuallyHidden>Working</VisuallyHidden>
+              </span>
             ) : (
-              <span className="shrink-0 text-[0.625rem] uppercase tracking-wide text-st-due">
-                {badgeLabel}
+              <span className="shrink-0 text-xs text-st-due">
+                <span aria-hidden>! </span>
+                <span>{badgeLabel}</span>
               </span>
             )}
           </div>

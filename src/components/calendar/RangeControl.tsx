@@ -138,7 +138,7 @@ function RangeEditor({
           aria-label={`Set ${rangeKey} hours`}
           className={cn(
             "inline-flex items-center justify-center min-h-[var(--tap-min,24px)] min-w-[var(--tap-min,24px)] rounded-r-[var(--radius-sm)] text-[0.625rem] transition",
-            active ? "text-accent-ink" : "text-ink4 hover:text-ink",
+            active ? "text-accent-ink" : "text-ink3 hover:text-ink",
           )}
         >
           ▾
@@ -180,7 +180,7 @@ export function HoursFields({
             });
             if (b) onApply(b);
           }}
-          className="font-mono"
+          className="font-num"
         >
           {startSlots.map((h) => (
             <option key={h} value={h}>
@@ -201,7 +201,7 @@ export function HoursFields({
             });
             if (b) onApply(b);
           }}
-          className="font-mono"
+          className="font-num"
         >
           {endSlots.map((h) => (
             <option key={h} value={h}>

@@ -28,8 +28,16 @@
 
   // PM's theme arrives as a set of CSS custom properties. Setting them on the root with setProperty
   // is allowed by the frame's policy (a style attribute or a style tag is not).
+  // It also says which look and which mode are on: stamped on the root, so your stylesheet can
+  // dress one look apart (`:root[data-system="front"] h1 { … }`).
   function wear(theme) {
     if (!theme || typeof theme.vars !== "object" || theme.vars === null) return;
+    var root = document.documentElement;
+    if (typeof theme.system === "string") root.dataset.system = theme.system;
+    if (theme.mode === "light" || theme.mode === "dark") {
+      root.dataset.mode = theme.mode;
+      root.style.colorScheme = theme.mode;
+    }
     Object.keys(theme.vars).forEach(function (name) {
       if (/^--[a-z0-9][a-z0-9-]*$/.test(name) && typeof theme.vars[name] === "string") {
         document.documentElement.style.setProperty(name, theme.vars[name]);

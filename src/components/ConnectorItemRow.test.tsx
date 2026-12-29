@@ -15,11 +15,11 @@ import { ConnectorItemRow } from "./ConnectorItemRow";
 vi.mock("../kit/theme", async (importOriginal) => ({
   ...(await importOriginal()),
   useTheme: () => ({
-    system: "slate",
+    system: "daybook",
     mode: "dark",
     modePref: "system",
     modeSource: "system",
-    accent: "mono",
+    accent: "ink",
     depth: "standard",
     autoLocation: "",
     teachVisible: true,

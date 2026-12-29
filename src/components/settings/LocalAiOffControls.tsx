@@ -8,7 +8,7 @@ import { clearLocalLlmEndpoint } from "../../lib/ipc";
 import { placeThisComputer } from "../../lib/routeSteps";
 import { refreshLocalAiSwitch, setLocalAiEnabled } from "../../lib/localAiSwitch";
 import type { LocalAiSwitch } from "../../lib/types";
-import { Button, Callout, ConfirmDialog, SettingRow } from "../ui";
+import { Button, Callout, ConfirmDialog, Explain, SettingRow } from "../ui";
 
 // What AI & Models shows while Local AI is switched off (D7). The Local AI tab, and with it the
 // switch and every routing control, is gone then, so the two things someone needs from it live
@@ -90,7 +90,7 @@ export function LocalAiPickPrompt({
           );
         })}
       </ul>
-      <p className="mt-2 text-xs text-ink4">
+      <p className="mt-2 text-xs text-ink3">
         The cloud models are the ones listed below. To use your own model instead, turn Local AI
         back on.
       </p>
@@ -146,8 +146,20 @@ export function LocalAiOffRow({
         label="Local AI: Off"
         description={
           sw.server_saved
-            ? "Run AI on your own computer with Ollama, LM Studio or llama-server. PM kept your server's address and token, so turning it on reconnects at once. You'll choose your models again."
-            : "Run AI on your own computer with Ollama, LM Studio or llama-server. Turning it on brings back the Local AI tab, where you connect your server."
+            ? "Run AI on your own computer. PM kept your server's address and token."
+            : "Run AI on your own computer."
+        }
+        explain={
+          <Explain title="What is Local AI?">
+            <p>
+              It lets PM use models on your own computer, through Ollama, LM Studio or llama-server.
+            </p>
+            <p>
+              {sw.server_saved
+                ? "Turning it on reconnects at once, because PM kept your server's address and token. You'll choose your models again."
+                : "Turning it on brings back the Local AI page, where you connect your server."}
+            </p>
+          </Explain>
         }
         helpId="settings-localai-switch-row"
       >
@@ -158,6 +170,7 @@ export function LocalAiOffRow({
             aria-describedby={a11y["aria-describedby"]}
             size="sm"
             variant="secondary"
+            className="shrink-0 whitespace-nowrap"
             disabled={turningOn}
             onClick={() => void turnOn()}
           >

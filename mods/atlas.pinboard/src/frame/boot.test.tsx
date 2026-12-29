@@ -27,8 +27,8 @@ const BOARD = {
 const THEME = {
   vars: { "--bg": "oklch(0.2 0 0)" },
   mode: "dark",
-  system: "slate",
-  accent: "mono",
+  system: "daybook",
+  accent: "ink",
   colorblind: false,
   depth: "standard",
 };

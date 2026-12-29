@@ -30,7 +30,7 @@ vi.mock("../lib/reader", () => ({
 const depth = vi.hoisted(() => ({ value: "standard" as "minimal" | "standard" }));
 vi.mock("../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useTheme: () => ({ system: "slate", mode: "dark", accent: "mono", depth: depth.value }),
+  useTheme: () => ({ system: "daybook", mode: "dark", accent: "ink", depth: depth.value }),
 }));
 vi.mock("../theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),

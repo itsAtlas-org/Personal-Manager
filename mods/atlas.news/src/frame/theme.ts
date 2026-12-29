@@ -19,6 +19,7 @@
 
 import type { ModHost } from "../../../../src/kit/host";
 import type { ThemeStore } from "../../../../src/kit/theme";
+import { chosenOverLook, olderPmVars, wearFonts } from "../../../look";
 
 /** The most properties, and the longest name and value, taken from a snapshot. PM sets about thirty. */
 const MAX_VARS = 200;
@@ -73,9 +74,14 @@ export function readSnapshot(raw: unknown): Snapshot | null {
     fontScale,
     density: vars["--tap-min"] === "44px" ? "comfortable" : "standard",
     legibleFont: (vars["--ui"] ?? "").includes("Atkinson"),
+    // Motion, corners and font as the person chose them, so the page's stamps say what PM's do.
+    ...chosenOverLook(vars),
   };
   return { vars, blob: JSON.stringify(blob) };
 }
+
+const modeOf = (blob: string): "light" | "dark" =>
+  blob.includes('"modePref":"light"') ? "light" : "dark";
 
 /** A theme store for the frame, once PM has given it the theme (`ready`). */
 export interface FrameThemeStore extends ThemeStore {
@@ -90,6 +96,7 @@ export function frameThemeStore(host: ModHost): FrameThemeStore {
     const next = readSnapshot(raw);
     if (!next) return;
     snapshot = next;
+    wearFonts(next.vars);
     for (const cb of [...subscribers]) cb(next.blob);
   };
   host.onEvent((event) => {
@@ -109,6 +116,6 @@ export function frameThemeStore(host: ModHost): FrameThemeStore {
       subscribers.add(cb);
       return () => void subscribers.delete(cb);
     },
-    vars: () => snapshot?.vars ?? null,
+    vars: () => (snapshot ? olderPmVars(snapshot.vars, modeOf(snapshot.blob)) : null),
   };
 }

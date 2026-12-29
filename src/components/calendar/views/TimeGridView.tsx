@@ -363,7 +363,10 @@ export function TimeGridView({
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col">
       {/* Day-header row — reserve the body's scrollbar gutter so its columns stay aligned. */}
-      <div className="flex border-b border-rule" style={{ paddingRight: scrollbarW }}>
+      <div
+        className="pm-cal-week-head flex border-b border-rule"
+        style={{ paddingRight: scrollbarW }}
+      >
         <ZoneGutter
           zones={zones}
           savedZones={savedZones}
@@ -375,21 +378,27 @@ export function TimeGridView({
           <div
             key={dayKey(c.day)}
             className={cn(
-              "flex-1 border-l px-2 py-1 text-center",
+              "pm-cal-dayhead flex-1 border-l px-2 py-1 text-center",
               // Today's column carries the accent-soft wash below; use the heavier neutral rule so the
               // divider doesn't vanish into it on low-chroma accents (mono/Eigengrau) in slate/editorial.
               c.isToday ? "border-border" : "border-rule",
             )}
+            data-today={c.isToday ? "" : undefined}
           >
             <div
               className={cn(
-                "font-head text-xs uppercase tracking-wide",
+                "pm-cal-wd font-head text-xs",
                 c.isToday ? "text-accent-text" : "text-ink3",
               )}
             >
               {c.day.toLocaleDateString(undefined, { weekday: "short" })}
             </div>
-            <div className={cn("font-mono text-sm", c.isToday ? "text-accent-text" : "text-ink2")}>
+            <div
+              className={cn(
+                "pm-cal-daynum font-num text-sm",
+                c.isToday ? "text-accent-text" : "text-ink2",
+              )}
+            >
               {c.day.getDate()}
             </div>
           </div>
@@ -436,7 +445,7 @@ export function TimeGridView({
                   h === 0 ? null : (
                     <div
                       key={h}
-                      className="absolute right-1 -translate-y-1/2 font-mono text-[0.5625rem] text-ink4"
+                      className="pm-cal-hour-label absolute right-1 -translate-y-1/2 font-num text-[0.5625rem] text-ink3"
                       style={{ top: `${h * rowH}px` }}
                     >
                       {lab}
@@ -449,7 +458,7 @@ export function TimeGridView({
               {Array.from({ length: HOURS }, (_, h) => h).map((h) => (
                 <div
                   key={h}
-                  className="absolute right-2 -translate-y-1/2 font-mono text-[0.625rem] text-ink4"
+                  className="pm-cal-hour-label absolute right-2 -translate-y-1/2 font-num text-[0.625rem] text-ink3"
                   style={{ top: `${h * rowH}px` }}
                 >
                   {h === 0 ? "" : `${String(h).padStart(2, "0")}:00`}
@@ -462,10 +471,11 @@ export function TimeGridView({
             <div
               key={dayKey(c.day)}
               className={cn(
-                "relative flex-1 border-l",
+                "pm-cal-daycol relative flex-1 border-l",
                 c.isToday ? "border-border bg-accent-soft" : "border-rule",
               )}
               data-surface={interaction ? "grid" : undefined}
+              data-today={c.isToday ? "" : undefined}
               data-day={interaction ? dayKey(c.day) : undefined}
             >
               {/* Hour rules — one crisp 1px line per hour, painted under the cards so today's tint
@@ -475,7 +485,7 @@ export function TimeGridView({
                 <div
                   key={h}
                   className={cn(
-                    "pointer-events-none absolute inset-x-0 border-t",
+                    "pm-cal-hourline pointer-events-none absolute inset-x-0 border-t",
                     c.isToday ? "border-border" : "border-rule",
                   )}
                   style={{ top }}

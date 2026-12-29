@@ -16,7 +16,8 @@ import type { CalendarOverview, EventKind, FeedDuplicate, IcsFeedInfo } from "..
 import { formatWhen } from "../lib/format";
 import { subscribeUntilCleanup } from "../lib/subscribe";
 import { useBusyRun } from "../lib/useBusyRun";
-import { Button, Callout, ConfirmDialog, Input, Select, tintedBadge } from "./ui";
+import { Button, Callout, ConfirmDialog, Explain, Input, Select, tintedBadge } from "./ui";
+import { useConnectorSummary } from "./connectorSummary";
 
 /**
  * The **zero-auth calendar subscription**: paste a calendar's private "secret address in iCal format".
@@ -123,36 +124,58 @@ export function IcsFeedSubscription({ provider }: { provider?: "apple" } = {}) {
     ? feeds.filter((f) => f.provider === provider)
     : feeds.filter((f) => f.provider !== "apple");
 
+  const read = overview !== null;
+  useConnectorSummary(
+    scoped ? "apple-links" : "links",
+    !read && !error
+      ? null
+      : {
+          names: shown.map((f) => f.label),
+          attention:
+            [
+              shown.some((f) => overview?.accounts.some((a) => a.id === f.id && a.state !== "ok"))
+                ? "A calendar link didn’t sync"
+                : null,
+              error ? "A calendar link has an error" : null,
+            ]
+              .filter(Boolean)
+              .join(". ") || null,
+          lastSync: shown.length > 0 ? (overview?.last_sync ?? null) : null,
+          syncing: busy === "sync",
+        },
+  );
+
   return (
     <div data-help={scoped ? `connectors-ics-${provider}` : "connectors-ics"}>
       <div className="flex items-center gap-2">
-        <span className="text-sm font-medium text-ink">
+        <h4 className="text-sm font-semibold text-ink">
           {scoped ? "Apple Calendar" : "Calendar subscription (iCal)"}
-        </span>
+        </h4>
+        <Explain title={scoped ? "What is an Apple calendar link?" : "What is a calendar link?"}>
+          {scoped ? (
+            <p>
+              Add an Apple calendar by its public link, with no password and no account. It is
+              read-only.
+            </p>
+          ) : (
+            <p>
+              Paste any calendar’s private iCal/ICS link, from Google, Outlook or anywhere else.
+              There is no sign-in, and it works even with Advanced Protection. It is read-only.
+              Google and Outlook can also sign in above, and Apple has its own row.
+            </p>
+          )}
+          <p>
+            It feeds your agenda, schedule questions in chat, and “Due soon” when a one-off event is
+            linked to a project or names it.
+          </p>
+        </Explain>
         <span
-          className="rounded-[var(--radius-sm)] px-1.5 py-0.5 font-mono text-[0.625rem] uppercase tracking-wide"
+          className="rounded-[var(--radius-sm)] px-1.5 py-0.5 text-xs"
           style={tintedBadge("--st-quick")}
         >
           no sign-in
         </span>
       </div>
-      <p className="mt-1 text-xs text-ink4">
-        {scoped ? (
-          <>
-            Add an Apple calendar by its public iCal/ICS link, with no password and no account.
-            Read-only; powers your agenda, schedule questions in chat, and the “Due soon” status
-            when a one-off event is linked to a project or names it.
-          </>
-        ) : (
-          <>
-            Paste any calendar’s private iCal/ICS link — from{" "}
-            <span className="text-ink2">Google</span>, <span className="text-ink2">Outlook</span>,
-            or any provider. No OAuth — works even with Advanced Protection. Read-only; powers your
-            agenda, schedule questions in chat, and the “Due soon” status when a one-off event is
-            linked to a project or names it.
-          </>
-        )}
-      </p>
       <button
         onClick={() => setShowGuide((s) => !s)}
         className="mt-1 text-xs text-accent-text hover:brightness-110"
@@ -162,7 +185,7 @@ export function IcsFeedSubscription({ provider }: { provider?: "apple" } = {}) {
       {showGuide && <FeedGuide only={provider} />}
 
       {shown.length > 0 && (
-        <ul className="mt-2 divide-y divide-rule rounded-[var(--radius)] border border-border">
+        <ul className="mt-2 divide-y divide-rule">
           {shown.map((f) => {
             // The feed's calendar row, present once a sync has registered it. Until then there is
             // nothing to type, so the control is simply absent rather than disabled-and-mysterious.
@@ -176,12 +199,12 @@ export function IcsFeedSubscription({ provider }: { provider?: "apple" } = {}) {
             return (
               <li
                 key={f.id}
-                className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 text-sm text-ink"
+                className="flex flex-wrap items-center justify-between gap-2 py-1.5 text-sm text-ink"
               >
                 <span className="min-w-0 flex-1 truncate">{f.label}</span>
                 {src && src.state !== "ok" && (
                   <span
-                    className="shrink-0 text-[0.625rem] uppercase tracking-wide text-st-due"
+                    className="shrink-0 text-xs text-st-due"
                     title={
                       src.state === "error"
                         ? "The last sync didn’t reach the end of this feed. The events already mirrored are kept — nothing was removed — and the next sync picks up the rest."
@@ -199,7 +222,7 @@ export function IcsFeedSubscription({ provider }: { provider?: "apple" } = {}) {
                     aria-label={`Is ${f.label} a work or personal calendar?`}
                     title="Whether this calendar's events count as work or personal."
                     onChange={(e) => setKind(f.id, (e.target.value || null) as EventKind | null)}
-                    className="shrink-0 text-[0.625rem]"
+                    className="shrink-0 text-xs"
                   >
                     <option value="">Untyped</option>
                     <option value="work">Work</option>

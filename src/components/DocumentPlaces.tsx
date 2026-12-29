@@ -74,8 +74,8 @@ function PlaceRow({ place }: { place: DocumentLocation }) {
           whoever it was shared with, and until this line the two copies read identically on the one
           screen that asks you to delete one of them. */}
       <DocumentBreadcrumb doc={doc} className="mt-0.5" />
-      {address && <p className="mt-0.5 break-words text-xs text-ink4">{address}</p>}
-      <p className="mt-0.5 text-xs text-ink4">
+      {address && <p className="mt-0.5 break-words text-xs text-ink3">{address}</p>}
+      <p className="mt-0.5 text-xs text-ink3">
         {place.source_modified_at && <>Changed {formatDateTime(place.source_modified_at)}</>}
         {place.source_modified_at && problem && " · "}
         {problem && <span className="text-[var(--st-due)]">{problem}</span>}

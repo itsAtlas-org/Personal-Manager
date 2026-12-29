@@ -237,12 +237,23 @@ describe("the real mods/atlas.map", () => {
     expect(result.kind).toBe("pre-sign");
     expect(result.manifest).toMatchObject({ id: "atlas.map", tier: "first", commit: COMMIT });
     // The Map's page bundles d3 (the by-project simulation, its timer and dispatch, and the hit-test
-    // quadtree), so its NOTICE reproduces those four packages' licences (spec section 7): the names the
+    // quadtree) and the looks' faces (mods/fonts.ts, twelve @fontsource packages), so its NOTICE
+    // reproduces those sixteen packages' licences (spec section 7): the names the
     // build record found in the bundle, and nothing else (the worker's own copy of d3-force is the
     // same package, listed once).
     const notice = result.files.get("NOTICE.txt").toString();
-    expect(notice).toContain("This mod bundles 4 npm packages.");
-    for (const name of ["d3-dispatch", "d3-force", "d3-quadtree", "d3-timer"]) {
+    expect(notice).toContain("This mod bundles 16 npm packages.");
+    const faces = [
+      "archivo",
+      "atkinson-hyperlegible",
+      "familjen-grotesk",
+      "figtree",
+      "hanken-grotesk",
+    ]
+      .concat(["ibm-plex-mono", "ibm-plex-sans-condensed", "instrument-sans", "jetbrains-mono"])
+      .concat(["kalam", "libre-franklin", "newsreader"])
+      .map((name) => `@fontsource/${name}`);
+    for (const name of ["d3-dispatch", "d3-force", "d3-quadtree", "d3-timer", ...faces]) {
       expect(notice).toContain(`\n${name} `);
     }
   });
@@ -262,6 +273,8 @@ describe("the real mods/atlas.map", () => {
     expect(before.map((p) => p.name).sort()).toEqual([
       "mod-classic-html",
       "mod-inline-worker",
+      // Strips the one data: URL rule from PM's look sheet, which the Map now loads.
+      "mod-looks-sheet",
       "mod-module-record",
     ]);
     expect(full.plugins.flat(Infinity).length).toBeGreaterThan(own.length);
@@ -290,6 +303,8 @@ describe("the real mods/atlas.map", () => {
     // 1.3 moved it again: `people.changed` in MOD_EVENTS, `ui.openPerson` in PAGE_ACTIONS, and `people.done`
     // among the map's calls, whose names come with the reader of a square.
     // 1.4 moved it by one name: `map.showPlace` in MOD_EVENTS.
+    // The seven looks (1.2.0) moved all but index.html: style.css has PM's look sheet and a rule set
+    // per look, and app.js carries the looks' faces and reads the look, motion and corners.
     // The dependency batch of 28-12-2026 moved app.js with no source change: Vite 8.4.5 (rolldown 1.5.1)
     // gives the same code other short names, and folds one function into its caller.
     const sha = (f) =>
@@ -302,11 +317,11 @@ describe("the real mods/atlas.map", () => {
       "assets/style.css": sha("assets/style.css"),
     }).toEqual({
       "index.html": "774b8fd43cc22f9685ab10e2b3076e51ac413c9814a3225e364050ff03baa778",
-      "assets/app.js": "c5d0c73e70a9942b592ba290dd2a11730c750845a12d65b369b00b68beb0ea21",
-      "assets/style.css": "6ced0635ddce0956038955ba48cf573c0d237d2908eec163d662387eab1c844f",
+      "assets/app.js": "a3df4ca3871e6a603ca2694c8aea3d15b274a06b3ee2c113025c1e1f57ab6c45",
+      "assets/style.css": "b6ebd3ac4294af95209e0a5b307e412499b7558054682f4b3c9bf389d740becf",
     });
     expect(JSON.parse(readFileSync(join(MAP, MODULES_RECORD), "utf8")).bundle).toBe(
-      "feb6167efa76430890bb892a5cfe62dbb084fbe966c2bda5487d4a5a90afe3ca",
+      "d383144ef05d604d7bbffe5d153a8a5daba3ab66977a662eb96147592fc4ec71",
     );
   }, 60_000);
 

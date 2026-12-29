@@ -66,6 +66,7 @@ import {
 import { buildShell, fillCard, fillLegend, setStageMessage, type StageMessage } from "./shell";
 import { createStage } from "./stage";
 import { applyTheme, canvasColors, DEFAULT_THEME, readTheme, type MapTheme } from "./theme";
+import { wearFonts } from "../../look";
 import type { MapDoc } from "./types";
 
 export interface MapAppOptions {
@@ -529,6 +530,7 @@ export function mountMap(options: MapAppOptions): MapApp {
   const setTheme = (next: MapTheme) => {
     theme = next;
     applied = applyTheme(options.themeRoot, next, applied);
+    wearFonts(next.vars, doc);
     pushLook();
     // The card shows more at Power depth.
     fillCard(shell, doc, hovered, theme.depth === "power");

@@ -16,7 +16,7 @@ vi.mock("../../../lib/ipc", () => ({ openUrl: (url: string) => openUrl(url) }));
 
 vi.mock("../../../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useTheme: () => ({ system: "slate", mode: "dark", accent: "mono", depth: "standard" }),
+  useTheme: () => ({ system: "daybook", mode: "dark", accent: "ink", depth: "standard" }),
 }));
 
 import type { CallForEdit } from "../../../lib/types";

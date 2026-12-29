@@ -2,8 +2,8 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The first-run wizard's "Your own key (optional)" block. What matters: "Get started" opens for a
-// person with only a direct key ONLY once both roles resolve to a provider that has one (else
+// Setup's "Your own key (optional)" block, and the vault questions beside it. What matters: "Continue"
+// opens for a person with only a direct key ONLY once both roles resolve to a provider that has one (else
 // onboarding would end with an app that has nothing to answer with); a good direct key points the
 // roles at itself only when there is no OpenRouter key to land on; and saving the wizard never
 // writes over a role that is on a provider of its own.
@@ -11,9 +11,9 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { directState, geminiView, openaiView, stateWith } from "../lib/directProvidersFixture";
-import { orRow, routeRow, routeView } from "../lib/routeFixture";
-import type { DirectProvidersState, RouteRow } from "../lib/types";
+import { directState, geminiView, openaiView, stateWith } from "../../lib/directProvidersFixture";
+import { orRow, routeRow, routeView } from "../../lib/routeFixture";
+import type { DirectProvidersState, RouteRow } from "../../lib/types";
 
 // Hoisted with the mock, which runs `rec` while building the module.
 const { calls, world, rec } = vi.hoisted(() => {
@@ -50,7 +50,7 @@ function follow() {
   world.state = stateWith(cur.providers, { chat: first("chat"), background: first("background") });
 }
 
-vi.mock("../lib/ipc", async (importOriginal) => ({
+vi.mock("../../lib/ipc", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   getLocalAiSwitch: () =>
     Promise.resolve({
@@ -132,30 +132,38 @@ vi.mock("../lib/ipc", async (importOriginal) => ({
   setIndexingSpeed: rec("setIndexingSpeed"),
   setVaultEmbedder: rec("setVaultEmbedder"),
   setFilesEncrypted: rec("setFilesEncrypted"),
+  aiProviderStatus: () => Promise.reject(new Error("first run")),
+  listLocalFolders: () => Promise.resolve([]),
+  listIcsFeeds: () => Promise.resolve([]),
 }));
 
-vi.mock("./localai/LocalAiSettings", () => ({ LocalAiSettings: () => <p>Local AI tab</p> }));
-vi.mock("./settings/AiModelsSettings", () => ({ AiModelsSettings: () => <p>AI & Models tab</p> }));
-vi.mock("./settings/GeneralSettings", () => ({ GeneralSettings: () => <p>General tab</p> }));
-vi.mock("./onboarding/OnboardingLocalConnect", () => ({
+vi.mock("./OnboardingLocalConnect", () => ({
   OnboardingLocalConnect: () => <p>Connect your local server</p>,
 }));
-vi.mock("./settings/RoleRoute", () => ({ RoleRoute: () => null }));
-vi.mock("./SignInStrip", () => ({ SignInStrip: () => null }));
-vi.mock("../kit/theme", async (importOriginal) => ({
+vi.mock("../settings/RoleRoute", () => ({ RoleRoute: () => null }));
+vi.mock("../../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useTheme: () => ({ system: "slate", mode: "dark", accent: "mono", depth: "standard" }),
+  useTheme: () => ({
+    system: "daybook",
+    mode: "dark",
+    modePref: "dark",
+    accent: "ink",
+    depth: "standard",
+    setSystem: () => {},
+    setAccent: () => {},
+    setModePref: () => {},
+  }),
 }));
 // The desktop the screen thinks it is on (a constant read from the browser at load, so a getter).
 const desktop = vi.hoisted(() => ({ is: "windows" as "windows" | "mac" | "linux" }));
-vi.mock("../lib/setupGuide", async (importOriginal) => ({
+vi.mock("../../lib/setupGuide", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   get PLATFORM() {
     return desktop.is;
   },
 }));
 
-import { SettingsView } from "./SettingsView";
+import { SetupFlow } from "./SetupFlow";
 
 beforeEach(() => {
   if (!("ResizeObserver" in globalThis)) {
@@ -177,14 +185,32 @@ beforeEach(() => {
 afterEach(cleanup);
 
 const keys = (role: "chat" | "background") => (world.lists[role] as RouteRow[]).map((r) => r.key);
-const getStarted = () => screen.getByRole("button", { name: "Get started" }) as HTMLButtonElement;
+const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+/** The thinking step's way on: what "Get started" was on the one-page wizard. */
+const carryOn = () => screen.getByRole("button", { name: "Continue" }) as HTMLButtonElement;
 const keyField = () => screen.getByLabelText("OpenAI API key") as HTMLInputElement;
 
+/** Opens setup and goes to "Who should do the thinking?". */
 async function mount(state: DirectProvidersState, onClose = vi.fn()) {
   world.state = state;
-  render(<SettingsView onClose={onClose} onboarding />);
+  render(<SetupFlow onDone={onClose} />);
+  press("Continue");
+  press("Continue");
   await screen.findByText("Your own key (optional)");
   return onClose;
+}
+
+/** Past the models, to the vault's questions. */
+async function toVault() {
+  press("Set up AI later");
+  await screen.findByRole("button", { name: "Change look" }).catch(() => null);
+}
+
+/** From the thinking step, with a model chosen, to the end. */
+async function finishFromThinking() {
+  press("Continue");
+  press("Continue");
+  press("Open PM");
 }
 
 /** The wizard's switch for OpenAI, and the key flow under it. */
@@ -194,11 +220,11 @@ async function typeAndSaveKey() {
 }
 
 describe("the cloud pane's words", () => {
-  it("calls the segment Cloud and says OpenRouter is the default, and what it asks for", async () => {
+  it("calls the choice A cloud model and says OpenRouter is the default, and what it asks for", async () => {
     await mount(
       directState({ view: openaiView({ opted_in: false, key: "absent", key_check: null }) }),
     );
-    expect(screen.getByRole("button", { name: "Cloud" })).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "A cloud model" })).toBeTruthy();
     expect(
       screen.getByText(/PM asks for zero data retention on every request\./, { exact: false }),
     ).toBeTruthy();
@@ -225,6 +251,7 @@ describe("the line about sharing a vault with another account", () => {
 
   it("shows on Windows, where Share with other accounts is offered", async () => {
     await mount(closed());
+    await toVault();
     expect(screen.getByText(line)).toBeTruthy();
   });
 
@@ -233,6 +260,7 @@ describe("the line about sharing a vault with another account", () => {
     async (os) => {
       desktop.is = os;
       await mount(closed());
+      await toVault();
       expect(screen.queryByText(line)).toBeNull();
       expect(
         screen.getByText(/s database \(projects, notes, chats, the search index\)/),
@@ -246,19 +274,22 @@ describe("encrypting the files, in setup", () => {
     directState({ view: openaiView({ opted_in: false, key: "absent", key_check: null }) });
   const files = () => screen.findByRole("switch", { name: "Encrypt your files too" });
   const finish = async (onClose: ReturnType<typeof vi.fn>) => {
-    fireEvent.click(screen.getByRole("button", { name: "Set up AI later" }));
+    press("Continue");
+    press("Open PM");
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     return calls.map((c) => c.split("(")[0]);
   };
 
   it("is off, and left alone it changes nothing", async () => {
     const onClose = await mount(closed());
+    await toVault();
     expect((await files()).getAttribute("aria-checked")).toBe("false");
     expect(await finish(onClose)).not.toContain("setFilesEncrypted");
   });
 
   it("turned on, it is done before setup counts as finished", async () => {
     const onClose = await mount(closed());
+    await toVault();
     fireEvent.click(await files());
     const done = await finish(onClose);
     expect(calls).toContain("setFilesEncrypted(true)");
@@ -268,6 +299,7 @@ describe("encrypting the files, in setup", () => {
   it("shows on when the vault encrypts them already, and asks for nothing again", async () => {
     world.filesEncrypted = true;
     const onClose = await mount(closed());
+    await toVault();
     expect((await files()).getAttribute("aria-checked")).toBe("true");
     expect(await finish(onClose)).not.toContain("setFilesEncrypted");
   });
@@ -275,6 +307,7 @@ describe("encrypting the files, in setup", () => {
   it("isn't offered on a joined vault, which always encrypts", async () => {
     world.vaultMode = "passphrase";
     await mount(closed());
+    await toVault();
     await screen.findByText("AI key");
     expect(screen.queryByRole("switch", { name: "Encrypt your files too" })).toBeNull();
   });
@@ -292,6 +325,7 @@ describe("the first run on a shared vault this account joined", () => {
     desktop.is = os;
     world.vaultMode = "passphrase";
     await mount(closed());
+    await toVault();
     const item = (await screen.findByText("AI key")).closest("li") as HTMLElement;
     expect(item.textContent?.replace(/\s+/g, " ")).toContain(sentence);
     // The line about setting sharing up belongs to a vault of your own, not a joined one.
@@ -299,31 +333,31 @@ describe("the first run on a shared vault this account joined", () => {
   });
 });
 
-describe("Get started", () => {
+describe("going on from the models", () => {
   it("stays shut with no key of either kind", async () => {
     await mount(
       directState({ view: openaiView({ opted_in: false, key: "absent", key_check: null }) }),
     );
-    expect(getStarted().disabled).toBe(true);
+    expect(carryOn().disabled).toBe(true);
   });
 
   it("stays shut when a direct key is good but a role is still on OpenRouter with no key", async () => {
     // Chat on OpenAI, Background still on OpenRouter, no OpenRouter key: Background would have
     // nothing to answer it.
     await mount(directState({ chat: "openai" }));
-    expect(getStarted().disabled).toBe(true);
+    expect(carryOn().disabled).toBe(true);
   });
 
   it("opens with only a direct key once both roles are on it", async () => {
     const onClose = await mount(directState({ chat: "openai", background: "openai" }));
-    expect(getStarted().disabled).toBe(false);
-    fireEvent.click(getStarted());
+    expect(carryOn().disabled).toBe(false);
+    await finishFromThinking();
     await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
 
   it("doesn't write over a role that is on a provider of its own when it saves", async () => {
     await mount(directState({ chat: "openai", background: "openai" }));
-    fireEvent.click(getStarted());
+    await finishFromThinking();
     await waitFor(() => expect(calls).toContain("setOnboardingDone()"));
     // The wizard's lists are the AI & Models lists, written the moment they were edited: saving
     // writes no model, no switch and no list, and nothing re-points a role or its direct model.
@@ -337,7 +371,7 @@ describe("Get started", () => {
       directState({ view: openaiView({ opted_in: false, key: "absent", key_check: null }) }),
     );
     fireEvent.change(screen.getByPlaceholderText("sk-or-..."), { target: { value: "sk-or-x" } });
-    expect(getStarted().disabled).toBe(false);
+    expect(carryOn().disabled).toBe(false);
   });
 });
 
@@ -345,7 +379,7 @@ describe("a good own key", () => {
   it("points both roles at it when there is no OpenRouter key, and names the models", async () => {
     await mount(directState({ view: openaiView({ key: "absent", key_check: null }) }));
     await typeAndSaveKey();
-    await waitFor(() => expect(getStarted().disabled).toBe(false));
+    await waitFor(() => expect(carryOn().disabled).toBe(false));
     expect(calls).toContain('saveDirectKey("openai","sk-test-key-not-real-0123456789")');
     // Both roles' lists now hold the provider's own model alone, written as list edits.
     expect(keys("chat")).toEqual([expect.stringMatching(/^openai:/)]);
@@ -412,7 +446,7 @@ describe("a Google Gemini key in the wizard", () => {
     await mount(stateWith([noKey()]));
     savesAs("paid");
     await typeGemini();
-    await waitFor(() => expect(getStarted().disabled).toBe(false));
+    await waitFor(() => expect(carryOn().disabled).toBe(false));
     expect(keys("chat")).toEqual([expect.stringMatching(/^gemini:/)]);
     expect(keys("background")).toEqual([expect.stringMatching(/^gemini:/)]);
     expect(screen.queryByText(/Background work isn't set up yet/)).toBeNull();
@@ -430,8 +464,8 @@ describe("a Google Gemini key in the wizard", () => {
       expect(keys("chat")).toEqual([expect.stringMatching(/^gemini:/)]);
       // Background is left exactly as it was: documents are never sent to be trained on unasked.
       expect(keys("background")).toEqual(["openrouter:google/gemini-2.5-flash"]);
-      // Background has nothing to answer it, so the wizard can't finish yet.
-      expect(getStarted().disabled).toBe(true);
+      // Background has nothing to answer it, so setup can't go on yet.
+      expect(carryOn().disabled).toBe(true);
     },
   );
 
@@ -452,7 +486,7 @@ describe("a Google Gemini key in the wizard", () => {
         { chat: "gemini", background: "gemini" },
       ),
     );
-    expect(getStarted().disabled).toBe(true);
+    expect(carryOn().disabled).toBe(true);
   });
 
   it("adopts nothing for a key that came back with no credit", async () => {
@@ -470,6 +504,6 @@ describe("a Google Gemini key in the wizard", () => {
     expect(calls.some((c) => c.startsWith("routeAdd(") || c.startsWith("routeRemove("))).toBe(
       false,
     );
-    expect(getStarted().disabled).toBe(true);
+    expect(carryOn().disabled).toBe(true);
   });
 });

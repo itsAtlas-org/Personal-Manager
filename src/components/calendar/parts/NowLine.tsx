@@ -14,7 +14,7 @@ export function NowLine({ topPx }: Props) {
   return (
     <div
       aria-hidden
-      className="pointer-events-none absolute inset-x-0 z-20 flex items-center"
+      className="pm-cal-now pointer-events-none absolute inset-x-0 z-20 flex items-center"
       style={{ top: `${topPx}px` }}
     >
       <span className="-ml-1 h-2 w-2 shrink-0 rounded-full bg-accent" />

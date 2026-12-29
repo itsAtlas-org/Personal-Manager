@@ -253,7 +253,7 @@ export function SaveChoicesDialog({
         />
       )}
       {kind === "delete" && (
-        <p className="mt-3 text-xs text-ink4">
+        <p className="mt-3 text-xs text-ink3">
           You can undo it for a few seconds. If you quit PM in that time, nothing is deleted.
           {deleteNote && ` ${deleteNote}`}
         </p>

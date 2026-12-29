@@ -27,7 +27,8 @@ import type { GoogleGrantOutcome } from "../lib/googleGrantNote";
 import { useDevMode } from "../lib/capabilities";
 import { formatWhen } from "../lib/format";
 import { useBusyRun } from "../lib/useBusyRun";
-import { Button, Callout, ConfirmDialog, Skeleton } from "./ui";
+import { Button, Callout, ConfirmDialog, Explain, Skeleton } from "./ui";
+import { useConnectorSummary } from "./connectorSummary";
 import { DevPanel } from "./dev/DevPanel";
 import { GoogleGrantNote } from "./GoogleGrantNote";
 import { GoogleOwnProjectConnect } from "./GoogleOwnProjectConnect";
@@ -60,7 +61,7 @@ const PROVIDER_META: Record<
     label: "Google Calendar",
     sign_in: "Google sign-in",
     blurb:
-      "Sign in with your own Google client. Connect one or more Google accounts; PM powers your agenda, schedule questions in chat, and the “Due soon” status when a one-off event is linked to a project or names it. PM only reads your calendars unless you turn on editing for an account.",
+      "Shows your calendars in PM, using your own Google sign-in. They feed your agenda, schedule questions in chat, and “Due soon” when a one-off event is linked to a project or names it. PM only reads them unless you turn on editing for an account.",
     connect: connectGoogleCalendarAccount,
     disconnect: disconnectGoogleCalendarAccount,
     disconnectNote:
@@ -70,7 +71,7 @@ const PROVIDER_META: Record<
     label: "Outlook Calendar",
     sign_in: "Microsoft sign-in",
     blurb:
-      "Read-only sign-in with your Microsoft 365 / Outlook account. Connect one or more accounts; PM powers your agenda, schedule questions in chat, and the “Due soon” status when a one-off event is linked to a project or names it.",
+      "Shows your Microsoft 365 or Outlook calendars in PM, read-only. They feed your agenda, schedule questions in chat, and “Due soon” when a one-off event is linked to a project or names it.",
     connect: connectOutlookCalendar,
     disconnect: disconnectOutlookCalendar,
     disconnectNote:
@@ -228,10 +229,35 @@ export function CalendarConnection({
   // Cloud project — surface that as an actionable enable-link rather than a raw wall of text.
   const apiDisabled = provider === "google" ? calendarApiDisabled(error) : null;
 
+  const needs = [
+    !configured && accounts.length > 0 ? "The sign-in was cleared, so calendars can’t sync" : null,
+    accounts.some((a) => a.state === "unreachable") ? "A calendar account is unreachable" : null,
+    accounts.some((a) => a.state === "error") ? "A calendar sync didn’t finish" : null,
+    accounts.some((a) => overview?.editing[a.id] === "needs_consent")
+      ? "Calendar editing needs Google’s permission again"
+      : null,
+    error ? "Calendar has an error" : null,
+  ].filter(Boolean);
+  useConnectorSummary(
+    `${provider}-calendar`,
+    overview == null && !error
+      ? null
+      : {
+          names: accounts.map((a) => a.email ?? a.label),
+          attention: needs.join(". ") || null,
+          lastSync: accounts.length > 0 ? (overview?.last_sync ?? null) : null,
+          syncing: busy === "sync" || syncing,
+        },
+  );
+
   return (
     <div data-help={`settings-calendar-${provider}`}>
-      <span className="text-sm font-medium text-ink">{meta.label}</span>
-      <p className="mt-1 text-xs text-ink4">{meta.blurb}</p>
+      <div className="flex items-center gap-1">
+        <h4 className="text-sm font-semibold text-ink">{meta.label}</h4>
+        <Explain title={`What does ${meta.label} do?`}>
+          <p>{meta.blurb}</p>
+        </Explain>
+      </div>
 
       {!configured && (
         <p className="mt-2 text-xs text-ink4">
@@ -247,9 +273,9 @@ export function CalendarConnection({
             These accounts were connected with a sign-in that has since been cleared, so they
             can&rsquo;t sync. Disconnect them here, or set the sign-in up again above.
           </p>
-          <ul className="mt-2 divide-y divide-rule rounded-[var(--radius)] border border-border">
+          <ul className="mt-2 divide-y divide-rule">
             {accounts.map((a) => (
-              <li key={a.id} className="flex items-center justify-between gap-2 px-3 py-2">
+              <li key={a.id} className="flex items-center justify-between gap-2 py-2">
                 <span className="truncate text-xs text-ink2">{a.email ?? a.label}</span>
                 <Button
                   size="sm"
@@ -275,13 +301,13 @@ export function CalendarConnection({
             </div>
           ) : accounts.length === 0 ? (
             <p className="mt-3 text-xs text-ink4">
-              You’ll be asked which account to use — connect your <strong>main</strong> one first;
-              it heads the list. You can add more accounts afterwards, and each is independent.
+              Connect your <strong>main</strong> account first: it heads the list. You can add more
+              later.
             </p>
           ) : (
-            <ul className="mt-3 divide-y divide-rule rounded-[var(--radius)] border border-border">
+            <ul className="mt-2 divide-y divide-rule">
               {accounts.map((a) => (
-                <li key={a.id} className="px-3 py-2">
+                <li key={a.id} className="py-2">
                   <AccountBlock
                     account={a}
                     calendars={calendarsFor(a.id)}
@@ -347,8 +373,8 @@ export function CalendarConnection({
       )}
       {provider === "microsoft" && (
         <p className="mt-2 text-xs text-ink4">
-          Disconnecting forgets PM&rsquo;s access on this device. Microsoft can&rsquo;t revoke an
-          app&rsquo;s access from within the app, so to fully remove it, manage app access at{" "}
+          Disconnecting only forgets PM&rsquo;s access on this device. To remove it fully, manage
+          app access at{" "}
           <a
             href={MICROSOFT_APPS_URL}
             target="_blank"
@@ -472,11 +498,14 @@ function AccountBlock({
         <div className="flex min-w-0 items-center gap-2">
           <span className="truncate text-sm text-ink">{account.email ?? account.label}</span>
           {unreachable ? (
-            <span className="shrink-0 text-[0.625rem] uppercase tracking-wide text-st-due">
+            <span className="shrink-0 text-xs text-st-due">
+              <span aria-hidden>! </span>
               {partial ? "sync didn’t finish" : "unreachable"}
             </span>
           ) : (
-            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--st-quick)]" />
+            <span aria-hidden className="shrink-0 text-xs text-st-quick">
+              ✓
+            </span>
           )}
         </div>
         <Button
@@ -491,8 +520,8 @@ function AccountBlock({
       </div>
       {partial && (
         <p className="mt-0.5 text-xs text-ink4">
-          The last sync didn&rsquo;t reach the end of this calendar. The events already mirrored are
-          kept — nothing was removed — and the next sync picks up the rest.
+          The last sync didn&rsquo;t reach the end of this calendar. Nothing was removed, and the
+          next sync picks up the rest.
         </p>
       )}
       <CalendarPicks

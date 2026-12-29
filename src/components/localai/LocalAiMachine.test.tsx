@@ -15,11 +15,11 @@ const theme = vi.hoisted(() => ({ depth: "standard" }));
 vi.mock("../../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useTheme: () => ({
-    system: "slate",
+    system: "daybook",
     mode: "dark",
     modePref: "system",
     modeSource: "system",
-    accent: "mono",
+    accent: "ink",
     depth: theme.depth,
     autoLocation: "",
     teachVisible: true,

@@ -15,7 +15,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { useState } from "react";
 import { useModActions } from "../../lib/modActions";
 import { FILE_KEY, startFileInstall } from "../../lib/modInstall";
-import { Button, Callout } from "../ui";
+import { Button, Callout, SectionInfo } from "../ui";
 
 export function InstallFromFile() {
   const { busy, errors } = useModActions();
@@ -45,11 +45,13 @@ export function InstallFromFile() {
         to do that. PM checks the file first, then shows what it asks to do, and nothing is
         installed until you say so.
       </p>
-      <p className="text-xs text-ink3">
-        A file signed by Atlas installs the way a mod from the catalogue does. A file nobody has
-        signed can&apos;t be checked by anyone, so PM only takes one when developer mode is on
-        (Settings, then Developer), and then asks you to type the mod&apos;s id to confirm.
-      </p>
+      <SectionInfo title="Which files can I install?">
+        <p>
+          A file signed by Atlas installs the way a mod from the catalogue does. A file nobody has
+          signed can&apos;t be checked by anyone, so PM only takes one when developer mode is on
+          (Settings, then Developer), and then asks you to type the mod&apos;s id to confirm.
+        </p>
+      </SectionInfo>
       <div>
         <Button variant="secondary" onClick={() => void choose()} disabled={working !== null}>
           {working ? `${working}…` : "Choose a mod file…"}

@@ -10,7 +10,8 @@
 // the text may take). The body, the empty/generating states and the Refresh control are shared —
 // which is the point: a change to how a briefing reads lands everywhere at once.
 
-import { Button, Callout, Card, RefreshIcon } from "./ui";
+import { useState } from "react";
+import { Button, Callout, RefreshIcon } from "./ui";
 import { Markdown } from "../lib/markdown";
 import { formatDateTime } from "../lib/format";
 import { useBriefing } from "../lib/briefing";
@@ -68,6 +69,8 @@ export function Briefing({
 }) {
   const { briefing, busy, error, requestRefresh } = useBriefing();
   const text = briefing?.briefing.trim() ?? "";
+  const [all, setAll] = useState(false);
+  const long = text.length > 220 || text.split("\n").length > 3;
   if (!text && !busy && hideWhenEmpty) return null;
 
   const onRefresh = () => void requestRefresh();
@@ -76,14 +79,14 @@ export function Briefing({
       <Markdown>{text}</Markdown>
     </div>
   ) : busy ? (
-    <p className="text-sm text-ink4">Putting together your briefing…</p>
+    <p className="text-sm text-ink3">Putting together your briefing…</p>
   ) : (
-    <p className="text-sm text-ink4">No briefing yet. Refresh to write one.</p>
+    <p className="text-sm text-ink3">No briefing yet. Refresh to write one.</p>
   );
   // The time as well as the day: a Refresh that works on unchanged facts reads much like the old
   // briefing, and a date-only stamp could not tell the user it had run at all.
   const updated = text && briefing?.updated_at && (
-    <p className="mt-2 text-xs text-ink4">Updated {formatDateTime(briefing.updated_at)}</p>
+    <p className="mt-2 text-xs text-ink3">Updated {formatDateTime(briefing.updated_at)}</p>
   );
   // Only a failure the user asked for (their Refresh click): the briefing itself stays as it was.
   // Kept OUT of the sidebar's `max-h-48` text box, so a long message neither scrolls away with the
@@ -101,17 +104,26 @@ export function Briefing({
 
   if (variant === "card") {
     return (
-      <Card className={`mb-5 px-4 py-3 ${className}`} data-help="focus-briefing">
-        <div className="mb-2 flex items-center justify-between">
-          <h2 className="font-mono text-xs font-semibold uppercase tracking-wide text-ink3">
-            Today
-          </h2>
+      <section className={`pm-sec pm-briefing mb-6 ${className}`} data-help="focus-briefing">
+        <div className="mb-1 flex items-center justify-between gap-2">
+          <h2 className="pm-h2">Today</h2>
           <RefreshButton busy={busy} onRefresh={onRefresh} />
         </div>
-        {body}
+        {/* A long one is cut to a few lines under the headline, with the rest a press away. */}
+        <div className={long && !all ? "pm-clamp" : ""}>{body}</div>
+        {long && (
+          <Button
+            variant="tertiary"
+            size="sm"
+            onClick={() => setAll((v) => !v)}
+            aria-expanded={all}
+          >
+            {all ? "Show less" : "Read it all"}
+          </Button>
+        )}
         {updated}
         {failure}
-      </Card>
+      </section>
     );
   }
 
@@ -125,9 +137,7 @@ export function Briefing({
       data-help="focus-briefing"
     >
       <div className="mb-1 flex shrink-0 items-center justify-between gap-2">
-        <h2 className="font-mono text-[0.6875rem] font-semibold uppercase tracking-wide text-ink4">
-          Today
-        </h2>
+        <h2 className="text-xs font-semibold text-ink3">Today</h2>
         <RefreshButton busy={busy} onRefresh={onRefresh} />
       </div>
       <div className={fill ? "min-h-0 flex-1 overflow-y-auto" : "max-h-48 overflow-y-auto"}>

@@ -12,8 +12,13 @@
 //   the colour-blind palette, the depth, and `reduceMotion` (PM's own Reduced motion setting, since
 //   mod API 1.1; the system's setting is a media query the frame reads for itself).
 //
-// Nothing else on the root (its other styles, its classes, its data attributes) and nothing from the
-// rest of the page reaches a mod.
+// - What the person chose over the look (how much moves, the corners, the font), which the root
+//   carries as data attributes, goes as three more variables: `--pm-motion`, `--pm-corners` and
+//   `--pm-font`. The snapshot's fields are fixed by the backend (events.rs rebuilds them), and its
+//   variables aren't, so an older mod takes them and does nothing with them.
+//
+// Nothing else on the root (its other styles, its classes, its other data attributes) and nothing from
+// the rest of the page reaches a mod.
 
 import type { ThemeState } from "../../theme/ThemeContext";
 
@@ -33,6 +38,10 @@ export function themeSnapshot(root: HTMLElement, theme: ModThemeAxes): ModTheme 
   for (let i = 0; i < style.length; i += 1) {
     const name = style.item(i);
     if (name.startsWith("--")) vars[name] = style.getPropertyValue(name).trim();
+  }
+  for (const axis of ["motion", "corners", "font"] as const) {
+    const chosen = root.dataset[axis];
+    if (chosen) vars[`--pm-${axis}`] = chosen;
   }
   return {
     vars,

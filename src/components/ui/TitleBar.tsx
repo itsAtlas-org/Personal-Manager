@@ -52,7 +52,7 @@ function SystemLabel({ subtitle }: { subtitle?: string }) {
   return (
     <span className="pointer-events-none">
       <span className="font-head text-sm font-semibold text-ink">PM</span>{" "}
-      <span className="font-num text-xs text-ink4">alpha{num ? ` ${num}` : ""}</span>
+      <span className="font-num text-xs text-ink3">alpha{num ? ` ${num}` : ""}</span>
       {subtitle && <span className="font-head text-sm text-ink2"> · {subtitle}</span>}
     </span>
   );

@@ -2291,13 +2291,13 @@ export function CalendarView({
       />
 
       {eventsFailed && !error && (
-        <div className="border-b border-rule bg-panel px-4 py-1.5 text-center font-mono text-xs text-ink4">
+        <div className="border-b border-rule bg-panel px-4 py-1.5 text-center font-num text-xs text-ink3">
           Couldn't load events — try Refresh.
         </div>
       )}
 
       {rangeHint && (
-        <div className="border-b border-rule bg-panel px-4 py-1.5 text-center font-mono text-xs text-ink4">
+        <div className="border-b border-rule bg-panel px-4 py-1.5 text-center font-num text-xs text-ink3">
           {rangeHint}
         </div>
       )}
@@ -2305,7 +2305,7 @@ export function CalendarView({
       {/* Overlays but no connected calendar: the grid below is real (milestones / mods' entries), so
           the connect-a-calendar nudge demotes to a hint strip rather than replacing the body. */}
       {!hasCalendars && hasOverlay && !runwayShown && (
-        <div className="border-b border-rule bg-panel px-4 py-1.5 text-center font-mono text-xs text-ink4">
+        <div className="border-b border-rule bg-panel px-4 py-1.5 text-center font-num text-xs text-ink3">
           No calendars connected — showing only your milestones, tasks and the dates your mods add.
         </div>
       )}
@@ -2315,7 +2315,7 @@ export function CalendarView({
       {!hasCalendars && !hasOverlay && !runwayShown ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center">
           <p className="text-sm text-ink2">No calendars connected yet.</p>
-          <p className="max-w-sm text-xs text-ink4">
+          <p className="max-w-sm text-xs text-ink3">
             Connect a Google, Outlook, iCloud or iCal calendar in {settingsPlace("Connectors", "→")}
             , then it appears here.
           </p>

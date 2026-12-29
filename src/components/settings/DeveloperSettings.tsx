@@ -39,11 +39,14 @@ export function DeveloperSettings({ onOpenDev }: { onOpenDev?: () => void }) {
       <div
         id="sec-dev-mode"
         data-settings-section
-        className="mt-5 border-t border-border pt-4"
+        className="max-w-2xl"
         data-help="settings-developer"
       >
         <SectionLabel>Developer mode</SectionLabel>
-        <SettingRow label="Developer mode">
+        <SettingRow
+          label="Developer mode"
+          description="Shows PM’s internals and allows unsigned mods, on this computer only. Off unless you turn it on."
+        >
           {(a11y) => <Toggle {...a11y} checked={devMode} disabled={busy} onChange={change} />}
         </SettingRow>
         {error && (
@@ -89,11 +92,17 @@ export function DeveloperSettings({ onOpenDev }: { onOpenDev?: () => void }) {
         id="sec-dev-testmods"
         helpId="settings-developer-testmods"
         title="Load a test mod"
+        off={!devMode}
       >
         {devMode ? <TestMods /> : <p className="text-sm text-ink3">{OFF_HINT}</p>}
       </DevSection>
 
-      <DevSection id="sec-dev-testkeys" helpId="settings-developer-testkeys" title="Test keys">
+      <DevSection
+        id="sec-dev-testkeys"
+        helpId="settings-developer-testkeys"
+        title="Test keys"
+        off={!devMode}
+      >
         {devMode ? <TestKeys /> : <p className="text-sm text-ink3">{OFF_HINT}</p>}
       </DevSection>
     </>

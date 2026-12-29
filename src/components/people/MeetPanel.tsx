@@ -121,13 +121,10 @@ export function MeetPanel({ owed, zone, onAnswered, onOpenPerson }: Props) {
     >
       <Card className="px-4 py-3">
         <div className="mb-2 flex items-center justify-between gap-2">
-          <h2
-            id={headingId}
-            className="font-mono text-xs font-semibold uppercase tracking-wide text-ink3"
-          >
+          <h2 id={headingId} className="text-xs font-semibold text-ink3">
             Who did you meet?
             {many && showMeta && (
-              <span className="ml-2 font-normal normal-case tracking-normal text-ink4">
+              <span className="ml-2 font-normal normal-case tracking-normal text-ink3">
                 {left.length} meetings
               </span>
             )}

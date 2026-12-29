@@ -10,7 +10,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-const env = vi.hoisted(() => ({ system: "slate" }));
+const env = vi.hoisted(() => ({ system: "daybook" }));
 vi.mock("../../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useTheme: () => ({ system: env.system, depth: "standard" }),
@@ -29,7 +29,7 @@ beforeAll(() => {
   }
 });
 beforeEach(() => {
-  env.system = "slate";
+  env.system = "daybook";
 });
 afterEach(cleanup);
 
@@ -61,7 +61,6 @@ function element(over: Partial<CalendarOptionsProps> = {}) {
 }
 const options = (over: Partial<CalendarOptionsProps> = {}) => render(element(over));
 
-// Terminal's buttons read `[ Options ]`.
 const trigger = () => screen.getByRole("button", { name: /Options/ });
 const open = () => fireEvent.click(trigger());
 const panel = () => screen.getByRole("group", { name: "Options" });
@@ -96,16 +95,17 @@ describe("CalendarOptions: the rows of each view", () => {
     expect(rows()).toEqual(expected);
   });
 
-  it("Terminal's grid is text, with no hours to scale: Day keeps its width, Week has no button", () => {
-    env.system = "terminal";
-    options({ view: "day" });
+  it("a text grid has no hours to scale: Day keeps its width, Week only how it is shown", () => {
+    options({ view: "day", textTable: true });
     open();
     expect(rows()).toEqual(["Days shown"]);
     cleanup();
-    const { container } = options({ view: "week" });
-    expect(container.innerHTML).toBe("");
+    options({ view: "week", textTable: true });
+    open();
+    expect(rows()).toEqual([]);
+    expect(group("Show the calendar as")).toBeTruthy();
     cleanup();
-    options({ agendaMode: "runway" });
+    options({ agendaMode: "runway", textTable: true });
     open();
     expect(rows()).toEqual(["Layout", "Event kinds", "Show events", "Show done"]);
   });

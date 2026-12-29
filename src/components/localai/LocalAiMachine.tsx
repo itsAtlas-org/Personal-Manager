@@ -255,7 +255,9 @@ export function LocalAiMachine({
       {loading ? (
         <p className="mt-2 text-xs text-ink4">Scanning your hardware…</p>
       ) : recs ? (
-        <HardwareReadout recs={recs} />
+        <Collapsible title="What PM found on this computer" defaultOpen={false} className="mt-3">
+          <HardwareReadout recs={recs} />
+        </Collapsible>
       ) : (
         <p className="mt-2 text-xs text-ink4">Couldn't read your hardware.</p>
       )}

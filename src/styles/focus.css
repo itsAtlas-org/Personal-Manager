@@ -5,3 +5,865 @@
 
 /* Focus and the project page, as each look draws it: what is too particular to one surface for src/kit/looks.css. The same rules
  * hold: colours and corners from the tokens only, keyed on `:root[data-system=…]`. */
+
+/* ── The lead: the one thing that needs you ─────────────────────────────────── */
+.pm-lead {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 1.25rem;
+  margin-bottom: 1.75rem;
+}
+.pm-lead-date,
+.pm-focus-date,
+.pm-lead-next {
+  display: none;
+}
+.pm-lead-words {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.pm-lead-head {
+  font-family: var(--head);
+  font-size: 1.75rem;
+  font-weight: 700;
+  line-height: 1.18;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.pm-lead-kicker {
+  margin-bottom: 0.25rem;
+  font-weight: 700;
+  color: var(--hot-text);
+}
+.pm-lead-detail {
+  margin-top: 0.375rem;
+  color: var(--ink3);
+  overflow-wrap: anywhere;
+}
+.pm-lead-action {
+  margin-top: 0.75rem;
+}
+
+/* Glance: the lead and the box, large and alone. */
+.pm-glance {
+  display: flex;
+  width: min(100%, 46rem);
+  flex-direction: column;
+  align-items: flex-start;
+  margin-inline: auto;
+  padding-block: 1rem;
+}
+.pm-glance > :is(.pm-lead, .pm-box) {
+  align-self: stretch;
+}
+.pm-glance .pm-lead-head {
+  font-size: clamp(2rem, 4.5vw, 3.5rem);
+  line-height: 1.08;
+}
+.pm-glance .pm-lead-detail {
+  margin-top: 0.875rem;
+  font-size: 1.1875rem;
+}
+
+.pm-clamp .pm-inline-md {
+  max-height: 4.875em;
+  overflow: hidden;
+  /* Fades out, so a half line reads as "there is more" and not as a fault. */
+  mask-image: linear-gradient(#000 55%, transparent);
+}
+.pm-sec {
+  min-width: 0;
+}
+
+/* The box: one field with its button inside it. */
+.pm-box-field {
+  border: 1px solid var(--ink4);
+  border-radius: calc(var(--radius-sm) + 4px);
+  padding: 0.3125rem 0.3125rem 0.3125rem 0.25rem;
+}
+.pm-box-field:focus-within {
+  border-color: var(--accent-text);
+  box-shadow: 0 0 0 1px var(--accent-text);
+}
+.pm-box-field .pm-input {
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* ── Projects ────────────────────────────────────────────────────────────────── */
+.pm-proj-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.pm-proj {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  height: 100%;
+}
+.pm-proj-row {
+  flex: 1 0 auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  padding: 0.75rem 0.75rem 0.75rem 1rem;
+}
+.pm-proj-open {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    "mark name status"
+    ".    body body";
+  align-items: center;
+  column-gap: 0.75rem;
+  row-gap: 0.125rem;
+}
+.pm-proj-mark {
+  grid-area: mark;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.pm-proj-name {
+  grid-area: name;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--head);
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--ink);
+}
+.pm-hot .pm-proj-name {
+  font-size: 1.25rem;
+}
+.pm-proj-status {
+  grid-area: status;
+  font-size: 0.8125rem;
+  white-space: nowrap;
+  color: var(--ink3);
+}
+.pm-proj-body {
+  grid-area: body;
+  display: block;
+  min-width: 0;
+}
+.pm-proj-body .pm-proj-next {
+  color: var(--ink2);
+}
+.pm-proj-meta {
+  color: var(--ink3);
+}
+.pm-proj-triage {
+  color: var(--ink3);
+}
+.pm-proj-editor {
+  background: var(--bg);
+  border-top: 1px solid var(--border);
+}
+
+/* Everything: the same rows laid out as a table, where the column is wide enough for one. */
+.pm-tbl-head {
+  display: none;
+}
+.pm-proj-table {
+  gap: 0.1875rem;
+}
+.pm-proj-table .pm-proj-row {
+  align-items: center;
+  padding-block: 0.375rem;
+}
+.pm-proj-table .pm-proj-triage {
+  width: 3.5rem;
+}
+.pm-proj-table .pm-proj-open {
+  grid-template-areas:
+    "mark name status"
+    ".    next next"
+    ".    date date"
+    ".    files active";
+  row-gap: 0;
+}
+.pm-proj-table .pm-proj-open > :is(.pm-proj-next, .pm-proj-date, .pm-proj-files, .pm-proj-active) {
+  font-size: 0.8125rem;
+  color: var(--ink2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pm-proj-next {
+  grid-area: next;
+}
+.pm-proj-date {
+  grid-area: date;
+  white-space: nowrap;
+}
+.pm-proj-files {
+  grid-area: files;
+}
+.pm-proj-active {
+  grid-area: active;
+}
+@container (min-width: 36rem) {
+  .pm-tbl-head,
+  .pm-proj-table .pm-proj-open {
+    display: grid;
+    grid-template-columns: 0.875rem minmax(0, 1.3fr) 5.25rem minmax(0, 1.2fr) 5.5rem 2rem 3.5rem;
+    grid-template-areas: "mark name status next date files active";
+    column-gap: 0.5rem;
+  }
+  .pm-tbl-head {
+    /* The row's padding, and the room its Triage button takes. */
+    padding: 0 4.75rem 0.25rem 1rem;
+    font-size: 0.8125rem;
+    color: var(--ink3);
+  }
+  .pm-tbl-name {
+    grid-column: 1 / 3;
+    padding-left: 1.375rem;
+  }
+  .pm-tbl-status {
+    grid-area: status;
+  }
+  .pm-tbl-next {
+    grid-area: next;
+  }
+  .pm-tbl-date {
+    grid-area: date;
+  }
+  .pm-tbl-files {
+    grid-area: files;
+  }
+  .pm-tbl-active {
+    grid-area: active;
+  }
+  .pm-proj-table .pm-proj-name {
+    font-size: 0.9375rem;
+  }
+}
+
+/* ── Daybook ─────────────────────────────────────────────────────────────────── */
+:root[data-system="daybook"] .pm-lead-date {
+  display: flex;
+  width: 5.75rem;
+  flex-direction: column;
+  align-items: center;
+  align-self: start;
+  border-radius: 1rem;
+  padding: 0.625rem 0.25rem;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+:root[data-system="daybook"] .pm-lead-day {
+  font-size: 2.5rem;
+  line-height: 1.05;
+}
+:root[data-system="daybook"] .pm-lead-month {
+  display: none;
+}
+:root[data-system="daybook"] .pm-lead-words {
+  grid-column: 2;
+}
+:root[data-system="daybook"] .pm-glance .pm-lead-date {
+  display: none;
+}
+:root[data-system="daybook"] .pm-glance .pm-lead-words {
+  grid-column: 1 / -1;
+}
+:root[data-system="daybook"] .pm-lead-mark {
+  border-radius: 4px;
+  padding: 0 0.25rem;
+  background: linear-gradient(var(--hot), var(--hot)) 0 60% / 100% 78% no-repeat;
+  color: var(--hot-ink);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+:root[data-motion="full"][data-system="daybook"] .pm-lead-mark {
+  animation: pm-highlight 0.5s ease-out 0.15s backwards;
+}
+:root[data-system="daybook"] .pm-proj {
+  border-radius: calc(var(--radius) + 2px);
+}
+:root[data-system="daybook"] .pm-proj.pm-hot {
+  box-shadow: 0 10px 24px rgba(40, 30, 10, 0.16);
+}
+
+/* ── Front Page ──────────────────────────────────────────────────────────────── */
+:root[data-system="front"] .pm-focus-head {
+  margin-inline: 1.5rem;
+  padding-inline: 0;
+  border-bottom: 4px solid var(--ink);
+  box-shadow:
+    0 3px 0 var(--bg),
+    0 4px 0 var(--ink);
+  margin-bottom: 0.75rem;
+}
+:root[data-system="front"] .pm-focus-date {
+  display: inline;
+}
+:root[data-system="front"] .pm-lead-head {
+  font-size: 2.75rem;
+  font-weight: 500;
+  line-height: 1.05;
+  letter-spacing: -0.025em;
+}
+:root[data-system="front"] .pm-lead-detail {
+  font-family: var(--head);
+  font-size: 1.1875rem;
+}
+:root[data-system="front"] .pm-sec {
+  border-top: 1px solid var(--ink);
+  padding-top: 0.625rem;
+}
+:root[data-system="front"] .pm-rows > li {
+  border-bottom: 1px solid var(--border);
+  padding-block: 0.3125rem;
+}
+:root[data-system="front"] .pm-box-field {
+  border-width: 1px 0;
+  border-color: var(--ink);
+  border-radius: 0;
+  padding-inline: 0;
+}
+:root[data-system="front"] .pm-projects-head {
+  border-bottom: 3px solid var(--hot);
+  padding-bottom: 0.375rem;
+  margin-bottom: 0;
+}
+:root[data-system="front"] .pm-proj-list {
+  gap: 0;
+}
+:root[data-system="front"] .pm-proj {
+  border-color: var(--border);
+}
+:root[data-system="front"] .pm-proj-li:first-child .pm-proj {
+  border-top: 0;
+}
+:root[data-system="front"] .pm-proj-row {
+  padding-inline: 0;
+}
+:root[data-system="front"] .pm-proj-list:not(.pm-proj-table) .pm-proj-open {
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas:
+    "mark status"
+    "name name"
+    "body body";
+  column-gap: 0.5rem;
+}
+:root[data-system="front"] .pm-proj-status {
+  font-weight: 700;
+}
+:root[data-system="front"] .pm-proj-name {
+  font-size: 1.375rem;
+  font-weight: 500;
+}
+:root[data-system="front"] .pm-proj-list:not(.pm-proj-table) .pm-hot .pm-proj-name {
+  font-size: 2rem;
+  line-height: 1.15;
+}
+:root[data-system="front"] .pm-hot .pm-proj-status {
+  color: var(--hot-text);
+}
+
+/* ── Strip Bay ───────────────────────────────────────────────────────────────── */
+:root[data-system="strip"] .pm-lead {
+  column-gap: 0;
+  background: var(--pp-bg);
+  --ink: var(--pp-ink);
+  --ink2: var(--pp-ink2);
+  --ink3: var(--pp-ink3);
+  --border: var(--pp-border);
+  color: var(--pp-ink);
+  border-radius: var(--radius);
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.25);
+}
+:root[data-system="strip"] .pm-lead-date {
+  display: flex;
+  width: 6.5rem;
+  flex-direction: column;
+  border-right: 1px solid var(--border);
+  padding: 0.875rem 0.75rem;
+  font-size: 0.8125rem;
+  color: var(--ink3);
+}
+:root[data-system="strip"] .pm-lead-day {
+  font-size: 1.75rem;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--ink);
+}
+:root[data-system="strip"] .pm-lead-next {
+  display: block;
+  margin-top: 0.25rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+:root[data-system="strip"] .pm-lead-words {
+  grid-column: 2;
+  padding: 0.875rem 1rem;
+}
+:root[data-system="strip"] .pm-glance .pm-lead-date {
+  display: none;
+}
+:root[data-system="strip"] .pm-glance .pm-lead-words {
+  grid-column: 1 / -1;
+  padding: 1.5rem;
+}
+:root[data-system="strip"] .pm-today .pm-rows > li {
+  background: var(--pp-bg);
+  --ink: var(--pp-ink);
+  --ink2: var(--pp-ink2);
+  --ink3: var(--pp-ink3);
+  --ink4: var(--pp-ink4);
+  --surface: var(--pp-surface);
+  --accent: var(--pp-accent);
+  --accent-text: var(--pp-accent-text);
+  --accent-ink: var(--pp-accent-ink);
+  color: var(--pp-ink);
+  border-radius: var(--radius-sm);
+  padding: 0.125rem 0.5rem;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.2);
+}
+:root[data-system="strip"] .pm-upcoming .pm-rows {
+  gap: 0;
+}
+:root[data-system="strip"] .pm-upcoming .pm-rows > li {
+  border-top: 1px solid var(--border2);
+  padding-block: 0.4375rem;
+}
+:root[data-system="strip"] .pm-proj-list {
+  gap: 0.25rem;
+}
+:root[data-system="strip"] .pm-proj-row {
+  align-items: stretch;
+  padding: 0 0.5rem 0 0;
+}
+:root[data-system="strip"] .pm-proj-open {
+  grid-template-columns: 2.75rem minmax(0, 1fr) auto;
+  grid-template-areas:
+    "mark name status"
+    "mark body body";
+  padding-block: 0.5rem;
+  margin-block: 0;
+}
+:root[data-system="strip"] .pm-proj-mark {
+  align-self: stretch;
+  margin-block: -0.5rem;
+  background: var(--accent);
+}
+:root[data-system="strip"] .pm-proj-mark svg {
+  color: var(--accent-ink) !important;
+}
+:root[data-system="strip"] .pm-hot .pm-proj-mark {
+  background: var(--hot);
+}
+:root[data-system="strip"] .pm-hot .pm-proj-mark svg {
+  color: var(--hot-ink) !important;
+}
+:root[data-system="strip"] .pm-proj.pm-hot {
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.3);
+}
+:root[data-system="strip"] .pm-proj-triage {
+  align-self: center;
+}
+@container (min-width: 36rem) {
+  :root[data-system="strip"] .pm-proj-table .pm-proj-open {
+    grid-template-columns: 2rem minmax(0, 1.3fr) 5.25rem minmax(0, 1.2fr) 5.5rem 2rem 3.5rem;
+    grid-template-areas: "mark name status next date files active";
+  }
+}
+
+/* ── Skylight ────────────────────────────────────────────────────────────────── */
+:root[data-system="sky"] :is(.pm-lead, .pm-today, .pm-upcoming, .pm-briefing) {
+  border-radius: var(--radius);
+  padding: 1rem 1.25rem;
+  background: color-mix(in srgb, var(--pp-bg) 78%, transparent);
+  box-shadow: 0 6px 22px rgba(20, 30, 70, 0.09);
+}
+:root[data-system="sky"] .pm-lead {
+  margin-bottom: 1rem;
+}
+:root[data-system="sky"] .pm-sec {
+  margin-bottom: 1rem;
+}
+:root[data-system="sky"] .pm-lead-sky {
+  grid-column: 1 / -1;
+  margin-top: 0.5rem;
+}
+:root[data-system="sky"] .pm-lead-arc {
+  stroke: var(--ink4);
+  stroke-width: 1.5;
+  stroke-dasharray: 3 6;
+}
+:root[data-system="sky"] .pm-lead-sun {
+  fill: var(--hot);
+}
+:root[data-system="sky"] .pm-lead-dot {
+  fill: var(--accent);
+}
+:root[data-motion="full"][data-system="sky"] .pm-lead-sun {
+  animation: pm-sun 0.9s ease-out backwards;
+}
+:root[data-system="sky"] .pm-box-field {
+  border-radius: 99px;
+  padding-left: 0.75rem;
+  background: color-mix(in srgb, var(--pp-bg) 78%, transparent);
+}
+:root[data-system="sky"] .pm-proj-mark {
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 99px;
+  background: var(--surface);
+}
+:root[data-system="sky"] .pm-hot .pm-proj-mark {
+  background: var(--hot);
+}
+:root[data-system="sky"] .pm-hot .pm-proj-mark svg {
+  color: var(--hot-ink) !important;
+}
+:root[data-system="sky"] .pm-proj-list:not(.pm-proj-table) .pm-hot .pm-proj-row {
+  padding-block: 1.25rem;
+}
+:root[data-system="sky"] .pm-proj-table .pm-proj-mark {
+  width: 0.875rem;
+  height: 0.875rem;
+  background: none;
+}
+:root[data-system="sky"] .pm-proj-table .pm-hot .pm-proj-mark svg {
+  color: var(--hot) !important;
+}
+
+/* The looks whose needy project is marked, not filled: it keeps the page's own colours. */
+:root:is(
+    [data-system="front"],
+    [data-system="plain"],
+    [data-system="margin"],
+    [data-system="strip"],
+    [data-system="sky"]
+  )
+  .pm-proj.pm-hot {
+  --bg: inherit;
+  --panel: inherit;
+  --surface: inherit;
+  --border: inherit;
+  --border2: inherit;
+  --rule: inherit;
+  --ink: inherit;
+  --ink2: inherit;
+  --ink3: inherit;
+  --ink4: inherit;
+  --faint: inherit;
+  --st-due: inherit;
+  --st-blocked: inherit;
+  --st-quick: inherit;
+  --st-look: inherit;
+  --st-part: inherit;
+  --st-track: inherit;
+  --accent: inherit;
+  --accent-text: inherit;
+  --accent-ink: inherit;
+  --accent-soft: inherit;
+}
+:root:is([data-system="front"], [data-system="plain"], [data-system="margin"]) .pm-proj.pm-hot {
+  background: none;
+}
+:root:is([data-system="strip"], [data-system="sky"]) .pm-proj.pm-hot {
+  --bg: var(--pp-bg);
+  --ink: var(--pp-ink);
+  --ink2: var(--pp-ink2);
+  --ink3: var(--pp-ink3);
+  --surface: var(--pp-surface);
+  --accent: var(--pp-accent);
+  --accent-ink: var(--pp-accent-ink);
+  --accent-text: var(--pp-accent-text);
+  --st-due: var(--pp-st-due);
+  background: var(--pp-bg);
+  color: var(--pp-ink);
+}
+
+/* ── Plain ───────────────────────────────────────────────────────────────────── */
+:root[data-system="plain"] .pm-lead-head {
+  font-size: 1.625rem;
+  font-weight: 400;
+  line-height: 1.35;
+}
+:root[data-system="plain"] .pm-lead {
+  margin-bottom: 2.5rem;
+}
+:root[data-system="plain"] .pm-sec {
+  margin-bottom: 2.25rem;
+}
+:root[data-system="plain"] .pm-rows {
+  gap: 0;
+}
+:root[data-system="plain"] .pm-rows > li {
+  border-top: 1px solid var(--border);
+  padding-block: 0.4375rem;
+}
+:root[data-system="plain"] .pm-box-field {
+  border-width: 1px 0;
+  border-color: var(--border2);
+  border-radius: 0;
+  padding-inline: 0;
+}
+:root[data-system="plain"] .pm-proj-list {
+  gap: 0;
+}
+:root[data-system="plain"] .pm-proj-row {
+  padding-inline: 0;
+}
+:root[data-system="plain"] .pm-proj-name {
+  font-size: 1.375rem;
+  font-weight: 400;
+}
+:root[data-system="plain"] .pm-hot .pm-proj-name {
+  font-size: 2.25rem;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+:root[data-system="plain"] .pm-proj-mark svg {
+  color: var(--ink4) !important;
+  width: 0.625rem;
+  height: 0.625rem;
+}
+:root[data-system="plain"] .pm-hot .pm-proj-mark svg {
+  color: var(--hot) !important;
+  width: 0.875rem;
+  height: 0.875rem;
+}
+:root[data-system="plain"] [data-status="on_track"] .pm-proj-name {
+  font-size: 1.0625rem;
+  color: var(--ink3);
+}
+
+/* ── Poster ──────────────────────────────────────────────────────────────────── */
+:root[data-system="poster"] .pm-lead {
+  border-radius: var(--radius);
+  padding: 1.5rem 1.625rem;
+  background: var(--block1);
+  color: var(--block1-ink);
+  --ink: var(--block1-ink);
+  --ink2: var(--block1-ink);
+  --ink3: var(--block1-ink);
+  --ink4: var(--block1-ink);
+}
+:root[data-system="poster"] .pm-lead-head {
+  font-size: 2.25rem;
+  font-weight: 800;
+  line-height: 1.1;
+}
+:root[data-system="poster"] .pm-glance .pm-lead-head {
+  font-size: clamp(2.25rem, 4.5vw, 3.5rem);
+}
+:root[data-system="poster"] .pm-lead .pm-btn:enabled {
+  background: var(--block1-ink);
+  border-color: transparent;
+  color: var(--block1);
+}
+:root[data-system="poster"] .pm-box-field {
+  border-width: 2px;
+}
+:root[data-system="poster"] .pm-proj-list:not(.pm-proj-table) {
+  flex-direction: row;
+  flex-wrap: wrap;
+}
+/* Blocks wrap in the list's own order and grow to fill their row, so no order leaves a hole. */
+:root[data-system="poster"] .pm-proj-list:not(.pm-proj-table) > li {
+  --block: var(--block4);
+  --on: var(--block4-ink);
+  --shape: var(--block2);
+  flex: 1 1 14rem;
+}
+:root[data-system="poster"]
+  .pm-proj-list:not(.pm-proj-table)
+  > li:is([data-status="quick_win"], [data-status="take_a_look"], [data-status="blocked"]) {
+  --block: var(--block2);
+  --on: var(--block2-ink);
+  --shape: var(--block1);
+  flex-basis: 10rem;
+}
+:root[data-system="poster"] .pm-proj-list:not(.pm-proj-table) > li[data-status="blocked"] {
+  --block: var(--block3);
+  --on: var(--block3-ink);
+}
+:root[data-system="poster"] .pm-proj-list:not(.pm-proj-table) > li[data-status="take_a_look"] {
+  --shape: var(--block0);
+}
+:root[data-system="poster"] .pm-proj-list > li[data-status="due_soon"] {
+  --block: var(--block0);
+  --on: var(--block0-ink);
+  --shape: var(--block1);
+}
+:root[data-system="poster"]
+  .pm-proj-list:not(.pm-proj-table)
+  > li:is([data-status="due_soon"], [data-editing]) {
+  flex-basis: 100%;
+}
+:root[data-system="poster"] .pm-proj-list:not(.pm-proj-table) > li .pm-card,
+:root[data-system="poster"] .pm-proj-list > li[data-status="due_soon"] .pm-card {
+  background: var(--block);
+  color: var(--on);
+  --ink: var(--on);
+  --ink2: var(--on);
+  --ink3: var(--on);
+  --ink4: var(--on);
+  --accent-text: var(--on);
+  --st-due: var(--on);
+  --surface: transparent;
+}
+:root[data-system="poster"] .pm-proj-list:not(.pm-proj-table) .pm-proj-row {
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.875rem 1rem 0.5rem;
+}
+:root[data-system="poster"] .pm-proj-list:not(.pm-proj-table) .pm-proj-open {
+  width: 100%;
+  flex: 1;
+  align-content: space-between;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas:
+    "status"
+    "mark"
+    "name"
+    "body";
+  row-gap: 0.375rem;
+}
+:root[data-system="poster"] .pm-proj-list:not(.pm-proj-table) .pm-proj-mark {
+  justify-self: start;
+  margin-block: 0.25rem;
+}
+:root[data-system="poster"] .pm-proj-list:not(.pm-proj-table) .pm-proj-mark svg {
+  width: 3rem;
+  height: 3rem;
+}
+:root[data-system="poster"] .pm-proj-mark svg {
+  color: var(--shape) !important;
+}
+:root[data-system="poster"] .pm-proj-status {
+  font-weight: 700;
+  justify-self: start;
+}
+:root[data-system="poster"] .pm-proj-name {
+  font-weight: 700;
+}
+:root[data-system="poster"] .pm-proj-list:not(.pm-proj-table) .pm-hot .pm-proj-open {
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "status mark"
+    "name   mark"
+    "body   mark";
+  column-gap: 1rem;
+}
+:root[data-system="poster"] .pm-proj-list:not(.pm-proj-table) .pm-hot .pm-proj-mark svg {
+  width: 7rem;
+  height: 7rem;
+}
+:root[data-system="poster"] .pm-proj-list:not(.pm-proj-table) .pm-hot .pm-proj-name {
+  align-self: end;
+  font-size: 2rem;
+  font-weight: 800;
+  line-height: 1.1;
+}
+:root[data-system="poster"] .pm-proj-triage {
+  color: var(--on);
+  align-self: flex-end;
+}
+:root[data-system="poster"] .pm-proj-table .pm-proj-triage {
+  align-self: center;
+}
+:root[data-system="poster"] .pm-proj-editor {
+  --ink: var(--pp-ink);
+  color: var(--pp-ink);
+}
+
+/* ── Margin ──────────────────────────────────────────────────────────────────── */
+:root[data-system="margin"] .pm-lead-date {
+  display: block;
+  grid-column: 1 / -1;
+  line-height: 2rem;
+  color: var(--ink3);
+}
+:root[data-system="margin"] .pm-glance .pm-lead-date {
+  display: none;
+}
+:root[data-system="margin"] .pm-lead-mark {
+  text-decoration: underline;
+  text-decoration-color: var(--hot);
+  text-decoration-thickness: 3px;
+  text-underline-offset: 6px;
+}
+:root[data-system="margin"] .pm-box-field {
+  border-color: transparent;
+  border-bottom-color: var(--ink4);
+  border-radius: 0;
+  padding-inline: 0;
+}
+/* Lines only behind rows that keep to their height, so no line runs through the writing. */
+:root[data-system="margin"] .pm-rows {
+  gap: 0;
+}
+:root[data-system="margin"] .pm-rows > li {
+  min-height: 2rem;
+  line-height: 1.5rem;
+}
+:root[data-system="margin"] .pm-proj-list {
+  gap: 0.25rem;
+}
+:root[data-system="margin"] .pm-proj {
+  border: 0;
+  background: none;
+}
+:root[data-system="margin"] .pm-proj-row {
+  padding-inline: 0.25rem;
+  padding-block: 0.5rem;
+}
+:root[data-system="margin"] .pm-proj-name {
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+:root[data-system="margin"] .pm-hot .pm-proj-name {
+  justify-self: start;
+  border: 2.5px solid var(--hot);
+  border-radius: 50%;
+  padding: 0.375rem 1.25rem;
+  font-size: 1.5rem;
+  rotate: -1deg;
+}
+:root[data-system="margin"] .pm-hot .pm-proj-status {
+  font-size: 1.125rem;
+  font-weight: 700;
+  color: var(--hot-text);
+  rotate: -4deg;
+}
+
+/* ── The project page ────────────────────────────────────────────────────────── */
+:root[data-system="front"] .pm-project-head {
+  border-bottom: 4px solid var(--ink);
+}
+:root[data-system="poster"] .pm-project-head {
+  background: var(--block1);
+  color: var(--block1-ink);
+  --ink: var(--block1-ink);
+  --ink2: var(--block1-ink);
+  --ink3: var(--block1-ink);
+  --ink4: var(--block1-ink);
+}
+:root[data-system="poster"] .pm-project-head .pm-badge svg {
+  color: var(--block1-ink) !important;
+}
+:root[data-system="poster"] .pm-project-head .pm-btn:enabled:hover {
+  background: color-mix(in srgb, var(--block1-ink) 16%, transparent);
+  color: var(--block1-ink);
+}
+:root[data-system="sky"] .pm-project-head {
+  background: color-mix(in srgb, var(--pp-bg) 70%, transparent);
+}
+:root[data-system="margin"] .pm-project-head {
+  background: transparent;
+}

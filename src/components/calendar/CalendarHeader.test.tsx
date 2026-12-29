@@ -11,7 +11,7 @@ import type { ReactNode } from "react";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const env = vi.hoisted(() => ({ system: "slate" }));
+const env = vi.hoisted(() => ({ system: "daybook" }));
 vi.mock("../../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useTheme: () => ({ system: env.system, depth: "standard" }),
@@ -26,7 +26,7 @@ import { resetKeyboardPrefs, writeCharacterShortcuts } from "../../lib/keyboardP
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
-  env.system = "slate";
+  env.system = "daybook";
 });
 
 // The tooltip shows on KEYBOARD focus only (`:focus-visible`: a click's focus doesn't count), and
@@ -46,6 +46,7 @@ interface Over {
   createReason?: string | null;
   view?: CalendarViewMode;
   agendaMode?: AgendaMode;
+  textTable?: boolean;
   onPopOut?: () => void;
   roster?: ReactNode;
   onRefresh?: () => void;
@@ -62,6 +63,7 @@ function element({
   createReason = null,
   view = "week",
   agendaMode = "list",
+  textTable = false,
   ...rest
 }: Over = {}) {
   return (
@@ -86,7 +88,7 @@ function element({
         customBounds: {},
         onBoundsChange: vi.fn(),
         coords: null,
-        textTable: false,
+        textTable,
         onTextTableChange: vi.fn(),
         agendaMode,
         onAgendaModeChange: vi.fn(),
@@ -187,12 +189,11 @@ describe("CalendarHeader: one bar in every view", () => {
     );
   });
 
-  // Text days and no hours: nothing for Options to change.
-  it("Terminal's Week has no Options; every other view keeps it there", () => {
-    env.system = "terminal";
+  // Show as is a row in every view, so the way back from the text table is never out of reach.
+  it("the text table keeps Options in every view, the Week included", () => {
     for (const [view, agendaMode] of VIEWS) {
-      header({ view, agendaMode });
-      expect(!!screen.queryByRole("button", { name: /Options/ })).toBe(view !== "week");
+      header({ view, agendaMode, textTable: true });
+      expect(screen.getByRole("button", { name: /Options/ })).toBeTruthy();
       cleanup();
     }
   });

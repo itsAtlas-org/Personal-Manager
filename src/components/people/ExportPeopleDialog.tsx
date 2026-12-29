@@ -150,7 +150,7 @@ export function ExportPeopleDialog({ choices, onClose }: Props) {
             />
             Include the timeline (a spreadsheet file)
           </label>
-          <p className="mt-2 text-xs text-ink4">
+          <p className="mt-2 text-xs text-ink3">
             People in Trash are left out, and so is what each person is to you. PM asks where to
             save the file next.
           </p>

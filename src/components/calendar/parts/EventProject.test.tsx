@@ -26,7 +26,7 @@ vi.mock("../../../lib/ipc", () => ipc);
 
 vi.mock("../../../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useTheme: () => ({ system: "slate", depth: "standard", accent: "mono" }),
+  useTheme: () => ({ system: "daybook", depth: "standard", accent: "ink" }),
 }));
 
 import { CalendarEventPopover, type PopoverEditing } from "./CalendarEventPopover";

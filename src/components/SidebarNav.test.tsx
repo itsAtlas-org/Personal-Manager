@@ -15,7 +15,7 @@ const gates = vi.hoisted(() => ({ depth: "standard", devMode: false }));
 vi.mock("../lib/ipc", () => ({ openUrl: vi.fn(() => Promise.resolve()) }));
 vi.mock("../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useTheme: () => ({ system: "slate", mode: "dark", accent: "mono", depth: gates.depth }),
+  useTheme: () => ({ system: "daybook", mode: "dark", accent: "ink", depth: gates.depth }),
 }));
 vi.mock("../lib/capabilities", async (importOriginal) => ({
   ...(await importOriginal<object>()),

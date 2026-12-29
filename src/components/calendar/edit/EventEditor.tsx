@@ -1344,7 +1344,7 @@ export function EventEditor({
                   listName="Calendars this event can go on"
                 />
                 {calendarLines.map((line) => (
-                  <p key={line} className="text-xs leading-relaxed text-ink4">
+                  <p key={line} className="text-xs leading-relaxed text-ink3">
                     {line}
                   </p>
                 ))}
@@ -1426,7 +1426,7 @@ export function EventEditor({
               />
             )}
             {check?.ambiguous.map((half) => (
-              <p key={half} className="text-xs text-ink4">
+              <p key={half} className="text-xs text-ink3">
                 {ambiguousText(half)}
               </p>
             ))}
@@ -1565,7 +1565,7 @@ export function EventEditor({
 
             {loaded.event.attachments.length > 0 && (
               <div className="text-xs text-ink3">
-                <span className="text-ink4">Attachments (kept as they are): </span>
+                <span className="text-ink3">Attachments (kept as they are): </span>
                 {loaded.event.attachments.join(", ")}
               </div>
             )}
@@ -1584,14 +1584,14 @@ export function EventEditor({
               <p
                 key={r}
                 id={r === FORMATTING_REASON ? formattingReasonId : undefined}
-                className="text-xs leading-relaxed text-ink4"
+                className="text-xs leading-relaxed text-ink3"
               >
                 {r}
               </p>
             ))}
 
             {showPower && (
-              <div className="flex flex-col gap-1 border-t border-border pt-2 text-[0.6875rem] text-ink4">
+              <div className="flex flex-col gap-1 border-t border-border pt-2 text-[0.6875rem] text-ink3">
                 {row.uid && <div className="break-all">UID: {row.uid}</div>}
                 {row.updated && <div>Updated: {row.updated}</div>}
                 <div>

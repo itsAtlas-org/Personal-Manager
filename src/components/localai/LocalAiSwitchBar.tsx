@@ -4,7 +4,7 @@
 import { useState } from "react";
 
 import { setLocalAiEnabled } from "../../lib/localAiSwitch";
-import { Callout, ConfirmDialog, SettingRow, Toggle } from "../ui";
+import { Callout, ConfirmDialog, Explain, SettingRow, Toggle } from "../ui";
 
 /** The Local AI switch (D7), at the top of the tab it switches. The tab exists only while it is
  *  on, so here it only ever reads on, and switching off takes the tab away: the reader lands on AI
@@ -35,7 +35,13 @@ export function LocalAiSwitchBar({ onSwitchedOff }: { onSwitchedOff?: () => void
     <div className="mt-5">
       <SettingRow
         label="Local AI"
-        description="Run AI on your own computer. Turn this off and PM stops using local models, and this tab goes away until you turn it back on in AI & Models."
+        description="Run AI on your own computer."
+        explain={
+          <Explain title="What happens if I turn Local AI off?">
+            <p>PM stops using local models, and this page goes away.</p>
+            <p>You can turn it back on in AI &amp; Models.</p>
+          </Explain>
+        }
         helpId="settings-localai-switch"
         emphasis="strong"
         spacing="none"

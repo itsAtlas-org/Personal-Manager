@@ -50,19 +50,31 @@ describe("readTheme", () => {
     const read = readTheme({
       vars: { "--bg": "oklch(0.2 0 0)", "--radius": "12px" },
       mode: "light",
-      system: "slate",
-      accent: "mono",
+      system: "strip",
+      accent: "tower",
       colorblind: true,
       depth: "power",
       reduceMotion: true,
     });
     expect(read).toEqual({
       vars: { "--bg": "oklch(0.2 0 0)", "--radius": "12px" },
+      system: "strip",
       mode: "light",
       colorblind: true,
       depth: "power",
       reduceMotion: true,
     });
+  });
+
+  it("reads an older PM's look names as the looks that took their places", () => {
+    for (const [old, now] of [
+      ["slate", "daybook"],
+      ["terminal", "strip"],
+      ["editorial", "front"],
+    ]) {
+      expect(readTheme({ vars: {}, system: old })?.system).toBe(now);
+    }
+    expect(readTheme({ vars: {}, system: "neon" })?.system).toBeUndefined();
   });
 
   // A PM older than mod API 1.1 sends none, so the system's own setting is all there is.

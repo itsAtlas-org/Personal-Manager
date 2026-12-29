@@ -103,7 +103,7 @@ export function OpenAnywhereSettings() {
     <div
       id="sec-general-open"
       data-settings-section
-      className="mt-5 border-t border-border pt-4"
+      className="pm-set-section pm-set-rows"
       data-help="settings-open-anywhere"
     >
       <SectionLabel>Open PM from anywhere</SectionLabel>
@@ -225,13 +225,13 @@ export function OpenAnywhereSettings() {
         </Callout>
       )}
       {byCommand && (
-        <div className="mt-2 text-xs text-ink4">
+        <div className="mt-2 text-xs text-ink3">
           PM can&rsquo;t have a key of its own here. Add this command in your system&rsquo;s own
           shortcut settings instead:
           {command}
         </div>
       )}
-      <SectionInfo helpId="settings-open-anywhere">
+      <SectionInfo title="How the key works" helpId="settings-open-anywhere">
         <p>
           A locked PM still asks you to unlock it first.
           {byCommand

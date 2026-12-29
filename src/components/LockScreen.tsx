@@ -8,6 +8,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { unlockApp } from "../lib/ipc";
+import { GateScreen } from "./GateScreen";
 import { Button, Callout } from "./ui";
 
 /** verifying = OS prompt up; canceled = user dismissed/failed (device can verify, just retry);
@@ -54,31 +55,33 @@ export function LockScreen({ onUnlocked }: { onUnlocked: () => void }) {
   }, [attempt]);
 
   return (
-    <div className="flex h-full flex-col items-center justify-center gap-4 bg-bg px-6 text-center">
-      <div className="flex h-12 w-12 items-center justify-center rounded-full border border-border text-ink2">
-        {/* A simple padlock glyph — no icon dep. */}
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <rect
-            x="4"
-            y="10"
-            width="16"
-            height="10"
-            rx="2"
-            stroke="currentColor"
-            strokeWidth="1.6"
-          />
-          <path
-            d="M8 10V7a4 4 0 1 1 8 0v3"
-            stroke="currentColor"
-            strokeWidth="1.6"
-            strokeLinecap="round"
-          />
-        </svg>
-      </div>
-
+    <GateScreen
+      icon={
+        <>
+          {/* A simple padlock glyph — no icon dep. */}
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <rect
+              x="4"
+              y="10"
+              width="16"
+              height="10"
+              rx="2"
+              stroke="currentColor"
+              strokeWidth="1.6"
+            />
+            <path
+              d="M8 10V7a4 4 0 1 1 8 0v3"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+            />
+          </svg>
+        </>
+      }
+    >
       <div>
-        <h1 className="font-ui text-lg font-semibold text-ink">PM is locked</h1>
-        <p className="mt-1 max-w-xs text-sm text-ink4">
+        <h1 className="pm-h1">PM is locked</h1>
+        <p className="mt-1 max-w-xs text-sm text-ink3">
           {phase === "verifying"
             ? "Waiting for you to verify…"
             : phase === "canceled"
@@ -104,12 +107,12 @@ export function LockScreen({ onUnlocked }: { onUnlocked: () => void }) {
           <button
             type="button"
             onClick={onUnlocked}
-            className="font-ui text-xs text-ink4 underline underline-offset-2 hover:text-ink2"
+            className="font-ui text-xs text-ink3 underline underline-offset-2 hover:text-ink"
           >
             Open without verifying
           </button>
         )}
       </div>
-    </div>
+    </GateScreen>
   );
 }

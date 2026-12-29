@@ -67,7 +67,7 @@ vi.mock("../../lib/ipc", async (importOriginal) => ({
 // The primitives read the theme; the ThemeProvider itself pulls in IPC.
 vi.mock("../../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useTheme: () => ({ system: "slate", mode: "dark", accent: "mono", depth: "standard" }),
+  useTheme: () => ({ system: "daybook", mode: "dark", accent: "ink", depth: "standard" }),
 }));
 
 import { localRow, orRow, routeView } from "../../lib/routeFixture";

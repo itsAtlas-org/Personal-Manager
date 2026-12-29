@@ -48,12 +48,12 @@ export function ZoneSearchList({ exclude = [], onPick, autoFocus }: Props) {
               className="flex w-full items-center justify-between gap-2 rounded-[var(--radius-sm)] px-2 py-1 text-left text-xs text-ink3 hover:bg-surface hover:text-ink"
             >
               <span className="truncate">{o.label}</span>
-              <span className="shrink-0 font-mono text-[0.625rem] text-ink4">{o.code}</span>
+              <span className="shrink-0 font-num text-[0.625rem] text-ink3">{o.code}</span>
             </button>
           </li>
         ))}
         {matches.length === 0 && q && (
-          <li className="px-2 py-1 text-[0.6875rem] text-ink4">No match.</li>
+          <li className="px-2 py-1 text-[0.6875rem] text-ink3">No match.</li>
         )}
       </ul>
     </div>

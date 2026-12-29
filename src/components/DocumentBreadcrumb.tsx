@@ -60,14 +60,14 @@ export function DocumentBreadcrumb({ doc, className }: DocumentBreadcrumbProps) 
     const path = documentLocation(doc);
     if (!path) return null;
     return (
-      <p className={`truncate text-xs text-ink4 ${className ?? ""}`} title={path}>
+      <p className={`truncate text-xs text-ink3 ${className ?? ""}`} title={path}>
         {path}
       </p>
     );
   }
   const full = crumbs.join(` ${SEP} `);
   return (
-    <p className={`truncate text-xs text-ink4 ${className ?? ""}`} title={full}>
+    <p className={`truncate text-xs text-ink3 ${className ?? ""}`} title={full}>
       {crumbs.map((crumb, i) => (
         // Index keys: a trail is a positional list of plain strings with no identity of its own, and
         // two sibling folders may legitimately share a name.

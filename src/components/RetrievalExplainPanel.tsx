@@ -18,8 +18,7 @@ import { getSettings, retrievalDiagnose, retrievalExplain, setRetrievalK } from 
 import { useDevMode } from "../lib/capabilities";
 import { Markdown } from "../lib/markdown";
 import { RetrievalScoreTable } from "./RetrievalScoreTable";
-import { Popover } from "./ui";
-import { Button } from "./ui";
+import { Button, Popover, SectionInfo } from "./ui";
 
 /** The depth bounds mirror the backend clamp (`db::RETRIEVAL_K_{MIN,MAX}`). */
 const K_MIN = 1;
@@ -164,7 +163,7 @@ export function RetrievalExplainPanel({ messages, project, conversationId }: Pro
           onClick={toggle}
           data-help="chat-retrieval-explain"
           title="See which notes this chat retrieved and tune how deep it searches"
-          className="flex shrink-0 items-center gap-1 rounded-[var(--radius-sm)] border border-ink4 px-2 py-1 text-xs text-ink4 hover:text-ink2"
+          className="flex shrink-0 items-center gap-1 rounded-[var(--radius-sm)] border border-ink4 px-2 py-1 text-xs text-ink3 hover:text-ink2"
           style={isOpen ? { color: "var(--ink2)" } : undefined}
         >
           <span aria-hidden="true">🔍</span>
@@ -206,7 +205,7 @@ export function RetrievalExplainPanel({ messages, project, conversationId }: Pro
                 className="flex-1 accent-[var(--accent)]"
                 aria-label="Retrieval depth (candidate pool size)"
               />
-              <span className="w-6 text-right font-mono text-ink2">{k}</span>
+              <span className="w-6 text-right font-num text-ink">{k}</span>
             </label>
             <Button
               variant="primary"
@@ -221,26 +220,31 @@ export function RetrievalExplainPanel({ messages, project, conversationId }: Pro
               {committing ? "Saving…" : "Use this depth"}
             </Button>
           </div>
-          <p className="mt-2 text-[0.6875rem] leading-snug text-ink4">
-            Depth is the size of the candidate <em>pool</em> the reranker gets to weigh — not how
-            many results are shown. Widen it and a note that ranked just below the cut can finally
-            reach the reranker; a note beyond it never does, however relevant it is.
+          <p className="mt-2 text-xs text-ink3">
+            Depth is how many notes get weighed, not how many results you see.
             {savedK != null && !dirty ? ` Your saved depth is ${savedK}.` : ""}
             {dirty ? " Previewing — not saved yet." : ""}
           </p>
+          <SectionInfo title="What does depth change?">
+            <p>
+              Depth is the size of the candidate <em>pool</em> the reranker gets to weigh. Widen it
+              and a note that ranked just below the cut can finally reach the reranker. A note
+              beyond it never does, however relevant it is.
+            </p>
+          </SectionInfo>
         </div>
 
         {err && <p className="mt-2 text-xs text-[var(--st-due)]">{err}</p>}
 
         {explain && (
           <div className="mt-3">
-            <p className="font-mono text-[0.6875rem] text-ink4">
+            <p className="font-mono text-[0.6875rem] text-ink3">
               {explain.embedder_label} · rerank {explain.reranking_enabled ? "on" : "off"}
               {explain.reranking_enabled ? ` (applied: ${explain.reranked ? "yes" : "no"})` : ""} ·
               k={explain.k}
             </p>
             {explain.rows.length === 0 ? (
-              <p className="mt-2 text-xs text-ink4">
+              <p className="mt-2 text-xs text-ink3">
                 No candidates — nothing indexed matched this query.
               </p>
             ) : (

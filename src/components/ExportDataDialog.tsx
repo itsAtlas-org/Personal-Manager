@@ -33,7 +33,7 @@ import { save as saveFileDialog } from "@tauri-apps/plugin-dialog";
 import { dismissFileRun, useFileRun } from "../lib/fileRun";
 import { createLocalBackup, exportAllData, exportPlaintextMarkdown } from "../lib/ipc";
 import { BackupRunProgress } from "./backup/BackupRunProgress";
-import { Button, Dialog, Input, SegmentedControl } from "./ui";
+import { Button, Dialog, Input, SectionInfo, SegmentedControl } from "./ui";
 import { PassphraseStrengthMeter } from "./PassphraseStrengthMeter";
 import type { PassphraseScore } from "../lib/types";
 
@@ -50,6 +50,18 @@ const FORMATS = [
   { value: "encrypted" as const, label: "Encrypted" },
 ];
 
+/** The one line under the two pickers: what the file is, and who can read it. The rest is in
+ *  `describe`, one press away. */
+function summary(scope: Scope, format: Format): string {
+  if (format === "encrypted") {
+    return "One .pmbackup file, locked with a passphrase you choose.";
+  }
+  if (scope === "everything") {
+    return "One .zip with everything a restore needs. PM’s database stays encrypted; your documents are readable in it unless your vault encrypts them.";
+  }
+  return "A folder of plain .md files, decrypted and readable by anything. No projects, chats or search index.";
+}
+
 /** What the chosen combination actually produces, in the words the file will deserve.
  *
  *  Written per cell rather than assembled from two half-sentences: "plain" means something different
@@ -58,7 +70,7 @@ const FORMATS = [
  *  to hedge across both. */
 function describe(scope: Scope, format: Format): string {
   if (format === "encrypted") {
-    return "A single .pmbackup file, locked with a passphrase you choose. This is exactly what PM's backup writes — you can restore it on any machine, and PM cannot open it without that passphrase.";
+    return "A single .pmbackup file, locked with a passphrase you choose. This is exactly what PM's backup writes: you can restore it on any machine, and PM cannot open it without that passphrase.";
   }
   if (scope === "everything") {
     // Kept true for BOTH vault modes, and rewritten when the archive stopped being store + Markdown:
@@ -68,9 +80,9 @@ function describe(scope: Scope, format: Format): string {
     // machine's keychain — and on such a vault the Markdown inside is encrypted too, so the old
     // promise of "readable anywhere" was wrong in the same breath. This is the sentence a user reads
     // while deciding where to put the file, so it says what the file actually is.
-    return "A single .zip holding everything a restore needs: PM's store, your documents, and the vault's own settings file. The store stays encrypted inside the archive — on a device vault that means it opens only on this machine, whose keychain holds the key; on a vault you protect with a passphrase it opens anywhere that passphrase does, so keep the file as closely as you keep the passphrase. Your documents travel as readable Markdown, unless your vault keeps them encrypted at rest — then they stay encrypted here too.";
+    return "A single .zip holding everything a restore needs: PM's store, your documents, and the vault's own settings file. The store stays encrypted inside the archive — on a device vault that means it opens only on this computer, whose keychain holds the key; on a vault you protect with a passphrase it opens anywhere that passphrase does, so keep the file as closely as you keep the passphrase. Your documents travel as readable Markdown, unless your vault keeps them encrypted at rest. Then they stay encrypted here too.";
   }
-  return "A folder of plain .md files, decrypted. Nothing else — no projects, no chats, no search index. This is the escape hatch: your writing, readable by anything, with no PM required.";
+  return "A folder of plain .md files, decrypted. Nothing else: no projects, no chats, no search index. This is the way out: your writing, readable by anything, with no PM needed.";
 }
 
 export function ExportDataDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -189,7 +201,7 @@ export function ExportDataDialog({ open, onClose }: { open: boolean; onClose: ()
             group is named through `ariaLabel`, which is the typed half of the primitive's naming
             union and matches the visible words exactly. */}
         <div>
-          <p className="text-xs text-ink4">How much</p>
+          <p className="text-xs text-ink3">How much</p>
           <SegmentedControl
             className="mt-1"
             ariaLabel="How much"
@@ -199,7 +211,7 @@ export function ExportDataDialog({ open, onClose }: { open: boolean; onClose: ()
           />
         </div>
         <div>
-          <p className="text-xs text-ink4">What form</p>
+          <p className="text-xs text-ink3">What form</p>
           <SegmentedControl
             className="mt-1"
             ariaLabel="What form"
@@ -209,7 +221,14 @@ export function ExportDataDialog({ open, onClose }: { open: boolean; onClose: ()
           />
         </div>
 
-        <p className="text-xs text-ink3">{describe(scope, format)}</p>
+        {!refused && (
+          <div>
+            <p className="text-sm text-ink2">{summary(scope, format)}</p>
+            <SectionInfo title="What exactly is in this file?">
+              <p>{describe(scope, format)}</p>
+            </SectionInfo>
+          </div>
+        )}
 
         {refused && (
           <p className="text-xs text-[var(--st-due)]" role="alert">

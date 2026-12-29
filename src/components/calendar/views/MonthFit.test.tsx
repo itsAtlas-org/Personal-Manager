@@ -20,7 +20,7 @@ const observers = new Set<ResizeObserverCallback>();
 
 vi.mock("../../../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useTheme: () => ({ system: "slate", depth }),
+  useTheme: () => ({ system: "daybook", depth }),
 }));
 
 import { MonthView } from "./MonthView";

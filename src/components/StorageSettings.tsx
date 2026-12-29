@@ -43,6 +43,11 @@ import { plural } from "./mods/uninstallNote";
 import { OldVaults } from "./OldVaults";
 import { StorageMods } from "./StorageMods";
 
+/** One thing that takes up room: what it is, how much, and the one thing to do about it. The three
+ *  columns line up down the list, so the sizes can be compared at a glance. */
+const ROW = "grid grid-cols-[minmax(0,1fr)_auto_minmax(6.5rem,auto)] items-start gap-x-4 py-3";
+const SIZE = "whitespace-nowrap pt-0.5 text-right font-num text-sm text-ink2";
+
 /** Human-friendly size; estimates are prefixed with "~". An *estimated* zero is unknown, not empty.
  *  The formatting itself is {@link formatBytes} — this is only the copy decision around it. The old
  *  local version floored at MB, so every sub-MB component (pyclipper) rendered a useless "0 MB". */
@@ -170,9 +175,10 @@ export function StorageSettings({ onNavigate }: { onNavigate: (tab: string) => v
       : null);
 
   return (
-    <div data-help="settings-storage">
+    <div data-help="settings-storage" className="max-w-2xl">
       {error && <Callout className="mb-3">{error}</Callout>}
 
+      <div id="sec-storage-builtin" data-settings-section />
       <Collapsible
         open={builtInOpen}
         onOpenChange={setBuiltInOpen}
@@ -180,7 +186,7 @@ export function StorageSettings({ onNavigate }: { onNavigate: (tab: string) => v
         meta={report ? formatSize(report.total_bytes, false) : undefined}
       >
         <div data-help="settings-storage-builtin">
-          <div className="mt-3 divide-y divide-border rounded-[var(--radius)] border border-border">
+          <div className="mt-3 divide-y divide-border border-y border-border">
             {report?.components.map((c) => (
               <ComponentRow
                 key={c.id}
@@ -195,19 +201,10 @@ export function StorageSettings({ onNavigate }: { onNavigate: (tab: string) => v
               />
             ))}
             {map && (
-              <div
-                id="storage-map"
-                data-help="settings-storage-map"
-                className="flex items-start justify-between gap-4 px-4 py-3"
-              >
+              <div id="storage-map" data-help="settings-storage-map" className={ROW}>
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="truncate text-sm text-ink2">Map</span>
-                    <span className="shrink-0 font-mono text-xs text-ink4">
-                      {formatSize(map.size_bytes, false)}
-                    </span>
-                  </div>
-                  <p className="mt-0.5 text-xs text-ink4">
+                  <span className="text-sm font-medium text-ink">Map</span>
+                  <p className="mt-0.5 text-xs text-ink3">
                     The parts of the map PM fetched and still keeps
                     {map.areas > 0 &&
                       `, ${map.list_bytes > 0 ? "" : "and "}${plural(map.areas, "area", "areas")} you downloaded`}
@@ -215,9 +212,10 @@ export function StorageSettings({ onNavigate }: { onNavigate: (tab: string) => v
                     {map.streaming ? "on" : "off"}.
                   </p>
                 </div>
+                <span className={SIZE}>{formatSize(map.size_bytes, false)}</span>
                 <Button
                   variant="secondary"
-                  className="shrink-0"
+                  className="justify-self-end"
                   onClick={() => {
                     setMapOpened(true);
                     setMapDataOpen(true);
@@ -227,13 +225,13 @@ export function StorageSettings({ onNavigate }: { onNavigate: (tab: string) => v
                 </Button>
               </div>
             )}
-            {!report && <div className="px-4 py-6 text-center text-sm text-ink4">Scanning…</div>}
+            {!report && <div className="py-6 text-center text-sm text-ink3">Scanning…</div>}
           </div>
 
           {/* A pointer, not a mirror of the switch: Local AI's switch and its models live in the
               Local AI tab, and unknown (the switch hasn't answered) says nothing. */}
           {localAi !== null && (
-            <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-ink4">
+            <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-ink3">
               <span>
                 {localAiShown(localAi)
                   ? "Models you run on this computer with Local AI take their own space and aren't counted here."
@@ -249,7 +247,7 @@ export function StorageSettings({ onNavigate }: { onNavigate: (tab: string) => v
             </div>
           )}
 
-          <SectionInfo>
+          <SectionInfo title="What is safe to remove?">
             <p>
               What PM has downloaded to this device, and what you can safely remove. The built-in
               components download again when you need them. Mods are different: see Mods below.
@@ -258,6 +256,7 @@ export function StorageSettings({ onNavigate }: { onNavigate: (tab: string) => v
         </div>
       </Collapsible>
 
+      <div id="sec-storage-mods" data-settings-section />
       <Collapsible
         className="mt-6"
         open={modsOpen}
@@ -273,7 +272,7 @@ export function StorageSettings({ onNavigate }: { onNavigate: (tab: string) => v
               reload={load}
             />
           ) : (
-            <div className="rounded-[var(--radius)] border border-border px-4 py-6 text-center text-sm text-ink4">
+            <div className="border-y border-border py-6 text-center text-sm text-ink3">
               Scanning…
             </div>
           )}
@@ -281,17 +280,19 @@ export function StorageSettings({ onNavigate }: { onNavigate: (tab: string) => v
       </Collapsible>
 
       {oldVaults.length > 0 && (
-        <Collapsible
-          className="mt-6"
-          open={oldOpen}
-          onOpenChange={setOldOpen}
-          title={<SectionLabel as="span">Old vaults and copies</SectionLabel>}
-          meta={formatBytes(oldVaults.reduce((sum, vault) => sum + vault.size_bytes, 0))}
-        >
-          <div className="mt-3">
-            <OldVaults vaults={oldVaults} reload={loadOldVaults} />
-          </div>
-        </Collapsible>
+        <div id="sec-storage-old" data-settings-section>
+          <Collapsible
+            className="mt-6"
+            open={oldOpen}
+            onOpenChange={setOldOpen}
+            title={<SectionLabel as="span">Old vaults and copies</SectionLabel>}
+            meta={formatBytes(oldVaults.reduce((sum, vault) => sum + vault.size_bytes, 0))}
+          >
+            <div className="mt-3">
+              <OldVaults vaults={oldVaults} reload={loadOldVaults} />
+            </div>
+          </Collapsible>
+        </div>
       )}
 
       {mapDataOpen && (
@@ -326,11 +327,7 @@ function StatusChip({ status }: { status: StorageComponent["status"] }) {
   // shared library reads as something still to be downloaded. The blocker pill names the holder.
   const label =
     status === "required" ? "Required" : status === "in_use" ? "In use" : "Installed — in use";
-  return (
-    <span className="rounded-[var(--radius-sm)] bg-bg px-1.5 py-0.5 font-mono text-[0.6875rem] text-ink4">
-      {label}
-    </span>
-  );
+  return <span className="text-xs text-ink3">{label}</span>;
 }
 
 function ComponentRow({
@@ -353,18 +350,15 @@ function ComponentRow({
   onManage: (tab: string) => void;
 }) {
   return (
-    <div id={`storage-${c.id}`} className={c.child ? "pl-9" : ""}>
-      <div className="flex items-start justify-between gap-4 px-4 py-3">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <span className="truncate text-sm text-ink2">{c.label}</span>
-            <span className="shrink-0 font-mono text-xs text-ink4">
-              {formatSize(c.size_bytes, c.approximate)}
-            </span>
+    <div id={`storage-${c.id}`}>
+      <div className={ROW}>
+        <div className={c.child ? "min-w-0 pl-6" : "min-w-0"}>
+          <div className="flex flex-wrap items-baseline gap-x-2">
+            <span className="text-sm font-medium text-ink">{c.label}</span>
             <StatusChip status={c.status} />
           </div>
-          <p className="mt-0.5 text-xs text-ink4">{c.detail}</p>
-          {c.note && <p className="mt-0.5 text-xs text-ink4">{c.note}</p>}
+          <p className="mt-0.5 text-xs text-ink3">{c.detail}</p>
+          {c.note && <p className="mt-0.5 text-xs text-ink3">{c.note}</p>}
           {(c.blockers.length > 0 || c.manage) && (
             <div className="mt-1.5 flex flex-wrap gap-1.5">
               {c.blockers.map((b) => (
@@ -389,7 +383,8 @@ function ComponentRow({
             </div>
           )}
         </div>
-        <div className="flex shrink-0 gap-2">
+        <span className={SIZE}>{formatSize(c.size_bytes, c.approximate)}</span>
+        <div className="flex flex-wrap justify-end gap-2">
           {c.status === "stale" && (
             <Button variant="secondary" onClick={onInstall} disabled={installing || busy}>
               {installing ? "Installing…" : "Install again"}
@@ -418,7 +413,7 @@ function ComponentRow({
           processed={Math.round(frac * 100)}
           total={100}
           label="Downloading photo text recognition"
-          className="px-4 pb-3"
+          className="pb-3"
         />
       )}
     </div>

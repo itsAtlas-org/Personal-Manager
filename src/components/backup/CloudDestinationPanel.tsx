@@ -80,7 +80,7 @@ export function CloudDestinationPanel({
   onClearRestored,
 }: CloudDestinationPanelProps) {
   return (
-    <div className="mt-2 flex max-w-sm flex-col gap-3">
+    <div className="mt-2 flex max-w-md flex-col gap-3">
       {banner}
       <div className="flex items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-border2 bg-surface p-3">
         <div className="min-w-0">
@@ -137,9 +137,7 @@ export function CloudDestinationPanel({
       )}
 
       <div>
-        <p className="font-mono text-xs uppercase tracking-wide text-ink3">
-          {words.list ?? `On ${destinationName}`}
-        </p>
+        <p className="text-xs font-medium text-ink2">{words.list ?? `On ${destinationName}`}</p>
         {away ? (
           <p className="mt-1 text-xs text-ink4">{away.list}</p>
         ) : listError ? (

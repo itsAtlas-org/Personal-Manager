@@ -106,6 +106,7 @@ export function EventCard({
   pieceOf,
 }: Props) {
   const style: CSSProperties = {
+    ["--ev" as string]: color,
     top: `${topPx}px`,
     height: `${heightPx}px`,
     left: `calc(${leftPct}% + 1px)`,
@@ -137,7 +138,7 @@ export function EventCard({
   return (
     <div
       className={cn(
-        "absolute overflow-hidden rounded-[var(--radius-sm)] border border-border border-l-[3px] px-1.5 py-0.5",
+        "pm-ev pm-ev-card absolute overflow-hidden rounded-[var(--radius-sm)] border border-border border-l-[3px] px-1.5 py-0.5",
         onSelect && `cursor-pointer ${eventHover(own)}`,
         // One look, so only one opacity utility is ever on the card.
         ghost !== null
@@ -152,6 +153,7 @@ export function EventCard({
       data-event-id={drag?.eventId}
       data-piece-of={pieceOf}
       data-day={drag?.day}
+      data-own={own ? "" : undefined}
       style={style}
       title={summary}
       aria-label={ariaLabel}
@@ -180,12 +182,12 @@ export function EventCard({
       </div>
       {/* --ink2, not --ink4: small text on the calendar's tint needs it for 4.5:1. */}
       {withTime && (
-        <div className="truncate font-mono text-[0.5625rem] text-ink2" style={inkOn(own)}>
+        <div className="truncate font-num text-[0.5625rem] text-ink2" style={inkOn(own)}>
           {timeLabel}
         </div>
       )}
       {withLoc && (
-        <div className="truncate font-mono text-[0.5625rem] text-ink2" style={inkOn(own)}>
+        <div className="truncate font-num text-[0.5625rem] text-ink2" style={inkOn(own)}>
           {location}
         </div>
       )}

@@ -45,7 +45,8 @@ import { ContactsRemoveDialog } from "./ContactsRemoveDialog";
 import { statusOf, useContactsState } from "./people/useContactsState";
 import { useContactsAsks } from "./useContactsAsks";
 import { CONNECTOR_ANCHORS } from "./settings/registry";
-import { Button, Callout, ConfirmDialog, Input, RadioChoice, SectionInfo, Skeleton } from "./ui";
+import { Button, Callout, ConfirmDialog, Explain, Input, RadioChoice, Skeleton } from "./ui";
+import { newest, useConnectorSummary } from "./connectorSummary";
 
 /** Where an Apple ID's app-specific passwords are made. */
 const APPLE_ACCOUNT_URL = "https://account.apple.com";
@@ -410,6 +411,32 @@ export function AppleAccountConnection() {
     reloadSettling: after,
   });
 
+  const appleSources = overview?.accounts?.filter((s) => s.id.startsWith("icloudcal:")) ?? [];
+  useConnectorSummary(
+    "apple-accounts",
+    !loaded
+      ? null
+      : {
+          names: ids,
+          attention:
+            [
+              apples.some((a) => a.needs_reconnect) ||
+              accounts.some((a) => needsReconnect(a, statusOf(contacts.statuses, a)))
+                ? "Apple needs a new app-specific password"
+                : null,
+              appleSources.some((s) => s.state !== "ok") ? "An iCloud calendar didn’t sync" : null,
+              error || readError || overviewError ? "Apple has an error" : null,
+            ]
+              .filter(Boolean)
+              .join(". ") || null,
+          lastSync: newest([
+            ...appleSources.map((s) => s.last_synced_at),
+            ...accounts.map((a) => statusOf(contacts.statuses, a)?.last_synced_at),
+          ]),
+          syncing: picks.syncing,
+        },
+  );
+
   function openStep(next: Step, part: Part = "menu", from: HTMLElement | null = focused()) {
     setNote(null);
     setError(null);
@@ -433,10 +460,12 @@ export function AppleAccountConnection() {
       data-settings-section
       data-help="settings-apple-contacts"
     >
-      <span className="text-sm font-medium text-ink">Apple accounts</span>
-      <SectionInfo title="What can PM do with an Apple account?">
-        <p>{APPLE_BLURB}</p>
-      </SectionInfo>
+      <div className="flex items-center gap-1">
+        <h4 className="text-sm font-semibold text-ink">Apple accounts</h4>
+        <Explain title="What can PM do with an Apple account?">
+          <p>{APPLE_BLURB}</p>
+        </Explain>
+      </div>
 
       {/* Nothing is drawn from half a read: a Copy once account would say its password is gone, or an
           account its people aren't linked, before PM knows. */}
@@ -447,7 +476,7 @@ export function AppleAccountConnection() {
       )}
 
       {loaded && ids.length > 0 && (
-        <ul className="mt-3 divide-y divide-rule rounded-[var(--radius)] border border-border">
+        <ul className="mt-2 divide-y divide-rule">
           {ids.map((id) => {
             const apple = apples.find((a) => a.apple_id === id);
             // Contacts is there to show: its row, or links kept from before. A calendar-only account
@@ -470,7 +499,7 @@ export function AppleAccountConnection() {
             const sourceId = `icloudcal:${id}`;
             const calendarSource = overview?.accounts?.find((s) => s.id === sourceId);
             return (
-              <li key={id} className="px-3 py-2">
+              <li key={id} className="py-2">
                 {/* Named by the address, so two accounts' buttons are told apart. */}
                 <div
                   ref={(group) => {

@@ -15,6 +15,7 @@ import { announceWebSearchChanged } from "../../lib/webSearch";
 import {
   Button,
   Callout,
+  Explain,
   Field,
   Input,
   SectionInfo,
@@ -87,18 +88,46 @@ export function WebSearchSettings() {
     <div
       id="sec-search-web"
       data-settings-section
-      className="mt-4 border-t border-border pt-4"
+      className="mt-7 border-t border-rule pt-5"
       data-help="settings-web-search"
     >
-      <SectionLabel>Web search</SectionLabel>
-      <p className="mt-1 text-xs text-ink3">
-        With a Brave Search key, PM can search the web for a message in chat. You switch it on for
-        each message, with Web beside the message box, or you let PM decide when to. For a message
-        you switch it on for, what you type in that message then goes to Brave with your key, and
-        nothing else does. If you let PM decide, search words taken from the last few messages you
-        typed in a chat can go instead. Either way they go there even when your chat runs on a model
-        on this computer.
-      </p>
+      <SectionLabel
+        explain={
+          <Explain title="What is web search?">
+            <p>
+              With a Brave Search key, PM can search the web for a message in chat. You switch it on
+              for each message, with Web beside the message box, or you let PM decide when to.
+            </p>
+          </Explain>
+        }
+      >
+        Web search
+      </SectionLabel>
+      {/* The live state in words, so nobody has to read it off the switches and the field. */}
+      {state && state.key !== "unreadable" && (
+        <p className="mt-1 text-sm text-ink2">
+          <span aria-hidden="true" className="mr-1.5">
+            {hasKey && state.enabled ? "✓" : "○"}
+          </span>
+          {!hasKey
+            ? "No key yet, so PM can't search the web."
+            : state.enabled
+              ? "Key saved. Web is beside the message box."
+              : "Key saved. Web is switched off."}
+        </p>
+      )}
+      {/* What leaves this computer stands in the open: it is the thing to know before saving a key. */}
+      <div className="mt-2 space-y-1 text-xs text-ink3">
+        <p>
+          For a message you switch it on for, what you type in that message then goes to Brave with
+          your key, and nothing else does.
+        </p>
+        <p>
+          If you let PM decide, search words taken from the last few messages you typed in a chat
+          can go instead.
+        </p>
+        <p>Either way they go there even when your chat runs on a model on this computer.</p>
+      </div>
 
       {state?.key === "unreadable" && (
         <Callout tone="warning" body="ink" live={false} className="mt-3">
@@ -132,7 +161,7 @@ export function WebSearchSettings() {
           href="https://brave.com/search/api/"
           target="_blank"
           rel="noreferrer"
-          className="mt-1 inline-block text-xs text-ink4 hover:text-ink2"
+          className="mt-1 inline-block text-xs text-ink3 underline hover:text-ink2"
         >
           Get a key at brave.com/search/api →
         </a>

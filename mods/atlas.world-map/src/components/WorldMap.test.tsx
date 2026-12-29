@@ -60,6 +60,7 @@ describe("the first time", () => {
     expect(screen.getByRole("heading").textContent).toBe("Choose a map");
     expect(buttons()).toEqual([
       ...["Closer", "Further away"],
+      "▸Can I do both?",
       ...["Stream the map", "Download an area", "Do both"],
     ]);
     const choice = screen.getByRole("region", { name: "Choose a map" }).textContent;

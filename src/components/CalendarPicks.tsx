@@ -126,7 +126,7 @@ export function CalendarPicks({
               className="accent-[var(--accent)]"
             />
             <span className="truncate">{c.name}</span>
-            {c.is_primary && <span className="font-mono text-[0.625rem] text-ink4">primary</span>}
+            {c.is_primary && <span className="text-xs text-ink3">primary</span>}
             {c.selected && (
               <span className="ml-auto flex shrink-0 items-center gap-2">
                 <Select
@@ -136,14 +136,14 @@ export function CalendarPicks({
                   aria-label={`Is ${c.name} a work or personal calendar?`}
                   title="Whether this calendar's events count as work or personal."
                   onChange={(e) => onSetKind(c, (e.target.value || null) as EventKind | null)}
-                  className="text-[0.625rem]"
+                  className="text-xs"
                 >
                   <option value="">Untyped</option>
                   <option value="work">Work</option>
                   <option value="personal">Personal</option>
                 </Select>
                 <label
-                  className="flex cursor-pointer items-center gap-1 text-[0.625rem] text-ink4"
+                  className="flex cursor-pointer items-center gap-1 text-xs text-ink3"
                   title="Keep this calendar on the Calendar tab, but leave it out of reminders, the daily briefing, chat, and connected apps."
                 >
                   <input
@@ -161,9 +161,9 @@ export function CalendarPicks({
         ))}
       </ul>
       {calendars.some((c) => c.selected) && (
-        <p className="mt-1 text-[0.625rem] text-ink4">
-          &ldquo;Quiet&rdquo; keeps a calendar visible on the Calendar tab but out of reminders, the
-          daily briefing, chat, and connected apps.
+        <p className="mt-1 text-xs text-ink3">
+          Quiet keeps a calendar on the Calendar tab but out of reminders, the daily briefing, chat
+          and connected apps.
         </p>
       )}
     </>

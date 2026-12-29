@@ -160,7 +160,7 @@ function CountryPicker({
             if (open) intoPanel(e, panel.current);
           }}
         >
-          <span className="whitespace-nowrap font-mono text-xs">{label}</span>
+          <span className="whitespace-nowrap font-num text-xs">{label}</span>
         </Button>
       )}
     >
@@ -212,13 +212,13 @@ function CountryPicker({
                   }}
                 >
                   <span className="truncate">{o.name}</span>
-                  <span className="shrink-0 font-mono text-[0.6875rem] text-ink4">+{o.code}</span>
+                  <span className="shrink-0 font-num text-[0.6875rem] text-ink3">+{o.code}</span>
                 </button>
               </li>
             ))}
-            {listed.length === 0 && <li className="px-2 py-1 text-xs text-ink4">No match.</li>}
+            {listed.length === 0 && <li className="px-2 py-1 text-xs text-ink3">No match.</li>}
             {matches.length > listed.length && (
-              <li className="px-2 py-1 text-xs text-ink4">Keep typing to narrow the list.</li>
+              <li className="px-2 py-1 text-xs text-ink3">Keep typing to narrow the list.</li>
             )}
           </ul>
         </div>

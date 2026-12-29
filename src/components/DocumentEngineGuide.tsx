@@ -131,7 +131,7 @@ export function DocumentEngineGuide({ open, onClose, status, busy, onRetry }: Pr
         <ol className="space-y-3">
           {guide.steps.map((step, i) => (
             <li key={i} className="flex gap-3 text-sm text-ink2">
-              <span className="mt-0.5 select-none font-mono text-xs text-ink4">{i + 1}.</span>
+              <span className="mt-0.5 select-none font-num text-xs text-ink3">{i + 1}.</span>
               <span>{withCode(step)}</span>
             </li>
           ))}
@@ -160,9 +160,7 @@ export function DocumentEngineGuide({ open, onClose, status, busy, onRetry }: Pr
 
       {isPackagingBug && showPower && (
         <div className="mt-4">
-          <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-ink4">
-            Diagnostic commands
-          </p>
+          <p className="mb-1 text-xs font-semibold text-ink3">Diagnostic commands</p>
           <pre className="overflow-x-auto whitespace-pre-wrap rounded-[var(--radius-sm)] border border-border bg-bg px-3 py-2 font-mono text-xs text-ink3">
             {[
               "# list the bundled interpreter's files",

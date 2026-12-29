@@ -191,7 +191,7 @@ export function PersonRecord({
             {personInitials(name)}
           </span>
           <div className="min-w-[min(100%,8rem)] flex-1">
-            <h2 className="flex items-center gap-2 break-words font-head text-lg font-semibold text-ink">
+            <h2 className="pm-person-name flex items-center gap-2 break-words font-head text-xl font-semibold text-ink">
               <span className="min-w-0 break-words">{name}</span>
               {isMe && <YouBadge />}
             </h2>
@@ -262,7 +262,7 @@ export function PersonRecord({
                     <button
                       type="button"
                       data-chip-x
-                      className="text-ink4 hover:text-ink"
+                      className="text-ink3 hover:text-ink"
                       aria-label={`Remove the label ${l.name}`}
                       onClick={() => {
                         refocusChip.current = i;
@@ -417,7 +417,7 @@ function RecordSection({
   const title =
     id === "projects" ? "Projects" : id === "sources" ? "Sources" : sectionTitle(id, isMe);
   return (
-    <section aria-label={title}>
+    <section aria-label={title} className="pm-person-section">
       <Collapsible title={title} open={open} onOpenChange={setOpen} meta={count}>
         <div className="mt-2 pl-5">{children}</div>
       </Collapsible>

@@ -44,8 +44,8 @@ export function Header({
   }
   return (
     // The 12px is the width of the scrollbar in the pane below (style.css).
-    <header data-help="news-views" className="shrink-0 border-b border-rule pr-[12px]">
-      <div className="mx-auto max-w-[46rem] space-y-2 px-4 py-3">
+    <header data-help="news-views" className="pm-news-bar shrink-0 border-b border-rule pr-[12px]">
+      <div className="pm-news-column mx-auto max-w-[46rem] space-y-2 px-4 py-3">
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <SegmentedControl
             ariaLabel="View"
@@ -92,7 +92,7 @@ export function Header({
                 aria-pressed={id === topic}
                 onClick={() => onTopic(id)}
                 className={cn(
-                  "min-h-[var(--tap-min,24px)] min-w-[var(--tap-min,24px)] rounded-[var(--radius-sm)] border px-2.5 py-1 text-xs transition",
+                  "pm-news-chip min-h-[var(--tap-min,24px)] min-w-[var(--tap-min,24px)] rounded-[var(--radius-sm)] border px-2.5 py-1 text-xs transition",
                   id === topic
                     ? "border-ink4 bg-surface font-medium text-ink"
                     : "border-transparent text-ink3 hover:text-ink",

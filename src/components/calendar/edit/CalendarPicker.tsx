@@ -154,7 +154,7 @@ export function CalendarPicker({
       >
         {targets.groups.map((g) => (
           <fieldset key={g.account.id} className="flex min-w-0 flex-col">
-            <legend className="truncate px-2 pb-0.5 pt-1 font-mono text-[0.625rem] uppercase tracking-wide text-ink4">
+            <legend className="truncate px-2 pb-0.5 pt-1 font-num text-[0.625rem] text-ink3">
               {g.account.email || g.account.label}
             </legend>
             {g.targets.map((t) => {
@@ -167,7 +167,7 @@ export function CalendarPicker({
                   className={cn(
                     "flex items-center gap-2 rounded-[var(--radius-sm)] px-2 py-1 text-sm",
                     noPrivate
-                      ? "cursor-not-allowed text-ink4"
+                      ? "cursor-not-allowed text-ink3"
                       : "cursor-pointer text-ink hover:bg-surface",
                   )}
                 >
@@ -192,12 +192,12 @@ export function CalendarPicker({
                   {/* The marks are part of the radio's name: the comma, heard and not seen, keeps
                       them apart from the calendar's own. */}
                   {hidden.has(id) && (
-                    <span className="ml-auto text-xs text-ink4">
+                    <span className="ml-auto text-xs text-ink3">
                       <span className="sr-only">,</span> hidden
                     </span>
                   )}
                   {noPrivate && (
-                    <span className="ml-auto shrink-0 text-xs text-ink4">
+                    <span className="ml-auto shrink-0 text-xs text-ink3">
                       <span className="sr-only">,</span> Can't hold private events
                     </span>
                   )}

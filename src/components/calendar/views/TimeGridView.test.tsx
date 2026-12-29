@@ -17,7 +17,7 @@ import type { DragCapability } from "../../../lib/calendarDrag";
 const mockTheme = vi.hoisted(() => ({ depth: "standard" }));
 vi.mock("../../../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useTheme: () => ({ system: "slate", depth: mockTheme.depth }),
+  useTheme: () => ({ system: "daybook", depth: mockTheme.depth }),
 }));
 
 import { TimeGridView, type GridInteraction } from "./TimeGridView";

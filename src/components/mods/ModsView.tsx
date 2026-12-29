@@ -29,7 +29,7 @@ import { inOllamaCloud, useServedList } from "../../lib/ollamaCloud";
 import { powerOf } from "../../lib/powerRoute";
 import type { LocalLlmStatus } from "../../lib/types";
 import { useCatalogue } from "../../lib/useCatalogue";
-import { Button, Callout, Modal } from "../ui";
+import { Button, Callout, Explain, Modal } from "../ui";
 import { AvailableMods } from "./AvailableMods";
 import { ConsentDialog } from "./ConsentDialog";
 import { InstallFromFile } from "./InstallFromFile";
@@ -69,7 +69,7 @@ export function ModsView({ localAi = null }: { localAi?: LocalLlmStatus | null }
   return (
     <div className="flex h-full flex-col">
       <header className="border-b border-border px-6 py-3">
-        <h1 className="font-head text-sm font-semibold text-ink">Mods</h1>
+        <h1 className="pm-h1 font-head text-sm font-semibold text-ink">Mods</h1>
         <p className="text-xs text-ink3">
           {!loaded
             ? (problem ?? "Loading…")
@@ -102,7 +102,7 @@ export function ModsView({ localAi = null }: { localAi?: LocalLlmStatus | null }
               data-help="mods-installed"
               className="space-y-3"
             >
-              <h2 id="mods-installed" className="font-head text-sm font-semibold text-ink">
+              <h2 id="mods-installed" className="pm-h2 font-head text-sm font-semibold text-ink">
                 Installed
               </h2>
               {!loaded ? (
@@ -142,13 +142,17 @@ export function ModsView({ localAi = null }: { localAi?: LocalLlmStatus | null }
               data-help="mods-available"
               className="space-y-3"
             >
-              <h2 id="mods-available" className="font-head text-sm font-semibold text-ink">
-                Available
-              </h2>
-              <p className="text-xs text-ink3">
-                Mods published through Atlas. PM checks each download is the one the catalogue lists
-                before it shows you what it asks to do.
-              </p>
+              <div className="flex items-center gap-1">
+                <h2 id="mods-available" className="pm-h2 font-head text-sm font-semibold text-ink">
+                  Available
+                </h2>
+                <Explain title="Where do these mods come from?">
+                  <p>
+                    Mods published through Atlas. PM checks each download is the one the catalogue
+                    lists before it shows you what it asks to do.
+                  </p>
+                </Explain>
+              </div>
               <AvailableMods
                 catalogue={catalogue}
                 problem={catalogueProblem}
@@ -162,7 +166,7 @@ export function ModsView({ localAi = null }: { localAi?: LocalLlmStatus | null }
               data-help="mods-from-file"
               className="space-y-3"
             >
-              <h2 id="mods-from-file" className="font-head text-sm font-semibold text-ink">
+              <h2 id="mods-from-file" className="pm-h2 font-head text-sm font-semibold text-ink">
                 Install from file
               </h2>
               <InstallFromFile />

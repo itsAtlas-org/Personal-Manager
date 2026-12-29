@@ -2,37 +2,40 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Setup: what every new download and every new vault goes through, and what "Run setup again" in Settings
-// opens over a vault already in use (`again`).
+// opens over a vault already in use (`again`). One question a screen: how it looks, what to look after,
+// who does the thinking, how files are kept, then a recap.
+//
+// On a first run the answers are kept here and written together by "Open PM", so Back and a change of mind
+// cost nothing. (The exceptions write when pressed, as they do in Settings: the look, Local AI and its
+// model, an own provider's key and the model lists, a calendar link.) Run again, nothing is written
+// except by a button that says what it does.
 
 import { useEffect, useRef, useState } from "react";
 import {
+  addLocalFolder,
+  aiProviderStatus,
   hasOpenRouterKey,
   languageOptions,
+  listIcsFeeds,
+  listLocalFolders,
   setFilesEncrypted,
   setOnboardingDone,
   setOpenRouterKey,
   setVaultEmbedder,
+  syncLocalFolder,
   vaultStatus,
 } from "../../lib/ipc";
 import { refreshLocalAiSwitch, setLocalAiEnabled, useLocalAiSwitch } from "../../lib/localAiSwitch";
 import { directReady } from "../../lib/directProviders";
 import { placeThisComputer } from "../../lib/routeSteps";
-import { PLATFORM } from "../../lib/setupGuide";
+import type { AiProviderStatus, IcsFeedInfo, LanguageOptions, LocalFolder } from "../../lib/types";
 import { useDirectProviders } from "../../lib/useDirectProviders";
-import type { LanguageOptions } from "../../lib/types";
-import { OnboardingLocalConnect } from "./OnboardingLocalConnect";
-import { OnboardingModels } from "../settings/OnboardingModels";
-import {
-  Button,
-  Callout,
-  Collapsible,
-  Input,
-  SectionLabel,
-  SegmentedControl,
-  SettingRow,
-  Toggle,
-  useFieldA11y,
-} from "../ui";
+import { LOOK_NAMES, accentName, useTheme } from "../../theme";
+import { LookPicker, ModePicker, SchemePicker } from "../look/LookPicker";
+import { Button, Callout } from "../ui";
+import { AddStep } from "./AddStep";
+import { ThinkStep, type Thinker } from "./ThinkStep";
+import { VaultStep } from "./VaultStep";
 
 export interface SetupFlowProps {
   /** Leave setup: PM opens on Focus (first run), or goes back to what was behind it (`again`). */
@@ -42,36 +45,53 @@ export interface SetupFlowProps {
   again?: boolean;
 }
 
+type Step = "look" | "add" | "think" | "vault" | "done";
+
+const STEP_NAMES: Record<Step, string> = {
+  look: "Look",
+  add: "Your things",
+  think: "Thinking",
+  vault: "Your vault",
+  done: "Done",
+};
+
+const MODE_NAMES = { light: "Light", dark: "Dark", system: "Computer", auto: "Sunrise" } as const;
+
 export function SetupFlow({ onDone, again = false }: SetupFlowProps) {
-  const keyField = useFieldA11y();
+  const steps: Step[] = again
+    ? ["look", "add", "think", "done"]
+    : ["look", "add", "think", "vault", "done"];
+  const [step, setStep] = useState<Step>("look");
+  const at = steps.indexOf(step);
+  const { system, accent, modePref } = useTheme();
+
+  const [choice, setChoice] = useState<Thinker>("cloud");
+  // Whether the person has pressed a card: until then `again` opens the one that matches today.
+  const chose = useRef(false);
   const [key, setKey] = useState("");
-  // First-run AI-provider choice (#295): a cloud key, or a local model on this device. The local
-  // pane reports readiness (an endpoint + a chat model configured) up through `localReady`.
-  const [aiMode, setAiMode] = useState<"cloud" | "local">("cloud");
-  const [localReady, setLocalReady] = useState(false);
-  // The Local AI switch (D7): "On this device" switches it on for a brand-new user.
-  const localAi = useLocalAiSwitch();
-  // Onboarding switched it on itself, so finishing with the cloud choice switches it back off.
-  // A switch that was already on (an existing local user back in the wizard) is theirs, and left.
-  const switchedOnHere = useRef(false);
   const [keyAlreadySet, setKeyAlreadySet] = useState(false);
-  // The providers a person reaches with their own key, for the wizard's optional card.
+  const [status, setStatus] = useState<AiProviderStatus | null>(null);
+  const [localReady, setLocalReady] = useState(false);
+  // The Local AI switch (D7): "This computer" switches it on for a brand-new user.
+  const localAi = useLocalAiSwitch();
+  // Setup switched it on itself, so finishing with another choice switches it back off. A switch that
+  // was already on (an existing local user back in setup) is theirs, and left.
+  const switchedOnHere = useRef(false);
   const dp = useDirectProviders(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Onboarding on a JOINED shared vault (issue #337): the vault already exists and its search
-  // language travels with it, so the language chooser is replaced by a short "what's yours alone"
-  // checklist and `set_vault_embedder` is suppressed. (First-run always creates a device vault;
-  // sharing happens later through the guided wizard.)
+  // A JOINED shared vault (issue #337) already exists and its search language travels with it, so
+  // neither it nor encryption is asked, and `set_vault_embedder` is never called.
   const [joinedVault, setJoinedVault] = useState(false);
-  // Whether the vault's files are encrypted (null until known), and what the wizard's switch says. Off on
-  // a new vault. It is applied at the end, while there is next to nothing to go through.
+  // Whether the vault's files are encrypted (null until known), and what the switch says.
   const [filesEncrypted, setFilesEncryptedNow] = useState<boolean | null>(null);
   const [encryptFiles, setEncryptFiles] = useState(false);
-  // Search-language choices: the selectable embedders + the chosen id (onboarding picks one;
-  // non-onboarding switches it, re-indexing the vault). Loaded best-effort.
   const [langOpts, setLangOpts] = useState<LanguageOptions | null>(null);
   const [embedderId, setEmbedderId] = useState("");
+  // Folders chosen but not yet added, and what PM holds already.
+  const [pending, setPending] = useState<string[]>([]);
+  const [folders, setFolders] = useState<LocalFolder[]>([]);
+  const [feeds, setFeeds] = useState<IcsFeedInfo[]>([]);
 
   useEffect(() => {
     void (async () => {
@@ -80,101 +100,171 @@ export function SetupFlow({ onDone, again = false }: SetupFlowProps) {
       } catch (e) {
         setError(String(e));
       }
-      // Search-language options are best-effort: a failure just hides the picker.
+      // Search-language options are best-effort: a failure just hides the question.
       try {
         const lo = await languageOptions();
         setLangOpts(lo);
         setEmbedderId(lo.selected);
       } catch {
-        /* ignore — the picker / language line simply won't show */
+        /* the question simply isn't shown */
       }
-      // Setup after joining a shared vault: the vault is already passphrase-mode,
-      // so the vault/language choosers don't apply (best-effort — a status failure just
-      // shows the standard setup).
+      // Best-effort too: a status failure just shows the standard setup.
       try {
         const vs = await vaultStatus();
         setJoinedVault(vs.mode === "passphrase");
         setFilesEncryptedNow(vs.markdown_encrypted);
         setEncryptFiles(vs.markdown_encrypted);
       } catch {
-        /* ignore — standard setup */
+        /* standard setup */
       }
     })();
   }, []);
 
-  /** Onboarding's provider choice. "On this device" switches Local AI on (D7), before the local
-   *  pane mounts: everything that pane does (find a server, connect, choose a model) is refused by
-   *  the backend while it is off. */
-  async function chooseAiMode(next: "cloud" | "local") {
-    setAiMode(next);
-    if (next !== "local") return;
+  // What is connected and what answers, read again on the steps that show them.
+  useEffect(() => {
+    if (step === "look" || step === "vault") return;
+    void (async () => {
+      try {
+        const [f, c] = await Promise.all([listLocalFolders(), listIcsFeeds()]);
+        setFolders(Array.isArray(f) ? f : []);
+        setFeeds(Array.isArray(c) ? c : []);
+      } catch {
+        /* the lists are a help, not a gate */
+      }
+      if (!again) return;
+      try {
+        const s = await aiProviderStatus();
+        setStatus(s);
+        if (!chose.current) {
+          setChoice(s.local_configured ? "local" : s.has_cloud_key ? "cloud" : "none");
+        }
+      } catch {
+        /* the step says nothing about today then */
+      }
+    })();
+  }, [step, again]);
+
+  // A new question takes the keyboard, so it is read and Tab starts from it.
+  const heading = useRef<HTMLDivElement>(null);
+  const moved = useRef(false);
+  useEffect(() => {
+    if (moved.current) heading.current?.focus();
+  }, [step]);
+  function go(next: Step) {
+    moved.current = true;
+    setError(null);
+    setStep(next);
+  }
+
+  /** "This computer" switches Local AI on (D7), before the local pane mounts: everything that pane
+   *  does (find a server, connect, choose a model) is refused by the backend while it is off. */
+  async function turnOnLocal() {
     setError(null);
     try {
       // Asked, not assumed, when the first read hasn't answered yet: a switch that was already on
-      // belongs to the user, and marking it as onboarding's own would switch it off at the end.
+      // belongs to the user, and marking it as setup's own would switch it off at the end.
       const now = localAi ?? (await refreshLocalAiSwitch());
       if (now.on) return;
       await setLocalAiEnabled(true);
-      switchedOnHere.current = true;
+      if (!again) switchedOnHere.current = true;
     } catch (e) {
       setError(String(e));
     }
   }
 
-  // A provider is ready when the active pane is satisfied: a cloud key (entered or already saved),
-  // or a configured local model. "Get started" gates on this; "Set up AI later" bypasses it.
-  // A cloud pane is also satisfied by a provider the person reaches with their own key: opted in,
-  // key checked, and BOTH roles on a provider that has a key (else "Get started" ends onboarding
-  // with an app that has nothing to answer a role).
-  const openRouterKeyHere = keyAlreadySet || key.trim().length > 0;
-  const providerReady =
-    aiMode === "cloud" ? openRouterKeyHere || directReady(dp.state, openRouterKeyHere) : localReady;
-  const canSave = !saving && providerReady;
+  function choose(next: Thinker) {
+    chose.current = true;
+    setChoice(next);
+    if (next === "local" && !again) void turnOnLocal();
+  }
 
-  async function save() {
+  /** One write that a button on the run-again path asked for. */
+  async function pressed(write: () => Promise<void>) {
     setSaving(true);
     setError(null);
     try {
-      // Cloud pane persists a freshly-entered key; the local pane already persisted its endpoint as
-      // the user connected; "Set up AI later" persists no provider at all.
-      if (aiMode === "cloud" && key.trim()) {
+      await write();
+      window.dispatchEvent(new Event("pm:settings-changed"));
+      setStatus(await aiProviderStatus());
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setSaving(false);
+    }
+  }
+  const saveKey = () =>
+    pressed(async () => {
+      await setOpenRouterKey(key.trim());
+      setKey("");
+      setKeyAlreadySet(true);
+    });
+  const moveToCloud = () =>
+    pressed(async () => {
+      // A key typed and not yet saved is saved first: without one there is no cloud to move to.
+      if (key.trim()) {
         await setOpenRouterKey(key.trim());
         setKey("");
         setKeyAlreadySet(true);
       }
-      // Tried "On this device", then finished with the cloud: hand both roles to the cloud model
-      // (connecting pointed them local) and switch Local AI back off, which a brand-new user's
-      // cloud choice means. Routing first, while the switch is still on; off then empties the
-      // local models that connecting chose.
-      if (aiMode === "cloud" && switchedOnHere.current) {
+      await placeThisComputer("chat", "cloud");
+      await placeThisComputer("background", "cloud");
+    });
+
+  // A cloud choice is ready with a key (typed or saved), or with a provider the person reaches with
+  // their own: key checked, and BOTH roles on a provider that has one.
+  const hasKey = keyAlreadySet || key.trim().length > 0;
+  const cloudReady = hasKey || directReady(dp.state, hasKey);
+  const ready = again || choice === "none" || (choice === "cloud" ? cloudReady : localReady);
+  const waitingFor =
+    choice === "cloud"
+      ? "To continue, add a key that covers chat and background work, or choose another option."
+      : "Connect a server and pick a model to continue, or choose another option.";
+
+  async function finish() {
+    if (again) {
+      window.dispatchEvent(new Event("pm:settings-changed"));
+      onDone();
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      if (choice === "cloud" && key.trim()) {
+        await setOpenRouterKey(key.trim());
+        setKey("");
+        setKeyAlreadySet(true);
+      }
+      // Tried "This computer", then finished with something else: hand both roles back to the cloud
+      // (connecting pointed them local) and switch Local AI off again. Routing first, while the switch
+      // is still on; off then empties the local models that connecting chose.
+      if (choice !== "local" && switchedOnHere.current) {
         await placeThisComputer("chat", "cloud");
         await placeThisComputer("background", "cloud");
         await setLocalAiEnabled(false);
         switchedOnHere.current = false;
       }
-      // The models are not saved here: the wizard's lists are the AI & Models lists, and each edit
-      // was written the moment it was made.
-      // Tell every surface in this window to read its settings again. The time zone isn't saved here: General
-      // saves it on change, and the main window keeps it following this computer (#1172).
       window.dispatchEvent(new Event("pm:settings-changed"));
-      // First-run: record the chosen search language on the still-empty vault (only if the user
-      // changed it from the default). Must happen before any documents exist. A JOINED vault
-      // already has both a language and a passphrase — its choosers aren't shown, and neither
-      // call may run against it (issue #337).
-      if (!again && !joinedVault && langOpts && embedderId && embedderId !== langOpts.selected) {
+      // Language and encryption first, while PM still holds no files. A joined vault has both already
+      // and neither call may run against it (issue #337).
+      if (!joinedVault && langOpts && embedderId && embedderId !== langOpts.selected) {
         await setVaultEmbedder(embedderId);
       }
-      if (!again && !joinedVault && filesEncrypted !== null && encryptFiles !== filesEncrypted) {
+      if (!joinedVault && filesEncrypted !== null && encryptFiles !== filesEncrypted) {
         await setFilesEncrypted(encryptFiles);
         setFilesEncryptedNow(encryptFiles);
       }
-      // First-run always creates a device vault (the recommended default). Sharing with other
-      // Windows accounts is set up afterwards via the guided wizard, which moves the vault to a
-      // reachable folder — so onboarding can never strand a "shareable" vault inside this
-      // profile's private folder, unreachable by every other account (the issue #337 trap).
-      // Record that onboarding is complete so a keyless finish (a local model, or "set up later")
-      // isn't re-prompted on the next launch — the keyless-onboarding gate (#295) reads this.
-      if (!again) await setOnboardingDone();
+      const added: string[] = [];
+      for (const path of pending) {
+        added.push(await addLocalFolder(path));
+        setPending((p) => p.filter((x) => x !== path));
+      }
+      // Indexing runs on its own from here: nobody waits for it in setup.
+      for (const folder of added) void syncLocalFolder(folder).catch(() => {});
+      // Always a device vault: sharing is set up afterwards, by the guided flow that moves the vault to
+      // a folder other accounts can reach (issue #337).
+      // So that a finish with no key (a local model, or nobody yet) isn't asked again at the next
+      // launch (#295).
+      await setOnboardingDone();
       onDone();
     } catch (e) {
       setError(String(e));
@@ -183,237 +273,254 @@ export function SetupFlow({ onDone, again = false }: SetupFlowProps) {
     }
   }
 
+  const title: Record<Step, string> = {
+    look: "How should PM look?",
+    add: "What should PM look after?",
+    think: "Who should do the thinking?",
+    vault: joinedVault ? "What is yours alone here?" : "How should PM keep your files?",
+    done: again ? "That's everything" : "You're set",
+  };
+
+  const recap: { step: Step; name: string; value: string }[] = [
+    {
+      step: "look",
+      name: "Look",
+      value: `${LOOK_NAMES[system].name}, ${accentName(accent)}, ${MODE_NAMES[modePref]}`,
+    },
+    {
+      step: "add",
+      name: "Your things",
+      value:
+        [
+          pending.length + folders.length > 0 &&
+            `${pending.length + folders.length} ${pending.length + folders.length === 1 ? "folder" : "folders"}`,
+          feeds.length > 0 && `${feeds.length} calendar ${feeds.length === 1 ? "link" : "links"}`,
+        ]
+          .filter(Boolean)
+          .join(", ") || "Nothing yet. Settings → Connectors, any time.",
+    },
+    {
+      step: "think",
+      name: "Thinking",
+      value: again
+        ? [
+            status?.has_cloud_key && "OpenRouter key saved",
+            status?.local_configured && "a model on this computer",
+          ]
+            .filter(Boolean)
+            .join(", ") || "Unchanged"
+        : choice === "none"
+          ? "Nobody yet. Settings → AI & Models, any time."
+          : choice === "local"
+            ? "A model on this computer"
+            : "A cloud model",
+    },
+    ...(again
+      ? []
+      : [
+          {
+            step: "vault" as const,
+            name: "Your vault",
+            value: joinedVault
+              ? "The shared vault"
+              : [
+                  filesEncrypted === null
+                    ? null
+                    : encryptFiles
+                      ? "Files encrypted"
+                      : "Files not encrypted by PM",
+                  langOpts &&
+                    `${langOpts.options.find((o) => o.id === embedderId)?.label ?? ""} search`,
+                ]
+                  .filter(Boolean)
+                  .join(", ") || "Database encrypted",
+          },
+        ]),
+  ];
+
   return (
-    <div className="flex h-full items-center justify-center p-6">
-      {/* As high as there is room, not as the window: a strip can be above it. */}
-      <div className="max-h-full w-full max-w-2xl overflow-y-auto rounded-[var(--radius)] border border-border bg-panel p-6 shadow-xl">
-        <div className="flex items-center gap-2">
-          <h1 className="font-head text-lg font-semibold text-ink">Welcome to PM</h1>
-          <span
-            title="PM is in alpha — under active development; expect rough edges and changes between updates."
-            className="rounded-[var(--radius-sm)] bg-accent-soft px-1.5 py-0.5 font-mono text-[0.625rem] font-medium uppercase tracking-wide text-accent-text"
-          >
-            Alpha
-          </span>
-        </div>
-        <p className="mt-1 text-sm text-ink3">
-          PM is a private, local-first assistant: your documents, notes and chats are kept on this
-          device. Two quick things to set up below: an AI provider key, and how your vault is
-          protected.
-        </p>
-
-        <div className="mt-5 border-t border-border pt-4">
-          <SectionLabel>AI provider</SectionLabel>
-          <p className="mt-1 text-xs leading-relaxed text-ink4">
-            PM needs an AI model to power chat and the behind-the-scenes work. Use a cloud provider,
-            or run a model on this device. You can also set this up later.
-          </p>
-          <div className="mt-3">
-            <SegmentedControl
-              ariaLabel="AI provider"
-              value={aiMode}
-              onChange={(m) => void chooseAiMode(m)}
-              options={[
-                { value: "cloud", label: "Cloud" },
-                { value: "local", label: "On this device" },
-              ]}
-            />
-          </div>
-        </div>
-
-        {aiMode === "cloud" ? (
-          <>
-            <p className="mt-3 text-xs leading-relaxed text-ink4">
-              By default PM reaches AI models through{" "}
-              <a
-                href="https://openrouter.ai"
-                target="_blank"
-                rel="noreferrer"
-                className="text-accent-text underline hover:brightness-110"
+    <div className="pm-page flex h-full flex-col">
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto w-full max-w-3xl px-6 py-6">
+          <header className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <span className="font-head text-sm font-semibold text-ink">
+                {again ? "Run setup again" : "Welcome to PM"}
+              </span>
+              <span
+                title="PM is in alpha — under active development; expect rough edges and changes between updates."
+                className="pm-badge rounded-[var(--radius-sm)] border border-ink4 px-1.5 text-xs text-ink3"
               >
-                OpenRouter
-              </a>
-              : one account for OpenAI, Anthropic, Google and free models. It's free to start, and
-              PM asks for zero data retention on every request.
-            </p>
+                Alpha
+              </span>
+            </div>
+            <div className="flex items-center gap-3">
+              <ol aria-label="Setup steps" className="flex items-center gap-1.5">
+                {steps.map((s, i) => (
+                  <li
+                    key={s}
+                    aria-current={s === step ? "step" : undefined}
+                    className="setup-dot"
+                    data-state={i < at ? "done" : i === at ? "here" : "todo"}
+                  >
+                    <span className="sr-only">{STEP_NAMES[s]}</span>
+                  </li>
+                ))}
+              </ol>
+              <span className="font-num text-xs text-ink3">
+                Step {at + 1} of {steps.length}
+              </span>
+              {again && (
+                <Button variant="tertiary" size="sm" onClick={onDone}>
+                  Close setup
+                </Button>
+              )}
+            </div>
+          </header>
 
-            <label {...keyField.labelProps} className="mt-3 block text-sm font-medium text-ink2">
-              OpenRouter API key
-            </label>
-            <Input
-              {...keyField.controlProps}
-              type="password"
-              autoComplete="off"
-              data-help="settings-api-key"
-              value={key}
-              onChange={(e) => setKey(e.target.value)}
-              placeholder={keyAlreadySet ? "•••••••• (saved — type to replace)" : "sk-or-..."}
-              className="mt-1"
-            />
-            <a
-              href="https://openrouter.ai/keys"
-              target="_blank"
-              rel="noreferrer"
-              className="mt-1 inline-block text-xs text-ink4 hover:text-ink2"
-            >
-              Get a key at openrouter.ai/keys →
-            </a>
-
-            <OnboardingModels dp={dp} openRouterKey={openRouterKeyHere} onError={setError} />
-          </>
-        ) : localAi?.on ? (
-          <OnboardingLocalConnect onConfigured={setLocalReady} />
-        ) : (
-          // Mounted only once Local AI is on, so its first act (finding a running server) isn't
-          // refused. A switch that failed says so below, and this line stays.
-          <p className="mt-3 text-xs text-ink4">Turning on Local AI…</p>
-        )}
-
-        {joinedVault ? (
-          <div className="mt-5 border-t border-border pt-4">
-            <SectionLabel>Your vault</SectionLabel>
-            <p className="mt-1 text-xs text-ink4">
-              You're connected to the shared vault — its documents, chats, and projects are already
-              here, and its search language travels with it.
-            </p>
-            <p className="mt-2 text-xs text-ink4">Two things are yours alone on this account:</p>
-            <ul className="ml-4 mt-1 list-disc space-y-1 text-xs text-ink4">
-              <li>
-                Your own <strong>AI key</strong> (above): OpenRouter, or your own. AI features wake
-                up once it's saved. Keys never travel between{" "}
-                {PLATFORM === "windows" ? "Windows accounts" : "accounts"}.
-              </li>
-              <li>
-                Your own <strong>sign-ins</strong> — reconnect Drive, OneDrive, and calendars under
-                Settings → Connectors when you're ready.
-              </li>
-            </ul>
+          {/* A div of its own, because one that PM moves focus to has no ring (index.css). */}
+          <div ref={heading} tabIndex={-1} className="mt-6">
+            <h1 className="pm-h1">{title[step]}</h1>
           </div>
-        ) : (
-          <div className="mt-5 border-t border-border pt-4">
-            <SectionLabel>Your vault</SectionLabel>
-            <p className="mt-1 text-xs text-ink4">
-              PM&rsquo;s database (projects, notes, chats, the search index) is encrypted. Its key
-              stays in this device&rsquo;s keychain, so there&rsquo;s nothing to remember.
+          {step === "look" && (
+            <p className="mt-2 text-sm text-ink3">
+              {again
+                ? "A choice applies at once. Your vault and your saved settings stay as they are."
+                : "PM is a private assistant: your documents, notes and chats are kept on this device. A choice here applies at once."}
             </p>
-            <p className="mt-2 text-xs text-ink4">
-              Your documents and chats, and notes you save as documents, are also kept as Markdown
-              files that any tool can open. Those are <strong>not encrypted</strong> by PM unless
-              you ask for it here. Your computer&rsquo;s own disk encryption (BitLocker on Windows,
-              FileVault on macOS, LUKS on Linux) protects them too when it is off.
-            </p>
-            {filesEncrypted !== null && (
-              <SettingRow
-                label="Encrypt your files too"
-                description="PM works at the same speed, but other tools can no longer open them. The key is kept in this computer's keychain; if that is ever lost, only a PM backup brings them back. You can change this later in Settings → Data & Security."
-              >
-                {(a11y) => (
-                  <Toggle
-                    {...a11y}
-                    checked={encryptFiles}
-                    onChange={setEncryptFiles}
-                    disabled={saving}
-                  />
-                )}
-              </SettingRow>
-            )}
-            {/* Windows only: the guided share flow it points at is offered nowhere else (VaultCard),
-                so on a Mac or Linux the line named a button that isn't there. */}
-            {PLATFORM === "windows" && (
-              <p className="mt-2 text-xs text-ink4">
-                Want to open the same vault from another Windows account on this PC? Set that up
-                anytime after setup under Settings → Data &amp; Security → Share with other
-                accounts.
-              </p>
-            )}
-          </div>
-        )}
+          )}
 
-        {!joinedVault && langOpts && langOpts.options.length > 1 && (
-          <div className="mt-5 border-t border-border pt-4">
-            <SectionLabel>Search language</SectionLabel>
-            <p className="mt-1 text-xs text-ink4">
-              How your library is searched. Pick the one that matches your content — not basic vs
-              advanced, just which fits.
-            </p>
-            <div className="mt-3">
-              <SegmentedControl
-                ariaLabel="Search language"
-                value={embedderId}
-                onChange={setEmbedderId}
-                options={langOpts.options.map((o) => ({ value: o.id, label: o.label }))}
+          <div className="mt-5">
+            {step === "look" && (
+              <div className="space-y-5">
+                <LookPicker />
+                <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+                  <SchemePicker />
+                  <ModePicker />
+                </div>
+              </div>
+            )}
+            {step === "add" && (
+              <AddStep
+                again={again}
+                pending={pending}
+                setPending={setPending}
+                folders={folders}
+                feeds={feeds}
+                onError={setError}
               />
-            </div>
-            <p className="mt-2 text-xs text-ink4">
-              {langOpts.options.find((o) => o.id === embedderId)?.multilingual
-                ? "Best for libraries with real non-English content. Understands 100+ languages and finds meaning across them — not just matching words. Downloads a larger model the first time (about 1 GB, once), and uses a little more disk and time per search."
-                : "Best for libraries that are mostly English. Works straight away, stays small and fast. Files in other languages can still be found by keyword."}
-            </p>
-            <div className="mt-3">
-              <Collapsible title="Compare" defaultOpen={false}>
-                <LanguageCompareTable />
-              </Collapsible>
-            </div>
-            <p className="mt-3 text-xs text-ink4">
-              You can switch a vault&apos;s language later in Settings — it re-indexes your library
-              to do so (quick on a small vault, longer on a large one). Your original files are
-              never touched or lost.
-            </p>
+            )}
+            {step === "think" && (
+              <ThinkStep
+                again={again}
+                choice={choice}
+                onChoose={choose}
+                apiKey={key}
+                setApiKey={setKey}
+                keySaved={keyAlreadySet}
+                status={status}
+                localAi={localAi}
+                localReady={localReady}
+                onLocalReady={setLocalReady}
+                dp={dp}
+                hasKey={hasKey}
+                onError={setError}
+                onSaveKey={() => void saveKey()}
+                onUseCloud={() => void moveToCloud()}
+                onTurnOnLocal={() => void turnOnLocal()}
+                busy={saving}
+              />
+            )}
+            {step === "vault" && (
+              <VaultStep
+                joined={joinedVault}
+                filesEncrypted={filesEncrypted}
+                encrypt={encryptFiles}
+                setEncrypt={setEncryptFiles}
+                languages={langOpts}
+                language={embedderId}
+                setLanguage={setEmbedderId}
+              />
+            )}
+            {step === "done" && (
+              <dl className="divide-y divide-rule border-y border-rule">
+                {recap.map((r) => (
+                  <div key={r.step} className="flex items-center gap-3 py-3">
+                    <dt className="w-28 shrink-0 text-sm text-ink3">{r.name}</dt>
+                    <dd className="min-w-0 flex-1 text-sm text-ink">{r.value}</dd>
+                    <dd>
+                      <Button
+                        variant="tertiary"
+                        size="sm"
+                        aria-label={`Change ${r.name.toLowerCase()}`}
+                        onClick={() => go(r.step)}
+                        disabled={saving}
+                      >
+                        Change
+                      </Button>
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            )}
           </div>
-        )}
-
-        {error && (
-          <Callout as="p" size="md" className="mt-3">
-            {error}
-          </Callout>
-        )}
-
-        <div className="mt-6 flex items-center justify-between gap-2">
-          {/* Keyless start (#295): finish onboarding with no provider. PM works — chat and the
-              behind-the-scenes AI stay off (with an honest prompt) until a key or local model is
-              added in Settings. */}
-          <Button variant="tertiary" onClick={save} disabled={saving}>
-            Set up AI later
-          </Button>
-          <Button variant="primary" onClick={save} disabled={!canSave}>
-            {saving ? "Saving…" : "Get started"}
-          </Button>
         </div>
       </div>
-    </div>
-  );
-}
 
-/** The English-vs-Multilingual comparison shown under the onboarding picker's "Compare" expander.
- *  Framed as "which fits your content", never better/worse. */
-function LanguageCompareTable() {
-  const rows: Array<[string, string, string]> = [
-    ["Best for", "Mostly-English libraries", "Real non-English content"],
-    ["Languages", "English", "100+ languages"],
-    ["Finds meaning in other languages?", "No — keyword matches only", "Yes — understands meaning"],
-    ["First-time download", "None — built in", "~1 GB, once (then cached)"],
-    ["Disk per vault", "Smallest", "Larger (~2.7× the search data)"],
-    ["Speed", "Fastest", "A little slower per search"],
-    ["Model", "bge-small-en", "multilingual-e5-large"],
-  ];
-  return (
-    <table className="mt-1 w-full text-left text-xs">
-      <thead className="font-mono uppercase tracking-wide text-ink4">
-        <tr className="border-b border-rule">
-          <th className="py-1 font-medium" />
-          <th className="py-1 font-medium">English</th>
-          <th className="py-1 font-medium">Multilingual</th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map(([label, en, ml]) => (
-          <tr key={label} className="border-b border-rule align-top">
-            <td className="py-1 pr-2 text-ink4">{label}</td>
-            <td className="py-1 pr-2 text-ink2">{en}</td>
-            <td className="py-1 text-ink2">{ml}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+      <footer className="shrink-0 border-t border-rule">
+        <div className="mx-auto w-full max-w-3xl px-6 py-3">
+          {error && (
+            <Callout as="p" size="md" className="mb-3 break-words">
+              {error}
+            </Callout>
+          )}
+          <div className="flex flex-wrap items-center gap-3">
+            {at > 0 && (
+              <Button variant="tertiary" onClick={() => go(steps[at - 1])} disabled={saving}>
+                Back
+              </Button>
+            )}
+            {step === "done" ? (
+              <Button
+                variant="primary"
+                size="lg"
+                onClick={() => void finish()}
+                disabled={saving || !ready}
+              >
+                {saving ? "Saving…" : again ? "Done" : "Open PM"}
+              </Button>
+            ) : (
+              <Button
+                variant="primary"
+                size="lg"
+                onClick={() => go(steps[at + 1])}
+                disabled={step === "think" && !ready}
+              >
+                Continue
+              </Button>
+            )}
+            {step === "add" && !again && pending.length + feeds.length === 0 && (
+              <Button variant="tertiary" onClick={() => go(steps[at + 1])}>
+                Skip for now
+              </Button>
+            )}
+            {step === "think" && !again && (
+              <Button
+                variant="tertiary"
+                onClick={() => {
+                  choose("none");
+                  go(steps[at + 1]);
+                }}
+              >
+                Set up AI later
+              </Button>
+            )}
+            {(step === "think" || step === "done") && !ready && (
+              <p className="text-sm text-ink3">{waitingFor}</p>
+            )}
+          </div>
+        </div>
+      </footer>
+    </div>
   );
 }

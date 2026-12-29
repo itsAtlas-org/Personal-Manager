@@ -1,0 +1,290 @@
+// @vitest-environment jsdom
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// Setup as a whole: the three ways a first run can end, that going back keeps the answers, that a look
+// is applied and kept, and above all that "Run setup again" writes nothing by being walked through or
+// left. The mock is Tauri's own `invoke`, so a write added later is caught without being named here.
+
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const { world } = vi.hoisted(() => ({
+  world: {
+    calls: [] as { cmd: string; args: Record<string, unknown> }[],
+    status: {
+      has_cloud_key: false,
+      background_has_cloud_key: false,
+      local_configured: false,
+      background_local_configured: false,
+      onboarding_done: false,
+    },
+    switchOn: false,
+  },
+}));
+
+vi.mock("@tauri-apps/api/core", () => ({
+  Channel: class {},
+  invoke: (cmd: string, args: Record<string, unknown> = {}) => {
+    world.calls.push({ cmd, args });
+    const local = () => ({
+      on: world.switchOn,
+      chat_needs_model: false,
+      background_needs_model: false,
+      server_saved: false,
+    });
+    const answers: Record<string, () => unknown> = {
+      has_openrouter_key: () => world.status.has_cloud_key,
+      ai_provider_status: () => world.status,
+      language_options: () => ({
+        selected: "bge",
+        current: "bge",
+        options: [
+          { id: "bge", label: "English", multilingual: false },
+          { id: "e5", label: "Multilingual", multilingual: true },
+        ],
+      }),
+      vault_status: () => ({ mode: "device", markdown_encrypted: false }),
+      get_local_ai_switch: local,
+      set_local_ai_enabled: () => {
+        world.switchOn = args.on as boolean;
+        return local();
+      },
+      list_local_folders: () => [],
+      list_ics_feeds: () => [],
+      add_local_folder: () => "key-1",
+    };
+    return Promise.resolve(answers[cmd]?.() ?? null);
+  },
+}));
+vi.mock("@tauri-apps/api/event", () => ({ listen: () => Promise.resolve(() => {}) }));
+vi.mock("@tauri-apps/plugin-dialog", () => ({
+  open: () => Promise.resolve("/home/sam/Notes"),
+}));
+vi.mock("./OnboardingLocalConnect", () => ({
+  OnboardingLocalConnect: ({ onConfigured }: { onConfigured: (ready: boolean) => void }) => (
+    <button onClick={() => onConfigured(true)}>pretend a model is connected</button>
+  ),
+}));
+vi.mock("../settings/OnboardingModels", () => ({ OnboardingModels: () => null }));
+
+import { ThemeProvider } from "../../theme";
+import { SetupFlow } from "./SetupFlow";
+
+beforeEach(() => {
+  localStorage.clear();
+  world.calls = [];
+  world.switchOn = false;
+  world.status.has_cloud_key = false;
+  world.status.local_configured = false;
+});
+afterEach(cleanup);
+
+const WRITES =
+  /^(set_|add_|remove_|save_|delete_|reset_|clear_|sync_|promote_|route_(?!status)|adopt_|mark_)/;
+// The theme keeps itself in the settings table under its own key, which is the look being chosen.
+const writes = () =>
+  world.calls
+    .filter((c) => WRITES.test(c.cmd) && !(c.cmd === "set_pref" && c.args.key === "appearance"))
+    .map((c) => c.cmd);
+
+const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+const pick = (name: string) => fireEvent.click(screen.getByRole("radio", { name }));
+const heading = () => screen.getByRole("heading", { level: 1 }).textContent;
+const settle = () => act(async () => {});
+
+async function open(again = false) {
+  const onDone = vi.fn();
+  render(
+    <ThemeProvider>
+      <SetupFlow onDone={onDone} again={again} />
+    </ThemeProvider>,
+  );
+  await settle();
+  return onDone;
+}
+const next = async () => {
+  press("Continue");
+  await settle();
+};
+
+describe("a first run", () => {
+  const finish = async (onDone: ReturnType<typeof vi.fn>) => {
+    press("Open PM");
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+  };
+
+  it("finishes with nobody doing the thinking", async () => {
+    const onDone = await open();
+    await next();
+    press("Skip for now");
+    await settle();
+    press("Set up AI later");
+    await settle();
+    await next();
+    expect(writes()).toEqual([]);
+    await finish(onDone);
+    expect(writes()).toEqual(["set_onboarding_done"]);
+  });
+
+  it("finishes with a cloud key, saved only at the end", async () => {
+    const onDone = await open();
+    await next();
+    await next();
+    expect((screen.getByRole("button", { name: "Continue" }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    fireEvent.change(screen.getByLabelText("OpenRouter API key"), {
+      target: { value: "sk-or-made-up" },
+    });
+    await next();
+    await next();
+    expect(writes()).toEqual([]);
+    await finish(onDone);
+    expect(writes()).toEqual(["set_openrouter_key", "set_onboarding_done"]);
+  });
+
+  it("finishes with a model on this computer, leaving Local AI on", async () => {
+    const onDone = await open();
+    await next();
+    await next();
+    pick("This computer");
+    await settle();
+    press("pretend a model is connected");
+    await next();
+    await next();
+    await finish(onDone);
+    expect(writes()).toEqual(["set_local_ai_enabled", "set_onboarding_done"]);
+    expect(world.switchOn).toBe(true);
+  });
+
+  it("adds a chosen folder only at the end, after the language and encryption", async () => {
+    const onDone = await open();
+    await next();
+    press("Choose a folder");
+    await screen.findByText("/home/sam/Notes");
+    await next();
+    press("Set up AI later");
+    await settle();
+    press("Multilingual");
+    fireEvent.click(screen.getByRole("switch", { name: "Encrypt your files too" }));
+    await next();
+    expect(writes()).toEqual([]);
+    await finish(onDone);
+    expect(writes()).toEqual([
+      "set_vault_embedder",
+      "set_files_encrypted",
+      "add_local_folder",
+      "sync_local_folder",
+      "set_onboarding_done",
+    ]);
+  });
+
+  it("keeps the answers on the way back", async () => {
+    await open();
+    await next();
+    press("Choose a folder");
+    await screen.findByText("/home/sam/Notes");
+    await next();
+    fireEvent.change(screen.getByLabelText("OpenRouter API key"), {
+      target: { value: "sk-or-made-up" },
+    });
+    await next();
+    press("Multilingual");
+    press("Back");
+    expect((screen.getByLabelText("OpenRouter API key") as HTMLInputElement).value).toBe(
+      "sk-or-made-up",
+    );
+    press("Back");
+    expect(screen.getByText("/home/sam/Notes")).toBeTruthy();
+    await next();
+    await next();
+    expect(screen.getByRole("button", { name: "Multilingual" }).getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+  });
+
+  it("applies a look as it is chosen, by press or arrow key, and keeps it", async () => {
+    await open();
+    pick("Poster");
+    expect(document.documentElement.dataset.system).toBe("poster");
+    fireEvent.keyDown(screen.getByRole("radio", { name: "Poster" }), { key: "ArrowRight" });
+    expect(document.documentElement.dataset.system).toBe("margin");
+    expect(document.activeElement).toBe(screen.getByRole("radio", { name: "Margin" }));
+    await next();
+    press("Back");
+    expect(screen.getByRole("radio", { name: "Margin" }).getAttribute("aria-checked")).toBe("true");
+    expect(localStorage.getItem("pm:theme:system")).toBe("margin");
+  });
+});
+
+describe("run setup again", () => {
+  const STEPS = 4;
+
+  it.each([
+    ["nothing set up", false, false],
+    ["a cloud key", true, false],
+    ["a model on this computer", false, true],
+  ])("with %s, writes nothing walked all the way through", async (_, cloud, local) => {
+    world.status.has_cloud_key = cloud;
+    world.status.local_configured = local;
+    world.switchOn = local;
+    const onDone = await open(true);
+    for (let i = 1; i < STEPS; i++) await next();
+    expect(heading()).toBe("That's everything");
+    press("Done");
+    expect(onDone).toHaveBeenCalled();
+    expect(writes()).toEqual([]);
+  });
+
+  it.each([1, 2, 3, 4])("writes nothing when left at step %i", async (step) => {
+    world.status.has_cloud_key = true;
+    const onDone = await open(true);
+    for (let i = 1; i < step; i++) await next();
+    press("Close setup");
+    expect(onDone).toHaveBeenCalled();
+    expect(writes()).toEqual([]);
+  });
+
+  it("opens the card that matches today, and pressing another one changes nothing", async () => {
+    world.status.has_cloud_key = true;
+    await open(true);
+    await next();
+    await next();
+    expect(screen.getByRole("radio", { name: "A cloud model" }).getAttribute("aria-checked")).toBe(
+      "true",
+    );
+    pick("This computer");
+    pick("Nobody yet");
+    pick("A cloud model");
+    await settle();
+    expect(writes()).toEqual([]);
+  });
+
+  it("switches Local AI only by the button that says so", async () => {
+    await open(true);
+    await next();
+    await next();
+    pick("This computer");
+    await settle();
+    expect(writes()).toEqual([]);
+    press("Turn on Local AI");
+    await settle();
+    expect(writes()).toEqual(["set_local_ai_enabled"]);
+  });
+
+  it("saves a key only by the button that says so", async () => {
+    await open(true);
+    await next();
+    await next();
+    pick("A cloud model");
+    fireEvent.change(screen.getByLabelText("OpenRouter API key"), {
+      target: { value: "sk-or-made-up" },
+    });
+    press("Back");
+    await next();
+    await next();
+    press("Done");
+    expect(writes()).toEqual([]);
+  });
+});

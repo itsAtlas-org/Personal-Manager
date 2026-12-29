@@ -192,12 +192,12 @@ afterEach(() => {
 
 describe("the Runway (exact DOM)", () => {
   it("the board", async () => {
-    localStorage.setItem("pm:theme:system", "slate");
+    localStorage.setItem("pm:theme:system", "daybook");
     await expect(draw(RunwayBoard)).toMatchFileSnapshot("./__dom__/runway.board.dom.txt");
   });
 
   it("the terminal", async () => {
-    localStorage.setItem("pm:theme:system", "terminal");
+    localStorage.setItem("pm:theme:system", "strip");
     await expect(draw(TerminalRunway)).toMatchFileSnapshot("./__dom__/runway.terminal.dom.txt");
   });
 });

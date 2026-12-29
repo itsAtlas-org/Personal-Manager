@@ -310,7 +310,7 @@ export function DirectProviderCard({ info, view, reload, orKey, onError, onKeySa
       : `${roleName(using[0] ?? "chat")} uses it now. It'll go back to OpenRouter.`;
 
   return (
-    <div ref={cardRef} className="rounded-[var(--radius)] border border-border bg-surface p-3">
+    <div ref={cardRef} className="border-t border-rule py-3">
       <SettingRow
         label={info.toggleLabel}
         description={view.opted_in ? undefined : hasKey ? info.offWithKeyLine : info.offLine}
@@ -397,7 +397,7 @@ export function DirectProviderCard({ info, view, reload, orKey, onError, onKeySa
               href={info.keyUrl}
               target="_blank"
               rel="noreferrer"
-              className="mt-1 inline-block text-xs text-ink4 hover:text-ink2"
+              className="mt-1 inline-block text-xs text-ink3 underline hover:text-ink2"
             >
               {info.keyLinkText}
             </a>
@@ -497,7 +497,7 @@ export function DirectProviderCard({ info, view, reload, orKey, onError, onKeySa
           />
 
           {info.sharesDataOption && (
-            <div className="mt-3 flex items-start gap-2 rounded-[var(--radius-sm)] py-1 hover:bg-surface">
+            <div className="mt-3 flex items-start gap-2 rounded-[var(--radius-sm)] py-1">
               <input
                 id={sharesId}
                 type="checkbox"
@@ -510,7 +510,7 @@ export function DirectProviderCard({ info, view, reload, orKey, onError, onKeySa
                 <label htmlFor={sharesId} className="cursor-pointer text-ink2">
                   {info.sharesDataOption.label}
                 </label>
-                <span id={`${sharesId}-note`} className="block text-xs text-ink4">
+                <span id={`${sharesId}-note`} className="block text-xs text-ink3">
                   {info.sharesDataOption.note}
                 </span>
               </div>

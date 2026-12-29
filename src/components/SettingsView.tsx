@@ -30,18 +30,24 @@ import {
   fallbackTab,
   SETTINGS_GROUPS,
   sectionsFor,
+  SETTINGS_TABS,
   visibleGroups,
+  type SettingsHit,
   type SettingsTab,
 } from "./settings/registry";
 import { useSettingsPending } from "../lib/settingsPending";
 import { SavedTick } from "./settings/SavedTick";
+import { SettingsSearch } from "./settings/SettingsSearch";
 import { Button, Callout, cn, Modal, NavItem } from "./ui";
+
+/** The page's own heading, where a search result for a whole page puts the keyboard. */
+const PAGE_TITLE_ID = "settings-page-title";
 
 interface Props {
   onClose: () => void;
   /** Open setup again over this vault. Closes Settings; it changes nothing by itself. */
   onRunSetup: () => void;
-  /** The page Settings opens on; General when omitted. Read once, when
+  /** The page Settings opens on; Look when omitted. Read once, when
    *  Settings opens: a page that isn't on the rail (Local AI while it is off) falls back like any
    *  other vanished tab. */
   initialTab?: SettingsTab;
@@ -164,23 +170,42 @@ export function SettingsView({
     }
   }
 
-  // A deep link names an element on the page; the page may still be reading its data, so look for
-  // it for a few seconds, then give up quietly (the tab itself is already open).
+  // Where a deep link or a search result is headed. A new object each time, so picking the same
+  // result twice goes there twice.
+  const [target, setTarget] = useState(
+    initialSection ? { id: initialSection, searched: false } : null,
+  );
+
+  // The page may still be reading its data, so look for the element for a few seconds, then give up
+  // quietly (the page itself is already open).
   useEffect(() => {
-    if (!initialSection) return;
+    if (!target) return;
     let tries = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const look = () => {
-      if (contentRef.current?.querySelector(`#${CSS.escape(initialSection)}`)) {
-        scrollToSection(initialSection, true);
+      const el = contentRef.current?.querySelector<HTMLElement>(`#${CSS.escape(target.id)}`);
+      if (el) {
+        scrollToSection(target.id, true);
+        // A search began in the box, so the keyboard goes to what was found, heading or not.
+        if (target.searched && !el.contains(document.activeElement)) {
+          if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1");
+          el.focus({ preventScroll: true });
+        }
       } else if (tries++ < 30) {
         timer = setTimeout(look, 100);
       }
     };
     look();
     return () => clearTimeout(timer);
-    // Once, when Settings opens: `scrollToSection` is a fresh function on every render.
-  }, [initialSection]);
+    // Once for each target: `scrollToSection` is a fresh function on every render.
+  }, [target]);
+
+  function pickHit(hit: SettingsHit) {
+    void leaveTab(() => {
+      if (hit.tab !== tab) applyTab(hit.tab);
+      setTarget({ id: hit.section ?? PAGE_TITLE_ID, searched: true });
+    });
+  }
 
   useEffect(() => {
     void (async () => {
@@ -205,35 +230,24 @@ export function SettingsView({
     }
   }
 
-  // ── Settings: a left-rail, tabbed surface. Every tab saves as it changes. ────────────────────
+  // ── Settings: a rail of pages beside the page you are on. Every page saves as it changes. ────────
+  const title = SETTINGS_TABS.find((t) => t.id === tab)?.label;
   return (
-    // Settings is a dialog, and now says so. It was a hand-rolled panel with NO `role="dialog"`, no
-    // accessible name, no focus trap, no focus restore and — the one users could feel — no Escape at
-    // all, sitting under a scrim App.tsx supplied a level up. `Modal` brings all of that, and its
-    // scrim-mousedown guard is the same `e.target === e.currentTarget` check this hand-rolled one
-    // used (mouseDOWN, not click, so releasing outside after a text selection or a slider drag that
-    // STARTED inside can't close the window mid-gesture).
+    // Settings is a dialog: `Modal` brings its name, the focus trap, focus restore and Escape. It
+    // fills the window below the title bar, so it reads as a page of the app with a way back.
     //
-    // The matching deletion is App.tsx's own scrim wrapper: Modal brings its own, and two would
-    // double-darken. What stays there is `SettingsPendingProvider`, which is not a dialog concern.
+    // App.tsx keeps `SettingsPendingProvider` around it, which is not a dialog concern.
     <Modal
       open
       onClose={requestClose}
-      widthClassName="max-w-3xl"
-      heightClassName="max-h-[90vh]"
-      // The rail and the content pane each scroll; the window itself must not.
+      widthClassName="max-w-none"
+      heightClassName="max-h-none"
+      // The rail and the page each scroll; the window itself must not.
       overflowClassName="overflow-hidden"
-      className="flex flex-col"
+      className="pm-settings pm-shell flex flex-col"
+      style={{ position: "fixed", top: "2.25rem", right: 0, bottom: 0, left: 0 }}
       labelledBy={titleId}
     >
-      {/* The window header carries the title only. Its old subtitle ("your API key lives in the
-          OS keychain…") was AI-tab material shown on every tab; it now sits in that tab's
-          "About your API keys" disclosure, next to the keys it describes. */}
-      <div className="shrink-0 border-b border-border px-6 py-4">
-        <h1 id={titleId} className="font-head text-lg font-semibold text-ink">
-          Settings
-        </h1>
-      </div>
       {/* A browser sign-in started from a tab here, with its link for another browser. It has to
           be in here: the app's own strip is under this dialog's scrim. */}
       <SignInStrip />
@@ -249,161 +263,173 @@ export function SettingsView({
       <FileRunStrip onBackupTab={tab === "backup"} />
 
       <div className="flex min-h-0 flex-1">
-        <nav className="w-52 shrink-0 overflow-y-auto border-r border-border p-3">
-          {visibleGroups(SETTINGS_GROUPS, features).map((group, gi) => {
-            const headerId = group.header
-              ? `settings-group-${group.header.toLowerCase()}`
-              : undefined;
-            return (
-              <div
-                key={group.header ?? "top"}
-                className={gi > 0 ? "mt-4" : undefined}
-                role={group.header ? "group" : undefined}
-                aria-labelledby={headerId}
-              >
-                {group.header && (
+        <div className="pm-side flex w-60 shrink-0 flex-col max-[44rem]:w-48">
+          <div className="shrink-0 px-3 pb-3 pt-3">
+            <Button variant="tertiary" size="sm" onClick={requestClose}>
+              <span aria-hidden>‹ </span>Back
+            </Button>
+            <h1 id={titleId} className="pm-h2 mt-2 px-2 font-head text-lg font-semibold text-ink">
+              Settings
+            </h1>
+          </div>
+          <SettingsSearch features={features} onPick={pickHit}>
+            <nav aria-label="Settings pages" className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
+              {visibleGroups(SETTINGS_GROUPS, features).map((group) => {
+                const headerId = `settings-group-${group.header.toLowerCase().replace(/ /g, "-")}`;
+                return (
                   <div
-                    id={headerId}
-                    className="px-3 pb-1 font-mono text-[0.625rem] font-medium uppercase tracking-wider text-ink4"
+                    key={group.header}
+                    className="mt-3 first:mt-1"
+                    role="group"
+                    aria-labelledby={headerId}
                   >
-                    {group.header}
-                  </div>
-                )}
-                <div className="flex flex-col gap-0.5">
-                  {group.tabs.map((t) => {
-                    const active = tab === t.id;
-                    return (
-                      <div key={t.id}>
-                        <NavItem
-                          active={active}
-                          onClick={() => selectTab(t.id)}
-                          leading={<t.Icon className="h-4 w-4" />}
-                          trailing={
-                            // The same quiet dot the sidebar's Settings row carries (#437), so
-                            // following one leads to the other rather than to a dead end.
-                            betterFit && t.id === "localai" ? (
-                              <AttentionDot label="A better-fitting local model is available" />
-                            ) : sheetsNudge && t.id === "connectors" ? (
-                              <AttentionDot label="A Google account needs reconnecting to index Sheets" />
-                            ) : contactsNudge && t.id === "connectors" ? (
-                              <AttentionDot label="A contacts account needs reconnecting" />
-                            ) : undefined
-                          }
-                        >
-                          {t.label}
-                        </NavItem>
-                        {/* The active tab's sub-nav: it animates open via the grid 0fr↔1fr trick and
-                            is kept mounted-but-collapsed (and non-interactive) for the others, so
-                            switching tabs slides smoothly. Tabs with no sections render nothing. */}
-                        {t.sections.length > 0 && (
-                          <div
-                            className="grid transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none"
-                            style={{ gridTemplateRows: active ? "1fr" : "0fr" }}
-                          >
-                            <div className="overflow-hidden">
+                    <div id={headerId} className="px-3 pb-1 text-xs font-semibold text-ink3">
+                      {group.header}
+                    </div>
+                    <div className="flex flex-col gap-0.5">
+                      {group.tabs.map((t) => {
+                        const active = tab === t.id;
+                        return (
+                          <div key={t.id}>
+                            <NavItem
+                              active={active}
+                              onClick={() => selectTab(t.id)}
+                              leading={<t.Icon className="h-4 w-4" />}
+                              trailing={
+                                // The same quiet dot the sidebar's Settings row carries (#437), so
+                                // following one leads to the other rather than to a dead end.
+                                betterFit && t.id === "localai" ? (
+                                  <AttentionDot label="A better-fitting local model is available" />
+                                ) : sheetsNudge && t.id === "connectors" ? (
+                                  <AttentionDot label="A Google account needs reconnecting to index Sheets" />
+                                ) : contactsNudge && t.id === "connectors" ? (
+                                  <AttentionDot label="A contacts account needs reconnecting" />
+                                ) : undefined
+                              }
+                            >
+                              {t.label}
+                            </NavItem>
+                            {/* The active page's sections: they animate open via the grid 0fr↔1fr
+                                trick and are kept mounted but collapsed (and out of reach) for the
+                                others, so switching pages slides smoothly. */}
+                            {t.sections.length > 0 && (
                               <div
-                                className={cn(
-                                  "mt-0.5 flex flex-col gap-0.5 pb-1 pl-6",
-                                  !active && "pointer-events-none",
-                                )}
-                                aria-hidden={!active}
+                                className="grid transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none"
+                                style={{ gridTemplateRows: active ? "1fr" : "0fr" }}
                               >
-                                {t.sections.map((s) => (
-                                  <button
-                                    key={s.id}
-                                    type="button"
-                                    tabIndex={active ? 0 : -1}
-                                    onClick={() => scrollToSection(s.id)}
+                                <div className="overflow-hidden">
+                                  <div
                                     className={cn(
-                                      "truncate border-l-2 py-1 pl-3 text-left text-xs transition-colors",
-                                      active && activeSectionId === s.id
-                                        ? "border-accent text-ink"
-                                        : "border-transparent text-ink4 hover:text-ink2",
+                                      "mt-0.5 flex flex-col gap-0.5 pb-1 pl-6",
+                                      !active && "pointer-events-none invisible",
                                     )}
+                                    aria-hidden={!active}
                                   >
-                                    {s.label}
-                                  </button>
-                                ))}
+                                    {t.sections.map((s) => (
+                                      <button
+                                        key={s.id}
+                                        type="button"
+                                        tabIndex={active ? 0 : -1}
+                                        onClick={() => scrollToSection(s.id)}
+                                        aria-current={
+                                          active && activeSectionId === s.id
+                                            ? "location"
+                                            : undefined
+                                        }
+                                        className={cn(
+                                          "truncate border-l-2 py-1 pl-3 text-left text-xs transition-colors",
+                                          active && activeSectionId === s.id
+                                            ? "border-accent font-semibold text-ink"
+                                            : "border-transparent text-ink3 hover:text-ink",
+                                        )}
+                                      >
+                                        {s.label}
+                                      </button>
+                                    ))}
+                                  </div>
+                                </div>
                               </div>
-                            </div>
+                            )}
                           </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            );
-          })}
-        </nav>
-
-        <div
-          ref={contentRef}
-          className="min-w-0 flex-1 overflow-y-auto px-6 py-4 [&>*:first-child]:mt-0 [&>*:first-child]:border-t-0 [&>*:first-child]:pt-0"
-        >
-          {tab === "look" && <LookSettings />}
-
-          {tab === "general" && <GeneralSettings onRunSetup={onRunSetup} />}
-
-          {tab === "accessibility" && <AccessibilitySettings />}
-
-          {tab === "ai" && (
-            <AiModelsSettings
-              onOpenTeach={onOpenTeach}
-              onOpenLocalAi={() => selectTab("localai")}
-            />
-          )}
-
-          {tab === "localai" && features.localAi && (
-            <LocalAiSettings
-              onBetterFitChange={onBetterFitChange}
-              onLocate={scrollToSection}
-              onOpenAiModels={() => selectTab("ai")}
-            />
-          )}
-
-          {tab === "search" && <SearchSettings />}
-
-          {tab === "connectors" && (
-            <>
-              <ConnectorsSettings
-                indexingSpeed={indexingSpeed}
-                onChangeIndexingSpeed={(s) => void changeIndexingSpeed(s)}
-              />
-            </>
-          )}
-
-          {tab === "apps" && features.apps && <ConnectedApps />}
-
-          {tab === "data" && <DataSecuritySettings />}
-
-          {tab === "backup" && <BackupSettings />}
-
-          {tab === "storage" && <StorageSettings onNavigate={(t) => selectTab(t as SettingsTab)} />}
-
-          {tab === "developer" && <DeveloperSettings onOpenDev={onOpenDev} />}
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </nav>
+          </SettingsSearch>
+          {/* No Save button: every setting saves as it changes, this tick confirms each one, and
+              leaving a page commits whatever was still being typed (see `leaveTab`). */}
+          <div className="mt-auto shrink-0 px-4 py-3">
+            <SavedTick pendingLabels={pending?.labelsForTab(tab) ?? []} />
+          </div>
         </div>
-      </div>
 
-      <div className="shrink-0 border-t border-border px-6 py-4">
-        {error && (
-          <Callout as="p" size="md" className="mb-3">
-            {error}
-          </Callout>
-        )}
-        {/* No Save button: every setting saves as it changes, the footer's tick confirms each one,
-            and leaving a tab commits whatever was still being typed (see `leaveTab`). A Save
-            beside Done pressed nothing but the tick, and implied the rest hadn't saved.
-
-            Dialogs a tab opens (the per-tab reset confirmations, the re-index progress, the three
+        {/* Dialogs a page opens (the reset confirmations, the re-index progress, the three
             remove-my-data steps) render INSIDE this one, and that placement is load-bearing:
             `useDialogLayer`'s topmost rule is DOM containment, so a sibling would not shadow
             Settings and one Escape would close both. */}
-        <div className="flex items-center justify-between gap-3">
-          <SavedTick pendingLabels={pending?.labelsForTab(tab) ?? []} />
-          <Button variant="primary" onClick={requestClose}>
-            Done
-          </Button>
+        <div className="flex min-w-0 flex-1 flex-col">
+          <div ref={contentRef} className="pm-page min-h-0 flex-1 overflow-y-auto">
+            <div className="pm-settings-page max-w-[56rem] px-6 pb-16 pt-8 min-[60rem]:px-12">
+              <h2 id={PAGE_TITLE_ID} tabIndex={-1} className="pm-h1 mb-8 font-head text-ink">
+                {title}
+              </h2>
+              <div className="[&>*:first-child]:mt-0 [&>*:first-child]:border-t-0 [&>*:first-child]:pt-0">
+                {tab === "look" && (
+                  <LookSettings onOpenAccessibility={() => selectTab("accessibility")} />
+                )}
+
+                {tab === "general" && <GeneralSettings onRunSetup={onRunSetup} />}
+
+                {tab === "accessibility" && <AccessibilitySettings />}
+
+                {tab === "ai" && (
+                  <AiModelsSettings
+                    onOpenTeach={onOpenTeach}
+                    onOpenLocalAi={() => selectTab("localai")}
+                  />
+                )}
+
+                {tab === "localai" && features.localAi && (
+                  <LocalAiSettings
+                    onBetterFitChange={onBetterFitChange}
+                    onLocate={scrollToSection}
+                    onOpenAiModels={() => selectTab("ai")}
+                  />
+                )}
+
+                {tab === "search" && <SearchSettings />}
+
+                {tab === "connectors" && (
+                  <ConnectorsSettings
+                    indexingSpeed={indexingSpeed}
+                    onChangeIndexingSpeed={(s) => void changeIndexingSpeed(s)}
+                  />
+                )}
+
+                {tab === "apps" && features.apps && <ConnectedApps />}
+
+                {tab === "data" && <DataSecuritySettings />}
+
+                {tab === "backup" && <BackupSettings />}
+
+                {tab === "storage" && (
+                  <StorageSettings onNavigate={(t) => selectTab(t as SettingsTab)} />
+                )}
+
+                {tab === "developer" && <DeveloperSettings onOpenDev={onOpenDev} />}
+              </div>
+            </div>
+          </div>
+          {error && (
+            <div className="shrink-0 border-t border-border bg-bg px-6 py-3">
+              <Callout as="p" size="md">
+                {error}
+              </Callout>
+            </div>
+          )}
         </div>
       </div>
     </Modal>

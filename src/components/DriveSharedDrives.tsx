@@ -223,9 +223,7 @@ export function SharedDrivesManager({ email, onSaved }: { email: string; onSaved
       </div>
 
       <div>
-        <div className="font-mono text-[0.625rem] uppercase tracking-wide text-ink4">
-          Shared drives
-        </div>
+        <div className="text-xs font-semibold text-ink2">Shared drives</div>
         {drives == null && error ? (
           // The live half failed while the scope read succeeded — say so here, next to the list that
           // is missing, instead of blanking the whole editor.
@@ -323,9 +321,7 @@ export function SharedDrivesManager({ email, onSaved }: { email: string; onSaved
       </div>
 
       <div>
-        <div className="font-mono text-[0.625rem] uppercase tracking-wide text-ink4">
-          Shared with me
-        </div>
+        <div className="text-xs font-semibold text-ink2">Shared with me</div>
         <label className="mt-2 flex items-start gap-2 text-xs">
           <input
             type="checkbox"

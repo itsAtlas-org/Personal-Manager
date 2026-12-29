@@ -57,7 +57,7 @@ export function SyncReport({
           <button
             type="button"
             onClick={() => setShowIssues((v) => !v)}
-            className="font-mono text-[0.625rem] uppercase tracking-wide text-ink3 hover:text-ink"
+            className="text-xs font-medium text-ink2 hover:text-ink"
           >
             {showIssues ? "▾" : "▸"} {issueCount}
             {report.issues_truncated ? "+" : ""}{" "}

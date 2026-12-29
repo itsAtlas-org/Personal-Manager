@@ -14,7 +14,7 @@ import { TimeField } from "./TimeField";
 // Select reaches for `useTheme`; the real ThemeProvider pulls in IPC.
 vi.mock("../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useTheme: () => ({ system: "slate" }),
+  useTheme: () => ({ system: "daybook" }),
 }));
 
 afterEach(cleanup);

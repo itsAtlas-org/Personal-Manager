@@ -13,13 +13,15 @@
 body {
   margin: 0;
   padding: 16px;
-  font-family: system-ui, sans-serif;
+  /* The look's own face where your computer has it: a frame loads only fonts in its own folder. */
+  font-family: var(--ui, system-ui), system-ui, sans-serif;
   background: var(--bg, Canvas);
   color: var(--ink, CanvasText);
 }
 
 h1 {
   margin: 0 0 8px;
+  font-family: var(--head, system-ui), system-ui, sans-serif;
   font-size: 1.25rem;
 }
 
@@ -45,8 +47,18 @@ button {
   padding: 6px 12px;
   font: inherit;
   cursor: pointer;
+  color: var(--ink, ButtonText);
+  background: var(--surface, ButtonFace);
+  border: 1px solid var(--ink4, GrayText);
+  border-radius: var(--radius-sm, 6px);
+}
+
+:where(input, button):focus-visible {
+  outline: 2px solid var(--accent-text, Highlight);
+  outline-offset: 2px;
 }
 
 button:disabled {
+  color: var(--ink4, GrayText);
   cursor: default;
 }

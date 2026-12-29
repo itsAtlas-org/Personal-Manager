@@ -24,7 +24,7 @@ export function RetrievalScoreTable({ rows }: { rows: DevRetrievalRow[] }) {
     <HScroll className="mt-2">
       <table className="w-full border-collapse text-left text-xs">
         <thead>
-          <tr className="text-ink4">
+          <tr className="text-ink3">
             <th className="py-1 pr-2 font-medium">#</th>
             <th className="py-1 pr-2 font-medium">chunk</th>
             <th className="py-1 pr-2 text-right font-medium">vec</th>
@@ -39,40 +39,38 @@ export function RetrievalScoreTable({ rows }: { rows: DevRetrievalRow[] }) {
             const vec = vecCell(r);
             return (
               <tr key={r.chunk_id} className="border-t border-rule align-top">
-                <td className="py-1 pr-2 font-mono text-ink3">{r.final_rank + 1}</td>
+                <td className="py-1 pr-2 font-num text-ink3">{r.final_rank + 1}</td>
                 <td className="py-1 pr-2">
                   <div className="text-ink2">
                     {r.title}
-                    {r.heading ? <span className="text-ink4"> §{r.heading}</span> : null}
+                    {r.heading ? <span className="text-ink3"> §{r.heading}</span> : null}
                     {/* A pinned chunk was fused twice (once globally, once through the pinned
                         sub-branches), so without saying so its fused score reads as unexplainable
                         against the vec/kw columns beside it. */}
                     {r.pinned ? (
                       <span
-                        className="ml-1 text-[0.625rem] uppercase tracking-wide text-accent-text"
+                        className="ml-1 text-[0.6875rem] text-accent-text"
                         title="lifted by an @tag pin — fused through the pinned sub-branches too"
                       >
                         pinned
                       </span>
                     ) : null}
                   </div>
-                  <div className="max-w-md whitespace-pre-wrap break-words text-ink4">
+                  <div className="max-w-md whitespace-pre-wrap break-words text-ink3">
                     {r.preview}
                   </div>
                 </td>
-                <td className="py-1 pr-2 text-right font-mono text-ink3" title={vec.title}>
+                <td className="py-1 pr-2 text-right font-num text-ink3" title={vec.title}>
                   {vec.text}
                 </td>
-                <td className="py-1 pr-2 text-right font-mono text-ink3">
-                  {r.keyword_rank ?? "—"}
-                </td>
-                <td className="py-1 pr-2 text-right font-mono text-ink3">
+                <td className="py-1 pr-2 text-right font-num text-ink3">{r.keyword_rank ?? "—"}</td>
+                <td className="py-1 pr-2 text-right font-num text-ink3">
                   {r.fused_score.toFixed(4)}
                 </td>
-                <td className="py-1 pr-2 text-right font-mono text-ink3">
+                <td className="py-1 pr-2 text-right font-num text-ink3">
                   {r.decay_factor.toFixed(2)}
                 </td>
-                <td className="py-1 text-right font-mono text-ink3">
+                <td className="py-1 text-right font-num text-ink3">
                   {r.reranker_score != null ? r.reranker_score.toFixed(3) : "—"}
                 </td>
               </tr>

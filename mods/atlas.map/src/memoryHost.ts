@@ -31,7 +31,7 @@ export interface MemoryHostOptions {
   growthBudget?: number;
   /** Storage keys the manifest declares as content: `storage.doc.set` refuses them. */
   contentKeys?: string[];
-  /** What `theme.get` answers (PM's page answers it: modTheme.ts). Default: a dark Slate-like theme. */
+  /** What `theme.get` answers (PM's page answers it: modTheme.ts). Default: a dark Daybook-like theme. */
   theme?: unknown;
 }
 
@@ -126,8 +126,8 @@ export function memoryHost(options: MemoryHostOptions): MemoryHost {
   let theme: unknown = options.theme ?? {
     vars: { "--bg": "oklch(0.16 0.01 270)", "--ink": "oklch(0.95 0 0)" },
     mode: "dark",
-    system: "slate",
-    accent: "mono",
+    system: "daybook",
+    accent: "ink",
     colorblind: false,
     depth: "standard",
     reduceMotion: false,

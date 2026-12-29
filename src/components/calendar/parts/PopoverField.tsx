@@ -9,7 +9,7 @@ import type { ReactNode } from "react";
 export function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex gap-2 text-xs">
-      <span className="w-20 shrink-0 font-mono uppercase tracking-wide text-ink4">{label}</span>
+      <span className="w-20 shrink-0 font-num text-ink3">{label}</span>
       <div className="min-w-0 flex-1 text-ink2">{children}</div>
     </div>
   );

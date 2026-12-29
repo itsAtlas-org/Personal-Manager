@@ -94,7 +94,7 @@ export function DeleteDocumentDialog({
       <p className="mt-2">{consequence(doc)} This can&rsquo;t be undone from inside PM.</p>
       {/* Citations are a snapshot written when an answer is written, so past answers keep listing a
           deleted file. Saying so here means the reader's later message isn't a surprise. */}
-      <p className="mt-2 text-xs text-ink4">
+      <p className="mt-2 text-xs text-ink3">
         Answers that already cited it will keep listing it, and say it has been deleted when you
         click through.
       </p>
@@ -187,7 +187,7 @@ export function DeleteUnreachableDialog({
           ` PM’s own vault copy goes too for ${dead.vaultCopies === 1 ? "the one" : `the ${dead.vaultCopies}`} it keeps.`}{" "}
         Their project, importance and tags are lost, and this can&rsquo;t be undone from inside PM.
       </p>
-      <p className="mt-2 text-xs text-ink4">
+      <p className="mt-2 text-xs text-ink3">
         If a folder or account comes back later, its files are indexed again as new, unsorted files.
       </p>
       {error && (

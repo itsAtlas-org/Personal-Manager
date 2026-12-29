@@ -22,7 +22,7 @@ let depth = "standard";
 
 vi.mock("../../../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useTheme: () => ({ system: "slate", depth }),
+  useTheme: () => ({ system: "daybook", depth }),
 }));
 
 import { MonthView } from "./MonthView";

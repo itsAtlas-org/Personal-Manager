@@ -212,7 +212,7 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
           >
             {title}
           </h1>
-          <p className="text-xs text-ink4">
+          <p className="text-xs text-ink3">
             {dirty ? "Not saved yet" : isNew ? "Nothing written yet" : "Saved"}
             {session.policy.reason && ` · ${session.policy.reason}`}
           </p>
@@ -272,7 +272,7 @@ export function DocumentEditor({ session, titleId, closeRef, onRead }: Props) {
           </div>
         ) : (
           session.plainOnly && (
-            <p className="shrink-0 border-b border-border px-5 py-2 text-xs text-ink4">
+            <p className="shrink-0 border-b border-border px-5 py-2 text-xs text-ink3">
               {session.plainOnly}
             </p>
           )

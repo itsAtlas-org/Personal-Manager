@@ -30,6 +30,7 @@ import {
   Button,
   Callout,
   Collapsible,
+  Explain,
   ConfirmDialog,
   Input,
   SectionInfo,
@@ -207,18 +208,30 @@ export function LocalAiEndpoint({
       data-help={sectionHelp("sec-localai-endpoint")}
       className="mt-5 border-t border-border pt-4"
     >
-      <SectionLabel action={configured && <StatusChip status={status} />}>
+      <SectionLabel
+        action={configured && <StatusChip status={status} />}
+        explain={
+          <Explain title="What is a model server?">
+            <p>
+              A program on your computer, or one you point PM at, that runs the models. PM works
+              with Ollama (port 11434), LM Studio (1234), llama-server (8080) and any other server
+              that speaks the OpenAI API, at whatever address you give it.
+            </p>
+            <p>PM connects to a server you run. It never bundles, installs, or starts one.</p>
+          </Explain>
+        }
+      >
         {sectionLabel("sec-localai-endpoint")}
       </SectionLabel>
-      {/* Which runners PM supports, stated up front and in BOTH states — this is a gating fact
-          (what you need to have installed), not prose to fold away. */}
-      <p className="mt-1.5 text-xs text-ink4">
-        Works with <span className="text-ink2">Ollama</span> (port 11434),{" "}
-        <span className="text-ink2">LM Studio</span> (1234) and{" "}
-        <span className="text-ink2">llama-server</span> (8080) — and any other server that speaks
-        the OpenAI API, at whatever address you give it. PM connects to a server{" "}
-        <span className="text-ink2">you</span> run; it never bundles, installs, or starts one.
-      </p>
+      {/* Before there is a server, what you need to have installed is a gating fact. */}
+      {!configured && (
+        <p className="mt-1.5 text-xs text-ink3">
+          Works with <span className="text-ink2">Ollama</span>,{" "}
+          <span className="text-ink2">LM Studio</span>,{" "}
+          <span className="text-ink2">llama-server</span> or another OpenAI-compatible server that
+          you run. PM never installs or starts one.
+        </p>
+      )}
       {error && <Callout className="mt-2">{error}</Callout>}
 
       {configured ? (

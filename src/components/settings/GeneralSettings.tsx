@@ -48,23 +48,11 @@ import { useModsNoticeFolded } from "../../lib/useModsNoticeFolded";
 import { OpenAnywhereSettings } from "./OpenAnywhereSettings";
 import { TrayIconRow } from "./TrayIconRow";
 import { navPlacementIsDefault, resetNavPlacement, useNavPlacement } from "../../lib/nav";
-import {
-  ACCENTS,
-  accentName,
-  coordsForTimezone,
-  deviceCoords,
-  LOOK_NAMES,
-  formatCoords,
-  SYSTEMS,
-  accentHex,
-  useDeviceZone,
-  useOptionalUserTime,
-  useTheme,
-} from "../../theme";
+import { useDeviceZone, useOptionalUserTime } from "../../theme";
 import {
   Button,
   Callout,
-  Input,
+  Explain,
   SectionInfo,
   SectionLabel,
   SegmentedControl,
@@ -76,32 +64,10 @@ import { ResetLink, TabResetSection } from "./ResetControls";
 import { ZoneSearchList } from "../calendar/ZoneSearchList";
 import { zoneOption } from "../../lib/zoneLabel";
 
-/** The General Settings tab: appearance (system/mode/accent/depth/location), time zone, and
- *  help mode. Everything here already persists immediately — theme axes through the theme context,
- *  the time zone on change — so there is nothing to batch. Errors surface inline. */
-export function GeneralSettings(_props: { onRunSetup: () => void }) {
-  const {
-    system,
-    setSystem,
-    mode,
-    modePref,
-    setModePref,
-    modeSource,
-    modeCoords,
-    modeNextChange,
-    autoLocation,
-    setAutoLocation,
-    depth,
-    setDepth,
-    accent,
-    setAccent,
-    fontScale,
-    setFontScale,
-    modelsVisible,
-    setModelsVisible,
-    appearanceIsDefault,
-    resetAppearance,
-  } = useTheme();
+/** The General Settings tab: Focus, the key that opens PM, the sidebar and calendar, time zone, help
+ *  mode and the way back into setup. Everything here persists as it changes, so there is nothing to
+ *  batch. Errors surface inline. How PM looks is on the Look page. */
+export function GeneralSettings({ onRunSetup }: { onRunSetup: () => void }) {
   const help = useHelp();
   // Where the Calendar tab opens. Stored as a mode string; surfaced as a plain on/off because
   // "today" is the default and "where I left it" is the opt-in.
@@ -148,8 +114,8 @@ export function GeneralSettings(_props: { onRunSetup: () => void }) {
   // This computer's zone, kept current: what Auto follows, shown live.
   const deviceZone = useDeviceZone();
   // The zone an upgrade to 3.214.0 switched away from, said here once, with a button to keep it.
-  // Forgotten only once the line has been on screen: the time zone sits below Appearance, so opening
-  // General for something else mustn't use it up unseen. A webview with no IntersectionObserver
+  // Forgotten only once the line has been on screen: the time zone sits further down the page, so
+  // opening General for something else mustn't use it up unseen. A webview with no IntersectionObserver
   // counts it as seen at once. Hidden as soon as the control changes.
   const [zoneWas, setZoneWas] = useState(readZoneWas);
   const zoneWasRef = useRef<HTMLDivElement | null>(null);
@@ -286,7 +252,6 @@ export function GeneralSettings(_props: { onRunSetup: () => void }) {
   const modsNotice = useModsNoticeFolded();
   // The whole tab, minus the deliberately-excluded time zone (device-derived, not a preference).
   const generalIsDefault =
-    appearanceIsDefault &&
     focusIsDefault &&
     calendarIsDefault &&
     chatSectionsDefault &&
@@ -314,7 +279,6 @@ export function GeneralSettings(_props: { onRunSetup: () => void }) {
     setCalendarFiltersDefault(true);
   }
   function resetGeneral() {
-    resetAppearance();
     resetFocus();
     resetCalendar();
     resetChatSections(); // the Chats-tab sidebar folds, back to density-derived
@@ -328,342 +292,176 @@ export function GeneralSettings(_props: { onRunSetup: () => void }) {
 
   return (
     <>
-      {error && <Callout className="mt-4">{error}</Callout>}
+      {error && <Callout className="mb-4">{error}</Callout>}
 
-      <div
-        id="sec-general-appearance"
-        data-settings-section
-        className="mt-5 border-t border-border pt-4"
-        data-help="settings-appearance"
-      >
-        <SectionLabel
-          action={
-            !appearanceIsDefault && <ResetLink onReset={resetAppearance} label="Reset appearance" />
-          }
-        >
-          Appearance
-        </SectionLabel>
-        <SettingRow label="System">
-          {(a11y) => (
-            <SegmentedControl
-              {...a11y}
-              value={system}
-              onChange={setSystem}
-              options={SYSTEMS.map((id) => ({
-                value: id,
-                label: LOOK_NAMES[id].name,
-                title: LOOK_NAMES[id].about,
-              }))}
-            />
-          )}
-        </SettingRow>
-        <SettingRow label="Mode">
-          {(a11y) => (
-            <SegmentedControl
-              {...a11y}
-              value={modePref}
-              onChange={setModePref}
-              options={[
-                { value: "light", label: "Light" },
-                { value: "dark", label: "Dark" },
-                {
-                  value: "system",
-                  label: "System",
-                  title: "Follow your device's light/dark setting",
-                },
-                {
-                  value: "auto",
-                  label: "Auto",
-                  title: "Follow sunrise and sunset at your location",
-                },
-              ]}
-            />
-          )}
-        </SettingRow>
-        {modePref === "system" && (
-          <p className="mt-1.5 text-xs text-ink4">
-            Following your device's light/dark setting — currently{" "}
-            {mode === "dark" ? "dark" : "light"}.
-          </p>
-        )}
-        {modePref === "auto" && (
-          <>
-            <p className="mt-1.5 text-xs text-ink4">
-              {modeSource === "auto" ? (
-                <>
-                  Follows sunrise &amp; sunset — currently {mode === "dark" ? "dark" : "light"}
-                  {modeCoords ? ` · ${formatCoords(modeCoords)}` : ""}
-                  {modeNextChange
-                    ? ` · switches to ${mode === "dark" ? "light" : "dark"} at ${modeNextChange.toLocaleTimeString(
-                        [],
-                        { hour: "2-digit", minute: "2-digit" },
-                      )}`
-                    : ""}
-                  .
-                </>
-              ) : (
-                <>
-                  Couldn't determine your location, so it's following your device's light/dark
-                  setting for now. Enter a location below for sunrise &amp; sunset.
-                </>
-              )}
-            </p>
-            <div className="mt-2 flex items-center justify-between gap-3">
-              <span className="text-sm text-ink2">Location</span>
-              <div className="flex items-center gap-2">
-                <Input
-                  value={autoLocation}
-                  onChange={(e) => setAutoLocation(e.target.value)}
-                  placeholder={
-                    deviceCoords()
-                      ? `${formatCoords(deviceCoords()!)} (detected)`
-                      : "e.g. 51.51, -0.13"
-                  }
-                  aria-label="Location for sunrise and sunset, as latitude, longitude"
-                  className="w-44"
-                />
-                {autoLocation && (
-                  <button
-                    type="button"
-                    className="text-xs text-ink4 transition hover:text-ink"
-                    onClick={() => setAutoLocation("")}
-                  >
-                    Reset
-                  </button>
-                )}
-              </div>
-            </div>
-          </>
-        )}
-        <SettingRow label="Depth">
-          {(a11y) => (
-            <SegmentedControl
-              {...a11y}
-              value={depth}
-              onChange={setDepth}
-              options={[
-                { value: "min", label: "Min" },
-                { value: "standard", label: "Standard" },
-                { value: "power", label: "Power" },
-              ]}
-            />
-          )}
-        </SettingRow>
-        <SettingRow label="Accent">
-          {(a11y) => (
-            <div {...a11y} role="group" className="flex items-center gap-1.5">
-              {ACCENTS[system].map((hex) => {
-                const name = accentName(hex);
-                return (
-                  <button
-                    key={hex}
-                    type="button"
-                    aria-label={`Accent: ${name}`}
-                    title={name}
-                    onClick={() => setAccent(hex)}
-                    style={{
-                      background: accentHex(system, mode, hex),
-                    }}
-                    className={`relative h-5 w-5 rounded-full transition before:absolute before:-inset-[2px] before:content-[''] ${
-                      accent === hex
-                        ? "ring-2 ring-ink ring-offset-2 ring-offset-[var(--surface)]"
-                        : ""
-                    }`}
-                  />
-                );
-              })}
-            </div>
-          )}
-        </SettingRow>
-        {/* Text size — mirrored from the Accessibility tab (one setter). A mainstream comfort control,
-            not only an accessibility need, so it's surfaced here too. */}
-        <SettingRow label="Text size">
-          {(a11y) => (
-            <SegmentedControl
-              {...a11y}
-              value={fontScale}
-              onChange={setFontScale}
-              options={[
-                { value: "small", label: "Small", title: "90%" },
-                { value: "default", label: "Default", title: "100%" },
-                { value: "large", label: "Large", title: "115%" },
-                { value: "xlarge", label: "XL", title: "130%" },
-              ]}
-            />
-          )}
-        </SettingRow>
-        {/* The tabs are pinned, hidden and moved where they are, from a right-click or a hold in
-            the sidebar (one control, one home), so this row holds only the way back. The
-            description says where the controls went: without it, the Review & Teach and Map
-            switches that used to sit here would simply have vanished. The button stays when there
-            is nothing to undo, disabled, so the row still says it exists. */}
-        <SettingRow
-          label="Sidebar tabs"
-          helpId="settings-sidebar-placement"
-          description="Right-click a tab in the sidebar to pin it to the top or hide it, or hold it for a second and drag it to a new place. With a tab pinned, a drag above the dashed line pins one and below it unpins."
-        >
-          {(a11y) => (
-            <Button
-              size="sm"
-              aria-describedby={a11y["aria-describedby"]}
-              disabled={sidebarIsDefault}
-              onClick={resetNavPlacement}
-              className="shrink-0"
-            >
-              Reset sidebar placement
-            </Button>
-          )}
-        </SettingRow>
-        <SettingRow label="Calendar opens where you left it" helpId="settings-calendar-open-on">
-          {(a11y) => (
-            <Toggle
-              {...a11y}
-              checked={openOnLast}
-              onChange={(v) => {
-                setOpenOnLast(v);
-                writeOpenOn(v ? "last" : "today");
-              }}
-            />
-          )}
-        </SettingRow>
-        <SettingRow
-          label="A sideways swipe moves the calendar"
-          helpId="settings-calendar-swipe-days"
-        >
-          {(a11y) => (
-            <Select
-              {...a11y}
-              value={String(swipe)}
-              onChange={(e) => {
-                const raw = e.currentTarget.value;
-                const next: SwipeDays = raw === "view" ? "view" : Number(raw);
-                setSwipe(next);
-                writeSwipeDays(next);
-              }}
-            >
-              {Array.from({ length: SWIPE_DAYS_MAX - SWIPE_DAYS_MIN + 1 }, (_, i) => {
-                const n = SWIPE_DAYS_MIN + i;
-                return (
-                  <option key={n} value={n}>
-                    {n === 1 ? "1 day" : `${n} days`}
-                  </option>
-                );
-              })}
-              <option value="view">All the days on screen</option>
-            </Select>
-          )}
-        </SettingRow>
-        <SettingRow label="Models in use" helpId="settings-models-footer">
-          {(a11y) => <Toggle {...a11y} checked={modelsVisible} onChange={setModelsVisible} />}
-        </SettingRow>
-        {/* Appearance's explanation folds into this one disclosure at the foot. The auto-mode status
-            line and its "couldn't find your location" fallback stay inline above: they're a readout
-            and a gating hint, not explanation.
-
-            It covers the five controls with no explanation anywhere else — System, Mode, Depth,
-            Accent, Text size — and deliberately stops there. The sidebar tabs row already carries
-            its own help-mode entry in lib/help.ts (`settings-sidebar-placement`), and repeating
-            that here would be a second copy to keep in step. Depth is the reason this was worth writing
-            at all: it's the only control in the section with neither an option tooltip nor a word
-            of prose. */}
-        <SectionInfo title="What these settings do">
-          <p>Everything here applies instantly and is remembered on this device.</p>
-          <p>
-            <strong>System</strong> is the overall look: Editorial has serif headings and warm paper
-            tones, Slate is a clean sans on cool neutrals, Terminal is monospace and high contrast.
-            It also decides which accent colours you can pick from.
-          </p>
-          <p>
-            <strong>Mode</strong> is light or dark. System follows your device's setting; Auto
-            follows sunrise and sunset where you are, so PM goes dark in the evening on its own.
-          </p>
-          <p>
-            <strong>Depth</strong> controls how much detail PM shows — it reveals and hides
-            information, it never rearranges the screen. Min keeps things spare: no meta lines,
-            slightly larger type, more breathing room. Standard adds the secondary detail — meta
-            lines, model footers, extra columns. Power adds the numbers you'd want if you're keeping
-            an eye on the machinery: token counts, what a call cost, exact timestamps and elapsed
-            times, and keyboard hints.
-          </p>
-          <p>
-            <strong>Accent</strong> is the highlight colour used for selection, links and focus
-            rings. The near-black swatch is Monochrome — it drops colour altogether and uses white
-            for accents instead.
-          </p>
-          <p>
-            <strong>Text size</strong> scales the whole interface's type. It's the same control as
-            the one on the Accessibility tab, so changing it in either place changes both.
-          </p>
-          {modePref === "auto" && (
-            <p>
-              Location is a latitude, longitude pair. Blank uses your device's timezone
-              {(() => {
-                try {
-                  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-                  return tz && coordsForTimezone(tz) ? ` (${tz})` : "";
-                } catch {
-                  return "";
-                }
-              })()}
-              . Nothing about your location leaves this device.
-            </p>
-          )}
-        </SectionInfo>
-      </div>
-
-      <div
-        id="sec-general-focus"
-        data-settings-section
-        className="mt-5 border-t border-border pt-4"
-      >
+      <div id="sec-general-focus" data-settings-section className="pm-set-section">
         <SectionLabel
           action={!focusIsDefault && <ResetLink onReset={resetFocus} label="Reset Focus" />}
+          explain={
+            <Explain title="Where are the Focus tab’s other controls?" helpId="settings-focus">
+              <p>
+                Layout, Upcoming and panels are set on the Focus tab itself, beside what they
+                change. Here you choose where the briefing shows outside that tab.
+              </p>
+              <p>Reset Focus puts all of it back, the tab’s own controls included.</p>
+            </Explain>
+          }
         >
           Focus
         </SectionLabel>
-        <SettingRow label="Show today’s briefing in the sidebar" helpId="settings-briefing-sidebar">
-          {(a11y) => (
-            <Toggle {...a11y} checked={briefingSidebar} onChange={changeBriefingSidebar} />
-          )}
-        </SettingRow>
-        <SettingRow label="Floating briefing" helpId="settings-briefing-window">
-          {(a11y) => (
-            <SegmentedControl
-              {...a11y}
-              value={briefingFloat}
-              onChange={changeBriefingFloat}
-              options={[
-                { value: "off", label: "Off" },
-                { value: "inApp", label: "Inside PM", title: "A panel inside PM's own window" },
-                {
-                  value: "onTop",
-                  label: "Always on top",
-                  title: "A separate window that floats over other apps",
-                },
-              ]}
-            />
-          )}
-        </SettingRow>
-        <TrayIconRow helpId="settings-tray-icon" />
-        <SectionInfo helpId="settings-focus">
-          <p>
-            The Focus tab&rsquo;s own layout, Upcoming and panel controls live on the tab itself,
-            beside the thing they change — nothing here mirrors them. What this section covers is
-            where the briefing shows up <em>outside</em> that tab. &ldquo;Reset Focus&rdquo; puts
-            all of it back, the tab&rsquo;s controls included.
-          </p>
-        </SectionInfo>
+        <div className="pm-set-rows mt-4">
+          <SettingRow
+            label="Show today’s briefing in the sidebar"
+            helpId="settings-briefing-sidebar"
+          >
+            {(a11y) => (
+              <Toggle {...a11y} checked={briefingSidebar} onChange={changeBriefingSidebar} />
+            )}
+          </SettingRow>
+          <SettingRow label="Floating briefing" helpId="settings-briefing-window">
+            {(a11y) => (
+              <SegmentedControl
+                {...a11y}
+                value={briefingFloat}
+                onChange={changeBriefingFloat}
+                options={[
+                  { value: "off", label: "Off" },
+                  { value: "inApp", label: "Inside PM", title: "A panel inside PM's own window" },
+                  {
+                    value: "onTop",
+                    label: "Always on top",
+                    title: "A separate window that floats over other apps",
+                  },
+                ]}
+              />
+            )}
+          </SettingRow>
+          <TrayIconRow helpId="settings-tray-icon" />
+        </div>
       </div>
 
       <OpenAnywhereSettings />
 
+      <div id="sec-general-nav" data-settings-section className="pm-set-section">
+        <SectionLabel>Sidebar and calendar</SectionLabel>
+        <div className="pm-set-rows mt-4">
+          {/* The tabs are pinned, hidden and moved where they are, from a right-click or a hold in
+            the sidebar (one control, one home), so this row holds only the way back. The
+            description says where the controls are: without it, the Review & Teach and Map
+            switches that used to sit here would simply have vanished. The button stays when there
+            is nothing to undo, disabled, so the row still says it exists. */}
+          <SettingRow
+            label="Sidebar tabs"
+            helpId="settings-sidebar-placement"
+            description="Right-click a tab to pin or hide it, or hold it for a second and drag it to a new place."
+            explain={
+              <Explain title="How do pinned tabs work?">
+                <p>
+                  Pinned tabs sit at the top. With a tab pinned, dragging another above the dashed
+                  line pins it, and dragging below the line unpins it.
+                </p>
+              </Explain>
+            }
+          >
+            {(a11y) => (
+              <Button
+                size="sm"
+                aria-describedby={a11y["aria-describedby"]}
+                disabled={sidebarIsDefault}
+                onClick={resetNavPlacement}
+                className="shrink-0"
+              >
+                Reset sidebar placement
+              </Button>
+            )}
+          </SettingRow>
+          <SettingRow label="Calendar opens where you left it" helpId="settings-calendar-open-on">
+            {(a11y) => (
+              <Toggle
+                {...a11y}
+                checked={openOnLast}
+                onChange={(v) => {
+                  setOpenOnLast(v);
+                  writeOpenOn(v ? "last" : "today");
+                }}
+              />
+            )}
+          </SettingRow>
+          <SettingRow
+            label="A sideways swipe moves the calendar"
+            helpId="settings-calendar-swipe-days"
+          >
+            {(a11y) => (
+              <Select
+                {...a11y}
+                value={String(swipe)}
+                onChange={(e) => {
+                  const raw = e.currentTarget.value;
+                  const next: SwipeDays = raw === "view" ? "view" : Number(raw);
+                  setSwipe(next);
+                  writeSwipeDays(next);
+                }}
+              >
+                {Array.from({ length: SWIPE_DAYS_MAX - SWIPE_DAYS_MIN + 1 }, (_, i) => {
+                  const n = SWIPE_DAYS_MIN + i;
+                  return (
+                    <option key={n} value={n}>
+                      {n === 1 ? "1 day" : `${n} days`}
+                    </option>
+                  );
+                })}
+                <option value="view">All the days on screen</option>
+              </Select>
+            )}
+          </SettingRow>
+        </div>
+        {modsNotice.folded && (
+          <div className="mt-4">
+            <SettingRow
+              label="Mods notice"
+              helpId="settings-mods-notice"
+              description="You chose not to see the whole Mods notice again, so it is folded to one line on a new mod's first screen."
+              spacing="none"
+            >
+              {(a11y) => (
+                <Button
+                  size="sm"
+                  aria-describedby={a11y["aria-describedby"]}
+                  onClick={() => void modsNotice.showAgain()}
+                  className="shrink-0"
+                >
+                  Show it again
+                </Button>
+              )}
+            </SettingRow>
+          </div>
+        )}
+      </div>
+
       <div
         id="sec-general-timezone"
         data-settings-section
-        className="mt-5 border-t border-border pt-4"
+        className="pm-set-section pm-set-rows"
         data-help="settings-timezone"
       >
-        <SectionLabel>Time zone</SectionLabel>
+        <SectionLabel
+          explain={
+            <Explain title="What does the time zone affect?">
+              <p>
+                It decides which day is “today” on Focus, what is due soon, task and milestone
+                deadlines, the briefing, chat’s answers about your schedule, and when a daily
+                spending limit starts again.
+              </p>
+              <p>
+                Auto follows this computer, also when you travel. Manual keeps one zone, and the
+                Calendar and Focus tabs say so while its clock differs from this computer’s.
+              </p>
+              <p>The Calendar tab always shows this computer’s time.</p>
+            </Explain>
+          }
+        >
+          Time zone
+        </SectionLabel>
         <SettingRow label="Detection">
           {(a11y) => (
             <SegmentedControl
@@ -845,58 +643,34 @@ export function GeneralSettings(_props: { onRunSetup: () => void }) {
             </p>
           </SectionInfo>
         )}
-        <SectionInfo title="What the time zone affects">
-          <p>
-            Sets which day is “today” on Focus, what is “due soon”, task and milestone deadlines,
-            the briefing, chat&rsquo;s answers about your schedule, and when a daily spending limit
-            starts again. The Calendar tab always shows this computer&rsquo;s time. Auto follows
-            this computer, including when you travel; Manual keeps one zone, and the Calendar and
-            Focus tabs say so while its clock differs from this computer&rsquo;s.
-          </p>
-        </SectionInfo>
       </div>
-
-      {modsNotice.folded && (
-        <div className="mt-4 border-t border-border pt-4">
-          <SettingRow
-            label="Mods notice"
-            helpId="settings-mods-notice"
-            description="You chose not to see the whole Mods notice again, so it is folded to one line on a new mod's first screen."
-            spacing="none"
-          >
-            {(a11y) => (
-              <Button
-                size="sm"
-                aria-describedby={a11y["aria-describedby"]}
-                onClick={() => void modsNotice.showAgain()}
-                className="shrink-0"
-              >
-                Show it again
-              </Button>
-            )}
-          </SettingRow>
-        </div>
-      )}
 
       <div
         id="sec-general-help"
         data-settings-section
-        className="mt-4 border-t border-border pt-4"
+        className="pm-set-section"
         data-help="settings-help-mode"
       >
         <SettingRow
           label="Help mode"
+          description="Hover a highlighted area to see what it does."
           emphasis="strong"
           spacing="none"
           aside={!helpIsDefault && <ResetLink onReset={() => help.setEnabled(false)} />}
         >
           {(a11y) => <Toggle {...a11y} checked={help.enabled} onChange={help.setEnabled} />}
         </SettingRow>
-        <SectionInfo title="What is help mode?">
-          <p>
-            When on, hovering any highlighted section shows a short explanation of what it does.
+      </div>
+
+      <div id="sec-general-setup" data-settings-section className="pm-set-section">
+        <SectionLabel>Run setup again</SectionLabel>
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
+          <p className="min-w-0 max-w-prose flex-1 text-sm text-ink3">
+            Walk through the setup steps again. Your vault, files and anything saved stay as they
+            are.
           </p>
-        </SectionInfo>
+          <Button onClick={onRunSetup}>Run setup again</Button>
+        </div>
       </div>
 
       <TabResetSection
@@ -905,13 +679,13 @@ export function GeneralSettings(_props: { onRunSetup: () => void }) {
         onReset={resetGeneral}
         confirmBody={
           <>
-            Restores appearance (System, Mode, Accent, Depth, Location), the Focus tab (which panels
-            it shows and where the briefing appears), where the Calendar opens, how far a swipe
-            moves it and what its Options hide (done items, timed events and the Runway's events all
-            show again), the Chats sidebar's folds, the chat Thinking button (back to off), the
-            sidebar's tabs (nothing pinned or hidden, and in their original order), the Mods notice
-            (shown in full again on a new mod's first screen), and help mode to their defaults. Your
-            time zone and the key that opens PM are left as they are.
+            Restores the Focus tab (which panels it shows and where the briefing appears), where the
+            Calendar opens, how far a swipe moves it and what its Options hide (done items, timed
+            events and the Runway's events all show again), the Chats sidebar's folds, the chat
+            Thinking button (back to off), the sidebar's tabs (nothing pinned or hidden, and in
+            their original order), the Mods notice (shown in full again on a new mod's first
+            screen), and help mode to their defaults. Your look, your time zone and the key that
+            opens PM are left as they are.
           </>
         }
       />

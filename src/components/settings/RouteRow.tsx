@@ -17,18 +17,39 @@ import {
   GROUP_LINE,
   localFailureLine,
   moveName,
+  priceLine,
   providerWarning,
   removeName,
   rowName,
   statusNeedsLook,
   statusText,
+  companyOf,
   tryAgainName,
 } from "../../lib/roleRoute";
+import { inOllamaCloud } from "../../lib/ollamaCloud";
 import type { DirectProviderView, RoleName, RouteRow as RowData } from "../../lib/types";
 import { Button, Select, VisuallyHidden } from "../ui";
 
 /** Why the only row has no working Remove. */
 const KEEP_ONE = "A list keeps at least one model";
+
+/** Who pays for a reply from this row, in words. Prices are the built-in list's, for a model reached
+ *  with the person's own key; OpenRouter's are not on the row, so only who charges is said. */
+function costLine(row: RowData, view?: DirectProviderView): string {
+  if (row.provider === "local") {
+    return inOllamaCloud(row.model) ? "PM doesn't count what this costs" : "No cost";
+  }
+  if (row.provider === "openrouter") {
+    return row.model.endsWith(":free")
+      ? "Free model on OpenRouter"
+      : "Paid from your OpenRouter credit";
+  }
+  if (view?.tier === "free") return "No charge while your key is free";
+  const m = view?.models.find((x) => x.id === row.model);
+  return m
+    ? priceLine(m.price_in, m.price_out)
+    : `Charged to your key by ${companyOf(row.provider)}`;
+}
 
 /** What the buttons of a row do. The list is the parent's: a row only says what was pressed. */
 export interface RowActions {
@@ -89,19 +110,16 @@ export function RouteRow({
     [describedBy, effortLine ? effortId : undefined].filter(Boolean).join(" ") || undefined;
 
   return (
-    <li
-      data-row-key={row.key}
-      className="rounded-[var(--radius-sm)] border border-border bg-surface px-3 py-2"
-    >
+    <li data-row-key={row.key} className="border-t border-rule py-2.5">
       <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
-        <span aria-hidden="true" className="w-4 shrink-0 pt-0.5 font-mono text-xs text-ink4">
+        <span aria-hidden="true" className="w-4 shrink-0 pt-0.5 font-num text-xs text-ink3">
           {index + 1}
         </span>
         <div className="min-w-0 flex-1 basis-48 space-y-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             {/* Greyed when the model can no longer answer; the status line under it says so. */}
             <span
-              className={`break-words text-sm font-medium ${row.status.kind === "retired" ? "text-ink4" : "text-ink"}`}
+              className={`break-words text-sm font-semibold ${row.status.kind === "retired" ? "text-ink4" : "text-ink"}`}
             >
               {name}
             </span>
@@ -112,44 +130,49 @@ export function RouteRow({
               {chipLabel(row)}
             </span>
           </div>
-          <p className={`text-xs ${look ? "text-st-due" : "text-ink3"}`}>
-            {statusText(row.status, row.provider)}
-            {row.status.kind === "not_working" && row.kind === "cloud" && (
-              <>
-                {" "}
-                <Button
-                  type="button"
-                  variant="tertiary"
-                  size="xs"
-                  data-act="again"
-                  aria-label={tryAgainName(name)}
-                  onClick={actions.onTryAgain}
-                >
-                  Try again now
-                </Button>
-              </>
-            )}
-          </p>
+          <div className="flex flex-wrap items-baseline gap-x-3">
+            <p className={`text-sm ${look ? "text-st-due" : "text-ink3"}`}>
+              <span aria-hidden="true" className="mr-1.5">
+                {look ? "!" : "✓"}
+              </span>
+              {statusText(row.status, row.provider)}
+              {row.status.kind === "not_working" && row.kind === "cloud" && (
+                <>
+                  {" "}
+                  <Button
+                    type="button"
+                    variant="tertiary"
+                    size="xs"
+                    data-act="again"
+                    aria-label={tryAgainName(name)}
+                    onClick={actions.onTryAgain}
+                  >
+                    Try again now
+                  </Button>
+                </>
+              )}
+            </p>
+            <p className="text-xs text-ink3">{costLine(row, view)}</p>
+          </div>
           {direct && (
-            <p className="text-xs text-ink4">
+            <p className="text-xs text-ink3">
               {directTag(row.provider)}
               {warning ? `. ${warning}` : ""}
             </p>
           )}
           {effortLine && (
-            <p id={effortId} className="text-xs text-ink4">
+            <p id={effortId} className="text-xs text-ink3">
               {effortLine}
             </p>
           )}
           {row.kind === "local" && (
-            <p className="text-xs text-ink4">
+            <p className="text-xs text-ink3">
               {localFailureLine(index === count - 1, row.local_elsewhere === true, row.model)}
             </p>
           )}
-          {grouped && <p className="text-xs text-ink4">{GROUP_LINE}</p>}
+          {grouped && <p className="text-xs text-ink3">{GROUP_LINE}</p>}
           {note && (
-            // text-ink4 is the measured 4.5:1 floor the neighbouring lines use.
-            <p id={noteId} className="text-xs text-ink4">
+            <p id={noteId} className="text-xs text-ink3">
               {note}
             </p>
           )}

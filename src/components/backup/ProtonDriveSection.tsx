@@ -69,11 +69,11 @@ export function ProtonDriveSection({
       {proton === null ? (
         <p className="mt-2 text-xs text-ink4">Checking for the Proton Drive CLI&hellip;</p>
       ) : !proton.installed ? (
-        <div className="mt-2 flex max-w-sm flex-col gap-2">
+        <div className="mt-2 flex max-w-md flex-col gap-2">
           <p className="text-xs text-ink4">
-            The Proton Drive CLI isn&rsquo;t installed. Download the official build — it&rsquo;s a
+            The Proton Drive CLI isn&rsquo;t installed. Download the official build: it&rsquo;s a
             single program you can keep anywhere. If it&rsquo;s in your Downloads or on your PATH,
-            just <span className="text-ink3">Check again</span>; otherwise point PM straight at it.
+            just <span className="text-ink3">Check again</span>. Otherwise point PM straight at it.
           </p>
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" onClick={() => openLink(proton.install_url)}>
@@ -94,7 +94,7 @@ export function ProtonDriveSection({
       ) : conn.error ? (
         // Not a sign-out, so "Connect" isn't the way out of it. A tool too old for Proton's servers
         // fails here as well, and nothing in its own words need say so.
-        <div className="mt-2 flex max-w-sm flex-col gap-2">
+        <div className="mt-2 flex max-w-md flex-col gap-2">
           <p className="text-xs text-ink3">
             The proton-drive tool didn&rsquo;t work just now. Check your internet connection first.
             If that&rsquo;s fine, the tool may be out of date: get the newest one from Proton, put
@@ -114,7 +114,7 @@ export function ProtonDriveSection({
           <p className="break-words text-xs text-ink4">What the tool said: {conn.error}</p>
         </div>
       ) : !conn.connected ? (
-        <div className="mt-2 flex max-w-sm flex-col gap-2">
+        <div className="mt-2 flex max-w-md flex-col gap-2">
           <p className="text-xs text-ink4">
             Sign in to your Proton account to push and pull backups. PM opens your browser; your
             login is handled entirely by Proton.
@@ -154,20 +154,32 @@ export function ProtonDriveSection({
         </p>
       )}
       {proton?.installed && (
-        <p className="mt-2 max-w-sm text-xs text-ink4">
-          Proton&rsquo;s command-line tool sends Proton usage statistics and crash and error reports
-          if your Proton account allowed it when the tool last signed in, as accounts do by default.
-          It can also send a crash report if it fails while starting up, before it has read that
-          setting. PM can&rsquo;t switch either off. To stop the rest, sign in to Proton on the web
-          and turn off <span className="text-ink3">Collect usage diagnostics</span> under Settings
-          &rarr; All settings &rarr; Security and privacy &rarr; Privacy and data collection. Then,
-          if Proton Drive is connected here, disconnect it and connect it again: the tool reads that
-          setting only when it signs in.
-        </p>
+        <div className="mt-2 max-w-md">
+          {/* The fact stays on the page; the steps to stop it are one press away. */}
+          <p className="text-xs text-ink3">
+            Proton&rsquo;s tool may send Proton usage statistics and error reports. PM can&rsquo;t
+            switch that off.
+          </p>
+          <SectionInfo title="What it sends, and how to stop it">
+            <p>
+              Proton&rsquo;s command-line tool sends Proton usage statistics and crash and error
+              reports if your Proton account allowed it when the tool last signed in, as accounts do
+              by default. It can also send a crash report if it fails while starting up, before it
+              has read that setting.
+            </p>
+            <p>
+              To stop the rest, sign in to Proton on the web and turn off{" "}
+              <span className="text-ink2">Collect usage diagnostics</span> under Settings &rarr; All
+              settings &rarr; Security and privacy &rarr; Privacy and data collection. Then, if
+              Proton Drive is connected here, disconnect it and connect it again: the tool reads
+              that setting only when it signs in.
+            </p>
+          </SectionInfo>
+        </div>
       )}
       <SectionInfo title="How Proton Drive backups work">
         <p>
-          Keep your encrypted backups off-machine on your own Proton Drive — end-to-end-encrypted
+          Keep your encrypted backups off-machine on your own Proton Drive: end-to-end-encrypted
           cold storage. PM uses Proton&rsquo;s official command-line tool and never sees your Proton
           login.
         </p>

@@ -419,7 +419,7 @@ function RemoveConfirm({
           render, so "Checking" isn't announced, and its going says nothing. Remove turning on does. */}
       <div role="status">
         {view?.state === "loading" && (
-          <p className="mt-3 text-xs text-ink4">Checking “{title}” in Google…</p>
+          <p className="mt-3 text-xs text-ink3">Checking “{title}” in Google…</p>
         )}
         {token !== null && <p className="sr-only">You can remove it now.</p>}
         {lines.length > 0 && (

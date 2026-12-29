@@ -28,7 +28,7 @@ vi.mock("./OpenAnywhereSettings", () => ({ OpenAnywhereSettings: () => null }));
 vi.mock("../../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useTheme: () => ({
-    system: "slate",
+    system: "daybook",
     setSystem: () => {},
     mode: "dark",
     modePref: "dark",
@@ -40,7 +40,7 @@ vi.mock("../../kit/theme", async (importOriginal) => ({
     setAutoLocation: () => {},
     depth: "standard",
     setDepth: () => {},
-    accent: "mono",
+    accent: "ink",
     setAccent: () => {},
     fontScale: 1,
     setFontScale: () => {},
@@ -73,7 +73,7 @@ function put(key: string, shown: number, hide: boolean) {
 }
 
 async function general() {
-  const view = render(<GeneralSettings />);
+  const view = render(<GeneralSettings onRunSetup={() => {}} />);
   await act(async () => {});
   return view;
 }

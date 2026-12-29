@@ -36,7 +36,7 @@ vi.mock("../../../lib/ipc", () => ({
 const env = vi.hoisted(() => ({ depth: "standard" }));
 vi.mock("../../../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useTheme: () => ({ system: "slate", depth: env.depth, accent: "mono", colorblind: false }),
+  useTheme: () => ({ system: "daybook", depth: env.depth, accent: "ink", colorblind: false }),
 }));
 
 import * as ipc from "../../../lib/ipc";

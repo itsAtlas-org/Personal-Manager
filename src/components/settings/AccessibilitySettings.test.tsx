@@ -14,9 +14,9 @@ const themeIsDefault = { value: true };
 vi.mock("../../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useTheme: () => ({
-    system: "slate",
+    system: "daybook",
     mode: "dark",
-    accent: "mono",
+    accent: "ink",
     depth: "standard",
     fontScale: "default",
     setFontScale: vi.fn(),

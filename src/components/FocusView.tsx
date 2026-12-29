@@ -29,6 +29,7 @@ import { DeleteProjectDialog } from "./DeleteProjectDialog";
 import { FocusUpcoming } from "./FocusUpcoming";
 import { FocusToday } from "./FocusToday";
 import { Briefing } from "./Briefing";
+import { FocusLead } from "./FocusLead";
 import { MeetPanel } from "./people/MeetPanel";
 import { ZoneNotice } from "./ZoneNotice";
 import type {
@@ -58,10 +59,12 @@ import {
   Callout,
   Card,
   Collapsible,
+  Explain,
   Input,
   Popover,
   Skeleton,
-  StatusBadge,
+  StatusMark,
+  STATUS_LABEL,
   Select,
   SegmentedControl,
 } from "./ui";
@@ -80,7 +83,7 @@ import {
   type FocusLayout,
   type FocusPanel,
 } from "../lib/focusPrefs";
-import { useDepth } from "../theme";
+import { useDepth, useTheme } from "../theme";
 import { useBriefing } from "../lib/briefing";
 
 interface Props {
@@ -100,6 +103,10 @@ interface Props {
   onMeetingAnswered?: () => void;
   /** Open a guest's record from the panel. */
   onOpenPerson?: (uid: string) => void;
+  /** Where documents are added, for the empty states. Each button is drawn only when given. */
+  onOpenDocuments?: () => void;
+  /** Settings at the calendar connections, for the empty state with none connected. */
+  onConnectCalendar?: () => void;
 }
 
 // Switching tabs unmounts this view, so without a cache every return refetches and
@@ -128,7 +135,16 @@ export function FocusView({
   zone,
   onMeetingAnswered,
   onOpenPerson,
+  onOpenDocuments,
+  onConnectCalendar,
 }: Props) {
+  const { depth, setDepth, hasLevels, system } = useTheme();
+  const { minimal, showPower } = useDepth();
+  // Glance shows the lead and the box; this opens the rest without changing the level.
+  const [more, setMore] = useState(false);
+  const glance = minimal && !more;
+  // Said only once the calendars have been read and there are none.
+  const [noCalendar, setNoCalendar] = useState(false);
   const [projects, setProjects] = useState<ProjectOverview[]>(() => cachedProjects ?? []);
   // Skeleton only on the genuine first load of the session; revisits seed from cache.
   const [loading, setLoading] = useState(cachedProjects === null);
@@ -204,7 +220,10 @@ export function FocusView({
     void (async () => {
       try {
         const overview = await calendarOverview();
-        if (aliveRef.current) setCalendars(overview.calendars);
+        if (aliveRef.current) {
+          setCalendars(overview.calendars);
+          setNoCalendar(overview.calendars.length === 0 && overview.accounts.length === 0);
+        }
         if (overview.accounts.length > 0) {
           // One at a time: both take the sync's lock, and a check that finds it taken does nothing.
           await checkGoogleCalendars().catch(() => {});
@@ -300,6 +319,15 @@ export function FocusView({
         .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" })),
     [projects],
   );
+  // The one project marked as needing you: the same one the lead names, whatever order is chosen.
+  const hotName = useMemo(
+    () =>
+      sortProjects(
+        projects.filter((p) => !p.archived),
+        { key: "smart", dir: DEFAULT_DIR.smart },
+      ).find((p) => p.status === "due_soon")?.name,
+    [projects],
+  );
   // Archiving changes what the briefing and the flag layer reason over, so the hook re-runs the
   // briefing, and this view re-reads its cards beside it, the same pair a resolved flag re-runs.
   async function setArchived(name: string, on: boolean) {
@@ -325,6 +353,9 @@ export function FocusView({
   // between the columns, persisted per-device (see focusPrefs), and reset by "Reset Focus".
   const [split, setSplit] = useState<number>(readFocusSplit);
   const [dragging, setDragging] = useState(false);
+  // At Everything the projects are a table in the wide left column, so the right one is weighted
+  // down. The stored share keeps its meaning (more is a wider left column).
+  const rightWeight = showPower ? 0.55 : 1;
   const splitRowRef = useRef<HTMLDivElement>(null);
   // The two-column template is applied as an INLINE style (it carries a live fraction), and inline
   // styles beat Tailwind's `grid-cols-1` — so the lg breakpoint has to be evaluated here rather than
@@ -353,7 +384,9 @@ export function FocusView({
     const onMove = (ev: PointerEvent) => {
       const rect = row.getBoundingClientRect();
       if (rect.width <= 0) return;
-      const raw = (ev.clientX - rect.left) / rect.width;
+      const at = (ev.clientX - rect.left) / rect.width;
+      // From the share drawn back to the share stored.
+      const raw = (at * rightWeight) / (1 - at + at * rightWeight);
       const floor = Math.max(FOCUS_SPLIT_MIN, FOCUS_SPLIT_MIN_PX / rect.width);
       const ceil = Math.min(FOCUS_SPLIT_MAX, 1 - FOCUS_SPLIT_MIN_PX / rect.width);
       // A row too narrow to honour both floors at once (a very small window) sits at dead centre
@@ -409,6 +442,28 @@ export function FocusView({
     }
   }
 
+  const lead = (
+    <>
+      {!loading && (
+        <FocusLead
+          projects={projects}
+          events={events}
+          calendars={calendars}
+          onOpenProject={onOpenProject}
+          onOpenDocuments={onOpenDocuments}
+        />
+      )}
+    </>
+  );
+  // Not gated on having projects. The focus box routes four ways and only one of them (edit)
+  // needs a project: asking a flag-grounded question, capturing a preference and marking a
+  // flag done all work on an empty install. Gating it on `projects.length > 0` made switching
+  // the "Focus box" panel on look like a dead toggle for anyone who hadn't sorted anything yet.
+  // Still gated on `loading` so it doesn't flash in beside the skeletons.
+  const focusBox = shown("actions") && !loading && (
+    <FocusBox onAsk={onAsk} onOpenProject={onOpenProject} onResolved={onFlagResolved} />
+  );
+
   // The two columns, split out so the side-by-side and stacked layouts arrange the same JSX without
   // duplicating it. In stacked mode they render one after another exactly as before.
   const briefingAndActions = (
@@ -425,16 +480,20 @@ export function FocusView({
           onOpenPerson={onOpenPerson}
         />
       )}
-      {/* Not gated on having projects. The focus box routes four ways and only one of them (edit)
-          needs a project — asking a flag-grounded question, capturing a preference and marking a
-          flag done all work on an empty install. Gating it on `projects.length > 0` made switching
-          the "Focus box" panel on look like a dead toggle for anyone who hadn't sorted anything yet.
-          Still gated on `loading` so it doesn't flash in beside the skeletons. */}
-      {shown("actions") && !loading && (
-        <FocusBox onAsk={onAsk} onOpenProject={onOpenProject} onResolved={onFlagResolved} />
-      )}
+      {!minimal && focusBox}
       {shown("upcoming") && events.length > 0 && (
         <FocusUpcoming listEvents={events} calendars={calendars} onOpenProject={onOpenProject} />
+      )}
+      {shown("upcoming") && noCalendar && onConnectCalendar && (
+        <section className="pm-sec mb-6">
+          <h2 className="pm-h2">Upcoming</h2>
+          <p className="mb-2 mt-1 text-sm text-ink3">
+            Connect a calendar to see what is coming up.
+          </p>
+          <Button variant="secondary" size="sm" onClick={onConnectCalendar}>
+            Connect a calendar
+          </Button>
+        </section>
       )}
     </>
   );
@@ -456,13 +515,11 @@ export function FocusView({
   // cluster itself only appears when there is something to sort. `flex-wrap` for the narrow end of
   // the split (the column floors at 260px), mirroring FocusUpcoming's header row.
   const projectList = (
-    <>
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-mono text-xs font-semibold uppercase tracking-wide text-ink3">
-          Projects
-        </h2>
+    <div className="pm-projects @container">
+      <div className="pm-projects-head mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="pm-h2">Projects</h2>
         {!loading && projects.length > 0 && (
-          <div className="flex items-center gap-1.5 text-xs text-ink4" data-help="focus-sort">
+          <div className="flex items-center gap-1.5 text-xs text-ink3" data-help="focus-sort">
             <span>Sort</span>
             <Select
               value={sort.key}
@@ -485,10 +542,10 @@ export function FocusView({
               onClick={() => setSort((s) => ({ ...s, dir: s.dir === "asc" ? "desc" : "asc" }))}
               title={
                 sort.dir === "asc"
-                  ? "Ascending — click for descending"
-                  : "Descending — click for ascending"
+                  ? "Ascending. Click for descending"
+                  : "Descending. Click for ascending"
               }
-              className="inline-flex min-h-[var(--tap-min,24px)] min-w-[var(--tap-min,24px)] items-center justify-center rounded-[var(--radius-sm)] px-1.5 py-0.5 hover:bg-surface hover:text-ink2"
+              className="inline-flex min-h-[var(--tap-min,24px)] min-w-[var(--tap-min,24px)] items-center justify-center rounded-[var(--radius-sm)] px-1.5 py-0.5 hover:bg-surface hover:text-ink"
             >
               {sort.dir === "asc" ? "↑" : "↓"}
             </button>
@@ -504,17 +561,38 @@ export function FocusView({
           ))}
         </ul>
       ) : projects.length === 0 ? (
-        <p className="text-sm text-ink4">
-          No projects yet. Ingest some documents and sort them in Review.
-        </p>
+        <div className="flex flex-col items-start gap-2">
+          <p className="text-sm text-ink3">
+            No projects yet. Add some documents, then sort them in Review.
+          </p>
+          {onOpenDocuments && (
+            <Button variant="secondary" size="sm" onClick={onOpenDocuments}>
+              Go to Documents
+            </Button>
+          )}
+        </div>
       ) : (
         <>
-          {sorted.length === 0 && <p className="text-sm text-ink4">Every project is archived.</p>}
-          <ul className="flex flex-col gap-2" data-help="focus-cards">
+          {sorted.length === 0 && <p className="text-sm text-ink3">Every project is archived.</p>}
+          {showPower && sorted.length > 0 && (
+            <div className="pm-tbl pm-tbl-head" aria-hidden="true">
+              <span className="pm-tbl-name">Project</span>
+              <span className="pm-tbl-status">Status</span>
+              <span className="pm-tbl-next">Next</span>
+              <span className="pm-tbl-date">Date</span>
+              <span className="pm-tbl-files">Files</span>
+              <span className="pm-tbl-active">Active</span>
+            </div>
+          )}
+          <ul
+            className={`pm-proj-list ${showPower ? "pm-proj-table" : ""}`}
+            data-help="focus-cards"
+          >
             {sorted.map((p) => (
               <ProjectCard
                 key={p.name}
                 project={p}
+                hot={p.name === hotName}
                 otherProjects={names.filter((n) => n !== p.name)}
                 proposal={proposals[p.name]}
                 suggesting={proposing === p.name}
@@ -540,7 +618,7 @@ export function FocusView({
               className="mt-4"
               defaultOpen={false}
               title="Archive"
-              meta={<span className="font-mono text-xs text-ink4">{archived.length}</span>}
+              meta={<span className="font-num text-xs text-ink3">{archived.length}</span>}
             >
               <ul className="mt-2 flex flex-col gap-1">
                 {archived.map((p) => (
@@ -570,7 +648,7 @@ export function FocusView({
                       title={`Open ${p.name}`}
                     >
                       {p.name}
-                      <span className="ml-2 font-mono text-xs text-ink4">
+                      <span className="ml-2 font-num text-xs text-ink3">
                         {p.doc_count} doc{p.doc_count === 1 ? "" : "s"}
                       </span>
                     </button>
@@ -589,82 +667,130 @@ export function FocusView({
           )}
         </>
       )}
-    </>
+    </div>
+  );
+
+  // Switching a panel off and on, and the columns, in one place for the looks that keep one menu.
+  const layoutControl = (
+    <SegmentedControl
+      ariaLabel="Focus layout"
+      className="hidden lg:inline-flex"
+      value={layout}
+      onChange={changeLayout}
+      options={[
+        { value: "split", label: "Split", title: "Briefing and agenda beside the project list" },
+        { value: "vertical", label: "Stacked", title: "Everything in one column" },
+      ]}
+    />
+  );
+  const plain = system === "plain";
+  // Everything puts the table first; the tab order follows what is on screen.
+  const projectsFirst = showPower;
+  const share = split / (split + (1 - split) * rightWeight);
+  const dayColumn = leftColumnShown && (
+    <div key="day" className="min-w-0" hidden={glance}>
+      {!minimal && !projectsFirst && lead}
+      {briefingAndActions}
+    </div>
+  );
+  const projectColumn = shown("projects") && (
+    <div key="projects" className="min-w-0" hidden={glance}>
+      {projectList}
+    </div>
   );
 
   return (
-    <div className="flex h-full flex-col">
-      <header className="flex items-center justify-between gap-3 border-b border-border px-6 py-3">
-        <div data-help="focus-header">
-          <h1 className="font-head text-sm font-semibold text-ink">Focus</h1>
-          <p className="text-xs text-ink3">
-            Every project, one status — what to look at right now.
-          </p>
+    <div className="pm-focus flex h-full flex-col">
+      <header className="pm-focus-head flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-6 pb-3 pt-4">
+        <div className="flex items-center gap-1" data-help="focus-header">
+          <h1 className="pm-h1">Focus</h1>
+          <Explain title="What is Focus?">
+            <p>
+              Every project on one page, each with one status, so you can see what to look at right
+              now.
+            </p>
+          </Explain>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+          <span className="pm-focus-date text-sm text-ink3" aria-hidden="true">
+            {new Date().toLocaleDateString("en-GB", {
+              weekday: "long",
+              day: "numeric",
+              month: "long",
+            })}
+          </span>
+          {hasLevels && (
+            <SegmentedControl
+              ariaLabel="How much to show"
+              value={depth}
+              onChange={(next) => {
+                setMore(false);
+                setDepth(next);
+              }}
+              options={[
+                { value: "min", label: "Glance", title: "Only what needs you first" },
+                { value: "standard", label: "Day", title: "Your day and your projects" },
+                {
+                  value: "power",
+                  label: "Everything",
+                  title: "Projects as a table, with every detail",
+                },
+              ]}
+            />
+          )}
           {/* Split puts the briefing/actions/agenda beside the project list; stacked is one column.
               Hidden below lg, where the layout collapses to one column regardless. */}
-          <SegmentedControl
-            ariaLabel="Focus layout"
-            className="hidden lg:inline-flex"
-            value={layout}
-            onChange={changeLayout}
-            options={[
-              {
-                value: "split",
-                label: "Split",
-                title: "Briefing and agenda beside the project list",
-              },
-              { value: "vertical", label: "Stacked", title: "Everything in one column" },
-            ]}
-          />
+          {!plain && !glance && layoutControl}
           {/* Which panels this tab shows. It lives in the header — the one part that is never
               hideable — because it is the way back for anything switched off. */}
-          <Popover
-            align="right"
-            ariaLabel="Panels to show"
-            trigger={({ open, toggle }) => (
-              <Button
-                variant="secondary"
-                onClick={toggle}
-                aria-expanded={open}
-                data-help="focus-panels"
-                title="Choose which panels this tab shows"
-              >
-                Panels
-                <span className="font-mono text-xs text-ink4">
-                  {visibleCount}/{FOCUS_PANELS.length}
-                </span>
-              </Button>
-            )}
-          >
-            <ul>
-              {FOCUS_PANELS.map((p) => {
-                const on = shown(p.id);
-                // The last one standing can't be switched off, or the tab body would be empty.
-                const locked = on && visibleCount === 1;
-                return (
-                  <li key={p.id}>
-                    <label
-                      className={`flex items-center gap-2 rounded-[var(--radius-sm)] px-2 py-1 text-sm text-ink ${
-                        locked ? "cursor-default opacity-60" : "cursor-pointer hover:bg-surface"
-                      }`}
-                      title={locked ? "At least one panel has to stay visible" : undefined}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={on}
-                        disabled={locked}
-                        onChange={() => togglePanel(p.id)}
-                        className="accent-[var(--accent)]"
-                      />
-                      <span className={on ? "" : "text-ink4"}>{p.label}</span>
-                    </label>
-                  </li>
-                );
-              })}
-            </ul>
-          </Popover>
+          {!glance && (
+            <Popover
+              align="right"
+              ariaLabel="Panels to show"
+              trigger={({ open, toggle }) => (
+                <Button
+                  variant="secondary"
+                  onClick={toggle}
+                  aria-expanded={open}
+                  data-help="focus-panels"
+                  title="Choose which panels this tab shows"
+                >
+                  {plain ? "View" : "Panels"}
+                  <span className="font-num text-xs text-ink3">
+                    {visibleCount}/{FOCUS_PANELS.length}
+                  </span>
+                </Button>
+              )}
+            >
+              {plain && <div className="hidden px-2 pb-1 lg:block">{layoutControl}</div>}
+              <ul>
+                {FOCUS_PANELS.map((p) => {
+                  const on = shown(p.id);
+                  // The last one standing can't be switched off, or the tab body would be empty.
+                  const locked = on && visibleCount === 1;
+                  return (
+                    <li key={p.id}>
+                      <label
+                        className={`flex items-center gap-2 rounded-[var(--radius-sm)] px-2 py-1 text-sm text-ink ${
+                          locked ? "cursor-default opacity-60" : "cursor-pointer hover:bg-surface"
+                        }`}
+                        title={locked ? "At least one panel has to stay visible" : undefined}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={on}
+                          disabled={locked}
+                          onChange={() => togglePanel(p.id)}
+                          className="accent-[var(--accent)]"
+                        />
+                        <span className={on ? "" : "text-ink3"}>{p.label}</span>
+                      </label>
+                    </li>
+                  );
+                })}
+              </ul>
+            </Popover>
+          )}
         </div>
       </header>
 
@@ -679,8 +805,8 @@ export function FocusView({
             measure, and removing it there would make the layout worse, not better.
             `flex min-h-full flex-col` so the grid below can claim the viewport height. */}
         <div
-          className={`mx-auto flex min-h-full flex-col px-6 py-6 ${
-            layout === "split" ? "" : "max-w-3xl"
+          className={`mx-auto flex min-h-full flex-col px-6 pb-8 pt-2 ${
+            layout === "split" && !glance ? "" : "max-w-3xl"
           }`}
         >
           {error && (
@@ -688,7 +814,17 @@ export function FocusView({
               {error}
             </Callout>
           )}
-          {layout === "split" ? (
+          {minimal && (
+            <div className={glance ? "pm-glance my-auto" : "pm-glance"}>
+              {lead}
+              {focusBox}
+              <Button variant="tertiary" onClick={() => setMore((v) => !v)} aria-expanded={more}>
+                {more ? "Show less" : "Show more"}
+              </Button>
+            </div>
+          )}
+          {!minimal && projectsFirst && lead}
+          {layout === "split" && !glance ? (
             // Two columns on a wide screen (briefing/actions/agenda | project list) with a draggable
             // divider between them; the grid falls back to ONE column below lg, where the divider is
             // hidden and the row reads like the stacked layout. `bothColumns` matters because with
@@ -705,13 +841,13 @@ export function FocusView({
                       // Set only at lg+ via the media query below; the inline value is the wide-screen
                       // template and Tailwind's `grid-cols-1` governs narrow.
                       gridTemplateColumns: wideScreen
-                        ? `minmax(0, ${split}fr) auto minmax(0, ${1 - split}fr)`
+                        ? `minmax(0, ${share}fr) auto minmax(0, ${1 - share}fr)`
                         : undefined,
                     }
                   : undefined
               }
             >
-              {leftColumnShown && <div className="min-w-0">{briefingAndActions}</div>}
+              {projectsFirst && bothColumns ? projectColumn : dayColumn}
               {bothColumns && (
                 <div
                   role="separator"
@@ -721,7 +857,7 @@ export function FocusView({
                   aria-valuemin={Math.round(FOCUS_SPLIT_MIN * 100)}
                   aria-valuemax={Math.round(FOCUS_SPLIT_MAX * 100)}
                   tabIndex={0}
-                  title="Drag to resize · double-click for an even split"
+                  title="Drag to resize · double-click for the usual split"
                   onPointerDown={startSplitDrag}
                   onDoubleClick={() => {
                     setSplit(0.5);
@@ -747,13 +883,14 @@ export function FocusView({
                   />
                 </div>
               )}
-              {shown("projects") && <div className="min-w-0">{projectList}</div>}
+              {projectsFirst && bothColumns ? dayColumn : projectColumn}
             </div>
           ) : (
-            <>
+            <div hidden={glance}>
+              {!minimal && !projectsFirst && lead}
               {briefingAndActions}
               {shown("projects") && projectList}
-            </>
+            </div>
           )}
         </div>
       </div>
@@ -771,6 +908,7 @@ function meetingBeside(p: ProjectOverview) {
 
 function ProjectCard({
   project,
+  hot,
   otherProjects,
   proposal,
   suggesting,
@@ -784,6 +922,8 @@ function ProjectCard({
   onSaved,
 }: {
   project: ProjectOverview;
+  /** The one that needs you first. */
+  hot: boolean;
   otherProjects: string[];
   proposal?: ProjectProposal;
   suggesting: boolean;
@@ -797,8 +937,30 @@ function ProjectCard({
   onChanged: () => void;
   onSaved: () => void;
 }) {
-  const { minimal, showMeta } = useDepth();
-  const badge = <StatusBadge status={project.status} />;
+  const { minimal, showMeta, showPower } = useDepth();
+  const milestone = project.governing_milestone?.due_date ? project.governing_milestone : null;
+  const still =
+    project.standing_still != null
+      ? `Nothing has moved for ${project.standing_still} day${project.standing_still === 1 ? "" : "s"}`
+      : null;
+  const priority = effectiveImportance(project) && (
+    <span className="capitalize">
+      {effectiveImportance(project)} priority
+      {!project.importance && project.auto_importance ? " (auto)" : ""}
+    </span>
+  );
+  // The event taken for a deadline, then the next linked meeting, which is why a project can sit
+  // above its equals; said once when they're the same event.
+  const events =
+    showMeta &&
+    [project.calendar_event, meetingBeside(project)].map(
+      (event, i) =>
+        event && (
+          <span key={i} className="block break-words text-xs text-accent-text">
+            📅 {event.summary} · {formatEventWhen(event.start)}
+          </span>
+        ),
+    );
   // Merge and Delete are asked from here and not from the Triage editor, so the card's right-click
   // menu can open them with the editor closed. Both dialogs are the same type-to-confirm ones.
   const [merging, setMerging] = useState(false);
@@ -825,95 +987,119 @@ function ProjectCard({
   };
 
   return (
-    <li data-help="focus-card">
+    <li
+      data-help="focus-card"
+      data-status={project.status}
+      data-editing={editing || undefined}
+      className="pm-proj-li"
+    >
       {/* The handler sits on this wrapper and not on the <li>: the type-to-confirm dialogs below are
           siblings of it, so a right-click or Shift+F10 inside an open dialog never reaches the
           card's menu. */}
-      <div onContextMenu={onMenu}>
-        <Card className="overflow-hidden">
-          <div className="flex items-center justify-between gap-3 px-4 py-3">
-            <button onClick={onOpen} className="min-w-0 flex-1 text-left">
-              <div className="flex items-center gap-2">
-                <span className="shrink-0" data-help="focus-status-badge">
-                  {badge}
-                </span>
-                <span
-                  className={`truncate font-medium text-ink ${minimal ? "text-base" : "text-sm"}`}
-                >
-                  {project.name}
-                </span>
-              </div>
-              {/* A near deadline on a project nothing has happened on: at every Depth, as it's what
-                  the card is for then. It takes the place of the "active" date below. */}
-              {project.standing_still != null && (
-                <div className="mt-1 text-xs text-st-due">
-                  Nothing has moved for {project.standing_still} day
-                  {project.standing_still === 1 ? "" : "s"}
-                </div>
-              )}
-              {showMeta && (
-                <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-xs text-ink4">
-                  <span>
-                    {project.doc_count} doc{project.doc_count === 1 ? "" : "s"}
-                  </span>
-                  {effectiveImportance(project) && (
-                    <span className="capitalize">
-                      {effectiveImportance(project)} priority
-                      {!project.importance && project.auto_importance ? " (auto)" : ""}
-                    </span>
-                  )}
-                  {/* No size chip: `quick` is already carried by the Quick win badge to the left, and
-                    the other two values told you nothing the card didn't. The FIELD stays — it is
-                    still editable in Triage and still a sort key, so no stored sort gets coerced.
-                    The milestone chip below stays too: it is the only place the governing date
-                    shows, and Smart now sorts on that date first. */}
-                  {project.governing_milestone?.due_date && (
-                    <span>
-                      {project.governing_milestone.label}{" "}
-                      {formatDateOnly(project.governing_milestone.due_date.slice(0, 10))}
-                      {project.milestones.length > 1 ? ` +${project.milestones.length - 1}` : ""}
-                    </span>
-                  )}
-                  {project.blocked_by && <span>blocked by {project.blocked_by}</span>}
-                  {project.last_activity && project.standing_still == null && (
-                    <span>active {formatDate(project.last_activity)}</span>
-                  )}
-                </div>
-              )}
-              {/* The event taken for a deadline, then the next linked meeting, which is why a
-                  project can sit above its equals; said once when they're the same event. */}
-              {showMeta &&
-                [project.calendar_event, meetingBeside(project)].map(
-                  (event, i) =>
-                    event && (
-                      <div key={i} className="mt-1 break-words text-xs text-accent-text">
-                        📅 {event.summary} · {formatEventWhen(event.start)}
-                      </div>
-                    ),
+      <div onContextMenu={onMenu} className="h-full">
+        <Card className={`pm-proj ${hot ? "pm-hot" : ""}`}>
+          <div className="pm-proj-row">
+            <button onClick={onOpen} className="pm-proj-open min-w-0 flex-1 text-left">
+              <span className="pm-proj-mark">
+                <StatusMark status={project.status} className="h-3.5 w-3.5" />
+              </span>
+              <span className={`pm-proj-name ${minimal ? "text-lg" : ""}`}>
+                {project.name}
+                {showPower && priority && (
+                  <span className="block text-xs font-normal text-ink3">{priority}</span>
                 )}
+              </span>
+              <span className="pm-proj-status" data-help="focus-status-badge">
+                {STATUS_LABEL[project.status]}
+              </span>
+              {showPower ? (
+                <>
+                  <span className="pm-proj-next">
+                    {/* A near deadline on a project nothing has happened on. */}
+                    {still && <span className="block text-st-due">{still}</span>}
+                    {project.blocked_by && (
+                      <span className="block">blocked by {project.blocked_by}</span>
+                    )}
+                    {milestone && (
+                      <span className="block">
+                        {milestone.label}
+                        {project.milestones.length > 1 ? ` +${project.milestones.length - 1}` : ""}
+                      </span>
+                    )}
+                    {events}
+                  </span>
+                  <span className="pm-proj-date font-num">
+                    {milestone?.due_date && formatDateOnly(milestone.due_date.slice(0, 10))}
+                  </span>
+                  <span className="pm-proj-files font-num">
+                    {project.doc_count}
+                    <span className="sr-only"> doc{project.doc_count === 1 ? "" : "s"}</span>
+                  </span>
+                  <span className="pm-proj-active font-num">
+                    {project.last_activity && !still && formatDate(project.last_activity)}
+                  </span>
+                </>
+              ) : (
+                <span className="pm-proj-body">
+                  {/* A near deadline on a project nothing has happened on: at every Depth, as it's
+                      what the card is for then. It takes the place of the "active" date below. */}
+                  {still && <span className="block text-sm text-st-due">{still}</span>}
+                  {showMeta && (milestone || project.blocked_by) && (
+                    <span className="pm-proj-next flex flex-wrap gap-x-3 text-sm">
+                      {/* The only place the governing date shows, and Smart sorts on it first. */}
+                      {milestone?.due_date && (
+                        <span>
+                          {milestone.label} {formatDateOnly(milestone.due_date.slice(0, 10))}
+                          {project.milestones.length > 1
+                            ? ` +${project.milestones.length - 1}`
+                            : ""}
+                        </span>
+                      )}
+                      {project.blocked_by && <span>blocked by {project.blocked_by}</span>}
+                    </span>
+                  )}
+                  {showMeta && (
+                    <span className="pm-proj-meta flex flex-wrap gap-x-3 gap-y-0.5 text-xs">
+                      <span>
+                        {project.doc_count} doc{project.doc_count === 1 ? "" : "s"}
+                      </span>
+                      {priority}
+                      {/* No size chip: `quick` is already carried by the Quick win status, and the
+                          other two values told you nothing the card didn't. The FIELD stays (still
+                          editable in Triage, still a sort key). */}
+                      {project.last_activity && !still && (
+                        <span>active {formatDate(project.last_activity)}</span>
+                      )}
+                    </span>
+                  )}
+                  {events}
+                </span>
+              )}
             </button>
             <button
               onClick={onEdit}
-              className="shrink-0 rounded-[var(--radius-sm)] px-2 py-1 text-xs text-ink3 transition hover:bg-surface hover:text-ink2"
+              className="pm-proj-triage shrink-0 rounded-[var(--radius-sm)] px-2 py-1 text-xs hover:underline"
             >
               {editing ? "Close" : "Triage"}
             </button>
           </div>
 
           {editing && (
-            <MetaEditor
-              project={project}
-              otherProjects={otherProjects}
-              proposal={proposal}
-              suggesting={suggesting}
-              suggestDisabled={suggestDisabled}
-              onSuggest={onSuggest}
-              onArchive={onArchive}
-              onMerge={() => setMerging(true)}
-              onDelete={() => setDeleting(true)}
-              onChanged={onChanged}
-              onSaved={onSaved}
-            />
+            <div className="pm-paper pm-proj-editor">
+              <MetaEditor
+                project={project}
+                otherProjects={otherProjects}
+                proposal={proposal}
+                suggesting={suggesting}
+                suggestDisabled={suggestDisabled}
+                onSuggest={onSuggest}
+                onArchive={onArchive}
+                onMerge={() => setMerging(true)}
+                onDelete={() => setDeleting(true)}
+                onChanged={onChanged}
+                onSaved={onSaved}
+              />
+            </div>
           )}
         </Card>
       </div>
@@ -1011,7 +1197,7 @@ function MetaEditor({
   }
 
   return (
-    <div className="border-t border-border px-4 py-3" data-help="focus-triage">
+    <div className="px-4 py-3" data-help="focus-triage">
       {/* One project, one model call, beside the fields it fills in — this used to be a header
           button that fanned out across every project at once. */}
       {!proposal && (
@@ -1045,12 +1231,12 @@ function MetaEditor({
             {proposal.blocked_by ? ` · blocked by ${proposal.blocked_by}` : ""}
             {proposal.deadline ? ` · due ${formatDateOnly(proposal.deadline.slice(0, 10))}` : ""}
           </p>
-          {proposal.reasoning && <p className="mt-1 text-ink4">{proposal.reasoning}</p>}
+          {proposal.reasoning && <p className="mt-1 text-ink3">{proposal.reasoning}</p>}
         </Callout>
       )}
 
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="Size (Quick win = quick)">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] gap-3">
+        <Field label="Size">
           <Select
             value={size ?? ""}
             onChange={(e) => setSize((e.target.value || null) as ProjectSize)}
@@ -1075,7 +1261,7 @@ function MetaEditor({
             <option value="low">low</option>
           </Select>
           {importance === null && project.auto_importance && (
-            <p className="mt-1 text-xs text-ink4">
+            <p className="mt-1 text-xs text-ink3">
               Auto currently resolves to:{" "}
               <span className="capitalize">{project.auto_importance}</span>
             </p>
@@ -1089,8 +1275,8 @@ function MetaEditor({
       {/* Where the "Part of (parent)" picker used to sit (#278). That field pretended to be
           grouping while actually suppressing this project's status; the one real job it did —
           "this was never its own project" — is now this explicit, irreversible action (#279). */}
-      <div className="mt-3 flex items-center justify-between gap-3">
-        <span className="text-xs text-ink4">
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+        <span className="text-xs text-ink3">
           Done with this project, or was it part of another?
         </span>
         <div className="flex shrink-0 gap-2">
@@ -1115,7 +1301,13 @@ function MetaEditor({
       </div>
 
       <div className="mt-3">
-        <span className="text-xs text-ink3">Milestones (the nearest unmet drives Due soon)</span>
+        <div className="flex items-center gap-1">
+          <span className="text-xs text-ink3">Milestones</span>
+          <Explain title="How do milestones work?">
+            <p>The nearest one that isn't done sets when the project is Due soon.</p>
+            <p>A project set to the size quick shows as a Quick win.</p>
+          </Explain>
+        </div>
         <div className="mt-1.5">
           <MilestoneList
             project={project.name}
@@ -1253,8 +1445,8 @@ function FocusBox({
   }
 
   return (
-    <Card className="mb-5 px-4 py-3" data-help="focus-box">
-      <div className="flex items-center gap-2">
+    <div className="pm-box mb-6" data-help="focus-box">
+      <div className="pm-box-field flex items-center gap-2">
         <Input
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -1265,6 +1457,7 @@ function FocusBox({
             }
           }}
           disabled={busy}
+          aria-label="Tell PM what changed, or ask"
           placeholder="Mark something done, set a reminder preference, or ask…"
           data-help="focus-box-input"
         />
@@ -1302,8 +1495,12 @@ function FocusBox({
           busy={busy}
         />
       )}
-      {note && !pending && <p className="mt-2 text-xs text-ink4">{note}</p>}
-    </Card>
+      {note && !pending && (
+        <p role="status" className="mt-2 text-sm text-ink2">
+          {note}
+        </p>
+      )}
+    </div>
   );
 }
 

@@ -66,10 +66,10 @@ export function GoogleDriveSection({
       {gdrive === null ? (
         <p className="mt-2 text-xs text-ink4">Checking your Google Drive connection&hellip;</p>
       ) : !gdriveGranted ? (
-        <div className="mt-2 flex max-w-sm flex-col gap-2">
+        <div className="mt-2 flex max-w-md flex-col gap-2">
           <p className="text-xs text-ink4">
-            Grant PM permission to save backups to your Google Drive — a one-time approval in your
-            browser. It only lets PM manage the backups it creates.
+            Let PM save backups to your Google Drive. You approve it once, in your browser, and it
+            only lets PM manage the backups it creates.
           </p>
           {gdrive.accounts.length > 0 && (
             <label className="flex items-center justify-between gap-2 text-xs text-ink3">

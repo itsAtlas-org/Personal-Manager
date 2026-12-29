@@ -77,9 +77,7 @@ function Panel({ targets, onToggle }: Pick<Props, "targets" | "onToggle">) {
 
   const group = (title: string, values: readonly string[]) => (
     <fieldset key={title} className="m-0 border-0 p-0">
-      <legend className="px-2 py-0.5 font-mono text-xs uppercase tracking-wide text-ink4">
-        {title}
-      </legend>
+      <legend className="px-2 py-0.5 text-xs font-semibold text-ink3">{title}</legend>
       {values.map((value) => {
         const key = foldName(value);
         return (

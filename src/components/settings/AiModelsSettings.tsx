@@ -22,7 +22,7 @@ import {
   settingsDefaults,
 } from "../../lib/ipc";
 import { useDirectProviders } from "../../lib/useDirectProviders";
-import { atDefaultCloudRows } from "../../lib/roleRoute";
+import { atDefaultCloudRows, HOW_TITLE, howParagraphs, LIST_RULE } from "../../lib/roleRoute";
 import { useRoutes } from "../../lib/useRoutes";
 import type { CostSummary, LimitView, RoleName, RouteView, Settings } from "../../lib/types";
 import {
@@ -40,6 +40,7 @@ import {
   Button,
   Callout,
   cn,
+  Explain,
   Input,
   SectionInfo,
   SectionLabel,
@@ -389,97 +390,21 @@ export function AiModelsSettings({
     <>
       {error && <Callout className="mt-4">{error}</Callout>}
 
-      {/* This label doubles as the AI tab's scroll-spy anchor — `useScrollSpy` (SettingsView:151)
-          and `scrollToSection` both query `#sec-ai-keys`. So `labelProps` is NOT spread here: its
-          `id` would overwrite that anchor and silently break the sub-nav highlight. `htmlFor` does
-          the association, and `aria-labelledby` is re-pointed at the anchor id — leaving the hook's
-          own labelId in place would name the field after an element that is not in the DOM, which
-          resolves to an EMPTY name rather than falling back. */}
-      <label
-        id="sec-ai-keys"
-        data-settings-section
-        htmlFor={keyField.labelProps.htmlFor}
-        className="mt-5 block text-sm font-medium text-ink2"
-      >
-        OpenRouter API key
-      </label>
-      <Input
-        {...keyField.controlProps}
-        aria-labelledby="sec-ai-keys"
-        type="password"
-        autoComplete="off"
-        data-help="settings-api-key"
-        value={key}
-        onChange={(e) => setKey(e.target.value)}
-        onBlur={() => void saveKey()}
-        placeholder={keyAlreadySet ? "•••••••• (saved — type to replace)" : "sk-or-..."}
-        className="mt-1"
-      />
-      {keySaved ? (
-        <p className="mt-1 text-xs font-medium text-st-track">✓ Saved to your keychain</p>
-      ) : (
-        <a
-          href="https://openrouter.ai/keys"
-          target="_blank"
-          rel="noreferrer"
-          className="mt-1 inline-block text-xs text-ink4 hover:text-ink2"
-        >
-          Get a key at openrouter.ai/keys →
-        </a>
-      )}
-
-      <label {...bgKeyField.labelProps} className="mt-4 block text-sm font-medium text-ink2">
-        Background API key
-      </label>
-      <Input
-        {...bgKeyField.controlProps}
-        type="password"
-        autoComplete="off"
-        data-help="settings-background-key"
-        value={bgKey}
-        onChange={(e) => setBgKey(e.target.value)}
-        onBlur={() => void saveBgKey()}
-        placeholder={bgKeyAlreadySet ? "•••••••• (saved — type to replace)" : "sk-or-..."}
-        className="mt-1"
-      />
-      <p {...bgKeyField.descriptionProps} className="mt-1 text-xs text-ink4">
-        Only used while Background is on OpenRouter.
-      </p>
-      {bgKeySaved && (
-        <p className="mt-1 text-xs font-medium text-st-track">✓ Saved to your keychain</p>
-      )}
-      {/* Both key fields' explanation in one disclosure at the foot of the pair —
-          including the keychain sentence that used to head every tab. */}
-      <SectionInfo title="About your API keys">
-        <p>
-          Your OpenRouter key lives in your computer&apos;s keychain and saves as soon as you click
-          away. You can swap the model any time.
-        </p>
-        <p>
-          The background key is used for background work (sorting proposals, learning). Lets you
-          track that spend separately. Falls back to your main key if blank.
-        </p>
-      </SectionInfo>
-
-      {/* The limit lives beside the key it brakes. Drawn for a person who uses OpenRouter, or who
-          already has a limit on it (a restore can bring one onto a machine with no key yet). */}
-      {orLimit && (keyAlreadySet || bgKeyAlreadySet || orLimit.limit_usd != null) && (
-        <DailyLimitControl
-          provider="openrouter"
-          name="OpenRouter"
-          limit={orLimit}
-          onChanged={loadOrLimit}
-          onError={setError}
-        />
-      )}
-
-      <DirectProviders dp={dp} orKey={orKey} onError={setError} />
-
-      <div
-        id="sec-ai-models"
-        data-settings-section
-        className="mt-5 space-y-5 border-t border-border pt-4"
-      >
+      <div id="sec-ai-models" data-settings-section className="mt-4 space-y-5">
+        <div>
+          <SectionLabel>Who does the thinking</SectionLabel>
+          <p className="mt-1 text-xs text-ink3">{LIST_RULE}</p>
+          <SectionInfo title={HOW_TITLE}>
+            {howParagraphs(
+              !!localFacts.chat.elsewhere,
+              routes.chat?.entries.find((e) => e.kind === "local")?.model ??
+                localFacts.chat.model ??
+                undefined,
+            ).map((p) => (
+              <p key={p}>{p}</p>
+            ))}
+          </SectionInfo>
+        </div>
         {/* First in the section, above the cloud models it offers: the reader who just switched
             Local AI off lands here, and this is what they are being asked to do. */}
         {localAi && (
@@ -502,6 +427,7 @@ export function AiModelsSettings({
           onError={setError}
           defaultRoute={defaults?.chat_route}
           failed={routes.failed}
+          notes={false}
         />
         <RoleRoute
           role="background"
@@ -515,19 +441,19 @@ export function AiModelsSettings({
           onError={setError}
           defaultRoute={defaults?.background_route}
           failed={routes.failed}
+          notes={false}
         />
         {canPushToCloud && (
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <SectionLabel>Use the cloud when a chat interrupts</SectionLabel>
-              <p className="mt-1 text-xs text-ink4">
-                When a chat takes {localModelWords([localFacts.background.model])} away from
-                background work, send that job to the next cloud model in the Background list.
-                Whatever the job is working on (documents, chats, notes, tasks, calendar entries,
-                what PM has learned about you, or what a mod sends) then goes to the cloud company
-                chosen in that list, under the same privacy rules and daily limits as any other
-                cloud request. Off, the job waits and tries{" "}
-                {localModelWords([localFacts.background.model])} again later.
+              <p className="mt-1 text-xs text-ink3">
+                Off: when a chat takes {localModelWords([localFacts.background.model])} away from
+                background work, the job waits and tries again later. On: the job goes to the cloud
+                company chosen in the next cloud model of the Background list, with whatever it is
+                working on (documents, chats, notes, tasks, calendar entries, what PM has learned
+                about you, or what a mod sends), under the same privacy rules and daily limits as
+                any other cloud request.
               </p>
             </div>
             <Toggle
@@ -543,7 +469,7 @@ export function AiModelsSettings({
          *  tab is gone, and the pointer becomes the switch's one way back on (its home while on is
          *  the top of the tab, so it is never in two places at once). */}
         {localAi?.on && (
-          <p className="text-xs text-ink4">
+          <p className="text-xs text-ink3">
             To use{" "}
             {[localFacts.chat.model, localFacts.background.model].some((m) => inOllamaCloud(m))
               ? "a model from Local AI"
@@ -553,13 +479,12 @@ export function AiModelsSettings({
               localFacts.chat.model,
               localFacts.background.model,
             ])}{" "}
-            to a list above. Which model it is, your server and the On battery rules are set
-            separately.{" "}
+            to a list above. Its model, your server and the On battery rules are set in Local AI.{" "}
             {onOpenLocalAi && (
               <button
                 type="button"
                 onClick={onOpenLocalAi}
-                className="text-accent-text hover:brightness-110"
+                className="text-accent-text underline hover:brightness-110"
               >
                 Open Local AI →
               </button>
@@ -573,14 +498,103 @@ export function AiModelsSettings({
         )}
       </div>
 
-      <div id="sec-ai-review" data-settings-section className="mt-5 border-t border-border pt-4">
-        <div className="flex items-center justify-between gap-3">
+      <section id="sec-ai-keys" data-settings-section className="mt-7 border-t border-rule pt-5">
+        <SectionLabel
+          explain={
+            <Explain title="Where do my keys go?">
+              <p>
+                Your OpenRouter key is kept in your computer&apos;s keychain. It saves as soon as
+                you click away, and you can change the model any time.
+              </p>
+              <p>
+                A background key is optional. PM uses it for background work, such as sorting
+                suggestions and learning, so you can track that spend on its own. Without one, PM
+                uses your main key.
+              </p>
+            </Explain>
+          }
+        >
+          API keys
+        </SectionLabel>
+        <label {...keyField.labelProps} className="mt-3 block text-sm font-medium text-ink2">
+          OpenRouter API key
+        </label>
+        <Input
+          {...keyField.controlProps}
+          type="password"
+          autoComplete="off"
+          data-help="settings-api-key"
+          value={key}
+          onChange={(e) => setKey(e.target.value)}
+          onBlur={() => void saveKey()}
+          placeholder={keyAlreadySet ? "•••••••• (saved, type to replace)" : "sk-or-..."}
+          className="mt-1"
+        />
+        {keySaved ? (
+          <p className="mt-1 text-xs font-medium text-st-track">✓ Saved to your keychain</p>
+        ) : (
+          <a
+            href="https://openrouter.ai/keys"
+            target="_blank"
+            rel="noreferrer"
+            className="mt-1 inline-block text-xs text-ink3 underline hover:text-ink2"
+          >
+            Get a key at openrouter.ai/keys →
+          </a>
+        )}
+
+        <label {...bgKeyField.labelProps} className="mt-4 block text-sm font-medium text-ink2">
+          Background API key
+        </label>
+        <Input
+          {...bgKeyField.controlProps}
+          type="password"
+          autoComplete="off"
+          data-help="settings-background-key"
+          value={bgKey}
+          onChange={(e) => setBgKey(e.target.value)}
+          onBlur={() => void saveBgKey()}
+          placeholder={bgKeyAlreadySet ? "•••••••• (saved, type to replace)" : "sk-or-..."}
+          className="mt-1"
+        />
+        <p {...bgKeyField.descriptionProps} className="mt-1 text-xs text-ink3">
+          Only used while Background is on OpenRouter.
+        </p>
+        {bgKeySaved && (
+          <p className="mt-1 text-xs font-medium text-st-track">✓ Saved to your keychain</p>
+        )}
+
+        {/* The limit lives beside the key it brakes. Drawn for a person who uses OpenRouter, or who
+            already has a limit on it (a restore can bring one onto a machine with no key yet). */}
+        {orLimit && (keyAlreadySet || bgKeyAlreadySet || orLimit.limit_usd != null) && (
+          <DailyLimitControl
+            provider="openrouter"
+            name="OpenRouter"
+            limit={orLimit}
+            onChanged={loadOrLimit}
+            onError={setError}
+          />
+        )}
+      </section>
+
+      <DirectProviders dp={dp} orKey={orKey} onError={setError} />
+
+      <div id="sec-ai-review" data-settings-section className="mt-7 border-t border-rule pt-5">
+        <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <SectionLabel>Filing suggestions</SectionLabel>
-            <p className="mt-1 text-xs text-ink4">
-              Let PM propose a project, tags and importance for each new item in Review — a real
-              help when you're importing a lot. Off by default; uses the background model above. You
-              can also turn this on from the banner in Review.
+            <SectionLabel
+              explain={
+                <Explain title="What are filing suggestions?">
+                  <p>A real help when you&apos;re importing a lot.</p>
+                  <p>You can also turn this on from the banner in Review.</p>
+                </Explain>
+              }
+            >
+              Filing suggestions
+            </SectionLabel>
+            <p className="mt-1 text-xs text-ink3">
+              Suggests a project, tags and importance for each new item in Review, using your
+              background model. Off by default.
             </p>
           </div>
           <Toggle
@@ -591,27 +605,39 @@ export function AiModelsSettings({
         </div>
       </div>
 
-      <div id="sec-ai-memory" data-settings-section className="mt-5 border-t border-border pt-4">
-        <SectionLabel htmlFor="ai-memory-paste">Import AI memory</SectionLabel>
-        <p className="mt-1 text-xs text-ink4">
-          Bringing preferences over from ChatGPT, Gemini or Claude? Copy the prompt below, run it in
-          that AI, then paste its reply here. PM turns it into preference records you review and
-          keep in Teach — nothing takes effect until you keep it. Uses the background model above.
+      <div id="sec-ai-memory" data-settings-section className="mt-7 border-t border-rule pt-5">
+        <SectionLabel
+          htmlFor="ai-memory-paste"
+          explain={
+            <Explain title="How do I import AI memory?">
+              <p>Bring over what ChatGPT, Gemini or Claude already knows about how you work.</p>
+              <p>Copy the prompt, run it in that AI, then paste its reply in the box.</p>
+              <p>
+                PM turns the reply into preference records, using your background model. You review
+                them in Teach, and nothing takes effect until you keep it.
+              </p>
+            </Explain>
+          }
+        >
+          Import AI memory
+        </SectionLabel>
+        <p className="mt-1 text-xs text-ink3">
+          Paste another AI&apos;s reply to our prompt. Your background model reads it, and nothing
+          takes effect until you keep it in Teach.
         </p>
-
-        <div className="mt-3 rounded-[var(--radius-sm)] border border-border2 bg-surface p-2">
-          <div className="flex items-start justify-between gap-2">
-            <p className="min-w-0 flex-1 text-xs text-ink3">{IMPORT_PROMPT}</p>
-            <Button variant="tertiary" size="sm" className="shrink-0" onClick={copyPrompt}>
-              {promptCopied ? "Copied ✓" : "Copy"}
-            </Button>
-          </div>
+        <div className="mt-2">
+          <Button variant="secondary" size="sm" onClick={copyPrompt}>
+            {promptCopied ? "Copied ✓" : "Copy the prompt"}
+          </Button>
         </div>
+        <SectionInfo title="Read the prompt">
+          <p className="select-text">{IMPORT_PROMPT}</p>
+        </SectionInfo>
 
         <Textarea
           id="ai-memory-paste"
           ref={memoryRef}
-          className="mt-2 h-48 w-full text-xs"
+          className="mt-2 h-28 w-full text-sm"
           placeholder="Paste the AI's reply here…"
           value={memoryText}
           onChange={(e) => setMemoryText(e.currentTarget.value)}
@@ -624,8 +650,8 @@ export function AiModelsSettings({
           {importing ? (
             <div className="w-full max-w-xs">
               <IngestProgress processed={0} total={null} label="Importing AI memory" />
-              <p className="mt-1 text-xs text-ink4">
-                Reading your export with the background model — this usually takes a few seconds.
+              <p className="mt-1 text-xs text-ink3">
+                Reading your export with the background model. This usually takes a few seconds.
               </p>
             </div>
           ) : (
@@ -645,7 +671,7 @@ export function AiModelsSettings({
                 <button
                   type="button"
                   onClick={onOpenTeach}
-                  className="text-accent-text hover:brightness-110"
+                  className="text-accent-text underline hover:brightness-110"
                 >
                   Open Teach →
                 </button>
@@ -664,7 +690,7 @@ export function AiModelsSettings({
         <div
           id="sec-ai-usage"
           data-settings-section
-          className="mt-5 border-t border-border pt-4"
+          className="mt-7 border-t border-rule pt-5"
           data-help="settings-usage-cost"
         >
           <SectionLabel
@@ -690,18 +716,18 @@ export function AiModelsSettings({
               they stay visible; only the pricing methodology folds away below. */}
           <div className="mt-3 flex gap-6 text-sm">
             <div>
-              <div className="text-xs text-ink4">Last 30 days</div>
+              <div className="text-xs text-ink3">Last 30 days</div>
               <div
-                className="font-mono text-ink2"
+                className="font-num text-lg text-ink"
                 title={partialTitle(cost.total_30d_usd, cost.total_30d_partial)}
               >
                 {atLeast(cost.total_30d_usd, cost.total_30d_partial)}
               </div>
             </div>
             <div>
-              <div className="text-xs text-ink4">All time</div>
+              <div className="text-xs text-ink3">All time</div>
               <div
-                className="font-mono text-ink2"
+                className="font-num text-lg text-ink"
                 title={partialTitle(cost.total_all_time_usd, cost.total_all_time_partial)}
               >
                 {atLeast(cost.total_all_time_usd, cost.total_all_time_partial)}
@@ -758,11 +784,11 @@ export function AiModelsSettings({
           })}
           {cost.all_time.length > 0 ? (
             <div className="mt-3">
-              <p className="pb-1 font-mono text-[0.625rem] uppercase tracking-wide text-ink4">
+              <p className="pb-1 text-xs font-medium text-ink2">
                 By model · most expensive first (all time)
               </p>
               <table className="w-full text-left text-xs" data-help="settings-usage-via">
-                <thead className="font-mono uppercase tracking-wide text-ink4">
+                <thead className="text-ink3">
                   <tr className="border-b border-rule">
                     <th className="py-1 font-medium">Model</th>
                     <th className="py-1 font-medium">Via</th>
@@ -778,16 +804,16 @@ export function AiModelsSettings({
                       <tr key={`${s.model}|${s.served ?? ""}`} className="border-b border-rule">
                         <td className={cn(USAGE_NAME_CELL, "text-ink2")}>
                           {s.model}
-                          {detail && <div className="text-ink4">{detail}</div>}
+                          {detail && <div className="text-ink3">{detail}</div>}
                         </td>
                         <td className="py-1 pr-2 text-ink3">{viaLabel(s.served, s.model)}</td>
                         <td className={cn(USAGE_NUM_CELL, "text-ink3")}>{s.request_count}</td>
-                        <td className={cn(USAGE_NUM_CELL, "font-mono text-ink4")}>
+                        <td className={cn(USAGE_NUM_CELL, "font-num text-ink3")}>
                           {s.prompt_tokens.toLocaleString()} /{" "}
                           {s.completion_tokens.toLocaleString()}
                         </td>
                         <td
-                          className={cn(USAGE_NUM_CELL, "font-mono text-ink3")}
+                          className={cn(USAGE_NUM_CELL, "font-num text-ink3")}
                           title={partialTitle(s.cost_usd, s.partial)}
                         >
                           {s.served !== "local"
@@ -803,15 +829,13 @@ export function AiModelsSettings({
               </table>
             </div>
           ) : (
-            <p className="mt-2 text-xs text-ink4">No model calls logged yet.</p>
+            <p className="mt-2 text-xs text-ink3">No model calls logged yet.</p>
           )}
           {cost.by_mod.length > 0 && (
             <div className="mt-3" data-help="settings-usage-by-mod">
-              <p className="pb-1 font-mono text-[0.625rem] uppercase tracking-wide text-ink4">
-                By mod (all time)
-              </p>
+              <p className="pb-1 text-xs font-medium text-ink2">By mod (all time)</p>
               <table className="w-full text-left text-xs">
-                <thead className="font-mono uppercase tracking-wide text-ink4">
+                <thead className="text-ink3">
                   <tr className="border-b border-rule">
                     <th className="py-1 font-medium">Mod</th>
                     <th className={cn(USAGE_NUM_CELL, "font-medium")}>Reqs</th>
@@ -828,11 +852,11 @@ export function AiModelsSettings({
                         {m.name == null ? "removed mod" : modText(m.name)}
                       </td>
                       <td className={cn(USAGE_NUM_CELL, "text-ink3")}>{m.request_count}</td>
-                      <td className={cn(USAGE_NUM_CELL, "font-mono text-ink4")}>
+                      <td className={cn(USAGE_NUM_CELL, "font-num text-ink3")}>
                         {m.prompt_tokens.toLocaleString()} / {m.completion_tokens.toLocaleString()}
                       </td>
                       <td
-                        className={cn(USAGE_NUM_CELL, "font-mono text-ink3")}
+                        className={cn(USAGE_NUM_CELL, "font-num text-ink3")}
                         title={partialTitle(m.cost_usd, m.partial)}
                       >
                         {/* A mod that only used models on this computer cost nothing (a dash would
@@ -845,9 +869,9 @@ export function AiModelsSettings({
                   ))}
                 </tbody>
               </table>
-              <p className="mt-1 text-xs text-ink4">
+              <p className="mt-1 text-xs text-ink3">
                 Mods together:{" "}
-                <span className="font-mono text-ink3">
+                <span className="font-num text-ink3">
                   {modTotal(cost.by_mod).partial ? "at least " : ""}
                   {fmtUsd(modTotal(cost.by_mod).usd)}
                 </span>
@@ -859,7 +883,7 @@ export function AiModelsSettings({
           {/* Names a tab that only exists while Local AI is on. The table above lists the models on
               this computer (the log keeps them), so this says what that listing means. */}
           {localAi?.on && (
-            <p className="mt-2 text-xs text-ink4">
+            <p className="mt-2 text-xs text-ink3">
               Models on this computer are listed with their request count. They don&apos;t cost
               anything.
             </p>
@@ -887,7 +911,7 @@ export function AiModelsSettings({
               prompt&nbsp;price + reply&nbsp;tokens × reply&nbsp;price. It&apos;s computed when you
               open this page, so a later price change re-prices your history. A model with no
               reported cost and not yet in the price cache shows{" "}
-              <span className="font-mono text-ink4">—</span>, never an understated&nbsp;$0.
+              <span className="font-mono text-ink3">—</span>, never an understated&nbsp;$0.
             </p>
             <p>
               Cached tokens are billed at a lower price and thinking tokens are billed as output; PM

@@ -9,48 +9,10 @@
  * style it may load, so the file says everything. Tailwind scans only src/kit and this mod's src
  * (mods/vite.config.ts writes the @source lines itself, so this file may not).
  *
- * The :root block is the first paint only: the page asks PM for its theme (theme.get) before it draws
- * and the kit's ThemeProvider sets every token on <html> from it (frame/theme.ts), so these values are
- * what a PM that never answered leaves. They equal core's bootstrap tokens, written in OKLCH (a mod's
- * stylesheet holds no hex). */
+ * PM's looks (src/kit/looks.css) and what the mods add to them (mods/look.css) are loaded before this
+ * file by main.tsx: a mod's stylesheet may import Tailwind alone. The first paint's tokens are there. */
 
 @import "tailwindcss";
-
-:root {
-  color-scheme: dark;
-
-  --bg: oklch(0.165 0.016 46.3);
-  --panel: oklch(0.145 0.016 46.3);
-  --surface: oklch(0.205 0.018 46.3);
-  --border: oklch(0.265 0.016 46.3);
-  --border2: oklch(0.315 0.016 46.3);
-  --rule: oklch(0.235 0.012 46.3);
-  --ink: oklch(0.915 0.018 46.3);
-  --ink2: oklch(0.845 0.02 46.3);
-  --ink3: oklch(0.685 0.018 46.3);
-  --ink4: oklch(0.575 0.016 46.3);
-  --faint: oklch(0.485 0.014 46.3);
-
-  --st-due: oklch(0.708 0.119 37.3);
-  --st-blocked: oklch(0.7 0.083 351.7);
-  --st-quick: oklch(0.712 0.095 120.2);
-  --st-look: oklch(0.741 0.116 79.3);
-  --st-part: oklch(0.688 0.04 190);
-  --st-track: oklch(0.655 0.025 75.7);
-
-  --accent: oklch(0.683 0.113 46.3);
-  --accent-text: oklch(0.683 0.113 46.3);
-  --accent-ink: oklch(0.16 0.024 46.3);
-  --accent-soft: oklch(0.683 0.113 46.3 / 0.15);
-
-  --scrim: oklch(0.17 0.006 60 / 0.5);
-
-  --head: "Newsreader", Georgia, serif;
-  --ui: "Hanken Grotesk", system-ui, sans-serif;
-  --mono: "JetBrains Mono", monospace;
-  --radius: 12px;
-  --radius-sm: 9px;
-}
 
 /* Map each token role to a Tailwind utility. `inline` makes the generated utilities compile to var()
  * references, so bg-surface, text-ink or font-head change at once when the provider rewrites the
@@ -83,6 +45,12 @@
   --font-head: var(--head);
   --font-ui: var(--ui);
   --font-mono: var(--mono);
+  --font-num: var(--num);
+
+  --color-hot: var(--hot);
+  --color-hot-ink: var(--hot-ink);
+  --color-hot-text: var(--hot-text);
+  --color-hot-soft: var(--hot-soft);
 }
 
 html,
@@ -100,7 +68,7 @@ body {
 /* PM's text size. --font-scale (1 is 100%) scales the root font size, so every rem size, type and
  * spacing alike, grows together, as the browser's own zoom does. */
 html {
-  font-size: calc(100% * var(--font-scale, 1));
+  font-size: calc(100% * var(--font-scale, 1) * var(--look-scale, 1));
 }
 
 body {
@@ -201,4 +169,112 @@ body {
 }
 .pm-scrollbars::-webkit-scrollbar-corner {
   background: transparent;
+}
+
+/* ── What stands on the map, in each look ───────────────────────────────────
+ * Every one of them lies over a picture, so each keeps a solid ground: a look changes its edge, its
+ * corner and its shadow. */
+:root:is([data-system="daybook"], [data-system="sky"], [data-system="poster"]) .wm-panel {
+  border-color: var(--border);
+  box-shadow: 0 8px 24px rgba(20, 15, 30, 0.18);
+}
+:root[data-system="daybook"] .wm-side {
+  border-left: 0;
+  border-top-left-radius: var(--radius-page);
+  box-shadow: -4px 0 16px rgba(40, 30, 20, 0.14);
+}
+
+/* Front Page: ruled boxes, a heavy rule over each. */
+:root[data-system="front"] .wm-panel {
+  border: 1px solid var(--ink);
+  border-top-width: 4px;
+  border-radius: 0;
+}
+:root[data-system="front"] :is(.wm-tool, .wm-credit, .wm-choice) {
+  border-radius: 0;
+}
+:root[data-system="front"] .wm-choice {
+  border-width: 1px 0 0;
+  border-color: var(--ink);
+  background: none;
+}
+:root[data-system="front"] .wm-side {
+  border-left: 3px double var(--ink);
+}
+
+/* Strip Bay: flight strips, square, with a coloured end. */
+:root[data-system="strip"] :is(.wm-panel, .wm-choice) {
+  border-color: var(--border2);
+  border-radius: 2px;
+  box-shadow:
+    inset 6px 0 0 var(--accent),
+    0 2px 6px rgba(0, 0, 0, 0.3);
+  padding-left: 1.125rem;
+}
+:root[data-system="strip"] .wm-side {
+  border-left: 1px solid var(--border2);
+}
+:root[data-system="strip"] .wm-row {
+  justify-content: flex-start;
+  border-radius: 0;
+  border-bottom: 1px solid var(--border);
+}
+
+/* Skylight: panes. */
+:root[data-system="sky"] .wm-panel {
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--panel) 92%, transparent);
+}
+:root[data-system="sky"] :is(.wm-tool, .wm-credit) {
+  border-radius: 99px;
+}
+:root[data-system="sky"] .wm-side {
+  margin: 0.5rem;
+  border: 0;
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+}
+
+/* Plain: one ground, a hairline, no shadow. */
+:root[data-system="plain"] .wm-panel {
+  border-color: var(--border2);
+  box-shadow: none;
+}
+:root[data-system="plain"] .wm-choice {
+  border-width: 1px 0 0;
+  background: none;
+}
+
+/* Poster: a block of colour over each. */
+:root[data-system="poster"] .wm-panel {
+  border-color: transparent;
+  border-top: 0.5rem solid var(--block1);
+}
+:root[data-system="poster"] .wm-choice:nth-child(1) {
+  border-top: 0.375rem solid var(--block2);
+}
+:root[data-system="poster"] .wm-choice:nth-child(2) {
+  border-top: 0.375rem solid var(--block3);
+}
+:root[data-system="poster"] .wm-choice:nth-child(3) {
+  border-top: 0.375rem solid var(--block4);
+}
+:root[data-system="poster"] .wm-side {
+  border-left: 0.5rem solid var(--block1);
+}
+
+/* Margin: paper with a pencilled edge, the list beside the map ruled with the margin's red line. */
+:root[data-system="margin"] :is(.wm-panel, .wm-choice) {
+  border: 1.5px solid var(--ink4);
+  border-radius: 14px 5px 12px 4px/5px 12px 4px 14px;
+  box-shadow: 0 6px 16px rgba(20, 20, 40, 0.2);
+}
+:root[data-system="margin"] .wm-choice {
+  box-shadow: none;
+}
+:root[data-system="margin"] .wm-side {
+  border-left: 2px solid var(--margin-line);
+  box-shadow:
+    -3px 0 0 var(--panel),
+    -4px 0 0 var(--margin-line);
 }

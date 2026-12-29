@@ -67,11 +67,11 @@ vi.mock("../../lib/ipc", () => ({
 // The theme a `theme.get` is answered from: the same stub the other component tests use (the real
 // ThemeProvider pulls in IPC), with the axes a mod is told about.
 const THEME = {
-  system: "slate",
+  system: "daybook",
   mode: "dark",
   modePref: "system",
   modeSource: "system",
-  accent: "mono",
+  accent: "ink",
   colorblind: false,
   depth: "standard",
   reduceMotion: false,
@@ -340,8 +340,8 @@ describe("ModFrame", () => {
     expect(answer.result).toEqual({
       vars: { "--bg": "oklch(0.2 0 0)", "--ink": "oklch(0.9 0 0)" },
       mode: "dark",
-      system: "slate",
-      accent: "mono",
+      system: "daybook",
+      accent: "ink",
       colorblind: false,
       depth: "standard",
       reduceMotion: false,
@@ -1162,8 +1162,8 @@ describe("ModFrame events", () => {
     expect((snapshot.vars as Record<string, string>)["--bg"]).toBe("black");
     expect(snapshot).toMatchObject({
       mode: "dark",
-      system: "slate",
-      accent: "mono",
+      system: "daybook",
+      accent: "ink",
       depth: "standard",
     });
 

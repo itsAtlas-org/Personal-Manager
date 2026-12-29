@@ -3,6 +3,12 @@
 The Document Map's own history. Its version is the one in `manifest.json`, separate from PM's (spec D12): a
 change that touches only this folder bumps this version and adds an entry here.
 
+## 1.2.0
+
+- The Document Map wears PM's seven looks, light and dark: each has its own header, buttons, strips,
+  card and ground under the map, and the look's own faces.
+- The two longer notes in Map settings are folded under a question each.
+
 ## 1.1.2
 
 - With PM's Reduced motion setting on, the Document Map's loading shimmer and pulsing dot now rest,

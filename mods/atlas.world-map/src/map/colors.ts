@@ -131,6 +131,25 @@ const FALLBACK: Record<string, string> = {
   "--st-part": "oklch(0.688 0.04 190)",
 };
 
+/** How bright a colour is as drawn (WCAG), and the contrast between two. */
+const luminance = (color: Lab): number => {
+  const [r, g, b] = toLinear(color).map((n) => decode(encode(n)));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const contrast = (one: Lab, other: Lab): number => {
+  const [hi, lo] = [luminance(one), luminance(other)].sort((a, b) => b - a);
+  return (hi + 0.05) / (lo + 0.05);
+};
+
+/** `color`, moved no further towards `toward` than it takes to reach `min` against all of `grounds`. */
+function standingOut(color: Lab, toward: Lab, grounds: readonly Lab[], min: number): Lab {
+  for (let t = 0; t < 1; t += 0.02) {
+    const next = mix(color, toward, t);
+    if (grounds.every((ground) => contrast(next, ground) >= min)) return next;
+  }
+  return toward;
+}
+
 /** The map's colours in PM's theme. `vars` is what PM set on its own page (theme.get). */
 export function palette(vars: Readonly<Record<string, string>>): Palette {
   const token = (name: string): Lab =>
@@ -147,30 +166,63 @@ export function palette(vars: Readonly<Record<string, string>>): Palette {
   // Light on dark, or dark on light: the land is the lighter of the two either way.
   const dark = ink.L > bg.L;
   const land = dark ? mix(surface, ink, 0.05) : bg;
-  const sea = dark ? { ...mix(bg, water, 0.4), L: Math.max(0, bg.L - 0.01) } : mix(bg, water, 0.28);
+  // What a look has beyond the usual tokens gives its map its own water and green: a sky's blue,
+  // ruled paper's lines, a poster's colour blocks. A theme without them has none of these.
+  const set = (name: string): Lab | null => parseColor(vars[name] ?? "");
+  const differs = (name: string, from: string): Lab | null =>
+    vars[name] !== vars[from] ? set(name) : null;
+  const ruled = set("--ruled");
+  const sky = differs("--sky1", "--bg");
+  const blocks = differs("--block2", "--surface");
+  const mainBlock = blocks ? set("--block1") : null;
+  const plantBlock = blocks ? set("--block3") : null;
+  let sea = dark ? { ...mix(bg, water, 0.4), L: Math.max(0, bg.L - 0.01) } : mix(bg, water, 0.28);
+  if (ruled) sea = mix(sea, ruled, 0.6);
+  else if (sky) sea = mix(sea, sky, 0.5);
+  else if (blocks) sea = mix(sea, blocks, dark ? 0.3 : 0.45);
+  // Water is told from land by its lightness, and never so strong that a name on it is lost.
+  const down = { L: dark ? 0 : Math.max(0, land.L - 0.2), a: sea.a, b: sea.b };
+  for (let i = 0; i < 40 && Math.abs(land.L - sea.L) < 0.06; i += 1) sea = mix(sea, down, 0.05);
+  const names = [ink, ink2, mix(ink2, water, 0.2)];
+  for (let i = 0; i < 40 && names.some((name) => contrast(name, sea) < 4.5); i += 1) {
+    const eased = mix(sea, land, 0.1);
+    if (Math.abs(land.L - eased.L) < 0.055) break;
+    sea = eased;
+  }
+  // The far end of the scale: what a name or a line is pushed towards when a look's own falls short.
+  const far: Lab = { L: dark ? 1 : 0, a: 0, b: 0 };
+  const grounds = [land, sea];
+  const [label, quietLabel, seaLabel] = names.map((name) => standingOut(name, far, grounds, 4.5));
+  const border = standingOut(ink4, far, grounds, 3);
+  const area = standingOut(accent, far, grounds, 3);
+  const pinGrounds = [...grounds, bg];
+  const pin = standingOut(accent, far, pinGrounds, 3);
+  const now = standingOut(mix(plant, ink, dark ? 0.1 : 0.3), far, pinGrounds, 3);
   const toward = (color: Lab, t: number) => css(mix(land, color, t));
   return {
     sea: css(sea),
     land: css(land),
     shore: css(mix(sea, ink, dark ? 0.28 : 0.35)),
-    green: toward(plant, dark ? 0.16 : 0.2),
+    green: toward(plantBlock ?? plant, plantBlock ? 0.3 : dark ? 0.16 : 0.2),
     sand: toward(earth, dark ? 0.1 : 0.14),
     ice: toward(water, 0.1),
     town: toward(ink, 0.035),
     building: toward(ink, dark ? 0.12 : 0.11),
     street: toward(ink, dark ? 0.2 : 0.16),
     road: toward(ink, dark ? 0.28 : 0.22),
-    mainRoad: toward(accent, dark ? 0.55 : 0.5),
+    mainRoad: mainBlock
+      ? css(standingOut(mix(land, mainBlock, 0.7), far, [land], 1.6))
+      : toward(accent, dark ? 0.55 : 0.5),
     roadEdge: css(mix(land, dark ? bg : ink, dark ? 0.7 : 0.3)),
     path: toward(ink, 0.3),
     rail: toward(ink, 0.38),
-    border: css(ink4),
-    area: css(accent),
-    label: css(ink),
-    quietLabel: css(ink2),
-    seaLabel: css(mix(ink2, water, 0.2)),
-    pin: css(accent),
-    now: css(mix(plant, ink, dark ? 0.1 : 0.3)),
-    pinEdge: css(token("--bg")),
+    border: css(border),
+    area: css(area),
+    label: css(label),
+    quietLabel: css(quietLabel),
+    seaLabel: css(seaLabel),
+    pin: css(pin),
+    now: css(now),
+    pinEdge: css(bg),
   };
 }

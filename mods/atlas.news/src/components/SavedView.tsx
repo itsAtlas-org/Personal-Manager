@@ -54,7 +54,7 @@ export function SavedView({
       <VisuallyHidden role="status">
         <span key={said.n}>{said.text}</span>
       </VisuallyHidden>
-      <ul className="divide-y divide-rule">
+      <ul className="pm-stories divide-y divide-rule">
         {rows.map((story) => {
           const removed = !kept.has(story.id);
           const word = removed ? "Undo" : "Remove";

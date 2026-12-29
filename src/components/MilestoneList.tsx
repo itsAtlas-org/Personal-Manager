@@ -76,11 +76,11 @@ export function MilestoneList({
       {milestones.length === 0 && (
         <p
           role={hiddenCompleted > 0 ? "status" : undefined}
-          className="rounded-[var(--radius-sm)] border border-dashed border-border px-3 py-2 text-xs text-ink4"
+          className="rounded-[var(--radius-sm)] border border-dashed border-border px-3 py-2 text-xs text-ink3"
         >
           {hiddenCompleted > 0
             ? `${hiddenCompleted === 1 ? "1 completed milestone is" : `${hiddenCompleted} completed milestones are`} hidden. Tick Completed to show ${hiddenCompleted === 1 ? "it" : "them"}.`
-            : "No milestones yet — add a deadline below."}
+            : "No milestones yet. Add a deadline below."}
         </p>
       )}
       {milestones.map((m, i) => (
@@ -123,7 +123,7 @@ function MilestoneError({ message }: { message: string }) {
 function MilestoneSummary({ milestones }: { milestones: Milestone[] }) {
   if (milestones.length === 0) return null;
   return (
-    <ul className="flex flex-col gap-0.5 font-mono text-xs text-ink4">
+    <ul className="flex flex-col gap-0.5 font-num text-xs text-ink3">
       {milestones.map((m) => {
         // Only the in-between values add anything here: "not started" is the default and "done" is
         // already carried by the strike-through, so naming either would just be noise.

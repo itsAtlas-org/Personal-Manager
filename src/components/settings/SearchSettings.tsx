@@ -15,7 +15,7 @@ import { RebuildProgress } from "../RebuildProgress";
 import {
   Callout,
   ConfirmDialog,
-  SectionInfo,
+  Explain,
   SectionLabel,
   SegmentedControl,
   SettingRow,
@@ -126,17 +126,22 @@ export function SearchSettings() {
     <>
       {error && <Callout className="mt-4">{error}</Callout>}
 
-      <div id="sec-search-files" data-settings-section className="mt-4 border-t border-border pt-4">
+      <div id="sec-search-files" data-settings-section className="mt-4">
         <SectionLabel>Your files</SectionLabel>
         {langOpts && langOpts.options.length > 1 && (
           <div className="mt-2">
-            <div className="flex items-center justify-between gap-3">
-              <p className="text-xs text-ink4">
-                Language:{" "}
-                <span className="text-ink2">
-                  {langOpts.options.find((o) => o.id === embedderId)?.label ?? "English"}
-                </span>
-              </p>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span className="flex items-center gap-1 text-sm font-medium text-ink2">
+                Search language
+                <Explain title="What is the search language?">
+                  <p>
+                    The languages PM can search your files in. Switching re-indexes your whole
+                    library from your Markdown files. Multilingual downloads a larger model the
+                    first time (about 1 GB, once).
+                  </p>
+                  <p>Your original files are never touched.</p>
+                </Explain>
+              </span>
               <SegmentedControl
                 ariaLabel="Search language"
                 value={embedderId}
@@ -150,6 +155,12 @@ export function SearchSettings() {
         <SettingRow
           label="Re-rank search results"
           emphasis="strong"
+          explain={
+            <Explain title="What is re-ranking?">
+              <p>A second pass that re-scores what was found, so the best matches come first.</p>
+              <p>The first use downloads a small model. Turn it off for the fastest results.</p>
+            </Explain>
+          }
           aside={
             reranking !== rerankingDefault && (
               <ResetLink onReset={() => void toggleReranking(rerankingDefault)} />
@@ -160,23 +171,6 @@ export function SearchSettings() {
             <Toggle {...a11y} checked={reranking} onChange={(v) => void toggleReranking(v)} />
           )}
         </SettingRow>
-        {/* Both of the section's paragraphs in one disclosure at the foot. Folding the
-            "switching re-indexes your library" note is safe *because* the confirm dialog
-            restates it at the moment it bites — and nothing here is lost either way
-            (your Markdown files are the source it re-indexes from). */}
-        <SectionInfo title="About search language & re-ranking">
-          {langOpts && langOpts.options.length > 1 && (
-            <p>
-              Switching language re-indexes your whole library from your Markdown files —
-              Multilingual downloads a larger model the first time (about 1 GB, once). Your original
-              files are never touched.
-            </p>
-          )}
-          <p>
-            Re-ranking runs a second pass that re-scores search hits for sharper relevance. First
-            use downloads a small model; turn it off for fastest results.
-          </p>
-        </SectionInfo>
       </div>
 
       <WebSearchSettings />

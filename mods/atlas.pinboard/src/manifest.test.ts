@@ -107,8 +107,8 @@ async function tour(): Promise<string[]> {
       "theme.get": {
         vars: {},
         mode: "dark",
-        system: "slate",
-        accent: "mono",
+        system: "daybook",
+        accent: "ink",
         colorblind: false,
         depth: "standard",
       },

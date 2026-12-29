@@ -44,7 +44,7 @@ import {
   setRetrievalConfidenceThreshold,
 } from "../lib/ipc";
 import { webSourceLink } from "../lib/webSearch";
-import { IconButton, VisuallyHidden } from "./ui";
+import { Button, IconButton, VisuallyHidden } from "./ui";
 import { LiveThinkingBlock, ThinkingBlock } from "./ThinkingBlock";
 
 interface Props {
@@ -206,12 +206,20 @@ function Bubble({
   );
 
   return (
-    <div className={`flex ${isUser ? "justify-end" : "justify-start"}`}>
+    <div
+      className={`pm-turn flex ${isUser ? "pm-turn--you justify-end" : "pm-turn--pm justify-start"}`}
+    >
       <div
         onClick={markdown && onCite ? onCiteClick : undefined}
-        className={`max-w-[80%] rounded-[var(--radius)] px-4 py-2.5 text-sm leading-relaxed ${
+        // Who said what is told by shape first (a block against plain reading text), and each look
+        // then dresses the two hooks (styles/chat.css).
+        className={`pm-words min-w-0 text-[0.9375rem] leading-relaxed text-ink ${
           markdown ? "pm-inline-md" : "whitespace-pre-wrap"
-        } ${isUser ? "bg-accent text-accent-ink" : "bg-surface text-ink"}`}
+        } ${
+          isUser
+            ? "pm-said max-w-[80%] rounded-[var(--radius)] bg-surface px-4 py-2.5"
+            : "pm-answer w-full max-w-[42rem] px-1 py-1"
+        }`}
       >
         {/* Author, for screen readers only: sighted users read it from left/right alignment + colour. */}
         <VisuallyHidden>{isUser ? "You said: " : "Assistant said: "}</VisuallyHidden>
@@ -315,16 +323,16 @@ function Sources({
   const { openReaderById } = useReader();
   if (cited.length === 0) {
     return (
-      <p className="px-1 text-xs text-ink4" data-help="chat-sources">
+      <p className="px-1 text-xs text-ink3" data-help="chat-sources">
         {uncitedLine(citations)}
       </p>
     );
   }
   return (
     <div className="flex justify-start" data-help="chat-sources">
-      <div className="max-w-[80%] text-xs text-ink4">
-        <span className="mr-2 font-medium text-ink3">Sources</span>
-        <ol className="mt-1 flex flex-col gap-0.5">
+      <div className="min-w-0 text-xs text-ink3">
+        <span className="px-1 font-semibold text-ink2">Sources</span>
+        <ol className="mt-1 flex flex-wrap gap-1.5">
           {cited.map((n) => {
             const i = n - 1;
             const c = citations[i];
@@ -353,10 +361,10 @@ function Sources({
                       ? "Open this chat at the cited turn"
                       : (c.source_path ?? c.vault_path)
                 }
-                className="rounded-[var(--radius-sm)] px-1 transition-colors duration-500 motion-reduce:transition-none"
+                className="pm-source max-w-full break-words rounded-[var(--radius-sm)] border border-border bg-panel px-2 py-1 transition-colors duration-500 motion-reduce:transition-none"
                 style={flash === n ? { background: "var(--accent-soft)" } : undefined}
               >
-                <span className="text-ink4">[{n}]</span>{" "}
+                <span className="font-num text-ink3">[{n}]</span>{" "}
                 {c.kind === "web" ? (
                   <WebSource source={c} />
                 ) : chat ? (
@@ -500,15 +508,13 @@ function PromptPanel({ messages }: { messages: PromptMessage[] }) {
       data-help="chat-prompt-inspect"
       className="max-w-[80%] rounded-[var(--radius-sm)] border border-border2 bg-surface text-xs"
     >
-      <summary className="cursor-pointer select-none px-2 py-1 text-ink4 hover:text-ink2">
+      <summary className="cursor-pointer select-none px-2 py-1 text-ink3 hover:text-ink">
         Prompt sent to the API · {messages.length} message{messages.length === 1 ? "" : "s"}
       </summary>
       <div className="flex flex-col gap-2 border-t border-rule px-2 py-2">
         {messages.map((m, i) => (
           <div key={i}>
-            <div className="font-mono text-[0.625rem] uppercase tracking-wide text-ink4">
-              {m.role}
-            </div>
+            <div className="font-mono text-xs text-ink3">{m.role}</div>
             <pre className="mt-0.5 whitespace-pre-wrap break-words font-mono text-[0.6875rem] leading-snug text-ink2">
               {m.content}
             </pre>
@@ -545,7 +551,7 @@ function useSaveAnswer(message: Message) {
 }
 
 const QUIET_ACTION =
-  "min-h-6 min-w-6 rounded-[var(--radius-sm)] px-1.5 py-0.5 text-xs text-ink4 transition-colors hover:text-ink2 disabled:cursor-default disabled:hover:text-ink4 motion-reduce:transition-none";
+  "min-h-6 min-w-6 rounded-[var(--radius-sm)] px-1.5 py-0.5 text-xs text-ink3 transition-colors hover:text-ink disabled:cursor-default disabled:hover:text-ink3 motion-reduce:transition-none";
 
 /** Copy sits under an answer because a message bubble can't take focus: the right-click menu has a Copy
  *  too, but that one is a shortcut to this button, not the only way to it. The label says "answer" so a
@@ -597,7 +603,7 @@ function SaveAsNoteButton({
   const said =
     state === "saved" ? "Saved to notes" : state === "error" ? "Couldn't save the answer" : "";
   return (
-    <div className="flex justify-end gap-1" data-help="chat-answer-actions">
+    <div className="flex flex-wrap gap-1" data-help="chat-answer-actions">
       <span role="status" className="sr-only">
         {said}
       </span>
@@ -623,7 +629,7 @@ function ConfidenceReadout({ confidence }: { confidence: GroundingConfidence }) 
   const top = confidence.top_score === null ? "— (ungrounded)" : confidence.top_score.toFixed(2);
   const thr = confidence.threshold === null ? "off" : confidence.threshold.toFixed(2);
   return (
-    <div className="select-text font-mono text-[0.625rem] leading-snug text-ink4">
+    <div className="select-text font-num text-xs leading-snug text-ink3">
       confidence, your files only · top {top} · threshold {thr} · gated{" "}
       {confidence.gated ? "yes" : "no"}
     </div>
@@ -672,8 +678,8 @@ function ConfidenceThresholdControl() {
     }
   };
   return (
-    <div className="flex items-center gap-2 font-mono text-[0.625rem] text-ink4">
-      <span className="uppercase tracking-wide">confidence gate</span>
+    <div className="flex flex-wrap items-center gap-2 text-xs text-ink3">
+      <span className="font-semibold">Confidence gate</span>
       <button
         type="button"
         onClick={toggle}
@@ -697,7 +703,7 @@ function ConfidenceThresholdControl() {
         }}
         className="w-14 rounded-[var(--radius-sm)] border border-ink4 bg-surface px-1 py-0.5 text-ink2 disabled:opacity-40"
       />
-      <span className="normal-case">
+      <span>
         {on
           ? `below ${threshold}, PM treats sources as weak and hedges`
           : "off — sources always trusted"}
@@ -852,19 +858,23 @@ const MessageBlock = memo(function MessageBlock({
           }}
         />
       )}
-      {ratable && <AnswerRatingControls rating={rating} choose={chooseRating} />}
+      {(ratable || keepable) && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          {ratable && <AnswerRatingControls rating={rating} choose={chooseRating} />}
+          {keepable && (
+            <SaveAsNoteButton state={noteState} save={() => void saveNote()} message={message} />
+          )}
+        </div>
+      )}
       {showPrompt && message.role === "assistant" && prompt && prompt.length > 0 && (
         <PromptPanel messages={prompt} />
       )}
       {showPrompt && message.role === "assistant" && confidence && (
         <ConfidenceReadout confidence={confidence} />
       )}
-      {keepable && (
-        <SaveAsNoteButton state={noteState} save={() => void saveNote()} message={message} />
-      )}
       {showProvenance && message.role === "assistant" && atLeast("standard") && message.model && (
         <p
-          className="px-1 text-[0.625rem] text-ink4"
+          className="px-1 text-xs text-ink3"
           data-help="chat-provenance"
           title={
             provider === "cloud-on-battery"
@@ -1003,16 +1013,31 @@ export function ChatView({
 
   return (
     <div ref={scrollRef} className="flex-1 overflow-y-auto">
-      <div className="mx-auto flex max-w-3xl flex-col gap-4 px-4 py-6">
+      <div className="pm-chat mx-auto flex max-w-3xl flex-col gap-5 px-4 py-6">
         {devMode && <ConfidenceThresholdControl />}
         {empty && (
-          <div className="mt-24 text-center text-ink3">
-            <p className="text-sm">Start a conversation.</p>
+          <div className="mx-auto mt-16 flex max-w-sm flex-col items-center gap-2 text-center">
+            <h2 className="pm-h2">Start a conversation.</h2>
+            <p className="text-sm text-ink3">
+              Ask about your files, your calendar or a project. Type @ to point at a tag or
+              milestone.
+            </p>
+            {/* The box is the host's, a sibling of this scroller. */}
+            <Button
+              variant="secondary"
+              onClick={() =>
+                scrollRef.current?.parentElement
+                  ?.querySelector<HTMLTextAreaElement>("[data-composer] textarea")
+                  ?.focus()
+              }
+            >
+              Write a message
+            </Button>
           </div>
         )}
         {resumedOn && (
           <div className="flex justify-center" data-help="chat-resumed">
-            <span className="rounded-full bg-surface px-3 py-1 text-xs text-ink4">
+            <span className="pm-resumed rounded-full bg-surface px-3 py-1 text-xs text-ink3">
               Resumed · last active {resumedOn}
             </span>
           </div>

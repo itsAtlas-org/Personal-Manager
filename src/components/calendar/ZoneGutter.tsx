@@ -73,7 +73,7 @@ export function ZoneGutter({ zones, savedZones, onChange, at, allowAdd = true }:
               // New time zone… in the top bar presses it.
               data-zone-row=""
               className={cn(
-                "flex min-h-[var(--tap-min,24px)] w-full items-stretch rounded-[var(--radius-sm)] font-mono text-[0.5625rem] uppercase leading-none tracking-tight text-ink4 transition hover:bg-surface hover:text-ink",
+                "flex min-h-[var(--tap-min,24px)] w-full items-stretch rounded-[var(--radius-sm)] font-num text-[0.5625rem] leading-none tracking-tight text-ink3 transition hover:bg-surface hover:text-ink",
                 zones.length === 0 && "justify-center border border-ink4",
               )}
             >
@@ -177,7 +177,7 @@ function ZoneMenu({
               {!drawn.includes(z) && " · this computer’s zone"}
             </span>
             <span className="flex shrink-0 items-center gap-2">
-              <span className="font-mono text-[0.625rem] text-ink4">{gutterZoneCode(z, at)}</span>
+              <span className="font-num text-[0.625rem] text-ink3">{gutterZoneCode(z, at)}</span>
               <Button
                 variant="tertiary"
                 size="xs"
@@ -198,13 +198,13 @@ function ZoneMenu({
           <span className="min-w-0 truncate" title={local}>
             {zoneOption(local, at).label} · this computer
           </span>
-          <span className="shrink-0 font-mono text-[0.625rem] text-ink4">
+          <span className="shrink-0 font-num text-[0.625rem] text-ink3">
             {gutterZoneCode(local, at)}
           </span>
         </li>
       </ul>
       {atCap ? (
-        <p className="px-2 text-[0.6875rem] text-ink4">
+        <p className="px-2 text-[0.6875rem] text-ink3">
           Up to {MAX_EXTRA_ZONES} extra time zones. Remove one to add another.
         </p>
       ) : (

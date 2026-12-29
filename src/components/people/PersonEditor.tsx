@@ -481,7 +481,7 @@ export function PersonEditor({
   );
 
   const heading = (id: SectionId, title = sectionTitle(id, you)) => (
-    <h3 className="font-mono text-xs uppercase tracking-wide text-ink4">{title}</h3>
+    <h3 className="font-head text-sm font-semibold text-ink">{title}</h3>
   );
 
   const sections: Record<SectionId, ReactNode> = {
@@ -511,7 +511,7 @@ export function PersonEditor({
                 <span className="min-w-0 break-words">{relationWord(value)}</span>
                 <button
                   type="button"
-                  className="text-ink4 hover:text-ink"
+                  className="text-ink3 hover:text-ink"
                   aria-label={`Remove ${relationWord(value)}`}
                   onClick={(e) => {
                     // The chip goes: focus moves to its neighbour's ×, or to Choose.

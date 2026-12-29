@@ -117,12 +117,15 @@ function NotPlaced({
   if (groups.length === 0) return null;
   return (
     <div className="border-t border-border2 pt-3">
-      <h3 className="text-sm text-ink">Not on the map</h3>
+      <h3 className="pm-h3 text-sm text-ink">Not on the map</h3>
       {groups.some(({ country }) => country !== null) && (
-        <p className="mt-1 text-xs text-ink2">
-          A postcode list is a small list, not the map. With it PM works out on this computer where
-          an address is. It's downloaded once, and pins need it also while the map is streamed.
-        </p>
+        <Collapsible title="What is a postcode list?" defaultOpen={false} className="mt-1">
+          <p className="p-1 text-xs text-ink2">
+            A postcode list is a small list, not the map. With it PM works out on this computer
+            where an address is. It's downloaded once, and pins need it also while the map is
+            streamed.
+          </p>
+        </Collapsible>
       )}
       {groups.map(({ country, spots: missing }) => (
         <Passing key={country ?? ""} engine={engine}>
@@ -185,7 +188,7 @@ export function PeoplePanel({
       className="pm-scrollbars relative flex h-full min-h-0 flex-col gap-3 overflow-y-auto p-3"
     >
       <div className="flex items-center justify-between gap-2">
-        <h2 id={id} className="font-head text-lg text-ink">
+        <h2 id={id} className="pm-h2 font-head text-lg text-ink">
           People
         </h2>
         <Button size="xs" onClick={onHide}>

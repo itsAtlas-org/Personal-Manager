@@ -93,8 +93,8 @@ export function QueuedMessages({
             key={m.id}
             className="flex items-center gap-2 rounded-[var(--radius-sm)] border border-border bg-surface px-2 py-1"
           >
-            <span className="shrink-0 font-mono text-[10px] uppercase tracking-wide text-ink4">
-              {editingId === m.id ? "editing" : "queued"}
+            <span className="shrink-0 text-xs font-semibold text-ink3">
+              {editingId === m.id ? "Editing" : "Queued"}
               {m.web === "on" && " · web"}
             </span>
             {editingId === m.id ? (
@@ -124,7 +124,7 @@ export function QueuedMessages({
                 onClick={() => beginEdit(m)}
                 title="Edit before it sends"
                 aria-label={`Edit "${m.text}"`}
-                className="min-w-0 flex-1 truncate text-left text-xs text-ink3 hover:text-ink2"
+                className="min-w-0 flex-1 truncate text-left text-xs text-ink2 hover:text-ink"
               >
                 {m.text}
               </button>
@@ -134,7 +134,7 @@ export function QueuedMessages({
               onClick={() => onRemove(m.id)}
               aria-label={`Don't send "${m.text}"`}
               title="Take this one back"
-              className="shrink-0 rounded-[var(--radius-sm)] px-1 text-xs text-ink4 transition-colors hover:text-ink2"
+              className="shrink-0 rounded-[var(--radius-sm)] px-1 text-xs text-ink3 transition-colors hover:text-ink"
             >
               ×
             </button>

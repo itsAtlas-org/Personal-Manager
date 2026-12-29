@@ -19,9 +19,9 @@ vi.mock("../lib/ipc", async (importOriginal) => ({
 vi.mock("../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useTheme: () => ({
-    system: "slate",
+    system: "daybook",
     mode: "dark",
-    accent: "mono",
+    accent: "ink",
     depth: "standard",
     modelsVisible: true,
     colorblind: false,
@@ -155,7 +155,7 @@ describe("the model footer's route", () => {
         "Chat goes straight to Google Gemini with your own key, on Google's paid terms.",
     });
     const paid = screen.getByText("Gemini direct, paid");
-    expect(paid.className).toContain("text-ink4");
+    expect(paid.className).toContain("text-ink3");
     expect(paid.className).not.toContain("text-st-due");
     expect(paid.getAttribute("title")).toBe(
       "gemini/gemini-3.8-flash: Chat goes straight to Google Gemini with your own key, on Google's paid terms.",

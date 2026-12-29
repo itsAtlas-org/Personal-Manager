@@ -50,7 +50,8 @@ import type {
 import { useBusyRun } from "../lib/useBusyRun";
 import { ContactsListsChoice } from "./ContactsListsChoice";
 import { ContactsRemoveDialog } from "./ContactsRemoveDialog";
-import { Button, Callout, Popover, RadioChoice, SectionInfo, Skeleton, Toggle } from "./ui";
+import { Button, Callout, Explain, Popover, RadioChoice, Skeleton, Toggle } from "./ui";
+import { newest, useConnectorSummary } from "./connectorSummary";
 import { GoogleGrantNote } from "./GoogleGrantNote";
 import { statusOf as statusIn, useContactsState } from "./people/useContactsState";
 import { useContactsAsks } from "./useContactsAsks";
@@ -179,13 +180,38 @@ export function ContactsConnection({
   const linkFailed = fromAction !== null && errorFrom?.startsWith("link:") === true;
   const anyBusy = busy != null;
 
+  const linked = accounts.filter((a) => a.mode !== null);
+  useConnectorSummary(
+    "google-contacts",
+    !loaded && !error
+      ? null
+      : {
+          names: accounts.map((a) => a.email),
+          attention:
+            [
+              accounts.some((a) => needsReconnect(a, statusOf(a)))
+                ? "Contacts needs you to reconnect"
+                : null,
+              apiDisabled || error || statuses.some((s) => s.error)
+                ? "Contacts has an error"
+                : null,
+            ]
+              .filter(Boolean)
+              .join(". ") || null,
+          lastSync: newest(linked.map((a) => statusOf(a)?.last_synced_at)),
+          syncing: statuses.some((s) => s.syncing),
+        },
+  );
+
   return (
     // The anchor People's Import… lands on (through App's `openSettings`).
     <div id={CONNECTOR_ANCHORS.googleContacts} data-settings-section data-help="settings-contacts">
-      <span className="text-sm font-medium text-ink">Contacts</span>
-      <SectionInfo title="What does Contacts do?">
-        <p>{CONTACTS_BLURB}</p>
-      </SectionInfo>
+      <div className="flex items-center gap-1">
+        <h4 className="text-sm font-semibold text-ink">Contacts</h4>
+        <Explain title="What does Contacts do?">
+          <p>{CONTACTS_BLURB}</p>
+        </Explain>
+      </div>
 
       {!configured && (
         <p className="mt-2 text-xs text-ink4">
@@ -200,9 +226,9 @@ export function ContactsConnection({
       )}
 
       {accounts.length > 0 && (
-        <ul className="mt-3 divide-y divide-rule rounded-[var(--radius)] border border-border">
+        <ul className="mt-2 divide-y divide-rule">
           {accounts.map((a) => (
-            <li key={`${a.provider}:${a.email}`} className="px-3 py-2">
+            <li key={`${a.provider}:${a.email}`} className="py-2">
               <AccountBlock
                 account={a}
                 status={statusOf(a)}

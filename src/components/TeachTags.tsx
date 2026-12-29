@@ -34,7 +34,7 @@ import {
 } from "../lib/ipc";
 import { findSimilarTags } from "../lib/tagSimilarity";
 import type { RetagJobState, RetagScope, TagProposalRow, TagSummary } from "../lib/types";
-import { Button, Card, Dialog, Input, cn } from "./ui";
+import { Button, Card, Dialog, Explain, Input, SectionLabel, cn } from "./ui";
 import { CHIP_INPUT } from "./ui/chipInput";
 import { IngestProgress } from "./IngestProgress";
 
@@ -208,8 +208,18 @@ export function TeachTags() {
   const working = busy || proposing || labelling;
 
   return (
-    <section className="mt-8" data-help="teach-tags">
-      <p className="pb-2 font-mono text-xs uppercase tracking-wide text-ink4">Tags</p>
+    <section className="mt-8 border-t border-rule pt-5" data-help="teach-tags">
+      <div className="flex items-center gap-1 pb-2">
+        <h2 className="pm-h2">Tags</h2>
+        <Explain title="What are tags for?">
+          <p>Tags are your own labels. They are useful when they group things together.</p>
+          <p>
+            A tag that only ever lands on one file does nothing. Remove it or fold it into one that
+            fits.
+          </p>
+          <p>Press a tag to rename it everywhere.</p>
+        </Explain>
+      </div>
 
       {error && (
         <p className="mb-3 text-sm text-st-due" role="alert">
@@ -218,18 +228,11 @@ export function TeachTags() {
       )}
 
       {/* ---------------------------------------------------------------- your tags */}
-      <Card className="p-4">
-        <p className="text-sm leading-relaxed text-ink3">
-          Your free-form labels. A tag earns its place by grouping things — one that only ever lands
-          on a single file isn&apos;t doing anything, so remove it or fold it into one that fits.
-        </p>
-
+      <div>
         {tags.length === 0 ? (
-          <p className="mt-3 text-sm text-ink4">
-            No tags yet. They arrive as PM files your documents.
-          </p>
+          <p className="text-sm text-ink3">No tags yet. They arrive as PM files your documents.</p>
         ) : (
-          <div className="mt-3 flex flex-wrap gap-1.5">
+          <div className="flex flex-wrap gap-1.5">
             {tags.map((t) => (
               <span
                 key={t.name}
@@ -244,14 +247,14 @@ export function TeachTags() {
                 >
                   {t.name}
                 </button>
-                <span className="text-ink4">{t.documents}</span>
+                <span className="text-ink3">{t.documents}</span>
                 <button
                   type="button"
                   onClick={() => setDeleting(t)}
                   disabled={working}
                   // Persistently visible with hit padding, not a hover-revealed glyph: TeachView's
                   // alias chips learned that the hard way.
-                  className="-mr-0.5 px-1 text-ink4 transition hover:text-ink disabled:opacity-50"
+                  className="-mr-0.5 px-1 text-ink3 transition hover:text-ink disabled:opacity-50"
                   aria-label={`Remove the tag ${t.name} from every document`}
                   title={`Remove "${t.name}" from every document`}
                 >
@@ -264,13 +267,13 @@ export function TeachTags() {
 
         {similar.length > 0 && (
           <div className="mt-4">
-            <p className="pb-1.5 text-xs text-ink4">These look like the same tag</p>
+            <p className="pb-1.5 text-xs text-ink3">These look like the same tag</p>
             <ul className="flex flex-col gap-1.5">
               {similar.map(([keep, fold]) => (
                 <li key={`${keep.name}-${fold.name}`} className="flex items-center gap-2 text-xs">
                   <span className="min-w-0 flex-1 truncate text-ink3">
                     <span className="text-ink">{fold.name}</span>
-                    <span className="text-ink4"> → </span>
+                    <span className="text-ink3"> → </span>
                     <span className="text-ink">{keep.name}</span>
                   </span>
                   <Button
@@ -285,18 +288,22 @@ export function TeachTags() {
             </ul>
           </div>
         )}
-      </Card>
+      </div>
 
       {/* ---------------------------------------------------------------- the pass */}
-      <Card className="mt-3 p-4">
-        <p className="text-sm leading-relaxed text-ink3">
-          Re-tag everything from one set of labels. PM reads your whole library and suggests a
-          vocabulary that suits it; you edit that list, then it labels every document from your
-          version. Projects and importance are never touched.
-        </p>
+      <div className="mt-6">
+        <div className="flex items-center gap-1">
+          <SectionLabel as="h3">Re-tag everything</SectionLabel>
+          <Explain title="How does re-tagging work?">
+            <p>PM reads your whole library and suggests one list of tags that suits it.</p>
+            <p>You edit the list. PM then labels every document from your version.</p>
+            <p>Nothing changes until you accept it.</p>
+          </Explain>
+        </div>
+        <p className="mt-0.5 text-sm text-ink3">Projects and importance are never touched.</p>
 
         {scope != null && scope.documents > 0 && (
-          <p className="mt-2 font-mono text-xs text-ink4">
+          <p className="mt-2 font-num text-xs text-ink2">
             {scope.documents} document{scope.documents === 1 ? "" : "s"} · about {scope.calls} model
             call{scope.calls === 1 ? "" : "s"}
           </p>
@@ -326,7 +333,7 @@ export function TeachTags() {
               startedAt={startedAt ?? undefined}
               label="Reading your library"
             />
-            <p className="mt-1 text-xs text-ink4">
+            <p className="mt-1 text-xs text-ink3">
               Choosing one vocabulary with your whole library in view — usually a few seconds. This
               keeps going if you leave the tab.
             </p>
@@ -340,7 +347,7 @@ export function TeachTags() {
               startedAt={startedAt ?? undefined}
               label="Labelling your library"
             />
-            <p className="mt-1 text-xs text-ink4">
+            <p className="mt-1 text-xs text-ink3">
               This keeps going if you leave the tab — come back any time to see where it has got to.
             </p>
           </div>
@@ -359,7 +366,7 @@ export function TeachTags() {
 
         {vocabulary && (
           <div className="mt-4">
-            <p className="pb-1.5 text-xs text-ink4">
+            <p className="pb-1.5 text-xs text-ink3">
               {vocabulary.length} tag{vocabulary.length === 1 ? "" : "s"} — remove any you
               don&apos;t want, add any you know you need, then label.
             </p>
@@ -404,7 +411,7 @@ export function TeachTags() {
             </div>
           </div>
         )}
-      </Card>
+      </div>
 
       {/* ---------------------------------------------------------------- the proposals */}
       {/* Hidden while a pass runs, and that is a data guard rather than tidiness: `retag_assign`
@@ -415,9 +422,9 @@ export function TeachTags() {
       {rows.length > 0 && !proposing && !labelling && (
         <div className="mt-4">
           <div className="flex flex-wrap items-center justify-between gap-2 pb-2">
-            <p className="font-mono text-xs uppercase tracking-wide text-ink4">
+            <h3 className="text-sm font-semibold text-ink">
               {rows.length} document{rows.length === 1 ? "" : "s"} would change
-            </p>
+            </h3>
             <div className="flex gap-2">
               <Button
                 variant="tertiary"
@@ -459,7 +466,7 @@ export function TeachTags() {
                         </span>
                         <span className="mt-1 flex flex-wrap items-center gap-1.5">
                           <TagList tags={r.current_tags} muted />
-                          <span className="text-ink4">→</span>
+                          <span className="text-ink3">→</span>
                           <TagList tags={r.proposed_tags} />
                         </span>
                       </span>
@@ -553,7 +560,7 @@ export function TeachTags() {
  *  often correct outcome for a one-off label the new vocabulary has nothing for. */
 function TagList({ tags, muted }: { tags: string[]; muted?: boolean }) {
   if (tags.length === 0) {
-    return <span className="text-xs italic text-ink4">no tags</span>;
+    return <span className="text-xs italic text-ink3">no tags</span>;
   }
   return (
     <>
@@ -561,7 +568,7 @@ function TagList({ tags, muted }: { tags: string[]; muted?: boolean }) {
         <span
           key={t}
           className={`rounded-[var(--radius-sm)] px-1.5 py-0.5 text-xs ${
-            muted ? "text-ink4 line-through" : "bg-accent-soft text-accent-text"
+            muted ? "text-ink3 line-through" : "bg-accent-soft text-accent-text"
           }`}
         >
           {t}

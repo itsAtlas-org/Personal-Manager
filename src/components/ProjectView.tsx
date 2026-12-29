@@ -14,6 +14,7 @@ import {
   listArchivedProjects,
   listDocuments,
   listMilestones,
+  listProjectOverviews,
   listProjects,
   listTasks,
   onTasksChanged,
@@ -25,8 +26,10 @@ import { useResizable } from "../lib/useResizable";
 import { useSidebarSplit } from "../lib/useSidebarSplit";
 import { idleSince } from "../lib/chatSession";
 import type { ProjectChat } from "../lib/useProjectChat";
-import type { Document, LocalLlmStatus, Milestone } from "../lib/types";
-import { Button, Callout } from "./ui";
+import type { Document, LocalLlmStatus, Milestone, ProjectOverview } from "../lib/types";
+import { Button, Callout, StatusBadge } from "./ui";
+import { formatDateOnly } from "../lib/format";
+import { effectiveImportance } from "../lib/focusSort";
 import { ImportancePicker } from "./ImportancePicker";
 import { LinkedBadge, ProjectPicker, projectsOf } from "./ProjectPicker";
 import { MilestoneList } from "./MilestoneList";
@@ -81,6 +84,8 @@ interface Props {
    *  global chat uses — the chat list is a single global one, so both meters upgrade the same way. */
   onUpgrade: (modelId: string) => void | Promise<void>;
   onBack: () => void;
+  /** Where documents are added, for the empty Files list. The button is drawn only when given. */
+  onOpenDocuments?: () => void;
 }
 
 /** Per-project scoped view (spec §4): the project's files alongside a chat whose retrieval is
@@ -95,6 +100,7 @@ export function ProjectView({
   onOpenChatCitation,
   onUpgrade,
   onBack,
+  onOpenDocuments,
 }: Props) {
   const [documents, setDocuments] = useState<Document[]>([]);
   const [milestones, setMilestones] = useState<Milestone[]>([]);
@@ -356,6 +362,28 @@ export function ProjectView({
     }
   }
 
+  // The card Focus has for this project, for the header's status and priority. Read again when what
+  // they turn on changes; without it the header simply says less.
+  const [overview, setOverview] = useState<ProjectOverview | null>(null);
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      try {
+        const all = await listProjectOverviews();
+        if (live) setOverview(all.find((p) => p.name === project) ?? null);
+      } catch {
+        if (live) setOverview(null);
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [project, milestones, archived]);
+  const nextStep = milestones
+    .filter((m) => m.state !== "met" && m.due_date)
+    .sort((a, b) => a.due_date!.localeCompare(b.due_date!))[0];
+  const priority = overview && effectiveImportance(overview);
+
   // When the palette opens this project to land on a file, scroll it into view
   // and flash it. Keyed on the docs too, so it fires once the list has rendered.
   useEffect(() => {
@@ -434,9 +462,9 @@ export function ProjectView({
   const filesPanel = (
     <>
       <div className="flex items-center justify-between gap-2 px-4 pb-1 pt-3">
-        <span className="font-mono text-xs uppercase tracking-wide text-ink4">Files</span>
+        <h2 className="pm-h3 font-head text-sm font-semibold text-ink">Files</h2>
         {documents.length > 1 && (
-          <div className="flex items-center gap-2 text-[0.625rem] text-ink4">
+          <div className="flex items-center gap-2 text-xs text-ink3">
             <SortToggle label="Name" sortKey="name" sort={sort} onSort={toggleSort} />
             <SortToggle label="Importance" sortKey="importance" sort={sort} onSort={toggleSort} />
           </div>
@@ -450,7 +478,16 @@ export function ProjectView({
         </datalist>
       )}
       {documents.length === 0 ? (
-        <p className="px-4 py-2 text-xs text-ink4">No documents in this project.</p>
+        <div className="flex flex-col items-start gap-2 px-4 py-2">
+          <p className="text-xs text-ink3">
+            No documents in this project. Add some in Documents, then file them here.
+          </p>
+          {onOpenDocuments && (
+            <Button variant="secondary" size="sm" onClick={onOpenDocuments}>
+              Go to Documents
+            </Button>
+          )}
+        </div>
       ) : (
         <ul ref={filesRef} className="flex flex-col gap-0.5 px-2 pb-4">
           {sortedDocs.map((d) => (
@@ -512,7 +549,7 @@ export function ProjectView({
                 // Stop clicks here from bubbling to the row's open-reader handler.
                 <div className="mt-1.5 flex flex-col gap-1.5" onClick={(e) => e.stopPropagation()}>
                   {showPower && (
-                    <div className="flex items-start gap-1.5 text-xs text-ink4">
+                    <div className="flex items-start gap-1.5 text-xs text-ink3">
                       <span className="shrink-0 pt-1">Projects</span>
                       <ProjectPicker
                         // Inside this project, a "Primary <this project>" pill on every row just
@@ -544,7 +581,7 @@ export function ProjectView({
                 </div>
               ) : (
                 showMeta && (
-                  <div className="flex gap-2 font-mono text-xs text-ink4">
+                  <div className="flex gap-2 font-num text-xs text-ink3">
                     {d.importance && <span className="capitalize">{d.importance}</span>}
                     <span>
                       {d.chunk_count} chunk{d.chunk_count === 1 ? "" : "s"}
@@ -572,9 +609,9 @@ export function ProjectView({
     <div className="px-[min(1rem,6.5%)] pb-3 pt-3" data-help="project-milestones">
       {/* Wraps, so a narrow panel puts the sort buttons under the heading, not past its edge. */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="font-mono text-xs uppercase tracking-wide text-ink4">Milestones</span>
+        <h2 className="pm-h3 font-head text-sm font-semibold text-ink">Milestones</h2>
         {showMeta && milestones.length > 1 && (
-          <div className="flex flex-wrap items-center gap-2 text-[0.625rem] text-ink4">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-ink3">
             {msVisibility.controlShown && (
               <label
                 className="flex cursor-pointer items-center gap-1"
@@ -621,7 +658,7 @@ export function ProjectView({
   // The project's tasks: the same live list the pinboard's Task list shows, scoped to this project.
   const tasksPanel = (
     <div className="px-[min(1rem,6.5%)] pb-3 pt-3" data-help="project-tasks">
-      <span className="font-mono text-xs uppercase tracking-wide text-ink4">Tasks</span>
+      <h2 className="pm-h3 font-head text-sm font-semibold text-ink">Tasks</h2>
       <div className="mt-2">
         <CoreTaskList project={project} />
       </div>
@@ -630,13 +667,29 @@ export function ProjectView({
 
   return (
     <div className="flex h-full flex-col">
-      <header className="flex items-center gap-3 border-b border-border bg-panel px-6 py-3">
+      <header className="pm-project-head flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border bg-panel px-6 py-3">
         <Button variant="tertiary" onClick={onBack} title="Back to Focus">
           ← Focus
         </Button>
         <div className="min-w-0">
-          <h1 className="truncate font-head text-sm font-semibold text-ink">{project}</h1>
-          <p className="font-mono text-xs text-ink4">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+            <h1 className="pm-h1 min-w-0 truncate">{project}</h1>
+            {overview && !archived && <StatusBadge status={overview.status} />}
+          </div>
+          {(priority || nextStep) && (
+            <p className="mt-0.5 flex flex-wrap gap-x-4 text-sm text-ink2">
+              {nextStep && (
+                <span>
+                  Next: {nextStep.label},{" "}
+                  <span className="font-num">
+                    {formatDateOnly(nextStep.due_date!.slice(0, 10))}
+                  </span>
+                </span>
+              )}
+              {priority && <span className="capitalize">{priority} priority</span>}
+            </p>
+          )}
+          <p className="text-xs text-ink3">
             {documents.length} document{documents.length === 1 ? "" : "s"} · chat scoped to this
             project{archived && " · archived"}
           </p>
@@ -706,7 +759,7 @@ export function ProjectView({
                   type="button"
                   onClick={() => chat.setDismissedIdleFor(chat.convId)}
                   title="Dismiss"
-                  className="text-ink4 hover:text-ink2"
+                  className="text-ink3 hover:text-ink"
                 >
                   Dismiss
                 </button>

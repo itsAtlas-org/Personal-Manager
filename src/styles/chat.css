@@ -5,3 +5,234 @@
 
 /* Chats, Documents, Review and Teach, as each look draws it: what is too particular to one surface for src/kit/looks.css. The same rules
  * hold: colours and corners from the tokens only, keyed on `:root[data-system=…]`. */
+
+/* ── The top of a screen ─────────────────────────────────────────────────────
+ * A name, one short line and the screen's buttons. The buttons drop to their own line in a narrow pane. */
+.pm-screen-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding: 1rem 1.5rem 0.75rem;
+}
+:root[data-system="front"] .pm-screen-head {
+  margin-inline: 1.5rem;
+  padding-inline: 0;
+  border-bottom: 4px double var(--ink);
+}
+:root[data-system="strip"] .pm-screen-head {
+  border-bottom: 1px solid var(--border2);
+}
+/* Over a centred column, the name and buttons line up with it. */
+.pm-screen-head--column {
+  padding-inline: max(1.5rem, calc(50% - 22.5rem));
+}
+:root[data-system="front"] .pm-screen-head--column {
+  margin-inline: max(1.5rem, calc(50% - 22.5rem));
+  padding-inline: 0;
+}
+
+/* ── The message box ─────────────────────────────────────────────────────────
+ * One box with its buttons inside. The box shows the focus, so the field in it draws no edge. */
+.pm-compose textarea {
+  border-color: transparent;
+  background: transparent;
+}
+.pm-compose:focus-within {
+  border-color: var(--accent-text);
+  box-shadow: 0 0 0 1px var(--accent-text);
+}
+:root[data-system="sky"] .pm-compose {
+  border-radius: 1.5rem;
+  background: var(--pp-bg);
+}
+:root[data-system="plain"] .pm-compose {
+  border-width: 0 0 1px;
+  border-radius: 0;
+  background: none;
+}
+:root[data-system="front"] .pm-compose {
+  border-width: 1px 0;
+  border-color: var(--ink);
+  border-radius: 0;
+  background: none;
+}
+:root[data-system="margin"] .pm-compose {
+  border-radius: 8px 4px 9px 3px/4px 9px 3px 8px;
+  border-width: 1.5px;
+}
+
+/* ── Who is speaking ─────────────────────────────────────────────────────────
+ * By default the person's words are a block and PM's answer is plain reading text. */
+
+/* Front Page: the question is a headline, the answer an article under it. */
+:root[data-system="front"] .pm-said {
+  max-width: 100%;
+  width: 100%;
+  padding: 0.75rem 0 0.25rem;
+  border-top: 1px solid var(--ink);
+  border-radius: 0;
+  background: none;
+  font-family: var(--head);
+  font-size: 1.375rem;
+  line-height: 1.25;
+}
+:root[data-system="front"] .pm-answer {
+  font-family: var(--head);
+  font-size: 1.0625rem;
+  line-height: 1.65;
+}
+
+/* Strip Bay: a log. Each entry is a strip with a coloured end and says whose it is. */
+:root[data-system="strip"] .pm-turn {
+  justify-content: flex-start;
+}
+:root[data-system="strip"] .pm-turn .pm-words {
+  width: 100%;
+  max-width: 100%;
+  padding: 0.5rem 0.75rem;
+  border-radius: 2px;
+  background: var(--pp-bg);
+  color: var(--pp-ink);
+  box-shadow: inset 6px 0 0 var(--accent);
+  padding-left: 1.25rem;
+}
+:root[data-system="strip"] .pm-turn--you .pm-words {
+  box-shadow: inset 6px 0 0 var(--ink3);
+}
+:root[data-system="strip"] .pm-turn .pm-words::before {
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+:root[data-system="strip"] .pm-turn--you .pm-words::before {
+  content: "You" / "";
+}
+:root[data-system="strip"] .pm-turn--pm .pm-words::before {
+  content: "PM" / "";
+}
+:root[data-system="strip"] .pm-source {
+  border-radius: 2px;
+}
+
+/* Skylight: two soft panes, the person's tinted. */
+:root[data-system="sky"] .pm-said {
+  border-radius: 1.25rem 1.25rem 0.25rem 1.25rem;
+  background: var(--accent-soft);
+}
+:root[data-system="sky"] .pm-answer {
+  padding: 0.875rem 1.125rem;
+  border-radius: 1.25rem 1.25rem 1.25rem 0.25rem;
+  background: var(--pp-bg);
+  color: var(--pp-ink);
+  box-shadow: 0 6px 22px rgba(20, 30, 70, 0.09);
+}
+:root[data-system="sky"] .pm-source {
+  border-radius: 99px;
+  background: var(--pp-bg);
+  color: var(--pp-ink2);
+}
+
+/* Plain: type only. The question is heavier, and that is all. */
+:root[data-system="plain"] .pm-said {
+  padding-inline: 0.25rem;
+  background: none;
+  font-weight: 600;
+  text-align: right;
+}
+:root[data-system="plain"] .pm-source {
+  border-color: transparent;
+  background: none;
+  padding-inline: 0.25rem;
+}
+
+/* Poster: the question is a block of colour. */
+:root[data-system="poster"] .pm-said {
+  background: var(--block1);
+  color: var(--block1-ink);
+  font-weight: 600;
+}
+
+/* Margin: the person writes by hand, PM's reply is printed. A font the person chose wins. */
+:root[data-system="margin"] .pm-said {
+  background: none;
+  padding-inline: 0.25rem;
+  font-size: 1.125rem;
+  font-weight: 700;
+  text-align: right;
+  text-decoration: underline;
+  text-decoration-color: var(--hot);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 5px;
+}
+:root[data-system="margin"][data-font="theme"] .pm-answer {
+  font-family: "Figtree", system-ui, sans-serif;
+  font-size: 0.9375rem;
+}
+:root[data-system="margin"] .pm-source {
+  border-radius: 8px 4px 9px 3px/4px 9px 3px 8px;
+  background: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes pm-said-in {
+    from {
+      transform: translateY(6px);
+      opacity: 0;
+    }
+  }
+  :root[data-motion="full"] .pm-said {
+    animation: pm-said-in 0.18s ease-out backwards;
+  }
+}
+
+/* ── Documents ───────────────────────────────────────────────────────────── */
+.pm-doc-table th,
+.pm-doc-table td:first-child {
+  padding-left: 0.25rem;
+}
+:root[data-system="front"] .pm-doc-table thead tr {
+  border-bottom: 2px solid var(--ink);
+}
+:root[data-system="front"] :is(.pm-drop, .pm-folder) {
+  border-radius: 0;
+}
+:root[data-system="front"] .pm-reader,
+:root[data-system="plain"] .pm-reader {
+  box-shadow: none;
+}
+:root[data-system="strip"] .pm-doc-table tbody > tr[data-doc-id] {
+  /* The strip is paper, so what is written on it takes the paper's inks. */
+  --ink: var(--pp-ink);
+  --ink2: var(--pp-ink2);
+  --ink3: var(--pp-ink3);
+  --ink4: var(--pp-ink4);
+  --rule: var(--pp-rule);
+  --st-due: var(--pp-st-due);
+  --accent-text: var(--pp-accent-text);
+  --accent-soft: var(--pp-accent-soft);
+  --surface: var(--pp-surface);
+  background: var(--pp-bg);
+  color: var(--pp-ink);
+  box-shadow: inset 6px 0 0 var(--accent);
+}
+:root[data-system="strip"] .pm-doc-table tbody > tr[data-doc-id] > td:first-child {
+  padding-left: 1rem;
+}
+:root[data-system="sky"] .pm-folder {
+  border-radius: 1.25rem;
+  background: var(--pp-bg);
+  color: var(--pp-ink);
+}
+:root[data-system="poster"] .pm-folder {
+  border-color: transparent;
+  background: var(--block4);
+  color: var(--block4-ink);
+}
+:root[data-system="poster"] .pm-folder :is(svg, span) {
+  color: var(--block4-ink);
+}
+:root[data-system="margin"] :is(.pm-drop, .pm-folder) {
+  border-radius: 14px 5px 12px 4px/5px 12px 4px 14px;
+}

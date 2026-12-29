@@ -30,7 +30,7 @@ export function DirectProviders({
       className="mt-5 border-t border-border pt-4"
     >
       <SectionLabel>Your own keys</SectionLabel>
-      <p className="mt-1 text-xs text-ink4">
+      <p className="mt-1 text-xs text-ink3">
         Use your own key from {orList(directNames())} instead of OpenRouter. It's off until you turn
         it on. Requests to your own key are not zero data retention, and a free Google key lets
         Google train on what you send.
@@ -40,7 +40,7 @@ export function DirectProviders({
           PM couldn't read your own-key settings. {dp.error}
         </Callout>
       )}
-      <div className="mt-3 space-y-3">
+      <div className="mt-3 border-b border-rule">
         {dp.state?.providers.map((view) => {
           const info = directInfo(view.provider);
           return info ? (

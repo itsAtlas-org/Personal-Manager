@@ -57,7 +57,7 @@ export function ModAbout({ description, help, credit, onClose }: ModAboutProps) 
     <div className="min-h-0 flex-1 overflow-y-auto" data-help="mod-about">
       <div className="mx-auto max-w-xl space-y-4 px-6 py-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-head text-lg font-semibold text-ink">About this mod</h2>
+          <h2 className="pm-h2 font-head text-lg font-semibold text-ink">About this mod</h2>
           <Button ref={closeRef} variant="secondary" size="sm" onClick={onClose}>
             Close
           </Button>
@@ -72,7 +72,7 @@ export function ModAbout({ description, help, credit, onClose }: ModAboutProps) 
         )}
         {entries.map((h, i) => (
           <section key={i} className="space-y-1">
-            <h3 className="break-words text-sm font-semibold text-ink">{h.title}</h3>
+            <h3 className="pm-h3 break-words text-sm font-semibold text-ink">{h.title}</h3>
             <div className="pm-mod-help">
               <Markdown links={false}>{h.body}</Markdown>
             </div>

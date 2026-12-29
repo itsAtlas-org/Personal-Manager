@@ -41,7 +41,7 @@ vi.mock("../lib/markdown", () => ({
 }));
 vi.mock("../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useTheme: () => ({ system: "slate", depth: "standard" }),
+  useTheme: () => ({ system: "daybook", depth: "standard" }),
 }));
 
 import { Briefing } from "./Briefing";

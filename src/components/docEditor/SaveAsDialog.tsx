@@ -163,7 +163,7 @@ export function SaveAsDialog({ session, onClose }: Props) {
             onChange={(e) => setTitle(e.target.value)}
           />
           {titleHint && (
-            <p {...titleField.descriptionProps} className="text-xs text-ink4">
+            <p {...titleField.descriptionProps} className="text-xs text-ink3">
               {titleHint}
             </p>
           )}
@@ -195,7 +195,7 @@ export function SaveAsDialog({ session, onClose }: Props) {
               {PROJECT_TOO_LONG}
             </p>
           ) : (
-            <p {...projectField.descriptionProps} className="text-xs text-ink4">
+            <p {...projectField.descriptionProps} className="text-xs text-ink3">
               {place}
             </p>
           )}

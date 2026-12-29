@@ -42,11 +42,11 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({ save: (opts: unknown) => saveFileD
 vi.mock("../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useTheme: () => ({
-    system: "slate",
+    system: "daybook",
     mode: "dark",
     modePref: "system",
     modeSource: "system",
-    accent: "mono",
+    accent: "ink",
     depth: "standard",
     autoLocation: "",
     teachVisible: true,

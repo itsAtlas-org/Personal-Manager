@@ -99,7 +99,7 @@ const ipc = vi.hoisted(() => ({
 // What the views and the header are shown: the System, the hidden calendars, and what the Year view
 // was handed (it lays nothing out without a measured pane, so it's a stand-in that keeps its events).
 const env = vi.hoisted(() => ({
-  system: "slate",
+  system: "daybook",
   hidden: new Set<string>(),
   written: [] as string[][],
   yearEvents: null as CalendarEvent[] | null,
@@ -123,7 +123,7 @@ vi.mock("../../lib/ipc", () => ipc);
 
 vi.mock("../../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useTheme: () => ({ system: env.system, depth: "standard", accent: "mono", colorblind: false }),
+  useTheme: () => ({ system: env.system, depth: "standard", accent: "ink", colorblind: false }),
 }));
 
 vi.mock("../../theme/UserTimeContext", async (importOriginal) => ({
@@ -329,7 +329,7 @@ beforeEach(() => {
   localStorage.setItem("pm.calendar.view", "agenda");
   // The Agenda opens on the Runway; these suites read its dated list. The Runway's own are below.
   localStorage.setItem("pm.calendar.agendaMode", "list");
-  env.system = "slate";
+  env.system = "daybook";
   env.hidden = new Set();
   env.written = [];
   env.yearEvents = null;
@@ -599,7 +599,7 @@ describe("CalendarView: the whole calendar", () => {
 
   it("lands a hit on its piece in the Terminal look too", async () => {
     // The Terminal System draws its own lists and tables, which marked no pieces at first.
-    env.system = "terminal";
+    localStorage.setItem("pm.calendar.textTable", "true");
     localStorage.setItem("pm.calendar.view", "week");
     const year = now.getFullYear() - 2;
     const old = row({
@@ -1246,7 +1246,7 @@ describe("CalendarView: a new event", () => {
   });
 
   it("the Terminal look draws no ghost", async () => {
-    env.system = "terminal";
+    localStorage.setItem("pm.calendar.textTable", "true");
     await mount();
     quickCreate("Dentist");
     expect(ghost()).toBeNull();
@@ -1874,7 +1874,7 @@ describe("CalendarView: invitations", () => {
 
   // C14 critiques C1-L7, C2-L7: the Terminal look's agenda (also its Day and Week) and month table.
   it("the Terminal look strikes it through too, and says so", async () => {
-    env.system = "terminal";
+    localStorage.setItem("pm.calendar.textTable", "true");
     rows = [invite("declined")];
     await mount();
     const line = screen.getByRole("button", { name: /Standup, declined/ });
@@ -2320,7 +2320,7 @@ describe("CalendarView: tasks", () => {
   });
 
   it("the Terminal's Runway opens the same dialog, from the same two places", async () => {
-    env.system = "terminal";
+    localStorage.setItem("pm.calendar.textTable", "true");
     const tomorrow = dayKey(addDays(startOfDay(new Date()), 1));
     env.windows = [{ id: "w1", label: "Lisbon", start: tomorrow, end: tomorrow }];
     await runway();
@@ -2399,7 +2399,7 @@ describe("CalendarView: tasks", () => {
 
   it("the Terminal look runs the Runway as text, and its strip says so", async () => {
     localStorage.removeItem("pm.calendar.agendaMode");
-    env.system = "terminal";
+    localStorage.setItem("pm.calendar.textTable", "true");
     tasks = [task({})];
     const View = (await import("./CalendarView")).CalendarView;
     render(<View />);
@@ -2504,13 +2504,15 @@ describe("CalendarView: tasks", () => {
   // Every other view that draws a day's entry, in both looks. The Year view draws days, not entries,
   // and the pixel Month needs a measured pane (MonthView.test.tsx has its case).
   it.each([
-    ["slate", "week"],
-    ["slate", "agenda"],
-    ["terminal", "month"],
-    ["terminal", "week"],
-    ["terminal", "agenda"],
+    ["daybook", "week"],
+    ["daybook", "agenda"],
+    ["strip", "month"],
+    ["strip", "week"],
+    ["strip", "agenda"],
   ])("%s %s: an entry with nowhere to go is not a button, beside one that is", async (sys, v) => {
     env.system = sys;
+    // "strip" here stands for the text table, which any look may now draw.
+    if (sys === "strip") localStorage.setItem("pm.calendar.textTable", "true");
     localStorage.setItem("pm.calendar.view", v);
     localStorage.setItem("pm.calendar.agendaMode", "list");
     ipc.calendarOverlays.mockResolvedValue([habits, bins]);
@@ -2792,7 +2794,7 @@ describe("CalendarView: the paging keys", () => {
     expect(label()).toContain(monthName(1));
     cleanup();
     // Terminal's Month is one table driven by the same cursor, so ↑ ↓ page it too.
-    env.system = "terminal";
+    localStorage.setItem("pm.calendar.textTable", "true");
     await mountIn("month");
     press("ArrowDown");
     expect(label()).toContain(monthName(1));
@@ -3342,7 +3344,7 @@ describe("CalendarView: the filters", () => {
     });
 
     it("the Terminal look says it on its strip and leaves the same cards out", async () => {
-      env.system = "terminal";
+      localStorage.setItem("pm.calendar.textTable", "true");
       localStorage.setItem(HIDE, "true");
       tasks = [
         task({ id: 1, title: "Open one" }),
@@ -3435,7 +3437,7 @@ describe("CalendarView: the filters", () => {
     });
 
     it("the Terminal's month table honours it, and its strip echoes it", async () => {
-      env.system = "terminal";
+      localStorage.setItem("pm.calendar.textTable", "true");
       localStorage.setItem(KINDS, "all-day");
       await open();
       expect(screen.queryByText(/lunch/)).toBeNull();
@@ -4351,7 +4353,7 @@ describe("CalendarView: this computer's time zone", () => {
     });
 
     it("isn't shown in Terminal's Week, which draws no zone columns", async () => {
-      env.system = "terminal";
+      localStorage.setItem("pm.calendar.textTable", "true");
       await open();
       expect(offer()).toBeNull();
     });
@@ -4479,8 +4481,9 @@ describe("CalendarView: Month's day list", () => {
   });
   afterEach(() => restore.splice(0).forEach((r) => r()));
 
-  it.each(["slate", "terminal"])("%s: the date on the list opens that day", async (system) => {
+  it.each(["daybook", "strip"])("%s: the date on the list opens that day", async (system) => {
     env.system = system;
+    if (system === "strip") localStorage.setItem("pm.calendar.textTable", "true");
     localStorage.setItem("pm.calendar.view", "month");
     // A day of this month that isn't today, so Day can only have got it from the list.
     const now = new Date();

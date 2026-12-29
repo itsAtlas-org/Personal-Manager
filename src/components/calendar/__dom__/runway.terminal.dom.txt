@@ -66,7 +66,7 @@
           role="group"
         >
           <p
-            class="text-ink4"
+            class="text-ink3"
           >
             events
           </p>
@@ -84,12 +84,12 @@
               >
                 <span
                   aria-hidden="true"
-                  class="text-ink4"
+                  class="text-ink3"
                 >
                   ·
                 </span>
                 <span
-                  class="shrink-0 font-mono text-[0.6875rem] text-ink3"
+                  class="shrink-0 font-num text-[0.6875rem] text-ink3"
                 >
                   all-day
                 </span>
@@ -121,16 +121,11 @@
               >
                 <button
                   aria-label="To do: mark as doing"
-                  class="inline-flex min-h-[var(--tap-min,24px)] min-w-[var(--tap-min,24px)] shrink-0 items-center justify-center disabled:cursor-not-allowed"
+                  class="inline-flex min-h-[var(--tap-min,24px)] min-w-[var(--tap-min,24px)] shrink-0 items-center justify-center whitespace-pre font-mono text-ink2 hover:text-ink"
                   title="To do: mark as doing"
                   type="button"
                 >
-                  <span
-                    aria-hidden="true"
-                    class="font-mono text-xs text-ink3"
-                  >
-                    [ ]
-                  </span>
+                  [ ]
                 </button>
                 <span
                   class="min-w-0 text-left text-ink"
@@ -138,7 +133,7 @@
                   Draft the deck
                 </span>
                 <span
-                  class="shrink-0 whitespace-nowrap font-mono text-[0.6875rem] text-st-look"
+                  class="shrink-0 whitespace-nowrap font-num text-xs text-st-look"
                   title="Deadline"
                 >
                   2d · 06-11
@@ -152,13 +147,11 @@
                 </button>
                 <button
                   aria-label="Edit Draft the deck"
-                  class="inline-flex min-w-[var(--tap-min,24px)] items-center justify-center gap-1.5 rounded-[var(--radius-sm)] transition disabled:cursor-not-allowed min-h-[var(--tap-min,24px)] px-1.5 py-0.5 text-xs font-mono bg-transparent text-ink4 enabled:hover:text-ink2 disabled:text-faint font-mono"
+                  class="pm-btn inline-flex min-w-[var(--tap-min,24px)] items-center justify-center gap-1.5 rounded-[var(--radius-sm)] transition disabled:cursor-not-allowed min-h-[var(--tap-min,24px)] px-1.5 py-0.5 text-xs bg-transparent text-ink4 enabled:hover:text-ink2 disabled:text-faint font-mono"
                   data-variant="tertiary"
                   title="Edit task"
                 >
-                  [ 
                   edit
-                   ]
                 </button>
                 <div
                   class="relative"
@@ -167,13 +160,11 @@
                     aria-expanded="false"
                     aria-haspopup="true"
                     aria-label="Move Draft the deck"
-                    class="inline-flex min-w-[var(--tap-min,24px)] items-center justify-center gap-1.5 rounded-[var(--radius-sm)] transition disabled:cursor-not-allowed min-h-[var(--tap-min,24px)] px-1.5 py-0.5 text-xs font-mono bg-transparent text-ink4 enabled:hover:text-ink2 disabled:text-faint font-mono"
+                    class="pm-btn inline-flex min-w-[var(--tap-min,24px)] items-center justify-center gap-1.5 rounded-[var(--radius-sm)] transition disabled:cursor-not-allowed min-h-[var(--tap-min,24px)] px-1.5 py-0.5 text-xs bg-transparent text-ink4 enabled:hover:text-ink2 disabled:text-faint font-mono"
                     data-variant="tertiary"
                     title="Move to another day, lane or the parked shelf"
                   >
-                    [ 
                     Move…
-                     ]
                   </button>
                 </div>
               </div>
@@ -186,16 +177,11 @@
               >
                 <button
                   aria-label="Done: mark as to do"
-                  class="inline-flex min-h-[var(--tap-min,24px)] min-w-[var(--tap-min,24px)] shrink-0 items-center justify-center disabled:cursor-not-allowed"
+                  class="inline-flex min-h-[var(--tap-min,24px)] min-w-[var(--tap-min,24px)] shrink-0 items-center justify-center whitespace-pre font-mono text-ink2 hover:text-ink"
                   title="Done: mark as to do"
                   type="button"
                 >
-                  <span
-                    aria-hidden="true"
-                    class="font-mono text-xs text-accent-text"
-                  >
-                    [x]
-                  </span>
+                  [x]
                 </button>
                 <span
                   class="min-w-0 text-left text-ink3 line-through"
@@ -204,13 +190,11 @@
                 </span>
                 <button
                   aria-label="Edit Done already"
-                  class="inline-flex min-w-[var(--tap-min,24px)] items-center justify-center gap-1.5 rounded-[var(--radius-sm)] transition disabled:cursor-not-allowed min-h-[var(--tap-min,24px)] px-1.5 py-0.5 text-xs font-mono bg-transparent text-ink4 enabled:hover:text-ink2 disabled:text-faint font-mono"
+                  class="pm-btn inline-flex min-w-[var(--tap-min,24px)] items-center justify-center gap-1.5 rounded-[var(--radius-sm)] transition disabled:cursor-not-allowed min-h-[var(--tap-min,24px)] px-1.5 py-0.5 text-xs bg-transparent text-ink4 enabled:hover:text-ink2 disabled:text-faint font-mono"
                   data-variant="tertiary"
                   title="Edit task"
                 >
-                  [ 
                   edit
-                   ]
                 </button>
                 <div
                   class="relative"
@@ -219,13 +203,11 @@
                     aria-expanded="false"
                     aria-haspopup="true"
                     aria-label="Move Done already"
-                    class="inline-flex min-w-[var(--tap-min,24px)] items-center justify-center gap-1.5 rounded-[var(--radius-sm)] transition disabled:cursor-not-allowed min-h-[var(--tap-min,24px)] px-1.5 py-0.5 text-xs font-mono bg-transparent text-ink4 enabled:hover:text-ink2 disabled:text-faint font-mono"
+                    class="pm-btn inline-flex min-w-[var(--tap-min,24px)] items-center justify-center gap-1.5 rounded-[var(--radius-sm)] transition disabled:cursor-not-allowed min-h-[var(--tap-min,24px)] px-1.5 py-0.5 text-xs bg-transparent text-ink4 enabled:hover:text-ink2 disabled:text-faint font-mono"
                     data-variant="tertiary"
                     title="Move to another day, lane or the parked shelf"
                   >
-                    [ 
                     Move…
-                     ]
                   </button>
                 </div>
               </div>
@@ -238,16 +220,11 @@
               >
                 <button
                   aria-label="To do: mark as doing"
-                  class="inline-flex min-h-[var(--tap-min,24px)] min-w-[var(--tap-min,24px)] shrink-0 items-center justify-center disabled:cursor-not-allowed"
+                  class="inline-flex min-h-[var(--tap-min,24px)] min-w-[var(--tap-min,24px)] shrink-0 items-center justify-center whitespace-pre font-mono text-ink2 hover:text-ink"
                   title="To do: mark as doing"
                   type="button"
                 >
-                  <span
-                    aria-hidden="true"
-                    class="font-mono text-xs text-ink3"
-                  >
-                    [ ]
-                  </span>
+                  [ ]
                 </button>
                 <span
                   class="min-w-0 text-left text-ink"
@@ -256,13 +233,11 @@
                 </span>
                 <button
                   aria-label="Edit Passport photo"
-                  class="inline-flex min-w-[var(--tap-min,24px)] items-center justify-center gap-1.5 rounded-[var(--radius-sm)] transition disabled:cursor-not-allowed min-h-[var(--tap-min,24px)] px-1.5 py-0.5 text-xs font-mono bg-transparent text-ink4 enabled:hover:text-ink2 disabled:text-faint font-mono"
+                  class="pm-btn inline-flex min-w-[var(--tap-min,24px)] items-center justify-center gap-1.5 rounded-[var(--radius-sm)] transition disabled:cursor-not-allowed min-h-[var(--tap-min,24px)] px-1.5 py-0.5 text-xs bg-transparent text-ink4 enabled:hover:text-ink2 disabled:text-faint font-mono"
                   data-variant="tertiary"
                   title="Edit task"
                 >
-                  [ 
                   edit
-                   ]
                 </button>
                 <div
                   class="relative"
@@ -271,13 +246,11 @@
                     aria-expanded="false"
                     aria-haspopup="true"
                     aria-label="Move Passport photo"
-                    class="inline-flex min-w-[var(--tap-min,24px)] items-center justify-center gap-1.5 rounded-[var(--radius-sm)] transition disabled:cursor-not-allowed min-h-[var(--tap-min,24px)] px-1.5 py-0.5 text-xs font-mono bg-transparent text-ink4 enabled:hover:text-ink2 disabled:text-faint font-mono"
+                    class="pm-btn inline-flex min-w-[var(--tap-min,24px)] items-center justify-center gap-1.5 rounded-[var(--radius-sm)] transition disabled:cursor-not-allowed min-h-[var(--tap-min,24px)] px-1.5 py-0.5 text-xs bg-transparent text-ink4 enabled:hover:text-ink2 disabled:text-faint font-mono"
                     data-variant="tertiary"
                     title="Move to another day, lane or the parked shelf"
                   >
-                    [ 
                     Move…
-                     ]
                   </button>
                 </div>
               </div>
@@ -344,16 +317,11 @@
               >
                 <button
                   aria-label="To do: mark as doing"
-                  class="inline-flex min-h-[var(--tap-min,24px)] min-w-[var(--tap-min,24px)] shrink-0 items-center justify-center disabled:cursor-not-allowed"
+                  class="inline-flex min-h-[var(--tap-min,24px)] min-w-[var(--tap-min,24px)] shrink-0 items-center justify-center whitespace-pre font-mono text-ink2 hover:text-ink"
                   title="To do: mark as doing"
                   type="button"
                 >
-                  <span
-                    aria-hidden="true"
-                    class="font-mono text-xs text-ink3"
-                  >
-                    [ ]
-                  </span>
+                  [ ]
                 </button>
                 <span
                   class="min-w-0 text-left text-ink"
@@ -362,13 +330,11 @@
                 </span>
                 <button
                   aria-label="Edit Visa form"
-                  class="inline-flex min-w-[var(--tap-min,24px)] items-center justify-center gap-1.5 rounded-[var(--radius-sm)] transition disabled:cursor-not-allowed min-h-[var(--tap-min,24px)] px-1.5 py-0.5 text-xs font-mono bg-transparent text-ink4 enabled:hover:text-ink2 disabled:text-faint font-mono"
+                  class="pm-btn inline-flex min-w-[var(--tap-min,24px)] items-center justify-center gap-1.5 rounded-[var(--radius-sm)] transition disabled:cursor-not-allowed min-h-[var(--tap-min,24px)] px-1.5 py-0.5 text-xs bg-transparent text-ink4 enabled:hover:text-ink2 disabled:text-faint font-mono"
                   data-variant="tertiary"
                   title="Edit task"
                 >
-                  [ 
                   edit
-                   ]
                 </button>
                 <div
                   class="relative"
@@ -377,13 +343,11 @@
                     aria-expanded="false"
                     aria-haspopup="true"
                     aria-label="Move Visa form"
-                    class="inline-flex min-w-[var(--tap-min,24px)] items-center justify-center gap-1.5 rounded-[var(--radius-sm)] transition disabled:cursor-not-allowed min-h-[var(--tap-min,24px)] px-1.5 py-0.5 text-xs font-mono bg-transparent text-ink4 enabled:hover:text-ink2 disabled:text-faint font-mono"
+                    class="pm-btn inline-flex min-w-[var(--tap-min,24px)] items-center justify-center gap-1.5 rounded-[var(--radius-sm)] transition disabled:cursor-not-allowed min-h-[var(--tap-min,24px)] px-1.5 py-0.5 text-xs bg-transparent text-ink4 enabled:hover:text-ink2 disabled:text-faint font-mono"
                     data-variant="tertiary"
                     title="Move to another day, lane or the parked shelf"
                   >
-                    [ 
                     Move…
-                     ]
                   </button>
                 </div>
               </div>
@@ -428,16 +392,11 @@
               >
                 <button
                   aria-label="To do: mark as doing"
-                  class="inline-flex min-h-[var(--tap-min,24px)] min-w-[var(--tap-min,24px)] shrink-0 items-center justify-center disabled:cursor-not-allowed"
+                  class="inline-flex min-h-[var(--tap-min,24px)] min-w-[var(--tap-min,24px)] shrink-0 items-center justify-center whitespace-pre font-mono text-ink2 hover:text-ink"
                   title="To do: mark as doing"
                   type="button"
                 >
-                  <span
-                    aria-hidden="true"
-                    class="font-mono text-xs text-ink3"
-                  >
-                    [ ]
-                  </span>
+                  [ ]
                 </button>
                 <span
                   class="min-w-0 text-left text-ink"
@@ -446,13 +405,11 @@
                 </span>
                 <button
                   aria-label="Edit Call the bank"
-                  class="inline-flex min-w-[var(--tap-min,24px)] items-center justify-center gap-1.5 rounded-[var(--radius-sm)] transition disabled:cursor-not-allowed min-h-[var(--tap-min,24px)] px-1.5 py-0.5 text-xs font-mono bg-transparent text-ink4 enabled:hover:text-ink2 disabled:text-faint font-mono"
+                  class="pm-btn inline-flex min-w-[var(--tap-min,24px)] items-center justify-center gap-1.5 rounded-[var(--radius-sm)] transition disabled:cursor-not-allowed min-h-[var(--tap-min,24px)] px-1.5 py-0.5 text-xs bg-transparent text-ink4 enabled:hover:text-ink2 disabled:text-faint font-mono"
                   data-variant="tertiary"
                   title="Edit task"
                 >
-                  [ 
                   edit
-                   ]
                 </button>
                 <div
                   class="relative"
@@ -461,13 +418,11 @@
                     aria-expanded="false"
                     aria-haspopup="true"
                     aria-label="Move Call the bank"
-                    class="inline-flex min-w-[var(--tap-min,24px)] items-center justify-center gap-1.5 rounded-[var(--radius-sm)] transition disabled:cursor-not-allowed min-h-[var(--tap-min,24px)] px-1.5 py-0.5 text-xs font-mono bg-transparent text-ink4 enabled:hover:text-ink2 disabled:text-faint font-mono"
+                    class="pm-btn inline-flex min-w-[var(--tap-min,24px)] items-center justify-center gap-1.5 rounded-[var(--radius-sm)] transition disabled:cursor-not-allowed min-h-[var(--tap-min,24px)] px-1.5 py-0.5 text-xs bg-transparent text-ink4 enabled:hover:text-ink2 disabled:text-faint font-mono"
                     data-variant="tertiary"
                     title="Move to another day, lane or the parked shelf"
                   >
-                    [ 
                     Move…
-                     ]
                   </button>
                 </div>
               </div>
@@ -520,16 +475,11 @@
               >
                 <button
                   aria-label="Doing: mark as done"
-                  class="inline-flex min-h-[var(--tap-min,24px)] min-w-[var(--tap-min,24px)] shrink-0 items-center justify-center disabled:cursor-not-allowed"
+                  class="inline-flex min-h-[var(--tap-min,24px)] min-w-[var(--tap-min,24px)] shrink-0 items-center justify-center whitespace-pre font-mono text-ink2 hover:text-ink"
                   title="Doing: mark as done"
                   type="button"
                 >
-                  <span
-                    aria-hidden="true"
-                    class="font-mono text-xs text-accent-text"
-                  >
-                    [~]
-                  </span>
+                  [~]
                 </button>
                 <span
                   class="min-w-0 text-left text-ink"
@@ -538,13 +488,11 @@
                 </span>
                 <button
                   aria-label="Edit Doing it"
-                  class="inline-flex min-w-[var(--tap-min,24px)] items-center justify-center gap-1.5 rounded-[var(--radius-sm)] transition disabled:cursor-not-allowed min-h-[var(--tap-min,24px)] px-1.5 py-0.5 text-xs font-mono bg-transparent text-ink4 enabled:hover:text-ink2 disabled:text-faint font-mono"
+                  class="pm-btn inline-flex min-w-[var(--tap-min,24px)] items-center justify-center gap-1.5 rounded-[var(--radius-sm)] transition disabled:cursor-not-allowed min-h-[var(--tap-min,24px)] px-1.5 py-0.5 text-xs bg-transparent text-ink4 enabled:hover:text-ink2 disabled:text-faint font-mono"
                   data-variant="tertiary"
                   title="Edit task"
                 >
-                  [ 
                   edit
-                   ]
                 </button>
                 <div
                   class="relative"
@@ -553,13 +501,11 @@
                     aria-expanded="false"
                     aria-haspopup="true"
                     aria-label="Move Doing it"
-                    class="inline-flex min-w-[var(--tap-min,24px)] items-center justify-center gap-1.5 rounded-[var(--radius-sm)] transition disabled:cursor-not-allowed min-h-[var(--tap-min,24px)] px-1.5 py-0.5 text-xs font-mono bg-transparent text-ink4 enabled:hover:text-ink2 disabled:text-faint font-mono"
+                    class="pm-btn inline-flex min-w-[var(--tap-min,24px)] items-center justify-center gap-1.5 rounded-[var(--radius-sm)] transition disabled:cursor-not-allowed min-h-[var(--tap-min,24px)] px-1.5 py-0.5 text-xs bg-transparent text-ink4 enabled:hover:text-ink2 disabled:text-faint font-mono"
                     data-variant="tertiary"
                     title="Move to another day, lane or the parked shelf"
                   >
-                    [ 
                     Move…
-                     ]
                   </button>
                 </div>
               </div>
@@ -608,12 +554,10 @@
           </span>
           <button
             aria-label="Edit the window Lisbon trip"
-            class="inline-flex min-w-[var(--tap-min,24px)] items-center justify-center gap-1.5 rounded-[var(--radius-sm)] transition disabled:cursor-not-allowed min-h-[var(--tap-min,24px)] px-1.5 py-0.5 text-xs font-mono bg-transparent text-ink4 enabled:hover:text-ink2 disabled:text-faint font-mono"
+            class="pm-btn inline-flex min-w-[var(--tap-min,24px)] items-center justify-center gap-1.5 rounded-[var(--radius-sm)] transition disabled:cursor-not-allowed min-h-[var(--tap-min,24px)] px-1.5 py-0.5 text-xs bg-transparent text-ink4 enabled:hover:text-ink2 disabled:text-faint font-mono"
             data-variant="tertiary"
           >
-            [ 
             edit
-             ]
           </button>
         </div>
         <div
@@ -745,16 +689,11 @@
               >
                 <button
                   aria-label="To do: mark as doing"
-                  class="inline-flex min-h-[var(--tap-min,24px)] min-w-[var(--tap-min,24px)] shrink-0 items-center justify-center disabled:cursor-not-allowed"
+                  class="inline-flex min-h-[var(--tap-min,24px)] min-w-[var(--tap-min,24px)] shrink-0 items-center justify-center whitespace-pre font-mono text-ink2 hover:text-ink"
                   title="To do: mark as doing"
                   type="button"
                 >
-                  <span
-                    aria-hidden="true"
-                    class="font-mono text-xs text-ink3"
-                  >
-                    [ ]
-                  </span>
+                  [ ]
                 </button>
                 <span
                   class="min-w-0 text-left text-ink"
@@ -763,13 +702,11 @@
                 </span>
                 <button
                   aria-label="Edit Far off"
-                  class="inline-flex min-w-[var(--tap-min,24px)] items-center justify-center gap-1.5 rounded-[var(--radius-sm)] transition disabled:cursor-not-allowed min-h-[var(--tap-min,24px)] px-1.5 py-0.5 text-xs font-mono bg-transparent text-ink4 enabled:hover:text-ink2 disabled:text-faint font-mono"
+                  class="pm-btn inline-flex min-w-[var(--tap-min,24px)] items-center justify-center gap-1.5 rounded-[var(--radius-sm)] transition disabled:cursor-not-allowed min-h-[var(--tap-min,24px)] px-1.5 py-0.5 text-xs bg-transparent text-ink4 enabled:hover:text-ink2 disabled:text-faint font-mono"
                   data-variant="tertiary"
                   title="Edit task"
                 >
-                  [ 
                   edit
-                   ]
                 </button>
                 <div
                   class="relative"
@@ -778,13 +715,11 @@
                     aria-expanded="false"
                     aria-haspopup="true"
                     aria-label="Move Far off"
-                    class="inline-flex min-w-[var(--tap-min,24px)] items-center justify-center gap-1.5 rounded-[var(--radius-sm)] transition disabled:cursor-not-allowed min-h-[var(--tap-min,24px)] px-1.5 py-0.5 text-xs font-mono bg-transparent text-ink4 enabled:hover:text-ink2 disabled:text-faint font-mono"
+                    class="pm-btn inline-flex min-w-[var(--tap-min,24px)] items-center justify-center gap-1.5 rounded-[var(--radius-sm)] transition disabled:cursor-not-allowed min-h-[var(--tap-min,24px)] px-1.5 py-0.5 text-xs bg-transparent text-ink4 enabled:hover:text-ink2 disabled:text-faint font-mono"
                     data-variant="tertiary"
                     title="Move to another day, lane or the parked shelf"
                   >
-                    [ 
                     Move…
-                     ]
                   </button>
                 </div>
               </div>
@@ -825,16 +760,11 @@
             >
               <button
                 aria-label="To do: mark as doing"
-                class="inline-flex min-h-[var(--tap-min,24px)] min-w-[var(--tap-min,24px)] shrink-0 items-center justify-center disabled:cursor-not-allowed"
+                class="inline-flex min-h-[var(--tap-min,24px)] min-w-[var(--tap-min,24px)] shrink-0 items-center justify-center whitespace-pre font-mono text-ink2 hover:text-ink"
                 title="To do: mark as doing"
                 type="button"
               >
-                <span
-                  aria-hidden="true"
-                  class="font-mono text-xs text-ink3"
-                >
-                  [ ]
-                </span>
+                [ ]
               </button>
               <span
                 class="min-w-0 text-left text-ink"
@@ -843,13 +773,11 @@
               </span>
               <button
                 aria-label="Edit Someday"
-                class="inline-flex min-w-[var(--tap-min,24px)] items-center justify-center gap-1.5 rounded-[var(--radius-sm)] transition disabled:cursor-not-allowed min-h-[var(--tap-min,24px)] px-1.5 py-0.5 text-xs font-mono bg-transparent text-ink4 enabled:hover:text-ink2 disabled:text-faint font-mono"
+                class="pm-btn inline-flex min-w-[var(--tap-min,24px)] items-center justify-center gap-1.5 rounded-[var(--radius-sm)] transition disabled:cursor-not-allowed min-h-[var(--tap-min,24px)] px-1.5 py-0.5 text-xs bg-transparent text-ink4 enabled:hover:text-ink2 disabled:text-faint font-mono"
                 data-variant="tertiary"
                 title="Edit task"
               >
-                [ 
                 edit
-                 ]
               </button>
               <div
                 class="relative"
@@ -858,13 +786,11 @@
                   aria-expanded="false"
                   aria-haspopup="true"
                   aria-label="Move Someday"
-                  class="inline-flex min-w-[var(--tap-min,24px)] items-center justify-center gap-1.5 rounded-[var(--radius-sm)] transition disabled:cursor-not-allowed min-h-[var(--tap-min,24px)] px-1.5 py-0.5 text-xs font-mono bg-transparent text-ink4 enabled:hover:text-ink2 disabled:text-faint font-mono"
+                  class="pm-btn inline-flex min-w-[var(--tap-min,24px)] items-center justify-center gap-1.5 rounded-[var(--radius-sm)] transition disabled:cursor-not-allowed min-h-[var(--tap-min,24px)] px-1.5 py-0.5 text-xs bg-transparent text-ink4 enabled:hover:text-ink2 disabled:text-faint font-mono"
                   data-variant="tertiary"
                   title="Move to another day, lane or the parked shelf"
                 >
-                  [ 
                   Move…
-                   ]
                 </button>
               </div>
             </div>
@@ -877,16 +803,11 @@
             >
               <button
                 aria-label="To do: mark as doing"
-                class="inline-flex min-h-[var(--tap-min,24px)] min-w-[var(--tap-min,24px)] shrink-0 items-center justify-center disabled:cursor-not-allowed"
+                class="inline-flex min-h-[var(--tap-min,24px)] min-w-[var(--tap-min,24px)] shrink-0 items-center justify-center whitespace-pre font-mono text-ink2 hover:text-ink"
                 title="To do: mark as doing"
                 type="button"
               >
-                <span
-                  aria-hidden="true"
-                  class="font-mono text-xs text-ink3"
-                >
-                  [ ]
-                </span>
+                [ ]
               </button>
               <span
                 class="min-w-0 text-left text-ink"
@@ -895,13 +816,11 @@
               </span>
               <button
                 aria-label="Edit On the shelf"
-                class="inline-flex min-w-[var(--tap-min,24px)] items-center justify-center gap-1.5 rounded-[var(--radius-sm)] transition disabled:cursor-not-allowed min-h-[var(--tap-min,24px)] px-1.5 py-0.5 text-xs font-mono bg-transparent text-ink4 enabled:hover:text-ink2 disabled:text-faint font-mono"
+                class="pm-btn inline-flex min-w-[var(--tap-min,24px)] items-center justify-center gap-1.5 rounded-[var(--radius-sm)] transition disabled:cursor-not-allowed min-h-[var(--tap-min,24px)] px-1.5 py-0.5 text-xs bg-transparent text-ink4 enabled:hover:text-ink2 disabled:text-faint font-mono"
                 data-variant="tertiary"
                 title="Edit task"
               >
-                [ 
                 edit
-                 ]
               </button>
               <div
                 class="relative"
@@ -910,13 +829,11 @@
                   aria-expanded="false"
                   aria-haspopup="true"
                   aria-label="Move On the shelf"
-                  class="inline-flex min-w-[var(--tap-min,24px)] items-center justify-center gap-1.5 rounded-[var(--radius-sm)] transition disabled:cursor-not-allowed min-h-[var(--tap-min,24px)] px-1.5 py-0.5 text-xs font-mono bg-transparent text-ink4 enabled:hover:text-ink2 disabled:text-faint font-mono"
+                  class="pm-btn inline-flex min-w-[var(--tap-min,24px)] items-center justify-center gap-1.5 rounded-[var(--radius-sm)] transition disabled:cursor-not-allowed min-h-[var(--tap-min,24px)] px-1.5 py-0.5 text-xs bg-transparent text-ink4 enabled:hover:text-ink2 disabled:text-faint font-mono"
                   data-variant="tertiary"
                   title="Move to another day, lane or the parked shelf"
                 >
-                  [ 
                   Move…
-                   ]
                 </button>
               </div>
             </div>

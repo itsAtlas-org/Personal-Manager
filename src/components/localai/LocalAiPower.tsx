@@ -311,13 +311,15 @@ export function LocalAiPower({
         </>
       )}
 
-      {folded ? (
-        <Collapsible title="What you could set here" defaultOpen={false} className="mt-3">
-          {groups}
-        </Collapsible>
-      ) : (
-        groups
-      )}
+      {/* The readout above says what PM will do; the controls wait behind one press. */}
+      <Collapsible
+        key={folded ? "gated" : "ready"}
+        title={folded ? "What you could set here" : "Change what PM does on battery"}
+        defaultOpen={false}
+        className="mt-3"
+      >
+        {groups}
+      </Collapsible>
 
       {/* Outside the fold, always: what PM has been allowed to send away, and the way to take it
           back, are never something to go looking for. */}

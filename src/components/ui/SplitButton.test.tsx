@@ -10,7 +10,7 @@ import { createRef } from "react";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-const env = vi.hoisted(() => ({ system: "slate" }));
+const env = vi.hoisted(() => ({ system: "daybook" }));
 vi.mock("../../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useTheme: () => ({ system: env.system, depth: "standard" }),
@@ -30,7 +30,7 @@ beforeAll(() => {
   }
 });
 beforeEach(() => {
-  env.system = "slate";
+  env.system = "daybook";
 });
 afterEach(cleanup);
 

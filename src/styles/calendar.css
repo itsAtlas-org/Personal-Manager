@@ -4,4 +4,489 @@
  */
 
 /* The Calendar, as each look draws it: what is too particular to one surface for src/kit/looks.css. The same rules
- * hold: colours and corners from the tokens only, keyed on `:root[data-system=…]`. */
+ * hold: colours and corners from the tokens only, keyed on `:root[data-system=…]`.
+ *
+ * Paint only. Nothing here changes a size, a gap or a place: how much of a week fits, where a drag lands and
+ * where Tab goes are the calendar's own, so a look may recolour, reshape a corner, or draw inside a box
+ * (inset shadows), never add to it.
+ *
+ * `--ev` is the colour of an event's calendar, set by the component. An event given its own colour in Google
+ * (`data-own`) keeps that fill in every look, so the fill rules leave it alone. */
+
+/* ── Shared ──────────────────────────────────────────────────────────────── */
+
+/* Weekday names read as words, not as capitals. */
+.pm-cal-wd,
+.pm-cal-first {
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 600;
+}
+
+/* The period is the page's headline where the bar has room for it; tight bars keep the small size, so it
+ * never pushes a control onto a second line. */
+@container (min-width: 64rem) {
+  .pm-cal-period {
+    font-size: 1.1875rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+}
+
+.pm-cal-bar .pm-cal-today {
+  border-color: var(--ink4);
+}
+
+/* The one thing to do from the bar. */
+.pm-cal-bar .pm-split-main[data-variant="primary"]:not([aria-disabled]),
+.pm-cal-bar .pm-split-main[data-variant="primary"]:not([aria-disabled]) ~ *,
+.pm-cal-bar [role="group"]:has(.pm-split-main:not([aria-disabled])) > button[aria-expanded] {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: transparent;
+}
+.pm-cal-bar [role="group"]:has(.pm-split-main:not([aria-disabled])) > button[aria-expanded] {
+  box-shadow: inset 1px 0 0 color-mix(in srgb, var(--accent-ink) 35%, transparent);
+}
+
+/* ── Daybook: tiles on the desk diary's page ─────────────────────────────── */
+:root[data-system="daybook"] .pm-cal-bar {
+  border-bottom-color: transparent;
+}
+:root[data-system="daybook"] .pm-cal-week-head {
+  border-bottom-color: transparent;
+}
+:root[data-system="daybook"] .pm-cal-week {
+  border-bottom-color: transparent;
+}
+/* A frame of page colour inside each cell reads as a gap between tiles and costs no room. */
+:root[data-system="daybook"] .pm-cal-cell {
+  border-left-color: transparent;
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: inset 0 0 0 3px var(--bg);
+}
+:root[data-system="daybook"] .pm-cal-cell[data-tint] {
+  background: var(--surface);
+}
+:root[data-system="daybook"] .pm-cal-num[data-today] {
+  border-radius: 8px;
+}
+:root[data-system="daybook"] .pm-ev-chip:not([data-own]) {
+  background: transparent !important;
+}
+:root[data-system="daybook"] .pm-ev-card {
+  border-color: transparent;
+  border-left-color: var(--ev);
+  border-radius: 8px;
+}
+:root[data-system="daybook"] .pm-ev-band {
+  border-radius: 8px;
+}
+
+/* ── Front Page: rules, not boxes ────────────────────────────────────────── */
+:root[data-system="front"] .pm-cal-bar {
+  border-bottom-color: transparent;
+  box-shadow: inset 0 -4px 0 var(--ink);
+}
+:root[data-system="front"] .pm-cal-period {
+  font-family: var(--head);
+  font-weight: 500;
+}
+:root[data-system="front"] .pm-cal-wd,
+:root[data-system="front"] .pm-cal-first {
+  font-weight: 500;
+}
+:root[data-system="front"] .pm-cal-week-head {
+  border-bottom-color: transparent;
+}
+:root[data-system="front"] .pm-cal-cell {
+  background: transparent;
+}
+:root[data-system="front"] .pm-cal-num {
+  font-family: var(--head);
+  font-size: 0.875rem;
+}
+:root[data-system="front"] .pm-cal-num[data-today] {
+  border-radius: 0;
+  background: var(--hot);
+  color: var(--bg);
+}
+:root[data-system="front"] .pm-ev-chip:not([data-own]) {
+  background: transparent !important;
+  border-radius: 0;
+}
+:root[data-system="front"] :is(.pm-ev-card, .pm-ev-band) {
+  border-radius: 0;
+}
+:root[data-system="front"] .pm-ev-card {
+  border-color: transparent;
+  border-top-color: var(--ink);
+  border-left-color: var(--ev);
+}
+:root[data-system="front"] .pm-cal-daycol[data-today] {
+  background: transparent;
+}
+:root[data-system="front"] .pm-cal-dayhead[data-today] {
+  box-shadow: inset 0 -3px 0 var(--hot);
+}
+:root[data-system="front"] .pm-cal-now > span {
+  background: var(--hot);
+}
+
+/* ── Strip Bay: flight strips in the rack ────────────────────────────────── */
+:root[data-system="strip"] .pm-cal-bar {
+  border-bottom-color: transparent;
+}
+:root[data-system="strip"] .pm-cal-week-head {
+  border-bottom-color: transparent;
+}
+:root[data-system="strip"] .pm-cal-week {
+  border-bottom-color: var(--bg);
+}
+:root[data-system="strip"] .pm-cal-cell {
+  border-left-color: transparent;
+  /* A shade off the rack, so the pale strips stand out in light and dark alike. */
+  background: color-mix(in srgb, var(--ink) 6%, var(--bg));
+  box-shadow:
+    inset 0 2px 0 var(--border2),
+    inset 1px 0 0 var(--bg),
+    inset -1px 0 0 var(--bg);
+}
+:root[data-system="strip"] .pm-cal-cell[data-tint] {
+  background: color-mix(in srgb, var(--ink) 2%, var(--bg));
+}
+:root[data-system="strip"] .pm-cal-cell[data-today] {
+  box-shadow: inset 0 2px 0 var(--hot);
+}
+:root[data-system="strip"] .pm-cal-num {
+  border-radius: 2px;
+}
+:root[data-system="strip"] .pm-cal-num[data-today] {
+  background: var(--pp-bg);
+  color: var(--pp-ink);
+  font-weight: 700;
+}
+/* A strip is a pale paper card, its calendar's colour down the end. Its words take the card's inks, so
+ * they stay readable on a dark rack. */
+:root[data-system="strip"] :is(.pm-ev-chip, .pm-ev-card, .pm-ev-band):not([data-own]) {
+  --ink: var(--pp-ink);
+  --ink2: var(--pp-ink2);
+  --ink3: var(--pp-ink3);
+  background: var(--pp-bg) !important;
+}
+:root[data-system="strip"] .pm-ev {
+  border-radius: 2px;
+}
+:root[data-system="strip"] .pm-ev-chip {
+  border-left-width: 4px;
+}
+:root[data-system="strip"] .pm-ev-card {
+  border-color: transparent;
+  border-left: 5px solid var(--ev);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+}
+:root[data-system="strip"] .pm-cal-daycol[data-today] {
+  background: var(--surface);
+}
+:root[data-system="strip"] .pm-cal-dayhead[data-today] {
+  box-shadow: inset 0 2px 0 var(--hot);
+}
+:root[data-system="strip"] .pm-cal-now > span {
+  background: var(--hot);
+}
+
+/* ── Skylight: panes over the sky ────────────────────────────────────────── */
+:root[data-system="sky"] .pm-cal-bar {
+  border-bottom-color: transparent;
+}
+:root[data-system="sky"] .pm-cal-week-head {
+  border-bottom-color: color-mix(in srgb, var(--ink) 12%, transparent);
+}
+:root[data-system="sky"] .pm-cal-week,
+:root[data-system="sky"] .pm-cal-cell {
+  border-color: color-mix(in srgb, var(--ink) 12%, transparent);
+}
+:root[data-system="sky"] .pm-cal-cell {
+  background: color-mix(in srgb, var(--pp-bg) 45%, transparent);
+}
+:root[data-system="sky"] .pm-cal-cell[data-tint] {
+  background: color-mix(in srgb, var(--pp-bg) 68%, transparent);
+}
+:root[data-system="sky"] .pm-cal-num[data-today] {
+  border-radius: 99px;
+}
+:root[data-system="sky"] :is(.pm-ev-chip, .pm-ev-band) {
+  border-radius: 99px;
+}
+:root[data-system="sky"] .pm-ev-chip {
+  padding-inline: 0.4375rem;
+}
+:root[data-system="sky"] .pm-ev-card {
+  border-color: transparent;
+  border-left-color: var(--ev);
+  border-radius: 12px;
+  box-shadow: 0 3px 10px rgba(20, 30, 70, 0.14);
+}
+
+/* ── Plain: only type ────────────────────────────────────────────────────── */
+:root[data-system="plain"] .pm-cal-bar {
+  border-bottom-color: transparent;
+}
+:root[data-system="plain"] .pm-cal-wd,
+:root[data-system="plain"] .pm-cal-first {
+  font-weight: 400;
+}
+:root[data-system="plain"] .pm-cal-cell {
+  border-left-color: transparent;
+  background: transparent;
+}
+:root[data-system="plain"] .pm-cal-num {
+  justify-content: flex-start;
+}
+:root[data-system="plain"] .pm-cal-num[data-today] {
+  position: relative;
+  background: transparent;
+  color: var(--ink);
+  font-weight: 700;
+}
+/* The one dot of colour, beside today's number. */
+:root[data-system="plain"] .pm-cal-num[data-today]::after {
+  content: "";
+  position: absolute;
+  right: -0.125rem;
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: 99px;
+  background: var(--hot);
+}
+:root[data-system="plain"] .pm-ev-chip:not([data-own]) {
+  background: transparent !important;
+}
+:root[data-system="plain"] .pm-ev-card {
+  border-color: transparent;
+  border-left-width: 2px;
+  border-left-color: var(--ev);
+  border-radius: 0;
+}
+:root[data-system="plain"] .pm-ev-band {
+  border-radius: 0;
+}
+:root[data-system="plain"] .pm-cal-daycol[data-today] {
+  background: transparent;
+}
+:root[data-system="plain"] .pm-cal-dayhead[data-today] {
+  box-shadow: inset 0 -2px 0 var(--ink);
+}
+:root[data-system="plain"] .pm-cal-now > span {
+  background: var(--hot);
+}
+
+/* ── Poster: colour blocks ───────────────────────────────────────────────── */
+:root[data-system="poster"] .pm-cal-bar {
+  border-bottom-color: transparent;
+}
+:root[data-system="poster"] .pm-cal-period {
+  font-weight: 800;
+}
+:root[data-system="poster"] .pm-cal-wd,
+:root[data-system="poster"] .pm-cal-first {
+  font-weight: 700;
+}
+:root[data-system="poster"] .pm-cal-week-head,
+:root[data-system="poster"] .pm-cal-week {
+  border-bottom-color: transparent;
+}
+:root[data-system="poster"] .pm-cal-cell {
+  border-left-color: transparent;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--ink) 4%, var(--bg));
+  box-shadow: inset 0 0 0 2px var(--bg);
+}
+:root[data-system="poster"] .pm-cal-cell[data-tint] {
+  background: color-mix(in srgb, var(--ink) 9%, var(--bg));
+}
+:root[data-system="poster"] .pm-cal-num[data-today] {
+  border-radius: 5px;
+  background: var(--block1);
+  color: var(--block1-ink);
+  font-weight: 700;
+}
+:root[data-system="poster"] .pm-ev {
+  border-radius: 5px;
+}
+:root[data-system="poster"] :is(.pm-ev-chip, .pm-ev-band):not([data-own]) {
+  --ink2: var(--ink);
+  background: color-mix(in oklab, var(--ev) 32%, var(--bg)) !important;
+}
+:root[data-system="poster"] .pm-ev-card:not([data-own]) {
+  --ink2: var(--ink);
+  background: color-mix(in oklab, var(--ev) 32%, var(--bg)) !important;
+}
+:root[data-system="poster"] .pm-ev-card {
+  border-color: transparent;
+  border-left: 5px solid var(--ev);
+}
+:root[data-system="poster"] .pm-cal-now > span {
+  background: var(--block1);
+}
+
+/* ── Margin: written on lined paper ──────────────────────────────────────── */
+:root[data-system="margin"] .pm-cal-bar {
+  border-bottom-color: transparent;
+}
+:root[data-system="margin"] .pm-cal-week-head {
+  border-bottom-color: var(--ink4);
+}
+:root[data-system="margin"] .pm-cal-week,
+:root[data-system="margin"] .pm-cal-cell {
+  border-color: var(--ruled);
+}
+:root[data-system="margin"] .pm-cal-cell {
+  background: transparent;
+}
+:root[data-system="margin"] .pm-cal-num {
+  font-size: 0.875rem;
+}
+/* Today is circled by hand. */
+:root[data-system="margin"] .pm-cal-num[data-today] {
+  border: 2px solid var(--hot-text);
+  border-radius: 50% 46% 52% 44%;
+  background: transparent;
+  color: var(--hot-text);
+  font-weight: 700;
+  rotate: -5deg;
+}
+:root[data-system="margin"] .pm-ev-chip:not([data-own]) {
+  background: transparent !important;
+}
+:root[data-system="margin"] .pm-ev-card {
+  border: 1.5px solid var(--ink4);
+  border-left: 4px solid var(--ev);
+  border-radius: 10px 4px 9px 3px / 4px 9px 3px 10px;
+}
+:root[data-system="margin"] .pm-ev-band {
+  border-radius: 8px 3px 9px 3px / 3px 9px 3px 8px;
+}
+:root[data-system="margin"] .pm-cal-daycol[data-today] {
+  background: transparent;
+}
+:root[data-system="margin"] .pm-cal-dayhead[data-today] {
+  box-shadow: inset 0 -2.5px 0 var(--hot);
+}
+:root[data-system="margin"] .pm-cal-hourline {
+  border-color: var(--ruled);
+}
+:root[data-system="margin"] .pm-cal-now > span {
+  background: var(--hot-text);
+}
+
+/* ── The floating cards: an event, quick create, a day's list ────────────── */
+:root[data-system="daybook"] .pm-cal-pop {
+  border-color: var(--border);
+  box-shadow:
+    0 2px 4px rgba(40, 30, 20, 0.08),
+    0 18px 40px rgba(40, 30, 20, 0.24);
+}
+:root[data-system="front"] .pm-cal-pop {
+  border: 1px solid var(--ink);
+  border-top-width: 4px;
+  border-radius: 0;
+  box-shadow: none;
+}
+:root[data-system="strip"] .pm-cal-pop {
+  border-color: var(--ink);
+  border-radius: 2px;
+}
+:root[data-system="sky"] .pm-cal-pop {
+  border-radius: 20px;
+  border-color: color-mix(in srgb, var(--ink) 12%, transparent);
+  box-shadow: 0 24px 60px rgba(15, 25, 60, 0.3);
+}
+:root[data-system="plain"] .pm-cal-pop {
+  box-shadow: none;
+}
+:root[data-system="poster"] .pm-cal-pop {
+  border-color: transparent;
+  box-shadow: 0 14px 34px rgba(20, 15, 40, 0.3);
+}
+:root[data-system="margin"] .pm-cal-pop {
+  border: 0;
+  border-radius: 2px;
+  box-shadow:
+    0 1px 1px rgba(20, 20, 40, 0.2),
+    0 14px 26px rgba(20, 20, 40, 0.28);
+}
+
+/* ── Agenda and Year ─────────────────────────────────────────────────────── */
+:root[data-system="daybook"] .pm-cal-agenda-day .pm-ev-row,
+:root[data-system="sky"] .pm-cal-agenda-day .pm-ev-row {
+  border-radius: 8px;
+}
+:root[data-system="strip"] .pm-ev-row:not([style*="background"]) {
+  background: var(--pp-bg);
+  border-radius: 2px;
+  --ink: var(--pp-ink);
+  --ink3: var(--pp-ink3);
+  color: var(--pp-ink);
+}
+:root[data-system="front"] .pm-cal-agenda-day {
+  border-color: var(--ink);
+}
+:root[data-system="margin"] .pm-cal-agenda-day {
+  border-color: var(--ruled);
+}
+:root[data-system="front"] .pm-cal-year-title,
+:root[data-system="margin"] .pm-cal-year-title {
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+/* ── The Runway board ────────────────────────────────────────────────────── */
+.pm-app [data-help="calendar-runway"] section:not([data-runway-parked]) {
+  border-radius: var(--radius);
+}
+:root[data-system="daybook"]
+  [data-help="calendar-runway"]
+  section:not([data-runway-parked]):not(.border-accent) {
+  border-color: transparent;
+}
+:root:is([data-system="front"], [data-system="plain"])
+  [data-help="calendar-runway"]
+  section:not([data-runway-parked]) {
+  border-width: 1px 0 0;
+  border-radius: 0;
+  border-top-color: var(--ink);
+  background: transparent;
+}
+:root[data-system="strip"] [data-help="calendar-runway"] section:not([data-runway-parked]) {
+  --ink: var(--pp-ink);
+  --ink2: var(--pp-ink2);
+  --ink3: var(--pp-ink3);
+  --ink4: var(--pp-ink4);
+  --rule: var(--pp-rule);
+  --surface: var(--pp-surface);
+  --accent: var(--pp-accent);
+  --accent-text: var(--pp-accent-text);
+  --accent-ink: var(--pp-accent-ink);
+  --st-look: var(--pp-st-look);
+  --st-due: var(--pp-st-due);
+  border-radius: 2px;
+  background: var(--pp-bg);
+  color: var(--pp-ink);
+}
+:root[data-system="sky"] [data-help="calendar-runway"] section:not([data-runway-parked]) {
+  border-color: color-mix(in srgb, var(--pp-bg) 70%, transparent);
+  background: color-mix(in srgb, var(--pp-bg) 70%, transparent);
+  box-shadow: 0 6px 22px rgba(20, 30, 70, 0.09);
+}
+:root[data-system="poster"]
+  [data-help="calendar-runway"]
+  section:not([data-runway-parked]):not(.border-accent) {
+  border-color: transparent;
+}
+:root[data-system="margin"] [data-help="calendar-runway"] section:not([data-runway-parked]) {
+  border: 1.5px solid var(--ink4);
+  border-radius: 14px 5px 12px 4px / 5px 12px 4px 14px;
+  background: transparent;
+}

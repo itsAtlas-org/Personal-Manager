@@ -99,10 +99,10 @@ export function GoogleOwnProjectConnect({
       {open && (
         <div className="mt-2 space-y-2 rounded-[var(--radius)] border border-border p-3">
           <p className="text-xs text-ink4">
-            A Google account with <span className="text-ink2">Advanced Protection</span> can’t use a
-            shared project — it must sign in with a Cloud project it owns (and two such accounts
-            can’t share one). Paste that project’s <span className="text-ink2">Desktop app</span>{" "}
-            Client ID + secret; PM remembers it for this account only.
+            An account with <span className="text-ink2">Advanced Protection</span> must sign in with
+            a Cloud project it owns, and two such accounts can’t share one. Paste that project’s{" "}
+            <span className="text-ink2">Desktop app</span> Client ID + secret; PM remembers it for
+            this account only.
           </p>
           {saved.length > 0 && (
             <div className="space-y-1">

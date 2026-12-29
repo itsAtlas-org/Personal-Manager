@@ -45,9 +45,9 @@ export function BriefingPanel({
     <section
       data-help="news-briefing"
       aria-labelledby={id}
-      className="space-y-3 rounded-[var(--radius)] border border-border2 bg-surface p-4"
+      className="pm-brief space-y-3 rounded-[var(--radius)] border border-border2 bg-surface p-4"
     >
-      <h2 id={id} className="font-head text-xl font-semibold text-ink">
+      <h2 id={id} className="pm-h2 font-head text-xl font-semibold text-ink">
         {briefing && !current ? "The last briefing" : capital(NAME[span])}
       </h2>
       {briefing ? (

@@ -31,10 +31,10 @@ function Card({
       ref={card}
       tabIndex={-1}
       aria-labelledby={id}
-      className="pm-scrollbars pointer-events-auto max-h-full w-full max-w-sm overflow-y-auto rounded-[var(--radius)] border border-border2 bg-panel p-3"
+      className="wm-panel pm-scrollbars pointer-events-auto max-h-full w-full max-w-sm overflow-y-auto rounded-[var(--radius)] border border-border2 bg-panel p-3"
     >
       <div className="flex items-start justify-between gap-2">
-        <h2 id={id} className="min-w-0 break-words font-head text-lg text-ink">
+        <h2 id={id} className="pm-h2 min-w-0 break-words font-head text-lg text-ink">
           {title}
         </h2>
         <Button size="xs" className="shrink-0" aria-label="Close" onClick={onClose}>

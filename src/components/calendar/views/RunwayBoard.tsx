@@ -289,7 +289,7 @@ function ColumnView({
           style={narrow ? undefined : { writingMode: "vertical-rl" }}
         >
           <span className="font-head">{c.label}</span>
-          {count > 0 && <span className="font-mono text-ink4">{count}</span>}
+          {count > 0 && <span className="font-num text-ink3">{count}</span>}
         </button>
       </section>
     );
@@ -311,7 +311,7 @@ function ColumnView({
           >
             {c.label}
           </h3>
-          <p className="font-mono text-[0.6875rem] text-ink4">{c.sub}</p>
+          <p className="font-num text-[0.6875rem] text-ink3">{c.sub}</p>
         </div>
         {onEditWindow && (
           <Button
@@ -386,7 +386,7 @@ function LaneView({
         over >= 0 && "bg-surface",
       )}
     >
-      <p className="font-mono text-[0.625rem] uppercase tracking-wide text-ink4">{label}</p>
+      <p className="font-num text-[0.625rem] text-ink3">{label}</p>
       <CardList cards={cards} zone={zone} column={c} over={over} ctx={ctx} />
     </div>
   );
@@ -456,7 +456,7 @@ function CardList({
   }
   if (over >= i && over >= 0 && (!grid || staying === 0)) out.push(<GhostLine key="ghost" />);
   if (cards.length === 0 && over < 0) {
-    return <p className="text-xs text-ink4">empty</p>;
+    return <p className="text-xs text-ink3">empty</p>;
   }
   return (
     <ul
@@ -580,14 +580,14 @@ function TaskCardView({
         )}
         <div className="flex min-w-0 flex-wrap items-center gap-1">
           {place !== undefined && (
-            <span className="shrink-0 font-mono text-[0.6875rem] text-ink3">{place}</span>
+            <span className="shrink-0 font-num text-[0.6875rem] text-ink3">{place}</span>
           )}
           <DeadlineChip task={t} today={ctx.today} />
           {rolled && (
-            <span className="shrink-0 font-mono text-[0.6875rem] text-st-look">{rolled}</span>
+            <span className="shrink-0 font-num text-[0.6875rem] text-st-look">{rolled}</span>
           )}
           {t.status === "doing" && (
-            <span className="shrink-0 font-mono text-[0.6875rem] text-accent-text">doing</span>
+            <span className="shrink-0 font-num text-[0.6875rem] text-accent-text">doing</span>
           )}
           {t.project_name && <ProjectChip project={t.project_name} onOpen={ctx.onOpenProject} />}
           {stack && <StackChip stack={stack} />}
@@ -595,7 +595,7 @@ function TaskCardView({
           {ev && (
             <button
               type="button"
-              className="shrink-0 truncate font-mono text-[0.6875rem] text-ink3 hover:text-ink"
+              className="shrink-0 truncate font-num text-[0.6875rem] text-ink3 hover:text-ink"
               title={ev.summary}
               aria-label={`Open the event ${ev.summary}`}
               onClick={(e) => ctx.onEventClick?.(ev, e.currentTarget.getBoundingClientRect())}
@@ -604,7 +604,7 @@ function TaskCardView({
             </button>
           )}
         </div>
-        {due && showMeta && <p className="truncate text-[0.6875rem] text-ink4">{due}</p>}
+        {due && showMeta && <p className="truncate text-[0.6875rem] text-ink3">{due}</p>}
       </div>
       <div className="flex shrink-0 items-center">
         <Button
@@ -664,7 +664,7 @@ function MilestoneCardView({
       </button>
       <MadeByChip made={m.madeBy} />
       {info && (
-        <span className={cn("shrink-0 font-mono text-[0.6875rem]", TONE_CLASS[info.tone])}>
+        <span className={cn("shrink-0 font-num text-[0.6875rem]", TONE_CLASS[info.tone])}>
           {info.text}
         </span>
       )}
@@ -717,7 +717,7 @@ function StackCardView({
         >
           <span className="break-words text-xs text-ink">
             ≡ {title}
-            <span className="font-mono text-[0.6875rem] text-ink4"> · {card.left} left</span>
+            <span className="font-num text-[0.6875rem] text-ink3"> · {card.left} left</span>
           </span>
           {nextTask && showMeta && (
             <span className="w-full truncate text-[0.6875rem] text-ink3">
@@ -793,7 +793,7 @@ function ParkedShelf({ cards, ctx }: { cards: RunwayTaskCard[]; ctx: CardCtx }) 
     >
       <SectionLabel as="h3">Parked</SectionLabel>
       {cards.length === 0 && over < 0 ? (
-        <p className="text-xs text-ink4">Nothing parked. Drop a task here to set it aside.</p>
+        <p className="text-xs text-ink3">Nothing parked. Drop a task here to set it aside.</p>
       ) : (
         <CardList cards={cards} zone="parked" column={null} over={over} ctx={ctx} grid />
       )}

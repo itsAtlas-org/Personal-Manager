@@ -7,6 +7,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Callout } from "../../../../src/kit";
+import { formatDateFull } from "../../../../src/kit/lib/format";
 import { useNowTick } from "../../../../src/kit/lib/useNowTick";
 import { INTERNET_OFF } from "../lib/permissions";
 import { sourceOf, TOPICS } from "../news/sources";
@@ -90,9 +91,18 @@ export function NewsView({ store }: { store: NewsStore }) {
         ref={pane}
         tabIndex={-1}
         aria-label={welcome ? "Welcome" : VIEWS.find((v) => v.value === view)?.label}
-        className="pm-scrollbars min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]"
+        className="pm-page pm-scrollbars min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]"
       >
-        <div className="mx-auto max-w-[46rem] px-4 pb-12 pt-5">
+        <div className="pm-news-column mx-auto max-w-[46rem] px-4 pb-12 pt-5">
+          {/* The newspaper's nameplate, which only Front Page draws (style.css). It is decoration: the
+              page is already named by PM's bar above it. */}
+          {ready && !welcome && (
+            <div
+              aria-hidden="true"
+              data-date={formatDateFull(new Date(now).toISOString())}
+              className="pm-masthead hidden"
+            />
+          )}
           {/* Said once, here, and not under each source. The saved stories don't need the internet. */}
           {state.internetOff && settings.sources.length > 0 && view !== "saved" && (
             <Callout tone="warning" size="md" live className="mb-8 break-words">

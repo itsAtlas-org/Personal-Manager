@@ -139,7 +139,8 @@ export function PeopleList({
             data-person-id={row.id}
             onFocus={() => setStop(row.id)}
             style={{ contentVisibility: "auto", containIntrinsicSize: ROW_PLACEHOLDER }}
-            className={`flex items-center gap-3 border-b border-border px-4 py-2 ${
+            data-active={isActive ? "" : undefined}
+            className={`pm-people-row flex items-center gap-3 border-b border-border px-4 py-2 ${
               isActive ? "bg-accent-soft" : isChecked ? "bg-surface" : "hover:bg-surface"
             }`}
           >
@@ -243,7 +244,7 @@ export function PeopleList({
                 aria-label={`Star ${row.display_name}`}
                 onClick={() => onStar(row)}
                 className={`shrink-0 px-1 text-base leading-none ${
-                  row.starred ? "text-st-look" : "text-ink4 hover:text-ink2"
+                  row.starred ? "text-st-look" : "text-ink3 hover:text-ink2"
                 }`}
               >
                 {row.starred ? "★" : "☆"}

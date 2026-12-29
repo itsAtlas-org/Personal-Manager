@@ -95,6 +95,7 @@ import {
 } from "../lib/documentFolders";
 import { sourceFactKnown, sourceFactValue } from "../lib/sourceFacts";
 import {
+  Explain,
   Button,
   Callout,
   Card,
@@ -968,17 +969,22 @@ export function DocumentsView({ onReviewClick }: Props) {
           ))}
         </datalist>
       )}
-      <header className="flex items-center justify-between border-b border-border px-6 py-3">
-        <div>
-          <h1 className="font-head text-sm font-semibold text-ink">Documents</h1>
-          <p className="text-xs text-ink3">
+      <header className="pm-screen-head">
+        <div className="min-w-0">
+          <h1 className="pm-h1">Documents</h1>
+          <p className="mt-1 text-sm text-ink3">
             {documents.length} ingested · drag files in or use the buttons
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {/* One entry on both buttons, each carrying the attribute itself: a wrapper that is
               `display: contents` generates no box, so help mode's hover outline would never draw. */}
-          <Button onClick={pickFiles} disabled={busy || installingOcr} data-help="documents-add">
+          <Button
+            variant="primary"
+            onClick={pickFiles}
+            disabled={busy || installingOcr}
+            data-help="documents-add"
+          >
             Add files
           </Button>
           <Button onClick={pickFolder} disabled={busy || installingOcr} data-help="documents-add">
@@ -1030,7 +1036,7 @@ export function DocumentsView({ onReviewClick }: Props) {
             <button
               onClick={onReviewClick}
               data-help="documents-review-banner"
-              className="mb-4 flex w-full items-center justify-between rounded-[var(--radius-sm)] border px-3 py-2 text-sm transition-colors hover:brightness-110"
+              className="mb-4 flex w-full items-center justify-between rounded-[var(--radius-sm)] border px-3 py-2 text-sm font-medium transition-colors hover:brightness-110"
               style={toneSurface("danger")}
             >
               <span>
@@ -1124,16 +1130,16 @@ export function DocumentsView({ onReviewClick }: Props) {
             {...interactiveProps(() => void pickFiles())}
             aria-label="Add documents"
             data-help="documents-dropzone"
-            className={`cursor-pointer rounded-[var(--radius)] border-2 border-dashed p-10 text-center transition-colors ${
-              dragging ? "border-accent-text bg-surface" : "border-ink4 hover:border-ink2"
-            }`}
+            className={`pm-drop cursor-pointer rounded-[var(--radius)] border-2 border-dashed px-4 text-center transition-colors ${
+              documents.length === 0 ? "py-10" : "py-3"
+            } ${dragging ? "border-accent-text bg-surface" : "border-ink4 hover:border-ink2"}`}
           >
-            <p className="text-sm text-ink2">
+            <p className="text-sm font-semibold text-ink">
               {busy || installingOcr ? "Working…" : "Drop files or a folder here"}
             </p>
-            <p className="mt-1 text-xs text-ink3">
-              PDFs, Office docs, photos &amp; screenshots, HTML, CSV/JSON, text — converted,
-              chunked, embedded, and indexed locally.
+            <p className="mt-0.5 text-xs text-ink3">
+              PDFs, Office files, photos and screenshots, HTML, CSV, JSON and text. Read and indexed
+              on this computer.
             </p>
           </div>
 
@@ -1147,22 +1153,30 @@ export function DocumentsView({ onReviewClick }: Props) {
             />
           )}
 
-          <label className="mt-3 flex cursor-pointer items-start gap-2 text-xs text-ink3">
-            <input
-              type="checkbox"
-              checked={copyPhotosToVault}
-              onChange={(e) => {
-                setCopyPhotosToVault(e.target.checked);
-                writeCopyPhotosToVault(e.target.checked);
-              }}
-              className="mt-0.5 accent-[var(--accent)]"
-            />
-            <span>
-              Save a copy of dropped photos in the vault. Off by default, PM references photos where
-              they are; turn this on to keep a copy (useful for screenshots you delete after) — it
-              follows your vault's encryption.
-            </span>
-          </label>
+          <div className="mt-2 flex flex-wrap items-center gap-x-1.5">
+            <label className="flex cursor-pointer items-center gap-2 text-xs text-ink2">
+              <input
+                type="checkbox"
+                checked={copyPhotosToVault}
+                onChange={(e) => {
+                  setCopyPhotosToVault(e.target.checked);
+                  writeCopyPhotosToVault(e.target.checked);
+                }}
+                className="accent-[var(--accent)]"
+              />
+              Save a copy of dropped photos in the vault
+            </label>
+            <Explain title="Where do my dropped photos go?">
+              <p>
+                This is off unless you turn it on. When it is off, PM points to each photo where it
+                already is.
+              </p>
+              <p>
+                Turn it on to keep a copy in your vault. That helps with screenshots you delete
+                later. The copy follows your vault&rsquo;s encryption.
+              </p>
+            </Explain>
+          </div>
 
           {/* TEST HARNESS — writes synthetic state, so it is build-time gated (tree-shaken from
               release) AND respects the runtime devMode toggle (the master developer switch). See
@@ -1172,7 +1186,7 @@ export function DocumentsView({ onReviewClick }: Props) {
               <Collapsible
                 defaultOpen={false}
                 title={
-                  <span className="font-mono text-xs uppercase tracking-wide text-ink3">
+                  <span className="text-xs font-semibold text-ink3">
                     Dev — add an indexed-only item
                   </span>
                 }
@@ -1209,7 +1223,7 @@ export function DocumentsView({ onReviewClick }: Props) {
               <Collapsible
                 defaultOpen={false}
                 title={
-                  <span className="font-mono text-xs uppercase tracking-wide text-ink3">
+                  <span className="text-xs font-semibold text-ink3">
                     Dev — simulate a source change (observe-and-react)
                   </span>
                 }
@@ -1222,7 +1236,7 @@ export function DocumentsView({ onReviewClick }: Props) {
                         <span className="truncate text-ink2" title={d.title}>
                           {d.title}
                         </span>
-                        <span className="flex shrink-0 gap-1 font-mono text-xs">
+                        <span className="flex shrink-0 gap-1 text-xs">
                           {(["update", "delete", "rename", "source_failure"] as const).map((k) => (
                             <button
                               key={k}
@@ -1276,7 +1290,7 @@ export function DocumentsView({ onReviewClick }: Props) {
                       table below the fold. ~26rem is about 15 rows at this row height. */}
                     <ul className="flex max-h-[26rem] flex-col gap-1 overflow-y-auto pt-1">
                       {truncated && (
-                        <li className="px-1 py-0.5 text-xs text-ink4">
+                        <li className="px-1 py-0.5 text-xs text-ink3">
                           Showing the last {items.length} files — this run was longer.
                         </li>
                       )}
@@ -1345,11 +1359,11 @@ export function DocumentsView({ onReviewClick }: Props) {
                 "one control, one home". Depth still seeds the set; this takes over from there, and
                 Reset hands it back rather than freezing today's Depth into an explicit choice. */}
             {documents.length > 0 && (
-              <div className="mb-2 flex items-center justify-between gap-3">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
                 {/* Archived projects' files (#1018), beside the list they hide from. Says how many
                     so a hidden file is never a mystery, and only appears when there are some. */}
                 {archivedCount > 0 ? (
-                  <p className="text-xs text-ink4" data-help="documents-archived">
+                  <p className="text-xs text-ink3" data-help="documents-archived">
                     {showArchived
                       ? `Showing ${archivedCount} file${archivedCount === 1 ? "" : "s"} from archived projects`
                       : `${archivedCount} file${archivedCount === 1 ? "" : "s"} in archived projects hidden`}
@@ -1410,7 +1424,7 @@ export function DocumentsView({ onReviewClick }: Props) {
                       )}
                     >
                       <>
-                        <p className="px-1 pb-1 text-xs text-ink4">Title always shows.</p>
+                        <p className="px-1 pb-1 text-xs text-ink3">Title always shows.</p>
                         {DOC_COLUMN_KEYS.map((key) => (
                           <label
                             key={key}
@@ -1457,389 +1471,399 @@ export function DocumentsView({ onReviewClick }: Props) {
               </div>
             )}
             {documents.length === 0 ? (
-              <p className="text-sm text-ink4">No documents yet.</p>
+              <div className="flex flex-col items-center gap-2 py-6 text-center">
+                <h2 className="pm-h2">No documents yet.</h2>
+                <p className="max-w-sm text-sm text-ink3">
+                  Add a file or a folder, then ask PM about it in a chat.
+                </p>
+                <Button variant="secondary" onClick={pickFiles} disabled={busy || installingOcr}>
+                  Choose files
+                </Button>
+              </div>
             ) : tableDocuments.length === 0 ? null : (
               // Auto layout, so every column is as wide as what is actually in it — an Importance
               // column holding "high" no longer reserves the width of the word "Importance" twice
               // over. Title carries `w-full`, which is what hands it the leftover space; the free-text
               // columns cap themselves through `DOC_COLUMN_CAPS` on an inner block, so one long path
               // or author name can't set the width of a whole column or push the page sideways.
-              <table className="w-full text-left text-sm">
-                <thead className="text-xs font-medium tracking-wide text-ink3">
-                  <tr className="border-b border-border">
-                    <SortHeader
-                      label="Title"
-                      helpId="documents-col-title"
-                      sortKey="title"
-                      sort={activeSort}
-                      onSort={toggleSort}
-                      widthClass="w-full"
-                    />
-                    {shows("project") && (
+              <div className="overflow-x-auto">
+                <table className="pm-doc-table w-full text-left text-sm">
+                  <thead className="text-xs font-semibold text-ink3">
+                    <tr className="border-b border-border">
                       <SortHeader
-                        label="Project"
-                        helpId={DOC_COLUMN_HELP_IDS.project}
-                        sortKey="project"
+                        label="Title"
+                        helpId="documents-col-title"
+                        sortKey="title"
                         sort={activeSort}
                         onSort={toggleSort}
+                        widthClass="w-full"
                       />
-                    )}
-                    {shows("importance") && (
-                      <SortHeader
-                        label="Importance"
-                        helpId={DOC_COLUMN_HELP_IDS.importance}
-                        sortKey="importance"
-                        sort={activeSort}
-                        onSort={toggleSort}
-                      />
-                    )}
-                    {shows("source") && (
-                      <SortHeader
-                        label="Source"
-                        helpId={DOC_COLUMN_HELP_IDS.source}
-                        sortKey="source"
-                        sort={activeSort}
-                        onSort={toggleSort}
-                      />
-                    )}
-                    {shows("chunks") && (
-                      <SortHeader
-                        label="Chunks"
-                        helpId={DOC_COLUMN_HELP_IDS.chunks}
-                        sortKey="chunks"
-                        sort={activeSort}
-                        onSort={toggleSort}
-                        align="right"
-                      />
-                    )}
-                    {DOC_COLUMN_KEYS.filter(isSourceFactColumn)
-                      .filter(shows)
-                      .map((key) => (
+                      {shows("project") && (
                         <SortHeader
-                          key={key}
-                          label={DOC_COLUMN_LABELS[key]}
-                          helpId={DOC_COLUMN_HELP_IDS[key]}
-                          sortKey={key}
+                          label="Project"
+                          helpId={DOC_COLUMN_HELP_IDS.project}
+                          sortKey="project"
                           sort={activeSort}
                           onSort={toggleSort}
-                          align={key === "size" ? "right" : undefined}
                         />
-                      ))}
-                    {shows("ingested") && (
-                      <SortHeader
-                        label="Ingested"
-                        helpId={DOC_COLUMN_HELP_IDS.ingested}
-                        sortKey="ingested"
-                        sort={activeSort}
-                        onSort={toggleSort}
-                        align="right"
-                      />
-                    )}
-                    {shows("synced") && (
-                      <SortHeader
-                        label="Last synced"
-                        helpId={DOC_COLUMN_HELP_IDS.synced}
-                        sortKey="synced"
-                        sort={activeSort}
-                        onSort={toggleSort}
-                        align="right"
-                      />
-                    )}
-                  </tr>
-                </thead>
-                <tbody onContextMenu={onRowMenu}>
-                  {tableDocuments.map((doc) => {
-                    return (
-                      <Fragment key={doc.id}>
-                        <tr
-                          data-doc-id={doc.id}
-                          onClick={() => openReader(doc)}
-                          // Keyboard access without claiming role="button" (which would break the row's
-                          // table semantics and nest a button inside a button): make the row focusable and
-                          // open on Enter/Space, but only when the row ITSELF has focus — a keypress on the
-                          // inner edit button is a different target and is left to it.
-                          tabIndex={0}
-                          onKeyDown={(e) => {
-                            if (
-                              e.target === e.currentTarget &&
-                              (e.key === "Enter" || e.key === " ")
-                            ) {
-                              e.preventDefault();
-                              openReader(doc);
-                            }
-                          }}
-                          // F-48: let the browser skip layout/paint for off-screen rows (the table isn't
-                          // virtualized and grows with connector estates). `contain-intrinsic-size` reserves
-                          // a row-height placeholder so the scrollbar stays stable.
-                          style={{ contentVisibility: "auto", containIntrinsicSize: "auto 41px" }}
-                          className={`group cursor-pointer border-b border-rule hover:bg-surface ${
-                            readerDoc?.id === doc.id ? "bg-accent-soft" : ""
-                          }`}
-                        >
-                          <td className="py-2 pr-3 last:pr-0">
-                            <div className="flex items-center gap-2">
-                              {/* The title is sized to its text and capped — NOT `flex-1`, which is
+                      )}
+                      {shows("importance") && (
+                        <SortHeader
+                          label="Importance"
+                          helpId={DOC_COLUMN_HELP_IDS.importance}
+                          sortKey="importance"
+                          sort={activeSort}
+                          onSort={toggleSort}
+                        />
+                      )}
+                      {shows("source") && (
+                        <SortHeader
+                          label="Source"
+                          helpId={DOC_COLUMN_HELP_IDS.source}
+                          sortKey="source"
+                          sort={activeSort}
+                          onSort={toggleSort}
+                        />
+                      )}
+                      {shows("chunks") && (
+                        <SortHeader
+                          label="Chunks"
+                          helpId={DOC_COLUMN_HELP_IDS.chunks}
+                          sortKey="chunks"
+                          sort={activeSort}
+                          onSort={toggleSort}
+                          align="right"
+                        />
+                      )}
+                      {DOC_COLUMN_KEYS.filter(isSourceFactColumn)
+                        .filter(shows)
+                        .map((key) => (
+                          <SortHeader
+                            key={key}
+                            label={DOC_COLUMN_LABELS[key]}
+                            helpId={DOC_COLUMN_HELP_IDS[key]}
+                            sortKey={key}
+                            sort={activeSort}
+                            onSort={toggleSort}
+                            align={key === "size" ? "right" : undefined}
+                          />
+                        ))}
+                      {shows("ingested") && (
+                        <SortHeader
+                          label="Ingested"
+                          helpId={DOC_COLUMN_HELP_IDS.ingested}
+                          sortKey="ingested"
+                          sort={activeSort}
+                          onSort={toggleSort}
+                          align="right"
+                        />
+                      )}
+                      {shows("synced") && (
+                        <SortHeader
+                          label="Last synced"
+                          helpId={DOC_COLUMN_HELP_IDS.synced}
+                          sortKey="synced"
+                          sort={activeSort}
+                          onSort={toggleSort}
+                          align="right"
+                        />
+                      )}
+                    </tr>
+                  </thead>
+                  <tbody onContextMenu={onRowMenu}>
+                    {tableDocuments.map((doc) => {
+                      return (
+                        <Fragment key={doc.id}>
+                          <tr
+                            data-doc-id={doc.id}
+                            onClick={() => openReader(doc)}
+                            // Keyboard access without claiming role="button" (which would break the row's
+                            // table semantics and nest a button inside a button): make the row focusable and
+                            // open on Enter/Space, but only when the row ITSELF has focus — a keypress on the
+                            // inner edit button is a different target and is left to it.
+                            tabIndex={0}
+                            onKeyDown={(e) => {
+                              if (
+                                e.target === e.currentTarget &&
+                                (e.key === "Enter" || e.key === " ")
+                              ) {
+                                e.preventDefault();
+                                openReader(doc);
+                              }
+                            }}
+                            // F-48: let the browser skip layout/paint for off-screen rows (the table isn't
+                            // virtualized and grows with connector estates). `contain-intrinsic-size` reserves
+                            // a row-height placeholder so the scrollbar stays stable.
+                            style={{ contentVisibility: "auto", containIntrinsicSize: "auto 41px" }}
+                            className={`group cursor-pointer border-b border-rule hover:bg-surface ${
+                              readerDoc?.id === doc.id ? "bg-accent-soft" : ""
+                            }`}
+                          >
+                            <td className="py-2 pr-3 last:pr-0">
+                              <div className="flex items-center gap-2">
+                                {/* The title is sized to its text and capped — NOT `flex-1`, which is
                                 what used to stretch it and leave the hole. The trailing group below
                                 takes the leftover instead, which is a different thing: the gap ends
                                 up between the title and a COLUMN of badges rather than inside the
                                 title itself. */}
-                              <div
-                                className={`min-w-0 truncate text-ink ${DOC_TITLE_CAP}`}
-                                title={doc.title}
-                              >
-                                {doc.title}
-                              </div>
-                              {/* `ml-auto` parks these at the cell's right edge, so the badges line
+                                <div
+                                  className={`min-w-0 truncate text-ink ${DOC_TITLE_CAP}`}
+                                  title={doc.title}
+                                >
+                                  {doc.title}
+                                </div>
+                                {/* `ml-auto` parks these at the cell's right edge, so the badges line
                                 up down the table and a file with something wrong with it is findable
                                 by scanning one column rather than by reading every row. That
                                 alignment is the whole value of the badge; ragged, it may as well not
                                 be there. */}
-                              <div className="ml-auto flex shrink-0 items-center gap-2">
-                                {doc.source_type === "index_only" && <SourceBadge doc={doc} />}
-                                <DeleteDocumentButton onClick={() => setDeletingDoc(doc)} />
-                                {teachVisible && (
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      if (editingId === doc.id) {
-                                        setEditingId(null);
-                                      } else {
-                                        openEditor(doc);
-                                      }
-                                    }}
-                                    // Quiet until the row is hovered or focused, like Delete beside
-                                    // it — a control on every row of a long list is chrome until you
-                                    // want it. Two things keep that from becoming a trap: it stays
-                                    // keyboard-reachable (`focus-visible`), so it never turns into a
-                                    // pointer-only action, and it stays lit while its own panel is
-                                    // OPEN, because a Close button you can only find by hovering is
-                                    // worse than one that was never hidden.
-                                    className={`shrink-0 text-xs text-ink4 transition-opacity hover:text-accent-text focus-visible:opacity-100 group-hover:opacity-100 ${
-                                      editingId === doc.id ? "opacity-100" : "opacity-0"
-                                    }`}
-                                    data-help="documents-row-edit"
-                                    title="Change project or importance"
-                                    aria-expanded={editingId === doc.id}
-                                  >
-                                    {editingId === doc.id ? "Close" : "Edit"}
-                                  </button>
-                                )}
+                                <div className="ml-auto flex shrink-0 items-center gap-2">
+                                  {doc.source_type === "index_only" && <SourceBadge doc={doc} />}
+                                  <DeleteDocumentButton onClick={() => setDeletingDoc(doc)} />
+                                  {teachVisible && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        if (editingId === doc.id) {
+                                          setEditingId(null);
+                                        } else {
+                                          openEditor(doc);
+                                        }
+                                      }}
+                                      // Quiet until the row is hovered or focused, like Delete beside
+                                      // it — a control on every row of a long list is chrome until you
+                                      // want it. Two things keep that from becoming a trap: it stays
+                                      // keyboard-reachable (`focus-visible`), so it never turns into a
+                                      // pointer-only action, and it stays lit while its own panel is
+                                      // OPEN, because a Close button you can only find by hovering is
+                                      // worse than one that was never hidden.
+                                      className={`shrink-0 text-xs text-ink4 transition-opacity hover:text-accent-text focus-visible:opacity-100 group-hover:opacity-100 ${
+                                        editingId === doc.id ? "opacity-100" : "opacity-0"
+                                      }`}
+                                      data-help="documents-row-edit"
+                                      title="Change project or importance"
+                                      aria-expanded={editingId === doc.id}
+                                    >
+                                      {editingId === doc.id ? "Close" : "Edit"}
+                                    </button>
+                                  )}
+                                </div>
                               </div>
-                            </div>
-                            {/* Where the file actually is — as FOLDERS, not as a URL (#736). The URL
+                              {/* Where the file actually is — as FOLDERS, not as a URL (#736). The URL
                               this replaces answered "how do I open it", which the reader's Open
                               source button answers better; the question a list of documents raises is
                               which of two files called "Notes" this one is, and only the folders
                               above it can settle that. */}
-                            <div className="mt-0.5 flex items-center gap-3 text-xs">
-                              <DocumentBreadcrumb doc={doc} className={DOC_TITLE_CAP} />
-                              {/* Row-level buttons stop propagation so they don't also open the reader.
+                              <div className="mt-0.5 flex items-center gap-3 text-xs">
+                                <DocumentBreadcrumb doc={doc} className={DOC_TITLE_CAP} />
+                                {/* Row-level buttons stop propagation so they don't also open the reader.
                                 Reading the full text and opening the source both live in the reader
                                 now (click the row); only "Import fully" stays here as a one-off
                                 action. A Google Sheet (its webViewLink points at /spreadsheets/) can
                                 be imported fully — pulled grid-and-all into a local spreadsheet. */}
-                              {doc.source_type === "index_only" &&
-                                doc.source_state !== "source_missing" &&
-                                doc.external_ref?.includes("/spreadsheets/") && (
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      void promote(doc.id);
-                                    }}
-                                    disabled={promoting != null}
-                                    className="shrink-0 text-accent-text hover:brightness-110 disabled:opacity-50"
-                                    title="Download the whole spreadsheet and index it locally"
-                                  >
-                                    {promoting === doc.id ? "Importing…" : "Import fully"}
-                                  </button>
-                                )}
-                            </div>
-                          </td>
-                          {shows("project") && (
-                            <td className="py-2 pr-3 text-ink3 last:pr-0">
-                              <span className="inline-flex max-w-full items-center gap-1.5">
-                                {!doc.reviewed && (
-                                  <span
-                                    className="inline-block h-1.5 w-1.5 shrink-0 rounded-full"
-                                    style={{ background: "var(--st-due)" }}
-                                    title="Awaiting review"
-                                  />
-                                )}
-                                <span className={`truncate ${DOC_COLUMN_CAPS.project}`}>
-                                  <ProjectSummary doc={doc} />
+                                {doc.source_type === "index_only" &&
+                                  doc.source_state !== "source_missing" &&
+                                  doc.external_ref?.includes("/spreadsheets/") && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        void promote(doc.id);
+                                      }}
+                                      disabled={promoting != null}
+                                      className="shrink-0 text-accent-text hover:brightness-110 disabled:opacity-50"
+                                      title="Download the whole spreadsheet and index it locally"
+                                    >
+                                      {promoting === doc.id ? "Importing…" : "Import fully"}
+                                    </button>
+                                  )}
+                              </div>
+                            </td>
+                            {shows("project") && (
+                              <td className="py-2 pr-3 text-ink3 last:pr-0">
+                                <span className="inline-flex max-w-full items-center gap-1.5">
+                                  {!doc.reviewed && (
+                                    <span
+                                      className="inline-block h-1.5 w-1.5 shrink-0 rounded-full"
+                                      style={{ background: "var(--st-due)" }}
+                                      title="Awaiting review"
+                                    />
+                                  )}
+                                  <span className={`truncate ${DOC_COLUMN_CAPS.project}`}>
+                                    <ProjectSummary doc={doc} />
+                                  </span>
                                 </span>
-                              </span>
-                            </td>
-                          )}
-                          {shows("importance") && (
-                            <td className="whitespace-nowrap py-2 pr-3 capitalize text-ink3 last:pr-0">
-                              {doc.importance ?? "—"}
-                            </td>
-                          )}
-                          {/* Where this document lives, in the same words the badge beside the title
+                              </td>
+                            )}
+                            {shows("importance") && (
+                              <td className="whitespace-nowrap py-2 pr-3 capitalize text-ink3 last:pr-0">
+                                {doc.importance ?? "—"}
+                              </td>
+                            )}
+                            {/* Where this document lives, in the same words the badge beside the title
                             uses — and the axis the header sorts on, which is what makes "show me the
                             ones whose source is gone" a click rather than a hunt. */}
-                          {shows("source") && (
-                            <td className="py-2 pr-3 last:pr-0">
-                              <div className="flex items-center gap-1">
-                                {/* A row you have to be able to FIND. The pill beside the title says
+                            {shows("source") && (
+                              <td className="py-2 pr-3 last:pr-0">
+                                <div className="flex items-center gap-1">
+                                  {/* A row you have to be able to FIND. The pill beside the title says
                                     the same thing, but it sits wherever that title happens to end,
                                     so a column of them cannot be scanned; here it is always in the
                                     same place, which is what makes sorting by this column useful.
                                     Same glyph and token the milestone list uses for a link that has
                                     gone bad. */}
-                                {doc.source_state !== "ok" && (
-                                  <span className="shrink-0 text-st-due" aria-hidden>
-                                    ⚠
-                                  </span>
-                                )}
-                                <div
-                                  className={`truncate ${DOC_COLUMN_CAPS.source} ${
-                                    doc.source_state === "ok" ? "text-ink3" : "text-st-due"
-                                  }`}
-                                  title={sourceSummary(doc)}
-                                >
-                                  {sourceSummary(doc)}
-                                </div>
-                              </div>
-                            </td>
-                          )}
-                          {shows("chunks") && (
-                            <td className="whitespace-nowrap py-2 pr-3 text-right text-ink3 last:pr-0">
-                              {devMode ? (
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    void toggleChunks(doc.id);
-                                  }}
-                                  className="font-mono text-ink3 underline decoration-dotted underline-offset-2 hover:text-ink"
-                                  title="Inspect this document's chunk breakdown"
-                                >
-                                  {doc.chunk_count}
-                                </button>
-                              ) : (
-                                doc.chunk_count
-                              )}
-                            </td>
-                          )}
-                          {DOC_COLUMN_KEYS.filter(isSourceFactColumn)
-                            .filter(shows)
-                            .map((key) => (
-                              <td
-                                key={key}
-                                className={`whitespace-nowrap py-2 pr-3 last:pr-0 ${
-                                  key === "size" ? "text-right" : ""
-                                } ${sourceFactKnown(doc, key) ? "text-ink3" : "text-ink4"}`}
-                                title={sourceFactValue(doc, key)}
-                              >
-                                {/* A name has no natural width, so it caps and truncates; a date or a
-                                  size is self-limiting and gets no cap at all. */}
-                                <div className={`truncate ${DOC_COLUMN_CAPS[key] ?? ""}`}>
-                                  {sourceFactValue(doc, key)}
+                                  {doc.source_state !== "ok" && (
+                                    <span className="shrink-0 text-st-due" aria-hidden>
+                                      ⚠
+                                    </span>
+                                  )}
+                                  <div
+                                    className={`truncate ${DOC_COLUMN_CAPS.source} ${
+                                      doc.source_state === "ok" ? "text-ink3" : "text-st-due"
+                                    }`}
+                                    title={sourceSummary(doc)}
+                                  >
+                                    {sourceSummary(doc)}
+                                  </div>
                                 </div>
                               </td>
-                            ))}
-                          {/* Date AND time, in one cell rather than two columns: a separate time
-                            column would sort independently of its own date, which is a footgun. */}
-                          {shows("ingested") && (
-                            <td className="whitespace-nowrap py-2 pr-3 text-right text-ink4 last:pr-0">
-                              {formatDateTime(doc.ingested_at)}
-                            </td>
-                          )}
-                          {shows("synced") && (
-                            <td className="whitespace-nowrap py-2 pr-3 text-right text-ink4 last:pr-0">
-                              {doc.pm_refreshed_at ? formatDateTime(doc.pm_refreshed_at) : "—"}
-                            </td>
-                          )}
-                        </tr>
-                        {/* Dev-mode chunk breakdown, expanded directly under its document (read-only). */}
-                        {devMode && chunksFor === doc.id && (
-                          <tr>
-                            <td colSpan={columns.length + 1} className="pb-3">
-                              <div className="rounded-[var(--radius-sm)] border border-border bg-surface p-3">
-                                <p className="mb-2 font-mono text-xs uppercase tracking-wide text-ink3">
-                                  chunks · doc_id {doc.id}
-                                  {chunkPage ? ` · ${chunkPage.total} total` : ""}
-                                </p>
-                                {chunkPage ? (
-                                  <DevTableGrid page={chunkPage} />
+                            )}
+                            {shows("chunks") && (
+                              <td className="whitespace-nowrap py-2 pr-3 text-right text-ink3 last:pr-0">
+                                {devMode ? (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      void toggleChunks(doc.id);
+                                    }}
+                                    className="font-num text-ink3 underline decoration-dotted underline-offset-2 hover:text-ink"
+                                    title="Inspect this document's chunk breakdown"
+                                  >
+                                    {doc.chunk_count}
+                                  </button>
                                 ) : (
-                                  <p className="text-xs text-ink4">Loading…</p>
+                                  doc.chunk_count
                                 )}
-                              </div>
-                            </td>
+                              </td>
+                            )}
+                            {DOC_COLUMN_KEYS.filter(isSourceFactColumn)
+                              .filter(shows)
+                              .map((key) => (
+                                <td
+                                  key={key}
+                                  className={`whitespace-nowrap py-2 pr-3 last:pr-0 ${
+                                    key === "size" ? "text-right" : ""
+                                  } ${sourceFactKnown(doc, key) ? "text-ink3" : "text-ink4"}`}
+                                  title={sourceFactValue(doc, key)}
+                                >
+                                  {/* A name has no natural width, so it caps and truncates; a date or a
+                                  size is self-limiting and gets no cap at all. */}
+                                  <div className={`truncate ${DOC_COLUMN_CAPS[key] ?? ""}`}>
+                                    {sourceFactValue(doc, key)}
+                                  </div>
+                                </td>
+                              ))}
+                            {/* Date AND time, in one cell rather than two columns: a separate time
+                            column would sort independently of its own date, which is a footgun. */}
+                            {shows("ingested") && (
+                              <td className="whitespace-nowrap py-2 pr-3 text-right text-ink4 last:pr-0">
+                                {formatDateTime(doc.ingested_at)}
+                              </td>
+                            )}
+                            {shows("synced") && (
+                              <td className="whitespace-nowrap py-2 pr-3 text-right text-ink4 last:pr-0">
+                                {doc.pm_refreshed_at ? formatDateTime(doc.pm_refreshed_at) : "—"}
+                              </td>
+                            )}
                           </tr>
-                        )}
-                        {/* Inline reclassify (issue #333): project + importance for an already-filed
+                          {/* Dev-mode chunk breakdown, expanded directly under its document (read-only). */}
+                          {devMode && chunksFor === doc.id && (
+                            <tr>
+                              <td colSpan={columns.length + 1} className="pb-3">
+                                <div className="rounded-[var(--radius-sm)] border border-border bg-surface p-3">
+                                  <p className="mb-2 text-xs font-semibold text-ink3">
+                                    chunks · doc_id {doc.id}
+                                    {chunkPage ? ` · ${chunkPage.total} total` : ""}
+                                  </p>
+                                  {chunkPage ? (
+                                    <DevTableGrid page={chunkPage} />
+                                  ) : (
+                                    <p className="text-xs text-ink4">Loading…</p>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          )}
+                          {/* Inline reclassify (issue #333): project + importance for an already-filed
                           document, expanded under its row. One Save writes both at once (no racy
                           per-field optimistic saves). Tags stay out of this surface. */}
-                        {teachVisible && editingId === doc.id && (
-                          <tr>
-                            <td colSpan={columns.length + 1} className="pb-3">
-                              <div className="flex flex-col gap-2 rounded-[var(--radius-sm)] border border-border bg-surface p-3">
-                                <div
-                                  className="flex items-start gap-2 text-xs text-ink3"
-                                  data-help="review-project"
-                                >
-                                  <span className="w-20 shrink-0 pt-1">Projects</span>
-                                  <ProjectPicker
-                                    value={editDraft.projects}
-                                    onChange={(projects) =>
-                                      setEditDraft((d) => ({ ...d, projects }))
-                                    }
-                                    suggestions={projectNames}
-                                    listId={RECLASSIFY_PROJECTS_LIST_ID}
-                                    disabled={savingEdit}
-                                  />
-                                </div>
-                                <div className="flex items-center gap-2 text-xs text-ink3">
-                                  <span className="w-20 shrink-0">Importance</span>
-                                  <ImportancePicker
-                                    value={editDraft.importance}
-                                    onChange={(importance) =>
-                                      setEditDraft((d) => ({ ...d, importance }))
-                                    }
-                                  />
-                                </div>
-                                <div className="flex justify-end gap-2 pt-1">
-                                  <Button
-                                    variant="tertiary"
-                                    size="sm"
-                                    onClick={() => setEditingId(null)}
+                          {teachVisible && editingId === doc.id && (
+                            <tr>
+                              <td colSpan={columns.length + 1} className="pb-3">
+                                <div className="flex flex-col gap-2 rounded-[var(--radius-sm)] border border-border bg-surface p-3">
+                                  <div
+                                    className="flex items-start gap-2 text-xs text-ink3"
+                                    data-help="review-project"
                                   >
-                                    Cancel
-                                  </Button>
-                                  <Button
-                                    variant="primary"
-                                    size="sm"
-                                    onClick={() => void saveMeta(doc)}
-                                    disabled={
-                                      savingEdit ||
-                                      // NUL as the separator: a project name may contain any
-                                      // printable character (commas are explicitly allowed),
-                                      // so an ordinary delimiter could make two different
-                                      // lists compare equal and leave Save disabled on a real
-                                      // change.
-                                      (editDraft.projects.join("\u0000") ===
-                                        projectsOf(doc).join("\u0000") &&
-                                        editDraft.importance === doc.importance)
-                                    }
-                                  >
-                                    {savingEdit ? "Saving…" : "Save"}
-                                  </Button>
+                                    <span className="w-20 shrink-0 pt-1">Projects</span>
+                                    <ProjectPicker
+                                      value={editDraft.projects}
+                                      onChange={(projects) =>
+                                        setEditDraft((d) => ({ ...d, projects }))
+                                      }
+                                      suggestions={projectNames}
+                                      listId={RECLASSIFY_PROJECTS_LIST_ID}
+                                      disabled={savingEdit}
+                                    />
+                                  </div>
+                                  <div className="flex items-center gap-2 text-xs text-ink3">
+                                    <span className="w-20 shrink-0">Importance</span>
+                                    <ImportancePicker
+                                      value={editDraft.importance}
+                                      onChange={(importance) =>
+                                        setEditDraft((d) => ({ ...d, importance }))
+                                      }
+                                    />
+                                  </div>
+                                  <div className="flex justify-end gap-2 pt-1">
+                                    <Button
+                                      variant="tertiary"
+                                      size="sm"
+                                      onClick={() => setEditingId(null)}
+                                    >
+                                      Cancel
+                                    </Button>
+                                    <Button
+                                      variant="primary"
+                                      size="sm"
+                                      onClick={() => void saveMeta(doc)}
+                                      disabled={
+                                        savingEdit ||
+                                        // NUL as the separator: a project name may contain any
+                                        // printable character (commas are explicitly allowed),
+                                        // so an ordinary delimiter could make two different
+                                        // lists compare equal and leave Save disabled on a real
+                                        // change.
+                                        (editDraft.projects.join("\u0000") ===
+                                          projectsOf(doc).join("\u0000") &&
+                                          editDraft.importance === doc.importance)
+                                      }
+                                    >
+                                      {savingEdit ? "Saving…" : "Save"}
+                                    </Button>
+                                  </div>
                                 </div>
-                              </div>
-                            </td>
-                          </tr>
-                        )}
-                      </Fragment>
-                    );
-                  })}
-                </tbody>
-              </table>
+                              </td>
+                            </tr>
+                          )}
+                        </Fragment>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
             )}
           </div>
         </div>
@@ -1982,7 +2006,7 @@ function SourceBadge({ doc }: { doc: Document }) {
   return (
     <span
       data-help="documents-source-badge"
-      className="shrink-0 rounded-full border border-border bg-surface px-1.5 py-0.5 text-[0.625rem] font-medium uppercase tracking-wide text-ink3"
+      className="shrink-0 rounded-full border border-border bg-surface px-1.5 py-0.5 text-[0.6875rem] font-medium text-ink3"
       style={
         warn
           ? { ...tintedBadge("--st-due"), borderColor: toneMix("--st-due", TONE_MIX.border) }

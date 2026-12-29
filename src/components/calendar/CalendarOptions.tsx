@@ -12,8 +12,8 @@
 //   Agenda, Runway   Layout, Event kinds, Show events, Show done
 //   Agenda, List     Layout, Event kinds, Show done
 //
-// Terminal draws Day and Week as text with no hours to scale, so Hours isn't there; that leaves its
-// Week with nothing to change, and no button.
+// Every view also has "Show as: Grid | Text". The text table has no hours to scale, so Hours isn't
+// there while it is chosen.
 //
 // HIDING STAYS VISIBLE. Some of these rows hide your own data, and they used to sit on the bar so they
 // couldn't be forgotten. In here they can't be seen, so the button says it for them: how many done
@@ -283,7 +283,7 @@ function Tick({
         className="accent-[var(--accent)]"
       />
       {label}
-      {note && <span className="ml-auto text-[0.6875rem] text-ink4">{note}</span>}
+      {note && <span className="ml-auto text-[0.6875rem] text-ink3">{note}</span>}
     </label>
   );
 }
@@ -345,7 +345,7 @@ function HoursRows({
             className="flex min-h-[var(--tap-min,24px)] w-full items-center justify-between rounded-[var(--radius-sm)] px-2 py-1 text-left text-xs text-ink2 hover:bg-surface hover:text-ink"
           >
             Set the hours…
-            <span className={cn("text-ink4 transition", setting && "rotate-180")}>
+            <span className={cn("text-ink3 transition", setting && "rotate-180")}>
               <ChevronDownIcon />
             </span>
           </button>
