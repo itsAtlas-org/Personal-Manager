@@ -426,6 +426,7 @@ pub(crate) fn delete_conversation_rows(
         }
         None => None,
     };
+    crate::assistant::access::forget(tx, conversation_id)?;
     // Cascades `messages` and the `chat_sessions` satellite (both ON DELETE CASCADE).
     tx.execute(
         "DELETE FROM conversations WHERE id = ?1",

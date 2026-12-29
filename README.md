@@ -70,6 +70,8 @@ not an exhaustive list; the in-app **What's New** is the complete, current recor
   briefing all read from one honest picture of what matters.
 - **Per-project view.** Click in and everything narrows to that project: its files beside a
   chat that answers only from them.
+- **Chats ask first.** A chat can search the web, so it sees nothing of yours until you allow it. PM asks
+  when a question needs your calendar, tasks, files, contacts or notes, for that chat or for every chat.
 - **A pinboard to think on (a mod).** A board for notes, checklists and timelines you can drag,
   resize and tidy into folders, with undo when you change your mind. Nothing on it is
   trapped there: a note can become a real document in your vault when it's ready, and a

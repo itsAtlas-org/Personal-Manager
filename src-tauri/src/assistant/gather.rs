@@ -24,7 +24,7 @@ use super::bundle::{self, Gathered, Item, Kind, Part, Room};
 use super::cite::{self, Target};
 use super::mod_data;
 use crate::briefing::{self, SnapshotFacts};
-use crate::calendar;
+use crate::calendar::{self, CalendarEvent};
 use crate::clock;
 use crate::document_shapes::{self, Shape};
 use crate::error::Result;
@@ -138,7 +138,7 @@ pub fn read(conn: &Connection, ask: &Ask) -> Result<Gathering> {
     let all_tasks = tasks::list(conn, None, &reading.today)?;
     let events = reading.events(conn)?;
     let mut sections = vec![
-        reading.flags(conn, &projects)?,
+        reading.flags(conn, &projects, true)?,
         reading.calendar(&events),
         reading.tasks(&all_tasks),
         reading.milestones(conn, &projects)?,
@@ -147,7 +147,7 @@ pub fn read(conn: &Connection, ask: &Ask) -> Result<Gathering> {
         reading.documents(conn)?,
         reading.people(conn, &events, &names)?,
         pinboard(conn)?,
-        reading.mods(conn)?,
+        reading.mods(conn, mod_data::LINES_MOST)?,
         preferences(conn)?,
         Gathered {
             note: Some("PM doesn't read mail yet"),
@@ -164,7 +164,7 @@ pub fn read(conn: &Connection, ask: &Ask) -> Result<Gathering> {
 
 /// What a line says of itself when it is newer than the last look.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Fresh {
+pub(super) enum Fresh {
     New,
     Changed,
     No,
@@ -181,7 +181,7 @@ impl Fresh {
 }
 
 /// A calendar row the bundle tells of.
-struct Event {
+pub(super) struct Event {
     id: String,
     line: String,
     title: String,
@@ -220,24 +220,25 @@ fn mark_clashes(events: &mut [Event]) {
     }
 }
 
-/// One pass: the clock and the last look, in every form the reads need.
-struct Reading {
+/// One pass: the clock and the last look, in every form the reads need. Chat's look-up
+/// (`super::for_chat`) reads its sections through this too, so that a thing is told of in the same words.
+pub(super) struct Reading {
     mode: Mode,
     contacts: bool,
-    zone: Tz,
+    pub(super) zone: Tz,
     now: DateTime<Utc>,
-    date: NaiveDate,
-    today: String,
+    pub(super) date: NaiveDate,
+    pub(super) today: String,
     since: Option<DateTime<Utc>>,
     /// `since` as PM's tables write an instant, which compares as text.
     since_text: Option<String>,
 }
 
-fn title(text: &str) -> String {
+pub(super) fn title(text: &str) -> String {
     clip_prompt_line(&briefing::one_line(text), PROMPT_TITLE_CHARS)
 }
 
-fn is_inbox(project: &str) -> bool {
+pub(super) fn is_inbox(project: &str) -> bool {
     project.eq_ignore_ascii_case(projects::UNSORTED)
 }
 
@@ -251,12 +252,12 @@ fn in_brackets(notes: &[String]) -> String {
 }
 
 /// "1 note", "3 notes".
-fn count(n: i64, of: &str) -> String {
+pub(super) fn count(n: i64, of: &str) -> String {
     format!("{n} {of}{}", if n == 1 { "" } else { "s" })
 }
 
 impl Reading {
-    fn new(ask: &Ask) -> Self {
+    pub(super) fn new(ask: &Ask) -> Self {
         Self {
             mode: ask.mode,
             contacts: ask.contacts,
@@ -272,7 +273,7 @@ impl Reading {
     }
 
     /// PM's own words above the data.
-    fn opening(&self) -> String {
+    pub(super) fn opening(&self) -> String {
         let now = clock::now_local_iso_at(self.zone, self.now);
         let mut text = format!("Today is {now} ({}).", self.zone);
         if let Some(since) = &self.since_text {
@@ -315,11 +316,21 @@ impl Reading {
             .to_string()
     }
 
-    fn flags(&self, conn: &Connection, projects: &[ProjectOverview]) -> Result<Gathered> {
-        let active = flags::list_active(conn, None)?;
+    /// What PM flags. Without `calendar` only what hangs on a milestone, and nothing of an event.
+    pub(super) fn flags(
+        &self,
+        conn: &Connection,
+        projects: &[ProjectOverview],
+        calendar: bool,
+    ) -> Result<Gathered> {
+        let of = (!calendar).then_some(flags::ANCHOR_MILESTONE);
+        let active = flags::list_active(conn, of)?;
         let resolved_prep = flags::list_resolved(conn, flags::TYPE_PREPARE_AHEAD)?;
-        let events =
-            calendar::list_upcoming_going(conn, briefing::BRIEFING_AGENDA_DAYS, &self.today)?;
+        let events = if calendar {
+            calendar::list_upcoming_going(conn, briefing::BRIEFING_AGENDA_DAYS, &self.today)?
+        } else {
+            Vec::new()
+        };
         let facts = SnapshotFacts {
             flags: &active,
             resolved_prep: &resolved_prep,
@@ -343,7 +354,7 @@ impl Reading {
     }
 
     /// Yesterday's events, the next two weeks', and further ahead those that are new or moved.
-    fn events(&self, conn: &Connection) -> Result<Vec<Event>> {
+    pub(super) fn events(&self, conn: &Connection) -> Result<Vec<Event>> {
         let from = self.date.pred_opt().unwrap_or(self.date);
         let agenda = calendar::agenda_from(conn, from, FAR_DAYS, EVENTS_MOST, self.zone)?;
         let mut stamps = conn.prepare(
@@ -374,29 +385,7 @@ impl Reading {
                     continue;
                 }
             }
-            // The day it is on: its own, or today for one that began before and still runs.
-            let over = !e.all_day && self.is_past(e.end.as_deref().unwrap_or(&e.start));
-            let day = if over {
-                began
-            } else {
-                began.max(self.today.clone())
-            };
-            let weekday = NaiveDate::parse_from_str(&day, "%Y-%m-%d")
-                .map(|d| format!("{} ", d.format("%a")))
-                .unwrap_or_default();
-            let mut line = format!(
-                "{weekday}{day} {} {}",
-                briefing::times_on(e, &day, self.zone),
-                title(&e.summary)
-            );
-            if let Some(place) = e.location.as_deref().filter(|l| !l.trim().is_empty()) {
-                line.push_str(&format!(" @ {}", title(place)));
-            }
-            let mut notes: Vec<String> = fresh.note().into_iter().collect();
-            if over {
-                notes.push("over".into());
-            }
-            line.push_str(&in_brackets(&notes));
+            let (line, day) = self.event_line(e, fresh);
             let instant = |at: &str| {
                 let at = DateTime::parse_from_rfc3339(at).ok()?;
                 Some(at.with_timezone(&Utc))
@@ -404,7 +393,8 @@ impl Reading {
             let span = instant(&e.start).zip(e.end.as_deref().and_then(instant));
             out.push(Event {
                 id: e.id.clone(),
-                span: span.filter(|(from, to)| !e.all_day && !over && !leaves_free && from < to),
+                span: span
+                    .filter(|(from, to)| !e.all_day && !leaves_free && from < to && *to > self.now),
                 line,
                 title: e.summary.clone(),
                 guests: if day.as_str() >= self.today.as_str() && day <= guests_until {
@@ -420,7 +410,59 @@ impl Reading {
         Ok(out)
     }
 
-    fn calendar(&self, events: &[Event]) -> Gathered {
+    /// The last day `e` is on. An all-day event ends on the day before its end, as calendars store it.
+    fn last_day(&self, e: &CalendarEvent, began: &str) -> String {
+        let Some(end) = e.end.as_deref() else {
+            return began.to_owned();
+        };
+        let end = clock::zone_date_of(end, self.zone);
+        if !e.all_day {
+            return end;
+        }
+        NaiveDate::parse_from_str(&end, "%Y-%m-%d")
+            .ok()
+            .and_then(|d| d.pred_opt())
+            .map_or(end, |d| d.to_string())
+            .max(began.to_owned())
+    }
+
+    /// One event as the bundle writes it, and the day it is on: its own, or today for one that began
+    /// before and still runs.
+    pub(super) fn event_line(&self, e: &CalendarEvent, fresh: Fresh) -> (String, String) {
+        let began = clock::zone_date_of(&e.start, self.zone);
+        let last = self.last_day(e, &began);
+        let over = match e.all_day {
+            true => last < self.today,
+            false => self.is_past(e.end.as_deref().unwrap_or(&e.start)),
+        };
+        let day = if over {
+            began
+        } else {
+            began.max(self.today.clone())
+        };
+        let weekday = NaiveDate::parse_from_str(&day, "%Y-%m-%d")
+            .map(|d| format!("{} ", d.format("%a")))
+            .unwrap_or_default();
+        let mut line = format!(
+            "{weekday}{day} {} {}",
+            briefing::times_on(e, &day, self.zone),
+            title(&e.summary)
+        );
+        if let Some(place) = e.location.as_deref().filter(|l| !l.trim().is_empty()) {
+            line.push_str(&format!(" @ {}", title(place)));
+        }
+        let mut notes: Vec<String> = fresh.note().into_iter().collect();
+        if last > day {
+            notes.push(format!("until {last}"));
+        }
+        if over {
+            notes.push("over".into());
+        }
+        line.push_str(&in_brackets(&notes));
+        (line, day)
+    }
+
+    pub(super) fn calendar(&self, events: &[Event]) -> Gathered {
         let tomorrow = self.days_ahead(1);
         let week = self.days_ahead(7);
         let rank = |e: &Event| match e.day.as_str() {
@@ -438,7 +480,7 @@ impl Reading {
     }
 
     /// Every open task, and what was ticked since the last look.
-    fn tasks(&self, all: &[Task]) -> Gathered {
+    pub(super) fn tasks(&self, all: &[Task]) -> Gathered {
         let soon = self.days_ahead(7);
         let mut lines: Vec<(u8, String, i64, Item)> = Vec::new();
         for t in all.iter().filter(|t| !t.project_archived) {
@@ -496,7 +538,11 @@ impl Reading {
     }
 
     /// The milestones that aren't met, those met since the last look, and all of them for a first look.
-    fn milestones(&self, conn: &Connection, projects: &[ProjectOverview]) -> Result<Gathered> {
+    pub(super) fn milestones(
+        &self,
+        conn: &Connection,
+        projects: &[ProjectOverview],
+    ) -> Result<Gathered> {
         let mut stmt = conn.prepare("SELECT id, created_at, updated_at FROM project_milestones")?;
         let stamps: HashMap<i64, (String, String)> = stmt
             .query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?
@@ -559,7 +605,11 @@ impl Reading {
             .about(target, title(&m.label))
     }
 
-    fn projects(&self, conn: &Connection, projects: &[ProjectOverview]) -> Result<Gathered> {
+    pub(super) fn projects(
+        &self,
+        conn: &Connection,
+        projects: &[ProjectOverview],
+    ) -> Result<Gathered> {
         let activity = self.activity(conn)?;
         let heat = heat::of_all(conn, self.now)?;
         let items = projects.iter().map(|p| {
@@ -635,7 +685,7 @@ impl Reading {
 
     /// The rolling summaries, newest first. A chat with none is only counted, and so is its name: until PM
     /// has named a chat it is called by the first words the person typed, which are a raw turn.
-    fn chats(&self, conn: &Connection) -> Result<Gathered> {
+    pub(super) fn chats(&self, conn: &Connection) -> Result<Gathered> {
         let since = self
             .since_text
             .as_deref()
@@ -687,7 +737,7 @@ impl Reading {
     /// look different. One that changed is compared with what it was at the last look (`document_shapes`),
     /// where PM knows it. A document that a newer one replaced (#1452) is left out: only the newer one
     /// still counts.
-    fn documents(&self, conn: &Connection) -> Result<Gathered> {
+    pub(super) fn documents(&self, conn: &Connection) -> Result<Gathered> {
         let since = self
             .since_text
             .as_deref()
@@ -771,7 +821,12 @@ impl Reading {
         })
     }
 
-    fn people(&self, conn: &Connection, events: &[Event], projects: &[String]) -> Result<Gathered> {
+    pub(super) fn people(
+        &self,
+        conn: &Connection,
+        events: &[Event],
+        projects: &[String],
+    ) -> Result<Gathered> {
         if !self.contacts {
             return Ok(Gathered {
                 note: Some("the user hasn't let the assistant read their contacts"),
@@ -806,7 +861,7 @@ impl Reading {
         })
     }
 
-    fn mods(&self, conn: &Connection) -> Result<Gathered> {
+    pub(super) fn mods(&self, conn: &Connection, lines: usize) -> Result<Gathered> {
         let until = self.days_ahead(MOD_DAYS);
         let mut items = Vec::new();
         for of in mod_data::dates(conn)? {
@@ -823,7 +878,7 @@ impl Reading {
             );
         }
         items.extend(
-            mod_data::stored(conn)?
+            mod_data::stored(conn, lines)?
                 .into_iter()
                 .map(|s| Item::new(if s.own { 1 } else { 2 }, s.text)),
         );
@@ -894,7 +949,7 @@ fn moved_on(was: &Shape, is: &Shape) -> Vec<String> {
 }
 
 /// The notes on the board, read only. None while the mod is switched off, or was never there.
-fn pinboard(conn: &Connection) -> Result<Gathered> {
+pub(super) fn pinboard(conn: &Connection) -> Result<Gathered> {
     let off: bool = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM mods WHERE id = ?1 AND state = ?2)",
         params![PINBOARD_MOD_ID, crate::mods::store::STATE_PAUSED],

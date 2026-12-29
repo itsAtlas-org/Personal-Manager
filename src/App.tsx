@@ -18,6 +18,8 @@ import { ThinkingToggle } from "./components/ThinkingToggle";
 import { BackupMissedStrip } from "./components/BackupMissedStrip";
 import { FileRunStrip } from "./components/FileRunStrip";
 import { FallbackStrip } from "./components/FallbackStrip";
+import { ChatAccessButton } from "./components/ChatAccessButton";
+import { ChatAccessCard } from "./components/ChatAccessCard";
 import { NotWorkingCard } from "./components/NotWorkingCard";
 import { useNotWorkingActions } from "./lib/useNotWorkingActions";
 import { raiseLimitSection } from "./lib/notWorking";
@@ -83,7 +85,7 @@ import { readBriefingFloat, writeBriefingFloat } from "./lib/briefingPrefs";
 import { installAxisScrollNormalizer } from "./lib/scrollAxis";
 import { useResizable } from "./lib/useResizable";
 import { CollapseTab } from "./components/CollapseTab";
-import { useChatStream } from "./lib/useChatStream";
+import { useChatStream, type AccessAnswer } from "./lib/useChatStream";
 import { useSendQueue } from "./lib/useSendQueue";
 import { useProjectChat } from "./lib/useProjectChat";
 import { useLocalLlmStatus } from "./lib/useLocalLlmStatus";
@@ -1173,6 +1175,12 @@ export default function App() {
     });
   }
 
+  /** The person said what this chat may see (#1442), and its message goes on. */
+  async function answerAccess(convId: number, said: AccessAnswer) {
+    const again = await chat.answerAccess(convId, said);
+    if (again) void exchange(convId, again.text, again.web);
+  }
+
   // Route a question typed in the focus box (board card 9) to a fresh general chat and send it — that
   // chat is grounded in the same structured flags, so "am I ready for tomorrow?" answers from them.
   // Creates the conversation explicitly (not via handleSend) so it can never append to a stale active
@@ -1240,6 +1248,8 @@ export default function App() {
       if (queue.failedId != null) queue.remove(queue.failedId);
     },
   });
+
+  const chatAsk = chat.askIn(activeId);
 
   if (loading) {
     // A wireframe of the app shell (sidebar + content) rather than a bare spinner, so
@@ -1647,6 +1657,7 @@ export default function App() {
                       confidences={chat.confidences}
                       providers={chat.providers}
                       webNotes={chat.webNotes}
+                      lookedIn={chat.lookedIn}
                       showProvenance={!!localAi?.configured}
                       streaming={chat.streaming}
                       unsavedReply={chat.unsavedIn(activeId)}
@@ -1658,6 +1669,13 @@ export default function App() {
                       onOpenChatCitation={openChatCitation}
                       focusTurn={focusTurn}
                     />
+                    {activeId != null && chatAsk && (
+                      <ChatAccessCard
+                        key={activeId}
+                        ask={chatAsk}
+                        onAnswer={(said) => answerAccess(activeId, said)}
+                      />
+                    )}
                     {chat.notWorking && (
                       <NotWorkingCard
                         info={chat.notWorking.info}
@@ -1695,6 +1713,10 @@ export default function App() {
                             conversationId={activeId}
                             refreshKey={chat.messages.length}
                             onUpgrade={handleUpgrade}
+                          />
+                          <ChatAccessButton
+                            conversationId={activeId}
+                            refreshKey={`${chat.messages.length} ${chatAsk != null}`}
                           />
                           <ProviderChip status={localAi} />
                           <DirectRouteChip

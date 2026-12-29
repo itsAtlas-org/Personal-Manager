@@ -17,9 +17,11 @@ use crate::pinboard_legacy::PINBOARD_MOD_ID;
 
 /// A stored value longer than this isn't opened: it is a table of numbers or a cache, not notes.
 const VALUE_MAX_BYTES: i64 = 1_000_000;
-/// The most stored values read, and the most lines one of them gives.
+/// The most stored values read, and the most lines one of them gives: a few for the whole picture, and
+/// more where a question is looked up in them.
 const VALUES_MOST: i64 = 60;
-const LINES_MOST: usize = 12;
+pub const LINES_MOST: usize = 12;
+pub const LINES_SEARCHED: usize = 400;
 /// The deepest nesting followed.
 const DEPTH_MOST: usize = 8;
 
@@ -34,8 +36,22 @@ pub fn dates(conn: &Connection) -> Result<Vec<Overlay>> {
     overlay::overlays(conn)
 }
 
-/// The words in what each mod has stored. The Pinboard's board has a section of its own, so it isn't here.
-pub fn stored(conn: &Connection) -> Result<Vec<Said>> {
+/// The names of the mods that say something here, the Pinboard aside.
+pub fn names(conn: &Connection) -> Result<Vec<String>> {
+    let mut stmt = conn.prepare(
+        "SELECT substr(name, 1, 40) FROM mods \
+          WHERE id <> ?1 AND state NOT IN (?2, ?3) ORDER BY name",
+    )?;
+    let names = stmt.query_map(
+        params![PINBOARD_MOD_ID, STATE_PAUSED, STATE_INSTALLING],
+        |r| r.get(0),
+    )?;
+    Ok(names.collect::<std::result::Result<_, _>>()?)
+}
+
+/// The words in what each mod has stored, at most `lines` of each value. The Pinboard's board has a section
+/// of its own, so it isn't here.
+pub fn stored(conn: &Connection, lines: usize) -> Result<Vec<Said>> {
     let mut stmt = conn.prepare(
         "SELECT substr(m.name, 1, 40), kv.class = 'content', kv.value \
            FROM mod_kv kv JOIN mods m ON m.id = kv.mod_id \
@@ -65,7 +81,7 @@ pub fn stored(conn: &Connection) -> Result<Vec<Said>> {
             Err(e) if is_wrong_type(&e) => continue,
             Err(e) => return Err(e.into()),
         };
-        let words = words_of(&value);
+        let words = words_of(&value, lines);
         out.extend(words.into_iter().map(|text| Said {
             text: format!("{name}: {text}"),
             own,
@@ -76,23 +92,23 @@ pub fn stored(conn: &Connection) -> Result<Vec<Said>> {
 
 /// The readable words in a stored value: one line for each object that has some, its strings joined.
 /// Anything that isn't JSON has none.
-fn words_of(raw: &str) -> Vec<String> {
+fn words_of(raw: &str, most: usize) -> Vec<String> {
     let Ok(value) = serde_json::from_str::<Value>(raw) else {
         return Vec::new();
     };
     let mut out = Vec::new();
-    collect(&value, 0, &mut out);
-    out.truncate(LINES_MOST);
+    collect(&value, 0, most, &mut out);
+    out.truncate(most);
     out
 }
 
-fn collect(value: &Value, depth: usize, out: &mut Vec<String>) {
-    if depth > DEPTH_MOST || out.len() >= LINES_MOST {
+fn collect(value: &Value, depth: usize, most: usize, out: &mut Vec<String>) {
+    if depth > DEPTH_MOST || out.len() >= most {
         return;
     }
     match value {
         Value::String(s) if is_words(s) => out.push(s.clone()),
-        Value::Array(items) => items.iter().for_each(|v| collect(v, depth + 1, out)),
+        Value::Array(items) => items.iter().for_each(|v| collect(v, depth + 1, most, out)),
         Value::Object(map) => {
             let said: Vec<&str> = map
                 .values()
@@ -104,7 +120,7 @@ fn collect(value: &Value, depth: usize, out: &mut Vec<String>) {
             }
             map.values()
                 .filter(|v| !v.is_string())
-                .for_each(|v| collect(v, depth + 1, out));
+                .for_each(|v| collect(v, depth + 1, most, out));
         }
         _ => {}
     }
@@ -132,10 +148,10 @@ mod tests {
     fn only_what_a_person_could_read_is_taken() {
         let raw = r##"{"saved":[{"id":"a1b2","url":"https://news.example/x","title":"Trains run late again",
             "at":"2026-12-01T10:00:00Z","colour":"#ff0000"}],"coords":[[0.1,0.2],[0.3,0.4]],"on":true}"##;
-        assert_eq!(words_of(raw), ["Trains run late again"]);
-        assert_eq!(words_of(r#"["東京の天気は晴れ"]"#).len(), 1);
-        assert!(words_of("not json").is_empty());
-        assert!(words_of("[1,2,3]").is_empty());
+        assert_eq!(words_of(raw, LINES_MOST), ["Trains run late again"]);
+        assert_eq!(words_of(r#"["東京の天気は晴れ"]"#, LINES_MOST).len(), 1);
+        assert!(words_of("not json", LINES_MOST).is_empty());
+        assert!(words_of("[1,2,3]", LINES_MOST).is_empty());
     }
 
     #[test]
@@ -144,11 +160,11 @@ mod tests {
             .map(|i| format!("story number {i} of many"))
             .collect();
         assert_eq!(
-            words_of(&serde_json::to_string(&many).unwrap()).len(),
+            words_of(&serde_json::to_string(&many).unwrap(), LINES_MOST).len(),
             LINES_MOST
         );
         let deep = format!("{}\"far too deep\"{}", "[".repeat(60), "]".repeat(60));
-        assert!(words_of(&deep).is_empty());
+        assert!(words_of(&deep, LINES_MOST).is_empty());
     }
 
     #[test]
@@ -169,7 +185,7 @@ mod tests {
         store(PINBOARD_MOD_ID, "content", r#"["Has its own section"]"#);
         conn.execute("UPDATE mods SET state = 'paused' WHERE id = 'acme.off'", [])
             .unwrap();
-        let said = stored(&conn).unwrap();
+        let said = stored(&conn, LINES_MOST).unwrap();
         let lines: Vec<&str> = said.iter().map(|s| s.text.as_str()).collect();
         assert_eq!(
             lines,

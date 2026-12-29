@@ -1,0 +1,171 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+use super::*;
+
+/// A Tuesday.
+fn today() -> NaiveDate {
+    day("2026-12-29")
+}
+
+fn day(on: &str) -> NaiveDate {
+    NaiveDate::parse_from_str(on, "%Y-%m-%d").unwrap()
+}
+
+fn read(message: &str) -> Question {
+    Question::read(message, today())
+}
+
+#[test]
+fn the_days_a_question_names() {
+    for (message, from, to) in [
+        ("what's on today?", "2026-12-29", "2026-12-29"),
+        ("am I free tomorrow", "2026-12-30", "2026-12-30"),
+        (
+            "what about the day after tomorrow?",
+            "2026-12-31",
+            "2026-12-31",
+        ),
+        ("what did I do yesterday", "2026-12-28", "2026-12-28"),
+        ("what is due this week?", "2026-12-28", "2027-01-03"),
+        ("and next week?", "2027-01-04", "2027-01-10"),
+        ("this weekend", "2027-01-02", "2027-01-03"),
+        ("on Friday", "2027-01-01", "2027-01-01"),
+        ("last Friday", "2026-12-25", "2026-12-25"),
+        ("who did I meet on Friday?", "2026-12-25", "2027-01-01"),
+        ("what's on 5 January?", "2027-01-05", "2027-01-05"),
+        ("what's on January 5th, 2028", "2028-01-05", "2028-01-05"),
+        ("3-5 Jan", "2027-01-03", "2027-01-05"),
+        ("in March", "2027-03-01", "2027-03-31"),
+        ("the 05/01/2027 meeting", "2027-01-05", "2027-01-05"),
+        ("2027-02-10", "2027-02-10", "2027-02-10"),
+        ("in the next 10 days", "2026-12-29", "2027-01-08"),
+        ("two days ago", "2026-12-27", "2026-12-27"),
+        ("what did I finish last month?", "2026-11-01", "2026-11-30"),
+        ("between Friday and Sunday", "2027-01-01", "2027-01-03"),
+    ] {
+        let span = read(message)
+            .span
+            .unwrap_or_else(|| panic!("no day in {message}"));
+        assert_eq!((span.from, span.to), (day(from), day(to)), "{message}");
+    }
+}
+
+#[test]
+fn words_that_only_look_like_days() {
+    for message in [
+        "may I ask something?",
+        "march on",
+        "a second opinion",
+        "version 3-5",
+        "he sat down",
+    ] {
+        let span = read(message).span;
+        // 3-5 is a date as PM writes one, and there is no telling it apart.
+        if message != "version 3-5" {
+            assert_eq!(span, None, "{message}");
+        }
+    }
+}
+
+#[test]
+fn what_a_question_is_about() {
+    for (message, kinds) in [
+        ("what's left on Rio?", vec![Kind::Tasks, Kind::Milestones]),
+        (
+            "which projects are blocked?",
+            vec![Kind::Tasks, Kind::Projects],
+        ),
+        ("what's Ana's number?", vec![Kind::People]),
+        ("what do my notes say about paint?", vec![Kind::Pinboard]),
+        ("what's Ana's email address?", vec![Kind::People]),
+        ("any new emails?", vec![Kind::Mail]),
+        ("explain photosynthesis", vec![]),
+    ] {
+        assert_eq!(read(message).about, kinds, "{message}");
+    }
+}
+
+/// PM asks before a chat may see something, so it should only do that for the person's own things.
+#[test]
+fn whose_things_a_question_is_about() {
+    let own = |message: &str| read(message).own;
+    for (message, kind) in [
+        ("what's on my calendar?", Kind::Calendar),
+        ("do I have any meetings tomorrow?", Kind::Calendar),
+        ("am I doing anything on Friday?", Kind::Calendar),
+        ("what's due this week?", Kind::Tasks),
+        ("what did I finish last week?", Kind::Tasks),
+        ("show me my contacts", Kind::People),
+        ("when is my next flight?", Kind::Calendar),
+        ("search my last three spreadsheets", Kind::Documents),
+        ("what do you know about me?", Kind::Preferences),
+    ] {
+        assert!(
+            own(message).contains(&kind),
+            "{message}: {:?}",
+            own(message)
+        );
+    }
+    for message in [
+        "who is the CEO of Lego?",
+        "how do project managers plan a launch?",
+        "how do I write a file in Python?",
+        "do I have to file taxes in two countries?",
+        "what's the weather tomorrow?",
+        "the best note taking app",
+        "is a flight to Lisbon cheaper on Tuesday?",
+        "what is the deadline for Erasmus applications?",
+        "how many people live in Peru?",
+    ] {
+        assert!(own(message).is_empty(), "{message}: {:?}", own(message));
+    }
+}
+
+#[test]
+fn a_question_that_leans_takes_what_it_lacks_from_the_one_before() {
+    let before = || read("what's on my calendar this week?");
+    let next = read("and next week?").after(before());
+    assert!(next.asks(Kind::Calendar));
+    assert_eq!(next.span.unwrap().from, day("2027-01-04"));
+    let number = read("what's her number?").after(before());
+    assert_eq!(number.about, [Kind::People]);
+    assert_eq!(number.span, None);
+}
+
+#[test]
+fn the_words_of_a_question_find_the_lines_that_hold_them() {
+    let q = read("When are the flights to São Paulo?");
+    assert_eq!(q.words, ["flight", "sao", "paulo"]);
+    let scores = q.scores(&["Flight to Sao Paulo", "Flight home", "Pay the rent"]);
+    assert!(scores[0] > scores[1] && scores[1] > scores[2]);
+    assert_eq!(scores[2], 0.0);
+    // In a language the topics aren't read in, and one written without spaces.
+    assert!(read("wat moet ik nog doen voor Rio?").scores(&["Book Rio"])[0] > 0.0);
+    assert!(read("東京の予定は?").scores(&["東京へ出張"])[0] > 0.0);
+}
+
+#[test]
+fn a_name_is_whole_words() {
+    assert!(is_named("rio", "what's left on rio?"));
+    assert!(!is_named("rio", "a serious question"));
+    assert!(is_named("kitchen plan", "how is the kitchen plan going"));
+}
+
+#[test]
+fn a_word_written_as_a_name() {
+    let alone = |name, text| is_written_as_a_name(name, text, true);
+    assert!(alone("Ana", "what did Ana say?"));
+    assert!(alone("Ana", "did I see Ana's brother?"));
+    assert!(
+        !alone("Ana", "Ana is a name"),
+        "every sentence has a capital"
+    );
+    assert!(!alone("Will", "what will happen?"));
+    assert!(!alone("David", "how old is David Attenborough?"));
+    assert!(is_written_as_a_name(
+        "David",
+        "how old is David Attenborough?",
+        false
+    ));
+}

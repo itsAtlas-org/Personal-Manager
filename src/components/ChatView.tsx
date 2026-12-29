@@ -80,6 +80,8 @@ interface Props {
   /** Why the web wasn't searched for an answer that asked for it (Web toggle), or not for all of the
    *  message, keyed by assistant message id: a sentence of PM's. Live-session only, like `providers`. */
   webNotes?: Record<number, string>;
+  /** The parts of PM looked in for an answer (#1442), keyed by assistant message id. Live-session only. */
+  lookedIn?: Record<number, string[]>;
   /** Show the per-message "via <model> · local/cloud" provenance footer. True only when a local
    *  endpoint is configured, so a cloud-only user sees no change (#297). */
   showProvenance?: boolean;
@@ -745,6 +747,7 @@ const MessageBlock = memo(function MessageBlock({
   confidence,
   provider,
   webNote,
+  lookedIn,
   showProvenance,
   showPrompt,
   onOpenChatCitation,
@@ -760,6 +763,7 @@ const MessageBlock = memo(function MessageBlock({
   confidence?: GroundingConfidence;
   provider?: ServedBy;
   webNote?: string;
+  lookedIn?: string[];
   showProvenance?: boolean;
   showPrompt?: boolean;
   onOpenChatCitation?: (conversationId: number, turnId: number | null) => void;
@@ -846,6 +850,12 @@ const MessageBlock = memo(function MessageBlock({
           {webNote}
         </p>
       )}
+      {/* At every Depth: which of the person's own things went to the model for this. */}
+      {lookedIn && message.role === "assistant" && (
+        <p className="px-1 text-xs text-ink3" data-help="chat-looked-in">
+          Looked in PM: {lookedIn.join(", ")}
+        </p>
+      )}
       {/* At every Depth: what left for Brave without the person pressing Web. */}
       {message.web_searched && message.role === "assistant" && (
         <p className="px-1 text-xs text-ink3" data-help="chat-web-searched">
@@ -913,6 +923,7 @@ export function ChatView({
   confidences,
   providers,
   webNotes,
+  lookedIn,
   showProvenance,
   onOpenChatCitation,
   focusTurn,
@@ -1025,8 +1036,8 @@ export function ChatView({
           <div className="mx-auto mt-16 flex max-w-sm flex-col items-center gap-2 text-center">
             <h2 className="pm-h2">Start a conversation.</h2>
             <p className="text-sm text-ink3">
-              Ask about your files, your calendar or a project. Type @ to point at a tag or
-              milestone.
+              Ask anything. For your files, calendar or projects, PM asks before this chat may look.
+              Type @ to point at a tag or milestone.
             </p>
             {/* The box is the host's, a sibling of this scroller. */}
             <Button
@@ -1059,6 +1070,7 @@ export function ChatView({
             confidence={confidences?.[m.id]}
             provider={providers?.[m.id]}
             webNote={webNotes?.[m.id]}
+            lookedIn={lookedIn?.[m.id]}
             showProvenance={showProvenance}
             showPrompt={devMode}
             onOpenChatCitation={openCitation}

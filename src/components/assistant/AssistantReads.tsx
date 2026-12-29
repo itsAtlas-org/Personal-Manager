@@ -86,7 +86,7 @@ export function AssistantReads({ contacts }: { contacts: boolean }) {
     <section aria-labelledby="assistant-reads" aria-busy={busy} data-help="assistant-reads">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <h2 id="assistant-reads" className="pm-h2 mr-auto">
-          What it reads
+          What the assistant reads
         </h2>
         <SegmentedControl
           ariaLabel="How much it reads"

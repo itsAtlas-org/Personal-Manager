@@ -13,20 +13,21 @@ const state = vi.fn<() => Promise<AssistantSwitches>>();
 const setOn = vi.fn<(on: boolean) => Promise<AssistantSwitches>>();
 const bundle = vi.fn<(...args: unknown[]) => Promise<AssistantPart[]>>();
 const setContacts = vi.fn<(on: boolean) => Promise<AssistantSwitches>>();
-const routes = vi.fn();
 const setSmall = vi.fn<(atOnce: boolean) => Promise<AssistantSwitches>>();
 const waiting = vi.fn<() => Promise<AssistantEntry[]>>();
+const routes = vi.fn();
 vi.mock("../../lib/ipc", () => ({
   assistantState: () => state(),
   setAssistantOn: (on: boolean) => setOn(on),
   setAssistantContacts: (on: boolean) => setContacts(on),
   assistantBundle: (...args: unknown[]) => bundle(...args),
-  routeStatus: () => routes(),
-  onRouteChanged: () => Promise.resolve(() => {}),
   setAssistantSmall: (atOnce: boolean) => setSmall(atOnce),
   assistantWaiting: () => waiting(),
   assistantLog: async () => ({ entries: [], standing: 0 }),
   onAssistantChanged: async () => () => {},
+  chatAccess: () => Promise.resolve([]),
+  routeStatus: () => routes(),
+  onRouteChanged: () => Promise.resolve(() => {}),
 }));
 let devMode = false;
 vi.mock("../../lib/capabilities", () => ({ useDevMode: () => ({ devMode }) }));
@@ -63,7 +64,9 @@ describe("AssistantView", () => {
     expect(contacts().hasAttribute("disabled")).toBe(true);
     expect(checked(contacts())).toBe("false");
     // Nothing is read while it is off; the tab only names what would be.
-    expect(screen.getByRole("heading", { name: "What it reads once it is on" })).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { name: "What the assistant reads once it is on" }),
+    ).toBeTruthy();
     expect(bundle).not.toHaveBeenCalled();
   });
 
@@ -92,22 +95,6 @@ describe("AssistantView", () => {
     fireEvent.click(assistant());
     expect((await screen.findByRole("alert")).textContent).toContain("locked");
     expect(checked(assistant())).toBe("false");
-  });
-
-  it("names the model the assistant uses, and links to where it is changed", async () => {
-    const cloud = routeView([orRow("a/one")]);
-    routes.mockResolvedValue({
-      chat: cloud,
-      background: cloud,
-      assistant: routeView([localRow({ model: "llama3.2" })]),
-      assistant_own: true,
-    });
-    const open = vi.fn();
-    render(<AssistantView onOpenModels={open} />);
-    expect(await screen.findByText("llama3.2 on this computer")).toBeTruthy();
-    expect(screen.getByText(/stays on this computer/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /Change it in AI & Models/ }));
-    expect(open).toHaveBeenCalled();
   });
 
   it("keeps the choice about small changes, which asks until it is changed", async () => {
@@ -139,5 +126,21 @@ describe("AssistantView", () => {
     devMode = true;
     render(<AssistantView />);
     expect(await screen.findByText("Try the changes")).toBeTruthy();
+  });
+
+  it("names the model the assistant uses, and links to where it is changed", async () => {
+    const cloud = routeView([orRow("a/one")]);
+    routes.mockResolvedValue({
+      chat: cloud,
+      background: cloud,
+      assistant: routeView([localRow({ model: "llama3.2" })]),
+      assistant_own: true,
+    });
+    const open = vi.fn();
+    render(<AssistantView onOpenModels={open} />);
+    expect(await screen.findByText("llama3.2 on this computer")).toBeTruthy();
+    expect(screen.getByText(/stays on this computer/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Change it in AI & Models/ }));
+    expect(open).toHaveBeenCalled();
   });
 });

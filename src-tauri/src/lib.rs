@@ -3203,6 +3203,9 @@ pub fn run() {
             commands::undo_assistant_changes,
             commands::undo_last_assistant_change,
             commands::assistant_try,
+            commands::chat_access,
+            commands::answer_chat_access,
+            commands::set_chat_access_rule,
             #[cfg(debug_assertions)]
             commands_dev::dev_sidecar_net_selftest,
         ])

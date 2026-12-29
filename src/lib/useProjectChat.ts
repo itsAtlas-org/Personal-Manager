@@ -9,7 +9,7 @@ import {
   listConversations,
   setConversationProject,
 } from "./ipc";
-import { useChatStream } from "./useChatStream";
+import { useChatStream, type AccessAnswer } from "./useChatStream";
 import { useSendQueue } from "./useSendQueue";
 import { answering, whileAnswering } from "./chatAnswering";
 import { isNewChatTrigger } from "./chatSession";
@@ -143,6 +143,31 @@ export function useProjectChat(project: string | null) {
     [project, chat, newChat, refreshConversations],
   );
 
+  /** Send `text` in one of the project's chats and read it again once it is answered. */
+  const exchange = useCallback(
+    (conv: number, text: string, web: WebChoice) =>
+      whileAnswering(conv, async () => {
+        const ok = await chat.send(conv, text, { web });
+
+        // Adopt persisted messages only if we're still on this project's chat, then refresh the
+        // sidebar so a just-created chat (and any background title/order) shows there.
+        try {
+          if (convIdRef.current === conv) chat.setMessages(await getMessages(conv));
+        } catch {
+          /* keep optimistic state on reload failure */
+        }
+        refreshConversations();
+        return ok;
+      }),
+    [chat, refreshConversations],
+  );
+
+  /** The person said what this chat may see (#1442), and its message goes on. */
+  const answerAccess = async (conv: number, said: AccessAnswer) => {
+    const again = await chat.answerAccess(conv, said);
+    if (again) void exchange(conv, again.text, again.web);
+  };
+
   const handleSend = useCallback(
     async (text: string, web: WebChoice = "off"): Promise<boolean> => {
       // /new · /done starts a fresh chat instead of sending — never reaches the model or the vault.
@@ -165,22 +190,9 @@ export function useProjectChat(project: string | null) {
         }
       }
 
-      const conv = id;
-      return whileAnswering(conv, async () => {
-        const ok = await chat.send(conv, text, { web });
-
-        // Adopt persisted messages only if we're still on this project's chat, then refresh the
-        // sidebar so a just-created chat (and any background title/order) shows there.
-        try {
-          if (convIdRef.current === conv) chat.setMessages(await getMessages(conv));
-        } catch {
-          /* keep optimistic state on reload failure */
-        }
-        refreshConversations();
-        return ok;
-      });
+      return exchange(id, text, web);
     },
-    [project, chat, newChat, refreshConversations],
+    [project, chat, newChat, exchange],
   );
 
   return {
@@ -191,6 +203,9 @@ export function useProjectChat(project: string | null) {
     confidences: chat.confidences,
     providers: chat.providers,
     webNotes: chat.webNotes,
+    lookedIn: chat.lookedIn,
+    ask: chat.askIn(convId),
+    answerAccess,
     fallback: chat.fallback,
     dismissFallback: chat.dismissFallback,
     notWorking: chat.notWorking,

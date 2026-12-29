@@ -22,11 +22,11 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "nav-chat": {
     title: "Chats",
-    body: "Ask questions in plain words. PM answers from your own documents and shows which files it used. Open a project to chat about its files only, or start a global chat to search everything.",
+    body: "Ask questions in plain words. A chat sees nothing of what you keep in PM until you allow it: PM asks when a question needs your files, calendar, projects or contacts. Open a project to chat about that project only.",
   },
   "nav-assistant": {
     title: "Assistant",
-    body: "The assistant's own tab: turn it on or off, choose whether it may read your contacts and whether it asks before a small change, have it plan your day, see what it reads, and see and undo what it changed. Nothing is sent to an AI model before you ask for the first plan. Off by default, and set for each computer. Right-click the tab to pin or hide it.",
+    body: "The assistant's own tab: turn it on or off, choose whether it may read your contacts and whether it asks before a small change, have it plan your day, set what chats can see, see what it reads, and see and undo what it changed. Nothing is sent to an AI model before you ask for the first plan. Off by default, and set for each computer. Right-click the tab to pin or hide it.",
   },
   "assistant-switches": {
     title: "What the assistant may do",
@@ -48,13 +48,17 @@ export const HELP: Record<string, HelpEntry> = {
     title: "Daily plan",
     body: "Once a day the assistant looks over everything it may read and writes a plan: today's focus in order, what you may have missed, and what only you can answer. A press on a line opens what it is about. You start the first one; after that PM makes one a day from the hour you set, and asks no model when nothing has changed. A plan that fails never replaces a good one. The amount is the most the plans may cost in a month.",
   },
+  "chats-may-see": {
+    title: "What chats can see",
+    body: "Chats can search the web, so they see nothing of yours by themselves. For each kind of data, choose whether PM asks in the chat when a question needs it, always allows it, or never does. This holds for every chat, old ones too.",
+  },
   "assistant-reads": {
     title: "What the assistant reads",
     body: "Each part of PM it looks at, with the lines it takes from there. What changed marks what is new since the time you pick; Everything reads each project in full. The exact text is what an AI model would get, and how much of its space that takes. Looking here sends nothing and changes nothing.",
   },
   "nav-calendar": {
     title: "Calendar",
-    body: "Shows your Google, Outlook, iCloud and iCal calendars together, with their whole history. Switch between Day, Week, Month, Year and Agenda, and choose which calendars show. With editing turned on for a Google account, you can create, change, move and delete events you can edit, and answer invitations. Changes go straight to Google. PM also uses these events to answer schedule questions in chat, and marks a project 'Due soon' when an event that doesn't repeat is linked to it or names it.",
+    body: "Shows your Google, Outlook, iCloud and iCal calendars together, with their whole history. Switch between Day, Week, Month, Year and Agenda, and choose which calendars show. With editing turned on for a Google account, you can create, change, move and delete events you can edit, and answer invitations. Changes go straight to Google. PM also uses these events to answer schedule questions in chats you allow to see your calendar, and marks a project 'Due soon' when an event that doesn't repeat is linked to it or names it.",
   },
   "nav-people": {
     title: "People",
@@ -617,6 +621,18 @@ export const HELP: Record<string, HelpEntry> = {
   "chat-composer": {
     title: "Message box",
     body: "Type a question and press Enter. PM answers from the most relevant parts of your documents. Type @ to point at a project, label or milestone. If an earlier message didn't send, Enter queues this one and retries that first.",
+  },
+  "chat-access": {
+    title: "PM data",
+    body: "What this chat can see of what you keep in PM. Click it to allow something or take it back, for this chat only. For every chat at once, use the Assistant tab.",
+  },
+  "chat-access-ask": {
+    title: "Let this chat see it?",
+    body: "Your question seems to need something this chat can't see yet. Nothing has been sent. If you allow it, PM looks up what fits the question and gives that to the AI model that answers. If you don't, you get an answer without it. Tick the box to have the same answer for every chat.",
+  },
+  "chat-looked-in": {
+    title: "Looked in PM",
+    body: "The parts of PM that were looked in for this answer. What fitted your question went to the AI model with it. This line isn't kept once PM is closed.",
   },
   "chat-answer-actions": {
     title: "Copy and save an answer",

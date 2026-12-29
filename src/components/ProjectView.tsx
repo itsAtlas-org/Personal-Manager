@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ChatAccessButton } from "./ChatAccessButton";
+import { ChatAccessCard } from "./ChatAccessCard";
 import { ChatView } from "./ChatView";
 import { Composer } from "./Composer";
 import { QueuedMessages } from "./QueuedMessages";
@@ -754,6 +756,7 @@ export function ProjectView({
             confidences={chat.confidences}
             providers={chat.providers}
             webNotes={chat.webNotes}
+            lookedIn={chat.lookedIn}
             showProvenance={!!localAi?.configured}
             streaming={chat.streaming}
             unsavedReply={chat.unsavedReply}
@@ -764,6 +767,13 @@ export function ProjectView({
             thoughtFold={chat.thoughtFold}
             onOpenChatCitation={onOpenChatCitation}
           />
+          {chat.convId != null && chat.ask && (
+            <ChatAccessCard
+              key={chat.convId}
+              ask={chat.ask}
+              onAnswer={(said) => chat.answerAccess(chat.convId!, said)}
+            />
+          )}
           {idleDate && (
             <div
               className="flex items-center justify-between gap-3 border-t border-border px-4 py-2 text-xs text-ink3"
@@ -808,6 +818,10 @@ export function ProjectView({
                   conversationId={chat.convId}
                   refreshKey={chat.messages.length}
                   onUpgrade={onUpgrade}
+                />
+                <ChatAccessButton
+                  conversationId={chat.convId}
+                  refreshKey={`${chat.messages.length} ${chat.ask != null}`}
                 />
                 <ProviderChip status={localAi} />
                 <ThinkingToggle status={localAi} />
