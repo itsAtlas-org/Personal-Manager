@@ -60,6 +60,25 @@ function dialogsChanged(): void {
   topmostListeners.forEach((l) => l());
 }
 
+// ---- What waits for the page to be free --------------------------------------------------------
+
+const waiting: (() => void)[] = [];
+
+function runWaiting(): void {
+  while (openDialogs.size === 0) {
+    const next = waiting.shift();
+    if (!next) return;
+    next();
+  }
+}
+
+/** Run `act` now, or as soon as no dialog is open: for something asked of the page from another window,
+ *  which must neither pull the view out from under a dialog (and lose what that holds) nor be dropped. */
+export function onceNoDialogIsOpen(act: () => void): void {
+  waiting.push(act);
+  runWaiting();
+}
+
 function subscribeTopmost(listener: () => void): () => void {
   topmostListeners.add(listener);
   return () => topmostListeners.delete(listener);
@@ -153,6 +172,8 @@ export function useDialogLayer(
     return () => {
       openDialogs.delete(el);
       dialogsChanged();
+      // After React is done: one dialog giving way to the next is no gap.
+      if (waiting.length > 0) setTimeout(runWaiting, 0);
     };
   }, [active, containerRef]);
 

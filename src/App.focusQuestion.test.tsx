@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const m = vi.hoisted(() => ({
   asked: [] as { convId: number; text: string; web: unknown; finish: () => void }[],
   nextId: 7,
+  navigate: vi.fn<(to: { view: string; question?: string }) => void>(),
 }));
 
 vi.mock("./lib/ipc", async (importOriginal) => {
@@ -33,6 +34,10 @@ vi.mock("./lib/ipc", async (importOriginal) => {
     }),
     getSettings: async () => null,
     routeFocusInput: async (text: string) => ({ kind: "ask", text }),
+    onMainNavigate: async (handler: (to: { view: string; question?: string }) => void) => {
+      m.navigate.mockImplementation(handler);
+      return () => {};
+    },
     createConversation: async () => ({ id: m.nextId++, title: "", project: null }),
     webSearchState: async () => ({ enabled: true, key: "present" }),
     // `rest`, from the event callback on: the Web toggle's yes is the last of them.
@@ -128,5 +133,25 @@ describe("a question from the Focus box", () => {
     await askFocus("Which slate for the shed?");
     await vi.waitFor(() => expect(m.asked).toHaveLength(3));
     expect(m.asked.map((a) => a.web)).toEqual(["on", "off", "off"]);
+  });
+});
+
+describe("a question from the briefing window's Focus box", () => {
+  it("is asked in a chat of its own, in the main window", async () => {
+    await screen.findByPlaceholderText(/^Mark something done/);
+    await act(async () => m.navigate({ view: "chat", question: "What is due?" }));
+    await vi.waitFor(() => expect(m.asked).toHaveLength(1));
+    expect(m.asked[0]).toMatchObject({ convId: 7, text: "What is due?" });
+    expect(document.querySelector('[data-help="chat-composer"]')).toBeTruthy();
+  });
+
+  it("waits for a dialog that is open, and is not lost", async () => {
+    await screen.findByPlaceholderText(/^Mark something done/);
+    await act(async () => fireEvent.keyDown(window, { key: "k", ctrlKey: true }));
+    const palette = await screen.findByRole("dialog");
+    await act(async () => m.navigate({ view: "chat", question: "What is due?" }));
+    expect(m.asked).toHaveLength(0);
+    await act(async () => fireEvent.keyDown(palette.querySelector("input")!, { key: "Escape" }));
+    await vi.waitFor(() => expect(m.asked).toHaveLength(1));
   });
 });
