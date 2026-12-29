@@ -54,6 +54,9 @@ pub struct Known {
     pub rank: u8,
     /// The one project they are linked to, when it is exactly one.
     pub project: Option<String>,
+    /// Their permanent id, which opens their record, and their name.
+    pub uid: String,
+    pub name: String,
     pub line: String,
 }
 
@@ -65,6 +68,7 @@ pub struct People {
 
 struct Row {
     id: i64,
+    uid: String,
     name: String,
     given: Option<String>,
     born_on: Option<String>,
@@ -144,6 +148,8 @@ pub fn who_matters(conn: &Connection, now: &Now<'_>) -> Result<People> {
                 [one] if rank == 3 => Some(one.clone()),
                 _ => None,
             },
+            uid: row.uid.clone(),
+            name: row.name.clone(),
             line: line_of(conn, row, &why, theirs)?,
         });
     }
@@ -152,12 +158,13 @@ pub fn who_matters(conn: &Connection, now: &Now<'_>) -> Result<People> {
 
 fn everybody(conn: &Connection) -> Result<Vec<Row>> {
     let mut stmt = conn.prepare(
-        "SELECT id, display_name, given_name, birthday, met_where, met_on, notes, created_at, leap_day \
+        "SELECT id, display_name, given_name, birthday, met_where, met_on, notes, created_at, leap_day, uid \
            FROM people WHERE trashed_at IS NULL ORDER BY sort_key, id",
     )?;
     let rows = stmt.query_map([], |r| {
         Ok(Row {
             id: r.get(0)?,
+            uid: r.get(9)?,
             name: r.get(1)?,
             given: r.get(2)?,
             born_on: r.get(3)?,

@@ -15,6 +15,7 @@ import { Button, Callout, RefreshIcon } from "./ui";
 import { Markdown } from "../lib/markdown";
 import { formatDateTime } from "../lib/format";
 import { useBriefing } from "../lib/briefing";
+import { onTargetClick } from "../lib/targets";
 
 /** How much chrome the briefing wears. `card` is the Focus tab's full-width card; `panel` is the
  *  compact form used by the sidebar footer and the floating panel, where vertical room is scarce. */
@@ -95,7 +96,7 @@ export function Briefing({
 
   const onRefresh = () => void requestRefresh();
   const body = text ? (
-    <div className="pm-inline-md text-sm leading-relaxed text-ink2">
+    <div className="pm-inline-md text-sm leading-relaxed text-ink2" onClick={onTargetClick}>
       <Markdown>{text}</Markdown>
     </div>
   ) : busy ? (

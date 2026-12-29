@@ -661,6 +661,19 @@ body {
   text-decoration-style: dotted;
   cursor: pointer;
 }
+/* A link to one of PM's own things (lib/targets.ts). The words before it already name the thing, so the
+   link's own name is only for a screen reader, and what shows is a small arrow. */
+.pm-inline-md .pm-markdown a[href^="#pm-open/"] {
+  display: inline-block;
+  padding: 0 0.2em;
+  font-size: 0;
+  text-decoration: none;
+  cursor: pointer;
+}
+.pm-inline-md .pm-markdown a[href^="#pm-open/"]::after {
+  content: "\2197" / "";
+  font-size: 0.8125rem;
+}
 
 /* Motion primitives — skeleton shimmer, typewriter caret, spinner, view fade-up.
  * Defined only when the user hasn't requested reduced motion; under

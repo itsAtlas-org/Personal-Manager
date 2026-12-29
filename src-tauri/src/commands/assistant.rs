@@ -304,7 +304,7 @@ pub(crate) async fn refresh_briefing_auto(app: &AppHandle) -> Result<briefing::D
 /// Regenerate the daily briefing from the current focus-view state. Background work: runs on the
 /// background API key, never holds the DB lock across the model call (rule #4).
 ///
-/// With nothing to brief on (see [`briefing::build_flag_snapshot`]) it stores the canned empty day
+/// With nothing to brief on (see [`briefing::build_snapshot`]) it stores the canned empty day
 /// ([`briefing::empty_text`]) with no model call, so it works with no AI provider set up, a forced
 /// Refresh succeeds, and an outdated briefing is replaced rather than left standing (2026-12-16,
 /// superseding #1151's error).
@@ -388,7 +388,7 @@ async fn refresh_briefing_now(app: &AppHandle, force: bool) -> Result<briefing::
             agenda: &agenda,
             tasks: &all_tasks,
         };
-        let snapshot = briefing::build_flag_snapshot(&facts, &now, zone);
+        let snapshot = briefing::build_snapshot(&facts, &now, zone);
         let empty = briefing::empty_text(&all_tasks);
         // The briefing is the whole-picture view, so global + context preferences shape its voice.
         let profile = preferences::preferences_preamble(&conn, preferences::PrefContext::global())?;
@@ -425,7 +425,7 @@ async fn refresh_briefing_now(app: &AppHandle, force: bool) -> Result<briefing::
     };
 
     // The cost gate. Everything above this line is DB work; everything below spends a model call.
-    let fingerprint = briefing::snapshot_fingerprint(&snapshot);
+    let fingerprint = briefing::snapshot_fingerprint(&snapshot.plain());
     if !force {
         let conn = state.conn()?;
         let stored = briefing::get_briefing(&conn)?;

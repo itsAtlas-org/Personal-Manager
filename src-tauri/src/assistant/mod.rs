@@ -11,6 +11,7 @@
 //! (Atlas, 29-12-2026), so a later step that calls a model must ask [`Switches::read`] first.
 
 pub mod bundle;
+pub mod cite;
 pub mod gather;
 mod mod_data;
 

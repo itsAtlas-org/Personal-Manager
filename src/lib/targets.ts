@@ -1,0 +1,90 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// What a line of the briefing is about, and how a click on it is read (#1454).
+//
+// The model cites the short ids PM gave it. The backend looks each one up and writes a Markdown link to
+// the thing itself (`assistant/cite.rs`, `Target::href`): an in-page address, `#pm-open/task/12`, which the
+// Markdown boundary lets through as it does a chat answer's `#pm-cite-1`, and which does nothing on a
+// surface that doesn't know it. So an address here is always one PM wrote, and it is still read strictly:
+// anything that isn't exactly one of these forms opens nothing.
+
+import { useEffect, type MouseEvent } from "react";
+
+/** One thing of PM's that can be opened. */
+export type Target =
+  | { kind: "task"; id: number }
+  | { kind: "project"; name: string }
+  | { kind: "event"; id: string }
+  | { kind: "milestone"; id: number; project: string }
+  | { kind: "document"; id: number }
+  | { kind: "chat"; id: number }
+  | { kind: "person"; uid: string };
+
+export const TARGET_PREFIX = "#pm-open/";
+
+/** A person's people `uid`: 32 lowercase hex characters (`people::new_ident`). */
+export const PERSON_UID = /^[0-9a-f]{32}$/;
+
+function decoded(text: string): string | null {
+  try {
+    return decodeURIComponent(text) || null;
+  } catch {
+    return null;
+  }
+}
+
+function rowId(text: string): number | null {
+  const id = /^[1-9]\d*$/.test(text) ? Number(text) : 0;
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
+/** The thing an address stands for, or null when it isn't one of PM's. */
+export function readTarget(href: string | null | undefined): Target | null {
+  if (!href?.startsWith(TARGET_PREFIX)) return null;
+  const [kind, first, second, ...more] = href.slice(TARGET_PREFIX.length).split("/");
+  if (first === undefined || more.length > 0) return null;
+  if (kind === "milestone") {
+    const id = rowId(first);
+    const project = second === undefined ? null : decoded(second);
+    return id !== null && project !== null ? { kind, id, project } : null;
+  }
+  if (second !== undefined) return null;
+  if (kind === "task" || kind === "document" || kind === "chat") {
+    const id = rowId(first);
+    return id === null ? null : { kind, id };
+  }
+  const text = decoded(first);
+  if (text === null) return null;
+  if (kind === "project") return { kind, name: text };
+  if (kind === "event") return { kind, id: text };
+  if (kind === "person") return PERSON_UID.test(text) ? { kind, uid: text } : null;
+  return null;
+}
+
+/** What opens a target in this window. Each window has one: the main window's `OpenTargets`, and the
+ *  briefing window's, which asks the main window. */
+let opener: ((href: string) => void) | null = null;
+
+export function useTargetOpener(open: (href: string) => void): void {
+  useEffect(() => {
+    opener = open;
+    return () => {
+      if (opener === open) opener = null;
+    };
+  }, [open]);
+}
+
+/** Open the thing at an address PM wrote. */
+export function openTarget(href: string): void {
+  if (readTarget(href)) opener?.(href);
+}
+
+/** For the box around words that hold such links: one listener for all of them, as the Markdown renderer
+ *  draws them. Each is a real link, so Enter works too. */
+export function onTargetClick(e: MouseEvent<HTMLElement>): void {
+  const href = (e.target as HTMLElement).closest?.("a[href]")?.getAttribute("href");
+  if (!href?.startsWith(TARGET_PREFIX)) return;
+  e.preventDefault();
+  openTarget(href);
+}

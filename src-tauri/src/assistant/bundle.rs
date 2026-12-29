@@ -10,15 +10,17 @@
 //!
 //! **Every line is somebody's data** (I-17): a title from an invitation, a note, a contact's name. Each is
 //! folded to one line, stripped of what could close the fence, and marked with a dash, so nothing in it can
-//! look like a heading of PM's or like a second line. The whole of it sits between two fences, in what
+//! look like a heading of PM's or like a second line. A line about one thing starts with the id a model
+//! cites it by ([`super::cite`]). The whole of it sits between two fences, in what
 //! will be the user's message and never the system prompt.
 //!
 //! The lines hold contact values, so no type here that carries one has a `Debug`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde::Serialize;
 
+use super::cite::{defuse, Cited, Target};
 use crate::context_budget::{est_tokens_upper, prompt_ceiling};
 use crate::openrouter::clip_prompt_line;
 use crate::retrieval::{sanitize_source_field, SOURCE_FENCE};
@@ -108,7 +110,18 @@ impl Kind {
     }
 }
 
+/// The one thing a line is about.
+#[derive(Clone)]
+pub struct About {
+    pub target: Target,
+    /// What it is called.
+    pub label: String,
+    /// The id it is cited by, once [`super::cite::number`] has given it one.
+    pub id: String,
+}
+
 /// One line that may go in, as it was read.
+#[derive(Clone)]
 pub struct Item {
     pub text: String,
     /// What goes first when not everything fits; 0 is the most pressing. The lines that made it keep the
@@ -116,6 +129,7 @@ pub struct Item {
     pub rank: u8,
     /// The project it belongs to, which is how [`everything`] splits.
     pub project: Option<String>,
+    pub about: Option<About>,
 }
 
 impl Item {
@@ -124,7 +138,17 @@ impl Item {
             text: text.into(),
             rank,
             project: None,
+            about: None,
         }
+    }
+
+    pub fn about(mut self, target: Target, label: impl Into<String>) -> Self {
+        self.about = Some(About {
+            target,
+            label: label.into(),
+            id: String::new(),
+        });
+        self
     }
 
     pub fn of(mut self, project: Option<&str>) -> Self {
@@ -134,6 +158,7 @@ impl Item {
 }
 
 /// Everything read for one section.
+#[derive(Clone)]
 pub struct Gathered {
     pub kind: Kind,
     pub items: Vec<Item>,
@@ -199,16 +224,21 @@ pub struct Part {
     pub project: Option<String>,
     pub sections: Vec<Section>,
     pub text: String,
+    /// What the ids in `text` stand for. PM's own to look up, so it isn't sent to the page.
+    #[serde(skip)]
+    #[allow(dead_code)]
+    // for the assistant's next steps (#1442, #1444, #1445); the tests read it
+    pub refs: Vec<Cited>,
     /// The size of `text`, counted high, and the room it had.
     pub tokens: i64,
     pub room: i64,
 }
 
-/// `text` as one line of data: whitespace of every kind folded, control characters and forged `[1]`
-/// citations defused, and cut to `max` characters.
+/// `text` as one line of data: whitespace of every kind folded, control characters and forged `[1]` and
+/// `[T1]` citations defused, and cut to `max` characters.
 pub fn data_line(text: &str, max: usize) -> String {
     let folded = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    let safe = sanitize_source_field(&folded);
+    let safe = defuse(&sanitize_source_field(&folded));
     if safe.chars().count() <= max {
         return clip_prompt_line(&safe, max);
     }
@@ -241,9 +271,12 @@ fn share_out(needs: &[i64], weights: &[i64], room: i64) -> Vec<i64> {
     given
 }
 
-/// A line as it is written, and what it costs.
-fn written(line: &str) -> String {
-    format!("- {line}\n")
+/// A line as it is written, behind the id of what it is about.
+fn written(item: &Item, line: &str) -> String {
+    match item.about.as_ref().filter(|a| !a.id.is_empty()) {
+        Some(about) => format!("- [{}] {line}\n", about.id),
+        None => format!("- {line}\n"),
+    }
 }
 
 /// Which of `costs` fit in `budget`, by rank and then by the order they came in. One that is too large is
@@ -286,7 +319,12 @@ fn fit(opening: &str, project: Option<&str>, gathered: &[&Gathered], room: Room)
         .collect();
     let costs: Vec<Vec<i64>> = lines
         .iter()
-        .map(|of| of.iter().map(|l| est_tokens_upper(&written(l))).collect())
+        .zip(gathered)
+        .map(|(of, g)| {
+            let each = of.iter().zip(&g.items);
+            each.map(|(l, i)| est_tokens_upper(&written(i, l)))
+                .collect()
+        })
         .collect();
 
     // What is there whatever fits: PM's own words, with room to say in each section what is missing.
@@ -334,6 +372,8 @@ fn fit(opening: &str, project: Option<&str>, gathered: &[&Gathered], room: Room)
 
     let mut text = start;
     let mut sections = Vec::new();
+    let mut refs: Vec<Cited> = Vec::new();
+    let mut known: HashSet<&str> = HashSet::new();
     for (i, g) in gathered.iter().enumerate() {
         let kept = that_fit(&g.items, &costs[i], budgets[i]);
         let left_out = g.items.len() - kept.len() + g.unread;
@@ -343,7 +383,15 @@ fn fit(opening: &str, project: Option<&str>, gathered: &[&Gathered], room: Room)
                 text.push_str(&format!("({note})\n"));
             }
             for at in &kept {
-                text.push_str(&written(&lines[i][*at]));
+                text.push_str(&written(&g.items[*at], &lines[i][*at]));
+                let about = g.items[*at].about.as_ref();
+                if let Some(a) = about.filter(|a| !a.id.is_empty() && known.insert(&a.id)) {
+                    refs.push(Cited {
+                        id: a.id.clone(),
+                        target: a.target.clone(),
+                        label: a.label.clone(),
+                    });
+                }
             }
             if left_out > 0 {
                 text.push_str(&left_out_line(left_out));
@@ -367,6 +415,7 @@ fn fit(opening: &str, project: Option<&str>, gathered: &[&Gathered], room: Room)
         tokens: est_tokens_upper(&text),
         room: room.0,
         text,
+        refs,
     }
 }
 
