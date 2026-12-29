@@ -38,10 +38,11 @@ pub const HALF_LIFE_DAYS: f64 = 90.0;
 const MIN_DECAY: f64 = 0.5;
 
 /// What an old version (#1452) loses on the reranker's own scale, where a passage that answers scores
-/// around 5 and one that doesn't around -10. Enough to put the same passage of the newer version first,
-/// and to give its place to another document that fits about as well. Not enough to lose a detail that
-/// only the old version has.
-const OLD_VERSION_PENALTY: f32 = 3.0;
+/// around 5 and one that doesn't around -10. Measured with the English models on a made-up vault (60
+/// questions both versions answer, 23 only the old one does): with nothing taken off, the old version
+/// came above the newer one 25 times, with 1 once, and with 2 never. At 3, more of the old versions that
+/// alone had the answer lost first place to a document without it (5 of 23, against 2 at this value).
+const OLD_VERSION_PENALTY: f32 = 2.0;
 
 /// A chunk retrieved for a query, with enough provenance to cite its document.
 #[derive(Clone, Serialize)]

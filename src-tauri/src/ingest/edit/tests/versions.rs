@@ -335,7 +335,8 @@ fn of_two_rows_for_one_file_the_one_kept_takes_the_place() {
     assert_eq!(world.newer(50), None);
 }
 
-/// Scores a passage by the words it shares with the question, on the real reranker's rough scale.
+/// Scores a passage by the words it shares with the question. One word more is worth less than an old
+/// version loses, as a wording that fits slightly better is on the real reranker.
 struct ByWords;
 
 impl retrieval::Reranker for ByWords {
@@ -349,7 +350,7 @@ impl retrieval::Reranker for ByWords {
         Ok(Some(
             passages
                 .iter()
-                .map(|p| words(p).intersection(&asked).count() as f32 * 3.0 - 10.0)
+                .map(|p| words(p).intersection(&asked).count() as f32 * 1.5 - 2.5)
                 .collect(),
         ))
     }
