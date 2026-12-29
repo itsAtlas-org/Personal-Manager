@@ -1132,7 +1132,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "focus-briefing": {
     title: "Today's briefing",
-    body: "A short AI summary of what to focus on today, from your tasks, deadlines, this week's calendar, quick wins and quiet projects. It updates when they change and at least hourly; Refresh rebuilds it now. With nothing to cover, it says so without using AI.",
+    body: "A short AI summary of what to focus on today, from your tasks, deadlines, this week's calendar, quick wins and quiet projects. It updates when they change and at least hourly; Refresh rebuilds it now. The small arrow after a name opens that task, event or project. With nothing to cover, it says so without using AI.",
   },
   "focus-today": {
     title: "Today's tasks",

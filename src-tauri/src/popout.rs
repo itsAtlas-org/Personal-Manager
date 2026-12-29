@@ -65,6 +65,10 @@ pub struct Navigate {
     /// in a new chat, as its own box does.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub question: Option<String>,
+    /// With `view: "open"`, the address of one thing of PM's a line of the briefing is about
+    /// (`assistant::cite::Target::href`). The main window reads it strictly (`readTarget`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
 }
 
 /// Whether PM may show its calendar in a window of its own right now, or take a question for the chat:
@@ -112,10 +116,10 @@ pub fn open(app: &AppHandle) -> Result<()> {
 /// Show `to` in the main window and bring it forward: the pop-out's links to the rest of PM, and the
 /// briefing window's.
 ///
-/// A question is refused while PM is locked or its store is closed: the main window would ask it behind
-/// its lock screen. The caller keeps the line and says why.
+/// A question, and a thing to open, are refused while PM is locked or its store is closed: the main window
+/// would do it behind its lock screen. The caller keeps the line and says why.
 pub fn show_in_main(app: &AppHandle, to: Navigate) -> Result<()> {
-    if to.question.is_some() {
+    if to.question.is_some() || to.target.is_some() {
         may_open(app)?;
     }
     app.emit_to("main", NAVIGATE_EVENT, &to)
@@ -141,8 +145,7 @@ mod tests {
         let to = Navigate {
             view: "project".into(),
             project: Some("Atlas".into()),
-            person: None,
-            question: None,
+            ..Navigate::default()
         };
         assert_eq!(
             serde_json::to_value(&to).unwrap(),
@@ -150,9 +153,7 @@ mod tests {
         );
         let to = Navigate {
             view: "mod:atlas.pinboard".into(),
-            project: None,
-            person: None,
-            question: None,
+            ..Navigate::default()
         };
         assert_eq!(
             serde_json::to_value(&to).unwrap(),
@@ -167,7 +168,7 @@ mod tests {
             view: "people".into(),
             project: None,
             person: Some(ident.into()),
-            question: None,
+            ..Navigate::default()
         };
         assert_eq!(
             serde_json::to_value(&to).unwrap(),
@@ -176,9 +177,7 @@ mod tests {
         // The People tab alone names nobody.
         let to = Navigate {
             view: "people".into(),
-            project: None,
-            person: None,
-            question: None,
+            ..Navigate::default()
         };
         assert_eq!(
             serde_json::to_value(&to).unwrap(),

@@ -35,6 +35,7 @@ import type { MenuItem } from "./contextMenu";
 import { useModRows } from "./modRows";
 import { cleanModChars, quoteName } from "./modTextClean";
 import type { ModInfo } from "./modsTypes";
+import { PERSON_UID, readTarget, type Target } from "./targets";
 import { isTearingDown } from "./teardown";
 
 /** PM's own views. "project" is a view with no sidebar entry: it's reached from Focus (and the
@@ -800,10 +801,8 @@ export type NavigateTarget =
   | { kind: "project"; project: string }
   | { kind: "view"; view: View }
   | { kind: "person"; uid: string }
-  | { kind: "ask"; question: string };
-
-/** A person's people `uid`: 32 lowercase hex characters (`people::new_ident`). */
-const PERSON_UID = /^[0-9a-f]{32}$/;
+  | { kind: "ask"; question: string }
+  | { kind: "open"; target: Target };
 
 /** What the main window does with a request from the pop-out Calendar or the briefing window
  *  (`main://navigate`), or null to ignore it. Each is a second webview, and the Rust relay passes its `view` through as a
@@ -811,12 +810,14 @@ const PERSON_UID = /^[0-9a-f]{32}$/;
  *  named, or a mod's tab by a well-formed id (a mod that isn't there lands on Focus, `isReachable`).
  *  The old `pinboard` view means the Pinboard's tab now. `people` is the People tab, at a person
  *  when it comes with a `person` of the people-uid shape; a malformed one is refused rather than
- *  trimmed to the bare tab. `chat` is only ever a question to ask in a new one. Anything else is refused, never guessed at. */
+ *  trimmed to the bare tab. `chat` is only ever a question to ask in a new one, and
+ *  `open` the address of one thing of PM's. Anything else is refused, never guessed at. */
 export function navigateTarget(
   view: string,
   project?: string,
   person?: string,
   question?: string,
+  target?: string,
 ): NavigateTarget | null {
   if (view === "project") {
     return project ? { kind: "project", project } : null;
@@ -828,6 +829,10 @@ export function navigateTarget(
   if (view === "chat") {
     const asked = question?.trim();
     return asked ? { kind: "ask", question: asked } : null;
+  }
+  if (view === "open") {
+    const read = readTarget(target);
+    return read ? { kind: "open", target: read } : null;
   }
   if (view === "calendar") return { kind: "view", view };
   if (view === "pinboard") return { kind: "view", view: PINBOARD_VIEW };

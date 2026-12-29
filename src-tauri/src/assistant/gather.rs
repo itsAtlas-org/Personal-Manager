@@ -20,6 +20,7 @@ use rusqlite::{params, Connection};
 use serde::Deserialize;
 
 use super::bundle::{self, Gathered, Item, Kind, Part, Room};
+use super::cite::{self, Target};
 use super::mod_data;
 use crate::briefing::{self, SnapshotFacts};
 use crate::calendar;
@@ -84,7 +85,7 @@ pub fn gather(conn: &Connection, ask: &Ask) -> Result<Vec<Part>> {
     let names: Vec<String> = projects.iter().map(|p| p.name.clone()).collect();
     let all_tasks = tasks::list(conn, None, &reading.today)?;
     let events = reading.events(conn)?;
-    let sections = vec![
+    let mut sections = vec![
         reading.flags(conn, &projects)?,
         reading.calendar(&events),
         reading.tasks(&all_tasks),
@@ -101,6 +102,7 @@ pub fn gather(conn: &Connection, ask: &Ask) -> Result<Vec<Part>> {
             ..Gathered::new(Kind::Mail, Vec::new())
         },
     ];
+    cite::number(&mut sections);
     let opening = reading.opening();
     Ok(match ask.mode {
         Mode::WhatChanged => vec![bundle::what_changed(&opening, &sections, ask.room)],
@@ -128,6 +130,7 @@ impl Fresh {
 
 /// A calendar row the bundle tells of.
 struct Event {
+    id: String,
     line: String,
     title: String,
     day: String,
@@ -243,10 +246,10 @@ impl Reading {
             ..Default::default()
         };
         let lines = briefing::flag_lines(&facts, &self.today, self.zone);
-        let as_items = |rank: u8, word: &'static str, lines: Vec<String>| {
-            lines
-                .into_iter()
-                .map(move |l| Item::new(rank, format!("{word}: {l}")))
+        let as_items = |rank: u8, word: &'static str, lines: Vec<briefing::Fact>| {
+            lines.into_iter().map(move |l| {
+                Item::new(rank, format!("{word}: {}", l.text)).about(l.about, title(&l.label))
+            })
         };
         let items = as_items(0, "overdue", lines.overdue)
             .chain(as_items(0, "happening today", lines.today))
@@ -311,6 +314,7 @@ impl Reading {
             }
             line.push_str(&in_brackets(&notes));
             out.push(Event {
+                id: e.id.clone(),
                 line,
                 title: e.summary.clone(),
                 guests: if day.as_str() >= self.today.as_str() && day <= guests_until {
@@ -335,7 +339,10 @@ impl Reading {
             day if day <= week.as_str() => 2,
             _ => 3,
         };
-        let items = events.iter().map(|e| Item::new(rank(e), e.line.clone()));
+        let items = events.iter().map(|e| {
+            let target = Target::Event { id: e.id.clone() };
+            Item::new(rank(e), e.line.clone()).about(target, title(&e.title))
+        });
         Gathered::new(Kind::Calendar, items.collect())
     }
 
@@ -384,7 +391,9 @@ impl Reading {
             if let Some(why) = why.filter(|_| self.mode == Mode::Everything) {
                 line.push_str(&format!(". Why: {}", title(why)));
             }
-            let item = Item::new(rank, line).of(t.project_name.as_deref());
+            let item = Item::new(rank, line)
+                .of(t.project_name.as_deref())
+                .about(Target::Task { id: t.id }, title(&t.title));
             lines.push((rank, day.to_owned(), t.ordinal, item));
         }
         lines.sort_by(|a, b| (a.0, &a.1, a.2).cmp(&(b.0, &b.1, b.2)));
@@ -447,7 +456,13 @@ impl Reading {
             (_, _, Some(_)) => 2,
             (_, _, None) => 3,
         };
-        Item::new(rank, line).of(Some(project))
+        let target = Target::Milestone {
+            id: m.id,
+            project: project.to_owned(),
+        };
+        Item::new(rank, line)
+            .of(Some(project))
+            .about(target, title(&m.label))
     }
 
     fn projects(&self, conn: &Connection, projects: &[ProjectOverview]) -> Result<Gathered> {
@@ -487,7 +502,12 @@ impl Reading {
                 (_, _, Some("high")) | (_, ProjectStatus::TakeALook, _) => 1,
                 _ => 2,
             };
-            Item::new(rank, format!("{}: {}", title(&p.name), said.join(", "))).of(Some(&p.name))
+            let target = Target::Project {
+                name: p.name.clone(),
+            };
+            Item::new(rank, format!("{}: {}", title(&p.name), said.join(", ")))
+                .of(Some(&p.name))
+                .about(target, title(&p.name))
         });
         Ok(Gathered::new(Kind::Projects, items.collect()))
     }
@@ -528,7 +548,7 @@ impl Reading {
             .filter(|_| self.mode == Mode::WhatChanged);
         let mut stmt = conn.prepare(
             "SELECT CASE WHEN s.title_state = 'pending' THEN NULL ELSE c.title END, c.project, \
-                    s.summary, substr(s.last_active_at, 1, 10) \
+                    s.summary, substr(s.last_active_at, 1, 10), c.id \
                FROM chat_sessions s JOIN conversations c ON c.id = s.conversation_id \
               WHERE s.last_active_at IS NOT NULL AND (?1 IS NULL OR s.last_active_at >= ?1) \
                 AND NOT EXISTS (SELECT 1 FROM projects p \
@@ -557,7 +577,9 @@ impl Reading {
                 .unwrap_or_default();
             let rank = u8::try_from(items.len() / 5).unwrap_or(u8::MAX);
             items.push(
-                Item::new(rank, format!("{name}{about}, {day}: {summary}")).of(project.as_deref()),
+                Item::new(rank, format!("{name}{about}, {day}: {summary}"))
+                    .of(project.as_deref())
+                    .about(Target::Chat { id: row.get(4)? }, name),
             );
         }
         Ok(Gathered {
@@ -643,7 +665,11 @@ impl Reading {
                 line.push_str(&format!(": {summary}"));
             }
             let rank = u8::try_from(items.len() / 10).unwrap_or(u8::MAX);
-            items.push(Item::new(rank, line).of(Some(&project)));
+            items.push(
+                Item::new(rank, line)
+                    .of(Some(&project))
+                    .about(Target::Document { id }, title(&name)),
+            );
         }
         Ok(Gathered {
             unread,
@@ -675,10 +701,11 @@ impl Reading {
                 since: self.since_text.as_deref(),
             },
         )?;
-        let items = who
-            .known
-            .into_iter()
-            .map(|k| Item::new(k.rank, k.line).of(k.project.as_deref()));
+        let items = who.known.into_iter().map(|k| {
+            Item::new(k.rank, k.line)
+                .of(k.project.as_deref())
+                .about(Target::Person { uid: k.uid }, title(&k.name))
+        });
         Ok(Gathered {
             unread: who.others,
             ..Gathered::new(Kind::People, items.collect())

@@ -652,3 +652,23 @@ fn a_mod_that_is_off_and_a_quiet_or_declined_event_are_left_out() {
         );
     }
 }
+
+/// #1454: a line about one thing carries an id, and PM knows what each id stands for.
+#[test]
+fn each_line_about_one_thing_has_an_id_that_pm_can_open() {
+    let (_dir, conn) = store();
+    fill(&conn, "Alpha");
+    let part = what_changed(&conn);
+    let kinds: HashSet<char> = part
+        .refs
+        .iter()
+        .filter_map(|r| r.id.chars().next())
+        .collect();
+    assert_eq!(kinds, HashSet::from(['T', 'P', 'E', 'M', 'D', 'C', 'H']));
+    for r in &part.refs {
+        assert!(part.text.contains(&format!("- [{}] ", r.id)), "{}", r.id);
+        assert!(!r.label.is_empty(), "{}", r.id);
+    }
+    let targets: HashSet<&Target> = part.refs.iter().map(|r| &r.target).collect();
+    assert_eq!(targets.len(), part.refs.len(), "one id for each thing");
+}

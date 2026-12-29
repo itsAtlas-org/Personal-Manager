@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.281.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "Today's briefing takes you there: a small arrow after a task, event, project or milestone opens it, on the Focus tab and from the small briefing window. Press Refresh once to get a briefing with arrows.",
+    ],
+  },
+  {
     version: "3.280.0-alpha",
     date: "2026-12-29",
     highlights: [
