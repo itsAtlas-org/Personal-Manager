@@ -152,6 +152,15 @@ function ClientSetupGuide() {
   const link = "text-accent-text underline hover:brightness-110";
   return (
     <div className="mt-2 space-y-2 rounded-[var(--radius)] bg-surface px-3 py-2 text-xs text-ink3">
+      <p>
+        Only ever one Google account? Google has a{" "}
+        <a href={GOOGLE_PAGES.personal} target="_blank" rel="noreferrer" className={link}>
+          shorter way
+        </a>
+        : make a <span className="text-ink2">Personal</span> project with that account, turn on the
+        APIs in step 2, and paste its Client ID + secret below. No other account can sign in with
+        it, and it can’t be changed later. For several, or a work or school account:
+      </p>
       <ol className="list-decimal space-y-1.5 pl-5">
         <li>
           Open the{" "}
