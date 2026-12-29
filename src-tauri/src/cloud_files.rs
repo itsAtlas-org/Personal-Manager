@@ -194,6 +194,7 @@ pub(crate) mod tests {
 
     /// A test's stand-in for a file that is only in the cloud, on a system with no such mark: the name
     /// says so.
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     pub(crate) const MARK: &str = "only-in-cloud";
 
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
