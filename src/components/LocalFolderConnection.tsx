@@ -166,7 +166,8 @@ export function LocalFolderConnection() {
         <Explain title="What does adding a folder do?">
           <p>
             PM keeps a searchable pointer and a short summary of each document. The file stays on
-            your disk and is read when needed.
+            your disk. When you ask about one, PM reads it there and gives the matching parts to the
+            AI you chat with.
           </p>
           <p>PM watches the folder and keeps up as files change, so you needn’t sync again.</p>
         </Explain>

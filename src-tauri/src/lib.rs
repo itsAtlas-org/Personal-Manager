@@ -43,6 +43,7 @@ mod commands;
 mod commands_dev;
 mod components;
 mod connector_sync;
+mod connector_text;
 mod contacts_accounts;
 // Syncing with Google Contacts (PR B): the scheduler, one pass per account (send, then read),
 // matching and applying.

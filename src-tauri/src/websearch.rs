@@ -643,6 +643,7 @@ impl Found {
                 chat_turn_id: None,
                 chunk_at: Some(fetched_at.to_string()),
                 conversation_id: None,
+                summary_only: false,
             })
             .collect()
     }
