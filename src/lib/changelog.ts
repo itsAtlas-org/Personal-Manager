@@ -24,7 +24,7 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    version: "3.271.0-alpha",
+    version: "3.273.0-alpha",
     date: "2026-12-29",
     highlights: [
       "PM reminds you when a milestone has been in progress for more than two weeks. The briefing asks if it is stuck, and the milestone says how many days it has been, with Not now to hear no more about it for a week. The count starts the next time you change a milestone's progress, so the ones already in progress say nothing yet.",
