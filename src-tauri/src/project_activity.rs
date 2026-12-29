@@ -4,8 +4,8 @@
 //! The Project Activity Log (Stage 3): an append-only, name-keyed, EMIT-ONLY engagement
 //! record. Every meaningful engagement with a project — a message in its scoped chat, a
 //! document filed into it, a milestone edit — appends one `project_activity` row keyed on
-//! `projects(name)`. Rows are OBSERVATIONS, not scores: they carry no weight; a future
-//! Stage-4 heat scorer maps [`Kind`] → weight at READ time. NOTHING reads this log yet.
+//! `projects(name)`. Rows are OBSERVATIONS, not scores: they carry no weight;
+//! [`heat`] maps [`Kind`] → weight at READ time, and is the log's only reader.
 //!
 //! Writing is best-effort (mirrors [`crate::commands`]'s `log_usage`): logging must never
 //! fail the primary op, so [`record`] swallows its errors. Name-keying — not `entity_id` —
@@ -29,6 +29,10 @@ use tauri::{AppHandle, Manager};
 use crate::error::Result;
 use crate::{db, AppState};
 
+// Its first caller is the assistant's bundle (#1441), then general chat and the order of flags (#1453).
+#[allow(dead_code)]
+pub mod heat;
+
 /// The engagement discriminator, at call-site granularity. A closed enum so call sites can't
 /// typo the stored string, and so the `CHECK (kind IN (...))` constraint on `project_activity`
 /// (migration v31) and the code stay in lockstep. New variants are added together with the
@@ -45,6 +49,13 @@ pub enum Kind {
 }
 
 impl Kind {
+    pub const ALL: [Kind; 3] = [Kind::Chat, Kind::Ingest, Kind::Milestone];
+
+    /// The kind a stored `kind` names.
+    pub fn of(stored: &str) -> Option<Kind> {
+        Self::ALL.into_iter().find(|kind| kind.as_str() == stored)
+    }
+
     /// The `kind` column value. Must stay within the v31 `CHECK` list ('chat','ingest','milestone').
     pub fn as_str(self) -> &'static str {
         match self {
@@ -79,8 +90,8 @@ pub fn record(conn: &Connection, project: &str, kind: Kind, source_ref: Option<i
 // --- retention / rollup ----------------------------------------------------------------------
 
 /// Raw events younger than this stay in `project_activity`; older ones are compacted into
-/// `project_activity_daily` and pruned. A placeholder window (~30d) that comfortably exceeds any
-/// day-scale heat half-life a Stage-4 scorer will use — a const, not a user setting, this stage.
+/// `project_activity_daily` and pruned. A window (~30d) that comfortably exceeds the
+/// week-long half-life [`heat`] uses — a const, not a user setting, this stage.
 pub const RAW_WINDOW_DAYS: i64 = 30;
 
 const SECS_PER_DAY: i64 = 86_400;
