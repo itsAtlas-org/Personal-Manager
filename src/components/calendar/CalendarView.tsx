@@ -240,9 +240,7 @@ import { TimeGridView } from "./views/TimeGridView";
 import { MonthView } from "./views/MonthView";
 import { YearView } from "./views/YearView";
 import { TerminalChrome } from "./terminal/TerminalChrome";
-import { TerminalAgenda } from "./terminal/TerminalAgenda";
-import { TerminalMonthTable } from "./terminal/TerminalMonthTable";
-import { TerminalYearTable } from "./terminal/TerminalYearTable";
+import { TerminalAgenda, TerminalDays } from "./terminal/TerminalAgenda";
 
 // The view switcher's order + the default for a fresh install. readView() clamps a persisted value to
 // this set, so a value from a newer/older build never lands on a missing view.
@@ -2064,10 +2062,12 @@ export function CalendarView({
       switch (view) {
         case "month":
           return (
-            <TerminalMonthTable
+            <MonthView
+              text
               cursor={cursor}
               events={kindsVisible}
               colorOf={colorOf}
+              onFocusDate={onFocusDate}
               now={now}
               onEventClick={onEventClick}
               onSelectDay={onSelectYearDay}
@@ -2075,19 +2075,23 @@ export function CalendarView({
           );
         case "year":
           return (
-            <TerminalYearTable
+            <YearView
+              text
               cursor={cursor}
               events={kindsVisible}
               onSelectDay={onSelectYearDay}
+              onFocusDate={onFocusDate}
             />
           );
         case "day":
         case "week":
           return (
-            <TerminalAgenda
+            <TerminalDays
+              cursor={cursor}
+              days={gridDays.length}
               events={visibleEvents}
               colorOf={colorOf}
-              days={gridDays}
+              onFocusDate={onFocusDate}
               now={now}
               onEventClick={onEventClick}
             />

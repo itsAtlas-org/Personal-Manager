@@ -34,6 +34,38 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
+    version: "3.288.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "With the assistant on, you can ask it things in the Focus box: what is on this week, what is due, who someone is, what a document says, or why something is first in today's plan. The short answer comes right there, with a small arrow that opens what it names. It works in the small briefing window too.",
+      "Your next line can go on from the answer, such as “and on Thursday?”. Earlier questions fold away behind one button, and you can clear them. Continue in Chat takes an answer to a new chat.",
+      "Choose in the Assistant tab how its answers show: one at a time under the box, or all of them above it, like texting.",
+      "The assistant never looks on the web. When a question looks like one for the web, or PM can't tell, it asks where to look, and nothing goes to a chat until you press Ask in Chat.",
+    ],
+  },
+  {
+    version: "3.287.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "The assistant's daily plan can suggest changes: another day for a task that is late, a task to tick off because something else shows it is done, a next step nobody wrote down, a new deadline. They stand with the plan on the Focus tab and in the small briefing window, and in the Assistant tab under Waiting for your yes.",
+      "Nothing changes until you say yes, and Undo stays in sight. Say no, and the plan doesn't ask about that again until the task changes. A plan never suggests deleting anything.",
+      "The plan itself says more: with a small model it often stopped after one line for each part.",
+    ],
+  },
+  {
+    version: "3.286.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "Shown as text, the Calendar scrolls on to the next day, week, month or year, as the grid does.",
+      "On Focus, what needs you first is now a panel like the others: Upcoming starts beside it, and you can drag anything to its left or right. In Skylight its sky stands beside the words where there is room.",
+      "Today's plan is drawn in each look's own style, and writes its dates like the rest of PM.",
+      "Today's tasks can hide what is done. It is the same choice as Show done in the Calendar's Agenda, and there is a button for it under the list.",
+      "Right-click the sidebar for a list of every tab with a tick box, and tick one to bring it back. The menu stays open while you choose.",
+      "In Settings, every look shows its example page at any window size, right under the looks where there is no room beside them, and nothing in it is squashed.",
+      "Click ripples show in Skylight's light mode, and in Daybook and Poster on their own bright cards.",
+    ],
+  },
+  {
     version: "3.285.0-alpha",
     date: "2026-12-29",
     highlights: [

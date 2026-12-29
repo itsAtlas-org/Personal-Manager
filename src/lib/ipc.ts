@@ -150,7 +150,9 @@ import type {
   Entity,
   Flag,
   FlightEvidence,
+  FocusExchange,
   FocusRoute,
+  FocusTalk,
   ForgotContactsLinks,
   GoogleDisconnect,
   LinkedContacts,
@@ -2941,6 +2943,37 @@ export const resolveFlag = (flagId: number, artifactSourceId?: string) =>
  *  capture a durable preference, ask a flag-grounded question, or edit a project. One background
  *  classification call over the visible flags; the frontend acts on the returned route. */
 export const routeFocusInput = (text: string) => invoke<FocusRoute>("route_focus_input", { text });
+
+/** What was asked in the Focus box and answered under it (#1446), and the question PM is on. */
+export const focusTalk = () => invoke<FocusTalk>("focus_talk");
+
+/** Have the assistant answer one line. `onWords` gets the words as they come; the answer that is kept has
+ *  PM's links in it. Null when it was stopped. */
+export function askInFocus(
+  text: string,
+  onWords: (words: string) => void,
+): Promise<FocusExchange | null> {
+  const channel = new Channel<string>();
+  channel.onmessage = onWords;
+  return invoke<FocusExchange | null>("ask_in_focus", { text, onWords: channel });
+}
+
+/** Stop the answer that is being written, whichever window asked for it. */
+export const stopFocusAnswer = () => invoke<void>("stop_focus_answer");
+
+/** Fold the last answer away: the next line starts afresh. */
+export const putFocusAnswerAway = () => invoke<FocusTalk>("put_focus_answer_away");
+
+/** Forget every question and answer. */
+export const clearFocusTalk = () => invoke<FocusTalk>("clear_focus_talk");
+
+/** A new chat that begins with this exchange. Answers with its id. */
+export const continueFocusInChat = (exchange: number) =>
+  invoke<number>("continue_focus_in_chat", { exchange });
+
+/** Fires when a question is asked, answered, stopped or cleared, in any window. */
+export const onFocusTalk = (handler: () => void): Promise<UnlistenFn> =>
+  listen("assistant://talk", () => handler());
 
 // --- Data folder: reveal + export ---
 

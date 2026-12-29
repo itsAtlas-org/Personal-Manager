@@ -53,16 +53,16 @@ impl Area {
     ];
 
     /// The area a part of the bundle belongs to. Mail has none yet: PM doesn't read it. Nor
-    /// have the assistant's own notes, which are drawn from everything: no chat sees them.
+    /// have the assistant's own notes and plan, which are drawn from everything: no chat sees them.
     pub fn of(kind: Kind) -> Option<Area> {
         Some(match kind {
             Kind::Calendar => Area::Calendar,
             Kind::Tasks | Kind::Milestones | Kind::Projects | Kind::Flags => Area::Work,
-            Kind::Chats | Kind::Documents => Area::Files,
+            Kind::Chats | Kind::Documents | Kind::Passages => Area::Files,
             Kind::People => Area::People,
             Kind::Pinboard | Kind::Mods => Area::Notes,
             Kind::Preferences => Area::Learned,
-            Kind::Mail | Kind::Notes => return None,
+            Kind::Mail | Kind::Notes | Kind::Plan => return None,
         })
     }
 

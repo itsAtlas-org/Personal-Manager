@@ -124,8 +124,36 @@ describe("SidebarNav", () => {
     expect(tabs()).not.toContain("documents");
 
     rightClick(screen.getByRole("button", { name: "Focus" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Show Documents" }));
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Documents" }));
     expect(tabs()).toContain("documents");
+  });
+
+  it("lists every tab with a tick, and stays open while several are changed", () => {
+    renderNav();
+    rightClick(screen.getByRole("button", { name: "Documents" }));
+    const box = (name: string) => screen.getByRole("menuitemcheckbox", { name });
+    const ticked = () =>
+      screen
+        .getAllByRole("menuitemcheckbox")
+        .filter((el) => el.getAttribute("aria-checked") === "true").length;
+    const all = ticked();
+    expect(all).toBe(screen.getAllByRole("menuitemcheckbox").length);
+    // Focus can't go.
+    expect(box("Focus").getAttribute("aria-disabled")).toBe("true");
+    const rows = screen.getByRole("menu").querySelectorAll("[role^=menuitem]").length;
+    fireEvent.click(box("Documents"));
+    fireEvent.click(box("Calendar"));
+    expect(tabs()).not.toContain("documents");
+    expect(tabs()).not.toContain("calendar");
+    expect(ticked()).toBe(all - 2);
+    // The hidden tab's own rows stay, greyed, so nothing moved under the pointer.
+    expect(screen.getByRole("menu").querySelectorAll("[role^=menuitem]")).toHaveLength(rows);
+    expect(screen.getByRole("menuitem", { name: "Hide" }).getAttribute("aria-disabled")).toBe(
+      "true",
+    );
+    fireEvent.click(box("Documents"));
+    expect(tabs()).toContain("documents");
+    expect(box("Documents").getAttribute("aria-checked")).toBe("true");
   });
 
   it("pins a tab to the top, and unpins it", () => {
@@ -228,7 +256,7 @@ describe("SidebarNav", () => {
       "mods",
     ]);
     rightClick(screen.getByRole("button", { name: "Focus" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Show Review and Teach" }));
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Review and Teach" }));
     expect(tabs().slice(0, 2)).toEqual(["review", "teach"]);
   });
 
@@ -318,7 +346,7 @@ describe("SidebarNav: mod tabs", () => {
 
     rightClick(screen.getByRole("button", { name: "Focus" }));
     // Named as a mod's tab (quoted and marked), so it can't pass for one of PM's own.
-    fireEvent.click(screen.getByRole("menuitem", { name: "Show “Acme Tool” (mod)" }));
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "“Acme Tool” (mod)" }));
     expect(tabs()).toContain("mod:acme.tool");
   });
 

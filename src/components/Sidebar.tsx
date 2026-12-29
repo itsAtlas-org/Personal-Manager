@@ -4,6 +4,7 @@
 import {
   useEffect,
   useMemo,
+  useRef,
   useState,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
@@ -325,6 +326,7 @@ export function Sidebar({
   resizing,
 }: Props) {
   const { minimal } = useDepth();
+  const tabsMenu = useRef<((e: ReactMouseEvent) => void) | null>(null);
   // Which tabs show, and in what order, is lib/nav's (drawn by SidebarNav): Depth's reveals, the
   // Dev tab's developer mode, and what the user pinned or hid.
   const { modelsVisible, system, accent, colorblind } = useTheme();
@@ -458,6 +460,8 @@ export function Sidebar({
   return (
     <aside
       aria-label="Sidebar"
+      // Wherever nothing of its own answers a right-click, the list of tabs does.
+      onContextMenu={(e) => tabsMenu.current?.(e)}
       style={{ width }}
       // The width is a share of the window, but never less than the tab names need: a floor in rem, so
       // it follows the text size, where a share of a small window did not (every name cut short).
@@ -513,6 +517,7 @@ export function Sidebar({
           reviewCount={reviewCount}
           peopleCount={peopleCount}
           onNew={onNew}
+          menuRef={tabsMenu}
         />
 
         <div className="px-2">

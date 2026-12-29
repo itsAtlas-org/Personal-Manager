@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! What chat is given from PM for one message (#1442): the one function that picks the context for a
-//! question. It takes the typed text and an [`Access`], and needs no conversation, so Focus can ask it too.
+//! question. It takes the typed text and an [`Access`], and needs no conversation, so the assistant asks it
+//! too when a question is typed in Focus (#1446, [`super::focus`]).
 //! It reads through the assistant's gatherer, so a task or an event is told of in the same words, and then
 //! keeps what the question is about ([`super::question`]). **Nothing outside the access is read.**
 //!
@@ -26,7 +27,8 @@ use chrono_tz::Tz;
 use rusqlite::{params, Connection};
 
 use super::access::{Access, Area};
-use super::bundle::{self, Gathered, Item, Kind, Room};
+use super::bundle::{self, Gathered, Item, Kind, Part, Room};
+use super::cite::{self, Target};
 use super::gather::{self, count, is_inbox, Fresh, Mode, Reading};
 use super::mod_data;
 use super::question::{fold, is_named, is_written_as_a_name, Listing, Question, Span};
@@ -65,8 +67,17 @@ const DONE_RANK: u8 = 6;
 const GUESTS_MOST: usize = 12;
 const NOTES_CHARS: usize = 200;
 
+/// Who reads what is found, for PM's words about what it may not read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reader {
+    Chat,
+    /// It has the person's yes for everything, but for contacts where they switched those off.
+    Assistant,
+}
+
 /// One message, and where it was typed.
 pub struct Ask<'a> {
+    pub reader: Reader,
     pub typed: &'a str,
     /// What was typed before it, and PM's answer, for a message that leans on them.
     pub before: Option<&'a str>,
@@ -146,6 +157,7 @@ pub struct Found {
     most: i64,
     /// The parts that were looked in because of the message, beyond the standing picture.
     looked: Vec<Kind>,
+    asks_for_files: bool,
 }
 
 impl Found {
@@ -153,6 +165,21 @@ impl Found {
     pub fn text(&self, room: Option<i64>) -> String {
         let most = room.map_or(self.most, |room| room.min(self.most));
         bundle::what_changed(&self.opening, &self.sections, Room::of(most)).text
+    }
+
+    /// The same for the assistant, with `more` sections of its own beside it and an id before each thing, so
+    /// that its answer can link to them. `more` has its own `more_tokens` on top of what a message takes.
+    pub fn cited(&self, more: Vec<Gathered>, more_tokens: i64, room: Room) -> Part {
+        let mut sections = self.sections.clone();
+        sections.extend(more);
+        cite::number(&mut sections);
+        let most = Room::of(self.most + more_tokens);
+        bundle::what_changed(&self.opening, &sections, room.min(most))
+    }
+
+    /// Whether the message asked after its files, or the past chats that are searched with them.
+    pub fn asks_for_files(&self) -> bool {
+        self.asks_for_files
     }
 
     /// What PM looked in for this message, for the line under the answer.
@@ -277,6 +304,7 @@ impl Picker<'_> {
             opening: self.opening(&all_tasks)?,
             sections: sections.into_iter().flatten().collect(),
             most,
+            asks_for_files: self.question.asks(Kind::Documents) || self.question.asks(Kind::Chats),
             looked: self.looked,
         })
     }
@@ -301,10 +329,12 @@ impl Picker<'_> {
             .map(Area::says)
             .collect();
         if !not.is_empty() {
-            text.push_str(&format!(
-                "\nThe user hasn't let this chat see: {}.",
-                not.join("; ")
-            ));
+            text.push_str(&match self.ask.reader {
+                Reader::Chat => format!("\nThe user hasn't let this chat see: {}.", not.join("; ")),
+                Reader::Assistant => {
+                    format!("\nThe user has switched off for you: {}.", not.join("; "))
+                }
+            });
         }
         text.push_str(
             "\nNo chat can see mail. PM can't read at all: passwords, photo libraries, other apps and devices, or anything \
@@ -567,7 +597,8 @@ impl Picker<'_> {
                     line.push_str(&format!(". Notes: {notes}"));
                 }
             }
-            items.push(Item::new(rank, line));
+            let target = Target::Event { id: e.id.clone() };
+            items.push(Item::new(rank, line).about(target, gather::title(&e.summary)));
         }
         if looked {
             self.looked.push(Kind::Calendar);
@@ -677,7 +708,11 @@ impl Picker<'_> {
             .filter(|((line, _), score)| {
                 *score > 0.0 || (self.question.finished && span.is_in(line))
             })
-            .map(|((line, (_, t)), _)| Item::new(DONE_RANK, line).of(t.project_name.as_deref()))
+            .map(|((line, (_, t)), _)| {
+                Item::new(DONE_RANK, line)
+                    .of(t.project_name.as_deref())
+                    .about(Target::Task { id: t.id }, gather::title(&t.title))
+            })
             .collect()
     }
 
@@ -805,7 +840,10 @@ impl Picker<'_> {
         let items: Vec<Item> = who
             .known
             .into_iter()
-            .map(|k| Item::new(k.rank, k.line))
+            .map(|k| {
+                Item::new(k.rank, k.line)
+                    .about(Target::Person { uid: k.uid }, gather::title(&k.name))
+            })
             .collect();
         if items.is_empty() && !asked {
             return Ok(None);

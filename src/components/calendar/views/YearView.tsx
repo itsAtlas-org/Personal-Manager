@@ -12,7 +12,8 @@
 // tracks it; the nav arrows, Today and the mini-calendar scroll here. Event presence per day comes
 // from the real mirror (soft disc / span pill), today is the accent circle, and the current real
 // month's title reads in accent-text. Clicking a day drops the cursor there (the caller decides which
-// view to open).
+// view to open). With `text` it is the table of text's Year: the same stream in the mono face, with
+// square day marks.
 
 import {
   useCallback,
@@ -46,7 +47,6 @@ import { cn } from "../../ui";
 import { MiniMonth, type MiniSpan } from "../parts/MiniMonth";
 import { SnapMarkers } from "../parts/SnapMarkers";
 import { useProgrammaticScroll } from "../parts/useProgrammaticScroll";
-import { COL_GAP_PX, ROW_GAP_PX } from "../parts/useYearGridLayout";
 
 interface Props {
   cursor: Date;
@@ -55,10 +55,14 @@ interface Props {
   onSelectDay: (d: Date) => void;
   /** Reports the year filling the view as the user scrolls, so the header label can track it. */
   onFocusDate: (d: Date) => void;
+  /** Drawn as text (Options, Show as). */
+  text?: boolean;
 }
 
 const monthLong = localFormat({ month: "long" });
 
+const ROW_GAP_PX = 16;
+const COL_GAP_PX = 24;
 const TITLE_PX = 26; // the month-name row above each mini-month
 const WEEKDAY_PX = 16;
 const SCROLLER_PAD_PX = 16; // the scroller's p-4: where the stream starts
@@ -82,7 +86,7 @@ const maxGlideRows = (cols: number) => Math.ceil(MAX_GLIDE_MONTHS / cols) + 1; /
 const monthKey = (d: Date) => `${d.getFullYear()}-${d.getMonth()}`;
 const firstOfMonth = (d: Date) => new Date(d.getFullYear(), d.getMonth(), 1);
 
-export function YearView({ cursor, events, onSelectDay, onFocusDate }: Props) {
+export function YearView({ cursor, events, onSelectDay, onFocusDate, text = false }: Props) {
   const today = new Date();
   const [anchor, setAnchor] = useState(() => firstOfMonth(cursor));
   const windowStart = useMemo(
@@ -309,7 +313,10 @@ export function YearView({ cursor, events, onSelectDay, onFocusDate }: Props) {
       ref={scrollRef}
       onScroll={onScroll}
       // `relative` places the snap markers, which scroll with it.
-      className="relative min-h-0 flex-1 snap-y snap-proximity overflow-y-auto p-4 pm-no-scrollbar"
+      className={cn(
+        "relative min-h-0 flex-1 snap-y snap-proximity overflow-y-auto p-4 pm-no-scrollbar",
+        text && "font-mono",
+      )}
       // Rows come and go around the viewport; the browser mustn't shift the scroll to follow them.
       style={{ overflowAnchor: "none" }}
     >
@@ -336,15 +343,20 @@ export function YearView({ cursor, events, onSelectDay, onFocusDate }: Props) {
               >
                 <div
                   className={cn(
-                    "pm-cal-year-title mb-1 flex items-baseline gap-2 truncate font-head text-sm",
+                    "mb-1 flex items-baseline gap-2 truncate text-sm",
+                    text ? "lowercase" : "pm-cal-year-title font-head",
                     isCurrent ? "text-accent-text" : "text-ink",
                   )}
                   style={{ height: `${TITLE_PX}px` }}
                 >
                   {monthLong(m)}
-                  <span className="font-num text-[0.6875rem] text-ink3">{m.getFullYear()}</span>
+                  <span className={cn(!text && "font-num", "text-[0.6875rem] text-ink3")}>
+                    {m.getFullYear()}
+                  </span>
                   {isCurrent && (
-                    <span className="font-num text-[0.625rem] text-accent-text">this month</span>
+                    <span className={cn(!text && "font-num", "text-[0.625rem] text-accent-text")}>
+                      {text ? "❮ now" : "this month"}
+                    </span>
                   )}
                 </div>
                 <MiniMonth
@@ -356,6 +368,7 @@ export function YearView({ cursor, events, onSelectDay, onFocusDate }: Props) {
                   spans={spans}
                   showWeekdays
                   cellPx={cellPx}
+                  shape={text ? "square" : undefined}
                 />
               </div>
             );

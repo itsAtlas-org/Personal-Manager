@@ -1714,6 +1714,7 @@ mod tests {
              DROP TABLE icloud_calendar_state; \
              DROP TABLE document_locations; \
              DROP TABLE document_shapes; \
+             DROP TABLE assistant_exchanges; \
              DROP TABLE assistant_changes; \
              DROP TABLE mail_messages; \
              DROP TABLE mail_folders; \
@@ -1963,6 +1964,7 @@ mod tests {
              DROP TABLE icloud_calendar_state; \
              DROP TABLE document_locations; \
              DROP TABLE document_shapes; \
+             DROP TABLE assistant_exchanges; \
              DROP TABLE assistant_changes; \
              DROP TABLE mail_messages; \
              DROP TABLE mail_folders; \

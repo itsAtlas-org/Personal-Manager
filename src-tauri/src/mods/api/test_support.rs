@@ -676,6 +676,7 @@ impl FakeModel {
             base_url: "http://127.0.0.1:11434".into(),
             model: "llama".into(),
             token: None,
+            waited_for: false,
         };
         match spec {
             PlanSpec::None => None,

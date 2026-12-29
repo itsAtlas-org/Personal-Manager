@@ -1647,6 +1647,7 @@ fn only_an_arm_on_your_own_key_needs_a_yes() {
         base_url: "http://127.0.0.1:1".into(),
         model: "m".into(),
         token: None,
+        waited_for: false,
     };
     for provider in [
         CloudProvider::OpenRouter,
