@@ -14,6 +14,7 @@ import {
   useTheme,
   type Corners,
   type Dots,
+  type DotWeight,
   type FontChoice,
   type FontScale,
   type Motion,
@@ -49,9 +50,17 @@ const CORNER_OPTIONS: ReadonlyArray<{ value: Corners; label: string }> = [
   { value: "round", label: "Round" },
 ];
 const DOT_OPTIONS: ReadonlyArray<{ value: Dots; label: string }> = [
-  { value: "small", label: "Small" },
+  { value: "small", label: "Close" },
   { value: "medium", label: "Medium" },
-  { value: "large", label: "Large" },
+  { value: "large", label: "Wide" },
+  { value: "xlarge", label: "Wider" },
+  { value: "huge", label: "Widest" },
+];
+const DOT_WEIGHT_OPTIONS: ReadonlyArray<{ value: DotWeight; label: string }> = [
+  { value: "fine", label: "Fine" },
+  { value: "medium", label: "Medium" },
+  { value: "big", label: "Big" },
+  { value: "huge", label: "Huge" },
 ];
 const MOTION_OPTIONS: ReadonlyArray<{ value: Motion; label: string }> = [
   { value: "full", label: "Full" },
@@ -90,6 +99,8 @@ export function LookSettings({ onOpenAccessibility }: { onOpenAccessibility?: ()
     setCorners,
     dots,
     setDots,
+    dotWeight,
+    setDotWeight,
     motion,
     setMotion,
     ripples,
@@ -146,16 +157,28 @@ export function LookSettings({ onOpenAccessibility }: { onOpenAccessibility?: ()
                   <SchemePicker />
                 </div>
                 {system === "daybook" && (
-                  <SettingRow label="Dotted background">
-                    {(a11y) => (
-                      <SegmentedControl
-                        {...a11y}
-                        value={dots}
-                        onChange={setDots}
-                        options={DOT_OPTIONS}
-                      />
-                    )}
-                  </SettingRow>
+                  <>
+                    <SettingRow label="Dot size">
+                      {(a11y) => (
+                        <SegmentedControl
+                          {...a11y}
+                          value={dotWeight}
+                          onChange={setDotWeight}
+                          options={DOT_WEIGHT_OPTIONS}
+                        />
+                      )}
+                    </SettingRow>
+                    <SettingRow label="Dot spacing">
+                      {(a11y) => (
+                        <SegmentedControl
+                          {...a11y}
+                          value={dots}
+                          onChange={setDots}
+                          options={DOT_OPTIONS}
+                        />
+                      )}
+                    </SettingRow>
+                  </>
                 )}
                 <div className="flex items-center justify-between gap-3">
                   <span className="flex items-center gap-1 text-sm text-ink2">

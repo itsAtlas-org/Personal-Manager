@@ -5,7 +5,8 @@
 // woff2 inside node_modules; Vite bundles + fingerprints them into dist/assets, so nothing is
 // ever fetched from fonts.googleapis.com / fonts.gstatic.com at runtime. The family names are the
 // ones FONTS (src/kit/design/profiles.ts) names. Each face is only read from disk when a look, or
-// the font choice, puts it on screen, so the looks not in use cost nothing but their files.
+// the font choice, puts it on screen, so the looks not in use cost nothing but their files, and one
+// headline face each for their previews (components/look/previewFonts.ts).
 
 // Newsreader — Front Page's headlines, and the Serif font choice.
 import "@fontsource/newsreader/400.css";

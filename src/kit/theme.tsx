@@ -33,12 +33,15 @@ import {
   CONTRASTS,
   CORNERS,
   DEFAULT_DOTS,
+  DEFAULT_DOT_WEIGHT,
   DOT_SIZES,
+  DOT_WEIGHTS,
   FONT_CHOICES,
   MOTIONS,
   LEGACY_SYSTEMS,
   type Corners,
   type Dots,
+  type DotWeight,
   type FontChoice,
   type Motion,
   type System,
@@ -134,6 +137,9 @@ export interface ThemeState {
   /** How far apart the dots on Daybook's page are. */
   dots: Dots;
   setDots: (v: Dots) => void;
+  /** How big they are. */
+  dotWeight: DotWeight;
+  setDotWeight: (v: DotWeight) => void;
   /** Control density / touch-target size. `standard` (WCAG 2.5.8's 24px target) is the default. */
   density: Density;
   setDensity: (v: Density) => void;
@@ -234,6 +240,7 @@ const KEY = {
   font: "pm:theme:font",
   corners: "pm:theme:corners",
   dots: "pm:theme:dots",
+  dotWeight: "pm:theme:dotWeight",
   density: "pm:a11y:density",
   colorblind: "pm:a11y:colorblind",
   contrast: "pm:a11y:contrast",
@@ -331,6 +338,9 @@ export function ThemeProvider({ store, children }: { store: ThemeStore; children
   );
   const [corners, setCorners] = useState<Corners>(() => oneOf(read(KEY.corners), CORNERS, "theme"));
   const [dots, setDots] = useState<Dots>(() => oneOf(read(KEY.dots), DOT_SIZES, DEFAULT_DOTS));
+  const [dotWeight, setDotWeight] = useState<DotWeight>(() =>
+    oneOf(read(KEY.dotWeight), DOT_WEIGHTS, DEFAULT_DOT_WEIGHT),
+  );
   const reduceMotion = motion === "off";
   const legibleFont = font === "atkinson";
   // Plain says what matters by size alone, so it has no levels to pick from. What the person picked is
@@ -392,6 +402,7 @@ export function ThemeProvider({ store, children }: { store: ThemeStore; children
     setFont(fontOf(textOf(b.font), b.legibleFont === true));
     setCorners(oneOf(textOf(b.corners), CORNERS, "theme"));
     setDots(oneOf(textOf(b.dots), DOT_SIZES, DEFAULT_DOTS));
+    setDotWeight(oneOf(textOf(b.dotWeight), DOT_WEIGHTS, DEFAULT_DOT_WEIGHT));
     // A blob predating these axes — or carrying a withdrawn `compact`/`legacy` — lands on the
     // compliant default, exactly as the localStorage read above does.
     setDensity(storedDensity(typeof b.density === "string" ? b.density : null));
@@ -520,6 +531,7 @@ export function ThemeProvider({ store, children }: { store: ThemeStore; children
     depthPref === DEFAULT_DEPTH &&
     corners === "theme" &&
     dots === DEFAULT_DOTS &&
+    dotWeight === DEFAULT_DOT_WEIGHT &&
     (font === "theme" || legibleFont) &&
     motion !== "calm" &&
     ripples &&
@@ -560,6 +572,7 @@ export function ThemeProvider({ store, children }: { store: ThemeStore; children
     setModelsPrefState(DEFAULT_MODELS);
     setCorners("theme");
     setDots(DEFAULT_DOTS);
+    setDotWeight(DEFAULT_DOT_WEIGHT);
     // The legible font and no motion are the Accessibility page's to reset, whichever page set them.
     if (!legibleFont) setFont("theme");
     if (!reduceMotion) setMotion("full");
@@ -577,6 +590,7 @@ export function ThemeProvider({ store, children }: { store: ThemeStore; children
       font,
       corners,
       dots,
+      dotWeight,
       density,
       colorblind,
       contrast,
@@ -601,6 +615,7 @@ export function ThemeProvider({ store, children }: { store: ThemeStore; children
     write(KEY.font, font);
     write(KEY.corners, corners);
     write(KEY.dots, dots);
+    write(KEY.dotWeight, dotWeight);
     write(KEY.density, density);
     write(KEY.colorblind, String(colorblind));
     write(KEY.contrast, contrast);
@@ -620,6 +635,7 @@ export function ThemeProvider({ store, children }: { store: ThemeStore; children
         font,
         corners,
         dots,
+        dotWeight,
         density,
         colorblind,
         contrast,
@@ -644,6 +660,7 @@ export function ThemeProvider({ store, children }: { store: ThemeStore; children
     legibleFont,
     corners,
     dots,
+    dotWeight,
     density,
     colorblind,
     contrast,
@@ -689,6 +706,8 @@ export function ThemeProvider({ store, children }: { store: ThemeStore; children
     setCorners,
     dots,
     setDots,
+    dotWeight,
+    setDotWeight,
     density,
     setDensity,
     colorblind,

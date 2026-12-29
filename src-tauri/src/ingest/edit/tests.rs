@@ -716,6 +716,24 @@ fn a_save_is_what_everything_reads_afterwards() {
     }
 }
 
+/// What the document looked like is kept when its text changes, and only then (#1441).
+#[test]
+fn a_save_keeps_the_shape_the_document_had() {
+    let world = World::plain();
+    let id = world.import("Plan", "md", OLD);
+    let before = crate::document_shapes::now(&world.conn(), id).unwrap();
+    assert!(before.is_some());
+    let kept = || crate::document_shapes::at(&world.conn(), id, "2020-01-01").unwrap();
+    world.edit(id, OLD);
+    assert_eq!(kept(), None);
+    world.edit(id, NEW);
+    assert_eq!(kept(), before);
+    assert_ne!(
+        crate::document_shapes::now(&world.conn(), id).unwrap(),
+        before
+    );
+}
+
 /// Two documents made to say the same thing are found by the duplicate check, on the new text.
 #[test]
 fn an_edit_into_another_documents_words_is_found_as_a_duplicate() {

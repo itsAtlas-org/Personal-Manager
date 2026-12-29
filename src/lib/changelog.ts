@@ -33,6 +33,39 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
+    version: "3.281.1-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "On Linux, scrolling through the Calendar's months and years is smoother.",
+      "Settings opens faster the first time, most of all in Skylight.",
+    ],
+  },
+  {
+    version: "3.281.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "Today's briefing takes you there: a small arrow after a task, event, project or milestone opens it, on the Focus tab and from the small briefing window. Press Refresh once to get a briefing with arrows.",
+    ],
+  },
+  {
+    version: "3.280.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "Move Focus around. Drag a section by its heading to another place or the other column, and PM keeps it there. From the keyboard, open Panels and press Alt (Option on a Mac) with an arrow key. Everything keeps a layout of its own.",
+      "Upcoming now starts at the top of Focus's right column, so a long briefing no longer pushes the calendar out of view.",
+      "Margin has its lined paper: every page and the sidebar are ruled, and on Focus the writing sits on the lines.",
+      "Daybook's dots come in four sizes and five spacings, in Settings › Look.",
+      "People's initials can be read again in Strip Bay's dark Tower colours.",
+    ],
+  },
+  {
+    version: "3.279.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "The assistant's text now says how far a document has moved on since the last look: about how long it was then, how long it is now, and under which headings the most was written. Look under What the assistant reads in the Assistant tab. It works for files in Google Drive, OneDrive and linked folders too. PM keeps only headings and lengths for this, never an older copy of the text, and it starts with the next change to each document.",
+    ],
+  },
+  {
     version: "3.278.0-alpha",
     date: "2026-12-29",
     highlights: [

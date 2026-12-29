@@ -2255,6 +2255,21 @@ const MIGRATIONS: &[&str] = &[
      WHERE type = 'table' AND name = 'flags';
     PRAGMA writable_schema = OFF;
     "#,
+    // v75: what a document looked like before its text last changed (#1441, `document_shapes.rs`): its
+    // headings and how much stood under each, as JSON, never the text. `until` is the instant it stopped
+    // being true. Kept for two months and gone with its document. No row is made here: PM doesn't know
+    // what a document looked like before it started to keep this.
+    //
+    // To renumber: this heading and the count pin in `connector_sources_lands_with_defaults`. Its own
+    // test finds it by the table's name.
+    r#"
+    CREATE TABLE document_shapes (
+        document_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+        until       TEXT NOT NULL,
+        shape       TEXT NOT NULL,
+        PRIMARY KEY (document_id, until)
+    ) WITHOUT ROWID;
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -2388,7 +2403,7 @@ mod tests {
              ALTER TABLE usage_log DROP COLUMN mod_id;
              DROP TABLE tasks;
              DROP TABLE task_stacks;
-             DROP TABLE document_locations;              ALTER TABLE documents DROP COLUMN source_folder_path;
+             DROP TABLE document_locations;              DROP TABLE document_shapes;              ALTER TABLE documents DROP COLUMN source_folder_path;
              ALTER TABLE calendar_events DROP COLUMN etag;
              ALTER TABLE calendar_events DROP COLUMN event_type;
              ALTER TABLE calendar_events DROP COLUMN organizer_self;
@@ -2666,7 +2681,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 74,
+            version, 75,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -2710,7 +2725,8 @@ mod tests {
              which project a calendar event belongs to is v70; \
              the day a preference ends on is v71; usage_log's web_decide kind is v72; \
              a document marked as replaced by another is v73; \
-             when a milestone's progress last changed is v74)"
+             when a milestone's progress last changed is v74; \
+             what a document looked like before is v75)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).
@@ -5773,6 +5789,39 @@ mod tests {
         let doc = crate::ingest::load_document(&conn, 1).unwrap();
         assert_eq!(doc.title, "Lease");
         assert!(doc.newer_version.is_none());
+
+        let sql = super::MIGRATIONS[step].to_uppercase();
+        for forbidden in ["UPDATE ", "DELETE FROM", "DROP ", "RENAME ", "GUARD:ALLOW"] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
+    }
+
+    /// A store from before shapes takes the one step: its documents are as they were, and nothing is said of
+    /// how they looked before.
+    #[test]
+    fn document_shapes_climbs_an_older_store_empty() {
+        const DB_KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+        let step = super::MIGRATIONS
+            .iter()
+            .position(|sql| sql.contains("CREATE TABLE document_shapes"))
+            .expect("the step is there");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("pm.sqlite");
+        {
+            let conn = crate::db::open_keyed(&path, DB_KEY).unwrap();
+            apply_through(&conn, step);
+            assert!(!has_table(&conn, "document_shapes"));
+            conn.execute_batch(
+                "INSERT INTO documents(id, vault_path, title, content_hash) \
+                 VALUES (1, 'lease.md', 'Lease', 'h1');",
+            )
+            .unwrap();
+            super::run(&conn).unwrap();
+            assert_eq!(user_version(&conn), super::MIGRATIONS.len() as i64);
+        }
+        let conn = crate::db::open(&path, DB_KEY).unwrap();
+        assert_eq!(count(&conn, "SELECT COUNT(*) FROM documents"), 1);
+        assert_eq!(count(&conn, "SELECT COUNT(*) FROM document_shapes"), 0);
 
         let sql = super::MIGRATIONS[step].to_uppercase();
         for forbidden in ["UPDATE ", "DELETE FROM", "DROP ", "RENAME ", "GUARD:ALLOW"] {

@@ -162,7 +162,10 @@
 :root[data-system="daybook"] .pm-app main,
 :root[data-system="daybook"] .pm-page {
   border-top-left-radius: var(--radius-page);
-  background-image: radial-gradient(var(--border) 1px, transparent 1.2px);
+  background-image: radial-gradient(
+    var(--border) var(--dot-radius, 1px),
+    transparent calc(var(--dot-radius, 1px) + 0.2px)
+  );
   background-size: var(--dot-grid, 22px) var(--dot-grid, 22px);
 }
 :root[data-system="daybook"] .pm-side nav {
@@ -647,11 +650,19 @@
 }
 
 /* ── Margin: lined paper ─────────────────────────────────────────────────────
- * The sidebar is the paper's margin, with the red line down its edge and the binder's holes; the rest is
- * written on the page. `pm-ruled` puts the lines behind something whose rows keep to their 2rem. */
+ * Every page is ruled, and the sidebar is the paper's margin, with the red line down its edge and the
+ * binder's holes. A line is `--line` below the last, a whole number of pixels so that none is drawn soft;
+ * `--ruling` is one tile of it. `pm-ruled` rules a thing of its own whose rows keep to `--line`. */
 :root[data-system="margin"] {
   --wobble: 255px 18px 225px 18px/18px 225px 18px 255px;
   --look-scale: 1.1;
+  --line: 2rem;
+  --ruling: linear-gradient(to top, var(--ruled) 1px, transparent 1px);
+}
+@supports (width: round(1rem, 1px)) {
+  :root[data-system="margin"] {
+    --line: round(2rem, 1px);
+  }
 }
 :root[data-system="margin"] .pm-h1 {
   font-size: 2.125rem;
@@ -661,12 +672,9 @@
   font-size: 1.25rem;
   font-weight: 700;
 }
-:root[data-system="margin"] :is(.pm-ruled, .pm-side) {
-  background-image: repeating-linear-gradient(
-    180deg,
-    transparent 0 calc(2rem - 1px),
-    var(--ruled) calc(2rem - 1px) 2rem
-  );
+:root[data-system="margin"] :is(.pm-app main, .pm-page, .pm-ruled) {
+  background-image: var(--ruling);
+  background-size: 100% var(--line);
 }
 :root[data-system="margin"] .pm-side {
   border-right: 2px solid var(--margin-line);
@@ -674,16 +682,17 @@
     3px 0 0 var(--panel),
     4px 0 0 var(--margin-line);
   padding-left: 1.75rem;
-  /* The lines, and the three holes of the binder over them. */
+  /* The three holes of the binder, over the lines. */
   background-image:
     radial-gradient(circle at 0.875rem 22%, var(--hole) 0.4375rem, transparent 0.5rem),
     radial-gradient(circle at 0.875rem 51%, var(--hole) 0.4375rem, transparent 0.5rem),
     radial-gradient(circle at 0.875rem 80%, var(--hole) 0.4375rem, transparent 0.5rem),
-    repeating-linear-gradient(
-      180deg,
-      transparent 0 calc(2rem - 1px),
-      var(--ruled) calc(2rem - 1px) 2rem
-    );
+    var(--ruling);
+  background-size:
+    auto,
+    auto,
+    auto,
+    100% var(--line);
 }
 :root[data-system="margin"] .pm-side .pm-nav {
   color: var(--ink);

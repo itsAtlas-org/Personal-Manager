@@ -84,7 +84,7 @@ export function personToken(ident: string): (typeof PERSON_TOKENS)[number] {
 /** The circle's background: the token mixed into `--bg`, so the initials in `--ink` stay readable
  *  on every theme and Accent. */
 export function personCircleBackground(ident: string): string {
-  return `color-mix(in oklab, var(${personToken(ident)}) 28%, var(--bg))`;
+  return `color-mix(in oklab, var(${personToken(ident)}) 24%, var(--bg))`;
 }
 
 // --- what a row says -------------------------------------------------------------------------------

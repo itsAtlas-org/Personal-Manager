@@ -144,7 +144,9 @@ release remain the open post-v1 work.
     `briefing.rs`.
   - **The assistant** (being built, #1440; off by default) — `assistant/gather.rs`
     (reads everything relevant in PM), `assistant/bundle.rs` (cuts it to a size a model can hold and fences
-    it, INVARIANTS.md I-17) and `commands/assistant_bundle.rs` (its switches and the look at the bundle).
+    it, INVARIANTS.md I-17), `assistant/cite.rs` (the short ids a model cites, which PM turns into links that
+    `src/lib/targets.ts` opens) and `commands/assistant_bundle.rs` (its switches and the look at the bundle).
+    `document_shapes.rs` keeps what a document looked like before its text changed, for the comparison.
     Its screen is a tab of its own, `src/components/assistant/`: the switches with the notice of where
     things may go, and what it reads. Anything new to see or choose about the assistant goes there, not in
     Settings; it is talked to in the Focus box. It calls no model yet.

@@ -1,0 +1,244 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Bobby Yu
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+/* Margin's ruled paper: what keeps the writing on the lines. The lines themselves are drawn by
+ * src/kit/looks.css, `--line` apart. Here every row of Focus and of the sidebar is one line high or a whole
+ * number of them, so a line falls under the words wherever a section has been moved to; anything that can't
+ * keep to that (the days grid) is rounded up to a whole number of lines, so what follows it still can. */
+
+/* The first line falls just under the letters of the first row, and so of every row after it. */
+:root[data-system="margin"] {
+  --line-drop: -0.5rem;
+  --days: 26rem;
+}
+
+:root[data-system="margin"] :is(.pm-app main, .pm-page) {
+  background-position: 0 var(--line-drop);
+}
+
+/* A grid rules itself, and a field is a slip of paper laid on the page. */
+:root[data-system="margin"] :is([data-help="calendar-view"], .pm-days, .pm-compose) {
+  background: var(--bg);
+}
+
+@supports (width: round(1rem, 1px)) {
+  :root[data-system="margin"] {
+    --line-drop: round(-0.5rem, 1px);
+    --days: round(up, 26rem, var(--line));
+  }
+}
+
+/* ── Focus ───────────────────────────────────────────────────────────────────── */
+/* The lines go with the page when it scrolls, so the sheet has its own over the still ones. */
+:root[data-system="margin"] .pm-focus-sheet {
+  background: var(--bg) var(--ruling) 0 var(--line-drop) / 100% var(--line);
+}
+:root[data-system="margin"] .pm-focus-head {
+  min-height: calc(var(--line) * 2);
+  padding-block: var(--line) 0;
+}
+:root[data-system="margin"] .pm-focus-head > * {
+  margin-block: -0.25rem;
+}
+:root[data-system="margin"] .pm-focus-page {
+  padding-top: 0;
+}
+:root[data-system="margin"] .pm-focus-page :is(.pm-lead, .pm-sec, .pm-box, .pm-focus-sec) {
+  margin-bottom: var(--line);
+}
+:root[data-system="margin"] .pm-focus-page .pm-focus-sec > * {
+  margin-bottom: 0;
+}
+:root[data-system="margin"] .pm-focus-page .pm-focus-sec:not(:has(> :nth-child(2))) {
+  display: none;
+}
+/* Each section's heading row: one line, whatever stands in it. */
+:root[data-system="margin"]
+  .pm-focus-page
+  :is(.pm-briefing, .pm-today, .pm-upcoming, .pm-projects)
+  > div:first-child {
+  min-height: var(--line);
+  margin-bottom: 0;
+}
+:root[data-system="margin"] .pm-focus-page .pm-h2 {
+  line-height: var(--line);
+}
+:root[data-system="margin"] .pm-focus-page .pm-sec :is(.pm-btn, .pm-seg) {
+  margin-block: -0.25rem;
+}
+:root[data-system="margin"]
+  :is(.pm-lead-date, .pm-lead-head, .pm-lead-detail, .pm-briefing p, .pm-today > p) {
+  margin-block: 0;
+  line-height: var(--line);
+}
+:root[data-system="margin"] .pm-lead-action {
+  display: flex;
+  height: calc(var(--line) * 2);
+  align-items: center;
+  margin-top: 0;
+}
+:root[data-system="margin"] .pm-briefing .pm-inline-md {
+  line-height: var(--line);
+}
+:root[data-system="margin"] .pm-briefing .pm-inline-md > * {
+  margin-block: 0;
+}
+:root[data-system="margin"] .pm-clamp .pm-inline-md {
+  max-height: calc(var(--line) * 2);
+}
+:root[data-system="margin"] .pm-focus-page .pm-briefing > .pm-btn {
+  display: flex;
+  min-height: 0;
+  height: var(--line);
+  margin-block: 0;
+}
+
+/* Rows of tasks and events. */
+:root[data-system="margin"] .pm-rows {
+  gap: 0;
+}
+:root[data-system="margin"] .pm-rows.pm-ruled {
+  background-image: none;
+}
+:root[data-system="margin"] .pm-rows > li,
+:root[data-system="margin"] .pm-upcoming .pm-rows span {
+  min-height: var(--line);
+  line-height: var(--line);
+}
+
+/* The days grid, and the row of controls over it. */
+:root[data-system="margin"] .pm-days {
+  height: var(--days);
+}
+:root[data-system="margin"] .pm-focus-page div:has(+ .pm-days) {
+  min-height: var(--line);
+  margin-bottom: 0;
+}
+
+/* Glance starts on a line, so it isn't centred down the page as in the other looks. */
+:root[data-system="margin"] .pm-glance {
+  margin-block: calc(var(--line) * 2) auto;
+  padding-block: 0;
+}
+:root[data-system="margin"] .pm-glance .pm-lead-head {
+  line-height: calc(var(--line) * 2);
+}
+
+/* The box is written on a line of its own, in ink. */
+:root[data-system="margin"] .pm-box-field {
+  height: var(--line);
+  border-width: 0;
+  padding: 0;
+  background: linear-gradient(var(--ink4), var(--ink4)) 0 calc(100% + var(--line-drop)) / 100% 1.5px
+    no-repeat;
+}
+
+/* Projects: the name on one line and each thing said about it on the next. */
+:root[data-system="margin"] .pm-proj-list {
+  gap: 0;
+}
+:root[data-system="margin"] .pm-proj {
+  border: 0;
+  background: none;
+  overflow: visible;
+}
+:root[data-system="margin"] .pm-proj-row {
+  align-items: start;
+  padding: 0 0.25rem;
+}
+:root[data-system="margin"] .pm-proj-open {
+  align-items: start;
+  row-gap: 0;
+}
+:root[data-system="margin"] .pm-proj-open :is(span, .pm-proj-meta) {
+  line-height: var(--line);
+  row-gap: 0;
+}
+:root[data-system="margin"] .pm-proj-mark {
+  align-self: start;
+  height: var(--line);
+}
+:root[data-system="margin"] .pm-proj-triage {
+  padding-block: 0;
+  line-height: var(--line);
+}
+:root[data-system="margin"] .pm-proj-name {
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+/* The one that needs you, ringed in red. The ring is drawn round the words and takes no room. */
+:root[data-system="margin"] .pm-hot .pm-proj-name {
+  position: relative;
+  justify-self: start;
+  font-size: 1.5rem;
+}
+:root[data-system="margin"] .pm-hot .pm-proj-name::after {
+  content: "";
+  position: absolute;
+  inset: -0.125rem -1rem;
+  border: 2.5px solid var(--hot);
+  border-radius: 50%;
+  rotate: -1deg;
+  pointer-events: none;
+}
+
+:root[data-system="margin"] .pm-proj-table .pm-hot .pm-proj-name::after {
+  inset-inline: -0.75rem;
+}
+:root[data-system="margin"] .pm-tbl-head {
+  padding-bottom: 0;
+  line-height: var(--line);
+}
+
+/* ── The sidebar ─────────────────────────────────────────────────────────────── */
+:root[data-system="margin"] .pm-side {
+  background-position:
+    0 0,
+    0 0,
+    0 0,
+    0 var(--line-drop);
+}
+:root[data-system="margin"] .pm-side-search {
+  padding-block: 0;
+}
+:root[data-system="margin"] .pm-side-search .pm-search {
+  height: var(--line);
+  padding-block: 0;
+}
+:root[data-system="margin"] .pm-side .pm-nav {
+  min-height: var(--line);
+  margin-bottom: 0;
+  padding-block: 0;
+  line-height: var(--line);
+}
+/* The foot stands on the window's lower edge, wherever that is, so it is ruled from its own top. A window too
+ * short for that keeps its rows close, on plain paper. */
+:root[data-system="margin"] .pm-side-foot {
+  margin-left: -1.75rem;
+  padding: 0 0.5rem 0 2.25rem;
+  background: var(--panel);
+}
+@media (min-height: 40.0625rem) {
+  :root[data-system="margin"] .pm-side-foot {
+    background: var(--panel) var(--ruling) 0 var(--line-drop) / 100% var(--line);
+  }
+  :root[data-system="margin"] .pm-side-foot > button {
+    min-height: var(--line);
+    margin-bottom: 0;
+    padding-block: 0;
+    line-height: var(--line);
+  }
+  :root[data-system="margin"] .pm-side-foot [data-help="sidebar-models"] > div {
+    min-height: var(--line);
+  }
+}
+/* Settings' list has headings and icons of its own sizes, so its margin has the holes and no lines. */
+:root[data-system="margin"] .pm-settings .pm-side {
+  background-size: auto;
+  background-image:
+    radial-gradient(circle at 0.875rem 22%, var(--hole) 0.4375rem, transparent 0.5rem),
+    radial-gradient(circle at 0.875rem 51%, var(--hole) 0.4375rem, transparent 0.5rem),
+    radial-gradient(circle at 0.875rem 80%, var(--hole) 0.4375rem, transparent 0.5rem);
+}

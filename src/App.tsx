@@ -45,6 +45,7 @@ import { DevView } from "./components/DevView";
 import { DocumentsView } from "./components/DocumentsView";
 import { FocusView } from "./components/FocusView";
 import { HelpOverlay } from "./components/HelpOverlay";
+import { OpenTargets } from "./components/OpenTargets";
 import { LockScreen } from "./components/LockScreen";
 import { ProjectView } from "./components/ProjectView";
 import { ReviewView } from "./components/ReviewView";
@@ -70,6 +71,7 @@ import { WhatsNew } from "./components/WhatsNew";
 import { Callout, ErrorBoundary, Modal, Skeleton } from "./components/ui";
 import { ListNotice } from "./components/ListNotice";
 import { HelpContext } from "./lib/help";
+import type { Target } from "./lib/targets";
 import { ReaderProvider } from "./lib/reader";
 import { ModPageHooksHost } from "./components/mods/ModPageHooksHost";
 import { ModTabHost } from "./components/mods/ModTabHost";
@@ -78,6 +80,7 @@ import { BriefingPanel } from "./components/BriefingPanel";
 import { DocumentEditorHost } from "./components/docEditor/DocumentEditorHost";
 import { beforeLosingText, newDocument } from "./lib/docEditor/shown";
 import { openAction, useOpenRequests } from "./lib/openAnywhere";
+import { readPreviewFontsWhenQuiet } from "./components/look/previewFonts";
 import { readBriefingFloat, writeBriefingFloat } from "./lib/briefingPrefs";
 import { installAxisScrollNormalizer } from "./lib/scrollAxis";
 import { useResizable } from "./lib/useResizable";
@@ -244,6 +247,7 @@ export default function App() {
     setSettingsSection(section);
     setShowSettings(true);
   };
+  useEffect(() => readPreviewFontsWhenQuiet(), []);
   const closeSetupAgain = () => {
     setRunningSetup(false);
     refreshSettings();
@@ -958,14 +962,16 @@ export default function App() {
   // `show_in_main`), and what the briefing window's Focus box asks for. Not while a dialog is open:
   // PM is in front, and it happens once that is closed. Through a ref, so the subscription is made once and always calls the current
   // `openProject`. What it accepts is `navigateTarget`'s say: the pop-out is another webview.
+  const [askedTarget, setAskedTarget] = useState<{ target: Target; nonce: number } | null>(null);
   const navigateRef = useRef<
-    (view: string, project?: string, person?: string, question?: string) => void
+    (view: string, project?: string, person?: string, question?: string, target?: string) => void
   >(() => {});
-  navigateRef.current = (to, project, person, question) => {
-    const target = navigateTarget(to, project, person, question);
+  navigateRef.current = (to, project, person, question, thing) => {
+    const target = navigateTarget(to, project, person, question, thing);
     if (target?.kind === "project") openProject(target.project);
     else if (target?.kind === "person") openPerson(target.uid);
     else if (target?.kind === "ask") void askInChat(target.question);
+    else if (target?.kind === "open") setAskedTarget({ target: target.target, nonce: Date.now() });
     else if (target?.kind === "view") setView(target.view);
   };
   useEffect(
@@ -973,7 +979,7 @@ export default function App() {
       subscribeUntilCleanup(() =>
         onMainNavigate((to) =>
           onceNoDialogIsOpen(() =>
-            navigateRef.current(to.view, to.project, to.person, to.question),
+            navigateRef.current(to.view, to.project, to.person, to.question, to.target),
           ),
         ),
       ),
@@ -1054,6 +1060,16 @@ export default function App() {
     const msgs = await getMessages(id);
     if (activeIdRef.current !== id) return; // a newer selectConversation landed mid-fetch — don't clobber it
     chat.setMessages(msgs);
+  }
+
+  function openChat(id: number) {
+    setView("chat");
+    void selectConversation(id);
+  }
+
+  function revealEvent(event: CalendarEvent) {
+    setCalendarReveal({ event, nonce: Date.now() });
+    setView("calendar");
   }
 
   // A chat citation clicked anywhere opens that archived conversation in the global chat view,
@@ -1812,14 +1828,8 @@ export default function App() {
                 <CommandPalette
                   onClose={() => setShowPalette(false)}
                   onOpenProject={openProject}
-                  onOpenConversation={(id) => {
-                    setView("chat");
-                    void selectConversation(id);
-                  }}
-                  onOpenEvent={(event) => {
-                    setCalendarReveal({ event, nonce: Date.now() });
-                    setView("calendar");
-                  }}
+                  onOpenConversation={openChat}
+                  onOpenEvent={revealEvent}
                   onOpenPerson={openPerson}
                   onNavigate={setView}
                   onOpenSettings={() => openSettings()}
@@ -1868,6 +1878,14 @@ export default function App() {
             {/* The document editor's dialog, over the reader and any tab (#1135). What is typed in it
                 lives outside React, so the curtain above doesn't lose it. */}
             <DocumentEditorHost />
+
+            <OpenTargets
+              asked={askedTarget}
+              onOpenProject={openProject}
+              onOpenEvent={revealEvent}
+              onOpenChat={openChat}
+              onOpenPerson={openPerson}
+            />
 
             <HelpOverlay />
           </div>

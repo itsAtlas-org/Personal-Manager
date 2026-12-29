@@ -67,8 +67,9 @@ describe("Today's tasks on the Focus tab", () => {
     await mount();
     const briefing = screen.getByRole("region", { name: "Briefing stand-in" });
     const today = screen.getByRole("heading", { name: "Today's tasks" });
-    // The card the heading is in is the briefing's next sibling.
-    expect(briefing.nextElementSibling?.contains(today)).toBe(true);
+    // The section the heading is in comes straight after the briefing's.
+    const section = briefing.closest("[data-focus-panel]");
+    expect(section?.nextElementSibling?.contains(today)).toBe(true);
     expect(screen.getByText("Nothing planned for today.")).toBeTruthy();
   });
 

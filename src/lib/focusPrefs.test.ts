@@ -9,14 +9,19 @@
 
 import { describe, it, expect, beforeEach } from "vitest";
 import {
+  FOCUS_ARRANGEMENTS,
   FOCUS_UPCOMING_DAY_CHOICES,
   FOCUS_UPCOMING_RANGES,
   clampFocusUpcomingDays,
   focusViewPrefsAreDefault,
+  placeFocusPanel,
+  readFocusArrangement,
   readFocusUpcomingBounds,
   readFocusUpcomingDays,
   readFocusUpcomingRange,
   resetFocusViewPrefs,
+  stepFocusPanel,
+  writeFocusArrangement,
   writeFocusLayout,
   writeFocusUpcomingBounds,
   writeFocusUpcomingDays,
@@ -114,5 +119,52 @@ describe("the Focus view prefs as a whole (Settings' Reset Focus)", () => {
     resetFocusViewPrefs();
     expect(focusViewPrefsAreDefault()).toBe(true);
     expect(readFocusUpcomingBounds()).toEqual({});
+  });
+});
+
+describe("where the Focus panels sit", () => {
+  const day = FOCUS_ARRANGEMENTS.day;
+  const all = () => true;
+
+  it("reads back what was kept, and drops what it doesn't know or has twice", () => {
+    localStorage.setItem(
+      "pm.focus.arrangement",
+      JSON.stringify({ left: ["projects", "gone", "projects"], right: ["projects", "today"] }),
+    );
+    // Panels the stored one never heard of go to the end of their usual column.
+    expect(readFocusArrangement("day")).toEqual({
+      left: ["projects", "briefing", "meetings", "actions"],
+      right: ["today", "upcoming"],
+    });
+    localStorage.setItem("pm.focus.arrangement", "{nonsense");
+    expect(readFocusArrangement("day")).toBeNull();
+  });
+
+  it("counts as changed, and Reset Focus puts it back", () => {
+    writeFocusArrangement("table", placeFocusPanel(day, "today", "right", null));
+    expect(focusViewPrefsAreDefault()).toBe(false);
+    resetFocusViewPrefs();
+    expect(readFocusArrangement("table")).toBeNull();
+    expect(focusViewPrefsAreDefault()).toBe(true);
+  });
+
+  it("knows a drop where the panel already is", () => {
+    expect(placeFocusPanel(day, "briefing", "left", "today")).toBe(day);
+    expect(placeFocusPanel(day, "projects", "right", null)).toBe(day);
+  });
+
+  it("steps past a panel that isn't on the page", () => {
+    const next = stepFocusPanel(day, "actions", "up", (id) => id !== "meetings", false);
+    expect(next?.left).toEqual(["briefing", "actions", "today", "meetings"]);
+    expect(stepFocusPanel(day, "briefing", "up", all, false)).toBeNull();
+  });
+
+  it("runs through both columns when they are stacked", () => {
+    const down = stepFocusPanel(day, "actions", "down", all, true);
+    expect(down).toEqual({
+      left: ["briefing", "today", "meetings"],
+      right: ["upcoming", "actions", "projects"],
+    });
+    expect(stepFocusPanel(day, "actions", "right", all, true)).toBeNull();
   });
 });

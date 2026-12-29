@@ -13,6 +13,7 @@
 
 pub mod access;
 pub mod bundle;
+pub mod cite;
 pub mod for_chat;
 pub mod gather;
 mod mod_data;

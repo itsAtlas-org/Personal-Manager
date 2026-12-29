@@ -60,6 +60,9 @@ pub struct Known {
     pub rank: u8,
     /// The one project they are linked to, when it is exactly one.
     pub project: Option<String>,
+    /// Their permanent id, which opens their record, and their name.
+    pub uid: String,
+    pub name: String,
     pub line: String,
 }
 
@@ -110,6 +113,7 @@ stone strong sue summer victor wade west white will winter wolf wood woods young
 
 struct Row {
     id: i64,
+    uid: String,
     name: String,
     given: Option<String>,
     family: Option<String>,
@@ -190,6 +194,8 @@ pub fn who_matters(conn: &Connection, now: &Now<'_>) -> Result<People> {
                 [one] if rank == 3 => Some(one.clone()),
                 _ => None,
             },
+            uid: row.uid.clone(),
+            name: row.name.clone(),
             line: line_of(conn, row, &why, theirs)?,
         });
     }
@@ -269,6 +275,8 @@ pub fn asked_about(conn: &Connection, asked: &Asked<'_>) -> Result<People> {
         known.push(Known {
             rank: *rank,
             project: None,
+            uid: row.uid.clone(),
+            name: row.name.clone(),
             line: line_of(conn, row, words, projects)?,
         });
     }
@@ -277,6 +285,8 @@ pub fn asked_about(conn: &Connection, asked: &Asked<'_>) -> Result<People> {
         known.push(Known {
             rank: 3,
             project: None,
+            uid: row.uid.clone(),
+            name: row.name.clone(),
             line: format!("{}: {words}", cut(&row.name, 80)),
         });
     }
@@ -284,9 +294,12 @@ pub fn asked_about(conn: &Connection, asked: &Asked<'_>) -> Result<People> {
         let rest = rows.iter().filter(|r| !told.contains(&r.id)).collect();
         let listed = listed(conn, rest, order, asked.today)?;
         told.extend(listed.iter().map(|(id, _)| *id));
-        known.extend(listed.into_iter().map(|(_, line)| Known {
+        let by_id: HashMap<i64, &Row> = rows.iter().map(|r| (r.id, r)).collect();
+        known.extend(listed.into_iter().map(|(id, line)| Known {
             rank: 4,
             project: None,
+            uid: by_id[&id].uid.clone(),
+            name: by_id[&id].name.clone(),
             line,
         }));
     }
@@ -553,13 +566,14 @@ fn next_birthday(born_on: &str, answer: Option<LeapDay>, today: NaiveDate) -> Op
 
 fn everybody(conn: &Connection) -> Result<Vec<Row>> {
     let mut stmt = conn.prepare(
-        "SELECT id, display_name, given_name, birthday, met_where, met_on, notes, created_at, leap_day, \
+        "SELECT id, display_name, given_name, birthday, met_where, met_on, notes, created_at, leap_day, uid, \
                 family_name \
            FROM people WHERE trashed_at IS NULL ORDER BY sort_key, id",
     )?;
     let rows = stmt.query_map([], |r| {
         Ok(Row {
             id: r.get(0)?,
+            uid: r.get(9)?,
             name: r.get(1)?,
             given: r.get(2)?,
             born_on: r.get(3)?,
@@ -570,7 +584,7 @@ fn everybody(conn: &Connection) -> Result<Vec<Row>> {
             met_on: r.get(5)?,
             notes: r.get(6)?,
             added: r.get(7)?,
-            family: r.get(9)?,
+            family: r.get(10)?,
         })
     })?;
     Ok(rows.collect::<std::result::Result<_, _>>()?)
