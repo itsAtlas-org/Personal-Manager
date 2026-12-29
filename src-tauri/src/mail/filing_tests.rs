@@ -198,6 +198,39 @@ async fn what_the_server_refuses_stays_where_it_is_in_both() {
     }
 }
 
+/// A line that goes dead halfway leaves every mail in one of the two folders, says that the press stopped,
+/// and the next pass shows where each one is.
+#[tokio::test]
+async fn a_line_that_goes_dead_halfway_loses_no_mail() {
+    let what = [
+        ("The room", "Trips"),
+        ("[atlas/pm] Run failed", "Empty"),
+        ("[atlas/pm] Run passed", "Empty"),
+    ];
+    // Before the second folder's move reached the server: the first is done and can be taken back.
+    let (store, mut there) = (a_store(), mailbox(Says::NewNumbers));
+    read(&store, &there).await.unwrap();
+    there.hangs_up_at = Some("\"Empty\"");
+    let (done, end) = file(&store, &there, 7, &what).await;
+    assert!(end.is_err());
+    assert_eq!((done.press, done.moved.len()), (Some(7), 1));
+    assert_eq!(there.holds("Empty").len(), 0);
+    assert_alike(&store, &there);
+    there.hangs_up_at = None;
+    undo(&store, &there, 7).await;
+    assert_alike(&store, &there);
+
+    // After it: the server moved the mail and nobody heard. PM claims nothing and reads it again.
+    let (store, there) = (a_store(), mailbox(Says::HangsUp));
+    read(&store, &there).await.unwrap();
+    let (done, end) = file(&store, &there, 7, &what[..1]).await;
+    assert!(end.is_err() && done.press.is_none() && done.moved.is_empty());
+    assert_eq!(there.holds("Trips").len(), 3);
+    assert_eq!(in_folder(&store, "Inbox").len(), 3);
+    read(&store, &there).await.unwrap();
+    assert_alike(&store, &there);
+}
+
 #[tokio::test]
 async fn a_folder_or_a_mail_that_went_away_meanwhile_moves_nothing_else() {
     let (store, mut there) = (a_store(), mailbox(Says::NewNumbers));

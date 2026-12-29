@@ -75,6 +75,8 @@ pub enum Says {
     NewNumbersAtTheEnd,
     /// Only that it is done.
     Nothing,
+    /// It moves the mail and the line goes dead before it says so.
+    HangsUp,
     No(&'static str),
 }
 
@@ -307,7 +309,11 @@ impl Mailbox {
                 }
             } else if said != "LOGOUT" {
                 let path = open.as_ref().map_or("", |d| d.path);
+                let dies = self.files == Some(Says::HangsUp) && said.contains("MOVE");
                 let (said, end) = self.change(said, path);
+                if dies {
+                    return;
+                }
                 out.extend(said.bytes());
                 verdict = end;
             }
