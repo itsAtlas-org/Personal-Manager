@@ -39,6 +39,7 @@ import { fileURLToPath } from "node:url";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 
+import { GLASS } from "../src/kit/design/tokens.ts";
 import { DENSITY_VARS, themeVars } from "../src/theme/tokens.ts";
 import { ACCENTS } from "../src/theme/profiles.ts";
 
@@ -229,6 +230,22 @@ describe("every var(--…) reference resolves to a property something writes", (
         .map((p) => `${path}: var(${p})`),
     );
     expect(unknown).toEqual([]);
+  });
+
+  it("agrees with the tokens on how much of a pane is glass", () => {
+    // The inks are worked out for the worst that can show through (GLASS), so a share changed in one place
+    // alone would leave text nobody checked.
+    const css = LOOK_SHEETS.find(([path]) => path === "src/kit/looks.css")[1];
+    const share = (name, of) =>
+      Number(
+        new RegExp(
+          `${name}: var\\(--glass-shine\\), color-mix\\(in srgb, var\\(${of}\\) (\\d+)%`,
+        ).exec(css)?.[1],
+      ) / 100;
+    expect(share("--glass", "--pp-bg")).toBe(GLASS.pane);
+    expect(share("--glass-float", "--mn-bg")).toBe(GLASS.float);
+    const sheens = [...css.matchAll(/--glass-sheen: rgba\(255, 255, 255, ([\d.]+)\)/g)];
+    expect(sheens.map((m) => Number(m[1]))).toEqual([GLASS.sheen.light, GLASS.sheen.dark]);
   });
 
   it("found references to check", () => {

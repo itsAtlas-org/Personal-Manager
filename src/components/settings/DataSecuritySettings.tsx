@@ -168,7 +168,7 @@ export function DataSecuritySettings() {
 
           <SettingRow
             label="Wipe deleted data"
-            description="When you delete something, PM writes over it in its own store. Backups made earlier and your files are not covered."
+            description="PM writes over what you delete in its own store. Earlier backups and your files are not covered."
           >
             {(a11y) => (
               <Toggle

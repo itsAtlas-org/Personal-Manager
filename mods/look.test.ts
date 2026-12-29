@@ -33,10 +33,13 @@ describe("a PM older than the looks", () => {
 
 describe("what the person chose over the look", () => {
   it("is read only when it is one of the choices there are", () => {
-    expect(chosenOverLook({ "--pm-motion": "calm", "--pm-corners": "round" })).toEqual({
+    expect(
+      chosenOverLook({ "--pm-motion": "calm", "--pm-corners": "round", "--pm-contrast": "high" }),
+    ).toEqual({
       motion: "calm",
       corners: "round",
       font: undefined,
+      contrast: "high",
     });
     expect(chosenOverLook({ "--pm-motion": "fast" }).motion).toBeUndefined();
   });

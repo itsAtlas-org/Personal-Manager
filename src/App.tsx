@@ -1511,6 +1511,7 @@ export default function App() {
                   </main>
                 ) : view === "calendar" ? (
                   <main className="flex h-full flex-1 flex-col">
+                    <h1 className="sr-only">Calendar</h1>
                     <CalendarView
                       onOpenProject={openProject}
                       onOpenMod={setView}
@@ -1608,6 +1609,7 @@ export default function App() {
                         />
                       </div>
                     )}
+                    <h1 className="sr-only">Chats</h1>
                     <ChatView
                       messages={chat.messages}
                       prompts={chat.prompts}

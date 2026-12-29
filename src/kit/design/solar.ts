@@ -20,8 +20,8 @@ function fromJulian(jd: number): Date {
 }
 
 export interface SunTimes {
-  /** Sunrise/sunset for the civil day containing `date`, as absolute instants — or null when the
-   *  sun neither rises nor sets that day (see the polar flags). */
+  /** Sunrise/sunset of the day `date` falls in at that place (the solar noon nearest to it), as absolute
+   *  instants — or null when the sun neither rises nor sets that day (see the polar flags). */
   sunrise: Date | null;
   sunset: Date | null;
   /** Polar day: the sun stays above the horizon all day (high summer latitudes). */
@@ -33,9 +33,10 @@ export interface SunTimes {
 /** Sunrise and sunset for the day containing `date`, at latitude `latDeg` and longitude
  *  `lonEastDeg` (east positive, e.g. London ≈ -0.13, Tokyo ≈ 139.7). */
 export function sunTimes(date: Date, latDeg: number, lonEastDeg: number): SunTimes {
-  const lw = -lonEastDeg; // the algorithm uses longitude *west* as positive
-  const n = Math.ceil(toJulian(date) - J2000 + 0.0008); // current Julian day (+ leap-second term)
-  const jStar = n - lw / 360; // mean solar time
+  // The solar noon nearest to `date`, so the day is the one the place itself is in, whatever its
+  // longitude. J2000 is a noon at Greenwich; a place to the east has its own that much earlier.
+  const n = Math.round(toJulian(date) - J2000 + lonEastDeg / 360);
+  const jStar = n + 0.0008 - lonEastDeg / 360; // mean solar noon there (+ leap-second term)
   const M = 357.5291 + 0.98560028 * jStar; // solar mean anomaly (deg)
   const Mr = M * DEG;
   const C = 1.9148 * Math.sin(Mr) + 0.02 * Math.sin(2 * Mr) + 0.0003 * Math.sin(3 * Mr); // centre

@@ -74,7 +74,7 @@ export function readSnapshot(raw: unknown): Snapshot | null {
     fontScale,
     density: vars["--tap-min"] === "44px" ? "comfortable" : "standard",
     legibleFont: (vars["--ui"] ?? "").includes("Atkinson"),
-    // Motion, corners and font as the person chose them, so the page's stamps say what PM's do.
+    // Motion, corners, font and contrast as the person chose them, so the page's stamps say what PM's do.
     ...chosenOverLook(vars),
   };
   return { vars, blob: JSON.stringify(blob) };

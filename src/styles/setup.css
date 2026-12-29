@@ -6,13 +6,23 @@
 /* Setup, as each look draws it: what is too particular to one surface for src/kit/looks.css. The same rules
  * hold: colours and corners from the tokens only, keyed on `:root[data-system=…]`. */
 
+/* The page starts lower in a tall window, so a short step isn't stuck to its top. */
+.setup-page {
+  padding-top: clamp(1.5rem, 9vh - 3rem, 5.5rem);
+}
+
 /* A choice that is a card or a chip. Its edge is the control's edge; the chosen one is ringed (and the
- * tick beside its name says it without colour). */
-.setup-choice {
+ * tick beside its name says it without colour). It lifts under the pointer and gives under a press. */
+.setup-choice,
+.setup-link {
   border: 1px solid var(--ink4);
   border-radius: var(--radius);
   background: var(--bg);
-  transition: background-color 0.15s;
+  transition:
+    background-color 0.18s,
+    border-color 0.18s,
+    box-shadow 0.18s,
+    transform 0.18s cubic-bezier(0.2, 1.3, 0.4, 1);
 }
 .setup-choice:hover {
   background: var(--surface);
@@ -21,8 +31,177 @@
   border-color: var(--accent-text);
   box-shadow: inset 0 0 0 1px var(--accent-text);
 }
-:root[data-system="margin"] .setup-choice {
+:root[data-system="margin"] :is(.setup-choice, .setup-panel) {
   border-radius: 14px 5px 12px 4px/5px 12px 4px 14px;
+}
+
+/* Step 1: the choices, and what they make. Beside each other where there is room, so that the example is
+ * in sight while choosing. */
+.setup-look {
+  display: grid;
+  gap: 1.75rem;
+}
+@media (min-width: 60rem) {
+  .setup-look {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+    align-items: start;
+  }
+}
+@media (min-width: 90rem) {
+  .setup-look {
+    grid-template-columns: minmax(0, 34rem) minmax(0, 1fr);
+    gap: 2.5rem;
+  }
+}
+
+/* The example page: a window of its own inside this one. */
+.look-example {
+  overflow: hidden;
+  border: 1px solid var(--ink4);
+  border-radius: calc(var(--radius) + 4px);
+}
+.look-example-window {
+  display: flex;
+  height: clamp(24rem, 58vh, 44rem);
+  overflow: hidden;
+  user-select: none;
+}
+@media (max-width: 89.99rem) {
+  .look-example-window {
+    zoom: 0.8;
+  }
+}
+:root .look-example .look-example-window {
+  background-attachment: scroll;
+}
+.look-example .pm-side {
+  height: auto;
+  overflow: hidden;
+}
+:root[data-system="sky"] .look-example .pm-side {
+  margin: 0.75rem 0 0.75rem 0.75rem;
+}
+:root[data-system="daybook"] .look-example .pm-side {
+  padding-right: 0;
+}
+
+/* Steps 2 and 3: a panel for each kind of thing. */
+.setup-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+  padding: 1.25rem;
+  border: 1px solid var(--border2);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+.setup-tile {
+  display: grid;
+  flex: none;
+  width: 2.75rem;
+  height: 2.75rem;
+  place-items: center;
+  border-radius: var(--radius-sm);
+  background: var(--hot);
+  color: var(--hot-ink);
+}
+.setup-link,
+.setup-has {
+  display: flex;
+  width: 100%;
+  min-height: 3.25rem;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  text-align: left;
+}
+.setup-link,
+.setup-has {
+  border-radius: var(--radius-sm);
+}
+.setup-link:disabled {
+  opacity: 0.7;
+}
+.setup-link:enabled:hover {
+  border-color: var(--accent-text);
+  background: var(--surface);
+}
+.setup-link-go {
+  font-size: 1.125rem;
+  line-height: 1;
+  transition: transform 0.25s cubic-bezier(0.2, 1.3, 0.4, 1);
+}
+
+/* Who does the thinking: a tall card with its picture. The chosen one is lit in the hot colour. */
+.setup-thinker {
+  display: flex;
+  min-height: 13rem;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 1.5rem;
+  color: var(--ink);
+  text-align: left;
+}
+.setup-thinker-icon {
+  width: 2.75rem;
+  height: 2.75rem;
+}
+.setup-thinker-line {
+  color: var(--ink3);
+}
+.setup-thinker[aria-checked="true"] {
+  border-color: var(--hot-ink);
+  background: var(--hot);
+  box-shadow: none;
+  color: var(--hot-ink);
+}
+.setup-thinker[aria-checked="true"] .setup-thinker-line {
+  color: var(--hot-ink);
+}
+
+/* Skylight: all of it glass. */
+:root[data-system="sky"] :is(.setup-choice, .setup-link) {
+  border-color: transparent;
+  background: var(--glass);
+  box-shadow: var(--glass-shadow-low);
+}
+:root[data-system="sky"] :is(.setup-choice, .setup-link:enabled):hover {
+  background: var(--glass-drop);
+}
+:root[data-system="sky"] .setup-choice[aria-checked="true"] {
+  box-shadow:
+    inset 0 0 0 2px var(--accent-text),
+    var(--glass-shadow-low);
+}
+:root[data-system="sky"] .setup-thinker[aria-checked="true"] {
+  background: var(--glass-shine), var(--hot);
+  box-shadow: var(--glass-shadow);
+}
+:root[data-system="sky"] .setup-panel {
+  border-color: transparent;
+  background: var(--glass-side);
+  box-shadow: var(--glass-shadow);
+}
+:root[data-system="sky"] .look-example {
+  border-color: transparent;
+  box-shadow: var(--glass-shadow);
+}
+/* Front Page and Plain: rules, not boxes. */
+:root:is([data-system="front"], [data-system="plain"]) .setup-panel {
+  border-width: 1px 0 0;
+  border-color: var(--ink);
+  padding-inline: 0;
+  background: none;
+}
+
+:root[data-motion="full"] :is(.setup-choice, .setup-link:enabled):hover {
+  transform: translateY(-2px);
+}
+:root[data-motion="full"] :is(.setup-choice, .setup-link:enabled):active {
+  transform: scale(0.98);
+}
+:root[data-motion="full"] .setup-link:enabled:hover .setup-link-go {
+  transform: rotate(90deg) scale(1.2);
 }
 
 /* The step dots: the one you are on is long, so it is told by shape as well as colour. */

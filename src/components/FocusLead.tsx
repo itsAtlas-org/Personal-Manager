@@ -11,7 +11,10 @@ import type { AgendaEvent, Calendar, ProjectOverview } from "../lib/types";
 import { formatDateOnly } from "../lib/format";
 import { DEFAULT_DIR, sortProjects } from "../lib/focusSort";
 import { useNowTick } from "../lib/useNowTick";
-import { deviceTimeZone } from "../theme/timezones";
+import { isDaytime, sunTimes } from "../theme/solar";
+import { deviceCoords, deviceTimeZone, type Coords } from "../theme/timezones";
+import { resolveRangeBounds } from "../lib/calendarGeom";
+import { readRange, readRangeBounds } from "../lib/calendarPrefs";
 import { wallTimeOf } from "../lib/wallTime";
 import { sourceColors, useOptionalUserTime, useTheme } from "../theme";
 import { CalendarEventPopover } from "./calendar/parts/CalendarEventPopover";
@@ -58,12 +61,71 @@ function laterToday(events: AgendaEvent[], now: Date): AgendaEvent[] {
     .sort((a, b) => new Date(a.start).getTime() - new Date(b.start).getTime());
 }
 
-/** The sky's day: an arc from 07:00 to 19:00 with today's events on it and the sun at now. */
-function SkyArc({ events, now }: { events: AgendaEvent[]; now: Date }) {
-  const at = (d: Date) => Math.min(1, Math.max(0, (d.getHours() + d.getMinutes() / 60 - 7) / 12));
+const HOUR = 3_600_000;
+/** How long the sun takes to rise or set in the picture, either side of the moment itself. */
+const DUSK = HOUR / 2;
+
+/** 8.5 as "08:30". */
+const hourText = (h: number) =>
+  `${String(Math.floor(h)).padStart(2, "0")}:${String(Math.round((h % 1) * 60)).padStart(2, "0")}`;
+
+type SkyBody = "sun" | "moon" | "sunrise" | "sunset";
+
+/** What is in the sky at `now`: worked out on this device from where the person is (their time zone, or
+ *  the location they set). With no place to go by it stays the sun. */
+function bodyAt(now: Date, coords: Coords | null): SkyBody {
+  if (!coords) return "sun";
+  const { sunrise, sunset } = sunTimes(now, coords[0], coords[1]);
+  const near = (d: Date | null) => d !== null && Math.abs(d.getTime() - now.getTime()) <= DUSK;
+  if (near(sunrise)) return "sunrise";
+  if (near(sunset)) return "sunset";
+  return isDaytime(now, coords[0], coords[1]) ? "sun" : "moon";
+}
+
+/** The sun, the moon, or half a sun on its horizon, centred on nothing: the caller places it. */
+function Body({ kind }: { kind: SkyBody }) {
+  if (kind === "moon")
+    return (
+      <path className="pm-lead-moon" d="M4 -11 A11.5 11.5 0 1 0 11 6 A9.5 9.5 0 0 1 4 -11 Z" />
+    );
+  if (kind === "sun") return <circle r="11" className="pm-lead-sun" />;
+  return (
+    <>
+      <path className="pm-lead-sun" d="M-11 3 A11 11 0 0 1 11 3 Z" />
+      <path
+        className="pm-lead-horizon"
+        d={`M-18 7 H18 ${kind === "sunrise" ? "M-4 -14 L0 -18 L4 -14" : "M-4 -18 L0 -14 L4 -18"}`}
+      />
+    </>
+  );
+}
+
+/** The sky's day: an arc over the hours the Calendar shows (its own Work, Day or 24h, and the windows set
+ *  for them), with today's events on it and the sun, or the moon, at now. */
+function SkyArc({
+  events,
+  now,
+  coords,
+}: {
+  events: AgendaEvent[];
+  now: Date;
+  coords: Coords | null;
+}) {
+  // Read as it draws: the Calendar's choice is made on another tab, and this one is redrawn on return.
+  const { startHour, endHour } = resolveRangeBounds(readRange(), readRangeBounds(), coords, now);
+  const span = endHour - startHour;
+  const at = (d: Date) =>
+    Math.min(1, Math.max(0, (d.getHours() + d.getMinutes() / 60 - startHour) / span));
   // A point on the curve M0,90 Q300,-30 600,90.
   const point = (t: number) => ({ x: 600 * t, y: 90 - 240 * t * (1 - t) });
-  const sun = point(at(now));
+  const body = bodyAt(now, coords);
+  const place = point(at(now));
+  // Where the light changes, if that is within the hours shown.
+  const sky = coords ? sunTimes(now, coords[0], coords[1]) : null;
+  const turns = [sky?.sunrise, sky?.sunset].flatMap((d) => {
+    const t = d ? at(d) : 0;
+    return d && t > 0 && t < 1 ? [{ t, d }] : [];
+  });
   const today = events
     .filter((e) => !e.all_day && !e.declined && midnight(new Date(e.start)) === midnight(now))
     .sort((a, b) => new Date(a.start).getTime() - new Date(b.start).getTime());
@@ -75,21 +137,33 @@ function SkyArc({ events, now }: { events: AgendaEvent[]; now: Date }) {
   const words = (list: AgendaEvent[]) =>
     list.map((e) => `${clock(e.start)} ${e.summary}`).join(" · ");
   return (
-    <div className="pm-lead-sky" aria-hidden="true">
-      <svg viewBox="-12 0 624 100" className="block w-full">
+    <div className="pm-lead-sky" aria-hidden="true" data-body={body}>
+      <svg viewBox="-20 -8 640 108" className="block w-full">
         <path d="M0 90 Q300 -30 600 90" fill="none" className="pm-lead-arc" />
-        <circle cx={sun.x} cy={sun.y} r="11" className="pm-lead-sun" />
+        {turns.map(({ t, d }) => {
+          const p = point(t);
+          return (
+            <path key={d.getTime()} d={`M${p.x} ${p.y - 7} v14`} className="pm-lead-turn">
+              <title>{clock(d.toISOString())}</title>
+            </path>
+          );
+        })}
         {today.map((e) => {
           const p = point(at(new Date(e.start)));
           return <circle key={e.id} cx={p.x} cy={p.y} r="4.5" className="pm-lead-dot" />;
         })}
+        <g transform={`translate(${place.x} ${place.y})`}>
+          <g className="pm-lead-body">
+            <Body kind={body} />
+          </g>
+        </g>
       </svg>
       <div className="flex justify-between gap-2 text-xs text-ink3">
-        <span className="font-num">07:00</span>
+        <span className="font-num">{hourText(startHour)}</span>
         <span className="min-w-0 truncate" title={words(today)}>
           {words(named)}
         </span>
-        <span className="font-num">19:00</span>
+        <span className="font-num">{hourText(endHour)}</span>
       </div>
     </div>
   );
@@ -112,7 +186,8 @@ export function FocusLead({
   const now = useNowTick();
   const { system, accent, colorblind } = useTheme();
   // The zone the person chose, which is the one the backend dates things in.
-  const zone = useOptionalUserTime()?.timeZone ?? deviceTimeZone();
+  const userTime = useOptionalUserTime();
+  const zone = userTime?.timeZone ?? deviceTimeZone();
   const [popup, setPopup] = useState<{ ev: AgendaEvent; anchor: DOMRect } | null>(null);
 
   const live = projects.filter((p) => !p.archived);
@@ -203,7 +278,9 @@ export function FocusLead({
         )}
         {action && <div className="pm-lead-action">{action}</div>}
       </div>
-      {system === "sky" && <SkyArc events={events} now={now} />}
+      {system === "sky" && (
+        <SkyArc events={events} now={now} coords={userTime?.coords ?? deviceCoords()} />
+      )}
       {popup && (
         <CalendarEventPopover
           event={popup.ev}

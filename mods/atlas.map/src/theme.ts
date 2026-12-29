@@ -118,6 +118,7 @@ export function applyTheme(
   const chosen = chosenOverLook(vars);
   root.dataset.motion = theme.reduceMotion ? "off" : (chosen.motion ?? "full");
   root.dataset.corners = chosen.corners ?? "theme";
+  root.dataset.contrast = chosen.contrast ?? "aa";
   if (theme.reduceMotion) root.dataset.reducedMotion = "on";
   else delete root.dataset.reducedMotion;
   return now;

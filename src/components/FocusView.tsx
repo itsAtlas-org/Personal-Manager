@@ -533,6 +533,7 @@ export function FocusView({
               }}
               compact
               title="Reorder projects"
+              aria-label="Sort projects by"
             >
               {(Object.keys(SORT_LABELS) as SortKey[]).map((k) => (
                 <option key={k} value={k}>
@@ -912,7 +913,7 @@ function meetingBeside(p: ProjectOverview) {
   return same ? null : m;
 }
 
-function ProjectCard({
+export function ProjectCard({
   project,
   hot,
   otherProjects,

@@ -355,7 +355,7 @@ function WidgetTile({
       <div
         onPointerDown={(e) => onStartDrag(e, widget, "resize")}
         title="Resize"
-        aria-label="Resize widget"
+        aria-hidden="true"
         className="absolute bottom-0 right-0 h-3.5 w-3.5 cursor-nwse-resize touch-none"
         style={{
           background:

@@ -39,7 +39,7 @@ export function themeSnapshot(root: HTMLElement, theme: ModThemeAxes): ModTheme 
     const name = style.item(i);
     if (name.startsWith("--")) vars[name] = style.getPropertyValue(name).trim();
   }
-  for (const axis of ["motion", "corners", "font"] as const) {
+  for (const axis of ["motion", "corners", "font", "contrast"] as const) {
     const chosen = root.dataset[axis];
     if (chosen) vars[`--pm-${axis}`] = chosen;
   }
