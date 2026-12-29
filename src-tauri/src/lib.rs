@@ -3190,6 +3190,14 @@ pub fn run() {
             commands::set_assistant_on,
             commands::set_assistant_contacts,
             commands::assistant_bundle,
+            commands::set_assistant_small,
+            commands::assistant_waiting,
+            commands::assistant_log,
+            commands::decide_assistant_changes,
+            commands::revise_assistant_change,
+            commands::undo_assistant_changes,
+            commands::undo_last_assistant_change,
+            commands::assistant_try,
             #[cfg(debug_assertions)]
             commands_dev::dev_sidecar_net_selftest,
         ])

@@ -1714,6 +1714,8 @@ mod tests {
              DROP TABLE icloud_calendar_state; \
              DROP TABLE document_locations; \
              DROP TABLE document_shapes; \
+             DROP TABLE assistant_changes; \
+             DROP TABLE assistant_batches; \
              DROP TABLE document_proposals; \
              DROP TABLE shared_drive_access; \
              DROP TABLE shared_with_me_access; \
@@ -1959,6 +1961,8 @@ mod tests {
              DROP TABLE icloud_calendar_state; \
              DROP TABLE document_locations; \
              DROP TABLE document_shapes; \
+             DROP TABLE assistant_changes; \
+             DROP TABLE assistant_batches; \
              DROP TABLE document_proposals; \
              DROP TABLE shared_drive_access; \
              DROP TABLE shared_with_me_access; \

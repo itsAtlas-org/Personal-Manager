@@ -26,11 +26,23 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "nav-assistant": {
     title: "Assistant",
-    body: "The assistant's own tab: turn it on or off, choose whether it may read your contacts, and see what it reads. It is still being built, so nothing is sent to an AI model yet. Off by default, and set for each computer. Right-click the tab to pin or hide it.",
+    body: "The assistant's own tab: turn it on or off, choose whether it may read your contacts and whether it asks before a small change, see what it reads, and see and undo what it changed. It is still being built, so nothing is sent to an AI model yet. Off by default, and set for each computer. Right-click the tab to pin or hide it.",
   },
   "assistant-switches": {
     title: "What the assistant may do",
-    body: "The assistant reads everything in PM: calendar, tasks, projects, summaries of chats and documents, contacts, mods and the Pinboard. The second switch leaves your contacts out. Both are for this computer only, and a restored backup starts with the assistant off.",
+    body: "The assistant reads everything in PM: calendar, tasks, projects, summaries of chats and documents, contacts, mods and the Pinboard. The second switch leaves your contacts out. The third choice is about one small change you ask for in your own words: PM asks first, or does it at once and shows Undo. Everything else always asks. All three are for this computer only, and a restored backup starts with the assistant off.",
+  },
+  "assistant-waiting": {
+    title: "Waiting for your yes",
+    body: "Changes the assistant suggests. Nothing happens until you say yes. Edit one first if it isn't quite right. If a task or milestone has changed since, PM shows what is different and asks again.",
+  },
+  "assistant-log": {
+    title: "What the assistant changed",
+    body: "Every change it made, the newest first, kept for good. Undo last takes back the newest one, and pressed again the one before it. Or tick the ones you want and undo just those. If something has changed since, PM shows that before it undoes anything.",
+  },
+  "assistant-try": {
+    title: "Try the changes",
+    body: "Only in developer mode. Ask for a task as you would in the Focus box, or let PM suggest a few changes to what you have. They work like real ones, so what you say yes to really changes, and Undo takes it back.",
   },
   "assistant-reads": {
     title: "What the assistant reads",

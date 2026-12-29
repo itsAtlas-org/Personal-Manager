@@ -3,18 +3,28 @@
 
 // The Assistant tab (#1440): the assistant's one home. You talk to it in the Focus box, not here; this is
 // where you see what it is allowed to do and what it knows. Its switches are first, with the notice of
-// where things may go, and below them one section for each thing there is to look at. Today that is what
-// it reads (#1441). What it changed (#1445), and its other choices, belong here too when they exist: a
-// section goes above "What it reads", a choice goes in the card with the switches.
+// where things may go, and below them one section for each thing there is to look at: what waits for a yes
+// and what it changed (#1445), and what it reads (#1441). Another section goes above "What it reads",
+// another choice in the card with the switches.
 //
 // PM keeps the answers to the switches, for this computer only; what shows here is what PM said back.
 
 import { useEffect, useState } from "react";
-import { assistantState, setAssistantContacts, setAssistantOn } from "../../lib/ipc";
+import {
+  assistantState,
+  onAssistantChanged,
+  setAssistantContacts,
+  setAssistantOn,
+  setAssistantSmall,
+} from "../../lib/ipc";
+import { useDevMode } from "../../lib/capabilities";
 import type { AssistantSwitches as Switches } from "../../lib/types";
 import { Callout, Explain } from "../ui";
+import { AssistantLog } from "./AssistantLog";
 import { AssistantReads } from "./AssistantReads";
 import { AssistantSwitches } from "./AssistantSwitches";
+import { AssistantTry } from "./AssistantTry";
+import { AssistantWaiting } from "./AssistantWaiting";
 import { SOURCES, SourceIcon } from "./sources";
 
 const standing = (now: Switches | null) => {
@@ -24,17 +34,23 @@ const standing = (now: Switches | null) => {
 };
 
 export function AssistantView() {
+  const { devMode } = useDevMode();
   const [switches, setSwitches] = useState<Switches | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let here = true;
-    assistantState()
-      .then((now) => here && setSwitches(now))
-      .catch((e) => here && setError(String(e)));
+    const read = () =>
+      assistantState()
+        .then((now) => here && setSwitches(now))
+        .catch((e) => here && setError(String(e)));
+    void read();
+    // The choice about small changes can also be made under the change itself.
+    const stop = onAssistantChanged(() => void read());
     return () => {
       here = false;
+      void stop.then((off) => off());
     };
   }, []);
 
@@ -58,8 +74,9 @@ export function AssistantView() {
             <h1 className="pm-h1">Assistant</h1>
             <Explain title="What is the assistant?">
               <p>
-                It looks over everything in PM at once, so it can tell you what matters today. It is
-                still being built: for now it only reads, and this tab shows you exactly what.
+                It looks over everything in PM at once, so it can tell you what matters today and
+                change things for you, once you say yes. It is still being built: this tab shows you
+                exactly what it reads and what it changed.
               </p>
             </Explain>
           </div>
@@ -75,7 +92,11 @@ export function AssistantView() {
             busy={busy}
             onAssistant={(on) => void change(setAssistantOn(on))}
             onContacts={(on) => void change(setAssistantContacts(on))}
+            onSmall={(atOnce) => void change(setAssistantSmall(atOnce))}
           />
+          {switches?.on && devMode && <AssistantTry />}
+          {switches?.on && <AssistantWaiting />}
+          <AssistantLog />
           {switches?.on && <AssistantReads contacts={switches.contacts} />}
           {switches && !switches.on && <WouldRead />}
         </div>

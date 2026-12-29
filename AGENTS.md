@@ -92,7 +92,7 @@ release remain the open post-v1 work.
     `RetrievalExplainPanel`), `DocumentsView` + `DocumentReader`, `ReviewView`,
     `calendar/` (the unified calendar view, incl. the text table, `terminal/`), `people/` (the People tab: list,
     record, editor, duplicates and merge, import and export, the timeline and the meeting prompt),
-    `assistant/` (the Assistant tab: its switches and what it reads),
+    `assistant/` (the Assistant tab: its switches, what waits for a yes, what it changed and what it reads),
     `docEditor/` (the document editor, over `src/lib/docEditor/`: the Markdown codec, the commands and
     the session that holds unsaved text; ProseMirror, loaded when a document is opened),
     `TeachView` / `TeachPreferences` (entities + preferences), `DevView`
@@ -146,9 +146,13 @@ release remain the open post-v1 work.
     it, INVARIANTS.md I-17), `assistant/cite.rs` (the short ids a model cites, which PM turns into links that
     `src/lib/targets.ts` opens) and `commands/assistant_bundle.rs` (its switches and the look at the bundle).
     `document_shapes.rs` keeps what a document looked like before its text changed, for the comparison.
+    `assistant/changes.rs` is the only way it changes anything (I-46): `propose` keeps suggestions as rows,
+    `decide` makes them on the person's yes, `undo` takes them back however much later, and the table is the
+    log; `commands/assistant_changes.rs` is its thin command surface.
     Its screen is a tab of its own, `src/components/assistant/`: the switches with the notice of where
-    things may go, and what it reads. Anything new to see or choose about the assistant goes there, not in
-    Settings; it is talked to in the Focus box. It calls no model yet.
+    things may go, what waits for a yes, what it changed, and what it reads. `AssistantAsk` there is the
+    small yes, edit, no and undo for under the Focus box. Anything new to see or choose about the assistant
+    goes there, not in Settings; it is talked to in the Focus box. It calls no model yet.
   - **People** — `people/` (the address book: tables of v63, one owner per vocabulary const
     (INVARIANTS.md I-12), write-time search keys in `fold.rs`, the 30-day Trash, `dupes.rs` and
     `merge.rs`, `timeline.rs` and `meet.rs` for the timeline and the meetings owed an answer) and
