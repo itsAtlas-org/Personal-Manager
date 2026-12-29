@@ -31,6 +31,7 @@ import { CommandPalette } from "./components/CommandPalette";
 import { TaskEditor } from "./components/tasks/TaskEditor";
 import { newTaskDefaults } from "./components/calendar/views/runwayLogic";
 import { AssistantView } from "./components/assistant/AssistantView";
+import { MailView } from "./components/mail/MailView";
 import { PeopleView } from "./components/people/PeopleView";
 import { MeetingDialog } from "./components/people/MeetingDialog";
 import { peopleBadgeCount, useContactsAttention } from "./components/people/useContactsAttention";
@@ -1563,6 +1564,16 @@ export default function App() {
                   <main className="flex h-full min-w-0 flex-1 flex-col">
                     <AssistantView
                       onOpenModels={() => openSettings("ai", "sec-ai-route-assistant")}
+                    />
+                  </main>
+                ) : view === "mail" ? (
+                  <main className="flex h-full min-w-0 flex-1 flex-col">
+                    <MailView
+                      onLinkAccount={() => {
+                        // Unfold Apple's group first, or the link lands on a group folded to nothing.
+                        writeFold(connectorFoldKey("Apple"), true);
+                        openSettings("connectors", CONNECTOR_ANCHORS.appleContacts);
+                      }}
                     />
                   </main>
                 ) : view === "people" ? (

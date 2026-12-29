@@ -46,6 +46,7 @@ export type CoreView =
   | "chat"
   | "assistant"
   | "calendar"
+  | "mail"
   | "people"
   | "documents"
   | "review"
@@ -157,6 +158,15 @@ export const CORE_NAV: readonly NavEntryDef[] = [
     label: "Calendar",
     source: "core",
     helpId: "nav-calendar",
+    hideable: true,
+    defaultShown: always,
+  },
+  // Mail (#1450), at every Depth and whether an account is linked or not: the tab says how to link one.
+  {
+    id: "mail",
+    label: "Mail",
+    source: "core",
+    helpId: "nav-mail",
     hideable: true,
     defaultShown: always,
   },

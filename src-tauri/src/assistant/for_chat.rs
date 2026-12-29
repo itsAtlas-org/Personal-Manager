@@ -264,7 +264,7 @@ impl Picker<'_> {
         }
         if self.question.asks(Kind::Mail) {
             sections.push(Some(Gathered {
-                note: Some("PM doesn't read mail yet"),
+                note: Some("A chat can't see mail yet"),
                 ..Gathered::new(Kind::Mail, Vec::new())
             }));
         }
@@ -307,7 +307,7 @@ impl Picker<'_> {
             ));
         }
         text.push_str(
-            "\nPM can't read at all: mail, passwords, photo libraries, other apps and devices, or anything \
+            "\nNo chat can see mail. PM can't read at all: passwords, photo libraries, other apps and devices, or anything \
              else that isn't named here.",
         );
         if !holds.is_empty() {

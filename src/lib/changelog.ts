@@ -24,6 +24,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.287.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "PM has a Mail tab. It shows your iCloud Mail, every inbox in one list, and each mail says which inbox it came to. Turn it on for an Apple account in Settings › Connectors. Gmail and Outlook come later.",
+      "The arrow beside All inboxes folds the separate inboxes away, and PM remembers that. Right-click an inbox or a folder to hide it, and right-click the empty space to bring it back.",
+      "Search looks through all your mail, in every folder, on this computer.",
+      "For now PM only reads: it changes, moves, deletes and sends nothing, and a mail you open here stays unread on your iPhone. Your mail is encrypted on this computer, isn't in backups, and no AI model sees it. Pictures aren't loaded, so a sender can't see that you read their mail.",
+    ],
+  },
+  {
     version: "3.285.0-alpha",
     date: "2026-12-29",
     highlights: [

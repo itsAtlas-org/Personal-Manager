@@ -67,11 +67,11 @@ const SPARE_TAB: NavEntryDef = {
   hideable: true,
   defaultShown: (depth) => depth !== "min",
 };
-// The Assistant's tab is left out of it: it brings no rule of its own, and the slots below are counted
-// against the tabs as they were before it.
-const WITH_SPARE: readonly NavEntryDef[] = CORE_NAV.filter((e) => e.id !== "assistant").flatMap(
-  (e) => (e.id === "mods" ? [SPARE_TAB, e] : [e]),
-);
+// The Assistant's and Mail's tabs are left out of it: they bring no rule of their own, and the slots
+// below are counted against the tabs as they were before them.
+const WITH_SPARE: readonly NavEntryDef[] = CORE_NAV.filter(
+  (e) => e.id !== "assistant" && e.id !== "mail",
+).flatMap((e) => (e.id === "mods" ? [SPARE_TAB, e] : [e]));
 
 const NONE: NavPlacement = { hidden: [], pinned: [] };
 const STANDARD: NavContext = { depth: "standard", devMode: false };
@@ -121,6 +121,15 @@ describe("the Assistant's tab", () => {
     }
     const hidden = resolveNav(CORE_NAV, hideEntry(NONE, "assistant", CORE_NAV), STANDARD);
     expect(ids(hidden.hidden)).toEqual(["assistant"]);
+  });
+});
+
+describe("Mail's tab", () => {
+  it("comes after Calendar at every Depth, whether an account is linked or not", () => {
+    for (const depth of ["min", "standard", "power"] as const) {
+      const r = resolveNav(CORE_NAV, NONE, { depth, devMode: false });
+      expect(ids(r.shown).slice(3, 6)).toEqual(["calendar", "mail", "people"]);
+    }
   });
 });
 
