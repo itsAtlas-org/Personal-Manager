@@ -34,7 +34,8 @@ import type {
 } from "../lib/types";
 import { useDetachedSync } from "../lib/useDetachedSync";
 import { formatWhen } from "../lib/format";
-import { Button, Callout, Collapsible, ConfirmDialog, SectionInfo } from "./ui";
+import { Button, Callout, Collapsible, ConfirmDialog, Explain } from "./ui";
+import { newest, useConnectorSummary } from "./connectorSummary";
 import { SyncProgress } from "./SyncProgress";
 import { SyncReport } from "./SyncReport";
 import { ConnectorItemRow } from "./ConnectorItemRow";
@@ -108,25 +109,25 @@ const CLOUD_DRIVE_META: Record<CloudProvider, CloudDriveMeta> = {
     firstSyncWhole: "entire Drive",
     blurb: (
       <>
-        Index your Drive files (read-only). Everything is <em>index-only</em> — a searchable pointer
-        and a short summary; the full file stays in Drive and is fetched on demand. Each account
-        indexes your personal <strong>My Drive</strong> by default; expand an account to add{" "}
-        <strong>shared drives</strong> (folder-scoped by default).
+        Lets PM search your Drive files, read-only. PM keeps a searchable pointer and a short
+        summary of each; the full file stays in Drive and is fetched when needed. An account indexes
+        your <strong>My Drive</strong> by default. Open its scope to add{" "}
+        <strong>shared drives</strong> (by folder, unless you choose otherwise).
       </>
     ),
     emptyHint: (
       <>
-        You’ll be asked which Google account to use — connect your <strong>main</strong> one first;
-        it heads the list. You can add more accounts afterwards, and each is indexed independently.
+        Connect your <strong>main</strong> account first: it heads the list. You can add more later,
+        and each is indexed on its own.
       </>
     ),
     needsFirstSync: (
       <>
-        <span className="text-ink2">Choose what to index first.</span> Each account indexes your
-        whole <strong>My Drive</strong> by default — expand{" "}
-        <span className="text-ink3">Shared drives &amp; scope</span> to limit it to folders or add
-        shared drives. When you’re ready, press <span className="text-ink2">Sync now</span> to start
-        indexing — the first sync can take a while; later syncs only fetch what changed.
+        <span className="text-ink2">Choose what to index first.</span> By default that is your whole{" "}
+        <strong>My Drive</strong>; narrow or add to it under{" "}
+        <span className="text-ink2">Shared drives &amp; scope</span>. Then press{" "}
+        <span className="text-ink2">Sync now</span>. The first sync can take a while; later ones
+        only fetch what changed.
       </>
     ),
     status: driveStatus,
@@ -154,26 +155,25 @@ const CLOUD_DRIVE_META: Record<CloudProvider, CloudDriveMeta> = {
     firstSyncWhole: "entire OneDrive",
     blurb: (
       <>
-        Index your OneDrive files (read-only). Everything is <em>index-only</em> — a searchable
-        pointer and a short summary; the full file stays in OneDrive and is fetched on demand. Each
-        account indexes your whole OneDrive by default; expand an account to index just the{" "}
+        Lets PM search your OneDrive files, read-only. PM keeps a searchable pointer and a short
+        summary of each; the full file stays in OneDrive and is fetched when needed. An account
+        indexes your whole OneDrive by default. Open its scope to index only the{" "}
         <strong>folders you choose</strong>.
       </>
     ),
     emptyHint: (
       <>
-        You’ll be asked which Microsoft account to use — connect your <strong>main</strong> one
-        first; it heads the list. You can add more accounts afterwards, and each is indexed
-        independently.
+        Connect your <strong>main</strong> account first: it heads the list. You can add more later,
+        and each is indexed on its own.
       </>
     ),
     needsFirstSync: (
       <>
-        <span className="text-ink2">Choose what to index first.</span> Each account indexes your
-        whole <strong>OneDrive</strong> by default — expand{" "}
-        <span className="text-ink3">Folders &amp; scope</span> to limit it to just the folders you
-        pick. When you’re ready, press <span className="text-ink2">Sync now</span> to start indexing
-        — the first sync can take a while; later syncs only fetch what changed.
+        <span className="text-ink2">Choose what to index first.</span> By default that is your whole{" "}
+        <strong>OneDrive</strong>; narrow it under{" "}
+        <span className="text-ink2">Folders &amp; scope</span>. Then press{" "}
+        <span className="text-ink2">Sync now</span>. The first sync can take a while; later ones
+        only fetch what changed.
       </>
     ),
     status: oneDriveStatus,
@@ -313,9 +313,35 @@ export function CloudDriveConnection({
   // below nudges the user to pick a scope and press "Sync now" (we no longer auto-sync on connect).
   const needsFirstSync = !syncing && accounts.some((a) => a.state === "ok" && !a.last_synced_at);
 
+  const needs = [
+    accounts.some((a) => a.state !== "ok") ? `A ${meta.title} sync failed` : null,
+    meta.sheets && accounts.some((a) => "has_sheets_scope" in a && !a.has_sheets_scope)
+      ? "Reconnect Drive to read Sheets"
+      : null,
+    needsFirstSync ? `Choose what to index, then sync ${meta.title}` : null,
+    error ? `${meta.title} has an error` : null,
+  ].filter(Boolean);
+  useConnectorSummary(
+    `${provider}-drive`,
+    status == null && !error
+      ? null
+      : {
+          names: accounts.map((a) => a.email),
+          attention: needs.join(". ") || null,
+          lastSync: newest(accounts.map((a) => a.last_synced_at)),
+          syncing,
+        },
+  );
+
   return (
     <div data-help={meta.help}>
-      <span className="text-sm font-medium text-ink">{meta.title}</span>
+      <div className="flex items-center gap-1">
+        <h4 className="text-sm font-semibold text-ink">{meta.title}</h4>
+        {/* The wrapper's `data-help={meta.help}` is already the help-mode anchor for this. */}
+        <Explain title={`How ${meta.title} works`}>
+          <p>{meta.blurb}</p>
+        </Explain>
+      </div>
 
       {!configured ? (
         <p className="mt-2 text-xs text-ink4">
@@ -325,9 +351,9 @@ export function CloudDriveConnection({
       ) : (
         <>
           {accounts.length > 0 && (
-            <ul className="mt-3 divide-y divide-rule rounded-[var(--radius)] border border-border">
+            <ul className="mt-2 divide-y divide-rule">
               {accounts.map((a) => (
-                <li key={a.id} className="px-3 py-2">
+                <li key={a.id} className="py-2">
                   <ConnectorItemRow
                     title={a.email}
                     reachable={a.state === "ok"}
@@ -388,9 +414,9 @@ export function CloudDriveConnection({
                             Spreadsheets are indexed by name only
                           </p>
                           <p className="mt-0.5 text-xs text-ink3">
-                            This account was connected before PM could read Sheets. Google
-                            can&rsquo;t add a permission to a sign-in you&rsquo;ve already given, so
-                            it takes one reconnect — nothing is re-indexed and nothing is lost.
+                            This account was connected before PM could read Sheets, and Google
+                            can&rsquo;t add a permission to an old sign-in, so it needs one
+                            reconnect. Nothing is re-indexed or lost.
                           </p>
                         </div>
                         {/* Reconnect re-runs consent, which requests the Sheets scope and unions it onto
@@ -517,13 +543,6 @@ export function CloudDriveConnection({
       {provider === "google" && (
         <GoogleGrantNote outcome={grantOutcome?.service === "drive" ? grantOutcome : null} />
       )}
-
-      {/* The connector's standing explanation, folded at the foot so the account list and the
-          connect button sit together. The wrapper's `data-help={meta.help}` is already the
-          help-mode anchor for this material, so no helpId here — it would duplicate the id. */}
-      <SectionInfo title={`How ${meta.title} works`}>
-        <p>{meta.blurb}</p>
-      </SectionInfo>
 
       <ConfirmDialog
         open={confirmReindex != null}

@@ -135,7 +135,7 @@ describe("show completed", () => {
 });
 
 // The hide only applies while its checkbox is on screen. The predicate is one function, so the box
-// and the filter cannot disagree (Minimal depth used to hide completed rows with no way back).
+// and the filter cannot disagree (Glance used to hide completed rows with no way back).
 describe("milestoneVisibility", () => {
   const met = (id: number) => ({ id, state: "met" });
   const open = (id: number) => ({ id, state: "pending" });

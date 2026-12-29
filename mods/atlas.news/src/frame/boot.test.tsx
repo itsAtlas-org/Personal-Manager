@@ -18,7 +18,7 @@ import { boot, NO_ANSWER, NOT_FRAMED, STARTING, type Running } from "./boot";
 let store: FakeStore;
 vi.mock("../news/store", () => ({ createNewsStore: () => store }));
 
-const THEME = { vars: { "--bg": "oklch(0.2 0 0)" }, mode: "light", system: "slate" };
+const THEME = { vars: { "--bg": "oklch(0.2 0 0)" }, mode: "light", system: "daybook" };
 
 const storage = Object.getOwnPropertyDescriptor(window, "localStorage");
 let running: Running | null = null;

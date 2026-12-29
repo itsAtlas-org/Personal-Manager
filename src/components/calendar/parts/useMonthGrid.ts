@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The pure month-grid computation shared by the Slate/Editorial MonthView and the Terminal
+// The pure month-grid computation shared by MonthView and the text
 // MonthTable — a Monday-first 6×7 grid with single-day events bucketed as chips and multi-day events
-// packed into stacked bands. Extracted so the two Systems can't drift (a band-lane or overflow fix
+// packed into stacked bands. Extracted so the two can't drift (a band-lane or overflow fix
 // lands once). Multi-day bands are packed ONCE across the whole grid, so a run keeps the same lane
 // row across week boundaries (while a new event is drafted, the weeks its ghost touches are packed
 // with the ghost on top). A band whose lane is past a week's cap takes one that is free in that week;

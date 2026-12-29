@@ -4,13 +4,13 @@
 // @vitest-environment jsdom
 //
 // The split button: a main part that does the usual thing, an arrow that lists the others, the
-// keyboard between them, and the one pair of brackets Terminal draws round both.
+// keyboard between them.
 
 import { createRef } from "react";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-const env = vi.hoisted(() => ({ system: "slate" }));
+const env = vi.hoisted(() => ({ system: "daybook" }));
 vi.mock("../../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useTheme: () => ({ system: env.system, depth: "standard" }),
@@ -30,7 +30,7 @@ beforeAll(() => {
   }
 });
 beforeEach(() => {
-  env.system = "slate";
+  env.system = "daybook";
 });
 afterEach(cleanup);
 
@@ -313,16 +313,5 @@ describe("SplitButton's look", () => {
     mount({ main: { label: "+ New event", tip: "Why", onClick: vi.fn(), unavailable: true } });
     click(arrow());
     expect(tones()).toEqual(["brightness-90"]);
-  });
-
-  it("in Terminal one pair of brackets goes round both parts, and out of their names", () => {
-    env.system = "terminal";
-    mount();
-    expect(main().textContent).toBe("[\u00a0+ New event");
-    expect(arrow().textContent).toBe("\u00a0]");
-    expect(main().className).toContain("font-mono");
-    cleanup();
-    mount({ rows: [] });
-    expect(main().textContent).toBe("[\u00a0+ New event\u00a0]");
   });
 });

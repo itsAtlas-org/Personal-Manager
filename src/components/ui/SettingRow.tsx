@@ -65,6 +65,9 @@ export interface SettingRowProps {
    *  is for a row that is the FIRST child of its own section, where the section's own `pt-4` (or a
    *  card's padding) already supplies the space — adding `mt-3` there is a visible 12px. */
   spacing?: keyof typeof SPACING;
+  /** An `<Explain>` beside the label: what the setting does and why, for whoever asks. `description` is
+   *  for the few words everyone needs before touching the control. */
+  explain?: ReactNode;
   /** Renders the control, spreading the passed ARIA props onto it so it is named by `label`. */
   children: (controlProps: FieldA11y["controlProps"]) => ReactNode;
 }
@@ -76,12 +79,13 @@ export function SettingRow({
   helpId,
   emphasis = "default",
   spacing = "row",
+  explain,
   children,
 }: SettingRowProps) {
   const a11y = useFieldA11y({ description });
   const control = children(a11y.controlProps);
 
-  const labelNode = (
+  const name = (
     <span
       id={a11y.labelProps.id}
       // Swap, never layer: one complete string per emphasis.
@@ -90,6 +94,15 @@ export function SettingRow({
       {label}
     </span>
   );
+  const labelNode =
+    explain != null ? (
+      <span className="flex items-center gap-1">
+        {name}
+        {explain}
+      </span>
+    ) : (
+      name
+    );
 
   return (
     <div

@@ -76,7 +76,7 @@ vi.mock("../../../theme/timezones", async (importOriginal) => ({
 
 vi.mock("../../../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useTheme: () => ({ system: "slate", depth: "standard" }),
+  useTheme: () => ({ system: "daybook", depth: "standard" }),
 }));
 
 import { QuickCreatePopover, type LeftDraft } from "./QuickCreatePopover";

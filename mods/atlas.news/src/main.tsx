@@ -3,6 +3,9 @@
 
 // The News page: the one line that makes the real connection and starts it. What starts is
 // frame/boot.tsx, which a test drives with stand-ins; this file has no logic to test.
+// PM's looks, what the four mods add to them, then this mod's own.
+import "../../../src/kit/looks.css";
+import "../../look.css";
 import "./style.css";
 import { connectHost } from "../../../src/kit/host";
 import { boot } from "./frame/boot";

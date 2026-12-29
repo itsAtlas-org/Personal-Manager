@@ -35,7 +35,7 @@ import { addDays, dayKey, occurrenceKey, startOfDay } from "../lib/calendar-layo
 import { markDeclined } from "../lib/calendarEdit/rsvp";
 import { sourceColors, useSameDateAcrossZones, useTheme, useUserTime } from "../theme";
 import { formatEventWhen } from "../lib/format";
-import { Card, SegmentedControl } from "./ui";
+import { SegmentedControl } from "./ui";
 import { TimeGridView } from "./calendar/views/TimeGridView";
 import { CalendarEventPopover } from "./calendar/parts/CalendarEventPopover";
 import { describeSeries } from "./calendar/edit/useEventWrites";
@@ -243,11 +243,9 @@ export function FocusUpcoming({ listEvents, calendars, onOpenProject }: Props) {
     "inline-flex items-center justify-center min-h-[var(--tap-min,24px)] min-w-[var(--tap-min,24px)] rounded-[var(--radius-sm)] px-1.5 py-0.5 text-ink3 transition hover:bg-surface hover:text-ink2";
 
   return (
-    <Card className="mb-5 px-4 py-3" data-help="focus-agenda">
+    <section className="pm-sec pm-upcoming mb-6" data-help="focus-agenda">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-mono text-xs font-semibold uppercase tracking-wide text-ink3">
-          Upcoming
-        </h2>
+        <h2 className="pm-h2">Upcoming</h2>
         <SegmentedControl
           ariaLabel="Upcoming view"
           value={mode}
@@ -358,7 +356,7 @@ export function FocusUpcoming({ listEvents, calendars, onOpenProject }: Props) {
           describeSeries={describeSeries}
         />
       )}
-    </Card>
+    </section>
   );
 }
 
@@ -378,14 +376,14 @@ function AgendaList({
   const shown = events.slice(0, 8);
   return (
     <>
-      <ul className="flex flex-col gap-1.5">
+      <ul className="pm-rows pm-ruled flex flex-col gap-1.5">
         {shown.map((e) => (
           // AgendaEvent extends CalendarEvent, so a row passes straight to the popover. Its v40
           // detail columns (organiser, attendees, conferencing, recurrence) come back defaulted from
           // the agenda query, so a list-mode popover shows the core detail and simply omits those.
           <li
             key={e.id}
-            className={`flex cursor-pointer gap-3 rounded-[var(--radius-sm)] text-sm hover:bg-surface${e.ended ? " opacity-45" : ""}`}
+            className={`flex cursor-pointer items-baseline gap-3 rounded-[var(--radius-sm)] text-sm hover:bg-surface${e.ended ? " opacity-45" : ""}`}
             role="button"
             tabIndex={0}
             onClick={(ev) => onEventClick(e, ev.currentTarget.getBoundingClientRect())}
@@ -396,7 +394,7 @@ function AgendaList({
               }
             }}
           >
-            <span className="w-32 shrink-0 font-mono text-xs leading-5 text-ink3">
+            <span className="w-32 shrink-0 font-num text-sm leading-5 text-ink3">
               {formatEventWhen(e.start, e.all_day)}
             </span>
             <span className="min-w-0 flex-1">
@@ -408,15 +406,15 @@ function AgendaList({
               </span>
               {e.declined && <span className="sr-only">, declined</span>}
               {e.location && (
-                <span className="ml-2 break-words text-xs text-ink4">{e.location}</span>
+                <span className="ml-2 break-words text-xs text-ink3">{e.location}</span>
               )}
-              {e.ended && <span className="ml-2 whitespace-nowrap text-xs text-ink4">ended</span>}
+              {e.ended && <span className="ml-2 whitespace-nowrap text-xs text-ink3">ended</span>}
             </span>
           </li>
         ))}
       </ul>
       {events.length > shown.length && (
-        <p className="mt-2 text-xs text-ink4">+{events.length - shown.length} more</p>
+        <p className="mt-2 text-xs text-ink3">+{events.length - shown.length} more</p>
       )}
     </>
   );

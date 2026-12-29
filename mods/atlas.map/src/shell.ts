@@ -122,7 +122,7 @@ export function buildShell(doc: Document): Shell {
 
   const byProject = button("seg-button", "By project");
   const semantic = button("seg-button", "Semantic");
-  const segmented = div("seg", byProject, semantic);
+  const segmented = div("seg pm-seg", byProject, semantic);
   segmented.setAttribute("role", "group");
   segmented.setAttribute("aria-label", "How the map is arranged");
 
@@ -151,16 +151,22 @@ export function buildShell(doc: Document): Shell {
     span("field-title", "Enhanced layout (t-SNE)"),
   ]);
   enhancedLabel.htmlFor = enhanced.id;
+  // What a setting does, folded under it: a `details` is opened by keyboard and read by a screen reader.
+  const about = (summary: string, text: string) =>
+    make(doc.createElement("details"), "about", [
+      make(doc.createElement("summary"), "", [summary]),
+      p("hint", text),
+    ]);
   const settingsPanel = div(
-    "popover",
+    "popover pm-menu",
     nodeCapLabel,
-    p(
-      "hint",
+    about(
+      "What does this number change?",
       `From ${NODE_CAP_MIN} to ${NODE_CAP_MAX}. Documents past this are gathered at their project's spot. Raise it for a fuller picture, lower it on a slower computer.`,
     ),
     enhancedLabel,
-    p(
-      "hint",
+    about(
+      "What is the enhanced layout?",
       "Tighter clusters in the Semantic arrangement. After your documents change it takes a little longer, and a bar shows. Turn it off to keep the quick layout.",
     ),
   );
@@ -267,7 +273,7 @@ export function buildShell(doc: Document): Shell {
   const nav = div("nav", zoomIn, zoomOut, fit);
   nav.hidden = true;
 
-  const card = div("card");
+  const card = div("card pm-menu");
   card.hidden = true;
 
   const stage = div("stage", message, canvas, nav, card);
@@ -364,7 +370,7 @@ export function fillLegend(
   shell.legend.replaceChildren(...items);
 }
 
-/** The hover card for `document`: title, a few facts, its tags. At Power depth the date it was
+/** The hover card for `document`: title, a few facts, its tags. At Everything the date it was
  *  ingested; never its path (a mod is not given one). */
 export function fillCard(shell: Shell, doc: Document, mapDoc: MapDoc | null, power: boolean): void {
   const card = shell.card;

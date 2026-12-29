@@ -64,7 +64,6 @@ export function useBackupSchedule({ setMessage }: BackupScheduleDeps) {
   }, [refreshSchedule]);
 
   const passphraseStored = schedule?.passphrase_stored ?? false;
-  const showStatus = !!schedule && (schedule.frequency !== "off" || !!schedule.last_backup_at);
   const keepN = schedule?.retention_n ?? null;
   // Settings saves as you go, and so does this: the frequency the moment it's chosen, "Keep last"
   // once you're done typing it (you leave the field or press Enter). Not per keystroke — typing 15
@@ -208,7 +207,6 @@ export function useBackupSchedule({ setMessage }: BackupScheduleDeps) {
     savingSchedule,
     refreshSchedule,
     passphraseStored,
-    showStatus,
     keepN,
     doForgetPass,
     doToggleDestination,

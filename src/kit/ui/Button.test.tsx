@@ -14,8 +14,7 @@
 // regression this seam exists to prevent.
 //
 // `useTheme` is stubbed rather than wrapped in the real provider (which pulls in IPC) — the same
-// stub ErrorBoundary.test.tsx and ConnectorItemRow.test.tsx use. `system` is mutable so the
-// terminal branch can be exercised without a second mock.
+// stub ErrorBoundary.test.tsx and ConnectorItemRow.test.tsx use.
 
 import { render, cleanup } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -113,16 +112,6 @@ describe("Button sizing", () => {
     // leaving `size` in `...rest` would type-check and quietly emit an invalid attribute.
     const { getByRole } = render(<Button size="sm">Go</Button>);
     expect(getByRole("button").hasAttribute("size")).toBe(false);
-  });
-
-  it("still brackets the label under the terminal System at the smallest size", () => {
-    theme.system = "terminal";
-    const { getByRole } = render(<Button size="xs">×</Button>);
-    const btn = getByRole("button");
-    expect(btn.textContent).toContain("[");
-    expect(btn.textContent).toContain("]");
-    expect(btn.className).toContain("font-mono");
-    expect(btn.className).toContain("min-w-[var(--tap-min,24px)]");
   });
 });
 
@@ -314,8 +303,8 @@ describe("Button bar matches a SegmentedControl", () => {
   // buttons). The floor is what scales with Comfortable density (tap 44px) and Large text (rem 18.4).
   // This only models the box from the class strings: the invariant it pins is that padding never
   // pushes the native height past the floor, so the select is sized by the floor alone. Where the
-  // digit sits inside that box, and the Terminal system's font-mono line height, are what the
-  // real-engine check measures (Days select at Standard, Comfortable and Large in each system).
+  // digit sits inside that box, and a look's own face, are what the
+  // real-engine check measures (Days select at Standard, Comfortable and Large in each look).
   it.each(CASES)(
     "stays at the bar's height with a native select's own content height, at %ipx and %ipx",
     (tap, rem) => {

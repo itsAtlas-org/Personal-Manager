@@ -17,7 +17,7 @@ import type { AppUpdate } from "../lib/useUpdater";
 // ThemeProvider pulls in IPC.
 vi.mock("../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useTheme: () => ({ system: "slate", mode: "dark", accent: "mono", depth: "standard" }),
+  useTheme: () => ({ system: "daybook", mode: "dark", accent: "ink", depth: "standard" }),
 }));
 
 afterEach(cleanup);

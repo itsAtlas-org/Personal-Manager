@@ -2,8 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // The Agenda view: synced events from the anchor day onward, grouped by local day. Each event reads
-// its calendar's source colour as a left rule (the same move as the active nav item). This is also
-// the layout the Terminal system will reuse for Week/Day (mono, no pixel grid) in a later PR.
+// its calendar's source colour as a left rule (the same move as the active nav item).
 
 import { useMemo } from "react";
 import type { CalendarEvent } from "../../../lib/types";
@@ -53,7 +52,7 @@ export function AgendaView({ events, fromDay, colorOf, now, onEventClick, emptyT
   if (groups.length === 0) {
     return (
       <div className="flex flex-1 items-center justify-center p-8">
-        <p className="text-sm text-ink4">{emptyText ?? "No events in view."}</p>
+        <p className="text-sm text-ink3">{emptyText ?? "No events in view."}</p>
       </div>
     );
   }
@@ -67,22 +66,23 @@ export function AgendaView({ events, fromDay, colorOf, now, onEventClick, emptyT
         return (
           <section
             key={dayKey(g.day)}
-            className="flex gap-4 border-t border-rule py-3 first:border-t-0"
+            className="pm-cal-agenda-day flex gap-4 border-t border-rule py-3 first:border-t-0"
+            data-today={isToday ? "" : undefined}
           >
             <div className="w-16 shrink-0">
               <div
                 className={cn(
-                  "font-head text-xs uppercase tracking-wide",
+                  "pm-cal-wd font-head text-xs",
                   isToday ? "text-accent-text" : "text-ink3",
                 )}
               >
                 {weekdayShort(g.day)}
               </div>
-              <div className={cn("font-mono text-sm", isToday ? "text-accent-text" : "text-ink2")}>
+              <div className={cn("font-num text-sm", isToday ? "text-accent-text" : "text-ink2")}>
                 {formatDateLocal(g.day)}
               </div>
               {isToday && showMeta && (
-                <div className="font-mono text-[0.625rem] text-accent-text">today</div>
+                <div className="font-num text-[0.625rem] text-accent-text">today</div>
               )}
             </div>
             <ul className="flex flex-1 flex-col gap-1">
@@ -95,7 +95,7 @@ export function AgendaView({ events, fromDay, colorOf, now, onEventClick, emptyT
                   <li
                     key={ev.id}
                     className={cn(
-                      "flex items-baseline gap-3 border-l-[3px] py-0.5 pl-2.5",
+                      "pm-ev-row flex items-baseline gap-3 border-l-[3px] py-0.5 pl-2.5",
                       clickable && "cursor-pointer rounded-[var(--radius-sm)]",
                       // A filled row's inline background outranks hover:bg-surface, so its fill
                       // changes brightness instead.
@@ -145,7 +145,7 @@ export function AgendaView({ events, fromDay, colorOf, now, onEventClick, emptyT
                         : undefined
                     }
                   >
-                    <span className="w-14 shrink-0 font-mono text-xs text-ink4" style={inkOn(own)}>
+                    <span className="w-14 shrink-0 font-num text-xs text-ink3" style={inkOn(own)}>
                       {eventTime(ev)}
                     </span>
                     {/* Agenda rows have free height, so the name wraps instead of truncating — an
@@ -162,7 +162,7 @@ export function AgendaView({ events, fromDay, colorOf, now, onEventClick, emptyT
                         {ev.summary}
                       </span>
                       {showPower && ev.location && (
-                        <div className="break-words font-mono text-xs text-ink4" style={inkOn(own)}>
+                        <div className="break-words text-xs text-ink3" style={inkOn(own)}>
                           {ev.location}
                         </div>
                       )}

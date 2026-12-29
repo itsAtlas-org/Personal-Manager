@@ -33,13 +33,13 @@ describe("help copy agrees with the statuses the app can render", () => {
   });
 
   it("nav-focus lists every status, and only statuses that exist", () => {
-    // "…answers 'should I look at this now?' — Due soon, Quick win, …, or On track. Click a project…"
+    // "…whether to look at it now: Due soon, Quick win, … or On track. Click a project…"
     const body = HELP["nav-focus"].body;
-    const enumeration = body.match(/—\s*(.+?)\./)?.[1];
-    expect(enumeration, "nav-focus no longer contains an em-dashed status list").toBeDefined();
+    const enumeration = body.match(/look at it now:\s*(.+?)\./)?.[1];
+    expect(enumeration, "nav-focus no longer lists the statuses").toBeDefined();
     const listed = enumeration!
-      .split(",")
-      .map((s) => s.replace(/^\s*or\s+/, "").trim())
+      .split(/,| or /)
+      .map((s) => s.trim())
       .filter(Boolean);
     expect([...listed].sort()).toEqual([...LABELS].sort());
   });

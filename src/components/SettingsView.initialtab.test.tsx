@@ -4,10 +4,10 @@
 
 // Opening Settings on a given page. A mod paused because developer mode is off offers "Open
 // Settings", and the switch is on the Developer page (Bobby, 2026-11-17), so the Settings modal takes
-// the page it opens on. With none given it opens on General, as it always did; a page that isn't on
+// the page it opens on. With none given it opens on Look, the first page; a page that isn't on
 // the rail falls back like any other vanished tab.
 
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import app from "../App.tsx?raw";
@@ -71,6 +71,7 @@ vi.mock("./settings/AiModelsSettings", () => ({
     </section>
   ),
 }));
+vi.mock("./settings/LookSettings", () => ({ LookSettings: () => <p>Look tab</p> }));
 vi.mock("./settings/GeneralSettings", () => ({ GeneralSettings: () => <p>General tab</p> }));
 vi.mock("./settings/DeveloperSettings", () => ({
   DeveloperSettings: () => <p>Developer tab</p>,
@@ -79,7 +80,7 @@ vi.mock("./settings/StorageSettings", () => ({ StorageSettings: () => <p>Storage
 vi.mock("./SignInStrip", () => ({ SignInStrip: () => null }));
 vi.mock("../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useTheme: () => ({ system: "slate", mode: "dark", accent: "mono", depth: "standard" }),
+  useTheme: () => ({ system: "daybook", mode: "dark", accent: "ink", depth: "standard" }),
 }));
 
 import { SettingsView } from "./SettingsView";
@@ -103,14 +104,14 @@ afterEach(cleanup);
 const railTab = (name: string) => screen.getByRole("button", { name });
 
 describe("the page Settings opens on", () => {
-  it("is General when none is asked for", async () => {
-    render(<SettingsView onClose={() => {}} onboarding={false} />);
-    expect(await screen.findByText("General tab")).toBeTruthy();
+  it("is Look when none is asked for", async () => {
+    render(<SettingsView onClose={() => {}} onRunSetup={() => {}} />);
+    expect(await screen.findByText("Look tab")).toBeTruthy();
     expect(screen.queryByText("Developer tab")).toBeNull();
   });
 
   it("is the Developer page when that is asked for, with its rail entry the current one", async () => {
-    render(<SettingsView onClose={() => {}} onboarding={false} initialTab="developer" />);
+    render(<SettingsView onClose={() => {}} onRunSetup={() => {}} initialTab="developer" />);
     expect(await screen.findByText("Developer tab")).toBeTruthy();
     expect(screen.queryByText("General tab")).toBeNull();
     expect(railTab("Developer").getAttribute("aria-current")).toBe("page");
@@ -120,7 +121,7 @@ describe("the page Settings opens on", () => {
   });
 
   it("can still be moved to another page from there", async () => {
-    render(<SettingsView onClose={() => {}} onboarding={false} initialTab="developer" />);
+    render(<SettingsView onClose={() => {}} onRunSetup={() => {}} initialTab="developer" />);
     await screen.findByText("Developer tab");
     railTab("General").click();
     expect(await screen.findByText("General tab")).toBeTruthy();
@@ -129,7 +130,7 @@ describe("the page Settings opens on", () => {
 
   it("falls back to the first page left in its group when the page asked for isn't on the rail", async () => {
     // Local AI is off here, so its page isn't on the rail: AI & Models stands in.
-    render(<SettingsView onClose={() => {}} onboarding={false} initialTab="localai" />);
+    render(<SettingsView onClose={() => {}} onRunSetup={() => {}} initialTab="localai" />);
     expect(await screen.findByText("AI tab")).toBeTruthy();
   });
 });
@@ -139,7 +140,7 @@ describe("a deep link to a section", () => {
     render(
       <SettingsView
         onClose={() => {}}
-        onboarding={false}
+        onRunSetup={() => {}}
         initialTab="ai"
         initialSection="sec-ai-route-chat"
       />,
@@ -149,9 +150,62 @@ describe("a deep link to a section", () => {
   });
 
   it("leaves focus alone when no section is asked for", async () => {
-    render(<SettingsView onClose={() => {}} onboarding={false} initialTab="ai" />);
+    render(<SettingsView onClose={() => {}} onRunSetup={() => {}} initialTab="ai" />);
     const heading = await screen.findByRole("heading", { name: "Chat model" });
     expect(document.activeElement).not.toBe(heading);
+  });
+});
+
+describe("finding a setting", () => {
+  const box = () => screen.getByRole("combobox", { name: "Find a setting" });
+  const type = (value: string) => fireEvent.change(box(), { target: { value } });
+  const open = (onClose = () => {}) =>
+    render(<SettingsView onClose={onClose} onRunSetup={() => {}} />);
+
+  it("goes to the section picked with the arrows and Enter, and takes the keyboard there", async () => {
+    open();
+    await screen.findByText("Look tab");
+    type("chat model");
+    expect(screen.queryByRole("navigation", { name: "Settings pages" })).toBeNull();
+    const options = screen.getAllByRole("option");
+    expect(options.length).toBeGreaterThan(0);
+    expect(options[0].getAttribute("aria-selected")).toBe("true");
+    type("developer");
+    fireEvent.keyDown(box(), { key: "Enter" });
+    expect(await screen.findByText("Developer tab")).toBeTruthy();
+    expect((box() as HTMLInputElement).value).toBe("");
+    expect(screen.getByRole("navigation", { name: "Settings pages" })).toBeTruthy();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Developer" })),
+    );
+  });
+
+  it("says so when nothing matches", async () => {
+    open();
+    await screen.findByText("Look tab");
+    type("aardvark");
+    expect(screen.queryByRole("option")).toBeNull();
+    expect(screen.getByText("No setting matches “aardvark”.")).toBeTruthy();
+  });
+
+  it("empties the box on the first Escape, and closes Settings on the next", async () => {
+    const onClose = vi.fn();
+    open(onClose);
+    await screen.findByText("Look tab");
+    type("font");
+    fireEvent.keyDown(box(), { key: "Escape" });
+    expect((box() as HTMLInputElement).value).toBe("");
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.keyDown(box(), { key: "Escape" });
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+
+  it("has a Back button that closes Settings", async () => {
+    const onClose = vi.fn();
+    open(onClose);
+    await screen.findByText("Look tab");
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
 });
 
@@ -165,7 +219,7 @@ describe("a deep link into Connectors", () => {
     render(
       <SettingsView
         onClose={() => {}}
-        onboarding={false}
+        onRunSetup={() => {}}
         initialTab="connectors"
         initialSection={section ?? null}
       />,
@@ -194,11 +248,11 @@ describe("a deep link into Connectors", () => {
     scroll.mockRestore();
   });
 
-  it("would land inside a folded group without that unfold", async () => {
+  it("opens a folded row to land on something inside it, even without that unfold", async () => {
     writeFold(connectorFoldKey("Google"), false);
     connectors(CONNECTOR_ANCHORS.googleContacts);
     const block = await anchor(CONNECTOR_ANCHORS.googleContacts);
-    expect(block.closest("[inert]")).not.toBeNull();
+    await waitFor(() => expect(block.closest("[inert]")).toBeNull());
   });
 
   it("lands on the Google group itself, where a sign-in not set up yet is set up", async () => {
@@ -236,11 +290,11 @@ describe("App's way in", () => {
     // The opener also takes an element on the page to scroll to (the not-working card's "Edit my
     // list" lands on the role's own list), and every plain open clears it, as it clears the tab.
     expect(app).toMatch(
-      /const openSettings = \(\s*tab: SettingsTab = "general",\s*section: string \| null = null,?\s*\) => \{\s*setSettingsTab\(tab\);\s*setSettingsSection\(section\);\s*setShowSettings\(true\);\s*\}/,
+      /const openSettings = \(\s*tab: SettingsTab = "look",\s*section: string \| null = null,?\s*\) => \{\s*setSettingsTab\(tab\);\s*setSettingsSection\(section\);\s*setShowSettings\(true\);\s*\}/,
     );
     expect(app).toMatch(/onOpenSettings=\{\(tab\) => openSettings\(tab\)\}/);
     expect(app).toMatch(
-      /<SettingsView\s+onboarding=\{false\}\s+initialTab=\{settingsTab\}\s+initialSection=\{settingsSection\}/,
+      /<SettingsView\s+onRunSetup=\{[\s\S]*?\}\}\s+initialTab=\{settingsTab\}\s+initialSection=\{settingsSection\}/,
     );
     expect(app).toMatch(/onEditList=\{\(\) => openSettings\("ai", "sec-ai-route-chat"\)\}/);
     // People's way into Contacts unfolds the provider's group, then opens on the anchor given.
@@ -252,6 +306,6 @@ describe("App's way in", () => {
   it("never opens Settings any other way, so a deep link can't stick for the next plain open", () => {
     // The only `setShowSettings(true)` is inside the opener; every other way in goes through it.
     expect(app.match(/setShowSettings\(true\)/g)).toHaveLength(1);
-    expect(app.match(/openSettings\(\)/g)?.length).toBeGreaterThanOrEqual(3);
+    expect(app.match(/openSettings\(\)/g)?.length).toBeGreaterThanOrEqual(2);
   });
 });

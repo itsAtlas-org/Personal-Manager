@@ -109,11 +109,11 @@ vi.mock("../../../theme/timezones", async (importOriginal) => ({
   deviceTimeZoneOrNull: () => deviceZone,
 }));
 
-// Standard depth unless a test says Power.
+// Day unless a test says Everything.
 let depth = "standard";
 vi.mock("../../../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useTheme: () => ({ system: "slate", depth }),
+  useTheme: () => ({ system: "daybook", depth }),
 }));
 
 // The rest of the module is real: the description codec's link rule asks its `safeUrl`.
@@ -4234,7 +4234,7 @@ describe("EventEditor, its calendar", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  // Review round 1 of PR 1: at Power depth, another calendar chosen is a change the line names.
+  // Review round 1 of PR 1: at Everything, another calendar chosen is a change the line names.
   it("the Power-depth line counts the calendar chosen", async () => {
     depth = "power";
     await openOn();

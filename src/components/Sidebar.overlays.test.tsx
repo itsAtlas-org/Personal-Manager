@@ -96,6 +96,7 @@ it("lists, ticks and colours each mod's row, and drops it when the mod goes", as
         onNewProjectChat={noop}
         onOpenProject={noop}
         onOpenSettings={noop}
+        onOpenModels={noop}
         onOpenWhatsNew={noop}
         onOpenPalette={noop}
         onStartResize={noop}

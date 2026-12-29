@@ -13,7 +13,7 @@
 // The stored value is deliberately TRI-STATE: absent means "never chosen", not "open". The two
 // sections seed their initial state from density (`!minimal` for Projects), so a plain boolean
 // default would freeze the Depth preset out on first run. An explicit click wins from then on —
-// that is the "explicit beats derived" reading, and it does mean switching to Minimal later no
+// that is the "explicit beats derived" reading, and it does mean switching to Glance later no
 // longer re-collapses a section the user has opened by hand.
 //
 // Writers announce on the app-wide `pm:settings-changed` signal, for the same reason focusPrefs

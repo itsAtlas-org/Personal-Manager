@@ -24,8 +24,11 @@ import { Button, Input, Select } from "../ui";
  */
 export function OnboardingLocalConnect({
   onConfigured,
+  askFirst = false,
 }: {
   onConfigured: (ready: boolean) => void;
+  /** Setup run again: connecting picks no model by itself, so the one in use is never replaced. */
+  askFirst?: boolean;
 }) {
   const [url, setUrl] = useState("");
   const [connecting, setConnecting] = useState(false);
@@ -116,7 +119,7 @@ export function OnboardingLocalConnect({
       setEmbeddersOnly(check.assignable.length === 0 && check.models.length > 0);
       // PM never picks a model in Ollama's cloud by itself. With only those, the person chooses.
       const own = check.assignable.find((m) => !inOllamaCloud(m));
-      if (own) await pick(own);
+      if (own && !askFirst) await pick(own);
     } catch (e) {
       setError(String(e));
     } finally {
@@ -128,7 +131,7 @@ export function OnboardingLocalConnect({
 
   return (
     <div className="mt-3 space-y-3">
-      <p className="text-xs leading-relaxed text-ink4">
+      <p className="text-sm text-ink3">
         Run a model on your own machine with{" "}
         <a
           href="https://ollama.com"
@@ -154,6 +157,7 @@ export function OnboardingLocalConnect({
             resetConnection();
           }}
           placeholder="http://localhost:11434"
+          aria-label="Server address"
           className="flex-1"
         />
         <Button

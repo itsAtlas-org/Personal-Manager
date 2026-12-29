@@ -45,7 +45,8 @@ export { RadioChoice, type RadioChoiceProps } from "./RadioChoice";
 export { Card, type CardProps } from "./Card";
 export { Collapsible, type CollapsibleProps } from "./Collapsible";
 export { SectionInfo, type SectionInfoProps } from "./SectionInfo";
-export { StatusBadge, STATUS_LABEL, type StatusBadgeProps } from "./StatusBadge";
+export { Explain, type ExplainProps } from "./Explain";
+export { StatusBadge, StatusMark, STATUS_LABEL, type StatusBadgeProps } from "./StatusBadge";
 // Modal is the dialog SHELL (role, aria-modal, Escape, focus trap, scrim); Dialog is the chrome
 // worn over it, and the reason a dialog cannot ship without an accessible name — its `title` is
 // required and wired to `aria-labelledby` for you.

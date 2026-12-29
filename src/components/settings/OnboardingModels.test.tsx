@@ -120,7 +120,7 @@ describe("the wizard's models", () => {
     render(<OnboardingModels dp={dpWith()} openRouterKey onError={() => {}} />);
     await waitFor(() => expect(props("chat")).toBeTruthy());
     expect(props("chat").local.on).toBe(false);
-    expect(props("chat").local.where?.off).toMatch(/On this device above/);
+    expect(props("chat").local.where?.off).toMatch(/This computer above/);
     expect(props("chat").local.where?.off).not.toMatch(/just below/);
     cleanup();
     // On: each role's own chosen model, and that the server is another machine.
@@ -129,7 +129,7 @@ describe("the wizard's models", () => {
     await waitFor(() => expect(props("chat").local.model).toBe("qwen3:8b"));
     expect(props("chat").local).toMatchObject({ on: true, elsewhere: true });
     expect(props("background").local).toMatchObject({ on: true, model: null, elsewhere: true });
-    expect(props("background").local.where?.noModel).toMatch(/On this device above/);
+    expect(props("background").local.where?.noModel).toMatch(/This computer above/);
   });
 
   it("an edit shows the list at once and re-reads the own-key block; a health change re-reads the lists", async () => {

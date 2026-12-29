@@ -47,6 +47,7 @@ vi.mock("../lib/ipc", () => {
 
 import { ThemeProvider } from "../theme";
 import { ContactsConnection } from "./ContactsConnection";
+import { ConnectorSummaryContext, type ConnectorSummary } from "./connectorSummary";
 import { formatClockIso, formatDateFull as fullDate } from "../lib/format";
 
 const ME = "me@example.com";
@@ -743,5 +744,35 @@ describe("the Lists choice", () => {
     fireEvent.click(lists().getByRole("radio", { name: /Leave lists alone/ }));
     await act(async () => {});
     expect(ipc.chooseContactsLists).toHaveBeenCalledWith("google", ME, "off", false);
+  });
+});
+
+describe("what the shut Google row is told", () => {
+  async function told(accounts: ContactsAccount[], statuses: ContactsSyncStatus[]) {
+    const report = vi.fn<(key: string, summary: ConnectorSummary) => void>();
+    ipc.contactsGoogleStatus.mockResolvedValue(accounts);
+    ipc.contactsSyncStatus.mockResolvedValue(statuses);
+    render(
+      <ThemeProvider>
+        <ConnectorSummaryContext.Provider value={report}>
+          <ContactsConnection configured />
+        </ConnectorSummaryContext.Provider>
+      </ThemeProvider>,
+    );
+    await act(async () => {});
+    return report.mock.calls[report.mock.calls.length - 1]![1];
+  }
+
+  it("names no account that is kept for its person links alone", async () => {
+    expect((await told([account({ mode: null })], [])).names).toEqual([]);
+  });
+
+  it("says when sending needs permission again and changes wait to be checked", async () => {
+    const summary = await told(
+      [account({ sending: "needs_consent" })],
+      [status({ changes_to_check: 2 })],
+    );
+    expect(summary.attention).toContain("Sending contact changes needs your permission again");
+    expect(summary.attention).toContain("Contact changes are waiting for you to check");
   });
 });

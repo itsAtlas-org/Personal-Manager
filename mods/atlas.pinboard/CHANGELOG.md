@@ -3,6 +3,12 @@
 The Pinboard's own history. Its version is the one in `manifest.json`, separate from PM's (spec D12): a
 change that touches only this folder bumps this version and adds an entry here.
 
+## 1.1.0
+
+- The Pinboard wears PM's seven looks, light and dark, with their own faces: tape, cuttings, flight
+  strips, panes, plain lines, colour blocks or sticky notes.
+- How the board works is behind a question mark beside its name.
+
 ## 1.0.7
 
 - Renaming a milestone on a linked timeline no longer puts its old date back when the date was moved

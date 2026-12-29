@@ -236,7 +236,7 @@ export function RsvpControl({
             {replyAs && (
               <span
                 aria-hidden
-                className="max-w-full truncate rounded-[var(--radius-sm)] border border-border px-1.5 py-px font-mono text-[0.625rem] text-ink3"
+                className="max-w-full truncate rounded-[var(--radius-sm)] border border-border px-1.5 py-px font-num text-[0.625rem] text-ink3"
                 title={`Your reply goes out as ${replyAs}`}
               >
                 {replyAs}

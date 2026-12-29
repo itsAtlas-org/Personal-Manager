@@ -30,6 +30,7 @@ import {
   Collapsible,
   ConfirmDialog,
   Dialog,
+  Explain,
   Input,
   Select,
   Skeleton,
@@ -157,11 +158,17 @@ export function TeachPreferences({ projects }: { projects: Entity[] }) {
     <section className="mt-8 border-t border-rule pt-5" data-help="teach-preferences">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="font-head text-sm font-semibold text-ink">Preferences</h2>
-          <p className="mt-0.5 text-xs text-ink3">
-            How you like things done. PM brings the relevant ones to mind in chat, sorting, and your
-            briefing — instead of one long note.
-          </p>
+          <div className="flex items-center gap-1">
+            <h2 className="pm-h2">Preferences</h2>
+            <Explain title="What are preferences?">
+              <p>Short notes on how you like things done.</p>
+              <p>
+                PM uses the ones that fit when you chat, when it sorts files and in your briefing.
+              </p>
+              <p>A suggested one is not used until you keep it.</p>
+            </Explain>
+          </div>
+          <p className="mt-0.5 text-sm text-ink3">How you like things done.</p>
         </div>
         <Button variant="secondary" onClick={openAdd} disabled={busy}>
           Add
@@ -175,10 +182,15 @@ export function TeachPreferences({ projects }: { projects: Entity[] }) {
       )}
 
       {prefs.length === 0 ? (
-        <p className="mt-4 text-sm text-ink4">
-          Nothing yet. Tell PM how you work — “file invoices under Finances”, “keep replies short
-          during work hours” — and it'll apply each one where it fits.
-        </p>
+        <div className="mt-4 flex flex-col items-start gap-2">
+          <p className="text-sm text-ink3">
+            Nothing yet. Tell PM how you work, for example “file invoices under Finances” or “keep
+            replies short during work hours”.
+          </p>
+          <Button variant="tertiary" onClick={openAdd} disabled={busy}>
+            Add your first preference
+          </Button>
+        </div>
       ) : (
         live.length > 0 && <ul className="mt-4 flex flex-col gap-2">{live.map(row)}</ul>
       )}
@@ -264,7 +276,7 @@ function PreferenceRow({
             )}
             {unconfirmed && (
               <span
-                className="rounded-[var(--radius-sm)] border border-border px-1.5 py-0.5 text-ink4"
+                className="rounded-[var(--radius-sm)] border border-border px-1.5 py-0.5 text-ink3"
                 title={
                   (fromChat
                     ? "PM noticed you said this in chat"
@@ -281,7 +293,7 @@ function PreferenceRow({
             )}
             {showPower && (
               <span
-                className="font-mono text-ink4"
+                className="font-num text-ink3"
                 title={
                   `Where it came from, how sure PM is of it, and its row id.\n\n` +
                   `${Math.round(pref.confidence * 100)}% is the confidence. A preference you typed ` +
@@ -480,7 +492,7 @@ function PreferenceModal({
                 {parseError}
               </p>
             )}
-            <p {...sentenceField.descriptionProps} className="mt-1 text-xs text-ink4">
+            <p {...sentenceField.descriptionProps} className="mt-1 text-xs text-ink3">
               {parseHint}
             </p>
           </div>
@@ -524,7 +536,7 @@ function PreferenceModal({
               ))}
             </Select>
             {noProjectsHint && (
-              <p {...projectField.descriptionProps} className="mt-1 text-xs text-ink4">
+              <p {...projectField.descriptionProps} className="mt-1 text-xs text-ink3">
                 {noProjectsHint}
               </p>
             )}

@@ -12,7 +12,7 @@ import type { Calendar, CalendarAccount, CalendarOverlay } from "../../lib/types
 
 vi.mock("../../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useTheme: () => ({ system: "slate", depth: "standard" }),
+  useTheme: () => ({ system: "daybook", depth: "standard" }),
 }));
 
 import { CalendarsPopover } from "./CalendarsPopover";

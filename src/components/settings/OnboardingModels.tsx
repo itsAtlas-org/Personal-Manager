@@ -7,15 +7,16 @@ import { getSettings } from "../../lib/ipc";
 import type { DirectProvidersState, RoleName } from "../../lib/types";
 import type { UseDirectProviders } from "../../lib/useDirectProviders";
 import { useRoutes } from "../../lib/useRoutes";
+import { Collapsible } from "../ui";
 import { OnboardingDirectKey } from "./OnboardingDirectKey";
 import { RoleRoute } from "./RoleRoute";
 import { useLocalFacts } from "./useLocalFacts";
 
-/** The setup has no Local AI tab or switch under its lists: the "On this device" choice above them
+/** The setup has no Local AI tab or switch under its lists: the "This computer" choice above them
  *  is where this computer is turned on and its model picked, so the picker says so. */
 const SETUP_LOCAL_WHERE = {
-  off: "Choose On this device above to use a model on this computer.",
-  noModel: "Pick a model under On this device above first.",
+  off: "Choose This computer above to use a model on this computer.",
+  noModel: "Pick a model under This computer above first.",
 };
 
 /**
@@ -29,11 +30,14 @@ export function OnboardingModels({
   dp,
   openRouterKey,
   onError,
+  keepRoutes = false,
 }: {
   dp: UseDirectProviders;
   /** An OpenRouter key is saved or typed into the wizard. */
   openRouterKey: boolean;
   onError: (message: string | null) => void;
+  /** Setup run again: saving a key there never moves a role to it. */
+  keepRoutes?: boolean;
 }) {
   const routes = useRoutes();
   // Re-read what this computer has chosen whenever a list changes: the setup picks a local model
@@ -75,18 +79,31 @@ export function OnboardingModels({
       failed={routes.failed}
     />
   );
+  // Behind two folds: most people never need either. The own-key one starts open for someone who has
+  // already turned a provider on.
+  const ownKeyOn = dp.state?.providers.some((p) => p.opted_in) ?? false;
+  const [ownKeyOpen, setOwnKeyOpen] = useState<boolean | null>(null);
   return (
-    <>
-      <div className="mt-5 space-y-5 border-t border-border pt-4">
-        {role("chat", "settings-chat-models")}
-        {role("background", "settings-background-models")}
-      </div>
-      <OnboardingDirectKey
-        dp={dp}
-        hasOpenRouterKey={openRouterKey}
-        openRouterModels={start}
-        onError={onError}
-      />
-    </>
+    <div className="mt-5 space-y-3">
+      <Collapsible title="Choose the models" defaultOpen={false}>
+        <div className="space-y-5 pt-3">
+          {role("chat", "settings-chat-models")}
+          {role("background", "settings-background-models")}
+        </div>
+      </Collapsible>
+      <Collapsible
+        title="Use your own provider key instead"
+        open={ownKeyOpen ?? ownKeyOn}
+        onOpenChange={setOwnKeyOpen}
+      >
+        <OnboardingDirectKey
+          dp={dp}
+          hasOpenRouterKey={openRouterKey}
+          openRouterModels={start}
+          onError={onError}
+          keepRoutes={keepRoutes}
+        />
+      </Collapsible>
+    </div>
   );
 }

@@ -40,7 +40,7 @@ import { formatBytes } from "../lib/format";
 import { GOOGLE_PERMISSIONS_URL } from "../lib/googleGrantNote";
 import { beginTeardown } from "../lib/teardown";
 import type { WipeReport } from "../lib/types";
-import { Button, Callout, Dialog, Input } from "./ui";
+import { Button, Callout, Dialog, Explain, Input } from "./ui";
 
 interface Props {
   /** Whether the OS can run a Windows Hello / Touch ID check (from app-lock status). When true, the
@@ -381,19 +381,23 @@ export function RemovePmData({ biometricAvailable }: Props) {
   }, [stage, report, uninstallHint, actionRequired]);
 
   return (
-    <div className="mt-5 border-t border-border pt-4" data-help="settings-remove-data">
-      <h2 className="block text-sm font-medium text-st-due">Remove PM data</h2>
-      <p className="mt-1 text-xs text-ink4">
-        Erase PM from this machine — choose exactly what to remove. Uninstalling PM the usual way
-        already clears the big re-downloadable components; this is for clearing your actual data,
-        saved keys, and sign-ins as well. Some of this can&apos;t be undone.
+    <div className="mt-6 border-t border-border pt-4" data-help="settings-remove-data">
+      <div className="flex items-center gap-1">
+        <h2 className="pm-h3 font-head text-base font-semibold text-st-due">Remove PM data</h2>
+        <Explain title="How is this different from uninstalling?">
+          <p>Uninstalling PM the usual way already clears the big re-downloadable parts.</p>
+          <p>This also clears your actual data, saved keys and sign-ins.</p>
+        </Explain>
+      </div>
+      <p className="mt-1 text-sm text-ink3">
+        Erase PM from this computer. You choose what goes, and some of it can&apos;t be undone.
       </p>
       {/* Said once, up front, before any checkbox is ticked. PM keeps no copy of anything it
           removes here, and a backup made afterwards is worth nothing. */}
-      <p className="mt-2 text-xs text-ink4">
-        <span className="font-medium text-ink3">Back up first.</span> Make a backup, or export your
-        notes, and keep it somewhere PM isn&apos;t &mdash; another drive or another machine. PM
-        keeps no copy of what it removes here, and it can&apos;t put any of it back.
+      <p className="mt-1 text-sm text-ink3">
+        <span className="font-medium text-ink">Back up first.</span> Keep a backup or an export
+        somewhere PM isn&apos;t, such as another drive or computer. PM keeps no copy of what it
+        removes here and can&apos;t put any of it back.
       </p>
 
       {stage === "locked" && (

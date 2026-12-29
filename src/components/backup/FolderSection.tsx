@@ -74,7 +74,7 @@ export function FolderSection({
       ) : folder === null ? (
         <p className="mt-2 text-xs text-ink4">Looking for your backup folder&hellip;</p>
       ) : folder.folder === null ? (
-        <div className="mt-2 flex max-w-sm flex-col gap-2">
+        <div className="mt-2 flex max-w-md flex-col gap-2">
           {/* Said because backups may have stopped there without anyone choosing it. */}
           {folder.unread && (
             <p className="text-xs text-st-due">
@@ -134,7 +134,7 @@ export function FolderSection({
         />
       )}
       {/* Never folded: it is what makes the difference between a backup and a second copy on the same disk. */}
-      <p className="mt-2 max-w-sm text-xs text-ink3">
+      <p className="mt-2 max-w-md text-xs text-ink3">
         A folder on the same disk as PM doesn&rsquo;t protect you if that disk fails. A USB drive
         you put away does. Whoever has the drive can see a backup&rsquo;s name and size, but
         can&rsquo;t open it without your backup passphrase.

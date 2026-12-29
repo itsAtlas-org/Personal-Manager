@@ -4,9 +4,9 @@
 // Depth-aware progress. In the default "count" mode the document-engine file loop reports a known
 // total (the `counted` IngestEvent), so at standard+ the bar fills and shows an "X of Y" count, and
 // power adds a percentage. In "percent" mode the work has no countable items (e.g. the optional OCR
-// download), so standard and power both show just the percentage. At minimal — or before the total is
+// download), so Day and Everything both show just the percentage. At Glance — or before the total is
 // known (the opaque setup + model-download phase, where `total` is still null) — it falls back to the
-// indeterminate shimmer. At Power an elapsed timer is shown on the right, INCLUDING during the shimmer
+// indeterminate shimmer. At Everything an elapsed timer is shown on the right, INCLUDING during the shimmer
 // phase (the longest ops run with no total yet, so that's exactly when it helps). This is the one place
 // the per-depth rule lives, so every progress surface (Documents ingest, Re-index modal, the OCR
 // download, and any future one) renders consistently by passing `processed` / `total`.
@@ -28,7 +28,7 @@ interface Props {
   className?: string;
   /** "count" (default) → "X of Y" (+ % at power). "percent" → just the percentage (no item count). */
   mode?: "count" | "percent";
-  /** Epoch ms the operation actually started, for an exact Power-depth elapsed timer. Every detached
+  /** Epoch ms the operation actually started, for an exact Everything-level elapsed timer. Every detached
    *  job now carries one in its backend snapshot (`started_at_ms` on the sync / rebuild / backup
    *  states), so a bar reopened mid-run counts from the true start rather than from when it
    *  reappeared. Omit it and the timer falls back to the mount instant — correct only for a bar whose
@@ -51,12 +51,12 @@ export function IngestProgress({
 }: Props) {
   const { minimal, showMeta, showPower } = useDepth();
   const frac = total && total > 0 ? Math.min(1, processed / total) : null;
-  // Minimal always shimmers; everyone shimmers until the total is known.
+  // Glance always shimmers; everyone shimmers until the total is known.
   const value = minimal ? null : frac;
-  const showText = showMeta && frac !== null; // standard + power, once we have a total
+  const showText = showMeta && frac !== null; // Day and Everything, once we have a total
   const pct = frac !== null ? Math.round(frac * 100) : 0;
 
-  // The Power-depth elapsed timer. Ticks each second at power (a slow 60s tick otherwise, so it's
+  // The Everything-level elapsed timer. Ticks each second at power (a slow 60s tick otherwise, so it's
   // ~free when hidden). `startedAt` when the caller knows the true start, else the mount instant.
   const mountedAt = useRef(Date.now());
   const now = useNowTick(showPower ? 1000 : 60_000);
@@ -72,9 +72,9 @@ export function IngestProgress({
     <div className={className}>
       <Progress value={value} label={label} valueText={valueText} />
       {(showText || elapsed || showLabel) && (
-        // Rendered whenever there's a count line OR an elapsed timer — so at Power the timer is visible
+        // Rendered whenever there's a count line OR an elapsed timer — so at Everything the timer is visible
         // even during the shimmer phase, where the count line (which needs a total) is not.
-        <div className="mt-1 flex items-center justify-between gap-2 font-mono text-xs text-ink4">
+        <div className="mt-1 flex items-center justify-between gap-2 font-num text-xs text-ink3">
           <span>
             {showLabel && <span className="font-ui">{label}</span>}
             {showLabel && showText && " · "}

@@ -43,12 +43,12 @@ export function placeConvertedTaskList(
  *  deleted (`null`) has no project page left to point at — its tasks lost their project with it. */
 export function taskListDeleteCost(project: string | null | undefined): string {
   if (typeof project === "string") {
-    return `Only the card goes — your tasks stay, on ${project}'s project page and the calendar's Runway.`;
+    return `Only the card goes. Your tasks stay, on ${project}'s project page and the calendar's Runway.`;
   }
   if (project === null) {
-    return "Only the card goes. Its project was deleted, so those tasks have no project now — they stay on the calendar's Runway.";
+    return "Only the card goes. Its project was deleted, so those tasks have no project now, but they stay on the calendar's Runway.";
   }
-  return "Only the card goes — your tasks stay, on the calendar's Runway.";
+  return "Only the card goes. Your tasks stay, on the calendar's Runway.";
 }
 
 /** Input types that hold typed text, and so have a native undo of their own. A checkbox, a button or a

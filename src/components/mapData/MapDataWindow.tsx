@@ -354,7 +354,7 @@ export function MapDataWindow({
                   downloaded.
                 </p>
                 <div className="flex shrink-0 items-center gap-3">
-                  <span role="status" className="font-mono text-xs text-ink3">
+                  <span role="status" className="font-num text-xs text-ink3">
                     <VisuallyHidden>Kept: </VisuallyHidden>
                     <span data-testid="map-kept">
                       {info.keptBytes > 0 ? formatBytes(info.keptBytes) : "Nothing"}

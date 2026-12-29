@@ -68,7 +68,7 @@ export function TimeField({
       aria-label={ariaLabel}
       aria-labelledby={ariaLabelledBy}
       onChange={(e) => onChange(e.target.value)}
-      className={cn("font-mono", className)}
+      className={cn("font-num", className)}
     >
       {offered.map((c) => (
         <option key={c.value} value={c.value}>

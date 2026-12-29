@@ -25,7 +25,7 @@ vi.mock("./OpenAnywhereSettings", () => ({ OpenAnywhereSettings: () => null }));
 vi.mock("../../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useTheme: () => ({
-    system: "slate",
+    system: "daybook",
     setSystem: () => {},
     mode: "dark",
     modePref: "dark",
@@ -37,7 +37,7 @@ vi.mock("../../kit/theme", async (importOriginal) => ({
     setAutoLocation: () => {},
     depth: "standard",
     setDepth: () => {},
-    accent: "mono",
+    accent: "ink",
     setAccent: () => {},
     fontScale: 1,
     setFontScale: () => {},
@@ -57,7 +57,7 @@ const resetGeneral = () =>
   screen.getByRole("button", { name: "Reset to defaults" }) as HTMLButtonElement;
 
 async function general() {
-  render(<GeneralSettings />);
+  render(<GeneralSettings onRunSetup={() => {}} />);
   await act(async () => {});
 }
 
@@ -91,5 +91,16 @@ describe("Sidebar tabs", () => {
     await act(async () => {});
     expect(localStorage.getItem(NAV_PLACEMENT_KEY)).toBeNull();
     expect(resetSidebar().disabled).toBe(true);
+  });
+});
+
+describe("Run setup again", () => {
+  it("says what stays, and hands over to setup", async () => {
+    const onRunSetup = vi.fn();
+    render(<GeneralSettings onRunSetup={onRunSetup} />);
+    await act(async () => {});
+    expect(screen.getByText(/Your vault, files and anything saved stay as they are/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Run setup again" }));
+    expect(onRunSetup).toHaveBeenCalledOnce();
   });
 });

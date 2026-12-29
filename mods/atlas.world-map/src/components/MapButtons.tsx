@@ -18,7 +18,11 @@ const AT_END = "aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
 
 /** A solid ground for a button that stands on the map. */
 function OnMap({ children }: { children: ReactNode }) {
-  return <div className="pointer-events-auto rounded-[var(--radius-sm)] bg-panel">{children}</div>;
+  return (
+    <div className="wm-tool pointer-events-auto rounded-[var(--radius-sm)] bg-panel">
+      {children}
+    </div>
+  );
 }
 
 export function MapButtons({

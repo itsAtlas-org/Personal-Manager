@@ -81,7 +81,7 @@ function SourceRow({
           shapeIndex={shapeIndex}
           className={cn(!shown && "opacity-40")}
         />
-        <span className={cn("truncate", !shown && "text-ink4")}>{label}</span>
+        <span className={cn("truncate", !shown && "text-ink3")}>{label}</span>
       </label>
     </li>
   );
@@ -133,7 +133,7 @@ export function CalendarSourceList({
           with no calendars connected, since milestones, tasks and pinboard entries exist
           independently. The Pinboard's only while there is a Pinboard. */}
       <div className="mb-1">
-        <p className="truncate px-2 pb-0.5 pt-1 font-mono text-[0.625rem] uppercase tracking-wide text-ink4">
+        <p className="truncate px-2 pb-0.5 pt-1 text-[0.6875rem] font-semibold text-ink3">
           Personal Manager
         </p>
         <ul>
@@ -166,9 +166,7 @@ export function CalendarSourceList({
           itself "Tasks" must not sit among PM's own. */}
       {mods.length > 0 && (
         <div className="mb-1">
-          <p className="truncate px-2 pb-0.5 pt-1 font-mono text-[0.625rem] uppercase tracking-wide text-ink4">
-            Mods
-          </p>
+          <p className="truncate px-2 pb-0.5 pt-1 text-[0.6875rem] font-semibold text-ink3">Mods</p>
           <ul>
             {mods.map((o) => (
               <SourceRow
@@ -184,11 +182,11 @@ export function CalendarSourceList({
         </div>
       )}
       {shownCalendars.length === 0 ? (
-        <p className="px-2 py-2 text-xs text-ink4">No calendars connected.</p>
+        <p className="px-2 py-2 text-xs text-ink3">No calendars connected.</p>
       ) : (
         groups.map((g) => (
           <div key={g.key} className="mb-1 last:mb-0">
-            <p className="truncate px-2 pb-0.5 pt-1 font-mono text-[0.625rem] uppercase tracking-wide text-ink4">
+            <p className="truncate px-2 pb-0.5 pt-1 text-[0.6875rem] font-semibold text-ink3">
               {g.label}
             </p>
             <ul>

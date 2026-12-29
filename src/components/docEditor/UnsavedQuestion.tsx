@@ -127,7 +127,7 @@ export function UnsavedQuestion() {
               >
                 Copy my text
               </Button>
-              <span role="status" className="text-xs text-ink4">
+              <span role="status" className="text-xs text-ink3">
                 {copied === "yes" ? "Copied" : copied === "failed" ? "PM couldn’t copy it" : ""}
               </span>
             </div>

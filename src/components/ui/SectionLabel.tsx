@@ -31,7 +31,7 @@ import { cn } from "./cn";
 
 // The one copy of the recipe. `block` is applied separately so this exact substring is what every
 // existing call site holds, and `SectionLabel.test.tsx` can assert it lives nowhere else.
-const HEAD = "font-mono text-xs font-medium uppercase tracking-wide text-ink3";
+const HEAD = "pm-h3 font-head text-base font-semibold text-ink";
 
 interface SectionLabelBaseProps {
   children: ReactNode;
@@ -40,6 +40,8 @@ interface SectionLabelBaseProps {
    *  `action={dirty && <ResetLink/>}`); a `false` still renders the row, matching the wrapper the
    *  call sites have unconditionally today. */
   action?: ReactNode;
+  /** An `<Explain>` right after the head: the section's own "what is this?". */
+  explain?: ReactNode;
   /** Cross-axis alignment of `action`. "center" (default), or "baseline" so a count sits on the
    *  head's own baseline (LocalAiSettings' two model counts). Only meaningful with `action`. */
   align?: "center" | "baseline";
@@ -55,6 +57,7 @@ export type SectionLabelProps = SectionLabelBaseProps &
 export function SectionLabel({
   children,
   action,
+  explain,
   align = "center",
   as = "h2",
   htmlFor,
@@ -75,6 +78,15 @@ export function SectionLabel({
     head = <h3 className={className}>{children}</h3>;
   } else {
     head = <h2 className={className}>{children}</h2>;
+  }
+
+  if (explain != null) {
+    head = (
+      <div className="flex min-w-0 items-center gap-1">
+        {head}
+        {explain}
+      </div>
+    );
   }
 
   if (action === undefined) return head;

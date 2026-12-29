@@ -65,7 +65,7 @@ export function IconButton({
         // belongs here once rather than repeated per variant.
         // NB: spell the class only in the class list. `designGuards.test.ts` counts the
         // literal across the whole file, so quoting it in prose inflates this file's entry.
-        "inline-flex min-h-[var(--tap-min,24px)] min-w-[var(--tap-min,24px)] shrink-0 items-center justify-center rounded-[var(--radius-sm)] transition disabled:cursor-not-allowed disabled:text-faint",
+        "pm-icon-btn inline-flex min-h-[var(--tap-min,24px)] min-w-[var(--tap-min,24px)] shrink-0 items-center justify-center rounded-[var(--radius-sm)] transition disabled:cursor-not-allowed disabled:text-faint",
         VARIANT[variant],
         className,
       )}

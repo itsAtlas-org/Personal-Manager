@@ -17,11 +17,10 @@ import {
 } from "../lib/tasks";
 import { madeByName, madeByText, tierWord } from "../lib/madeBy";
 import type { MadeBy, Task, TaskStack, TaskStatus } from "../../lib/types";
-import { useTheme } from "../theme";
 import { cn } from "../ui/cn";
 
 /** The tick that cycles a task's status: an empty box (to do), a half-filled box (doing), a ticked
- *  box (done), drawn in CSS from tokens. Terminal draws `[ ]` / `[~]` / `[x]` instead. Its name
+ *  box (done), drawn in CSS from tokens. Its name
  *  says the status now and what a press makes it. */
 export function TaskStatusButton({
   status,
@@ -34,7 +33,6 @@ export function TaskStatusButton({
   disabled?: boolean;
   className?: string;
 }) {
-  const { system } = useTheme();
   const next = nextStatus(status);
   const name = `${TASK_STATUS_LABEL[status]}: mark as ${TASK_STATUS_LABEL[next].toLowerCase()}`;
   return (
@@ -49,28 +47,19 @@ export function TaskStatusButton({
         className,
       )}
     >
-      {system === "terminal" ? (
-        <span
-          aria-hidden
-          className={cn("font-mono text-xs", status === "todo" ? "text-ink3" : "text-accent-text")}
-        >
-          {status === "todo" ? "[ ]" : status === "doing" ? "[~]" : "[x]"}
-        </span>
-      ) : (
-        <span
-          aria-hidden
-          className={cn(
-            "relative inline-flex h-3.5 w-3.5 items-center justify-center overflow-hidden rounded-[2px] border",
-            status === "done" ? "border-accent bg-accent" : "border-ink4 bg-surface",
-          )}
-        >
-          {status === "doing" && <span className="absolute inset-y-0 left-0 w-1/2 bg-accent" />}
-          {status === "done" && (
-            // A tick: the bottom and right edges of a narrow box, turned 45°.
-            <span className="mb-0.5 h-2 w-1 rotate-45 border-b-2 border-r-2 border-accent-ink" />
-          )}
-        </span>
-      )}
+      <span
+        aria-hidden
+        className={cn(
+          "pm-check relative inline-flex h-4 w-4 items-center justify-center overflow-hidden border",
+          status === "done" ? "border-accent bg-accent" : "border-ink4 bg-surface",
+        )}
+      >
+        {status === "doing" && <span className="absolute inset-y-0 left-0 w-1/2 bg-accent" />}
+        {status === "done" && (
+          // A tick: the bottom and right edges of a narrow box, turned 45°.
+          <span className="mb-0.5 h-2 w-1 rotate-45 border-b-2 border-r-2 border-accent-ink" />
+        )}
+      </span>
     </button>
   );
 }
@@ -105,7 +94,7 @@ export function DeadlineChip({
     <span
       title={deadlineSource(task)}
       className={cn(
-        "shrink-0 whitespace-nowrap font-mono text-[0.6875rem]",
+        "shrink-0 whitespace-nowrap font-num text-xs",
         TONE_CLASS[info?.tone ?? "normal"],
         className,
       )}

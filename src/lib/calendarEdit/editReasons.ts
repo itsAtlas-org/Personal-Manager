@@ -803,7 +803,7 @@ export const JOIN_FAILED = "PM couldn't open the call in your browser. Use Copy 
  *  didn't open: the event's link can still be copied beside it, as Join's can. */
 export const OPEN_FAILED = "PM couldn't open this event in your browser. Use Copy link instead.";
 
-/** The editor's Power-depth line: the fields changed, and the calendar when another is chosen
+/** The editor's Everything-level line: the fields changed, and the calendar when another is chosen
  *  (C18d), which isn't a field. */
 export function changedText(fields: readonly EditorField[], calendar: boolean): string {
   return listWords([...fields.map(fieldLabel), ...(calendar ? ["calendar"] : [])]);

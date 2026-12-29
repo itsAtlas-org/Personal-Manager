@@ -23,7 +23,7 @@ import {
   vaultFaultOf,
 } from "../lib/ipc";
 import type { LocalAccount, PassphraseScore, VaultStatus } from "../lib/types";
-import { Button, Card, Collapsible, Dialog, Input, VisuallyHidden } from "./ui";
+import { Button, Collapsible, Dialog, Input, VisuallyHidden } from "./ui";
 import { PassphraseStrengthMeter } from "./PassphraseStrengthMeter";
 import { RepairAccessButton } from "./VaultRecovery";
 
@@ -373,7 +373,7 @@ export function ShareVaultWizard({ open, onClose, status, onChanged }: Props) {
       {step === "done" && (
         <div className="space-y-3">
           <p className="text-sm text-ink2">All set — here's what happens on the other account:</p>
-          <Card className="p-4">
+          <div className="border-y border-border py-3">
             <ol className="space-y-3">
               {[
                 "Sign in to Windows as them and open Personal Manager (install it first if needed).",
@@ -382,12 +382,12 @@ export function ShareVaultWizard({ open, onClose, status, onChanged }: Props) {
                 "They reconnect any cloud accounts and calendars as themselves — everything already indexed is there waiting.",
               ].map((line, i) => (
                 <li key={i} className="flex gap-3 text-sm text-ink2">
-                  <span className="mt-0.5 select-none font-mono text-xs text-ink4">{i + 1}.</span>
+                  <span className="mt-0.5 select-none font-num text-xs text-ink3">{i + 1}.</span>
                   <span>{line}</span>
                 </li>
               ))}
             </ol>
-          </Card>
+          </div>
           <p className="text-xs text-ink4">
             Only one account writes at a time — if PM is open here when they join, they'll be
             offered a hand-over, and you'll get it back the same way.

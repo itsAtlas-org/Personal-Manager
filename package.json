@@ -1,7 +1,7 @@
 {
   "name": "pm",
   "private": true,
-  "version": "3.266.6-alpha",
+  "version": "3.267.0-alpha",
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "engines": {
@@ -17,9 +17,17 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@fontsource/archivo": "^6.0.1",
     "@fontsource/atkinson-hyperlegible": "^5.3.1",
+    "@fontsource/familjen-grotesk": "^6.0.1",
+    "@fontsource/figtree": "^6.0.0",
     "@fontsource/hanken-grotesk": "^5.3.1",
+    "@fontsource/ibm-plex-mono": "^6.0.1",
+    "@fontsource/ibm-plex-sans-condensed": "^6.0.1",
+    "@fontsource/instrument-sans": "^6.0.0",
     "@fontsource/jetbrains-mono": "^5.3.1",
+    "@fontsource/kalam": "^6.0.0",
+    "@fontsource/libre-franklin": "^6.0.1",
     "@fontsource/newsreader": "^5.3.1",
     "@tauri-apps/api": "^2",
     "@tauri-apps/plugin-dialog": "^2",

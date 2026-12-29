@@ -98,8 +98,11 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
   const id = useId();
   return (
     <section aria-labelledby={id}>
-      <h2 id={id} className="border-b border-rule pb-2 font-head text-xl font-semibold text-ink">
-        {title}
+      <h2
+        id={id}
+        className="pm-h2 pm-news-heading border-b border-rule pb-2 font-head text-xl font-semibold text-ink"
+      >
+        <span>{title}</span>
       </h2>
       <div className="divide-y divide-rule">{children}</div>
     </section>

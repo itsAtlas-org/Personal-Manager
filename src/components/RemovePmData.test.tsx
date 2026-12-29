@@ -27,11 +27,11 @@ vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ close: vi.
 vi.mock("../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useTheme: () => ({
-    system: "slate",
+    system: "daybook",
     mode: "dark",
     modePref: "system",
     modeSource: "system",
-    accent: "mono",
+    accent: "ink",
     depth: "standard",
     autoLocation: "",
     teachVisible: true,

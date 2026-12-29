@@ -1,12 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The Terminal system's Runway (PA-2): the same columns, lanes and cards as `RunwayBoard`, drawn as
+// The table of text's Runway (PA-2): the same columns, lanes and cards as `RunwayBoard`, drawn as
 // mono text blocks, never a pixel board. Each column is a `── Today ──` rule with its days beside
 // it, then `fg` and `bg` sub-heads over `[ ]` / `[~]` / `[x]` rows, each deadline in its tone.
-// Green (the accent) is on today alone. Any column's rule folds it. Under each rule from today on,
-// the column's events, read-only. There's no pointer drag here (the Terminal rule: nothing is
-// dragged in this look); a task moves, and moves up or down its lane, from its Move… menu, the same
+// The accent is on today alone. Any column's rule folds it. Under each rule from today on,
+// the column's events, read-only. There's no pointer drag here (the rule here: nothing is
+// dragged in this layout); a task moves, and moves up or down its lane, from its Move… menu, the same
 // one the board's cards have.
 
 import { useState } from "react";
@@ -19,10 +19,16 @@ import {
   type RunwayTaskCard,
   type TaskPlan,
 } from "../../../lib/runway";
-import { deadlineInfo, STACK_KIND_LABEL, TONE_CLASS } from "../../../lib/tasks";
-import type { CalendarEvent, Task, TaskLane } from "../../../lib/types";
+import {
+  deadlineInfo,
+  nextStatus,
+  STACK_KIND_LABEL,
+  TASK_STATUS_LABEL,
+  TONE_CLASS,
+} from "../../../lib/tasks";
+import type { CalendarEvent, Task, TaskLane, TaskStatus } from "../../../lib/types";
 import { useDepth } from "../../../theme";
-import { DeadlineChip, MadeByChip, TaskStatusButton } from "../../../kit/tasks/TaskBits";
+import { DeadlineChip, MadeByChip } from "../../../kit/tasks/TaskBits";
 import { TaskEditor } from "../../tasks/TaskEditor";
 import { Button, Callout, cn } from "../../ui";
 import {
@@ -306,6 +312,31 @@ function StackRow({
   );
 }
 
+const TEXT_TICK: Record<TaskStatus, string> = { todo: "[ ]", doing: "[~]", done: "[x]" };
+
+/** A task's status as text, in a table of text. Named as the board's box is, so it reads the same. */
+function TextTick({
+  status,
+  onCycle,
+}: {
+  status: TaskStatus;
+  onCycle: (next: TaskStatus) => void;
+}) {
+  const next = nextStatus(status);
+  const name = `${TASK_STATUS_LABEL[status]}: mark as ${TASK_STATUS_LABEL[next].toLowerCase()}`;
+  return (
+    <button
+      type="button"
+      aria-label={name}
+      title={name}
+      onClick={() => onCycle(next)}
+      className="inline-flex min-h-[var(--tap-min,24px)] min-w-[var(--tap-min,24px)] shrink-0 items-center justify-center whitespace-pre font-mono text-ink2 hover:text-ink"
+    >
+      {TEXT_TICK[status]}
+    </button>
+  );
+}
+
 function TaskRow({
   card,
   column,
@@ -344,7 +375,7 @@ function TaskRow({
       )}
     >
       <div className="flex flex-wrap items-baseline gap-x-2">
-        <TaskStatusButton status={t.status} onCycle={(next) => ctx.cycle(t, next)} />
+        <TextTick status={t.status} onCycle={(next) => ctx.cycle(t, next)} />
         {t.why && showMeta ? (
           <button
             type="button"

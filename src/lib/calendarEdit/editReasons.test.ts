@@ -689,7 +689,7 @@ describe("another calendar (C18d)", () => {
     );
   });
 
-  // Review round 1 of PR 1: the editor's Power-depth line names another calendar chosen.
+  // Review round 1 of PR 1: the editor's Everything-level line names another calendar chosen.
   it("names the calendar among the changes", () => {
     expect(changedText([], true)).toBe("calendar");
     expect(changedText(["summary", "time"], true)).toBe("title, time and calendar");

@@ -41,7 +41,7 @@ function Row({
       className="block w-full rounded-[var(--radius-sm)] px-1 py-1 text-left hover:bg-surface"
     >
       <span className="block text-sm text-ink2 [overflow-wrap:anywhere]">{titleOf(meeting)}</span>{" "}
-      <span className="block font-mono text-xs text-ink4">
+      <span className="block font-num text-xs text-ink3">
         {whenText(meeting)}
         {meeting.repeats ? " · repeats" : ""}
       </span>
@@ -174,11 +174,7 @@ export function ProjectMeetingsPanel({
 
   return (
     <div ref={rootRef} className="px-4 pb-3 pt-3" data-help="project-meetings">
-      <h2
-        ref={headingRef}
-        tabIndex={-1}
-        className="font-mono text-xs font-normal uppercase tracking-wide text-ink4"
-      >
+      <h2 ref={headingRef} tabIndex={-1} className="pm-h3 font-head text-sm font-semibold text-ink">
         Meetings
       </h2>
       {shown.length > 0 && (
@@ -204,7 +200,7 @@ export function ProjectMeetingsPanel({
       )}
       {meetings.suggested.length > 0 && (
         <>
-          <h3 className="mt-3 text-xs text-ink4">Might belong here</h3>
+          <h3 className="mt-3 text-xs text-ink3">Might belong here</h3>
           <ul className="mt-1 flex flex-col gap-2" data-suggested>
             {meetings.suggested.map((m) => (
               <li key={m.id}>

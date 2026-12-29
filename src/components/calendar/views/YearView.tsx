@@ -332,15 +332,15 @@ export function YearView({ cursor, events, onSelectDay, onFocusDate }: Props) {
               >
                 <div
                   className={cn(
-                    "mb-1 flex items-baseline gap-2 truncate font-head text-sm",
+                    "pm-cal-year-title mb-1 flex items-baseline gap-2 truncate font-head text-sm",
                     isCurrent ? "text-accent-text" : "text-ink",
                   )}
                   style={{ height: `${TITLE_PX}px` }}
                 >
                   {m.toLocaleDateString(undefined, { month: "long" })}
-                  <span className="font-mono text-[0.6875rem] text-ink4">{m.getFullYear()}</span>
+                  <span className="font-num text-[0.6875rem] text-ink3">{m.getFullYear()}</span>
                   {isCurrent && (
-                    <span className="font-mono text-[0.625rem] text-accent-text">this month</span>
+                    <span className="font-num text-[0.625rem] text-accent-text">this month</span>
                   )}
                 </div>
                 <MiniMonth

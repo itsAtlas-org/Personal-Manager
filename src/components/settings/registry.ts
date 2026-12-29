@@ -5,6 +5,10 @@
 // icon, and its in-rail sub-nav sections. `SettingsView` renders the rail straight from this — add a
 // tab or a section here and the rail, grouping, icons, and scroll-spy sub-nav all follow.
 //
+// The rail has five headings (look and feel, AI, connections, safety, advanced) and each tab is a page
+// under one. A tab's label is also how the rest of PM, Rust's messages included, sends people to it
+// ("Settings → Connectors"), so renaming one is a search through both.
+//
 // Adding a TAB:      append a `SettingsTabDef` to the right group, add an icon in `tabIcons.tsx`, and
 //                    render its component behind `{tab === "<id>" && …}` in `SettingsView`.
 // Adding a SECTION:  add a `{ id, label }` here AND put that same `id` on the section's element in the
@@ -16,21 +20,23 @@
 
 import type { ComponentType, SVGProps } from "react";
 
-import { LOCALAI_SECTIONS } from "../localai/sections";
+import { LOCALAI_SECTIONS, type SectionId } from "../localai/sections";
 import {
   AccessibilityIcon,
   AiIcon,
+  AppsIcon,
   BackupIcon,
   ConnectorsIcon,
   DataIcon,
   DeveloperIcon,
   GeneralIcon,
   LocalAiIcon,
+  LookIcon,
   SearchIcon,
   StorageIcon,
 } from "./tabIcons";
 
-/** The Connected apps section's anchor id, in Data & Security. */
+/** The Connected apps section's anchor id, on the page of that name. */
 export const MCP_SECTION_ID = "sec-data-apps";
 
 /** Anchors on the Connectors page: the provider groups, and each provider's Contacts block.
@@ -45,13 +51,51 @@ export const CONNECTOR_ANCHORS = {
   appleContacts: "sec-connectors-apple-contacts",
 } as const;
 
+/** What search needs for each Local AI section, beside the tab's own list of them. */
+const LOCALAI_FINDING: Record<SectionId, { hint: string; keywords: string }> = {
+  "sec-localai-start": {
+    hint: "Where you are and what to do next",
+    keywords: "local offline ollama start set up status",
+  },
+  "sec-localai-endpoint": {
+    hint: "The program that runs models here",
+    keywords: "server endpoint ollama lm studio llama address url port",
+  },
+  "sec-localai-roles": {
+    hint: "Which jobs run on this computer",
+    keywords: "roles assign chat background offline private",
+  },
+  "sec-localai-power": {
+    hint: "What changes when you unplug",
+    keywords: "battery power laptop energy",
+  },
+  "sec-localai-lifecycle": {
+    hint: "When a model is loaded and released",
+    keywords: "memory ram vram unload release tray idle",
+  },
+  "sec-localai-models": {
+    hint: "Models you can get",
+    keywords: "models download install catalogue",
+  },
+  "sec-localai-downloaded": {
+    hint: "Models already here",
+    keywords: "downloaded installed delete models disk",
+  },
+  "sec-localai-machine": {
+    hint: "What this computer can run",
+    keywords: "hardware gpu ram processor specs",
+  },
+};
+
 export type SettingsTab =
-  | "general"
+  | "look"
   | "accessibility"
+  | "general"
   | "ai"
   | "localai"
   | "search"
   | "connectors"
+  | "apps"
   | "data"
   | "backup"
   | "storage"
@@ -61,50 +105,164 @@ export interface SettingsSectionDef {
   /** Must equal an `id=` on a `[data-settings-section]` element inside the tab's component. */
   id: string;
   label: string;
+  /** One line under the name in a search result. */
+  hint: string;
+  /** Words a person might type to find it, the old names of things that have moved among them. */
+  keywords: string;
 }
 
 export interface SettingsTabDef {
   id: SettingsTab;
   label: string;
+  /** As on a section: what a search result for the whole page says, and what finds it. */
+  hint: string;
+  keywords: string;
   Icon: ComponentType<SVGProps<SVGSVGElement>>;
   /** In-rail sub-nav. Empty = the tab doesn't expand (single self-contained surface). */
   sections: readonly SettingsSectionDef[];
 }
 
 export interface SettingsGroupDef {
-  /** Small uppercase rail heading; `null` for the top, header-less group. */
-  header: string | null;
+  /** One of the five things Settings is about, and the heading its pages sit under in the rail. */
+  header: string;
   tabs: readonly SettingsTabDef[];
 }
 
 export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
   {
-    header: null,
+    header: "Look and feel",
     tabs: [
       {
-        id: "general",
-        label: "General",
-        Icon: GeneralIcon,
+        id: "look",
+        label: "Look",
+        Icon: LookIcon,
+        hint: "Looks, colours, font, corners and motion",
+        keywords: "appearance theme style system design",
         sections: [
-          { id: "sec-general-appearance", label: "Appearance" },
-          { id: "sec-general-focus", label: "Focus" },
-          { id: "sec-general-open", label: "Open from anywhere" },
-          { id: "sec-general-timezone", label: "Time zone" },
-          { id: "sec-general-help", label: "Help mode" },
+          {
+            id: "sec-general-appearance",
+            label: "Look and colours",
+            hint: "The seven looks, colour schemes, light or dark",
+            keywords:
+              "appearance theme style system mode dark light night day sunrise sunset location accent colour color scheme daybook front strip skylight plain poster margin",
+          },
+          {
+            id: "sec-look-type",
+            label: "Font and size",
+            hint: "The typeface and how big the text is",
+            keywords:
+              "font typeface serif mono atkinson text size bigger smaller zoom scale appearance",
+          },
+          {
+            id: "sec-look-level",
+            label: "How much shows",
+            hint: "Glance, Day or Everything",
+            keywords:
+              "depth detail level min standard power glance day everything models in use footer density",
+          },
+          {
+            id: "sec-look-motion",
+            label: "Corners and motion",
+            hint: "Square or round, and how much moves",
+            keywords: "corners rounded square soft animation animations motion calm transitions",
+          },
         ],
       },
       {
         id: "accessibility",
         label: "Accessibility",
         Icon: AccessibilityIcon,
+        hint: "Text, contrast, touch targets, motion and keys",
+        keywords: "a11y disability vision",
         sections: [
-          { id: "sec-a11y-text", label: "Text size" },
-          { id: "sec-a11y-contrast", label: "Contrast" },
-          { id: "sec-a11y-density", label: "Density" },
-          { id: "sec-a11y-motion", label: "Motion" },
-          { id: "sec-a11y-font", label: "Legible font" },
-          { id: "sec-a11y-color", label: "Colour" },
-          { id: "sec-a11y-keys", label: "Keyboard" },
+          {
+            id: "sec-a11y-text",
+            label: "Text size",
+            hint: "Make all the text bigger or smaller",
+            keywords: "font size zoom scale large small bigger reading",
+          },
+          {
+            id: "sec-a11y-contrast",
+            label: "Contrast",
+            hint: "Stronger text and edges",
+            keywords: "high contrast aaa readability faint bright",
+          },
+          {
+            id: "sec-a11y-density",
+            label: "Density",
+            hint: "Larger buttons and touch targets",
+            keywords: "touch targets click size comfortable touchscreen spacing controls",
+          },
+          {
+            id: "sec-a11y-motion",
+            label: "Motion",
+            hint: "Turn animations down or off",
+            keywords: "reduce motion animation animations transitions calm",
+          },
+          {
+            id: "sec-a11y-font",
+            label: "Legible font",
+            hint: "Use Atkinson Hyperlegible",
+            keywords: "font atkinson hyperlegible dyslexia readable typeface",
+          },
+          {
+            id: "sec-a11y-color",
+            label: "Colour",
+            hint: "A colour-blind-safe palette",
+            keywords: "color colour blind blindness okabe palette status",
+          },
+          {
+            id: "sec-a11y-keys",
+            label: "Keyboard",
+            hint: "Single-key shortcuts",
+            keywords: "keyboard shortcuts keys hotkeys speech input",
+          },
+        ],
+      },
+      {
+        id: "general",
+        label: "General",
+        Icon: GeneralIcon,
+        hint: "Focus, opening PM, time zone, help and setup",
+        keywords: "preferences",
+        sections: [
+          {
+            id: "sec-general-focus",
+            label: "Focus",
+            hint: "Where the daily briefing shows",
+            keywords: "briefing floating sidebar always on top tray menu bar icon dashboard today",
+          },
+          {
+            id: "sec-general-open",
+            label: "Open from anywhere",
+            hint: "A key that opens PM",
+            keywords: "hotkey shortcut global key copilot quick open desktop",
+          },
+          {
+            id: "sec-general-nav",
+            label: "Sidebar and calendar",
+            hint: "Sidebar tabs and how the calendar opens",
+            keywords:
+              "tabs pin hide order navigation calendar swipe scroll opens where you left it mods notice",
+          },
+          {
+            id: "sec-general-timezone",
+            label: "Time zone",
+            hint: "Which day counts as today",
+            keywords: "timezone time zone travel location clock region today",
+          },
+          {
+            id: "sec-general-help",
+            label: "Help mode",
+            hint: "Hover to see what things do",
+            keywords: "help explain tips tooltips hints",
+          },
+          {
+            id: "sec-general-setup",
+            label: "Run setup again",
+            hint: "Walk through the setup steps once more",
+            keywords: "onboarding setup wizard first run start again tour welcome",
+          },
         ],
       },
     ],
@@ -116,57 +274,212 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
         id: "ai",
         label: "AI & Models",
         Icon: AiIcon,
+        hint: "Keys, models and what they cost",
+        keywords: "llm assistant openrouter anthropic claude gemini openai",
         sections: [
-          { id: "sec-ai-keys", label: "API keys" },
-          { id: "sec-ai-direct", label: "Your own keys" },
-          { id: "sec-ai-models", label: "Models" },
-          { id: "sec-ai-review", label: "Filing suggestions" },
-          { id: "sec-ai-memory", label: "Import AI memory" },
-          { id: "sec-ai-usage", label: "Usage & cost" },
+          {
+            id: "sec-ai-models",
+            label: "Models",
+            hint: "Which models chat and background work use",
+            keywords: "model chat background cloud fallback switch list free",
+          },
+          {
+            id: "sec-ai-keys",
+            label: "API keys",
+            hint: "Your OpenRouter key",
+            keywords: "api key openrouter sign in account token credentials",
+          },
+          {
+            id: "sec-ai-direct",
+            label: "Your own keys",
+            hint: "Keys from the model makers",
+            keywords: "anthropic claude gemini google direct api key provider",
+          },
+          {
+            id: "sec-ai-review",
+            label: "Filing suggestions",
+            hint: "Suggested places for your documents",
+            keywords: "review filing tags projects suggestions automatic",
+          },
+          {
+            id: "sec-ai-memory",
+            label: "Import AI memory",
+            hint: "Bring memory over from another assistant",
+            keywords: "import memory chatgpt claude preferences teach",
+          },
+          {
+            id: "sec-ai-usage",
+            label: "Usage & cost",
+            hint: "What you have spent",
+            keywords: "usage cost spend money price tokens limit budget daily",
+          },
         ],
       },
       {
         id: "localai",
         label: "Local AI",
         Icon: LocalAiIcon,
+        hint: "Run models on this computer",
+        keywords: "local offline ollama private on this computer device llm model server",
         // From the tab's own list, so the rail, the tab's order and the copy that names a section
         // can't drift apart. Add or rename a Local AI section there, not here.
-        sections: LOCALAI_SECTIONS.map(({ id, label }) => ({ id, label })),
+        sections: LOCALAI_SECTIONS.map(({ id, label }) => ({ id, label, ...LOCALAI_FINDING[id] })),
       },
       {
         id: "search",
         label: "Search",
         Icon: SearchIcon,
+        hint: "Searching your files and the web",
+        keywords: "find",
         sections: [
-          { id: "sec-search-files", label: "Your files" },
-          { id: "sec-search-web", label: "Web search" },
+          {
+            id: "sec-search-files",
+            label: "Your files",
+            hint: "Search language and re-ranking",
+            keywords: "search language english multilingual embeddings rerank reindex index files",
+          },
+          {
+            id: "sec-search-web",
+            label: "Web search",
+            hint: "Let chat search the web",
+            keywords: "web internet brave search key online",
+          },
         ],
       },
     ],
   },
   {
-    header: "Data",
+    header: "Connections",
     tabs: [
-      { id: "connectors", label: "Connectors", Icon: ConnectorsIcon, sections: [] },
+      {
+        id: "connectors",
+        label: "Connectors",
+        Icon: ConnectorsIcon,
+        hint: "Calendars, drives, contacts and folders",
+        keywords:
+          "google microsoft outlook apple icloud gmail calendar drive onedrive sheets docs contacts email folders ics subscription feed account accounts sync import link sign in indexing fast gentle",
+        sections: [],
+      },
+      {
+        id: "apps",
+        label: "Connected apps",
+        Icon: AppsIcon,
+        hint: "Let other apps ask PM",
+        keywords:
+          "mcp model context protocol apps integration claude desktop cursor access token revoke pair connect",
+        // The page is left off the rail where PM doesn't offer connected apps (`tabShown`).
+        sections: [],
+      },
+    ],
+  },
+  {
+    header: "Safety",
+    tabs: [
       {
         id: "data",
         label: "Data & Security",
         Icon: DataIcon,
+        hint: "Your vault, app lock and removing data",
+        keywords: "data security privacy safety encryption vault",
         sections: [
-          { id: "sec-data-applock", label: "App lock" },
-          // Left off the rail, and out of the page, where PM doesn't offer connected apps
-          // (`shownSections`): a rail link must never point at a section that isn't there.
-          { id: MCP_SECTION_ID, label: "Connected apps" },
           // Data and Vault merged into one section (#712) — the split was the incident. The id
           // is the surviving one of the two, deliberately: changing it breaks the in-rail
           // sub-nav and `scrollToSection` then silently no-ops.
-          { id: "sec-data-data", label: "Your data" },
-          { id: "sec-data-remove", label: "Remove data" },
-          { id: "sec-data-license", label: "License" },
+          {
+            id: "sec-data-data",
+            label: "Your data",
+            hint: "Where it is kept, export and wipe",
+            keywords:
+              "data vault passphrase encryption export wipe delete folder move share privacy recovery",
+          },
+          {
+            id: "sec-data-applock",
+            label: "App lock",
+            hint: "Lock PM when you step away",
+            keywords: "app lock password passphrase pin unlock security privacy fingerprint",
+          },
+          {
+            id: "sec-data-remove",
+            label: "Remove data",
+            hint: "Take PM's data off this computer",
+            keywords: "remove uninstall erase delete everything",
+          },
+          {
+            id: "sec-data-license",
+            label: "License",
+            hint: "The terms PM is under",
+            keywords: "license licence agpl open source copyright",
+          },
         ],
       },
-      { id: "backup", label: "Backup", Icon: BackupIcon, sections: [] },
-      { id: "storage", label: "Storage", Icon: StorageIcon, sections: [] },
+      {
+        id: "backup",
+        label: "Backup",
+        Icon: BackupIcon,
+        hint: "Back up, restore and schedule",
+        keywords:
+          "backup back up restore recover recovery passphrase export file schedule encrypted cloud keep last copy",
+        sections: [
+          {
+            id: "sec-backup-passphrase",
+            label: "Backup passphrase",
+            hint: "The passphrase that locks your backups",
+            keywords: "passphrase password encrypt recovery",
+          },
+          {
+            id: "sec-backup-save",
+            label: "Save a backup now",
+            hint: "Save a backup today",
+            keywords: "save export file proton google drive folder",
+          },
+          {
+            id: "sec-backup-places",
+            label: "Where backups go",
+            hint: "Cloud drives and folders",
+            keywords: "proton google drive folder cloud destination connect keep last",
+          },
+          {
+            id: "sec-backup-auto",
+            label: "Automatic backups",
+            hint: "A backup on a schedule",
+            keywords: "schedule daily weekly automatic keep last",
+          },
+          {
+            id: "sec-backup-restore",
+            label: "Restore a backup",
+            hint: "Bring a backup back",
+            keywords: "restore recover import backup file",
+          },
+        ],
+      },
+      {
+        id: "storage",
+        label: "Storage",
+        Icon: StorageIcon,
+        hint: "What takes up space",
+        keywords:
+          "storage disk space size big delete free up old vaults copies cache mods downloads",
+        sections: [
+          {
+            id: "sec-storage-builtin",
+            label: "Built in",
+            hint: "What PM itself takes up",
+            keywords: "disk space size database documents models",
+          },
+          {
+            id: "sec-storage-mods",
+            label: "Mods",
+            hint: "What each mod takes up",
+            keywords: "mods disk space size data",
+          },
+          {
+            id: "sec-storage-old",
+            label: "Old vaults and copies",
+            hint: "Leftovers you can clear",
+            keywords: "old vaults copies delete free up space",
+          },
+        ],
+      },
     ],
   },
   {
@@ -176,14 +489,51 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
         id: "developer",
         label: "Developer",
         Icon: DeveloperIcon,
+        hint: "Developer mode and tools for mods",
+        keywords: "advanced developer dev mods debug",
         sections: [
-          { id: "sec-dev-mode", label: "Developer mode" },
-          { id: "sec-dev-api", label: "API version" },
-          { id: "sec-dev-endpoints", label: "Endpoints" },
-          { id: "sec-dev-limits", label: "Limits" },
-          { id: "sec-dev-running", label: "Running now" },
-          { id: "sec-dev-testmods", label: "Load a test mod" },
-          { id: "sec-dev-testkeys", label: "Test keys" },
+          {
+            id: "sec-dev-mode",
+            label: "Developer mode",
+            hint: "Unsigned mods and developer tools",
+            keywords: "developer mode dev tools unsigned mods",
+          },
+          {
+            id: "sec-dev-api",
+            label: "API version",
+            hint: "What mods can build against",
+            keywords: "api version mod kit",
+          },
+          {
+            id: "sec-dev-endpoints",
+            label: "Endpoints",
+            hint: "The calls a mod can make",
+            keywords: "endpoints calls permissions reference",
+          },
+          {
+            id: "sec-dev-limits",
+            label: "Limits",
+            hint: "What a mod may use",
+            keywords: "limits memory quota rate",
+          },
+          {
+            id: "sec-dev-running",
+            label: "Running now",
+            hint: "Mods that are running",
+            keywords: "running processes mods active",
+          },
+          {
+            id: "sec-dev-testmods",
+            label: "Load a test mod",
+            hint: "Try a mod from a folder",
+            keywords: "test mod folder load sideload",
+          },
+          {
+            id: "sec-dev-testkeys",
+            label: "Test keys",
+            hint: "Keys for testing mods",
+            keywords: "test keys signing",
+          },
         ],
       },
     ],
@@ -198,11 +548,15 @@ export const SETTINGS_TABS: readonly SettingsTabDef[] = SETTINGS_GROUPS.flatMap(
  *  `tabShown`. */
 export interface SettingsFeatures {
   localAi: boolean;
+  /** Whether PM offers connected apps on this computer (`mcpOffered`, decided in Rust). */
+  apps: boolean;
 }
 
 /** Whether a tab is on the rail with these features. */
 export function tabShown(id: SettingsTab, features: SettingsFeatures): boolean {
-  return id !== "localai" || features.localAi;
+  if (id === "localai") return features.localAi;
+  if (id === "apps") return features.apps;
+  return true;
 }
 
 /** The rail with every switched-off tab left out, and any group that leaves empty dropped with
@@ -217,7 +571,7 @@ export function visibleGroups(
 }
 
 /** Where the reader lands when the open tab vanishes: the first tab left in its group, which for
- *  Local AI is AI & Models, where the switch's way back on lives; General if the whole group went.
+ *  Local AI is AI & Models, where the switch's way back on lives; the first page of all if the whole group went.
  *  The open tab itself while it is still shown. */
 export function fallbackTab(
   open: SettingsTab,
@@ -226,19 +580,76 @@ export function fallbackTab(
 ): SettingsTab {
   if (tabShown(open, features)) return open;
   const group = groups.find((g) => g.tabs.some((t) => t.id === open));
-  return group?.tabs.find((t) => tabShown(t.id, features))?.id ?? "general";
-}
-
-/** `sections` with Connected apps left out unless PM offers them on this computer (pure). Offered is
- *  decided by Rust (`mcpOffered`), so the rail, the scroll-spy and the page agree on one answer. */
-export function shownSections(
-  sections: readonly SettingsSectionDef[],
-  mcpOffered: boolean,
-): readonly SettingsSectionDef[] {
-  return mcpOffered ? sections : sections.filter((s) => s.id !== MCP_SECTION_ID);
+  return group?.tabs.find((t) => tabShown(t.id, features))?.id ?? "look";
 }
 
 /** The sub-nav sections for a tab (empty if it doesn't expand). */
 export function sectionsFor(id: SettingsTab): readonly SettingsSectionDef[] {
   return SETTINGS_TABS.find((t) => t.id === id)?.sections ?? [];
+}
+
+/** One thing Settings search can take a person to. */
+export interface SettingsHit {
+  tab: SettingsTab;
+  /** The section's anchor, or null for the page itself. */
+  section: string | null;
+  name: string;
+  /** The page it is on. */
+  page: string;
+  hint: string;
+}
+
+const wordsOf = (text: string) =>
+  text
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+
+/** Every typed word begins some word of the text. */
+function says(text: string, typed: readonly string[]): boolean {
+  const words = wordsOf(text);
+  return typed.every((t) => words.some((w) => w.startsWith(t)));
+}
+
+/** How well an entry answers: by its name, then by its keywords, then only by its hint or page. */
+function rank(
+  typed: readonly string[],
+  name: string,
+  keywords: string,
+  rest: string,
+): number | null {
+  if (says(name, typed)) return 0;
+  if (says(`${name} ${keywords}`, typed)) return 1;
+  return says(`${name} ${keywords} ${rest}`, typed) ? 2 : null;
+}
+
+/** The pages and sections that answer a query, best first. Only what the rail shows with these
+ *  features, so a result never leads to a page that isn't there. A page with sections is offered
+ *  itself only when its name is typed, or when none of its sections answers. */
+export function searchSettings(query: string, features: SettingsFeatures): SettingsHit[] {
+  const typed = wordsOf(query);
+  if (typed.length === 0) return [];
+  const found: { score: number; hit: SettingsHit }[] = [];
+  for (const group of visibleGroups(SETTINGS_GROUPS, features)) {
+    for (const tab of group.tabs) {
+      const sections = tab.sections.flatMap((s) => {
+        const score = rank(typed, s.label, s.keywords, `${s.hint} ${tab.label}`);
+        const hit = { tab: tab.id, section: s.id, name: s.label, page: tab.label, hint: s.hint };
+        return score === null ? [] : [{ score, hit }];
+      });
+      const own = rank(typed, tab.label, tab.keywords, `${tab.hint} ${group.header}`);
+      if (own !== null && (own === 0 || sections.length === 0)) {
+        const hit = {
+          tab: tab.id,
+          section: null,
+          name: tab.label,
+          page: group.header,
+          hint: tab.hint,
+        };
+        found.push({ score: own, hit });
+      }
+      found.push(...sections);
+    }
+  }
+  return found.sort((a, b) => a.score - b.score).map((f) => f.hit);
 }

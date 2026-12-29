@@ -109,7 +109,7 @@ export function ModsDisclaimerGate({
   return shell(
     <section aria-labelledby={titleId} data-help="mods-disclaimer">
       <Card className="space-y-4 p-5">
-        <h2 id={titleId} className="font-head text-base font-semibold text-ink">
+        <h2 id={titleId} className="pm-h2 font-head text-base font-semibold text-ink">
           Before you use mods
         </h2>
         {state.problem && (

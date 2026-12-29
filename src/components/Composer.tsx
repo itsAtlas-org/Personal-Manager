@@ -204,7 +204,7 @@ export function Composer({ disabled, busy, stalled, onSend, leftTools, rightTool
   return (
     // `relative z-20`: on some web engines a container is a stacking context, on others it isn't. With a
     // level of its own the context meter's panel is above the project's side panel on all of them.
-    <div ref={rootRef} className="@container relative z-20 border-t border-border p-4">
+    <div ref={rootRef} className="@container relative z-20 border-t border-rule p-4">
       {/* The input·send cluster is capped to exactly the conversation column width (ChatView's
           max-w-3xl = 48rem) and centered by the 1fr gutters, so it sits directly under the message
           column; the Context/Explain tools live in those gutters, hugging the cluster from outside.
@@ -230,7 +230,7 @@ export function Composer({ disabled, busy, stalled, onSend, leftTools, rightTool
 
         {/* Center — input·send, exactly the conversation column width and centered under it.
             `relative` anchors the `@` suggestion panel to this cluster. */}
-        <div className="relative col-span-2 row-start-2 flex items-end gap-2 tools-beside:col-span-1 tools-beside:col-start-2 tools-beside:row-start-1">
+        <div className="pm-compose relative col-span-2 row-start-2 flex items-end gap-2 rounded-[var(--radius)] border border-ink4 bg-bg p-1 tools-beside:col-span-1 tools-beside:col-start-2 tools-beside:row-start-1">
           <MentionSuggest
             items={shownTags}
             milestones={shownMilestones}
@@ -307,7 +307,7 @@ export function Composer({ disabled, busy, stalled, onSend, leftTools, rightTool
                     ? "Queue a message…  (Enter to queue, @ for a tag or milestone)"
                     : "Ask anything…  (Enter to send, @ for a tag or milestone)"
             }
-            className="flex-1 px-4 py-2"
+            className="min-w-0 flex-1 px-3 py-2"
           />
           {/* Beside Send and not with the other tools: it is about this one message, and here there is
               room for it at every width. */}

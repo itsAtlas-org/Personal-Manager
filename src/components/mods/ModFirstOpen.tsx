@@ -103,7 +103,10 @@ export function ModFirstOpen({
     <div className={titleId ? undefined : "h-full overflow-y-auto"} data-help="mod-first-open">
       <div className={titleId ? "space-y-5" : "mx-auto max-w-2xl space-y-5 px-6 py-6"}>
         <header className="space-y-1">
-          <Heading id={titleId} className="break-words font-head text-lg font-semibold text-ink">
+          <Heading
+            id={titleId}
+            className="pm-h2 break-words font-head text-lg font-semibold text-ink"
+          >
             Turn on <ModName name={mod.name} />?
           </Heading>
           <p className="flex flex-wrap items-center gap-2 text-xs text-ink3">
@@ -142,7 +145,7 @@ export function ModFirstOpen({
         ) : (
           <Card className="space-y-3 p-4" data-help="mod-first-open-notice">
             <div>
-              <h2 className="mb-2 font-head text-sm font-semibold text-ink">About mods</h2>
+              <h2 className="pm-h3 mb-2 font-head text-sm font-semibold text-ink">About mods</h2>
               <ModsDisclaimer />
             </div>
             {canHide && (
@@ -171,7 +174,7 @@ export function ModFirstOpen({
         )}
 
         <section aria-labelledby="mod-first-open-asks" className="space-y-2">
-          <h2 id="mod-first-open-asks" className="font-head text-sm font-semibold text-ink">
+          <h2 id="mod-first-open-asks" className="pm-h3 font-head text-sm font-semibold text-ink">
             What this mod asks to do
           </h2>
           {mod.permissions.length === 0 ? (

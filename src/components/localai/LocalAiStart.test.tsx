@@ -115,11 +115,11 @@ const theme = vi.hoisted(() => ({ depth: "standard" }));
 vi.mock("../../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useTheme: () => ({
-    system: "slate",
+    system: "daybook",
     mode: "dark",
     modePref: "system",
     modeSource: "system",
-    accent: "mono",
+    accent: "ink",
     depth: theme.depth,
     autoLocation: "",
     teachVisible: true,
@@ -816,6 +816,13 @@ describe("step 4 — the test", () => {
       ),
     ).toBeTruthy();
     fireEvent.click(within(start()).getByRole("button", { name: "Battery options" }));
+    // The controls it points at are in a fold, which opens.
+    const power = document.getElementById("sec-localai-power")!;
+    expect(
+      within(power)
+        .getByRole("button", { name: /What you could set here|Change what PM does on battery/ })
+        .getAttribute("aria-expanded"),
+    ).toBe("true");
     await waitFor(() => expect(onLocate).toHaveBeenCalledWith("sec-localai-power"));
   });
 });

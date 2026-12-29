@@ -14,6 +14,7 @@ import { adoptSharedVault, vaultFaultOf } from "../lib/ipc";
 import { PLATFORM } from "../lib/setupGuide";
 import type { SharedVaultAd } from "../lib/types";
 import { paddedPassphraseHint } from "../lib/vaultPassphrase";
+import { GateScreen } from "./GateScreen";
 import { Button, Callout, Input } from "./ui";
 
 /** The join-failure story by classified fault code — a joiner-persona message for each
@@ -85,30 +86,32 @@ export function VaultJoin({
   }
 
   return (
-    <div className="flex h-full flex-col items-center justify-center gap-4 bg-bg px-6 text-center">
-      <div className="flex h-12 w-12 items-center justify-center rounded-full border border-border text-ink2">
-        {/* Two-people glyph — no icon dependency (matches the other vault gates). */}
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <circle cx="9" cy="8" r="3" stroke="currentColor" strokeWidth="1.6" />
-          <path
-            d="M3.5 19c.7-3 2.8-4.5 5.5-4.5s4.8 1.5 5.5 4.5"
-            stroke="currentColor"
-            strokeWidth="1.6"
-            strokeLinecap="round"
-          />
-          <circle cx="16.5" cy="9.5" r="2.3" stroke="currentColor" strokeWidth="1.6" />
-          <path
-            d="M16.5 14.2c2.2.1 3.6 1.4 4.1 3.8"
-            stroke="currentColor"
-            strokeWidth="1.6"
-            strokeLinecap="round"
-          />
-        </svg>
-      </div>
-
+    <GateScreen
+      icon={
+        <>
+          {/* Two-people glyph — no icon dependency (matches the other vault gates). */}
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="9" cy="8" r="3" stroke="currentColor" strokeWidth="1.6" />
+            <path
+              d="M3.5 19c.7-3 2.8-4.5 5.5-4.5s4.8 1.5 5.5 4.5"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+            />
+            <circle cx="16.5" cy="9.5" r="2.3" stroke="currentColor" strokeWidth="1.6" />
+            <path
+              d="M16.5 14.2c2.2.1 3.6 1.4 4.1 3.8"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+            />
+          </svg>
+        </>
+      }
+    >
       <div>
-        <h1 className="font-ui text-lg font-semibold text-ink">Join the shared vault?</h1>
-        <p className="mt-1 max-w-sm text-sm text-ink4">
+        <h1 className="pm-h1">Join the shared vault?</h1>
+        <p className="mt-1 max-w-sm text-sm text-ink3">
           {vaults.length > 1
             ? "More than one shared Personal Manager vault was found on this PC — pick yours and enter its passphrase."
             : `A shared Personal Manager vault was found on this PC${
@@ -143,7 +146,7 @@ export function VaultJoin({
                     {v.label}
                     {v.owner ? ` — ${v.owner}` : ""}
                   </span>
-                  <span className="block truncate font-mono text-xs text-ink4">{v.vault_root}</span>
+                  <span className="block truncate font-mono text-xs text-ink3">{v.vault_root}</span>
                 </span>
               </label>
             ))}
@@ -165,17 +168,17 @@ export function VaultJoin({
       </form>
 
       <div className="max-w-sm space-y-1">
-        <p className="text-xs text-ink4">
+        <p className="text-xs text-ink3">
           Anything already set up on this account is kept safely aside — nothing is deleted.
         </p>
-        <p className="text-xs text-ink4">
+        <p className="text-xs text-ink3">
           If PM is open on the other account right now, you'll be asked to take over — only one
           account writes at a time.
         </p>
       </div>
 
       <button
-        className="text-xs text-ink4 underline underline-offset-2 hover:text-ink3"
+        className="text-xs text-ink3 underline underline-offset-2 hover:text-ink"
         disabled={busy}
         onClick={onSkip}
       >
@@ -183,8 +186,8 @@ export function VaultJoin({
       </button>
 
       {vaults.length === 1 && vault && (
-        <p className="max-w-sm break-all text-xs text-ink4">{vault.vault_root}</p>
+        <p className="max-w-sm break-all text-xs text-ink3">{vault.vault_root}</p>
       )}
-    </div>
+    </GateScreen>
   );
 }

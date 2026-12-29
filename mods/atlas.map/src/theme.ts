@@ -17,6 +17,8 @@
 // is about to hand to the CSSOM or the canvas is first checked for its shape, so a bad snapshot is no
 // theme (the current one stays), never a half-applied one.
 
+import { LEGACY_SYSTEMS, SYSTEMS, type System } from "../../../src/kit/design/profiles";
+import { chosenOverLook, olderPmVars } from "../../look";
 import { THEME_FALLBACK, type Mode } from "./palette";
 
 export type Depth = "min" | "standard" | "power";
@@ -25,6 +27,9 @@ export interface MapTheme {
   /** PM's custom properties, name to value, exactly as PM applied them. */
   vars: Readonly<Record<string, string>>;
   mode: Mode;
+  /** PM's look, by its name today (an older PM's three have one each); absent when PM names none
+   *  this page knows. */
+  system?: System;
   /** The colour-blind-safe project palette is on. */
   colorblind: boolean;
   depth: Depth;
@@ -65,8 +70,11 @@ export function readTheme(raw: unknown): MapTheme | null {
     vars[name] = value;
     count += 1;
   }
+  const named = typeof raw.system === "string" ? raw.system : "";
+  const system = SYSTEMS.find((look) => look === (LEGACY_SYSTEMS[named] ?? named));
   return {
     vars,
+    ...(system ? { system } : {}),
     mode: raw.mode === "light" ? "light" : "dark",
     colorblind: raw.colorblind === true,
     depth: raw.depth === "min" || raw.depth === "power" ? raw.depth : "standard",
@@ -86,8 +94,8 @@ export interface ThemeTarget {
 
 /**
  * Put `theme` on `root`: its custom properties (and none of an earlier theme's that this one no longer
- * has), the mode for the browser's own controls and scrollbars, and `data-mode` and
- * `data-reduced-motion` for the stylesheet.
+ * has), the mode for the browser's own controls and scrollbars, and the data attributes PM's looks key
+ * on (src/kit/looks.css): the look, the mode, the depth, and what the person chose over the look.
  * Returns the names now set, to pass back as `previous` next time.
  */
 export function applyTheme(
@@ -96,7 +104,8 @@ export function applyTheme(
   previous: ReadonlySet<string> = new Set(),
 ): Set<string> {
   const now = new Set<string>();
-  for (const [name, value] of Object.entries(theme.vars)) {
+  const vars = olderPmVars(theme.vars, theme.mode);
+  for (const [name, value] of Object.entries(vars)) {
     root.style.setProperty(name, value);
     now.add(name);
   }
@@ -104,6 +113,11 @@ export function applyTheme(
   root.style.colorScheme = theme.mode;
   root.dataset.mode = theme.mode;
   root.dataset.depth = theme.depth;
+  if (theme.system) root.dataset.system = theme.system;
+  else delete root.dataset.system;
+  const chosen = chosenOverLook(vars);
+  root.dataset.motion = theme.reduceMotion ? "off" : (chosen.motion ?? "full");
+  root.dataset.corners = chosen.corners ?? "theme";
   if (theme.reduceMotion) root.dataset.reducedMotion = "on";
   else delete root.dataset.reducedMotion;
   return now;

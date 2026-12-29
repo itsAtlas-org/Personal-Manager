@@ -1,0 +1,747 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Bobby Yu
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+/* ── The looks ───────────────────────────────────────────────────────────────
+ * What a look is beyond its colours, fonts and corners (those are tokens, src/kit/design/): how it marks
+ * the page you are on, what a card and a menu are made of, what is behind the page, and what moves.
+ *
+ * The rules key on what applyTheme() stamps on <html> (`data-system`, `data-motion`) and on a few classes
+ * the primitives carry: `pm-nav`, `pm-btn`, `pm-seg`, `pm-input`, `pm-menu`, `pm-dialog`, `pm-card` … A
+ * component never asks which look is on to pick a colour or a corner; it wears the class and the look
+ * dresses it here. Unlayered, so a rule here beats a Tailwind utility on the same element.
+ *
+ * Nothing here decides what a control does or where it is. A look that has to hide or move something to
+ * work is the wrong look. */
+
+/* ── Grounds ────────────────────────────────────────────────────────────────
+ * Each hands its own set of the tokens to the page's names, for everything inside it (tokens.ts works the
+ * sets out). Put `pm-paper` on anything made of the look's card, `pm-hot` on the one thing that needs you. */
+:is(
+  .pm-paper,
+  :root:is([data-system="strip"], [data-system="sky"], [data-system="poster"]) .pm-card
+) {
+  --bg: var(--pp-bg);
+  --panel: var(--pp-panel);
+  --surface: var(--pp-surface);
+  --border: var(--pp-border);
+  --border2: var(--pp-border2);
+  --rule: var(--pp-rule);
+  --ink: var(--pp-ink);
+  --ink2: var(--pp-ink2);
+  --ink3: var(--pp-ink3);
+  --ink4: var(--pp-ink4);
+  --faint: var(--pp-faint);
+  --st-due: var(--pp-st-due);
+  --st-blocked: var(--pp-st-blocked);
+  --st-quick: var(--pp-st-quick);
+  --st-look: var(--pp-st-look);
+  --st-part: var(--pp-st-part);
+  --st-track: var(--pp-st-track);
+  --accent: var(--pp-accent);
+  --accent-text: var(--pp-accent-text);
+  --accent-ink: var(--pp-accent-ink);
+  --accent-soft: var(--pp-accent-soft);
+  color-scheme: var(--pp-scheme);
+  color: var(--ink);
+}
+
+.pm-menu {
+  --bg: var(--mn-bg);
+  --panel: var(--mn-panel);
+  --surface: var(--mn-surface);
+  --border: var(--mn-border);
+  --border2: var(--mn-border2);
+  --rule: var(--mn-rule);
+  --ink: var(--mn-ink);
+  --ink2: var(--mn-ink2);
+  --ink3: var(--mn-ink3);
+  --ink4: var(--mn-ink4);
+  --faint: var(--mn-faint);
+  --st-due: var(--mn-st-due);
+  --st-blocked: var(--mn-st-blocked);
+  --st-quick: var(--mn-st-quick);
+  --st-look: var(--mn-st-look);
+  --st-part: var(--mn-st-part);
+  --st-track: var(--mn-st-track);
+  --accent: var(--mn-accent);
+  --accent-text: var(--mn-accent-text);
+  --accent-ink: var(--mn-accent-ink);
+  --accent-soft: var(--mn-accent-soft);
+  color-scheme: var(--mn-scheme);
+  color: var(--ink);
+}
+
+.pm-hot {
+  --bg: var(--hc-bg);
+  --panel: var(--hc-panel);
+  --surface: var(--hc-surface);
+  --border: var(--hc-border);
+  --border2: var(--hc-border2);
+  --rule: var(--hc-rule);
+  --ink: var(--hc-ink);
+  --ink2: var(--hc-ink2);
+  --ink3: var(--hc-ink3);
+  --ink4: var(--hc-ink4);
+  --faint: var(--hc-faint);
+  --st-due: var(--hc-ink);
+  --st-blocked: var(--hc-ink);
+  --st-quick: var(--hc-ink);
+  --st-look: var(--hc-ink);
+  --st-part: var(--hc-ink);
+  --st-track: var(--hc-ink);
+  --accent: var(--hc-ink);
+  --accent-text: var(--hc-ink);
+  --accent-ink: var(--hc-bg);
+  --accent-soft: var(--hc-surface);
+  color: var(--ink);
+}
+.pm-hot {
+  background: var(--bg);
+}
+
+/* ── What every look shares ────────────────────────────────────────────────── */
+
+.pm-shell {
+  background: var(--panel);
+}
+.pm-app main,
+.pm-page {
+  background-color: var(--bg);
+}
+.pm-side {
+  background: var(--panel);
+}
+
+/* The headings: a page's name, a section's, a group's. */
+.pm-h1 {
+  font-family: var(--head);
+  font-size: 1.625rem;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+.pm-h2 {
+  font-family: var(--head);
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--ink);
+}
+.pm-h3 {
+  letter-spacing: 0;
+}
+
+.pm-search {
+  border-color: var(--border2);
+}
+.pm-check {
+  border-radius: 5px;
+}
+.pm-menu-row {
+  min-height: 2rem;
+  padding-inline: 0.625rem;
+}
+.pm-dialog {
+  box-shadow: 0 24px 64px rgba(10, 8, 20, 0.3);
+}
+.pm-toggle,
+.pm-toggle-knob {
+  border-radius: 99px;
+}
+/* The seconds hand of a chosen segment is its weight and its ground, never its hue alone. */
+.pm-seg > button[aria-pressed="true"] {
+  font-weight: 600;
+}
+
+/* ── Daybook: a desk diary ──────────────────────────────────────────────────
+ * The page is a sheet lying on the desk, its corner rounded, with a dot grid; the tab you are on is part of
+ * the sheet. One highlighter. */
+:root[data-system="daybook"] .pm-app main,
+:root[data-system="daybook"] .pm-page {
+  border-top-left-radius: var(--radius-page);
+  background-image: radial-gradient(var(--border) 1px, transparent 1.2px);
+  background-size: 22px 22px;
+}
+:root[data-system="daybook"] .pm-side nav {
+  padding-right: 0;
+}
+:root[data-system="daybook"] .pm-side .pm-nav {
+  border-radius: 12px 0 0 12px;
+  padding-block: 0.5rem;
+}
+:root[data-system="daybook"] .pm-nav[aria-current] {
+  background: var(--bg);
+  font-weight: 600;
+}
+:root[data-system="daybook"] .pm-dialog .pm-nav[aria-current] {
+  background: var(--surface);
+}
+:root[data-system="daybook"] .pm-seg {
+  border-color: transparent;
+  background: var(--surface);
+  padding: 3px;
+}
+:root[data-system="daybook"] .pm-seg > button[aria-pressed="true"] {
+  background: var(--bg);
+  color: var(--ink);
+  box-shadow: 0 1px 3px rgba(40, 30, 20, 0.22);
+}
+:root[data-system="daybook"] .pm-card {
+  border-color: transparent;
+}
+:root[data-system="daybook"] .pm-menu {
+  border-radius: var(--radius);
+  border-color: var(--border);
+  box-shadow:
+    0 2px 4px rgba(40, 30, 20, 0.08),
+    0 18px 40px rgba(40, 30, 20, 0.22);
+}
+:root[data-system="daybook"] .pm-menu[role="menu"] {
+  padding: 0.5rem;
+}
+
+/* ── Front Page: a newspaper ─────────────────────────────────────────────────
+ * Rules, not boxes. One flat ground, serif headlines, and the red underline for where you are. */
+:root[data-system="front"] .pm-h1 {
+  font-size: 2.75rem;
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  line-height: 1;
+}
+:root[data-system="front"] .pm-h2 {
+  font-size: 1.3125rem;
+}
+:root[data-system="front"] .pm-h3 {
+  font-size: 1.125rem;
+}
+:root[data-system="front"] .pm-side {
+  border-right: 1px solid var(--ink);
+}
+:root[data-system="front"] .pm-side .pm-nav {
+  font-family: var(--head);
+  font-size: 1.125rem;
+  padding-block: 0.375rem;
+}
+:root[data-system="front"] .pm-nav[aria-current] {
+  background: none;
+  color: var(--ink);
+  font-style: italic;
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: var(--hot);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 5px;
+}
+:root[data-system="front"] .pm-search {
+  border-width: 0 0 1px;
+  background: none;
+  padding-inline: 0.25rem;
+}
+:root[data-system="front"] .pm-btn[data-variant="primary"]:enabled {
+  background: var(--ink);
+  color: var(--bg);
+}
+:root[data-system="front"] .pm-seg {
+  border: 0;
+  padding: 0;
+  gap: 0.5rem;
+}
+:root[data-system="front"] .pm-seg > button[aria-pressed="true"] {
+  background: none;
+  box-shadow: none;
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: var(--hot);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 5px;
+}
+:root[data-system="front"] .pm-card {
+  border-width: 1px 0 0;
+  border-color: var(--ink);
+  background: none;
+}
+:root[data-system="front"] .pm-menu,
+:root[data-system="front"] .pm-dialog {
+  border: 1px solid var(--ink);
+  border-top-width: 4px;
+  box-shadow: none;
+}
+:root[data-system="front"] .pm-menu-row {
+  border-bottom: 1px solid var(--border);
+}
+:root[data-system="front"] .pm-menu-row:last-child {
+  border-bottom: 0;
+}
+:root[data-system="front"] :is(.pm-toggle, .pm-toggle-knob, .pm-check) {
+  border-radius: 0;
+}
+
+/* ── Strip Bay: a control tower ──────────────────────────────────────────────
+ * Paper flight strips in a rack: a pale card with a coloured end, square, close together. */
+:root[data-system="strip"] .pm-h1 {
+  font-size: 1.375rem;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+:root[data-system="strip"] .pm-side {
+  border-right: 1px solid var(--border2);
+}
+:root[data-system="strip"] .pm-nav {
+  color: var(--ink);
+  font-weight: 500;
+  padding-left: 1.25rem;
+}
+:root[data-system="strip"] .pm-nav[aria-current] {
+  background: var(--pp-bg);
+  color: var(--pp-ink);
+  font-weight: 600;
+  box-shadow: inset 8px 0 0 var(--accent);
+}
+:root[data-system="strip"] .pm-dialog .pm-nav[aria-current] {
+  background: var(--surface);
+  color: var(--ink);
+}
+:root[data-system="strip"] .pm-seg > button[aria-pressed="true"] {
+  background: var(--pp-bg);
+  color: var(--pp-ink);
+}
+:root[data-system="strip"] :is(.pm-dialog, .pm-menu) .pm-seg > button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+:root[data-system="strip"] .pm-card {
+  background: var(--bg);
+  border-color: transparent;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.25);
+}
+:root[data-system="strip"] .pm-menu {
+  border-color: var(--ink);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35);
+}
+/* Rows run edge to edge. A menu of controls keeps the padding, and the scrolling, it was given. */
+:root[data-system="strip"] .pm-menu[role="menu"] {
+  padding: 0;
+  overflow: hidden;
+}
+:root[data-system="strip"] .pm-menu-row {
+  border-radius: 0;
+  border-bottom: 1px solid var(--border);
+}
+:root[data-system="strip"] :is(.pm-toggle, .pm-toggle-knob, .pm-check) {
+  border-radius: 2px;
+}
+
+/* ── Skylight: glass over a wide sky ─────────────────────────────────────────
+ * The sky is one still gradient behind the window; everything on it is a pane it shows through. No blur:
+ * there is nothing behind a pane but the gradient, and a blur costs a Linux laptop its smooth scrolling. */
+:root[data-system="sky"] .pm-shell {
+  background: linear-gradient(180deg, var(--sky0), var(--sky1) 55%, var(--sky2)) fixed;
+}
+:root[data-system="sky"] :is(.pm-titlebar, .pm-app, .pm-app main, .pm-page) {
+  background: transparent;
+}
+:root[data-system="sky"] .pm-side {
+  margin: 0 0.375rem 0.75rem 0.75rem;
+  height: calc(100% - 0.75rem);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--panel) 72%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pp-bg) 60%, transparent);
+}
+:root[data-system="sky"] .pm-side .pm-nav {
+  color: var(--ink);
+  padding-block: 0.5rem;
+}
+:root[data-system="sky"] .pm-nav[aria-current] {
+  background: var(--pp-bg);
+  color: var(--pp-ink);
+  font-weight: 600;
+  box-shadow:
+    0 1px 2px rgba(20, 30, 60, 0.1),
+    0 4px 12px rgba(20, 30, 60, 0.1);
+}
+:root[data-system="sky"] .pm-dialog .pm-nav[aria-current] {
+  background: var(--surface);
+  box-shadow: none;
+}
+:root[data-system="sky"] :is(.pm-btn, .pm-seg, .pm-seg > button, .pm-icon-btn) {
+  border-radius: 99px;
+}
+:root[data-system="sky"] main .pm-btn[data-variant="secondary"]:enabled:not(:hover) {
+  background: color-mix(in srgb, var(--pp-bg) 70%, transparent);
+}
+:root[data-system="sky"] .pm-seg {
+  background: color-mix(in srgb, var(--panel) 80%, transparent);
+  border-color: transparent;
+  padding: 3px;
+}
+:root[data-system="sky"] .pm-seg > button[aria-pressed="true"] {
+  background: var(--pp-bg);
+  color: var(--pp-ink);
+  box-shadow: 0 1px 4px rgba(20, 30, 60, 0.18);
+}
+:root[data-system="sky"] .pm-search {
+  background: color-mix(in srgb, var(--pp-bg) 70%, transparent);
+  color: var(--pp-ink3);
+}
+:root[data-system="sky"] .pm-card {
+  background: color-mix(in srgb, var(--pp-bg) 78%, transparent);
+  border-color: color-mix(in srgb, var(--pp-bg) 70%, transparent);
+  box-shadow: 0 6px 22px rgba(20, 30, 70, 0.09);
+}
+:root[data-system="sky"] .pm-menu {
+  border-radius: 20px;
+  border-color: color-mix(in srgb, var(--ink) 12%, transparent);
+  box-shadow: 0 24px 60px rgba(15, 25, 60, 0.3);
+}
+:root[data-system="sky"] .pm-menu[role="menu"] {
+  padding: 0.5rem;
+}
+:root[data-system="sky"] .pm-check {
+  border-radius: 99px;
+}
+
+/* ── Plain: only type ────────────────────────────────────────────────────────
+ * One ground, one ink, no boxes. Size and weight say what matters; one dot of colour says what is due. */
+:root[data-system="plain"] .pm-h1 {
+  font-size: 1.375rem;
+  font-weight: 500;
+  letter-spacing: -0.015em;
+}
+:root[data-system="plain"] .pm-h2 {
+  font-size: 0.875rem;
+  font-weight: 400;
+  color: var(--ink3);
+}
+:root[data-system="plain"] .pm-nav[aria-current] {
+  background: none;
+  font-weight: 600;
+}
+:root[data-system="plain"] .pm-search {
+  border-color: transparent;
+  background: none;
+}
+:root[data-system="plain"] .pm-btn[data-variant="primary"]:enabled {
+  background: var(--ink);
+  color: var(--bg);
+  font-weight: 500;
+}
+:root[data-system="plain"] .pm-btn[data-variant="secondary"]:enabled {
+  border-color: transparent;
+  background: var(--surface);
+}
+:root[data-system="plain"] .pm-seg {
+  border: 0;
+  padding: 0;
+}
+:root[data-system="plain"] .pm-seg > button[aria-pressed="true"] {
+  background: none;
+  box-shadow: inset 0 -2px 0 var(--ink);
+  color: var(--ink);
+}
+:root[data-system="plain"] .pm-card {
+  border-width: 1px 0 0;
+  background: none;
+}
+:root[data-system="plain"] :is(.pm-menu, .pm-dialog) {
+  border-color: var(--border2);
+  box-shadow: none;
+}
+:root[data-system="plain"] :is(.pm-toggle, .pm-toggle-knob, .pm-check) {
+  border-radius: 0;
+}
+
+/* ── Poster: colour blocks ───────────────────────────────────────────────────
+ * Flat blocks of the scheme's five colours, wide heavy headings, and the status shapes at full size. */
+:root[data-system="poster"] .pm-h1 {
+  font-size: 1.75rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+:root[data-system="poster"] .pm-h2 {
+  font-weight: 700;
+}
+:root[data-system="poster"] .pm-nav {
+  color: var(--ink);
+  font-weight: 500;
+  padding-block: 0.5rem;
+}
+:root[data-system="poster"] .pm-nav[aria-current] {
+  background: var(--block1);
+  color: var(--block1-ink);
+  font-weight: 600;
+}
+:root[data-system="poster"] .pm-btn[data-variant="primary"]:enabled {
+  background: var(--block1);
+  color: var(--block1-ink);
+}
+:root[data-system="poster"] .pm-menu .pm-btn[data-variant="primary"]:enabled {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+:root[data-system="poster"] .pm-seg {
+  border-color: transparent;
+  background: var(--block4);
+  color: var(--block4-ink);
+  padding: 3px;
+}
+:root[data-system="poster"] .pm-seg > button:not([aria-pressed="true"]):enabled {
+  color: var(--block4-ink);
+}
+:root[data-system="poster"] .pm-seg > button[aria-pressed="true"] {
+  background: var(--block1);
+  color: var(--block1-ink);
+  box-shadow: none;
+}
+:root[data-system="poster"] .pm-menu .pm-seg {
+  background: var(--surface);
+  color: var(--ink);
+}
+:root[data-system="poster"] .pm-menu .pm-seg > button:enabled {
+  color: var(--ink);
+}
+:root[data-system="poster"] .pm-menu .pm-seg > button[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--bg);
+}
+:root[data-system="poster"] .pm-card {
+  background: var(--bg);
+  border-color: transparent;
+}
+:root[data-system="poster"] .pm-menu {
+  border-color: transparent;
+  box-shadow: 0 14px 34px rgba(20, 15, 40, 0.28);
+}
+:root[data-system="poster"] .pm-menu[role="menu"] {
+  padding: 0.5rem;
+}
+:root[data-system="poster"] .pm-check {
+  border-width: 2px;
+}
+
+/* ── Margin: lined paper ─────────────────────────────────────────────────────
+ * The sidebar is the paper's margin, with the red line down its edge and the binder's holes; the rest is
+ * written on the page. `pm-ruled` puts the lines behind something whose rows keep to their 2rem. */
+:root[data-system="margin"] {
+  --wobble: 255px 18px 225px 18px/18px 225px 18px 255px;
+  --look-scale: 1.1;
+}
+:root[data-system="margin"] .pm-h1 {
+  font-size: 2.125rem;
+  line-height: 1.1;
+}
+:root[data-system="margin"] .pm-h2 {
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+:root[data-system="margin"] :is(.pm-ruled, .pm-side) {
+  background-image: repeating-linear-gradient(
+    180deg,
+    transparent 0 calc(2rem - 1px),
+    var(--ruled) calc(2rem - 1px) 2rem
+  );
+}
+:root[data-system="margin"] .pm-side {
+  border-right: 2px solid var(--margin-line);
+  box-shadow:
+    3px 0 0 var(--panel),
+    4px 0 0 var(--margin-line);
+  padding-left: 1.75rem;
+  /* The lines, and the three holes of the binder over them. */
+  background-image:
+    radial-gradient(circle at 0.875rem 22%, var(--hole) 0.4375rem, transparent 0.5rem),
+    radial-gradient(circle at 0.875rem 51%, var(--hole) 0.4375rem, transparent 0.5rem),
+    radial-gradient(circle at 0.875rem 80%, var(--hole) 0.4375rem, transparent 0.5rem),
+    repeating-linear-gradient(
+      180deg,
+      transparent 0 calc(2rem - 1px),
+      var(--ruled) calc(2rem - 1px) 2rem
+    );
+}
+:root[data-system="margin"] .pm-side .pm-nav {
+  color: var(--ink);
+  font-size: 1rem;
+}
+:root[data-system="margin"] .pm-nav[aria-current] {
+  background: none;
+  font-weight: 700;
+  color: var(--ink);
+}
+/* The pen's arrow, beside the page you are on. A mask, so it is the hot colour in every scheme. */
+:root[data-system="margin"] .pm-nav[aria-current]::before {
+  content: "";
+  position: absolute;
+  left: -0.9375rem;
+  top: 50%;
+  width: 1.375rem;
+  height: 0.875rem;
+  translate: 0 -50%;
+  background: var(--hot-text);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 16' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 9.5C9 6.5 18 7 27 8.5M20 3.5l7.5 5-6 5.5'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}
+:root[data-system="margin"] .pm-search {
+  border-color: transparent;
+  background: none;
+}
+:root[data-system="margin"] .pm-btn[data-variant="secondary"] {
+  border: 1.5px solid var(--ink3);
+  border-radius: var(--wobble);
+}
+:root[data-system="margin"] .pm-btn[data-variant="primary"] {
+  border-radius: 18px 225px 18px 255px/255px 18px 225px 18px;
+  font-weight: 700;
+}
+:root[data-system="margin"] .pm-seg {
+  border: 0;
+  padding: 0;
+  gap: 0.375rem;
+}
+:root[data-system="margin"] .pm-seg > button[aria-pressed="true"] {
+  background: none;
+  box-shadow: none;
+  color: var(--ink);
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-color: var(--hot);
+  text-decoration-thickness: 2.5px;
+  text-underline-offset: 4px;
+}
+:root[data-system="margin"] .pm-card {
+  background: var(--bg);
+  border: 1.5px solid var(--ink4);
+  border-radius: 14px 5px 12px 4px/5px 12px 4px 14px;
+}
+:root[data-system="margin"] .pm-input {
+  border-radius: 8px 4px 9px 3px/4px 9px 3px 8px;
+}
+/* A menu is a sticky note, stuck on not quite straight. */
+:root[data-system="margin"] .pm-menu {
+  border: 0;
+  border-radius: 2px;
+  padding: 0.75rem 0.375rem 0.5rem;
+  box-shadow:
+    0 1px 1px rgba(20, 20, 40, 0.18),
+    0 14px 26px rgba(20, 20, 40, 0.26);
+}
+:root[data-system="margin"] .pm-menu[role="menu"] {
+  transform: rotate(-1deg);
+}
+:root[data-system="margin"] .pm-dialog {
+  border: 1.5px solid var(--ink4);
+  border-radius: 14px 5px 12px 4px/5px 12px 4px 14px;
+}
+:root[data-system="margin"] .pm-check {
+  border-width: 1.5px;
+  border-radius: 5px 3px 6px 2px/3px 6px 2px 5px;
+}
+
+/* A person's own corners win over every shape above, so they are said last and once. */
+:root:is([data-corners="square"], [data-corners="soft"], [data-corners="round"])
+  :is(.pm-btn, .pm-seg, .pm-seg > button, .pm-input, .pm-icon-btn, .pm-search, .pm-side .pm-nav) {
+  border-radius: var(--radius-sm);
+}
+:root:is([data-corners="square"], [data-corners="soft"], [data-corners="round"])
+  :is(.pm-card, .pm-menu, .pm-dialog) {
+  border-radius: var(--radius);
+}
+
+/* ── Motion ──────────────────────────────────────────────────────────────────
+ * One short entrance each, in the look's own manner, on what has just appeared. Only when the person
+ * asked for everything and the computer doesn't ask for less: "calm" drops all of this and keeps what
+ * says something happened (a spinner, a fold), and "off" drops those too (index.css). */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes pm-menu-in {
+    from {
+      opacity: 0;
+      transform: var(--menu-from, none);
+    }
+  }
+  @keyframes pm-highlight {
+    from {
+      background-size: 0% 78%;
+    }
+  }
+  @keyframes pm-pull {
+    from {
+      transform: translateX(28px);
+    }
+  }
+  @keyframes pm-rule {
+    from {
+      transform: scaleX(0);
+    }
+  }
+  @keyframes pm-slide {
+    from {
+      transform: translateX(40px);
+      opacity: 0;
+    }
+  }
+  @keyframes pm-sun {
+    from {
+      transform: translate(-90px, 60px);
+    }
+  }
+  @keyframes pm-lift {
+    from {
+      transform: translateY(10px);
+    }
+  }
+  @keyframes pm-dot {
+    from {
+      transform: scale(0);
+    }
+  }
+  @keyframes pm-turn {
+    from {
+      transform: rotate(-90deg);
+    }
+  }
+  @keyframes pm-pen {
+    from {
+      stroke-dashoffset: 1;
+    }
+  }
+}
+:root[data-motion="full"] {
+  --menu-time: 0.18s ease-out;
+}
+:root[data-motion="full"] .pm-menu {
+  animation: pm-menu-in var(--menu-time) backwards;
+}
+:root[data-system="daybook"] {
+  --menu-from: translateY(-8px) scale(0.97);
+}
+:root[data-system="front"] {
+  --menu-from: scaleY(0.4);
+}
+:root[data-system="strip"] {
+  --menu-from: translateY(-6px);
+}
+:root[data-motion="full"][data-system="strip"] {
+  --menu-time: 0.09s steps(3);
+}
+:root[data-system="sky"] {
+  --menu-from: translateY(-10px) scale(0.94);
+}
+:root[data-motion="full"][data-system="sky"] {
+  --menu-time: 0.32s cubic-bezier(0.2, 1.3, 0.4, 1);
+}
+:root[data-motion="full"][data-system="plain"] {
+  --menu-time: 0.1s linear;
+}
+:root[data-system="poster"] {
+  --menu-from: translateY(-14px);
+}
+:root[data-motion="full"][data-system="poster"] {
+  --menu-time: 0.24s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+:root[data-system="margin"] {
+  --menu-from: translateY(-12px) rotate(4deg);
+}
+:root[data-motion="full"][data-system="margin"] {
+  --menu-time: 0.28s cubic-bezier(0.3, 1.5, 0.5, 1);
+}

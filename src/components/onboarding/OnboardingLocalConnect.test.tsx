@@ -22,7 +22,7 @@ vi.mock("../../lib/ipc", () => ({
 vi.mock("../../lib/routeSteps", () => ({ placeThisComputer: () => Promise.resolve() }));
 vi.mock("../../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useTheme: () => ({ system: "slate", mode: "dark", accent: "mono", depth: "standard" }),
+  useTheme: () => ({ system: "daybook", mode: "dark", accent: "ink", depth: "standard" }),
 }));
 
 import { rememberServed } from "../../lib/ollamaCloud";
@@ -128,5 +128,14 @@ describe("first-run Connect", () => {
     render(<OnboardingLocalConnect onConfigured={() => {}} />);
     await connect();
     expect(screen.queryByText(/answers on your network/)).toBeNull();
+  });
+});
+
+describe("Connect when setup is run again", () => {
+  it("picks no model by itself, so the one in use is never replaced", async () => {
+    render(<OnboardingLocalConnect onConfigured={() => {}} askFirst />);
+    await connect();
+    expect((screen.getByRole("combobox") as HTMLSelectElement).value).toBe("");
+    expect(setLocalLlmRoleModel).not.toHaveBeenCalled();
   });
 });

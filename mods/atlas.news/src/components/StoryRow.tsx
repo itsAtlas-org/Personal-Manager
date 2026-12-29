@@ -32,8 +32,8 @@ export function StoryRow({
   action: ReactNode;
 }) {
   return (
-    <li className="py-4">
-      <h3 className="break-words font-head text-[1.05rem] font-semibold leading-snug">
+    <li className="pm-story py-4">
+      <h3 className="pm-story-title break-words font-head text-[1.05rem] font-semibold leading-snug">
         <OutLink
           ref={headline}
           href={story.url}
@@ -61,7 +61,9 @@ export function StoryRow({
         {action}
       </div>
       {story.excerpt !== "" && !removed && (
-        <p className="mt-1 break-words text-sm leading-relaxed text-ink3">{story.excerpt}</p>
+        <p className="pm-story-text mt-1 break-words text-sm leading-relaxed text-ink3">
+          {story.excerpt}
+        </p>
       )}
       {others.length > 0 && (
         <p className="mt-2 break-words text-xs text-ink3">

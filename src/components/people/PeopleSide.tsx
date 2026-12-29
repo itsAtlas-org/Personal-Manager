@@ -129,7 +129,7 @@ export function FilterRail({
           aria-current={on ? "true" : undefined}
           onClick={() => onChange(name)}
           className={cn(
-            "min-w-0 flex-1 truncate rounded-[var(--radius-sm)] px-2 py-1.5 text-left text-sm",
+            "pm-filter min-w-0 flex-1 truncate rounded-[var(--radius-sm)] px-2 py-1.5 text-left text-sm",
             on ? "bg-accent-soft text-ink" : "text-ink2 hover:bg-surface",
           )}
         >
@@ -191,9 +191,7 @@ export function FilterRail({
       </Button>
       {toYou.length > 0 && (
         <div className="mt-2 flex flex-col gap-0.5">
-          <h2 className="px-2 font-mono text-xs uppercase tracking-wide text-ink4">
-            Relation to you
-          </h2>
+          <h2 className="px-2 text-xs font-semibold text-ink3">Relation to you</h2>
           <ul aria-label="Relation to you" className="m-0 flex list-none flex-col gap-0.5 p-0">
             {toYou.map((f) => (
               <li key={`${f.inGroup}|${f.name}`}>
@@ -202,7 +200,7 @@ export function FilterRail({
                   aria-current={showing(f.values) ? "true" : undefined}
                   onClick={() => onChange({ Relations: f.values })}
                   className={cn(
-                    "flex w-full items-baseline gap-2 rounded-[var(--radius-sm)] px-2 py-1.5 text-left text-sm",
+                    "pm-filter flex w-full items-baseline gap-2 rounded-[var(--radius-sm)] px-2 py-1.5 text-left text-sm",
                     f.inGroup && "pl-5",
                     showing(f.values) ? "bg-accent-soft text-ink" : "text-ink2 hover:bg-surface",
                   )}
@@ -234,7 +232,7 @@ export function BirthdayStrip({ birthdays, onOpen }: StripProps) {
       data-help="people-list"
       className="border-b border-border px-4 py-2"
     >
-      <h2 className="font-mono text-xs uppercase tracking-wide text-ink4">Coming up</h2>
+      <h2 className="text-xs font-semibold text-ink3">Coming up</h2>
       <ul className="m-0 mt-1 flex list-none flex-wrap gap-x-4 gap-y-1 p-0">
         {birthdays.map((b) => (
           <li key={b.row.id}>

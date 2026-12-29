@@ -39,6 +39,7 @@ export function OnboardingDirectKey({
   hasOpenRouterKey,
   openRouterModels = {},
   onError,
+  keepRoutes = false,
 }: {
   dp: UseDirectProviders;
   /** An OpenRouter key is saved or typed in the wizard. */
@@ -47,6 +48,8 @@ export function OnboardingDirectKey({
    *  backup offer adds behind a provider of the person's own. */
   openRouterModels?: { chat?: string; background?: string };
   onError: (message: string | null) => void;
+  /** Setup run again over a vault in use: a saved key moves no role. */
+  keepRoutes?: boolean;
 }) {
   const [saved, setSaved] = useState(false);
   const routes = useRoutes();
@@ -118,7 +121,7 @@ export function OnboardingDirectKey({
 
   async function adopt(provider: CloudProviderId, next: DirectProvidersState | null) {
     setSaved(true);
-    if (hasOpenRouterKey || !next) return;
+    if (keepRoutes || hasOpenRouterKey || !next) return;
     try {
       // A paid key takes both roles. A key that reads as free takes CHAT only: pointing background
       // at it would send documents to be trained on with no choice made (S8). A key that can't be
@@ -140,9 +143,9 @@ export function OnboardingDirectKey({
   }
 
   return (
-    <div className="mt-5 border-t border-border pt-4">
+    <div className="pt-3">
       <SectionLabel>Your own key (optional)</SectionLabel>
-      <p className="mt-1 text-xs text-ink4">
+      <p className="mt-1 text-sm text-ink3">
         Rather not use OpenRouter? Use your own {orList(directNames())} key. It's off unless you
         turn it on, and it isn't zero data retention.
       </p>

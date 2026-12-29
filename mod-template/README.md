@@ -16,5 +16,8 @@ app/main.js       your code
 app/style.css     your styles
 ```
 
+`app/main.js` wears PM's theme and `app/style.css` reads its variables; the looks and variable names
+are under "Wearing PM's theme" in the guide.
+
 `app/pm-host.js` is built from PM's `src/kit/host.ts` and checked by a test, so it always matches
 the PM it sits in. To pick up a newer one, copy the file from a newer copy of this folder.

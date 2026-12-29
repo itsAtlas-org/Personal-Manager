@@ -11,11 +11,9 @@
 // rows, Tab carries on past it, and Escape closes it with focus back on the arrow.
 //
 // Its parts are its own <button>s rather than two `Button`s: each has one rounded end, and `cn()` can't
-// take a corner off a class list that already rounds all four. In Terminal one pair of brackets goes
-// round both, so it still reads as one control.
+// take a corner off a class list that already rounds all four.
 
 import { useEffect, useId, useRef, type KeyboardEvent, type Ref, type RefObject } from "react";
-import { useTheme } from "../../theme";
 import { ChevronDownIcon } from "./ActionIcons";
 import { intoPanel, outOfPanel, panelStops } from "./panelKeys";
 import { cn } from "./cn";
@@ -84,8 +82,6 @@ const ARROW_ALONE =
   "bg-surface text-ink2 shadow-[inset_0_1px_0_var(--border2),inset_0_-1px_0_var(--border2),inset_-1px_0_0_var(--border2)] group-hover/split:text-ink";
 
 export function SplitButton({ label, main, mainRef, menuLabel, rows, help }: SplitButtonProps) {
-  const { system } = useTheme();
-  const terminal = system === "terminal";
   const arrowRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   // Opened from the keyboard, the list takes focus; opened by the pointer, the arrow keeps it.
@@ -119,11 +115,11 @@ export function SplitButton({ label, main, mainRef, menuLabel, rows, help }: Spl
               aria-describedby={main.describedBy}
               aria-keyshortcuts={main.shortcuts}
               className={cn(
+                "pm-split-main",
                 PART,
                 BAR,
                 "px-2.5",
                 split ? "rounded-l-[var(--radius-sm)]" : "rounded-[var(--radius-sm)]",
-                terminal && "font-mono",
                 main.unavailable ? UNAVAILABLE : FILLED,
               )}
               onClick={() => {
@@ -132,7 +128,6 @@ export function SplitButton({ label, main, mainRef, menuLabel, rows, help }: Spl
                 main.onClick();
               }}
             >
-              {terminal && <span aria-hidden="true">[&nbsp;</span>}
               <span className="grid">
                 <span className="col-start-1 row-start-1">{main.label}</span>
                 {main.widest && (
@@ -141,7 +136,6 @@ export function SplitButton({ label, main, mainRef, menuLabel, rows, help }: Spl
                   </span>
                 )}
               </span>
-              {terminal && !split && <span aria-hidden="true">&nbsp;]</span>}
             </button>
           </Tooltip>
           {split && (
@@ -156,7 +150,6 @@ export function SplitButton({ label, main, mainRef, menuLabel, rows, help }: Spl
                   PART,
                   BAR,
                   "rounded-r-[var(--radius-sm)] px-1.5",
-                  terminal && "font-mono",
                   main.unavailable ? ARROW_ALONE : cn(ARROW_EDGE, FILLED_BASE),
                   open ? ARROW_OPEN : !main.unavailable && FILLED_TONE,
                 )}
@@ -179,7 +172,6 @@ export function SplitButton({ label, main, mainRef, menuLabel, rows, help }: Spl
                 }}
               >
                 <ChevronDownIcon />
-                {terminal && <span aria-hidden="true">&nbsp;]</span>}
               </button>
             </Tooltip>
           )}

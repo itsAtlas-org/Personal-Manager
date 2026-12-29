@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useTheme: () => ({ system: "slate", depth: "standard", accent: "mono", colorblind: false }),
+  useTheme: () => ({ system: "daybook", depth: "standard", accent: "ink", colorblind: false }),
 }));
 
 import type { RunwayWindow } from "../../../lib/calendarPrefs";

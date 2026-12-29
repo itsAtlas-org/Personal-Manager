@@ -167,6 +167,37 @@ export function writeAgendaMode(mode: AgendaMode): void {
   }
 }
 
+const TEXT_TABLE_KEY = "pm.calendar.textTable";
+
+/** Is the Calendar drawn as a table of text, in place of the grid? Once this was how one look (Terminal, since replaced)
+ *  drew it; it is a choice of its own now, in any look. */
+export function readTextTable(): boolean {
+  try {
+    return localStorage.getItem(TEXT_TABLE_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+export function writeTextTable(on: boolean): void {
+  try {
+    localStorage.setItem(TEXT_TABLE_KEY, String(on));
+  } catch {
+    // Best-effort; a failed write just means the choice isn't remembered.
+  }
+}
+
+/** Someone who wore Terminal keeps the table they had. Run before the theme is read, which writes the
+ *  look that took Terminal's place over its name (`LEGACY_SYSTEMS`). Only once: a stored choice stands. */
+export function keepTerminalsTable(): void {
+  try {
+    if (localStorage.getItem("pm:theme:system") !== "terminal") return;
+    if (localStorage.getItem(TEXT_TABLE_KEY) === null) writeTextTable(true);
+  } catch {
+    // No storage, so nothing was stored to keep.
+  }
+}
+
 /** Is the Runway's "Before today" column folded open? Closed until the user opens it. */
 export function readRunwayPastOpen(): boolean {
   try {

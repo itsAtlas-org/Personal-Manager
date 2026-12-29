@@ -549,7 +549,7 @@ describe("On battery, hand the memory back (#432)", () => {
 
   it("shrinks to the row rather than being cut off", async () => {
     await loaded();
-    // WebKitGTK at the largest Terminal text: the longest choice is wider than the row leaves, and
+    // WebKitGTK at the largest text in a wide face: the longest choice is wider than the row leaves, and
     // the shortened words would then count as sideways overflow without paint containment.
     expect(batteryRow().className).toContain("min-w-0 [contain:paint]");
   });

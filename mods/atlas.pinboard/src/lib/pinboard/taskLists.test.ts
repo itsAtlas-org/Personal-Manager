@@ -38,10 +38,10 @@ describe("placeConvertedTaskList", () => {
 describe("taskListDeleteCost", () => {
   it("names the project's page only when the list has a project", () => {
     expect(taskListDeleteCost("Atlas")).toBe(
-      "Only the card goes — your tasks stay, on Atlas's project page and the calendar's Runway.",
+      "Only the card goes. Your tasks stay, on Atlas's project page and the calendar's Runway.",
     );
     const allTasks = taskListDeleteCost(undefined);
-    expect(allTasks).toBe("Only the card goes — your tasks stay, on the calendar's Runway.");
+    expect(allTasks).toBe("Only the card goes. Your tasks stay, on the calendar's Runway.");
     expect(allTasks).not.toMatch(/project page/);
   });
 

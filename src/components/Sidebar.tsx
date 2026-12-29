@@ -111,10 +111,47 @@ function ChatSection({
         writeChatSectionOpen(id, next);
       }}
       meta={count > 0 ? count : undefined}
-      title={<span className="font-mono text-xs uppercase tracking-wide text-ink4">{title}</span>}
+      title={<span className="text-xs font-semibold text-ink3">{title}</span>}
     >
-      {count === 0 ? <p className="px-2 py-2 text-xs text-ink4">{empty}</p> : children}
+      {count === 0 ? <p className="px-2 py-2 text-xs text-ink3">{empty}</p> : children}
     </Collapsible>
+  );
+}
+
+/** The two marks on a conversation row, drawn in the text's own colour so every look and scheme
+ *  dresses them (emoji kept their own colours whatever the theme said). */
+function FolderGlyph() {
+  return (
+    <svg
+      width="13"
+      height="13"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.4"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M1.5 4a1 1 0 0 1 1-1h3.6l1.5 1.8h6a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z" />
+    </svg>
+  );
+}
+
+function TrashGlyph() {
+  return (
+    <svg
+      width="13"
+      height="13"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.4"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M2.5 4.5h11M6 4.5V2.8h4v1.7M4 4.5l.6 9h6.8l.6-9M6.5 7v4M9.5 7v4" />
+    </svg>
   );
 }
 
@@ -166,9 +203,9 @@ function ConversationRow({
           data-help="sidebar-chat-move"
           title="Move to a project"
           aria-label={`Move conversation “${c.title}” to a project`}
-          className="inline-flex min-h-[var(--tap-min,24px)] min-w-[var(--tap-min,24px)] items-center justify-center rounded-[var(--radius-sm)] px-1.5 py-0.5 text-xs text-ink4 opacity-0 transition hover:bg-surface hover:text-ink focus-visible:opacity-100 group-hover:opacity-100"
+          className="inline-flex min-h-[var(--tap-min,24px)] min-w-[var(--tap-min,24px)] items-center justify-center rounded-[var(--radius-sm)] px-1.5 py-0.5 text-xs text-ink3 opacity-0 transition hover:bg-surface hover:text-ink focus-visible:opacity-100 group-hover:opacity-100"
         >
-          <span aria-hidden="true">📁</span>
+          <FolderGlyph />
         </button>
         <button
           type="button"
@@ -176,9 +213,9 @@ function ConversationRow({
           data-help="sidebar-chat-delete"
           title="Delete chat"
           aria-label={`Delete conversation “${c.title}”`}
-          className="inline-flex min-h-[var(--tap-min,24px)] min-w-[var(--tap-min,24px)] items-center justify-center rounded-[var(--radius-sm)] px-1.5 py-0.5 text-xs text-ink4 opacity-0 transition hover:bg-surface hover:text-st-due focus-visible:opacity-100 group-hover:opacity-100"
+          className="inline-flex min-h-[var(--tap-min,24px)] min-w-[var(--tap-min,24px)] items-center justify-center rounded-[var(--radius-sm)] px-1.5 py-0.5 text-xs text-ink3 opacity-0 transition hover:bg-surface hover:text-st-due focus-visible:opacity-100 group-hover:opacity-100"
         >
-          <span aria-hidden="true">🗑</span>
+          <TrashGlyph />
         </button>
       </div>
     </div>
@@ -214,6 +251,8 @@ interface Props {
    *  (the same `openProject` the Focus cards and the command palette use). */
   onOpenProject: (project: string) => void;
   onOpenSettings: () => void;
+  /** The models named in the footer: Settings, on the page that chooses them. */
+  onOpenModels: () => void;
   onOpenWhatsNew: () => void;
   onOpenPalette: () => void;
   /** A better-fitting local model is available (#437) — marks the Settings row with a quiet dot. */
@@ -264,6 +303,7 @@ export function Sidebar({
   onNewProjectChat,
   onOpenProject,
   onOpenSettings,
+  onOpenModels,
   onOpenWhatsNew,
   onOpenPalette,
   betterFit,
@@ -420,7 +460,7 @@ export function Sidebar({
       style={{ width }}
       // The width is a share of the window, but never less than the tab names need: a floor in rem, so
       // it follows the text size, where a share of a small window did not (every name cut short).
-      className="relative flex h-full min-w-[8rem] flex-col overflow-hidden border-r border-border bg-panel"
+      className="pm-side relative flex h-full min-w-[8rem] flex-col overflow-hidden [container:pm-side/inline-size]"
     >
       {/* Right-edge grip: drag to resize; drag all the way to the window edge to snap it shut. */}
       <div
@@ -442,17 +482,17 @@ export function Sidebar({
           Search, and on the two tabs that did show it, one control pushed the whole sidebar down to
           claim a line of its own. New now lives on the Chats row below, where it belongs, and the
           padding here is even with the nav (`p-2` here, `px-2` there). */}
-      <div className="shrink-0 p-2">
+      <div className="pm-side-search shrink-0 p-2">
         <button
           onClick={onOpenPalette}
           data-help="sidebar-search"
           title="Search and jump to any project, file, conversation, or calendar event"
           // A container, so a narrow sidebar can put the hint away instead of spilling it out.
-          className="@container flex w-full items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-ink4 bg-surface px-3 py-1.5 text-left text-sm text-ink4 hover:text-ink2"
+          className="pm-search @container flex w-full items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-ink4 bg-surface px-3 py-1.5 text-left text-sm text-ink3 hover:text-ink2"
         >
           <span>Search…</span>
           {/* Out of sight, not removed, so the button's name is the same at every width. */}
-          <span className="sr-only shrink-0 font-mono text-xs text-ink4 @[7.5rem]:not-sr-only">
+          <span className="sr-only shrink-0 font-num text-xs text-ink3 @[7.5rem]:not-sr-only">
             {SHORTCUT_HINT}
           </span>
         </button>
@@ -551,7 +591,7 @@ export function Sidebar({
                         </span>
                         {g.chats.length > 0 && (
                           <span
-                            className="shrink-0 font-mono text-xs text-ink4"
+                            className="shrink-0 font-num text-xs text-ink3"
                             title={`${g.chats.length} chat${g.chats.length === 1 ? "" : "s"} in this project`}
                           >
                             {g.chats.length}
@@ -591,21 +631,19 @@ export function Sidebar({
                   control; the only other route was the "this conversation has been idle — start a new
                   one?" prompt in ProjectView, which by definition isn't there when you want it. */}
               <div className="flex items-center justify-between gap-1 px-2 pb-1 pt-2">
-                <p className="min-w-0 truncate font-mono text-xs uppercase tracking-wide text-ink4">
-                  Conversations
-                </p>
+                <p className="min-w-0 truncate text-xs font-semibold text-ink3">Conversations</p>
                 <button
                   onClick={onNewProjectChat}
                   data-help="sidebar-new-project-chat"
                   title="New conversation in this project"
                   aria-label="New conversation in this project"
-                  className="shrink-0 rounded-[var(--radius-sm)] px-1 py-0.5 text-xs text-ink4 transition hover:bg-surface hover:text-ink"
+                  className="shrink-0 rounded-[var(--radius-sm)] px-1 py-0.5 text-xs text-ink3 transition hover:bg-surface hover:text-ink"
                 >
                   + New
                 </button>
               </div>
               {conversations.length === 0 && (
-                <p className="px-2 py-2 text-xs text-ink4">No conversations yet.</p>
+                <p className="px-2 py-2 text-xs text-ink3">No conversations yet.</p>
               )}
               {conversations.map((c) => (
                 <ConversationRow
@@ -657,7 +695,7 @@ export function Sidebar({
       {/* The footer gives way when the window is too short for it and the floor above. The calendar
           list is what shrinks; the rest keeps its size, and the footer itself scrolls only if even
           that is too tall. */}
-      <div className="flex min-h-0 flex-col overflow-y-auto overflow-x-hidden border-t border-border p-2">
+      <div className="pm-side-foot flex min-h-0 flex-col overflow-y-auto overflow-x-hidden border-t border-border p-2">
         {/* The calendar roster, above the briefing. Collapsible and capped with its own scroller:
             `calendar_overview` returns EVERY registered calendar for every connected source with no
             `selected` filter, so a couple of Google accounts plus a feed is comfortably 15-25 rows —
@@ -705,7 +743,7 @@ export function Sidebar({
           </div>
         )}
         {/* Today's briefing, off by default and switched on in Settings. It sits at the top of the
-            footer — above the model rows at Standard/Power, above What's New at Minimal — so it is
+            footer — above the model rows at Day/Everything, above What's New at Glance — so it is
             pinned outside the scroller above and stays put whichever tab is open. With
             `hideWhenEmpty`, `Briefing` renders nothing at all while there's no briefing yet (the
             Focus card is where a first run and a failure show). The divider is its own class, not
@@ -718,13 +756,13 @@ export function Sidebar({
           />
         )}
         {/* The model footer is an optional feature reveal. It follows the Depth preset by default,
-            but is now a switch of its own in Settings → General → Appearance — so you can see which
-            model is answering on Minimal, or hide it on Power. Gate the entire button (not just the
+            but is a switch of its own in Settings → Look — so you can see which
+            model is answering on Glance, or hide it on Everything. Gate the entire button (not just the
             rows) so no empty, hover-highlighting ghost box is left behind and the divider sits
             directly above "What's New". */}
         {modelsVisible && (
           <button
-            onClick={onOpenSettings}
+            onClick={onOpenModels}
             data-help="sidebar-models"
             title="Models in use — click to change"
             // A container, so a row with no room for the model's name beside its label puts it below.
@@ -795,9 +833,9 @@ export function Sidebar({
   );
 }
 
-/** The footer rows' label column, one width so the model names line up: ten characters of its
- *  monospace face, which is "Background". */
-const FOOTER_LABEL = "w-[10ch] shrink-0 font-mono text-ink4";
+/** The footer rows' label column, one width so the model names line up: wide enough for
+ *  "Background", and in em so it follows the text size. */
+const FOOTER_LABEL = "pm-foot-label w-[6.5em] shrink-0 text-ink3";
 
 /** A footer row, and its value: beside the label, or on a line of its own where the footer is too
  *  narrow for both (the value was cut to nothing). */
@@ -865,7 +903,7 @@ function ModelRow({
       {/* A role with nothing to answer it never shows the cloud model's name: that would read as
           the cloud answering, which is the one thing the Local AI switch promises it won't do. */}
       <span
-        className={`${FOOTER_VALUE} ${awaitingModel ? "text-ink4" : "text-ink3"}`}
+        className={`${FOOTER_VALUE} ${awaitingModel ? "text-ink3" : "text-ink3"}`}
         title={title}
       >
         {awaitingModel ? "pick a model" : shown ? shortModel(shown) : "default"}
@@ -876,7 +914,7 @@ function ModelRow({
           same soft accent chip the fallback count wears; the three resting states stay quiet text,
           because "not loaded" is ordinary and a permanently highlighted footer is noise. */}
       {inCloud && (
-        <span className="shrink-0 text-[0.625rem] text-ink4" title={title}>
+        <span className="shrink-0 text-[0.625rem] text-ink3" title={title}>
           {OLLAMA_CLOUD}
         </span>
       )}
@@ -885,7 +923,7 @@ function ModelRow({
           className={
             doing === "answering"
               ? "shrink-0 rounded-[var(--radius-sm)] bg-accent-soft px-1 text-[0.625rem] text-accent-text"
-              : "shrink-0 text-[0.625rem] text-ink4"
+              : "shrink-0 text-[0.625rem] text-ink3"
           }
           title={ACTIVITY_DETAIL[doing]}
         >
@@ -895,19 +933,19 @@ function ModelRow({
       {/* The On battery marks wear the RESTING style: a deliberate policy, never the accent
           "answering" chip and never `--st-look`, which is the failure family's colour. */}
       {power === "on_battery" && (
-        <span className="shrink-0 text-[0.625rem] text-ink4" title={powerDetail(parked)}>
+        <span className="shrink-0 text-[0.625rem] text-ink3" title={powerDetail(parked)}>
           on battery
         </span>
       )}
       {power === "kept_local" && (
-        <span className="shrink-0 text-[0.625rem] text-ink4" title={keptLocalTitle(local)}>
+        <span className="shrink-0 text-[0.625rem] text-ink3" title={keptLocalTitle(local)}>
           {inCloud ? "not moved" : "kept local"}
         </span>
       )}
       {/* Only said when the cloud model is what answers: a local model answering needs no route. */}
       {via && !local && !awaitingModel && (
         <span
-          className={`shrink-0 font-mono text-[0.625rem] ${viaDue ? "text-st-due" : "text-ink4"}`}
+          className={`shrink-0 font-num text-[0.625rem] ${viaDue ? "text-st-due" : "text-ink3"}`}
           title={title}
         >
           {via}
@@ -916,7 +954,7 @@ function ModelRow({
       {/* The fallbacks are cloud models, and none of them answers a role waiting for a pick. */}
       {!awaitingModel && fallbacks > 0 && (
         <span
-          className="shrink-0 rounded-[var(--radius-sm)] bg-accent-soft px-1 font-mono text-[0.625rem] text-accent-text"
+          className="shrink-0 rounded-[var(--radius-sm)] bg-accent-soft px-1 font-num text-[0.625rem] text-accent-text"
           title={`${fallbacks} fallback${fallbacks === 1 ? "" : "s"}: PM tries the next row when this one can't answer`}
         >
           +{fallbacks}

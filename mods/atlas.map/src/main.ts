@@ -3,6 +3,9 @@
 
 // The Map's page: the one line that makes the real connection and the real worker, and starts it.
 // What starts is boot.ts, which a test drives with stand-ins; this file has no logic to test.
+// PM's looks, what the four mods add to them, then this mod's own.
+import "../../../src/kit/looks.css";
+import "../../look.css";
 import "./style.css";
 import workerSource from "inline-worker:./worker/layout.worker.ts";
 import { connectHost } from "../../../src/kit/host";

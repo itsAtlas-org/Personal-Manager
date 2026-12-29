@@ -31,7 +31,7 @@ import { sourceFacts } from "../lib/sourceFacts";
 import { useReader } from "../lib/reader";
 import type { DuplicatePair, DuplicateReport, Document } from "../lib/types";
 import { DocumentPlaces } from "./DocumentPlaces";
-import { Button, ConfirmDialog } from "./ui";
+import { Button, ConfirmDialog, SectionInfo } from "./ui";
 
 /** How a pair was found, as a sentence rather than a score. The wording carries the confidence: an
  *  identical opening is a fact about the text, similarity is a judgement with a threshold behind it.
@@ -98,7 +98,7 @@ function SideCard({
       >
         {doc.title}
       </button>
-      <p className="mt-1 text-xs text-ink4">{originOf(doc)}</p>
+      <p className="mt-1 text-xs text-ink3">{originOf(doc)}</p>
       {/* Where it actually came from. `originOf` reads from `source_type` alone, so every connector
           collapses to one sentence and two copies of a file — one per connected account, say —
           rendered byte-identically on the one screen that asks you to delete one of them. All of
@@ -106,7 +106,7 @@ function SideCard({
       {provenance.length > 0 && (
         <p className="mt-0.5 break-words text-xs text-ink3">{provenance.join(" · ")}</p>
       )}
-      <p className="mt-0.5 text-xs text-ink4">
+      <p className="mt-0.5 text-xs text-ink3">
         {/* The full timestamp, not the date: two rows created milliseconds apart in one sync pass
             — exactly what a cross-account duplicate is — render identically under a date. */}
         {doc.project} · added {formatDateTime(doc.ingested_at)}
@@ -118,10 +118,10 @@ function SideCard({
       <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
         {sourceFacts(doc).map((fact) => (
           <Fragment key={fact.key}>
-            <dt className="text-ink4" title={fact.note}>
+            <dt className="text-ink3" title={fact.note}>
               {fact.label}
             </dt>
-            <dd className={`break-words ${fact.known ? "text-ink2" : "text-ink4"}`}>
+            <dd className={`break-words ${fact.known ? "text-ink2" : "text-ink3"}`}>
               {fact.value}
             </dd>
           </Fragment>
@@ -221,14 +221,17 @@ export function DuplicatesPanel({
   const hiddenCount = report?.dismissed ?? 0;
 
   return (
-    <div className="mt-4 rounded-lg border border-border p-4" data-help="documents-duplicates">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h3 className="text-sm font-medium text-ink2">Duplicate check</h3>
-          <p className="mt-1 text-xs text-ink4">
+    <div className="mt-4 border-y border-rule py-4" data-help="documents-duplicates">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 flex-1 basis-60">
+          <h3 className="pm-h2">Duplicate check</h3>
+          <p className="mt-1 text-xs text-ink3">
             Looks for documents you have twice. It shows you both and never removes anything on its
-            own. {NAMES_ARE_NOT_COMPARED}
+            own.
           </p>
+          <SectionInfo title="How are duplicates found?">
+            <p>{NAMES_ARE_NOT_COMPARED}</p>
+          </SectionInfo>
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <Button variant="secondary" onClick={() => void scan()} disabled={scanning}>
@@ -248,7 +251,7 @@ export function DuplicatesPanel({
 
       {report && !scanning && (
         <div className="mt-3">
-          <p className="text-xs text-ink4">
+          <p className="text-xs text-ink3">
             {visible.length === 0
               ? `Nothing looks duplicated across your ${report.scanned} documents.`
               : `${visible.length} possible ${visible.length === 1 ? "pair" : "pairs"} across your ${report.scanned} documents.`}{" "}
@@ -259,7 +262,7 @@ export function DuplicatesPanel({
               arrived against the library, so anything already there and already duplicated when it
               ran was never asked about. */}
           {report.incremental && (
-            <p className="mt-1 text-xs text-ink4">
+            <p className="mt-1 text-xs text-ink3">
               This covers what has arrived since PM last looked. Check the whole library to compare
               everything against everything.
             </p>
@@ -275,11 +278,11 @@ export function DuplicatesPanel({
       )}
 
       {report !== null && hiddenCount > 0 && (
-        <p className="mt-2 text-xs text-ink4">
+        <p className="mt-2 text-xs text-ink3">
           {hiddenCount} pair{hiddenCount === 1 ? "" : "s"} you chose to keep{" "}
           {hiddenCount === 1 ? "is" : "are"} hidden.{" "}
           <button
-            className="underline underline-offset-2 hover:text-ink3"
+            className="underline underline-offset-2 hover:text-ink"
             onClick={() => void unhideAll()}
           >
             Show them again
@@ -290,9 +293,9 @@ export function DuplicatesPanel({
       {visible.length > 0 && (
         <ul className="mt-3 space-y-3">
           {visible.map((pair) => (
-            <li key={`${pair.a.id}-${pair.b.id}`} className="rounded-lg border border-border p-3">
+            <li key={`${pair.a.id}-${pair.b.id}`} className="border-t border-rule pt-3">
               <div className="flex items-start justify-between gap-2">
-                <p className="text-xs text-ink3">{whyFlagged(pair)}</p>
+                <p className="text-xs font-semibold text-ink2">{whyFlagged(pair)}</p>
                 {/* The third answer. Until now the only choices were "delete one" or "leave it and
                     be asked again forever" — the report recomputes from scratch every scan and
                     wrote nothing back, so a decision already made was re-offered indefinitely. */}

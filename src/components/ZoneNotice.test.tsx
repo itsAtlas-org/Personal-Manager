@@ -25,7 +25,7 @@ const env = vi.hoisted(() => ({
 }));
 vi.mock("../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useTheme: () => ({ autoLocation: null, system: "slate" }),
+  useTheme: () => ({ autoLocation: null, system: "daybook" }),
 }));
 vi.mock("../theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),

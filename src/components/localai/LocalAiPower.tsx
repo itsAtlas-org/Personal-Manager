@@ -111,6 +111,8 @@ export function LocalAiPower({
   release: shared,
   error,
   elsewhere = false,
+  open,
+  onOpenChange,
 }: {
   status: LocalLlmStatus | null;
   configured: boolean;
@@ -124,6 +126,9 @@ export function LocalAiPower({
   release?: ReleaseSettings;
   /** Something in this section went wrong, said here rather than at the top of the tab. */
   error?: string | null;
+  /** The controls' fold, held by the tab so a pointer can open it. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
   // Always called, because a hook can't be conditional; inert whenever the tab handed one down.
   const own = useReleaseSettings({ status, enabled: !shared });
@@ -311,13 +316,17 @@ export function LocalAiPower({
         </>
       )}
 
-      {folded ? (
-        <Collapsible title="What you could set here" defaultOpen={false} className="mt-3">
-          {groups}
-        </Collapsible>
-      ) : (
-        groups
-      )}
+      {/* The readout above says what PM will do; the controls wait behind one press. */}
+      <Collapsible
+        key={folded ? "gated" : "ready"}
+        title={folded ? "What you could set here" : "Change what PM does on battery"}
+        defaultOpen={false}
+        open={open}
+        onOpenChange={onOpenChange}
+        className="mt-3"
+      >
+        {groups}
+      </Collapsible>
 
       {/* Outside the fold, always: what PM has been allowed to send away, and the way to take it
           back, are never something to go looking for. */}

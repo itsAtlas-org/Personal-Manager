@@ -172,7 +172,7 @@ export interface Step {
   setup: RunnerName | null;
   /** Step 2: the pick's own download is running, so its progress is shown here and not on its card. */
   progress: boolean;
-  /** Step 2: the pick's Ollama tag, shown at Power depth beside its Download. */
+  /** Step 2: the pick's Ollama tag, shown at Everything beside its Download. */
   tag: string | null;
 }
 

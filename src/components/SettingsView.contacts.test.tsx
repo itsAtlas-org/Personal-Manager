@@ -41,12 +41,13 @@ vi.mock("../lib/ipc", async (importOriginal) => ({
   vaultStatus: () => Promise.resolve({ mode: "device" }),
 }));
 vi.mock("./settings/AiModelsSettings", () => ({ AiModelsSettings: () => <p>AI tab</p> }));
+vi.mock("./settings/LookSettings", () => ({ LookSettings: () => <p>Look tab</p> }));
 vi.mock("./settings/GeneralSettings", () => ({ GeneralSettings: () => <p>General tab</p> }));
 vi.mock("./ModelListEditor", () => ({ ModelListEditor: () => null }));
 vi.mock("./SignInStrip", () => ({ SignInStrip: () => null }));
 vi.mock("../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useTheme: () => ({ system: "slate", mode: "dark", accent: "mono", depth: "standard" }),
+  useTheme: () => ({ system: "daybook", mode: "dark", accent: "ink", depth: "standard" }),
 }));
 
 import { SettingsView } from "./SettingsView";
@@ -67,22 +68,22 @@ const dot = () => screen.queryByRole("status", { name: "A contacts account needs
 
 describe("the Connectors entry's dot for Contacts", () => {
   it("shows when a contacts account (Google's or Apple's) signed PM out", async () => {
-    render(<SettingsView onClose={() => {}} onboarding={false} contactsNudge />);
-    await screen.findByText("General tab");
+    render(<SettingsView onClose={() => {}} onRunSetup={() => {}} contactsNudge />);
+    await screen.findByText("Look tab");
     expect(dot()).toBeTruthy();
     // It sits on the Connectors entry of the rail.
     expect(dot()?.closest("button")?.textContent).toContain("Connectors");
   });
 
   it("is not there otherwise", async () => {
-    render(<SettingsView onClose={() => {}} onboarding={false} contactsNudge={false} />);
-    await screen.findByText("General tab");
+    render(<SettingsView onClose={() => {}} onRunSetup={() => {}} contactsNudge={false} />);
+    await screen.findByText("Look tab");
     expect(dot()).toBeNull();
   });
 
   it("gives way to the Sheets nudge, so the entry never carries two", async () => {
-    render(<SettingsView onClose={() => {}} onboarding={false} contactsNudge sheetsNudge />);
-    await screen.findByText("General tab");
+    render(<SettingsView onClose={() => {}} onRunSetup={() => {}} contactsNudge sheetsNudge />);
+    await screen.findByText("Look tab");
     expect(dot()).toBeNull();
     expect(screen.getByRole("status", { name: /reconnecting to index Sheets/ })).toBeTruthy();
   });

@@ -117,11 +117,11 @@ describe("a narrow frame, folders opened and closed", () => {
       await settle();
     };
     // The overlay folder, then close.
-    await click(/^Open folder — 2 items/);
+    await click(/^Open folder: 2 items/);
     expect(screen.getByRole("dialog")).toBeTruthy();
     await click("Close folder");
     // The inline folder, then close.
-    await click(/^Open folder — 1 item/);
+    await click(/^Open folder: 1 item/);
     await click("Close folder");
     // The game folder: its game face, then its cards, then close.
     await click(/^Play /);

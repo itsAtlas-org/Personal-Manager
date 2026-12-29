@@ -3,7 +3,7 @@
 
 import { formatGib } from "../../lib/format";
 import type { PowerView } from "../../lib/types";
-import { Button, Callout, SectionInfo, SectionLabel, Select, SettingRow } from "../ui";
+import { Button, Callout, Collapsible, SectionInfo, SectionLabel, Select, SettingRow } from "../ui";
 import { TrayIconRow } from "../settings/TrayIconRow";
 import { minutes, QUIET_MINUTES } from "./quietPeriods";
 import { SectionLink } from "./SectionLink";
@@ -48,6 +48,8 @@ export function LocalAiLifecycle({
   release: shared,
   hasDiscreteGpu = true,
   error,
+  open,
+  onOpenChange,
 }: {
   configured: boolean;
   /** The On battery readout from the status, or null while it isn't known — which counts as "not
@@ -61,6 +63,9 @@ export function LocalAiLifecycle({
   hasDiscreteGpu?: boolean;
   /** Something in this section went wrong, said here rather than at the top of the tab. */
   error?: string | null;
+  /** The controls' fold, held by the tab so a pointer can open it. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
   // Always called, because a hook can't be conditional; inert whenever the tab handed one down.
   const own = useReleaseSettings({ status: null, enabled: !shared });
@@ -164,71 +169,82 @@ export function LocalAiLifecycle({
             </p>
           )}
 
-          <div className="mt-3 space-y-3">
-            <SettingRow label="Give the memory back" helpId="settings-localai-lifecycle">
-              {(a11y) => (
-                <Select
-                  {...a11y}
-                  value={policy ?? ""}
-                  disabled={policy == null || noUnloadRoute}
-                  onChange={(e) => change(e.target.value, idleMinutes)}
-                >
-                  {/* Not a value: a placeholder until PM has read what is stored. */}
-                  {policy == null && <option value="">—</option>}
-                  {POLICIES.map((p) => (
-                    <option key={p.value} value={p.value}>
-                      {p.label}
-                    </option>
-                  ))}
-                </Select>
-              )}
-            </SettingRow>
-            {/* Unfolded: what the chosen option will actually do is a gating fact, not prose. */}
-            {chosen && <p className="text-xs text-ink4">{chosen.when}</p>}
-            {/* So "Leave it to my server — PM changes nothing" is never contradicted by the On
-                battery row doing something on battery. */}
-            {batteryIdle != null && batteryIdle > 0 && !desktop && (
-              <p className="text-xs text-ink4">
-                Except on battery: there, PM also hands the memory back after {minutes(batteryIdle)}{" "}
-                without use, as set under {sectionLabel("sec-localai-power")}.
-              </p>
-            )}
+          {saveError?.field === "policy" && (
+            <p className="mt-2 text-xs text-st-due">
+              {saveError.kind === "restored"
+                ? "Couldn't save that. This shows what PM has stored."
+                : "Couldn't save that, and PM couldn't read back what is stored."}
+            </p>
+          )}
 
-            {policy === "idle" && (
-              <SettingRow label="Quiet period" helpId="settings-localai-lifecycle">
+          <Collapsible
+            title="Change when memory is freed"
+            defaultOpen={false}
+            open={open}
+            onOpenChange={onOpenChange}
+            className="mt-3"
+          >
+            <div className="mt-3 space-y-3">
+              <SettingRow label="Give the memory back" helpId="settings-localai-lifecycle">
                 {(a11y) => (
                   <Select
                     {...a11y}
-                    value={String(idleMinutes)}
-                    disabled={noUnloadRoute}
-                    onChange={(e) => change(policy, Number(e.target.value))}
+                    value={policy ?? ""}
+                    disabled={policy == null || noUnloadRoute}
+                    onChange={(e) => change(e.target.value, idleMinutes)}
                   >
-                    {QUIET_MINUTES.map((m) => (
-                      <option key={m} value={m}>
-                        {minutes(m)}
+                    {/* Not a value: a placeholder until PM has read what is stored. */}
+                    {policy == null && <option value="">—</option>}
+                    {POLICIES.map((p) => (
+                      <option key={p.value} value={p.value}>
+                        {p.label}
                       </option>
                     ))}
                   </Select>
                 )}
               </SettingRow>
-            )}
+              {/* Unfolded: what the chosen option will actually do is a gating fact, not prose. */}
+              {chosen && <p className="text-xs text-ink4">{chosen.when}</p>}
+              {/* So "Leave it to my server — PM changes nothing" is never contradicted by the On
+                battery row doing something on battery. */}
+              {batteryIdle != null && batteryIdle > 0 && !desktop && (
+                <p className="text-xs text-ink4">
+                  Except on battery: there, PM also hands the memory back after{" "}
+                  {minutes(batteryIdle)} without use, as set under{" "}
+                  {sectionLabel("sec-localai-power")}.
+                </p>
+              )}
 
-            {saveError?.field === "policy" && (
-              <p className="text-xs text-st-due">
-                {saveError.kind === "restored"
-                  ? "Couldn't save that. This shows what PM has stored."
-                  : "Couldn't save that, and PM couldn't read back what is stored."}
-              </p>
-            )}
+              {policy === "idle" && (
+                <SettingRow label="Quiet period" helpId="settings-localai-lifecycle">
+                  {(a11y) => (
+                    <Select
+                      {...a11y}
+                      value={String(idleMinutes)}
+                      disabled={noUnloadRoute}
+                      onChange={(e) => change(policy, Number(e.target.value))}
+                    >
+                      {QUIET_MINUTES.map((m) => (
+                        <option key={m} value={m}>
+                          {minutes(m)}
+                        </option>
+                      ))}
+                    </Select>
+                  )}
+                </SettingRow>
+              )}
 
-            <TrayIconRow helpId="settings-tray-icon" />
-            {/* The tray decides what "quit" means, so it belongs beside the policy that turns on it
+              <TrayIconRow helpId="settings-tray-icon" />
+              {/* The tray decides what "quit" means, so it belongs beside the policy that turns on it
                 rather than one tab away. */}
-            <p className="text-xs text-ink4">
-              With this on, closing the window leaves PM running in the background — so a model
-              stays loaded until you actually quit.
-            </p>
+              <p className="text-xs text-ink4">
+                With this on, closing the window leaves PM running in the background — so a model
+                stays loaded until you actually quit.
+              </p>
+            </div>
+          </Collapsible>
 
+          <div className="mt-3">
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 variant="secondary"

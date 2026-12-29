@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// A single-day event chip in the Month grid: a source-tinted pill with the title (and, in Power
+// A single-day event chip in the Month grid: a source-tinted pill with the title (and, at Everything
 // depth, its start time). The fill and left rule are the per-source colour mixed into transparency
 // via color-mix, so the categorical hue arrives as a prop and no source hex is written in a component.
 // An event given its own colour in Google fills with that, solid, the rule keeping its calendar's
@@ -27,7 +27,7 @@ interface Props {
   own?: EventColour | null;
   /** Local clock label for a timed event, e.g. "09:30"; empty for all-day. */
   timeLabel: string;
-  /** Depth gate: show the time prefix (Power). */
+  /** Depth gate: show the time prefix (Everything). */
   showTime: boolean;
   /** The event has fully passed — grey it back so what's done recedes. */
   isPast?: boolean;
@@ -75,7 +75,7 @@ export function EventChip({
     <div
       className={cn(
         wrap ? "items-baseline" : "items-center",
-        "flex shrink-0 gap-1 overflow-hidden rounded-[var(--radius-sm)] border-l-[2px] px-1 py-px text-[0.6875rem] leading-tight",
+        "pm-ev pm-ev-chip flex shrink-0 gap-1 overflow-hidden rounded-[var(--radius-sm)] border-l-[2px] px-1 py-px text-[0.6875rem] leading-tight",
         onClick && `cursor-pointer ${eventHover(own)}`,
         // One look, so only one opacity utility is ever on the chip.
         ghost !== null
@@ -89,7 +89,9 @@ export function EventChip({
       data-draft-event={ghost !== null ? "" : undefined}
       data-event-id={drag?.eventId}
       data-piece-of={pieceOf}
+      data-own={own ? "" : undefined}
       style={{
+        ["--ev" as string]: color,
         background: eventFill(own, color, 16),
         borderLeftColor: color,
       }}
@@ -114,7 +116,7 @@ export function EventChip({
     >
       {/* --ink2, not --ink4: small text on the calendar's tint needs it for 4.5:1. */}
       {showTime && timeLabel && (
-        <span className="shrink-0 font-mono text-[0.5625rem] text-ink2" style={inkOn(own)}>
+        <span className="shrink-0 font-num text-[0.5625rem] text-ink2" style={inkOn(own)}>
           {timeLabel}
         </span>
       )}

@@ -91,7 +91,7 @@ export interface MilestoneVisibility<T> {
 
 /**
  * One predicate drives BOTH the "Completed" checkbox and the hide it controls, so the saved
- * preference can only ever hide rows while the person can see the box that undoes it. At Minimal
+ * preference can only ever hide rows while the person can see the box that undoes it. At Glance
  * depth (no checkbox), with a single milestone, or under Manual sort, every row is shown whatever
  * the saved choice is. `sorted` is the whole list in display order; completed means `state === "met"`.
  */

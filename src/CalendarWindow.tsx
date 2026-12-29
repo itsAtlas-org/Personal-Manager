@@ -109,7 +109,7 @@ export default function CalendarWindow() {
             ? "Another account on this computer is using your vault, so the calendar is hidden."
             : "PM is locked, so the calendar is hidden."}
         </p>
-        <p className="mt-1 text-xs text-ink4">
+        <p className="mt-1 text-xs text-ink3">
           {gate === "curtain"
             ? "It comes back here when PM has the vault again."
             : "Unlock PM in its main window (Open PM, at the top of this window), then try again."}

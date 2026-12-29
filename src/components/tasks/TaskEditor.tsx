@@ -578,7 +578,7 @@ function TaskEditorBody({
                   )}
                 </div>
                 {milestones !== null && milestoneOptions.length === 0 && (
-                  <p className="mt-1 text-xs text-ink4">
+                  <p className="mt-1 text-xs text-ink3">
                     {scope ? `${scope} has no milestones yet.` : "No project has milestones yet."}
                   </p>
                 )}
@@ -657,7 +657,7 @@ function TaskEditorBody({
           <div>
             <span className={fieldLabel}>When I'll do it (optional)</span>
             <div className="flex flex-wrap items-center gap-2">
-              <label htmlFor={ids.doStart} className="text-xs text-ink4">
+              <label htmlFor={ids.doStart} className="text-xs text-ink3">
                 From
               </label>
               <DateField
@@ -668,7 +668,7 @@ function TaskEditorBody({
                 wrapperClassName="min-w-0 flex-1 basis-28"
                 className="h-8 px-2 text-xs"
               />
-              <label htmlFor={ids.doEnd} className="text-xs text-ink4">
+              <label htmlFor={ids.doEnd} className="text-xs text-ink3">
                 to
               </label>
               <DateField
@@ -750,9 +750,9 @@ function TaskEditorBody({
                 </Button>
               )}
             </div>
-            {stackSel === "" && <p className="mt-1 text-xs text-ink4">{STACK_HINT}</p>}
+            {stackSel === "" && <p className="mt-1 text-xs text-ink3">{STACK_HINT}</p>}
             {selectedStack && (
-              <p className="mt-1 whitespace-pre-wrap break-words text-xs text-ink4">
+              <p className="mt-1 whitespace-pre-wrap break-words text-xs text-ink3">
                 {STACK_KIND_LABEL[selectedStack.kind]}
                 {selectedStack.note ? ` · ${selectedStack.note}` : ""}
               </p>

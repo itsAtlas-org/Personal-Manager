@@ -1,0 +1,82 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Bobby Yu
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+/* Settings, as each look draws it: what is too particular to one surface for src/kit/looks.css. The same rules
+ * hold: colours and corners from the tokens only, keyed on `:root[data-system=…]`. */
+
+/* Settings is a dialog that fills the window below the title bar, so it wears the app's own grounds (a
+ * sidebar and a page) and not a card's: it takes back the tokens `pm-paper` hands a dialog, and the
+ * edge and shadow a look gives one. Dialogs opened from inside it keep theirs. */
+:root[data-system] .pm-dialog.pm-settings {
+  --bg: inherit;
+  --panel: inherit;
+  --surface: inherit;
+  --border: inherit;
+  --border2: inherit;
+  --rule: inherit;
+  --ink: inherit;
+  --ink2: inherit;
+  --ink3: inherit;
+  --ink4: inherit;
+  --faint: inherit;
+  --st-due: inherit;
+  --st-blocked: inherit;
+  --st-quick: inherit;
+  --st-look: inherit;
+  --st-part: inherit;
+  --st-track: inherit;
+  --accent: inherit;
+  --accent-text: inherit;
+  --accent-ink: inherit;
+  --accent-soft: inherit;
+  color-scheme: inherit;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* The page you are on in the rail is marked as in the app's sidebar, not as inside a dialog. */
+:root[data-system="daybook"] .pm-settings .pm-side .pm-nav[aria-current] {
+  background: var(--bg);
+}
+:root[data-system="strip"] .pm-settings .pm-side .pm-nav[aria-current] {
+  background: var(--pp-bg);
+  color: var(--pp-ink);
+}
+:root[data-system="sky"] .pm-settings .pm-side .pm-nav[aria-current] {
+  background: var(--pp-bg);
+  box-shadow: 0 4px 12px rgba(20, 30, 60, 0.1);
+}
+:root[data-system="sky"] .pm-settings .pm-side {
+  margin-top: 0.75rem;
+  height: calc(100% - 1.5rem);
+}
+
+/* A section: room around it, and a hairline before the next. Said for the pages that space their own
+ * sections with a rule too, so every page breathes alike. */
+.pm-set-section {
+  padding-block: 2rem;
+}
+.pm-set-section:first-child {
+  padding-top: 0;
+}
+.pm-set-section ~ .pm-set-section {
+  border-top: 1px solid var(--border);
+}
+.pm-settings-page [data-settings-section].border-t {
+  margin-top: 2rem;
+  padding-top: 1.75rem;
+}
+/* Rows with air between them, and a control that moves under its label when the pane is narrow. */
+.pm-set-rows > * + * {
+  margin-top: 1rem;
+}
+.pm-set-rows > div {
+  flex-wrap: wrap;
+  row-gap: 0.375rem;
+}
+.pm-set-rows .pm-seg {
+  flex-wrap: wrap;
+}

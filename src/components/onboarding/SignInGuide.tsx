@@ -1,0 +1,636 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// Setup's walkthrough for linking one service: the steps it still needs, one open at a time, each with the
+// page it happens on. The list is settled when the guide opens, so a saved ID ticks its step rather than
+// making the steps above it vanish; the next guide of the same provider is then the short one.
+
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { calendarApiDisabled } from "../../lib/calendarApiDisabled";
+import { contactsApiDisabled } from "../../lib/contactsApiDisabled";
+import { modeWords } from "../../lib/contactsWords";
+import { APPLE_ACCOUNT_URL, GOOGLE_PAGES, MICROSOFT_REGISTER_URL } from "../../lib/providerPages";
+import { SharedDrivesManager } from "../DriveSharedDrives";
+import { OneDriveFolders } from "../OneDriveFolders";
+import {
+  Button,
+  Callout,
+  Collapsible,
+  CopyLinkButton,
+  Input,
+  RadioChoice,
+  SectionInfo,
+} from "../ui";
+import {
+  COMPANY,
+  SERVICES,
+  effortLine,
+  guideSteps,
+  heldFor,
+  isShort,
+  siblings,
+  type Service,
+  type StepId,
+} from "./signInSteps";
+import type { SignIns } from "./useSignIns";
+
+const strong = "font-medium text-ink";
+
+/** Opens a provider's page in the browser, beside a way to take the link to another one. */
+function PageLink({ href, children }: { href: string; children: string }) {
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1">
+      <a
+        href={href}
+        target="_blank"
+        rel="noreferrer"
+        className="text-sm text-accent-text underline hover:brightness-110"
+      >
+        {children}
+      </a>
+      <CopyLinkButton url={href} to={children.replace(/^Open /, "")} />
+    </span>
+  );
+}
+
+function Labelled({
+  label,
+  value,
+  onChange,
+  type = "text",
+  placeholder,
+}: {
+  label: string;
+  value: string;
+  onChange: (next: string) => void;
+  type?: "text" | "password" | "email";
+  placeholder?: string;
+}) {
+  return (
+    <label className="flex flex-col gap-1 text-sm text-ink3">
+      {label}
+      <Input
+        type={type}
+        autoComplete="off"
+        spellCheck={false}
+        value={value}
+        placeholder={placeholder}
+        onChange={(e) => onChange(e.target.value)}
+      />
+    </label>
+  );
+}
+
+/** The Google APIs a service reads through, each turned on in the person's own project. */
+const GOOGLE_APIS: Partial<Record<Service, { name: string; url: string }[]>> = {
+  "google-calendar": [{ name: "Google Calendar API", url: GOOGLE_PAGES.calendarApi }],
+  "google-contacts": [{ name: "Google People API", url: GOOGLE_PAGES.peopleApi }],
+  "google-drive": [
+    { name: "Google Drive API", url: GOOGLE_PAGES.driveApi },
+    { name: "Google Sheets API", url: GOOGLE_PAGES.sheetsApi },
+  ],
+};
+
+/** The page that turns on the API a failed sign-in or read was missing, or null for any other error. */
+function apiPage(service: Service, message: string | null | undefined) {
+  const own = GOOGLE_APIS[service]?.[0];
+  if (!own || !message) return null;
+  const off = calendarApiDisabled(message) ?? contactsApiDisabled(message);
+  if (!off) return null;
+  return { name: own.name, url: /https?:\/\//.test(message) ? off.enableUrl : own.url };
+}
+
+function ApiOff({ page, after }: { page: { name: string; url: string }; after: string }) {
+  return (
+    <Callout size="md">
+      <p>The {page.name} isn&rsquo;t turned on in your Google project yet.</p>
+      <p className="mt-1">
+        <a
+          href={page.url}
+          target="_blank"
+          rel="noreferrer"
+          className="text-accent-text underline hover:brightness-110"
+        >
+          Turn it on
+        </a>{" "}
+        with your project picked at the top, give it a minute, then {after}.
+      </p>
+    </Callout>
+  );
+}
+
+export function SignInGuide({
+  service,
+  signIns,
+  again,
+  onOpen,
+}: {
+  service: Service;
+  signIns: SignIns;
+  again: boolean;
+  /** Go straight to another service's guide. */
+  onOpen: (next: Service) => void;
+}) {
+  const { state, typed, type, ticked, tick, busy, error, mode, setMode, askApple } = signIns;
+  const { provider, brings } = SERVICES[service];
+  const company = COMPANY[provider];
+  const linked = state.linked[service];
+  const [settled] = useState(() => ({
+    steps: guideSteps(service, state, askApple),
+    short: isShort(service, state) && !askApple,
+  }));
+  // Except that a password Apple refuses adds the step that asks for a new one.
+  const steps = askApple && provider === "apple" ? guideSteps(service, state, true) : settled.steps;
+  const short = settled.short && !(askApple && provider === "apple");
+
+  const keyOf = (id: StepId) => (id === "api" ? `${service}:api` : `${provider}:${id}`);
+  // PM can see a saved ID, and that it was made; the rest is the person's word.
+  const isDone = (id: StepId): boolean => {
+    switch (id) {
+      case "project":
+      case "audience":
+        return state.googleReady || ticked.has(keyOf(id));
+      case "client":
+        return state.googleReady;
+      case "register":
+        return state.microsoftReady || ticked.has(keyOf(id));
+      case "client-id":
+        return state.microsoftReady;
+      case "sign-in":
+        return linked.length > 0;
+      default:
+        return ticked.has(keyOf(id));
+    }
+  };
+  const next = steps.find((id) => !isDone(id)) ?? "sign-in";
+  // A step opened by hand, until something is done; then the next one left.
+  const [opened, setOpened] = useState<StepId | null>(null);
+  const open = opened ?? next;
+
+  // Going on takes the keyboard along: the button just pressed has gone with its step.
+  const titles = useRef(new Map<StepId, HTMLButtonElement | null>());
+  const before = useRef(next);
+  useEffect(() => {
+    if (before.current === next) return;
+    before.current = next;
+    titles.current.get(next)?.focus();
+  }, [next]);
+
+  const words = modeWords(provider === "apple" ? "icloud" : "google");
+  const contacts = service.endsWith("-contacts");
+  const held = askApple ? null : heldFor(service, state);
+  const linking = busy === service;
+  const failed = error?.from === service ? error.message : null;
+  const apis = GOOGLE_APIS[service] ?? [];
+
+  const did = (id: StepId, label = "Done, next") => (
+    <Button
+      onClick={() => {
+        tick(keyOf(id));
+        setOpened(null);
+      }}
+    >
+      {label}
+    </Button>
+  );
+
+  const modeChoice = contacts && (
+    <fieldset className="flex flex-col gap-1">
+      <legend className="text-sm text-ink3">How should PM use them?</legend>
+      {(["once", "live"] as const).map((m) => (
+        <RadioChoice
+          key={m}
+          name={`setup-${service}`}
+          value={m}
+          current={mode}
+          onSelect={setMode}
+          label={words[m].label}
+          detail={words[m].detail}
+          disabled={busy !== null}
+        />
+      ))}
+    </fieldset>
+  );
+
+  const step: Record<StepId, () => { title: string; body: ReactNode }> = {
+    project: () => ({
+      title: "Make a Google project",
+      body: (
+        <>
+          <p>
+            Sign in with the Google account you want to link. Name the project anything, such as PM,
+            and press <span className={strong}>Create</span>. It is free.
+          </p>
+          <PageLink href={GOOGLE_PAGES.project}>Open Google Cloud</PageLink>
+          <div>{did("project")}</div>
+        </>
+      ),
+    }),
+    api: () => ({
+      title: `Turn on the ${apis.map((a) => a.name.replace(/^Google /, "").replace(/ API$/, "")).join(" and ")} ${apis.length === 1 ? "API" : "APIs"}`,
+      body: (
+        <>
+          <p>
+            Check that your project is picked at the top, then press{" "}
+            <span className={strong}>Enable</span>.{short && " Already on? Go to the next step."}
+          </p>
+          {apis.map((a) => (
+            <div key={a.url}>
+              <PageLink href={a.url}>{`Open the ${a.name}`}</PageLink>
+            </div>
+          ))}
+          {service === "google-drive" && (
+            <p>Sheets lets PM read a spreadsheet&rsquo;s tabs and column headers.</p>
+          )}
+          <div>{did("api")}</div>
+        </>
+      ),
+    }),
+    audience: () => ({
+      title: "Say who can use it",
+      body: (
+        <>
+          <p>
+            If Google shows <span className={strong}>Get started</span>, press it: give a name and
+            your email, and choose <span className={strong}>External</span>. Then, under{" "}
+            <span className={strong}>Audience → Test users</span>, add the Google address
+            you&rsquo;ll link.
+          </p>
+          <PageLink href={GOOGLE_PAGES.audience}>Open Audience</PageLink>
+          <SectionInfo title="Staying signed in for longer than 7 days">
+            <p>
+              While your project is in Testing, Google signs PM out every 7 days.{" "}
+              <span className={strong}>Publish app</span>, on the same page, stops that. It makes
+              the consent screen public, but only your saved secret can use it.
+            </p>
+          </SectionInfo>
+          <div>{did("audience")}</div>
+        </>
+      ),
+    }),
+    client: () => ({
+      title: "Make the sign-in and paste it here",
+      body: (
+        <>
+          <p>
+            Press <span className={strong}>Create client</span>, choose{" "}
+            <span className={strong}>Desktop app</span> and press{" "}
+            <span className={strong}>Create</span>. Copy both before you close that window: Google
+            shows the whole secret only once.
+          </p>
+          <PageLink href={GOOGLE_PAGES.clients}>Open Clients</PageLink>
+          <Labelled
+            label="Client ID"
+            value={typed.googleId}
+            onChange={(googleId) => type({ googleId })}
+            placeholder="…apps.googleusercontent.com"
+          />
+          <Labelled
+            label="Client secret"
+            type="password"
+            value={typed.googleSecret}
+            onChange={(googleSecret) => type({ googleSecret })}
+          />
+          <p className="text-ink3">PM keeps both in this computer&rsquo;s keychain.</p>
+          {error?.from === "google-client" && (
+            <Callout as="p" size="md">
+              {error.message}
+            </Callout>
+          )}
+          <div>
+            <Button
+              disabled={busy !== null || !typed.googleId.trim() || !typed.googleSecret.trim()}
+              onClick={() => {
+                setOpened(null);
+                void signIns.saveGoogle();
+              }}
+            >
+              {busy === "google-client" ? "Saving…" : "Save"}
+            </Button>
+          </div>
+        </>
+      ),
+    }),
+    register: () => ({
+      title: "Register an app with Microsoft",
+      body: (
+        <>
+          <p>
+            Press <span className={strong}>New registration</span> and name it anything, such as PM.
+          </p>
+          <ul className="list-disc space-y-1 pl-5">
+            <li>
+              Under <span className={strong}>Supported account types</span>, choose{" "}
+              <span className={strong}>
+                Accounts in any organizational directory and personal Microsoft accounts
+              </span>
+              .
+            </li>
+            <li>
+              Under <span className={strong}>Redirect URI</span>, pick{" "}
+              <span className={strong}>Public client/native (mobile &amp; desktop)</span> and enter{" "}
+              <span className="font-mono text-xs text-ink">http://127.0.0.1</span>
+            </li>
+          </ul>
+          <p>
+            Then press <span className={strong}>Register</span>.
+          </p>
+          <PageLink href={MICROSOFT_REGISTER_URL}>Open App registrations</PageLink>
+          <div>{did("register")}</div>
+        </>
+      ),
+    }),
+    "client-id": () => ({
+      title: "Paste its ID",
+      body: (
+        <>
+          <p>
+            Copy the <span className={strong}>Application (client) ID</span> from the app&rsquo;s
+            Overview page. There is no secret to make.
+          </p>
+          <Labelled
+            label="Application (client) ID"
+            value={typed.microsoftId}
+            onChange={(microsoftId) => type({ microsoftId })}
+          />
+          {error?.from === "microsoft-client" && (
+            <Callout as="p" size="md">
+              {error.message}
+            </Callout>
+          )}
+          <div>
+            <Button
+              disabled={busy !== null || !typed.microsoftId.trim()}
+              onClick={() => {
+                setOpened(null);
+                void signIns.saveMicrosoft();
+              }}
+            >
+              {busy === "microsoft-client" ? "Saving…" : "Save"}
+            </Button>
+          </div>
+        </>
+      ),
+    }),
+    password: () => ({
+      title: "Make a password for PM",
+      body: (
+        <>
+          <p>
+            Apple doesn&rsquo;t let other apps sign in the usual way. It makes a separate password
+            for one app, which you can delete at any time.
+          </p>
+          <p>
+            Go to <span className={strong}>Sign-In and Security → App-Specific Passwords</span>, add
+            one called PM, and copy it.
+          </p>
+          <PageLink href={APPLE_ACCOUNT_URL}>Open your Apple Account</PageLink>
+          <div>{did("password")}</div>
+        </>
+      ),
+    }),
+    "sign-in": () => {
+      if (provider !== "apple")
+        return {
+          title: `Sign in with ${company}`,
+          body: (
+            <>
+              {modeChoice}
+              <p>
+                Your browser opens.{" "}
+                {provider === "google"
+                  ? "Google says it hasn’t verified the app. That is your own project, so continue past it."
+                  : "Microsoft may call the app unverified. That is the one you registered, so continue past it."}
+              </p>
+              {provider === "google" && short && (
+                <p>Use an account you added under Test users, unless you published the app.</p>
+              )}
+              <div>
+                <Button
+                  variant="primary"
+                  disabled={
+                    busy !== null ||
+                    !(provider === "google" ? state.googleReady : state.microsoftReady)
+                  }
+                  onClick={() => void signIns.link(service)}
+                >
+                  {linking ? `Waiting for ${company}…` : `Sign in with ${company}`}
+                </Button>
+              </div>
+            </>
+          ),
+        };
+      if (held !== null)
+        return {
+          title: contacts ? "Add your contacts" : "Turn on your calendars",
+          body: (
+            <>
+              {modeChoice}
+              <p>PM uses the password it already has for {held}, so there is nothing to type.</p>
+              <div>
+                <Button
+                  variant="primary"
+                  disabled={busy !== null}
+                  onClick={() => void signIns.link(service)}
+                >
+                  {linking ? "Asking Apple…" : contacts ? "Add contacts" : "Turn on calendars"}
+                </Button>
+              </div>
+            </>
+          ),
+        };
+      return {
+        title: "Link your Apple account",
+        body: (
+          <form
+            className="space-y-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (busy === null && typed.appleId.trim() && typed.appleSecret.trim())
+                void signIns.link(service);
+            }}
+          >
+            <Labelled
+              label="Apple Account email"
+              type="email"
+              value={typed.appleId}
+              onChange={(appleId) => type({ appleId })}
+            />
+            <Labelled
+              label="App-specific password"
+              type="password"
+              value={typed.appleSecret}
+              onChange={(appleSecret) => type({ appleSecret })}
+            />
+            {modeChoice}
+            <p className="text-ink3">
+              PM keeps the password in this computer&rsquo;s keychain and sends it only to
+              Apple&rsquo;s iCloud servers. Apple can&rsquo;t limit what it opens, so it could read
+              and change your iCloud mail, calendars and contacts. PM changes none of them unless
+              you turn on sending for contacts, later, in Settings.
+            </p>
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={busy !== null || !typed.appleId.trim() || !typed.appleSecret.trim()}
+            >
+              {linking ? "Asking Apple…" : "Link"}
+            </Button>
+          </form>
+        ),
+      };
+    },
+  };
+
+  if (linked.length > 0) {
+    return <Linked service={service} signIns={signIns} again={again} onOpen={onOpen} />;
+  }
+
+  const off = apiPage(service, failed);
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-ink2">{brings}</p>
+      {short && (
+        <p className="text-sm text-ink3">
+          {provider === "apple"
+            ? "Your Apple account is already linked, so this is quick."
+            : `${company} sign-in is already set up, so this is the short version.`}
+        </p>
+      )}
+      <ol className="divide-y divide-rule border-y border-rule">
+        {steps.map((id, i) => {
+          const { title, body } = step[id]();
+          const done = isDone(id);
+          const isOpen = id === open;
+          return (
+            <li key={id} className="py-3">
+              <button
+                ref={(b) => {
+                  titles.current.set(id, b);
+                }}
+                type="button"
+                aria-expanded={isOpen}
+                onClick={() => setOpened(id)}
+                className="flex w-full items-baseline gap-3 text-left text-sm"
+              >
+                <span aria-hidden className="w-5 shrink-0 text-center font-num text-ink3">
+                  {done ? "✓" : i + 1}
+                </span>
+                <span className={isOpen ? "font-medium text-ink" : "text-ink2"}>
+                  {title}
+                  {done && <span className="sr-only"> (done)</span>}
+                </span>
+              </button>
+              {isOpen && <div className="mt-2 space-y-3 pl-8 text-sm text-ink2">{body}</div>}
+            </li>
+          );
+        })}
+      </ol>
+      {off ? (
+        <ApiOff page={off} after="sign in again" />
+      ) : (
+        failed && (
+          <Callout size="md">
+            <p>{failed}</p>
+            {provider === "google" && (
+              <p className="mt-1">
+                If Google said access is blocked, add the address under Audience → Test users.
+              </p>
+            )}
+            {provider === "microsoft" && (
+              <p className="mt-1">
+                If Microsoft asked for admin approval, a work or school has to allow it first. A
+                personal account doesn&rsquo;t need that.
+              </p>
+            )}
+          </Callout>
+        )
+      )}
+      {provider === "google" && (
+        <p className="text-sm text-ink3">
+          An account with Advanced Protection needs a project it owns: link that one in Settings →
+          Connectors.
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** The guide once its account is linked: what happens now, and what of the same provider is quick to add. */
+function Linked({
+  service,
+  signIns,
+  again,
+  onOpen,
+}: {
+  service: Service;
+  signIns: SignIns;
+  again: boolean;
+  onOpen: (next: Service) => void;
+}) {
+  const { state, contactStatuses } = signIns;
+  const { provider } = SERVICES[service];
+  const more = siblings(service, state);
+  const files = service === "google-drive" || service === "onedrive";
+  const email = state.linked[service][0].name;
+  const status =
+    service === "google-contacts"
+      ? contactStatuses.find((s) => s.provider === "google" && s.account === email)
+      : undefined;
+  const off = apiPage(service, status?.error);
+
+  // The page the steps were on has gone, and the button with it.
+  const said = useRef<HTMLDivElement>(null);
+  useEffect(() => said.current?.focus(), []);
+
+  return (
+    <div className="space-y-5">
+      <div ref={said} tabIndex={-1}>
+        <p className="text-sm text-ink">✓ {email} is linked.</p>
+        <p className="mt-1 text-sm text-ink3">
+          {files
+            ? again
+              ? "PM starts reading it at its next check, within 15 minutes."
+              : "PM starts reading it when you finish setup."
+            : service.endsWith("-contacts")
+              ? "PM is reading your contacts now. You can go on."
+              : "PM is reading your events now. You can go on."}{" "}
+          The rest of its choices are in Settings → Connectors.
+        </p>
+      </div>
+      {off && <ApiOff page={off} after="press Sync now in Settings → Connectors" />}
+      {files && (
+        <Collapsible
+          defaultOpen={false}
+          title={`Choose what PM reads (all of your ${service === "onedrive" ? "OneDrive" : "My Drive"} unless you do)`}
+        >
+          <div className="pt-3">
+            {service === "onedrive" ? (
+              <OneDriveFolders email={email} onSaved={() => {}} />
+            ) : (
+              <SharedDrivesManager email={email} onSaved={() => {}} />
+            )}
+          </div>
+        </Collapsible>
+      )}
+      {more.length > 0 && (
+        <section>
+          <h2 className="pm-h2">Also from {provider === "apple" ? "iCloud" : COMPANY[provider]}</h2>
+          <ul className="mt-2 divide-y divide-rule border-y border-rule">
+            {more.map((s) => (
+              <li key={s} className="flex items-center justify-between gap-3 py-2">
+                <span className="min-w-0 text-sm">
+                  <span className="block text-ink">{SERVICES[s].name}</span>
+                  <span className="block text-ink3">{effortLine(s, state)}</span>
+                </span>
+                <Button size="sm" aria-label={`Link ${SERVICES[s].name}`} onClick={() => onOpen(s)}>
+                  Link
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
+  );
+}

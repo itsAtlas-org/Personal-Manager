@@ -25,7 +25,7 @@ export function SyncProgress({
   processed: number;
   total: number | null;
   label: string;
-  /** Epoch ms the backend started this sync, so the Power-depth elapsed timer survives a remount. */
+  /** Epoch ms the backend started this sync, so the Everything-level elapsed timer survives a remount. */
   startedAt?: number | null;
   sizeQuestion?: string;
   stopping: boolean;
@@ -42,9 +42,8 @@ export function SyncProgress({
           label={label}
           startedAt={startedAt ?? undefined}
         />
-        <p className="mt-1 text-xs text-ink4">
-          Indexing keeps running in the background — you can leave this page and come back later;
-          we’ll keep working.
+        <p className="mt-1 text-xs text-ink3">
+          Indexing keeps going in the background, so you can leave this page.
         </p>
         {/* Standing prose about what Stop does, not a failure — so it stays silent. */}
         <Callout body="ink" live={false} className="mt-2 text-ink3">

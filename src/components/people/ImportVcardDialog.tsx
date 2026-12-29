@@ -362,7 +362,7 @@ export function ImportVcardDialog({
             )}
           </div>
           {labelling && choice === NEW_LABEL && typed.trim() !== "" && (
-            <p className="mt-1 text-xs text-ink4">
+            <p className="mt-1 text-xs text-ink3">
               {labels.some((l) => foldName(l.name) === typedWhole)
                 ? "You already have a label with that name, so PM uses it."
                 : named
@@ -492,7 +492,7 @@ function ImportResultView({
             ))}
           </ul>
           {kept.length > KEPT_SHOWN && (
-            <p className="mt-1 text-xs text-ink4">and {kept.length - KEPT_SHOWN} more.</p>
+            <p className="mt-1 text-xs text-ink3">and {kept.length - KEPT_SHOWN} more.</p>
           )}
         </div>
       )}

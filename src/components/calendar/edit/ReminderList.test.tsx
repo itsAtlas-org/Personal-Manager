@@ -16,7 +16,7 @@ import type { Reminder, RemindersDraft } from "../../../lib/types";
 
 vi.mock("../../../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useTheme: () => ({ system: "slate", depth: "standard" }),
+  useTheme: () => ({ system: "daybook", depth: "standard" }),
 }));
 
 import { ReminderList } from "./ReminderList";

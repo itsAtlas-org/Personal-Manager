@@ -67,7 +67,7 @@ export function SpanView({
     locked.saved ? null : <SaveButton story={story} saved={savedIds.has(story.id)} store={store} />;
 
   return (
-    <div className="space-y-8">
+    <div className="pm-span space-y-8">
       {briefed && (sections.length > 0 || briefing) && (
         <BriefingPanel store={store} state={state} span={span} now={now} />
       )}
@@ -125,11 +125,14 @@ function TopicSection({
   const groups = all ? section.groups : section.groups.slice(0, first);
   const more = section.groups.length - groups.length;
   return (
-    <section aria-labelledby={id}>
-      <h2 id={id} className="border-b border-rule pb-2 font-head text-xl font-semibold text-ink">
-        {label}
+    <section aria-labelledby={id} className="pm-news-section">
+      <h2
+        id={id}
+        className="pm-h2 pm-news-heading border-b border-rule pb-2 font-head text-xl font-semibold text-ink"
+      >
+        <span>{label}</span>
       </h2>
-      <ul className="divide-y divide-rule">
+      <ul className="pm-stories divide-y divide-rule">
         {groups.map(({ lead, others }, i) => (
           <StoryRow
             key={lead.id}

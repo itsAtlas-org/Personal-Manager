@@ -62,7 +62,7 @@ function expectOnly(offenders: string[], allowed: ReadonlySet<string>) {
 // the 32 rendered heads were `<label>` elements naming nothing. `ui/SectionLabel.tsx` owns it now.
 // ---------------------------------------------------------------------------------------------
 
-const HEAD_RECIPE = "font-mono text-xs font-medium uppercase tracking-wide text-ink3";
+const HEAD_RECIPE = "pm-h3 font-head text-base font-semibold text-ink";
 
 // The ten-file allow-list this rule shipped with is GONE, not emptied: all 32 rendered heads now go
 // through `SectionLabel`, so the rule states its final form directly. A file that retypes the recipe
@@ -126,14 +126,13 @@ describe("every dialog has an accessible name", () => {
 
 // ---------------------------------------------------------------------------------------------
 // `faint` is DECORATIVE. It is the one neutral role with no contrast floor at any Contrast level —
-// `CONTRAST_SHIFT` (tokens.ts) leaves it alone at `aa`, so it renders between 1.67:1 (terminal /
-// dark, on `--surface`) and 3.08:1, well under the 4.5:1 that `contrast.test.ts` holds every text
+// `RAMP` (tokens.ts) gives it almost no floor at `aa`, so it renders well under the 4.5:1 that `contrast.test.ts` holds every text
 // role to. It was nevertheless carrying 51 sites of real informational text: section headings,
 // empty states, file paths on error screens, citation indices, model provenance, live RAM
 // readouts, a stack trace the user is asked to copy.
 //
 // The token itself did NOT move, and that is the decision, not a shortcut. Lifting `faint` to
-// 4.5:1 lands it on top of `ink4` (4.73–4.98:1 after the `aa` boost) and collapses a tier of the
+// 4.5:1 lands it on top of `ink4` and collapses a tier of the
 // ink ramp — a worse outcome than the bug. So the text moved instead: the text ramp is
 // `ink`→`ink4`, and `faint` now means what its name says.
 //
@@ -156,7 +155,6 @@ const DECORATIVE_FAINT: ReadonlySet<string> = new Set([
   // The "·" standing in for a day with no events — the empty section above it already says so.
   "src/components/calendar/terminal/TerminalAgenda.tsx ×1",
   // The " · " between key/value pairs; its own parent is already `text-ink4`.
-  "src/components/dev/DevRaw.tsx ×1",
   // `disabled:text-faint` on primary / secondary / tertiary / danger.
   "src/kit/ui/Button.tsx ×4",
   // The single `disabled:text-faint` in IconButton's base — one entry, not one per variant,

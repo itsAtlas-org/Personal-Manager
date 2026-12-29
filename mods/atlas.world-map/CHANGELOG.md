@@ -2,6 +2,14 @@
 
 World Map's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.3.0
+
+- World Map wears PM's seven looks, light and dark: its buttons, cards, list and the colours of the
+  map itself follow the look, with the look's own faces.
+- Names, borders and pins now stay readable against land and water in every look and colour scheme.
+- What a postcode list is, and whether streaming and downloading can be used together, are folded
+  under a question each.
+
 ## 1.2.1
 
 - The help for Download this area says what it is for: it keeps a part of the map on your computer, nothing

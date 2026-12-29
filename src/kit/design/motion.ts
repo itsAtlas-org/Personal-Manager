@@ -3,13 +3,13 @@
 
 // The Reduced-motion signal, for JavaScript.
 //
-// PM has TWO reduced-motion signals and CSS already honours both: the OS query (`index.css:336`
-// gates every keyframe behind `prefers-reduced-motion: no-preference`) and the app's own
-// Accessibility → Motion → "Reduced" setting, which `applyTheme` stamps onto <html> as
-// `data-reduced-motion="on"` (`tokens.ts:202`) and `index.css:398-405` keys its override off.
+// PM has TWO reduced-motion signals and CSS already honours both: the OS query (the keyframes are
+// declared behind `prefers-reduced-motion: no-preference`) and the app's own Motion setting at "off",
+// which `applyTheme` stamps onto <html> as `data-reduced-motion="on"` and `index.css` keys its
+// override off.
 //
 // JS motion honoured NEITHER, and the override that looks like it covers this does not:
-// `index.css:404`'s `scroll-behavior: auto !important` is only consulted when a scroll's `behavior`
+// that override's `scroll-behavior: auto !important` is only consulted when a scroll's `behavior`
 // option is `"auto"` (the CSSOM-View default). An explicit `behavior: "smooth"` bypasses CSS
 // entirely, so the `!important` is dead weight against every hard-coded smooth scroll. Nor does the
 // engine rescue it: suppressing programmatic smooth scrolling under `prefers-reduced-motion` is a

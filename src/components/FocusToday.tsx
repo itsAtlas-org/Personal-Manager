@@ -36,7 +36,7 @@ import {
 } from "../kit/tasks/TaskBits";
 import { newTaskDefaults, rolledWords } from "./calendar/views/runwayLogic";
 import { TaskEditor } from "./tasks/TaskEditor";
-import { Button, Callout, Card, cn } from "./ui";
+import { Button, Callout, cn } from "./ui";
 
 /** What the panel is drawn from: CalendarView's task inputs. */
 interface TodayData {
@@ -154,11 +154,9 @@ export function FocusToday({ onOpenProject }: { onOpenProject?: (project: string
 
   const empty = cards !== null && cards.foreground.length + cards.background.length === 0;
   return (
-    <Card className="mb-5 px-4 py-3" data-help="focus-today">
+    <section className="pm-sec pm-today mb-6" data-help="focus-today">
       <div className="mb-2 flex items-center justify-between gap-2">
-        <h2 className="font-mono text-xs font-semibold uppercase tracking-wide text-ink3">
-          Today's tasks
-        </h2>
+        <h2 className="pm-h2">Today's tasks</h2>
         <Button
           variant="tertiary"
           size="sm"
@@ -175,22 +173,28 @@ export function FocusToday({ onOpenProject }: { onOpenProject?: (project: string
       )}
       {failed && (
         <div className="flex items-center gap-2">
-          <p className="text-sm text-ink4">Couldn't read your tasks.</p>
+          <p className="text-sm text-ink2">Couldn't read your tasks.</p>
           <Button variant="tertiary" size="sm" onClick={reload}>
             Try again
           </Button>
         </div>
       )}
-      {empty && <p className="text-sm text-ink4">Nothing planned for today.</p>}
+      {empty && (
+        <>
+          <p className="text-sm text-ink2">Nothing planned for today.</p>
+          <p className="text-sm text-ink3">Use + New task to add one.</p>
+        </>
+      )}
       {cards && cards.foreground.length > 0 && (
-        <ul className="flex flex-col gap-1">{cards.foreground.map(row)}</ul>
+        <ul className="pm-rows pm-ruled flex flex-col gap-1">{cards.foreground.map(row)}</ul>
       )}
       {cards && cards.background.length > 0 && (
         <>
-          <p className="mb-1 mt-2 font-mono text-[0.6875rem] uppercase tracking-wide text-ink4">
-            In the background
-          </p>
-          <ul className="flex flex-col gap-1" aria-label="Today's tasks in the background">
+          <p className="mb-1 mt-3 text-xs font-semibold text-ink3">In the background</p>
+          <ul
+            className="pm-rows pm-ruled flex flex-col gap-1"
+            aria-label="Today's tasks in the background"
+          >
             {cards.background.map(row)}
           </ul>
         </>
@@ -203,7 +207,7 @@ export function FocusToday({ onOpenProject }: { onOpenProject?: (project: string
         defaults={editing && "defaults" in editing ? editing.defaults : undefined}
         onClose={() => setEditing(null)}
       />
-    </Card>
+    </section>
   );
 }
 
@@ -254,10 +258,10 @@ function TaskRow({
           <div className="flex min-w-0 flex-wrap items-center gap-1">
             <DeadlineChip task={t} today={today} />
             {rolled && (
-              <span className="shrink-0 font-mono text-[0.6875rem] text-st-look">{rolled}</span>
+              <span className="shrink-0 font-num text-[0.6875rem] text-st-look">{rolled}</span>
             )}
             {t.status === "doing" && (
-              <span className="shrink-0 font-mono text-[0.6875rem] text-accent-text">doing</span>
+              <span className="shrink-0 text-[0.6875rem] text-accent-text">doing</span>
             )}
             {t.project_name && <ProjectChip project={t.project_name} onOpen={onOpenProject} />}
             {stack && <StackChip stack={stack} />}
@@ -297,7 +301,7 @@ function MilestoneRow({
       </button>
       <MadeByChip made={m.madeBy} />
       {info && (
-        <span className={cn("shrink-0 font-mono text-[0.6875rem]", TONE_CLASS[info.tone])}>
+        <span className={cn("shrink-0 font-num text-[0.6875rem]", TONE_CLASS[info.tone])}>
           {info.text}
         </span>
       )}

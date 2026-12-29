@@ -25,7 +25,7 @@ vi.mock("../lib/ipc", () => ipc);
 
 vi.mock("../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useTheme: () => ({ system: "slate", depth: "standard", accent: "mono", colorblind: false }),
+  useTheme: () => ({ system: "daybook", depth: "standard", accent: "ink", colorblind: false }),
 }));
 
 vi.mock("../theme/UserTimeContext", async (importOriginal) => ({

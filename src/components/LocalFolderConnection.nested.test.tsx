@@ -27,7 +27,7 @@ vi.mock("@tauri-apps/plugin-dialog", () => dialog);
 // Stubbed so the buttons don't need the full ThemeProvider, which pulls in IPC.
 vi.mock("../kit/theme", async (importOriginal) => ({
   ...(await importOriginal()),
-  useTheme: () => ({ system: "slate", depth: "standard" }),
+  useTheme: () => ({ system: "daybook", depth: "standard" }),
 }));
 
 import { LocalFolderConnection } from "./LocalFolderConnection";

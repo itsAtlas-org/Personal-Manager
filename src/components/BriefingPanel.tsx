@@ -107,7 +107,7 @@ export function BriefingPanel() {
       role="complementary"
       aria-label="Today's briefing"
       style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h }}
-      className={`fixed z-[45] flex flex-col overflow-hidden rounded-[var(--radius)] border border-border bg-panel shadow-2xl ${
+      className={`pm-menu fixed z-[45] flex flex-col overflow-hidden rounded-[var(--radius)] border border-border bg-panel shadow-2xl ${
         dragging ? "select-none" : ""
       }`}
     >
@@ -117,9 +117,7 @@ export function BriefingPanel() {
         className="flex shrink-0 cursor-grab touch-none items-center justify-between gap-2 border-b border-border px-2 py-1 active:cursor-grabbing"
       >
         {/* Same title as the always-on-top window's strip (PopoverRoot) — one briefing, one name. */}
-        <span className="font-mono text-[0.6875rem] uppercase tracking-wide text-ink4">
-          Briefing — Today
-        </span>
+        <span className="text-xs font-semibold text-ink3">Today's briefing</span>
         <IconButton
           label="Hide the floating briefing"
           title="Hide the floating briefing (turn it back on in Settings → General → Focus)"
@@ -149,7 +147,7 @@ export function BriefingPanel() {
         title="Drag to resize"
         className="absolute bottom-0 right-0 h-4 w-4 cursor-se-resize touch-none"
       >
-        <svg viewBox="0 0 16 16" className="h-full w-full text-ink4" aria-hidden="true">
+        <svg viewBox="0 0 16 16" className="h-full w-full text-ink3" aria-hidden="true">
           <path d="M15 6 L6 15 M15 11 L11 15" stroke="currentColor" strokeWidth="1.5" fill="none" />
         </svg>
       </div>

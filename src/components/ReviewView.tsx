@@ -22,7 +22,7 @@ import {
 import type { Document, Importance, MetadataProposal, ReviewDecision } from "../lib/types";
 import { formatDate } from "../lib/format";
 import { useDepth } from "../theme";
-import { Button, Callout, Card, Input } from "./ui";
+import { Button, Callout, Card, Collapsible, Explain, Input } from "./ui";
 import { ImportancePicker } from "./ImportancePicker";
 import { TagEditor } from "./TagEditor";
 import { ChatBadge } from "./ChatBadge";
@@ -49,6 +49,8 @@ interface Props {
   onChanged: () => void;
   /** Open the Settings dialog — the "Turn on AI"/"fix it" affordances point at AI & Models. */
   onOpenSettings: () => void;
+  /** Go to Documents, from the empty queue. Absent: the empty queue offers no button. */
+  onOpenDocuments?: () => void;
 }
 
 interface Edit {
@@ -86,7 +88,7 @@ function folderKeyOf(d: Document): string | null {
   return d.source_parent_folder_id ? `${d.source_type}:${d.source_parent_folder_id}` : null;
 }
 
-export function ReviewView({ onChanged, onOpenSettings }: Props) {
+export function ReviewView({ onChanged, onOpenSettings, onOpenDocuments }: Props) {
   const [queue, setQueue] = useState<Document[]>([]);
   const [proposals, setProposals] = useState<Record<number, MetadataProposal>>({});
   const [edits, setEdits] = useState<Record<number, Edit>>({});
@@ -603,10 +605,23 @@ export function ReviewView({ onChanged, onOpenSettings }: Props) {
 
   return (
     <div className="flex h-full flex-col">
-      <header className="flex items-center justify-between border-b border-border px-6 py-3">
-        <div>
-          <h1 className="font-head text-sm font-semibold text-ink">Review</h1>
-          <p className="text-xs text-ink3">
+      <header className="pm-screen-head pm-screen-head--column">
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5">
+            <h1 className="pm-h1">Review</h1>
+            <Explain title="What is Review?">
+              <p>
+                New files wait here until you say which project they belong to, how much they matter
+                and what to tag them.
+              </p>
+              <p>Approve files one at a time, or all of them at once.</p>
+              <p>
+                When you change a suggestion, PM learns from it. You can also teach it on the Teach
+                page.
+              </p>
+            </Explain>
+          </div>
+          <p className="mt-1 text-sm text-ink3">
             {queue.length === 0
               ? "Nothing to review"
               : `${queue.length} to review${busy ? " · proposing…" : ""}`}
@@ -660,12 +675,20 @@ export function ReviewView({ onChanged, onOpenSettings }: Props) {
           {/* Suggestions off (the fresh-install default): nudge to turn them on — a big help when
               importing a lot — while manual filing stays fully available. */}
           {queue.length > 0 && !aiEnabled && (
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius)] border border-border bg-panel px-3 py-2.5 text-sm text-ink3">
-              <p className="min-w-0 flex-1">
-                Turn on AI suggestions to have PM propose a project, tags and importance for each
-                item — a real help when you're importing a lot. You can always set them yourself and
-                Approve.
-              </p>
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-rule pb-4">
+              <div className="flex min-w-0 flex-1 basis-60 items-center gap-1">
+                <p className="min-w-0 text-sm text-ink2">
+                  PM can suggest a project, tags and importance for each file. A cloud model is sent
+                  the file’s text and may charge for it.
+                </p>
+                <Explain title="What do AI suggestions do?">
+                  <p>
+                    They save time when you bring in a lot of files. You can always set the fields
+                    yourself and approve.
+                  </p>
+                  <p>They use your background AI model, chosen in Settings → AI &amp; Models.</p>
+                </Explain>
+              </div>
               <Button variant="secondary" onClick={enableAi} className="shrink-0">
                 Turn on AI
               </Button>
@@ -675,10 +698,10 @@ export function ReviewView({ onChanged, onOpenSettings }: Props) {
           {/* Suggestions on but no model could run: name the reason so the user can debug (no credits,
               no model linked, endpoint down, …) and point them at Settings — filing by hand still works. */}
           {queue.length > 0 && aiEnabled && aiError && (
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius)] border border-border bg-panel px-3 py-2.5 text-sm text-ink3">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-rule pb-4 text-sm text-ink2">
               <p className="min-w-0 flex-1">
                 No AI available right now — continue by hand.{" "}
-                <span className="text-ink4">(The reason: {aiError}.)</span>
+                <span className="text-ink3">(The reason: {aiError}.)</span>
               </p>
               <Button variant="tertiary" onClick={onOpenSettings} className="shrink-0">
                 Open Settings
@@ -687,9 +710,15 @@ export function ReviewView({ onChanged, onOpenSettings }: Props) {
           )}
 
           {queue.length === 0 ? (
-            <p className="text-sm text-ink4">
-              Every document is sorted. New items appear here after you ingest them.
-            </p>
+            <div className="flex flex-col items-center gap-2 py-10 text-center">
+              <h2 className="pm-h2">Every document is sorted.</h2>
+              <p className="text-sm text-ink3">New items appear here after you ingest them.</p>
+              {onOpenDocuments && (
+                <Button variant="secondary" onClick={onOpenDocuments}>
+                  Add documents
+                </Button>
+              )}
+            </div>
           ) : (
             <>
               <datalist id={PROJECTS_LIST_ID}>
@@ -705,7 +734,7 @@ export function ReviewView({ onChanged, onOpenSettings }: Props) {
                   <button
                     onClick={() => setShowAutofiled((v) => !v)}
                     data-help="review-autofiled"
-                    className="font-mono text-xs uppercase tracking-wide text-ink3 hover:text-ink"
+                    className="text-sm font-semibold text-ink3 hover:text-ink"
                   >
                     {showAutofiled ? "▾" : "▸"} Auto-filed · low importance ({autofiled.length})
                   </button>
@@ -788,12 +817,12 @@ function ReviewRow({
   return (
     <li onContextMenu={onMenu}>
       <Card className="p-4" data-help="review-row">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-3">
           <button
             type="button"
             onClick={() => openReader(doc)}
-            className={`-mx-1.5 min-w-0 flex-1 cursor-pointer truncate rounded-[var(--radius-sm)] px-1.5 py-0.5 text-left font-head text-sm font-medium transition-colors hover:bg-surface hover:text-accent-text ${
-              readerDoc?.id === doc.id ? "bg-accent-soft text-accent-text" : "text-ink"
+            className={`pm-h2 -mx-1.5 min-w-0 flex-1 cursor-pointer truncate rounded-[var(--radius-sm)] px-1.5 py-0.5 text-left transition-colors hover:bg-surface hover:text-accent-text ${
+              readerDoc?.id === doc.id ? "bg-accent-soft text-accent-text" : ""
             }`}
             title={`Open “${doc.title}”`}
           >
@@ -816,31 +845,45 @@ function ReviewRow({
             {committing ? "Saving…" : "Approve"}
           </Button>
         </div>
+        {/* Why a suggestion was made is there to check, not to read every time. Whether one is
+            coming at all is status, and stays in the open. */}
         {proposal?.reasoning ? (
-          <p className="mt-1 text-xs text-ink3">{proposal.reasoning}</p>
+          <Collapsible
+            className="mt-1"
+            defaultOpen={false}
+            title={<span className="text-xs text-ink3">Why PM suggests this</span>}
+          >
+            <p className="mt-1 text-sm text-ink2">{proposal.reasoning}</p>
+          </Collapsible>
         ) : noSuggestions || !awaiting ? (
-          <p className="mt-1 text-xs text-ink4">
+          <p className="mt-1 text-xs text-ink3">
             No AI suggestion — set the project, importance and tags below.
           </p>
         ) : (
-          <p className="mt-1 text-xs text-ink4">Awaiting proposal…</p>
+          <p className="mt-1 text-xs text-ink3">Awaiting proposal…</p>
         )}
         {showPower && (
-          <p className="mt-1 font-mono text-xs text-ink4">ingested {formatDate(doc.ingested_at)}</p>
+          <p className="mt-1 font-num text-xs text-ink3">Ingested {formatDate(doc.ingested_at)}</p>
         )}
 
-        <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-3">
-          <label className="flex items-center gap-2 text-xs text-ink3" data-help="review-project">
+        <div className="mt-3 flex flex-wrap items-end gap-x-6 gap-y-3">
+          <label
+            className="flex flex-col gap-1 text-xs font-semibold text-ink3"
+            data-help="review-project"
+          >
             Project
             <Input
               list={PROJECTS_LIST_ID}
               value={value.project}
               onChange={(e) => onChange({ project: e.target.value })}
-              className="w-44"
+              className="w-56 max-w-full font-normal"
             />
           </label>
 
-          <div className="flex items-center gap-2 text-xs text-ink3" data-help="review-importance">
+          <div
+            className="flex flex-col items-start gap-1 text-xs font-semibold text-ink3"
+            data-help="review-importance"
+          >
             Importance
             <ImportancePicker
               value={value.importance}
@@ -903,7 +946,7 @@ function FolderApplyPanel({
         <ul className="mt-2 flex max-h-48 flex-col gap-1 overflow-y-auto">
           {siblings.map((s) => (
             <li key={s.id}>
-              <label className="flex items-center gap-2 text-sm text-ink3">
+              <label className="flex items-center gap-2 text-sm text-ink2">
                 <input
                   type="checkbox"
                   checked={checked.has(s.id)}

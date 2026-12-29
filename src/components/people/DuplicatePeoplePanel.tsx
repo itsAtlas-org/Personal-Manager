@@ -68,7 +68,7 @@ function PairCard({
   const rows = cardRows(a, b, today);
   const values = (list: string[]) =>
     list.length === 0 ? (
-      <span className="text-ink4">—</span>
+      <span className="text-ink3">—</span>
     ) : (
       list.map((v, i) => (
         <span key={i} className="block break-words text-ink2">
@@ -90,7 +90,7 @@ function PairCard({
         <table className="mt-2 w-full table-fixed text-xs">
           <thead>
             <tr>
-              <th scope="col" className="w-24 pb-1 text-left font-normal text-ink4">
+              <th scope="col" className="w-24 pb-1 text-left font-normal text-ink3">
                 <span className="sr-only">Detail</span>
               </th>
               <th scope="col" className="pb-1 text-left text-sm font-medium text-ink">
@@ -105,7 +105,7 @@ function PairCard({
             {rows.map((r) => (
               <Fragment key={r.key}>
                 <tr className="align-top">
-                  <th scope="row" className="py-0.5 pr-2 text-left font-normal text-ink4">
+                  <th scope="row" className="py-0.5 pr-2 text-left font-normal text-ink3">
                     {r.label}
                   </th>
                   <td className="py-0.5 pr-2">{values(r.left)}</td>
@@ -230,11 +230,7 @@ export function DuplicatePeoplePanel({
     >
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h2
-            ref={headingRef}
-            tabIndex={-1}
-            className="text-sm font-semibold text-ink outline-none"
-          >
+          <h2 ref={headingRef} tabIndex={-1} className="pm-h2 outline-none">
             Possible duplicates
           </h2>
           <p className="mt-1 text-xs text-ink3">

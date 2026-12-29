@@ -329,7 +329,7 @@ export function DocumentReader({
     // Docked to the right, starting *below* the custom title bar (`top-9` = its `h-9`) so its drag
     // region and window controls stay reachable — the reader never covers the window chrome.
     <aside
-      className="fixed bottom-0 right-0 top-9 z-40 flex flex-col border-l border-border bg-panel shadow-2xl"
+      className="pm-reader fixed bottom-0 right-0 top-9 z-40 flex flex-col border-l border-border bg-panel shadow-2xl"
       style={{ width, maxWidth: "50vw", minWidth: `${READER_MIN_WIDTH}px` }}
     >
       {/* Left-edge grip: drag to resize up to half the window. */}
@@ -342,10 +342,10 @@ export function DocumentReader({
       />
       <div className="flex items-start gap-2 border-b border-rule px-4 py-3">
         <div className="min-w-0 flex-1">
-          <div className="truncate font-head text-base text-ink" title={doc.title}>
+          <div className="pm-h2 truncate" title={doc.title}>
             {doc.title}
           </div>
-          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-ink4">
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-ink3">
             <span>{TYPE_LABEL[doc.source_type] ?? doc.source_type}</span>
             {doc.project &&
               (onOpenProject ? (
@@ -370,10 +370,10 @@ export function DocumentReader({
           <dl className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-xs">
             {sourceFacts(doc).map((fact) => (
               <div key={fact.key} className="flex items-baseline gap-1">
-                <dt className="text-ink4" title={fact.note}>
+                <dt className="text-ink3" title={fact.note}>
                   {fact.label}
                 </dt>
-                <dd className={fact.known ? "text-ink3" : "text-ink4"}>{fact.value}</dd>
+                <dd className={fact.known ? "text-ink2" : "text-ink3"}>{fact.value}</dd>
               </div>
             ))}
           </dl>
@@ -386,7 +386,7 @@ export function DocumentReader({
               one place, which is nearly all of them — the source line above already said where it
               is, and "In 1 place" beneath it would be chrome restating the header. */}
           <DocumentPlaces docId={doc.id} />
-          {whyNot && <p className="mt-1 text-xs text-ink4">{whyNot}</p>}
+          {whyNot && <p className="mt-1 text-xs text-ink3">{whyNot}</p>}
           {onOpenPinboard && isPinboardNote(doc) && (
             <button
               type="button"
@@ -425,7 +425,7 @@ export function DocumentReader({
 
       <div className="flex-1 overflow-auto px-4 py-3">
         {loading ? (
-          <p className="text-sm text-ink4">Loading…</p>
+          <p className="text-sm text-ink3">Loading…</p>
         ) : error ? (
           <p className="text-sm text-st-due">{error}</p>
         ) : !known ? (
@@ -698,7 +698,7 @@ function OpenSourceButton({
               >
                 Copy
               </button>
-              {copied === "done" && <span className="text-xs text-ink4">Copied</span>}
+              {copied === "done" && <span className="text-xs text-ink3">Copied</span>}
               {copied === "failed" && (
                 <span className="text-xs text-st-due">Couldn’t copy — select it above instead</span>
               )}
@@ -758,7 +758,7 @@ function IndexOnlyBody({
         </div>
       ) : (
         <>
-          <p className="mt-3 text-xs text-ink4">
+          <p className="mt-3 text-xs text-ink3">
             {fallbackReason
               ? "PM couldn't fetch the full text right now — the source may be offline, removed, or need re-authorising. Showing the summary it keeps offline."
               : "No offline summary is stored for this item."}
@@ -795,7 +795,7 @@ function ChunkOverlayView({
   const groupStarts = useMemo(() => parentGroupStarts(segments), [segments]);
 
   if (segments.length === 0) {
-    return <p className="text-sm text-ink4">No chunk spans to display for this document.</p>;
+    return <p className="text-sm text-ink3">No chunk spans to display for this document.</p>;
   }
 
   return (
@@ -845,7 +845,7 @@ function StaleNote() {
 
 function Placeholder({ type }: { type: string }) {
   return (
-    <div className="rounded-[var(--radius-sm)] border border-dashed border-border2 p-4 text-sm text-ink4">
+    <div className="rounded-[var(--radius-sm)] border border-dashed border-border2 p-4 text-sm text-ink3">
       No reader for “{type}” documents yet.
     </div>
   );

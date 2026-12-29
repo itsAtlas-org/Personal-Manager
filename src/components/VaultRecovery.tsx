@@ -19,6 +19,7 @@ import { acknowledgeDeletedSharedVault, repairVaultAccess } from "../lib/ipc";
 import type { DeletedVaultNotice as DeletedNotice, VaultStatus } from "../lib/types";
 import { formatDateOnly } from "../lib/format";
 import { PLATFORM } from "../lib/setupGuide";
+import { GateScreen } from "./GateScreen";
 import { Button, Callout, Dialog } from "./ui";
 
 /** The admin fallback recipe for `path`, shown when in-app repair fails. `%USERNAME%`
@@ -95,7 +96,7 @@ export function RepairAccessButton({
         {busy ? "Repairing…" : "Repair access"}
       </Button>
       {warnings.map((w, i) => (
-        <p key={i} className="break-words text-xs text-ink4">
+        <p key={i} className="break-words text-xs text-ink3">
           {w}
         </p>
       ))}
@@ -114,14 +115,14 @@ export function RepairAccessButton({
               {recipe && (
                 <div className="mt-2 space-y-2">
                   <CommandLine command={recipe.grant} />
-                  <p className="text-xs text-ink4">
+                  <p className="text-xs text-ink3">
                     If Windows still says access is denied, take ownership first, then re-run the
                     line above:
                   </p>
                   <CommandLine command={recipe.takeown} />
                 </div>
               )}
-              <p className="mt-2 text-xs text-ink4">
+              <p className="mt-2 text-xs text-ink3">
                 If someone else set the vault up, ask them to open PM on their account and re-add
                 you: Settings → Data &amp; Security → Manage sharing.
               </p>
@@ -133,7 +134,7 @@ export function RepairAccessButton({
                 give this account read and write access to the vault's folder again, from the
                 account that owns the folder or as an administrator, then try again.
               </p>
-              <p className="mt-2 text-xs text-ink4">
+              <p className="mt-2 text-xs text-ink3">
                 If someone else set the vault up, ask them to give your account access to the folder
                 again.
               </p>
@@ -172,18 +173,21 @@ export function DeletedVaultNotice({
   }
 
   return (
-    <div className="flex h-full flex-col items-center justify-center gap-4 bg-bg px-6 text-center">
-      <div className="flex h-12 w-12 items-center justify-center rounded-full border border-border text-ink2">
-        {/* Info glyph — no icon dependency (matches the other vault gates). */}
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1.6" />
-          <path d="M12 11v5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-          <circle cx="12" cy="7.6" r="0.9" fill="currentColor" />
-        </svg>
-      </div>
+    <GateScreen
+      icon={
+        <>
+          {/* Info glyph — no icon dependency (matches the other vault gates). */}
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1.6" />
+            <path d="M12 11v5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+            <circle cx="12" cy="7.6" r="0.9" fill="currentColor" />
+          </svg>
+        </>
+      }
+    >
       <div>
-        <h1 className="font-ui text-lg font-semibold text-ink">The shared vault was deleted</h1>
-        <p className="mt-1 max-w-sm text-sm text-ink4">
+        <h1 className="pm-h1">The shared vault was deleted</h1>
+        <p className="mt-1 max-w-sm text-sm text-ink3">
           The shared vault
           {when ? ` was deleted by its owner on ${when}` : " was deleted by its owner"}. PM will
           switch you back to the vault on this account — anything that was only in the shared vault
@@ -198,8 +202,8 @@ export function DeletedVaultNotice({
       <Button variant="primary" disabled={busy} onClick={() => void acknowledge()}>
         {busy ? "Switching…" : "Continue"}
       </Button>
-      <p className="max-w-sm break-all text-xs text-ink4">{notice.folder}</p>
-    </div>
+      <p className="max-w-sm break-all text-xs text-ink3">{notice.folder}</p>
+    </GateScreen>
   );
 }
 
@@ -275,7 +279,7 @@ export function LeaveConfirm({
         )}
         <li>{ABOUT_THE_COPY[status.copy_mode ?? "none"]}</li>
       </ul>
-      <p className="mt-3 text-xs text-ink4">
+      <p className="mt-3 text-xs text-ink3">
         PM will say where both are. If you only have to connect a drive, or close PM in another
         account, do that and choose Try again instead.
       </p>
@@ -326,7 +330,7 @@ export function DetachConfirm({
           ? "PM will switch back to the vault that was set aside on this account when you joined the shared one."
           : "PM will start a new, empty vault on this account — the shared vault's contents won't be in it."}
       </p>
-      <p className="mt-3 text-xs text-ink4">
+      <p className="mt-3 text-xs text-ink3">
         Nothing{folder ? ` in ${folder}` : " in the shared folder"} is deleted. You can rejoin it
         any time from Settings → Data &amp; Security with the passphrase.
       </p>

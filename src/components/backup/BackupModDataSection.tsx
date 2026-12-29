@@ -63,7 +63,7 @@ export function BackupModDataSection({ busy }: BackupModDataSectionProps) {
       {keep === null ? (
         !error && <p className="mt-2 text-xs text-ink4">Loading&hellip;</p>
       ) : (
-        <div className="max-w-sm">
+        <div className="max-w-md">
           <SettingRow
             spacing="row"
             label="Also save mod data in my backups"

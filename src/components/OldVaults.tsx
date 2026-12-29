@@ -111,22 +111,25 @@ export function OldVaults({
   return (
     <div data-help="settings-storage-old-vaults">
       {error && <Callout className="mb-3">{error}</Callout>}
-      <ul className="divide-y divide-border rounded-[var(--radius)] border border-border">
+      <ul className="divide-y divide-border border-y border-border">
         {vaults.map((vault) => {
           const name = `${vault.is_copy ? "Copy of a vault" : "Old vault"}, ${formatDateOnly(vault.put_there)}`;
           return (
-            <li key={vault.id} className="flex items-start justify-between gap-4 px-4 py-3">
-              <div className="min-w-0">
+            <li
+              key={vault.id}
+              className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 py-3"
+            >
+              <div className="min-w-0 flex-1 basis-64">
                 <div className="flex flex-wrap items-center gap-x-2">
-                  <span className="text-sm text-ink2">{name}</span>
-                  <span className="shrink-0 font-mono text-xs text-ink4">
+                  <span className="text-sm font-medium text-ink">{name}</span>
+                  <span className="shrink-0 font-num text-xs text-ink2">
                     {formatBytes(vault.size_bytes)}
                   </span>
                 </div>
-                <p className="mt-0.5 text-xs text-ink4">
+                <p className="mt-0.5 text-xs text-ink3">
                   {vault.is_copy ? ABOUT.copy : ABOUT.vault}
                 </p>
-                <p className="mt-0.5 break-all text-xs text-ink4">{vault.folder}</p>
+                <p className="mt-0.5 break-all font-mono text-xs text-ink3">{vault.folder}</p>
               </div>
               <div className="flex shrink-0 gap-2">
                 <Button

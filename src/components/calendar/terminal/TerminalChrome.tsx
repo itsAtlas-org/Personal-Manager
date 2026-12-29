@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The Terminal system's calendar status strip: a mono `~/pm ❯ cal --<view>` line that reinforces the
+// The table of text's calendar status strip: a mono `~/pm ❯ cal --<view>` line that reinforces the
 // CLI feel below the shared header. Purely informational — the CalendarHeader above it still owns the
-// real nav/toggle controls; this only echoes the current view/range/period. Neutral inks only: green
+// real nav/toggle controls; this only echoes the current view/range/period. Neutral inks only: the accent
 // stays reserved for today/now inside the views, so nothing here (prompt, flags) is ever the accent.
 
 import type { CalendarViewMode } from "../../../lib/calendarPrefs";
@@ -15,11 +15,11 @@ interface Props {
    *  Runway layout. */
   flag?: string;
   /** The filters that are on, printed after it as `--hide-done` and `--all-day`: the strip is where
-   *  the Terminal says what is being left out of the list below. */
+   *  the text table says what is being left out of the list below. */
   filters?: readonly string[];
   /** The current period label, e.g. "July 2026". */
   label: string;
-  /** Visible (non-hidden) event count, surfaced at Power depth. */
+  /** Visible (non-hidden) event count, surfaced at Everything. */
   count: number;
   /** What `count` counts: events, or (on the Runway) open tasks. */
   noun?: "event" | "task";

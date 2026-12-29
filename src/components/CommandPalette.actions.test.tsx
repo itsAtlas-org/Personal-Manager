@@ -21,7 +21,7 @@ vi.mock("../lib/ipc", () => ipc);
 vi.mock("../lib/calendarPrefs", () => ({ readHidden: () => new Set<string>() }));
 vi.mock("../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useTheme: () => ({ depth: "standard", system: "slate", mode: "dark", accent: "mono" }),
+  useTheme: () => ({ depth: "standard", system: "daybook", mode: "dark", accent: "ink" }),
 }));
 vi.mock("../lib/capabilities", async (importOriginal) => ({
   ...(await importOriginal<object>()),

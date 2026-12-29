@@ -38,12 +38,12 @@ export function HelpOverlay() {
       {/* Above Modal's z-50 scrim: help mode is usable *inside* a dialog too, and at z-40 its
           banner and card were painted behind one — invisible against an opaque dialog. */}
       <div className="pointer-events-none fixed left-1/2 top-3 z-[60] -translate-x-1/2 rounded-full border border-border2 bg-surface px-3 py-1 text-xs text-ink2 shadow-lg">
-        Help mode on — hover a highlighted section. Turn off in Settings.
+        Help mode on. Hover a highlighted section; turn it off in Settings.
       </div>
 
       {entry && (
-        <div className="pointer-events-none fixed bottom-4 left-1/2 z-[60] w-[28rem] max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-[var(--radius)] border border-border2 bg-surface p-4 shadow-2xl backdrop-blur">
-          <p className="text-sm font-semibold text-accent-text">{entry.title}</p>
+        <div className="pm-paper pm-help-card pointer-events-none fixed bottom-4 left-1/2 z-[60] w-[28rem] max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-[var(--radius)] border border-border2 bg-bg p-4 shadow-2xl">
+          <p className="font-head text-sm font-semibold text-ink">{entry.title}</p>
           <p className="mt-1 text-sm leading-relaxed text-ink2">{entry.body}</p>
         </div>
       )}

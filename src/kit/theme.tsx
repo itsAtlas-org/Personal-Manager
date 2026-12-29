@@ -31,6 +31,13 @@ import {
   DEPTHS,
   DENSITIES,
   CONTRASTS,
+  CORNERS,
+  FONT_CHOICES,
+  MOTIONS,
+  LEGACY_SYSTEMS,
+  type Corners,
+  type FontChoice,
+  type Motion,
   type System,
   type Mode,
   type ModePref,
@@ -71,8 +78,14 @@ export interface ThemeState {
   modeCoords?: Coords;
   /** Instant of the next scheduled day↔night flip under `auto`, if known. */
   modeNextChange?: Date;
+  /** The look's colour scheme (one of `ACCENTS[system]`). */
   accent: string;
+  /** How much is shown, as the page draws it: always the middle level in a look that has no levels. */
   depth: Depth;
+  /** What the person picked for it, kept while they wear a look without levels. */
+  depthPref: Depth;
+  /** False in a look that has no levels (Plain): the control says why it does nothing there. */
+  hasLevels: boolean;
   /** Optional user-entered "lat, lon" override for the `auto` mode ("" = use the device timezone). */
   autoLocation: string;
   setSystem: (s: System) => void;
@@ -93,15 +106,25 @@ export interface ThemeState {
   resetAppearance: () => void;
 
   // Accessibility axes (opt-in; see the FontScale block above).
-  /** Whole-UI text size. Surfaced in both the Appearance section and the Accessibility tab. */
+  /** Whole-UI text size. Surfaced in both the Look page and the Accessibility tab. */
   fontScale: FontScale;
   setFontScale: (v: FontScale) => void;
-  /** Force reduced motion regardless of the OS setting (false = follow the OS). */
+  /** How much moves: everything, only what says something happened, or nothing. The OS's own setting
+   *  counts whatever this says. */
+  motion: Motion;
+  setMotion: (v: Motion) => void;
+  /** `motion` is "off". The Accessibility page's switch is this one; turning it off means "full". */
   reduceMotion: boolean;
   setReduceMotion: (v: boolean) => void;
-  /** Use Atkinson Hyperlegible for UI + heading text. */
+  /** The font over the look's own. */
+  font: FontChoice;
+  setFont: (v: FontChoice) => void;
+  /** `font` is Atkinson Hyperlegible. The Accessibility page's switch; turning it off means the look's own. */
   legibleFont: boolean;
   setLegibleFont: (v: boolean) => void;
+  /** The corners over the look's own. */
+  corners: Corners;
+  setCorners: (v: Corners) => void;
   /** Control density / touch-target size. `standard` (WCAG 2.5.8's 24px target) is the default. */
   density: Density;
   setDensity: (v: Density) => void;
@@ -119,10 +142,11 @@ export interface ThemeState {
   resetAccessibility: () => void;
 }
 
-// App defaults. Slate + Dark + its default accent (the Eigengrau monochrome — ACCENTS.slate[0])
-// is the out-of-the-box look; existing installs keep whatever they've persisted.
-const DEFAULT_SYSTEM: System = "slate";
-const DEFAULT_MODE_PREF: ModePref = "dark";
+// App defaults: Daybook in its first colours, light or dark as the computer is. An existing install
+// keeps the mode it has stored, and one of the three older looks becomes the look that took its place
+// (LEGACY_SYSTEMS).
+const DEFAULT_SYSTEM: System = "daybook";
+const DEFAULT_MODE_PREF: ModePref = "system";
 const DEFAULT_DEPTH: Depth = "standard";
 
 // Accessibility axes (opt-in). Their defaults equal today's behaviour — font size at 100%, motion
@@ -194,6 +218,11 @@ const KEY = {
   fontScale: "pm:a11y:fontScale",
   reduceMotion: "pm:a11y:reduceMotion",
   legibleFont: "pm:a11y:legibleFont",
+  // Three that came with the looks. `reduceMotion` and `legibleFont` above are still written, as what
+  // these two say, so an older PM on the same data folder reads them as it always did.
+  motion: "pm:theme:motion",
+  font: "pm:theme:font",
+  corners: "pm:theme:corners",
   density: "pm:a11y:density",
   colorblind: "pm:a11y:colorblind",
   contrast: "pm:a11y:contrast",
@@ -233,6 +262,19 @@ function readModePref(): ModePref {
   return oneOf(read(KEY.mode), MODE_PREFS, DEFAULT_MODE_PREF);
 }
 
+/** A stored look, by its name now. */
+function lookOf(stored: string | null): System {
+  return oneOf(LEGACY_SYSTEMS[stored ?? ""] ?? stored, SYSTEMS, DEFAULT_SYSTEM);
+}
+
+/** A stored font or motion, or what the switch that was there before it says. */
+const fontOf = (stored: string | null, legible: boolean): FontChoice =>
+  oneOf(stored, FONT_CHOICES, legible ? "atkinson" : "theme");
+const motionOf = (stored: string | null, reduced: boolean): Motion =>
+  oneOf(stored, MOTIONS, reduced ? "off" : "full");
+
+const textOf = (v: unknown): string | null => (typeof v === "string" ? v : null);
+
 function readAccentBySystem(): Partial<Record<System, string>> {
   try {
     const raw = read(KEY.accentBySystem);
@@ -249,12 +291,12 @@ function defaultAccentFor(system: System): string {
 const ThemeContext = createContext<ThemeState | null>(null);
 
 export function ThemeProvider({ store, children }: { store: ThemeStore; children: ReactNode }) {
-  const initialSystem = oneOf(read(KEY.system), SYSTEMS, DEFAULT_SYSTEM);
+  const initialSystem = lookOf(read(KEY.system));
 
   const [system, setSystemState] = useState<System>(initialSystem);
   const [modePref, setModePrefState] = useState<ModePref>(readModePref);
   const [autoLocation, setAutoLocationState] = useState<string>(() => read(KEY.autoLocation) ?? "");
-  const [depth, setDepthState] = useState<Depth>(() =>
+  const [depthPref, setDepthState] = useState<Depth>(() =>
     oneOf(read(KEY.depth), DEPTHS, DEFAULT_DEPTH),
   );
   const [accent, setAccentState] = useState<string>(() => {
@@ -269,10 +311,19 @@ export function ThemeProvider({ store, children }: { store: ThemeStore; children
   const [fontScale, setFontScale] = useState<FontScale>(() =>
     oneOf(read(KEY.fontScale), FONT_SCALES, DEFAULT_FONT_SCALE),
   );
-  const [reduceMotion, setReduceMotion] = useState<boolean>(
-    () => read(KEY.reduceMotion) === "true",
+  const [motion, setMotion] = useState<Motion>(() =>
+    motionOf(read(KEY.motion), read(KEY.reduceMotion) === "true"),
   );
-  const [legibleFont, setLegibleFont] = useState<boolean>(() => read(KEY.legibleFont) === "true");
+  const [font, setFont] = useState<FontChoice>(() =>
+    fontOf(read(KEY.font), read(KEY.legibleFont) === "true"),
+  );
+  const [corners, setCorners] = useState<Corners>(() => oneOf(read(KEY.corners), CORNERS, "theme"));
+  const reduceMotion = motion === "off";
+  const legibleFont = font === "atkinson";
+  // Plain says what matters by size alone, so it has no levels to pick from. What the person picked is
+  // kept, and is back with the next look.
+  const hasLevels = system !== "plain";
+  const depth = hasLevels ? depthPref : DEFAULT_DEPTH;
   // A stored `compact`/`legacy` from the withdrawn below-baseline levels isn't in DENSITIES/CONTRASTS
   // any more, so oneOf lands it on the compliant default — see the DEFAULT_* block above.
   const [density, setDensity] = useState<Density>(() => storedDensity(read(KEY.density)));
@@ -302,7 +353,7 @@ export function ThemeProvider({ store, children }: { store: ThemeStore; children
   function applyAppearance(blob: unknown): void {
     if (!blob || typeof blob !== "object") return;
     const b = blob as Record<string, unknown>;
-    const sys = oneOf(typeof b.system === "string" ? b.system : null, SYSTEMS, DEFAULT_SYSTEM);
+    const sys = lookOf(textOf(b.system));
     if (b.accentBySystem && typeof b.accentBySystem === "object") {
       write(KEY.accentBySystem, JSON.stringify(b.accentBySystem));
     }
@@ -323,8 +374,9 @@ export function ThemeProvider({ store, children }: { store: ThemeStore; children
     setFontScale(
       oneOf(typeof b.fontScale === "string" ? b.fontScale : null, FONT_SCALES, DEFAULT_FONT_SCALE),
     );
-    setReduceMotion(b.reduceMotion === true);
-    setLegibleFont(b.legibleFont === true);
+    setMotion(motionOf(textOf(b.motion), b.reduceMotion === true));
+    setFont(fontOf(textOf(b.font), b.legibleFont === true));
+    setCorners(oneOf(textOf(b.corners), CORNERS, "theme"));
     // A blob predating these axes — or carrying a withdrawn `compact`/`legacy` — lands on the
     // compliant default, exactly as the localStorage read above does.
     setDensity(storedDensity(typeof b.density === "string" ? b.density : null));
@@ -450,14 +502,18 @@ export function ThemeProvider({ store, children }: { store: ThemeStore; children
   const appearanceIsDefault =
     system === DEFAULT_SYSTEM &&
     modePref === DEFAULT_MODE_PREF &&
-    depth === DEFAULT_DEPTH &&
+    depthPref === DEFAULT_DEPTH &&
+    corners === "theme" &&
+    (font === "theme" || legibleFont) &&
+    motion !== "calm" &&
     accent === defaultAccentFor(DEFAULT_SYSTEM) &&
     autoLocation === "" &&
     modelsPref === DEFAULT_MODELS;
 
   const accessibilityIsDefault =
     fontScale === DEFAULT_FONT_SCALE &&
-    !reduceMotion &&
+    // "full" is the default whatever the computer asks: that is honoured on top of this setting.
+    motion === "full" &&
     !legibleFont &&
     density === DEFAULT_DENSITY &&
     !colorblind &&
@@ -465,8 +521,8 @@ export function ThemeProvider({ store, children }: { store: ThemeStore; children
 
   function resetAccessibility(): void {
     setFontScale(DEFAULT_FONT_SCALE);
-    setReduceMotion(false);
-    setLegibleFont(false);
+    setMotion("full");
+    if (legibleFont) setFont("theme");
     setDensity(DEFAULT_DENSITY);
     setColorblind(false);
     setContrast(DEFAULT_CONTRAST);
@@ -485,6 +541,10 @@ export function ThemeProvider({ store, children }: { store: ThemeStore; children
     setAccentState(defaultAccentFor(DEFAULT_SYSTEM));
     setAutoLocationState("");
     setModelsPrefState(DEFAULT_MODELS);
+    setCorners("theme");
+    // The legible font and no motion are the Accessibility page's to reset, whichever page set them.
+    if (!legibleFont) setFont("theme");
+    if (!reduceMotion) setMotion("full");
   }
 
   // Apply + persist whenever an axis (or the resolved Mode) changes (also runs on mount → themed
@@ -493,8 +553,9 @@ export function ThemeProvider({ store, children }: { store: ThemeStore; children
   useEffect(() => {
     applyTheme(document.documentElement, system, mode, accent, depth, {
       fontScale: FONT_SCALE_VALUES[fontScale],
-      reduceMotion,
-      legibleFont,
+      motion,
+      font,
+      corners,
       density,
       colorblind,
       contrast,
@@ -510,10 +571,13 @@ export function ThemeProvider({ store, children }: { store: ThemeStore; children
     write(KEY.modePref, modePref);
     write(KEY.autoLocation, autoLocation);
     write(KEY.accent, accent);
-    write(KEY.depth, depth);
+    write(KEY.depth, depthPref);
     write(KEY.fontScale, fontScale);
     write(KEY.reduceMotion, String(reduceMotion));
     write(KEY.legibleFont, String(legibleFont));
+    write(KEY.motion, motion);
+    write(KEY.font, font);
+    write(KEY.corners, corners);
     write(KEY.density, density);
     write(KEY.colorblind, String(colorblind));
     write(KEY.contrast, contrast);
@@ -523,11 +587,14 @@ export function ThemeProvider({ store, children }: { store: ThemeStore; children
         modePref,
         autoLocation,
         accent,
-        depth,
+        depth: depthPref,
         accentBySystem: readAccentBySystem(),
         fontScale,
         reduceMotion,
         legibleFont,
+        motion,
+        font,
+        corners,
         density,
         colorblind,
         contrast,
@@ -543,9 +610,13 @@ export function ThemeProvider({ store, children }: { store: ThemeStore; children
     autoLocation,
     accent,
     depth,
+    depthPref,
     fontScale,
+    motion,
     reduceMotion,
+    font,
     legibleFont,
+    corners,
     density,
     colorblind,
     contrast,
@@ -563,6 +634,8 @@ export function ThemeProvider({ store, children }: { store: ThemeStore; children
     modeNextChange: resolution.nextChange,
     accent,
     depth,
+    depthPref,
+    hasLevels,
     autoLocation,
     setSystem,
     setModePref: setModePrefState,
@@ -575,10 +648,16 @@ export function ThemeProvider({ store, children }: { store: ThemeStore; children
     resetAppearance,
     fontScale,
     setFontScale,
+    motion,
+    setMotion,
     reduceMotion,
-    setReduceMotion,
+    setReduceMotion: (v) => setMotion(v ? "off" : "full"),
+    font,
+    setFont,
     legibleFont,
-    setLegibleFont,
+    setLegibleFont: (v) => setFont(v ? "atkinson" : "theme"),
+    corners,
+    setCorners,
     density,
     setDensity,
     colorblind,

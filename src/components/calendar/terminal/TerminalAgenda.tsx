@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The Terminal system's stand-in for Week / Day / Agenda: a mono `cal` agenda, never a pixel grid.
+// The table of text's stand-in for Week / Day / Agenda: a mono `cal` agenda, never a pixel grid.
 // Each day is a `dow DD-MM` header rule (with a `❮ today` marker in accent-text on today) followed by
 // `time ● title` rows, where `●` is the calendar's source colour (or the colour the event was given in
 // Google, when it has one). Bounded modes (Week/Day) list every
@@ -164,7 +164,7 @@ export function TerminalAgenda({
                         ●
                       </span>
                       {/* Free-height row: wrap rather than clip. Same reasoning as AgendaView —
-                          and in Terminal this component also serves Day and Week. */}
+                          and in the text table this component also serves Day and Week. */}
                       <div className="min-w-0 flex-1">
                         {/* Struck through when the user declined it, as Google draws it; the
                             words say so to a screen reader. */}

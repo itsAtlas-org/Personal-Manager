@@ -247,15 +247,15 @@ export function ReminderList({
             )}
           </div>
           {full && (
-            <p id={fullId} className="text-xs text-ink4">
+            <p id={fullId} className="text-xs text-ink3">
               {FULL}
             </p>
           )}
         </>
       )}
-      {note && <p className="text-xs text-ink4">{note}</p>}
+      {note && <p className="text-xs text-ink3">{note}</p>}
       {/* A consequence, not an explanation: never folded away. */}
-      <p className="text-xs text-ink4">Google Calendar sends these, not PM.</p>
+      <p className="text-xs text-ink3">Google Calendar sends these, not PM.</p>
     </fieldset>
   );
 }

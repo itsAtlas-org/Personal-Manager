@@ -58,7 +58,7 @@ export function DirectRouteChip({
 function DownChip({ text }: { text: string }) {
   return (
     <span
-      className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] px-1.5 py-0.5 text-[0.625rem] font-medium"
+      className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] px-1.5 py-0.5 text-xs font-medium"
       style={tintedBadge("--st-due")}
       title={`${text}. PM tries the next row when the first one can't answer. Change the order in Settings > AI & Models.`}
     >
@@ -128,7 +128,7 @@ function Chip({
   const token = broken || free ? "--st-due" : "--ink3";
   return (
     <span
-      className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] px-1.5 py-0.5 text-[0.625rem] font-medium"
+      className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] px-1.5 py-0.5 text-xs font-medium"
       style={tintedBadge(token)}
       title={title}
     >

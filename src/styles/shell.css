@@ -1,0 +1,323 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Bobby Yu
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+/* The sidebar, People, dialogs and the command palette, as each look draws it: what is too particular to one
+ * surface for src/kit/looks.css. The same rules hold: colours and corners from the tokens only, keyed on
+ * `:root[data-system=…]`. */
+
+/* ── Sidebar ─────────────────────────────────────────────────────────────── */
+
+/* A hairline between the tabs and what is below them is the look's choice, not a fixed one. */
+:root:is([data-system="daybook"], [data-system="front"], [data-system="plain"], [data-system="sky"])
+  .pm-side-foot {
+  border-top-color: transparent;
+}
+
+/* Skylight and Poster mark each tab with a small picture, as their sketches do. Drawn as a mask, so it is
+ * the tab's own ink in every scheme; a narrow sidebar drops them before it cuts a tab's name. */
+:root:is([data-system="sky"], [data-system="poster"]) .pm-side [data-nav-id] .pm-nav::before,
+:root:is([data-system="sky"], [data-system="poster"])
+  .pm-side
+  [data-help="sidebar-whats-new"]::before,
+:root:is([data-system="sky"], [data-system="poster"])
+  .pm-side
+  [data-help="sidebar-settings"]::before {
+  content: "";
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  background: currentColor;
+  mask: var(--tab-icon) center / contain no-repeat;
+}
+:root:is([data-system="sky"], [data-system="poster"])
+  .pm-side
+  [data-help="sidebar-whats-new"]::before {
+  display: inline-block;
+  margin-right: 0.5rem;
+  vertical-align: -0.15em;
+}
+@container pm-side (max-width: 10.5rem) {
+  :root:is([data-system="sky"], [data-system="poster"]) .pm-side [data-nav-id] .pm-nav::before,
+  :root:is([data-system="sky"], [data-system="poster"])
+    .pm-side
+    [data-help="sidebar-whats-new"]::before,
+  :root:is([data-system="sky"], [data-system="poster"])
+    .pm-side
+    [data-help="sidebar-settings"]::before {
+    display: none;
+  }
+}
+/* A mod's tab, and any tab added later, gets the four squares. */
+.pm-side [data-nav-id] {
+  --tab-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.4'%3E%3Cpath d='M2 2h4.5v4.5H2zM9.500 2H14v4.5H9.500zM2 9.500h4.500V14H2zM11.750 9.500v4.500M9.500 11.750H14'/%3E%3C/svg%3E");
+}
+.pm-side [data-nav-id="focus"] {
+  --tab-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.4'%3E%3Ccircle cx='8' cy='8' r='6'/%3E%3Ccircle cx='8' cy='8' r='2'/%3E%3C/svg%3E");
+}
+.pm-side [data-nav-id="chat"] {
+  --tab-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.4' stroke-linejoin='round'%3E%3Cpath d='M2 3h12v8H7l-3.500 3v-3H2z'/%3E%3C/svg%3E");
+}
+.pm-side [data-nav-id="calendar"] {
+  --tab-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.4' stroke-linejoin='round'%3E%3Cpath d='M2.500 3.500h11V14h-11zM2.500 6.500h11M5.500 2v3M10.500 2v3'/%3E%3C/svg%3E");
+}
+.pm-side [data-nav-id="people"] {
+  --tab-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.4'%3E%3Ccircle cx='8' cy='5' r='2.750'/%3E%3Cpath d='M2.500 14c.5-3 2.500-4.500 5.500-4.500s5 1.500 5.500 4.500'/%3E%3C/svg%3E");
+}
+.pm-side [data-nav-id="documents"] {
+  --tab-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.4' stroke-linejoin='round'%3E%3Cpath d='M3.500 1.500h6L12.500 5v9.500h-9zM9.500 1.500V5h3'/%3E%3C/svg%3E");
+}
+.pm-side [data-nav-id="review"] {
+  --tab-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.4' stroke-linejoin='round'%3E%3Cpath d='M2 9.500L4 3h8l2 6.500V13H2zM2 9.500h3.500l1 2h3l1-2H14'/%3E%3C/svg%3E");
+}
+.pm-side [data-nav-id="teach"] {
+  --tab-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.4' stroke-linejoin='round'%3E%3Cpath d='M1.500 6L8 3l6.500 3L8 9zM4.500 7.500V11c2 1.800 5 1.800 7 0V7.500'/%3E%3C/svg%3E");
+}
+.pm-side [data-help="sidebar-whats-new"] {
+  --tab-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round'%3E%3Cpath d='M8 2v12M2 8h12M3.750 3.750l8.500 8.500M12.250 3.750l-8.500 8.500'/%3E%3C/svg%3E");
+}
+.pm-side [data-help="sidebar-settings"] {
+  --tab-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.4' stroke-linecap='round'%3E%3Cpath d='M2 4.500h7M13 4.500h1M2 11.500h1M7 11.500h7'/%3E%3Ccircle cx='11' cy='4.500' r='1.750'/%3E%3Ccircle cx='5' cy='11.500' r='1.750'/%3E%3C/svg%3E");
+}
+
+/* Margin: the sidebar is the paper's margin, so it has the red line and the binder's holes and no ruling
+ * behind the tabs (the sketch), where the lines crossed the words. */
+:root[data-system="margin"] .pm-side {
+  background-image:
+    radial-gradient(circle at 0.875rem 22%, var(--hole) 0.4375rem, transparent 0.5rem),
+    radial-gradient(circle at 0.875rem 51%, var(--hole) 0.4375rem, transparent 0.5rem),
+    radial-gradient(circle at 0.875rem 80%, var(--hole) 0.4375rem, transparent 0.5rem);
+}
+:root[data-system="margin"] .pm-side nav {
+  gap: 0;
+}
+:root[data-system="margin"] .pm-side-foot {
+  border-top-color: var(--ruled);
+}
+/* The handwriting is wider and the margin takes room, so the models' rows are drawn in a little: label and
+ * name stay on one line at the sidebar's usual width. */
+:root[data-system="margin"] .pm-side [data-help="sidebar-models"] {
+  padding-inline: 0.25rem;
+}
+:root[data-system="margin"] .pm-side .pm-foot-label {
+  width: 5.75em;
+}
+
+/* ── Importance picker ───────────────────────────────────────────────────── */
+/* Daybook's segmented control is a tray with no edge, which on a card of the same paper is no tray at all. */
+:root[data-system="daybook"] .pm-importance.pm-seg {
+  border-color: var(--ink4);
+}
+
+/* Poster's menus are a deep block: an unticked box drawn for a dark page read as a hole in it. */
+:root[data-system="poster"] .pm-menu input[type="checkbox"]:not(:checked) {
+  color-scheme: light;
+}
+
+/* A narrow sidebar gives some of the margin back, so no tab's name is cut. */
+@container pm-side (max-width: 10.5rem) {
+  :root[data-system="margin"] .pm-side > * {
+    margin-left: -0.375rem;
+  }
+  :root[data-system="margin"] .pm-side .pm-nav {
+    padding-inline: 0.375rem;
+  }
+}
+
+/* ── Command palette ─────────────────────────────────────────────────────── */
+.pm-palette-row {
+  border-inline: 0.375rem solid transparent;
+  background-clip: padding-box;
+}
+:root:is([data-system="daybook"], [data-system="sky"], [data-system="poster"]) .pm-palette-row {
+  border-radius: var(--radius-sm);
+}
+:root[data-system="front"] .pm-palette-input {
+  font-family: var(--head);
+  font-size: 1.25rem;
+  border-bottom: 2px solid var(--ink);
+}
+:root[data-system="front"] .pm-palette-row[aria-selected="true"] {
+  background-color: transparent;
+  box-shadow: inset 0 -2px 0 var(--hot);
+}
+:root[data-system="strip"] .pm-palette-row[aria-selected="true"] {
+  background-color: var(--surface);
+  box-shadow: inset 6px 0 0 var(--accent);
+}
+:root[data-system="plain"] .pm-palette-row[aria-selected="true"] {
+  background-color: transparent;
+  font-weight: 700;
+}
+:root[data-system="plain"] .pm-palette-row[aria-selected="true"] > span:nth-child(2) {
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+:root[data-system="poster"] .pm-palette-row[aria-selected="true"] {
+  background-color: var(--block1);
+  color: var(--block1-ink);
+}
+:root[data-system="poster"] .pm-palette-row[aria-selected="true"] span {
+  color: var(--block1-ink);
+}
+:root[data-system="margin"] .pm-palette-row[aria-selected="true"] {
+  background-color: transparent;
+  box-shadow: inset 0 -2.5px 0 var(--hot);
+}
+
+/* ── Help mode's card ────────────────────────────────────────────────────── */
+:root[data-system="front"] .pm-help-card {
+  border: 1px solid var(--ink);
+  border-top-width: 4px;
+  border-radius: 0;
+}
+:root[data-system="margin"] .pm-help-card {
+  border: 0;
+  border-radius: 2px;
+}
+
+/* ── People ──────────────────────────────────────────────────────────────── */
+/* The filters mark where you are as the look's sidebar does, without its arrows and tabs. */
+.pm-filter[aria-current] {
+  font-weight: 600;
+}
+:root[data-system="daybook"] .pm-people-head {
+  border-bottom-color: transparent;
+}
+:root[data-system="front"] .pm-people-head {
+  border-bottom: 4px solid var(--ink);
+}
+:root[data-system="front"] .pm-filter[aria-current] {
+  background: none;
+  font-style: italic;
+  text-decoration: underline;
+  text-decoration-color: var(--hot);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 5px;
+}
+:root[data-system="front"] .pm-filter {
+  font-family: var(--head);
+  font-size: 1rem;
+}
+:root[data-system="front"] .pm-people-row[data-active] {
+  background: none;
+  box-shadow: inset 3px 0 0 var(--hot);
+}
+:root[data-system="front"] .pm-person-name {
+  font-size: 1.625rem;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+:root[data-system="strip"] :is(.pm-filter[aria-current], .pm-people-row) {
+  --ink: var(--pp-ink);
+  --ink2: var(--pp-ink2);
+  --ink3: var(--pp-ink3);
+  --ink4: var(--pp-ink4);
+  background: var(--pp-bg);
+  color: var(--pp-ink);
+  box-shadow: inset 6px 0 0 var(--accent);
+}
+/* Each person is a paper strip in the rack, as a document is; the open one takes a wider, hot end. */
+:root[data-system="strip"] .pm-people-row {
+  --rule: var(--pp-rule);
+  --surface: var(--pp-surface);
+  --st-due: var(--pp-st-due);
+  --st-look: var(--pp-st-look);
+  --accent-text: var(--pp-accent-text);
+  --accent-soft: var(--pp-accent-soft);
+  margin: 0.25rem 0.5rem 0;
+  border: 0;
+  border-radius: 2px;
+}
+/* The initials' circle keeps the mode's own colour, so its letters keep the page's ink, not the paper's. */
+:root[data-system="strip"] .pm-people-pane {
+  --page-ink: var(--ink);
+}
+:root[data-system="strip"] .pm-people-circle {
+  color: var(--page-ink);
+}
+:root[data-system="strip"] .pm-people-row > input {
+  color-scheme: light;
+}
+:root[data-system="strip"] .pm-people-row:is(:hover, :has(> input:checked)) {
+  background: var(--pp-surface);
+}
+:root[data-system="strip"] .pm-people-row[data-active] {
+  box-shadow:
+    inset 12px 0 0 var(--hot),
+    inset 0 0 0 2px var(--accent);
+}
+:root[data-system="sky"] .pm-people-head {
+  border-bottom-color: transparent;
+}
+:root[data-system="sky"] :is(.pm-filter[aria-current], .pm-people-row[data-active]) {
+  background: var(--accent-soft);
+}
+/* The page is a gradient: the filters, the list and the record each lie on a soft pane, as Focus' cards do. */
+:root[data-system="sky"] .pm-people-pane {
+  --ink: var(--pp-ink);
+  --ink2: var(--pp-ink2);
+  --ink3: var(--pp-ink3);
+  --ink4: var(--pp-ink4);
+  --rule: var(--pp-rule);
+  --border: var(--pp-border);
+  --surface: var(--pp-surface);
+  --st-due: var(--pp-st-due);
+  --accent-text: var(--pp-accent-text);
+  --accent-soft: var(--pp-accent-soft);
+  margin: 0 0 0.75rem 0.75rem;
+  border: 0;
+  border-radius: 1.25rem;
+  background: color-mix(in srgb, var(--pp-bg) 78%, transparent);
+  color: var(--pp-ink);
+  box-shadow: 0 6px 22px rgba(20, 30, 70, 0.09);
+}
+:root[data-system="sky"] .pm-people-pane:last-child {
+  margin-right: 0.75rem;
+}
+/* The list scrolls inside its pane, so its rows keep to the pane's foot. */
+:root[data-system="sky"] .pm-people-pane > .overflow-y-auto {
+  border-radius: 0 0 1.25rem 1.25rem;
+}
+:root[data-system="sky"] .pm-filter {
+  border-radius: 99px;
+}
+:root[data-system="plain"] .pm-people-head {
+  border-bottom-color: transparent;
+}
+:root[data-system="plain"] .pm-filter[aria-current] {
+  background: none;
+  font-weight: 700;
+}
+:root[data-system="plain"] .pm-people-row {
+  border-bottom-color: var(--border);
+}
+:root[data-system="poster"] .pm-filter[aria-current] {
+  background: var(--block1);
+  color: var(--block1-ink);
+}
+:root[data-system="poster"] .pm-filter[aria-current] span {
+  color: var(--block1-ink);
+}
+:root[data-system="poster"] .pm-person-name {
+  font-size: 1.75rem;
+  font-weight: 800;
+}
+:root[data-system="margin"] .pm-people-head {
+  border-bottom-color: var(--ruled);
+}
+:root[data-system="margin"] .pm-people-row {
+  border-bottom-color: var(--ruled);
+}
+:root[data-system="margin"] .pm-filter[aria-current] {
+  background: none;
+  text-decoration: underline;
+  text-decoration-color: var(--hot);
+  text-decoration-thickness: 2.5px;
+  text-underline-offset: 4px;
+}
+:root[data-system="margin"] .pm-person-name {
+  font-size: 1.5rem;
+}

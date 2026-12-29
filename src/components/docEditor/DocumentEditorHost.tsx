@@ -28,7 +28,7 @@ export function DocumentEditorHost() {
       <h1 id={titleId} className="truncate font-head text-lg font-semibold text-ink">
         {title}
       </h1>
-      <p role="status" className="mt-2 text-sm text-ink4">
+      <p role="status" className="mt-2 text-sm text-ink3">
         Opening…
       </p>
     </div>

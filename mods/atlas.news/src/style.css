@@ -9,48 +9,10 @@
  * style it may load, so the file says everything. Tailwind scans only src/kit and this mod's src
  * (mods/vite.config.ts writes the @source lines itself, so this file may not).
  *
- * The :root block is the first paint only: the page asks PM for its theme (theme.get) before it draws
- * and the kit's ThemeProvider sets every token on <html> from it (frame/theme.ts), so these values are
- * what a PM that never answered leaves. They equal core's bootstrap tokens, written in OKLCH (a mod's
- * stylesheet holds no hex). */
+ * PM's looks (src/kit/looks.css) and what the mods add to them (mods/look.css) are loaded before this
+ * file by main.tsx: a mod's stylesheet may import Tailwind alone. The first paint's tokens are there. */
 
 @import "tailwindcss";
-
-:root {
-  color-scheme: dark;
-
-  --bg: oklch(0.165 0.016 46.3);
-  --panel: oklch(0.145 0.016 46.3);
-  --surface: oklch(0.205 0.018 46.3);
-  --border: oklch(0.265 0.016 46.3);
-  --border2: oklch(0.315 0.016 46.3);
-  --rule: oklch(0.235 0.012 46.3);
-  --ink: oklch(0.915 0.018 46.3);
-  --ink2: oklch(0.845 0.02 46.3);
-  --ink3: oklch(0.685 0.018 46.3);
-  --ink4: oklch(0.575 0.016 46.3);
-  --faint: oklch(0.485 0.014 46.3);
-
-  --st-due: oklch(0.708 0.119 37.3);
-  --st-blocked: oklch(0.7 0.083 351.7);
-  --st-quick: oklch(0.712 0.095 120.2);
-  --st-look: oklch(0.741 0.116 79.3);
-  --st-part: oklch(0.688 0.04 190);
-  --st-track: oklch(0.655 0.025 75.7);
-
-  --accent: oklch(0.683 0.113 46.3);
-  --accent-text: oklch(0.683 0.113 46.3);
-  --accent-ink: oklch(0.16 0.024 46.3);
-  --accent-soft: oklch(0.683 0.113 46.3 / 0.15);
-
-  --scrim: oklch(0.17 0.006 60 / 0.5);
-
-  --head: "Newsreader", Georgia, serif;
-  --ui: "Hanken Grotesk", system-ui, sans-serif;
-  --mono: "JetBrains Mono", monospace;
-  --radius: 12px;
-  --radius-sm: 9px;
-}
 
 /* Map each token role to a Tailwind utility. `inline` makes the generated utilities compile to var()
  * references, so bg-surface, text-ink or font-head change at once when the provider rewrites the
@@ -83,6 +45,12 @@
   --font-head: var(--head);
   --font-ui: var(--ui);
   --font-mono: var(--mono);
+  --font-num: var(--num);
+
+  --color-hot: var(--hot);
+  --color-hot-ink: var(--hot-ink);
+  --color-hot-text: var(--hot-text);
+  --color-hot-soft: var(--hot-soft);
 }
 
 html,
@@ -101,7 +69,7 @@ body {
 /* PM's text size. --font-scale (1 is 100%) scales the root font size, so every rem size, type and
  * spacing alike, grows together, as the browser's own zoom does. */
 html {
-  font-size: calc(100% * var(--font-scale, 1));
+  font-size: calc(100% * var(--font-scale, 1) * var(--look-scale, 1));
 }
 
 body {
@@ -158,4 +126,301 @@ main:focus-visible {
 }
 .pm-scrollbars::-webkit-scrollbar-corner {
   background: transparent;
+}
+
+/* ── News in each look ───────────────────────────────────────────────────────
+ * The same list and briefing in every look; what changes is the paper. Front Page is a front page: a
+ * nameplate, a lead story across it and the rest set in ruled columns. */
+.pm-news-heading {
+  letter-spacing: -0.01em;
+}
+.pm-news-chip[aria-pressed="true"] {
+  font-weight: 600;
+}
+
+/* Daybook: a highlighter over each section's name, and the briefing a card on the desk. */
+:root[data-system="daybook"] .pm-news-heading span {
+  background: linear-gradient(transparent 58%, var(--hot-soft) 58% 92%, transparent 92%);
+  padding-inline: 0.25rem;
+}
+:root[data-system="daybook"] .pm-brief {
+  border-color: transparent;
+  background: var(--panel);
+  box-shadow: 0 1px 2px rgba(40, 30, 20, 0.1);
+}
+:root[data-system="daybook"] .pm-news-chip {
+  border-radius: 999px;
+}
+
+/* Front Page. */
+:root[data-system="front"] .pm-news-column {
+  max-width: 72rem;
+}
+:root[data-system="front"] .pm-masthead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  border-block: 3px double var(--ink);
+  padding-block: 0.25rem 0.5rem;
+  margin-bottom: 1.25rem;
+  font-size: 0.8125rem;
+  color: var(--ink2);
+}
+:root[data-system="front"] .pm-masthead::before {
+  content: "The News";
+  font-family: var(--head);
+  font-size: clamp(2rem, 8vw, 3rem);
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  line-height: 1.05;
+  color: var(--ink);
+}
+:root[data-system="front"] .pm-masthead::after {
+  content: attr(data-date);
+  font-family: var(--num);
+}
+:root[data-system="front"] .pm-news-bar {
+  border-color: var(--ink);
+}
+:root[data-system="front"] .pm-news-chip {
+  border: 0;
+  border-radius: 0;
+  font-family: var(--head);
+  font-size: 0.9375rem;
+  background: none;
+}
+:root[data-system="front"] .pm-news-chip[aria-pressed="true"] {
+  text-decoration: underline 2px var(--hot);
+  text-underline-offset: 5px;
+  font-style: italic;
+}
+:root[data-system="front"] .pm-brief {
+  border: 0;
+  border-block: 1px solid var(--ink);
+  border-radius: 0;
+  background: none;
+  padding-inline: 0;
+}
+:root[data-system="front"] .pm-news-heading {
+  border-bottom: 1px solid var(--ink);
+  border-top: 4px solid var(--ink);
+  padding-top: 0.25rem;
+  font-size: 1.5rem;
+  font-weight: 500;
+}
+:root[data-system="front"] .pm-news-section .pm-stories {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+  column-gap: 2rem;
+  /* The first column's rule would stand in the page's margin: cut off here, with room left for a
+     focus ring. */
+  overflow-x: clip;
+  overflow-clip-margin: 4px;
+}
+:root[data-system="front"] .pm-news-section .pm-story {
+  position: relative;
+  border-width: 0 0 1px;
+  border-color: var(--border);
+}
+/* The rule between two columns, down the middle of the gap. */
+:root[data-system="front"] .pm-news-section .pm-story::before {
+  content: "";
+  position: absolute;
+  inset-block: 0.75rem;
+  left: -1rem;
+  border-left: 1px solid var(--border2);
+}
+:root[data-system="front"] .pm-news-section .pm-story:first-child {
+  grid-column: 1 / -1;
+  border-bottom-color: var(--ink);
+}
+:root[data-system="front"] .pm-news-section .pm-story:first-child::before {
+  content: none;
+}
+:root[data-system="front"] .pm-news-section .pm-story:first-child .pm-story-title {
+  font-size: 2.25rem;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+:root[data-system="front"] .pm-news-section .pm-story:first-child .pm-story-text {
+  max-width: 46rem;
+  font-size: 1.0625rem;
+}
+:root[data-system="front"] .pm-story-title {
+  font-weight: 500;
+  font-size: 1.1875rem;
+}
+:root[data-system="front"] .pm-story-title a {
+  text-decoration: none;
+}
+:root[data-system="front"] .pm-story-title a:hover {
+  text-decoration: underline;
+}
+
+/* Strip Bay: each story a flight strip in the rack. */
+:root[data-system="strip"] .pm-news-heading {
+  border: 0;
+  font-size: 1.0625rem;
+  margin-bottom: 0.25rem;
+}
+:root[data-system="strip"] .pm-stories {
+  display: grid;
+  gap: 0.25rem;
+}
+:root[data-system="strip"] .pm-story,
+:root[data-system="strip"] .pm-brief {
+  border: 0;
+  border-left: 8px solid var(--accent);
+  border-radius: 2px;
+  background: var(--pp-bg);
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.25);
+  padding: 0.625rem 0.875rem;
+  --ink: var(--pp-ink);
+  --ink2: var(--pp-ink2);
+  --ink3: var(--pp-ink3);
+  --ink4: var(--pp-ink4);
+  --rule: var(--pp-rule);
+  --accent-text: var(--pp-accent-text);
+  --surface: var(--pp-surface);
+  --st-due: var(--pp-st-due);
+  color: var(--ink);
+}
+:root[data-system="strip"] .pm-brief {
+  border-left-color: var(--hot);
+}
+:root[data-system="strip"] .pm-news-chip {
+  border-radius: 2px;
+}
+
+/* Skylight: a pane for each section and for the briefing. */
+:root[data-system="sky"] .pm-news-section,
+:root[data-system="sky"] .pm-brief {
+  border: 1px solid color-mix(in srgb, var(--pp-bg) 70%, transparent);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--pp-bg) 82%, transparent);
+  box-shadow: 0 6px 22px rgba(20, 30, 70, 0.1);
+  padding: 1rem 1.25rem;
+}
+:root[data-system="sky"] .pm-news-bar {
+  border-color: transparent;
+}
+:root[data-system="sky"] .pm-news-chip {
+  border-radius: 999px;
+}
+:root[data-system="sky"] .pm-news-chip[aria-pressed="true"] {
+  background: var(--pp-bg);
+  color: var(--pp-ink);
+  border-color: transparent;
+}
+
+/* Plain: only type. */
+:root[data-system="plain"] .pm-news-bar,
+:root[data-system="plain"] .pm-news-heading {
+  border-color: transparent;
+}
+:root[data-system="plain"] .pm-news-heading {
+  font-size: 0.875rem;
+  font-weight: 400;
+  color: var(--ink3);
+}
+:root[data-system="plain"] .pm-brief {
+  border-width: 1px 0;
+  border-color: var(--border2);
+  border-radius: 0;
+  background: none;
+  padding-inline: 0;
+}
+:root[data-system="plain"] .pm-news-section .pm-story:first-child .pm-story-title {
+  font-size: 1.5rem;
+  font-weight: 500;
+}
+:root[data-system="plain"] .pm-story-title a {
+  text-decoration: none;
+}
+:root[data-system="plain"] .pm-story-title a:hover {
+  text-decoration: underline;
+}
+:root[data-system="plain"] .pm-news-chip {
+  border: 0;
+  background: none;
+}
+
+/* Poster: colour blocks. */
+:root[data-system="poster"] .pm-news-heading {
+  border: 0;
+  background: var(--block1);
+  color: var(--block1-ink);
+  padding: 0.5rem 0.875rem;
+  font-weight: 800;
+}
+:root[data-system="poster"] .pm-news-section .pm-stories {
+  padding-inline: 0.875rem;
+}
+:root[data-system="poster"] .pm-brief {
+  border: 0;
+  background: var(--block3);
+  color: var(--block3-ink);
+  --ink: var(--block3-ink);
+  --ink2: var(--block3-ink);
+  --ink3: var(--block3-ink);
+  --ink4: var(--block3-ink);
+  --accent-text: var(--block3-ink);
+}
+:root[data-system="poster"] .pm-story-title {
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+:root[data-system="poster"] .pm-news-chip[aria-pressed="true"] {
+  background: var(--block1);
+  color: var(--block1-ink);
+  border-color: transparent;
+}
+
+/* Margin: written on lined paper, the briefing on a sticky note. */
+:root[data-system="margin"] .pm-news-heading {
+  border-color: var(--margin-line);
+  border-bottom-width: 2px;
+  font-size: 1.375rem;
+  font-weight: 700;
+}
+:root[data-system="margin"] .pm-stories > .pm-story {
+  border-color: var(--ruled);
+}
+:root[data-system="margin"] .pm-brief {
+  border: 0;
+  border-radius: 2px;
+  background: var(--mn-bg);
+  box-shadow: 0 8px 18px rgba(20, 20, 40, 0.18);
+  --ink: var(--mn-ink);
+  --ink2: var(--mn-ink2);
+  --ink3: var(--mn-ink3);
+  --ink4: var(--mn-ink4);
+  --accent-text: var(--mn-accent-text);
+  --accent: var(--mn-accent);
+  --surface: var(--mn-surface);
+  --st-due: var(--mn-st-due);
+  color: var(--ink);
+}
+:root[data-system="margin"] .pm-news-chip[aria-pressed="true"] {
+  background: none;
+  border-color: transparent;
+  text-decoration: underline 2.5px var(--hot);
+  text-underline-offset: 4px;
+}
+:root[data-system="margin"] .pm-story-title {
+  font-weight: 700;
+  font-size: 1.1875rem;
+}
+
+/* An error on a briefing that is a strip, a block or a sticky note stands on the card's own paper,
+   where the warning colour can be read. */
+:root:is([data-system="strip"], [data-system="poster"], [data-system="margin"])
+  .pm-brief
+  [role="alert"] {
+  --st-due: var(--pp-st-due);
+  --ink: var(--pp-ink);
+  /* The kit's callout sets its tint inline. */
+  background: var(--pp-bg) !important;
 }

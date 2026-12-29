@@ -15,7 +15,7 @@ import type { RepeatRule } from "../../../lib/types";
 
 vi.mock("../../../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useTheme: () => ({ system: "slate", depth: "standard" }),
+  useTheme: () => ({ system: "daybook", depth: "standard" }),
 }));
 
 import { Dialog } from "../../ui";

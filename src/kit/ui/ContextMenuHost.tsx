@@ -180,8 +180,9 @@ function Menu() {
 
   // Measured before paint, so it never shows in the wrong place first.
   useLayoutEffect(() => {
-    const r = ref.current!.getBoundingClientRect();
-    setPos(placeMenu(menu.x, menu.y, r.width, r.height, window.innerWidth, window.innerHeight));
+    // Its laid-out size, not its rect: a look's entrance starts the menu smaller than it ends up.
+    const { offsetWidth: w, offsetHeight: h } = ref.current!;
+    setPos(placeMenu(menu.x, menu.y, w, h, window.innerWidth, window.innerHeight));
   }, [menu.x, menu.y]);
 
   // Focus only once it is placed and showing: until then it is `visibility: hidden`, and a browser
@@ -292,7 +293,7 @@ function Menu() {
       onContextMenu={(e) => e.preventDefault()}
       // Keep the selection and the caret where they were, so Copy and the table changes act on them.
       onMouseDown={(e) => e.preventDefault()}
-      className="fixed z-[70] min-w-[11rem] outline-none max-w-[18rem] rounded-[var(--radius-sm)] border border-border2 bg-panel p-1 text-[0.8125rem] shadow-lg"
+      className="pm-menu fixed z-[70] min-w-[11rem] outline-none max-w-[18rem] rounded-[var(--radius-sm)] border border-border2 bg-panel p-1 text-[0.8125rem] shadow-lg"
       style={pos ?? { left: menu.x, top: menu.y, visibility: "hidden" }}
     >
       {menu.items.map((item, i) => (
@@ -350,7 +351,7 @@ function Row({ item, choose }: { item: MenuItem; choose: (f: () => void) => void
       }}
       // `min-h-6`: a row is never under 24px tall (WCAG 2.5.8), whatever the text size.
       // A disabled row's words fade, not the row: its focus highlight stays at full strength.
-      className={`flex min-h-6 w-full items-center gap-4 rounded-[var(--radius-sm)] px-2 py-1 text-left hover:bg-surface focus:bg-surface focus:outline-none aria-disabled:[&>*]:opacity-50 aria-disabled:[&:not(:focus)]:bg-transparent ${
+      className={`pm-menu-row flex min-h-6 w-full items-center gap-4 rounded-[var(--radius-sm)] px-2 py-1 text-left hover:bg-surface focus:bg-surface focus:outline-none aria-disabled:[&>*]:opacity-50 aria-disabled:[&:not(:focus)]:bg-transparent ${
         item.danger ? "text-st-due" : "text-ink2"
       }`}
     >

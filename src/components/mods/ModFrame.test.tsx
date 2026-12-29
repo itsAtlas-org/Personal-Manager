@@ -67,11 +67,11 @@ vi.mock("../../lib/ipc", () => ({
 // The theme a `theme.get` is answered from: the same stub the other component tests use (the real
 // ThemeProvider pulls in IPC), with the axes a mod is told about.
 const THEME = {
-  system: "slate",
+  system: "daybook",
   mode: "dark",
   modePref: "system",
   modeSource: "system",
-  accent: "mono",
+  accent: "ink",
   colorblind: false,
   depth: "standard",
   reduceMotion: false,
@@ -340,8 +340,8 @@ describe("ModFrame", () => {
     expect(answer.result).toEqual({
       vars: { "--bg": "oklch(0.2 0 0)", "--ink": "oklch(0.9 0 0)" },
       mode: "dark",
-      system: "slate",
-      accent: "mono",
+      system: "daybook",
+      accent: "ink",
       colorblind: false,
       depth: "standard",
       reduceMotion: false,
@@ -1162,8 +1162,8 @@ describe("ModFrame events", () => {
     expect((snapshot.vars as Record<string, string>)["--bg"]).toBe("black");
     expect(snapshot).toMatchObject({
       mode: "dark",
-      system: "slate",
-      accent: "mono",
+      system: "daybook",
+      accent: "ink",
       depth: "standard",
     });
 
@@ -1691,10 +1691,10 @@ describe("About this mod", () => {
     // A hover over the frame lands on the iframe element itself, never on anything inside it.
     fireEvent.mouseOver(frame);
     expect(await screen.findByText(HELP_TEXT["nav-mod-tab"].title)).toBeTruthy();
-    expect(screen.getByText(/About this mod button above the page/)).toBeTruthy();
+    expect(screen.getByText(/About this mod button shows its maker/)).toBeTruthy();
     fireEvent.click(aboutButton()!);
     fireEvent.mouseOver(document.querySelector('[data-help="mod-about"] h3')!);
-    expect(await screen.findByText(/simple text, with no links/)).toBeTruthy();
+    expect(await screen.findByText(/plain text with no links/)).toBeTruthy();
   });
 
   it("says so when only a description was written", async () => {

@@ -265,6 +265,27 @@ export function tailwindScan(modSrc: string): Plugin {
   };
 }
 
+/**
+ * PM's look sheet (src/kit/looks.css) without the rules that draw with a `data:` URL: the frame's CSP
+ * allows no such image and `pack-mod` refuses a stylesheet holding one. The one there is draws PM's
+ * own sidebar (Margin's pen arrow), which a mod's page has no use for.
+ */
+export function withoutDataUrlRules(css: string): string {
+  return withoutComments(css).replace(/[^{};]*\{[^{}]*url\(\s*["']?data:[^{}]*\}/g, "");
+}
+
+function looksSheet(): Plugin {
+  return {
+    name: "mod-looks-sheet",
+    enforce: "pre",
+    transform(code, id) {
+      const file = id.replace(/\?.*$/, "").split(sep).join("/");
+      if (!file.endsWith("/src/kit/looks.css")) return null;
+      return { code: withoutDataUrlRules(code), map: null };
+    },
+  };
+}
+
 /** Writes the record of which node_modules files the bundle (and its workers) contains. */
 function moduleRecord(modDir: string, outDir: string, collected: Set<string>): Plugin {
   return {
@@ -315,6 +336,7 @@ export function modConfig(modDir: string): UserConfig {
     plugins: [
       inlineWorker(collected),
       react(),
+      looksSheet(),
       tailwindScan(join(dir, "src")),
       tailwindcss(),
       moduleRecord(dir, outDir, collected),

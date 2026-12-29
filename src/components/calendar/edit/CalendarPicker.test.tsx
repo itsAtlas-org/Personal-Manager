@@ -15,7 +15,7 @@ import { createTargets } from "../../../lib/calendarEdit/createTargets";
 
 vi.mock("../../../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useTheme: () => ({ system: "slate", depth: "standard" }),
+  useTheme: () => ({ system: "daybook", depth: "standard" }),
 }));
 
 import { CalendarPicker } from "./CalendarPicker";

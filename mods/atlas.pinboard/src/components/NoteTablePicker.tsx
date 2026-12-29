@@ -240,7 +240,7 @@ function SizeGrid({ onPick }: { onPick: (s: Size) => void }) {
           }),
         )}
       </div>
-      <p className="font-mono text-[0.6875rem] text-ink3" aria-hidden>
+      <p className="font-num text-[0.6875rem] text-ink3" aria-hidden>
         {label}
       </p>
     </div>

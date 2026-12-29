@@ -1,17 +1,43 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// DOCUMENTED EXCEPTION to the "no hex literals" rule — the sibling of the Document Map mod's `palette.ts`. The unified
-// calendar view (card 8) colours each source (calendar) categorically: one distinct hue per
-// calendar, which the single-accent token system (one accent + tinted neutrals) cannot express.
-// Rather than a fresh hardcoded set, the source hues are the active System's *accent picker palette*
-// (ACCENTS[system]) with the active accent removed — the accent stays reserved for chrome (today /
-// now / active view) so a source is never confusable with "now", and the whole set re-tints
-// coherently when the System changes. Everything else around an event (card, border, rules, tints)
-// still uses tokens.
+// The unified calendar view (card 8) colours each source (calendar) categorically: one distinct hue per
+// calendar, which a look's scheme (one accent, one hot colour, tinted neutrals) cannot express. The hues
+// are the same six in every look, at the strength that suits it, less any that the scheme's own accent is
+// near: the accent stays reserved for chrome (today / now / active view), so a source is never confusable
+// with "now". Everything else around an event (card, border, rules, tints) still uses tokens.
+//
+// DOCUMENTED EXCEPTION to the "no hex literals" rule for the colour-blind set below — the sibling of the
+// Document Map mod's `palette.ts`.
 
-import { oklabLCH } from "./oklab";
-import { ACCENTS, MONO_ACCENT, type System } from "./profiles";
+import { lchHex, oklabLCH } from "./oklab";
+import { SCHEMES } from "../kit/design/looks";
+import { ACCENTS, type System } from "./profiles";
+
+/** The hues a calendar can have, most different first. */
+const SOURCE_HUES: readonly number[] = [255, 160, 300, 70, 200, 5];
+/** PM's own overlays, each in the gap between two of those. */
+const MILESTONE_HUE = 332;
+const PINBOARD_HUE = 38;
+const TASK_HUE = 118;
+/** One lightness that carries on a light ground and on a dark one. */
+const LIGHTNESS = 0.68;
+/** How strong the hues are in each look: quiet beside a strip bay, loud beside colour blocks. */
+const CHROMA: Record<System, number> = {
+  daybook: 0.11,
+  front: 0.13,
+  strip: 0.1,
+  sky: 0.12,
+  plain: 0.11,
+  poster: 0.15,
+  margin: 0.12,
+};
+/** Nearer than this to the accent and a source would read as chrome. */
+const NEAR_ACCENT = 22;
+/** Below this the accent is a grey, and no hue is near it. */
+const GREY = 0.04;
+
+const hueOf = (system: System, hue: number): string => lchHex([LIGHTNESS, CHROMA[system], hue]);
 
 // Colour-blind-safe (Okabe–Ito) source hues, used when the colour-blind axis is on in place of the
 // accent-derived set. System/accent-independent — under the axis, CVD distinctness matters more than
@@ -27,17 +53,16 @@ const CVD_SOURCES: readonly string[] = [
   "#cc79a7",
 ];
 
-/** The categorical source hues for a System: its accent picker palette minus the `accent` currently
- *  reserved for chrome (~5 hues). The monochrome sentinel is never a source hue (it's not a colour),
- *  so it's always dropped too. If the active accent isn't one of the picker hues (a custom accent),
- *  the full palette stands — there's nothing to reserve-and-remove. When the colour-blind axis is on,
- *  the CVD-safe set above replaces all of it. */
+/** The categorical source hues for a System: the six above less the ones near the `accent` scheme's own
+ *  accent, which is reserved for chrome. When the colour-blind axis is on, the CVD-safe set above replaces
+ *  all of it. */
 export function sourcePalette(system: System, accent: string, colorblind = false): string[] {
   if (colorblind) return [...CVD_SOURCES];
-  const active = accent.trim().toLowerCase();
-  const hues = ACCENTS[system].filter((h) => h !== MONO_ACCENT);
-  const rest = hues.filter((h) => h.toLowerCase() !== active);
-  return rest.length > 0 ? rest : hues;
+  const scheme = SCHEMES[system][accent] ?? SCHEMES[system][ACCENTS[system][0]];
+  const [, chroma, accentHue] = scheme.light.accent;
+  const near = (hue: number) =>
+    chroma > GREY && Math.abs(((hue - accentHue + 540) % 360) - 180) < NEAR_ACCENT;
+  return SOURCE_HUES.filter((hue) => !near(hue)).map((hue) => hueOf(system, hue));
 }
 
 /** A stable, collision-free colour for each calendar id: sort the ids deterministically and walk the
@@ -71,48 +96,22 @@ export function sourceShapeIndex(calendarIds: string[]): Map<string, number> {
   return map;
 }
 
-/** The distinct hue for project-milestone events on the calendar (card 7 overlay) — one per System,
- *  chosen from OUTSIDE that System's accent picker (`ACCENTS`) so it can never land on a source slot
- *  and never reads as the reserved "today/now" accent. A single mid-tone hue (like the source hues),
- *  which carries in both light and dark via the same `color-mix` tints the event parts already apply.
- *  DOCUMENTED hex exception, like the source palette above. */
-const MILESTONE_HUES: Record<System, string> = {
-  editorial: "#3f8f86", // deep teal — cool against the warm earth-tone sources
-  slate: "#b8559e", // magenta — distinct from the blue/teal/lavender/rose picker
-  terminal: "#ff9e64", // orange — distinct from the green/violet/pink picker
-};
-
+/** The distinct hue for project-milestone events on the calendar (card 7 overlay): never a source's
+ *  hue, so an overlay is never taken for a calendar. */
 export function milestoneColor(system: System): string {
-  return MILESTONE_HUES[system];
+  return hueOf(system, MILESTONE_HUE);
 }
 
-/** The distinct hue for the pinboard overlay (freeform timeline entries) — same rules as
- *  {@link MILESTONE_HUES}: outside the System's accent picker so it can never take a source slot or
- *  read as "today/now", and distinct from the milestone hue so the two overlays never blur together.
- *  DOCUMENTED hex exception, like the source palette above. */
-const PINBOARD_HUES: Record<System, string> = {
-  editorial: "#7a5aa8", // violet — off the warm earth-tone sources and the teal milestones
-  slate: "#d1603d", // rust — the one warm hue among slate's cool picker + magenta milestones
-  terminal: "#7aa2f7", // blue — deeper than the picker's cyan, clear of the orange milestones
-};
-
+/** The distinct hue for the pinboard overlay (freeform timeline entries), by the same rule, and apart
+ *  from the milestones' so the two overlays never blur together. */
 export function pinboardColor(system: System): string {
-  return PINBOARD_HUES[system];
+  return hueOf(system, PINBOARD_HUE);
 }
 
-/** The distinct hue for the tasks overlay (PA-1) — same rules as {@link MILESTONE_HUES}: outside the
- *  System's accent picker so it can never take a source slot or read as "today/now", and distinct
- *  from the milestone and pinboard hues so the three overlays never blur together. Not a status
- *  colour either: a task's lateness is said by its chip's tone, never by this hue.
- *  DOCUMENTED hex exception, like the source palette above. */
-const TASK_HUES: Record<System, string> = {
-  editorial: "#2f6690", // deep cerulean — cool, clear of the picker's soft blue and the teal milestones
-  slate: "#a3b83a", // lime — off the mint/teal picker hues, the magenta milestones and rust pinboard
-  terminal: "#ff007c", // hot magenta — clear of the picker's red-pink, the orange and the blue
-};
-
+/** The distinct hue for the tasks overlay (PA-1), by the same rule. Not a status colour either: a
+ *  task's lateness is said by its chip's tone, never by this hue. */
 export function taskColor(system: System): string {
-  return TASK_HUES[system];
+  return hueOf(system, TASK_HUE);
 }
 
 /** How far apart two hues are to the eye (distance in OKLab). */
@@ -126,9 +125,8 @@ function hueDistance(a: string, b: string): number {
 }
 
 /** Nearer than this and a mod's hue would pass for one of PM's own overlays at a dot's size: it drops
- *  the source hues that all but repeat one (the colour-blind set's vermilion is slate's Pinboard rust)
- *  and leaves at least three in every System. */
-const TOO_CLOSE = 0.1;
+ *  the source hues that all but repeat one and leaves at least three in every System. */
+const TOO_CLOSE = 0.055;
 
 /** A place for `id` that is the same at every start (FNV-1a). */
 function placeOf(id: string, places: number): number {

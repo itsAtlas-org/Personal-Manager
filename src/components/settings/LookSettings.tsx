@@ -1,0 +1,332 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// Settings › Look: the seven looks, and what a person changes over the one they wear. Every control
+// writes through the theme context, so it applies and saves as it changes.
+
+import { useId } from "react";
+
+import {
+  coordsForTimezone,
+  deviceCoords,
+  formatCoords,
+  useTheme,
+  type Corners,
+  type FontChoice,
+  type FontScale,
+  type Motion,
+} from "../../theme";
+import { LookPicker, ModePicker, SchemePicker } from "../look/LookPicker";
+import { Button, Explain, Input, SectionLabel, SegmentedControl, SettingRow, Toggle } from "../ui";
+import { ResetLink } from "./ResetControls";
+
+const FONTS: ReadonlyArray<{ value: FontChoice; label: string }> = [
+  { value: "theme", label: "Look’s own" },
+  { value: "serif", label: "Serif" },
+  { value: "mono", label: "Mono" },
+  { value: "system", label: "System" },
+  { value: "atkinson", label: "Atkinson" },
+];
+const SIZES: ReadonlyArray<{ value: FontScale; label: string; title: string }> = [
+  { value: "small", label: "Small", title: "90%" },
+  { value: "default", label: "Default", title: "100%" },
+  { value: "large", label: "Large", title: "115%" },
+  { value: "xlarge", label: "XL", title: "130%" },
+];
+const CORNER_OPTIONS: ReadonlyArray<{ value: Corners; label: string }> = [
+  { value: "theme", label: "Look’s own" },
+  { value: "square", label: "Square" },
+  { value: "soft", label: "Soft" },
+  { value: "round", label: "Round" },
+];
+const MOTION_OPTIONS: ReadonlyArray<{ value: Motion; label: string }> = [
+  { value: "full", label: "Full" },
+  { value: "calm", label: "Calm" },
+  { value: "off", label: "Off" },
+];
+
+/** The device's time zone, when it is one PM can place on the map. */
+function placedZone(): string {
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return tz && coordsForTimezone(tz) ? ` (${tz})` : "";
+  } catch {
+    return "";
+  }
+}
+
+export function LookSettings({ onOpenAccessibility }: { onOpenAccessibility?: () => void }) {
+  const {
+    mode,
+    modePref,
+    modeSource,
+    modeCoords,
+    modeNextChange,
+    autoLocation,
+    setAutoLocation,
+    depthPref,
+    setDepth,
+    hasLevels,
+    fontScale,
+    setFontScale,
+    font,
+    setFont,
+    corners,
+    setCorners,
+    motion,
+    setMotion,
+    modelsVisible,
+    setModelsVisible,
+    appearanceIsDefault,
+    resetAppearance,
+  } = useTheme();
+  const noLevelsId = useId();
+  const now = mode === "dark" ? "dark" : "light";
+  const detected = modePref === "auto" ? deviceCoords() : null;
+
+  return (
+    <>
+      <div
+        id="sec-general-appearance"
+        data-settings-section
+        className="pm-set-section"
+        data-help="settings-appearance"
+      >
+        <SectionLabel
+          action={
+            !appearanceIsDefault && <ResetLink onReset={resetAppearance} label="Reset appearance" />
+          }
+          explain={
+            <Explain title="What is a look?">
+              <p>
+                A look changes corners, type, background and movement together. Each has three
+                colour schemes, in light and dark.
+              </p>
+              <p>Changes apply at once and are saved with your vault.</p>
+            </Explain>
+          }
+        >
+          Look and colours
+        </SectionLabel>
+        <div className="mt-4">
+          <LookPicker />
+        </div>
+        <div className="pm-set-rows mt-5">
+          <div className="flex items-center justify-between gap-3">
+            <span className="flex items-center gap-1 text-sm text-ink2">
+              Colours
+              <Explain title="What do the colours change?">
+                <p>
+                  The highlight used for selection, links and focus rings, and the ground it sits
+                  on.
+                </p>
+              </Explain>
+            </span>
+            <SchemePicker />
+          </div>
+          <div className="flex items-center justify-between gap-3">
+            <span className="flex items-center gap-1 text-sm text-ink2">
+              Light or dark
+              <Explain title="What do Computer and Sunrise do?">
+                <p>Computer follows your computer’s own light or dark setting.</p>
+                <p>
+                  Sunrise follows sunrise and sunset where you are, so PM turns dark in the evening
+                  by itself.
+                </p>
+              </Explain>
+            </span>
+            <ModePicker />
+          </div>
+          {modePref === "system" && (
+            <p className="text-xs text-ink3">Following your computer’s setting: {now} now.</p>
+          )}
+          {modePref === "auto" && (
+            <>
+              <p className="text-xs text-ink3">
+                {modeSource === "auto" ? (
+                  <>
+                    Sunrise and sunset: {now} now
+                    {modeCoords ? ` · ${formatCoords(modeCoords)}` : ""}
+                    {modeNextChange
+                      ? ` · ${mode === "dark" ? "light" : "dark"} from ${modeNextChange.toLocaleTimeString(
+                          [],
+                          { hour: "2-digit", minute: "2-digit" },
+                        )}`
+                      : ""}
+                    .
+                  </>
+                ) : (
+                  <>
+                    PM couldn’t work out where you are, so it follows your computer’s light or dark
+                    setting for now. Enter a location below for sunrise and sunset.
+                  </>
+                )}
+              </p>
+              <div className="flex items-center justify-between gap-3">
+                <span className="flex items-center gap-1 text-sm text-ink2">
+                  Location
+                  <Explain title="How is my location used?">
+                    <p>
+                      A latitude and longitude, used only to work out sunrise and sunset. Left
+                      blank, PM uses your computer’s time zone{placedZone()}.
+                    </p>
+                    <p>Nothing about your location leaves this device.</p>
+                  </Explain>
+                </span>
+                <div className="flex items-center gap-2">
+                  <Input
+                    value={autoLocation}
+                    onChange={(e) => setAutoLocation(e.target.value)}
+                    placeholder={
+                      detected ? `${formatCoords(detected)} (detected)` : "e.g. 51.51, -0.13"
+                    }
+                    aria-label="Location for sunrise and sunset, as latitude, longitude"
+                    className="w-48"
+                  />
+                  {autoLocation && (
+                    <Button
+                      variant="tertiary"
+                      size="sm"
+                      aria-label="Reset location"
+                      onClick={() => setAutoLocation("")}
+                    >
+                      Reset
+                    </Button>
+                  )}
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+
+      <div id="sec-look-type" data-settings-section className="pm-set-section">
+        <SectionLabel>Font and size</SectionLabel>
+        <div className="pm-set-rows mt-4">
+          <SettingRow
+            label="Font"
+            explain={
+              <Explain title="What do the fonts do?">
+                <p>Look’s own keeps the type the look was drawn with. The others replace it.</p>
+                <p>Atkinson Hyperlegible has letters that are easy to tell apart.</p>
+              </Explain>
+            }
+          >
+            {(a11y) => (
+              <SegmentedControl {...a11y} value={font} onChange={setFont} options={FONTS} />
+            )}
+          </SettingRow>
+          <SettingRow
+            label="Text size"
+            explain={
+              <Explain title="What does text size change?">
+                <p>
+                  All of PM’s text and spacing together, like a browser’s zoom. It is the same
+                  setting as on the Accessibility page.
+                </p>
+              </Explain>
+            }
+          >
+            {(a11y) => (
+              <SegmentedControl
+                {...a11y}
+                value={fontScale}
+                onChange={setFontScale}
+                options={SIZES}
+              />
+            )}
+          </SettingRow>
+        </div>
+      </div>
+
+      <div id="sec-look-level" data-settings-section className="pm-set-section">
+        <SectionLabel
+          explain={
+            <Explain title="What do Glance, Day and Everything show?">
+              <p>
+                They show or hide detail. Nothing moves. Glance keeps things spare: no extra lines,
+                slightly larger type, more room.
+              </p>
+              <p>Day adds the second line of detail, model notes and extra columns.</p>
+              <p>Everything adds token counts, what a call cost, exact times and keyboard hints.</p>
+            </Explain>
+          }
+        >
+          How much shows
+        </SectionLabel>
+        <div className="pm-set-rows mt-4">
+          <SettingRow label="Level">
+            {(a11y) => (
+              <SegmentedControl
+                {...a11y}
+                aria-describedby={hasLevels ? undefined : noLevelsId}
+                value={depthPref}
+                onChange={setDepth}
+                disabled={!hasLevels}
+                options={[
+                  { value: "min", label: "Glance" },
+                  { value: "standard", label: "Day" },
+                  { value: "power", label: "Everything" },
+                ]}
+              />
+            )}
+          </SettingRow>
+          {!hasLevels && (
+            <p id={noLevelsId} className="text-xs text-ink3">
+              Plain has no levels: size alone says what matters. Your choice comes back with another
+              look.
+            </p>
+          )}
+          <SettingRow label="Models in use" helpId="settings-models-footer">
+            {(a11y) => <Toggle {...a11y} checked={modelsVisible} onChange={setModelsVisible} />}
+          </SettingRow>
+        </div>
+      </div>
+
+      <div id="sec-look-motion" data-settings-section className="pm-set-section">
+        <SectionLabel>Corners and motion</SectionLabel>
+        <div className="pm-set-rows mt-4">
+          <SettingRow label="Corners">
+            {(a11y) => (
+              <SegmentedControl
+                {...a11y}
+                value={corners}
+                onChange={setCorners}
+                options={CORNER_OPTIONS}
+              />
+            )}
+          </SettingRow>
+          <SettingRow
+            label="Motion"
+            explain={
+              <Explain title="What is Calm?">
+                <p>Full includes each look’s own small flourishes.</p>
+                <p>Calm keeps only movement that says something happened. Off stops it all.</p>
+                <p>If your computer asks for less motion, PM always listens.</p>
+              </Explain>
+            }
+          >
+            {(a11y) => (
+              <SegmentedControl
+                {...a11y}
+                value={motion}
+                onChange={setMotion}
+                options={MOTION_OPTIONS}
+              />
+            )}
+          </SettingRow>
+          {onOpenAccessibility && (
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-sm text-ink3">
+                Contrast, button size and colour-blind colours
+              </span>
+              <Button variant="tertiary" size="sm" onClick={onOpenAccessibility}>
+                Open Accessibility
+              </Button>
+            </div>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}

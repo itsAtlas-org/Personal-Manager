@@ -76,7 +76,7 @@ vi.mock("../../theme", async (importOriginal) => ({
 vi.mock("../../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useTheme: () => ({
-    system: "slate",
+    system: "daybook",
     setSystem: () => {},
     mode: "dark",
     modePref: "dark",
@@ -88,7 +88,7 @@ vi.mock("../../kit/theme", async (importOriginal) => ({
     setAutoLocation: () => {},
     depth: "standard",
     setDepth: () => {},
-    accent: "mono",
+    accent: "ink",
     setAccent: () => {},
     fontScale: 1,
     setFontScale: () => {},
@@ -105,7 +105,7 @@ import { GeneralSettings } from "./GeneralSettings";
 const WAS_KEY = "pm.timeZone.was";
 
 async function general() {
-  render(<GeneralSettings />);
+  render(<GeneralSettings onRunSetup={() => {}} />);
   await act(async () => {});
   return within(document.getElementById("sec-general-timezone")!);
 }
@@ -256,7 +256,7 @@ describe("changing it", () => {
     const onClose = vi.fn();
     render(
       <Modal open onClose={onClose} label="Settings">
-        <GeneralSettings />
+        <GeneralSettings onRunSetup={() => {}} />
       </Modal>,
     );
     await act(async () => {});
@@ -385,7 +385,7 @@ describe("the one-time line after the upgrade switched the zone", () => {
   });
 
   it("is kept until the line has been on screen (review m2)", async () => {
-    // General opens on Appearance; the time zone is further down, out of sight.
+    // General opens at its top; the time zone is further down, out of sight.
     let report: (visible: boolean) => void = () => {};
     vi.stubGlobal(
       "IntersectionObserver",

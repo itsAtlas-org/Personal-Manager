@@ -139,11 +139,11 @@ function Section({ section, body }: { section: PickerSection; body: ReactNode })
   const direct = section.provider !== "openrouter" && section.provider !== "local";
   return (
     <section aria-labelledby={headingId}>
-      <h2 id={headingId} className="text-sm font-medium text-ink2">
+      <h2 id={headingId} className="pm-h3 font-head text-sm font-semibold text-ink">
         {section.title}
       </h2>
       {direct && !section.blocked && (
-        <p className="mt-0.5 text-xs text-ink4">{directTag(section.provider)}</p>
+        <p className="mt-0.5 text-xs text-ink3">{directTag(section.provider)}</p>
       )}
       {section.line && (
         <p className={`mt-0.5 text-xs ${section.blocked ? "text-st-due" : "text-ink3"}`}>
@@ -172,7 +172,7 @@ function DirectChoices({
   const warning = providerWarning(provider, view);
   return (
     <>
-      {warning && <p className="mb-1 text-xs text-ink4">{warning}</p>}
+      {warning && <p className="mb-1 text-xs text-ink3">{warning}</p>}
       <ul className="space-y-1">
         {rows.map((m) => {
           const taken = listed(m.id);
@@ -193,14 +193,14 @@ function DirectChoices({
               >
                 <span className="block min-w-0">
                   <span className="block text-sm text-ink">{m.name}</span>
-                  <span className="block text-xs text-ink4">
+                  <span className="block text-xs text-ink3">
                     {priceLine(
                       (m.prompt_price ?? 0) * 1_000_000,
                       (m.completion_price ?? 0) * 1_000_000,
                     )}
                   </span>
                   {(note ?? m.note) && (
-                    <span className="block text-xs text-ink4">{note ?? m.note}</span>
+                    <span className="block text-xs text-ink3">{note ?? m.note}</span>
                   )}
                   {/* Two things the last key check and PM's list know about a model, said before it
                       is picked (the picker this dialog replaced said both). The row stays
@@ -255,7 +255,7 @@ function LocalChoice({
               ? LOCAL_ELSEWHERE_NAME
               : "This computer"}
         </span>
-        <span className="block text-xs text-ink4">
+        <span className="block text-xs text-ink3">
           {inOllamaCloud(model)
             ? `Through Local AI. ${CLOUD_READS}`
             : "Your own model, through Local AI."}

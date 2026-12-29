@@ -12,8 +12,8 @@
 //   Agenda, Runway   Layout, Event kinds, Show events, Show done
 //   Agenda, List     Layout, Event kinds, Show done
 //
-// Terminal draws Day and Week as text with no hours to scale, so Hours isn't there; that leaves its
-// Week with nothing to change, and no button.
+// Every view also has "Show as: Grid | Text". The text table has no hours to scale, so Hours isn't
+// there while it is chosen.
 //
 // HIDING STAYS VISIBLE. Some of these rows hide your own data, and they used to sit on the bar so they
 // couldn't be forgotten. In here they can't be seen, so the button says it for them: how many done
@@ -37,7 +37,7 @@ import {
 import { leftOut } from "../../lib/calendarBar";
 import type { EventKinds } from "../../lib/calendarFilters";
 import { resolveRangeBounds } from "../../lib/calendarGeom";
-import { useTheme, type Coords } from "../../theme";
+import type { Coords } from "../../theme";
 import {
   Button,
   ChevronDownIcon,
@@ -67,6 +67,9 @@ export interface CalendarOptionsProps {
   coords: Coords | null;
   /** The anchor day, which that default is read at. */
   cursor: Date;
+  /** Drawn as a table of text, in place of the grid (or the board of cards). */
+  textTable: boolean;
+  onTextTableChange: (on: boolean) => void;
   /** The Agenda's layout: the Runway board or the dated list. */
   agendaMode: AgendaMode;
   onAgendaModeChange: (mode: AgendaMode) => void;
@@ -87,6 +90,11 @@ const AGENDA_OPTIONS: SegOption<AgendaMode>[] = [
   { value: "list", label: "List", title: "Your events, day by day" },
 ];
 
+const DRAWN_OPTIONS: SegOption<"grid" | "text">[] = [
+  { value: "grid", label: "Grid", title: "The calendar as a grid, or a board of cards" },
+  { value: "text", label: "Text", title: "The same days as a compact table of text, to read only" },
+];
+
 const KIND_OPTIONS: SegOption<EventKinds>[] = [
   { value: "all", label: "All", title: "Every event" },
   {
@@ -102,17 +110,15 @@ const HOURS_OPTIONS: SegOption<CalendarRange>[] = RANGE_CHOICES.map(({ value, la
 }));
 
 export function CalendarOptions(props: CalendarOptionsProps) {
-  const { view, agendaMode, showEvents, hideDone, hiddenCount, eventKinds } = props;
-  const { system } = useTheme();
+  const { view, textTable, agendaMode, showEvents, hideDone, hiddenCount, eventKinds } = props;
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
 
   const agenda = view === "agenda";
   const runway = agenda && agendaMode === "runway";
   const grid = view === "day" || view === "week";
-  // Terminal's Week and Day have no hours to scale, and its Week has nothing else either.
-  const hours = grid && system !== "terminal";
-  if (view === "week" && !hours) return null;
+  // The text table's Week and Day have no hours to scale.
+  const hours = grid && !textTable;
 
   const kindsAct = !grid && !(runway && !showEvents);
   const out = leftOut({
@@ -152,8 +158,7 @@ export function CalendarOptions(props: CalendarOptionsProps) {
               if (open) intoPanel(e, panelRef.current);
             }}
           >
-            {/* One child, so Terminal's brackets sit evenly round the whole of it. The marks are edged in
-                --ink4, as the switch's chosen segment is: a pale accent alone is too faint on light. */}
+            {/* The marks are edged in --ink4, as the switch's chosen segment is: a pale accent alone is too faint on light. */}
             <span className="inline-flex items-center gap-1.5">
               Options
               {out.count > 0 && (
@@ -179,6 +184,14 @@ export function CalendarOptions(props: CalendarOptionsProps) {
           className="flex flex-col gap-0.5 p-1"
           onKeyDown={(e) => outOfPanel(e, panelRef.current, triggerRef.current, close)}
         >
+          <Row label="Show as" help="calendar-header">
+            <SegmentedControl
+              ariaLabel="Show the calendar as"
+              options={DRAWN_OPTIONS}
+              value={textTable ? "text" : "grid"}
+              onChange={(v) => props.onTextTableChange(v === "text")}
+            />
+          </Row>
           {view === "day" && <DaysRow {...props} />}
           {hours && <HoursRows {...props} />}
           {agenda && (
@@ -270,7 +283,7 @@ function Tick({
         className="accent-[var(--accent)]"
       />
       {label}
-      {note && <span className="ml-auto text-[0.6875rem] text-ink4">{note}</span>}
+      {note && <span className="ml-auto text-[0.6875rem] text-ink3">{note}</span>}
     </label>
   );
 }
@@ -332,7 +345,7 @@ function HoursRows({
             className="flex min-h-[var(--tap-min,24px)] w-full items-center justify-between rounded-[var(--radius-sm)] px-2 py-1 text-left text-xs text-ink2 hover:bg-surface hover:text-ink"
           >
             Set the hours…
-            <span className={cn("text-ink4 transition", setting && "rotate-180")}>
+            <span className={cn("text-ink3 transition", setting && "rotate-180")}>
               <ChevronDownIcon />
             </span>
           </button>

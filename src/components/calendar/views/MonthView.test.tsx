@@ -5,7 +5,7 @@
 //
 // The Month view draws the event being made (#884, C10c) as its ghost: a chip, or a band across days,
 // dashed and in its calendar's colour, never greyed as past, named as the new event, beside synced
-// events drawn as ever; never folded into "+N more" on a busy day; and at Minimal depth, a dashed
+// events drawn as ever; never folded into "+N more" on a busy day; and at Glance, a dashed
 // ring among the dots. On a calendar that drags (C16c) it marks what the drag measures and what a
 // press must never create on, draws the ghost over the days it would land on, and stops snapping
 // while a drag scrolls it; without that, nothing changes.
@@ -22,7 +22,7 @@ let depth = "standard";
 
 vi.mock("../../../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useTheme: () => ({ system: "slate", depth }),
+  useTheme: () => ({ system: "daybook", depth }),
 }));
 
 import { MonthView } from "./MonthView";
@@ -190,7 +190,7 @@ describe("MonthView", () => {
     expect(screen.getByRole("button", { name: /^1 more on/ }).textContent).toBe("+1 more");
   });
 
-  // Minimal depth draws dots: the ghost's is a dashed ring, not a fill, carries the mark that keeps a
+  // Glance draws dots: the ghost's is a dashed ring, not a fill, carries the mark that keeps a
   // click on it from closing quick create, and is the one dot with a name. On a day with more dots
   // than fit, it takes the last place rather than folding into the count.
   it("draws the ghost as a dashed ring among the dots at Minimal depth", () => {

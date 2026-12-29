@@ -38,7 +38,7 @@ interface Props {
   /** Multi-day spans → thin pills behind the run. */
   spans?: MiniSpan[];
   showWeekdays?: boolean;
-  /** Day-marker shape: round discs (Slate/Editorial) or square chips (Terminal). */
+  /** Day-marker shape: round discs (the calendar grid) or square chips (its table of text). */
   shape?: "circle" | "square";
   /** Row height + day-badge size in px. Defaults to the compact size used by the header popover;
    *  the Year view passes a larger, container-fitted value so it isn't stuck at popover scale. */
@@ -65,8 +65,8 @@ export function MiniMonth({
   const badgePx = CELL;
   const fontPx = Math.max(10, Math.round(CELL * 0.42));
   const spanPx = Math.max(6, Math.round(CELL * 0.6));
-  // Only the day-number markers swap to squares in Terminal; the multi-day pills stay rounded
-  // (the handoff draws them with rounded ends on the first/last day across every System).
+  // Only the day-number markers swap to squares in the table of text; the multi-day pills stay rounded
+  // (the handoff draws them with rounded ends on the first/last day in every look).
   const round = shape === "square" ? "rounded-[var(--radius-sm)]" : "rounded-full";
   const { weeks, weekdayLabels } = useMemo(() => {
     const first = new Date(year, month, 1);

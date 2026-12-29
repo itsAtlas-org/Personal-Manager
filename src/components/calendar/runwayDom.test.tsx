@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The Runway, board and terminal, drawn exactly as they are today: the exact DOM of each, from one
+// The Runway, board and text table, drawn exactly as they are today: the exact DOM of each, from one
 // fixture (tasks in every column, a parked one, a done one, a stack, a milestone, an event and a
 // window). A behaviour-neutral move of the Tasks code, the kit's `ui` closure or the theme context
 // (the Mods kit, PR C1 K6) must leave every attribute, class and node of both as it was: this file is
@@ -192,12 +192,12 @@ afterEach(() => {
 
 describe("the Runway (exact DOM)", () => {
   it("the board", async () => {
-    localStorage.setItem("pm:theme:system", "slate");
+    localStorage.setItem("pm:theme:system", "daybook");
     await expect(draw(RunwayBoard)).toMatchFileSnapshot("./__dom__/runway.board.dom.txt");
   });
 
   it("the terminal", async () => {
-    localStorage.setItem("pm:theme:system", "terminal");
+    localStorage.setItem("pm:theme:system", "strip");
     await expect(draw(TerminalRunway)).toMatchFileSnapshot("./__dom__/runway.terminal.dom.txt");
   });
 });

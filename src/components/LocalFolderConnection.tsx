@@ -18,7 +18,8 @@ import {
 import type { LocalFolder } from "../lib/types";
 import { useDetachedSync } from "../lib/useDetachedSync";
 import { formatWhen } from "../lib/format";
-import { Button, Callout, ConfirmDialog } from "./ui";
+import { Button, Callout, ConfirmDialog, Explain } from "./ui";
+import { newest, useConnectorSummary } from "./connectorSummary";
 import { FolderPicker } from "./FolderPicker";
 import { SyncProgress } from "./SyncProgress";
 import { SyncReport } from "./SyncReport";
@@ -141,20 +142,41 @@ export function LocalFolderConnection() {
 
   const anyBusy = busy != null || syncing;
 
+  const needs = [
+    folders.some((f) => f.state !== "ok" || !f.present) ? "A folder can’t be reached" : null,
+    folders.some((f) => f.twice) ? "A folder’s files are in PM twice" : null,
+    error ? "Folders have an error" : null,
+  ].filter(Boolean);
+  useConnectorSummary(
+    "folders",
+    listed == null && !error
+      ? null
+      : {
+          names: folders.map((f) => `${f.label}, ${f.indexed} file${f.indexed === 1 ? "" : "s"}`),
+          attention: needs.join(". ") || null,
+          lastSync: newest(folders.map((f) => f.last_synced_at)),
+          syncing,
+        },
+  );
+
   return (
     <div data-help="settings-local-folders">
-      <span className="text-sm font-medium text-ink">Local folders</span>
-      <p className="mt-1 text-xs text-ink4">
-        Index a folder on this computer. Everything is <em>index-only</em> — a searchable pointer
-        and a short summary; the file itself stays on disk and is read on demand. Once indexed, PM{" "}
-        <strong>watches the folder</strong> and keeps it current as files change — no re-sync
-        needed.
-      </p>
+      <div className="flex items-center gap-1">
+        <h4 className="text-sm font-semibold text-ink">Local folders</h4>
+        <Explain title="What does adding a folder do?">
+          <p>
+            PM keeps a searchable pointer and a short summary of each document. The file stays on
+            your disk and is read when needed.
+          </p>
+          <p>PM watches the folder and keeps up as files change, so you needn’t sync again.</p>
+        </Explain>
+      </div>
+      <p className="mt-1 text-xs text-ink3">Your files stay on your disk.</p>
 
       {folders.length > 0 && (
-        <ul className="mt-3 divide-y divide-rule rounded-[var(--radius)] border border-border">
+        <ul className="mt-2 divide-y divide-rule">
           {folders.map((f) => (
-            <li key={f.key} className="px-3 py-2">
+            <li key={f.key} className="py-2">
               <ConnectorItemRow
                 title={f.label}
                 // "unreachable" is the registry state (a failed sync / removed root); `present:false` is
@@ -194,7 +216,7 @@ export function LocalFolderConnection() {
                 <div className="mt-1 pl-8">
                   <button
                     type="button"
-                    className="text-[0.6875rem] text-ink4 underline hover:text-ink2"
+                    className="text-xs text-ink3 underline hover:text-ink"
                     onClick={() => setPickerKey((k) => (k === f.key ? null : f.key))}
                   >
                     {pickerKey === f.key ? "Hide subfolders" : "Choose subfolders"}
@@ -212,8 +234,7 @@ export function LocalFolderConnection() {
 
       {listed?.length === 0 && !syncing && (
         <p className="mt-3 text-xs text-ink4">
-          No folders tracked yet. Add one below — its documents become searchable and appear in
-          Documents, and PM keeps the folder up to date as you work in it.
+          No folders tracked yet. A folder you add becomes searchable and appears in Documents.
         </p>
       )}
 

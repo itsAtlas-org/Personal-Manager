@@ -46,11 +46,12 @@ vi.mock("../lib/ipc", async (importOriginal) => ({
   vaultStatus: () => Promise.resolve({ mode: "device" }),
 }));
 vi.mock("./settings/AiModelsSettings", () => ({ AiModelsSettings: () => <p>AI tab</p> }));
+vi.mock("./settings/LookSettings", () => ({ LookSettings: () => <p>Look tab</p> }));
 vi.mock("./settings/GeneralSettings", () => ({ GeneralSettings: () => <p>General tab</p> }));
 vi.mock("./SignInStrip", () => ({ SignInStrip: () => null }));
 vi.mock("../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useTheme: () => ({ system: "slate", mode: "dark", accent: "mono", depth: "standard" }),
+  useTheme: () => ({ system: "daybook", mode: "dark", accent: "ink", depth: "standard" }),
 }));
 
 import { SettingsView } from "./SettingsView";
@@ -77,15 +78,15 @@ describe("the safety list's notices in Settings", () => {
         ],
       }),
     );
-    render(<SettingsView onClose={() => {}} onboarding={false} />);
+    render(<SettingsView onClose={() => {}} onRunSetup={() => {}} />);
     const strip = await screen.findByText(/“Acme” was removed by PM's safety list/);
     expect(screen.getByRole("dialog").contains(strip)).toBe(true);
   });
 
   it("draws nothing when the list has nothing to say", async () => {
     modsSafetyStatus.mockResolvedValue(safety());
-    render(<SettingsView onClose={() => {}} onboarding={false} />);
-    await screen.findByText("General tab");
+    render(<SettingsView onClose={() => {}} onRunSetup={() => {}} />);
+    await screen.findByText("Look tab");
     expect(screen.queryByText(/safety list/)).toBeNull();
   });
 });
@@ -93,8 +94,8 @@ describe("the safety list's notices in Settings", () => {
 describe("a mod's notice in Settings", () => {
   it("is drawn inside the Settings dialog too, where its scrim hides App's copy", async () => {
     modsSafetyStatus.mockResolvedValue(safety());
-    render(<SettingsView onClose={() => {}} onboarding={false} />);
-    await screen.findByText("General tab");
+    render(<SettingsView onClose={() => {}} onRunSetup={() => {}} />);
+    await screen.findByText("Look tab");
     act(() =>
       addNotice(
         { modId: "a.b", name: "Acme", tier: "third" },

@@ -18,14 +18,14 @@
     </div>
   </div>
   <span
-    class="fixed z-[60] whitespace-nowrap rounded-[var(--radius-sm)] border border-border2 bg-panel px-1.5 py-0.5 text-[0.625rem] text-ink2 shadow-md "
+    class="pm-paper pm-tip fixed z-[60] whitespace-nowrap rounded-[var(--radius-sm)] border border-border2 bg-panel px-2 py-1 text-xs text-ink2 shadow-md "
     role="tooltip"
     style="left: 8px; top: 8px;"
   >
     Above it
   </span>
   <span
-    class="fixed z-[60] whitespace-nowrap rounded-[var(--radius-sm)] border border-border2 bg-panel px-1.5 py-0.5 text-[0.625rem] text-ink2 shadow-md "
+    class="pm-paper pm-tip fixed z-[60] whitespace-nowrap rounded-[var(--radius-sm)] border border-border2 bg-panel px-2 py-1 text-xs text-ink2 shadow-md "
     role="tooltip"
     style="left: 8px; top: 8px;"
   >

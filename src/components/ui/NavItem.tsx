@@ -1,12 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Sidebar navigation item (DESIGN_TOKENS.md §7). Active treatment diverges per System:
-// editorial/terminal get an accent left-border, slate gets a surface fill. Inactive rests at
-// --ink3 and lifts to --ink2 on hover.
+// Sidebar navigation item (DESIGN_TOKENS.md §7). How the active one is marked is the look's own, and is
+// in looks.css (`.pm-nav[aria-current]`): a tab of the page in Daybook, an underline in Front Page, a
+// strip in Strip Bay. The fill here is what a look without a rule of its own gets.
 
 import type { ReactNode } from "react";
-import { useTheme } from "../../theme";
 import { cn } from "./cn";
 
 export interface NavItemProps {
@@ -29,8 +28,6 @@ export function NavItem({
   helpId,
   className,
 }: NavItemProps) {
-  const { system } = useTheme();
-  const leftBorder = system === "editorial" || system === "terminal";
   return (
     <button
       type="button"
@@ -40,12 +37,8 @@ export function NavItem({
       data-autofocus={active || undefined}
       onClick={onClick}
       className={cn(
-        "flex w-full items-center justify-between gap-2 rounded-[var(--radius-sm)] px-3 py-1.5 text-left text-sm transition",
-        leftBorder && "border-l-2 border-transparent",
-        active
-          ? cn("bg-surface text-ink", leftBorder && "border-accent")
-          : "text-ink3 hover:bg-surface hover:text-ink2",
-        system === "terminal" && "font-mono",
+        "pm-nav relative flex w-full items-center justify-between gap-2 rounded-[var(--radius-sm)] px-3 py-1.5 text-left text-sm transition",
+        active ? "bg-surface text-ink" : "text-ink3 hover:bg-surface hover:text-ink2",
         className,
       )}
     >

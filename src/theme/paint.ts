@@ -26,7 +26,7 @@ export const lumOfLab = ([L, a, b]: Lab): number =>
   oklchLuminance(L, Math.hypot(a, b), (Math.atan2(b, a) * 180) / Math.PI);
 
 // OKLab -> gamma-encoded sRGB (the inverse transform oklchLuminance uses), for alpha compositing.
-function srgbOf([L, a, b]: Lab): [number, number, number] {
+export function srgbOf([L, a, b]: Lab): [number, number, number] {
   const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
   const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
   const s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;

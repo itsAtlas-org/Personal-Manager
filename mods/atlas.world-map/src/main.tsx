@@ -3,6 +3,9 @@
 
 // World Map's page: the lines that make the real connection and the real drawing and start the page.
 // What starts is frame/boot.tsx, which a test drives with stand-ins; this file has no logic to test.
+// PM's looks, what the four mods add to them, then this mod's own.
+import "../../../src/kit/looks.css";
+import "../../look.css";
 import "./style.css";
 import workerCode from "inline-worker:maplibre-gl/dist/maplibre-gl-worker.mjs";
 import { connectHost } from "../../../src/kit/host";

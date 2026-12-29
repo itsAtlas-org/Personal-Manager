@@ -2,15 +2,12 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 
 /* The Map's look, hand-written over PM's theme variables (theme.get; theme.ts sets them on <html>). The
-   frame's CSP allows only this file as a style source: no style attribute, no <style>, no data: image,
-   no web font (fonts load only from the frame's own folder, and the Map ships none: it uses PM's --ui
-   and falls back to the system face). Every colour is a variable PM supplies, with a system colour as
-   its fallback so the page stays legible before the theme arrives or if it never does. No hex literal
-   lives here; the project palette (the one sanctioned exception) is palette.ts. */
-
-:root {
-  color-scheme: light dark;
-}
+   frame's CSP allows only this file as a style source: no style attribute, no <style>, no data: image.
+   The looks' faces are inside the script (mods/fonts.ts) and registered from there. PM's looks
+   (src/kit/looks.css) and mods/look.css are loaded before this file (main.ts). Every colour is a
+   variable PM supplies, with a system colour as its fallback so the page stays legible before the theme
+   arrives or if it never does. No hex literal lives here; the project palette (the one sanctioned
+   exception) is palette.ts. */
 
 [hidden] {
   display: none !important;
@@ -19,7 +16,7 @@
 html {
   height: 100%;
   /* PM's whole-UI text size (--font-scale): scaling the root scales every rem below, as in PM. */
-  font-size: calc(100% * var(--font-scale, 1));
+  font-size: calc(calc(100% * var(--font-scale, 1)) * var(--look-scale, 1));
 }
 
 body {
@@ -73,7 +70,8 @@ input {
 }
 
 .titles {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
 /* PM's bar above the frame is the page's title and already says "Document Map", so the page does not
@@ -608,4 +606,188 @@ input[type="number"] {
   background: var(--bg, Canvas);
   color: var(--ink2, CanvasText);
   font-size: 0.75rem;
+}
+
+.about {
+  margin-top: 0.25rem;
+  color: var(--ink3, GrayText);
+  font-size: 0.75rem;
+}
+
+.about summary {
+  cursor: pointer;
+}
+
+.about summary:focus-visible {
+  outline: 2px solid var(--accent-text, Highlight);
+  outline-offset: 2px;
+}
+
+.about .hint {
+  margin-top: 0.25rem;
+}
+
+/* ---- the looks ----
+ * What the canvas draws takes its colours from the theme. Here each look dresses the page round it: the
+ * ground under the map, the header, the strips, the buttons and what floats over the map. */
+
+/* Daybook: a sheet with a dot grid. */
+:root[data-system="daybook"] .stage {
+  background-image: radial-gradient(var(--border, GrayText) 1px, transparent 1.2px);
+  background-size: 22px 22px;
+}
+:root[data-system="daybook"] .bar {
+  border-bottom-color: transparent;
+  background: var(--panel, Canvas);
+}
+:root[data-system="daybook"] .chip {
+  border-color: transparent;
+  background: var(--surface, Canvas);
+  color: var(--ink2, CanvasText);
+}
+
+/* Front Page: rules and an underline, nothing rounded. */
+:root[data-system="front"] .bar {
+  border-bottom: 3px double var(--ink, CanvasText);
+}
+:root[data-system="front"] :is(.chip, .nav-button, select, input[type="number"], .tag) {
+  border-radius: 0;
+}
+:root[data-system="front"] .chip {
+  border-width: 0 0 1px;
+}
+:root[data-system="front"] .strip {
+  border-bottom-color: var(--ink, CanvasText);
+  background: var(--bg, Canvas);
+}
+:root[data-system="front"] :is(.card-title, .legend) {
+  font-family: var(--head, serif);
+}
+:root[data-system="front"] .card-title {
+  font-size: 1.125rem;
+}
+
+/* Strip Bay: each strip and the card are paper with a coloured end. */
+:root[data-system="strip"] :is(.chip, .nav-button, select, input[type="number"], .tag) {
+  border-radius: 2px;
+}
+:root[data-system="strip"] .bar {
+  background: var(--panel, Canvas);
+  border-bottom: 2px solid var(--border2, GrayText);
+}
+:root[data-system="strip"] .strip {
+  margin: 2px 0.5rem 0;
+  border: 0;
+  background: var(--pp-bg, Canvas);
+  color: var(--pp-ink, CanvasText);
+  box-shadow: inset 0.5rem 0 0 var(--pp-accent, Highlight);
+}
+:root[data-system="strip"] .strip :is(.strip-text, .link) {
+  color: var(--pp-ink, CanvasText);
+}
+:root[data-system="strip"] .strip-error {
+  box-shadow: inset 0.5rem 0 0 var(--pp-st-due, GrayText);
+}
+:root[data-system="strip"] .card {
+  box-shadow:
+    inset 0 0.375rem 0 var(--accent, Highlight),
+    0 10px 24px color-mix(in srgb, var(--ink, CanvasText) 35%, transparent);
+}
+
+/* Skylight: the map is the sky, what is over it is pale panes. */
+:root[data-system="sky"] .stage {
+  background: linear-gradient(
+    180deg,
+    var(--sky0, Canvas),
+    var(--sky1, Canvas) 55%,
+    var(--sky2, Canvas)
+  );
+}
+:root[data-system="sky"] .bar {
+  border-bottom: 0;
+  background: color-mix(in srgb, var(--panel, Canvas) 75%, transparent);
+}
+:root[data-system="sky"] :is(.chip, select, input[type="number"], .tag, .nav-button) {
+  border-radius: 99px;
+}
+:root[data-system="sky"] .card {
+  border-radius: 20px;
+}
+
+/* Plain: type and hairlines. */
+:root[data-system="plain"] .bar {
+  border-bottom-color: var(--border2, GrayText);
+}
+:root[data-system="plain"] :is(.chip, .nav-button) {
+  border-color: transparent;
+  background: var(--surface, Canvas);
+  color: var(--ink2, CanvasText);
+}
+:root[data-system="plain"] .card {
+  box-shadow: none;
+}
+
+/* Poster: blocks of the scheme's colours. */
+:root[data-system="poster"] .bar {
+  border-bottom: 0.5rem solid var(--block1, Canvas);
+}
+:root[data-system="poster"] .chip {
+  border-color: transparent;
+  background: var(--block4, Canvas);
+  color: var(--block4-ink, CanvasText);
+}
+:root[data-system="poster"] .nav-button {
+  border-color: transparent;
+  background: var(--block2, Canvas);
+  color: var(--block2-ink, CanvasText);
+}
+:root[data-system="poster"] .strip {
+  background: var(--block3, Canvas);
+  color: var(--block3-ink, CanvasText);
+}
+:root[data-system="poster"] .strip :is(.strip-text, .link) {
+  color: var(--block3-ink, CanvasText);
+}
+
+/* Margin: lined paper, pencilled edges, the card a sticky note. */
+:root[data-system="margin"] .stage {
+  background-image: repeating-linear-gradient(
+    180deg,
+    transparent 0 calc(2rem - 1px),
+    var(--ruled, transparent) calc(2rem - 1px) 2rem
+  );
+}
+:root[data-system="margin"] .bar {
+  border-bottom: 2px solid var(--margin-line, transparent);
+}
+:root[data-system="margin"] :is(.chip, .nav-button, select, input[type="number"]) {
+  border: 1.5px solid var(--ink4, CanvasText);
+  border-radius: var(--wobble, 0.5rem);
+}
+:root[data-system="margin"] .card {
+  transform: rotate(-0.6deg);
+}
+
+/* What is chosen stays filled in every look, and is said by weight too. */
+:root[data-system] :is(.chip, .seg-button).active {
+  font-weight: 600;
+}
+:root:is(
+    [data-system="daybook"],
+    [data-system="plain"],
+    [data-system="poster"],
+    [data-system="sky"]
+  )
+  .chip.active {
+  background: var(--accent, Highlight);
+  color: var(--accent-ink, CanvasText);
+}
+
+/* A person's own corners win over every shape above. */
+:root:is([data-corners="square"], [data-corners="soft"], [data-corners="round"])
+  :is(.chip, .nav-button, select, input[type="number"], .tag) {
+  border-radius: var(--radius-sm, 0.5rem);
+}
+:root:is([data-corners="square"], [data-corners="soft"], [data-corners="round"]) .card {
+  border-radius: var(--radius, 0.5rem);
 }

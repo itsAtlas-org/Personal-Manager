@@ -69,6 +69,7 @@ function mount(view: "chat" | "project", conversations: Conversation[]) {
         onNewProjectChat={noop}
         onOpenProject={noop}
         onOpenSettings={noop}
+        onOpenModels={noop}
         onOpenWhatsNew={noop}
         onOpenPalette={noop}
         onStartResize={noop}

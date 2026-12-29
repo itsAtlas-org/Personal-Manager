@@ -26,7 +26,7 @@ vi.mock("../../lib/ipc", () => ({
 
 vi.mock("../../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useTheme: () => ({ system: "slate", mode: "dark", accent: "mono", depth: "standard" }),
+  useTheme: () => ({ system: "daybook", mode: "dark", accent: "ink", depth: "standard" }),
 }));
 
 import { HELP } from "../../lib/help";
@@ -39,7 +39,7 @@ import {
   WARN_CONFIG,
   WARN_PROVIDER,
 } from "./connectedAppsWords";
-import { MCP_SECTION_ID, SETTINGS_TABS, shownSections } from "./registry";
+import { MCP_SECTION_ID, SETTINGS_GROUPS, visibleGroups } from "./registry";
 
 const TOKEN = `pmcp_3_${"ab".repeat(32)}`;
 const SNIPPET = JSON.stringify(
@@ -105,18 +105,20 @@ describe("whether it is shown", () => {
 
   it("is shown when offered, as the section the rail links to", async () => {
     const { container } = render(<ConnectedApps />);
-    await screen.findByText("Connected apps");
+    await screen.findByRole("switch");
     const section = container.querySelector(`#${MCP_SECTION_ID}[data-settings-section]`);
     expect(section).not.toBeNull();
     expect(HELP[section!.getAttribute("data-help")!]).toBeDefined();
   });
 
-  it("leaves the rail's link out exactly when it is not offered", () => {
-    const data = SETTINGS_TABS.find((t) => t.id === "data")!;
-    expect(data.sections.map((s) => s.id)).toContain(MCP_SECTION_ID);
-    expect(shownSections(data.sections, true).map((s) => s.id)).toContain(MCP_SECTION_ID);
-    expect(shownSections(data.sections, false).map((s) => s.id)).not.toContain(MCP_SECTION_ID);
-    expect(shownSections(data.sections, false)).toHaveLength(data.sections.length - 1);
+  it("leaves the rail's page out exactly when it is not offered", () => {
+    const rail = (apps: boolean) =>
+      visibleGroups(SETTINGS_GROUPS, { localAi: false, apps }).flatMap((g) =>
+        g.tabs.map((t) => t.id),
+      );
+    expect(rail(true)).toContain("apps");
+    expect(rail(false)).not.toContain("apps");
+    expect(rail(false)).toHaveLength(rail(true).length - 1);
   });
 });
 

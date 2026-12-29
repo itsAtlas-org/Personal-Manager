@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The Terminal system's Year view: the same twelve mini-months as the shared YearView, but rendered in
+// The table of text's Year view: the same twelve mini-months as the shared YearView, but rendered in
 // the mono/flat CLI treatment — JetBrains Mono labels and square day markers (MiniMonth shape="square").
 // Event presence is derived from the real mirror exactly as in YearView; today stays the accent chip and
 // the accent is reserved for it and the current-month label — sources never borrow the accent here.

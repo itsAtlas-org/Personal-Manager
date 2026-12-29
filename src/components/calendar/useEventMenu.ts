@@ -4,7 +4,7 @@
 // The right-click menu of whatever the Calendar draws as an event: a synced event, and the three
 // overlays (a task, a milestone, a mod's entry). One handler on the Calendar's root finds the
 // event by the `data-piece-of` id every surface already carries (Day and Week cards, Month chips
-// and bands, the all-day row, the Agenda, the Runway's events strip, and the Terminal's versions of
+// and bands, the all-day row, the Agenda, the Runway's events strip, and the text table's versions of
 // each), so no view is told about the menu. The ghost of an event being made has no menu.
 //
 // Every item repeats a button the event's details popover (or the overlay's own click) already

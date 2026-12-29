@@ -127,11 +127,11 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
 vi.mock("../../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useTheme: () => ({
-    system: "slate",
+    system: "daybook",
     mode: "dark",
     modePref: "system",
     modeSource: "system",
-    accent: "mono",
+    accent: "ink",
     depth: "standard",
     autoLocation: "",
     teachVisible: true,
@@ -2000,5 +2000,21 @@ describe("measuring speed", () => {
     expect(notice.textContent).toContain("PM suggests it because of the speeds you measured here.");
     // Done says nothing of its own.
     expect(within(machine()).getByRole("status").textContent).toBe("");
+  });
+});
+
+describe("pointers to what sits in a fold", () => {
+  const fold = (name: string) => screen.getByRole("button", { name });
+
+  it("opens Model memory's fold from the tray pointer", async () => {
+    await loaded();
+    expect(fold("Change when memory is freed").getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(
+      within(document.getElementById("sec-localai-power")!).getByRole("button", {
+        name: sectionLabel("sec-localai-lifecycle"),
+        hidden: true,
+      }),
+    );
+    expect(fold("Change when memory is freed").getAttribute("aria-expanded")).toBe("true");
   });
 });

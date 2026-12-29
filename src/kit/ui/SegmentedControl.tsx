@@ -12,7 +12,7 @@
 // which takes no layout, so no segment moves. The rim is why the fill may stay pale.
 //
 // The group had NO way to be named until now, so 13 Settings groups shipped anonymous: a screen
-// reader on Appearance heard "Editorial, not pressed / Slate, not pressed / Terminal, not pressed"
+// reader on Appearance heard each look's name with "not pressed"
 // with no hint the group is "System". `ariaLabel` is a string the author types; `aria-labelledby` /
 // `aria-describedby` / `id` keep their DOM names because they are what a caller SPREADS from
 // `SettingRow`, so one object names Toggle, SegmentedControl, Select and Input alike.
@@ -69,7 +69,7 @@ export function SegmentedControl<T extends string>({
   return (
     <div
       className={cn(
-        "inline-flex items-center gap-0.5 rounded-[var(--radius-sm)] border border-ink4 p-0.5",
+        "pm-seg inline-flex items-center gap-0.5 rounded-[var(--radius-sm)] border border-ink4 p-0.5",
         className,
       )}
       role="group"

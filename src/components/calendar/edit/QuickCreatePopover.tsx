@@ -816,7 +816,7 @@ export function QuickCreatePopover({
       aria-label={isTask ? "New task" : "New event"}
       tabIndex={-1}
       data-help={isTask ? "calendar-new-task" : "calendar-new-event"}
-      className="fixed z-50 flex w-[22rem] max-w-[calc(100vw-1rem)] flex-col gap-3 rounded-[var(--radius)] border border-border2 bg-panel p-3 shadow-2xl focus:outline-none"
+      className="pm-paper pm-cal-pop fixed z-50 flex w-[22rem] max-w-[calc(100vw-1rem)] flex-col gap-3 rounded-[var(--radius)] border border-border2 bg-panel p-3 shadow-2xl focus:outline-none"
       style={{
         left: pos?.left ?? anchor.left,
         top: pos?.top ?? anchor.bottom + 6,
@@ -981,7 +981,7 @@ export function QuickCreatePopover({
       {/* The event's own lines about its times: a task has none to be wrong. */}
       {!isTask &&
         check.ambiguous.map((half) => (
-          <p key={half} className="text-xs text-ink4">
+          <p key={half} className="text-xs text-ink3">
             {ambiguousText(half)}
           </p>
         ))}
@@ -993,7 +993,7 @@ export function QuickCreatePopover({
           </p>
         ))}
       {notes.map((n) => (
-        <p key={n} className="font-mono text-[0.6875rem] leading-relaxed text-ink4">
+        <p key={n} className="font-num text-[0.6875rem] leading-relaxed text-ink3">
           {n}
         </p>
       ))}

@@ -24,7 +24,7 @@ vi.mock("../../../lib/ipc", () => ({
 
 vi.mock("../../../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useTheme: () => ({ system: "slate", depth: "standard" }),
+  useTheme: () => ({ system: "daybook", depth: "standard" }),
 }));
 
 import { RecurrenceSelect, type Standing } from "./RecurrenceSelect";

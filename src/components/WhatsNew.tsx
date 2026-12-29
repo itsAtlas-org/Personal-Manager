@@ -29,30 +29,31 @@ export function WhatsNew({
       heightClassName="max-h-[80vh]"
     >
       {CHANGELOG.map((entry) => (
-        <section key={entry.version} className="mb-6 last:mb-0">
+        <section
+          key={entry.version}
+          className="mb-6 border-b border-rule pb-6 last:mb-0 last:border-b-0 last:pb-0"
+        >
           <div className="flex items-baseline gap-2">
-            <h2 className="font-head text-sm font-semibold text-ink">Version {entry.version}</h2>
+            <h2 className="pm-h2">Version {entry.version}</h2>
             {entry.version === currentVersion && (
-              <span className="rounded-[var(--radius-sm)] bg-accent-soft px-1.5 py-0.5 font-mono text-[0.625rem] font-medium uppercase tracking-wide text-accent-text">
+              <span className="rounded-[var(--radius-sm)] bg-accent-soft px-1.5 py-0.5 font-num text-[0.625rem] font-medium text-accent-text">
                 Current
               </span>
             )}
             {entry.release && (
               <span
-                className="rounded-[var(--radius-sm)] bg-accent px-1.5 py-0.5 font-mono text-[0.625rem] font-medium uppercase tracking-wide text-accent-ink"
+                className="rounded-[var(--radius-sm)] bg-accent px-1.5 py-0.5 font-num text-[0.625rem] font-medium text-accent-ink"
                 title="A tagged release — the version that shipped, not an interim dev build"
               >
                 Release
               </span>
             )}
-            <span className="ml-auto font-mono text-xs text-ink4">
-              {formatDateOnly(entry.date)}
-            </span>
+            <span className="ml-auto font-num text-xs text-ink3">{formatDateOnly(entry.date)}</span>
           </div>
-          <ul className="mt-2 space-y-1.5">
+          <ul className="mt-2 max-w-[65ch] space-y-2">
             {entry.highlights.map((h, i) => (
-              <li key={i} className="flex gap-2 text-sm text-ink2">
-                <span className="select-none text-ink4">•</span>
+              <li key={i} className="flex gap-2 text-sm leading-relaxed text-ink2">
+                <span className="select-none text-ink3">•</span>
                 <span>{h}</span>
               </li>
             ))}

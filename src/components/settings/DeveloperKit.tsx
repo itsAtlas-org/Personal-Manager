@@ -15,7 +15,7 @@ import type { ReactNode } from "react";
 import { useDevKit } from "../../lib/useDevKit";
 import type { DevKitInfo, KitEndpoint } from "../../lib/modsTypes";
 import { modText } from "../mods/modText";
-import { Button, Callout, Collapsible, HScroll, SectionLabel } from "../ui";
+import { Button, Callout, Collapsible, HScroll, SectionInfo, SectionLabel } from "../ui";
 import { CLASSIC_SCRIPT_NOTE, LIMIT_KEYS, LIMIT_ROWS, OFF_HINT } from "./kitWords";
 
 /** One section of the Developer tab: the rail's anchor, the help id and a heading. */
@@ -24,12 +24,16 @@ export function DevSection({
   helpId,
   title,
   action,
+  off = false,
   children,
 }: {
   id: string;
   helpId: string;
   title: string;
   action?: ReactNode;
+  /** Developer mode is off, so there is only the hint to show: it goes on the heading's own line, or
+   *  the page is six tall blocks that each say the same thing. */
+  off?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -37,10 +41,14 @@ export function DevSection({
       id={id}
       data-settings-section
       data-help={helpId}
-      className="mt-6 border-t border-border pt-4"
+      className={
+        off
+          ? "mt-3 flex max-w-2xl flex-wrap items-baseline justify-between gap-x-4 border-t border-border pt-3"
+          : "mt-6 max-w-2xl border-t border-border pt-4"
+      }
     >
       <SectionLabel action={action}>{title}</SectionLabel>
-      <div className="mt-2 space-y-3">{children}</div>
+      <div className={off ? "min-w-0" : "mt-2 space-y-3"}>{children}</div>
     </div>
   );
 }
@@ -57,7 +65,7 @@ function EndpointTable({ rows, label }: { rows: readonly KitEndpoint[]; label: s
   return (
     <HScroll label={`${label}, scrollable`}>
       <table aria-label={label} className="w-full text-left text-xs">
-        <thead className="font-mono uppercase tracking-wide text-ink4">
+        <thead className="text-ink3">
           <tr className="border-b border-border">
             <th className="py-1 pr-3 font-medium">Name</th>
             <th className="py-1 pr-3 font-medium">Needs</th>
@@ -160,10 +168,17 @@ export function DeveloperKit({ on }: { on: boolean }) {
             </div>
           </>
         ))}
-        <p className="text-xs text-ink3">{CLASSIC_SCRIPT_NOTE}</p>
+        <SectionInfo title="Building a mod’s page">
+          <p>{CLASSIC_SCRIPT_NOTE}</p>
+        </SectionInfo>
       </DevSection>
 
-      <DevSection id="sec-dev-endpoints" helpId="settings-developer-endpoints" title="Endpoints">
+      <DevSection
+        id="sec-dev-endpoints"
+        helpId="settings-developer-endpoints"
+        title="Endpoints"
+        off={!on}
+      >
         {body((k) => {
           const calls = k.endpoints.filter((e) => e.kind === "call");
           const events = k.endpoints.filter((e) => e.kind === "event");
@@ -188,13 +203,13 @@ export function DeveloperKit({ on }: { on: boolean }) {
         })}
       </DevSection>
 
-      <DevSection id="sec-dev-limits" helpId="settings-developer-limits" title="Limits">
+      <DevSection id="sec-dev-limits" helpId="settings-developer-limits" title="Limits" off={!on}>
         {body((k) => (
           <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-xs">
             {LIMIT_KEYS.map((key) => (
               <div key={key} className="contents">
                 <dt className="text-ink3">{LIMIT_ROWS[key].label}</dt>
-                <dd className="text-right font-mono text-ink2">
+                <dd className="text-right font-num text-ink">
                   {LIMIT_ROWS[key].say(k.limits[key])}
                 </dd>
               </div>
@@ -207,6 +222,7 @@ export function DeveloperKit({ on }: { on: boolean }) {
         id="sec-dev-running"
         helpId="settings-developer-running"
         title="Running now"
+        off={!on}
         action={
           on ? (
             <Button variant="tertiary" size="sm" onClick={() => void refresh()}>

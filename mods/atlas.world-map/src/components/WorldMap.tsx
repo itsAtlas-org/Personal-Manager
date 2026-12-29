@@ -45,7 +45,7 @@ function NoticeLine({
           className={
             isListOpen && notice.isInList
               ? "sr-only"
-              : "pointer-events-auto flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[var(--radius-sm)] border border-border2 bg-panel px-3 py-1.5 text-sm text-ink2"
+              : "wm-panel pointer-events-auto flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[var(--radius-sm)] border border-border2 bg-panel px-3 py-1.5 text-sm text-ink2"
           }
         >
           <span className="min-w-0 break-words">{notice.text}</span>
@@ -66,7 +66,7 @@ function Credit({ map, places }: { map: string | null; places: string | null }) 
   return (
     <p
       data-help="world-map-credit"
-      className="pointer-events-auto ml-auto max-w-full break-words rounded-[var(--radius-sm)] bg-panel px-2 py-0.5 text-right text-xs text-ink2"
+      className="wm-credit pointer-events-auto ml-auto max-w-full break-words rounded-[var(--radius-sm)] bg-panel px-2 py-0.5 text-right text-xs text-ink2"
     >
       {/* Someone else's words: kept in their own direction, apart from ours. */}
       {map !== null && <bdi>{map}</bdi>}
@@ -91,9 +91,9 @@ function NoPicture({
   return (
     <section
       role="alert"
-      className="pm-scrollbars pointer-events-auto max-h-full w-full max-w-md overflow-y-auto rounded-[var(--radius)] border border-border2 bg-panel p-4"
+      className="wm-panel pm-scrollbars pointer-events-auto max-h-full w-full max-w-md overflow-y-auto rounded-[var(--radius)] border border-border2 bg-panel p-4"
     >
-      <h2 className="font-head text-lg text-ink">
+      <h2 className="pm-h2 font-head text-lg text-ink">
         {wasLost ? "The map lost its picture" : "The map can't be drawn"}
       </h2>
       <p className="mb-3 mt-1 text-sm leading-relaxed text-ink2">
@@ -331,7 +331,7 @@ export function WorldMap({
           <div className="flex min-h-0 flex-1 items-center justify-center px-2">
             {isListOver ? (
               <Passing key="list" engine={engine}>
-                <div className="pointer-events-auto mt-2 min-h-0 w-full self-stretch rounded-[var(--radius)] border border-border2 bg-panel">
+                <div className="wm-panel pointer-events-auto mt-2 min-h-0 w-full self-stretch rounded-[var(--radius)] border border-border2 bg-panel">
                   {list}
                 </div>
               </Passing>
@@ -374,7 +374,7 @@ export function WorldMap({
       </div>
       {list && isWide && (
         <Passing engine={engine}>
-          <div className="w-72 shrink-0 border-l border-border2 bg-panel">{list}</div>
+          <div className="wm-side w-72 shrink-0 border-l border-border2 bg-panel">{list}</div>
         </Passing>
       )}
     </main>

@@ -40,6 +40,7 @@ import {
   setMilestoneStatus,
   updateMilestone,
 } from "../lib/pm";
+import { Explain } from "./Explain";
 import { SIZE_WARN_AT, SizeMeter } from "./SizeMeter";
 import {
   boardExtent,
@@ -187,7 +188,7 @@ function noteWidgetIds(widgets: Widget[]): string[] {
 function deleteCost(w: Widget, status?: DocStatus): string | null {
   if (w.kind === "note" && w.ingestedAt) {
     const where = status?.reviewed ? `filed under ${status.project}` : "waiting in Review";
-    return `You ingested this note, and that document (${where}) is its own copy in your vault — it stays there, and deleting this note won't remove it.`;
+    return `You ingested this note, and that document (${where}) is its own copy in your vault. It stays there, and deleting this note won't remove it.`;
   }
   if (w.kind === "timeline" && !w.project && (w.items?.length ?? 0) > 0) {
     const n = w.items?.length ?? 0;
@@ -197,7 +198,7 @@ function deleteCost(w: Widget, status?: DocStatus): string | null {
       : `Its ${n} ${n === 1 ? "entry goes" : "entries go"} with it.`;
   }
   if (w.kind === "timeline" && w.project) {
-    return `This timeline is linked to ${w.project}. Only the card goes — the project's milestones stay exactly as they are.`;
+    return `This timeline is linked to ${w.project}. Only the card goes. The project's milestones stay exactly as they are.`;
   }
   if (w.kind === "tasklist") return taskListDeleteCost(w.project);
   return null;
@@ -209,15 +210,10 @@ function rectToPxStyle(r: Rect): CSSProperties {
   return { left: px.x, top: px.y, width: px.w, height: px.h };
 }
 
-/** The tint applied to a widget tile (and its folder-panel card) — a soft wash of its colour token
- *  over the panel surface, or a neutral panel when untinted. */
+/** The tint of a widget tile (and its folder-panel card): which colour token it wears. What a tint
+ *  looks like (a wash, a block, a coloured end) is each look's, in style.css. */
 function tintStyle(color?: string): CSSProperties {
-  return color
-    ? {
-        background: `color-mix(in oklab, var(--${color}) 14%, var(--panel))`,
-        borderColor: `color-mix(in oklab, var(--${color}) 35%, var(--border))`,
-      }
-    : { background: "var(--panel)", borderColor: "var(--border)" };
+  return color ? ({ "--pin-tint": `var(--${color})` } as CSSProperties) : {};
 }
 
 /** The inline (expand-in-place) folder panel's fixed size, in cells → px. */
@@ -268,16 +264,14 @@ const BoardSurface = forwardRef<
       role="group"
       aria-label={label}
       aria-describedby={CARD_KEYS_ID}
-      className={`relative rounded-[var(--radius)] border border-border ${
+      className={`pm-pin-board relative rounded-[var(--radius)] border border-border ${
         dragging ? "select-none" : ""
       } ${className ?? ""}`}
       style={{
         width: bounds.cols * CELL,
         height: bounds.rows * CELL,
-        backgroundColor: "var(--surface)",
-        backgroundImage:
-          "linear-gradient(var(--rule) 1px, transparent 1px), linear-gradient(90deg, var(--rule) 1px, transparent 1px)",
-        backgroundSize: `${CELL}px ${CELL}px`,
+        // The grid the cards snap to, drawn by the look (style.css) in squares of this size.
+        ["--pin-cell" as string]: `${CELL}px`,
       }}
     >
       {children}
@@ -340,7 +334,9 @@ function WidgetTile({
               : "pinboard-folder"
       }
       aria-label={dimmed ? `${cardLabel(widget)}, already drawn this round` : cardLabel(widget)}
-      className={`absolute flex flex-col overflow-hidden rounded-[var(--radius-sm)] border shadow-sm transition-shadow hover:shadow-md motion-reduce:transition-none ${
+      data-kind={widget.kind}
+      data-tint={widget.color}
+      className={`pm-paper pm-pin-card absolute flex flex-col overflow-hidden rounded-[var(--radius-sm)] border shadow-sm transition-shadow hover:shadow-md motion-reduce:transition-none ${
         dimmed ? "opacity-60 saturate-[0.4]" : ""
       }`}
       style={{ left: px.x, top: px.y, width: px.w, height: px.h, ...tintStyle(widget.color) }}
@@ -350,7 +346,7 @@ function WidgetTile({
       {/* A note shows its size inline in its own footer (see NoteBody); timeline, task list and
           folder keep the compact coords strip. */}
       {showPower && widget.kind !== "note" && (
-        <div className="shrink-0 border-t border-rule px-2 py-0.5 font-mono text-[0.5625rem] text-ink4">
+        <div className="shrink-0 border-t border-rule px-2 py-0.5 font-num text-[0.5625rem] text-ink4">
           {widget.rect.x},{widget.rect.y} · {widget.rect.w}×{widget.rect.h}
         </div>
       )}
@@ -971,9 +967,7 @@ export function PinboardView() {
 
   // The header's sentence about the board. One line that truncates in a narrow window, so the whole
   // of it is also its tooltip.
-  const subtitle = `A space to think — drag to arrange, resize from the corner. ${MOD}Z undoes.${
-    load === "ready" ? " Saved on this device." : ""
-  }`;
+  const subtitle = `A space to think.${load === "ready" ? " Saved on this device." : ""}`;
 
   // A save problem takes the sentence's place (blocked and too-big are alerts; a failed write is not).
   const warning = tooBig || blocked || saveFailed;
@@ -988,13 +982,13 @@ export function PinboardView() {
           then how full the board is, then the tools. Each is its own item of the wrapping row, so a
           warning that needs room takes it (a floor of its own, 18rem) and the meter or the tools drop
           to the next line rather than squeeze it. */}
-      <header className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-rule px-6 py-1">
+      <header className="pm-pin-bar flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-rule px-6 py-1">
         <h1 className="sr-only">Pinboard</h1>
         {/* The save warning is NOT gated on `showMeta`: the prose is chrome and folds away at min
             Depth, but "your work isn't being saved" is a loss warning, and those show at every
             Depth, in full (never cut short). It also replaces the prose rather than sitting beside
             it: the last line of that sentence is the very promise being broken. Nothing is drawn
-            here at Minimal while there is nothing to say, so the row is just the tools. */}
+            here at Glance while there is nothing to say, so the row is just the tools. */}
         {warning ? (
           <div className="min-w-[min(100%,18rem)] flex-1">
             {tooBig ? (
@@ -1010,23 +1004,29 @@ export function PinboardView() {
               </p>
             ) : (
               <p className="text-xs text-st-due">
-                Couldn&rsquo;t save your board to this device — recent changes may be lost. Your
-                next change will try again.
+                Couldn&rsquo;t save your board to this device. Recent changes may be lost. Your next
+                change will try again.
               </p>
             )}
           </div>
         ) : (
           showMeta && (
-            <div className="min-w-[min(100%,12rem)] flex-1">
-              <p className="truncate text-xs text-ink4" title={subtitle}>
+            <div className="flex min-w-[min(100%,12rem)] flex-1 items-center gap-1">
+              <p className="truncate text-xs text-ink3" title={subtitle}>
                 {subtitle}
               </p>
+              <Explain title="How does the Pinboard work?">
+                <p>Drag a card to move it. Pull its bottom-right corner to resize it.</p>
+                <p>Drop a card onto a folder, with your pointer over it, to put it away.</p>
+                <p>{MOD}Z undoes what you last did here, until you leave this visit.</p>
+                <p>The board is saved on this device and encrypted with the rest of your data.</p>
+              </Explain>
             </div>
           )
         )}
         {/* How full the board is against what PM keeps in one save. Always there when it is nearly
             full or over: that is a loss warning, and those show at every Depth. Below that it is
-            detail, so it waits for Power. */}
+            detail, so it waits for Everything. */}
         {load === "ready" && (showPower || fullness >= SIZE_WARN_AT) && (
           <SizeMeter bytes={sizeBytes} percent={fullness} />
         )}
@@ -1035,7 +1035,7 @@ export function PinboardView() {
             {notice}
           </span>
           {showPower && board.widgets.length > 0 && (
-            <span className="mr-1 font-mono text-[0.625rem] uppercase tracking-wide text-ink4">
+            <span className="mr-1 font-num text-xs text-ink3">
               {board.widgets.length} item{board.widgets.length === 1 ? "" : "s"}
             </span>
           )}
@@ -1126,7 +1126,7 @@ export function PinboardView() {
               <div className="max-w-sm px-6 text-center">
                 <p className="text-sm text-st-due">Couldn&rsquo;t open your pinboard.</p>
                 <p className="mt-1 text-xs text-ink4">
-                  Your board is still saved — PM just couldn&rsquo;t read it, so it won&rsquo;t
+                  Your board is still saved. PM just couldn&rsquo;t read it, so it won&rsquo;t
                   change anything until it can.
                 </p>
                 <Button variant="secondary" size="sm" onClick={retryLoad} className="mt-3">
@@ -1138,7 +1138,7 @@ export function PinboardView() {
             board.widgets.length === 0 && (
               <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
                 <p className="text-sm text-ink4">
-                  Add a note to start planning — it stays here between visits.
+                  Add a note to start planning. It stays here between visits.
                 </p>
               </div>
             )
@@ -1606,7 +1606,7 @@ function WidgetHeader({
     <div
       data-card-header=""
       onPointerDown={onStartDrag}
-      className={`flex shrink-0 items-center justify-between gap-1 border-b border-rule px-2 py-1 ${
+      className={`pm-pin-head flex shrink-0 items-center justify-between gap-1 border-b border-rule px-2 py-1 ${
         onStartDrag ? "cursor-grab touch-none active:cursor-grabbing" : ""
       }`}
     >
@@ -1620,7 +1620,7 @@ function WidgetHeader({
         onPointerDown={(e) => e.stopPropagation()}
         placeholder={placeholder}
         aria-label={`${placeholder} title`}
-        className="min-w-0 shrink grow basis-12 truncate border-0 bg-transparent px-0 text-xs font-medium text-ink3 placeholder:text-ink4 focus:text-ink2 focus:outline-none focus:ring-0"
+        className="pm-pin-title min-w-0 shrink grow basis-12 truncate border-0 bg-transparent px-0 text-xs font-medium text-ink3 placeholder:text-ink4 focus:text-ink2 focus:outline-none focus:ring-0"
       />
       {/* A drag grip so a long title still leaves somewhere to grab the header — only where the
           header IS a handle. Folder-panel cards aren't draggable, so the spacer was 24px of a narrow
@@ -1666,7 +1666,7 @@ function TimelineFilterToggle({
 }) {
   return (
     <label
-      className="flex shrink-0 items-center gap-1 text-[0.625rem] uppercase tracking-wide text-ink4"
+      className="flex shrink-0 items-center gap-1 text-[0.6875rem] text-ink3"
       title={title}
       onPointerDown={(e) => e.stopPropagation()}
     >
@@ -1843,7 +1843,7 @@ const NoteBody = memo(function NoteBody({
       onPointerDown={(e) => e.stopPropagation()}
       onClick={ingest}
       disabled={ingesting || !text.trim()}
-      className="shrink-0 rounded-[var(--radius-sm)] px-1 text-[0.625rem] uppercase tracking-wide text-accent-text hover:bg-surface disabled:opacity-40"
+      className="shrink-0 rounded-[var(--radius-sm)] px-1 text-[0.6875rem] font-medium text-accent-text hover:bg-surface disabled:opacity-40"
       title="Save this note to your vault as a document (it goes through Review)"
     >
       {ingesting ? "Saving…" : "Ingest"}
@@ -1871,7 +1871,7 @@ const NoteBody = memo(function NoteBody({
           onPointerDown={(e) => e.stopPropagation()}
           onClick={ingest}
           disabled={ingesting}
-          className="shrink-0 rounded-[var(--radius-sm)] px-1 text-[0.625rem] uppercase tracking-wide text-accent-text hover:bg-surface disabled:opacity-40"
+          className="shrink-0 rounded-[var(--radius-sm)] px-1 text-[0.6875rem] font-medium text-accent-text hover:bg-surface disabled:opacity-40"
           title="Update the saved document with your latest edits"
         >
           {ingesting ? "…" : "Re-ingest"}
@@ -1897,7 +1897,7 @@ const NoteBody = memo(function NoteBody({
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={() => onMakeTaskList(widget.id)}
                 data-help="pinboard-note-tasks"
-                className="shrink-0 rounded-[var(--radius-sm)] px-1 text-[0.625rem] uppercase tracking-wide text-accent-text hover:bg-surface"
+                className="shrink-0 rounded-[var(--radius-sm)] px-1 text-[0.6875rem] font-medium text-accent-text hover:bg-surface"
                 title="Make this note's checklist into tasks, with a task list beside it"
               >
                 To tasks
@@ -1930,7 +1930,7 @@ const NoteBody = memo(function NoteBody({
         />
       )}
       {/* Footer: only render when it has something to show — the format toolbar + colour swatches
-          appear while editing, and the size (w×h) at power depth. An idle filled note has neither,
+          appear while editing, and the size (w×h) at Everything. An idle filled note has neither,
           so the footer vanishes and the note gains that space. */}
       {(showEditor || showPower) && (
         <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 px-2 pb-1">
@@ -1986,7 +1986,7 @@ const NoteBody = memo(function NoteBody({
               </div>
             )}
             {showPower && (
-              <span className="font-mono text-[0.5625rem] text-ink4">
+              <span className="font-num text-[0.5625rem] text-ink4">
                 {widget.rect.w}×{widget.rect.h}
               </span>
             )}
@@ -2330,13 +2330,13 @@ function FolderTile({
         // and announces "3 items, button", which says nothing about a tile that now plays a game.
         aria-label={
           game
-            ? `Play ${GAME_INFO[game].label} — ${left} of ${total} cards still in`
-            : `Open folder — ${n} item${n === 1 ? "" : "s"}`
+            ? `Play ${GAME_INFO[game].label}: ${left} of ${total} cards still in`
+            : `Open folder: ${n} item${n === 1 ? "" : "s"}`
         }
         className="flex min-h-0 flex-1 flex-col items-center justify-center gap-0.5 text-ink3 hover:bg-surface"
       >
         {game ? <GameGlyph game={game} /> : <FolderGlyph />}
-        <span aria-hidden="true" className="font-mono text-[0.625rem]">
+        <span aria-hidden="true" className="font-num text-xs">
           {game ? `${left} left` : `${n} item${n === 1 ? "" : "s"}`}
         </span>
       </button>
@@ -2607,7 +2607,7 @@ function FolderBoard({
           {children.length === 0 && (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
               <p className="text-sm text-ink4">
-                This folder is empty — drag a note or timeline onto it to file it here.
+                This folder is empty. Drag a note or timeline onto it to file it here.
               </p>
             </div>
           )}
@@ -2812,7 +2812,9 @@ function FolderPanel({
                 aria-label={
                   isSpent(folder, c.id) ? `${cardLabel(c)}, already drawn this round` : cardLabel(c)
                 }
-                className={`flex h-64 shrink-0 flex-col overflow-hidden rounded-[var(--radius-sm)] border ${
+                data-kind={c.kind}
+                data-tint={c.color}
+                className={`pm-paper pm-pin-card flex h-64 shrink-0 flex-col overflow-hidden rounded-[var(--radius-sm)] border ${
                   isSpent(folder, c.id) ? "opacity-60 saturate-[0.4]" : ""
                 }`}
                 style={tintStyle(c.color)}
@@ -2961,7 +2963,7 @@ function BoundTimeline({
           onClick={onUnlink}
           title="Unlink this project (its milestones stay in the project)"
           data-help="pinboard-timeline-unlink"
-          className="shrink-0 rounded-[var(--radius-sm)] px-1 text-[0.625rem] uppercase tracking-wide text-ink4 hover:text-ink2"
+          className="shrink-0 rounded-[var(--radius-sm)] px-1 text-[0.6875rem] text-ink3 hover:text-ink2"
         >
           Unlink
         </button>
@@ -2972,8 +2974,8 @@ function BoundTimeline({
       ) : ordered.length === 0 ? (
         <p className="text-[0.6875rem] text-ink4">
           {milestones.length === 0
-            ? "No milestones yet — add one below."
-            : "Everything here has already passed — tick “Past” to see it."}
+            ? "No milestones yet. Add one below."
+            : "Everything here has already passed. Tick “Past” to see it."}
         </p>
       ) : view === "row" ? (
         <TimelineTrack>
@@ -3157,7 +3159,7 @@ function MilestoneColumn({ m, onChanged, onError, onHold, showPower }: Milestone
     >
       {m.calendar_linked ? (
         <span
-          className="flex h-6 items-center font-mono text-[0.5625rem] text-accent-text"
+          className="flex h-6 items-center font-num text-[0.5625rem] text-accent-text"
           title={
             m.event_missing ? "Linked event not found in your calendars" : "Synced from calendar"
           }
@@ -3179,7 +3181,7 @@ function MilestoneColumn({ m, onChanged, onError, onHold, showPower }: Milestone
           }}
           ariaLabel="Milestone deadline"
           wrapperClassName="w-full"
-          className="h-6 px-0.5 font-mono text-[0.5625rem] text-ink3"
+          className="h-6 px-0.5 font-num text-[0.5625rem] text-ink3"
         />
       )}
       <MilestoneDot status={status} />
@@ -3220,7 +3222,7 @@ function MilestoneRow({ m, onChanged, onError, onHold, showPower }: MilestoneIte
     <div className="flex items-center gap-1" {...holdProps(m.id, onHold)}>
       {m.calendar_linked ? (
         <span
-          className="flex h-6 w-[6.25rem] shrink-0 items-center gap-0.5 font-mono text-[0.5625rem] text-accent-text"
+          className="flex h-6 w-[6.25rem] shrink-0 items-center gap-0.5 font-num text-[0.5625rem] text-accent-text"
           title={
             m.event_missing ? "Linked event not found in your calendars" : "Synced from calendar"
           }
@@ -3241,7 +3243,7 @@ function MilestoneRow({ m, onChanged, onError, onHold, showPower }: MilestoneIte
           }}
           ariaLabel="Milestone deadline"
           wrapperClassName="w-[7.5rem] shrink-0"
-          className="px-1 py-0.5 font-mono text-[0.625rem] text-ink3"
+          className="px-1 py-0.5 font-num text-[0.625rem] text-ink3"
         />
       )}
       <input
@@ -3371,7 +3373,7 @@ function FreeformTimeline({
           <p className="text-[0.6875rem] text-ink4">
             {sortedItems.length === 0
               ? "No milestones yet."
-              : "Everything here has already passed — tick “Past” to see it."}
+              : "Everything here has already passed. Tick “Past” to see it."}
           </p>
         </div>
       ) : view === "row" ? (
@@ -3396,7 +3398,7 @@ function FreeformTimeline({
                 ariaLabel="Timeline date"
                 title={it.date ? formatDateOnly(it.date) : "Set a date"}
                 wrapperClassName="w-[7.5rem] shrink-0"
-                className="px-1 py-0.5 font-mono text-[0.625rem] text-ink3"
+                className="px-1 py-0.5 font-num text-[0.625rem] text-ink3"
               />
               <input
                 value={it.label ?? ""}
@@ -3485,7 +3487,7 @@ function FreeformColumn({
         ariaLabel="Timeline date"
         title={item.date ? formatDateOnly(item.date) : "Set a date"}
         wrapperClassName="w-full"
-        className="h-6 px-0.5 font-mono text-[0.5625rem] text-ink3"
+        className="h-6 px-0.5 font-num text-[0.5625rem] text-ink3"
       />
       <span
         className="h-2.5 w-2.5 shrink-0 rounded-full border"

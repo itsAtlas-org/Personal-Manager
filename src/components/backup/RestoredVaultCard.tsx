@@ -87,7 +87,7 @@ export function RestoredVaultCard({ restored, setError }: RestoredVaultCardProps
   if (outcome) {
     const left = outcome.mods.filter((m) => m.standing !== "back");
     return (
-      <div className="mt-3 max-w-sm rounded-[var(--radius-sm)] border border-border2 bg-surface p-3">
+      <div className="mt-3 max-w-md rounded-[var(--radius-sm)] border border-border2 bg-surface p-3">
         <p className="text-sm text-ink2">Switched to the restored vault.</p>
         {outcome.warnings.length > 0 && (
           <ul className="mt-1 flex flex-col gap-1 text-xs text-st-due">
@@ -119,7 +119,7 @@ export function RestoredVaultCard({ restored, setError }: RestoredVaultCardProps
   }
 
   return (
-    <div className="mt-3 max-w-sm rounded-[var(--radius-sm)] border border-border2 bg-surface p-3">
+    <div className="mt-3 max-w-md rounded-[var(--radius-sm)] border border-border2 bg-surface p-3">
       <p className="text-sm text-ink2">Restored a vault, ready to use.</p>
       <p className="mt-1 text-xs text-ink4">
         From a backup made {formatDateTime(restored.created_at)}. It&rsquo;s in a new folder; your

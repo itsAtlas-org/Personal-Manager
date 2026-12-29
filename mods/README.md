@@ -147,6 +147,32 @@ frame and says how many in `missed`, which is the cue to ask again.
 Settings > Developer lists every call and event live, with the permission each needs, the version it
 arrived in and its limits. That table is PM's own answer, so it is not copied here.
 
+### Wearing PM's theme
+
+`theme.get`, and the `theme.changed` event, answer with `vars` (every custom property PM's theme sets)
+and a few fields: `system` (the look's id), `accent` (its colour scheme's id), `mode` (`light` or
+`dark`), `depth` (`min`, `standard`, `power`; people see Glance, Day, Everything), `colorblind` and
+`reduceMotion`. Set the variables on your root element with `style.setProperty`.
+
+| Look | `system` | Colour schemes (`accent`) |
+|------|----------|---------------------------|
+| Daybook | `daybook` | `ink`, `moss`, `plum` |
+| Front Page | `front` | `newsprint`, `cobalt`, `bottle` |
+| Strip Bay | `strip` | `tower`, `radar`, `lamplight` |
+| Skylight | `sky` | `clear`, `overcast`, `desert` |
+| Plain | `plain` | `eigengrau`, `fog`, `chalk` |
+| Poster | `poster` | `lido`, `market`, `metro` |
+| Margin | `margin` | `exercise`, `legal`, `pencil` |
+
+The variables you will want: `--bg`, `--panel`, `--surface`, `--border`, `--ink`, `--ink2`, `--ink3`,
+`--ink4` (use it for the edge of a field or button), `--accent`, `--accent-text` (accent-coloured
+words), `--accent-ink` (words on an accent fill), `--accent-soft`, `--st-due` and the other status
+colours, `--head`, `--ui`, `--mono`, `--num`, `--radius`, `--radius-sm`. What the person chose over the
+look arrives as `--pm-motion`, `--pm-corners` and `--pm-font`. Looks and schemes may be added, so
+dress by the variables and treat an id you don't know as fine. The full list is in
+[`design-system-docs/DESIGN_TOKENS.md`](../design-system-docs/DESIGN_TOKENS.md). A frame loads only
+its own fonts, so name a fallback after `--head` and `--ui`.
+
 ### The API version and its window
 
 This PM serves mod API 1.4.

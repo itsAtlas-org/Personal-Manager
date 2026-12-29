@@ -60,7 +60,7 @@ vi.mock("../lib/reader", () => ({
 // `../theme` re-exports it); `useDepth` is core's index's own name for the depth.
 vi.mock("../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useTheme: () => ({ system: "slate", mode: "dark", accent: "mono", depth: "standard" }),
+  useTheme: () => ({ system: "daybook", mode: "dark", accent: "ink", depth: "standard" }),
 }));
 vi.mock("../theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),

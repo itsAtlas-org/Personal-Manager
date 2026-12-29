@@ -59,7 +59,7 @@ export function AutomaticBackupsSection({
       ) : schedule === null ? (
         <p className="mt-2 text-xs text-ink4">Loading&hellip;</p>
       ) : (
-        <div className="mt-2 flex max-w-sm flex-col gap-3">
+        <div className="mt-2 flex max-w-md flex-col gap-3">
           <div className="flex flex-col gap-2">
             <label className="flex items-center gap-2 text-xs text-ink3">
               <input

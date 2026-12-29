@@ -16,7 +16,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getVersion } from "@tauri-apps/api/app";
-import { useTheme } from "../../theme";
 import { subscribeUntilCleanup } from "../../lib/subscribe";
 import { isKeyForADialog } from "../../lib/useDialogLayer";
 import { Button } from "./Button";
@@ -48,24 +47,12 @@ function baseVersion(v: string): string {
 
 /** "PM alpha 3.x", and after it what this window shows when it isn't the main one ("Calendar"). */
 function SystemLabel({ subtitle }: { subtitle?: string }) {
-  const { system } = useTheme();
   const version = useAppVersion();
   const num = version ? baseVersion(version) : null;
-  if (system === "terminal") {
-    return (
-      <span className="pointer-events-none font-mono text-xs text-ink3">
-        <span style={{ color: "var(--accent)" }}>●</span> pm{" "}
-        <span className="text-ink4">[alpha{num ? ` ${num}` : ""}]</span>
-        {subtitle && <span className="text-ink2"> {subtitle.toLowerCase()}</span>}
-      </span>
-    );
-  }
   return (
     <span className="pointer-events-none">
-      <span className="font-head text-sm text-ink2">PM</span>{" "}
-      <span className="font-mono text-[0.625rem] uppercase tracking-wide text-ink4">
-        alpha{num ? ` ${num}` : ""}
-      </span>
+      <span className="font-head text-sm font-semibold text-ink">PM</span>{" "}
+      <span className="font-num text-xs text-ink3">alpha{num ? ` ${num}` : ""}</span>
       {subtitle && <span className="font-head text-sm text-ink2"> · {subtitle}</span>}
     </span>
   );
@@ -146,7 +133,7 @@ function CaptionButton({
         // The percentage is `tone.ts`'s `TONE_MIX.fillHover`, spelled out so Tailwind can see it: at
         // a deeper tint the red ✕ fell under 3:1 in light (contrast.test.ts measures it).
         danger
-          ? "hover:bg-[color-mix(in_oklab,var(--st-due)_24%,transparent)] hover:text-st-due"
+          ? "hover:bg-[color-mix(in_oklab,var(--st-due)_18%,transparent)] hover:text-st-due"
           : "hover:bg-surface",
       )}
     >
@@ -189,7 +176,6 @@ export function TitleBar({
   subtitle,
   onOpenMain,
 }: { subtitle?: string; onOpenMain?: () => void } = {}) {
-  const { system } = useTheme();
   const [maximized, setMaximized] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   // Mounted here because TitleBar sits above <App/> in main.tsx, so it is present on every screen
@@ -266,7 +252,7 @@ export function TitleBar({
   return (
     <div
       data-tauri-drag-region
-      className="flex h-9 shrink-0 select-none items-stretch justify-between border-b border-border bg-panel"
+      className="pm-titlebar flex h-9 shrink-0 select-none items-stretch justify-between bg-panel"
     >
       <div data-tauri-drag-region className="flex items-center gap-2 px-3">
         {IS_MAC && (
@@ -295,7 +281,7 @@ export function TitleBar({
 
       <div data-tauri-drag-region className="flex-1" />
 
-      <div className={cn("flex items-stretch", system === "terminal" && "font-mono")}>
+      <div className={"flex items-stretch"}>
         {/* Fullscreen affordance on every OS (Mac's right side is otherwise empty);
             also bound to F11 / Esc. */}
         <CaptionButton

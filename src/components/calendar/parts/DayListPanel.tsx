@@ -143,7 +143,7 @@ export function DayListPanel({
       data-popover-panel=""
       data-day-list=""
       data-help="calendar-day-list"
-      className="fixed z-40 flex max-h-[calc(100vh-16px)] flex-col overflow-hidden rounded-[var(--radius)] border border-border2 bg-panel shadow-2xl focus:outline-none"
+      className="pm-paper pm-cal-pop fixed z-40 flex max-h-[calc(100vh-16px)] flex-col overflow-hidden rounded-[var(--radius)] border border-border2 bg-panel shadow-2xl focus:outline-none"
       style={pos ?? { left: 0, top: 0, visibility: "hidden" }}
     >
       <div className="flex items-center justify-between gap-2 border-b border-border px-2 py-1.5">

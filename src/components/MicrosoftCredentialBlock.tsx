@@ -3,8 +3,9 @@
 
 import { useState } from "react";
 import { clearMicrosoftClient, setMicrosoftClient } from "../lib/ipc";
+import { MICROSOFT_REGISTER_URL } from "../lib/providerPages";
 import { useBusyRun } from "../lib/useBusyRun";
-import { Button, Callout, ConfirmDialog, Input } from "./ui";
+import { Button, Callout, ConfirmDialog, Explain, Input } from "./ui";
 
 /**
  * The shared **BYO Microsoft OAuth client** credential block — one Microsoft Entra "Mobile & desktop"
@@ -53,23 +54,33 @@ export function MicrosoftCredentialBlock({
   return (
     <div data-help="connectors-microsoft-client">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-sm font-medium text-ink">Microsoft sign-in (one-time setup)</span>
+        <div className="flex items-center gap-1">
+          <h4 className="text-sm font-semibold text-ink">Microsoft sign-in (one-time setup)</h4>
+          <Explain title="What is the Microsoft sign-in?">
+            <p>
+              An app registration that you make in your own Microsoft Entra account. You paste it
+              once and OneDrive and Outlook Calendar both use it.
+            </p>
+            <p>
+              It is a desktop app, so there is no secret, only the client ID, which stays in your
+              keychain. Setting it up connects nothing on its own.
+            </p>
+          </Explain>
+        </div>
         {configured && (
           <span className="inline-flex shrink-0 items-center gap-1.5 text-xs text-st-quick">
-            <span className="h-1.5 w-1.5 rounded-full bg-[var(--st-quick)]" /> Configured
+            <span aria-hidden>✓</span> Configured
           </span>
         )}
       </div>
-      <p className="mt-1 text-xs text-ink4">
-        One Microsoft Entra “Mobile &amp; desktop” app registration, pasted once and shared by every
-        Microsoft service (OneDrive and Outlook Calendar). It’s a desktop app, so there’s{" "}
-        <em>no secret</em> — just the client ID; it stays in your keychain. Setting it up connects
-        nothing on its own.
-      </p>
 
       {!configured ? (
         <>
+          <p className="mt-1 text-xs text-ink3">
+            You’ll register your own app with Microsoft: a few steps, some of them technical.
+          </p>
           <button
+            aria-expanded={showSetup}
             onClick={() => setShowSetup((s) => !s)}
             className="mt-1 text-xs text-accent-text hover:brightness-110"
           >
@@ -132,53 +143,50 @@ export function MicrosoftCredentialBlock({
 function ClientSetupGuide() {
   const link = "text-accent-text underline hover:brightness-110";
   return (
-    <ol className="mt-2 space-y-1 rounded-[var(--radius)] bg-surface px-3 py-2 text-xs text-ink3">
-      <li>
-        1. Open{" "}
-        <a
-          href="https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade"
-          target="_blank"
-          rel="noreferrer"
-          className={link}
-        >
-          Entra ID → App registrations
-        </a>{" "}
-        and choose <span className="text-ink2">New registration</span>.
-      </li>
-      <li>
-        2. Name it anything (e.g. “PM”). Under{" "}
-        <span className="text-ink2">Supported account types</span> choose{" "}
-        <span className="text-ink2">
-          Accounts in any organizational directory and personal Microsoft accounts
-        </span>{" "}
-        — that’s what lets both work/school and personal Microsoft accounts sign in to OneDrive and
-        Outlook Calendar.
-      </li>
-      <li>
-        3. Under <span className="text-ink2">Redirect URI</span>, pick platform{" "}
-        <span className="text-ink2">Public client/native (mobile &amp; desktop)</span> and enter{" "}
-        <span className="font-mono text-[0.6875rem] text-ink2">http://127.0.0.1</span>. (You can
-        also do this later under{" "}
-        <span className="text-ink2">
-          Authentication → Add a platform → Mobile and desktop applications
-        </span>
-        .) Register.
-      </li>
-      <li>
-        4. On the app’s <span className="text-ink2">Overview</span>, copy the{" "}
-        <span className="text-ink2">Application (client) ID</span> and paste it below. There is no
-        secret to create — leave it as a public client.
-      </li>
-      <li className="text-ink4">
+    <div className="mt-2 space-y-2 rounded-[var(--radius)] bg-surface px-3 py-2 text-xs text-ink3">
+      <ol className="list-decimal space-y-1.5 pl-5">
+        <li>
+          Open{" "}
+          <a href={MICROSOFT_REGISTER_URL} target="_blank" rel="noreferrer" className={link}>
+            Entra ID → App registrations
+          </a>{" "}
+          and choose <span className="text-ink2">New registration</span>.
+        </li>
+        <li>
+          Name it anything (e.g. “PM”). Under{" "}
+          <span className="text-ink2">Supported account types</span> choose{" "}
+          <span className="text-ink2">
+            Accounts in any organizational directory and personal Microsoft accounts
+          </span>
+          . That is what lets both work/school and personal Microsoft accounts sign in to OneDrive
+          and Outlook Calendar.
+        </li>
+        <li>
+          Under <span className="text-ink2">Redirect URI</span>, pick platform{" "}
+          <span className="text-ink2">Public client/native (mobile &amp; desktop)</span> and enter{" "}
+          <span className="font-mono text-[0.6875rem] text-ink2">http://127.0.0.1</span>. (You can
+          also do this later under{" "}
+          <span className="text-ink2">
+            Authentication → Add a platform → Mobile and desktop applications
+          </span>
+          .) Register.
+        </li>
+        <li>
+          On the app’s <span className="text-ink2">Overview</span>, copy the{" "}
+          <span className="text-ink2">Application (client) ID</span> and paste it below. There is no
+          secret to create: leave it as a public client.
+        </li>
+      </ol>
+      <p>
         If a sign-in fails: <span className="text-ink2">“need admin approval / AADSTS65001”</span>{" "}
-        means a work/school tenant requires an admin to approve the permission —{" "}
+        means a work/school tenant requires an admin to approve the permission:{" "}
         <span className="text-ink2">Files.Read</span> for OneDrive,{" "}
-        <span className="text-ink2">Calendars.Read</span> for Outlook Calendar — ask your admin, or
-        use a personal Microsoft account instead. The “unverified app” notice is expected — continue
+        <span className="text-ink2">Calendars.Read</span> for Outlook Calendar. Ask your admin, or
+        use a personal Microsoft account instead. The “unverified app” notice is expected: continue
         past it. If the browser can’t reach the sign-in page, double-check the redirect URI is
         exactly <span className="font-mono text-[0.6875rem] text-ink2">http://127.0.0.1</span> under
         Mobile &amp; desktop.
-      </li>
-    </ol>
+      </p>
+    </div>
   );
 }

@@ -115,7 +115,7 @@ export function ContextMeter({ conversationId, refreshKey, onUpgrade }: Props) {
   const modelLabel =
     provider === "openrouter" ? status.model : `${status.model} on ${providerName(provider)}`;
 
-  // Minimal depth stays out of the way entirely until usage is in alert territory.
+  // Glance stays out of the way entirely until usage is in alert territory.
   if (minimal && !alerting) return null;
 
   async function handleCompress() {
@@ -174,7 +174,7 @@ export function ContextMeter({ conversationId, refreshKey, onUpgrade }: Props) {
             data-help="context-meter"
             // The edge is `--ink4`, not `--border2`: that measures 1.42–1.84:1 against `--panel` at
             // the default Contrast, under the 3:1 a control's boundary needs (contrast.test).
-            className="flex shrink-0 items-center gap-1.5 rounded-[var(--radius-sm)] border border-ink4 px-2 py-1 text-xs text-ink4 hover:text-ink2"
+            className="flex shrink-0 items-center gap-1.5 rounded-[var(--radius-sm)] border border-ink4 px-2 py-1 text-xs text-ink3 hover:text-ink"
             style={
               alerting
                 ? {
@@ -199,7 +199,7 @@ export function ContextMeter({ conversationId, refreshKey, onUpgrade }: Props) {
                 {known ? (
                   <FillRing pct={pct} alerting={alerting} />
                 ) : (
-                  <span className="font-mono">—</span>
+                  <span className="font-num">—</span>
                 )}
                 {showPower &&
                   known &&
@@ -207,7 +207,7 @@ export function ContextMeter({ conversationId, refreshKey, onUpgrade }: Props) {
                   status.context_window != null && (
                     // Not where the gutter beside the message box has no room for them: the panel has
                     // the figures. More tools there, less room.
-                    <span className="font-mono tools-beside:@max-[68rem]:hidden group-has-[[data-composer-tools]>:nth-child(2)]/composer:tools-beside:@max-[95rem]:hidden">
+                    <span className="font-num tools-beside:@max-[68rem]:hidden group-has-[[data-composer-tools]>:nth-child(2)]/composer:tools-beside:@max-[95rem]:hidden">
                       {formatTokens(status.used_tokens)}/{formatTokens(status.context_window)}
                     </span>
                   )}
@@ -225,7 +225,7 @@ export function ContextMeter({ conversationId, refreshKey, onUpgrade }: Props) {
           {assumed && (
             // Unfolded on purpose: the settings doctrine folds prose but never a caveat that
             // changes how a number should be read, and this one says the number may be wrong.
-            <p className="mt-1 text-xs text-ink4">
+            <p className="mt-1 text-xs text-ink3">
               This is an assumed window — your server hasn't told PM how much context it actually
               loaded, so the percentage could be well off. Ollama, for one, often loads far less
               than a model can handle and says nothing about it.
@@ -238,7 +238,7 @@ export function ContextMeter({ conversationId, refreshKey, onUpgrade }: Props) {
               </Button>
             ) : (
               status.compress.reason && (
-                <span className="text-xs text-ink4">{status.compress.reason}</span>
+                <span className="text-xs text-ink3">{status.compress.reason}</span>
               )
             )}
             {status.upgrade.length > 0 && (

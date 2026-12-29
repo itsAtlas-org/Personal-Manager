@@ -77,12 +77,12 @@ export function StorageMods({
       )}
 
       {mods.length === 0 ? (
-        <p className="rounded-[var(--radius)] border border-border px-4 py-6 text-center text-sm text-ink4">
+        <p className="border-y border-border py-6 text-center text-sm text-ink3">
           No mods are installed.
         </p>
       ) : (
         <>
-          <ul className="divide-y divide-border rounded-[var(--radius)] border border-border">
+          <ul className="divide-y divide-border border-y border-border">
             {mods.map((m) => {
               const row = rows.find((r) => r.id === m.id);
               const name = modText(m.name) || m.id;
@@ -90,20 +90,20 @@ export function StorageMods({
                 <li
                   key={m.id}
                   id={`storage-mod-${m.id}`}
-                  className="flex items-start justify-between gap-4 px-4 py-3"
+                  className="flex items-start justify-between gap-4 py-3"
                 >
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-x-2">
                       {/* Clipped to its own box: a name of stacked accents can't paint over its row. */}
-                      <span className="inline-block max-w-full overflow-hidden break-words align-bottom text-sm text-ink2">
+                      <span className="inline-block max-w-full overflow-hidden break-words align-bottom text-sm font-medium text-ink">
                         {name}
                       </span>
-                      <span className="shrink-0 font-mono text-xs text-ink4">{modSize(m)}</span>
-                      <span className="shrink-0 font-mono text-xs text-ink4">
+                      <span className="shrink-0 font-num text-xs text-ink2">{modSize(m)}</span>
+                      <span className="shrink-0 font-mono text-xs text-ink3">
                         {modText(m.version)}
                       </span>
                     </div>
-                    <p className="mt-0.5 text-xs text-ink4">
+                    <p className="mt-0.5 text-xs text-ink3">
                       {row?.installedFrom === "folder"
                         ? "A test mod, read from your own folder. "
                         : `Its files ${formatBytes(m.folder_bytes)}. `}

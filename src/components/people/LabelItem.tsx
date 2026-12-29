@@ -8,7 +8,6 @@
 
 import type { MouseEvent } from "react";
 import { labelIndent, type LabelRow } from "../../lib/peopleLabels";
-import { useTheme } from "../../theme";
 import { Button, cn } from "../ui";
 
 interface Props {
@@ -27,7 +26,6 @@ interface Props {
 }
 
 export function LabelItem({ row, on, nested, lifted, target, onPick, onFold, onMenu }: Props) {
-  const { system } = useTheme();
   const { label, depth, hasBelow, open } = row;
   return (
     <li
@@ -47,14 +45,14 @@ export function LabelItem({ row, on, nested, lifted, target, onPick, onFold, onM
           aria-expanded={open}
           aria-label={`Labels under ${label.name}`}
           onClick={() => onFold(!open)}
-          className="grid min-h-[var(--tap-min,24px)] w-6 shrink-0 place-items-center text-xs text-ink4 hover:text-ink"
+          className="grid min-h-[var(--tap-min,24px)] w-6 shrink-0 place-items-center text-xs text-ink3 hover:text-ink"
         >
           <span
             aria-hidden
             className="inline-block transition-transform duration-200 motion-reduce:transition-none"
             style={{ transform: open ? "rotate(90deg)" : "rotate(0deg)" }}
           >
-            {system === "terminal" ? ">" : "▸"}
+            ▸
           </span>
         </button>
       ) : (
@@ -67,7 +65,7 @@ export function LabelItem({ row, on, nested, lifted, target, onPick, onFold, onM
         title={label.name}
         onClick={onPick}
         className={cn(
-          "flex min-w-0 flex-1 items-center justify-between gap-2 rounded-[var(--radius-sm)] py-1.5 text-left text-sm",
+          "pm-filter flex min-w-0 flex-1 items-center justify-between gap-2 rounded-[var(--radius-sm)] py-1.5 text-left text-sm",
           nested ? "px-1" : "px-2",
           on ? "bg-accent-soft text-ink" : "text-ink2 hover:bg-surface",
         )}

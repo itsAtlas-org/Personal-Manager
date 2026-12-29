@@ -30,7 +30,7 @@ vi.mock("../../lib/ipc", () => ipc);
 // The primitives reach for `useTheme`; the real provider pulls in IPC.
 vi.mock("../../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useTheme: () => ({ system: "slate", mode: "dark", accent: "mono", depth: "standard" }),
+  useTheme: () => ({ system: "daybook", mode: "dark", accent: "ink", depth: "standard" }),
 }));
 
 import { PROMPT_GUARD_MS } from "../mods/ModPermissionPrompt";

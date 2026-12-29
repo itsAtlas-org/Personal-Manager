@@ -40,11 +40,11 @@ const gates = vi.hoisted(() => ({ depth: "standard", devMode: false }));
 vi.mock("../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useTheme: () => ({
-    system: "slate",
+    system: "daybook",
     mode: "dark",
     modePref: "system",
     modeSource: "system",
-    accent: "mono",
+    accent: "ink",
     depth: gates.depth,
     autoLocation: "",
     setSystem: () => {},

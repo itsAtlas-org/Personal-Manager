@@ -139,7 +139,7 @@ export function EventProject({ event, placed, pick, onProject }: Props) {
   const milestoneLine = milestone && (
     <div>
       <span className="text-ink">{milestone.project_name}</span>
-      {milestone.label ? <span className="text-ink4"> · {milestone.label}</span> : null}
+      {milestone.label ? <span className="text-ink3"> · {milestone.label}</span> : null}
     </div>
   );
 
@@ -172,7 +172,7 @@ export function EventProject({ event, placed, pick, onProject }: Props) {
 
   // What a link, or the user's "No project", covers on a repeating event.
   const covers = state.repeats && (
-    <p className="text-ink4">{state.only_this ? "Only this one" : "The whole series"}</p>
+    <p className="text-ink3">{state.only_this ? "Only this one" : "The whole series"}</p>
   );
 
   let line: ReactNode;
@@ -237,7 +237,7 @@ export function EventProject({ event, placed, pick, onProject }: Props) {
             Cancel
           </Button>
         </div>
-        <p className="text-ink4">Only PM keeps this. Nothing changes in your calendar.</p>
+        <p className="text-ink3">Only PM keeps this. Nothing changes in your calendar.</p>
       </div>
     );
   } else if (state.project) {
@@ -254,7 +254,7 @@ export function EventProject({ event, placed, pick, onProject }: Props) {
         </div>
         {covers}
         {milestone && (
-          <p className="text-ink4 [overflow-wrap:anywhere]">
+          <p className="text-ink3 [overflow-wrap:anywhere]">
             Also a milestone: {milestone.label ? `${milestone.label} · ` : ""}
             {milestone.project_name}
           </p>

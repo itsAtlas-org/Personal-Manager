@@ -20,7 +20,7 @@ let depth = "standard";
 
 vi.mock("../../../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useTheme: () => ({ system: "slate", depth }),
+  useTheme: () => ({ system: "daybook", depth }),
 }));
 
 import { MonthView, type MonthInteraction } from "./MonthView";
@@ -294,7 +294,7 @@ describe("Month's +N more", () => {
   });
 });
 
-// The Terminal's Month: one month's table, the same button and list.
+// The table of text's Month: one month's table, the same button and list.
 describe("the Terminal Month's +N more", () => {
   const table = (cursor = new Date(2026, 9, 1)) => (
     <TerminalMonthTable

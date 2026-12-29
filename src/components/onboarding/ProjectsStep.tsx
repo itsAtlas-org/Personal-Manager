@@ -1,0 +1,77 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// Setup's "what PM has found": the projects a vault in use already holds. A first run on an empty vault has
+// none, so it skips this page. It only shows them: nothing here can change a project.
+
+import { useState } from "react";
+import { formatDateOnly } from "../../lib/format";
+import type { ProjectOverview } from "../../lib/types";
+import { Button } from "../ui";
+import { foundProjects, isInbox } from "./foundProjects";
+
+/** How many are listed before "Show all". */
+const FIRST = 8;
+const files = (n: number) => `${n} ${n === 1 ? "file" : "files"}`;
+
+function dateLine(p: ProjectOverview): string | null {
+  const m = p.governing_milestone;
+  if (!m) return null;
+  return m.due_date ? `${m.label}, ${formatDateOnly(m.due_date)}` : m.label;
+}
+
+export function ProjectsStep({ projects }: { projects: ProjectOverview[] }) {
+  const [all, setAll] = useState(false);
+  const found = foundProjects(projects);
+  const shown = all ? found : found.slice(0, FIRST);
+  const unsorted = projects.find(isInbox)?.doc_count ?? 0;
+  const archived = projects.filter((p) => p.archived).length;
+
+  return (
+    <div className="space-y-4">
+      {found.length === 0 ? (
+        <p className="text-sm text-ink2">
+          No projects yet. PM suggests one for each file it reads, and you confirm it in Review.
+        </p>
+      ) : (
+        <>
+          <p className="text-sm text-ink3">
+            This is how your things are grouped now. Setup leaves them as they are.
+          </p>
+          <ul className="divide-y divide-rule border-y border-rule">
+            {shown.map((p) => (
+              <li key={p.name} className="flex items-baseline justify-between gap-3 py-2 text-sm">
+                <span className="min-w-0">
+                  <span className="block break-words text-ink">{p.name}</span>
+                  {dateLine(p) && <span className="block text-ink3">Next: {dateLine(p)}</span>}
+                </span>
+                <span className="shrink-0 font-num text-ink3">{files(p.doc_count)}</span>
+              </li>
+            ))}
+          </ul>
+          {found.length > shown.length && (
+            <Button variant="tertiary" size="sm" onClick={() => setAll(true)}>
+              Show all {found.length}
+            </Button>
+          )}
+        </>
+      )}
+      {unsorted > 0 && (
+        <p className="text-sm text-ink3">
+          {files(unsorted)} {unsorted === 1 ? "is" : "are"} not in a project yet. Sort them in
+          Review.
+        </p>
+      )}
+      {archived > 0 && (
+        <p className="text-sm text-ink3">
+          {archived} more {archived === 1 ? "is" : "are"} in Focus&rsquo;s Archive folder.
+        </p>
+      )}
+      {found.length > 0 && (
+        <p className="text-sm text-ink3">
+          Rename or merge projects in Teach. Archive one from its own page.
+        </p>
+      )}
+    </div>
+  );
+}

@@ -364,7 +364,7 @@ export function GuestField({
     >
       <legend className="text-sm text-ink2">Guests</legend>
       {summary && (
-        <p id={summaryId} className="text-xs text-ink4">
+        <p id={summaryId} className="text-xs text-ink3">
           {summary}
         </p>
       )}
@@ -417,7 +417,7 @@ export function GuestField({
           >
             <span className="block truncate text-sm text-ink2">{s.name ?? s.email}</span>
             {s.name && (
-              <span className="block truncate text-xs text-ink4">
+              <span className="block truncate text-xs text-ink3">
                 {s.email}
                 {s.detail ? ` · ${s.detail}` : ""}
               </span>
@@ -433,7 +433,7 @@ export function GuestField({
       )}
       {/* Always mounted, so "Already on the list." (or the editor's own line) is heard as it
           appears. */}
-      <div role="status" className="text-xs text-ink4">
+      <div role="status" className="text-xs text-ink3">
         {note ?? notice}
       </div>
       {guests.length > 0 && (
@@ -447,17 +447,17 @@ export function GuestField({
                   <span className="truncate text-sm text-ink2" title={g.email}>
                     {who}
                   </span>
-                  {g.name?.trim() && <span className="truncate text-xs text-ink4">{g.email}</span>}
+                  {g.name?.trim() && <span className="truncate text-xs text-ink3">{g.email}</span>}
                   {/* A word, not a mark: an ✗ here read as this row's own remove button. */}
                   {said && <span className="shrink-0 text-xs text-ink3">{said}</span>}
                   {(g.organizer || isOrganiser(g.email)) && (
-                    <span className="shrink-0 text-xs text-ink4">Organiser</span>
+                    <span className="shrink-0 text-xs text-ink3">Organiser</span>
                   )}
                   {g.optional && fixed(g) && (
-                    <span className="shrink-0 text-xs text-ink4">Optional</span>
+                    <span className="shrink-0 text-xs text-ink3">Optional</span>
                   )}
                   {(g.room || isRoomAddress(g.email)) && (
-                    <span className="shrink-0 text-xs text-ink4">Room</span>
+                    <span className="shrink-0 text-xs text-ink3">Room</span>
                   )}
                 </span>
                 {!fixed(g) && (
@@ -543,7 +543,7 @@ export function GuestField({
           <label htmlFor={permId("see_others")}>See guest list</label>
         </span>
       </fieldset>
-      {omitted && <p className="text-xs text-ink4">{CUT_SHORT}</p>}
+      {omitted && <p className="text-xs text-ink3">{CUT_SHORT}</p>}
     </fieldset>
   );
 }

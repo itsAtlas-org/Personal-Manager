@@ -97,7 +97,7 @@ export function PlaceList({
               <Button
                 variant="tertiary"
                 size="sm"
-                className="w-full aria-[current=true]:bg-surface"
+                className="wm-row w-full aria-[current=true]:bg-surface"
                 tabIndex={spot.n === tabRow ? 0 : -1}
                 aria-current={spot.n === chosen || undefined}
                 aria-describedby={spot.n === chosen ? aboutChosen : undefined}

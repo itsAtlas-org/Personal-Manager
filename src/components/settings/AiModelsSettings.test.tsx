@@ -67,7 +67,7 @@ vi.mock("../../lib/ipc", async (importOriginal) => ({
 // The primitives read the theme; the ThemeProvider itself pulls in IPC.
 vi.mock("../../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useTheme: () => ({ system: "slate", mode: "dark", accent: "mono", depth: "standard" }),
+  useTheme: () => ({ system: "daybook", mode: "dark", accent: "ink", depth: "standard" }),
 }));
 
 import { localRow, orRow, routeView } from "../../lib/routeFixture";
@@ -619,4 +619,10 @@ describe("resetting AI & Models", () => {
     );
     await waitFor(() => expect(setBackgroundCloud).toHaveBeenCalledWith(false));
   });
+});
+
+it("has the Usage & cost anchor before there are any figures", async () => {
+  render(<AiModelsSettings />);
+  await waitFor(() => expect(costSummary).toHaveBeenCalled());
+  expect(document.getElementById("sec-ai-usage")?.textContent).toContain("No figures to show yet.");
 });

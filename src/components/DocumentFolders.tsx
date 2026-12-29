@@ -50,7 +50,7 @@ export function FolderCrumbs({
         const text = (
           <>
             <span className="truncate">{label}</span>
-            {detail && <span className="shrink-0 text-ink4">· {detail}</span>}
+            {detail && <span className="shrink-0 text-ink3">· {detail}</span>}
           </>
         );
         return (
@@ -90,19 +90,19 @@ export function FolderGrid({
 }) {
   if (folders.length === 0) return null;
   return (
-    <ul className="mb-4 grid grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] gap-2">
+    <ul className="mb-4 grid grid-cols-[repeat(auto-fill,minmax(17rem,1fr))] gap-2">
       {folders.map((f) => (
         <li key={f.key}>
           <button
             type="button"
             onClick={() => onOpen(f.key)}
             title={f.detail ? `${f.name} · ${f.detail}` : f.name}
-            className="flex w-full items-center gap-2.5 rounded-[var(--radius-sm)] border border-ink4 px-3 py-2 text-left hover:border-ink2 hover:bg-surface"
+            className="flex w-full items-center gap-2.5 pm-folder rounded-[var(--radius)] border border-ink4 px-3 py-2.5 text-left hover:border-ink2 hover:bg-surface"
           >
             <FolderIcon />
             <span className="min-w-0 flex-1">
               <span className="block truncate text-sm text-ink">{f.name}</span>
-              <span className="block truncate text-xs text-ink4">
+              <span className="block truncate text-xs text-ink3">
                 {f.detail ? `${f.detail} · ${plural(f.total)}` : plural(f.total)}
               </span>
             </span>

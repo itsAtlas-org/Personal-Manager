@@ -2,6 +2,11 @@
 
 News's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.1.0
+
+- News wears PM's seven looks, light and dark, with their own faces. In Front Page it is laid out as
+  a newspaper's front page, with a masthead and the date.
+
 ## 1.0.1
 
 - When PM still has to ask about your own AI key, the message now says to open News again so it can.

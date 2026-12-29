@@ -79,6 +79,7 @@ import {
 import { HELP } from "../lib/help";
 import { ThemeProvider } from "../theme";
 import { AppleAccountConnection } from "./AppleAccountConnection";
+import { ConnectorSummaryContext, type ConnectorSummary } from "./connectorSummary";
 
 const ID = "ramit@example.org";
 const PASSWORD = "abcd-efgh-ijkl-mnop";
@@ -1166,5 +1167,43 @@ describe("what unlinking an Apple account says", () => {
     expect(appleUnlinkConfirm(apple({ contacts: false, calendar: true }))).toBe(
       "PM removes this account’s calendars and their events, and deletes its copy of the app-specific password. Nothing changes in iCloud.",
     );
+  });
+});
+
+describe("what the shut Apple row is told", () => {
+  async function told(
+    rows: AppleAccount[],
+    accounts: ContactsAccount[],
+    statuses: ContactsSyncStatus[] = [],
+  ) {
+    const report = vi.fn<(key: string, summary: ConnectorSummary) => void>();
+    ipc.icloudAccountsStatus.mockResolvedValue(rows);
+    ipc.contactsGoogleStatus.mockResolvedValue(accounts);
+    ipc.contactsSyncStatus.mockResolvedValue(statuses);
+    render(
+      <ThemeProvider>
+        <ConnectorSummaryContext.Provider value={report}>
+          <AppleAccountConnection />
+        </ConnectorSummaryContext.Provider>
+      </ThemeProvider>,
+    );
+    await act(async () => {});
+    return report.mock.calls[report.mock.calls.length - 1]![1];
+  }
+
+  it("names no account that is kept for its person links alone", async () => {
+    expect((await told([], [account({ mode: null, signed_in: false })])).names).toEqual([]);
+  });
+
+  it("says when contacts failed, need permission or wait to be checked", async () => {
+    const summary = await told(
+      [apple()],
+      [account({ sending: "needs_consent" })],
+      [status({ error: "Apple said no.", changes_to_check: 1 })],
+    );
+    expect(summary.names).toEqual([ID]);
+    expect(summary.attention).toContain("Contacts has an error");
+    expect(summary.attention).toContain("Sending contact changes needs your permission again");
+    expect(summary.attention).toContain("Contact changes are waiting for you to check");
   });
 });

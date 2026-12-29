@@ -13,6 +13,7 @@ import { detachFromSharedVault, unlockVault, vaultFaultOf } from "../lib/ipc";
 import type { VaultStatus } from "../lib/types";
 import { paddedPassphraseHint } from "../lib/vaultPassphrase";
 import { UnsavedKept } from "./docEditor/UnsavedQuestion";
+import { GateScreen } from "./GateScreen";
 import { Button, Callout, Input, useFieldA11y } from "./ui";
 import { DetachConfirm, RepairAccessButton } from "./VaultRecovery";
 
@@ -80,31 +81,33 @@ export function VaultUnlock({
   }
 
   return (
-    <div className="flex h-full flex-col items-center justify-center gap-4 bg-bg px-6 text-center">
-      <div className="flex h-12 w-12 items-center justify-center rounded-full border border-border text-ink2">
-        {/* Padlock glyph — no icon dependency (matches LockScreen). */}
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <rect
-            x="4"
-            y="10"
-            width="16"
-            height="10"
-            rx="2"
-            stroke="currentColor"
-            strokeWidth="1.6"
-          />
-          <path
-            d="M8 10V7a4 4 0 1 1 8 0v3"
-            stroke="currentColor"
-            strokeWidth="1.6"
-            strokeLinecap="round"
-          />
-        </svg>
-      </div>
-
+    <GateScreen
+      icon={
+        <>
+          {/* Padlock glyph — no icon dependency (matches LockScreen). */}
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <rect
+              x="4"
+              y="10"
+              width="16"
+              height="10"
+              rx="2"
+              stroke="currentColor"
+              strokeWidth="1.6"
+            />
+            <path
+              d="M8 10V7a4 4 0 1 1 8 0v3"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+            />
+          </svg>
+        </>
+      }
+    >
       <div>
-        <h1 className="font-ui text-lg font-semibold text-ink">Unlock your vault</h1>
-        <p className="mt-1 max-w-xs text-sm text-ink4">
+        <h1 className="pm-h1">Unlock your vault</h1>
+        <p className="mt-1 max-w-xs text-sm text-ink3">
           This vault is protected by a passphrase. Enter it to open your documents on this device —
           it's cached here afterwards, so you're only asked once.
         </p>
@@ -158,7 +161,7 @@ export function VaultUnlock({
 
       {status?.pointed_root && (
         <button
-          className="text-xs text-ink4 underline underline-offset-2 hover:text-ink3"
+          className="text-xs text-ink3 underline underline-offset-2 hover:text-ink"
           disabled={busy}
           onClick={() => setConfirmDetach(true)}
         >
@@ -174,8 +177,8 @@ export function VaultUnlock({
       />
 
       {status?.location && (
-        <p className="max-w-xs break-all text-xs text-ink4">{status.location}</p>
+        <p className="max-w-xs break-all text-xs text-ink3">{status.location}</p>
       )}
-    </div>
+    </GateScreen>
   );
 }

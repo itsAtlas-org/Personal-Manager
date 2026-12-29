@@ -85,7 +85,7 @@ export function ConversationTitle({
             setDraft(title);
           }
         }}
-        className="w-full max-w-md rounded-[var(--radius-sm)] border border-ink4 bg-surface px-2 py-1 font-head text-sm text-ink outline-none focus:border-accent-text"
+        className="w-full max-w-md rounded-[var(--radius-sm)] border border-ink4 bg-surface px-2 py-1 font-head text-base text-ink outline-none focus:border-accent-text"
         aria-label="Conversation title"
       />
     );
@@ -99,7 +99,7 @@ export function ConversationTitle({
         setEditing(true);
       }}
       title="Rename conversation"
-      className="max-w-md truncate border-0 bg-transparent p-0 text-left font-head text-sm text-ink2 transition hover:text-ink motion-reduce:transition-none"
+      className="pm-h2 max-w-md truncate border-0 bg-transparent p-0 text-left transition hover:text-ink motion-reduce:transition-none"
     >
       {title}
     </button>

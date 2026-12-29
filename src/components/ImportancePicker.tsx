@@ -32,7 +32,7 @@ export function ImportancePicker({
       options={IMPORTANCE_OPTIONS}
       value={value ?? ""}
       onChange={(key) => onChange(key as Importance)}
-      className="capitalize"
+      className="pm-importance capitalize"
     />
   );
 }

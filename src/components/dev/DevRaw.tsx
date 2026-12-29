@@ -7,7 +7,7 @@
 // Read-only — it only displays values already in hand.
 
 export interface DevRawProps {
-  /** Small uppercase tag shown before the fields (defaults to "dev"). */
+  /** Small tag shown before the fields (defaults to "dev"). */
   label?: string;
   /** Ordered key/value pairs; a null/undefined value renders as "null". */
   fields: Array<[string, string | number | boolean | null | undefined]>;
@@ -15,13 +15,13 @@ export interface DevRawProps {
 
 export function DevRaw({ label = "dev", fields }: DevRawProps) {
   return (
-    <div className="mt-2 border-t border-rule pt-1.5 font-mono text-[0.6875rem] leading-5 text-ink4">
-      <span className="uppercase tracking-wide text-ink3">{label}</span>{" "}
+    <div className="mt-2 border-t border-rule pt-1.5 font-mono text-[0.6875rem] leading-5 text-ink3">
+      <span className="text-ink2">{label}</span>{" "}
       {fields.map(([k, v], i) => (
         <span key={k}>
-          {i > 0 && <span className="text-faint"> · </span>}
+          {i > 0 && <span> · </span>}
           {k}=
-          <span className="text-ink3">{v === null || v === undefined ? "null" : String(v)}</span>
+          <span className="text-ink2">{v === null || v === undefined ? "null" : String(v)}</span>
         </span>
       ))}
     </div>

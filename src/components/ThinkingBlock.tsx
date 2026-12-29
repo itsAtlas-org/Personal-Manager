@@ -125,7 +125,7 @@ export function ThinkingBlock({
   if (skipped && !text) {
     return (
       <div className="flex justify-start" data-help="chat-thinking">
-        <p className="max-w-[80%] px-1 text-xs text-ink4">{NO_ROOM_COPY}</p>
+        <p className="max-w-[80%] px-1 text-xs text-ink3">{NO_ROOM_COPY}</p>
       </div>
     );
   }

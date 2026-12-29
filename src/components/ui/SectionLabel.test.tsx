@@ -73,13 +73,11 @@ describe("SectionLabel", () => {
   it("wears the one section-head recipe, with `block` only when it is not a span", () => {
     const { getByRole } = render(<SectionLabel>Motion</SectionLabel>);
     expect(getByRole("heading", { level: 2 }).className).toBe(
-      "block font-mono text-xs font-medium uppercase tracking-wide text-ink3",
+      "block pm-h3 font-head text-base font-semibold text-ink",
     );
     cleanup();
     const { getByText } = render(<SectionLabel as="span">Motion</SectionLabel>);
-    expect(getByText("Motion").className).toBe(
-      "font-mono text-xs font-medium uppercase tracking-wide text-ink3",
-    );
+    expect(getByText("Motion").className).toBe("pm-h3 font-head text-base font-semibold text-ink");
   });
 });
 

@@ -20,7 +20,7 @@
 // Skip all skips what is on screen, never a meeting folded behind "Show {n} more meetings": a skip
 // is a stored answer the user must have seen the question for.
 //
-// Depth only reveals: Minimal shows the newest meeting alone, with no reply words, count or Skip
+// Depth only reveals: Glance shows the newest meeting alone, with no reply words, count or Skip
 // all, and no address under a known guest; Standard and up show the rest. A guest PM doesn't know is
 // named by what the invite carries (name and address), at every depth, since the address is all there
 // is to tell them apart by.
@@ -121,13 +121,10 @@ export function MeetPanel({ owed, zone, onAnswered, onOpenPerson }: Props) {
     >
       <Card className="px-4 py-3">
         <div className="mb-2 flex items-center justify-between gap-2">
-          <h2
-            id={headingId}
-            className="font-mono text-xs font-semibold uppercase tracking-wide text-ink3"
-          >
+          <h2 id={headingId} className="text-xs font-semibold text-ink3">
             Who did you meet?
             {many && showMeta && (
-              <span className="ml-2 font-normal normal-case tracking-normal text-ink4">
+              <span className="ml-2 font-normal normal-case tracking-normal text-ink3">
                 {left.length} meetings
               </span>
             )}

@@ -9,7 +9,7 @@
 //     mod's storage through `adoptMapPrefs`. They stay on the device: the mod's storage is per vault,
 //     and every vault this device opens is owed them once;
 //   - the sidebar: the mod's tab is added to this device's hidden set once, when the core Map tab
-//     wasn't showing here (Minimal and not pinned), so installing it doesn't make a tab appear that
+//     wasn't showing here (Glance and not pinned), so installing it doesn't make a tab appear that
 //     this sidebar had left out (`placementAfterPilotLanded`).
 //
 //   - the Pinboard's three nags ("ask before deleting a card", "show past entries", "show completed

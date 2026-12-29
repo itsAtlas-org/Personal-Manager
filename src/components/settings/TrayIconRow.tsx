@@ -27,7 +27,7 @@ import { SettingRow, Toggle } from "../ui";
  *      worse answer than a shared row.
  *
  * There is a live precedent for exactly this shape: Text size is owned by Accessibility and mirrored
- * into General's Appearance section.
+ * into the Look page.
  */
 export function TrayIconRow({ helpId }: { helpId: string }) {
   // Backend-owned (Rust reads it at boot), so it loads asynchronously rather than seeding from

@@ -431,7 +431,7 @@ describe("the size meter and the too-big message", () => {
       const meter = screen.getByRole("meter", { name: "How full the board is" });
       expect(Number(meter.getAttribute("aria-valuenow"))).toBeGreaterThanOrEqual(80);
       // Said in words too, so "nearly full" is not carried by the colour alone.
-      expect(screen.getByText(/Board size \d+\.\d KB of 1 MB \(8\d%\) — nearly full/)).toBeTruthy();
+      expect(screen.getByText(/Board size \d+\.\d KB of 1 MB \(8\d%\), nearly full/)).toBeTruthy();
       cleanup();
       connectPm(null);
     }
@@ -478,7 +478,7 @@ describe("the one-row header and the too-big message", () => {
       expect(alert.textContent).toMatch(/too big to save/);
       expect(alert.className).not.toContain("truncate");
       expect(screen.queryByText(/A space to think/)).toBeNull();
-      // The meter is up too (the board is full), at Minimal. jsdom does no layout, so what is pinned
+      // The meter is up too (the board is full), at Glance. jsdom does no layout, so what is pinned
       // is the structure that gives the warning its room: it sits in its own row item with a floor
       // of its own (18rem), the meter is a SIBLING of that item (not inside it, squeezing it), and the
       // row wraps, so the meter and tools drop below the warning instead of crushing it.

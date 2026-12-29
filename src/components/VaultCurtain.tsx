@@ -14,6 +14,7 @@ import { useEffect, useRef, useState } from "react";
 import { continueHere, forceTakeVault, stopWaitingForVault } from "../lib/ipc";
 import type { VaultLockStatus } from "../lib/types";
 import { UnsavedKept } from "./docEditor/UnsavedQuestion";
+import { GateScreen } from "./GateScreen";
 import { Button, Callout } from "./ui";
 
 /** A check takes 25 seconds or so (`CONFIRM_SECS` in vault/lock.rs). One that takes longer isn't getting
@@ -94,24 +95,34 @@ export function VaultCurtain({
   const free = !status.contended && !status.checking;
 
   return (
-    <div className="flex h-full flex-col items-center justify-center gap-4 bg-bg px-6 text-center">
-      <div className="flex h-12 w-12 items-center justify-center rounded-full border border-border text-ink2">
-        {/* Two-windows glyph — no icon dependency. */}
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <rect x="3" y="5" width="13" height="10" rx="2" stroke="currentColor" strokeWidth="1.6" />
-          <path
-            d="M8 19h10a2 2 0 0 0 2-2V9"
-            stroke="currentColor"
-            strokeWidth="1.6"
-            strokeLinecap="round"
-          />
-        </svg>
-      </div>
-
+    <GateScreen
+      icon={
+        <>
+          {/* Two-windows glyph — no icon dependency. */}
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <rect
+              x="3"
+              y="5"
+              width="13"
+              height="10"
+              rx="2"
+              stroke="currentColor"
+              strokeWidth="1.6"
+            />
+            <path
+              d="M8 19h10a2 2 0 0 0 2-2V9"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+            />
+          </svg>
+        </>
+      }
+    >
       <div role="status" className="flex max-w-sm flex-col items-center">
         {/* A div of its own, because one that PM moves focus to has no ring (index.css). */}
         <div ref={heading} tabIndex={-1}>
-          <h1 className="font-ui text-lg font-semibold text-ink">
+          <h1 className="pm-h1">
             {status.unseen
               ? "PM can't see who has the vault"
               : status.checking
@@ -123,7 +134,7 @@ export function VaultCurtain({
                     : "PM is open in another profile"}
           </h1>
         </div>
-        <p className="mt-1 text-sm text-ink4">
+        <p className="mt-1 text-sm text-ink3">
           {status.unseen ? (
             "The shared folder isn't answering. PM keeps looking. Continue here to try to open it."
           ) : status.checking ? (
@@ -153,7 +164,7 @@ export function VaultCurtain({
         ) : (
           action === "stop" && (
             // An older PM that got the vault back can't open it, and never lets go of it by itself.
-            <p className="mt-4 text-sm text-ink4">
+            <p className="mt-4 text-sm text-ink3">
               Waiting for the other profile to hand over… If it doesn&apos;t within a minute or so,
               close PM there. An older version of PM has to be updated first.
             </p>
@@ -186,6 +197,6 @@ export function VaultCurtain({
           {problem}
         </Callout>
       )}
-    </div>
+    </GateScreen>
   );
 }

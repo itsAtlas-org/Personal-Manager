@@ -137,7 +137,7 @@ export function why(pick: ShownPick, speed: LocalChatSpeed): string {
 }
 
 /** The facts row, plus the two Depth-revealed extras: the parameter count (standard and up) and
- *  the reserve arithmetic behind the memory figure (Power). Every figure the pick is justified by —
+ *  the reserve arithmetic behind the memory figure (Everything). Every figure the pick is justified by —
  *  memory against the card or free memory, quant, context, cache, speed — is in `row`. */
 export function facts(
   pick: ShownPick,

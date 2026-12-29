@@ -4,7 +4,7 @@
 // The npm half of the third-party NOTICE, written to stdout for `just notice` to append.
 //
 // WHY. `cargo about` attributes the Rust crates and nothing else, so the shipped webview bundle —
-// 122 production packages, including the four @fontsource families PM self-hosts — was conveyed with
+// 122 production packages, including the @fontsource families PM then self-hosted — was conveyed with
 // no attribution at all. MIT and ISC both require the copyright notice to travel with the software,
 // and OFL-1.1 requires its own notice, so this was an unmet obligation on every release, not a
 // tidiness matter.

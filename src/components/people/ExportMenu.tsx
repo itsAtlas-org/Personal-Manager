@@ -72,7 +72,7 @@ export function ExportMenu({ ids, unready, ticked, size, onVcard, onCopied, onFa
               }}
             >
               <span className="block">To a vCard file…</span>{" "}
-              <span className="block text-xs text-ink4">For an address book or a phone</span>
+              <span className="block text-xs text-ink3">For an address book or a phone</span>
             </button>
             <CopyTable
               ids={ids}
@@ -145,7 +145,7 @@ function CopyTable({
       onClick={() => void copy()}
     >
       <span className="block">Copy as table</span>{" "}
-      <span className="block text-xs text-ink4">
+      <span className="block text-xs text-ink3">
         {ids.length === 0
           ? unready
             ? UNREADY[unready]

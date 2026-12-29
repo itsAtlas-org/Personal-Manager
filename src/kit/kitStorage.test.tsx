@@ -237,7 +237,7 @@ const COMPONENTS: Record<string, [ReactElement, string | RegExp]> = {
   DeadlineChip: [<DeadlineChip key="dc" task={aTask} today={new Date(2026, 10, 24)} />, /./],
   StackChip: [<StackChip key="sk" stack={aStack} />, /stack title/],
   ProjectChip: [<ProjectChip key="pc" project="Atlas" />, "Atlas"],
-  Probe: [<Probe key="pr" />, "probe:slate:dark:standard:true:null:string:boolean"],
+  Probe: [<Probe key="pr" />, "probe:daybook:light:standard:true:null:string:boolean"],
 };
 
 /** The components among the kit's exports: a capitalised function. */
@@ -293,6 +293,6 @@ describe("the kit in a frame with no localStorage or sessionStorage", () => {
     // It did ask for the storage (the theme's read goes through it), and survived the refusal.
     expect(storage.asked.count).toBeGreaterThan(0);
     expect(document.documentElement.style.length).toBeGreaterThan(0);
-    expect(screen.getByText(/probe:slate:dark:standard/)).toBeTruthy();
+    expect(screen.getByText(/probe:daybook:light:standard/)).toBeTruthy();
   });
 });

@@ -81,7 +81,7 @@ export function DragGhost({
         {band ? `${title} · ${ghost.label}` : title}
       </div>
       {!band && (
-        <div className="truncate font-mono text-[0.5625rem] text-ink2" style={inkOn(own)}>
+        <div className="truncate font-num text-[0.5625rem] text-ink2" style={inkOn(own)}>
           {ghost.label}
         </div>
       )}

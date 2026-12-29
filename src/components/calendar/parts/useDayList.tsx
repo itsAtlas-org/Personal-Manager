@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // A month grid's "+N more": the button, and the list it opens (`DayListPanel`), shared by the two
-// Months (`MonthView` and the Terminal's `TerminalMonthTable`). A cell that draws the button marks
+// Months (`MonthView` and the text table's `TerminalMonthTable`). A cell that draws the button marks
 // itself `data-month-cell`, which the list sits over.
 
 import {

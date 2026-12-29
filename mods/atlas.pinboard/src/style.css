@@ -10,48 +10,10 @@
  * says everything. Tailwind scans only src/kit and this mod's src (mods/vite.config.ts writes the
  * @source lines itself, so this file may not).
  *
- * The :root block is the first paint only: the page asks PM for its theme (theme.get) before it draws
- * and the kit's ThemeProvider sets every token on <html> from it (frame/theme.ts), so these values are
- * what a PM that never answered leaves. They equal core's bootstrap tokens, with the six status hues
- * and the accent in OKLCH (core writes them as hex; a mod's stylesheet holds no hex). */
+ * PM's looks (src/kit/looks.css) and what the mods add to them (mods/look.css) are loaded before this
+ * file by main.tsx: a mod's stylesheet may import Tailwind alone. The first paint's tokens are there. */
 
 @import "tailwindcss";
-
-:root {
-  color-scheme: dark;
-
-  --bg: oklch(0.165 0.016 46.3);
-  --panel: oklch(0.145 0.016 46.3);
-  --surface: oklch(0.205 0.018 46.3);
-  --border: oklch(0.265 0.016 46.3);
-  --border2: oklch(0.315 0.016 46.3);
-  --rule: oklch(0.235 0.012 46.3);
-  --ink: oklch(0.915 0.018 46.3);
-  --ink2: oklch(0.845 0.02 46.3);
-  --ink3: oklch(0.685 0.018 46.3);
-  --ink4: oklch(0.575 0.016 46.3);
-  --faint: oklch(0.485 0.014 46.3);
-
-  --st-due: oklch(0.708 0.119 37.3);
-  --st-blocked: oklch(0.7 0.083 351.7);
-  --st-quick: oklch(0.712 0.095 120.2);
-  --st-look: oklch(0.741 0.116 79.3);
-  --st-part: oklch(0.688 0.04 190);
-  --st-track: oklch(0.655 0.025 75.7);
-
-  --accent: oklch(0.683 0.113 46.3);
-  --accent-text: oklch(0.683 0.113 46.3);
-  --accent-ink: oklch(0.16 0.024 46.3);
-  --accent-soft: oklch(0.683 0.113 46.3 / 0.15);
-
-  --scrim: oklch(0.17 0.006 60 / 0.5);
-
-  --head: "Newsreader", Georgia, serif;
-  --ui: "Hanken Grotesk", system-ui, sans-serif;
-  --mono: "JetBrains Mono", monospace;
-  --radius: 12px;
-  --radius-sm: 9px;
-}
 
 /* Map each token role to a Tailwind v4 utility. `inline` makes the generated utilities
  * compile to var() references, so bg-surface / text-ink / border-border2 / font-head …
@@ -85,6 +47,12 @@
   --font-head: var(--head);
   --font-ui: var(--ui);
   --font-mono: var(--mono);
+  --font-num: var(--num);
+
+  --color-hot: var(--hot);
+  --color-hot-ink: var(--hot-ink);
+  --color-hot-text: var(--hot-text);
+  --color-hot-soft: var(--hot-soft);
 }
 
 html,
@@ -108,7 +76,7 @@ body {
  * font-size scales every rem-based size (type AND spacing) together, like the browser's own zoom.
  * Default 1 → the browser's 16px, so nothing changes until the user picks a larger size. */
 html {
-  font-size: calc(100% * var(--font-scale, 1));
+  font-size: calc(100% * var(--font-scale, 1) * var(--look-scale, 1));
 }
 
 body {
@@ -705,4 +673,262 @@ html.pm-rz-sw * {
 }
 .pm-scrollbars::-webkit-scrollbar-corner {
   background: transparent;
+}
+
+/* ── The board in each look ──────────────────────────────────────────────────
+ * The page is the look's own ground (pm-page), the board a surface ruled in the squares cards snap to,
+ * and a card the look's paper (pm-paper) in its own manner: a taped note, a cutting, a flight strip, a
+ * pane, a line of type, a block of colour, a sticky note. A tint is which colour token the card wears
+ * (--pin-tint); what that looks like is said here. */
+.pm-pin-board {
+  background-color: var(--surface);
+  background-image:
+    linear-gradient(var(--rule) 1px, transparent 1px),
+    linear-gradient(90deg, var(--rule) 1px, transparent 1px);
+  background-size: var(--pin-cell) var(--pin-cell);
+}
+.pm-pin-card {
+  background: var(--panel);
+  border-color: var(--border);
+}
+.pm-pin-card[data-tint] {
+  background: color-mix(in oklab, var(--pin-tint) 14%, var(--panel));
+  border-color: color-mix(in oklab, var(--pin-tint) 35%, var(--border));
+}
+.pm-pin-title {
+  font-family: var(--head);
+  font-size: 0.8125rem;
+  color: var(--ink);
+}
+/* A tint's wash takes contrast from the quietest words, so a tinted card's header writes them one
+ * step stronger (headerContrast.test.ts). */
+.pm-pin-card[data-tint] .pm-pin-head .text-ink4:not(:hover),
+.pm-pin-card[data-tint] .pm-pin-head input::placeholder {
+  color: var(--ink2);
+}
+
+/* Daybook: a desk diary. Dots under soft cards; a strip of tape holds each note. */
+:root[data-system="daybook"] .pm-pin-board {
+  background-color: var(--bg);
+  background-image: radial-gradient(var(--border2) 1px, transparent 1.3px);
+}
+:root[data-system="daybook"] .pm-pin-card {
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  box-shadow:
+    0 1px 2px rgba(40, 30, 20, 0.1),
+    0 6px 16px rgba(40, 30, 20, 0.12);
+}
+:root[data-system="daybook"] .pm-pin-card[data-tint] {
+  background: color-mix(in oklab, var(--pin-tint) 16%, var(--bg));
+}
+:root[data-system="daybook"] .pm-pin-card[data-kind="note"]::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 3.5rem;
+  height: 0.375rem;
+  translate: -50% 0;
+  border-radius: 0 0 3px 3px;
+  background: color-mix(in oklab, var(--hot) 85%, transparent);
+  pointer-events: none;
+}
+
+/* Front Page: cuttings, ruled off with a heavy line, on a page with its columns ruled. */
+:root[data-system="front"] .pm-pin-board {
+  background-color: var(--bg);
+  background-image: linear-gradient(90deg, var(--rule) 1px, transparent 1px);
+  background-size: calc(var(--pin-cell) * 4) 100%;
+  border-width: 1px 0;
+  border-color: var(--ink);
+  border-radius: 0;
+}
+:root[data-system="front"] .pm-pin-card {
+  background: var(--bg);
+  border: 1px solid var(--ink);
+  border-top-width: 4px;
+  border-radius: 0;
+  box-shadow: none;
+}
+:root[data-system="front"] .pm-pin-card[data-tint] {
+  border-top-color: var(--pin-tint);
+  background: color-mix(in oklab, var(--pin-tint) 8%, var(--bg));
+}
+:root[data-system="front"] .pm-pin-title {
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+:root[data-system="front"] .pm-pin-head {
+  border-bottom: 1px solid var(--ink);
+}
+
+/* Strip Bay: flight strips in a rack, each with its coloured end. */
+:root[data-system="strip"] .pm-pin-board {
+  background-color: var(--bg);
+  background-image: linear-gradient(var(--border2) 1px, transparent 1px);
+  border-radius: 0;
+}
+:root[data-system="strip"] .pm-pin-card {
+  border: 0;
+  border-left: 8px solid var(--accent);
+  border-radius: 2px;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.3);
+}
+:root[data-system="strip"] .pm-pin-card[data-tint] {
+  border-left-color: var(--pin-tint);
+  background: var(--panel);
+}
+:root[data-system="strip"] .pm-pin-head {
+  border-bottom: 1px solid var(--border2);
+}
+:root[data-system="strip"] .pm-pin-title {
+  font-weight: 600;
+}
+
+/* Skylight: panes over the sky. */
+:root[data-system="sky"] .pm-pin-board {
+  background-color: color-mix(in srgb, var(--pp-bg) 30%, transparent);
+  background-image: radial-gradient(
+    color-mix(in srgb, var(--ink) 16%, transparent) 1px,
+    transparent 1.3px
+  );
+  border-color: transparent;
+}
+:root[data-system="sky"] .pm-pin-card {
+  background: color-mix(in srgb, var(--pp-bg) 86%, transparent);
+  border-color: color-mix(in srgb, var(--pp-bg) 70%, transparent);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 6px 22px rgba(20, 30, 70, 0.14);
+}
+:root[data-system="sky"] .pm-pin-card[data-tint] {
+  background: color-mix(in oklab, var(--pin-tint) 18%, var(--pp-bg));
+}
+
+/* Plain: only type. One ground, a line over each card, the tint as that line. */
+:root[data-system="plain"] .pm-pin-board {
+  background-color: var(--bg);
+  background-image: radial-gradient(var(--border) 1px, transparent 1.2px);
+  border-color: transparent;
+}
+:root[data-system="plain"] .pm-pin-card {
+  background: var(--bg);
+  border: 0;
+  border-top: 1px solid var(--ink);
+  border-radius: 0;
+  box-shadow: 0 0 0 1px var(--rule);
+}
+:root[data-system="plain"] .pm-pin-card[data-tint] {
+  background: var(--bg);
+  border-top: 3px solid var(--pin-tint);
+}
+:root[data-system="plain"] .pm-pin-head {
+  border-bottom: 0;
+}
+
+/* Poster: colour blocks. */
+:root[data-system="poster"] .pm-pin-board {
+  background-color: var(--bg);
+  background-image:
+    linear-gradient(var(--rule) 1px, transparent 1px),
+    linear-gradient(90deg, var(--rule) 1px, transparent 1px);
+  border-color: transparent;
+}
+:root[data-system="poster"] .pm-pin-card {
+  border: 0;
+  background: var(--bg);
+  box-shadow: none;
+}
+/* A card with no colour of its own is nearly the board's white, so it takes the pale block for its
+   head and its edge. */
+:root[data-system="poster"] .pm-pin-card:not([data-tint]) {
+  box-shadow: 0 0 0 2px var(--block4);
+}
+:root[data-system="poster"] .pm-pin-card:not([data-tint]) .pm-pin-head {
+  background: var(--block4);
+  border-bottom: 0;
+}
+:root[data-system="poster"]
+  .pm-pin-card:not([data-tint])
+  .pm-pin-head
+  :is(input, .text-ink3, .text-ink4, .text-accent-text),
+:root[data-system="poster"] .pm-pin-card:not([data-tint]) .pm-pin-head input::placeholder {
+  color: var(--block4-ink);
+}
+:root[data-system="poster"] .pm-pin-card[data-tint] {
+  background: color-mix(in oklab, var(--pin-tint) 24%, var(--bg));
+}
+:root[data-system="poster"] .pm-pin-card[data-tint] .pm-pin-head {
+  background: var(--pin-tint);
+  border-bottom: 0;
+}
+:root[data-system="poster"] .pm-pin-card[data-tint] .pm-pin-head,
+:root[data-system="poster"]
+  .pm-pin-card[data-tint]
+  .pm-pin-head
+  :is(input, button, span, svg, label) {
+  color: var(--panel);
+}
+:root[data-system="poster"] .pm-pin-card[data-tint] .pm-pin-head button:hover {
+  background: transparent;
+  text-decoration: underline;
+}
+:root[data-system="poster"] .pm-pin-title {
+  font-weight: 800;
+}
+
+/* Margin: sticky notes on lined paper. A note is the menu's yellow; a tinted one is its colour of
+   paper. Stuck with a piece of tape, and not turned: the cards are dragged by their edges. */
+:root[data-system="margin"] .pm-pin-board {
+  background-color: var(--bg);
+  background-image: linear-gradient(var(--ruled) 1px, transparent 1px);
+  border-color: transparent;
+}
+:root[data-system="margin"] .pm-pin-card {
+  border: 1.5px solid var(--ink4);
+  border-radius: 14px 5px 12px 4px/5px 12px 4px 14px;
+  background: var(--bg);
+  box-shadow: 0 8px 14px rgba(20, 20, 40, 0.14);
+}
+:root[data-system="margin"] .pm-pin-card[data-kind="note"] {
+  --ink: var(--mn-ink);
+  --ink2: var(--mn-ink2);
+  --ink3: var(--mn-ink3);
+  --ink4: var(--mn-ink4);
+  --rule: var(--mn-rule);
+  --surface: var(--mn-surface);
+  --accent: var(--mn-accent);
+  --accent-text: var(--mn-accent-text);
+  --accent-ink: var(--mn-accent-ink);
+  --st-due: var(--mn-st-due);
+  background: var(--mn-bg);
+  color: var(--ink);
+  border: 0;
+  border-radius: 2px;
+}
+:root[data-system="margin"] .pm-pin-card[data-kind="note"][data-tint] {
+  background: color-mix(in oklab, var(--mn-bg) 75%, var(--pin-tint) 25%);
+}
+:root[data-system="margin"] .pm-pin-card[data-kind="note"]::before {
+  content: "";
+  position: absolute;
+  top: -1px;
+  left: 50%;
+  width: 3.5rem;
+  height: 0.5rem;
+  translate: -50% 0;
+  background: color-mix(in srgb, var(--mn-ink) 14%, transparent);
+  pointer-events: none;
+}
+:root[data-system="margin"] .pm-pin-title {
+  font-size: 0.9375rem;
+  font-weight: 700;
+}
+:root[data-system="poster"] .pm-pin-card[data-tint] .pm-pin-head input::placeholder {
+  color: var(--panel);
+}
+
+/* The task list's status and empty line come from the kit, which sets them in the code face. */
+.pm-pin-card .font-mono {
+  font-family: var(--ui);
 }

@@ -6,7 +6,7 @@
 // component renders it rather than owning it.
 
 import type { PassphraseScore } from "../../lib/types";
-import { Button, Input, SectionInfo, SectionLabel } from "../ui";
+import { Button, Explain, Input, SectionLabel } from "../ui";
 import { PassphraseStrengthMeter } from "../PassphraseStrengthMeter";
 
 export interface BackupPassphraseSectionProps {
@@ -39,12 +39,23 @@ export function BackupPassphraseSection({
 }: BackupPassphraseSectionProps) {
   return (
     <div className="mt-5">
-      <SectionLabel>Backup passphrase</SectionLabel>
-      <p className="mt-1 text-xs text-ink4">
-        This passphrase is the only thing that can unlock a backup later — there&rsquo;s no recovery
-        if you lose it, so store it somewhere safe (a password manager).
+      <SectionLabel
+        explain={
+          <Explain title="How the backup passphrase works">
+            <p>It locks your backups. It is a separate secret from your app lock.</p>
+            <p>
+              Remember on this device stores only the passphrase, in your computer&rsquo;s keychain,
+              never your data, so automatic backups can run without asking.
+            </p>
+          </Explain>
+        }
+      >
+        Backup passphrase
+      </SectionLabel>
+      <p className="mt-1 text-xs text-ink3">
+        Keep it in a password manager. There&rsquo;s no recovery if you lose it.
       </p>
-      <div className="mt-2 flex max-w-sm flex-col gap-2">
+      <div className="mt-2 flex max-w-md flex-col gap-2">
         <Input
           type="password"
           autoComplete="new-password"
@@ -80,22 +91,10 @@ export function BackupPassphraseSection({
                 Remember on this device
               </Button>
             </div>
-            <p className="text-xs text-ink4">
-              Optional — but required to turn on a schedule below.
-            </p>
+            <p className="text-xs text-ink4">Optional, but needed to turn on a schedule below.</p>
           </div>
         )}
       </div>
-      <SectionInfo title="How the backup passphrase works">
-        <p>
-          Choose the passphrase that locks your backups. It&rsquo;s a separate secret from your app
-          lock.
-        </p>
-        <p>
-          <span className="font-medium">Remember on this device</span> stores only the passphrase in
-          your OS keychain — never your data — so automatic backups can run without asking.
-        </p>
-      </SectionInfo>
     </div>
   );
 }

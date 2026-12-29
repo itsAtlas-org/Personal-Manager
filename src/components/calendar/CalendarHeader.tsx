@@ -23,9 +23,9 @@
 // full-width second row, right-aligned, and wraps there, while Refresh stays beside the nav on the
 // first row. DOM order stays nav, controls, Refresh, so Tab ends on Refresh in either layout.
 //
-// 56rem is measured, not guessed: the widest bar in Slate and Editorial, a week of another year with
-// the dates in full, needs 55.3rem there at Standard density, so it fits on one line from the moment
-// it is put on one. Terminal's mono labels need more, and Comfortable's taller targets sometimes do;
+// 56rem is measured, not guessed: the widest bar, a week of another year with the dates in full,
+// needed 55.3rem at Standard density, so it fits on one line from the moment it is put on one.
+// Wider faces need more, and Comfortable's taller targets sometimes do;
 // there the group wraps in its own column, which is why the cells sit at the top, not the middle: a
 // second line under the controls must not push Refresh down.
 //
@@ -132,13 +132,13 @@ export function CalendarHeader({
     // `relative z-30`: the container makes this its own stacking context, so without a level of its own
     // the add button's "why not" box (hanging below the bar) would be drawn under the hours' columns.
     <header
-      className="@container relative z-30 border-b border-rule px-4 py-2"
+      className="pm-cal-bar @container relative z-30 border-b border-rule px-4 py-2"
       data-help="calendar-header"
     >
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2.5 gap-y-2 @4xl:grid-cols-[auto_minmax(0,1fr)_auto]">
         <div className="col-start-1 row-start-1 flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
           {runway ? (
-            <span className="flex min-h-[calc(max(var(--tap-min,24px),1.5rem)_+_0.25rem_+_2px)] items-center px-1 font-head text-sm text-ink">
+            <span className="pm-cal-period flex min-h-[calc(max(var(--tap-min,24px),1.5rem)_+_0.25rem_+_2px)] items-center px-1 font-head text-sm text-ink">
               From today
             </span>
           ) : (
@@ -162,6 +162,7 @@ export function CalendarHeader({
                     variant="tertiary"
                     size="bar"
                     onClick={onToday}
+                    className="pm-cal-today"
                     aria-keyshortcuts={todayKeys.shortcuts}
                   >
                     Today

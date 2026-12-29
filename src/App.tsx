@@ -53,6 +53,7 @@ import { ModsAppStrips } from "./components/mods/ModsStrips";
 import { TeachView } from "./components/TeachView";
 import { Sidebar } from "./components/Sidebar";
 import { SettingsView } from "./components/SettingsView";
+import { SetupFlow } from "./components/onboarding/SetupFlow";
 import { CONNECTOR_ANCHORS, type SettingsTab } from "./components/settings/registry";
 import { connectorFoldKey, writeFold } from "./lib/foldPrefs";
 import { SettingsPendingProvider } from "./lib/settingsPending";
@@ -63,7 +64,7 @@ import { FreshStartStrip } from "./components/OldVaults";
 import { DeletedVaultNotice } from "./components/VaultRecovery";
 import { VaultUnlock } from "./components/VaultUnlock";
 import { WhatsNew } from "./components/WhatsNew";
-import { Callout, ErrorBoundary, Skeleton } from "./components/ui";
+import { Callout, ErrorBoundary, Modal, Skeleton } from "./components/ui";
 import { ListNotice } from "./components/ListNotice";
 import { HelpContext } from "./lib/help";
 import { ReaderProvider } from "./lib/reader";
@@ -227,17 +228,22 @@ export default function App() {
   // A dismissible banner naming the real problem, so it never masquerades as "locked"
   // until the next relaunch surprises the user (issue #343). Fixed from Settings → Data & Security.
   const [vaultFaultNotice, setVaultFaultNotice] = useState<string | null>(null);
+  const [runningSetup, setRunningSetup] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   // The Settings page the next open lands on. Every way in names one (`openSettings`), so a deep link
   // (a mod paused for developer mode points at "developer") never leaves the NEXT plain open there.
-  const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>("look");
   // An element on that page to scroll to ("Edit my list" lands on the role's own list); cleared by
   // every other way in, for the same reason as the tab.
   const [settingsSection, setSettingsSection] = useState<string | null>(null);
-  const openSettings = (tab: SettingsTab = "general", section: string | null = null) => {
+  const openSettings = (tab: SettingsTab = "look", section: string | null = null) => {
     setSettingsTab(tab);
     setSettingsSection(section);
     setShowSettings(true);
+  };
+  const closeSetupAgain = () => {
+    setRunningSetup(false);
+    refreshSettings();
   };
   const [view, setView] = useState<View>("focus");
   const [selectedProject, setSelectedProject] = useState<string | null>(null);
@@ -356,7 +362,7 @@ export default function App() {
   const { entries: navEntries, resolved: nav } = useNav();
   const teachVisible = learningToolsShown(nav);
   // If the open tab goes away entirely — developer mode switched off, a Depth change that leaves it
-  // out (Minimal's Review, Teach and Map) — fall back to Focus so the user is never stranded on a
+  // out (Glance's Review, Teach and Map) — fall back to Focus so the user is never stranded on a
   // view with no nav entry and no palette destination. A tab the user HID stays: it's still in Ctrl
   // K, which is how they got there. A mod's tab is only "gone" once the mods have been read: when the
   // store re-opens the provider empties the rows until the new read lands, and the tab must survive
@@ -1304,11 +1310,10 @@ export default function App() {
         {/* Here as well: a new vault after "Start fresh" begins with this page. */}
         <FreshStartStrip vault={vault?.fresh_start ?? null} />
         <div className="min-h-0 flex-1">
-          <SettingsView
-            onboarding
-            onClose={async () => {
+          <SetupFlow
+            onDone={() => {
               setAiReady(true);
-              await refreshConversations(true);
+              void refreshConversations(true);
             }}
           />
         </div>
@@ -1333,7 +1338,7 @@ export default function App() {
               : undefined
           }
         >
-          <div className={`flex h-full flex-col bg-bg text-ink ${helpMode ? "help-mode" : ""}`}>
+          <div className={`pm-app flex h-full flex-col text-ink ${helpMode ? "help-mode" : ""}`}>
             <UpdateBanner update={update} />
             {metaWarning && (
               <div
@@ -1377,7 +1382,7 @@ export default function App() {
             {!showSettings && <FileRunStrip />}
             {/* A browser sign-in in progress, with its link for another browser. Settings shows it
                 itself while open, as its scrim covers this; renders nothing otherwise. */}
-            {!showSettings && <SignInStrip />}
+            {!showSettings && !runningSetup && <SignInStrip />}
             {/* The safety list's notices (a mod paused or removed), on every tab but the Mods tab,
                 which draws them itself. Settings draws its own copy while it is open, as its scrim
                 covers this one. */}
@@ -1444,6 +1449,7 @@ export default function App() {
                   onNew={startGlobalChat}
                   onNewProjectChat={projectChat.newChat}
                   onOpenSettings={() => openSettings()}
+                  onOpenModels={() => openSettings("ai")}
                   onOpenWhatsNew={() => setShowWhatsNew(true)}
                   onOpenPalette={() => setShowPalette(true)}
                   chatModel={footerRow(settings, "chat").id}
@@ -1481,6 +1487,8 @@ export default function App() {
                     <FocusView
                       onOpenProject={openProject}
                       onAsk={askInChat}
+                      onOpenDocuments={() => setView("documents")}
+                      onConnectCalendar={() => openSettings("connectors")}
                       onOpenTimeZoneSettings={() => openSettings("general", "sec-general-timezone")}
                       owed={owedMeetings.meetings}
                       zone={userZone}
@@ -1498,6 +1506,7 @@ export default function App() {
                       onOpenChatCitation={openChatCitation}
                       onUpgrade={handleUpgrade}
                       onBack={() => setView("focus")}
+                      onOpenDocuments={() => setView("documents")}
                     />
                   </main>
                 ) : view === "calendar" ? (
@@ -1549,12 +1558,13 @@ export default function App() {
                   <main className="flex h-full flex-1 flex-col">
                     <ReviewView
                       onChanged={refreshReviewCount}
-                      onOpenSettings={() => openSettings()}
+                      onOpenSettings={() => openSettings("ai")}
+                      onOpenDocuments={() => setView("documents")}
                     />
                   </main>
                 ) : view === "teach" ? (
                   <main className="flex h-full flex-1 flex-col">
-                    <TeachView />
+                    <TeachView onOpenDocuments={() => setView("documents")} />
                   </main>
                 ) : view === "dev" ? (
                   <main className="flex h-full flex-1 flex-col">
@@ -1702,7 +1712,10 @@ export default function App() {
                 // both sides need a context neither of them owns.
                 <SettingsPendingProvider>
                   <SettingsView
-                    onboarding={false}
+                    onRunSetup={() => {
+                      setShowSettings(false);
+                      setRunningSetup(true);
+                    }}
                     initialTab={settingsTab}
                     initialSection={settingsSection}
                     onClose={() => {
@@ -1723,6 +1736,23 @@ export default function App() {
                     onBetterFitChange={() => void refreshBetterFit()}
                   />
                 </SettingsPendingProvider>
+              )}
+
+              {/* "Run setup again", from Settings. Over the app like Settings, not in place of it, so a
+                  chat being answered, a draft or an open mod is still there afterwards. */}
+              {runningSetup && (
+                <Modal
+                  open
+                  onClose={closeSetupAgain}
+                  widthClassName="max-w-none"
+                  heightClassName="max-h-none"
+                  overflowClassName="overflow-hidden"
+                  className="pm-settings pm-shell"
+                  style={{ position: "fixed", top: "2.25rem", right: 0, bottom: 0, left: 0 }}
+                  label="Run setup again"
+                >
+                  <SetupFlow again onDone={closeSetupAgain} />
+                </Modal>
               )}
 
               {/* WhatsNew renders its own Modal (scrim + centering, kept below the title bar), so it

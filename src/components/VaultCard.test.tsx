@@ -64,11 +64,11 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn(async () => null) }));
 vi.mock("../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useTheme: () => ({
-    system: "slate",
+    system: "daybook",
     mode: "dark",
     modePref: "system",
     modeSource: "system",
-    accent: "mono",
+    accent: "ink",
     depth: "standard",
     autoLocation: "",
     teachVisible: true,
@@ -219,26 +219,35 @@ describe("VaultCard, encrypting the files of a private vault", () => {
   it("is not there on a shared vault, whose files are always encrypted", async () => {
     vaultStatus.mockResolvedValue(status());
     render(<VaultCard />);
-    await screen.findByText(/This vault is/);
+    await screen.findByText("Shareable (passphrase-protected)");
     expect(screen.queryByRole("switch")).toBeNull();
   });
 });
 
 describe("VaultCard, what is encrypted", () => {
-  const line = async () => (await screen.findByText(/This vault is/)).textContent;
+  /** The state of things, once the vault's status has answered. */
+  const line = async () => {
+    await screen.findByText("Vault");
+    return screen.getByLabelText("How your data is kept").textContent;
+  };
 
   it("says the Markdown files are readable on a vault that is private to this device", async () => {
     vaultStatus.mockResolvedValue(status({ mode: "device", markdown_encrypted: false }));
     render(<VaultCard />);
     const said = await line();
-    expect(said).toContain("private to this device. PM’s database is encrypted.");
-    expect(said).toMatch(/documents and chats are not, so any tool can read them/);
+    expect(said).toContain("Private to this device");
+    expect(said).toContain("PM’s databaseEncrypted");
+    expect(said).toMatch(/Not encrypted: any tool can read these Markdown files/);
   });
 
   it("says they are encrypted too on a vault that encrypts them", async () => {
     vaultStatus.mockResolvedValue(status());
     render(<VaultCard />);
-    expect(await line()).toMatch(/database is encrypted\. So are the Markdown files/);
+    expect(await line()).toMatch(
+      /PM’s databaseEncryptedDocuments and chatsEncrypted Markdown files/,
+    );
+    // A passphrase vault says there is one, and that losing it loses the vault.
+    expect(await line()).toContain("a lost passphrase can’t be recovered");
   });
 });
 

@@ -381,7 +381,7 @@ function Panel({
       <div className="mx-auto max-w-xl space-y-4 px-6 py-8">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           {/* Clipped to its own box: whatever a name is made of can't paint over what is below. */}
-          <h1 className="min-w-0 overflow-hidden break-words font-head text-lg font-semibold text-ink">
+          <h1 className="pm-h2 min-w-0 overflow-hidden break-words font-head text-lg font-semibold text-ink">
             {title}
           </h1>
           {mark}

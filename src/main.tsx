@@ -13,6 +13,7 @@ import { UnsavedQuestion } from "./components/docEditor/UnsavedQuestion";
 import { LinkNotice } from "./components/LinkNotice";
 import { UnderVaultChangeCover, VaultChangeCover } from "./components/VaultChange";
 import { showMainWindow } from "./lib/ipc";
+import { keepTerminalsTable } from "./lib/calendarPrefs";
 import { watchVaultChange } from "./lib/vaultChangeWatch";
 import { PopoverRoot } from "./PopoverRoot";
 import "./theme/fonts";
@@ -32,6 +33,7 @@ const App = lazy(() => (isCalendarWindow ? import("./CalendarWindow") : import("
 
 // Before anything below sends a command: a window that loads while PM is changing the vault waits for it.
 watchVaultChange();
+keepTerminalsTable();
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
@@ -51,7 +53,7 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
           <CapabilityProvider>
             {/* Custom window chrome sits above everything (incl. App's loading/onboarding screens)
                 so the frameless window can always be dragged/closed. */}
-            <div className="flex h-full flex-col">
+            <div className="pm-shell flex h-full flex-col">
               {/* Documents are only edited in the main window: "Discard changes?", also for a quit. */}
               {!isCalendarWindow && <UnsavedQuestion />}
               <TitleBar

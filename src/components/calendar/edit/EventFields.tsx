@@ -343,7 +343,7 @@ export function WhenFields({
               onChange={(end_time) => onChange({ ...t, end_time })}
             />
           </div>
-          <div className="flex flex-wrap items-center gap-2 text-xs text-ink4">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-ink3">
             {t.start_zone === t.end_zone ? (
               <>
                 <span>Times in {t.start_zone}</span>
@@ -452,14 +452,14 @@ export function RepeatRow({
       {/* Always mounted, so a screen reader hears where it starts, or why it can't be saved. */}
       <div aria-live="polite" className="text-xs">
         {judge && view.state === "ready" && view.moved && (
-          <p className="text-ink4">{movedStartText(view.starts)}</p>
+          <p className="text-ink3">{movedStartText(view.starts)}</p>
         )}
         {judge && view.state === "refused" && !skippedTime && (
           <p className="text-st-due">{view.message}</p>
         )}
       </div>
-      {offReason && <p className="text-xs text-ink4">{offReason}</p>}
-      {note && <p className="text-xs text-ink4">{note}</p>}
+      {offReason && <p className="text-xs text-ink3">{offReason}</p>}
+      {note && <p className="text-xs text-ink3">{note}</p>}
     </div>
   );
 }

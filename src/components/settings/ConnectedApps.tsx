@@ -31,9 +31,9 @@ import {
   Button,
   Callout,
   ConfirmDialog,
+  Explain,
   Field,
   Input,
-  SectionInfo,
   SectionLabel,
   SettingRow,
   Toggle,
@@ -178,16 +178,28 @@ function Section() {
   const canCreate = trimmed.length > 0 && trimmed.length <= NAME_MAX && scopes.size > 0 && !busy;
 
   return (
-    <div
-      id={MCP_SECTION_ID}
-      data-settings-section
-      className="mt-5 border-t border-border pt-4"
-      data-help="settings-connected-apps"
-    >
-      <SectionLabel>Connected apps</SectionLabel>
+    <div id={MCP_SECTION_ID} data-settings-section data-help="settings-connected-apps">
       <SettingRow
         label="Let apps on this computer read PM"
-        description="Off until you turn it on, and on this computer only. Apps can read, not change: PM gives them no way to add, edit or delete anything."
+        spacing="none"
+        explain={
+          <Explain title="How does connecting an app work?">
+            <p>
+              PM listens on a private connection point that only your account on this computer can
+              reach. An app&apos;s MCP client starts PM with a key from the configuration you paste,
+              and PM answers only what you ticked for that app.
+            </p>
+            <p>
+              The key is shown once. PM keeps only a fingerprint of it, so if you lose it, revoke
+              the app and connect it again. PM gives apps no way to add, edit or delete anything.
+            </p>
+            <p>
+              The switch and the pairing belong to this computer. A restored backup or a shared
+              vault never turns it on somewhere else.
+            </p>
+          </Explain>
+        }
+        description="Off until you turn it on, and on this computer only. Apps can read, not change."
       >
         {(a11y) => <Toggle {...a11y} checked={on} disabled={busy || !loaded} onChange={change} />}
       </SettingRow>
@@ -207,6 +219,46 @@ function Section() {
         <Callout size="md" className="mt-3">
           {problem ?? "PM isn't accepting connections right now. Try switching it off and on."}
         </Callout>
+      )}
+
+      {/* What is connected stands before connecting one more. */}
+      {clients.length > 0 && (
+        <ul aria-label="Connected apps" className="mt-4 divide-y divide-rule">
+          {clients.map((c) => (
+            <li key={c.id} className="flex flex-wrap items-start justify-between gap-3 py-3">
+              <div className="min-w-0 flex-1 basis-60">
+                <p className="break-words text-sm text-ink2">{modText(c.name)}</p>
+                <p className="break-words text-xs text-ink3">
+                  {c.scopes.length > 0
+                    ? c.scopes.map((s) => SCOPE_LABEL[s] ?? s).join(", ")
+                    : "Nothing it may read"}
+                </p>
+                <p className="text-xs text-ink3">
+                  Added {formatDate(c.createdAt)}
+                  {" · "}
+                  {c.lastUsedAt ? `Last used ${formatDate(c.lastUsedAt)}` : "Not used yet"}
+                </p>
+                {!c.paired && (
+                  <p className="text-xs text-st-due">
+                    Needs re-pairing on this device. It was connected on another computer, or its
+                    pairing here was lost. Revoke it and connect it again to use it here.
+                  </p>
+                )}
+              </div>
+              <Button
+                variant="secondary"
+                disabled={busy}
+                aria-label={`Revoke ${modText(c.name)}`}
+                onClick={() => (c.paired ? void revoke(c) : setConfirming(c))}
+              >
+                Revoke
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {loaded && clients.length === 0 && (
+        <p className="mt-4 text-xs text-ink3">No apps are connected.</p>
       )}
 
       {on && created && (
@@ -290,48 +342,6 @@ function Section() {
         </form>
       )}
 
-      {clients.length > 0 && (
-        <ul aria-label="Connected apps" className="mt-4 space-y-2">
-          {clients.map((c) => (
-            <li
-              key={c.id}
-              className="flex flex-wrap items-start justify-between gap-3 rounded-[var(--radius)] border border-border px-4 py-3"
-            >
-              <div className="min-w-0">
-                <p className="break-words text-sm text-ink2">{modText(c.name)}</p>
-                <p className="break-words text-xs text-ink3">
-                  {c.scopes.length > 0
-                    ? c.scopes.map((s) => SCOPE_LABEL[s] ?? s).join(", ")
-                    : "Nothing it may read"}
-                </p>
-                <p className="text-xs text-ink3">
-                  Added {formatDate(c.createdAt)}
-                  {" · "}
-                  {c.lastUsedAt ? `Last used ${formatDate(c.lastUsedAt)}` : "Not used yet"}
-                </p>
-                {!c.paired && (
-                  <p className="text-xs text-st-due">
-                    Needs re-pairing on this device. It was connected on another computer, or its
-                    pairing here was lost. Revoke it and connect it again to use it here.
-                  </p>
-                )}
-              </div>
-              <Button
-                variant="secondary"
-                disabled={busy}
-                aria-label={`Revoke ${modText(c.name)}`}
-                onClick={() => (c.paired ? void revoke(c) : setConfirming(c))}
-              >
-                Revoke
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {loaded && clients.length === 0 && (
-        <p className="mt-4 text-xs text-ink3">No apps are connected.</p>
-      )}
-
       <ConfirmDialog
         open={confirming !== null}
         title="Revoke this app?"
@@ -347,19 +357,6 @@ function Section() {
           which may also disconnect it on another computer that shares this vault.
         </p>
       </ConfirmDialog>
-
-      <SectionInfo title="How does connecting an app work?">
-        <p>
-          PM listens on a private connection point that only your account on this computer can
-          reach. An app&apos;s MCP client starts PM with a key from the configuration you paste, and
-          PM answers only what you ticked for that app. The key is shown once; PM keeps only a
-          fingerprint of it, so a lost key means revoking the app and connecting it again.
-        </p>
-        <p className="mt-2">
-          The switch and the pairing belong to this computer. A restored backup or a shared vault
-          never turns it on somewhere else.
-        </p>
-      </SectionInfo>
     </div>
   );
 }

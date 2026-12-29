@@ -19,7 +19,7 @@ vi.mock("../../../lib/ipc", async (importOriginal) => ({
   openUrl: (url: string) => openUrl(url),
 }));
 
-let system = "slate";
+let system = "daybook";
 vi.mock("../../../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useTheme: () => ({ system, depth: "standard" }),
@@ -32,7 +32,7 @@ let sinks: HtmlSinkSpy;
 let exec: MockInstance<Document["execCommand"]>;
 
 beforeEach(() => {
-  system = "slate";
+  system = "daybook";
   // Before render: the views write while they render (critique C1-M8).
   sinks = spyOnHtmlSinks();
   exec = vi.spyOn(document, "execCommand");
@@ -498,11 +498,12 @@ describe("DescriptionEditor", () => {
     }
   });
 
-  it("the_terminal_system_types_in_mono", () => {
+  // The one look that typed in mono is gone: monospace is for code, keys, paths and ids.
+  it("no_look_types_in_mono", () => {
     expect(editor("").box.className).not.toContain("font-mono");
     cleanup();
-    system = "terminal";
-    expect(editor("").box.className).toContain("font-mono");
+    system = "strip";
+    expect(editor("").box.className).not.toContain("font-mono");
   });
 
   // Critique C2-H3: no link in the box ever navigates PM's window; Ctrl+click opens a web or mail

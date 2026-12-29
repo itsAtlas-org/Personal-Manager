@@ -18,6 +18,8 @@ export interface RestoreFromFileSectionProps {
   setError: (m: string | null) => void;
   setMessage: (m: string | null) => void;
   setRestored: (s: RestoreSummary | null) => void;
+  /** Brings the top of the tab into view: this section is its last, and the result is shown up there. */
+  onStart?: () => void;
 }
 
 export function RestoreFromFileSection({
@@ -26,6 +28,7 @@ export function RestoreFromFileSection({
   setError,
   setMessage,
   setRestored,
+  onStart,
 }: RestoreFromFileSectionProps) {
   // Restore form.
   const [restoreSrc, setRestoreSrc] = useState<string | null>(null);
@@ -51,6 +54,7 @@ export function RestoreFromFileSection({
     setError(null);
     setMessage(null);
     setRestored(null);
+    onStart?.();
     try {
       setRunning(true);
       const summary = await restoreLocalBackup(restoreSrc, restorePass);
@@ -64,9 +68,9 @@ export function RestoreFromFileSection({
   }
 
   return (
-    <div className="mt-6">
+    <div className="mt-6 border-t border-border pt-4">
       <SectionLabel>Restore a backup</SectionLabel>
-      <div className="mt-2 flex max-w-sm flex-col gap-2">
+      <div className="mt-2 flex max-w-md flex-col gap-2">
         <div className="flex items-center gap-2">
           <Button variant="secondary" onClick={chooseRestoreFile} disabled={running}>
             Choose backup file…
@@ -100,11 +104,10 @@ export function RestoreFromFileSection({
       </div>
       <SectionInfo title="How restoring works">
         <p>
-          Have a <span className="font-mono">.pmbackup</span> file? It&rsquo;s your whole vault,
-          compressed and encrypted. Choose it and enter its passphrase — restore unpacks it into a
-          new folder and verifies it first, so your current vault is untouched until you switch to
-          the restored one.
+          Choose a <span className="font-mono">.pmbackup</span> file and enter its passphrase. PM
+          unpacks it into a new folder and checks it first.
         </p>
+        <p>Your current vault is untouched until you switch to the restored one.</p>
       </SectionInfo>
     </div>
   );

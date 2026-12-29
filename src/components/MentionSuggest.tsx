@@ -81,7 +81,7 @@ export function MentionSuggest({
       role="listbox"
       id={listboxId}
       aria-label="Tags and milestones"
-      className="absolute bottom-full left-0 z-20 mb-1 max-h-56 w-72 overflow-y-auto rounded-[var(--radius-sm)] border border-border bg-surface py-1 shadow-lg"
+      className="pm-menu absolute bottom-full left-0 z-20 mb-1 max-h-56 w-72 overflow-y-auto rounded-[var(--radius-sm)] border border-border bg-surface py-1 shadow-lg"
     >
       {items.map((t, i) =>
         option(
@@ -98,7 +98,7 @@ export function MentionSuggest({
                 The document count is deliberately NOT shown. It still orders the list — a tag you
                 actually use comes before one you typed once — but on screen it was a number nobody
                 was choosing by, competing for attention with the name and the kind, which are. */}
-            <span className="shrink-0 text-[0.625rem] uppercase tracking-wide text-ink4">
+            <span className="shrink-0 text-xs text-ink3">
               {t.kind === "project" ? "project" : "tag"}
             </span>
           </>,
@@ -106,10 +106,7 @@ export function MentionSuggest({
       )}
       {milestones.length > 0 && (
         <div role="group" aria-label="Milestones">
-          <div
-            aria-hidden="true"
-            className="px-2 pb-0.5 pt-1 text-[0.625rem] uppercase tracking-wide text-ink4"
-          >
+          <div aria-hidden="true" className="px-2 pb-0.5 pt-1 text-xs font-semibold text-ink3">
             Milestones
           </div>
           {milestones.map((m, i) =>
@@ -121,7 +118,7 @@ export function MentionSuggest({
                 <span className={`min-w-0 flex-1 truncate ${m.done ? "line-through" : ""}`}>
                   {m.title}
                 </span>
-                <span className="max-w-[40%] shrink-0 truncate text-[0.625rem] text-ink4">
+                <span className="max-w-[40%] shrink-0 truncate text-xs text-ink3">
                   {m.done ? `${m.project} · done` : m.project}
                 </span>
               </>,

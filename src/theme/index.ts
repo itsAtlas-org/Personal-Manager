@@ -12,14 +12,14 @@ export {
   STATUS_KEYS,
   FONTS,
   RADII,
-  PROFILES,
   ACCENTS,
-  ACCENT_NAMES,
   accentName,
   STATUS,
-  MONO_ACCENT,
-  MONO_RAMP,
-  EIGENGRAU,
+  LOOK_NAMES,
+  LEGACY_SYSTEMS,
+  CORNERS,
+  FONT_CHOICES,
+  MOTIONS,
 } from "./profiles";
 export type {
   System,
@@ -31,12 +31,15 @@ export type {
   Role,
   StatusKey,
   Fonts,
+  Corners,
+  FontChoice,
+  Motion,
 } from "./profiles";
 
 export { oklabLCH, hexA } from "./oklab";
 export type { OkLCH } from "./oklab";
 
-export { themeVars, applyTheme } from "./tokens";
+export { themeVars, applyTheme, accentHex, schemeSwatch } from "./tokens";
 export type { ThemeVars } from "./tokens";
 
 export { resolveMode, prefersDark } from "./resolveMode";

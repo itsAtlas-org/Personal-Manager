@@ -938,7 +938,7 @@ export function NewEventEditor({
             />
           )}
           {check.ambiguous.map((half) => (
-            <p key={half} className="text-xs text-ink4">
+            <p key={half} className="text-xs text-ink3">
               {ambiguousText(half)}
             </p>
           ))}
@@ -1049,7 +1049,7 @@ export function NewEventEditor({
                   onReplace={locked ? undefined : () => setAskReplace(true)}
                   onMail={mail.open}
                 />
-                <p id={formattingReasonId} className="text-xs leading-relaxed text-ink4">
+                <p id={formattingReasonId} className="text-xs leading-relaxed text-ink3">
                   {reasonText("unsupported_formatting")}
                 </p>
               </>
@@ -1091,7 +1091,7 @@ export function NewEventEditor({
           </div>
 
           {notes.map((n) => (
-            <p key={n} className="text-xs leading-relaxed text-ink4">
+            <p key={n} className="text-xs leading-relaxed text-ink3">
               {n}
             </p>
           ))}

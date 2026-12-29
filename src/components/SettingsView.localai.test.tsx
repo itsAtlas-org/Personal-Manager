@@ -2,9 +2,8 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Settings and the Local AI switch (D7): the Local AI tab exists only while it is on, a reader on
-// it when it goes off lands on AI & Models, and onboarding's "On this device" choice is what turns
-// it on for a brand-new user (and finishing with the cloud instead turns it back off).
+// Settings and the Local AI switch (D7): the Local AI tab exists only while it is on, and a reader on
+// it when it goes off lands on AI & Models. (Setup's half is in onboarding/SetupFlow.localai.test.tsx.)
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -35,8 +34,6 @@ vi.mock("../lib/ipc", async (importOriginal) => ({
     calls.push(`setLocalAiSwitch(${on})`);
     return setLocalAiSwitch(on);
   },
-  // Onboarding's local choice is list edits now: this computer's row comes out (or goes in) of each
-  // role's list through the same commands the AI & Models buttons use.
   routeStatus: () =>
     Promise.resolve({
       chat: routeView([localRow(), orRow("a/chat")]),
@@ -75,14 +72,11 @@ vi.mock("../lib/ipc", async (importOriginal) => ({
 vi.mock("./localai/LocalAiSettings", () => ({ LocalAiSettings: () => <p>Local AI tab</p> }));
 vi.mock("./settings/AiModelsSettings", () => ({ AiModelsSettings: () => <p>AI & Models tab</p> }));
 vi.mock("./settings/GeneralSettings", () => ({ GeneralSettings: () => <p>General tab</p> }));
-vi.mock("./onboarding/OnboardingLocalConnect", () => ({
-  OnboardingLocalConnect: () => <p>Connect your local server</p>,
-}));
 vi.mock("./settings/RoleRoute", () => ({ RoleRoute: () => null }));
 vi.mock("./SignInStrip", () => ({ SignInStrip: () => null }));
 vi.mock("../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  useTheme: () => ({ system: "slate", mode: "dark", accent: "mono", depth: "standard" }),
+  useTheme: () => ({ system: "daybook", mode: "dark", accent: "ink", depth: "standard" }),
 }));
 
 import { SettingsView } from "./SettingsView";
@@ -118,7 +112,7 @@ const railItem = (name: string) =>
 describe("the Settings rail", () => {
   it("has no Local AI tab while the switch is off, and has one while it is on", async () => {
     getLocalAiSwitch.mockResolvedValue(sw(false));
-    render(<SettingsView onClose={() => {}} onboarding={false} />);
+    render(<SettingsView onClose={() => {}} onRunSetup={() => {}} />);
     await waitFor(() => expect(getLocalAiSwitch).toHaveBeenCalled());
     await waitFor(() => expect(railItem("AI & Models")).not.toBeNull());
     expect(railItem("Local AI")).toBeNull();
@@ -129,7 +123,7 @@ describe("the Settings rail", () => {
 
   it("moves a reader on the Local AI tab to AI & Models when the switch goes off", async () => {
     getLocalAiSwitch.mockResolvedValue(sw(true));
-    render(<SettingsView onClose={() => {}} onboarding={false} />);
+    render(<SettingsView onClose={() => {}} onRunSetup={() => {}} />);
     await waitFor(() => expect(railItem("Local AI")).not.toBeNull());
     fireEvent.click(railItem("Local AI")!);
     await waitFor(() => expect(screen.getByText("Local AI tab")).toBeTruthy());
@@ -138,54 +132,5 @@ describe("the Settings rail", () => {
     expect(screen.queryByText("Local AI tab")).toBeNull();
     expect(screen.getByText("AI & Models tab")).toBeTruthy();
     expect(railItem("Local AI")).toBeNull();
-  });
-});
-
-describe("onboarding's provider choice", () => {
-  it("switches Local AI on before the local pane mounts", async () => {
-    getLocalAiSwitch.mockResolvedValue(sw(false));
-    setLocalAiSwitch.mockResolvedValue(sw(true));
-    render(<SettingsView onClose={() => {}} onboarding />);
-    await waitFor(() => expect(getLocalAiSwitch).toHaveBeenCalled());
-    fireEvent.click(screen.getByRole("button", { name: "On this device" }));
-    await waitFor(() => expect(screen.getByText("Connect your local server")).toBeTruthy());
-    expect(calls).toContain("setLocalAiSwitch(true)");
-  });
-
-  it("finishing with the cloud after trying local hands both roles to the cloud, then switches off", async () => {
-    getLocalAiSwitch.mockResolvedValue(sw(false));
-    setLocalAiSwitch.mockImplementation((on: boolean) => Promise.resolve(sw(on)));
-    const onClose = vi.fn();
-    render(<SettingsView onClose={onClose} onboarding />);
-    await waitFor(() => expect(getLocalAiSwitch).toHaveBeenCalled());
-    fireEvent.click(screen.getByRole("button", { name: "On this device" }));
-    await waitFor(() => expect(screen.getByText("Connect your local server")).toBeTruthy());
-
-    fireEvent.click(screen.getByRole("button", { name: "Cloud" }));
-    fireEvent.change(screen.getByPlaceholderText("sk-or-..."), { target: { value: "sk-or-x" } });
-    fireEvent.click(screen.getByRole("button", { name: "Get started" }));
-    await waitFor(() => expect(onClose).toHaveBeenCalled());
-
-    const routeChat = calls.indexOf('routeRemove("chat",0,"local")');
-    const routeBg = calls.indexOf('routeRemove("background",0,"local")');
-    const off = calls.indexOf("setLocalAiSwitch(false)");
-    expect(routeChat).toBeGreaterThan(-1);
-    expect(routeBg).toBeGreaterThan(-1);
-    // Routing first, while the switch is still on; off then empties the local models.
-    expect(off).toBeGreaterThan(Math.max(routeChat, routeBg));
-  });
-
-  it("leaves an existing local user's switch alone", async () => {
-    getLocalAiSwitch.mockResolvedValue(sw(true));
-    const onClose = vi.fn();
-    render(<SettingsView onClose={onClose} onboarding />);
-    await waitFor(() => expect(getLocalAiSwitch).toHaveBeenCalled());
-    fireEvent.click(screen.getByRole("button", { name: "On this device" }));
-    await waitFor(() => expect(screen.getByText("Connect your local server")).toBeTruthy());
-    fireEvent.click(screen.getByRole("button", { name: "Cloud" }));
-    fireEvent.click(screen.getByRole("button", { name: "Set up AI later" }));
-    await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect(calls.filter((c) => c.startsWith("setLocalAiSwitch"))).toEqual([]);
-    expect(calls.filter((c) => c.startsWith("route") || c.startsWith("promoteEntry"))).toEqual([]);
   });
 });
