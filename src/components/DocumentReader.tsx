@@ -37,6 +37,7 @@ import { placeToOpen } from "../lib/placeToOpen";
 import { sourceFacts } from "../lib/sourceFacts";
 import { DocumentBreadcrumb } from "./DocumentBreadcrumb";
 import { DocumentPlaces } from "./DocumentPlaces";
+import { DocumentVersion } from "./DocumentVersion";
 import { useDepth } from "../theme";
 import { useDevMode } from "../lib/capabilities";
 import { editDocument } from "../lib/docEditor/shown";
@@ -71,6 +72,8 @@ interface Props {
   onOpenProject?: (project: string) => void;
   /** Go to the Pinboard, where a note's document is really edited. Absent when that tab isn't there. */
   onOpenPinboard?: () => void;
+  /** Read another document here instead: the newer version of an old one. */
+  onOpenDocument?: (id: number) => void;
 }
 
 // The reader is a resizable right dock. It never grows past half the window (the reading pane should
@@ -94,6 +97,7 @@ export function DocumentReader({
   onClose,
   onOpenProject,
   onOpenPinboard,
+  onOpenDocument,
 }: Props) {
   // Two orthogonal axes: `showPower` (density preset) turns the overlay ON; `devMode` (capability)
   // swaps the overlay substrate from rendered Markdown to raw source.
@@ -386,6 +390,7 @@ export function DocumentReader({
               one place, which is nearly all of them — the source line above already said where it
               is, and "In 1 place" beneath it would be chrome restating the header. */}
           <DocumentPlaces docId={doc.id} />
+          <DocumentVersion key={doc.id} doc={doc} onOpen={onOpenDocument} />
           {whyNot && <p className="mt-1 text-xs text-ink3">{whyNot}</p>}
           {onOpenPinboard && isPinboardNote(doc) && (
             <button

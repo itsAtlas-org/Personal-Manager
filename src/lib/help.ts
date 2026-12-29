@@ -515,7 +515,11 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "documents-source-badge": {
     title: "Indexed-only, or a source problem",
-    body: "A connected file: PM keeps a summary and search index, and reads the full text from its source when opened. 'Source missing' means it was deleted there. 'Source unreachable' means PM can't get to it right now. It stays searchable.",
+    body: "A connected file: PM keeps a summary and search index, and reads the full text from its source when you open it or ask about it. 'Source missing' means it was deleted there. 'Source unreachable' means PM can't get to it right now. It stays searchable.",
+  },
+  "document-old-version": {
+    title: "Old versions",
+    body: "Open a document to say which newer one replaced it. The old one stays searchable, but ranks lower, and answers say when they come from a replaced version. You can take the mark off again. If the newer document is deleted, the old one counts as current.",
   },
   "documents-row-delete": {
     title: "Delete",
@@ -737,7 +741,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-web-search-auto": {
     title: "Let PM decide when to search",
-    body: "Off until you turn it on, on each computer. Before each answer, PM asks your chat model whether the web would help, showing it your message and up to three before it. If so, the model's search words go to Brave without you pressing Web, even when chat runs on this computer. It never searches by itself for words that include a first name from your contacts. Each message takes one extra step, noticeably slower on a local model.",
+    body: "Off until you turn it on, on each computer. Before each answer, PM asks your chat model whether the web would help, showing it your message, up to three before it and what it last searched for in the chat. If so, the model's search words go to Brave without you pressing Web, even when chat runs on this computer. It never searches by itself for words that include a first name from your contacts. Each message takes one extra step, noticeably slower on a local model.",
   },
   "settings-direct-keys": {
     title: "Your own keys",
@@ -950,7 +954,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-drive": {
     title: "Google Drive",
-    body: "Lets PM find and answer from your Google Drive files, without changing them. It reads each file to build a search index and keeps only that and a short summary, never a copy. You can connect several accounts. Tokens stay in your keychain.",
+    body: "Lets PM find and answer from your Google Drive files, without changing them. It reads each file to build a search index and keeps only that and a short summary, never a copy. To answer a question, it reads the one or two files that fit best again, and gives the matching parts to the AI you chat with. You can connect several accounts. Tokens stay in your keychain.",
   },
   "settings-drive-firstsync": {
     title: "First sync",
@@ -966,7 +970,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-onedrive": {
     title: "OneDrive",
-    body: "Lets PM find and answer from your OneDrive files, without changing them. It reads each file to build a search index and keeps only that and a short summary, never a copy. You can connect several accounts. Tokens stay in your keychain.",
+    body: "Lets PM find and answer from your OneDrive files, without changing them. It reads each file to build a search index and keeps only that and a short summary, never a copy. To answer a question, it reads the one or two files that fit best again, and gives the matching parts to the AI you chat with. You can connect several accounts. Tokens stay in your keychain.",
   },
   "settings-onedrive-firstsync": {
     title: "First sync",
@@ -982,7 +986,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-local-folders": {
     title: "Folders on this device",
-    body: "PM indexes documents in folders you choose, so they turn up in search. It only reads them, and watches for changes. Removing a folder stops the watching; what's indexed stays findable. You can't add a folder inside one already watched, or containing one, except a hidden or other always-skipped folder.",
+    body: "PM indexes documents in folders you choose, so they turn up in search. It only reads them, and watches for changes. To answer a question, it reads the one or two files that fit best again, and gives the matching parts to the AI you chat with. Removing a folder stops the watching; what's indexed stays findable. You can't add a folder inside one already watched, or containing one, except a hidden or other always-skipped folder.",
   },
   "settings-local-report": {
     title: "Folder sync results",

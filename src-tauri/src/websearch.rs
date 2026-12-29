@@ -242,6 +242,16 @@ impl Query {
     }
 }
 
+/// A search PM made by itself, held with its answer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OwnSearch {
+    /// What it searched for. The next question whether to search is shown it, so that a follow-up
+    /// keeps its year (`web_decide::Question`).
+    pub words: String,
+    /// The line under the answer.
+    pub line: String,
+}
+
 /// The line under an answer PM searched the web for by itself.
 pub fn searched_line(words: &str) -> String {
     format!("PM searched the web for “{words}”.")
@@ -497,8 +507,8 @@ struct Answer {
     conversation_id: i64,
     /// The web sources, each with its place in the answer's list.
     pages: Vec<(usize, Citation)>,
-    /// [`searched_line`], for an answer PM searched by itself.
-    searched: Option<String>,
+    /// For an answer PM searched by itself.
+    searched: Option<OwnSearch>,
 }
 
 impl Links {
@@ -509,7 +519,7 @@ impl Links {
         chat: InChat,
         message_id: i64,
         citations: &[Citation],
-        searched: Option<String>,
+        searched: Option<OwnSearch>,
     ) {
         let pages: Vec<_> = citations
             .iter()
@@ -552,8 +562,28 @@ impl Links {
     pub fn searched(&self, epoch: u64, message_id: i64) -> Option<String> {
         let shelf = self.0.lock().ok()?;
         (shelf.epoch == epoch)
-            .then(|| shelf.answers.get(&message_id)?.searched.clone())
+            .then(|| {
+                Some(
+                    shelf
+                        .answers
+                        .get(&message_id)?
+                        .searched
+                        .as_ref()?
+                        .line
+                        .clone(),
+                )
+            })
             .flatten()
+    }
+
+    /// What PM last searched for by itself for one of these answers, given newest first.
+    pub fn last_words(&self, epoch: u64, answers: &[i64]) -> Option<String> {
+        let shelf = self.0.lock().ok()?;
+        if shelf.epoch != epoch {
+            return None;
+        }
+        let own = |id| shelf.answers.get(id)?.searched.as_ref();
+        answers.iter().find_map(own).map(|own| own.words.clone())
     }
 
     /// The chat is gone.
@@ -613,6 +643,8 @@ impl Found {
                 chat_turn_id: None,
                 chunk_at: Some(fetched_at.to_string()),
                 conversation_id: None,
+                summary_only: false,
+                replaced_by: None,
             })
             .collect()
     }

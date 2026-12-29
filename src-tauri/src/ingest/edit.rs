@@ -1088,6 +1088,7 @@ fn write_new(
             chat: None,
             source_id: Some(&new.source_id),
             external_ref: None,
+            versions: crate::versions::VersionLinks::default(),
         };
         cipher.write_to(&vault_file, &render_markdown(&front, text))?;
         let doc_id = insert_document_row(

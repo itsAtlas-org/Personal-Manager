@@ -40,7 +40,8 @@ import type {
 import { useDirectProviders } from "../../lib/useDirectProviders";
 import { LOOK_NAMES, accentName, useTheme } from "../../theme";
 import { IcsFeedSubscription } from "../IcsFeedSubscription";
-import { LookPicker, ModePicker, SchemePicker } from "../look/LookPicker";
+import { ExampleFocus } from "../look/ExampleFocus";
+import { LookAbout, LookPicker, ModeCards, SchemePicker } from "../look/LookPicker";
 import { SignInStrip } from "../SignInStrip";
 import { Button, Callout } from "../ui";
 import { AddStep } from "./AddStep";
@@ -86,7 +87,7 @@ export function SetupFlow({ onDone, again = false }: SetupFlowProps) {
   ];
   const [step, setStep] = useState<Step>("look");
   const at = steps.indexOf(step);
-  const { system, accent, modePref } = useTheme();
+  const { system, accent, mode, modePref } = useTheme();
 
   const [choice, setChoice] = useState<Thinker>("cloud");
   // Whether the person has pressed a card: until then `again` opens the one that matches today.
@@ -413,15 +414,20 @@ export function SetupFlow({ onDone, again = false }: SetupFlowProps) {
         ]),
   ];
 
-  // The look step has drawings to show, so a wide window gives them more room.
-  const wide = step === "look" ? "min-[75rem]:max-w-5xl" : "";
+  // Steps made of pictures and panels take the room a wide window has; words keep to a readable line.
+  const wide =
+    step === "look"
+      ? "max-w-[88rem]"
+      : (step === "add" && linking === null) || step === "think"
+        ? "max-w-5xl min-[90rem]:max-w-6xl"
+        : "max-w-3xl";
 
   return (
     <div className="pm-page flex h-full flex-col">
       {/* App draws its own under setup, or not yet: a sign-in started here is followed here. */}
       <SignInStrip />
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className={`mx-auto w-full max-w-3xl px-6 py-6 ${wide}`}>
+      <main className="min-h-0 flex-1 overflow-y-auto">
+        <div className={`setup-page mx-auto w-full px-6 pb-6 ${wide}`}>
           <header className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <span className="font-head text-sm font-semibold text-ink">
@@ -472,12 +478,23 @@ export function SetupFlow({ onDone, again = false }: SetupFlowProps) {
 
           <div className="mt-5">
             {step === "look" && (
-              <div className="space-y-5">
-                <LookPicker />
-                <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+              <div className="setup-look">
+                <div className="min-w-0 space-y-5">
+                  <LookPicker />
                   <SchemePicker />
-                  <ModePicker />
+                  <ModeCards />
                 </div>
+                <figure className="min-w-0">
+                  <ExampleFocus
+                    label={`An example Focus page in ${LOOK_NAMES[system].name}, ${accentName(accent)}, ${mode}`}
+                  />
+                  <figcaption className="mt-3 flex flex-wrap items-baseline gap-x-2 px-1">
+                    <span className="font-head font-semibold text-ink">
+                      {LOOK_NAMES[system].name}
+                    </span>
+                    <LookAbout />
+                  </figcaption>
+                </figure>
               </div>
             )}
             {step === "add" && linking === null && (
@@ -562,10 +579,10 @@ export function SetupFlow({ onDone, again = false }: SetupFlowProps) {
             )}
           </div>
         </div>
-      </div>
+      </main>
 
       <footer className="shrink-0 border-t border-rule">
-        <div className={`mx-auto w-full max-w-3xl px-6 py-3 ${wide}`}>
+        <div className={`mx-auto w-full px-6 py-3 ${wide}`}>
           {error && (
             <Callout as="p" size="md" className="mb-3 break-words">
               {error}

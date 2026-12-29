@@ -729,6 +729,8 @@ export interface DocumentCitation {
   title: string;
   source_path: string | null;
   vault_path: string;
+  /** Its newer version's title, when it was marked as an old one at the time of the answer (#1452). */
+  replaced_by?: string | null;
 }
 
 /** A past chat (board card 7E PR3): the last three point back to the exact turn, so clicking it
@@ -1022,6 +1024,8 @@ export interface Document {
    * and the UI shows it.
    */
   linked_projects: string[];
+  /** The current version, when you marked this document as an old one (#1452). */
+  newer_version?: { id: number; title: string } | null;
   tags: string[];
   importance: Importance;
   reviewed: boolean;

@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // The single source of truth for the Settings surface: every tab, the group it sits in, its rail
-// icon, and its in-rail sub-nav sections. `SettingsView` renders the rail straight from this — add a
-// tab or a section here and the rail, grouping, icons, and scroll-spy sub-nav all follow.
+// icon, and its sections. `SettingsView` renders the rail and the list of sections straight from this — add
+// a tab or a section here and the rail, grouping, icons, list and search all follow.
 //
 // The rail has five headings (look and feel, AI, connections, safety, advanced) and each tab is a page
 // under one. A tab's label is also how the rest of PM, Rust's messages included, sends people to it
@@ -11,12 +11,13 @@
 //
 // Adding a TAB:      append a `SettingsTabDef` to the right group, add an icon in `tabIcons.tsx`, and
 //                    render its component behind `{tab === "<id>" && …}` in `SettingsView`.
-// Adding a SECTION:  add a `{ id, label }` here AND put that same `id` on the section's element in the
-//                    tab component as `id="<id>" data-settings-section`. The two must match — that id
-//                    is the scroll-spy anchor and the click-to-scroll target. Sections whose content
-//                    is a whole self-contained component are wrapped in a bare
-//                    `<div id data-settings-section>` (a transparent anchor — no box, no spacing).
-// A tab with `sections: []` never expands in the rail (its content is one self-contained surface).
+// Adding a SECTION:  add a `{ id, label }` here, a picture for it in `sectionIcons.ts`, AND put that same
+//                    `id` on the section's element in the tab component as `id="<id>"
+//                    data-settings-section`. The two must match: that id is what is shown when the section
+//                    is picked, and what search scrolls to. Sections whose content is a whole
+//                    self-contained component are wrapped in a bare `<div id data-settings-section>`.
+// Anything on a page that is outside its sections (an error, a status) shows above whichever is open.
+// A tab with `sections: []` is one self-contained surface and has no list.
 
 import type { ComponentType, SVGProps } from "react";
 
@@ -39,16 +40,19 @@ import {
 /** The Connected apps section's anchor id, on the page of that name. */
 export const MCP_SECTION_ID = "sec-data-apps";
 
-/** Anchors on the Connectors page: the provider groups, and each provider's Contacts block.
- *  Connectors has no rail sub-nav, so these are only places a deep link lands (People's Import… lands
+/** Anchors on the Connectors page: its sections, and each provider's Contacts block, which is only a place
+ *  a deep link lands (People's Import… lands
  *  on Google Contacts, or on the Google group while its sign-in isn't set up; on Apple Contacts for
  *  Apple). Microsoft has its group's ready for the day it has a contacts connector. */
 export const CONNECTOR_ANCHORS = {
+  device: "sec-connectors-device",
   google: "sec-connectors-google",
   googleContacts: "sec-connectors-contacts",
   microsoft: "sec-connectors-microsoft",
   apple: "sec-connectors-apple",
   appleContacts: "sec-connectors-apple-contacts",
+  links: "sec-connectors-links",
+  speed: "sec-connectors-speed",
 } as const;
 
 /** What search needs for each Local AI section, beside the tab's own list of them. */
@@ -118,7 +122,7 @@ export interface SettingsTabDef {
   hint: string;
   keywords: string;
   Icon: ComponentType<SVGProps<SVGSVGElement>>;
-  /** In-rail sub-nav. Empty = the tab doesn't expand (single self-contained surface). */
+  /** The page's sections, in order. Empty: the page is one self-contained surface. */
   sections: readonly SettingsSectionDef[];
 }
 
@@ -165,6 +169,12 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             label: "Corners and motion",
             hint: "Square or round, and how much moves",
             keywords: "corners rounded square soft animation animations motion calm transitions",
+          },
+          {
+            id: "sec-look-settings",
+            label: "Settings layout",
+            hint: "One section at a time, or a board",
+            keywords: "settings layout board side submenu panels menu columns",
           },
         ],
       },
@@ -356,9 +366,45 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
         label: "Connectors",
         Icon: ConnectorsIcon,
         hint: "Calendars, drives, contacts and folders",
-        keywords:
-          "google microsoft outlook apple icloud gmail calendar drive onedrive sheets docs contacts email folders ics subscription feed account accounts sync import link sign in indexing fast gentle",
-        sections: [],
+        keywords: "gmail email account accounts sync import link sign in",
+        sections: [
+          {
+            id: CONNECTOR_ANCHORS.google,
+            label: "Google",
+            hint: "Calendar, Contacts and Drive",
+            keywords: "google gmail calendar drive sheets docs contacts account sign in link sync",
+          },
+          {
+            id: CONNECTOR_ANCHORS.microsoft,
+            label: "Microsoft",
+            hint: "OneDrive and Outlook Calendar",
+            keywords: "microsoft outlook onedrive office calendar account sign in link sync",
+          },
+          {
+            id: CONNECTOR_ANCHORS.apple,
+            label: "Apple (iCloud)",
+            hint: "Calendar and Contacts",
+            keywords: "apple icloud calendar contacts app password account link sync",
+          },
+          {
+            id: CONNECTOR_ANCHORS.device,
+            label: "Folders on this computer",
+            hint: "Files in the folders you choose",
+            keywords: "folder folders local files device import",
+          },
+          {
+            id: CONNECTOR_ANCHORS.links,
+            label: "Calendar subscriptions",
+            hint: "Any calendar by its private link",
+            keywords: "ics ical subscription feed calendar link",
+          },
+          {
+            id: CONNECTOR_ANCHORS.speed,
+            label: "Indexing speed",
+            hint: "Fast, or gentle on this computer",
+            keywords: "indexing speed fast gentle slow processor",
+          },
+        ],
       },
       {
         id: "apps",
@@ -443,6 +489,12 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             label: "Automatic backups",
             hint: "A backup on a schedule",
             keywords: "schedule daily weekly automatic keep last",
+          },
+          {
+            id: "sec-backup-mods",
+            label: "Mods in your backups",
+            hint: "Whether what mods saved goes in too",
+            keywords: "mods mod data saved include",
           },
           {
             id: "sec-backup-restore",
@@ -589,10 +641,19 @@ export function fallbackTab(
   return group?.tabs.find((t) => tabShown(t.id, features))?.id ?? "look";
 }
 
-/** The sub-nav sections for a tab (empty if it doesn't expand). */
+/** A tab's sections (none if it is one self-contained surface). */
 export function sectionsFor(id: SettingsTab): readonly SettingsSectionDef[] {
   return SETTINGS_TABS.find((t) => t.id === id)?.sections ?? [];
 }
+
+/** The end of a page that can be put back as it came (`TabResetSection`). Every such page has one, so it is
+ *  listed with the page's own sections and not in the registry. */
+export const RESET_SECTION: SettingsSectionDef = {
+  id: "sec-reset",
+  label: "Reset this page",
+  hint: "Back to how it came",
+  keywords: "",
+};
 
 /** One thing Settings search can take a person to. */
 export interface SettingsHit {

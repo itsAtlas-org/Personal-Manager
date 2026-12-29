@@ -44,6 +44,7 @@ mod commands;
 mod commands_dev;
 mod components;
 mod connector_sync;
+mod connector_text;
 mod contacts_accounts;
 // Syncing with Google Contacts (PR B): the scheduler, one pass per account (send, then read),
 // matching and applying.
@@ -228,6 +229,7 @@ mod unsaved;
 mod update_delivery;
 mod usage_keys;
 mod vault;
+mod versions;
 mod web_decide;
 mod websearch;
 mod wipe;
@@ -2751,6 +2753,7 @@ pub fn run() {
             commands::list_tag_proposals,
             commands::discard_tag_proposals,
             commands::commit_retag,
+            commands::set_document_replaced_by,
             commands::list_tags,
             commands::list_milestone_mentions,
             commands::review_queue,

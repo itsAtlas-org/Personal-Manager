@@ -353,7 +353,7 @@ export function GeneralSettings({ onRunSetup }: { onRunSetup: () => void }) {
           <SettingRow
             label="Sidebar tabs"
             helpId="settings-sidebar-placement"
-            description="Right-click a tab to pin or hide it, or hold it for a second and drag it to a new place."
+            description="Right-click a tab to pin or hide it. Hold it for a second to drag it."
             explain={
               <Explain title="How do pinned tabs work?">
                 <p>
@@ -420,7 +420,7 @@ export function GeneralSettings({ onRunSetup }: { onRunSetup: () => void }) {
             <SettingRow
               label="Mods notice"
               helpId="settings-mods-notice"
-              description="You chose not to see the whole Mods notice again, so it is folded to one line on a new mod's first screen."
+              description="It is folded to one line on a new mod's first screen."
               spacing="none"
             >
               {(a11y) => (

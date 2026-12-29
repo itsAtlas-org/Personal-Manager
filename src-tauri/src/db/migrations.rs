@@ -2223,6 +2223,19 @@ const MIGRATIONS: &[&str] = &[
      WHERE type = 'table' AND name = 'usage_log';
     PRAGMA writable_schema = OFF;
     "#,
+    // v73: a document can be marked as replaced by another (#1452, `versions.rs`). `version_key` is the
+    // newer one's own key, made when the first document names it; `replaced_by` is the key an older one
+    // names. NULL on every row from before. Both are truth, kept in the vault file's header or the
+    // index-only manifest. The indexes hold marked documents only.
+    //
+    // To renumber: this heading and the count pin in `connector_sources_lands_with_defaults`. Its own
+    // test finds it by the column's name.
+    r#"
+    ALTER TABLE documents ADD COLUMN version_key TEXT;
+    ALTER TABLE documents ADD COLUMN replaced_by TEXT;
+    CREATE INDEX idx_documents_version_key ON documents(version_key) WHERE version_key IS NOT NULL;
+    CREATE INDEX idx_documents_replaced_by ON documents(replaced_by) WHERE replaced_by IS NOT NULL;
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -2318,7 +2331,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
         conn.execute_batch(
-            "ALTER TABLE preferences DROP COLUMN ends_on;
+            "DROP INDEX idx_documents_version_key;
+             DROP INDEX idx_documents_replaced_by;
+             ALTER TABLE documents DROP COLUMN version_key;
+             ALTER TABLE documents DROP COLUMN replaced_by;
+             ALTER TABLE preferences DROP COLUMN ends_on;
              DROP TABLE event_projects;
              DROP TABLE person_distinct_pairs;
              DROP TABLE person_projects;
@@ -2628,7 +2645,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 72,
+            version, 73,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -2670,7 +2687,8 @@ mod tests {
              an address's pin on the map is v67; labels under labels is v68; \
              the document editor's barrier to older builds is v69; \
              which project a calendar event belongs to is v70; \
-             the day a preference ends on is v71; usage_log's web_decide kind is v72)"
+             the day a preference ends on is v71; usage_log's web_decide kind is v72; \
+             a document marked as replaced by another is v73)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).
@@ -5642,6 +5660,39 @@ mod tests {
         )
         .unwrap();
         assert_eq!(got.len(), 1);
+
+        let sql = super::MIGRATIONS[step].to_uppercase();
+        for forbidden in ["UPDATE ", "DELETE FROM", "DROP ", "RENAME ", "GUARD:ALLOW"] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
+    }
+
+    /// A store from before versions takes the one step: its documents are as they were and none of them
+    /// is an old version (#1452).
+    #[test]
+    fn documents_gain_their_version_links_and_old_ones_have_none() {
+        const DB_KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+        let step = super::MIGRATIONS
+            .iter()
+            .position(|sql| sql.contains("ADD COLUMN version_key"))
+            .expect("the step is there");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("pm.sqlite");
+        {
+            let conn = crate::db::open_keyed(&path, DB_KEY).unwrap();
+            apply_through(&conn, step);
+            conn.execute_batch(
+                "INSERT INTO documents(id, vault_path, title, content_hash) \
+                 VALUES (1, 'lease.md', 'Lease', 'h1');",
+            )
+            .unwrap();
+            super::run(&conn).unwrap();
+            assert_eq!(user_version(&conn), super::MIGRATIONS.len() as i64);
+        }
+        let conn = crate::db::open(&path, DB_KEY).unwrap();
+        let doc = crate::ingest::load_document(&conn, 1).unwrap();
+        assert_eq!(doc.title, "Lease");
+        assert!(doc.newer_version.is_none());
 
         let sql = super::MIGRATIONS[step].to_uppercase();
         for forbidden in ["UPDATE ", "DELETE FROM", "DROP ", "RENAME ", "GUARD:ALLOW"] {

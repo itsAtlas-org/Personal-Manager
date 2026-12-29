@@ -1259,6 +1259,11 @@ export const discardTagProposals = () => invoke<void>("discard_tag_proposals");
 export const commitRetag = (documentIds: number[]) =>
   invoke<number>("commit_retag", { documentIds });
 
+/** Mark a document as replaced by a newer one (#1452), or take the mark off with null. Returns it as it
+ *  now stands. */
+export const setDocumentReplacedBy = (documentId: number, replacedBy: number | null) =>
+  invoke<Document>("set_document_replaced_by", { documentId, replacedBy });
+
 /**
  * Edit one already-reviewed document's metadata (an after-the-fact correction).
  *

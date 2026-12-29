@@ -131,7 +131,9 @@ release remain the open post-v1 work.
     editor's Save, Save as and New document, and which documents may be edited: INVARIANTS.md
     I-43), `splitter.rs` (structure-aware
     token-sized chunker), `retrieval.rs` (hybrid sqlite-vec KNN + FTS5 fused with Reciprocal
-    Rank Fusion → grounding prompt + citations), `registry.rs` / `retrieval_config.rs` /
+    Rank Fusion → grounding prompt + citations), `connector_text.rs` (for an answer, the matching
+    passages of the best one or two connected files, read at their source and never kept),
+    `versions.rs` (which documents the user marked as replaced by a newer one), `registry.rs` / `retrieval_config.rs` /
     `model_gateway.rs` (model roles, the config stamp, the model gateway), `retrieval_diag.rs`,
     `index_only.rs` (the pointer+embed observe-and-react reducer), `photos.rs` /
     `spreadsheets.rs` (dedicated processors), `review.rs` (sorting-review proposal +

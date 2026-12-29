@@ -457,6 +457,7 @@ export function Sidebar({
   }, [calOverview]);
   return (
     <aside
+      aria-label="Sidebar"
       style={{ width }}
       // The width is a share of the window, but never less than the tab names need: a floor in rem, so
       // it follows the text size, where a share of a small window did not (every name cut short).

@@ -12,24 +12,28 @@ import { radioKeys } from "../look/radioKeys";
 import { OnboardingModels } from "../settings/OnboardingModels";
 import { Button, Explain, Input, useFieldA11y } from "../ui";
 import { OnboardingLocalConnect } from "./OnboardingLocalConnect";
+import { SetupIcon, type SetupIconName } from "./setupIcons";
 
 export type Thinker = "cloud" | "local" | "none";
 
-const CHOICES: { id: Thinker; name: string; line: string }[] = [
+const CHOICES: { id: Thinker; icon: SetupIconName; name: string; line: string }[] = [
   {
     id: "cloud",
+    icon: "cloud",
     name: "A cloud model",
-    line: "Your questions, and the text from your files they need, are sent to the model.",
+    line: "Your question is sent, with the text it needs from your files.",
   },
   {
     id: "local",
+    icon: "computer",
     name: "This computer",
-    line: "Questions and files stay here, with a model server running on this computer.",
+    line: "Questions and files stay here. Needs a model server.",
   },
   {
     id: "none",
+    icon: "later",
     name: "Nobody yet",
-    line: "Nothing is sent to a model. Projects, calendar and search work without one.",
+    line: "Projects, calendar and search all work without one.",
   },
 ];
 
@@ -105,7 +109,7 @@ export function ThinkStep({
         role="radiogroup"
         aria-label="Who does the thinking"
         onKeyDown={radioKeys(ids, choice, onChoose)}
-        className="grid gap-3 sm:grid-cols-3"
+        className="grid gap-4 sm:grid-cols-3"
       >
         {CHOICES.map((c) => {
           const on = c.id === choice;
@@ -119,15 +123,16 @@ export function ThinkStep({
               aria-describedby={`setup-thinker-${c.id}`}
               tabIndex={on ? 0 : -1}
               onClick={() => onChoose(c.id)}
-              className="setup-choice flex flex-col items-start gap-1 p-4 text-left"
+              className="setup-choice setup-thinker"
             >
-              <span className="flex w-full items-center justify-between gap-2 font-head text-base font-semibold text-ink">
-                {c.name}
-                <span aria-hidden className={on ? "text-accent-text" : "invisible"}>
+              <span className="flex w-full items-start justify-between">
+                <SetupIcon name={c.icon} className="setup-thinker-icon" />
+                <span aria-hidden className={on ? "text-lg font-semibold" : "invisible"}>
                   ✓
                 </span>
               </span>
-              <span id={`setup-thinker-${c.id}`} className="text-sm text-ink3">
+              <span className="mt-auto font-head text-xl font-semibold">{c.name}</span>
+              <span id={`setup-thinker-${c.id}`} className="setup-thinker-line text-sm">
                 {again && c.id === "none" ? "Leaves your models as they are." : c.line}
               </span>
             </button>
@@ -136,8 +141,9 @@ export function ThinkStep({
       </div>
 
       {choice === "cloud" && (
-        <div className="mt-6">
-          <div className="flex items-center gap-1">
+        <div className="setup-panel mt-4">
+          <div className="flex items-center gap-2">
+            <SetupIcon name="key" className="h-5 w-5 text-ink2" />
             <label {...field.labelProps} className="text-sm font-medium text-ink">
               OpenRouter API key
             </label>
@@ -153,24 +159,31 @@ export function ThinkStep({
               </p>
             </Explain>
           </div>
-          <Input
-            {...field.controlProps}
-            type="password"
-            autoComplete="off"
-            data-help="settings-api-key"
-            value={apiKey}
-            onChange={(e) => setApiKey(e.target.value)}
-            placeholder={keySaved ? "•••••••• (saved, type to replace)" : "sk-or-..."}
-            className="mt-1"
-          />
-          <p className="mt-1 text-sm text-ink3">
-            PM asks for zero data retention on every request.{" "}
-            <a href="https://openrouter.ai/keys" target="_blank" rel="noreferrer" className={link}>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <Input
+              {...field.controlProps}
+              type="password"
+              autoComplete="off"
+              data-help="settings-api-key"
+              value={apiKey}
+              onChange={(e) => setApiKey(e.target.value)}
+              placeholder={keySaved ? "•••••••• (saved, type to replace)" : "sk-or-..."}
+              className="min-w-0 flex-1 basis-64"
+            />
+            <a
+              href="https://openrouter.ai/keys"
+              target="_blank"
+              rel="noreferrer"
+              className={`text-sm ${link}`}
+            >
               Get a key at openrouter.ai/keys
             </a>
+          </div>
+          <p className="-mt-1 text-xs text-ink3">
+            PM asks for zero data retention on every request.
           </p>
           {again && (
-            <div className="mt-3 flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-2">
               <Button onClick={onSaveKey} disabled={busy || !apiKey.trim()}>
                 Save this key
               </Button>
@@ -187,7 +200,7 @@ export function ThinkStep({
 
       {choice === "local" &&
         (localAi?.on ? (
-          <div className="mt-6">
+          <div className="setup-panel mt-4">
             {again && (
               <p className="text-sm text-ink3">
                 Picking a model here moves chat and background work to this computer. Connect saves
@@ -202,7 +215,7 @@ export function ThinkStep({
             <OnboardingLocalConnect onConfigured={onLocalReady} askFirst={again} />
           </div>
         ) : again ? (
-          <div className="mt-6">
+          <div className="mt-4">
             <Button onClick={onTurnOnLocal} disabled={busy}>
               Turn on Local AI
             </Button>
@@ -210,11 +223,11 @@ export function ThinkStep({
         ) : (
           // Mounted only once Local AI is on, so its first act (finding a running server) isn't
           // refused. A switch that failed says so below, and this line stays.
-          <p className="mt-6 text-sm text-ink3">Turning on Local AI…</p>
+          <p className="mt-4 text-sm text-ink3">Turning on Local AI…</p>
         ))}
 
       {choice === "none" && (
-        <p className="mt-6 text-sm text-ink2">
+        <p className="mt-4 text-sm text-ink2">
           {!again
             ? "Chat and PM’s own sorting and summaries stay off until you add a model, in Settings → AI & Models."
             : answering

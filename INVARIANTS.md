@@ -44,6 +44,15 @@ visible and explainable, not in the scoring pass.
 A message that is small talk and nothing more (a whole-message match, `retrieval::is_small_talk`)
 sends no files while the confidence gate is on: that is a rule about the message, not a score.
 
+An answer leaves out the same question asked before in another chat (`Filters::drop_echoes`, #392). It
+is a filter, so it is in `Filters`, and the Retrieval-explain panel applies it too.
+
+A document the user marked as replaced by a newer one (`versions.rs`, #1452) is a score, never a filter.
+It gets the recency floor whatever its date, and loses a fixed amount after the rerank
+(`OLD_VERSION_PENALTY`). It is labelled in the prompt, among the sources and in the lists, and the
+confidence gate judges it by the score it had. Something that gathers documents by itself, with no
+question asked, may leave old versions out: it asks `versions::replaced`.
+
 ### I-02 · One writer owns a document's filing — **Held**
 
 `ingest::write_document_truth` is the single choke-point that files a document: it writes
@@ -68,6 +77,10 @@ field — a user re-tags a document and a connector's pointer disappears.
 
 **Co-signers.** Any PR adding a new front-matter key adds it to both the parse and the emit side,
 and covers it with a round-trip test that writes → rebuilds → asserts the key survived.
+
+A link from one document to another (`version_key:` / `replaced_by:`, #1452) names a key the other one
+carries, never its path or source id, which change. When a delete changes a link, the row is right at
+once and the older document's file is owed (`versions::owed`) until `carry_owed_versions` writes it.
 
 ### I-43 · A stored document's text is overwritten in one place, and only where the policy says so — **Held**
 
@@ -538,6 +551,11 @@ them.
 
 **Co-signers.** A new consumer of `chunks.content` states which of the two it does. There is no
 third option, and "it works in testing" means the test corpus had no index-only rows.
+
+Retrieval does both. `retrieval::load_chunks` shows the document's summary and marks the chunk
+`summary_only`, and a document is judged by its summary once (`one_summary_each`). For an answer,
+`connector_text` then reads the best one or two at their source and puts the matching passages in the
+summary's place (#1451). It writes nothing, and when it can't read a file the summary stands.
 
 ---
 
@@ -1680,8 +1698,9 @@ sent to. So a list of any length bills at most the one attempt that was sent.
 Where the person lets PM decide when to search the web, a chat message makes one request of its own
 before the reply (`web_decide`, through `llm_gateway::ask_once`): one attempt, to the row the reply
 would ask first, with no walk, no fallback after a failure and nothing remembered about how it went.
-It is shown only what the person typed in the chat, and its answer can cause one search at most, never
-one whose words hold the name of somebody in the person's contacts (I-40).
+It is shown only what the person typed in the chat and what PM last searched for by itself there
+(words chosen from the same), and its answer can cause one search at most, never one whose words hold
+the name of somebody in the person's contacts (I-40).
 
 A daily limit is a brake, not a switch of meter (the limits are per provider, with no total across
 them): a request whose row is paused by its limit never moves to another company's paid row by
