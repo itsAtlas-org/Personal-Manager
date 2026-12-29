@@ -6,7 +6,7 @@
 /* The day's plan (src/components/DayPlan.tsx), and each look's own way of drawing it. The numbered rows are
  * what to do today; under each heading (`.pm-day-part`) come rows of findings and of questions. */
 
-.pm-day-plan :is(ol, ul) {
+.pm-day-plan > :is(ol, ul) {
   display: flex;
   flex-direction: column;
   gap: 0.375rem;
@@ -74,7 +74,7 @@
 }
 
 /* ── Front Page: a numbered column of stories ─────────────────────────────────── */
-:root[data-system="front"] .pm-day-plan :is(ol, ul) {
+:root[data-system="front"] .pm-day-plan > :is(ol, ul) {
   gap: 0;
 }
 :root[data-system="front"] .pm-plan-row {
@@ -112,7 +112,7 @@
 }
 
 /* ── Strip Bay: a strip for each, in its holder ───────────────────────────────── */
-:root[data-system="strip"] .pm-day-plan :is(ol, ul) {
+:root[data-system="strip"] .pm-day-plan > :is(ol, ul) {
   gap: 0.1875rem;
 }
 :root[data-system="strip"] .pm-plan-row {
@@ -160,7 +160,7 @@
   background: var(--hot);
   color: var(--hot-ink);
 }
-:root[data-system="sky"] .pm-day-plan :is(ol, ul) {
+:root[data-system="sky"] .pm-day-plan > :is(ol, ul) {
   gap: 0.625rem;
 }
 :root[data-system="sky"] .pm-plan-tag {
@@ -172,7 +172,7 @@
 }
 
 /* ── Plain: size alone ────────────────────────────────────────────────────────── */
-:root[data-system="plain"] .pm-day-plan :is(ol, ul) {
+:root[data-system="plain"] .pm-day-plan > :is(ol, ul) {
   gap: 0;
 }
 :root[data-system="plain"] .pm-plan-row {
@@ -250,7 +250,7 @@
 }
 
 /* ── Margin: a written list, numbered in red, each row on the paper's lines ───── */
-:root[data-system="margin"] .pm-day-plan :is(ol, ul) {
+:root[data-system="margin"] .pm-day-plan > :is(ol, ul) {
   gap: 0;
 }
 :root[data-system="margin"] .pm-day-plan :is(.pm-plan-row, .pm-plan-why, .pm-day-part) {

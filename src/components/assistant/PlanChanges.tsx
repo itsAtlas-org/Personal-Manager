@@ -52,12 +52,14 @@ export type PlanChangesState = ReturnType<typeof usePlanChanges>;
 /** The rows of the list. */
 export function PlanChanges({ entries, keep, putAway }: PlanChangesState) {
   return entries.map((entry) => (
-    <li key={entry.id}>
-      <AssistantAsk
-        proposed={{ entries: [entry], dropped: 0, offer: false }}
-        onYes={() => keep(entry)}
-        onDone={() => putAway(entry.id)}
-      />
+    <li key={entry.id} className="pm-plan-row">
+      <div className="-mt-2 min-w-0 flex-1 pb-1.5">
+        <AssistantAsk
+          proposed={{ entries: [entry], dropped: 0, offer: false }}
+          onYes={() => keep(entry)}
+          onDone={() => putAway(entry.id)}
+        />
+      </div>
     </li>
   ));
 }

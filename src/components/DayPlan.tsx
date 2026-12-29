@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The day's plan as a page (#1444): what to do today with why, what you may have missed, and what only you
-// can answer, and what the assistant would change, which the host passes in (PlanChanges.tsx). The model wrote the words, which show as plain text; the order, the headings and the links are
-// PM's. The words of a row open the first thing it is about, and the others stand after it. The end of a row
-// is left free for one small button (#1445, #1446). How it is drawn, a look at a time: src/styles/plan.css.
+// The day's plan as a page (#1444): what to do today with why, what you may have missed, what only you can
+// answer, and what the assistant would change, which the host passes in (PlanChanges.tsx). The model wrote the
+// words, which show as plain text; the order, the headings and the links are PM's. The words of a row open the
+// first thing it is about, and the others stand after it. The end of a row is left free for one small button
+// (#1445, #1446). How it is drawn, a look at a time: src/styles/plan.css.
 
 import type { DayPlan as Plan, DayPlanRow, Finding } from "../lib/types";
 import { writeDates } from "../lib/format";
