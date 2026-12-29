@@ -24,12 +24,66 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    version: "3.275.0-alpha",
+    version: "3.277.0-alpha",
     date: "2026-12-29",
     highlights: [
       "Focus opens in every look's own way. Front Page draws its double rule, Strip Bay pushes in a strip, Poster slides in its block, Plain's one dot appears, and Margin's pen underlines what matters. Calm and Off keep it still.",
       "Choose how close the dots on Daybook's page are: Small, Medium or Large, in Settings › Look.",
       "On the Pinboard, Alt with an arrow key moves a card and Shift with an arrow key resizes it, once the Pinboard mod is updated. Press Tab to reach a card.",
+    ],
+  },
+  {
+    version: "3.276.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "The assistant has a tab of its own, after Chats. Turn it on there, choose whether it may read your contacts, and see what it reads, part by part, down to the exact text an AI model would get. Nothing is sent yet.",
+      "The assistant no longer needs developer mode. It has left Settings, Developer and the Dev tab. If you turned it on before, it is still on.",
+    ],
+  },
+  {
+    version: "3.274.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "PM works out which projects you are busy with, and since when, from the chats, files and milestones it already keeps track of. What it collects for the assistant now says so for each project.",
+    ],
+  },
+  {
+    version: "3.273.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "PM reminds you when a milestone has been in progress for more than two weeks. The briefing asks if it is stuck, and the milestone says how many days it has been, with Not now to hear no more about it for a week. The count starts the next time you change a milestone's progress, so the ones already in progress say nothing yet.",
+    ],
+  },
+  {
+    version: "3.272.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "PM can now collect everything it knows for the assistant that is being built: your calendar, tasks, projects, chat and document summaries, contacts, Pinboard notes and what your mods keep. Nothing is sent to an AI model yet.",
+      "The assistant may read your contacts, which until now no AI part of PM could. The switch says so before you turn it on, and contacts have a switch of their own.",
+    ],
+  },
+  {
+    version: "3.271.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "You can now tell PM that one document replaces another. Open the older one and choose 'Replaced by a newer document'. PM still finds it, but ranks it lower, and marks it as an old version in your lists and in answers.",
+      "When only an old version answers your question, PM is told to say so. You can take the mark off again, and if you delete the newer document, the old one counts as current.",
+    ],
+  },
+  {
+    version: "3.270.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "Answers about files in Google Drive, OneDrive and folders PM watches now come from the file itself. PM used to have only a short summary to go on, so it often missed a detail further down. When you ask, it reads the one or two files that fit best, where they are, and gives the matching parts to the AI you chat with. It still keeps no copy.",
+      "That can add a few seconds to an answer. If a file can't be read, because you're offline or it's very large, PM answers from the summary as before.",
+      "A connected file now takes one place among the sources instead of several copies of the same summary.",
+    ],
+  },
+  {
+    version: "3.269.1-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "When PM decides by itself to search the web, a follow-up question such as “and who trained them?” now keeps the year of the search before it. Your chat model is shown what PM last searched for in that chat, next to what you typed.",
     ],
   },
   {

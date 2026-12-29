@@ -9,7 +9,7 @@
 //! `hybrid_search` is pure SQL — the caller supplies the query embedding (it
 //! comes from the sidecar) — so it is unit-testable without Python.
 
-use rusqlite::{params, params_from_iter, Connection};
+use rusqlite::{params, params_from_iter, Connection, OptionalExtension};
 use serde::Serialize;
 
 use crate::error::{Error, Result};
@@ -37,6 +37,13 @@ pub const HALF_LIFE_DAYS: f64 = 90.0;
 /// ID) still surfaces. Exact-term recall is preserved (spec §3 acceptance).
 const MIN_DECAY: f64 = 0.5;
 
+/// What an old version (#1452) loses on the reranker's own scale, where a passage that answers scores
+/// around 5 and one that doesn't around -10. Measured with the English models on a made-up vault (60
+/// questions both versions answer, 23 only the old one does): with nothing taken off, the old version
+/// came above the newer one 25 times, with 1 once, and with 2 never. At 3, more of the old versions that
+/// alone had the answer lost first place to a document without it (5 of 23, against 2 at this value).
+const OLD_VERSION_PENALTY: f32 = 2.0;
+
 /// A chunk retrieved for a query, with enough provenance to cite its document.
 #[derive(Clone, Serialize)]
 pub struct RetrievedChunk {
@@ -62,6 +69,15 @@ pub struct RetrievedChunk {
     pub chunk_at: Option<String>,
     #[serde(skip)]
     pub conversation_id: Option<i64>,
+    /// Whether `content` is the summary of the whole document and not this chunk's own text: the chunks
+    /// of a connected (index-only) document, whose text PM doesn't keep, until
+    /// [`crate::connector_text`] has read it for an answer.
+    #[serde(skip)]
+    pub summary_only: bool,
+    /// The title of the current version, when the user marked this chunk's document as an old one
+    /// (#1452).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replaced_by: Option<String>,
 }
 
 /// The `source_type` of a web search result (`crate::websearch`). It lives only on a chunk made for
@@ -91,6 +107,8 @@ pub enum Citation {
         title: String,
         source_path: Option<String>,
         vault_path: String,
+        /// The title of its newer version, when it was an old one at the time of the answer (#1452).
+        replaced_by: Option<String>,
     },
     /// A past chat (board card 7E PR3), with a pointer to the exact turn, so the UI can open the
     /// archived conversation there instead of showing it like a plain file.
@@ -166,6 +184,8 @@ struct StoredCitation {
     url: Option<String>,
     #[serde(default)]
     fetched_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    replaced_by: Option<String>,
 }
 
 impl TryFrom<StoredCitation> for Citation {
@@ -179,6 +199,7 @@ impl TryFrom<StoredCitation> for Citation {
                 title: s.title,
                 source_path: s.source_path,
                 vault_path: s.vault_path,
+                replaced_by: s.replaced_by,
             }),
             "chat" => Ok(Citation::Chat {
                 document_id: s.document_id.ok_or("a chat source with no id")?,
@@ -210,8 +231,10 @@ impl From<Citation> for StoredCitation {
                 title,
                 source_path,
                 vault_path,
+                replaced_by,
             } => Self {
                 kind: kind("document"),
+                replaced_by,
                 document_id: Some(document_id),
                 title,
                 source_path,
@@ -415,7 +438,8 @@ pub fn select_top_k(ranked: Vec<RetrievedChunk>, k: usize) -> Vec<RetrievedChunk
 /// every pooled candidate (~`branch_limit`) instead of a pre-truncated top-k, so the cross-encoder
 /// can promote a strongly on-topic chunk that RRF ranked below the cut — it *selects*, not merely
 /// reorders. Returns the top-k grounding chunks plus the **top** rerank score (the confidence-gate
-/// signal), taken over the whole pool before truncation. Conn-free, so it runs after the caller
+/// signal), taken over the whole pool before truncation. A connected document that is still only its
+/// summary is judged once ([`one_summary_each`]). Conn-free, so it runs after the caller
 /// drops the DB guard; reranking off (toggle / opt-out / malformed scores) falls back to the
 /// fused + recency order, still selected down to top-k.
 pub fn rerank_and_select(
@@ -424,8 +448,34 @@ pub fn rerank_and_select(
     pool: Vec<RetrievedChunk>,
     k: usize,
 ) -> Result<(Vec<RetrievedChunk>, Option<f32>)> {
-    let (reranked, top) = rerank_scored(reranker, query, pool)?;
+    let (reranked, top) = rerank_scored(reranker, query, one_summary_each(pool))?;
     Ok((select_top_k(reranked, k), top))
+}
+
+/// Keep one chunk, the best placed, of each document that has only its summary to show (#1451). Its
+/// chunks all say the same, so more of them would only take places from other documents.
+pub fn one_summary_each(pool: Vec<RetrievedChunk>) -> Vec<RetrievedChunk> {
+    let mut shown = std::collections::HashSet::new();
+    pool.into_iter()
+        .filter(|c| !c.summary_only || shown.insert(c.document_id))
+        .collect()
+}
+
+/// Cut a ranked list of candidates to a pool of `limit`. A further chunk of a document that has only its
+/// summary to show takes no place of its own, since [`one_summary_each`] will leave it out or its text
+/// will be read; it stays because it says where in that text the match was.
+fn cut_pool(ranked: Vec<RetrievedChunk>, limit: usize) -> Vec<RetrievedChunk> {
+    let mut shown = std::collections::HashSet::new();
+    let mut places = 0;
+    ranked
+        .into_iter()
+        .take_while(|c| {
+            if !c.summary_only || shown.insert(c.document_id) {
+                places += 1;
+            }
+            places <= limit
+        })
+        .collect()
 }
 
 /// The passage text handed to the cross-encoder reranker for a candidate: the `Title > Heading`
@@ -458,6 +508,15 @@ pub fn rerank_text(chunk: &RetrievedChunk) -> String {
     }
 }
 
+/// The score a passage is ranked by: the reranker's, less [`OLD_VERSION_PENALTY`] for an old version.
+/// Shared with the retrieval-explain panel, which shows the reranker's own score and ranks by this.
+pub fn rank_score(chunk: &RetrievedChunk, score: f32) -> f32 {
+    match chunk.replaced_by {
+        Some(_) => score - OLD_VERSION_PENALTY,
+        None => score,
+    }
+}
+
 /// Reorder the fused passages by a reranker's scores, and return the top (best-candidate) score. A
 /// `None` result (PR 1's inert path) or a malformed score list leaves the order untouched and yields
 /// no score — never mis-orders on bad input, and the confidence gate simply doesn't fire.
@@ -475,15 +534,21 @@ fn apply_reranker(
     if scores.len() != chunks.len() {
         return Ok((chunks, None));
     }
+    let ranks_at: Vec<f32> = chunks
+        .iter()
+        .zip(&scores)
+        .map(|(chunk, score)| rank_score(chunk, *score))
+        .collect();
     let mut order: Vec<usize> = (0..chunks.len()).collect();
     order.sort_by(|&a, &b| {
-        scores[b]
-            .partial_cmp(&scores[a])
+        ranks_at[b]
+            .partial_cmp(&ranks_at[a])
             .unwrap_or(std::cmp::Ordering::Equal)
             .then(a.cmp(&b))
     });
-    // The top score is the best candidate's — the one now at index 0.
-    let top = order.first().map(|&i| scores[i]);
+    // The best score as the reranker gave it, whoever has it: an old version that answers the question
+    // is still an answer, so it mustn't read as a weak match.
+    let top = scores.iter().copied().reduce(f32::max);
     Ok((order.into_iter().map(|i| chunks[i].clone()).collect(), top))
 }
 
@@ -573,8 +638,8 @@ fn hybrid_core(
     // promote a strongly on-topic chunk that RRF ranked below the cut. The per-section diversity cap
     // and the top-k truncation live in `select_top_k`, downstream of the rerank. Query-time only, so
     // none of this is part of the retrieval-config stamp and it triggers no Rebuild.
-    let pool = apply_recency(conn, fused, branch_limit)?;
-    load_chunks(conn, &pool)
+    let ranked = apply_recency(conn, fused)?;
+    Ok(cut_pool(load_chunks(conn, &ranked)?, branch_limit))
 }
 
 /// The chunk allow-set for one query: the project's own documents, plus anything the user pinned
@@ -960,35 +1025,66 @@ fn fetch_ages(conn: &Connection, ids: &[i64]) -> Result<std::collections::HashMa
     Ok(ages)
 }
 
+/// Each candidate's age in days, where it has one, and what its fused score is multiplied by for it.
+/// An old version (#1452) counts as the stalest a document can be, whatever its date: [`MIN_DECAY`]
+/// ranks it lower and, being a floor, never filters it out.
+fn recency_factors(
+    conn: &Connection,
+    ids: &[i64],
+) -> Result<std::collections::HashMap<i64, (Option<f64>, f64)>> {
+    let mut factors: std::collections::HashMap<i64, (Option<f64>, f64)> = fetch_ages(conn, ids)?
+        .into_iter()
+        .map(|(id, age)| (id, (Some(age), decay_factor(age.max(0.0), HALF_LIFE_DAYS))))
+        .collect();
+    let replaced = crate::versions::replaced(conn)?;
+    if !replaced.is_empty() {
+        let mut document_of =
+            conn.prepare_cached("SELECT document_id FROM chunks WHERE id = ?1")?;
+        for id in ids {
+            let document: Option<i64> = document_of
+                .query_row(params![id], |r| r.get(0))
+                .optional()?;
+            if document.is_some_and(|d| replaced.contains_key(&d)) {
+                factors.entry(*id).or_insert((None, 1.0)).1 = MIN_DECAY;
+            }
+        }
+    }
+    Ok(factors)
+}
+
 /// Multiply each candidate's fused score by its document's recency decay, re-sort,
-/// and return the top-k chunk ids. A document with no parseable timestamp (or a
+/// and return the chunk ids, best first. A document with no parseable timestamp (or a
 /// vanished chunk) is left undecayed. One batched query for all candidates.
-fn apply_recency(conn: &Connection, fused: Vec<(i64, f64)>, k: usize) -> Result<Vec<i64>> {
+fn apply_recency(conn: &Connection, fused: Vec<(i64, f64)>) -> Result<Vec<i64>> {
     if fused.is_empty() {
         return Ok(Vec::new());
     }
     let ids: Vec<i64> = fused.iter().map(|(id, _)| *id).collect();
-    let ages = fetch_ages(conn, &ids)?;
+    let factors = recency_factors(conn, &ids)?;
 
     let mut scored: Vec<(i64, f64)> = fused
         .into_iter()
         .map(|(id, score)| {
-            let factor = ages
-                .get(&id)
-                .map(|a| decay_factor(a.max(0.0), HALF_LIFE_DAYS))
-                .unwrap_or(1.0);
+            let factor = factors.get(&id).map_or(1.0, |(_, factor)| *factor);
             (id, score * factor)
         })
         .collect();
     sort_scored(&mut scored);
-    Ok(scored.into_iter().take(k).map(|(id, _)| id).collect())
+    Ok(scored.into_iter().map(|(id, _)| id).collect())
 }
 
 /// Recency multiplier from the age of a document's last activity: `1.0` when
 /// fresh, decaying toward `MIN_DECAY` as it ages, halving the decayable part each
 /// `half_life_days`. Pure (age is passed in) so it's deterministically testable.
 fn decay_factor(age_days: f64, half_life_days: f64) -> f64 {
-    MIN_DECAY + (1.0 - MIN_DECAY) * 0.5_f64.powf(age_days / half_life_days)
+    MIN_DECAY + (1.0 - MIN_DECAY) * half_life_factor(age_days, half_life_days)
+}
+
+/// `1.0` when fresh, halving each `half_life_days`, all the way to nothing. [`decay_factor`] is this
+/// above a floor, which keeps an old document findable; project heat has none, or nothing would ever
+/// cool (`project_activity::heat`).
+pub(crate) fn half_life_factor(age_days: f64, half_life_days: f64) -> f64 {
+    0.5_f64.powf(age_days / half_life_days)
 }
 
 /// The most chunks from one `(document, section-heading)` allowed into the final top-k. A long
@@ -1056,7 +1152,8 @@ fn load_chunks(conn: &Connection, ids: &[i64]) -> Result<Vec<RetrievedChunk>> {
     //
     // A vault document has NULL `stored_summary`, so it falls through to its real chunk content
     // exactly as before. An index-only doc with no summary yet falls through to the placeholder,
-    // which is still the honest answer: there is nothing else to say about it.
+    // which is still the honest answer: there is nothing else to say about it. Either way it is marked
+    // `summary_only`, and for an answer `connector_text` reads the best of them at their source.
     let mut stmt = conn.prepare(
         "SELECT c.id, c.document_id, d.title, d.source_path, d.vault_path, c.heading, \
                 COALESCE( \
@@ -1069,6 +1166,7 @@ fn load_chunks(conn: &Connection, ids: &[i64]) -> Result<Vec<RetrievedChunk>> {
          LEFT JOIN chat_sessions cs ON cs.document_id = d.id \
          WHERE c.id = ?1 AND c.kind = 'leaf'",
     )?;
+    let replaced = crate::versions::replaced(conn)?;
     let mut out = Vec::with_capacity(ids.len());
     for &id in ids {
         match stmt.query_row(params![id], |row| {
@@ -1085,6 +1183,9 @@ fn load_chunks(conn: &Connection, ids: &[i64]) -> Result<Vec<RetrievedChunk>> {
                 chat_turn_id: row.get(9)?,
                 chunk_at: row.get(10)?,
                 conversation_id: row.get(11)?,
+                summary_only: row.get::<_, Option<String>>(8)?.as_deref()
+                    == Some(crate::ingest::SOURCE_TYPE_INDEX_ONLY),
+                replaced_by: replaced.get(&row.get(1)?).map(|newer| newer.title.clone()),
             })
         }) {
             Ok(c) => out.push(c),
@@ -1120,6 +1221,23 @@ pub struct ExplainCandidate {
     pub age_days: Option<f64>,
     pub decay_factor: f64,
     pub decayed_score: f64,
+}
+
+impl ExplainCandidate {
+    /// A passage the search itself didn't rank: one that joined because a connected file was read.
+    pub fn unranked(chunk: RetrievedChunk) -> Self {
+        Self {
+            chunk,
+            vector_rank: None,
+            vector_distance: None,
+            keyword_rank: None,
+            fused_score: 0.0,
+            pinned: false,
+            age_days: None,
+            decay_factor: 1.0,
+            decayed_score: 0.0,
+        }
+    }
 }
 
 /// Run the hybrid retriever for `query` and return the candidate **pool** (up to `branch_limit`)
@@ -1210,14 +1328,11 @@ pub fn explain(
 
     // Recency: age + factor per candidate, then the top-k cut by decayed score (mirrors apply_recency).
     let fused_ids: Vec<i64> = fused.iter().map(|(id, _)| *id).collect();
-    let ages = fetch_ages(conn, &fused_ids)?;
+    let factors = recency_factors(conn, &fused_ids)?;
     let mut decayed: Vec<(i64, Option<f64>, f64, f64)> = fused
         .into_iter()
         .map(|(id, score)| {
-            let age = ages.get(&id).copied();
-            let factor = age
-                .map(|a| decay_factor(a.max(0.0), HALF_LIFE_DAYS))
-                .unwrap_or(1.0);
+            let (age, factor) = factors.get(&id).copied().unwrap_or((None, 1.0));
             (id, age, factor, score * factor)
         })
         .collect();
@@ -1226,25 +1341,13 @@ pub fn explain(
             .unwrap_or(std::cmp::Ordering::Equal)
             .then(a.0.cmp(&b.0))
     });
-    // Keep the whole recency-decayed pool (up to `branch_limit`); the reranker judges all of it and
-    // the caller selects the final top-k, mirroring production's `rerank_and_select` → `select_top_k`.
-    decayed.truncate(branch_limit);
-
-    // Load full provenance for the pool, keyed by id so per-stage scores reattach in pool order.
-    let by_id: HashMap<i64, RetrievedChunk> = {
-        let ids: Vec<i64> = decayed.iter().map(|(id, ..)| *id).collect();
-        load_chunks(conn, &ids)?
-            .into_iter()
-            .map(|c| (c.chunk_id, c))
-            .collect()
-    };
+    // The pool is cut as production cuts it (`cut_pool`); the reranker judges all of it and the caller
+    // selects the final top-k, mirroring production's `rerank_and_select` → `select_top_k`.
+    let ids: Vec<i64> = decayed.iter().map(|(id, ..)| *id).collect();
+    let pool_chunks = cut_pool(load_chunks(conn, &ids)?, branch_limit);
     let recency: HashMap<i64, (Option<f64>, f64, f64)> = decayed
         .iter()
         .map(|(id, age, factor, score)| (*id, (*age, *factor, *score)))
-        .collect();
-    let pool_chunks: Vec<RetrievedChunk> = decayed
-        .iter()
-        .filter_map(|(id, ..)| by_id.get(id).cloned())
         .collect();
 
     let mut out = Vec::with_capacity(pool_chunks.len());
@@ -1299,6 +1402,7 @@ pub fn citations_from(chunks: &[RetrievedChunk]) -> Vec<Citation> {
                     title: c.title.clone(),
                     source_path: c.source_path.clone(),
                     vault_path: c.vault_path.clone(),
+                    replaced_by: c.replaced_by.clone(),
                 }
             }
         })
@@ -1309,7 +1413,7 @@ pub fn citations_from(chunks: &[RetrievedChunk]) -> Vec<Citation> {
 /// prompt. Legitimate document text never contains it, and the `sanitize_source_*` helpers strip
 /// any a hostile document tries to smuggle in, so a chunk body cannot counterfeit a source
 /// boundary (M-1). Same pattern as `calendar::events_hash`.
-const SOURCE_FENCE: char = '\u{1f}';
+pub(crate) const SOURCE_FENCE: char = '\u{1f}';
 
 /// Rewrite a `[12]`-shaped run as `(12)` so untrusted source text can't counterfeit one of PM's own
 /// `[n]` inline citation markers and get cited as a real numbered source (M-1). Runs ONLY on
@@ -1597,6 +1701,21 @@ fn web_label(chunk: &RetrievedChunk) -> String {
     }
 }
 
+/// How an old version is told apart (#1452), in the same place. The newer title is as untrusted as any.
+fn old_version_label(newer: &str) -> String {
+    format!(
+        "Old version, replaced by \"{}\": ",
+        sanitize_source_field(newer)
+    )
+}
+
+/// Said after the grounding instruction when a source is an old version. PM's own words, with no source
+/// text in them, so they may stand in the system role.
+pub const OLD_VERSION_INSTRUCTION: &str =
+    "A source labelled \"Old version\" was replaced by a newer document. Prefer the other sources. If \
+     only an old version answers the question, answer from it and say that it comes from a version that \
+     has been replaced.";
+
 /// The host of a web result's address, which `websearch` has checked and written back.
 fn web_host(url: &str) -> String {
     reqwest::Url::parse(url)
@@ -1631,10 +1750,10 @@ pub fn grounding_sources(chunks: &[RetrievedChunk]) -> String {
         let host = head.is_web().then(|| web_host(loc));
         let loc = host.as_deref().unwrap_or(loc);
         s.push(SOURCE_FENCE);
-        let origin = if head.is_web() {
-            web_label(head)
-        } else {
-            String::new()
+        let origin = match &head.replaced_by {
+            _ if head.is_web() => web_label(head),
+            Some(newer) => old_version_label(newer),
+            None => String::new(),
         };
         s.push_str(&format!(
             "[{}] {origin}{} ({})\n",
@@ -1722,6 +1841,8 @@ mod tests {
             chat_turn_id: None,
             chunk_at: None,
             conversation_id: None,
+            summary_only: false,
+            replaced_by: None,
         };
         let p = grounding_sources(&[chunk]);
         // The one real citation label is PM-authored [1].
@@ -1757,6 +1878,8 @@ mod tests {
             chat_turn_id: None,
             chunk_at: None,
             conversation_id: None,
+            summary_only: false,
+            replaced_by: None,
         }
     }
 
@@ -1928,6 +2051,7 @@ mod tests {
                 title: "Lease".into(),
                 source_path: Some("/home/me/lease.pdf".into()),
                 vault_path: "lease.md".into(),
+                replaced_by: None,
             },
             Citation::Chat {
                 document_id: 9,
@@ -1983,6 +2107,8 @@ mod tests {
             chat_turn_id: None,
             chunk_at: None,
             conversation_id: None,
+            summary_only: false,
+            replaced_by: None,
         }
     }
 
@@ -2001,6 +2127,8 @@ mod tests {
             chat_turn_id: None,
             chunk_at: None,
             conversation_id: None,
+            summary_only: false,
+            replaced_by: None,
         }
     }
 

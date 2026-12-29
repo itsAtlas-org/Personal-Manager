@@ -511,7 +511,7 @@ pub fn keep_projects_of(conn: &Connection, doc_id: i64) -> Result<()> {
 }
 
 /// The pre-triage inbox. Not a project the user chose, so it never gets a row of its own.
-const UNSORTED: &str = "Unsorted";
+pub(crate) const UNSORTED: &str = "Unsorted";
 
 /// The way a project a person typed comes to exist: its triage row (so every FK to `projects` holds
 /// for a lazy, never-filed project), its entity (so it can be renamed or merged), and its tag

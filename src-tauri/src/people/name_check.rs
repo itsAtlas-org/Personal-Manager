@@ -39,7 +39,7 @@ pub fn names_a_contact(conn: &Connection, words: &str) -> Result<bool> {
 }
 
 /// Whether the folded `name` is in the folded `text`, whose words are `said`.
-fn is_in(name: &str, text: &str, said: &[&str]) -> bool {
+pub(super) fn is_in(name: &str, text: &str, said: &[&str]) -> bool {
     let name_words = split(name);
     // An initial is in every other sentence.
     if name_words.iter().map(|w| w.chars().count()).sum::<usize>() < 2 {
@@ -53,7 +53,7 @@ fn is_in(name: &str, text: &str, said: &[&str]) -> bool {
 }
 
 /// The words of a folded text: "ramit's" is "ramit" and "s".
-fn split(text: &str) -> Vec<&str> {
+pub(super) fn split(text: &str) -> Vec<&str> {
     text.split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
         .collect()

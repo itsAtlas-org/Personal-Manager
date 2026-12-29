@@ -81,7 +81,7 @@ release remain the open post-v1 work.
     convention: `no-restricted-imports` in `eslint.config.js` bans `@tauri-apps/api/core`
     everywhere but this file, and the `frontend` CI job (pr.yml) runs it.
   - `src/lib/types.ts` — shared types mirroring the Rust structs.
-  - `src/components/` — the nav surfaces (`Sidebar` → Focus / Chats / Documents / Review /
+  - `src/components/` — the nav surfaces (`Sidebar` → Focus / Chats / Assistant / Documents / Review /
     Calendar / People, any installed mod's tab (the Document Map and the Pinboard are two), plus
     the capability-gated Teach + Dev; the list itself, its gating
     and the user's pin and hide live in `src/lib/nav.ts`, which the sidebar, the command palette
@@ -92,6 +92,7 @@ release remain the open post-v1 work.
     `RetrievalExplainPanel`), `DocumentsView` + `DocumentReader`, `ReviewView`,
     `calendar/` (the unified calendar view, incl. the text table, `terminal/`), `people/` (the People tab: list,
     record, editor, duplicates and merge, import and export, the timeline and the meeting prompt),
+    `assistant/` (the Assistant tab: its switches and what it reads),
     `docEditor/` (the document editor, over `src/lib/docEditor/`: the Markdown codec, the commands and
     the session that holds unsaved text; ProseMirror, loaded when a document is opened),
     `TeachView` / `TeachPreferences` (entities + preferences), `DevView`
@@ -131,20 +132,29 @@ release remain the open post-v1 work.
     editor's Save, Save as and New document, and which documents may be edited: INVARIANTS.md
     I-43), `splitter.rs` (structure-aware
     token-sized chunker), `retrieval.rs` (hybrid sqlite-vec KNN + FTS5 fused with Reciprocal
-    Rank Fusion → grounding prompt + citations), `registry.rs` / `retrieval_config.rs` /
+    Rank Fusion → grounding prompt + citations), `connector_text.rs` (for an answer, the matching
+    passages of the best one or two connected files, read at their source and never kept),
+    `versions.rs` (which documents the user marked as replaced by a newer one), `registry.rs` / `retrieval_config.rs` /
     `model_gateway.rs` (model roles, the config stamp, the model gateway), `retrieval_diag.rs`,
     `index_only.rs` (the pointer+embed observe-and-react reducer), `photos.rs` /
     `spreadsheets.rs` (dedicated processors), `review.rs` (sorting-review proposal +
     corrections), `projects.rs` (triage + the pure `derive_status`, spec §4.1), `entities.rs`,
     `preferences.rs`, `milestones.rs`, `flags.rs`, `project_activity.rs`,
     `briefing.rs`.
+  - **The assistant** (being built, #1440; off by default) — `assistant/gather.rs`
+    (reads everything relevant in PM), `assistant/bundle.rs` (cuts it to a size a model can hold and fences
+    it, INVARIANTS.md I-17) and `commands/assistant_bundle.rs` (its switches and the look at the bundle).
+    Its screen is a tab of its own, `src/components/assistant/`: the switches with the notice of where
+    things may go, and what it reads. Anything new to see or choose about the assistant goes there, not in
+    Settings; it is talked to in the Focus box. It calls no model yet.
   - **People** — `people/` (the address book: tables of v63, one owner per vocabulary const
     (INVARIANTS.md I-12), write-time search keys in `fold.rs`, the 30-day Trash, `dupes.rs` and
     `merge.rs`, `timeline.rs` and `meet.rs` for the timeline and the meetings owed an answer) and
     `people/vcard.rs` (the byte-level vCard parser and writer, no crate); `commands/people.rs` is the thin
     command surface. People are NOT `entities` rows (`entities.rs`), and no model path, mod or MCP
     tool names them (INVARIANTS.md I-17), but for `people/for_mods.rs`, which one file of the mod API reads
-    for a map of Atlas's own, and `people/name_check.rs`, a yes or no `web_decide.rs` asks so that a web
+    for a map of Atlas's own, `people/for_assistant.rs`, which `assistant/gather.rs` alone reads for the
+    assistant, and `people/name_check.rs`, a yes or no `web_decide.rs` asks so that a web
     search PM chose by itself never holds a contact's name (I-40). `people/address_format.rs` is the table of how each country writes
     an address (generated once from OpenCage's address-formatting data, MIT) behind `vcard::address_value`, the
     one composer every path calls, and `people/place.rs` the pin an address can carry (`person_details.place`,

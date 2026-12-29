@@ -302,108 +302,21 @@ pub struct SnapshotFacts<'a> {
 pub fn build_flag_snapshot(facts: &SnapshotFacts<'_>, now: &str, zone: Tz) -> Option<String> {
     let SnapshotFacts {
         flags,
-        resolved_prep,
         projects,
-        events,
         agenda,
         tasks,
+        ..
     } = *facts;
     let today = now.get(0..10).unwrap_or(now);
 
-    // Anchor → label lookups, built from the same snapshot detection ran on, so every active flag
-    // resolves. Calendar recurrences share a uid → keep the soonest instance for display.
-    let milestone_by_id: HashMap<i64, (&str, &Milestone)> = projects
-        .iter()
-        .flat_map(|p| {
-            p.milestones
-                .iter()
-                .map(move |m| (m.id, (p.name.as_str(), m)))
-        })
-        .collect();
-    // A still project's days, on the milestone that governs it: said once, not on each of its
-    // milestones in the window.
-    let still_by_milestone: HashMap<i64, i64> = projects
-        .iter()
-        .filter_map(|p| Some((p.governing_milestone.as_ref()?.id, p.standing_still?)))
-        .collect();
-    let mut event_by_uid: HashMap<&str, &CalendarEvent> = HashMap::new();
-    for e in events {
-        if let Some(uid) = e.uid.as_deref() {
-            event_by_uid
-                .entry(uid)
-                .and_modify(|cur| {
-                    if e.start < cur.start {
-                        *cur = e;
-                    }
-                })
-                .or_insert(e);
-        }
-    }
-
-    // Resolution-as-enrichment: a resolved prepare-ahead means the user is already set for that
-    // event, so its still-active happening-today line says "you're prepared" instead of nagging.
-    let resolved_prep_by_anchor: HashMap<(&str, &str, Option<&str>), &Flag> = resolved_prep
-        .iter()
-        .filter(|f| f.r#type == flags::TYPE_PREPARE_AHEAD)
-        .map(|f| {
-            (
-                (
-                    f.anchor_kind.as_str(),
-                    f.anchor.as_str(),
-                    f.instance_at.as_deref(),
-                ),
-                f,
-            )
-        })
-        .collect();
-
-    let mut overdue = Vec::new();
-    let mut due_soon = Vec::new();
-    let mut today_events = Vec::new();
-    let mut prepare = Vec::new();
-    // The occurrences (uid, start) a flag line names, which the plain calendar view then leaves out.
-    let mut flagged: HashSet<(&str, &str)> = HashSet::new();
-    for f in flags {
-        if f.r#type == flags::TYPE_HAPPENING_TODAY || f.r#type == flags::TYPE_PREPARE_AHEAD {
-            if let Some(e) = event_by_uid.get(f.anchor.as_str()) {
-                flagged.insert((f.anchor.as_str(), e.start.as_str()));
-            }
-        }
-        match f.r#type.as_str() {
-            flags::TYPE_OVERDUE => {
-                if let Some(line) = milestone_line(&milestone_by_id, &f.anchor, today, true) {
-                    overdue.push(line);
-                }
-            }
-            flags::TYPE_DEADLINE_APPROACHING => {
-                if let Some(mut line) = milestone_line(&milestone_by_id, &f.anchor, today, false) {
-                    let still = f.anchor.parse().ok();
-                    if let Some(days) = still.and_then(|id: i64| still_by_milestone.get(&id)) {
-                        line.push_str(&still_suffix(*days));
-                    }
-                    due_soon.push(line);
-                }
-            }
-            flags::TYPE_HAPPENING_TODAY => {
-                if let Some(mut line) = event_line(&event_by_uid, &f.anchor, zone, true) {
-                    if let Some(prep) = resolved_prep_by_anchor.get(&(
-                        f.anchor_kind.as_str(),
-                        f.anchor.as_str(),
-                        f.instance_at.as_deref(),
-                    )) {
-                        line.push_str(&prepared_suffix(prep));
-                    }
-                    today_events.push(line);
-                }
-            }
-            flags::TYPE_PREPARE_AHEAD => {
-                if let Some(line) = event_line(&event_by_uid, &f.anchor, zone, false) {
-                    prepare.push(line);
-                }
-            }
-            _ => {}
-        }
-    }
+    let FlagLines {
+        overdue,
+        due_soon,
+        today: today_events,
+        prepare,
+        in_progress,
+        named: flagged,
+    } = flag_lines(facts, today, zone);
 
     let mut blocked = Vec::new();
     let mut quick = Vec::new();
@@ -467,6 +380,11 @@ pub fn build_flag_snapshot(facts: &SnapshotFacts<'_>, now: &str, zone: Tz) -> Op
     );
     push_group(&mut out, "Blocked", &blocked);
     push_group(&mut out, "Quick wins (≈ an hour each)", &quick);
+    push_group(
+        &mut out,
+        "In progress for a long time — is it stuck?",
+        &in_progress,
+    );
     push_group(&mut out, "Gone quiet — take a look", &stale);
     // "N part of a bigger one" retired with `parent` (#278) — a project folded into another is
     // now merged away rather than left standing with a suppressed status, so there is no such
@@ -476,6 +394,147 @@ pub fn build_flag_snapshot(facts: &SnapshotFacts<'_>, now: &str, zone: Tz) -> Op
     }
 
     Some(out)
+}
+
+/// The active flags as lines, one per flag, grouped as the briefing groups them.
+#[derive(Default)]
+pub(crate) struct FlagLines<'a> {
+    pub overdue: Vec<String>,
+    pub due_soon: Vec<String>,
+    pub today: Vec<String>,
+    pub prepare: Vec<String>,
+    /// Milestones in progress for over two weeks (#1439), less those said on their deadline's line.
+    pub in_progress: Vec<String>,
+    /// The occurrences (uid, start) a flag line names, which a plain calendar view then leaves out.
+    pub named: HashSet<(&'a str, &'a str)>,
+}
+
+/// Each active flag joined back to the milestone or event it is about, in words. Pure. Shared by the
+/// briefing and the assistant's bundle ([`crate::assistant`]), so a flag reads the same in both.
+pub(crate) fn flag_lines<'a>(facts: &SnapshotFacts<'a>, today: &str, zone: Tz) -> FlagLines<'a> {
+    let SnapshotFacts {
+        flags,
+        resolved_prep,
+        projects,
+        events,
+        ..
+    } = *facts;
+    // Anchor → label lookups, built from the same snapshot detection ran on, so every active flag
+    // resolves. Calendar recurrences share a uid → keep the soonest instance for display.
+    let milestone_by_id: HashMap<i64, (&str, &Milestone)> = projects
+        .iter()
+        .flat_map(|p| {
+            p.milestones
+                .iter()
+                .map(move |m| (m.id, (p.name.as_str(), m)))
+        })
+        .collect();
+    // A still project's days, on the milestone that governs it: said once, not on each of its
+    // milestones in the window.
+    let still_by_milestone: HashMap<i64, i64> = projects
+        .iter()
+        .filter_map(|p| Some((p.governing_milestone.as_ref()?.id, p.standing_still?)))
+        .collect();
+    let mut event_by_uid: HashMap<&str, &CalendarEvent> = HashMap::new();
+    for e in events {
+        if let Some(uid) = e.uid.as_deref() {
+            event_by_uid
+                .entry(uid)
+                .and_modify(|cur| {
+                    if e.start < cur.start {
+                        *cur = e;
+                    }
+                })
+                .or_insert(e);
+        }
+    }
+
+    // Resolution-as-enrichment: a resolved prepare-ahead means the user is already set for that
+    // event, so its still-active happening-today line says "you're prepared" instead of nagging.
+    let resolved_prep_by_anchor: HashMap<(&str, &str, Option<&str>), &Flag> = resolved_prep
+        .iter()
+        .filter(|f| f.r#type == flags::TYPE_PREPARE_AHEAD)
+        .map(|f| {
+            (
+                (
+                    f.anchor_kind.as_str(),
+                    f.anchor.as_str(),
+                    f.instance_at.as_deref(),
+                ),
+                f,
+            )
+        })
+        .collect();
+
+    // A milestone that is due soon and long in progress is said once, on its deadline's line.
+    let due: HashSet<&str> = flags
+        .iter()
+        .filter(|f| f.r#type == flags::TYPE_DEADLINE_APPROACHING)
+        .map(|f| f.anchor.as_str())
+        .collect();
+    let mut in_progress = Vec::new();
+    let mut overdue = Vec::new();
+    let mut due_soon = Vec::new();
+    let mut today_events = Vec::new();
+    let mut prepare = Vec::new();
+    // The occurrences (uid, start) a flag line names, which the plain calendar view then leaves out.
+    let mut flagged: HashSet<(&str, &str)> = HashSet::new();
+    for f in flags {
+        if f.r#type == flags::TYPE_HAPPENING_TODAY || f.r#type == flags::TYPE_PREPARE_AHEAD {
+            if let Some(e) = event_by_uid.get(f.anchor.as_str()) {
+                flagged.insert((f.anchor.as_str(), e.start.as_str()));
+            }
+        }
+        match f.r#type.as_str() {
+            flags::TYPE_OVERDUE => {
+                if let Some(line) = milestone_line(&milestone_by_id, &f.anchor, today, true) {
+                    overdue.push(line);
+                }
+            }
+            flags::TYPE_DEADLINE_APPROACHING => {
+                if let Some(mut line) = milestone_line(&milestone_by_id, &f.anchor, today, false) {
+                    let id: Option<i64> = f.anchor.parse().ok();
+                    if let Some(days) = id.and_then(|id| still_by_milestone.get(&id)) {
+                        line.push_str(&still_suffix(*days));
+                    }
+                    let m = id.and_then(|id| milestone_by_id.get(&id));
+                    if let Some(days) = m.and_then(|(_, m)| m.in_progress_days) {
+                        line.push_str(&format!(", and it has been in progress for {days} days"));
+                    }
+                    due_soon.push(line);
+                }
+            }
+            flags::TYPE_LONG_IN_PROGRESS if !due.contains(f.anchor.as_str()) => {
+                in_progress.extend(flags::long_in_progress_line(&milestone_by_id, &f.anchor));
+            }
+            flags::TYPE_HAPPENING_TODAY => {
+                if let Some(mut line) = event_line(&event_by_uid, &f.anchor, zone, true) {
+                    if let Some(prep) = resolved_prep_by_anchor.get(&(
+                        f.anchor_kind.as_str(),
+                        f.anchor.as_str(),
+                        f.instance_at.as_deref(),
+                    )) {
+                        line.push_str(&prepared_suffix(prep));
+                    }
+                    today_events.push(line);
+                }
+            }
+            flags::TYPE_PREPARE_AHEAD => {
+                if let Some(line) = event_line(&event_by_uid, &f.anchor, zone, false) {
+                    prepare.push(line);
+                }
+            }
+            _ => {}
+        }
+    }
+    FlagLines {
+        overdue,
+        due_soon,
+        today: today_events,
+        prepare,
+        in_progress,
+        named: flagged,
+    }
 }
 
 /// One milestone-anchored flag line: "`label` for `project` — due `date` (in N days)" (or "was due
@@ -489,6 +548,16 @@ fn milestone_line(
 ) -> Option<String> {
     let id: i64 = anchor.parse().ok()?;
     let (project, m) = by_id.get(&id)?;
+    dated_milestone(project, m, today, overdue)
+}
+
+/// A milestone with a date, in words. `None` for one without.
+pub(crate) fn dated_milestone(
+    project: &str,
+    m: &Milestone,
+    today: &str,
+    overdue: bool,
+) -> Option<String> {
     let due = m.due_date.as_deref()?;
     let date = due.chars().take(10).collect::<String>();
     let when = match milestones::days_until(today, due).map(|d| d as i64) {
@@ -564,7 +633,7 @@ fn capped(items: &[String], cap: usize, sep: &str) -> String {
 
 /// A title as one short line: whitespace (a newline included) folded to single spaces, so a title
 /// can't break the snapshot's one-group-per-line shape, and cut to [`TITLE_CHARS`].
-fn one_line(title: &str) -> String {
+pub(crate) fn one_line(title: &str) -> String {
     let flat = title.split_whitespace().collect::<Vec<_>>().join(" ");
     if flat.chars().count() <= TITLE_CHARS {
         return flat;
@@ -574,7 +643,7 @@ fn one_line(title: &str) -> String {
 }
 
 /// The `YYYY-MM-DD` part of a stored date, or `None` when it isn't one (runway.ts `dayOf`).
-fn day_of(value: Option<&str>) -> Option<&str> {
+pub(crate) fn day_of(value: Option<&str>) -> Option<&str> {
     let d = value?.get(0..10)?;
     NaiveDate::parse_from_str(d, "%Y-%m-%d").ok().map(|_| d)
 }
@@ -690,7 +759,7 @@ fn task_lines(all: &[Task], today: &str) -> TaskLines {
 
 /// A task's deadline in words, from today: "overdue: was due 2026-11-02", "due today", "due
 /// 2026-11-06". A soft deadline is a date to aim for, and says so.
-fn due_words(due: &str, today: &str, soft: bool) -> String {
+pub(crate) fn due_words(due: &str, today: &str, soft: bool) -> String {
     match (due.cmp(today), soft) {
         (std::cmp::Ordering::Less, false) => format!("overdue: was due {due}"),
         (std::cmp::Ordering::Less, true) => format!("overdue: aimed for {due}"),
@@ -702,7 +771,7 @@ fn due_words(due: &str, today: &str, soft: bool) -> String {
 }
 
 /// One task line: "`title` for `project` — notes".
-fn task_line(t: &Task, notes: &[String]) -> String {
+pub(crate) fn task_line(t: &Task, notes: &[String]) -> String {
     let mut line = one_line(&t.title);
     if let Some(p) = t.project_name.as_deref().filter(|p| !p.trim().is_empty()) {
         line.push_str(&format!(" for {}", one_line(p)));
@@ -754,20 +823,7 @@ fn calendar_lines(
         let title = one_line(&e.summary);
         let day = clock::zone_date_of(&e.start, zone);
         if day.as_str() <= today {
-            let start = clock_in(&e.start, zone);
-            let end = e
-                .end
-                .as_deref()
-                .filter(|end| clock::zone_date_of(end, zone) == today)
-                .and_then(|end| clock_in(end, zone));
-            let when = match (e.all_day, day.as_str() < today, start, end) {
-                (true, _, _, _) => "all day".to_string(),
-                (false, true, _, Some(end)) => format!("until {end}"),
-                (false, true, _, None) => "all day".to_string(),
-                (false, false, Some(start), Some(end)) if end != start => format!("{start}–{end}"),
-                (false, false, Some(start), _) => start,
-                (false, false, None, _) => e.start.clone(),
-            };
+            let when = times_on(e, today, zone);
             let over = if a.ended { OVER_MARK } else { "" };
             out.today.push(format!("{when} {title}{over}"));
             continue;
@@ -799,6 +855,27 @@ fn calendar_lines(
         })
         .collect();
     out
+}
+
+/// When an event is, on one day it touches (`day`, in `zone`): "09:00–09:30", "all day", or "until 11:00"
+/// for one that began before.
+pub(crate) fn times_on(e: &CalendarEvent, day: &str, zone: Tz) -> String {
+    let began = clock::zone_date_of(&e.start, zone);
+    let began = began.as_str();
+    let start = clock_in(&e.start, zone);
+    let end = e
+        .end
+        .as_deref()
+        .filter(|end| clock::zone_date_of(end, zone) == day)
+        .and_then(|end| clock_in(end, zone));
+    match (e.all_day, began < day, start, end) {
+        (true, _, _, _) => "all day".to_string(),
+        (false, true, _, Some(end)) => format!("until {end}"),
+        (false, true, _, None) => "all day".to_string(),
+        (false, false, Some(start), Some(end)) if end != start => format!("{start}–{end}"),
+        (false, false, Some(start), _) => start,
+        (false, false, None, _) => e.start.clone(),
+    }
 }
 
 /// A stored instant's local clock time ("14:30") in `zone`, or `None` for a date (all-day) or a value
@@ -870,7 +947,7 @@ fn build_messages(snapshot: &str, profile: Option<&str>) -> Vec<ChatMessage> {
          is simply gone). When a deadline says nothing has moved on its project, keep that with it, \
          number and all. Lead with what's most pressing (overdue, due soon), then today's events and \
          what to prepare for, then blocked work and quick wins they could knock out in a gap, and \
-         gently flag anything that's gone quiet. The task groups are the user's own to-do list for \
+         gently flag anything that's gone quiet or has been in progress for a long time. The task groups are the user's own to-do list for \
          today and the next few days, and the calendar groups are what is on their calendar this \
          week: use them to say what to get done today and where the day's gaps are, and mention a \
          calendar event only when it matters for the day. Name the actual projects, tasks and events \
@@ -1039,6 +1116,7 @@ mod tests {
             event_missing: false,
             state: Some("unmet".into()),
             status: Some("in_progress".into()),
+            in_progress_days: None,
             source_type: None,
             external_id: None,
             sort_order: id,
@@ -1153,6 +1231,44 @@ mod tests {
             NOW,
             Tz::UTC,
         )
+    }
+
+    /// A milestone long in progress has a line of its own, or ends its deadline's.
+    #[test]
+    fn a_milestone_long_in_progress_is_said_once() {
+        let long = |id, label, due| Milestone {
+            in_progress_days: Some(20),
+            ..ms(id, label, due)
+        };
+        let projects = [overview(
+            "PM v1",
+            ProjectStatus::OnTrack,
+            vec![
+                long(1, "pitch", "2026-11-06"),
+                long(2, "demo", "2027-03-01"),
+            ],
+        )];
+        let of = |id, kind| flag(flags::ANCHOR_MILESTONE, id, kind);
+        let flags = [
+            of("1", flags::TYPE_LONG_IN_PROGRESS),
+            of("1", flags::TYPE_DEADLINE_APPROACHING),
+            of("2", flags::TYPE_LONG_IN_PROGRESS),
+        ];
+        let facts = SnapshotFacts {
+            flags: &flags,
+            projects: &projects,
+            ..Default::default()
+        };
+        let snap = build_flag_snapshot(&facts, NOW, Tz::UTC).unwrap();
+        let due = group(&snap, "Due soon (deadlines approaching)").unwrap();
+        assert!(
+            due.ends_with(", and it has been in progress for 20 days"),
+            "{due}"
+        );
+        assert_eq!(
+            group(&snap, "In progress for a long time — is it stuck?"),
+            Some("demo for PM v1 — in progress for 20 days")
+        );
     }
 
     /// A project standing still says so on its governing milestone's line alone, and a resolved

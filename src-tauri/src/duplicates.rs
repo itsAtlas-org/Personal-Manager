@@ -547,6 +547,7 @@ fn fold_one(conn: &Connection, survivor: i64, doomed: i64) -> Result<()> {
     )?;
     // Before the delete, never after — see `fold_by_identity`.
     crate::locations::move_all(&tx, doomed, survivor)?;
+    crate::versions::absorb(&tx, survivor, doomed)?;
     crate::ingest::delete_document(&tx, doomed)?;
     tx.commit()?;
     Ok(())

@@ -86,6 +86,8 @@ pub const TYPE_PREPARE_AHEAD: &str = "prepare-ahead";
 pub const TYPE_DEADLINE_APPROACHING: &str = "deadline-approaching";
 pub const TYPE_HAPPENING_TODAY: &str = "happening-today";
 pub const TYPE_OVERDUE: &str = "overdue";
+/// In progress for over two weeks ([`milestones::Milestone::in_progress_days`], #1439).
+pub const TYPE_LONG_IN_PROGRESS: &str = "long-in-progress";
 
 // Lifecycle + provenance. Detection, reconcile and resolution all match these states/sources as SQL
 // string LITERALS, so the Rust-side constants are the shared vocabulary the code reasons in (e.g.
@@ -311,6 +313,7 @@ fn flag_label(
     match f.r#type.as_str() {
         TYPE_OVERDUE => milestone_label(milestone_by_id, &f.anchor, today, true),
         TYPE_DEADLINE_APPROACHING => milestone_label(milestone_by_id, &f.anchor, today, false),
+        TYPE_LONG_IN_PROGRESS => long_in_progress_line(milestone_by_id, &f.anchor),
         TYPE_HAPPENING_TODAY => event_label(event_by_uid, &f.anchor, zone, true),
         TYPE_PREPARE_AHEAD => event_label(event_by_uid, &f.anchor, zone, false),
         _ => None,
@@ -334,6 +337,19 @@ fn milestone_label(
         None => format!("due {date}"),
     };
     Some(format!("{} for {project} — {when}", m.label))
+}
+
+/// "`label` for `project` — in progress for N days". Also the briefing's line.
+pub(crate) fn long_in_progress_line(
+    by_id: &HashMap<i64, (&str, &milestones::Milestone)>,
+    anchor: &str,
+) -> Option<String> {
+    let (project, m) = by_id.get(&anchor.parse().ok()?)?;
+    let days = m.in_progress_days?;
+    Some(format!(
+        "{} for {project} — in progress for {days} days",
+        m.label
+    ))
 }
 
 /// "`summary` — today at `time`" (happening-today) or "`summary` — `when`" (prepare-ahead), with a
@@ -761,6 +777,20 @@ pub fn reopen_milestone(conn: &Connection, milestone_id: i64) -> Result<usize> {
     )?)
 }
 
+/// Take down a milestone's "in progress for a long time" flag at once, for a "Not now": the next detection
+/// would, but the chat and the focus box read the stored flags before that.
+pub fn drop_long_in_progress(conn: &Connection, milestone_id: i64) -> Result<()> {
+    conn.execute(
+        "DELETE FROM flags WHERE anchor_kind = ?1 AND anchor = ?2 AND type = ?3 AND state = 'active'",
+        params![
+            ANCHOR_MILESTONE,
+            milestone_id.to_string(),
+            TYPE_LONG_IN_PROGRESS
+        ],
+    )?;
+    Ok(())
+}
+
 /// The default lead time (in whole days) a flag type fires ahead of its anchored date, used
 /// when a flag carries no explicit `threshold`. Pure — detection reads it to decide when a
 /// flag should appear; `happening-today` and `overdue` are day-of/after, so their lead is 0.
@@ -809,6 +839,7 @@ pub struct Occurrence {
 ///
 /// - **Milestone-anchored** (`deadline-approaching` / `overdue`), one per UNMET dated milestone:
 ///   `overdue` once its date is past, else `deadline-approaching` within the type's default lead.
+///   And `long-in-progress`, dated or not, unless it is overdue: that is louder and says enough.
 ///   Each milestone is its own anchor (its stable id), so resolving one never touches another.
 /// - **Calendar-anchored** (`happening-today` / `prepare-ahead`), one per event SERIES: recurrences
 ///   share a `uid`, so each `uid` is collapsed to its soonest instance and classified once (a daily
@@ -830,17 +861,27 @@ pub fn detect(
 ) -> Detection {
     let mut out = Detection::default();
 
-    // Milestone-anchored: one flag per unmet, dated milestone inside its lead window.
+    // Milestone-anchored: one deadline flag per unmet, dated milestone inside its lead window, and one
+    // for being in progress a long time.
     for p in projects {
         for m in &p.milestones {
             if m.is_met() {
                 continue;
             }
-            let Some(due) = m.due_date.as_deref() else {
+            // An unparseable date → not flaggable, never silently "due".
+            let due = m.due_date.as_deref();
+            let days = due.and_then(|due| milestones::days_until(today, due));
+            if m.in_progress_days.is_some() && days.is_none_or(|days| days >= 0.0) {
+                let anchor = m.id.to_string();
+                out.drafts.push(draft_flag(
+                    ANCHOR_MILESTONE,
+                    &anchor,
+                    TYPE_LONG_IN_PROGRESS,
+                    None,
+                ));
+            }
+            let Some(days) = days else {
                 continue;
-            };
-            let Some(days) = milestones::days_until(today, due) else {
-                continue; // unparseable date → not flaggable, never silently "due"
             };
             let flag_type = if days < 0.0 {
                 TYPE_OVERDUE
@@ -1509,6 +1550,62 @@ mod tests {
         );
     }
 
+    /// Dated or not, one flag beside the deadline's, and none once it is overdue or done.
+    #[test]
+    fn a_milestone_long_in_progress_is_flagged_unless_it_is_overdue() {
+        let long = |id, due, met| Milestone {
+            in_progress_days: Some(20),
+            ..ms(id, due, met)
+        };
+        let projects = [overview(vec![
+            long(1, None, false),
+            long(2, Some("2026-07-05"), false),
+            long(3, Some("2026-07-01"), false),
+            long(4, None, true),
+            ms(5, None, false),
+        ])];
+        let det = detect(&projects, &[], TODAY, Tz::UTC);
+        let got: Vec<_> = det
+            .drafts
+            .iter()
+            .map(|d| (d.anchor.as_str(), d.r#type.as_str()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("2", TYPE_DEADLINE_APPROACHING),
+                ("1", TYPE_LONG_IN_PROGRESS),
+                ("2", TYPE_LONG_IN_PROGRESS),
+                ("3", TYPE_OVERDUE),
+            ]
+        );
+    }
+
+    /// The chat and the focus box are told it in words.
+    #[test]
+    fn a_milestone_long_in_progress_reaches_the_chat_and_the_focus_box() {
+        let (_dir, conn) = open_test_db();
+        let id = milestones::add(&conn, "Atlas", "pitch", None, None).unwrap();
+        milestones::set_status(&conn, id, "in_progress").unwrap();
+        conn.execute(
+            "UPDATE project_milestones SET status_changed_at = '2026-06-13T12:00:00.000Z'",
+            [],
+        )
+        .unwrap();
+        run_detection(&conn, TODAY, Tz::UTC).unwrap();
+        let line = "pitch for Atlas — in progress for 20 days";
+        let said = chat_preamble(&conn, Some("Atlas"), TODAY, Tz::UTC).unwrap();
+        assert!(said.unwrap().contains(line));
+        let offered = describe_active(&conn, TODAY, Tz::UTC).unwrap();
+        assert_eq!(offered.len(), 1);
+        assert_eq!(offered[0].label, line);
+
+        // Said to be done there, it is done.
+        assert_done(&conn, offered[0].id, None, None).unwrap();
+        let now = milestones::list_all(&conn, TODAY).unwrap();
+        assert!(now[0].is_met() && now[0].in_progress_days.is_none());
+    }
+
     #[test]
     fn default_threshold_days_per_type() {
         assert_eq!(default_threshold_days(TYPE_DEADLINE_APPROACHING), 7.0);
@@ -1536,6 +1633,7 @@ mod tests {
             event_missing: false,
             state: Some(if met { "met" } else { "unmet" }.into()),
             status: Some(if met { "done" } else { "in_progress" }.into()),
+            in_progress_days: None,
             source_type: None,
             external_id: None,
             sort_order: id,

@@ -48,7 +48,7 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-const toggle = () => screen.getByRole("switch");
+const toggle = () => screen.getByRole("switch", { name: "Developer mode" });
 
 describe("the toggle", () => {
   it("asks the backend for the opposite of what it shows", async () => {

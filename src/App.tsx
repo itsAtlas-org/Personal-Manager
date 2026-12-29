@@ -28,6 +28,7 @@ import { ConversationTitle } from "./components/ConversationTitle";
 import { CommandPalette } from "./components/CommandPalette";
 import { TaskEditor } from "./components/tasks/TaskEditor";
 import { newTaskDefaults } from "./components/calendar/views/runwayLogic";
+import { AssistantView } from "./components/assistant/AssistantView";
 import { PeopleView } from "./components/people/PeopleView";
 import { MeetingDialog } from "./components/people/MeetingDialog";
 import { peopleBadgeCount, useContactsAttention } from "./components/people/useContactsAttention";
@@ -1531,6 +1532,10 @@ export default function App() {
                       onOpenPerson={openPerson}
                       onOpenTimeZoneSettings={() => openSettings("general", "sec-general-timezone")}
                     />
+                  </main>
+                ) : view === "assistant" ? (
+                  <main className="flex h-full min-w-0 flex-1 flex-col">
+                    <AssistantView />
                   </main>
                 ) : view === "people" ? (
                   // Before the final Chat branch: a view with no branch here draws Chats.

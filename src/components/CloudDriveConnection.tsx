@@ -110,9 +110,10 @@ const CLOUD_DRIVE_META: Record<CloudProvider, CloudDriveMeta> = {
     blurb: (
       <>
         Lets PM search your Drive files, read-only. PM keeps a searchable pointer and a short
-        summary of each; the full file stays in Drive and is fetched when needed. An account indexes
-        your <strong>My Drive</strong> by default. Open its scope to add{" "}
-        <strong>shared drives</strong> (by folder, unless you choose otherwise).
+        summary of each; the full file stays in Drive. When you ask about one, PM reads it there and
+        gives the matching parts to the AI you chat with. An account indexes your{" "}
+        <strong>My Drive</strong> by default. Open its scope to add <strong>shared drives</strong>{" "}
+        (by folder, unless you choose otherwise).
       </>
     ),
     emptyHint: (
@@ -156,9 +157,9 @@ const CLOUD_DRIVE_META: Record<CloudProvider, CloudDriveMeta> = {
     blurb: (
       <>
         Lets PM search your OneDrive files, read-only. PM keeps a searchable pointer and a short
-        summary of each; the full file stays in OneDrive and is fetched when needed. An account
-        indexes your whole OneDrive by default. Open its scope to index only the{" "}
-        <strong>folders you choose</strong>.
+        summary of each; the full file stays in OneDrive. When you ask about one, PM reads it there
+        and gives the matching parts to the AI you chat with. An account indexes your whole OneDrive
+        by default. Open its scope to index only the <strong>folders you choose</strong>.
       </>
     ),
     emptyHint: (
