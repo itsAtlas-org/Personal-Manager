@@ -13,10 +13,10 @@ use crate::secret::Secret;
 
 const DB_KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
 const ID: &str = "sam@icloud.com";
-const SOURCE: &str = "icloudmail:sam@icloud.com";
+pub(in crate::mail) const SOURCE: &str = "icloudmail:sam@icloud.com";
 
-struct TestStore {
-    conn: Connection,
+pub(in crate::mail) struct TestStore {
+    pub(in crate::mail) conn: Connection,
     told: Cell<u32>,
     _dir: tempfile::TempDir,
 }
@@ -37,7 +37,7 @@ fn sign_in(address: &str) -> SignIn {
     }
 }
 
-fn a_store() -> TestStore {
+pub(in crate::mail) fn a_store() -> TestStore {
     let dir = tempfile::tempdir().unwrap();
     let conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
     store::link(&conn, ID, &sign_in(ID)).unwrap();
@@ -48,17 +48,17 @@ fn a_store() -> TestStore {
     }
 }
 
-fn now() -> DateTime<Utc> {
+pub(in crate::mail) fn now() -> DateTime<Utc> {
     "2026-12-29T12:00:00Z".parse().unwrap()
 }
 
-async fn read(store: &TestStore, mailbox: &Mailbox) -> Step<Report> {
+pub(in crate::mail) async fn read(store: &TestStore, mailbox: &Mailbox) -> Step<Report> {
     let mut client = mailbox.open().await;
     client.login("sam", &Secret::from("abcd")).await.unwrap();
     pass(store, &mut client, SOURCE, now()).await
 }
 
-fn wanted(scope: Scope) -> Wanted {
+pub(in crate::mail) fn wanted(scope: Scope) -> Wanted {
     Wanted {
         scope,
         words: String::new(),
@@ -67,18 +67,18 @@ fn wanted(scope: Scope) -> Wanted {
     }
 }
 
-fn subjects(store: &TestStore, wanted: &Wanted) -> Vec<String> {
+pub(in crate::mail) fn subjects(store: &TestStore, wanted: &Wanted) -> Vec<String> {
     let page = store::list(&store.conn, wanted).unwrap();
     page.rows.into_iter().map(|r| r.subject).collect()
 }
 
-fn inbox(store: &TestStore) -> Vec<store::MailRow> {
+pub(in crate::mail) fn inbox(store: &TestStore) -> Vec<store::MailRow> {
     store::list(&store.conn, &wanted(Scope::Inboxes))
         .unwrap()
         .rows
 }
 
-fn count(store: &TestStore, sql: &str) -> i64 {
+pub(in crate::mail) fn count(store: &TestStore, sql: &str) -> i64 {
     store.conn.query_row(sql, [], |r| r.get(0)).unwrap()
 }
 

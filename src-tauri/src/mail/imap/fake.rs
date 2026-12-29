@@ -3,7 +3,8 @@
 
 //! A mail server for the tests, over a pipe in memory: enough IMAP to answer what PM says, with made-up
 //! mail. It panics on anything that would change a mailbox, so every test that syncs is also a test that
-//! PM only reads.
+//! a sync only reads. The tests of filing ask for one that can be changed ([`Mailbox::files`]), which
+//! still panics on anything that deletes or sends.
 
 use std::sync::{Arc, Mutex};
 
@@ -44,6 +45,8 @@ pub struct Drawer {
     pub marks: &'static str,
     pub validity: u32,
     pub letters: Vec<Letter>,
+    /// The highest number a mail that left had: no other mail gets it.
+    left: u32,
 }
 
 impl Drawer {
@@ -53,8 +56,26 @@ impl Drawer {
             marks: "\\HasNoChildren",
             validity: 1,
             letters,
+            left: 0,
         }
     }
+
+    /// The number its next mail gets.
+    fn next(&self) -> u32 {
+        let highest = self.letters.iter().map(|l| l.uid).max().unwrap_or(0);
+        highest.max(self.left) + 1
+    }
+}
+
+/// How a mailbox that can be changed answers a move.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Says {
+    /// Where each mail is now, before the end of the command or in it.
+    NewNumbers,
+    NewNumbersAtTheEnd,
+    /// Only that it is done.
+    Nothing,
+    No(&'static str),
 }
 
 #[derive(Clone, Default)]
@@ -64,6 +85,9 @@ pub struct Mailbox {
     pub refuses: Option<&'static str>,
     /// It hangs up at the first line that has these words.
     pub hangs_up_at: Option<&'static str>,
+    /// It can be changed, and says this to a move. What it holds then is [`Mailbox::now`].
+    pub files: Option<Says>,
+    pub changed: Arc<Mutex<Option<Vec<Drawer>>>>,
     /// Every line PM sent, less the password's.
     pub heard: Arc<Mutex<Vec<String>>>,
 }
@@ -87,21 +111,112 @@ impl Mailbox {
         self.heard.lock().unwrap().clone()
     }
 
+    /// What it holds, with everything that was changed.
+    pub fn now(&self) -> Vec<Drawer> {
+        let changed = self.changed.lock().unwrap();
+        changed.clone().unwrap_or_else(|| self.drawers.clone())
+    }
+
+    /// The subjects in a folder, for a test to look at.
+    pub fn holds(&self, path: &str) -> Vec<String> {
+        self.now()
+            .iter()
+            .filter(|d| d.path == path)
+            .flat_map(|d| &d.letters)
+            .map(|l| {
+                let from = l.headers.split("Subject: ").nth(1).unwrap();
+                from.split("\r\n").next().unwrap().to_string()
+            })
+            .collect()
+    }
+
+    /// Do what `said` asks of a mailbox that can be changed: what it says to it, and how it ends.
+    fn change(&self, said: &str, open: &str) -> (String, String) {
+        let says = self.files.expect("PM tried to change a mailbox");
+        let mut all = self.now();
+        let ok = || (String::new(), "OK done".to_string());
+        let end = if let Some(name) = said.strip_prefix("CREATE ") {
+            let path = name.trim_matches('"').to_string();
+            if all.iter().any(|d| d.path == path) {
+                return (String::new(), "NO [ALREADYEXISTS] it is there".into());
+            }
+            all.push(Drawer::new(Box::leak(path.into_boxed_str()), Vec::new()));
+            ok()
+        } else if let Some(rest) = said.strip_prefix("UID STORE ") {
+            let (set, how) = rest.split_once(' ').unwrap();
+            let seen = match how {
+                "+FLAGS.SILENT (\\Seen)" => "\\Seen",
+                "-FLAGS.SILENT (\\Seen)" => "",
+                _ => panic!("PM may only change the read mark: {said}"),
+            };
+            for l in &mut named(&mut all, open).letters {
+                if in_set(set, l.uid) {
+                    l.flags = seen;
+                }
+            }
+            ok()
+        } else {
+            let rest = said.strip_prefix("UID MOVE ").expect("a move");
+            let (set, to) = rest.split_once(' ').unwrap();
+            let to = to.trim_matches('"');
+            if let Says::No(code) = says {
+                return (String::new(), format!("NO {code}"));
+            }
+            if !all.iter().any(|d| d.path == to) {
+                return (String::new(), "NO [TRYCREATE] no such folder".into());
+            }
+            let from = named(&mut all, open);
+            from.left = from.next() - 1;
+            let (go, stay): (Vec<_>, Vec<_>) =
+                from.letters.drain(..).partition(|l| in_set(set, l.uid));
+            from.letters = stay;
+            let to = named(&mut all, to);
+            let (mut was, mut is) = (Vec::new(), Vec::new());
+            for mut l in go {
+                was.push(l.uid.to_string());
+                l.uid = to.next();
+                is.push(l.uid.to_string());
+                to.letters.push(l);
+            }
+            let told = format!(
+                "OK [COPYUID {} {} {}] moved",
+                to.validity,
+                was.join(","),
+                is.join(",")
+            );
+            match says {
+                _ if was.is_empty() => ok(),
+                Says::NewNumbers => (format!("* {told}\r\n* 1 EXPUNGE\r\n"), "OK done".into()),
+                Says::NewNumbersAtTheEnd => ("* 1 EXPUNGE\r\n".into(), told),
+                _ => ok(),
+            }
+        };
+        *self.changed.lock().unwrap() = Some(all);
+        end
+    }
+
     async fn serve(self, stream: DuplexStream) {
         let mut stream = BufReader::new(stream);
         let _ = stream.get_mut().write_all(b"* OK ready\r\n").await;
-        let mut open: Option<&Drawer> = None;
+        let mut open: Option<Drawer> = None;
         loop {
             let mut line = String::new();
             if !matches!(stream.read_line(&mut line).await, Ok(n) if n > 0) {
                 return;
             }
             let (tag, said) = line.trim_end().split_once(' ').expect("a tag");
-            for word in [
-                "STORE", "COPY", "MOVE", "EXPUNGE", "APPEND", "SELECT", "BODY[",
-            ] {
-                assert!(!said.contains(word), "PM tried to change a mailbox: {said}");
+            for word in ["COPY", "EXPUNGE", "APPEND", "DELETE", "RENAME", "BODY["] {
+                assert!(!said.contains(word), "PM never says this: {said}");
             }
+            for word in ["STORE", "MOVE", "CREATE", "SELECT"] {
+                assert!(
+                    self.files.is_some() || !said.contains(word),
+                    "PM tried to change a mailbox: {said}"
+                );
+            }
+            let now = self.now();
+            // What an open folder holds is what it holds now.
+            open = open.and_then(|o| now.iter().find(|d| d.path == o.path).cloned());
             self.heard
                 .lock()
                 .unwrap()
@@ -120,18 +235,18 @@ impl Mailbox {
                     verdict = format!("NO {says}");
                 }
             } else if said.starts_with("LIST") {
-                for d in &self.drawers {
+                for d in &now {
                     out.extend(format!("* LIST ({}) \"/\" \"{}\"\r\n", d.marks, d.path).bytes());
                 }
             } else if let Some(rest) = said.strip_prefix("STATUS ") {
-                match self.named(rest) {
+                match find(&now, rest) {
                     Some(d) => {
                         out.extend(
                             format!(
                             "* STATUS \"{}\" (MESSAGES {} UIDNEXT {} UIDVALIDITY {} UNSEEN {})\r\n",
                             d.path,
                             d.letters.len(),
-                            d.letters.iter().map(|l| l.uid).max().unwrap_or(0) + 1,
+                            d.next(),
                             d.validity,
                             d.letters.iter().filter(|l| !l.flags.contains("Seen")).count()
                         )
@@ -140,9 +255,12 @@ impl Mailbox {
                     }
                     None => verdict = "NO [NONEXISTENT] no such folder".into(),
                 }
-            } else if let Some(rest) = said.strip_prefix("EXAMINE ") {
-                open = self.named(rest);
-                match open {
+            } else if let Some(rest) = said
+                .strip_prefix("EXAMINE ")
+                .or(said.strip_prefix("SELECT "))
+            {
+                open = find(&now, rest).cloned();
+                match &open {
                     Some(d) => out.extend(
                         format!(
                             "* {} EXISTS\r\n* OK [UIDVALIDITY {}] ok\r\n",
@@ -153,6 +271,14 @@ impl Mailbox {
                     ),
                     None => verdict = "NO no such folder".into(),
                 }
+            } else if let Some(set) = said.strip_prefix("UID SEARCH UID ") {
+                let found: String = open
+                    .iter()
+                    .flat_map(|d| &d.letters)
+                    .filter(|l| in_set(set, l.uid))
+                    .map(|l| format!(" {}", l.uid))
+                    .collect();
+                out.extend(format!("* SEARCH{found}\r\n").bytes());
             } else if let Some(which) = said.strip_prefix("UID SEARCH ") {
                 let flag = match which {
                     "FLAGGED" => "Flagged",
@@ -160,6 +286,7 @@ impl Mailbox {
                     _ => "Seen",
                 };
                 let found: Vec<String> = open
+                    .as_ref()
                     .expect("a folder is open")
                     .letters
                     .iter()
@@ -173,11 +300,16 @@ impl Mailbox {
                 out.extend(format!("* SEARCH {}\r\n", found.join(" ")).bytes());
             } else if let Some(rest) = said.strip_prefix("UID FETCH ") {
                 let set = rest.split(' ').next().unwrap();
-                for l in &open.expect("a folder is open").letters {
+                for l in &open.as_ref().expect("a folder is open").letters {
                     if in_set(set, l.uid) {
                         answer(&mut out, l, rest);
                     }
                 }
+            } else if said != "LOGOUT" {
+                let path = open.as_ref().map_or("", |d| d.path);
+                let (said, end) = self.change(said, path);
+                out.extend(said.bytes());
+                verdict = end;
             }
             out.extend(format!("{tag} {verdict}\r\n").bytes());
             if stream.get_mut().write_all(&out).await.is_err() {
@@ -185,11 +317,18 @@ impl Mailbox {
             }
         }
     }
+}
 
-    fn named(&self, rest: &str) -> Option<&Drawer> {
-        let name = rest.strip_prefix('"')?.split('"').next()?;
-        self.drawers.iter().find(|d| d.path == name)
-    }
+fn find<'d>(drawers: &'d [Drawer], rest: &str) -> Option<&'d Drawer> {
+    let name = rest.strip_prefix('"')?.split('"').next()?;
+    drawers.iter().find(|d| d.path == name)
+}
+
+fn named<'d>(drawers: &'d mut [Drawer], path: &str) -> &'d mut Drawer {
+    drawers
+        .iter_mut()
+        .find(|d| d.path == path)
+        .expect("a folder is open")
 }
 
 fn in_set(set: &str, uid: u32) -> bool {

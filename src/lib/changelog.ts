@@ -24,6 +24,17 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.293.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "File your iCloud Mail with one press. Read a mail, then press Move to and the folder PM expects: the mail goes there in iCloud too, and the next one opens. Mail you've read has the same button in the list.",
+      "PM learns the folder from where mail from that sender with a similar subject went before: what you file in PM, and what is already in your folders. It only counts, on this computer, and asks no AI model. One press for another folder is enough to change its mind.",
+      "Sort what you've read files the whole lot at once. It shows each mail under the folder PM expects, you untick or change what is wrong, and one press moves the rest.",
+      "Other folder finds a folder by a few letters, or makes a new one. Every move has an Undo.",
+      "PM changes your mailbox only when you press a folder, and never deletes or sends anything.",
+    ],
+  },
+  {
     version: "3.289.0-alpha",
     date: "2026-12-29",
     highlights: [

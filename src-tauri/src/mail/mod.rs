@@ -8,10 +8,13 @@
 //! - [`shape`] and [`text`]: which part of a mail is its text, and that text as plain words. Pure.
 //! - [`store`]: the two tables, and the only code that touches them.
 //! - [`sync`]: one account's pass.
+//! - [`filing`]: moving a mail to a folder, on the person's press: the one place that changes a mailbox.
+//! - [`filed`] and [`learn`]: what was filed where, and which folder a mail most likely belongs in.
 //! - Here: when a pass runs, and what PM remembers of an account between two.
 //!
-//! **What it never does** (INVARIANTS.md I-47). It changes nothing in a mailbox: a mail opened in PM is
-//! still unread at Apple, and PM remembers for itself that it was opened. It loads no picture and no
+//! **What it never does** (INVARIANTS.md I-47). By itself it changes nothing in a mailbox: a mail opened in
+//! PM is still unread at Apple until the person files it, and PM remembers for itself that it was opened. It
+//! never deletes or sends. It loads no picture and no
 //! page. It gives no model, mod, connected app, backup or export any of it. No address, subject or word
 //! of a mail reaches an error or a log.
 //!
@@ -19,7 +22,10 @@
 //! back (at most once a minute), and when the person asks. One pass at a time; no store guard is held
 //! while a server answers, and nothing is written once the vault has changed.
 
+pub mod filed;
+pub mod filing;
 pub mod imap;
+pub mod learn;
 pub mod shape;
 pub mod store;
 pub mod sync;
@@ -190,6 +196,8 @@ pub struct Runtime {
     poked: Mutex<Option<Instant>>,
     /// Each account's state by its row's id, with the store epoch it was learned in.
     accounts: Mutex<HashMap<String, (u64, AccountRun)>>,
+    /// Filing goes one press at a time, over a connection that is kept between two.
+    filing: tokio::sync::Mutex<Option<filing::Kept>>,
 }
 
 /// What the Mail tab says of an account's reading.
@@ -323,12 +331,7 @@ pub fn announce(app: &AppHandle) {
 }
 
 /// Sign in to an account's mailbox with the password the keychain has.
-async fn signed_in(
-    account: &Account,
-) -> std::result::Result<
-    imap::Client<tokio_rustls::client::TlsStream<tokio::net::TcpStream>>,
-    MailError,
-> {
+async fn signed_in(account: &Account) -> std::result::Result<imap::Line, MailError> {
     let password = icloud_accounts::read_password(&account.apple_id)
         .map_err(|_| MailError::Failed("PM couldn't read the app-specific password."))?
         .ok_or(MailError::SignedOut)?;
@@ -430,6 +433,7 @@ pub fn spawn_scheduler(app: AppHandle) {
         let mut wait = FIRST_LOOK;
         loop {
             tokio::time::sleep(wait).await;
+            filing::let_go(&app).await;
             // With no store open yet, look again soon.
             if run_accounts(&app, None, Trigger::Tick).await.is_some() {
                 wait = TICK;
@@ -475,6 +479,9 @@ pub(crate) fn sources() -> Vec<(&'static str, &'static str)> {
     let shipped = |s: &'static str| s.split("#[cfg(test)]\nmod tests {").next().unwrap_or(s);
     vec![
         ("mod.rs", shipped(include_str!("mod.rs"))),
+        ("filed.rs", shipped(include_str!("filed.rs"))),
+        ("filing.rs", shipped(include_str!("filing.rs"))),
+        ("learn.rs", shipped(include_str!("learn.rs"))),
         ("imap/mod.rs", shipped(include_str!("imap/mod.rs"))),
         ("imap/parse.rs", shipped(include_str!("imap/parse.rs"))),
         ("shape.rs", shipped(include_str!("shape.rs"))),
@@ -561,9 +568,10 @@ mod tests {
     /// show it, link its account and take it out of a backup. A new one is a decision, not an accident.
     #[test]
     fn nothing_else_in_pm_can_reach_the_mail() {
-        const MAY: [&str; 7] = [
+        const MAY: [&str; 8] = [
             "mail/",
             "commands/mail.rs",
+            "commands/mail_filing.rs",
             "commands/icloud.rs",
             "commands/mod.rs",
             "backup/strip.rs",
@@ -585,7 +593,7 @@ mod tests {
         walk(&root, &mut files);
         assert!(files.len() > 200, "the tree was read");
         let names = regex::Regex::new(
-            r"\bmail_messages\b|\bmail_folders\b|\bmail::|\bcommands::mail\b|\.mail\b\s*\.",
+            r"\bmail_messages\b|\bmail_folders\b|\bmail_filings\b|\bmail::|\bcommands::mail\b|\.mail\b\s*\.",
         )
         .unwrap();
         let mut seen = 0;
@@ -600,6 +608,7 @@ mod tests {
                 // Its tests take a store back to before mail, which is all it may say of it.
                 source = source.replace("DROP TABLE mail_messages;", "");
                 source = source.replace("DROP TABLE mail_folders;", "");
+                source = source.replace("DROP TABLE mail_filings;", "");
             }
             if names.is_match(&source) {
                 seen += 1;

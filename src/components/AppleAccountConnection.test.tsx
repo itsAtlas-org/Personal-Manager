@@ -1279,7 +1279,7 @@ describe("iCloud Mail on an Apple account", () => {
     await press("Link an Apple account");
     fireEvent.click(screen.getByRole("checkbox", { name: "Contacts" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Calendar" }));
-    expect(screen.getByRole("form").textContent).toContain("PM only reads your mail.");
+    expect(screen.getByRole("form").textContent).toContain("PM moves mail only when you file it.");
     type("Apple Account email", ICLOUD);
     expect(screen.queryByLabelText(/iCloud Mail address/)).toBeNull();
     type("App-specific password", PASSWORD);

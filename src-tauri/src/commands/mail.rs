@@ -7,21 +7,21 @@
 //!
 //! **Every command belongs to the main window and the vault's owner.** A mailbox is one person's, also
 //! where the vault is shared, so somebody who joined it gets no mail from any of these. Nothing here
-//! changes a mailbox (INVARIANTS.md I-47).
+//! changes a mailbox: that is `commands::mail_filing` (INVARIANTS.md I-47).
 
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
 
 use crate::error::{Error, Result};
 use crate::mail::store::{self, FolderRow, Mail, Page, Wanted};
-use crate::mail::{self, Live};
+use crate::mail::{self, filed, Live};
 use crate::{icloud_accounts, AppState};
 
 use super::shared::main_window_ok;
 use super::vaults::owns_vault;
 
-/// The guard every command here opens with.
-fn require_own_mail(window: &tauri::Window, app: &AppHandle) -> Result<()> {
+/// The guard every mail command opens with.
+pub(super) fn require_own_mail(window: &tauri::Window, app: &AppHandle) -> Result<()> {
     if !main_window_ok(window.label()) {
         return Err(Error::Other(
             "Mail can only be read in PM's main window.".into(),
@@ -45,6 +45,8 @@ pub struct MailAccount {
     pub last_synced_at: Option<String>,
     /// PM has no password for it, or Apple refused the one it has.
     pub needs_reconnect: bool,
+    /// Mail in it can be moved to a folder from PM.
+    pub can_file: bool,
     pub live: Live,
 }
 
@@ -68,6 +70,7 @@ pub async fn mail_overview(window: tauri::Window, app: AppHandle) -> Result<Vec<
             // The keychain after the guard is released: it can wait on an unlock prompt.
             needs_reconnect: a.refused || !icloud_accounts::may_have_password(&a.apple_id),
             live: state.mail.live(&a.source_id, epoch),
+            can_file: filed::can_file(&a.source_id),
             address: a.sign_in.address,
             source_id: a.source_id,
             apple_id: a.apple_id,

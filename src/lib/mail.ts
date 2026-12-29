@@ -5,7 +5,7 @@
 // sender's: they are only ever split into plain strings here, never turned into markup.
 
 import { formatClockIso, formatDate, formatWhen } from "./format";
-import type { MailAccount, MailParty, MailRow } from "./types";
+import type { MailAccount, MailFiled, MailFolder, MailGuess, MailParty, MailRow } from "./types";
 
 /** Who a mail is from, for a list: their name, else their address. */
 export const partyName = (p: MailParty) => p.name || p.address || "Unknown sender";
@@ -81,4 +81,63 @@ export function whereWords(
   const address = accounts.length > 1 ? (account?.address ?? "") : "";
   const folder = withFolder ? row.folder : "";
   return [address, folder].filter(Boolean).join(", ");
+}
+
+/** The folders of an account that mail can be filed in. */
+export const filingFolders = (account: MailAccount | undefined): MailFolder[] =>
+  account?.folders.filter((f) => f.role === "other" || f.role === "archive") ?? [];
+
+/** The folders a typed name finds: those of mail like this one first, then by name. A folder is found by
+ *  any part of its name, one whose name begins that way before the rest. */
+export function foldersFor(
+  folders: readonly MailFolder[],
+  typed: string,
+  likely: readonly number[] = [],
+): MailFolder[] {
+  const words = typed.trim().toLowerCase();
+  const rank = (f: MailFolder) => {
+    const at = likely.indexOf(f.id);
+    return at < 0 ? likely.length : at;
+  };
+  const begins = (f: MailFolder) => {
+    const name = f.name.toLowerCase();
+    return name.startsWith(words) || name.includes(`/${words}`) ? 0 : 1;
+  };
+  return folders
+    .filter((f) => f.name.toLowerCase().includes(words))
+    .sort(
+      (a, b) =>
+        begins(a) - begins(b) ||
+        rank(a) - rank(b) ||
+        a.name.localeCompare(b.name, undefined, { sensitivity: "base", numeric: true }),
+    );
+}
+
+/** Why PM expects a mail in a folder. */
+export function guessWords(guess: MailGuess): string {
+  if (guess.own)
+    return guess.like === "subject"
+      ? "You put mail like this there before."
+      : "You put mail from this sender there before.";
+  return guess.like === "company"
+    ? "Other mail from this company is there."
+    : "Other mail from this sender is there.";
+}
+
+const mails = (n: number) => `${n} ${n === 1 ? "mail" : "mails"}`;
+
+/** What a press did, in a line. `folder` is where to, when it was one folder. */
+export function filedWords(done: MailFiled, folder: string | null): string {
+  const said: string[] = [];
+  const moved = done.moved.length;
+  if (moved > 0)
+    said.push(
+      folder && moved === 1
+        ? `Moved to ${folder}.`
+        : `Moved ${mails(moved)}${folder ? ` to ${folder}` : ""}.`,
+    );
+  if (done.missing > 0)
+    said.push(`${mails(done.missing)} had already left the inbox somewhere else.`);
+  if (done.stopped) said.push(done.stopped);
+  return said.join(" ") || "Nothing to move.";
 }

@@ -34,12 +34,14 @@ interface Props {
   /** The address of the account it came to, and that account's colour. */
   address: string;
   color: string;
+  /** The buttons that file it. */
+  actions?: ReactNode;
   onUnread: () => void;
   /** Ask the server for its text again. */
   onRetry: () => void;
 }
 
-export function MailReader({ opened, address, color, onUnread, onRetry }: Props) {
+export function MailReader({ opened, address, color, actions, onUnread, onRetry }: Props) {
   const { mail, no_text } = opened;
   const { row } = mail;
   return (
@@ -63,6 +65,7 @@ export function MailReader({ opened, address, color, onUnread, onRetry }: Props)
             </Button>
           )}
         </div>
+        {actions}
       </header>
       <div className="flex gap-3">
         <span

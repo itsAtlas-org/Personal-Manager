@@ -1,20 +1,24 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The Mail tab (#1450): the inboxes, the list, and one mail. It reads PM's own encrypted copy, and
-// nothing in it changes a mailbox (INVARIANTS.md I-47): a mail opened here is remembered in PM only.
+// The Mail tab (#1450): the inboxes, the list, and one mail. It reads PM's own encrypted copy. A mail
+// opened here is remembered in PM only; what changes the mailbox is a press on a folder, and its undo
+// (INVARIANTS.md I-47).
 
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { markMailOpened, openMail, syncMailNow } from "../../lib/ipc";
-import { statusLine } from "../../lib/mail";
+import { filingFolders, guessWords, statusLine } from "../../lib/mail";
 import { folderEntry, inboxEntry, useMailPrefs } from "../../lib/mailPrefs";
-import type { MailRow, MailScope, OpenedMail } from "../../lib/types";
+import type { MailFolder, MailRow, MailScope, OpenedMail } from "../../lib/types";
 import { useTheme } from "../../theme";
 import { sourceColors } from "../../theme/sourcePalette";
 import { Button, Callout, Explain, Input, Skeleton } from "../ui";
+import { FolderPick } from "./FolderPick";
 import { MailBoxes } from "./MailBoxes";
 import { MailList } from "./MailList";
 import { MailReader } from "./MailReader";
+import { SortRead } from "./SortRead";
+import { useFiling } from "./useFiling";
 import { useMailData } from "./useMailData";
 
 const INBOXES: MailScope = { kind: "inboxes" };
@@ -38,6 +42,7 @@ export function MailView({ onLinkAccount }: { onLinkAccount: () => void }) {
   const [opened, setOpened] = useState<OpenedMail | null>(null);
   const [openError, setOpenError] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [sorting, setSorting] = useState(false);
   const asked = useRef(0);
   const reader = useRef<HTMLElement>(null);
 
@@ -50,6 +55,7 @@ export function MailView({ onLinkAccount }: { onLinkAccount: () => void }) {
 
   const { system, accent, colorblind } = useTheme();
   const { accounts } = data;
+  const filing = useFiling({ accounts, rows: data.rows, openId, reload: data.reload });
   const colors = useMemo(
     () =>
       sourceColors(
@@ -83,17 +89,20 @@ export function MailView({ onLinkAccount }: { onLinkAccount: () => void }) {
     setOpenId(null);
     setOpened(null);
     setOpenError(null);
+    setSorting(false);
   };
 
   function pick(next: MailScope) {
     setTyped("");
     setWords("");
     setScope(next);
+    filing.setNote(null);
     close();
   }
 
   async function open(id: number) {
     const n = ++asked.current;
+    setSorting(false);
     setOpenId(id);
     setOpenError(null);
     setOpened((o) => (o?.mail.row.id === id ? o : null));
@@ -121,14 +130,73 @@ export function MailView({ onLinkAccount }: { onLinkAccount: () => void }) {
     }
   }
 
+  const accountOf = (sourceId: string) => accounts?.find((a) => a.source_id === sourceId);
+  const placeOf = (row: MailRow): MailFolder | undefined =>
+    accountOf(row.source_id)?.folders.find((f) => f.name === row.folder);
+
+  /** The folder PM expects a mail in, unless it is there already. */
+  function folderFor(row: MailRow) {
+    const guess = filing.expected[row.id]?.guess;
+    const here = placeOf(row);
+    if (!guess || here?.role !== "inbox") return null;
+    const folder = accountOf(row.source_id)?.folders.find((f) => f.id === guess.folder);
+    return folder ? { id: folder.id, name: folder.name, why: guessWords(guess) } : null;
+  }
+
+  /** File one mail and, when it was the one being read, go on to the next. */
+  function fileOne(row: MailRow, folder: { id: number; name: string }) {
+    if (row.id === openId) {
+      const at = shown?.findIndex((r) => r.id === row.id) ?? -1;
+      const next = at < 0 ? undefined : (shown?.[at + 1] ?? shown?.[at - 1]);
+      if (next) void open(next.id);
+      else close();
+    }
+    void filing.file([{ id: row.id, folder: folder.id }], folder.name);
+  }
+
   const status = accounts ? statusLine(accounts) : "";
   const reading = accounts?.some((a) => a.live.reading) === true;
   const stuck = accounts?.filter((a) => a.needs_reconnect) ?? [];
   const failed = accounts?.find((a) => !a.needs_reconnect && !a.live.reading && a.live.error);
   // The first copy of a big mailbox takes a while: an empty list then isn't an empty mailbox.
   const copying = accounts?.some((a) => a.live.more || a.last_synced_at === null) === true;
-  const rows = useDeferredValue(data.rows);
+  const { leaving } = filing;
+  const shown = useMemo(
+    () => data.rows?.filter((r) => !leaving.has(r.id)) ?? null,
+    [data.rows, leaving],
+  );
+  const rows = useDeferredValue(shown);
+  const ready = filing.ready.filter((m) => !leaving.has(m.id));
   const inbox = opened && accounts?.find((a) => a.source_id === opened.mail.row.source_id);
+
+  const filingButtons = (row: MailRow) => {
+    // What was sent stays with what was sent.
+    if (placeOf(row)?.role === "sent" || !accountOf(row.source_id)?.can_file) return null;
+    const folder = folderFor(row);
+    return (
+      <div className="flex flex-wrap items-center gap-2" data-help="mail-file">
+        {folder && (
+          <Button
+            size="sm"
+            variant="primary"
+            title={folder.why}
+            className="max-w-full truncate"
+            onClick={() => fileOne(row, folder)}
+          >
+            Move to {folder.name}
+          </Button>
+        )}
+        <FolderPick
+          key={row.id}
+          label={folder ? "Other folder" : "Move to a folder"}
+          folders={filingFolders(accountOf(row.source_id)).filter((f) => f.name !== row.folder)}
+          likely={filing.expected[row.id]?.likely}
+          onPick={(to) => fileOne(row, to)}
+          onMake={(name) => filing.make(row.source_id, name)}
+        />
+      </div>
+    );
+  };
 
   const head = (
     <header className="pm-people-head flex flex-wrap items-center justify-between gap-3 border-b border-border px-6 py-3">
@@ -136,8 +204,9 @@ export function MailView({ onLinkAccount }: { onLinkAccount: () => void }) {
         <h1 className="pm-h1 pm-people-title">Mail</h1>
         <Explain title="What does PM do with mail?">
           <p>
-            PM copies your mail to this computer, encrypted, and only reads your mailbox: it
-            changes, moves, deletes and sends nothing. A mail you open here stays unread in iCloud.
+            PM copies your mail to this computer, encrypted. It changes your mailbox only when you
+            press a folder: then it moves the mail there and marks it read if you read it here. It
+            never deletes or sends anything.
           </p>
         </Explain>
       </div>
@@ -157,6 +226,19 @@ export function MailView({ onLinkAccount }: { onLinkAccount: () => void }) {
           >
             Check now
           </Button>
+          {ready.length > 0 && (
+            <Button
+              size="sm"
+              data-help="mail-sort"
+              onClick={() => {
+                close();
+                filing.setNote(null);
+                setSorting(true);
+              }}
+            >
+              Sort {ready.length} read
+            </Button>
+          )}
           <div className="w-60" data-help="mail-list">
             <Input
               type="search"
@@ -187,8 +269,9 @@ export function MailView({ onLinkAccount }: { onLinkAccount: () => void }) {
             <>
               <h2 className="pm-h2">Read your iCloud Mail here</h2>
               <p className="text-sm text-ink2">
-                Every inbox in one list, copied to this computer and encrypted. PM only reads it.
-                Gmail and Outlook come later.
+                Every inbox in one list, copied to this computer and encrypted. PM learns which
+                folder your mail goes to and moves it there when you say so. Gmail and Outlook come
+                later.
               </p>
               <Button variant="primary" onClick={onLinkAccount}>
                 Link iCloud Mail
@@ -285,6 +368,11 @@ export function MailView({ onLinkAccount }: { onLinkAccount: () => void }) {
               more={data.more}
               loadingMore={data.loadingMore}
               now={new Date()}
+              folderFor={folderFor}
+              onFile={(row) => {
+                const folder = folderFor(row);
+                if (folder) fileOne(row, folder);
+              }}
               onOpen={(row) => void open(row.id)}
               onMore={data.loadMore}
             />
@@ -296,12 +384,39 @@ export function MailView({ onLinkAccount }: { onLinkAccount: () => void }) {
           aria-busy={openId !== null && opened === null && openError === null}
           className="pm-people-pane min-h-0 min-w-0 flex-[1.45] basis-0 overflow-y-auto"
         >
+          {filing.note && (
+            <p role="status" className="flex items-center gap-3 px-6 pt-4 text-sm text-ink2">
+              {filing.note.text}
+              {filing.note.press !== null && (
+                <Button
+                  size="sm"
+                  variant="tertiary"
+                  onClick={() => void filing.undo(filing.note!.press!)}
+                >
+                  Undo
+                </Button>
+              )}
+            </p>
+          )}
           {openError !== null && <Callout className="m-6">{openError}</Callout>}
-          {opened ? (
+          {sorting ? (
+            <SortRead
+              mails={ready}
+              accounts={accounts}
+              colors={colors}
+              onMake={filing.make}
+              onClose={() => setSorting(false)}
+              onMove={(mails, folder) => {
+                setSorting(false);
+                void filing.file(mails, folder);
+              }}
+            />
+          ) : opened ? (
             <MailReader
               opened={opened}
               address={inbox?.address ?? ""}
               color={colors.get(opened.mail.row.source_id) ?? "currentColor"}
+              actions={filingButtons(opened.mail.row)}
               onUnread={() => void markUnread(opened.mail.row)}
               onRetry={() => void open(opened.mail.row.id)}
             />

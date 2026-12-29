@@ -122,6 +122,8 @@ export function useMailData(wanted: MailWanted) {
       void read(asked.current.pages + 1);
     },
     reloadAccounts,
+    /** Read again what is on screen, as far down as it goes. */
+    reload: () => Promise.all([reloadAccounts(), read(asked.current.pages)]),
     /** Show a change to a row at once; the next read has it too. */
     patchRow: (id: number, change: Partial<MailRow>) =>
       setList(

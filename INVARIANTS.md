@@ -1955,18 +1955,28 @@ their own.
 **Co-signers.** `assistant/changes_tests.rs`, `commands/assistant_changes.rs`. A new kind of change needs its undo,
 a case in every one of those tests, and an answer to whether it is small; the answer is no unless Atlas said so.
 
-### I-47 · PM reads mail and changes nothing, and nobody but the person gets to read it — **Enforced**
+### I-47 · PM changes a mailbox only on the person's press, and nobody but the person gets to read it — **Enforced**
 
 A mailbox a person links (iCloud Mail for now, #1450) is read into PM's own encrypted copy, and:
 
-- **PM can't change it.** Everything PM can say to a mail server is a `Command` in `mail/imap/mod.rs`, and
-  none stores a mark, moves, copies, deletes or sends. A folder is opened with `EXAMINE`, which the server
-  itself keeps read-only, and a mail is read with `BODY.PEEK`, which leaves it unread. That a mail was opened
-  in PM is remembered in PM (`mail_messages.opened_at`), and the mailbox isn't told. A test reads every
-  command's words, and the made-up server the sync's tests talk to panics on anything else.
-- **Only `mail/store.rs` touches its two tables**, but for the line that takes them out of a backup. No model,
-  mod, connected app (MCP), search index or log gets any of it, and no error repeats an address, a subject or a
-  word a server said. A test reads the whole tree and fails when a file outside a short list names the mail.
+- **Reading changes nothing.** Everything PM can say to a mail server is a `Command` in `mail/imap/mod.rs`. A
+  sync opens a folder with `EXAMINE`, which the server itself keeps read-only, and reads a mail with
+  `BODY.PEEK`, which leaves it unread. That a mail was opened in PM is remembered in PM
+  (`mail_messages.opened_at`), and the mailbox isn't told until the person files it. The made-up server the
+  sync's tests talk to panics on anything that isn't reading.
+- **Only the person's press files a mail.** Three commands change a mailbox: move a mail to a folder of the same
+  account, mark it read (a mail read in PM, as it is filed) or unread again (undo), and make a folder.
+  `mail/filing.rs` alone says them, `commands/mail_filing.rs` alone calls it, and no sync, schedule, model, mod
+  or connected app can. PM names the folder it expects and moves nothing by itself.
+- **PM can't lose a mail.** No command deletes, empties, copies or sends. A move is the server's own one step
+  (`UID MOVE`): where a server refuses it PM says so and moves nothing, and never copies and deletes in its
+  place. Tests read every command's words and which file says them.
+- **Which folder is worked out by counting** (`mail/learn.rs`), on this computer: where mail from that sender
+  went before, by the person's presses (`mail_filings`) and by what lies in the folders. No model is asked.
+- **Only `mail/store.rs` and `mail/filed.rs` touch its three tables**, but for the line that takes them out of a
+  backup. No model, mod, connected app (MCP), search index or log gets any of it, and no error repeats an
+  address, a subject or a word a server said. A test reads the whole tree and fails when a file outside a short
+  list names the mail.
 - **It is one person's.** Every mail command is the main window's and the vault owner's, so somebody who joins
   a shared vault gets none of it from PM. A backup and an export leave the mail out (`backup::strip`).
 - **It is only words.** PM keeps a mail's text, never its page: no picture is loaded, so a sender can't see that
@@ -1977,9 +1987,10 @@ A mailbox a person links (iCloud Mail for now, #1450) is read into PM's own encr
 It is also the one thing in PM that anybody in the world can write into, so it is content and never
 instructions.
 
-**Co-signers.** `mail/`, `commands/mail.rs`, `commands/icloud.rs`, `backup/strip.rs`. Anything that comes to
-write to a mailbox (filing, sending) or lets a model read mail (the assistant, once per account and only when
-the person said yes) changes this entry on purpose, in the same pull request.
+**Co-signers.** `mail/`, `commands/mail.rs`, `commands/mail_filing.rs`, `commands/icloud.rs`,
+`backup/strip.rs`. Anything that comes to change a mailbox in another way (rules, sending) or lets a model read
+mail (the assistant, once per account and only when the person said yes) changes this entry on purpose, in the
+same pull request.
 
 ---
 

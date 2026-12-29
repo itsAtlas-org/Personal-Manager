@@ -11,7 +11,7 @@
 //!
 //! - **Always out:** `mod_secrets` (the user's typed credentials; they re-enter them after a
 //!   restore, as they do their keychain ones), `mcp_clients` (connected apps' token hashes: a
-//!   device's, never a vault's), the mail (`mail_folders`, `mail_messages`: other people's letters, and
+//!   device's, never a vault's), the mail (`mail_folders`, `mail_messages`, `mail_filings`: other people's letters, and
 //!   the mailbox still has them), the key of the map squares kept on this computer
 //!   (`map_data::cache`; the squares are in no backup), `mod_doc_data` and cache-class `mod_kv`
 //!   (rebuildable), and every
@@ -591,6 +591,7 @@ fn leftover(conn: &Connection, keep_content: bool, blanked: &Blanked) -> Result<
     let mut sql = format!(
         "SELECT (SELECT count(*) FROM mod_secrets) + (SELECT count(*) FROM mcp_clients) \
          + (SELECT count(*) FROM mail_messages) + (SELECT count(*) FROM mail_folders) \
+         + (SELECT count(*) FROM mail_filings) \
          + (SELECT count(*) FROM mod_doc_data) \
          + (SELECT count(*) FROM settings WHERE key = '{}') \
          + (SELECT count(*) FROM mods WHERE installed_from = '{}') \
@@ -735,6 +736,7 @@ fn strip(conn: &Connection, keep_content: bool) -> Result<Blanked> {
     tx.execute("DELETE FROM mod_secrets", [])?;
     tx.execute("DELETE FROM mcp_clients", [])?;
     // The mail (I-47): the mailbox has it, and PM reads it again once the account is reconnected.
+    tx.execute("DELETE FROM mail_filings", [])?;
     tx.execute("DELETE FROM mail_messages", [])?;
     tx.execute("DELETE FROM mail_folders", [])?;
     // What this computer's automatic backups didn't reach, which is nothing to say on another one.

@@ -16,6 +16,8 @@ const ipc = vi.hoisted(() => ({
   syncMailNow: vi.fn(),
   syncMailIfDue: vi.fn(),
   setPref: vi.fn(),
+  expectedMailFolders: vi.fn(async () => ({})),
+  mailReadyToFile: vi.fn(async () => []),
 }));
 const mail = vi.hoisted(() => ({ changed: () => {} }));
 vi.mock("../../lib/ipc", () => ({
@@ -47,6 +49,7 @@ const account = (address: string, first: number): MailAccount => ({
   ],
   last_synced_at: "2026-12-29T09:00:00Z",
   needs_reconnect: false,
+  can_file: true,
   live,
 });
 const row = (id: number, over: Partial<MailRow> = {}): MailRow => ({

@@ -1,12 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! PM's own IMAP client: just enough of the protocol to read a mailbox, and nothing that changes one.
+//! PM's own IMAP client: just enough of the protocol to read a mailbox and to move a mail to another of
+//! its folders.
 //!
-//! **It can't change a mailbox.** Everything PM can say is a [`Command`], and there is none that
-//! stores a flag, moves, copies, deletes, makes or sends. A folder is opened with `EXAMINE`, which the
-//! server itself holds read-only, and a message is read with `BODY.PEEK`, which leaves it unread
-//! (INVARIANTS.md I-47; a test here reads every command's words).
+//! **What it can change.** Everything PM can say is a [`Command`]. Three of them change a mailbox:
+//! [`Command::Move`], [`Command::MarkSeen`] and [`Command::MakeFolder`], and `mail/filing.rs` alone says
+//! them, on the person's press. None deletes, empties, copies, renames or sends, so no mail can be lost
+//! by one that goes wrong. Reading opens a folder with `EXAMINE`, which the server itself holds
+//! read-only, and reads a message with `BODY.PEEK`, which leaves it unread (INVARIANTS.md I-47; tests
+//! read every command's words and who says them).
 //!
 //! **It goes to one place.** [`connect`] is the only way to a network, always over TLS with the
 //! certificate checked, and always to [`HOST`]. The app-specific password is written once, by
@@ -63,6 +66,10 @@ pub enum MailError {
 pub const DIDNT_UNDERSTAND: MailError =
     MailError::Failed("iCloud Mail answered in a way PM didn't understand.");
 
+/// The folder a mail was to go to went away.
+pub const NO_FOLDER: MailError =
+    MailError::Failed("That folder isn't in iCloud any more, so nothing was moved to it.");
+
 impl MailError {
     pub fn words(self) -> &'static str {
         match self {
@@ -108,6 +115,28 @@ pub enum Command<'a> {
         folder: &'a str,
     },
     Search(Which),
+    /// Which of these are still in the open folder.
+    Present {
+        uids: &'a [u32],
+    },
+    /// Open a folder to move mail out of it.
+    Select {
+        folder: &'a str,
+    },
+    /// Put messages of the open folder in another one. The server does it as one step, so a message is
+    /// always in one of the two.
+    Move {
+        uids: &'a [u32],
+        to: &'a str,
+    },
+    /// Mark messages of the open folder read, or (`false`) unread.
+    MarkSeen {
+        uids: &'a [u32],
+        seen: bool,
+    },
+    MakeFolder {
+        folder: &'a str,
+    },
     /// Who, what and when, and what a message is made of: never its text.
     Heads {
         uids: &'a [u32],
@@ -152,6 +181,17 @@ impl Command<'_> {
                     Which::Answered => "ANSWERED",
                 }
             ),
+            Command::Present { uids } => format!("UID SEARCH UID {}", set_of(uids)),
+            Command::Select { folder } => format!("SELECT {}", quoted(folder)?.as_str()),
+            Command::Move { uids, to } => {
+                format!("UID MOVE {} {}", set_of(uids), quoted(to)?.as_str())
+            }
+            Command::MarkSeen { uids, seen } => format!(
+                "UID STORE {} {}FLAGS.SILENT (\\Seen)",
+                set_of(uids),
+                if *seen { '+' } else { '-' }
+            ),
+            Command::MakeFolder { folder } => format!("CREATE {}", quoted(folder)?.as_str()),
             Command::Heads { uids } => format!(
                 "UID FETCH {} (UID FLAGS INTERNALDATE RFC822.SIZE BODYSTRUCTURE \
                  BODY.PEEK[HEADER.FIELDS (FROM TO CC SUBJECT DATE MESSAGE-ID LIST-ID)])",
@@ -225,6 +265,50 @@ pub struct Listed {
     pub marks: Vec<String>,
 }
 
+/// The most messages one move takes, so that what the server says of it stays a short answer.
+pub const MOVE_AT_ONCE: usize = 200;
+
+/// What moved messages are called where they are now (RFC 4315, `COPYUID`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Moved {
+    /// Which life of the folder the new numbers belong to.
+    pub validity: u64,
+    /// Each old number with its new one.
+    pub uids: Vec<(u32, u32)>,
+}
+
+impl Moved {
+    fn from_code(code: &[Value]) -> Option<Moved> {
+        let [word, validity, from, to] = code else {
+            return None;
+        };
+        if !word.is("COPYUID") {
+            return None;
+        }
+        let (from, to) = (listed_in(&from.text()?)?, listed_in(&to.text()?)?);
+        (from.len() == to.len()).then(|| Moved {
+            validity: validity.number().unwrap_or(0),
+            uids: from.into_iter().zip(to).collect(),
+        })
+    }
+}
+
+/// The numbers of a set (`4:6,12`), in its order. `None` for what isn't one, or is longer than any PM
+/// asked for.
+fn listed_in(set: &str) -> Option<Vec<u32>> {
+    let mut out = Vec::new();
+    for run in set.split(',') {
+        let (a, b) = run.split_once(':').unwrap_or((run, run));
+        let (a, b): (u32, u32) = (a.parse().ok()?, b.parse().ok()?);
+        let (low, high) = (a.min(b), a.max(b));
+        if (high - low) as usize >= MOVE_AT_ONCE - out.len() {
+            return None;
+        }
+        out.extend(low..=high);
+    }
+    Some(out)
+}
+
 /// A folder's numbers. Two that are alike mean nothing arrived or left.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Status {
@@ -243,8 +327,11 @@ pub struct Client<S> {
     sent: u32,
 }
 
+/// A conversation over the network.
+pub type Line = Client<TlsStream<TcpStream>>;
+
 /// Open a conversation with iCloud Mail over TLS, up to its greeting.
-pub async fn connect() -> Answer<Client<TlsStream<TcpStream>>> {
+pub async fn connect() -> Answer<Line> {
     use tokio_rustls::rustls::{self, pki_types::ServerName};
     let setup = || -> Option<_> {
         let roots = rustls::RootCertStore {
@@ -368,10 +455,16 @@ impl<S: Wire> Client<S> {
     /// Open a folder, read-only, and say which life of it this is: message numbers mean nothing beside
     /// another one's.
     pub async fn examine(&mut self, folder: &str) -> Answer<u64> {
-        let answers = self
-            .run(&Command::Examine { folder })
-            .await
-            .map_err(Refusal::of_a_folder)?;
+        self.open(&Command::Examine { folder }).await
+    }
+
+    /// [`Client::examine`], to move mail out of the folder.
+    pub async fn select(&mut self, folder: &str) -> Answer<u64> {
+        self.open(&Command::Select { folder }).await
+    }
+
+    async fn open(&mut self, command: &Command<'_>) -> Answer<u64> {
+        let answers = self.run(command).await.map_err(Refusal::of_a_folder)?;
         answers
             .iter()
             .find_map(|a| match a {
@@ -385,7 +478,24 @@ impl<S: Wire> Client<S> {
     }
 
     pub async fn search(&mut self, which: Which) -> Answer<Vec<u32>> {
-        let answers = self.run(&Command::Search(which)).await?;
+        // No list at all is no answer: read as "nothing there", it would empty the folder in PM.
+        self.numbers(&Command::Search(which))
+            .await?
+            .ok_or(DIDNT_UNDERSTAND)
+    }
+
+    /// Which of `uids` are still in the open folder.
+    pub async fn present(&mut self, uids: &[u32]) -> Answer<Vec<u32>> {
+        let mut found = self
+            .numbers(&Command::Present { uids })
+            .await?
+            .unwrap_or_default();
+        found.retain(|uid| uids.contains(uid));
+        Ok(found)
+    }
+
+    async fn numbers(&mut self, command: &Command<'_>) -> Answer<Option<Vec<u32>>> {
+        let answers = self.run(command).await?;
         let mut found = None;
         for a in &answers {
             if let Said::Data(values) = a {
@@ -397,8 +507,46 @@ impl<S: Wire> Client<S> {
                 }
             }
         }
-        // No list at all is no answer: read as "nothing there", it would empty the folder in PM.
-        found.ok_or(DIDNT_UNDERSTAND)
+        Ok(found)
+    }
+
+    /// Move messages of the selected folder to another, and say what they are called there: the life of
+    /// that folder, and each old number with its new one. `None` when the server doesn't say.
+    pub async fn move_to(&mut self, uids: &[u32], to: &str) -> Answer<Option<Moved>> {
+        let answers =
+            self.run(&Command::Move { uids, to })
+                .await
+                .map_err(|refusal| match refusal {
+                    Refusal::Said(_, Some(code))
+                        if code == "TRYCREATE" || code == "NONEXISTENT" =>
+                    {
+                        NO_FOLDER
+                    }
+                    Refusal::Said(_, Some(code)) if code == "OVERQUOTA" => MailError::Failed(
+                        "Your iCloud storage is full, so iCloud didn't move the mail.",
+                    ),
+                    Refusal::Said(..) => MailError::Failed("iCloud Mail didn't move the mail."),
+                    other => other.into(),
+                })?;
+        Ok(answers.iter().find_map(|a| match a {
+            Said::Status(code) => Moved::from_code(code),
+            Said::Data(_) => None,
+        }))
+    }
+
+    pub async fn mark_seen(&mut self, uids: &[u32], seen: bool) -> Answer<()> {
+        self.run(&Command::MarkSeen { uids, seen }).await?;
+        Ok(())
+    }
+
+    pub async fn make_folder(&mut self, folder: &str) -> Answer<()> {
+        match self.run(&Command::MakeFolder { folder }).await {
+            Ok(_) => Ok(()),
+            // Made on a phone a moment ago: it is there, which is what was asked for.
+            Err(Refusal::Said(_, Some(code))) if code == "ALREADYEXISTS" => Ok(()),
+            Err(Refusal::Said(..)) => Err(MailError::Failed("iCloud Mail didn't make the folder.")),
+            Err(other) => Err(other.into()),
+        }
     }
 
     pub async fn heads(&mut self, uids: &[u32]) -> Answer<Vec<Fetched>> {
@@ -453,9 +601,11 @@ impl<S: Wire> Client<S> {
                     code,
                 } if t == tag => {
                     return if verdict == Verdict::Ok {
+                        said.push(Said::Status(code));
                         Ok(said)
                     } else {
-                        Err(Refusal::Said(verdict, code))
+                        let code = code.first().and_then(Value::text);
+                        Err(Refusal::Said(verdict, code.map(|c| c.to_ascii_uppercase())))
                     }
                 }
                 Response::Status {
@@ -569,7 +719,7 @@ pub mod fake;
 mod tests {
     use super::*;
 
-    /// Every command's words, with the password PM would send.
+    /// The words of every command that only reads, with the password PM would send.
     fn lines() -> Vec<String> {
         let password = Secret::from("abcd-efgh-ijkl-mnop");
         let uids = [9, 4, 5, 6, 12];
@@ -590,6 +740,7 @@ mod tests {
                 uids: &uids,
                 part: "1.2",
             },
+            Command::Present { uids: &uids },
             Command::Logout,
         ]
         .iter()
@@ -601,19 +752,98 @@ mod tests {
                 | Command::Status { .. }
                 | Command::Examine { .. }
                 | Command::Search(_)
+                | Command::Present { .. }
                 | Command::Heads { .. }
                 | Command::Texts { .. }
                 | Command::Logout => {}
+                Command::Select { .. }
+                | Command::Move { .. }
+                | Command::MarkSeen { .. }
+                | Command::MakeFolder { .. } => panic!("not a command that reads"),
             }
             c.line().map(|l| l.to_string()).unwrap()
         })
         .collect()
     }
 
-    /// Nothing PM can say changes a mailbox: no word that does is in any command, and every read of a
+    /// The commands that change a mailbox, word for word: a move, the read mark and a new folder. Nothing
+    /// PM can say deletes, empties, copies, renames or sends.
+    #[test]
+    fn three_commands_change_a_mailbox_and_none_can_lose_a_mail() {
+        let uids = [9, 4, 5];
+        let line = |c: Command<'_>| c.line().unwrap().to_string();
+        assert_eq!(
+            line(Command::Select { folder: "INBOX" }),
+            "SELECT \"INBOX\""
+        );
+        let to = "Work \"A\"";
+        assert_eq!(
+            line(Command::Move { uids: &uids, to }),
+            r#"UID MOVE 4:5,9 "Work \"A\"""#
+        );
+        let mark = |seen| line(Command::MarkSeen { uids: &uids, seen });
+        assert_eq!(mark(true), "UID STORE 4:5,9 +FLAGS.SILENT (\\Seen)");
+        assert_eq!(mark(false), "UID STORE 4:5,9 -FLAGS.SILENT (\\Seen)");
+        assert_eq!(
+            line(Command::MakeFolder { folder: "Trips" }),
+            "CREATE \"Trips\""
+        );
+        let source = crate::mail::sources()
+            .into_iter()
+            .find(|(name, _)| *name == "imap/mod.rs")
+            .unwrap()
+            .1;
+        for never in [
+            "Deleted", "EXPUNGE", "\"DELETE", "\"RENAME", "APPEND", "UID COPY",
+        ] {
+            assert!(!source.contains(never), "{never}");
+        }
+    }
+
+    /// What changes a mailbox is said in one file, which does it on the person's press.
+    #[test]
+    fn only_filing_says_what_changes_a_mailbox() {
+        for (name, source) in crate::mail::sources() {
+            for call in [".select(", ".move_to(", ".mark_seen(", ".make_folder("] {
+                assert!(
+                    !source.contains(call) || name == "filing.rs",
+                    "{name} calls {call}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_server_says_what_moved_mail_is_called_now() {
+        let code = |line: &str| match parse::response(line.as_bytes()) {
+            Some(Response::Status { code, .. } | Response::Done { code, .. }) => {
+                Moved::from_code(&code)
+            }
+            _ => None,
+        };
+        let moved = Moved {
+            validity: 7,
+            uids: vec![(4, 20), (5, 21), (9, 30)],
+        };
+        for says in ["*", "pm3"] {
+            let line = format!("{says} OK [COPYUID 7 4:5,9 20:21,30] Done\r\n");
+            assert_eq!(code(&line).as_ref(), Some(&moved));
+        }
+        // Not as many new as old, no numbers, or far more than PM asked for.
+        for bad in [
+            "7 4:5 20",
+            "7 4:x 20:21",
+            "7 1:4294967295 1:4294967295",
+            "7",
+        ] {
+            assert_eq!(code(&format!("* OK [COPYUID {bad}] Done\r\n")), None);
+        }
+    }
+
+    /// Reading changes nothing: no word that does is in any command the sync says, and every read of a
     /// message is a peek, which leaves it unread.
     #[test]
-    fn no_command_can_change_a_mailbox() {
+    fn no_command_that_reads_can_change_a_mailbox() {
         for line in lines() {
             let upper = line.to_ascii_uppercase();
             for word in upper.split(|c: char| !c.is_ascii_alphanumeric()) {

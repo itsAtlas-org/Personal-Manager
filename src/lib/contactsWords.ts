@@ -131,7 +131,7 @@ export const modeWords = (provider: string) =>
 export const APPLE_LIVE_NEEDS_PASSWORD = "Needs an app-specific password again.";
 
 export const APPLE_BLURB =
-  "Show your iCloud calendars and your iCloud Mail in PM, and copy your iCloud contacts into People once or keep them in sync. PM keeps its own copy of your contacts, so you can stop syncing at any time and keep everyone. Your calendars and your mail are read-only. PM only sends your contact changes to iCloud after you turn on “Send my PM changes to iCloud”.";
+  "Show your iCloud calendars and your iCloud Mail in PM, and copy your iCloud contacts into People once or keep them in sync. PM keeps its own copy of your contacts, so you can stop syncing at any time and keep everyone. Your calendars are read-only, and PM moves mail only when you file it. PM only sends your contact changes to iCloud after you turn on “Send my PM changes to iCloud”.";
 
 export const APPLE_UNLINK_CONFIRM =
   "PM stops syncing with iCloud and deletes its copy of the app-specific password. Your people stay in PM, linked to their iCloud contacts in case you link this account again.";

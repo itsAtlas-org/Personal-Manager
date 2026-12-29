@@ -62,7 +62,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "nav-mail": {
     title: "Mail",
-    body: "Your iCloud Mail, all inboxes together or one at a time, copied to this computer and encrypted. PM only reads it: nothing you do here changes your mailbox, and a mail you open here stays unread on your iPhone. Turn it on for an Apple account in Settings, Connectors. Right-click the tab to pin or hide it.",
+    body: "Your iCloud Mail, all inboxes together or one at a time, copied to this computer and encrypted. A mail you open here stays unread on your iPhone until you file it. PM moves mail only when you press a folder, and never deletes or sends any. Turn it on for an Apple account in Settings, Connectors. Right-click the tab to pin or hide it.",
   },
   "mail-boxes": {
     title: "Inboxes and folders",
@@ -71,6 +71,14 @@ export const HELP: Record<string, HelpEntry> = {
   "mail-list": {
     title: "The mail list",
     body: "Newest first. The coloured dot and the address say which inbox a mail came to. The search looks for every word you type in the sender, the subject and the text, in all folders; it runs on this computer. PM keeps the text of the last 90 days, so older mail is found by its sender and subject.",
+  },
+  "mail-file": {
+    title: "Filing a mail",
+    body: "Move to puts the mail in the folder PM expects, in iCloud too, and opens the next one. PM learns it by counting, on this computer: where mail from the same sender with a similar subject went before, by your presses here and by what is already in your folders. One press for another folder is enough to change its mind. Other folder finds one by a few letters, or makes a new one. A mail you read in PM is marked read when you file it. Undo puts it back.",
+  },
+  "mail-sort": {
+    title: "Sort what you've read",
+    body: "Everything in your inboxes that you've read and PM has a folder for, up to 200 at a time. Untick what should stay, change a folder where PM is wrong, then move the lot with one press. Mail PM isn't sure about isn't in the list. Undo puts all of it back.",
   },
   "mail-open": {
     title: "Reading a mail",
@@ -166,11 +174,11 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-apple-mail": {
     title: "Apple (iCloud) Mail",
-    body: "Reads this account's iCloud Mail into the Mail tab. PM never changes, moves, deletes or sends anything there. It copies who wrote, the subject and the date of all your mail and the text of the last 90 days, encrypted on this computer and in no backup. Remove mail takes PM's copy away; your mailbox stays as it is.",
+    body: "Reads this account's iCloud Mail into the Mail tab. PM moves a mail to a folder, or makes one, only when you press it in the Mail tab, and never deletes or sends anything. It copies who wrote, the subject and the date of all your mail and the text of the last 90 days, encrypted on this computer and in no backup. Remove mail takes PM's copy away; your mailbox stays as it is.",
   },
   "settings-apple-link": {
     title: "Linking an Apple account",
-    body: "Apple makes you create an app-specific password for PM: at account.apple.com, under Sign-In and Security, App-Specific Passwords. You can delete it there at any time. PM keeps it only in this computer's keychain and sends it only to Apple's iCloud servers. Apple can't limit what it allows: it could read and change your iCloud mail, calendars and contacts. PM only reads your calendars and your mail, and changes contacts only if you turn on sending.",
+    body: "Apple makes you create an app-specific password for PM: at account.apple.com, under Sign-In and Security, App-Specific Passwords. You can delete it there at any time. PM keeps it only in this computer's keychain and sends it only to Apple's iCloud servers. Apple can't limit what it allows: it could read and change your iCloud mail, calendars and contacts. PM only reads your calendars, moves mail only when you press a folder, and changes contacts only if you turn on sending.",
   },
   "settings-apple-writing": {
     title: "Send my PM changes to iCloud",
