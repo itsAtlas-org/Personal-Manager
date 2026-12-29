@@ -20,10 +20,12 @@ use rusqlite::{params, Connection};
 use serde::Deserialize;
 
 use super::bundle::{self, Gathered, Item, Kind, Part, Room};
+use super::cite::{self, Target};
 use super::mod_data;
 use crate::briefing::{self, SnapshotFacts};
 use crate::calendar;
 use crate::clock;
+use crate::document_shapes::{self, Shape};
 use crate::error::Result;
 use crate::flags;
 use crate::milestones::{self, Milestone};
@@ -48,6 +50,8 @@ const CHATS_MOST: usize = 60;
 const DOCUMENTS_MOST: usize = 300;
 /// A heading with fewer characters under it than this has barely been started.
 const BARELY_CHARS: i64 = 120;
+/// The most headings named for what was written since the last look.
+const GREW_MOST: usize = 2;
 /// A word and the space after it, on average.
 const CHARS_PER_WORD: i64 = 6;
 
@@ -81,7 +85,7 @@ pub fn gather(conn: &Connection, ask: &Ask) -> Result<Vec<Part>> {
     let names: Vec<String> = projects.iter().map(|p| p.name.clone()).collect();
     let all_tasks = tasks::list(conn, None, &reading.today)?;
     let events = reading.events(conn)?;
-    let sections = vec![
+    let mut sections = vec![
         reading.flags(conn, &projects)?,
         reading.calendar(&events),
         reading.tasks(&all_tasks),
@@ -98,6 +102,7 @@ pub fn gather(conn: &Connection, ask: &Ask) -> Result<Vec<Part>> {
             ..Gathered::new(Kind::Mail, Vec::new())
         },
     ];
+    cite::number(&mut sections);
     let opening = reading.opening();
     Ok(match ask.mode {
         Mode::WhatChanged => vec![bundle::what_changed(&opening, &sections, ask.room)],
@@ -125,6 +130,7 @@ impl Fresh {
 
 /// A calendar row the bundle tells of.
 struct Event {
+    id: String,
     line: String,
     title: String,
     day: String,
@@ -240,10 +246,10 @@ impl Reading {
             ..Default::default()
         };
         let lines = briefing::flag_lines(&facts, &self.today, self.zone);
-        let as_items = |rank: u8, word: &'static str, lines: Vec<String>| {
-            lines
-                .into_iter()
-                .map(move |l| Item::new(rank, format!("{word}: {l}")))
+        let as_items = |rank: u8, word: &'static str, lines: Vec<briefing::Fact>| {
+            lines.into_iter().map(move |l| {
+                Item::new(rank, format!("{word}: {}", l.text)).about(l.about, title(&l.label))
+            })
         };
         let items = as_items(0, "overdue", lines.overdue)
             .chain(as_items(0, "happening today", lines.today))
@@ -308,6 +314,7 @@ impl Reading {
             }
             line.push_str(&in_brackets(&notes));
             out.push(Event {
+                id: e.id.clone(),
                 line,
                 title: e.summary.clone(),
                 guests: if day.as_str() >= self.today.as_str() && day <= guests_until {
@@ -332,7 +339,10 @@ impl Reading {
             day if day <= week.as_str() => 2,
             _ => 3,
         };
-        let items = events.iter().map(|e| Item::new(rank(e), e.line.clone()));
+        let items = events.iter().map(|e| {
+            let target = Target::Event { id: e.id.clone() };
+            Item::new(rank(e), e.line.clone()).about(target, title(&e.title))
+        });
         Gathered::new(Kind::Calendar, items.collect())
     }
 
@@ -381,7 +391,9 @@ impl Reading {
             if let Some(why) = why.filter(|_| self.mode == Mode::Everything) {
                 line.push_str(&format!(". Why: {}", title(why)));
             }
-            let item = Item::new(rank, line).of(t.project_name.as_deref());
+            let item = Item::new(rank, line)
+                .of(t.project_name.as_deref())
+                .about(Target::Task { id: t.id }, title(&t.title));
             lines.push((rank, day.to_owned(), t.ordinal, item));
         }
         lines.sort_by(|a, b| (a.0, &a.1, a.2).cmp(&(b.0, &b.1, b.2)));
@@ -444,7 +456,13 @@ impl Reading {
             (_, _, Some(_)) => 2,
             (_, _, None) => 3,
         };
-        Item::new(rank, line).of(Some(project))
+        let target = Target::Milestone {
+            id: m.id,
+            project: project.to_owned(),
+        };
+        Item::new(rank, line)
+            .of(Some(project))
+            .about(target, title(&m.label))
     }
 
     fn projects(&self, conn: &Connection, projects: &[ProjectOverview]) -> Result<Gathered> {
@@ -484,7 +502,12 @@ impl Reading {
                 (_, _, Some("high")) | (_, ProjectStatus::TakeALook, _) => 1,
                 _ => 2,
             };
-            Item::new(rank, format!("{}: {}", title(&p.name), said.join(", "))).of(Some(&p.name))
+            let target = Target::Project {
+                name: p.name.clone(),
+            };
+            Item::new(rank, format!("{}: {}", title(&p.name), said.join(", ")))
+                .of(Some(&p.name))
+                .about(target, title(&p.name))
         });
         Ok(Gathered::new(Kind::Projects, items.collect()))
     }
@@ -525,7 +548,7 @@ impl Reading {
             .filter(|_| self.mode == Mode::WhatChanged);
         let mut stmt = conn.prepare(
             "SELECT CASE WHEN s.title_state = 'pending' THEN NULL ELSE c.title END, c.project, \
-                    s.summary, substr(s.last_active_at, 1, 10) \
+                    s.summary, substr(s.last_active_at, 1, 10), c.id \
                FROM chat_sessions s JOIN conversations c ON c.id = s.conversation_id \
               WHERE s.last_active_at IS NOT NULL AND (?1 IS NULL OR s.last_active_at >= ?1) \
                 AND NOT EXISTS (SELECT 1 FROM projects p \
@@ -554,7 +577,9 @@ impl Reading {
                 .unwrap_or_default();
             let rank = u8::try_from(items.len() / 5).unwrap_or(u8::MAX);
             items.push(
-                Item::new(rank, format!("{name}{about}, {day}: {summary}")).of(project.as_deref()),
+                Item::new(rank, format!("{name}{about}, {day}: {summary}"))
+                    .of(project.as_deref())
+                    .about(Target::Chat { id: row.get(4)? }, name),
             );
         }
         Ok(Gathered {
@@ -565,8 +590,9 @@ impl Reading {
     }
 
     /// What was added or changed, and how far along it is: a list of bare headings and a written report
-    /// look different. How it compares with the last look isn't known, because PM keeps no copy of what it
-    /// was then. A document that a newer one replaced (#1452) is left out: only the newer one still counts.
+    /// look different. One that changed is compared with what it was at the last look (`document_shapes`),
+    /// where PM knows it. A document that a newer one replaced (#1452) is left out: only the newer one
+    /// still counts.
     fn documents(&self, conn: &Connection) -> Result<Gathered> {
         let since = self
             .since_text
@@ -613,22 +639,37 @@ impl Reading {
             } else {
                 line.push_str(&format!(" for {}", title(&project)));
             }
-            let mut said = vec![match self.fresh(Some(&added), Some(&moved)) {
+            let fresh = self.fresh(Some(&added), Some(&moved));
+            let mut said = vec![match fresh {
                 Fresh::New => "new".to_owned(),
                 Fresh::Changed => "changed".to_owned(),
                 Fresh::No => format!("last changed {}", moved.get(..10).unwrap_or(&moved)),
             }];
             if kept_elsewhere {
                 said.push("the text stays where the file is".into());
-            } else {
-                said.extend(progress(conn, id)?);
+            }
+            if let Some(shape) = document_shapes::now(conn, id)? {
+                said.push(progress(&shape));
+                let then = self
+                    .since_text
+                    .as_deref()
+                    .filter(|_| fresh == Fresh::Changed);
+                let was = match then {
+                    Some(then) => document_shapes::at(conn, id, then)?,
+                    None => None,
+                };
+                said.extend(was.iter().flat_map(|was| moved_on(was, &shape)));
             }
             line.push_str(&in_brackets(&said));
             if let Some(summary) = summary.filter(|s| !s.trim().is_empty()) {
                 line.push_str(&format!(": {summary}"));
             }
             let rank = u8::try_from(items.len() / 10).unwrap_or(u8::MAX);
-            items.push(Item::new(rank, line).of(Some(&project)));
+            items.push(
+                Item::new(rank, line)
+                    .of(Some(&project))
+                    .about(Target::Document { id }, title(&name)),
+            );
         }
         Ok(Gathered {
             unread,
@@ -660,10 +701,11 @@ impl Reading {
                 since: self.since_text.as_deref(),
             },
         )?;
-        let items = who
-            .known
-            .into_iter()
-            .map(|k| Item::new(k.rank, k.line).of(k.project.as_deref()));
+        let items = who.known.into_iter().map(|k| {
+            Item::new(k.rank, k.line)
+                .of(k.project.as_deref())
+                .about(Target::Person { uid: k.uid }, title(&k.name))
+        });
         Ok(Gathered {
             unread: who.others,
             ..Gathered::new(Kind::People, items.collect())
@@ -707,36 +749,54 @@ fn addresses(stored: Option<&str>) -> Vec<String> {
         .collect()
 }
 
-/// "about 900 words under 6 headings, 2 of them barely started".
-fn progress(conn: &Connection, document: i64) -> Result<Option<String>> {
-    let mut stmt = conn.prepare_cached(
-        "SELECT heading, SUM(char_count) FROM chunks \
-          WHERE document_id = ?1 AND kind = 'leaf' GROUP BY heading",
-    )?;
-    let under: Vec<(Option<String>, i64)> = stmt
-        .query_map([document], |r| Ok((r.get(0)?, r.get(1)?)))?
-        .collect::<std::result::Result<_, _>>()?;
-    if under.is_empty() {
-        return Ok(None);
+/// "about 900 words under 6 headings".
+fn size(shape: &Shape) -> String {
+    let mut said = format!("about {}", count(shape.chars / CHARS_PER_WORD, "word"));
+    if !shape.under.is_empty() {
+        let all = i64::try_from(shape.under.len()).unwrap_or(i64::MAX);
+        said.push_str(&format!(" under {}", count(all, "heading")));
     }
-    let words = under.iter().map(|(_, chars)| chars).sum::<i64>() / CHARS_PER_WORD;
-    let mut said = format!("about {}", count(words, "word"));
-    let headings: Vec<i64> = under
+    said
+}
+
+/// How far along a document is: "about 900 words under 6 headings, 2 of them barely started".
+fn progress(shape: &Shape) -> String {
+    let mut said = size(shape);
+    let bare = shape.under.iter().filter(|u| u.1 < BARELY_CHARS).count();
+    if bare > 0 {
+        said.push_str(&format!(", {bare} of them barely started"));
+    }
+    said
+}
+
+/// What became of it since: "was about 300 words under 4 headings at the last look", and where the most was
+/// written.
+fn moved_on(was: &Shape, is: &Shape) -> Vec<String> {
+    let mut said = vec![format!("was {} at the last look", size(was))];
+    let before: HashMap<&str, i64> = was.under.iter().map(|(h, n)| (h.as_str(), *n)).collect();
+    let mut grew: Vec<(&str, i64)> = is
+        .under
         .iter()
-        .filter_map(|(h, chars)| {
-            let own = i64::try_from(h.as_ref()?.chars().count()).unwrap_or(0);
-            Some(chars - own)
+        .map(|(h, n)| (h.as_str(), n - before.get(h.as_str()).copied().unwrap_or(0)))
+        .filter(|(_, more)| *more >= BARELY_CHARS)
+        .collect();
+    // The most first; a stable sort, so equals stay in the document's order.
+    grew.sort_by_key(|(_, more)| -more);
+    let named: Vec<String> = grew
+        .iter()
+        .take(GREW_MOST)
+        .map(|(h, more)| {
+            format!(
+                "{} (about {})",
+                title(h),
+                count(more / CHARS_PER_WORD, "word")
+            )
         })
         .collect();
-    if !headings.is_empty() {
-        let all = i64::try_from(headings.len()).unwrap_or(i64::MAX);
-        said.push_str(&format!(" under {}", count(all, "heading")));
-        let bare = headings.iter().filter(|c| **c < BARELY_CHARS).count();
-        if bare > 0 {
-            said.push_str(&format!(", {bare} of them barely started"));
-        }
+    if !named.is_empty() {
+        said.push(format!("most written since under {}", named.join(" and ")));
     }
-    Ok(Some(said))
+    said
 }
 
 /// The notes on the board, read only. None while the mod is switched off, or was never there.

@@ -7,7 +7,7 @@
 //! Since board card 9 (the structured flag layer, [`crate::flags`]) the briefing renders a
 //! **decision layer** rather than free-associating over raw state: detection evaluates the
 //! proactive flags FIRST (deadline-approaching / overdue / happening-today / prepare-ahead), and
-//! [`build_flag_snapshot`] renders the *active* (unresolved) flag set as the facts — so resolving
+//! [`build_snapshot`] renders the *active* (unresolved) flag set as the facts — so resolving
 //! a flag simply removes it from the set fed to the model, and regenerating the briefing is
 //! idempotent (the sentence is volatile, the flag underneath is stable; the model never invents).
 //! A resolved flag doesn't just vanish, either: a resolved `prepare-ahead` *enriches* its still-active
@@ -38,6 +38,7 @@ use rusqlite::{params, Connection};
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
 
+use crate::assistant::cite::{self, Cited, Numbering, Target};
 use crate::calendar::{AgendaEvent, CalendarEvent};
 use crate::clock;
 use crate::db;
@@ -171,7 +172,7 @@ pub fn auto_refresh_due(stored: Option<&str>, current: &str, stale: bool) -> boo
 
 // --- the empty day ---------------------------------------------------------------------------
 
-/// What the briefing says when [`build_flag_snapshot`] has nothing to brief on: no flags, nothing to
+/// What the briefing says when [`build_snapshot`] has nothing to brief on: no flags, nothing to
 /// say about the projects (all on track, or none), no tasks for today or the next few days, and
 /// nothing on the calendar this week. Canned, so it needs no model call (and so no AI provider) and
 /// costs nothing. Pure.
@@ -256,7 +257,7 @@ fn is_stale(conn: &Connection, updated_at: Option<&str>) -> Result<bool> {
     })
 }
 
-/// Everything [`build_flag_snapshot`] briefs from, read by the caller in one DB pass. A struct rather
+/// Everything [`build_snapshot`] briefs from, read by the caller in one DB pass. A struct rather
 /// than a long argument list, so a test names only the facts it is about (the rest default to empty).
 #[derive(Default)]
 pub struct SnapshotFacts<'a> {
@@ -299,7 +300,7 @@ pub struct SnapshotFacts<'a> {
 /// flags. For each active `happening-today` on the *same anchor*, the event's line is enriched to
 /// "you're prepared" (plus the artifact link when the resolution named one) instead of the flag being
 /// silently dropped — a resolved flag consumes, rather than deletes, its sibling.
-pub fn build_flag_snapshot(facts: &SnapshotFacts<'_>, now: &str, zone: Tz) -> Option<String> {
+pub fn build_snapshot(facts: &SnapshotFacts<'_>, now: &str, zone: Tz) -> Option<Snapshot> {
     let SnapshotFacts {
         flags,
         projects,
@@ -317,6 +318,10 @@ pub fn build_flag_snapshot(facts: &SnapshotFacts<'_>, now: &str, zone: Tz) -> Op
         in_progress,
         named: flagged,
     } = flag_lines(facts, today, zone);
+    let mut cited = Citing::default();
+    let (overdue, due_soon) = (cited.lines(overdue), cited.lines(due_soon));
+    let (today_events, prepare) = (cited.lines(today_events), cited.lines(prepare));
+    let in_progress = cited.lines(in_progress);
 
     let mut blocked = Vec::new();
     let mut quick = Vec::new();
@@ -326,33 +331,40 @@ pub fn build_flag_snapshot(facts: &SnapshotFacts<'_>, now: &str, zone: Tz) -> Op
         match p.status {
             // Due-soon is now expressed by the milestone-anchored flags above, not a project line.
             ProjectStatus::DueSoon => {}
-            ProjectStatus::Blocked => blocked.push(match &p.blocked_by {
-                Some(b) if !b.trim().is_empty() => format!("{} (blocked by {b})", p.name),
-                _ => p.name.clone(),
-            }),
-            ProjectStatus::QuickWin => quick.push(p.name.clone()),
-            ProjectStatus::TakeALook => stale.push(match &p.last_activity {
-                Some(a) => format!(
-                    "{} (last active {})",
-                    p.name,
-                    a.chars().take(10).collect::<String>()
-                ),
-                None => p.name.clone(),
-            }),
+            ProjectStatus::Blocked => {
+                let text = match &p.blocked_by {
+                    Some(b) if !b.trim().is_empty() => format!("{} (blocked by {b})", p.name),
+                    _ => p.name.clone(),
+                };
+                blocked.push(cited.project(&p.name, text));
+            }
+            ProjectStatus::QuickWin => quick.push(cited.project(&p.name, p.name.clone())),
+            ProjectStatus::TakeALook => {
+                let text = match &p.last_activity {
+                    Some(a) => format!(
+                        "{} (last active {})",
+                        p.name,
+                        a.chars().take(10).collect::<String>()
+                    ),
+                    None => p.name.clone(),
+                };
+                stale.push(cited.project(&p.name, text));
+            }
             ProjectStatus::OnTrack => on_track += 1,
         }
     }
 
     let to_do = task_lines(tasks, today);
-    let calendar = calendar_lines(agenda, &flagged, today, zone);
+    let (tasks_today, tasks_soon) = (cited.lines(to_do.today), cited.lines(to_do.due_soon));
+    let calendar = calendar_lines(agenda, &flagged, today, zone, &mut cited);
     // Projects that are all on track say nothing a briefing needs: a quiet week is an empty day, not
     // a model call over "N projects on track".
     if flags.is_empty()
         && blocked.is_empty()
         && quick.is_empty()
         && stale.is_empty()
-        && to_do.today.is_empty()
-        && to_do.due_soon.is_empty()
+        && tasks_today.is_empty()
+        && tasks_soon.is_empty()
         && calendar.today.is_empty()
         && calendar.later.is_empty()
     {
@@ -363,8 +375,8 @@ pub fn build_flag_snapshot(facts: &SnapshotFacts<'_>, now: &str, zone: Tz) -> Op
     out.push_str(&format!("Today is {now} ({zone}).\n"));
     push_group(&mut out, "Overdue (most pressing)", &overdue);
     push_group(&mut out, "Due soon (deadlines approaching)", &due_soon);
-    push_group(&mut out, "Tasks for today", &to_do.today);
-    push_group(&mut out, "Tasks due in the next few days", &to_do.due_soon);
+    push_group(&mut out, "Tasks for today", &tasks_today);
+    push_group(&mut out, "Tasks due in the next few days", &tasks_soon);
     push_group(&mut out, "Happening today", &today_events);
     let calendar_today = if today_events.is_empty() {
         "On your calendar today"
@@ -393,18 +405,83 @@ pub fn build_flag_snapshot(facts: &SnapshotFacts<'_>, now: &str, zone: Tz) -> Op
         out.push_str(&format!("Otherwise: {on_track} project(s) on track.\n"));
     }
 
-    Some(out)
+    Some(Snapshot {
+        text: out,
+        refs: cited.refs,
+    })
+}
+
+/// [`build_snapshot`]'s facts without the ids.
+#[cfg(test)]
+pub fn build_flag_snapshot(facts: &SnapshotFacts<'_>, now: &str, zone: Tz) -> Option<String> {
+    build_snapshot(facts, now, zone).map(|s| s.plain())
+}
+
+/// One fact in words, and the one thing it is about.
+#[derive(Debug)]
+pub(crate) struct Fact {
+    pub text: String,
+    pub about: Target,
+    /// What that is called.
+    pub label: String,
+}
+
+/// The facts of a briefing as the model gets them, each behind the id it cites that fact by (#1454).
+pub struct Snapshot {
+    pub text: String,
+    pub refs: Vec<Cited>,
+}
+
+impl Snapshot {
+    /// The facts alone, which is what [`snapshot_fingerprint`] compares: an id says nothing new.
+    pub fn plain(&self) -> String {
+        cite::strip(&self.text)
+    }
+}
+
+/// Puts the ids in, and keeps what they stand for.
+#[derive(Default)]
+struct Citing {
+    ids: Numbering,
+    refs: Vec<Cited>,
+}
+
+impl Citing {
+    fn line(&mut self, line: Fact) -> String {
+        let id = self.ids.id(&line.about);
+        let written = format!("[{id}] {}", cite::defuse(&line.text));
+        if !self.refs.iter().any(|r| r.id == id) {
+            self.refs.push(Cited {
+                id,
+                target: line.about,
+                label: one_line(&line.label),
+            });
+        }
+        written
+    }
+
+    fn lines(&mut self, lines: Vec<Fact>) -> Vec<String> {
+        lines.into_iter().map(|l| self.line(l)).collect()
+    }
+
+    fn project(&mut self, name: &str, text: String) -> String {
+        self.line(Fact {
+            text,
+            about: Target::Project { name: name.into() },
+            label: name.into(),
+        })
+    }
 }
 
 /// The active flags as lines, one per flag, grouped as the briefing groups them.
 #[derive(Default)]
 pub(crate) struct FlagLines<'a> {
-    pub overdue: Vec<String>,
-    pub due_soon: Vec<String>,
-    pub today: Vec<String>,
-    pub prepare: Vec<String>,
+    pub overdue: Vec<Fact>,
+    pub due_soon: Vec<Fact>,
+    pub today: Vec<Fact>,
+    pub prepare: Vec<Fact>,
     /// Milestones in progress for over two weeks (#1439), less those said on their deadline's line.
-    pub in_progress: Vec<String>,
+    pub in_progress: Vec<Fact>,
     /// The occurrences (uid, start) a flag line names, which a plain calendar view then leaves out.
     pub named: HashSet<(&'a str, &'a str)>,
 }
@@ -479,6 +556,27 @@ pub(crate) fn flag_lines<'a>(facts: &SnapshotFacts<'a>, today: &str, zone: Tz) -
     let mut prepare = Vec::new();
     // The occurrences (uid, start) a flag line names, which the plain calendar view then leaves out.
     let mut flagged: HashSet<(&str, &str)> = HashSet::new();
+    // The line with what it is about, which the anchor names.
+    let milestone = |anchor: &str, text: String| {
+        let id: i64 = anchor.parse().ok()?;
+        let (project, m) = milestone_by_id.get(&id)?;
+        Some(Fact {
+            text,
+            about: Target::Milestone {
+                id,
+                project: (*project).to_owned(),
+            },
+            label: m.label.clone(),
+        })
+    };
+    let event = |anchor: &str, text: String| {
+        let e = event_by_uid.get(anchor)?;
+        Some(Fact {
+            text,
+            about: Target::Event { id: e.id.clone() },
+            label: e.summary.clone(),
+        })
+    };
     for f in flags {
         if f.r#type == flags::TYPE_HAPPENING_TODAY || f.r#type == flags::TYPE_PREPARE_AHEAD {
             if let Some(e) = event_by_uid.get(f.anchor.as_str()) {
@@ -488,7 +586,7 @@ pub(crate) fn flag_lines<'a>(facts: &SnapshotFacts<'a>, today: &str, zone: Tz) -
         match f.r#type.as_str() {
             flags::TYPE_OVERDUE => {
                 if let Some(line) = milestone_line(&milestone_by_id, &f.anchor, today, true) {
-                    overdue.push(line);
+                    overdue.extend(milestone(&f.anchor, line));
                 }
             }
             flags::TYPE_DEADLINE_APPROACHING => {
@@ -501,11 +599,12 @@ pub(crate) fn flag_lines<'a>(facts: &SnapshotFacts<'a>, today: &str, zone: Tz) -
                     if let Some(days) = m.and_then(|(_, m)| m.in_progress_days) {
                         line.push_str(&format!(", and it has been in progress for {days} days"));
                     }
-                    due_soon.push(line);
+                    due_soon.extend(milestone(&f.anchor, line));
                 }
             }
             flags::TYPE_LONG_IN_PROGRESS if !due.contains(f.anchor.as_str()) => {
-                in_progress.extend(flags::long_in_progress_line(&milestone_by_id, &f.anchor));
+                let line = flags::long_in_progress_line(&milestone_by_id, &f.anchor);
+                in_progress.extend(line.and_then(|line| milestone(&f.anchor, line)));
             }
             flags::TYPE_HAPPENING_TODAY => {
                 if let Some(mut line) = event_line(&event_by_uid, &f.anchor, zone, true) {
@@ -516,12 +615,12 @@ pub(crate) fn flag_lines<'a>(facts: &SnapshotFacts<'a>, today: &str, zone: Tz) -
                     )) {
                         line.push_str(&prepared_suffix(prep));
                     }
-                    today_events.push(line);
+                    today_events.extend(event(&f.anchor, line));
                 }
             }
             flags::TYPE_PREPARE_AHEAD => {
                 if let Some(line) = event_line(&event_by_uid, &f.anchor, zone, false) {
-                    prepare.push(line);
+                    prepare.extend(event(&f.anchor, line));
                 }
             }
             _ => {}
@@ -653,9 +752,9 @@ pub(crate) fn day_of(value: Option<&str>) -> Option<&str> {
 struct TaskLines {
     /// Rolled-over (overdue) tasks first, then the ones planned for or due today, each in the global
     /// order.
-    today: Vec<String>,
+    today: Vec<Fact>,
     /// Open tasks planned after today whose deadline falls within the prepare-ahead lead.
-    due_soon: Vec<String>,
+    due_soon: Vec<Fact>,
 }
 
 /// Which tasks the briefing names, and how. Pure.
@@ -722,12 +821,12 @@ fn task_lines(all: &[Task], today: &str) -> TaskLines {
             };
             if let Some(d) = due.filter(close) {
                 notes.push(due_words(d, today, soft));
-                due_soon.push(task_line(t, &notes));
+                due_soon.push(task_fact(t, &notes));
             } else if let Some(d) = due.filter(|d| *d < today) {
                 // Planned for later, but its deadline has already passed: the Runway keeps it on its
                 // planned day, yet a missed deadline is news today.
                 notes.push(due_words(d, today, soft));
-                rolled.push(task_line(t, &notes));
+                rolled.push(task_fact(t, &notes));
             }
             continue;
         }
@@ -745,9 +844,9 @@ fn task_lines(all: &[Task], today: &str) -> TaskLines {
             notes.push("in progress".into());
         }
         if late || rolled_over {
-            rolled.push(task_line(t, &notes));
+            rolled.push(task_fact(t, &notes));
         } else {
-            on_today.push(task_line(t, &notes));
+            on_today.push(task_fact(t, &notes));
         }
     }
     rolled.extend(on_today);
@@ -782,6 +881,15 @@ pub(crate) fn task_line(t: &Task, notes: &[String]) -> String {
     line
 }
 
+/// [`task_line`] as a fact about that task.
+fn task_fact(t: &Task, notes: &[String]) -> Fact {
+    Fact {
+        text: task_line(t, notes),
+        about: Target::Task { id: t.id },
+        label: t.title.clone(),
+    }
+}
+
 /// The plain calendar view, as lines: today's events in full, and the rest of the week a day a line.
 #[derive(Debug, Default)]
 struct CalendarLines {
@@ -806,6 +914,7 @@ fn calendar_lines(
     flagged: &HashSet<(&str, &str)>,
     today: &str,
     zone: Tz,
+    cited: &mut Citing,
 ) -> CalendarLines {
     let mut out = CalendarLines::default();
     let mut by_day: BTreeMap<String, Vec<String>> = BTreeMap::new();
@@ -821,11 +930,18 @@ fn calendar_lines(
             continue;
         }
         let title = one_line(&e.summary);
+        let mut line = |text: String| {
+            cited.line(Fact {
+                text,
+                about: Target::Event { id: e.id.clone() },
+                label: e.summary.clone(),
+            })
+        };
         let day = clock::zone_date_of(&e.start, zone);
         if day.as_str() <= today {
             let when = times_on(e, today, zone);
             let over = if a.ended { OVER_MARK } else { "" };
-            out.today.push(format!("{when} {title}{over}"));
+            out.today.push(line(format!("{when} {title}{over}")));
             continue;
         }
         let ahead = milestones::days_until(today, &day).unwrap_or(f64::MAX);
@@ -840,7 +956,7 @@ fn calendar_lines(
         by_day
             .entry(day)
             .or_default()
-            .push(format!("{when} {title}"));
+            .push(line(format!("{when} {title}")));
     }
     out.later = by_day
         .into_iter()
@@ -886,13 +1002,13 @@ fn clock_in(stored: &str, zone: Tz) -> Option<String> {
         .map(|dt| dt.with_timezone(&zone).format("%H:%M").to_string())
 }
 
-/// Generate the briefing text via the background model. Returns the cleaned briefing text plus the
-/// served model + token usage + how it was served (for the cost logger). The caller decides what to
+/// Generate the briefing text via the background model. Returns the cleaned briefing text, with a link
+/// where the model cited one of the facts' ids ([`cite::link`]), plus the served model + token usage + how it was served (for the cost logger). The caller decides what to
 /// do on error (best-effort — a hiccup just leaves the prior briefing in place).
 pub async fn generate(
     app: &tauri::AppHandle,
     plan: &crate::llm_gateway::Plan,
-    snapshot: &str,
+    snapshot: &Snapshot,
     profile: Option<&str>,
 ) -> Result<(
     String,
@@ -900,7 +1016,7 @@ pub async fn generate(
     Option<String>,
     crate::llm_gateway::CallMeta,
 )> {
-    let messages = build_messages(snapshot, profile);
+    let messages = build_messages(&snapshot.text, profile);
     let crate::llm_gateway::LlmOutcome {
         completion: c,
         meta,
@@ -932,7 +1048,8 @@ pub async fn generate(
             c.unusable_reason().unwrap_or("the reply could not be used")
         )));
     };
-    Ok((clean(text), c.usage, c.model, meta))
+    let text = cite::link(&clean(text), &snapshot.refs);
+    Ok((text, c.usage, c.model, meta))
 }
 
 /// Build the briefing prompt: the snapshot in, a short plain-text briefing out. The
@@ -952,7 +1069,10 @@ fn build_messages(snapshot: &str, profile: Option<&str>) -> Vec<ChatMessage> {
          week: use them to say what to get done today and where the day's gaps are, and mention a \
          calendar event only when it matters for the day. Name the actual projects, tasks and events \
          — be concrete, not generic. Give times as clock times (\"at 14:30\"), never as relative ones \
-         (\"in 2 hours\"): the briefing is read later than it is written. Keep it \
+         (\"in 2 hours\"): the briefing is read later than it is written. Many facts start with an id in \
+         square brackets, such as [T1] or [E2]. When you name one of them, put its id in square \
+         brackets right after its name, once; PM turns it into a link. Never make up an id, and never \
+         write one on its own instead of the name. Keep it \
          to 3–6 short sentences or bullet points in plain text: no markdown headings, no preamble \
          like \"Here is your briefing\", no code fences. If the snapshot is sparse, a sentence or two \
          is plenty.\n\n\
@@ -977,7 +1097,8 @@ fn build_messages(snapshot: &str, profile: Option<&str>) -> Vec<ChatMessage> {
         openrouter::background_user_message(
             &user,
             "Reply with only the briefing in plain text: at most 6 short sentences or bullet points, \
-             fewer when little is listed.",
+             fewer when little is listed. After the name of anything that has an id, put the id, as \
+             in \"Send the draft [T1]\".",
         ),
     ]
 }
@@ -2044,6 +2165,49 @@ mod tests {
         assert!(
             check_due(Some(now - ChronoDuration::minutes(60)), now),
             "the hour elapsed -> due"
+        );
+    }
+
+    /// #1454: the model gets an id for each fact, and the briefing stored has a link for each it cited.
+    #[test]
+    fn each_fact_has_an_id_and_a_cited_one_becomes_a_link() {
+        let tasks = [
+            task(7, "Renew [T9] insurance", |t| {
+                t.do_start = Some("2026-06-28".into())
+            }),
+            task(8, "Call the bank", |t| {
+                t.do_start = Some("2026-06-28".into())
+            }),
+        ];
+        let agenda = [agenda_event(Some("u"), "Standup", "2026-06-28T09:00:00Z")];
+        let quiet = overview("Garden", ProjectStatus::TakeALook, Vec::new());
+        let snapshot = build_snapshot(
+            &SnapshotFacts {
+                tasks: &tasks,
+                agenda: &agenda,
+                projects: std::slice::from_ref(&quiet),
+                ..Default::default()
+            },
+            "2026-06-28T08:00",
+            Tz::UTC,
+        )
+        .unwrap();
+        for line in [
+            "[T1] Renew (T9) insurance; [T2] Call the bank",
+            "[E1] 09:00 Standup",
+            "[P1] Garden (last active 2026-05-01)",
+        ] {
+            assert!(snapshot.text.contains(line), "{}", snapshot.text);
+        }
+        assert!(!snapshot.plain().contains("[T1]"), "{}", snapshot.plain());
+        let written = cite::link(
+            "Call the bank [T2], then the garden [P1] [T9].",
+            &snapshot.refs,
+        );
+        assert_eq!(
+            written,
+            "Call the bank [Call the bank](#pm-open/task/8 \"Open Call the bank\"), then the garden \
+             [Garden](#pm-open/project/Garden \"Open Garden\")."
         );
     }
 }

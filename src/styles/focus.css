@@ -857,52 +857,6 @@
   background: linear-gradient(var(--hot), var(--hot)) 0 calc(100% - 0.36em) / 100% 3px no-repeat;
   animation: pm-pen 0.6s ease-out 0.15s backwards;
 }
-:root[data-system="margin"] .pm-box-field {
-  border-color: transparent;
-  border-bottom-color: var(--ink4);
-  border-radius: 0;
-  padding-inline: 0;
-}
-:root[data-system="margin"] .pm-rows {
-  gap: 0;
-}
-:root[data-system="margin"] .pm-rows > li {
-  min-height: 2rem;
-  line-height: 1.5rem;
-  border-bottom: 1px solid var(--ruled);
-}
-/* These rows wrap and carry chips, so they can't keep to the paper's 2rem: each draws its own line
- * under itself in place of the background ruling, which ran through the writing. */
-:root[data-system="margin"] .pm-rows.pm-ruled {
-  background-image: none;
-}
-/* A drawn line is straight to its ends. */
-:root[data-system="margin"] .pm-rows > li {
-  border-radius: 0;
-}
-:root[data-system="margin"] .pm-proj-list {
-  gap: 0.25rem;
-}
-:root[data-system="margin"] .pm-proj {
-  border: 0;
-  background: none;
-}
-:root[data-system="margin"] .pm-proj-row {
-  padding-inline: 0.25rem;
-  padding-block: 0.5rem;
-}
-:root[data-system="margin"] .pm-proj-name {
-  font-size: 1.25rem;
-  font-weight: 700;
-}
-:root[data-system="margin"] .pm-hot .pm-proj-name {
-  justify-self: start;
-  border: 2.5px solid var(--hot);
-  border-radius: 50%;
-  padding: 0.375rem 1.25rem;
-  font-size: 1.5rem;
-  rotate: -1deg;
-}
 :root[data-system="margin"] .pm-hot .pm-proj-status {
   font-size: 1.125rem;
   font-weight: 700;
@@ -971,4 +925,37 @@
   .pm-proj-li:not([data-editing]):hover
   > :first-child {
   transform: translateX(6px);
+}
+
+/* ── Moving a section ─────────────────────────────────────────────────────────
+ * The heading picks it up; the grip in the gutter shows on the way there. */
+.pm-focus-page .pm-focus-sec h2 {
+  cursor: grab;
+  touch-action: none;
+}
+.pm-focus-sec:has(> .pm-projects) {
+  margin-bottom: 1.5rem;
+}
+.pm-focus-grip {
+  position: absolute;
+  top: 0;
+  left: -0.875rem;
+  display: grid;
+  width: 0.875rem;
+  height: 1.75rem;
+  place-items: center;
+  color: var(--ink4);
+  cursor: grab;
+  touch-action: none;
+  opacity: 0;
+}
+.pm-focus-sec:hover > .pm-focus-grip,
+.pm-focus-sec[data-lifted] > .pm-focus-grip {
+  opacity: 1;
+}
+.pm-focus-sec[data-lifted] {
+  border-radius: var(--radius);
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  opacity: 0.55;
 }

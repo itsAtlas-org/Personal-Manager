@@ -2242,6 +2242,23 @@ pub fn list_all_calendar_events(
         .collect())
 }
 
+/// One event by its row's id, as [`list_all_calendar_events`] gives it; `None` once it is gone. For a line
+/// of the briefing that is about it.
+#[tauri::command]
+pub fn calendar_event(state: State<'_, AppState>, id: String) -> Result<Option<ListedEvent>> {
+    let conn = state.conn()?;
+    let Some(row) = calendar::event_by_id(&conn, &id)? else {
+        return Ok(None);
+    };
+    let rows = [row];
+    let rights = super::calendar_edit::list_rights(&conn, &rows)?;
+    Ok(rows
+        .into_iter()
+        .zip(rights)
+        .map(|(event, rights)| ListedEvent::new(event, rights))
+        .next())
+}
+
 /// The most hits one [`search_calendar_events`] call returns.
 const SEARCH_MAX_HITS: u32 = 50;
 

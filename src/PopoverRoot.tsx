@@ -33,6 +33,8 @@ import { closeBriefingWindow, showInMainWindow, showMainWindow } from "./lib/ipc
 import { ThemeProvider, UserTimeProvider } from "./theme";
 import { ErrorBoundary } from "./components/ui";
 import { useEdgeResizeCursor } from "./components/ui/useEdgeResizeCursor";
+import { showLinkFailure } from "./lib/linkFailure";
+import { useTargetOpener } from "./lib/targets";
 import { useExternalLinks } from "./lib/useExternalLinks";
 
 /** The Focus tab's box, under the briefing. What it opens is the main window's to show, so a question or a
@@ -50,7 +52,15 @@ function PopoverBox() {
   );
 }
 
+/** What a line of the briefing is about opens in the main window, for the same reason as the box's. */
+function openInMain(target: string) {
+  void showInMainWindow({ view: "open", target }).catch((e: unknown) =>
+    showLinkFailure(typeof e === "string" ? e : "PM couldn't open that."),
+  );
+}
+
 export function PopoverRoot() {
+  useTargetOpener(openInMain);
   // This window is frameless AND resizable, so on Linux it had the same invisible edges the main
   // window did — up to Tauri 2.11 the GTK path performed the resize but never set a cursor (2.12
   // sets one itself; see useEdgeResizeCursor.ts). It does not mount

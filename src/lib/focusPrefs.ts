@@ -267,6 +267,125 @@ export function writeFocusHiddenPanels(hidden: Set<FocusPanel>): void {
   announce();
 }
 
+// --- where each panel sits ----------------------------------------------------------------------
+// Dragged into place on the tab, or stepped there from the keyboard. Stored whole once anything is
+// moved, and absent until then, so an untouched tab follows PM's own arrangement as that improves.
+// Panels that are off keep their place, so switching one back on returns it to where it was.
+
+export type FocusColumn = "left" | "right";
+export type FocusArrangement = Readonly<Record<FocusColumn, readonly FocusPanel[]>>;
+export type FocusStep = "up" | "down" | "left" | "right";
+
+/** Two arrangements are kept: the usual page's, and the one for Everything's two columns, where the
+ *  projects are a table. Moving something in one leaves the other as it was. */
+export type FocusPage = "day" | "table";
+const FOCUS_PAGES: readonly FocusPage[] = ["day", "table"];
+const arrangementKey = (page: FocusPage) =>
+  page === "day" ? "pm.focus.arrangement" : "pm.focus.arrangement.table";
+
+/** PM's own. The day is on the left; what is coming up heads the right, over the projects, so that a
+ *  long briefing or task list can't push the calendar out of view. A table wants the wide side to
+ *  itself. */
+export const FOCUS_ARRANGEMENTS: Readonly<Record<FocusPage, FocusArrangement>> = {
+  day: {
+    left: ["briefing", "today", "meetings", "actions"],
+    right: ["upcoming", "projects"],
+  },
+  table: {
+    left: ["projects"],
+    right: ["upcoming", "briefing", "today", "meetings", "actions"],
+  },
+};
+
+/** The arrangement the user made, or null while they have made none. */
+export function readFocusArrangement(page: FocusPage): FocusArrangement | null {
+  try {
+    const raw: unknown = JSON.parse(localStorage.getItem(arrangementKey(page)) ?? "null");
+    if (!raw || typeof raw !== "object") return null;
+    const seen = new Set<FocusPanel>();
+    const column = (side: FocusColumn): FocusPanel[] => {
+      const list = (raw as Record<string, unknown>)[side];
+      if (!Array.isArray(list)) return [];
+      return list.filter((x): x is FocusPanel => {
+        if (typeof x !== "string" || !PANEL_IDS.has(x) || seen.has(x as FocusPanel)) return false;
+        seen.add(x as FocusPanel);
+        return true;
+      });
+    };
+    const next = { left: column("left"), right: column("right") };
+    if (seen.size === 0) return null;
+    // A panel newer than what was stored goes at the end of its usual column.
+    for (const side of ["left", "right"] as const) {
+      next[side].push(...FOCUS_ARRANGEMENTS[page][side].filter((id) => !seen.has(id)));
+    }
+    return next;
+  } catch {
+    return null;
+  }
+}
+
+/** Keep an arrangement; null goes back to PM's own. */
+export function writeFocusArrangement(page: FocusPage, next: FocusArrangement | null): void {
+  try {
+    if (next) localStorage.setItem(arrangementKey(page), JSON.stringify(next));
+    else localStorage.removeItem(arrangementKey(page));
+  } catch {
+    /* best-effort */
+  }
+  announce();
+}
+
+export function focusColumnOf(a: FocusArrangement, id: FocusPanel): FocusColumn {
+  return a.left.includes(id) ? "left" : "right";
+}
+
+/** `id` put in `column` just before `before`, or last there when `before` is null. The same object
+ *  comes back when that is where it already is. */
+export function placeFocusPanel(
+  a: FocusArrangement,
+  id: FocusPanel,
+  column: FocusColumn,
+  before: FocusPanel | null,
+): FocusArrangement {
+  if (before === id) return a;
+  const next = {
+    left: a.left.filter((x) => x !== id),
+    right: a.right.filter((x) => x !== id),
+  };
+  const at = before ? next[column].indexOf(before) : -1;
+  next[column].splice(at < 0 ? next[column].length : at, 0, id);
+  const same = (side: FocusColumn) => next[side].join() === a[side].join();
+  return same("left") && same("right") ? a : next;
+}
+
+/** One step from the keyboard or the menu, or null when there is nowhere to go. Steps pass over
+ *  panels that aren't on screen (`visible`), which would otherwise look like nothing had moved.
+ *  `stacked` is the one-column page, where up and down run through both columns in turn. */
+export function stepFocusPanel(
+  a: FocusArrangement,
+  id: FocusPanel,
+  step: FocusStep,
+  visible: (id: FocusPanel) => boolean,
+  stacked: boolean,
+): FocusArrangement | null {
+  const column = focusColumnOf(a, id);
+  const seen = (side: FocusColumn) => a[side].filter((x) => x === id || visible(x));
+  if (step === "left" || step === "right") {
+    if (stacked || step === column) return null;
+    // Across to the same height, as near as counting panels can say.
+    const before = seen(step)[seen(column).indexOf(id)] ?? null;
+    return placeFocusPanel(a, id, step, before);
+  }
+  const line = stacked ? [...seen("left"), ...seen("right")] : seen(column);
+  const at = line.indexOf(id);
+  const past = line[step === "up" ? at - 1 : at + 1];
+  if (!past) return null;
+  const side = focusColumnOf(a, past);
+  if (step === "up") return placeFocusPanel(a, id, side, past);
+  const after = a[side].filter((x) => x !== id);
+  return placeFocusPanel(a, id, side, after[after.indexOf(past) + 1] ?? null);
+}
+
 /** True when no panel is hidden. */
 export function focusPanelsAreDefault(): boolean {
   return readFocusHiddenPanels().size === 0;
@@ -281,8 +400,8 @@ export function resetFocusPanels(): void {
 // of it non-default?" and "put all of it back" without re-listing the defaults. Both live here, with
 // the defaults they compare against, so the two can't drift.
 
-/** True when every Focus-tab view pref (layout, Upcoming mode / hour window / day count, panel
- *  visibility) is untouched — drives whether Settings offers "Reset Focus". */
+/** True when every Focus-tab view pref (layout, Upcoming mode / hour window / day count, which
+ *  panels show and where) is untouched — drives whether Settings offers "Reset Focus". */
 export function focusViewPrefsAreDefault(): boolean {
   return (
     readFocusLayout() === "split" &&
@@ -291,7 +410,8 @@ export function focusViewPrefsAreDefault(): boolean {
     readFocusUpcomingRange() === "day" &&
     readFocusUpcomingDays() === FOCUS_UPCOMING_DEFAULT_DAYS &&
     Object.keys(readFocusUpcomingBounds()).length === 0 &&
-    focusPanelsAreDefault()
+    focusPanelsAreDefault() &&
+    FOCUS_PAGES.every((page) => readFocusArrangement(page) === null)
   );
 }
 
@@ -304,4 +424,5 @@ export function resetFocusViewPrefs(): void {
   writeFocusUpcomingDays(FOCUS_UPCOMING_DEFAULT_DAYS);
   writeFocusUpcomingBounds({});
   resetFocusPanels();
+  FOCUS_PAGES.forEach((page) => writeFocusArrangement(page, null));
 }

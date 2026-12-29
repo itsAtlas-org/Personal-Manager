@@ -11,6 +11,7 @@
 @import "./styles/setup.css";
 @import "./styles/chat.css";
 @import "./styles/shell.css";
+@import "./styles/ruled.css";
 
 /* ── Design tokens (bootstrap) ───────────────────────────────────────────────
  * The ThemeProvider (src/kit/theme.tsx) overwrites every --token on <html> at runtime via
@@ -660,6 +661,19 @@ body {
   font-weight: 500;
   text-decoration-style: dotted;
   cursor: pointer;
+}
+/* A link to one of PM's own things (lib/targets.ts). The words before it already name the thing, so the
+   link's own name is only for a screen reader, and what shows is a small arrow. */
+.pm-inline-md .pm-markdown a[href^="#pm-open/"] {
+  display: inline-block;
+  padding: 0 0.2em;
+  font-size: 0;
+  text-decoration: none;
+  cursor: pointer;
+}
+.pm-inline-md .pm-markdown a[href^="#pm-open/"]::after {
+  content: "\2197" / "";
+  font-size: 0.8125rem;
 }
 
 /* Motion primitives — skeleton shimmer, typewriter caret, spinner, view fade-up.

@@ -32,7 +32,8 @@ The code is the source of truth for every number; this file says how the numbers
 | Font | `theme`, `serif`, `mono`, `system`, `atkinson` | `theme` keeps the look's own |
 | Corners | `theme`, `square`, `soft`, `round` | `theme` keeps the look's own |
 | Motion | `full`, `calm`, `off` | See section 9 |
-| Dots | `medium`, `small`, `large` | Daybook only: `--dot-grid`, how far apart the page's dots are |
+| Dots | `medium`, `small`, `large`, `xlarge`, `huge` | Daybook only: `--dot-grid`, how far apart the page's dots are |
+| Dot size | `fine`, `medium`, `big`, `huge` | Daybook only: `--dot-radius`, how big each dot is |
 | Text size | `small`, `default`, `large`, `xlarge` | 0.9, 1, 1.15, 1.3 on the root font size |
 | Density | `standard`, `comfortable` | 24px and 44px target floor |
 | Contrast | `aa`, `high` | `high` also draws the edges a look leaves out (the High contrast block in `looks.css`) |
