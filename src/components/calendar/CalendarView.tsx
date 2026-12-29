@@ -53,6 +53,7 @@ import {
   type LaterLoad,
   type MonthWindow,
 } from "../../lib/calendarWindow";
+import { keepSame, sameData } from "../../lib/keepSame";
 import { subscribeUntilCleanup } from "../../lib/subscribe";
 import {
   modOverlayEvents,
@@ -271,6 +272,9 @@ const laterLoaded = new Set<string>();
 const laterPending = new Set<string>();
 // How far past the visible months the view loads ahead, so scrolling on doesn't wait at each month.
 const LATER_LEAD_MONTHS = 2;
+// Nothing, as one list each, for what isn't on show: a new list each time would be news to its memos.
+const NO_EVENTS: CalendarEvent[] = [];
+const NO_SUGGESTIONS: GuestSuggestion[] = [];
 // A quick-create draft whose box went with the tab, titled and with nothing sent (a click in the
 // sidebar switches tabs, and a titled box stays through a click): it opens again on return. A task
 // draft that can't open the box reopens in the task editor; an event draft with no calendar to go
@@ -555,8 +559,10 @@ export function CalendarView({
     return listAllCalendarEvents(windowRead(windowRef.current));
   }, []);
   const applyEvents = useCallback((evts: CalendarEvent[]) => {
-    setEvents(evts);
-    cachedEvents = evts;
+    // A read that brought the same rows keeps the list there was, so nothing is worked out again
+    // (`keepSame`; so do the reads below).
+    cachedEvents = keepSame(cachedEvents, evts);
+    setEvents(cachedEvents);
     setEventsFailed(false);
     // Only the newest read started is applied, so this is it.
     const started = readsStarted.current;
@@ -642,17 +648,16 @@ export function CalendarView({
     ]);
     if (!aliveRef.current || n !== tasksRead.current) return;
     if (ts) {
-      setTasks(ts);
-      cachedTasks = ts;
+      cachedTasks = keepSame(cachedTasks, ts);
+      setTasks(cachedTasks);
     }
     if (ss) {
-      setStacks(ss);
-      cachedStacks = ss;
+      cachedStacks = keepSame(cachedStacks, ss);
+      setStacks(cachedStacks);
     }
     if (names) {
-      const set = new Set(names);
-      setArchived(set);
-      cachedArchived = set;
+      if (!sameData([...cachedArchived], [...new Set(names)])) cachedArchived = new Set(names);
+      setArchived(cachedArchived);
     }
     // A read that started after the save brings the saved task's chip, so its ghost goes with this
     // same update; a failed tasks read brings nothing, so the ghost must not wait on it for good.
@@ -663,8 +668,8 @@ export function CalendarView({
     try {
       const ov = await calendarOverview();
       if (!aliveRef.current) return;
-      setOverview(ov);
-      cachedOverview = ov;
+      cachedOverview = keepSame(cachedOverview, ov);
+      setOverview(cachedOverview);
     } catch {
       // Keep the last-good overview.
     } finally {
@@ -737,7 +742,7 @@ export function CalendarView({
       void loadOverview();
       void loadMilestones();
       void loadTasks();
-      setWindows(readRunwayWindows());
+      setWindows((was) => keepSame(was, readRunwayWindows()));
     };
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
@@ -1498,9 +1503,11 @@ export function CalendarView({
   // People already in the user's Google and Outlook calendars, for the editors' guest box (an event's
   // and a new one's): worked out here, over the rows this view holds, so no contacts are read (C12;
   // never a subscription's).
+  // Only while an editor is open: it goes over every guest of every row.
+  const editorOpen = editing !== null || creating?.mode === "full";
   const suggestions = useMemo(
-    () => guestSuggestions(events, overview?.calendars ?? [], null),
-    [events, overview],
+    () => (editorOpen ? guestSuggestions(events, overview?.calendars ?? [], null) : NO_SUGGESTIONS),
+    [editorOpen, events, overview],
   );
   // The address of the account a synced event's calendar belongs to.
   const accountOf = (ev: CalendarEvent): string | null => {
@@ -1666,9 +1673,14 @@ export function CalendarView({
   // task and milestone overlays, which are the board's own cards. So its columns' events strips
   // hold the synced events and the pinboard's timeline entries (R1), and a task's link finds its
   // event there. The milestones come unless the Milestones overlay is hidden.
+  // Only while the Runway shows: no other view reads its strips, and filling them goes over every
+  // event of the months read.
   const runwayEvents = useMemo(
-    () => visibleEvents.filter((e) => !isTaskEvent(e) && !isMilestoneEvent(e)),
-    [visibleEvents],
+    () =>
+      runwayShown
+        ? visibleEvents.filter((e) => !isTaskEvent(e) && !isMilestoneEvent(e))
+        : NO_EVENTS,
+    [runwayShown, visibleEvents],
   );
   const showAgendaList = useCallback(() => onAgendaModeChange("list"), [onAgendaModeChange]);
   const runwayMilestones = useMemo(
@@ -1676,7 +1688,8 @@ export function CalendarView({
     [hidden, milestones],
   );
   // The Runway's model lives here, not in either board: the top bar and the Agenda's filters read it
-  // where the Runway is not mounted. It is cheap (memoised on the lists), so it is always built.
+  // where the Runway is not mounted. Without its events it is cheap (memoised on the lists), so it
+  // is always built.
   // The events a milestone links to (All-day keeps them: the milestone has no overlay of its own)
   // and the met milestones' overlay ids (Hide done takes their overlays off the List).
   const milestoneUids = useMemo(() => milestoneEventUids(milestones), [milestones]);
@@ -1755,16 +1768,18 @@ export function CalendarView({
       ]),
     [writes.moves, movingMilestones],
   );
+  // Known once for the view: asking the system for every event drawn is slow.
+  const zoneKnown = useMemo(() => deviceTimeZoneOrNull() !== null, []);
   const capability = useCallback(
     (ev: CalendarEvent) =>
       // `dragCapability` says a birthday's own line by the pointer (C20, `dragReason`).
       dragCapability(ev, {
         rights: rights(ev),
         pending: movingIds.has(ev.id),
-        zoneKnown: deviceTimeZoneOrNull() !== null,
+        zoneKnown,
         milestoneLinked: isMilestoneEvent(ev) && !!milestoneOf(ev)?.event_uid,
       }),
-    [rights, movingIds, milestoneOf],
+    [rights, movingIds, zoneKnown, milestoneOf],
   );
   const shownById = useMemo(() => new Map(shownEvents.map((e) => [e.id, e])), [shownEvents]);
 
@@ -1989,6 +2004,8 @@ export function CalendarView({
   // for the open-ended agenda it's everything from the anchor day forward. What a filter is hiding
   // isn't counted: the strip says what the view shows.
   const chromeCount = useMemo(() => {
+    // Nothing else says it, and counting goes over every event at each step.
+    if (!isTerminal) return 0;
     // The Runway counts the open tasks it can show (not parked, not an archived project's).
     if (runwayShown) {
       return tasks.filter(
@@ -2015,7 +2032,7 @@ export function CalendarView({
       const span = eventDaySpan(e);
       return span && span.startDay.getTime() < endMs && span.endDay.getTime() >= startMs;
     }).length;
-  }, [list, kindsVisible, view, cursor, dayCount, runwayShown, tasks, archived]);
+  }, [isTerminal, list, kindsVisible, view, cursor, dayCount, runwayShown, tasks, archived]);
 
   if (loading && !overview) {
     return (

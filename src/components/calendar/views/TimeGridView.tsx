@@ -37,7 +37,8 @@ import {
   type TimedInput,
   type TimedSegment,
 } from "../../../lib/calendar-layout";
-import { hourRowHeight } from "../../../lib/calendarGeom";
+import { cardHeight, hourRowHeight, shortestCardMinutes } from "../../../lib/calendarGeom";
+import { eventsNear } from "../../../lib/calendarWindow";
 import { formatClock } from "../../../lib/format";
 import { useDepth } from "../../../theme";
 import { cn } from "../../ui";
@@ -221,7 +222,9 @@ export function TimeGridView({
     setScrollbarW((prev) => (prev === w ? prev : w));
   }, [rowH, bodyHeight]);
 
-  const bandEvents = useMemo(() => events.filter(inTimeGridBand), [events]);
+  // Only what is near the days shown: the list holds years, and a step moves one day.
+  const near = useMemo(() => eventsNear(events, days), [events, days]);
+  const bandEvents = useMemo(() => near.filter(inTimeGridBand), [near]);
 
   // The extra-zone gutter labels, computed against the first visible day: one shared axis across a
   // week. The grid's rows are this computer's wall-clock hours, so in a week where either zone
@@ -233,12 +236,17 @@ export function TimeGridView({
     [zones, refDay],
   );
 
+  // A card is never drawn shorter than its title, so on short rows a 10-minute event takes the room
+  // of a longer one. Events are put side by side by the room they take: by their own minutes alone,
+  // the next one would be drawn over the end of the first.
+  const cardMin = shortestCardMinutes(rowH);
+
   const columns = useMemo<DayColumn[]>(() => {
     const todayKey = dayKey(startOfDay(new Date()));
     // Each timed event's pieces, by visible day: one per day it touches, so an evening-to-morning
     // event fills the evening of one column and the morning of the next.
     const pieces: { ev: CalendarEvent; seg: TimedSegment; first: boolean }[][] = days.map(() => []);
-    for (const ev of events) {
+    for (const ev of near) {
       if (inTimeGridBand(ev)) continue;
       timedSegments(ev, days).forEach((seg, i) =>
         pieces[seg.dayIndex].push({ ev, seg, first: i === 0 }),
@@ -251,7 +259,7 @@ export function TimeGridView({
       const inputs: TimedInput[] = dayPieces.map(({ ev, seg }) => ({
         id: ev.id,
         startMin: seg.startMin,
-        endMin: seg.endMin,
+        endMin: Math.max(seg.endMin, seg.startMin + cardMin),
       }));
       const placed = assignColumns(inputs);
       const laneOf = new Map(placed.map((p) => [p.id, p]));
@@ -282,9 +290,9 @@ export function TimeGridView({
       });
       return { day, isToday: key === todayKey, cards };
     });
-    // No rowH dependency: the memo is pure minute-space, so resizing the pane (which only changes
-    // rowH) doesn't re-run lane packing — the pixel multiply happens at render.
-  }, [days, events]);
+    // No rowH dependency beyond the shortest card's whole minutes: the memo is pure minute-space, so
+    // resizing the pane rarely re-runs lane packing — the pixel multiply happens at render.
+  }, [days, near, cardMin]);
 
   // Auto-scroll to the range's window start ONCE per range (after the body is measured), not on
   // every resize — a resize only changes rowH, and re-running this would yank a scrolled-away user
@@ -503,10 +511,7 @@ export function TimeGridView({
                     location={card.ev.location}
                     topPx={(card.startMin / 60) * rowH}
                     // A piece that runs on to the next day reaches the bottom of this one: no gap.
-                    heightPx={Math.max(
-                      (card.durMin / 60) * rowH - (card.continuesAfter ? 0 : 3),
-                      14,
-                    )}
+                    heightPx={cardHeight(card.durMin, rowH, card.continuesAfter)}
                     leftPct={card.leftPct}
                     widthPct={card.widthPct}
                     showTime={!minimal}
@@ -547,7 +552,7 @@ export function TimeGridView({
                       color={colorOf(ghost.event.calendar_id)}
                       box={{
                         top: `${(p.startMin / 60) * rowH}px`,
-                        height: `${Math.max(((p.endMin - p.startMin) / 60) * rowH - (p.continuesAfter ? 0 : 3), 14)}px`,
+                        height: `${cardHeight(p.endMin - p.startMin, rowH, p.continuesAfter)}px`,
                         left: "1px",
                         width: "calc(100% - 2px)",
                       }}

@@ -82,6 +82,9 @@ interface Props {
 // stays just its title rather than overflowing.
 const TIME_MIN_H = 38;
 const LOC_MIN_H = 52;
+/** Below this the padding and the title's own line height are taller than the card, which cut the
+ *  bottom off the letters: the title gets the whole of the card instead, in letters that fit. */
+const SNUG_MAX_H = 22;
 
 export function EventCard({
   summary,
@@ -124,6 +127,8 @@ export function EventCard({
   };
   const withTime = showTime && heightPx >= TIME_MIN_H;
   const withLoc = showLocation && !!location && heightPx >= LOC_MIN_H;
+  // What is inside the card's 1px edges.
+  const snug = heightPx < SNUG_MAX_H ? heightPx - 2 : null;
 
   // A full accessible name (summary + time + place) even when the card is too short to show the meta,
   // the ghost's saying first that it's the new event, and a declined one's saying so last.
@@ -138,7 +143,8 @@ export function EventCard({
   return (
     <div
       className={cn(
-        "pm-ev pm-ev-card absolute overflow-hidden rounded-[var(--radius-sm)] border border-border border-l-[3px] px-1.5 py-0.5",
+        "pm-ev pm-ev-card absolute overflow-hidden rounded-[var(--radius-sm)] border border-border border-l-[3px] px-1.5",
+        snug === null && "py-0.5",
         onSelect && `cursor-pointer ${eventHover(own)}`,
         // One look, so only one opacity utility is ever on the card.
         ghost !== null
@@ -176,7 +182,12 @@ export function EventCard({
           "truncate font-head text-[0.6875rem] font-medium leading-tight text-ink",
           declined && "line-through",
         )}
-        style={inkOn(own)}
+        style={{
+          ...inkOn(own),
+          ...(snug === null
+            ? {}
+            : { lineHeight: `${snug}px`, fontSize: `min(0.6875rem, ${snug - 1}px)` }),
+        }}
       >
         {summary}
       </div>

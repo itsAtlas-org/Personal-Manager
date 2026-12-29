@@ -24,6 +24,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.298.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "The Calendar is quicker. Moving from day to day in Day and Week takes about half the work it did, coming back to PM's window no longer builds the whole Calendar again when nothing has changed, and reading your events no longer holds the window up.",
+      "Short events can be read: in Day and Week the title of a 10, 15 or 20 minute event was cut off at the bottom. When the hours are drawn small, short events one after another now sit side by side, instead of each covering the end of the one before.",
+      "On a Google calendar that hides the details of its private events from you, those events now say Busy, as in Google Calendar, instead of (no title). They change the next time the calendar syncs.",
+    ],
+  },
+  {
     version: "3.285.0-alpha",
     date: "2026-12-29",
     highlights: [

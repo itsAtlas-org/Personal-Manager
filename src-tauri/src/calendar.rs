@@ -1282,14 +1282,43 @@ pub(crate) fn is_master(it: &serde_json::Value) -> bool {
         && it.get("recurringEventId").is_none()
 }
 
+/// Whether Google kept an event's title back: a calendar shared with you to see only when its owner
+/// is busy, or a private event on one shared without its private events' details. It comes with no
+/// title, as an event of your own that was given none does, so the listing's `accessRole` (yours on
+/// that calendar) tells them apart.
+fn title_withheld(role: Option<&str>, it: &serde_json::Value) -> bool {
+    let titled = it
+        .get("summary")
+        .and_then(|v| v.as_str())
+        .is_some_and(|s| !s.is_empty());
+    let private = matches!(
+        it.get("visibility").and_then(|v| v.as_str()),
+        Some("private" | "confidential")
+    );
+    !titled
+        && match role {
+            Some("freeBusyReader") => true,
+            Some("reader" | "writerWithoutPrivateAccess") => private,
+            _ => false,
+        }
+}
+
 fn parse_events(calendar_id: &str, value: &serde_json::Value) -> Vec<CalendarEvent> {
+    let role = value.get("accessRole").and_then(|v| v.as_str());
     value
         .get("items")
         .and_then(|v| v.as_array())
         .map(|items| {
             items
                 .iter()
-                .filter_map(|it| parse_event(calendar_id, it))
+                .filter_map(|it| {
+                    let mut row = parse_event(calendar_id, it)?;
+                    // Google's own calendar shows such an event as "busy".
+                    if title_withheld(role, it) {
+                        row.summary = "Busy".to_string();
+                    }
+                    Some(row)
+                })
                 .collect()
         })
         .unwrap_or_default()
@@ -1416,7 +1445,6 @@ pub(crate) fn parse_zone(node: Option<&serde_json::Value>) -> Option<String> {
     name.parse::<chrono_tz::Tz>().ok().map(|_| name.to_string())
 }
 
-/// A Google event start/end node is either `{dateTime}` (timed) or `{date}` (all-day).
 /// A Google RFC3339 timestamp as UTC `…Z`, mirroring `outlook_calendar::graph_datetime_to_iso`'s
 /// output shape. An unparseable value is kept verbatim — a weird string is still better than a
 /// dropped event, and every consumer already tolerates one.
@@ -1430,6 +1458,7 @@ fn to_utc_z(dt: &str) -> String {
         .unwrap_or_else(|_| dt.to_string())
 }
 
+/// A Google event start/end node is either `{dateTime}` (timed) or `{date}` (all-day).
 fn parse_when(node: Option<&serde_json::Value>) -> Option<(String, bool)> {
     let node = node?;
     if let Some(dt) = node.get("dateTime").and_then(|v| v.as_str()) {
@@ -4865,6 +4894,32 @@ mod tests {
         assert_eq!(events[1].summary, "(no title)");
         assert!(events[1].all_day);
         assert_eq!(events[1].uid, None);
+    }
+
+    #[test]
+    fn an_event_whose_title_google_keeps_back_reads_as_busy() {
+        let listing = |role: &str| {
+            let at = serde_json::json!({"dateTime": "2030-06-20T10:00:00Z"});
+            let value = serde_json::json!({
+                "accessRole": role,
+                "items": [
+                    {"id": "private", "visibility": "private", "start": at, "end": at},
+                    {"id": "untitled", "start": at, "end": at},
+                    {"id": "titled", "visibility": "private", "summary": "Lunch", "start": at, "end": at}
+                ]
+            });
+            let rows = parse_events("cal1", &value);
+            rows.into_iter().map(|e| e.summary).collect::<Vec<_>>()
+        };
+        assert_eq!(listing("reader"), ["Busy", "(no title)", "Lunch"]);
+        assert_eq!(
+            listing("writerWithoutPrivateAccess"),
+            ["Busy", "(no title)", "Lunch"]
+        );
+        assert_eq!(listing("freeBusyReader"), ["Busy", "Busy", "Lunch"]);
+        // On a calendar of your own, an event with no title simply has none.
+        assert_eq!(listing("owner"), ["(no title)", "(no title)", "Lunch"]);
+        assert_eq!(listing("writer"), ["(no title)", "(no title)", "Lunch"]);
     }
 
     #[test]
