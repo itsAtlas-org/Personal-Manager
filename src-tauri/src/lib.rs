@@ -885,6 +885,8 @@ pub struct AppState {
     /// "collapse concurrent refreshes" has to be enforced here. Without it, two overlapping model
     /// calls race on the stored trio and can pair an OLDER body with a NEWER timestamp.
     pub briefing_refresh: tokio::sync::Mutex<()>,
+    /// The question typed in the Focus box that the assistant is answering (#1446).
+    pub focus_talk: commands::FocusTalk,
     /// Set when something that feeds the briefing changes (a calendar sync landing events, a
     /// milestone edited, a flag resolved). The briefing scheduler consumes it on its next tick, so
     /// a burst of edits coalesces into ONE check — and that check still only spends a model call
@@ -1176,6 +1178,7 @@ impl AppState {
             vault_notice: Mutex::default(),
             fresh_start: Mutex::default(),
             briefing_refresh: tokio::sync::Mutex::new(()),
+            focus_talk: commands::FocusTalk::default(),
             briefing_dirty: AtomicBool::new(false),
             local_ai: local_slot::LocalRuntime::default(),
             calendar_edit: commands::CalendarEditState::default(),
@@ -3196,6 +3199,12 @@ pub fn run() {
             commands::plan_the_day,
             commands::compare_day_plans,
             commands::set_assistant_small,
+            commands::focus_talk,
+            commands::ask_in_focus,
+            commands::stop_focus_answer,
+            commands::put_focus_answer_away,
+            commands::clear_focus_talk,
+            commands::continue_focus_in_chat,
             commands::assistant_waiting,
             commands::assistant_log,
             commands::decide_assistant_changes,

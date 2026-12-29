@@ -201,6 +201,7 @@ impl<'a> Chat<'a> {
 
     fn ask<'b>(&'b self, typed: &'b str) -> Ask<'b> {
         Ask {
+            reader: Reader::Chat,
             typed,
             before: self.before,
             answer: None,

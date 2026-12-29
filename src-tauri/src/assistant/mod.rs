@@ -7,8 +7,9 @@
 //! answer is read, [`daily`] when that happens and what it may cost (#1444). [`changes`] is the one way
 //! anything the assistant wants changed is changed: suggested, asked about, made, and undone (#1445). Chat
 //! asks a narrower thing of the same reads: [`for_chat`] works out what one question is about and looks up
-//! only that (#1442), and only what the person lets that chat see ([`access`]). Nothing here calls a model or
-//! sends anything; `commands/assistant_report.rs` does.
+//! only that (#1442), and only what the person lets that chat see ([`access`]). [`focus`] is a question typed
+//! in the Focus box, which the assistant answers from the same look-up (#1446). Nothing here calls a model or
+//! sends anything; `commands/assistant_report.rs` and `commands/assistant_focus.rs` do.
 //!
 //! **Two switches, per computer** (`location::opt_in`): the assistant, off until it is turned on in
 //! its tab, and its reading of the address book, on with it until it is turned off.
@@ -20,6 +21,7 @@ pub mod bundle;
 pub mod changes;
 pub mod cite;
 pub mod daily;
+pub mod focus;
 pub mod for_chat;
 pub mod gather;
 mod mod_data;

@@ -595,12 +595,13 @@ impl Question {
     pub fn after(mut self, before: Question) -> Self {
         if self.about.is_empty() {
             self.everything |= before.everything;
-            self.finished |= before.finished;
             self.listing = self.listing.or(before.listing);
         }
         // "And their number?" is about contacts alone, though the one before was about the calendar.
         let own_topic = !self.about.is_empty() && self.span.is_none();
         if !own_topic {
+            // "And on Thursday?" after "what did I finish on Wednesday?" is about what is finished too.
+            self.finished |= before.finished;
             for kind in before.about {
                 if !self.about.contains(&kind) {
                     self.about.push(kind);
