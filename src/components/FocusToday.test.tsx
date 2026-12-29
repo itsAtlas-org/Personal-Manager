@@ -65,6 +65,7 @@ vi.mock("./tasks/TaskEditor", () => ({
     ) : null,
 }));
 
+import { writeAgendaHideDone } from "../lib/calendarPrefs";
 import { FocusToday } from "./FocusToday";
 import { ThemeProvider } from "../theme";
 
@@ -144,6 +145,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  localStorage.clear();
   vi.useRealTimers();
 });
 
@@ -218,6 +220,39 @@ describe("Today's tasks on Focus", () => {
     expect(screen.queryByRole("list")).toBeNull();
     // + New task is still there: an empty day is the moment to add one.
     expect(screen.getByRole("button", { name: "+ New task" })).toBeTruthy();
+  });
+
+  it("hides what is done as the Calendar does, and turns it for both", async () => {
+    localStorage.setItem("pm.calendar.agendaHideDone", "true");
+    const done = (id: number, title: string, at: string) =>
+      task({ id, title, do_start: WED, status: "done", completed_at: at });
+    ipc.tasks = [
+      task({ id: 1, title: "Still open", do_start: WED }),
+      done(2, "Ticked early", new Date(2026, 10, 4, 8).toISOString()),
+    ];
+    await mount();
+    expect(screen.queryByText("Ticked early")).toBeNull();
+    // Ticked while they are hidden: it stays, struck through, and isn't taken from under the pointer.
+    ipc.tasks = [
+      done(1, "Still open", new Date(2026, 10, 4, 10, 31).toISOString()),
+      done(2, "Ticked early", new Date(2026, 10, 4, 8).toISOString()),
+    ];
+    await act(async () => ipc.changed!());
+    expect(screen.getByText("Still open").className).toContain("line-through");
+    // Back on the tab later, it is gone too.
+    cleanup();
+    vi.setSystemTime(new Date(2026, 10, 4, 11));
+    await mount();
+    expect(screen.getByText("All done for today.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Show 2 completed" }));
+    expect(screen.getByText("Ticked early")).toBeTruthy();
+    expect(localStorage.getItem("pm.calendar.agendaHideDone")).toBe("false");
+    // And the Calendar's Options, in this window or the other, turn it here.
+    act(() => writeAgendaHideDone(true));
+    expect(screen.queryByText("Ticked early")).toBeNull();
+    act(() => writeAgendaHideDone(false));
+    fireEvent.click(screen.getByRole("button", { name: "Hide completed" }));
+    expect(screen.getByText("All done for today.")).toBeTruthy();
   });
 
   it("reads again when the task list changes anywhere", async () => {

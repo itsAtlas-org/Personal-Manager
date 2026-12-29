@@ -131,9 +131,9 @@ describe("where the Focus panels sit", () => {
       "pm.focus.arrangement",
       JSON.stringify({ left: ["projects", "gone", "projects"], right: ["projects", "today"] }),
     );
-    // Panels the stored one never heard of go to the end of their usual column.
+    // Panels the stored one never heard of go to the end of their usual column, but for the lead.
     expect(readFocusArrangement("day")).toEqual({
-      left: ["projects", "briefing", "meetings", "actions"],
+      left: ["lead", "projects", "briefing", "meetings", "actions"],
       right: ["today", "upcoming"],
     });
     localStorage.setItem("pm.focus.arrangement", "{nonsense");
@@ -155,14 +155,14 @@ describe("where the Focus panels sit", () => {
 
   it("steps past a panel that isn't on the page", () => {
     const next = stepFocusPanel(day, "actions", "up", (id) => id !== "meetings", false);
-    expect(next?.left).toEqual(["briefing", "actions", "today", "meetings"]);
-    expect(stepFocusPanel(day, "briefing", "up", all, false)).toBeNull();
+    expect(next?.left).toEqual(["lead", "briefing", "actions", "today", "meetings"]);
+    expect(stepFocusPanel(day, "lead", "up", all, false)).toBeNull();
   });
 
   it("runs through both columns when they are stacked", () => {
     const down = stepFocusPanel(day, "actions", "down", all, true);
     expect(down).toEqual({
-      left: ["briefing", "today", "meetings"],
+      left: ["lead", "briefing", "today", "meetings"],
       right: ["upcoming", "actions", "projects"],
     });
     expect(stepFocusPanel(day, "actions", "right", all, true)).toBeNull();

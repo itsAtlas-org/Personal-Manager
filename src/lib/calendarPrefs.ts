@@ -7,6 +7,7 @@
 // hidden from the aggregator. Hiding is instant and never re-syncs or purges. Mirrors the
 // `pm.focus.sort` localStorage pattern in FocusView.
 
+import { useSyncExternalStore } from "react";
 import { isValidTimeZone } from "../theme/timezones";
 import type { EventKinds } from "./calendarFilters";
 import { readStored, writeStored } from "./storedPrefs";
@@ -266,7 +267,8 @@ export const HIDE_DONE_KEY = "pm.calendar.agendaHideDone";
 export const EVENT_KINDS_KEY = "pm.calendar.eventKinds";
 
 /** Is the Agenda hiding what is done (tasks ticked off, met milestones, events that have ended)?
- *  Shown until the user hides it, one switch for both layouts, the Runway and the List. View state,
+ *  Shown until the user hides it, one switch for both layouts, the Runway and the List, and for
+ *  Today's tasks on Focus. View state,
  *  so localStorage, which the pop-out shares: it reads this when it opens. */
 export function readAgendaHideDone(): boolean {
   try {
@@ -279,9 +281,22 @@ export function readAgendaHideDone(): boolean {
 export function writeAgendaHideDone(hide: boolean): void {
   try {
     localStorage.setItem(HIDE_DONE_KEY, hide ? "true" : "false");
+    window.dispatchEvent(new Event("pm:settings-changed"));
   } catch {
     // Best-effort.
   }
+}
+
+/** {@link readAgendaHideDone}, live: this window's changes and the other window's. */
+export function useAgendaHideDone(): boolean {
+  return useSyncExternalStore((changed) => {
+    window.addEventListener("pm:settings-changed", changed);
+    window.addEventListener("storage", changed);
+    return () => {
+      window.removeEventListener("pm:settings-changed", changed);
+      window.removeEventListener("storage", changed);
+    };
+  }, readAgendaHideDone);
 }
 
 /** Which events Month, Year and the Agenda draw: every one, or only the all-day ones. One setting
@@ -312,14 +327,9 @@ export function calendarFiltersAreDefault(): boolean {
  *  and tell the open Calendar, which re-reads them on the app-wide settings signal (Settings is an
  *  overlay over the still-mounted tab). */
 export function resetCalendarFilters(): void {
-  writeAgendaHideDone(false);
   writeEventKinds("all");
   writeRunwayShowEvents(true);
-  try {
-    window.dispatchEvent(new Event("pm:settings-changed"));
-  } catch {
-    /* non-browser context (tests) */
-  }
+  writeAgendaHideDone(false); // announces
 }
 
 /** A named stretch of days on the Runway ("Lisbon trip", 10-11 to 14-11): its own column, cut out

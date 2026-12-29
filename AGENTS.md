@@ -150,8 +150,9 @@ release remain the open post-v1 work.
     `src/lib/targets.ts` opens) and `commands/assistant_bundle.rs` (its switches and the look at the bundle).
     `document_shapes.rs` keeps what a document looked like before its text changed, for the comparison.
     The day's plan (#1444) is `assistant/report.rs` (what is asked, and the reply read into rows whose ids PM
-    looked up), `assistant/daily.rs` (when it is due, what it may cost, the last good plan, all in `settings`)
-    and `commands/assistant_report.rs` (the run). It asks as `Role::Assistant`, starts by itself only after
+    looked up), `assistant/daily.rs` (when it is due, what it may cost, the last good plan, all in `settings`),
+    `assistant/drafts.rs` (the changes a model wrote, made into drafts for `changes::propose`) and
+    `commands/assistant_report.rs` (the run). It asks as `Role::Assistant`, starts by itself only after
     the user's first "Plan my day", shows in place of the briefing (`src/components/DayPlan.tsx`), and a
     reply that is cut off or can't be read never replaces it. A model's words there are plain text, never
     Markdown.
@@ -162,6 +163,11 @@ release remain the open post-v1 work.
     things may go, its plan of the day, what waits for a yes, what it changed, and what it reads. `AssistantAsk` there is the
     small yes, edit, no and undo for under the Focus box. Anything new to see or choose about the assistant
     goes there, not in Settings; it is talked to in the Focus box.
+    A question typed there (#1446) is sorted by `flags.rs`'s router (`FocusRoute::with_assistant`: the user's
+    own things are answered under the box, the world or an unclear one asks first) and answered by
+    `assistant/focus.rs` (what is asked, and the table `assistant_exchanges`, which is not a conversation) and
+    `commands/assistant_focus.rs` (the run: one at a time, for both windows). On screen it is
+    `src/components/FocusAnswer.tsx` over the store `src/lib/focusTalk.ts`.
   - **What a chat may see of PM** (#1442) — nothing, until the person allows it: `assistant/access.rs`
     (the answers, one per kind of data, for a chat or for every chat), `assistant/question.rs` (what a
     question needs, by its words, with no model), `assistant/for_chat.rs` (looks that up, of the allowed

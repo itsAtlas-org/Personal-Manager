@@ -176,8 +176,15 @@ describe("the inboxes", () => {
       menu.getByText(name).closest("[aria-checked]")?.getAttribute("aria-checked");
     expect(ticked(SAM)).toBe("true");
     expect(ticked(WORK)).toBe("false");
+    // The menu stays open, so that several can be ticked, and shows what each tick did.
     fireEvent.click(menu.getByText(WORK));
     await act(async () => {});
+    expect(ticked(WORK)).toBe("true");
+    expect(boxes().getByRole("button", { name: /studio@me/ })).toBeTruthy();
+    fireEvent.click(menu.getByText(SAM));
+    await act(async () => {});
+    expect(ticked(SAM)).toBe("false");
+    expect(boxes().queryByRole("button", { name: /sam@/ })).toBeNull();
     expect(boxes().getByRole("button", { name: /studio@me/ })).toBeTruthy();
   });
 

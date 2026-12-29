@@ -20,6 +20,7 @@ import {
   listTaskStacks,
   onTasksChanged,
 } from "../lib/ipc";
+import { useAgendaHideDone, writeAgendaHideDone } from "../lib/calendarPrefs";
 import { dayKey, parseLocal, startOfDay } from "../lib/calendar-layout";
 import { milestoneDone, todayCards, type TodayCard } from "../lib/runway";
 import { runMutation } from "../lib/runMutation";
@@ -112,6 +113,11 @@ export function FocusToday({ onOpenProject }: { onOpenProject?: (project: string
   const { data, failed, today, reload } = useTodayTasks();
   const [editing, setEditing] = useState<Editing>(null);
   const [error, setError] = useState<string | null>(null);
+  // The Agenda's own Show done, by its own rule: what is ticked off while it hides stays, struck
+  // through, until you come back to the tab, so nothing goes from under the pointer.
+  const hideDone = useAgendaHideDone();
+  const [cutoff, setCutoff] = useState(() => ({ hideDone, at: new Date() }));
+  if (cutoff.hideDone !== hideDone) setCutoff({ hideDone, at: new Date() });
   const cards = useMemo(
     () =>
       data
@@ -121,9 +127,10 @@ export function FocusToday({ onOpenProject }: { onOpenProject?: (project: string
             milestones: data.milestones,
             archived: data.archived,
             today,
+            hideDoneBefore: hideDone ? cutoff.at : null,
           })
         : null,
-    [data, today],
+    [data, today, hideDone, cutoff],
   );
   const stackById = useMemo(() => new Map((data?.stacks ?? []).map((s) => [s.id, s])), [data]);
   // The tick is the Runway's: it steps to do, doing, done, and the `tasks://changed` that follows
@@ -152,7 +159,11 @@ export function FocusToday({ onOpenProject }: { onOpenProject?: (project: string
       />
     );
 
-  const empty = cards !== null && cards.foreground.length + cards.background.length === 0;
+  const rows = cards ? [...cards.foreground, ...cards.background] : [];
+  const empty = cards !== null && rows.length === 0;
+  const anyDone = rows.some((c) =>
+    c.kind === "milestone" ? milestoneDone(c.milestone) : c.task.status === "done",
+  );
   return (
     <section className="pm-sec pm-today mb-6" data-help="focus-today">
       <div className="mb-2 flex items-center justify-between gap-2">
@@ -179,7 +190,8 @@ export function FocusToday({ onOpenProject }: { onOpenProject?: (project: string
           </Button>
         </div>
       )}
-      {empty && (
+      {empty && cards.hidden > 0 && <p className="text-sm text-ink2">All done for today.</p>}
+      {empty && cards.hidden === 0 && (
         <>
           <p className="text-sm text-ink2">Nothing planned for today.</p>
           <p className="text-sm text-ink3">Use + New task to add one.</p>
@@ -198,6 +210,17 @@ export function FocusToday({ onOpenProject }: { onOpenProject?: (project: string
             {cards.background.map(row)}
           </ul>
         </>
+      )}
+      {cards && (cards.hidden > 0 || (anyDone && !hideDone)) && (
+        <Button
+          variant="tertiary"
+          size="sm"
+          className="-ml-2 mt-1"
+          onClick={() => writeAgendaHideDone(!hideDone)}
+          title="Also changes Show done in the Calendar's Agenda"
+        >
+          {hideDone ? `Show ${cards.hidden} completed` : "Hide completed"}
+        </Button>
       )}
       {/* The editor every task surface opens. It saves through the task IPC, and the
           `tasks://changed` that follows redraws this list. */}

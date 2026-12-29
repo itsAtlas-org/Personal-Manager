@@ -1030,6 +1030,8 @@
   border: 0;
   border-radius: 3px 8px 4px 7px;
   background: var(--hot);
+  /* An edge, for a press on something in the highlighter's own colour. */
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 45%, transparent);
   rotate: -7deg;
   animation-name: pm-press-stroke;
 }
@@ -1047,16 +1049,28 @@
   animation-timing-function: steps(4);
 }
 :root[data-system="sky"] .pm-press {
+  width: 3rem;
+  height: 3rem;
+  margin: -1.5rem 0 0 -1.5rem;
+  border-width: 2.5px;
+  background: radial-gradient(
+    circle,
+    transparent 30%,
+    color-mix(in srgb, var(--accent-text) 60%, transparent)
+  );
+  animation-duration: 0.55s;
+}
+/* White light shows on the night sky alone. */
+:root[data-system="sky"][data-mode="dark"] .pm-press {
   border: 1px solid rgb(255 255 255 / 0.9);
   background: radial-gradient(circle, transparent 45%, rgb(255 255 255 / 0.5));
-  animation-duration: 0.55s;
 }
 :root[data-system="plain"] .pm-press {
   border-color: var(--ink);
   animation-duration: 0.22s;
 }
 :root[data-system="poster"] .pm-press {
-  border: 0;
+  border: 3px solid var(--ink);
   background: var(--hot);
 }
 :root[data-system="margin"] .pm-press {
