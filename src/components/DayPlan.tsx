@@ -96,7 +96,12 @@ function Row({
           )}
         </span>
         {row.over && <VisuallyHidden> (done)</VisuallyHidden>}
-        {row.why && <span className="text-ink3"> {row.why}</span>}
+        {row.why && (
+          <span className="text-ink3">
+            {/[.!?:…。！？]$/.test(row.text) ? " " : ". "}
+            {row.why}
+          </span>
+        )}
         {others.map((a) => (
           <span key={a.href} className="text-ink3">
             {" · "}

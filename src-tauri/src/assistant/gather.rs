@@ -404,8 +404,7 @@ impl Reading {
             let span = instant(&e.start).zip(e.end.as_deref().and_then(instant));
             out.push(Event {
                 id: e.id.clone(),
-                span: span
-                    .filter(|(from, to)| !e.all_day && !over && !leaves_free && from < to),
+                span: span.filter(|(from, to)| !e.all_day && !over && !leaves_free && from < to),
                 line,
                 title: e.summary.clone(),
                 guests: if day.as_str() >= self.today.as_str() && day <= guests_until {

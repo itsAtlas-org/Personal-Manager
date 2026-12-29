@@ -24,7 +24,7 @@ fn refs() -> Vec<Cited> {
     ]
 }
 
-const GOOD: &str = r#"{"focus":[{"about":["T1"],"do":"Send the budget","why":"It was due yesterday."}],
+const GOOD: &str = r#"{"focus":[{"about":["T1"],"action":"Send the budget","why":"It was due yesterday."}],
 "findings":[{"about":["E1","E2"],"kind":"clash","text":"The dentist and the site visit are at the same time.","check":"no"}],
 "questions":[{"about":[],"text":"Is the trip still on?"}]}"#;
 
@@ -72,11 +72,22 @@ fn a_good_reply_becomes_rows_about_things_pm_has() {
     }
 }
 
+/// A small model often writes the names and leaves the ids out. A whole name counts, part of a word doesn't.
+#[test]
+fn a_row_without_ids_is_about_what_it_names() {
+    let reply = r#"{"focus":[{"about":[],"action":"Send the budgets","why":""}],"findings":[
+        {"about":["T99"],"kind":"clash","text":"Your site visit is on during Dentist.","check":"no"}]}"#;
+    let lists = read(reply, &refs()).unwrap();
+    assert!(lists.focus.is_empty());
+    let named: Vec<&str> = lists.findings[0].about.iter().map(|a| &*a.label).collect();
+    assert_eq!(named, ["Site visit", "Dentist"]);
+}
+
 /// A point that rests on nothing PM gave is dropped, and so is an id that PM never gave.
 #[test]
 fn a_made_up_id_is_nothing() {
-    let reply = r#"{"focus":[{"about":["T9"],"do":"Pay a stranger","why":"x"},
-        {"about":["T9","[t1]"],"do":"Send the budget","why":""}],
+    let reply = r#"{"focus":[{"about":["T9"],"action":"Pay a stranger","why":"x"},
+        {"about":["T9","[t1]"],"action":"Send the budget","why":""}],
         "findings":[{"about":[],"kind":"gap","text":"Something","check":"no"}],"questions":[]}"#;
     let lists = read(reply, &refs()).unwrap();
     assert_eq!(lists.focus.len(), 1);
@@ -96,7 +107,7 @@ fn a_reply_that_is_not_a_whole_plan_is_refused() {
         "[]",
         r#"{"focus":"none"}"#,
         r#"{"focus":[],"findings":[],"questions":[]}"#,
-        r#"{"focus":[{"about":["T9"],"do":"x","why":"y"}]}"#,
+        r#"{"focus":[{"about":["T9"],"action":"x","why":"y"}]}"#,
     ] {
         assert!(read(bad, &refs()).is_err(), "{bad}");
     }
@@ -104,7 +115,7 @@ fn a_reply_that_is_not_a_whole_plan_is_refused() {
 
 #[test]
 fn ids_in_the_words_become_names_or_go() {
-    let reply = r#"{"focus":[{"about":["T1"],"do":"Finish T1 [T1] before E2","why":"[E1] is at 2"}],
+    let reply = r#"{"focus":[{"about":["T1"],"action":"Finish T1 [T1] before E2","why":"[E1] is at 2"}],
         "findings":[],"questions":[]}"#;
     let lists = read(reply, &refs()).unwrap();
     // `E2` isn't one of this row's own, so it may be a word of the user's.
@@ -114,7 +125,7 @@ fn ids_in_the_words_become_names_or_go() {
 
 #[test]
 fn odd_values_are_left_out_and_not_fatal() {
-    let reply = r#"{"focus":[{"about":"T1, E1","do":"Go","why":null}],
+    let reply = r#"{"focus":[{"about":"T1, E1","action":"Go","why":null}],
         "findings":[{"about":["E1"],"kind":"surprise","text":"Odd","check":true},
                     {"about":["E1"],"kind":"gap","text":"Odd again","check":"no"},
                     {"about":[3],"text":4}]}"#;
@@ -130,7 +141,7 @@ fn odd_values_are_left_out_and_not_fatal() {
 fn a_row_is_one_short_line_whatever_was_written() {
     let long = "word ".repeat(200);
     let reply = serde_json::json!({"focus": [
-        {"about": ["T1"], "do": format!("one\ntwo\u{1f} {long}"), "why": ""}
+        {"about": ["T1"], "action": format!("one\ntwo\u{1f} {long}"), "why": ""}
     ]})
     .to_string();
     let text = read(&reply, &refs()).unwrap().focus.remove(0).text;

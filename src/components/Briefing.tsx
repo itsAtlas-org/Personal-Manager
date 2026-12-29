@@ -172,6 +172,7 @@ export function Briefing({
           <Button
             variant="tertiary"
             size="sm"
+            className="-ml-2"
             onClick={() => setAll((v) => !v)}
             aria-expanded={all}
           >

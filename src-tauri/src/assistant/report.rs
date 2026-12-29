@@ -113,29 +113,31 @@ Every line about one thing starts with its id in brackets, like [T1]. In \"about
 a point rests on, exactly as written, the most important first. Never make up an id, and never write one in \
 the words themselves.\n\
 Write three lists, the most important first:\n\
-- focus: what to do today, 5 at most. \"do\" is the action in a few words, \"why\" one sentence on why today.\n\
-- findings: what they may have missed, 6 at most. The kinds: clash (two things disagree, or are at the same \
-time), quiet (something has gone silent), gap (something is missing or not prepared), overload (too much on \
-one day), resolved (a worry that is over).\n\
+- focus: what to do today, 5 at most, each about one thing. \"action\" is what to do, starting with a verb. \
+\"why\" is one sentence on why it should be today.\n\
+- findings: what they may have missed, 6 at most. The kinds: clash (two things are at the same time, or \
+disagree, like a task planned after its deadline), quiet (a project or person nothing has happened with for long), gap (something is missing or not \
+prepared), overload (too much on one day), resolved (a worry that is over).\n\
 - questions: what only they can answer and you need for the plan, 3 at most.\n\
-Speak to them as \"you\", plainly, in the language of their own lines. Use names, not ids. Say only what the lines say, and make each point once. \
+Say only what the lines say, with the names and dates that matter, and make each point once. A list with \
+nothing worth saying stays empty. Speak to them as \"you\", plainly, in the language of their own lines. \
 \"check\" is \"yes\" when a finding rests on a fact about the world that no line states, such as opening hours \
 or a price.";
 
 const FORM: &str = "\
-Reply with only this JSON: {\"focus\":[{\"about\":[\"id\"],\"do\":\"\",\"why\":\"\"}],\
-\"findings\":[{\"about\":[\"id\"],\"kind\":\"clash\"|\"quiet\"|\"gap\"|\"overload\"|\"resolved\",\
-\"text\":\"\",\"check\":\"no\"|\"yes\"}],\"questions\":[{\"about\":[\"id\"],\"text\":\"\"}]}. \
-A list may be empty.";
+Reply with only this JSON: {\"focus\":[{\"about\":[\"T1\"],\"action\":\"<what to do>\",\
+\"why\":\"<why today>\"}],\"findings\":[{\"about\":[\"E1\",\"E2\"],\
+\"kind\":\"clash\"|\"quiet\"|\"gap\"|\"overload\"|\"resolved\",\"text\":\"<what you found>\",\
+\"check\":\"no\"|\"yes\"}],\"questions\":[{\"about\":[\"P1\"],\"text\":\"<the question>\"}]}.";
 
 const HOW_ONE: &str = "\
 You are the user's assistant, getting to know one of their projects before you plan their day. Every line \
 about one thing starts with its id in brackets, like [T1]. Note what matters for planning: what comes next, \
-what is late or at risk, what disagrees, what is missing. 6 notes at most, one plain sentence each. In \
+what is late or at risk, what disagrees, what is missing. 6 notes at most, each about one thing, in one plain sentence. In \
 \"about\", give the ids of the lines a note rests on, exactly as written. Say only what the lines say.";
 
 const FORM_ONE: &str =
-    "Reply with only this JSON: {\"notes\":[{\"about\":[\"id\"],\"text\":\"\"}]}.";
+    "Reply with only this JSON: {\"notes\":[{\"about\":[\"T1\"],\"text\":\"<the note>\"}]}.";
 
 fn ask(how: &str, bundle: &str, form: &str) -> Vec<ChatMessage> {
     vec![
@@ -171,7 +173,7 @@ pub fn day_shape() -> ReplyShape {
                 "focus",
                 list_of(object(&[
                     ("about", ids()),
-                    ("do", words()),
+                    ("action", words()),
                     ("why", words()),
                 ])),
             ),
@@ -213,8 +215,7 @@ pub fn project_shape() -> ReplyShape {
 #[serde(default)]
 struct Written {
     about: serde_json::Value,
-    #[serde(rename = "do")]
-    act: serde_json::Value,
+    action: serde_json::Value,
     why: serde_json::Value,
     kind: serde_json::Value,
     text: serde_json::Value,
@@ -242,20 +243,51 @@ fn json_in<'a, T: Deserialize<'a>>(reply: &'a str) -> Option<T> {
     serde_json::from_str(reply.get(from..=to)?).ok()
 }
 
-/// What the row says it is about, as things PM has: each once, the unknown ones gone.
-fn about(written: &serde_json::Value, refs: &[Cited]) -> Vec<Cited> {
+/// The shortest name that is looked for in a row's words.
+const NAME_LEAST: usize = 4;
+
+/// What the row says it is about, as things PM has: each once, the unknown ones gone. A small model often
+/// leaves the ids out and writes the names in full, so then it is what `text` names, in its order.
+fn about(written: &serde_json::Value, text: &serde_json::Value, refs: &[Cited]) -> Vec<Cited> {
     let each: Vec<&str> = match written {
         serde_json::Value::Array(all) => all.iter().filter_map(|v| v.as_str()).collect(),
         serde_json::Value::String(one) => one.split([',', ';']).collect(),
         _ => Vec::new(),
     };
     let mut said = HashSet::new();
-    each.into_iter()
+    let cited: Vec<Cited> = each
+        .into_iter()
         .filter_map(cite::read)
         .filter(|id| said.insert(id.clone()))
         .filter_map(|id| refs.iter().find(|r| r.id == id).cloned())
         .take(ABOUT_MOST)
-        .collect()
+        .collect();
+    if cited.is_empty() {
+        named_in(text.as_str().unwrap_or_default(), refs)
+    } else {
+        cited
+    }
+}
+
+/// The things whose whole name stands in `text`, in the order they do.
+fn named_in(text: &str, refs: &[Cited]) -> Vec<Cited> {
+    let text = text.to_lowercase();
+    let is_word = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
+    let mut found: Vec<(usize, &Cited)> = refs
+        .iter()
+        .filter(|r| r.label.chars().count() >= NAME_LEAST)
+        .filter_map(|r| {
+            let name = r.label.to_lowercase();
+            let (at, _) = text.match_indices(&name).find(|(at, _)| {
+                !is_word(text[..*at].chars().next_back())
+                    && !is_word(text[at + name.len()..].chars().next())
+            })?;
+            Some((at, r))
+        })
+        .collect();
+    found.sort_by_key(|(at, _)| *at);
+    let each = found.into_iter().map(|(_, r)| r.clone());
+    each.take(ABOUT_MOST).collect()
 }
 
 /// The words of a row on one line, without ids: one in brackets goes, and one of the row's own that was
@@ -311,8 +343,8 @@ fn rows(
         if out.len() == most {
             break;
         }
-        let of = about(&w.about, refs);
-        let said = if list == "focus" { &w.act } else { &w.text };
+        let said = if list == "focus" { &w.action } else { &w.text };
+        let of = about(&w.about, said, refs);
         let text = words(said, &of);
         if text.is_empty() || (needs_basis && of.is_empty()) {
             continue;
@@ -324,8 +356,9 @@ fn rows(
         });
         let of_kind = finding.map(|f| format!("{list}:{f:?}"));
         let key = key(of_kind.as_deref().unwrap_or(list), &of, &text);
-        // The same point about the same things, made twice.
-        if !keys.insert(key.clone()) {
+        // The same point about the same things, made twice, or two things to do about one.
+        let leads = of.first().filter(|_| list == "focus").map(|a| a.id.clone());
+        if !keys.insert(key.clone()) || leads.is_some_and(|id| !keys.insert(id)) {
             continue;
         }
         let why = Some(words(&w.why, &of)).filter(|w| list == "focus" && !w.is_empty());
@@ -378,7 +411,7 @@ pub fn read_notes(reply: &str, project: &str, refs: &[Cited]) -> Vec<Item> {
         return Vec::new();
     };
     let each = written.notes.into_iter().enumerate().filter_map(|(at, w)| {
-        let of = about(&w.about, refs);
+        let of = about(&w.about, &w.text, refs);
         let text = words(&w.text, &of);
         let first = of.into_iter().next()?;
         let rank = u8::try_from(at).unwrap_or(u8::MAX);

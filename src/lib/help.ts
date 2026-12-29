@@ -26,7 +26,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "nav-assistant": {
     title: "Assistant",
-    body: "The assistant's own tab: turn it on or off, choose whether it may read your contacts, and see what it reads. It is still being built, so nothing is sent to an AI model yet. Off by default, and set for each computer. Right-click the tab to pin or hide it.",
+    body: "The assistant's own tab: turn it on or off, choose whether it may read your contacts, and see what it reads. It can plan your day, and nothing is sent to an AI model before you ask for the first plan. Off by default, and set for each computer. Right-click the tab to pin or hide it.",
   },
   "assistant-switches": {
     title: "What the assistant may do",
@@ -38,7 +38,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "assistant-reads": {
     title: "What the assistant reads",
-    body: "Each part of PM it looks at, with the lines it takes from there. What changed marks what is new since the time you pick; Everything reads each project in full. The exact text is what an AI model would get, and how much of its space that takes. Nothing is sent, and looking changes nothing.",
+    body: "Each part of PM it looks at, with the lines it takes from there. What changed marks what is new since the time you pick; Everything reads each project in full. The exact text is what an AI model would get, and how much of its space that takes. Looking here sends nothing and changes nothing.",
   },
   "nav-calendar": {
     title: "Calendar",
