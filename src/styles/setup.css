@@ -275,6 +275,7 @@
 .lp-page > * {
   flex-shrink: 0;
 }
+/* The weights here are also in previewFonts.ts, which reads these fonts ahead. */
 .lp-title {
   font-family: var(--head);
   font-size: 0.875rem;

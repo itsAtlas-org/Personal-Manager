@@ -63,6 +63,7 @@ mod db;
 mod direct_models;
 mod direct_providers;
 mod doc_vectors;
+mod document_shapes;
 mod drive;
 mod duplicates;
 mod entities;
@@ -2938,6 +2939,7 @@ pub fn run() {
             commands::check_icloud_calendars,
             commands::list_calendar_events,
             commands::list_all_calendar_events,
+            commands::calendar_event,
             commands::load_calendar_months,
             commands::search_calendar_events,
             commands::flight_evidence,

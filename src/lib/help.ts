@@ -352,7 +352,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "focus-panels": {
     title: "Panels",
-    body: "Choose what the Focus tab shows: today's briefing, today's tasks, Who did you meet?, the focus box, Upcoming and projects. The count is how many are on. One must stay on. Remembered on this device; 'Reset Focus' in Settings → General brings them all back.",
+    body: "Choose what the Focus tab shows: today's briefing, today's tasks, Who did you meet?, the focus box, Upcoming and projects. The count is how many are on. One must stay on. Drag a panel by its heading to move it, or press Alt (Option on a Mac) with an arrow key here; Everything keeps a layout of its own. Remembered on this device; 'Reset Focus' in Settings → General puts it all back.",
   },
   "settings-briefing-sidebar": {
     title: "Today's briefing in the sidebar",
@@ -1136,7 +1136,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "focus-briefing": {
     title: "Today's briefing",
-    body: "A short AI summary of what to focus on today, from your tasks, deadlines, this week's calendar, quick wins and quiet projects. It updates when they change and at least hourly; Refresh rebuilds it now. With nothing to cover, it says so without using AI.",
+    body: "A short AI summary of what to focus on today, from your tasks, deadlines, this week's calendar, quick wins and quiet projects. It updates when they change and at least hourly; Refresh rebuilds it now. The small arrow after a name opens that task, event or project. With nothing to cover, it says so without using AI.",
   },
   "focus-today": {
     title: "Today's tasks",

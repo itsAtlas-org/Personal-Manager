@@ -2157,6 +2157,9 @@ export const checkIcloudCalendars = () => invoke<CalendarCheck>("check_icloud_ca
  *  the strict gate to also list events that finished earlier today so the view can grey them. */
 export const listCalendarEvents = () => invoke<AgendaEvent[]>("list_calendar_events");
 
+/** One event by its id, with what may be done to it; null once it is gone. */
+export const calendarEvent = (id: string) => invoke<CalendarEvent | null>("calendar_event", { id });
+
 /** Mirrored events touching `[from, to)` (ISO instants; either left out is open), for the unified
  *  calendar view (card 8) and the pickers that list events. PM keeps every event (#1047), so a view
  *  asks for the months around what it shows rather than for everything. `uid` narrows it to one
@@ -2835,11 +2838,14 @@ export interface MainNavigate {
   person?: string;
   /** With `view: "chat"`, a question to ask in a new chat. */
   question?: string;
+  /** With `view: "open"`, the address of one thing of PM's (`lib/targets.ts`). */
+  target?: string;
 }
 
 /** Show `to` in the main window and bring it forward: the pop-out's links to a project, the
  *  Pinboard's tab (`view: "mod:atlas.pinboard"`) or a person (`view: "people"` with their `uid`),
- *  and the briefing window's question (`view: "chat"`), which is refused while PM is locked.
+ *  and the briefing window's question (`view: "chat"`) or what a line of it is about
+ *  (`view: "open"`), which are refused while PM is locked.
  *  The main window checks what it is sent (`navigateTarget`). */
 export const showInMainWindow = (to: MainNavigate) =>
   invoke<void>("show_in_main_window", {
@@ -2847,6 +2853,7 @@ export const showInMainWindow = (to: MainNavigate) =>
     project: to.project ?? null,
     person: to.person ?? null,
     question: to.question ?? null,
+    target: to.target ?? null,
   });
 
 /** Subscribe to `main://navigate` (popout.rs's `NAVIGATE_EVENT`), sent to the main window only. */
