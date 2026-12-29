@@ -21,6 +21,7 @@ pub mod bundle;
 pub mod changes;
 pub mod cite;
 pub mod daily;
+pub mod drafts;
 pub mod focus;
 pub mod for_chat;
 pub mod gather;

@@ -12,7 +12,7 @@
 // calendar comes back. Each test loads the view afresh: its caches and that draft live in the module.
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type {
   Calendar,
   CalendarAccount,
@@ -709,6 +709,25 @@ describe("CalendarView: dragging in Week", () => {
     expect(document.querySelector("[data-surface]")).toBeNull();
   });
 });
+
+/** Month draws its weeks only in a pane with a height, which jsdom has not got. For this test alone. */
+const layOutMonth = () => {
+  const stub = (key: string, value: PropertyDescriptor) => {
+    const was = Object.getOwnPropertyDescriptor(Element.prototype, key);
+    Object.defineProperty(Element.prototype, key, { configurable: true, ...value });
+    onTestFinished(() => {
+      if (was) Object.defineProperty(Element.prototype, key, was);
+      else delete (Element.prototype as unknown as Record<string, unknown>)[key];
+    });
+  };
+  stub("clientHeight", { get: () => 600 });
+  stub("scrollHeight", { get: () => 1_000_000 });
+  stub("scrollTo", {
+    value(this: Element, o?: ScrollToOptions) {
+      if (o?.top !== undefined) this.scrollTop = o.top;
+    },
+  });
+};
 
 // #1362: a milestone's overlay drags to another day, which changes its due date in PM. Its own narrow
 // write, never Google's; drawn at once, put back when refused, with the calendar's own Undo.
@@ -1874,6 +1893,7 @@ describe("CalendarView: invitations", () => {
 
   // C14 critiques C1-L7, C2-L7: the text table's agenda (also its Day and Week) and month table.
   it("the Terminal look strikes it through too, and says so", async () => {
+    layOutMonth();
     localStorage.setItem("pm.calendar.textTable", "true");
     rows = [invite("declined")];
     await mount();
@@ -2512,6 +2532,7 @@ describe("CalendarView: tasks", () => {
   ])("%s %s: an entry with nowhere to go is not a button, beside one that is", async (sys, v) => {
     env.system = sys;
     // "strip" here stands for the text table, which any look may now draw.
+    if (v === "month") layOutMonth();
     if (sys === "strip") localStorage.setItem("pm.calendar.textTable", "true");
     localStorage.setItem("pm.calendar.view", v);
     localStorage.setItem("pm.calendar.agendaMode", "list");
@@ -2785,7 +2806,7 @@ describe("CalendarView: the paging keys", () => {
     expect(label()).toBe(next);
   });
 
-  it("leaves ↑ and ↓ alone in the Agenda list, and in the Terminal's single-month table", async () => {
+  it("leaves ↑ and ↓ alone in the Agenda list, and pages the table of text's Month", async () => {
     await mountIn("agenda");
     const was = label();
     press("ArrowDown");
@@ -2793,7 +2814,6 @@ describe("CalendarView: the paging keys", () => {
     press("j");
     expect(label()).toContain(monthName(1));
     cleanup();
-    // The text table's Month is one table driven by the same cursor, so ↑ ↓ page it too.
     localStorage.setItem("pm.calendar.textTable", "true");
     await mountIn("month");
     press("ArrowDown");
@@ -3437,6 +3457,7 @@ describe("CalendarView: the filters", () => {
     });
 
     it("the Terminal's month table honours it, and its strip echoes it", async () => {
+      layOutMonth();
       localStorage.setItem("pm.calendar.textTable", "true");
       localStorage.setItem(KINDS, "all-day");
       await open();

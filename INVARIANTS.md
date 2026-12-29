@@ -1950,6 +1950,9 @@ their own edit calls (`tasks`, `milestones::ops`, `flags`), in one transaction w
   line they typed in the Focus box, and every word it writes is in that line. The caller says where a batch comes from,
   never the model, and the words are checked in Rust. Deleting, several at once, milestones, reminders, and anything
   from the report, a chat, a document, a mail or the web always ask (Atlas, 29-12-2026).
+- **A no is a no.** The same change of the same thing isn't suggested again, with another date either, until the
+  thing itself is different. A plan's suggestions replace what still waited from the plan before, and a plan never
+  suggests deleting (`assistant/drafts.rs`).
 - **The log is kept for good.** Undoing marks a row and never deletes it. The log and the undo work with the
   assistant off; suggesting and saying yes don't.
 - **It reaches nothing outside PM.** No change here touches a calendar, a contact, a mail or a project's own

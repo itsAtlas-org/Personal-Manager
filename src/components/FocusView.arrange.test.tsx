@@ -89,6 +89,7 @@ describe("Focus's sections", () => {
   it("start with Upcoming at the head of the right column", async () => {
     await mount();
     expect(order()).toEqual([
+      "left:lead",
       "left:briefing",
       "left:today",
       "left:actions",
@@ -109,11 +110,42 @@ describe("Focus's sections", () => {
     pointer("pointermove", 200, 120);
     expect(document.querySelector("[data-focus-line]")).not.toBeNull();
     pointer("pointerup", 200, 120);
-    expect(order().slice(0, 3)).toEqual(["left:briefing", "left:projects", "left:today"]);
+    expect(order().slice(0, 3)).toEqual(["left:lead", "left:projects", "left:briefing"]);
     expect(readFocusArrangement("day")?.right).toEqual(["upcoming"]);
     cleanup();
     await mount();
     expect(order()[1]).toBe("left:projects");
+  });
+
+  it("can stand beside what needs you first, or have it dragged to the other column", async () => {
+    await mount();
+    layOut();
+    const lead = section("lead").querySelector(".pm-lead-head") as Element;
+    fireEvent.pointerDown(lead, { button: 0, isPrimary: true, clientX: 10, clientY: 10 });
+    pointer("pointermove", 700, 10);
+    pointer("pointerup", 700, 10);
+    expect(order()).toEqual([
+      "left:briefing",
+      "left:today",
+      "left:actions",
+      "right:lead",
+      "right:upcoming",
+      "right:projects",
+    ]);
+    cleanup();
+    // One kept from before it was a panel has it where it was: over the left column.
+    localStorage.setItem(
+      "pm.focus.arrangement",
+      JSON.stringify({ left: ["today", "briefing"], right: ["projects", "upcoming"] }),
+    );
+    await mount();
+    expect(order().slice(0, 3)).toEqual(["left:lead", "left:today", "left:briefing"]);
+    cleanup();
+    localStorage.clear();
+    // At Everything too: what is on the right starts beside it, not under it.
+    await mount();
+    fireEvent.click(screen.getByRole("button", { name: "Everything" }));
+    expect(order().slice(0, 3)).toEqual(["left:lead", "left:projects", "right:upcoming"]);
   });
 
   it("go back where they were on Escape", async () => {
@@ -137,7 +169,7 @@ describe("Focus's sections", () => {
     fireEvent.click(screen.getByRole("button", { name: /Panels/ }));
     row("Projects").focus();
     fireEvent.keyDown(row("Projects"), { key: "ArrowUp", altKey: true });
-    expect(order().slice(3)).toEqual(["right:projects", "right:upcoming"]);
+    expect(order().slice(4)).toEqual(["right:projects", "right:upcoming"]);
     expect(document.activeElement).toBe(row("Projects"));
     fireEvent.keyDown(row("Projects"), { key: "ArrowLeft", altKey: true });
     expect(order()[0]).toBe("left:projects");
@@ -146,7 +178,7 @@ describe("Focus's sections", () => {
     expect(screen.getByText(/can.t go further/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Put them back" }));
     expect(readFocusArrangement("day")).toBeNull();
-    expect(order()[0]).toBe("left:briefing");
+    expect(order()[0]).toBe("left:lead");
   });
 
   it("move from the heading's own menu", async () => {
@@ -163,10 +195,10 @@ describe("Focus's sections", () => {
   it("keep a place of their own at Everything", async () => {
     await mount();
     fireEvent.click(screen.getByRole("button", { name: "Everything" }));
-    expect(order()[0]).toBe("left:projects");
+    expect(order()[1]).toBe("left:projects");
     fireEvent.click(screen.getByRole("button", { name: /Panels/ }));
     fireEvent.keyDown(row("Upcoming"), { key: "ArrowLeft", altKey: true });
-    expect(readFocusArrangement("table")?.left).toEqual(["upcoming", "projects"]);
+    expect(readFocusArrangement("table")?.left).toEqual(["upcoming", "lead", "projects"]);
     expect(readFocusArrangement("day")).toBeNull();
   });
 });
