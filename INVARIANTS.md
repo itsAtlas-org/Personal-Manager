@@ -746,6 +746,12 @@ own with a dash in front (`bundle::data_line`), for the user message and never t
 tests that put a fence, a heading and an order in every title (`assistant/bundle_tests.rs`,
 `gather_tests.rs`) fail when a section forgets to.
 
+**What another AI app wrote is outside text too.** The document about the user's work in Claude or another app
+(`assistant/work_log.rs`) was written by a model that read other things. Its lines go into the assistant's
+bundle like every other, no chat is given them, and what PM remembers of them is kept as the document's words,
+never as something PM knows. PM opens no link for it: only a document the connected Drive already brought can
+be chosen.
+
 **A chat sees nothing of PM until the person allows it** (#1442; Atlas, 29-12-2026: "the chat does not get
 access to pm unless you allow it from a prompt which it asks"). A chat can search the web and its model may
 be in the cloud, so what it may see is a matter of its own, whatever the assistant has. `assistant/access.rs`

@@ -48,6 +48,7 @@ pub(crate) mod vault_writes;
 mod vaults;
 mod web_search;
 mod windows;
+mod work_log;
 
 pub use archivist::*;
 pub use assistant::*;
@@ -80,6 +81,7 @@ pub use tasks::*;
 pub use vaults::*;
 pub use web_search::*;
 pub use windows::*;
+pub use work_log::*;
 
 // `resolve_zone` is called from `flags`, `milestones` and `projects` as
 // `crate::commands::resolve_zone`, so `shared` is re-exported too — at `pub(crate)`, which is

@@ -5638,6 +5638,27 @@ export interface AssistantPart {
   room: number;
 }
 
+// ---- What other AI apps are doing, a trial in the Developer tab: `assistant/work_log.rs` ----
+
+export type WorkLogPart = "waiting" | "working" | "other" | "quiet" | "finished" | "notes";
+
+export interface WorkLog {
+  /** Null when the document has left PM. */
+  document: { id: number; title: string } | null;
+  /** The app that did the work, as the document says. */
+  app: string | null;
+  updated: string | null;
+  read_at: string | null;
+  /** `since` is a day, there when the line is older than the text. */
+  lines: { part: WorkLogPart; text: string; since?: string }[];
+  remembered: number;
+  remembered_since: string | null;
+  /** That the text is old, or doesn't say how old it is. */
+  age: string | null;
+  /** Why the last try failed. */
+  error: string | null;
+}
+
 // ---- What the assistant changes (#1445): `assistant/changes.rs` ----
 
 /** What can be emptied on a task. */

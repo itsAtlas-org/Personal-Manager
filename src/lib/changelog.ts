@@ -24,6 +24,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.290.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "A trial for developer mode: the assistant can know what goes on in Claude, or another AI app. Have a scheduled task there write a few lines a day into a Google document in a Drive you connected, and paste the document's link in the Developer tab, under Work in other AI apps.",
+      "PM reads it about once an hour and before it plans your day. It remembers since when something waits on you and what was finished lately, until you press Stop and forget. Chats don't see it.",
+    ],
+  },
+  {
     version: "3.285.0-alpha",
     date: "2026-12-29",
     highlights: [

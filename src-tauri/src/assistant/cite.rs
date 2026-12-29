@@ -18,13 +18,33 @@ use super::bundle::Gathered;
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Target {
-    Task { id: i64 },
-    Project { name: String },
-    Event { id: String },
-    Milestone { id: i64, project: String },
-    Document { id: i64 },
-    Chat { id: i64 },
-    Person { uid: String },
+    Task {
+        id: i64,
+    },
+    Project {
+        name: String,
+    },
+    Event {
+        id: String,
+    },
+    Milestone {
+        id: i64,
+        project: String,
+    },
+    Document {
+        id: i64,
+    },
+    Chat {
+        id: i64,
+    },
+    Person {
+        uid: String,
+    },
+    /// One line of the log of another AI app's work ([`super::work_log`]); it opens the log's document.
+    Work {
+        document: i64,
+        line: String,
+    },
 }
 
 impl Target {
@@ -37,6 +57,7 @@ impl Target {
             Target::Document { .. } => 'D',
             Target::Chat { .. } => 'C',
             Target::Person { .. } => 'H',
+            Target::Work { .. } => 'W',
         }
     }
 
@@ -51,6 +72,7 @@ impl Target {
             Target::Document { id } => format!("document/{id}"),
             Target::Chat { id } => format!("chat/{id}"),
             Target::Person { uid } => format!("person/{}", encoded(uid)),
+            Target::Work { document, line } => format!("work/{document}/{}", encoded(line)),
         };
         format!("{SCHEME}{rest}")
     }
@@ -67,7 +89,7 @@ fn encoded(text: &str) -> String {
     each.collect()
 }
 
-const LETTERS: &str = "TPEMDCH";
+const LETTERS: &str = "TPEMDCHW";
 
 /// One id, what it stands for and what that is called. A label can be a contact's name, so no `Debug`.
 #[derive(Clone)]
