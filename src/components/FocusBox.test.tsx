@@ -11,7 +11,7 @@ import type { FocusRoute } from "../lib/types";
 
 const m = vi.hoisted(() => ({
   route: null as unknown,
-  resolveFlag: vi.fn(async (_id: number) => {}),
+  resolveFlag: vi.fn<(id: number) => Promise<void>>(async () => {}),
 }));
 vi.mock("../lib/ipc", () => ({
   routeFocusInput: async () => m.route,

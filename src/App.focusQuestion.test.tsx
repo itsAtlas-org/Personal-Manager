@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const m = vi.hoisted(() => ({
   asked: [] as { convId: number; text: string; web: unknown; finish: () => void }[],
   nextId: 7,
-  navigate: (_to: { view: string; question?: string }): void => {},
+  navigate: vi.fn<(to: { view: string; question?: string }) => void>(),
 }));
 
 vi.mock("./lib/ipc", async (importOriginal) => {
@@ -34,8 +34,8 @@ vi.mock("./lib/ipc", async (importOriginal) => {
     }),
     getSettings: async () => null,
     routeFocusInput: async (text: string) => ({ kind: "ask", text }),
-    onMainNavigate: async (handler: typeof m.navigate) => {
-      m.navigate = handler;
+    onMainNavigate: async (handler: (to: { view: string; question?: string }) => void) => {
+      m.navigate.mockImplementation(handler);
       return () => {};
     },
     createConversation: async () => ({ id: m.nextId++, title: "", project: null }),
