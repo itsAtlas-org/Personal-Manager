@@ -132,8 +132,9 @@ fn the_milestone_dto_accounts_for_every_field_of_a_core_milestone() {
     let core = keys(&serde_json::to_value(&m).unwrap());
     let dto = keys(&milestone_dto(&m, Projection::scoped(true, true)));
     // What a mod is never told of a milestone: where a synced one came from, and which mod made it (PM's
-    // own label of the ledger, `madeBy`, never another maker's name in a mod's answer).
-    let withheld = set(&["source_type", "external_id", "madeBy"]);
+    // own label of the ledger, `madeBy`, never another maker's name in a mod's answer). Nor the reminder that
+    // it has been in progress for long, which is between PM and the person.
+    let withheld = set(&["source_type", "external_id", "madeBy", "in_progress_days"]);
     assert_eq!(
         core.difference(&dto).cloned().collect::<BTreeSet<_>>(),
         withheld

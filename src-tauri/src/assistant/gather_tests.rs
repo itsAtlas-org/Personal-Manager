@@ -299,6 +299,19 @@ fn the_flags_are_read_as_the_last_check_left_them() {
     flags::detect_and_store(&conn, &overviews, &[], "2026-12-29", Tz::UTC).unwrap();
     let part = what_changed(&conn);
     assert!(line(&part, Kind::Flags, "Blue milestone").starts_with("overdue: "));
+
+    // In progress for long (#1439), once nothing louder is said of it.
+    run(
+        &conn,
+        "UPDATE project_milestones SET due_date = NULL, status = 'in_progress', \
+             status_changed_at = '2026-12-01T12:00:00.000Z'",
+        [],
+    );
+    let overviews = projects::list_active_overviews(&conn, "2026-12-29").unwrap();
+    flags::detect_and_store(&conn, &overviews, &[], "2026-12-29", Tz::UTC).unwrap();
+    let part = what_changed(&conn);
+    let said = line(&part, Kind::Flags, "Blue milestone");
+    assert!(said.starts_with("may be stuck: ") && said.ends_with("in progress for 28 days"));
 }
 
 #[test]

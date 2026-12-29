@@ -248,6 +248,7 @@ impl Reading {
             .chain(as_items(0, "happening today", lines.today))
             .chain(as_items(1, "deadline near", lines.due_soon))
             .chain(as_items(2, "coming up", lines.prepare))
+            .chain(as_items(2, "may be stuck", lines.in_progress))
             .collect();
         Ok(Gathered::new(Kind::Flags, items))
     }

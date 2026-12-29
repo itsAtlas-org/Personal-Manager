@@ -2789,6 +2789,7 @@ pub fn run() {
             commands::set_milestone_event,
             commands::set_milestone_state,
             commands::set_milestone_status,
+            commands::quiet_milestone_in_progress,
             commands::rate_answer,
             commands::record_citation_click,
             commands::answer_feedback,
