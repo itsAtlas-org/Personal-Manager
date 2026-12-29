@@ -364,16 +364,16 @@ pub async fn retrieval_explain(
     conversation_id: Option<i64>,
 ) -> Result<crate::commands_dev::DevRetrievalExplain> {
     spawn_blocking_result("retrieval explain", move || {
-        let state = app.state::<AppState>();
         let k = match k {
             Some(k) => k,
             None => {
+                let state = app.state::<AppState>();
                 let conn = state.conn()?;
                 crate::db::retrieval_k(&conn)
             }
         };
         crate::commands_dev::run_retrieval_explain(
-            &state,
+            &app,
             &query,
             project.as_deref(),
             k,

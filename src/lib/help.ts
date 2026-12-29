@@ -515,7 +515,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "documents-source-badge": {
     title: "Indexed-only, or a source problem",
-    body: "A connected file: PM keeps a summary and search index, and reads the full text from its source when opened. 'Source missing' means it was deleted there. 'Source unreachable' means PM can't get to it right now. It stays searchable.",
+    body: "A connected file: PM keeps a summary and search index, and reads the full text from its source when you open it or ask about it. 'Source missing' means it was deleted there. 'Source unreachable' means PM can't get to it right now. It stays searchable.",
   },
   "documents-row-delete": {
     title: "Delete",
@@ -950,7 +950,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-drive": {
     title: "Google Drive",
-    body: "Lets PM find and answer from your Google Drive files, without changing them. It reads each file to build a search index and keeps only that and a short summary, never a copy. You can connect several accounts. Tokens stay in your keychain.",
+    body: "Lets PM find and answer from your Google Drive files, without changing them. It reads each file to build a search index and keeps only that and a short summary, never a copy. To answer a question, it reads the one or two files that fit best again, and gives the matching parts to the AI you chat with. You can connect several accounts. Tokens stay in your keychain.",
   },
   "settings-drive-firstsync": {
     title: "First sync",
@@ -966,7 +966,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-onedrive": {
     title: "OneDrive",
-    body: "Lets PM find and answer from your OneDrive files, without changing them. It reads each file to build a search index and keeps only that and a short summary, never a copy. You can connect several accounts. Tokens stay in your keychain.",
+    body: "Lets PM find and answer from your OneDrive files, without changing them. It reads each file to build a search index and keeps only that and a short summary, never a copy. To answer a question, it reads the one or two files that fit best again, and gives the matching parts to the AI you chat with. You can connect several accounts. Tokens stay in your keychain.",
   },
   "settings-onedrive-firstsync": {
     title: "First sync",
@@ -982,7 +982,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-local-folders": {
     title: "Folders on this device",
-    body: "PM indexes documents in folders you choose, so they turn up in search. It only reads them, and watches for changes. Removing a folder stops the watching; what's indexed stays findable. You can't add a folder inside one already watched, or containing one, except a hidden or other always-skipped folder.",
+    body: "PM indexes documents in folders you choose, so they turn up in search. It only reads them, and watches for changes. To answer a question, it reads the one or two files that fit best again, and gives the matching parts to the AI you chat with. Removing a folder stops the watching; what's indexed stays findable. You can't add a folder inside one already watched, or containing one, except a hidden or other always-skipped folder.",
   },
   "settings-local-report": {
     title: "Folder sync results",

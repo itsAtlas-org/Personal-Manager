@@ -542,6 +542,11 @@ them.
 **Co-signers.** A new consumer of `chunks.content` states which of the two it does. There is no
 third option, and "it works in testing" means the test corpus had no index-only rows.
 
+Retrieval does both. `retrieval::load_chunks` shows the document's summary and marks the chunk
+`summary_only`, and a document is judged by its summary once (`one_summary_each`). For an answer,
+`connector_text` then reads the best one or two at their source and puts the matching passages in the
+summary's place (#1451). It writes nothing, and when it can't read a file the summary stands.
+
 ---
 
 ## 4. Accounting, model access, and the DB lock

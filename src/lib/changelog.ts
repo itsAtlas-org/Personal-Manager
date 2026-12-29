@@ -24,6 +24,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.268.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "Answers about files in Google Drive, OneDrive and folders PM watches now come from the file itself. PM used to have only a short summary to go on, so it often missed a detail further down. When you ask, it reads the one or two files that fit best, where they are, and gives the matching parts to the AI you chat with. It still keeps no copy.",
+      "That can add a few seconds to an answer. If a file can't be read, because you're offline or it's very large, PM answers from the summary as before.",
+      "A connected file now takes one place among the sources instead of several copies of the same summary.",
+    ],
+  },
+  {
     version: "3.267.1-alpha",
     date: "2026-12-29",
     highlights: [

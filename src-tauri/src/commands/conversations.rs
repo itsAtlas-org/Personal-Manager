@@ -2309,6 +2309,8 @@ async fn retrieve_grounding(
             let conn = state.conn()?;
             retrieval::retrieve_fused(&conn, &q)?
         };
+        // A connected file has only a summary here; the best of them are read for this answer.
+        let pool = crate::connector_text::read_into(&app, &state, &gateway, &query, pool, k)?;
         let reranker = rerank_on.then_some(&gateway as &dyn retrieval::Reranker);
         // Keep the TOP rerank score (over the whole pool) alongside the selected chunks — the
         // confidence-gate signal.
@@ -3634,6 +3636,7 @@ mod tests {
             chat_turn_id: None,
             chunk_at: None,
             conversation_id: None,
+            summary_only: false,
         }
     }
 
@@ -4009,6 +4012,7 @@ mod tests {
             chat_turn_id: None,
             chunk_at: None,
             conversation_id: None,
+            summary_only: false,
         };
         // Clean success: the chunks + top score flow through and nothing is logged.
         let (found, note) = interpret_grounding(Ok(Ok(FilesFound {
