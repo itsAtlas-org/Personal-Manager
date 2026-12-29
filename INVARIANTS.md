@@ -736,6 +736,13 @@ mod or behind the MCP server names `people::` or `commands::people`, but for fou
 map of Atlas's own has, a yes or no that stops a web search, the assistant's read, and the read of a chat
 that was allowed to see contacts (I-40).
 
+**PM's own public list is a stranger's text too.** When somebody asks PM for something it doesn't have,
+`pm_public.rs` fetches the project's issues and pull requests from two constant addresses, with nothing of the
+person's in the request, and looks in them here. The titles go between the fences of the one request about PM itself
+(`assistant/about_pm.rs`), which holds none of the person's files, days or people, only what says that they make PM.
+An issue by somebody who doesn't work on PM is told of as a wish and never as a plan, and without its text. The
+request that writes a prompt to copy doesn't get what says that they make PM either.
+
 **The assistant reads people in full** (Atlas, 29-12-2026: "the assistant can read all contacts, all the
 information"; until then this entry promised names, last met and birthdays only, and never a phone number,
 an email or an address). What it is told may go to a cloud model, so the switch that turns the assistant on,

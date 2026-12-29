@@ -19,11 +19,12 @@
 //!
 //! An answer may hold a contact's details, so no type here that has one has a `Debug`.
 
-use chrono::{DateTime, Duration, SecondsFormat, Utc};
+use chrono::{DateTime, Duration, NaiveDate, SecondsFormat, Utc};
 use chrono_tz::Tz;
 use rusqlite::{params, Connection, OptionalExtension};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
+use super::about_pm::Offer;
 use super::access::{Access, Area};
 use super::bundle::{data_line, Gathered, Item, Kind, Room};
 use super::cite::{self, Target};
@@ -64,6 +65,8 @@ pub struct Exchange {
     pub local: bool,
     /// The next line may go on from it.
     pub open: bool,
+    /// It is about PM itself, and this is what it offers besides its words.
+    pub about_pm: Option<Offer>,
 }
 
 /// An answer that is about to be kept.
@@ -73,15 +76,23 @@ pub struct New<'a> {
     pub model: &'a str,
     pub local: bool,
     pub asked_at: DateTime<Utc>,
+    pub about_pm: Option<&'a Offer>,
 }
 
 fn at(when: DateTime<Utc>) -> String {
     when.to_rfc3339_opts(SecondsFormat::Millis, true)
 }
 
-const COLUMNS: &str = "id, asked_at, question, answer, model, local, open AND asked_at > ?1";
+const COLUMNS: &str = "id, asked_at, question, answer, model, local, open AND asked_at > ?1, extra";
+
+/// What the `extra` column holds, as JSON.
+#[derive(Serialize, Deserialize)]
+struct Extra {
+    about_pm: Option<Offer>,
+}
 
 fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Exchange> {
+    let extra: Option<String> = r.get(7)?;
     Ok(Exchange {
         id: r.get(0)?,
         asked_at: r.get(1)?,
@@ -90,6 +101,8 @@ fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Exchange> {
         model: r.get(4)?,
         local: r.get(5)?,
         open: r.get(6)?,
+        // What a later PM wrote there and this one can't read is an answer like any other.
+        about_pm: extra.and_then(|e| serde_json::from_str::<Extra>(&e).ok()?.about_pm),
     })
 }
 
@@ -119,15 +132,22 @@ pub fn earlier(conn: &Connection, now: DateTime<Utc>) -> Result<Vec<Exchange>> {
 
 /// Keep one, and let go of the oldest past [`KEPT_MOST`].
 pub fn keep(conn: &Connection, new: &New<'_>, now: DateTime<Utc>) -> Result<Exchange> {
+    let extra = new.about_pm.map(|offer| Extra {
+        about_pm: Some(offer.clone()),
+    });
+    let extra = extra
+        .map(|e| serde_json::to_string(&e).map_err(|e| Error::Other(e.to_string())))
+        .transpose()?;
     conn.execute(
-        "INSERT INTO assistant_exchanges(asked_at, question, answer, model, local) \
-         VALUES (?1, ?2, ?3, ?4, ?5)",
+        "INSERT INTO assistant_exchanges(asked_at, question, answer, model, local, extra) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
         params![
             at(new.asked_at),
             new.question,
             new.answer,
             new.model,
-            new.local
+            new.local,
+            extra
         ],
     )?;
     let id = conn.last_insert_rowid();
@@ -175,7 +195,7 @@ pub fn with_what_it_leans_on(
             .zip(near(&next))
             .is_some_and(|(b, a)| b - a < Duration::hours(GOES_ON_HOURS));
         let full = taken.len() > usize::try_from(GOES_ON_MOST).unwrap_or(0);
-        if full || !together || !leans(&first.question, zone, now) {
+        if full || !together || !leans(&first.question, crate::clock::today_in_at(zone, now)) {
             break;
         }
         taken.push(next);
@@ -184,8 +204,9 @@ pub fn with_what_it_leans_on(
     Ok(taken)
 }
 
-fn leans(question: &str, zone: Tz, now: DateTime<Utc>) -> bool {
-    let read = super::question::Question::read(question, crate::clock::today_in_at(zone, now));
+/// Whether a line says little without the one before it.
+pub fn leans(line: &str, today: NaiveDate) -> bool {
+    let read = super::question::Question::read(line, today);
     read.leans || read.is_bare()
 }
 

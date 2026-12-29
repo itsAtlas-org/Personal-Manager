@@ -12,8 +12,9 @@ import { clearAll, putAway, soFar, stop, withOurDates, type TalkState } from "..
 import { formatDateTime, shortModel } from "../lib/format";
 import { Markdown } from "../lib/markdown";
 import { onTargetClick, openTarget, TARGET_PREFIX } from "../lib/targets";
-import type { FocusExchange } from "../lib/types";
+import type { FocusExchange, PmOffer } from "../lib/types";
 import { ConfirmRow } from "./ConfirmRow";
+import { FocusOffer } from "./FocusOffer";
 import { Button, Callout, VisuallyHidden } from "./ui";
 
 type Asking = "chat" | "clear" | null;
@@ -75,7 +76,9 @@ export function FocusAnswer({
             {running !== null && !written ? (
               <Looking />
             ) : (
-              <Answer>{running !== null ? written : (shown?.answer ?? "")}</Answer>
+              <Answer offer={running === null ? shown?.about_pm : null} compact={compact}>
+                {running !== null ? written : (shown?.answer ?? "")}
+              </Answer>
             )}
           </section>
         )
@@ -116,9 +119,12 @@ export function FocusAnswer({
           )}
           {shown && (
             <>
-              <Button size="sm" onClick={() => setAsking("chat")}>
-                Continue in Chat
-              </Button>
+              {/* A chat knows nothing of PM itself. */}
+              {!shown.about_pm && (
+                <Button size="sm" onClick={() => setAsking("chat")}>
+                  Continue in Chat
+                </Button>
+              )}
               <Button
                 variant="tertiary"
                 size="sm"
@@ -156,7 +162,7 @@ export function FocusAnswer({
             className={`overflow-y-auto ${compact ? "max-h-40" : "max-h-72"}`}
           >
             {folded.map((e) => (
-              <Earlier key={e.id} exchange={e} />
+              <Earlier key={e.id} exchange={e} compact={compact} />
             ))}
           </ul>
           {clear}
@@ -210,7 +216,10 @@ function Messages({
               <p className="text-center text-xs text-ink4">{formatDateTime(e.asked_at)}</p>
             )}
             <Mine>{e.question}</Mine>
-            <Answer>{e.answer}</Answer>
+            {/* The messages scroll themselves, so a prompt among them stays small. */}
+            <Answer offer={e.about_pm} compact>
+              {e.answer}
+            </Answer>
           </Fragment>
         );
       })}
@@ -235,15 +244,26 @@ function Mine({ children }: { children: string }) {
 
 const Looking = () => <p className="mt-1 text-ink3">Looking in PM…</p>;
 
-function Answer({ children }: { children: string }) {
+function Answer({
+  children,
+  offer = null,
+  compact = false,
+}: {
+  children: string;
+  offer?: PmOffer | null;
+  compact?: boolean;
+}) {
   return (
-    <div className="pm-inline-md mt-1 shrink-0 [overflow-wrap:anywhere]">
-      <Markdown links="pm">{withOurDates(children)}</Markdown>
-    </div>
+    <>
+      <div className="pm-inline-md mt-1 shrink-0 [overflow-wrap:anywhere]">
+        <Markdown links="pm">{withOurDates(children)}</Markdown>
+      </div>
+      {offer && <FocusOffer offer={offer} compact={compact} />}
+    </>
   );
 }
 
-function Earlier({ exchange }: { exchange: FocusExchange }) {
+function Earlier({ exchange, compact }: { exchange: FocusExchange; compact: boolean }) {
   return (
     <li>
       <details>
@@ -251,7 +271,9 @@ function Earlier({ exchange }: { exchange: FocusExchange }) {
           {exchange.question}
         </summary>
         <div className="pb-2 pl-4">
-          <Answer>{exchange.answer}</Answer>
+          <Answer offer={exchange.about_pm} compact={compact}>
+            {exchange.answer}
+          </Answer>
         </div>
       </details>
     </li>

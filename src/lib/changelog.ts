@@ -24,6 +24,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.289.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "Ask PM about PM. Type in the Focus box where something is, how it works, or what is on or installed here, and the answer comes with a link that opens the right tab or settings page. It works with the assistant off too.",
+      "Tell the Focus box what you wish PM could do. It says whether PM has it, looks at PM's public list on GitHub to see if it is planned, being built or in a newer version, and shows how to make a mod or how to contribute. Nothing you type goes to GitHub.",
+      "If you make PM yourself, it writes your idea out as a prompt to copy instead. It knows from what you told PM about yourself, and with the assistant on also from things like a project or folder about PM.",
+      "You can tell the Focus box something about yourself to remember for good, not only until a day.",
+    ],
+  },
+  {
     version: "3.285.0-alpha",
     date: "2026-12-29",
     highlights: [

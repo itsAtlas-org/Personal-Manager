@@ -19,7 +19,11 @@ export type Target =
   | { kind: "milestone"; id: number; project: string }
   | { kind: "document"; id: number }
   | { kind: "chat"; id: number }
-  | { kind: "person"; uid: string };
+  | { kind: "person"; uid: string }
+  /** A part of PM itself, as `lib/pmGuide` names it. */
+  | { kind: "place"; at: string }
+  /** An entry of PM's public list on GitHub: an issue or a pull request. */
+  | { kind: "public"; number: number };
 
 export const TARGET_PREFIX = "#pm-open/";
 
@@ -54,8 +58,13 @@ export function readTarget(href: string | null | undefined): Target | null {
     const id = rowId(first);
     return id === null ? null : { kind, id };
   }
+  if (kind === "public") {
+    const number = rowId(first);
+    return number === null ? null : { kind, number };
+  }
   const text = decoded(first);
   if (text === null) return null;
+  if (kind === "place") return { kind, at: text };
   if (kind === "project") return { kind, name: text };
   if (kind === "event") return { kind, id: text };
   if (kind === "person") return PERSON_UID.test(text) ? { kind, uid: text } : null;

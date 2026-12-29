@@ -7,7 +7,7 @@
 
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { FocusExchange, FocusRoute, FocusTalk } from "../lib/types";
+import type { FocusExchange, FocusRoute, FocusTalk, PmGuide, PmOffer } from "../lib/types";
 
 const m = vi.hoisted(() => ({
   route: null as unknown,
@@ -20,6 +20,7 @@ const m = vi.hoisted(() => ({
     end: (e: unknown) => void;
     fail: (e: unknown) => void;
   },
+  aboutPm: null as null | { guide: PmGuide; idea: boolean },
   heard: new Set<() => void>(),
   stop: vi.fn(async () => {}),
   clear: vi.fn(),
@@ -34,6 +35,12 @@ vi.mock("../lib/ipc", () => ({
   focusTalk: async () => m.talk,
   askInFocus: (text: string, words: (w: string) => void) =>
     new Promise((end, fail) => (m.asked = { text, words, end, fail })),
+  askAboutPm: (text: string, guide: PmGuide, idea: boolean) =>
+    new Promise((end, fail) => {
+      m.aboutPm = { guide, idea };
+      m.asked = { text, words: () => {}, end, fail };
+    }),
+  devModeState: async () => ({ on: false, problem: null }),
   onFocusTalk: async (heard: () => void) => {
     m.heard.add(heard);
     return () => m.heard.delete(heard);
@@ -85,6 +92,7 @@ const exchange = (id: number, question: string, answer: string, open = true): Fo
   model: "llama3",
   local: true,
   open,
+  about_pm: null,
 });
 /** PM keeps an answer, and says that something changed. */
 const answered = async (e: FocusExchange) => {
@@ -284,5 +292,58 @@ describe("a question for the assistant", () => {
     m.talk = { exchanges: [exchange(4, "what is due?", "The budget.")], running: null };
     await act(async () => m.heard.forEach((h) => h()));
     expect(screen.getByText("The budget.")).toBeTruthy();
+  });
+});
+
+describe("a line about PM itself", () => {
+  const offer = (over: Partial<PmOffer>): PmOffer => ({
+    prompt: null,
+    wish: false,
+    a_mod: false,
+    looked_online: false,
+    ...over,
+  });
+  const about = async (over: Partial<PmOffer>, idea = true) => {
+    show();
+    await type("I want a timer in PM", { kind: "about_pm", text: "I want a timer in PM", idea });
+    await vi.waitFor(() => expect(m.asked).not.toBeNull());
+    await answered({
+      ...exchange(4, "I want a timer in PM", "PM has no timer."),
+      about_pm: offer(over),
+    });
+  };
+
+  it("goes with what the app knows about itself, and to no chat", async () => {
+    await about({}, false);
+    expect(m.aboutPm!.idea).toBe(false);
+    expect(m.aboutPm!.guide.tabs).toContain("Focus");
+    expect(m.aboutPm!.guide.parts.length).toBeGreaterThan(100);
+    expect(screen.getByText("PM has no timer.")).toBeTruthy();
+    expect(onAsk).not.toHaveBeenCalled();
+    // A chat knows nothing of PM.
+    expect(screen.queryByRole("button", { name: "Continue in Chat" })).toBeNull();
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
+  it("gives a maker of PM the prompt to copy", async () => {
+    const writeText = vi.fn(async () => {});
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    await about({ prompt: "Add a timer\n\n[x](https://example.org)", wish: true });
+    // Plain text: nothing in it is a link.
+    expect(screen.queryByRole("link")).toBeNull();
+    await press("Copy prompt");
+    expect(writeText).toHaveBeenCalledWith("Add a timer\n\n[x](https://example.org)");
+    vi.unstubAllGlobals();
+  });
+
+  it("shows anybody else how to make it", async () => {
+    await about({ wish: true, a_mod: true, looked_online: true });
+    const links = screen.getAllByRole("link").map((l) => l.getAttribute("href"));
+    expect(links).toEqual([
+      expect.stringMatching(/\/Personal-Manager\/blob\/main\/mods\/README\.md$/),
+      expect.stringMatching(/\/Personal-Manager\/blob\/main\/CONTRIBUTING\.md$/),
+    ]);
+    expect(screen.queryByRole("button", { name: "Copy prompt" })).toBeNull();
+    expect(screen.getByText(/checked its public list/)).toBeTruthy();
   });
 });

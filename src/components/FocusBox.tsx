@@ -7,11 +7,12 @@
 // controls). It opens nothing itself. Where a question or a project goes is its host's to say.
 
 import { useSyncExternalStore } from "react";
-import { addPreference, resolveFlag, routeFocusInput } from "../lib/ipc";
+import { addPreference, askAboutPm, devModeState, resolveFlag, routeFocusInput } from "../lib/ipc";
 import { ask, useFocusTalk } from "../lib/focusTalk";
 import { useFocusReplies } from "../lib/focusPrefs";
 import type { FocusRoute } from "../lib/types";
 import { formatDateOnly } from "../lib/format";
+import { useTheme } from "../theme";
 import { ConfirmRow } from "./ConfirmRow";
 import { FocusAnswer } from "./FocusAnswer";
 import { Button, Input } from "./ui";
@@ -45,11 +46,11 @@ const subscribe = (reader: () => void) => {
 };
 
 /** Have the assistant answer under the box. The line comes back where there is no answer. */
-async function answer(line: string) {
+async function answer(line: string, send?: Parameters<typeof ask>[1]) {
   set(EMPTY);
   const back = (note: string) => set({ note, text: draft.text || line });
   try {
-    if (!(await ask(line))) back("Stopped.");
+    if (!(await ask(line, send))) back("Stopped.");
   } catch (e) {
     back(String(e));
   }
@@ -64,6 +65,8 @@ async function answer(line: string) {
  *  A question goes to a fresh chat. With the assistant on (#1446) one about the user's own things is
  *  answered under the box, and where PM can't tell, or the question is about the world, it asks: nothing
  *  goes to a chat, which can search the web, before a press.
+ *
+ *  A line about PM itself (#1478) is answered under the box too, from what the page knows of PM.
  *
  *  `onAsk` and `onOpenProject` may say how it went: the box waits for a promise, keeps the line when it
  *  is refused and shows why. */
@@ -85,6 +88,7 @@ export function FocusBox({
   const talk = useFocusTalk();
   const answering = talk.running !== null;
   const texting = useFocusReplies() === "texting";
+  const { depth } = useTheme();
 
   /** Do something with the line, and say what went wrong where it did. */
   async function run(work: () => Promise<void>) {
@@ -102,7 +106,7 @@ export function FocusBox({
     const line = text.trim();
     if (!line || busy || answering) return;
     set({ note: null, pending: null });
-    let mine: string | null = null;
+    let mine: (() => Promise<void>) | null = null;
     await run(async () => {
       const route = await routeFocusInput(line);
       switch (route.kind) {
@@ -112,7 +116,19 @@ export function FocusBox({
           set({ pending: route }); // stage it — the strip below goes on with it
           break;
         case "answer":
-          mine = route.text;
+          mine = () => answer(route.text);
+          break;
+        case "about_pm":
+          mine = () =>
+            answer(route.text, async () => {
+              // Every help text of the app, which the small briefing window otherwise does without.
+              const { pmGuide } = await import("../lib/pmGuide");
+              const devMode = await devModeState().then(
+                (s) => s.on,
+                () => false,
+              );
+              return askAboutPm(route.text, pmGuide(depth, devMode), route.idea);
+            });
           break;
         case "ask":
           await onAsk(route.text); // a fresh, flag-grounded chat
@@ -131,7 +147,7 @@ export function FocusBox({
           break;
       }
     });
-    if (mine !== null) await answer(mine);
+    await (mine as (() => Promise<void>) | null)?.();
   }
 
   const confirmPending = () =>

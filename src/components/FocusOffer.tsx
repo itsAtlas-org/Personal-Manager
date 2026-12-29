@@ -1,0 +1,72 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// What stands under an answer about PM itself (#1478): for somebody who makes PM, their idea written out as a
+// prompt to copy; for anybody else who wants something PM doesn't have, the way to make it. The prompt is a
+// model's words in part, so it is drawn as plain text, and the two addresses are PM's own.
+
+import type { PmOffer } from "../lib/types";
+import { CopyLinkButton } from "./ui";
+
+const REPO = "https://github.com/itsAtlas-org/Personal-Manager/blob/main";
+
+export function FocusOffer({ offer, compact }: { offer: PmOffer; compact: boolean }) {
+  const { prompt, wish, a_mod, looked_online } = offer;
+  return (
+    <>
+      {prompt && (
+        <section
+          aria-label="Your idea as a prompt"
+          className="mt-2 shrink-0 rounded-[var(--radius-sm)] border border-border bg-surface"
+        >
+          <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-1">
+            <span className="font-medium text-ink">Your idea as a prompt</span>
+            <CopyLinkButton url={prompt} what="prompt" />
+          </div>
+          <div
+            // A scroller the keyboard can reach.
+            tabIndex={0}
+            role="group"
+            aria-label="The prompt"
+            className={`select-text overflow-y-auto whitespace-pre-wrap px-3 py-2 text-ink2 [overflow-wrap:anywhere] ${
+              compact ? "max-h-40" : "max-h-80"
+            }`}
+          >
+            {prompt}
+          </div>
+          <p className="border-t border-border px-3 py-1.5 text-xs text-ink3">
+            Written for Claude, because what PM knows about you says that you make PM. Nothing is
+            sent until you paste it somewhere.
+          </p>
+        </section>
+      )}
+      {wish && (!prompt || a_mod) && (
+        <p className="mt-1.5 shrink-0 text-ink3">
+          {a_mod && (
+            <>
+              This could be a mod, an add-on that anyone can make:{" "}
+              <a className="underline" href={`${REPO}/mods/README.md`}>
+                how to make a mod
+              </a>
+              .{" "}
+            </>
+          )}
+          {!prompt && (
+            <>
+              {a_mod ? "Or suggest it for PM itself: " : "You can suggest it, or help build it: "}
+              <a className="underline" href={`${REPO}/CONTRIBUTING.md`}>
+                how to contribute
+              </a>
+              .
+            </>
+          )}
+        </p>
+      )}
+      {looked_online && (
+        <p className="mt-1 shrink-0 text-xs text-ink4">
+          PM checked its public list on GitHub. Nothing you typed went there.
+        </p>
+      )}
+    </>
+  );
+}

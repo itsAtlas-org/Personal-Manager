@@ -1,0 +1,209 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// What the assistant is told about PM itself (#1478): every help text and every section of Settings, each
+// with the way there. It is written nowhere: it is put together from the help registry, the tabs and the
+// settings list the app is drawn with, at the moment somebody asks, so it can't say what an older PM did.
+// The page has them and Rust doesn't, so it goes along with the question, and `assistant/about_pm.rs` picks
+// the few parts that fit it.
+//
+// A help entry says what something does and not where it is, so its place is here, by the beginning of its
+// id. `pmGuide.test.ts` fails for an entry that has none. Loaded when a question needs it (`FocusBox`), and
+// not with the small briefing window.
+
+import {
+  CONNECTOR_ANCHORS,
+  MCP_SECTION_ID,
+  SETTINGS_TABS,
+  type SettingsTab,
+} from "../components/settings/registry";
+import type { Depth } from "../theme";
+import { HELP } from "./help";
+import { CORE_NAV, readNavPlacement, resolveNav, type CoreView } from "./nav";
+import type { PmGuide, PmGuidePart } from "./types";
+
+/** `tab/<view>`, `settings/<page>` or `settings/<page>/<section>`: what a link to a part of PM opens. */
+export type PlaceId = string;
+
+export type Place =
+  { kind: "tab"; view: CoreView } | { kind: "settings"; tab: SettingsTab; section: string | null };
+
+/** The place an id stands for, or null when PM has no such place. */
+export function readPlace(id: PlaceId): Place | null {
+  const [kind, first, section, ...more] = id.split("/");
+  if (more.length > 0) return null;
+  if (kind === "tab") {
+    const entry = section === undefined ? CORE_NAV.find((e) => e.id === first) : undefined;
+    return entry ? { kind, view: entry.id as CoreView } : null;
+  }
+  const page = kind === "settings" ? SETTINGS_TABS.find((t) => t.id === first) : undefined;
+  if (!page) return null;
+  if (section === undefined) return { kind: "settings", tab: page.id, section: null };
+  return page.sections.some((s) => s.id === section)
+    ? { kind: "settings", tab: page.id, section }
+    : null;
+}
+
+/** The way to a place, in the words on the screen. */
+export function wayTo(id: PlaceId): string | null {
+  const place = readPlace(id);
+  if (!place) return null;
+  if (place.kind === "tab") return `${CORE_NAV.find((e) => e.id === place.view)?.label} tab`;
+  const page = SETTINGS_TABS.find((t) => t.id === place.tab);
+  const section = page?.sections.find((s) => s.id === place.section);
+  return ["Settings", page?.label, section?.label].filter(Boolean).join(" → ");
+}
+
+const connector = (anchor: string) => `settings/connectors/${anchor}`;
+
+/** Where each help entry's subject is, by the beginning of its id: the longest that fits counts. An empty
+ *  place is something with no address of its own, such as the sidebar. */
+const PLACES: readonly (readonly [begins: string, place: PlaceId])[] = [
+  ["assistant-", "tab/assistant"],
+  ["chats-may-see", "tab/assistant"],
+  ["nav-mod-tab", "tab/mods"],
+  ["mod-", "tab/mods"],
+  ["mods-", "tab/mods"],
+  ["map-data", "settings/storage/sec-storage-builtin"],
+  ["people-", "tab/people"],
+  ["documents-", "tab/documents"],
+  ["document-", "tab/documents"],
+  ["review-", "tab/review"],
+  ["teach-", "tab/teach"],
+  ["conversations-list", "tab/chat"],
+  ["chat-", "tab/chat"],
+  ["context-meter", "tab/chat"],
+  ["calendar-", "tab/calendar"],
+  ["zone-travel", "tab/calendar"],
+  ["focus-", "tab/focus"],
+  ["project-", "tab/focus"],
+  ["dev-", "tab/dev"],
+  ["sidebar-", ""],
+  ["panel-reopen", ""],
+  ["command-palette", ""],
+
+  ["settings-contacts", connector(CONNECTOR_ANCHORS.google)],
+  ["settings-apple-", connector(CONNECTOR_ANCHORS.apple)],
+  ["settings-calendar-google", connector(CONNECTOR_ANCHORS.google)],
+  ["settings-calendar-editing", connector(CONNECTOR_ANCHORS.google)],
+  ["settings-calendar-microsoft", connector(CONNECTOR_ANCHORS.microsoft)],
+  ["settings-drive", connector(CONNECTOR_ANCHORS.google)],
+  ["settings-onedrive", connector(CONNECTOR_ANCHORS.microsoft)],
+  ["settings-local-", connector(CONNECTOR_ANCHORS.device)],
+  ["settings-indexing-speed", connector(CONNECTOR_ANCHORS.speed)],
+  ["settings-connectors", "settings/connectors"],
+  ["connectors-google-", connector(CONNECTOR_ANCHORS.google)],
+  ["connectors-microsoft-", connector(CONNECTOR_ANCHORS.microsoft)],
+  ["connectors-ics", connector(CONNECTOR_ANCHORS.links)],
+
+  ["settings-sidebar-placement", "settings/general/sec-general-nav"],
+  ["settings-calendar-open-on", "settings/general/sec-general-nav"],
+  ["settings-calendar-swipe-days", "settings/general/sec-general-nav"],
+  ["settings-mods-notice", "settings/general/sec-general-nav"],
+  ["settings-briefing-", "settings/general/sec-general-focus"],
+  ["settings-tray-icon", "settings/general/sec-general-focus"],
+  ["settings-focus", "settings/general/sec-general-focus"],
+  ["settings-open-anywhere", "settings/general/sec-general-open"],
+  ["settings-timezone", "settings/general/sec-general-timezone"],
+  ["settings-help-mode", "settings/general/sec-general-help"],
+
+  ["settings-appearance", "settings/look/sec-general-appearance"],
+  ["settings-models-footer", "settings/look/sec-look-level"],
+  ["settings-a11y-text", "settings/accessibility/sec-a11y-text"],
+  ["settings-a11y-contrast", "settings/accessibility/sec-a11y-contrast"],
+  ["settings-a11y-density", "settings/accessibility/sec-a11y-density"],
+  ["settings-a11y-motion", "settings/accessibility/sec-a11y-motion"],
+  ["settings-a11y-font", "settings/accessibility/sec-a11y-font"],
+  ["settings-a11y-color", "settings/accessibility/sec-a11y-color"],
+  ["settings-a11y-keys", "settings/accessibility/sec-a11y-keys"],
+
+  ["settings-api-key", "settings/ai/sec-ai-keys"],
+  ["settings-background-key", "settings/ai/sec-ai-keys"],
+  ["settings-direct-keys", "settings/ai/sec-ai-direct"],
+  ["settings-anthropic-key", "settings/ai/sec-ai-direct"],
+  ["settings-gemini-", "settings/ai/sec-ai-direct"],
+  ["settings-openai-key", "settings/ai/sec-ai-direct"],
+  ["settings-role-", "settings/ai/sec-ai-models"],
+  ["settings-chat-models", "settings/ai/sec-ai-models"],
+  ["settings-background-models", "settings/ai/sec-ai-models"],
+  ["settings-assistant-models", "settings/ai/sec-ai-models"],
+  ["settings-usage-", "settings/ai/sec-ai-usage"],
+  ["settings-daily-limit", "settings/ai/sec-ai-usage"],
+  ["settings-web-search", "settings/search/sec-search-web"],
+
+  ["settings-localai-start", "settings/localai/sec-localai-start"],
+  ["settings-localai-endpoint", "settings/localai/sec-localai-endpoint"],
+  ["settings-localai-roles", "settings/localai/sec-localai-roles"],
+  ["settings-localai-power", "settings/localai/sec-localai-power"],
+  ["settings-localai-lifecycle", "settings/localai/sec-localai-lifecycle"],
+  ["settings-localai-models", "settings/localai/sec-localai-models"],
+  ["settings-localai-downloaded", "settings/localai/sec-localai-downloaded"],
+  ["settings-localai-machine", "settings/localai/sec-localai-machine"],
+  // The switch itself, whose way back on is on this page while Local AI is off.
+  ["settings-localai-", "settings/ai/sec-ai-models"],
+
+  ["settings-connected-apps", "settings/apps"],
+  ["settings-app-lock", "settings/data/sec-data-applock"],
+  ["settings-data", "settings/data/sec-data-data"],
+  ["settings-vault", "settings/data/sec-data-data"],
+  ["settings-remove-data", "settings/data/sec-data-remove"],
+  ["settings-license", "settings/data/sec-data-license"],
+  ["settings-backup-folder", "settings/backup/sec-backup-places"],
+  ["settings-backup-mod-data", "settings/backup/sec-backup-mods"],
+  ["settings-backup", "settings/backup"],
+  ["settings-storage-mods", "settings/storage/sec-storage-mods"],
+  ["settings-storage-old-vaults", "settings/storage/sec-storage-old"],
+  ["settings-storage-", "settings/storage/sec-storage-builtin"],
+  ["settings-storage", "settings/storage"],
+  ["settings-developer-api", "settings/developer/sec-dev-api"],
+  ["settings-developer-endpoints", "settings/developer/sec-dev-endpoints"],
+  ["settings-developer-limits", "settings/developer/sec-dev-limits"],
+  ["settings-developer-running", "settings/developer/sec-dev-running"],
+  ["settings-developer-testmods", "settings/developer/sec-dev-testmods"],
+  ["settings-developer-testkeys", "settings/developer/sec-dev-testkeys"],
+  ["settings-developer", "settings/developer/sec-dev-mode"],
+];
+
+/** Where a help entry's subject is: a place, "" for one without an address, null when nobody has said. */
+export function placeOfHelp(id: string): PlaceId | null {
+  const tab = id.startsWith("nav-") ? `tab/${id.slice("nav-".length)}` : null;
+  if (tab && readPlace(tab)) return tab;
+  const fits = PLACES.filter(([begins]) => id.startsWith(begins));
+  fits.sort((a, b) => b[0].length - a[0].length);
+  return fits[0]?.[1] ?? null;
+}
+
+/** What only helps somebody who is testing PM. */
+const FOR_DEVELOPERS = /^(dev-|nav-dev$|assistant-try$)/;
+
+function fromHelp(devMode: boolean): PmGuidePart[] {
+  return Object.entries(HELP)
+    .filter(([id]) => devMode || !FOR_DEVELOPERS.test(id))
+    .map(([id, { title, body }]) => {
+      const place = placeOfHelp(id) || null;
+      return { name: title, text: body, words: "", place, way: place && wayTo(place) };
+    });
+}
+
+function fromSettings(): PmGuidePart[] {
+  return SETTINGS_TABS.flatMap((tab) => {
+    const page = `settings/${tab.id}`;
+    // Its only section would be the page itself.
+    const parts = tab.id === "apps" ? [{ ...tab, id: "" }] : tab.sections;
+    return parts.map(({ id, label, hint, keywords }) => {
+      const place = id && id !== MCP_SECTION_ID ? `${page}/${id}` : page;
+      return { name: label, text: hint, words: keywords, place, way: wayTo(place) };
+    });
+  });
+}
+
+/** Everything PM can say about itself, for one question. */
+export function pmGuide(depth: Depth, devMode = false): PmGuide {
+  const nav = resolveNav(CORE_NAV, readNavPlacement(depth), { depth, devMode });
+  return {
+    parts: [...fromSettings(), ...fromHelp(devMode)],
+    tabs: nav.shown.map((e) => e.label),
+    hidden_tabs: [...nav.hidden, ...nav.dormant].map((e) => e.label),
+    settings: SETTINGS_TABS.map((t) => t.label),
+  };
+}

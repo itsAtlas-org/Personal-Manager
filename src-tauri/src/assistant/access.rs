@@ -63,6 +63,7 @@ impl Area {
             Kind::Pinboard | Kind::Mods => Area::Notes,
             Kind::Preferences => Area::Learned,
             Kind::Mail | Kind::Notes | Kind::Plan => return None,
+            Kind::Guide | Kind::Here | Kind::Public | Kind::Maker => return None,
         })
     }
 
