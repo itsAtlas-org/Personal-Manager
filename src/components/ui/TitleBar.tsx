@@ -250,7 +250,7 @@ export function TitleBar({
       .catch(() => {});
 
   return (
-    <div
+    <header
       data-tauri-drag-region
       className="pm-titlebar flex h-9 shrink-0 select-none items-stretch justify-between bg-panel"
     >
@@ -313,6 +313,6 @@ export function TitleBar({
           </>
         )}
       </div>
-    </div>
+    </header>
   );
 }

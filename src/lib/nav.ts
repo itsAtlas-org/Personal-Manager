@@ -789,22 +789,24 @@ export const PINBOARD_VIEW: ModView = "mod:atlas.pinboard";
 export type NavigateTarget =
   | { kind: "project"; project: string }
   | { kind: "view"; view: View }
-  | { kind: "person"; uid: string };
+  | { kind: "person"; uid: string }
+  | { kind: "ask"; question: string };
 
 /** A person's people `uid`: 32 lowercase hex characters (`people::new_ident`). */
 const PERSON_UID = /^[0-9a-f]{32}$/;
 
-/** What the main window does with a request from the pop-out Calendar (`main://navigate`), or null
- *  to ignore it. The pop-out is a second webview, and the Rust relay passes its `view` through as a
+/** What the main window does with a request from the pop-out Calendar or the briefing window
+ *  (`main://navigate`), or null to ignore it. Each is a second webview, and the Rust relay passes its `view` through as a
  *  plain string, so the main window decides what it accepts: the Calendar, a project that was
  *  named, or a mod's tab by a well-formed id (a mod that isn't there lands on Focus, `isReachable`).
  *  The old `pinboard` view means the Pinboard's tab now. `people` is the People tab, at a person
  *  when it comes with a `person` of the people-uid shape; a malformed one is refused rather than
- *  trimmed to the bare tab. Anything else is refused, never guessed at. */
+ *  trimmed to the bare tab. `chat` is only ever a question to ask in a new one. Anything else is refused, never guessed at. */
 export function navigateTarget(
   view: string,
   project?: string,
   person?: string,
+  question?: string,
 ): NavigateTarget | null {
   if (view === "project") {
     return project ? { kind: "project", project } : null;
@@ -812,6 +814,10 @@ export function navigateTarget(
   if (view === "people") {
     if (person === undefined) return { kind: "view", view };
     return PERSON_UID.test(person) ? { kind: "person", uid: person } : null;
+  }
+  if (view === "chat") {
+    const asked = question?.trim();
+    return asked ? { kind: "ask", question: asked } : null;
   }
   if (view === "calendar") return { kind: "view", view };
   if (view === "pinboard") return { kind: "view", view: PINBOARD_VIEW };

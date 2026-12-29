@@ -44,6 +44,9 @@ visible and explainable, not in the scoring pass.
 A message that is small talk and nothing more (a whole-message match, `retrieval::is_small_talk`)
 sends no files while the confidence gate is on: that is a rule about the message, not a score.
 
+An answer leaves out the same question asked before in another chat (`Filters::drop_echoes`, #392). It
+is a filter, so it is in `Filters`, and the Retrieval-explain panel applies it too.
+
 ### I-02 · One writer owns a document's filing — **Held**
 
 `ingest::write_document_truth` is the single choke-point that files a document: it writes

@@ -117,12 +117,14 @@ describe("the card's other wrappers", () => {
       view: "people",
       project: null,
       person: "0123456789abcdef0123456789abcdef",
+      question: null,
     });
     await ipc.showInMainWindow({ view: "project", project: "Atlas" });
     expect(invokeMock).toHaveBeenLastCalledWith("show_in_main_window", {
       view: "project",
       project: "Atlas",
       person: null,
+      question: null,
     });
   });
 });

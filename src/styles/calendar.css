@@ -421,8 +421,26 @@
 }
 :root[data-system="sky"] .pm-cal-pop {
   border-radius: 20px;
-  border-color: color-mix(in srgb, var(--ink) 12%, transparent);
-  box-shadow: 0 24px 60px rgba(15, 25, 60, 0.3);
+  border-color: transparent;
+  box-shadow: var(--glass-shadow-high);
+}
+/* Its glass is a layer of its own: blurring the panel itself would hold the pickers and dialogs that open
+ * inside it to its box. */
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root[data-system="sky"] .pm-cal-pop {
+    background: transparent;
+  }
+  :root[data-system="sky"] .pm-cal-pop::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--glass-float);
+    -webkit-backdrop-filter: var(--glass-behind);
+    backdrop-filter: var(--glass-behind);
+    pointer-events: none;
+  }
 }
 :root[data-system="plain"] .pm-cal-pop {
   box-shadow: none;
@@ -505,13 +523,13 @@
   color: var(--pp-ink);
 }
 :root[data-system="sky"] [data-help="calendar-runway"] section:not([data-runway-parked]) {
-  background: color-mix(in srgb, var(--pp-bg) 70%, transparent);
-  box-shadow: 0 6px 22px rgba(20, 30, 70, 0.09);
+  background: var(--glass);
+  box-shadow: var(--glass-shadow);
 }
 :root[data-system="sky"]
   [data-help="calendar-runway"]
   section:not([data-runway-parked]):not(.border-accent) {
-  border-color: color-mix(in srgb, var(--pp-bg) 70%, transparent);
+  border-color: transparent;
 }
 :root[data-system="poster"]
   [data-help="calendar-runway"]

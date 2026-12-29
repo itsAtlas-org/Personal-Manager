@@ -178,8 +178,8 @@ export function LocalAiCatalog({
           onOpenChange={onOpenChange}
           className="mt-3"
         >
-          {/* No inner scroller: one scrolling pane, so the wheel and the rail's scroll-spy both
-              move the whole tab. */}
+          {/* No inner scroller: one scrolling pane, so the wheel moves the
+              whole tab. */}
           <div className="mt-2 space-y-2">
             {recs.curated.map((rec) => (
               <RecommendationCard

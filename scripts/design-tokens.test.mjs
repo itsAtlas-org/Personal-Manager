@@ -39,8 +39,11 @@ import { fileURLToPath } from "node:url";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 
+import { GLASS } from "../src/kit/design/tokens.ts";
 import { DENSITY_VARS, themeVars } from "../src/theme/tokens.ts";
-import { ACCENTS } from "../src/theme/profiles.ts";
+import { contrastRatio } from "../src/theme/oklab.ts";
+import { labOf, lumOfSrgb, srgbOf } from "../src/theme/paint.ts";
+import { ACCENTS, MODES, SYSTEMS } from "../src/theme/profiles.ts";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const CSS = readFileSync(join(repoRoot, "src/index.css"), "utf8").replace(/\r\n/g, "\n");
@@ -229,6 +232,22 @@ describe("every var(--…) reference resolves to a property something writes", (
         .map((p) => `${path}: var(${p})`),
     );
     expect(unknown).toEqual([]);
+  });
+
+  it("agrees with the tokens on how much of a pane is glass", () => {
+    // The inks are worked out for the worst that can show through (GLASS), so a share changed in one place
+    // alone would leave text nobody checked.
+    const css = LOOK_SHEETS.find(([path]) => path === "src/kit/looks.css")[1];
+    const share = (name, of) =>
+      Number(
+        new RegExp(
+          `${name}: var\\(--glass-shine\\), color-mix\\(in srgb, var\\(${of}\\) (\\d+)%`,
+        ).exec(css)?.[1],
+      ) / 100;
+    expect(share("--glass", "--pp-bg")).toBe(GLASS.pane);
+    expect(share("--glass-float", "--mn-bg")).toBe(GLASS.float);
+    const sheens = [...css.matchAll(/--glass-sheen: rgba\(255, 255, 255, ([\d.]+)\)/g)];
+    expect(sheens.map((m) => Number(m[1]))).toEqual([GLASS.sheen.light, GLASS.sheen.dark]);
   });
 
   it("found references to check", () => {
@@ -435,4 +454,64 @@ describe("look stylesheets leave a screen's signals alone", () => {
     expect(focus).toContain(".pm-lead-action > .pm-btn:enabled");
     expect(focus).not.toMatch(/\.pm-lead\s+\.pm-btn/);
   });
+});
+
+// The light that follows the pointer (kit/lib/pointerFeedback.ts) lies over a panel and its words alike,
+// unblended, so it takes from both. Measured at its middle, with the share the stylesheet gives it.
+describe("words under the pointer's light clear 4.5:1", () => {
+  const css = LOOK_SHEETS.find(([path]) => path === "src/kit/looks.css")[1];
+  const glow = (selector) =>
+    [...css.matchAll(/^(:root[^\n{]*) \{([^}]*)\}/gm)]
+      .filter((m) => m[1] === selector)
+      .map((m) => m[2].match(/--glow: ([^;]+);/)?.[1])
+      .find(Boolean);
+  const lay = (top, share, under) => under.map((x, i) => top[i] * share + x * (1 - share));
+  const WHITE = [1, 1, 1];
+
+  it("draws none in Plain or with high contrast", () => {
+    expect(glow(":root")).toBe("transparent");
+    expect(glow(':root[data-system="plain"]')).toBeUndefined();
+    expect(glow(':root[data-contrast="high"][data-mode]')).toBe("transparent");
+  });
+
+  for (const system of SYSTEMS.filter((s) => s !== "plain"))
+    for (const mode of MODES)
+      it(`${system}/${mode}`, () => {
+        const own = `:root[data-system="${system}"]`;
+        const value = (mode === "dark" && glow(`${own}[data-mode="dark"]`)) || glow(own);
+        const mixed = value.match(/^color-mix\(in oklab, var\((--[\w-]+)\) (\d+)%, transparent\)$/);
+        const white = value.match(/^rgb\(255 255 255 \/ ([\d.]+)\)$/);
+        const share = mixed ? Number(mixed[2]) / 100 : Number(white[1]);
+        expect(share).toBeGreaterThan(0);
+        for (const accent of ACCENTS[system])
+          for (const colorblind of [false, true]) {
+            const v = themeVars(system, mode, accent, colorblind, "aa");
+            const rgb = (name) => srgbOf(labOf(v[name]));
+            const light = mixed ? rgb(mixed[1]) : WHITE;
+            const lit = (colour) => lumOfSrgb(lay(light, share, colour));
+            for (const ground of ["--", "--pp-"]) {
+              const papers = ["bg", "panel", "surface"].map((bg) => [bg, rgb(ground + bg)]);
+              // Skylight's cards are panes the sky shows through, some tinted, with a sheen (tokens.ts).
+              if (system === "sky" && ground === "--pp-")
+                for (const sky of ["--sky0", "--sky1", "--sky2"]) {
+                  const pane = lay(rgb("--pp-bg"), GLASS.pane, rgb(sky));
+                  const hot = lay(rgb("--hot"), GLASS.hot, pane);
+                  for (const [name, p] of [
+                    ["pane", pane],
+                    ["hot pane", hot],
+                  ])
+                    papers.push(
+                      [`${name} on ${sky}`, p],
+                      [`${name} on ${sky}, sheen`, lay(WHITE, GLASS.sheen[mode], p)],
+                    );
+                }
+              for (const role of ["ink", "ink2", "ink3", "ink4", "accent-text"])
+                for (const [name, paper] of papers)
+                  expect(
+                    contrastRatio(lit(rgb(ground + role)), lit(paper)),
+                    `${accent}: ${ground}${role} on ${name}`,
+                  ).toBeGreaterThanOrEqual(4.5);
+            }
+          }
+      });
 });

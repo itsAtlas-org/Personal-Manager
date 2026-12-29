@@ -1210,6 +1210,7 @@ export function PeopleView({
             that came and went with the first of them would move the whole page. */}
         <aside
           ref={railRef}
+          aria-label="Lists and labels"
           className="pm-people-pane flex w-56 shrink-0 flex-col overflow-y-auto border-r border-border"
         >
           <FilterRail

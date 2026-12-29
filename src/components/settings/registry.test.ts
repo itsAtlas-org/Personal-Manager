@@ -69,7 +69,7 @@ describe("Settings search", () => {
     expect(found("passphrase")).toEqual(
       expect.arrayContaining(["sec-backup-passphrase", "sec-data-data"]),
     );
-    expect(found("google")).toContain("connectors");
+    expect(found("google")).toContain("sec-connectors-google");
     expect(found("backup")[0]).toBe("backup");
     expect(found("run setup")).toEqual(["sec-general-setup"]);
   });

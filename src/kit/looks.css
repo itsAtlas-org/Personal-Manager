@@ -334,11 +334,90 @@
   border-radius: 2px;
 }
 
-/* ── Skylight: glass over a wide sky ─────────────────────────────────────────
- * The sky is one still gradient behind the window; everything on it is a pane it shows through. No blur:
- * there is nothing behind a pane but the gradient, and a blur costs a Linux laptop its smooth scrolling. */
+/* ── Skylight: glass under an open sky ───────────────────────────────────────
+ * The sky is one still picture behind the window: a gradient with two soft lights in it, so there is
+ * something for the glass to pass on. A pane is that sky seen through a tint, with light caught on its
+ * rim (top left and, fainter, bottom right), a sheen across it and a shadow under it.
+ *
+ * Only what floats over other things (a menu, an event's panel) blurs what is behind it. A pane on the page
+ * has nothing but the sky behind it, where a blur would show nothing and cost a Linux laptop its smooth
+ * scrolling. A blurred element also holds any `fixed` child to itself: hence `:has()` below, and no blur
+ * on a dialog, which menus open inside of.
+ *
+ * How much of the sky shows is measured, not chosen by eye: tokens.ts works a card's inks out against
+ * these shares (GLASS), and scripts/design-tokens.test.mjs holds the two together. */
+:root[data-system="sky"] {
+  --glass-lit: rgba(255, 255, 255, 0.95);
+  --glass-lit-low: rgba(255, 255, 255, 0.55);
+  --glass-edge: rgba(255, 255, 255, 0.45);
+  --glass-sheen: rgba(255, 255, 255, 0.35);
+  --glass-shade: rgba(28, 48, 96, 0.14);
+  --glass-press: rgba(28, 48, 96, 0.1);
+  --glass-behind: blur(22px) saturate(1.7) brightness(1.06);
+}
+:root[data-system="sky"][data-mode="dark"] {
+  --glass-lit: rgba(255, 255, 255, 0.5);
+  --glass-lit-low: rgba(255, 255, 255, 0.2);
+  --glass-edge: rgba(255, 255, 255, 0.09);
+  --glass-sheen: rgba(255, 255, 255, 0.09);
+  --glass-shade: rgba(4, 6, 22, 0.36);
+  --glass-press: rgba(4, 6, 22, 0.3);
+  --glass-behind: blur(22px) saturate(1.6) brightness(0.6);
+}
+:root[data-system="sky"] {
+  --glass-shine: linear-gradient(
+    140deg,
+    var(--glass-sheen),
+    transparent 34%,
+    transparent 72%,
+    color-mix(in srgb, var(--glass-sheen) 45%, transparent)
+  );
+  --glass: var(--glass-shine), color-mix(in srgb, var(--pp-bg) 58%, transparent);
+  --glass-side: var(--glass-shine), color-mix(in srgb, var(--panel) 52%, transparent);
+  --glass-float: var(--glass-shine), color-mix(in srgb, var(--mn-bg) 80%, transparent);
+  /* A drop on a pane: the page you are on, the chosen segment. */
+  --glass-drop: var(--glass-shine), color-mix(in srgb, var(--pp-bg) 84%, transparent);
+  --glass-rim:
+    inset 0 0 0 1px var(--glass-edge), inset 1.5px 1.5px 1px -1px var(--glass-lit),
+    inset -1.5px -1.5px 1px -1px var(--glass-lit-low), inset 0 0 16px -4px var(--glass-lit-low);
+  --glass-shadow:
+    var(--glass-rim), 0 1px 2px var(--glass-press), 0 12px 32px -6px var(--glass-shade);
+  --glass-shadow-low: var(--glass-rim), 0 2px 8px -1px var(--glass-shade);
+  --glass-shadow-high:
+    var(--glass-rim), 0 2px 6px var(--glass-press), 0 28px 64px -8px var(--glass-shade),
+    0 12px 28px var(--glass-shade);
+}
+/* The sky is a layer of its own behind the window, drawn once. As the window's own background, held still
+ * with `fixed`, all of it was drawn again for every small change on top of it: a card lifting, a light
+ * moving. On Linux that is the processor's work, and it stuttered. The window makes no stacking context for
+ * it: what is laid over the app from outside the window would then change places with what is inside. */
 :root[data-system="sky"] .pm-shell {
-  background: linear-gradient(180deg, var(--sky0), var(--sky1) 55%, var(--sky2)) fixed;
+  background: none;
+}
+:root[data-system="sky"] .pm-shell::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  will-change: transform;
+  background:
+    radial-gradient(
+      58rem 34rem at 86% -8%,
+      color-mix(in srgb, var(--sky2) 72%, transparent),
+      transparent 72%
+    ),
+    radial-gradient(
+      52rem 38rem at 4% 74%,
+      color-mix(in srgb, var(--accent) 13%, transparent),
+      transparent 72%
+    ),
+    linear-gradient(180deg, var(--sky0), var(--sky1) 55%, var(--sky2));
+}
+/* A dialog that fills the window below the title bar: the same sky, cut off where the dialog starts. */
+:root[data-system="sky"] .pm-dialog.pm-shell::before {
+  position: absolute;
+  top: -2.25rem;
 }
 :root[data-system="sky"] :is(.pm-titlebar, .pm-app, .pm-app main, .pm-page) {
   background: transparent;
@@ -347,20 +426,18 @@
   margin: 0 0.375rem 0.75rem 0.75rem;
   height: calc(100% - 0.75rem);
   border-radius: var(--radius);
-  background: color-mix(in srgb, var(--panel) 72%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pp-bg) 60%, transparent);
+  background: var(--glass-side);
+  box-shadow: var(--glass-shadow);
 }
 :root[data-system="sky"] .pm-side .pm-nav {
   color: var(--ink);
   padding-block: 0.5rem;
 }
 :root[data-system="sky"] .pm-nav[aria-current] {
-  background: var(--pp-bg);
+  background: var(--glass-drop);
   color: var(--pp-ink);
   font-weight: 600;
-  box-shadow:
-    0 1px 2px rgba(20, 30, 60, 0.1),
-    0 4px 12px rgba(20, 30, 60, 0.1);
+  box-shadow: var(--glass-shadow-low);
 }
 :root[data-system="sky"] .pm-dialog .pm-nav[aria-current] {
   background: var(--surface);
@@ -369,38 +446,80 @@
 :root[data-system="sky"] :is(.pm-btn, .pm-seg, .pm-seg > button, .pm-icon-btn) {
   border-radius: 99px;
 }
+:root[data-system="sky"] .pm-btn[data-variant="primary"]:enabled {
+  border-color: transparent;
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.16), transparent 55%);
+  box-shadow: var(--glass-shadow-low);
+}
+:root[data-system="sky"] main .pm-btn[data-variant="secondary"]:enabled {
+  box-shadow: var(--glass-shadow-low);
+}
 :root[data-system="sky"] main .pm-btn[data-variant="secondary"]:enabled:not(:hover) {
-  background: color-mix(in srgb, var(--pp-bg) 70%, transparent);
+  background: var(--glass);
 }
 :root[data-system="sky"] .pm-seg {
-  background: color-mix(in srgb, var(--panel) 80%, transparent);
+  background: color-mix(in srgb, var(--panel) 58%, transparent);
   border-color: transparent;
   padding: 3px;
+  box-shadow:
+    inset 0 0 0 1px var(--glass-edge),
+    inset 0 1px 4px var(--glass-press);
 }
 :root[data-system="sky"] .pm-seg > button[aria-pressed="true"] {
-  background: var(--pp-bg);
+  background: var(--glass-drop);
   color: var(--pp-ink);
-  box-shadow: 0 1px 4px rgba(20, 30, 60, 0.18);
+  box-shadow: var(--glass-shadow-low);
 }
 :root[data-system="sky"] .pm-search {
-  background: color-mix(in srgb, var(--pp-bg) 70%, transparent);
+  background: color-mix(in srgb, var(--pp-bg) 62%, transparent);
   color: var(--pp-ink3);
+  box-shadow: inset 0 1px 3px var(--glass-press);
 }
 :root[data-system="sky"] .pm-card {
-  background: color-mix(in srgb, var(--pp-bg) 78%, transparent);
-  border-color: color-mix(in srgb, var(--pp-bg) 70%, transparent);
-  box-shadow: 0 6px 22px rgba(20, 30, 70, 0.09);
+  background: var(--glass);
+  border-color: transparent;
+  box-shadow: var(--glass-shadow);
 }
 :root[data-system="sky"] .pm-menu {
   border-radius: 20px;
-  border-color: color-mix(in srgb, var(--ink) 12%, transparent);
-  box-shadow: 0 24px 60px rgba(15, 25, 60, 0.3);
+  border-color: transparent;
+  box-shadow: var(--glass-shadow-high);
 }
 :root[data-system="sky"] .pm-menu[role="menu"] {
   padding: 0.5rem;
 }
+:root[data-system="sky"] .pm-dialog {
+  border-color: transparent;
+  box-shadow: var(--glass-shadow-high);
+}
 :root[data-system="sky"] .pm-check {
   border-radius: 99px;
+}
+/* Unlike a card's, a menu's glass lies over words and pictures: more tint, and what is behind is blurred
+ * and dimmed. Not while it holds a dialog or a menu of its own, whose place it would take over. */
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root[data-system="sky"] .pm-menu:not(:has(.pm-scrim, .pm-menu)) {
+    background: var(--glass-float);
+    -webkit-backdrop-filter: var(--glass-behind);
+    backdrop-filter: var(--glass-behind);
+  }
+}
+/* Asked for less see-through, or more contrast: the same shapes, solid. */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  :root[data-system="sky"] {
+    --glass: var(--pp-bg);
+    --glass-side: var(--panel);
+    --glass-float: var(--mn-bg);
+    --glass-drop: var(--pp-bg);
+    --glass-behind: none;
+  }
+}
+:root[data-system="sky"][data-contrast="high"] {
+  --glass: var(--pp-bg);
+  --glass-side: var(--panel);
+  --glass-float: var(--mn-bg);
+  --glass-drop: var(--pp-bg);
+  --glass-behind: none;
 }
 
 /* ── Plain: only type ────────────────────────────────────────────────────────
@@ -638,6 +757,40 @@
   border-radius: 5px 3px 6px 2px/3px 6px 2px 5px;
 }
 
+/* ── High contrast ───────────────────────────────────────────────────────────
+ * A look may leave an edge out and let the space say it. Someone who asked for more contrast asked to see
+ * it, so here every look draws them: the sidebar's, a card's, a menu's, a field's and a button's. The ink
+ * is the one that clears 7:1. */
+:root[data-contrast="high"]:is(
+    [data-system="daybook"],
+    [data-system="plain"],
+    [data-system="poster"]
+  )
+  .pm-side {
+  border-right: 1px solid var(--ink4);
+}
+:root[data-contrast="high"][data-system="sky"] .pm-side {
+  box-shadow: inset 0 0 0 1px var(--ink4);
+}
+:root[data-contrast="high"] .pm-side-foot {
+  border-top-color: var(--ink4);
+}
+:root[data-contrast="high"] :is(.pm-card, .pm-menu, .pm-dialog, .pm-cal-pop) {
+  border: 1px solid var(--ink4);
+}
+:root[data-contrast="high"]
+  :is(.pm-search, .pm-seg, .pm-btn[data-variant="secondary"]:enabled, .pm-check) {
+  border: 1px solid var(--ink4);
+}
+:root[data-contrast="high"] .pm-seg > button[aria-pressed="true"] {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
+:root[data-contrast="high"] .pm-nav[aria-current] {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
 /* A person's own corners win over every shape above, so they are said last and once. */
 :root:is([data-corners="square"], [data-corners="soft"], [data-corners="round"])
   :is(.pm-btn, .pm-seg, .pm-seg > button, .pm-input, .pm-icon-btn, .pm-search, .pm-side .pm-nav) {
@@ -700,6 +853,23 @@
       transform: rotate(-90deg);
     }
   }
+  @keyframes pm-pop {
+    from {
+      transform: scale(0.7);
+    }
+  }
+  @keyframes pm-press {
+    from {
+      opacity: 0.85;
+      transform: scale(0.2);
+    }
+  }
+  @keyframes pm-press-stroke {
+    from {
+      opacity: 0.8;
+      transform: scaleX(0.1);
+    }
+  }
   @keyframes pm-pen {
     from {
       stroke-dashoffset: 1;
@@ -744,4 +914,148 @@
 }
 :root[data-motion="full"][data-system="margin"] {
   --menu-time: 0.28s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+
+/* What the pointer does, in the look's own manner. A control answers it: it moves a little under a press,
+ * and the picture in a tab stirs as the pointer reaches it. Plain keeps still, and answers in ink.
+ * The light lies over the words as well, so its shares are what leaves the smallest of them at 4.5:1
+ * (design-tokens.test.mjs measures them), which is less in the dark. */
+:root {
+  --press: none;
+  --glow: transparent;
+}
+:root[data-system="daybook"] {
+  --press: translateY(1px) scale(0.98);
+  --glow: color-mix(in oklab, var(--accent) 5%, transparent);
+}
+:root[data-system="daybook"][data-mode="dark"] {
+  --glow: color-mix(in oklab, var(--hot) 3%, transparent);
+}
+:root[data-system="front"] {
+  --press: translateY(1px);
+  --glow: color-mix(in oklab, var(--ink) 4%, transparent);
+}
+:root[data-system="strip"] {
+  --press: translateX(2px);
+  --glow: color-mix(in oklab, var(--accent) 4%, transparent);
+}
+:root[data-system="strip"][data-mode="dark"] {
+  --glow: color-mix(in oklab, var(--accent) 2%, transparent);
+}
+:root[data-system="sky"] {
+  --press: scale(0.96);
+  --glow: color-mix(in oklab, var(--ink) 4%, transparent);
+}
+:root[data-system="sky"][data-mode="dark"] {
+  --glow: rgb(255 255 255 / 0.02);
+}
+:root[data-system="poster"] {
+  --press: translate(2px, 2px);
+  --glow: color-mix(in oklab, var(--accent) 4%, transparent);
+}
+:root[data-system="poster"][data-mode="dark"] {
+  --glow: color-mix(in oklab, var(--accent) 2%, transparent);
+}
+:root[data-system="margin"] {
+  --press: rotate(-1deg) scale(0.98);
+  --glow: color-mix(in oklab, var(--ink) 5%, transparent);
+}
+:root[data-system="margin"][data-mode="dark"] {
+  --glow: color-mix(in oklab, var(--ink) 2%, transparent);
+}
+:root[data-contrast="high"][data-mode] {
+  --glow: transparent;
+}
+:root[data-motion="full"] :is(.pm-btn, .pm-icon-btn, .pm-seg > button) {
+  transition-property: background-color, color, border-color, box-shadow, transform;
+  transition-duration: 0.16s;
+}
+:root[data-motion="full"] :is(.pm-btn, .pm-icon-btn, .pm-seg > button):enabled:active {
+  transform: var(--press);
+}
+:root[data-motion="full"] .pm-nav svg {
+  transition: transform 0.25s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+:root[data-motion="full"]:not([data-system="plain"]) .pm-nav:hover svg {
+  transform: scale(1.14) rotate(-4deg);
+}
+:root[data-motion="full"][data-system="strip"] .pm-nav:hover svg {
+  transform: translateX(2px);
+}
+:root[data-motion="full"] .pm-nav[aria-current] svg {
+  animation: pm-pop 0.3s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+
+/* The light under the pointer, and the mark a press leaves (lib/pointerFeedback.ts places both). They lie
+ * over everything and take no clicks. */
+.pm-glow,
+.pm-press {
+  position: fixed;
+  z-index: 90;
+  pointer-events: none;
+}
+.pm-glow {
+  overflow: hidden;
+  contain: strict;
+}
+/* One finished picture that is only ever shifted. Neither a gradient drawn again at each step nor a blend
+ * with the page below: on Linux both are worked out on the processor, for every frame. */
+.pm-glow-spot {
+  position: absolute;
+  top: -11rem;
+  left: -11rem;
+  width: 22rem;
+  height: 22rem;
+  background: radial-gradient(circle closest-side, var(--glow), transparent);
+  will-change: transform;
+}
+.pm-press {
+  width: 2.25rem;
+  height: 2.25rem;
+  margin: -1.125rem 0 0 -1.125rem;
+  border: 2px solid var(--accent-text);
+  border-radius: 50%;
+  opacity: 0;
+  animation: pm-press 0.4s ease-out;
+}
+:root[data-system="daybook"] .pm-press {
+  width: 3rem;
+  height: 1.125rem;
+  margin: -0.5625rem 0 0 -1.5rem;
+  border: 0;
+  border-radius: 3px 8px 4px 7px;
+  background: var(--hot);
+  rotate: -7deg;
+  animation-name: pm-press-stroke;
+}
+:root[data-system="front"] .pm-press {
+  width: 3.5rem;
+  height: 2px;
+  margin: 0.75rem 0 0 -1.75rem;
+  border: 0;
+  border-radius: 0;
+  background: var(--ink);
+  animation-name: pm-press-stroke;
+}
+:root[data-system="strip"] .pm-press {
+  border-radius: 0;
+  animation-timing-function: steps(4);
+}
+:root[data-system="sky"] .pm-press {
+  border: 1px solid rgb(255 255 255 / 0.9);
+  background: radial-gradient(circle, transparent 45%, rgb(255 255 255 / 0.5));
+  animation-duration: 0.55s;
+}
+:root[data-system="plain"] .pm-press {
+  border-color: var(--ink);
+  animation-duration: 0.22s;
+}
+:root[data-system="poster"] .pm-press {
+  border: 0;
+  background: var(--hot);
+}
+:root[data-system="margin"] .pm-press {
+  border: 1.5px solid var(--accent-text);
+  border-radius: 48% 55% 46% 58% / 58% 46% 56% 47%;
+  rotate: -14deg;
 }

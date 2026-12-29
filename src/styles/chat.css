@@ -49,7 +49,8 @@
 }
 :root[data-system="sky"] .pm-compose {
   border-radius: 1.5rem;
-  background: var(--pp-bg);
+  background: var(--glass-drop);
+  box-shadow: var(--glass-shadow);
 }
 :root[data-system="plain"] .pm-compose {
   border-width: 0 0 1px;
@@ -146,19 +147,21 @@
 /* Skylight: two soft panes, the person's tinted. */
 :root[data-system="sky"] .pm-said {
   border-radius: 1.25rem 1.25rem 0.25rem 1.25rem;
-  background: var(--accent-soft);
+  background: var(--glass-shine), var(--accent-soft);
+  box-shadow: var(--glass-shadow-low);
 }
 :root[data-system="sky"] .pm-answer {
   padding: 0.875rem 1.125rem;
   border-radius: 1.25rem 1.25rem 1.25rem 0.25rem;
-  background: var(--pp-bg);
+  background: var(--glass-drop);
   color: var(--pp-ink);
-  box-shadow: 0 6px 22px rgba(20, 30, 70, 0.09);
+  box-shadow: var(--glass-shadow);
 }
 :root[data-system="sky"] .pm-source {
   border-radius: 99px;
-  background: var(--pp-bg);
+  background: var(--glass-drop);
   color: var(--pp-ink2);
+  box-shadow: var(--glass-shadow-low);
 }
 
 /* Plain: type only. The question is heavier, and that is all. */
@@ -226,9 +229,9 @@
 :root[data-system="sky"] .pm-doc-pane {
   padding: 0.25rem 1rem 0.5rem;
   border-radius: 1.25rem;
-  background: color-mix(in srgb, var(--pp-bg) 82%, transparent);
+  background: var(--glass);
   color: var(--pp-ink);
-  box-shadow: 0 6px 22px rgba(20, 30, 70, 0.09);
+  box-shadow: var(--glass-shadow);
 }
 :root[data-system="sky"] .pm-doc-pane tbody > tr:last-child {
   border-bottom: 0;
@@ -257,8 +260,10 @@
 }
 :root[data-system="sky"] .pm-folder {
   border-radius: 1.25rem;
-  background: var(--pp-bg);
+  border-color: transparent;
+  background: var(--glass);
   color: var(--pp-ink);
+  box-shadow: var(--glass-shadow);
 }
 :root[data-system="poster"] .pm-folder {
   border-color: transparent;

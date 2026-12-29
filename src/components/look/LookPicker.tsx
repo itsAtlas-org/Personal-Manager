@@ -14,8 +14,9 @@ import {
   themeVars,
   useTheme,
 } from "../../theme";
-import type { Mode, System } from "../../theme";
+import type { Mode, ModePref, System } from "../../theme";
 import { SegmentedControl, cn } from "../ui";
+import { SetupIcon, type SetupIconName } from "../onboarding/setupIcons";
 import { radioKeys } from "./radioKeys";
 
 /** A small drawing of a page in one look, made from that look's own tokens. The variables are set on
@@ -45,8 +46,18 @@ function Preview({ system, mode, accent }: { system: System; mode: Mode; accent:
   );
 }
 
-/** The seven looks, each shown as a small drawing of itself. Two or four to a row, so that the chosen
- *  one's description takes the eighth place and the grid ends square. */
+/** What the look that is on is, in a sentence. */
+export function LookAbout({ className }: { className?: string }) {
+  const { system } = useTheme();
+  return (
+    <p className={cn("text-sm text-ink2", className)}>
+      {LOOK_NAMES[system].about}
+      {system === "plain" && " It has no levels: size alone shows what matters."}
+    </p>
+  );
+}
+
+/** The seven looks, each shown as a small drawing of itself. */
 export function LookPicker() {
   const { system, setSystem, mode, accent } = useTheme();
   return (
@@ -55,7 +66,7 @@ export function LookPicker() {
         role="radiogroup"
         aria-label="Look"
         onKeyDown={radioKeys(SYSTEMS, system, setSystem)}
-        className="grid grid-cols-2 gap-3 @lg:grid-cols-4"
+        className="grid grid-cols-2 gap-3 @md:grid-cols-4"
       >
         {SYSTEMS.map((id) => {
           const on = id === system;
@@ -81,11 +92,6 @@ export function LookPicker() {
             </button>
           );
         })}
-        <p className="flex flex-col justify-center px-2 text-sm text-ink2">
-          {LOOK_NAMES[system].about}
-          {system === "plain" &&
-            " Plain has no levels: nothing sits on top of anything, and size alone shows what matters."}
-        </p>
       </div>
     </div>
   );
@@ -134,6 +140,76 @@ export function SchemePicker({ compact = false }: { compact?: boolean }) {
           </button>
         );
       })}
+    </div>
+  );
+}
+
+const MODES: { id: ModePref; name: string; icon: SetupIconName; line: string }[] = [
+  { id: "light", name: "Light", icon: "sun", line: "Always light" },
+  { id: "dark", name: "Dark", icon: "moon", line: "Always dark" },
+  { id: "system", name: "Computer", icon: "screen", line: "Follows your computer" },
+  { id: "auto", name: "Sunrise", icon: "sunrise", line: "Light by day, dark after sunset" },
+];
+const MODE_IDS = MODES.map((m) => m.id);
+
+/** The same four as {@link ModePicker}, each with what it does: setup's, where they are met first. */
+export function ModeCards() {
+  const { modePref, setModePref, mode, modeSource, modeNextChange, autoLocation } = useTheme();
+  const other = mode === "dark" ? "light" : "dark";
+  return (
+    <div className="@container">
+      <div
+        role="radiogroup"
+        aria-label="Light or dark"
+        onKeyDown={radioKeys(MODE_IDS, modePref, setModePref)}
+        className="grid gap-2 @sm:grid-cols-2"
+      >
+        {MODES.map((m) => {
+          const on = m.id === modePref;
+          return (
+            <button
+              key={m.id}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              aria-label={m.name}
+              aria-describedby={`look-mode-${m.id}`}
+              tabIndex={on ? 0 : -1}
+              onClick={() => setModePref(m.id)}
+              className="setup-choice flex items-center gap-3 px-3 py-2 text-left text-sm"
+            >
+              <SetupIcon name={m.icon} className="h-5 w-5 shrink-0 text-ink2" />
+              <span className="min-w-0 flex-1">
+                <span className="block font-medium text-ink">{m.name}</span>
+                <span id={`look-mode-${m.id}`} className="block text-xs text-ink3">
+                  {m.line}
+                </span>
+              </span>
+              <span aria-hidden className={on ? "text-accent-text" : "invisible"}>
+                ✓
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      {(modePref === "system" || modePref === "auto") && (
+        <p role="status" className="mt-2 text-xs text-ink3">
+          {modePref === "system" && `Your computer is set to ${mode} now.`}
+          {modePref === "auto" &&
+            (modeSource === "auto"
+              ? `It is ${mode} now${
+                  modeNextChange
+                    ? `, and ${other} from ${modeNextChange.toLocaleTimeString([], {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}`
+                    : ""
+                }. PM works it out on this computer, from ${
+                  autoLocation.trim() ? "the place you set" : "your time zone"
+                }.`
+              : "PM can’t tell where you are, so it follows your computer for now.")}
+        </p>
+      )}
     </div>
   );
 }

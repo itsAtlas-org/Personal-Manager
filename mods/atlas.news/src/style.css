@@ -297,10 +297,10 @@ main:focus-visible {
 /* Skylight: a pane for each section and for the briefing. */
 :root[data-system="sky"] .pm-news-section,
 :root[data-system="sky"] .pm-brief {
-  border: 1px solid color-mix(in srgb, var(--pp-bg) 70%, transparent);
+  border: 1px solid transparent;
   border-radius: var(--radius);
-  background: color-mix(in srgb, var(--pp-bg) 82%, transparent);
-  box-shadow: 0 6px 22px rgba(20, 30, 70, 0.1);
+  background: var(--glass);
+  box-shadow: var(--glass-shadow);
   padding: 1rem 1.25rem;
 }
 :root[data-system="sky"] .pm-news-bar {
@@ -310,9 +310,10 @@ main:focus-visible {
   border-radius: 999px;
 }
 :root[data-system="sky"] .pm-news-chip[aria-pressed="true"] {
-  background: var(--pp-bg);
+  background: var(--glass-drop);
   color: var(--pp-ink);
   border-color: transparent;
+  box-shadow: var(--glass-shadow-low);
 }
 
 /* Plain: only type. */

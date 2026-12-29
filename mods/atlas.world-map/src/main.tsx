@@ -9,8 +9,10 @@ import "../../look.css";
 import "./style.css";
 import workerCode from "inline-worker:maplibre-gl/dist/maplibre-gl-worker.mjs";
 import { connectHost } from "../../../src/kit/host";
+import { pointerFeedback } from "../../../src/kit/lib/pointerFeedback";
 import { boot } from "./frame/boot";
 import { startMapLibre, setMapWorker } from "./map/mapLibre";
 
 setMapWorker(workerCode);
 void boot({ doc: document, win: window, connect: connectHost, startEngine: startMapLibre });
+pointerFeedback(window);

@@ -9,6 +9,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 import { useRememberedFold, connectorFoldKey } from "../lib/foldPrefs";
 import { formatWhen } from "../lib/format";
 import type { RowState } from "./connectorSummary";
+import { useAlone } from "./settings/chosenSection";
 import { Button, SectionLabel } from "./ui";
 
 export function ConnectorRow({
@@ -37,7 +38,8 @@ export function ConnectorRow({
   const [chosen, choose] = useRememberedFold(connectorFoldKey(foldName), false);
   // A deep link opens the row for this visit without changing what the person chose.
   const [landed, setLanded] = useState(false);
-  const open = chosen || landed;
+  const alone = useAlone(id);
+  const open = alone || chosen || landed;
   const wrapper = useRef<HTMLDivElement>(null);
   const target = useRef<Element | null>(null);
   const bodyId = useId();
@@ -80,7 +82,7 @@ export function ConnectorRow({
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3">
         <span
           aria-hidden
-          className="flex h-5 w-5 shrink-0 items-center justify-center text-accent-text"
+          className="pm-set-rowicon flex h-5 w-5 shrink-0 items-center justify-center text-accent-text"
         >
           {icon}
         </span>
@@ -105,21 +107,23 @@ export function ConnectorRow({
             </span>
           )}
         </div>
-        <Button
-          variant="secondary"
-          className="shrink-0 min-w-[5.5rem]"
-          aria-expanded={open}
-          aria-controls={bodyId}
-          aria-label={`${action} ${title}`}
-          onClick={() => {
-            choose(!open);
-            setLanded(false);
-          }}
-        >
-          {action}
-        </Button>
+        {!alone && (
+          <Button
+            variant="secondary"
+            className="shrink-0 min-w-[5.5rem]"
+            aria-expanded={open}
+            aria-controls={bodyId}
+            aria-label={`${action} ${title}`}
+            onClick={() => {
+              choose(!open);
+              setLanded(false);
+            }}
+          >
+            {action}
+          </Button>
+        )}
       </div>
-      <div id={bodyId} inert={!open} hidden={!open} className="pb-4 pl-8 pt-2">
+      <div id={bodyId} inert={!open} hidden={!open} className="pm-set-rowbody pb-4 pl-8 pt-2">
         {children}
       </div>
     </div>

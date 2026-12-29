@@ -444,7 +444,7 @@ export function TeachTags() {
               const off = excluded.has(r.document_id);
               return (
                 <li key={r.document_id}>
-                  <Card className={`px-4 py-2.5 ${off ? "opacity-50" : ""}`}>
+                  <Card className={`px-4 py-2.5 ${off ? "border-dashed" : ""}`}>
                     <label className="flex cursor-pointer items-start gap-3">
                       <input
                         type="checkbox"

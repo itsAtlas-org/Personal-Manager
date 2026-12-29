@@ -203,7 +203,7 @@ export function WebSearchSettings() {
       {hasKey && state.enabled && (
         <SettingRow
           label="Let PM decide when to search"
-          description="Before each answer PM asks your chat model whether the web would help. What you typed in the chat can then go to Brave without you pressing Web."
+          description="Your chat model decides when the web would help. What you typed in the chat can then go to Brave without you pressing Web."
           helpId="settings-web-search-auto"
         >
           {(a11y) => (
