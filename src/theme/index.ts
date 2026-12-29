@@ -32,6 +32,7 @@ export type {
   StatusKey,
   Fonts,
   Corners,
+  Dots,
   FontChoice,
   Motion,
 } from "./profiles";

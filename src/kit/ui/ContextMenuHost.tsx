@@ -35,7 +35,15 @@ import { useTopmostModalDialog } from "../lib/useDialogLayer";
 /** A shortcut as the menu shows it ("Ctrl+Z", "⌘⇧Z") in the form `aria-keyshortcuts` reads
  *  ("Control+Z", "Meta+Shift+Z"). */
 const keyShortcut = (hint: string) =>
-  hint.replace("Ctrl+", "Control+").replace("⌘", "Meta+").replace("⇧", "Shift+");
+  hint
+    .replace("Ctrl+", "Control+")
+    .replace("⌘", "Meta+")
+    .replace("⇧", "Shift+")
+    .replace("⌥", "Alt+")
+    .replace("←", "ArrowLeft")
+    .replace("→", "ArrowRight")
+    .replace("↑", "ArrowUp")
+    .replace("↓", "ArrowDown");
 
 /** How long a native `contextmenu` that follows our own keydown is thrown away. Some engines send
  *  one at key-up (Windows) as well as at key-down, and the second would open the system menu. */

@@ -95,6 +95,7 @@ const RUNTIME_PROPS = new Set([
   ),
   ...Object.keys(DENSITY_VARS.standard),
   ...Object.keys(DENSITY_VARS.comfortable),
+  "--dot-grid", // and this one, Daybook's dots
   "--font-scale", // applyTheme sets this one directly, outside both maps
 ]);
 
@@ -285,7 +286,7 @@ describe("the token map, the bootstrap :root and the runtime writer agree", () =
     // forgotten `@theme inline` line. Non-colour properties are excluded — they are read through
     // `var()` in arbitrary values (`rounded-[var(--radius)]`), never as a colour utility.
     const NON_COLOR =
-      /^--(head|ui|mono|num|radius|radius-sm|radius-page|font-scale|tap-min|tg-.*|(pp|mn)-scheme)$/;
+      /^--(head|ui|mono|num|radius|radius-sm|radius-page|dot-grid|font-scale|tap-min|tg-.*|(pp|mn)-scheme)$/;
     const mapped = new Set(THEME_COLORS.values());
     // The grounds' own copies (a card's, a menu's, the hot card's) and what a look draws with (its sky, its
     // blocks, its ruled lines) are handed to the page's names, or painted, by the looks' stylesheets.

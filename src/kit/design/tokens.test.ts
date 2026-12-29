@@ -18,6 +18,7 @@ const BASE: A11yTheme = {
   motion: "full",
   font: "theme",
   corners: "theme",
+  dots: "medium",
   density: "standard",
   colorblind: false,
   contrast: "aa",
@@ -87,6 +88,15 @@ describe("applyTheme accessibility axes", () => {
     expect([radius(), el.dataset.corners]).toEqual(["0px", "square"]);
     applyTheme(el, "daybook", "light", "ink", "standard", BASE);
     expect([radius(), el.dataset.corners]).toEqual([own, "theme"]);
+  });
+
+  it("sets how far apart Daybook's dots are, and gives the look's own back", () => {
+    const el = document.createElement("div");
+    const grid = () => el.style.getPropertyValue("--dot-grid");
+    applyTheme(el, "daybook", "light", "ink", "standard", { ...BASE, dots: "large" });
+    expect(grid()).toBe("34px");
+    applyTheme(el, "daybook", "light", "ink", "standard", BASE);
+    expect(grid()).toBe("22px");
   });
 
   it("sets the same names in every look, so none is left over from the last one", () => {

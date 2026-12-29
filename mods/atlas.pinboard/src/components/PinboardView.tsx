@@ -50,7 +50,9 @@ import {
   minSize,
   resolveDrop,
   spaceOf,
+  stepRect,
   type BoardSpace,
+  type Step,
 } from "../lib/pinboard/grid";
 import {
   askedByKey,
@@ -62,7 +64,13 @@ import {
   useInputModality,
   type CardStops,
 } from "../lib/pinboard/cardFocus";
-import { folderNames, stepItems, stepSentence } from "../lib/pinboard/cardMenu";
+import {
+  folderNames,
+  noStepSentence,
+  stepItems,
+  stepKind,
+  stepSentence,
+} from "../lib/pinboard/cardMenu";
 import { measureSpace } from "../lib/pinboard/measure";
 import {
   applyLineMarker,
@@ -595,8 +603,11 @@ export function PinboardView() {
   // The cards' one Tab stop, and the way from card to card (#1197).
   useInputModality();
   const cardIds = useMemo(() => readingOrder(board.widgets), [board.widgets]);
+  /** What the arrows with Alt or Shift do to a card: set below, beside the menu's own steps. */
+  const stepByKey = useRef<(id: string, step: Step) => void>(() => {});
   const stops = useCardStops(boardRef, cardIds, {
     whenEmpty: () => document.querySelector<HTMLElement>('[data-help="pinboard-add-note"]'),
+    onStep: (id, step) => stepByKey.current(id, step),
   });
   const pickCard = stops.pick;
 
@@ -846,16 +857,18 @@ export function PinboardView() {
       : [];
 
   // One square at a time, through the drag's own writers, so undo, saving, snapping and the board's
-  // edges hold. A step never folds two cards together: it may be passing over one.
+  // edges hold. A step never folds two cards together: it may be passing over one. Steps in a row are one
+  // undo, as one drag is.
   const stepBoard = (w: Widget, kind: "move" | "resize", next: Rect) => {
     raiseWidget(w.id);
     focusNext(w.id);
+    const undoKey = `${kind}:${w.id}`;
     if (kind === "resize") {
-      moveWidget(w.id, next);
+      moveWidget(w.id, next, undoKey);
       announce(stepSentence(cardLabel(w), kind, next));
       return;
     }
-    const options = { fold: false };
+    const options = { fold: false, undoKey };
     const { cols, rows } = boardBounds;
     const after = resolveDrop(board.widgets, w.id, next, cols, rows, () => "", null, options);
     dropWidget(w.id, next, null, options);
@@ -864,6 +877,22 @@ export function PinboardView() {
         ? `${cardLabel(w)} can\u2019t go there: another folder is in the way.`
         : stepSentence(cardLabel(w), kind, after.find((x) => x.id === w.id)?.rect ?? next),
     );
+  };
+
+  /** A step asked for with the arrows, in place of the menu. */
+  const keyStep = (
+    w: Widget,
+    step: Step,
+    { cols, rows }: { cols: number; rows: number },
+    take: (kind: "move" | "resize", next: Rect) => void,
+  ) => {
+    const next = stepRect(w.rect, step, cols, rows, minSize(w.kind));
+    if (next === w.rect) announce(noStepSentence(cardLabel(w), step));
+    else take(stepKind(step), next);
+  };
+  stepByKey.current = (id, step) => {
+    const w = board.widgets.find((x) => x.id === id);
+    if (w) keyStep(w, step, boardBounds, (kind, next) => stepBoard(w, kind, next));
   };
 
   /** "Move into …", a row for each folder on the board: the drag's filing, without the aim. */
@@ -919,6 +948,20 @@ export function PinboardView() {
     ];
   };
 
+  // A card on a folder's own board (the overlay), one square at a time.
+  const stepChild = (
+    folderId: string,
+    child: Widget,
+    place: FolderPlace,
+    kind: "move" | "resize",
+    next: Rect,
+  ) => {
+    raiseChild(folderId, child.id);
+    place.focusNext(child.id);
+    moveWidget(child.id, next, `${kind}:${child.id}`);
+    announce(stepSentence(cardLabel(child), kind, next));
+  };
+
   // The menu of a card inside an open folder. Keyboard only: a right-click there has never had one.
   // `place` is the folder's own board (the overlay), where the card can also be moved and resized.
   const onChildMenu: ChildMenu = (e, folderId, child, place) => {
@@ -926,12 +969,9 @@ export function PinboardView() {
     const card = e.currentTarget;
     const name = cardLabel(child);
     const steps = place
-      ? stepItems(child.rect, place.bounds, minSize(child.kind), (kind, next) => {
-          raiseChild(folderId, child.id);
-          place.focusNext(child.id);
-          updateWidget(child.id, { rect: next });
-          announce(stepSentence(name, kind, next));
-        })
+      ? stepItems(child.rect, place.bounds, minSize(child.kind), (kind, next) =>
+          stepChild(folderId, child, place, kind, next),
+        )
       : [];
     openContextMenu(e, name, [
       { label: "Rename", onSelect: () => renameIn(card) },
@@ -1017,6 +1057,10 @@ export function PinboardView() {
               </p>
               <Explain title="How does the Pinboard work?">
                 <p>Drag a card to move it. Pull its bottom-right corner to resize it.</p>
+                <p>
+                  Or press Tab to reach a card: {IS_MAC ? "Option" : "Alt"} with an arrow moves it,
+                  Shift with an arrow resizes it.
+                </p>
                 <p>Drop a card onto a folder, with your pointer over it, to put it away.</p>
                 <p>{MOD}Z undoes what you last did here, until you leave this visit.</p>
                 <p>The board is saved on this device and encrypted with the rest of your data.</p>
@@ -1259,6 +1303,11 @@ export function PinboardView() {
                   onMakeTaskList={requestTaskList}
                   onClose={closeFolderByUser}
                   onCardMenu={onChildMenu}
+                  onStep={(folderId, child, step, place) =>
+                    keyStep(child, step, place.bounds, (kind, next) =>
+                      stepChild(folderId, child, place, kind, next),
+                    )
+                  }
                   notice={notice}
                 />
               </Modal>
@@ -1304,7 +1353,8 @@ export function PinboardView() {
         {/* Hidden outright: it is read as the board's description either way, and takes no room. */}
         <p id={CARD_KEYS_ID} hidden>
           Arrow keys go from card to card. Enter opens a card, and Shift+F10 or the Menu key opens
-          its menu.
+          its menu. {IS_MAC ? "Option" : "Alt"} with an arrow moves a card, and Shift with an arrow
+          resizes it.
         </p>
       </div>
 
@@ -2454,6 +2504,7 @@ function FolderBoard({
   onMakeTaskList,
   onClose,
   onCardMenu,
+  onStep,
   notice,
   face,
   onFace,
@@ -2462,6 +2513,8 @@ function FolderBoard({
   face: FolderFace;
   onFace: (face: FolderFace) => void;
   onCardMenu: ChildMenu;
+  /** The arrows with Alt or Shift on a card here. */
+  onStep: (folderId: string, child: Widget, step: Step, place: FolderPlace) => void;
   /** What the board just said, so it is also said from inside this dialog. */
   notice: string;
   showPower: boolean;
@@ -2520,6 +2573,10 @@ function FolderBoard({
       surfaceRef.current
         ?.closest('[role="dialog"]')
         ?.querySelector<HTMLElement>('[aria-label="Close folder"]'),
+    onStep: (id, step) => {
+      const child = children.find((c) => c.id === id);
+      if (child) onStep(folder.id, child, step, { bounds, focusNext });
+    },
   });
 
   // Stable, so the memoised card bodies survive the per-tick re-renders of a drag.
@@ -2669,12 +2726,18 @@ function FolderBoard({
   );
 }
 
+/** A folder's own board, where its cards have a place and a size. */
+interface FolderPlace {
+  bounds: { cols: number; rows: number };
+  focusNext: (id: string) => void;
+}
+
 /** Opens the menu of a card inside an open folder, from that card's `contextmenu`. */
 type ChildMenu = (
   e: ReactMouseEvent<HTMLElement>,
   folderId: string,
   child: Widget,
-  place?: { bounds: { cols: number; rows: number }; focusNext: (id: string) => void },
+  place?: FolderPlace,
 ) => void;
 
 /** The expanded folder view IN PLACE: editable title, a presentation toggle, and a grid of the

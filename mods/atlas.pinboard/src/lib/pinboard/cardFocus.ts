@@ -19,7 +19,22 @@ import {
   type KeyboardEvent,
   type RefObject,
 } from "react";
+import type { Step } from "./grid";
 import type { Rect } from "./types";
+
+/** Alt and an arrow move a card a square, Shift and an arrow resize it from its bottom right corner. */
+const MOVE_KEYS: Record<string, Step> = {
+  ArrowLeft: "left",
+  ArrowRight: "right",
+  ArrowUp: "up",
+  ArrowDown: "down",
+};
+const RESIZE_KEYS: Record<string, Step> = {
+  ArrowLeft: "narrower",
+  ArrowRight: "wider",
+  ArrowUp: "shorter",
+  ArrowDown: "taller",
+};
 
 // Whether the last thing the person did was press a mouse button, not a key. Focus is moved for
 // someone at the keyboard (into an opened folder, to a neighbour after a delete) and left where it is
@@ -166,12 +181,20 @@ export interface CardStops {
 /**
  * One Tab stop for a surface's cards. `ids` are its cards in reading order; `drawn` changes when the
  * surface itself is replaced; `whenEmpty` is where focus goes when the last card is deleted from the
- * keyboard.
+ * keyboard; `onStep` moves or resizes a card a square, on a surface where cards have a place of their own.
  */
 export function useCardStops(
   surfaceRef: RefObject<HTMLElement | null>,
   ids: string[],
-  { drawn, whenEmpty }: { drawn?: string; whenEmpty?: () => HTMLElement | null | undefined } = {},
+  {
+    drawn,
+    whenEmpty,
+    onStep,
+  }: {
+    drawn?: string;
+    whenEmpty?: () => HTMLElement | null | undefined;
+    onStep?: (id: string, step: Step) => void;
+  } = {},
 ): CardStops {
   const [picked, setPicked] = useState<string | null>(null);
   const stop = picked !== null && ids.includes(picked) ? picked : (ids[0] ?? null);
@@ -179,6 +202,8 @@ export function useCardStops(
   const before = useRef(ids);
   const idsRef = useRef(ids);
   idsRef.current = ids;
+  const stepRef = useRef(onStep);
+  stepRef.current = onStep;
 
   // The other cards' controls come out of the Tab order, and stay out as a card redraws them.
   useLayoutEffect(() => {
@@ -219,7 +244,10 @@ export function useCardStops(
     const wanted = pending.current;
     if (wanted !== null) {
       pending.current = null;
-      cardElement(surfaceRef.current, wanted)?.focus();
+      const card = cardElement(surfaceRef.current, wanted);
+      card?.focus();
+      // Focus alone does not follow a card that had it already and stepped out of sight.
+      card?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
       return;
     }
     if (picked === null || ids.includes(picked) || !was.includes(picked)) return;
@@ -234,7 +262,15 @@ export function useCardStops(
     (id: string, onEnter: (card: HTMLElement) => void, e: KeyboardEvent<HTMLElement>) => {
       // Only the card's own keys: inside it they belong to what has focus.
       if (e.target !== e.currentTarget || e.defaultPrevented) return;
-      if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if (e.ctrlKey || e.metaKey) return;
+      if (e.altKey || e.shiftKey) {
+        const step =
+          e.altKey && e.shiftKey ? undefined : (e.altKey ? MOVE_KEYS : RESIZE_KEYS)[e.key];
+        if (!step || !stepRef.current) return;
+        e.preventDefault();
+        stepRef.current(id, step);
+        return;
+      }
       if (e.key === "Enter") {
         e.preventDefault();
         if (!e.repeat) onEnter(e.currentTarget);

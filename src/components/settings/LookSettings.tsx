@@ -13,6 +13,7 @@ import {
   formatCoords,
   useTheme,
   type Corners,
+  type Dots,
   type FontChoice,
   type FontScale,
   type Motion,
@@ -46,6 +47,11 @@ const CORNER_OPTIONS: ReadonlyArray<{ value: Corners; label: string }> = [
   { value: "square", label: "Square" },
   { value: "soft", label: "Soft" },
   { value: "round", label: "Round" },
+];
+const DOT_OPTIONS: ReadonlyArray<{ value: Dots; label: string }> = [
+  { value: "small", label: "Small" },
+  { value: "medium", label: "Medium" },
+  { value: "large", label: "Large" },
 ];
 const MOTION_OPTIONS: ReadonlyArray<{ value: Motion; label: string }> = [
   { value: "full", label: "Full" },
@@ -82,6 +88,8 @@ export function LookSettings({ onOpenAccessibility }: { onOpenAccessibility?: ()
     setFont,
     corners,
     setCorners,
+    dots,
+    setDots,
     motion,
     setMotion,
     modelsVisible,
@@ -135,6 +143,18 @@ export function LookSettings({ onOpenAccessibility }: { onOpenAccessibility?: ()
                   </span>
                   <SchemePicker />
                 </div>
+                {system === "daybook" && (
+                  <SettingRow label="Dotted background">
+                    {(a11y) => (
+                      <SegmentedControl
+                        {...a11y}
+                        value={dots}
+                        onChange={setDots}
+                        options={DOT_OPTIONS}
+                      />
+                    )}
+                  </SettingRow>
+                )}
                 <div className="flex items-center justify-between gap-3">
                   <span className="flex items-center gap-1 text-sm text-ink2">
                     Light or dark

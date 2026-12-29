@@ -163,7 +163,7 @@
 :root[data-system="daybook"] .pm-page {
   border-top-left-radius: var(--radius-page);
   background-image: radial-gradient(var(--border) 1px, transparent 1.2px);
-  background-size: 22px 22px;
+  background-size: var(--dot-grid, 22px) var(--dot-grid, 22px);
 }
 :root[data-system="daybook"] .pm-side nav {
   padding-right: 0;
@@ -819,7 +819,7 @@
   }
   @keyframes pm-pull {
     from {
-      transform: translateX(28px);
+      transform: translateX(-28px);
     }
   }
   @keyframes pm-rule {
@@ -829,7 +829,7 @@
   }
   @keyframes pm-slide {
     from {
-      transform: translateX(40px);
+      transform: translateX(-40px);
       opacity: 0;
     }
   }
@@ -838,19 +838,9 @@
       transform: translate(-90px, 60px);
     }
   }
-  @keyframes pm-lift {
-    from {
-      transform: translateY(10px);
-    }
-  }
   @keyframes pm-dot {
     from {
       transform: scale(0);
-    }
-  }
-  @keyframes pm-turn {
-    from {
-      transform: rotate(-90deg);
     }
   }
   @keyframes pm-pop {
@@ -872,7 +862,7 @@
   }
   @keyframes pm-pen {
     from {
-      stroke-dashoffset: 1;
+      background-size: 0% 3px;
     }
   }
 }
