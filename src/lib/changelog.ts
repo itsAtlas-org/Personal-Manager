@@ -24,7 +24,7 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    version: "3.283.0-alpha",
+    version: "3.285.0-alpha",
     date: "2026-12-29",
     highlights: [
       "The assistant can plan your day. Turn it on in the Assistant tab and press Plan my day: it looks over everything in PM and says what to do first and why, what you may have missed (two things at once, something gone quiet, something not prepared), and what only you can answer. Press a line to open what it is about.",
