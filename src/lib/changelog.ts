@@ -24,7 +24,7 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    version: "3.289.0-alpha",
+    version: "3.291.0-alpha",
     date: "2026-12-29",
     highlights: [
       "Ask PM about PM. Type in the Focus box where something is, how it works, or what is on or installed here, and the answer comes with a link that opens the right tab or settings page. It works with the assistant off too.",
