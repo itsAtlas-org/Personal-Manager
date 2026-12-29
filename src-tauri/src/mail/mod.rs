@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Mail: PM's own encrypted copy of the mailboxes a person links, for the Mail tab (#1450): iCloud Mail,
-//! with the app-specific password PM already holds for the Apple account, and Gmail, with a Google
-//! sign-in of its own.
+//! with the app-specific password PM already holds for the Apple account, and Gmail and Outlook, each with
+//! a sign-in of its own.
 //!
 //! - [`imap`]: iCloud's client. It can only read, and only from Apple's mail server.
 //! - [`gmail`]: Gmail's client and its pass. It can only read, and only through Gmail's API.
+//! - [`outlook`]: Outlook's client and its pass. It can only read, and only through Microsoft Graph.
 //! - [`shape`] and [`text`]: which part of a mail is its text, and that text as plain words. Pure.
 //! - [`store`]: the tables, and the only code that touches them.
 //! - [`sync`]: one iCloud account's pass.
@@ -23,6 +24,7 @@
 
 pub mod gmail;
 pub mod imap;
+pub mod outlook;
 pub mod shape;
 pub mod store;
 pub mod sync;
@@ -331,7 +333,14 @@ pub fn may_sign_in(account: &Account) -> bool {
     match account.provider {
         Provider::Icloud => icloud_accounts::may_have_password(&account.owner),
         Provider::Gmail => gmail::may_read(&account.owner),
+        Provider::Outlook => outlook::may_read(&account.owner),
     }
+}
+
+fn outlook_client(account: &Account) -> outlook::Client<outlook::Graph> {
+    outlook::Client::new(outlook::Graph {
+        token_key: outlook::token_key(&account.owner),
+    })
 }
 
 fn gmail_client(account: &Account) -> gmail::Client<gmail::Google> {
@@ -360,6 +369,9 @@ async fn read_account(store: &AppStore<'_>) -> std::result::Result<sync::Report,
     match store.account.provider {
         Provider::Gmail => {
             gmail::sync::pass(store, &mut gmail_client(store.account), source, now).await
+        }
+        Provider::Outlook => {
+            outlook::sync::pass(store, &outlook_client(store.account), source, now).await
         }
         Provider::Icloud => {
             let mut client = signed_in(store.account).await?;
@@ -504,7 +516,16 @@ pub async fn fetch_text(
                 files: Some(shape.files),
             })
         }
-        (Provider::Gmail, None) => Err(MailError::Gone),
+        (Provider::Outlook, Some(id)) => {
+            let mail = outlook_client(&account).whole(id).await?;
+            let text = mail.text();
+            store.with(|c| store::put_outlook_whole(c, at.id, &mail, keep.then_some(&text)))?;
+            Ok(Fetched {
+                text,
+                files: Some(mail.files().to_vec()),
+            })
+        }
+        (Provider::Gmail | Provider::Outlook, None) => Err(MailError::Gone),
         (Provider::Icloud, _) => {
             let mut client = signed_in(&account).await?;
             let text = sync::one_text(&mut client, at).await?;
@@ -528,9 +549,19 @@ pub(crate) fn sources() -> Vec<(&'static str, &'static str)> {
         ("gmail/mod.rs", shipped(include_str!("gmail/mod.rs"))),
         ("gmail/parse.rs", shipped(include_str!("gmail/parse.rs"))),
         ("gmail/sync.rs", shipped(include_str!("gmail/sync.rs"))),
+        ("outlook/mod.rs", shipped(include_str!("outlook/mod.rs"))),
+        (
+            "outlook/parse.rs",
+            shipped(include_str!("outlook/parse.rs")),
+        ),
+        ("outlook/sync.rs", shipped(include_str!("outlook/sync.rs"))),
         ("shape.rs", shipped(include_str!("shape.rs"))),
         ("store.rs", shipped(include_str!("store.rs"))),
         ("store/gmail.rs", shipped(include_str!("store/gmail.rs"))),
+        (
+            "store/outlook.rs",
+            shipped(include_str!("store/outlook.rs")),
+        ),
         ("sync.rs", shipped(include_str!("sync.rs"))),
         ("text.rs", shipped(include_str!("text.rs"))),
     ]
@@ -613,11 +644,13 @@ mod tests {
     /// show it, link its account and take it out of a backup. A new one is a decision, not an accident.
     #[test]
     fn nothing_else_in_pm_can_reach_the_mail() {
-        const MAY: [&str; 9] = [
+        const MAY: [&str; 11] = [
             "mail/",
             "commands/calendars.rs",
             "commands/mail.rs",
             "commands/mail_google.rs",
+            "commands/mail_outlook.rs",
+            "commands/connectors.rs",
             "commands/icloud.rs",
             "commands/mod.rs",
             "backup/strip.rs",
@@ -639,7 +672,7 @@ mod tests {
         walk(&root, &mut files);
         assert!(files.len() > 200, "the tree was read");
         let names = regex::Regex::new(
-            r"\bmail_messages\b|\bmail_folders\b|\bmail_labels\b|\bmail_google\b|\bmail::|\bcommands::mail\b|\.mail\b\s*\.",
+            r"\bmail_messages\b|\bmail_folders\b|\bmail_labels\b|\bmail_google\b|\bmail_outlook\b|\bmail::|\bcommands::mail\b|\.mail\b\s*\.",
         )
         .unwrap();
         let mut seen = 0;

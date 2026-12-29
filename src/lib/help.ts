@@ -62,7 +62,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "nav-mail": {
     title: "Mail",
-    body: "Your Gmail and iCloud Mail, all inboxes together or one at a time, copied to this computer and encrypted. PM only reads it: nothing you do here changes your mailbox, and a mail you open here stays unread on your phone. Link an account in Settings, Connectors, under Google or Apple. Right-click the tab to pin or hide it.",
+    body: "Your Gmail, Outlook and iCloud Mail, all inboxes together or one at a time, copied to this computer and encrypted. PM only reads it: nothing you do here changes your mailbox, and a mail you open here stays unread on your phone. Link an account in Settings, Connectors, under Google, Microsoft or Apple. Right-click the tab to pin or hide it.",
   },
   "mail-boxes": {
     title: "Inboxes and folders",
@@ -74,7 +74,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "mail-open": {
     title: "Reading a mail",
-    body: "The words of the mail only. Pictures aren't loaded, so the sender can't see that you read it. Links in this mail shows where each link really goes. Attached files are only named here: open them in Gmail or iCloud Mail for now.",
+    body: "The words of the mail only. Pictures aren't loaded, so the sender can't see that you read it. Links in this mail shows where each link really goes. Attached files are only named here: open them in Gmail, Outlook or iCloud Mail for now.",
   },
   "nav-people": {
     title: "People",
@@ -159,6 +159,10 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-gmail": {
     title: "Gmail",
     body: "Reads a Google account's mail into the Mail tab. PM never changes, moves, deletes or sends anything there. It copies who wrote, the subject, the date and the labels of all your mail and the text of the last 90 days, encrypted on this computer and in no backup. Google's Gmail API must be on in your Cloud project. Reconnect means Google signed PM out; the mail already here is kept. Remove takes PM's copy and its Gmail sign-in away; your mailbox stays as it is.",
+  },
+  "settings-outlook-mail": {
+    title: "Outlook Mail",
+    body: "Reads the mail of an outlook.com, Hotmail or Live account, or of a work or school one, into the Mail tab. PM never changes, moves, deletes or sends anything there. It copies who wrote, the subject and the date of all your mail and the text of the last 90 days, encrypted on this computer and in no backup. If Microsoft says Need admin approval, your organisation's admin has to allow your app Mail.Read first. Reconnect means Microsoft signed PM out; the mail already here is kept. Remove takes PM's copy and its Outlook Mail sign-in away; your mailbox stays as it is.",
   },
   "settings-apple-contacts": {
     title: "Apple (iCloud) accounts",
@@ -997,7 +1001,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "connectors-microsoft-client": {
     title: "Microsoft sign-in (one-time setup)",
-    body: "Your own Microsoft (Azure) app's client ID, pasted once and shared by OneDrive and Outlook Calendar. It stays in your keychain; there's no secret. It connects nothing by itself: add each account next.",
+    body: "Your own Microsoft (Azure) app's client ID, pasted once and shared by OneDrive, Outlook Calendar and Outlook Mail. It stays in your keychain; there's no secret. It connects nothing by itself: add each account next.",
   },
   "connectors-ics": {
     title: "Calendar subscription (iCal)",

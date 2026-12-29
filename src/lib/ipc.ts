@@ -1995,6 +1995,14 @@ export const linkGoogleMail = (o: {
 export const unlinkGoogleMail = (email: string) =>
   invoke<GoogleDisconnect>("unlink_google_mail", { email });
 
+/** Read a Microsoft account's mail, after its sign-in in the browser. `reconnect` names an account PM
+ *  knows, so signing in as another is refused. Answers with the address. */
+export const linkOutlookMail = (reconnect: string | null) =>
+  invoke<string>("link_outlook_mail", { reconnect });
+
+/** Take PM's copy of a Microsoft account's mail away, and its sign-in. Nothing in the mailbox changes. */
+export const unlinkOutlookMail = (email: string) => invoke<void>("unlink_outlook_mail", { email });
+
 // Mail. Read-only: none of these changes a mailbox. The main window's and the vault owner's.
 
 /** The linked mailboxes with their folders, and what PM is doing with each. No network. */

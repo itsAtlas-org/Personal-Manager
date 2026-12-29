@@ -18,6 +18,7 @@ export type Service =
   | "google-contacts"
   | "apple-contacts"
   | "google-mail"
+  | "outlook-mail"
   | "apple-mail"
   | "google-drive"
   | "onedrive";
@@ -60,6 +61,11 @@ export const SERVICES: Record<Service, ServiceInfo> = {
     name: "Gmail",
     brings: "PM shows your mail in its Mail tab and only reads it.",
   },
+  "outlook-mail": {
+    provider: "microsoft",
+    name: "Outlook Mail",
+    brings: "PM shows your mail in its Mail tab and only reads it.",
+  },
   "apple-mail": {
     provider: "apple",
     name: "iCloud Mail",
@@ -87,7 +93,7 @@ export const COMPANY: Record<Provider, string> = {
 export const GROUPS: { title: string; services: Service[] }[] = [
   { title: "Calendar", services: ["google-calendar", "outlook-calendar", "apple-calendar"] },
   { title: "Contacts", services: ["google-contacts", "apple-contacts"] },
-  { title: "Mail", services: ["google-mail", "apple-mail"] },
+  { title: "Mail", services: ["google-mail", "outlook-mail", "apple-mail"] },
   { title: "Files", services: ["google-drive", "onedrive"] },
 ];
 

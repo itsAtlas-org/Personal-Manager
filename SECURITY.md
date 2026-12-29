@@ -30,6 +30,7 @@ app-specific password you made for PM, and, only if you turn on sending changes 
 contacts, also writes the contact changes you make in PM there; its calendars are only ever read; and, only if
 you turn on Mail for it, its mail from Apple's mail server, `imap.mail.me.com`, which is only ever read too),
 the mail of a Google account you link under Gmail (from Google's Gmail API, `gmail.googleapis.com`, only ever read),
+the mail of a Microsoft account you link under Outlook Mail (from Microsoft Graph, `graph.microsoft.com`, only ever read),
 the parts of a map you look at, if you turn on streaming it for one of PM's own mods, and the parts of an
 area of it you press Download for (each fetched by its
 place in the map's grid from OpenFreeMap, `tiles.openfreemap.org`, with a fixed `PM-map/1` user agent and
@@ -166,6 +167,14 @@ sign-in could read all of that account's mail, password-reset links included. It
 `google_oauth_token_mail::<email>`, never the database, a backup or a log. The mail PM copies is in the encrypted
 database and in no backup or export. Removing the account deletes the copy and the sign-in, and takes PM's access
 back at Google when nothing else in PM uses that account.
+
+**Outlook Mail.** Linking a Microsoft account's mail, personal or work, asks Microsoft for `Mail.Read` (your own
+mailbox; not the shared ones you can open), `User.Read` (which account signed in) and `offline_access` (to stay
+signed in). PM only ever asks: it sends Microsoft Graph nothing but reads, and refuses to follow a link to any
+other host. A stolen sign-in could read all of that account's mail. It is its own keychain entry,
+`microsoft_oauth_token_mail::<email>`, never the database, a backup or a log. The mail PM copies is kept as Gmail's
+is. Removing the account deletes the copy and the sign-in here. Microsoft gives an app no way to end its own
+access, so PM links to the page where you do. An error shows PM's own words and never quotes Microsoft's reply.
 
 **Google Contacts.** Linking an account for People asks Google for `contacts.readonly`, to read its
 contacts, and two non-sensitive sign-in scopes, `userinfo.email` and `openid`, with which PM asks

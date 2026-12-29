@@ -1971,7 +1971,7 @@ a case in every one of those tests, and an answer to whether it is small; the an
 
 ### I-47 · PM reads mail and changes nothing, and nobody but the person gets to read it — **Enforced**
 
-A mailbox a person links (iCloud Mail or Gmail, #1450) is read into PM's own encrypted copy, and:
+A mailbox a person links (iCloud Mail, Gmail or Outlook, #1450) is read into PM's own encrypted copy, and:
 
 - **PM can't change it.** Everything PM can say to a mail server is a `Command` in `mail/imap/mod.rs`, and
   none stores a mark, moves, copies, deletes or sends. A folder is opened with `EXAMINE`, which the server
@@ -1982,6 +1982,10 @@ A mailbox a person links (iCloud Mail or Gmail, #1450) is read into PM's own enc
   way out is a `GET` (`google::authorized_get_text`). It signs in under a key of its own
   (`google_oauth_token_mail::<address>`), with leave to read messages and the names of labels and nothing that
   writes. A test reads the folder and fails on any other verb or permission.
+- **To Outlook too.** `mail/outlook/mod.rs` asks Microsoft Graph, `graph.microsoft.com`, and its one way out is a
+  `GET` (`microsoft::authorized_read`, which refuses any other host, also for the addresses Graph hands back for
+  the next page). It signs in under a key of its own (`microsoft_oauth_token_mail::<address>`) with leave for
+  `Mail.Read`, which writes nothing. A test reads the folder and fails on any other verb or permission.
 - **Only `mail/store.rs` and `mail/store/` touch its three tables**, but for the line that takes them out of a backup. No model,
   mod, connected app (MCP), search index or log gets any of it, and no error repeats an address, a subject or a
   word a server said. A test reads the whole tree and fails when a file outside a short list names the mail.
@@ -1995,7 +1999,8 @@ A mailbox a person links (iCloud Mail or Gmail, #1450) is read into PM's own enc
 It is also the one thing in PM that anybody in the world can write into, so it is content and never
 instructions.
 
-**Co-signers.** `mail/`, `commands/mail.rs`, `commands/mail_google.rs`, `commands/icloud.rs`, `backup/strip.rs`. Anything that comes to
+**Co-signers.** `mail/`, `commands/mail.rs`, `commands/mail_google.rs`, `commands/mail_outlook.rs`, `commands/icloud.rs`,
+`microsoft.rs` (`authorized_read`), `backup/strip.rs`. Anything that comes to
 write to a mailbox (filing, sending) or lets a model read mail (the assistant, once per account and only when
 the person said yes) changes this entry on purpose, in the same pull request.
 

@@ -26,6 +26,7 @@ const SEARCH_DELAY_MS = 200;
 const STUCK: { provider: MailAccount["provider"]; why: string }[] = [
   { provider: "icloud", why: "Apple needs a new app-specific password for" },
   { provider: "gmail", why: "PM is signed out of Gmail for" },
+  { provider: "outlook", why: "PM is signed out of Outlook for" },
 ];
 
 export function MailView({
@@ -202,7 +203,6 @@ export function MailView({
               <h2 className="pm-h2">Read your mail here</h2>
               <p className="text-sm text-ink2">
                 Every inbox in one list, copied to this computer and encrypted. PM only reads it.
-                Outlook comes later.
               </p>
               <div className="flex flex-wrap gap-2">
                 <Button variant="primary" onClick={() => onLinkAccount("gmail")}>
@@ -210,6 +210,9 @@ export function MailView({
                 </Button>
                 <Button variant="primary" onClick={() => onLinkAccount("icloud")}>
                   Link iCloud Mail
+                </Button>
+                <Button variant="primary" onClick={() => onLinkAccount("outlook")}>
+                  Link Outlook
                 </Button>
               </div>
             </>
