@@ -24,6 +24,7 @@ use super::mod_data;
 use crate::briefing::{self, SnapshotFacts};
 use crate::calendar;
 use crate::clock;
+use crate::document_shapes::{self, Shape};
 use crate::error::Result;
 use crate::flags;
 use crate::milestones::{self, Milestone};
@@ -48,6 +49,8 @@ const CHATS_MOST: usize = 60;
 const DOCUMENTS_MOST: usize = 300;
 /// A heading with fewer characters under it than this has barely been started.
 const BARELY_CHARS: i64 = 120;
+/// The most headings named for what was written since the last look.
+const GREW_MOST: usize = 2;
 /// A word and the space after it, on average.
 const CHARS_PER_WORD: i64 = 6;
 
@@ -565,8 +568,9 @@ impl Reading {
     }
 
     /// What was added or changed, and how far along it is: a list of bare headings and a written report
-    /// look different. How it compares with the last look isn't known, because PM keeps no copy of what it
-    /// was then. A document that a newer one replaced (#1452) is left out: only the newer one still counts.
+    /// look different. One that changed is compared with what it was at the last look (`document_shapes`),
+    /// where PM knows it. A document that a newer one replaced (#1452) is left out: only the newer one
+    /// still counts.
     fn documents(&self, conn: &Connection) -> Result<Gathered> {
         let since = self
             .since_text
@@ -613,15 +617,26 @@ impl Reading {
             } else {
                 line.push_str(&format!(" for {}", title(&project)));
             }
-            let mut said = vec![match self.fresh(Some(&added), Some(&moved)) {
+            let fresh = self.fresh(Some(&added), Some(&moved));
+            let mut said = vec![match fresh {
                 Fresh::New => "new".to_owned(),
                 Fresh::Changed => "changed".to_owned(),
                 Fresh::No => format!("last changed {}", moved.get(..10).unwrap_or(&moved)),
             }];
             if kept_elsewhere {
                 said.push("the text stays where the file is".into());
-            } else {
-                said.extend(progress(conn, id)?);
+            }
+            if let Some(shape) = document_shapes::now(conn, id)? {
+                said.push(progress(&shape));
+                let then = self
+                    .since_text
+                    .as_deref()
+                    .filter(|_| fresh == Fresh::Changed);
+                let was = match then {
+                    Some(then) => document_shapes::at(conn, id, then)?,
+                    None => None,
+                };
+                said.extend(was.iter().flat_map(|was| moved_on(was, &shape)));
             }
             line.push_str(&in_brackets(&said));
             if let Some(summary) = summary.filter(|s| !s.trim().is_empty()) {
@@ -707,36 +722,54 @@ fn addresses(stored: Option<&str>) -> Vec<String> {
         .collect()
 }
 
-/// "about 900 words under 6 headings, 2 of them barely started".
-fn progress(conn: &Connection, document: i64) -> Result<Option<String>> {
-    let mut stmt = conn.prepare_cached(
-        "SELECT heading, SUM(char_count) FROM chunks \
-          WHERE document_id = ?1 AND kind = 'leaf' GROUP BY heading",
-    )?;
-    let under: Vec<(Option<String>, i64)> = stmt
-        .query_map([document], |r| Ok((r.get(0)?, r.get(1)?)))?
-        .collect::<std::result::Result<_, _>>()?;
-    if under.is_empty() {
-        return Ok(None);
+/// "about 900 words under 6 headings".
+fn size(shape: &Shape) -> String {
+    let mut said = format!("about {}", count(shape.chars / CHARS_PER_WORD, "word"));
+    if !shape.under.is_empty() {
+        let all = i64::try_from(shape.under.len()).unwrap_or(i64::MAX);
+        said.push_str(&format!(" under {}", count(all, "heading")));
     }
-    let words = under.iter().map(|(_, chars)| chars).sum::<i64>() / CHARS_PER_WORD;
-    let mut said = format!("about {}", count(words, "word"));
-    let headings: Vec<i64> = under
+    said
+}
+
+/// How far along a document is: "about 900 words under 6 headings, 2 of them barely started".
+fn progress(shape: &Shape) -> String {
+    let mut said = size(shape);
+    let bare = shape.under.iter().filter(|u| u.1 < BARELY_CHARS).count();
+    if bare > 0 {
+        said.push_str(&format!(", {bare} of them barely started"));
+    }
+    said
+}
+
+/// What became of it since: "was about 300 words under 4 headings at the last look", and where the most was
+/// written.
+fn moved_on(was: &Shape, is: &Shape) -> Vec<String> {
+    let mut said = vec![format!("was {} at the last look", size(was))];
+    let before: HashMap<&str, i64> = was.under.iter().map(|(h, n)| (h.as_str(), *n)).collect();
+    let mut grew: Vec<(&str, i64)> = is
+        .under
         .iter()
-        .filter_map(|(h, chars)| {
-            let own = i64::try_from(h.as_ref()?.chars().count()).unwrap_or(0);
-            Some(chars - own)
+        .map(|(h, n)| (h.as_str(), n - before.get(h.as_str()).copied().unwrap_or(0)))
+        .filter(|(_, more)| *more >= BARELY_CHARS)
+        .collect();
+    // The most first; a stable sort, so equals stay in the document's order.
+    grew.sort_by_key(|(_, more)| -more);
+    let named: Vec<String> = grew
+        .iter()
+        .take(GREW_MOST)
+        .map(|(h, more)| {
+            format!(
+                "{} (about {})",
+                title(h),
+                count(more / CHARS_PER_WORD, "word")
+            )
         })
         .collect();
-    if !headings.is_empty() {
-        let all = i64::try_from(headings.len()).unwrap_or(i64::MAX);
-        said.push_str(&format!(" under {}", count(all, "heading")));
-        let bare = headings.iter().filter(|c| **c < BARELY_CHARS).count();
-        if bare > 0 {
-            said.push_str(&format!(", {bare} of them barely started"));
-        }
+    if !named.is_empty() {
+        said.push(format!("most written since under {}", named.join(" and ")));
     }
-    Ok(Some(said))
+    said
 }
 
 /// The notes on the board, read only. None while the mod is switched off, or was never there.
