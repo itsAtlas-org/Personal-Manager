@@ -85,10 +85,27 @@ export const LEGACY_SYSTEMS: Readonly<Record<string, System>> = {
 export type Corners = "theme" | "square" | "soft" | "round";
 export const CORNERS: readonly Corners[] = ["theme", "square", "soft", "round"];
 /** How far apart the dots on Daybook's page are. */
-export type Dots = "small" | "medium" | "large";
-export const DOT_SIZES: readonly Dots[] = ["small", "medium", "large"];
+export type Dots = "small" | "medium" | "large" | "xlarge" | "huge";
+export const DOT_SIZES: readonly Dots[] = ["small", "medium", "large", "xlarge", "huge"];
 export const DEFAULT_DOTS: Dots = "medium";
-export const DOT_GRID: Record<Dots, string> = { small: "14px", medium: "22px", large: "34px" };
+export const DOT_GRID: Record<Dots, string> = {
+  small: "14px",
+  medium: "22px",
+  large: "34px",
+  xlarge: "48px",
+  huge: "68px",
+};
+/** How big each of those dots is. */
+export type DotWeight = "fine" | "medium" | "big" | "huge";
+export const DOT_WEIGHTS: readonly DotWeight[] = ["fine", "medium", "big", "huge"];
+export const DEFAULT_DOT_WEIGHT: DotWeight = "fine";
+/** From the middle of a dot to its edge. */
+export const DOT_RADIUS: Record<DotWeight, string> = {
+  fine: "1px",
+  medium: "1.75px",
+  big: "2.75px",
+  huge: "4px",
+};
 /** The font a person can choose over the look's own ("theme"). `atkinson` is the legible one. */
 export type FontChoice = "theme" | "serif" | "mono" | "system" | "atkinson";
 export const FONT_CHOICES: readonly FontChoice[] = ["theme", "serif", "mono", "system", "atkinson"];

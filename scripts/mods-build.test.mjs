@@ -322,10 +322,10 @@ describe("the real mods/atlas.map", () => {
     }).toEqual({
       "index.html": "774b8fd43cc22f9685ab10e2b3076e51ac413c9814a3225e364050ff03baa778",
       "assets/app.js": "07223a68ffe023242c50205ffb272251bd85812da6f8173f8f33b58ed07ad2fb",
-      "assets/style.css": "6141c17f63e09186f0e33cb4f3860086bc292a18941287f542392c570fff1895",
+      "assets/style.css": "4fe4aaca3cc7b9c0b95d5eca01ca10c5d2bb84207307c6924213bf4815276352",
     });
     expect(JSON.parse(readFileSync(join(MAP, MODULES_RECORD), "utf8")).bundle).toBe(
-      "c2f69a9a3955279be87ffd6bb0096fbd665b5e4268db492c23dfc47b97e086d8",
+      "3f2651927de0d246092ed0f65147bcb87ba0faa8acb94c95fe52a43953c5cdbe",
     );
   }, 60_000);
 

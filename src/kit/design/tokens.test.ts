@@ -20,6 +20,7 @@ const BASE: A11yTheme = {
   font: "theme",
   corners: "theme",
   dots: "medium",
+  dotWeight: "fine",
   density: "standard",
   colorblind: false,
   contrast: "aa",

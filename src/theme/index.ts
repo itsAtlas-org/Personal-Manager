@@ -33,6 +33,7 @@ export type {
   Fonts,
   Corners,
   Dots,
+  DotWeight,
   FontChoice,
   Motion,
 } from "./profiles";
