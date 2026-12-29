@@ -89,7 +89,7 @@ release remain the open post-v1 work.
     cards + triage + milestones + the calendar agenda + the daily briefing), `ProjectView`
     (per-project files + scoped chat, with its milestones, linked meetings and tasks), `ChatView` / `Composer` (+ `ContextMeter`,
     `RetrievalExplainPanel`), `DocumentsView` + `DocumentReader`, `ReviewView`,
-    `calendar/` (the unified calendar view, incl. a Terminal fork), `people/` (the People tab: list,
+    `calendar/` (the unified calendar view, incl. the text table, `terminal/`), `people/` (the People tab: list,
     record, editor, duplicates and merge, import and export, the timeline and the meeting prompt),
     `docEditor/` (the document editor, over `src/lib/docEditor/`: the Markdown codec, the commands and
     the session that holds unsaved text; ProseMirror, loaded when a document is opened),
@@ -342,18 +342,27 @@ release remain the open post-v1 work.
 
 ## Design system (V2)
 
-PM's visual design is a **presentation layer** — design tokens + a small set of styled
-primitives — that the existing app wears without changing what it *does*. The chosen direction
-came out of a Claude Design session; the full reference lives in
-[`design-system-docs/`](design-system-docs/) (`DESIGN_TOKENS.md` is the authoritative token
-recipe and the visual source of truth; `README.md` covers per-surface intent and records why the
-original HTML prototype was removed).
+PM's visual design is a **presentation layer** — design tokens, a small set of styled primitives and a
+stylesheet per look — that the app wears without changing what it *does*. The reference lives in
+[`design-system-docs/`](design-system-docs/) (`DESIGN_TOKENS.md` is the token recipe, `README.md` the
+intent of each look).
 
-**Four orthogonal, runtime-switchable axes** (state lives in `src/theme/`, persisted in
-localStorage, never IPC): **System** (`editorial` / `slate` / `terminal` — three full layout
-languages, all shippable), **Mode** (`dark` / `light`), **Accent** (per-system palette whose
-OKLab hue tints every neutral), **Depth** (`min` / `standard` / `power` — the spec's three
-presets; shows/hides optional fields, **never** forks layout).
+**The axes** (state in `src/kit/theme.tsx`, persisted in localStorage, never IPC): **look** (`system` in
+code: `daybook` (default) / `front` / `strip` / `sky` / `plain` / `poster` / `margin`), **colour scheme**
+(`accent`: three per look), **mode** (light / dark / the computer's / sunrise), **level** (`depth`, ids
+`min` / `standard` / `power`, shown as Glance / Day / Everything; it shows and hides, never moves things;
+Plain has none, `hasLevels`), **font**, **corners** and **motion**. The looks people had before map over
+on first read (`LEGACY_SYSTEMS`: slate, editorial, terminal).
+
+**Where a look lives.** Facts in `src/kit/design/looks.ts`, colours worked out in `tokens.ts`, and
+everything that isn't a token (marks, grounds, what moves) in `src/kit/looks.css` plus one file per
+surface in `src/styles/`. Those key on `data-system` / `data-motion` on `<html>` and on `pm-…` classes. A
+component wears the class; it never asks which look is on to pick a colour or a corner. Animation only
+under `data-motion="full"`.
+
+**Say less on the page.** At most one short line under a control. The rest goes behind the **?**
+(`Explain`), or in a `SectionInfo` fold when it needs room. A live status, why a control is dead, a cost,
+where data goes, and anything that can't be undone stay on the page.
 
 **Three non-negotiables (these override visual fidelity):**
 
@@ -367,21 +376,23 @@ presets; shows/hides optional fields, **never** forks layout).
 3. **No secrets / personal data** (this just restates the rules below for the design layer).
 
 **Tokens are the single source of truth.** `themeVars(system, mode, accent)`
-(`src/kit/design/tokens.ts`, ported from `DESIGN_TOKENS.md`; `src/theme/tokens.ts` re-exports it) computes CSS custom properties set on
+(`src/kit/design/tokens.ts`; `src/theme/tokens.ts` re-exports it) computes CSS custom properties set on
 the document root; **components read only `var(--…)` (or the Tailwind utilities mapped to them),
 never a hex literal.** Role vocabulary: neutrals `--bg --panel --surface --border --border2
 --rule --ink --ink2 --ink3 --ink4` plus `--faint`, which is **decorative/disabled only** — no
 Contrast level lifts it, so the text ramp stops at `ink4` and a guard test enforces that; accent
 `--accent --accent-text --accent-ink
 --accent-soft`; status `--st-due --st-blocked --st-quick --st-look --st-part --st-track`; type
-`--head --ui --mono`; corners `--radius --radius-sm`. The only documented hex exceptions are the
+`--head --ui --mono --num`; corners `--radius --radius-sm --radius-page`. A card, a menu and the one card
+that needs you have grounds of their own (`--pp-*`, `--mn-*`, `--hc-*`, through `pm-paper`, `pm-menu`,
+`pm-hot`), so text on them stays readable. Times, dates and counts are `font-num`; `font-mono` is only for
+code, keys, paths and ids. The only documented hex exceptions are the
 Document Map mod's categorical node palette (`mods/atlas.map/src/palette.ts`; categorical hues the token
 system can't express), the calendar's per-calendar
 colours (`src/theme/sourcePalette.ts`), the colours Google lets you give one event
 and the text colour each carries (`src/theme/eventPalette.ts`), and the fixed modal scrim tint.
 
-**Fonts are self-hosted** (Newsreader / Hanken Grotesk / JetBrains Mono) — bundled, never a
-font CDN (privacy + offline + CSP `default-src 'self'`).
+**Fonts are self-hosted** (`src/theme/fonts.ts` has the list) — bundled, never a font CDN (privacy + offline + CSP `default-src 'self'`).
 
 **One hard, real design rule (not placeholder):** all user-facing dates render `DD-MM-YYYY`,
 dropping the `-YYYY` when the date is in the current year (`21-06` this year, `21-06-2027`

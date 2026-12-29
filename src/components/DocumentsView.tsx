@@ -105,7 +105,7 @@ import {
   Popover,
   SegmentedControl,
 } from "./ui";
-import { TONE_MIX, tintedBadge, toneMix, toneSurface } from "../kit/ui/tone";
+import { TONE_MIX, tintedBadge, toneMix } from "../kit/ui/tone";
 import { DevTableGrid } from "./dev/DevTableGrid";
 import { ImportancePicker } from "./ImportancePicker";
 import { openContextMenu, wantsAppMenu } from "../lib/contextMenu";
@@ -1036,8 +1036,7 @@ export function DocumentsView({ onReviewClick }: Props) {
             <button
               onClick={onReviewClick}
               data-help="documents-review-banner"
-              className="mb-4 flex w-full items-center justify-between rounded-[var(--radius-sm)] border px-3 py-2 text-sm font-medium transition-colors hover:brightness-110"
-              style={toneSurface("danger")}
+              className="pm-card pm-nudge mb-4 flex w-full items-center justify-between rounded-[var(--radius)] border border-border bg-surface px-3 py-2 text-sm font-medium text-ink hover:border-ink4"
             >
               <span>
                 {unreviewed} document{unreviewed === 1 ? "" : "s"} to review
@@ -1446,7 +1445,7 @@ export function DocumentsView({ onReviewClick }: Props) {
                             disabled={columnChoice == null}
                             title="Go back to following your display depth"
                           >
-                            Reset to depth
+                            Reset columns
                           </Button>
                         </div>
                       </>
@@ -1486,7 +1485,7 @@ export function DocumentsView({ onReviewClick }: Props) {
               // over. Title carries `w-full`, which is what hands it the leftover space; the free-text
               // columns cap themselves through `DOC_COLUMN_CAPS` on an inner block, so one long path
               // or author name can't set the width of a whole column or push the page sideways.
-              <div className="overflow-x-auto">
+              <div className="pm-doc-pane overflow-x-auto">
                 <table className="pm-doc-table w-full text-left text-sm">
                   <thead className="text-xs font-semibold text-ink3">
                     <tr className="border-b border-border">

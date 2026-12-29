@@ -95,6 +95,35 @@
 :root[data-system="margin"] .pm-side-foot {
   border-top-color: var(--ruled);
 }
+/* The handwriting is wider and the margin takes room, so the models' rows are drawn in a little: label and
+ * name stay on one line at the sidebar's usual width. */
+:root[data-system="margin"] .pm-side [data-help="sidebar-models"] {
+  padding-inline: 0.25rem;
+}
+:root[data-system="margin"] .pm-side .pm-foot-label {
+  width: 5.75em;
+}
+
+/* ── Importance picker ───────────────────────────────────────────────────── */
+/* Daybook's segmented control is a tray with no edge, which on a card of the same paper is no tray at all. */
+:root[data-system="daybook"] .pm-importance.pm-seg {
+  border-color: var(--ink4);
+}
+
+/* Poster's menus are a deep block: an unticked box drawn for a dark page read as a hole in it. */
+:root[data-system="poster"] .pm-menu input[type="checkbox"]:not(:checked) {
+  color-scheme: light;
+}
+
+/* A narrow sidebar gives some of the margin back, so no tab's name is cut. */
+@container pm-side (max-width: 10.5rem) {
+  :root[data-system="margin"] .pm-side > * {
+    margin-left: -0.375rem;
+  }
+  :root[data-system="margin"] .pm-side .pm-nav {
+    padding-inline: 0.375rem;
+  }
+}
 
 /* ── Command palette ─────────────────────────────────────────────────────── */
 .pm-palette-row {
@@ -181,7 +210,7 @@
   font-weight: 500;
   letter-spacing: -0.02em;
 }
-:root[data-system="strip"] :is(.pm-filter[aria-current], .pm-people-row[data-active]) {
+:root[data-system="strip"] :is(.pm-filter[aria-current], .pm-people-row) {
   --ink: var(--pp-ink);
   --ink2: var(--pp-ink2);
   --ink3: var(--pp-ink3);
@@ -190,11 +219,67 @@
   color: var(--pp-ink);
   box-shadow: inset 6px 0 0 var(--accent);
 }
+/* Each person is a paper strip in the rack, as a document is; the open one takes a wider, hot end. */
+:root[data-system="strip"] .pm-people-row {
+  --rule: var(--pp-rule);
+  --surface: var(--pp-surface);
+  --st-due: var(--pp-st-due);
+  --st-look: var(--pp-st-look);
+  --accent-text: var(--pp-accent-text);
+  --accent-soft: var(--pp-accent-soft);
+  margin: 0.25rem 0.5rem 0;
+  border: 0;
+  border-radius: 2px;
+}
+/* The initials' circle keeps the mode's own colour, so its letters keep the page's ink, not the paper's. */
+:root[data-system="strip"] .pm-people-pane {
+  --page-ink: var(--ink);
+}
+:root[data-system="strip"] .pm-people-circle {
+  color: var(--page-ink);
+}
+:root[data-system="strip"] .pm-people-row > input {
+  color-scheme: light;
+}
+:root[data-system="strip"] .pm-people-row:is(:hover, :has(> input:checked)) {
+  background: var(--pp-surface);
+}
+:root[data-system="strip"] .pm-people-row[data-active] {
+  box-shadow:
+    inset 12px 0 0 var(--hot),
+    inset 0 0 0 2px var(--accent);
+}
 :root[data-system="sky"] .pm-people-head {
   border-bottom-color: transparent;
 }
 :root[data-system="sky"] :is(.pm-filter[aria-current], .pm-people-row[data-active]) {
-  background: color-mix(in srgb, var(--pp-bg) 80%, transparent);
+  background: var(--accent-soft);
+}
+/* The page is a gradient: the filters, the list and the record each lie on a soft pane, as Focus' cards do. */
+:root[data-system="sky"] .pm-people-pane {
+  --ink: var(--pp-ink);
+  --ink2: var(--pp-ink2);
+  --ink3: var(--pp-ink3);
+  --ink4: var(--pp-ink4);
+  --rule: var(--pp-rule);
+  --border: var(--pp-border);
+  --surface: var(--pp-surface);
+  --st-due: var(--pp-st-due);
+  --accent-text: var(--pp-accent-text);
+  --accent-soft: var(--pp-accent-soft);
+  margin: 0 0 0.75rem 0.75rem;
+  border: 0;
+  border-radius: 1.25rem;
+  background: color-mix(in srgb, var(--pp-bg) 78%, transparent);
+  color: var(--pp-ink);
+  box-shadow: 0 6px 22px rgba(20, 30, 70, 0.09);
+}
+:root[data-system="sky"] .pm-people-pane:last-child {
+  margin-right: 0.75rem;
+}
+/* The list scrolls inside its pane, so its rows keep to the pane's foot. */
+:root[data-system="sky"] .pm-people-pane > .overflow-y-auto {
+  border-radius: 0 0 1.25rem 1.25rem;
 }
 :root[data-system="sky"] .pm-filter {
   border-radius: 99px;

@@ -90,7 +90,7 @@ export function FolderGrid({
 }) {
   if (folders.length === 0) return null;
   return (
-    <ul className="mb-4 grid grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] gap-2">
+    <ul className="mb-4 grid grid-cols-[repeat(auto-fill,minmax(17rem,1fr))] gap-2">
       {folders.map((f) => (
         <li key={f.key}>
           <button

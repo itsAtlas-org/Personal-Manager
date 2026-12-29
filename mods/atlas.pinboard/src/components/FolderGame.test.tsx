@@ -140,7 +140,7 @@ describe("a verdict game says whether the card is yours", () => {
     fireEvent.click(screen.getByRole("button", { name: /offer me one/i }));
     fireEvent.click(screen.getByRole("button", { name: /^paper$/i }));
     expect(h.onDraw).not.toHaveBeenCalled();
-    expect(screen.getByText("A tie — go again.")).toBeTruthy();
+    expect(screen.getByText("A tie. Go again.")).toBeTruthy();
   });
 
   it("withholds the move-out button on a card you dodged", () => {

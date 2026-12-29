@@ -431,7 +431,7 @@ describe("the size meter and the too-big message", () => {
       const meter = screen.getByRole("meter", { name: "How full the board is" });
       expect(Number(meter.getAttribute("aria-valuenow"))).toBeGreaterThanOrEqual(80);
       // Said in words too, so "nearly full" is not carried by the colour alone.
-      expect(screen.getByText(/Board size \d+\.\d KB of 1 MB \(8\d%\) — nearly full/)).toBeTruthy();
+      expect(screen.getByText(/Board size \d+\.\d KB of 1 MB \(8\d%\), nearly full/)).toBeTruthy();
       cleanup();
       connectPm(null);
     }

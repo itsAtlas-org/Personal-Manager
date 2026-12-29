@@ -188,7 +188,7 @@ function noteWidgetIds(widgets: Widget[]): string[] {
 function deleteCost(w: Widget, status?: DocStatus): string | null {
   if (w.kind === "note" && w.ingestedAt) {
     const where = status?.reviewed ? `filed under ${status.project}` : "waiting in Review";
-    return `You ingested this note, and that document (${where}) is its own copy in your vault — it stays there, and deleting this note won't remove it.`;
+    return `You ingested this note, and that document (${where}) is its own copy in your vault. It stays there, and deleting this note won't remove it.`;
   }
   if (w.kind === "timeline" && !w.project && (w.items?.length ?? 0) > 0) {
     const n = w.items?.length ?? 0;
@@ -198,7 +198,7 @@ function deleteCost(w: Widget, status?: DocStatus): string | null {
       : `Its ${n} ${n === 1 ? "entry goes" : "entries go"} with it.`;
   }
   if (w.kind === "timeline" && w.project) {
-    return `This timeline is linked to ${w.project}. Only the card goes — the project's milestones stay exactly as they are.`;
+    return `This timeline is linked to ${w.project}. Only the card goes. The project's milestones stay exactly as they are.`;
   }
   if (w.kind === "tasklist") return taskListDeleteCost(w.project);
   return null;
@@ -1004,8 +1004,8 @@ export function PinboardView() {
               </p>
             ) : (
               <p className="text-xs text-st-due">
-                Couldn&rsquo;t save your board to this device — recent changes may be lost. Your
-                next change will try again.
+                Couldn&rsquo;t save your board to this device. Recent changes may be lost. Your next
+                change will try again.
               </p>
             )}
           </div>
@@ -1126,7 +1126,7 @@ export function PinboardView() {
               <div className="max-w-sm px-6 text-center">
                 <p className="text-sm text-st-due">Couldn&rsquo;t open your pinboard.</p>
                 <p className="mt-1 text-xs text-ink4">
-                  Your board is still saved — PM just couldn&rsquo;t read it, so it won&rsquo;t
+                  Your board is still saved. PM just couldn&rsquo;t read it, so it won&rsquo;t
                   change anything until it can.
                 </p>
                 <Button variant="secondary" size="sm" onClick={retryLoad} className="mt-3">
@@ -1138,7 +1138,7 @@ export function PinboardView() {
             board.widgets.length === 0 && (
               <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
                 <p className="text-sm text-ink4">
-                  Add a note to start planning — it stays here between visits.
+                  Add a note to start planning. It stays here between visits.
                 </p>
               </div>
             )
@@ -2330,8 +2330,8 @@ function FolderTile({
         // and announces "3 items, button", which says nothing about a tile that now plays a game.
         aria-label={
           game
-            ? `Play ${GAME_INFO[game].label} — ${left} of ${total} cards still in`
-            : `Open folder — ${n} item${n === 1 ? "" : "s"}`
+            ? `Play ${GAME_INFO[game].label}: ${left} of ${total} cards still in`
+            : `Open folder: ${n} item${n === 1 ? "" : "s"}`
         }
         className="flex min-h-0 flex-1 flex-col items-center justify-center gap-0.5 text-ink3 hover:bg-surface"
       >
@@ -2607,7 +2607,7 @@ function FolderBoard({
           {children.length === 0 && (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
               <p className="text-sm text-ink4">
-                This folder is empty — drag a note or timeline onto it to file it here.
+                This folder is empty. Drag a note or timeline onto it to file it here.
               </p>
             </div>
           )}
@@ -2974,8 +2974,8 @@ function BoundTimeline({
       ) : ordered.length === 0 ? (
         <p className="text-[0.6875rem] text-ink4">
           {milestones.length === 0
-            ? "No milestones yet — add one below."
-            : "Everything here has already passed — tick “Past” to see it."}
+            ? "No milestones yet. Add one below."
+            : "Everything here has already passed. Tick “Past” to see it."}
         </p>
       ) : view === "row" ? (
         <TimelineTrack>
@@ -3373,7 +3373,7 @@ function FreeformTimeline({
           <p className="text-[0.6875rem] text-ink4">
             {sortedItems.length === 0
               ? "No milestones yet."
-              : "Everything here has already passed — tick “Past” to see it."}
+              : "Everything here has already passed. Tick “Past” to see it."}
           </p>
         </div>
       ) : view === "row" ? (

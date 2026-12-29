@@ -294,7 +294,7 @@ function TaskSummary({
 }) {
   if (!loaded) return null;
   if (open.length + parked.length + done.length === 0)
-    return <p className="font-mono text-xs text-ink4">No tasks yet.</p>;
+    return <p className="text-xs text-ink3">No tasks yet.</p>;
   const line = (t: Task, note?: string) => {
     const due = deadlineInfo(t.effective_deadline, deadlineKindOf(t), today, t.status === "done");
     return (
@@ -307,7 +307,7 @@ function TaskSummary({
     );
   };
   return (
-    <ul className="flex flex-col gap-0.5 font-mono text-xs text-ink4">
+    <ul className="flex flex-col gap-0.5 text-xs text-ink3">
       {open.map((t) => line(t))}
       {parked.map((t) => line(t, "parked"))}
       {done.map((t) => line(t))}
@@ -399,7 +399,7 @@ function TaskRow({
         >
           <DeadlineChip task={t} today={today} />
           {t.status === "doing" && (
-            <span className="shrink-0 font-mono text-[0.6875rem] text-accent-text">doing</span>
+            <span className="shrink-0 text-[0.6875rem] text-accent-text">doing</span>
           )}
           {showProject && t.project_name && <ProjectChip project={t.project_name} />}
           {stack && <StackChip stack={stack} />}

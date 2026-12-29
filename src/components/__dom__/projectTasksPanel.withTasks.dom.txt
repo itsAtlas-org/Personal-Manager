@@ -109,7 +109,7 @@
             class="flex min-w-0 flex-wrap items-center gap-1 @max-[14rem]:*:max-w-full @max-[14rem]:*:whitespace-normal"
           >
             <span
-              class="shrink-0 font-mono text-[0.6875rem] text-accent-text"
+              class="shrink-0 text-[0.6875rem] text-accent-text"
             >
               doing
             </span>

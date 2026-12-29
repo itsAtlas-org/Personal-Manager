@@ -158,7 +158,7 @@ export function PeopleList({
             <span
               aria-hidden
               style={{ background: personCircleBackground(row.uid) }}
-              className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-xs font-semibold text-ink"
+              className="pm-people-circle grid h-9 w-9 shrink-0 place-items-center rounded-full text-xs font-semibold text-ink"
             >
               {personInitials(row.display_name)}
             </span>

@@ -338,10 +338,13 @@ export function SetupFlow({ onDone, again = false }: SetupFlowProps) {
         ]),
   ];
 
+  // The look step has drawings to show, so a wide window gives them more room.
+  const wide = step === "look" ? "min-[75rem]:max-w-5xl" : "";
+
   return (
     <div className="pm-page flex h-full flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-3xl px-6 py-6">
+        <div className={`mx-auto w-full max-w-3xl px-6 py-6 ${wide}`}>
           <header className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <span className="font-head text-sm font-semibold text-ink">
@@ -468,7 +471,7 @@ export function SetupFlow({ onDone, again = false }: SetupFlowProps) {
       </div>
 
       <footer className="shrink-0 border-t border-rule">
-        <div className="mx-auto w-full max-w-3xl px-6 py-3">
+        <div className={`mx-auto w-full max-w-3xl px-6 py-3 ${wide}`}>
           {error && (
             <Callout as="p" size="md" className="mb-3 break-words">
               {error}

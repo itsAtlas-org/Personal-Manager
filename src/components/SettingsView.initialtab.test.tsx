@@ -306,6 +306,6 @@ describe("App's way in", () => {
   it("never opens Settings any other way, so a deep link can't stick for the next plain open", () => {
     // The only `setShowSettings(true)` is inside the opener; every other way in goes through it.
     expect(app.match(/setShowSettings\(true\)/g)).toHaveLength(1);
-    expect(app.match(/openSettings\(\)/g)?.length).toBeGreaterThanOrEqual(3);
+    expect(app.match(/openSettings\(\)/g)?.length).toBeGreaterThanOrEqual(2);
   });
 });

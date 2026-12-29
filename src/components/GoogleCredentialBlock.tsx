@@ -165,7 +165,7 @@ function ClientSetupGuide() {
           and create a project (or reuse one).
         </li>
         <li>
-          <span className="text-ink2">Enable the API</span> for each service you’ll use —{" "}
+          <span className="text-ink2">Enable the API</span> for each service you’ll use:{" "}
           <a
             href="https://console.cloud.google.com/apis/library/drive.googleapis.com"
             target="_blank"
@@ -236,8 +236,8 @@ function ClientSetupGuide() {
         <li>Copy the Client ID + Client secret and paste them below.</li>
         <li>
           <span className="text-ink2">More than one Google account?</span> You don’t need a new
-          project or new credentials — reuse the same Client ID + secret (it stays saved here,
-          shared by every account). For each extra account, add its email under{" "}
+          project or new credentials: reuse the same Client ID + secret (it stays saved here, shared
+          by every account). For each extra account, add its email under{" "}
           <span className="text-ink2">Audience → Test users</span> (step 3), then in PM use{" "}
           <span className="text-ink2">Add another account</span> and sign in with it. (A separate
           project is only needed if you’d rather keep accounts fully isolated.)
@@ -246,14 +246,14 @@ function ClientSetupGuide() {
       <p>
         If a sign-in fails:{" "}
         <span className="text-ink2">“…isn’t turned on in your Google Cloud project” (403)</span>{" "}
-        means you skipped step 2 — enable it, then wait ~1 minute.{" "}
+        means you skipped step 2. Enable it, then wait about a minute.{" "}
         <span className="text-ink2">“Access blocked… developer-approved testers” (403)</span> means
         the signed-in account isn’t under <span className="text-ink2">Audience → Test users</span>{" "}
-        (step 3). The “unverified app” screen is expected — continue past it. Test mode signs you
-        out every 7 days; to avoid that you can <span className="text-ink2">Publish app</span>{" "}
-        (Audience → Publish app), which makes your consent screen public — though only your saved
-        client secret can actually use it. <span className="text-ink2">Advanced Protection</span>{" "}
-        accounts can’t use a shared project at all — connect each one with{" "}
+        (step 3). The “unverified app” screen is expected: continue past it. Test mode signs you out
+        every 7 days; to avoid that you can <span className="text-ink2">Publish app</span> (Audience
+        → Publish app), which makes your consent screen public, though only your saved client secret
+        can actually use it. <span className="text-ink2">Advanced Protection</span> accounts can’t
+        use a shared project at all. Connect each one with{" "}
         <span className="text-ink2">“Advanced Protection account? Use its own project”</span> under
         the Drive/Calendar connect button, pasting a Client ID + secret from a project that account
         owns (one project per such account; it can’t be shared).

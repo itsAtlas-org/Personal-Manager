@@ -676,7 +676,7 @@ export function VaultCard({
             </p>
             <p>
               Your files stay yours either way. Export to plaintext Markdown any time from{" "}
-              <span className="font-medium">Export</span> below — encryption protects them at rest,
+              <span className="font-medium">Export</span> below. Encryption protects them on disk;
               it doesn&rsquo;t lock you in.
             </p>
           </SectionInfo>

@@ -214,7 +214,8 @@ function cardToken(card: Widget, index: number): string {
 /** A tint token as a solid-enough fill to tell wedges apart, mixed toward the panel so it sits in
  *  whatever theme is on. Never hex — the `--st-*` tokens are theme-adaptive. */
 function fillOf(token: string, spent: boolean): string {
-  const strength = spent ? 10 : 55;
+  // Pale enough that the label written on it in --ink reads in every look (headerContrast.test.ts).
+  const strength = spent ? 10 : 28;
   return `color-mix(in oklab, var(--${token}) ${strength}%, var(--panel))`;
 }
 
@@ -578,7 +579,7 @@ function VerdictGame({
     settled && result === "do"
       ? `That one is yours: ${offered ? cardLabel(offered) : "your card"}.`
       : settled && result === "dodge"
-        ? "You won — off the hook for that one."
+        ? "You won. You're off the hook for that one."
         : settled && result === "tie"
           ? "A tie. Throw again."
           : "";
@@ -600,7 +601,7 @@ function VerdictGame({
         ) : (
           <>
             <div className="max-w-md text-center">
-              <p className="text-[0.625rem] uppercase tracking-wide text-ink4">On the table</p>
+              <p className="text-[0.6875rem] text-ink3">On the table</p>
               <p className={`mt-1 font-medium text-ink ${m.answer}`}>{cardLabel(offered)}</p>
             </div>
 
@@ -619,7 +620,7 @@ function VerdictGame({
                     ? "That one's yours."
                     : result === "dodge"
                       ? "You're off the hook."
-                      : "A tie — go again."}
+                      : "A tie. Go again."}
                 </p>
                 <div className="flex items-center gap-2">
                   {result === "do" && cards.some((c) => c.id === offered.id) && (
@@ -633,9 +634,7 @@ function VerdictGame({
                     </Button>
                   ) : (
                     <Button variant="tertiary" size="sm" onClick={offer}>
-                      {inPlay.length === 0
-                        ? "That was the last one — go again"
-                        : "Offer me another"}
+                      {inPlay.length === 0 ? "That was the last one. Go again" : "Offer me another"}
                     </Button>
                   )}
                 </div>
@@ -733,7 +732,7 @@ function CoinFace({ label, size, back }: { label: string; size: number; back?: b
   return (
     <div
       aria-hidden="true"
-      className="absolute inset-0 flex items-center justify-center rounded-full border-2 font-medium uppercase tracking-wide"
+      className="absolute inset-0 flex items-center justify-center rounded-full border-2 font-medium"
       style={{
         backfaceVisibility: "hidden",
         transform: back ? "rotateX(180deg)" : undefined,
@@ -768,7 +767,7 @@ function Hands({
   return (
     <div className="flex items-center justify-center gap-5" style={{ height: m.stage }}>
       <HandFace label="You" hand={shaking ? "rock" : mine} {...props} />
-      <span aria-hidden="true" className="text-xs uppercase tracking-wide text-ink4">
+      <span aria-hidden="true" className="text-xs text-ink4">
         vs
       </span>
       <HandFace label="PM" hand={shaking ? "rock" : theirs} {...props} />
@@ -816,7 +815,7 @@ function HandFace({
           </span>
         )}
       </div>
-      <span className="text-[0.625rem] uppercase tracking-wide text-ink4">{label}</span>
+      <span className="text-[0.6875rem] text-ink3">{label}</span>
     </div>
   );
 }
@@ -868,7 +867,7 @@ function EmptyGame() {
       <p className="text-sm text-ink3">Nothing to gamble with yet.</p>
       <p className="mt-1 text-xs text-ink4">
         Drag a note onto this folder&rsquo;s tile to file it here, then come back and spin.
-        Timelines can live in here too, but they&rsquo;re never drawn &mdash; a dated track
+        Timelines can live in here too, but they&rsquo;re never drawn, because a dated track
         isn&rsquo;t a task.
       </p>
     </div>
@@ -906,7 +905,7 @@ function Verdict({
   if (settled) {
     return (
       <div className="flex flex-col items-center gap-2 text-center">
-        <p className="text-[0.625rem] uppercase tracking-wide text-ink4">Do this next</p>
+        <p className="text-[0.6875rem] text-ink3">Do this next</p>
         <p className={`max-w-md font-medium text-ink ${m.answer}`}>
           {winner ? cardLabel(winner) : "It moved out to your board."}
         </p>
@@ -931,7 +930,7 @@ function Verdict({
   return (
     <div className="flex flex-col items-center gap-2 text-center">
       <p className="max-w-sm text-xs text-ink4">
-        {sole ? "One card in here — nothing to gamble on." : info.blurb}
+        {sole ? "One card in here, so there's nothing to gamble on." : info.blurb}
       </p>
       <Button size="sm" onClick={onPlay} disabled={remaining === 0}>
         {remaining === 0 ? "Nothing left to draw" : sole ? "Take it" : info.verb}
@@ -1044,7 +1043,7 @@ function Wheel({ cards, m, winnerId, settled, weighted, angle, ms }: StageProps)
                   dominantBaseline="middle"
                   fontSize={m.wedgeFont}
                   fontWeight={500}
-                  fill="var(--ink2)"
+                  fill="var(--ink)"
                   stroke="var(--panel)"
                   strokeWidth={m.wedgeFont * 0.28}
                   strokeLinejoin="round"
@@ -1112,7 +1111,7 @@ function Straws({ cards, m, winnerId, spinning, settled, ms }: StageProps) {
             {/* Written DOWN the straw from its tip, so the name is legible at every length and the
                 short ones simply run out of room rather than being clipped mid-word. */}
             <span
-              className="leading-none text-ink2"
+              className="leading-none text-ink"
               style={{
                 writingMode: "vertical-rl",
                 fontSize: m.strawFont,
@@ -1166,7 +1165,7 @@ function Box({ cards, m, winnerId, spinning, settled, ms }: StageProps) {
           transitionTimingFunction: "cubic-bezier(0.2, 0.8, 0.2, 1)",
         }}
       >
-        <span className="truncate leading-tight text-ink2" style={{ fontSize: m.noteFont }}>
+        <span className="truncate leading-tight text-ink" style={{ fontSize: m.noteFont }}>
           {winner ? clip(cardLabel(winner), m.noteChars) : ""}
         </span>
       </div>
@@ -1253,7 +1252,7 @@ function Legend({
   return (
     <div className="shrink-0 border-t border-rule px-3 py-2">
       <div className="mb-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-        <p className="text-[0.625rem] uppercase tracking-wide text-ink4">
+        <p className="text-[0.6875rem] text-ink3">
           {!round
             ? `${cards.length} in, every time`
             : drawn > 0
@@ -1308,14 +1307,14 @@ function Legend({
             borderColor: "var(--border2)",
           };
           const shell = `flex max-w-[13rem] items-center gap-1 rounded-[var(--radius-sm)] border px-1.5 py-0.5 text-[0.6875rem] ${
-            spent ? "text-ink4" : "text-ink3"
+            spent ? "text-ink2" : "text-ink"
           } ${c.id === winnerId ? "ring-1 ring-accent" : ""}`;
           // Colour alone can't carry "already drawn" — the text says it too, for anyone who can't
           // see the dimming.
           const said = spent
-            ? `${cardLabel(c)} — already drawn this round`
+            ? `${cardLabel(c)}, already drawn this round`
             : c.id === winnerId
-              ? `${cardLabel(c)} — just drawn`
+              ? `${cardLabel(c)}, just drawn`
               : cardLabel(c);
           return (
             <li key={c.id}>
@@ -1403,9 +1402,7 @@ export function GameMenu({
     >
       {({ close }) => (
         <div className="flex flex-col gap-2 p-2">
-          <p className="px-1 text-[0.625rem] uppercase tracking-wide text-ink4">
-            Let the folder pick
-          </p>
+          <p className="px-1 text-[0.6875rem] text-ink3">Let the folder pick</p>
           <ul className="flex flex-col gap-0.5">
             <li>
               <button

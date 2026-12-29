@@ -53,6 +53,12 @@
   background: var(--panel);
   color: var(--ink);
 }
+/* Room to spare: the drawings grow with it. */
+@container (min-width: 46rem) {
+  .look-preview {
+    zoom: 1.35;
+  }
+}
 .lp-side {
   display: flex;
   width: 26%;
@@ -77,6 +83,10 @@
   gap: 0.25rem;
   padding: 0.375rem 0.5rem;
   background: var(--bg);
+}
+/* The page is short: its foot is cut off rather than every line squeezed. */
+.lp-page > * {
+  flex-shrink: 0;
 }
 .lp-title {
   font-family: var(--head);

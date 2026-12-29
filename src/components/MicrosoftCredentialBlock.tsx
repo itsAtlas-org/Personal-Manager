@@ -161,8 +161,8 @@ function ClientSetupGuide() {
           <span className="text-ink2">Supported account types</span> choose{" "}
           <span className="text-ink2">
             Accounts in any organizational directory and personal Microsoft accounts
-          </span>{" "}
-          — that’s what lets both work/school and personal Microsoft accounts sign in to OneDrive
+          </span>
+          . That is what lets both work/school and personal Microsoft accounts sign in to OneDrive
           and Outlook Calendar.
         </li>
         <li>
@@ -178,15 +178,15 @@ function ClientSetupGuide() {
         <li>
           On the app’s <span className="text-ink2">Overview</span>, copy the{" "}
           <span className="text-ink2">Application (client) ID</span> and paste it below. There is no
-          secret to create — leave it as a public client.
+          secret to create: leave it as a public client.
         </li>
       </ol>
       <p>
         If a sign-in fails: <span className="text-ink2">“need admin approval / AADSTS65001”</span>{" "}
-        means a work/school tenant requires an admin to approve the permission —{" "}
+        means a work/school tenant requires an admin to approve the permission:{" "}
         <span className="text-ink2">Files.Read</span> for OneDrive,{" "}
-        <span className="text-ink2">Calendars.Read</span> for Outlook Calendar — ask your admin, or
-        use a personal Microsoft account instead. The “unverified app” notice is expected — continue
+        <span className="text-ink2">Calendars.Read</span> for Outlook Calendar. Ask your admin, or
+        use a personal Microsoft account instead. The “unverified app” notice is expected: continue
         past it. If the browser can’t reach the sign-in page, double-check the redirect URI is
         exactly <span className="font-mono text-[0.6875rem] text-ink2">http://127.0.0.1</span> under
         Mobile &amp; desktop.

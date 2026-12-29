@@ -61,7 +61,7 @@ const PROVIDER_META: Record<
     label: "Google Calendar",
     sign_in: "Google sign-in",
     blurb:
-      "Shows your calendars in PM, using your own Google sign-in. They feed your agenda, schedule questions in chat, and “Due soon” when a one-off event is linked to a project or names it. PM only reads them unless you turn on editing for an account.",
+      "Shows your calendars in PM, using your own Google sign-in. They feed your agenda, schedule questions in chat, and “Due soon” when a one-off event is linked to a project or names it. PM only reads them unless you turn on editing for an account. You can connect more than one account, and each is independent.",
     connect: connectGoogleCalendarAccount,
     disconnect: disconnectGoogleCalendarAccount,
     disconnectNote:
@@ -71,7 +71,7 @@ const PROVIDER_META: Record<
     label: "Outlook Calendar",
     sign_in: "Microsoft sign-in",
     blurb:
-      "Shows your Microsoft 365 or Outlook calendars in PM, read-only. They feed your agenda, schedule questions in chat, and “Due soon” when a one-off event is linked to a project or names it.",
+      "Shows your Microsoft 365 or Outlook calendars in PM, read-only. They feed your agenda, schedule questions in chat, and “Due soon” when a one-off event is linked to a project or names it. You can connect more than one account, and each is independent.",
     connect: connectOutlookCalendar,
     disconnect: disconnectOutlookCalendar,
     disconnectNote:
@@ -373,8 +373,8 @@ export function CalendarConnection({
       )}
       {provider === "microsoft" && (
         <p className="mt-2 text-xs text-ink4">
-          Disconnecting only forgets PM&rsquo;s access on this device. To remove it fully, manage
-          app access at{" "}
+          Disconnecting only forgets PM&rsquo;s access on this device, because Microsoft
+          doesn&rsquo;t let an app remove its own. To remove it fully, manage app access at{" "}
           <a
             href={MICROSOFT_APPS_URL}
             target="_blank"

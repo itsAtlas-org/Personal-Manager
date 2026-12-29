@@ -686,7 +686,9 @@ export function ProjectView({
                   </span>
                 </span>
               )}
-              {priority && <span className="capitalize">{priority} priority</span>}
+              {priority && (
+                <span className="inline-block first-letter:uppercase">{priority} priority</span>
+              )}
             </p>
           )}
           <p className="text-xs text-ink3">

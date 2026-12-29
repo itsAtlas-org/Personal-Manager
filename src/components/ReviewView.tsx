@@ -678,17 +678,15 @@ export function ReviewView({ onChanged, onOpenSettings, onOpenDocuments }: Props
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-rule pb-4">
               <div className="flex min-w-0 flex-1 basis-60 items-center gap-1">
                 <p className="min-w-0 text-sm text-ink2">
-                  PM can suggest a project, tags and importance for each file.
+                  PM can suggest a project, tags and importance for each file. A cloud model is sent
+                  the file’s text and may charge for it.
                 </p>
                 <Explain title="What do AI suggestions do?">
                   <p>
                     They save time when you bring in a lot of files. You can always set the fields
                     yourself and approve.
                   </p>
-                  <p>
-                    They use your background AI model. If that is a cloud model, text from your
-                    files is sent to it, and it may cost money.
-                  </p>
+                  <p>They use your background AI model, chosen in Settings → AI &amp; Models.</p>
                 </Explain>
               </div>
               <Button variant="secondary" onClick={enableAi} className="shrink-0">

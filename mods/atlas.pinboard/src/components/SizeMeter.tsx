@@ -22,7 +22,7 @@ export function SizeMeter({ bytes, percent }: { bytes: number; percent: number }
     <div className="flex flex-none items-center gap-2 whitespace-nowrap text-[0.625rem] text-ink4">
       <span className={near ? "text-st-due" : undefined}>
         Board size {formatBytes(bytes)} of 1 MB ({percent}%)
-        {near && " — nearly full"}
+        {near && ", nearly full"}
       </span>
       <div
         role="meter"

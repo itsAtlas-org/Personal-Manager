@@ -190,20 +190,18 @@ body {
   border-top-width: 4px;
   border-radius: 0;
 }
-:root[data-system="front"] :is(.wm-tool, .wm-credit, .wm-choice) {
+:root[data-system="front"] :is(.wm-tool, .wm-credit) {
   border-radius: 0;
 }
 :root[data-system="front"] .wm-choice {
-  border-width: 1px 0 0;
   border-color: var(--ink);
-  background: none;
 }
 :root[data-system="front"] .wm-side {
   border-left: 3px double var(--ink);
 }
 
 /* Strip Bay: flight strips, square, with a coloured end. */
-:root[data-system="strip"] :is(.wm-panel, .wm-choice) {
+:root[data-system="strip"] .wm-panel {
   border-color: var(--border2);
   border-radius: 2px;
   box-shadow:
@@ -240,11 +238,6 @@ body {
   border-color: var(--border2);
   box-shadow: none;
 }
-:root[data-system="plain"] .wm-choice {
-  border-width: 1px 0 0;
-  background: none;
-}
-
 /* Poster: a block of colour over each. */
 :root[data-system="poster"] .wm-panel {
   border-color: transparent;
@@ -264,13 +257,10 @@ body {
 }
 
 /* Margin: paper with a pencilled edge, the list beside the map ruled with the margin's red line. */
-:root[data-system="margin"] :is(.wm-panel, .wm-choice) {
+:root[data-system="margin"] .wm-panel {
   border: 1.5px solid var(--ink4);
   border-radius: 14px 5px 12px 4px/5px 12px 4px 14px;
   box-shadow: 0 6px 16px rgba(20, 20, 40, 0.2);
-}
-:root[data-system="margin"] .wm-choice {
-  box-shadow: none;
 }
 :root[data-system="margin"] .wm-side {
   border-left: 2px solid var(--margin-line);

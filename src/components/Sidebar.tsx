@@ -835,7 +835,7 @@ export function Sidebar({
 
 /** The footer rows' label column, one width so the model names line up: wide enough for
  *  "Background", and in em so it follows the text size. */
-const FOOTER_LABEL = "w-[6.5em] shrink-0 text-ink3";
+const FOOTER_LABEL = "pm-foot-label w-[6.5em] shrink-0 text-ink3";
 
 /** A footer row, and its value: beside the label, or on a line of its own where the footer is too
  *  narrow for both (the value was cut to nothing). */

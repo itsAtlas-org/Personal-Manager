@@ -700,6 +700,12 @@ html.pm-rz-sw * {
   font-size: 0.8125rem;
   color: var(--ink);
 }
+/* A tint's wash takes contrast from the quietest words, so a tinted card's header writes them one
+ * step stronger (headerContrast.test.ts). */
+.pm-pin-card[data-tint] .pm-pin-head .text-ink4:not(:hover),
+.pm-pin-card[data-tint] .pm-pin-head input::placeholder {
+  color: var(--ink2);
+}
 
 /* Daybook: a desk diary. Dots under soft cards; a strip of tape holds each note. */
 :root[data-system="daybook"] .pm-pin-board {
@@ -822,16 +828,32 @@ html.pm-rz-sw * {
 
 /* Poster: colour blocks. */
 :root[data-system="poster"] .pm-pin-board {
-  background-color: var(--surface);
+  background-color: var(--bg);
   background-image:
-    linear-gradient(var(--bg) 1px, transparent 1px),
-    linear-gradient(90deg, var(--bg) 1px, transparent 1px);
+    linear-gradient(var(--rule) 1px, transparent 1px),
+    linear-gradient(90deg, var(--rule) 1px, transparent 1px);
   border-color: transparent;
 }
 :root[data-system="poster"] .pm-pin-card {
   border: 0;
   background: var(--bg);
   box-shadow: none;
+}
+/* A card with no colour of its own is nearly the board's white, so it takes the pale block for its
+   head and its edge. */
+:root[data-system="poster"] .pm-pin-card:not([data-tint]) {
+  box-shadow: 0 0 0 2px var(--block4);
+}
+:root[data-system="poster"] .pm-pin-card:not([data-tint]) .pm-pin-head {
+  background: var(--block4);
+  border-bottom: 0;
+}
+:root[data-system="poster"]
+  .pm-pin-card:not([data-tint])
+  .pm-pin-head
+  :is(input, .text-ink3, .text-ink4, .text-accent-text),
+:root[data-system="poster"] .pm-pin-card:not([data-tint]) .pm-pin-head input::placeholder {
+  color: var(--block4-ink);
 }
 :root[data-system="poster"] .pm-pin-card[data-tint] {
   background: color-mix(in oklab, var(--pin-tint) 24%, var(--bg));
@@ -885,7 +907,7 @@ html.pm-rz-sw * {
   border-radius: 2px;
 }
 :root[data-system="margin"] .pm-pin-card[data-kind="note"][data-tint] {
-  background: color-mix(in oklab, var(--mn-bg) 70%, var(--pin-tint) 30%);
+  background: color-mix(in oklab, var(--mn-bg) 75%, var(--pin-tint) 25%);
 }
 :root[data-system="margin"] .pm-pin-card[data-kind="note"]::before {
   content: "";
@@ -904,4 +926,9 @@ html.pm-rz-sw * {
 }
 :root[data-system="poster"] .pm-pin-card[data-tint] .pm-pin-head input::placeholder {
   color: var(--panel);
+}
+
+/* The task list's status and empty line come from the kit, which sets them in the code face. */
+.pm-pin-card .font-mono {
+  font-family: var(--ui);
 }

@@ -39,6 +39,10 @@
   border-color: transparent;
   background: transparent;
 }
+/* The ring is the box's, below: the field's own would be a second one just inside it. */
+.pm-compose textarea:focus-visible {
+  outline-color: transparent; /* still drawn in forced colours */
+}
 .pm-compose:focus-within {
   border-color: var(--accent-text);
   box-shadow: 0 0 0 1px var(--accent-text);
@@ -61,6 +65,27 @@
 :root[data-system="margin"] .pm-compose {
   border-radius: 8px 4px 9px 3px/4px 9px 3px 8px;
   border-width: 1.5px;
+}
+
+/* Things drawn as the look's paper on a ground that isn't: what is written on them (bold words, links,
+ * quiet lines) takes the paper's inks too. */
+:root[data-system="strip"]
+  :is(.pm-turn .pm-words, .pm-source, .pm-doc-table tbody > tr[data-doc-id]),
+:root[data-system="sky"] :is(.pm-answer, .pm-source, .pm-doc-pane) {
+  --ink: var(--pp-ink);
+  --ink2: var(--pp-ink2);
+  --ink3: var(--pp-ink3);
+  --ink4: var(--pp-ink4);
+  --faint: var(--pp-faint);
+  --rule: var(--pp-rule);
+  --border: var(--pp-border);
+  --border2: var(--pp-border2);
+  --surface: var(--pp-surface);
+  --panel: var(--pp-panel);
+  --st-due: var(--pp-st-due);
+  --accent-text: var(--pp-accent-text);
+  --accent-soft: var(--pp-accent-soft);
+  color-scheme: var(--pp-scheme);
 }
 
 /* ── Who is speaking ─────────────────────────────────────────────────────────
@@ -114,6 +139,8 @@
 }
 :root[data-system="strip"] .pm-source {
   border-radius: 2px;
+  background: var(--pp-bg);
+  color: var(--pp-ink2);
 }
 
 /* Skylight: two soft panes, the person's tinted. */
@@ -188,6 +215,24 @@
 }
 
 /* ── Documents ───────────────────────────────────────────────────────────── */
+/* "Documents to review" is a nudge, not an alarm: a row on the look's own card. */
+:root[data-system="front"] .pm-nudge,
+:root[data-system="plain"] .pm-nudge {
+  border-width: 1px 0;
+  border-radius: 0;
+  padding-inline: 0.25rem;
+}
+/* Skylight's page is a gradient: the list sits on a soft pane so it has a ground to be read on. */
+:root[data-system="sky"] .pm-doc-pane {
+  padding: 0.25rem 1rem 0.5rem;
+  border-radius: 1.25rem;
+  background: color-mix(in srgb, var(--pp-bg) 82%, transparent);
+  color: var(--pp-ink);
+  box-shadow: 0 6px 22px rgba(20, 30, 70, 0.09);
+}
+:root[data-system="sky"] .pm-doc-pane tbody > tr:last-child {
+  border-bottom: 0;
+}
 .pm-doc-table th,
 .pm-doc-table td:first-child {
   padding-left: 0.25rem;
@@ -203,16 +248,6 @@
   box-shadow: none;
 }
 :root[data-system="strip"] .pm-doc-table tbody > tr[data-doc-id] {
-  /* The strip is paper, so what is written on it takes the paper's inks. */
-  --ink: var(--pp-ink);
-  --ink2: var(--pp-ink2);
-  --ink3: var(--pp-ink3);
-  --ink4: var(--pp-ink4);
-  --rule: var(--pp-rule);
-  --st-due: var(--pp-st-due);
-  --accent-text: var(--pp-accent-text);
-  --accent-soft: var(--pp-accent-soft);
-  --surface: var(--pp-surface);
   background: var(--pp-bg);
   color: var(--pp-ink);
   box-shadow: inset 6px 0 0 var(--accent);
@@ -235,4 +270,8 @@
 }
 :root[data-system="margin"] :is(.pm-drop, .pm-folder) {
   border-radius: 14px 5px 12px 4px/5px 12px 4px 14px;
+}
+:root[data-system="strip"] .pm-doc-table tbody > tr[data-doc-id] > td:last-child,
+:root[data-system="strip"] .pm-doc-table th:last-child {
+  padding-right: 0.625rem;
 }

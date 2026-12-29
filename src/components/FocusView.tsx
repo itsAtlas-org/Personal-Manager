@@ -944,7 +944,7 @@ function ProjectCard({
       ? `Nothing has moved for ${project.standing_still} day${project.standing_still === 1 ? "" : "s"}`
       : null;
   const priority = effectiveImportance(project) && (
-    <span className="capitalize">
+    <span className="inline-block first-letter:uppercase">
       {effectiveImportance(project)} priority
       {!project.importance && project.auto_importance ? " (auto)" : ""}
     </span>

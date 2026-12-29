@@ -24,6 +24,21 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.267.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "PM has a new design, in seven looks: Daybook, Front Page, Strip Bay, Skylight, Plain, Poster and Margin. Each has three sets of colours, in light and dark, and its own shapes, backgrounds, fonts and movement. Choose in Settings › Look. Slate becomes Daybook, Editorial becomes Front Page and Terminal becomes Strip Bay.",
+      "You can also change the font, how round corners are and how much moves, in any look. Full, Calm and Off replace the old motion setting.",
+      "Setup is five short steps: how PM looks, what to add, which AI to use, how your vault is kept, and done. You can go back, skip adding things, and set up AI later. Every new download and new vault starts with it.",
+      "Run setup again whenever you like, from Settings › General. It never touches your vault, your files or anything you saved.",
+      "Settings has five groups and a box that finds any setting. Each control has at most a short line; press the ? beside it for the rest. Connectors is one list, with what's connected first, and Connected apps has a page of its own.",
+      "Focus opens with the one thing that needs you most, then today, then your projects. Minimal, Standard and Power are now called Glance, Day and Everything, and you can switch between them on Focus itself. Plain has no levels.",
+      "The calendar works and is laid out as before, in the new looks. The text calendar that came with Terminal is now a choice in any look: Options, then Show as.",
+      "Pinboard, Map, News and World Map follow the seven looks too, once each is updated.",
+      "Help mode's explanations are about half as long and in plainer words.",
+    ],
+  },
+  {
     version: "3.266.6-alpha",
     date: "2026-12-28",
     release: true,

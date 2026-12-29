@@ -86,7 +86,7 @@ export function ConnectorRow({
         </span>
         <div className="min-w-0 flex-1 basis-40">
           <SectionLabel as="h3">{title}</SectionLabel>
-          <p className="truncate text-xs text-ink3" title={line}>
+          <p className="break-words text-xs text-ink3" title={line}>
             {line}
           </p>
           {/* A problem is never left inside a shut row. */}

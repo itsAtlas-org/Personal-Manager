@@ -213,16 +213,30 @@ main:focus-visible {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
   column-gap: 2rem;
+  /* The first column's rule would stand in the page's margin: cut off here, with room left for a
+     focus ring. */
+  overflow-x: clip;
+  overflow-clip-margin: 4px;
 }
 :root[data-system="front"] .pm-news-section .pm-story {
+  position: relative;
   border-width: 0 0 1px;
   border-color: var(--border);
-  box-shadow: -1rem 0 0 -0.9375rem var(--border);
+}
+/* The rule between two columns, down the middle of the gap. */
+:root[data-system="front"] .pm-news-section .pm-story::before {
+  content: "";
+  position: absolute;
+  inset-block: 0.75rem;
+  left: -1rem;
+  border-left: 1px solid var(--border2);
 }
 :root[data-system="front"] .pm-news-section .pm-story:first-child {
   grid-column: 1 / -1;
-  box-shadow: none;
   border-bottom-color: var(--ink);
+}
+:root[data-system="front"] .pm-news-section .pm-story:first-child::before {
+  content: none;
 }
 :root[data-system="front"] .pm-news-section .pm-story:first-child .pm-story-title {
   font-size: 2.25rem;
@@ -270,6 +284,7 @@ main:focus-visible {
   --rule: var(--pp-rule);
   --accent-text: var(--pp-accent-text);
   --surface: var(--pp-surface);
+  --st-due: var(--pp-st-due);
   color: var(--ink);
 }
 :root[data-system="strip"] .pm-brief {
@@ -385,6 +400,7 @@ main:focus-visible {
   --accent-text: var(--mn-accent-text);
   --accent: var(--mn-accent);
   --surface: var(--mn-surface);
+  --st-due: var(--mn-st-due);
   color: var(--ink);
 }
 :root[data-system="margin"] .pm-news-chip[aria-pressed="true"] {
@@ -396,4 +412,15 @@ main:focus-visible {
 :root[data-system="margin"] .pm-story-title {
   font-weight: 700;
   font-size: 1.1875rem;
+}
+
+/* An error on a briefing that is a strip, a block or a sticky note stands on the card's own paper,
+   where the warning colour can be read. */
+:root:is([data-system="strip"], [data-system="poster"], [data-system="margin"])
+  .pm-brief
+  [role="alert"] {
+  --st-due: var(--pp-st-due);
+  --ink: var(--pp-ink);
+  /* The kit's callout sets its tint inline. */
+  background: var(--pp-bg) !important;
 }

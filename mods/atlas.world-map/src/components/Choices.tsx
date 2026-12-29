@@ -11,7 +11,7 @@ import { Button, Collapsible } from "../../../../src/kit";
 function Choice({ name, about, onPick }: { name: string; about: string; onPick: () => void }) {
   const id = useId();
   return (
-    <div className="flex min-w-[min(100%,14rem)] flex-1 flex-col gap-3 wm-choice rounded-[var(--radius-sm)] border border-border2 bg-surface p-3">
+    <div className="flex min-w-[min(100%,14rem)] flex-1 flex-col gap-3 wm-choice border-t border-border2 pt-3">
       <p id={id} className="flex-1 text-sm leading-relaxed text-ink2">
         {about}
       </p>

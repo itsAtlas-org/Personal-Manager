@@ -184,7 +184,7 @@ export function SharedDrivesManager({ email, onSaved }: { email: string; onSaved
             className="mt-0.5"
           />
           <span>
-            <span className="text-ink2">My Drive (personal)</span> — index your personal drive.{" "}
+            <span className="text-ink2">My Drive (personal)</span>: index your personal drive.{" "}
             {!scope.my_drive && (
               <span className="text-ink4">
                 Off: existing My Drive items stay findable, but new changes won’t sync.
@@ -251,7 +251,7 @@ export function SharedDrivesManager({ email, onSaved }: { email: string; onSaved
                       <span className="truncate text-ink3">{d.name}</span>
                     </div>
                     <p className="mt-0.5 pl-5 text-[0.6875rem] text-ink4">
-                      Already synced by <span className="text-ink3">{ownedBy}</span> — shared drives
+                      Already synced by <span className="text-ink3">{ownedBy}</span>. Shared drives
                       are indexed once across your accounts.
                     </p>
                   </li>
@@ -330,10 +330,10 @@ export function SharedDrivesManager({ email, onSaved }: { email: string; onSaved
             className="mt-0.5"
           />
           <span>
-            <span className="text-ink2">Files &amp; folders shared with you</span> — index items
+            <span className="text-ink2">Files &amp; folders shared with you</span>: index items
             others shared directly with this account (separate from My Drive and shared drives).{" "}
             {!scope.shared_with_me && (
-              <span className="text-ink4">Off by default — this collection can be large.</span>
+              <span className="text-ink4">Off by default: this collection can be large.</span>
             )}
           </span>
         </label>
@@ -362,7 +362,7 @@ export function SharedDrivesManager({ email, onSaved }: { email: string; onSaved
       {error && <p className="text-xs text-st-due">{error}</p>}
 
       <p className="text-[0.6875rem] text-ink4">
-        {saving ? "Saving…" : "Changes saved"} — applied next time you{" "}
+        {saving ? "Saving…" : "Changes saved"}. Applied next time you{" "}
         <span className="text-ink3">Sync now</span> above.
       </p>
     </div>

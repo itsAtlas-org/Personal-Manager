@@ -383,7 +383,7 @@ function AgendaList({
           // the agenda query, so a list-mode popover shows the core detail and simply omits those.
           <li
             key={e.id}
-            className={`flex cursor-pointer gap-3 rounded-[var(--radius-sm)] text-sm hover:bg-surface${e.ended ? " opacity-45" : ""}`}
+            className={`flex cursor-pointer items-baseline gap-3 rounded-[var(--radius-sm)] text-sm hover:bg-surface${e.ended ? " opacity-45" : ""}`}
             role="button"
             tabIndex={0}
             onClick={(ev) => onEventClick(e, ev.currentTarget.getBoundingClientRect())}

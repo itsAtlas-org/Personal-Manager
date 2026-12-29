@@ -1210,7 +1210,7 @@ export function PeopleView({
             that came and went with the first of them would move the whole page. */}
         <aside
           ref={railRef}
-          className="flex w-56 shrink-0 flex-col overflow-y-auto border-r border-border"
+          className="pm-people-pane flex w-56 shrink-0 flex-col overflow-y-auto border-r border-border"
         >
           <FilterRail
             filter={filter}
@@ -1232,7 +1232,7 @@ export function PeopleView({
 
         <section
           aria-label={searching ? "Search results" : filterName}
-          className="flex min-h-0 min-w-0 flex-1 basis-0 flex-col border-r border-border"
+          className="pm-people-pane flex min-h-0 min-w-0 flex-1 basis-0 flex-col border-r border-border"
         >
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2">
             <div className="flex min-w-0 flex-1 basis-20 items-center gap-3">
@@ -1502,7 +1502,7 @@ export function PeopleView({
           </div>
         </section>
 
-        <div className="min-h-0 min-w-0 flex-[1.2] basis-0 overflow-y-auto">
+        <div className="pm-people-pane min-h-0 min-w-0 flex-[1.2] basis-0 overflow-y-auto">
           {active ? (
             <PersonRecord
               key={active.id}

@@ -207,7 +207,7 @@ export function IcsFeedSubscription({ provider }: { provider?: "apple" } = {}) {
                     className="shrink-0 text-xs text-st-due"
                     title={
                       src.state === "error"
-                        ? "The last sync didn’t reach the end of this feed. The events already mirrored are kept — nothing was removed — and the next sync picks up the rest."
+                        ? "The last sync didn’t reach the end of this feed. The events already mirrored are kept (nothing was removed) and the next sync picks up the rest."
                         : "PM couldn’t reach this feed on the last sync. Its events are kept until it syncs again."
                     }
                   >
@@ -324,7 +324,7 @@ function FeedGuide({ only }: { only?: "apple" }) {
   return (
     <div className="mt-2 space-y-2.5 rounded-[var(--radius)] bg-surface px-3 py-2 text-xs text-ink3">
       <p className="text-ink4">
-        Find the calendar’s private link below, then paste it in. Keep it private — anyone with the
+        Find the calendar’s private link below, then paste it in. Keep it private: anyone with the
         link can read that calendar.
       </p>
 

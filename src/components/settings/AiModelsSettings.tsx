@@ -397,7 +397,11 @@ export function AiModelsSettings({
           <SectionInfo title={HOW_TITLE}>
             {howParagraphs(
               !!localFacts.chat.elsewhere,
-              routes.chat?.entries.find((e) => e.kind === "local")?.model ??
+              // Said once for both lists, so a row of either that runs in Ollama's cloud decides.
+              [routes.chat, routes.background]
+                .map((r) => r?.entries.find((e) => e.kind === "local")?.model)
+                .find((m) => inOllamaCloud(m)) ??
+                routes.chat?.entries.find((e) => e.kind === "local")?.model ??
                 localFacts.chat.model ??
                 undefined,
             ).map((p) => (

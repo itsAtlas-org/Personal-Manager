@@ -24,7 +24,7 @@ const CHOICES: { id: Thinker; name: string; line: string }[] = [
   {
     id: "local",
     name: "This computer",
-    line: "Nothing leaves it, with a model server running here.",
+    line: "Questions and files stay here, with a model server running on this computer.",
   },
   {
     id: "none",

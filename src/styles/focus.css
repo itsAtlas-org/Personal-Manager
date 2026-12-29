@@ -109,7 +109,8 @@
 .pm-proj-row {
   flex: 1 0 auto;
   display: flex;
-  align-items: flex-start;
+  /* Name, status and Triage share one baseline, whatever size each look gives the name. */
+  align-items: baseline;
   gap: 0.5rem;
   padding: 0.75rem 0.75rem 0.75rem 1rem;
 }
@@ -119,13 +120,14 @@
   grid-template-areas:
     "mark name status"
     ".    body body";
-  align-items: center;
+  align-items: baseline;
   column-gap: 0.75rem;
   row-gap: 0.125rem;
 }
 .pm-proj-mark {
   grid-area: mark;
   display: inline-flex;
+  align-self: center;
   align-items: center;
   justify-content: center;
 }
@@ -175,7 +177,6 @@
   gap: 0.1875rem;
 }
 .pm-proj-table .pm-proj-row {
-  align-items: center;
   padding-block: 0.375rem;
 }
 .pm-proj-table .pm-proj-triage {
@@ -441,7 +442,6 @@
   gap: 0.25rem;
 }
 :root[data-system="strip"] .pm-proj-row {
-  align-items: stretch;
   padding: 0 0.5rem 0 0;
 }
 :root[data-system="strip"] .pm-proj-open {
@@ -469,9 +469,6 @@
 :root[data-system="strip"] .pm-proj.pm-hot {
   box-shadow: 0 8px 18px rgba(0, 0, 0, 0.3);
 }
-:root[data-system="strip"] .pm-proj-triage {
-  align-self: center;
-}
 @container (min-width: 36rem) {
   :root[data-system="strip"] .pm-proj-table .pm-proj-open {
     grid-template-columns: 2rem minmax(0, 1.3fr) 5.25rem minmax(0, 1.2fr) 5.5rem 2rem 3.5rem;
@@ -494,6 +491,8 @@
 }
 :root[data-system="sky"] .pm-lead-sky {
   grid-column: 1 / -1;
+  /* The arc scales with its width; across a whole screen it stood taller than the words. */
+  max-width: 40rem;
   margin-top: 0.5rem;
 }
 :root[data-system="sky"] .pm-lead-arc {
@@ -775,7 +774,7 @@
   align-self: flex-end;
 }
 :root[data-system="poster"] .pm-proj-table .pm-proj-triage {
-  align-self: center;
+  align-self: baseline;
 }
 :root[data-system="poster"] .pm-proj-editor {
   --ink: var(--pp-ink);
@@ -804,13 +803,22 @@
   border-radius: 0;
   padding-inline: 0;
 }
-/* Lines only behind rows that keep to their height, so no line runs through the writing. */
 :root[data-system="margin"] .pm-rows {
   gap: 0;
 }
 :root[data-system="margin"] .pm-rows > li {
   min-height: 2rem;
   line-height: 1.5rem;
+  border-bottom: 1px solid var(--ruled);
+}
+/* These rows wrap and carry chips, so they can't keep to the paper's 2rem: each draws its own line
+ * under itself in place of the background ruling, which ran through the writing. */
+:root[data-system="margin"] .pm-rows.pm-ruled {
+  background-image: none;
+}
+/* A drawn line is straight to its ends. */
+:root[data-system="margin"] .pm-rows > li {
+  border-radius: 0;
 }
 :root[data-system="margin"] .pm-proj-list {
   gap: 0.25rem;
@@ -840,6 +848,20 @@
   font-weight: 700;
   color: var(--hot-text);
   rotate: -4deg;
+}
+
+/* ── Everything's table ──────────────────────────────────────────────────────── */
+/* A table row is one line of figures, so no look's headline name size carries into it. */
+@container (min-width: 36rem) {
+  :root:is([data-system="front"], [data-system="plain"], [data-system="margin"])
+    .pm-proj-list.pm-proj-table
+    .pm-proj-li
+    .pm-proj-name {
+    font-size: 1rem;
+  }
+  :root[data-system="margin"] .pm-proj-table .pm-hot .pm-proj-name {
+    padding: 0.125rem 0.625rem;
+  }
 }
 
 /* ── The project page ────────────────────────────────────────────────────────── */

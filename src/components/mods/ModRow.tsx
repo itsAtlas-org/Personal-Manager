@@ -307,9 +307,10 @@ export function ModRow({
                       const cls = classWords(p.class);
                       const on = p.access !== "off";
                       return (
+                        // Rows ruled apart, not boxes: the mod's own card is the one card here.
                         <li
                           key={p.id}
-                          className="rounded-[var(--radius-sm)] border border-border p-2"
+                          className="border-t border-rule pt-2 first:border-t-0 first:pt-0"
                         >
                           <div className="flex items-start justify-between gap-3">
                             <div className="min-w-0 space-y-0.5">

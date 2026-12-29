@@ -478,6 +478,8 @@ export function MonthView({
                         data-day={interaction ? dayKey(cell.date) : undefined}
                         data-month-cell=""
                         data-tint={tint ? "" : undefined}
+                        // Not the month the header names: some looks leave these days unfilled.
+                        data-outside={monthKey(cell.date) !== monthKey(cursor) ? "" : undefined}
                         data-today={cell.isToday ? "" : undefined}
                       >
                         <div

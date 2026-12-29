@@ -458,7 +458,7 @@ export function LocalAiEndpoint({
       <SectionInfo title="What leaves your device">
         <p>
           A server on <span className="text-ink2">this machine</span> (localhost / 127.0.0.1) keeps
-          everything on your device — nothing leaves it, which is even stronger than the
+          everything on your device. Nothing leaves it, which is even stronger than the
           zero-retention promise PM makes to cloud providers.{" "}
           {anyCloud
             ? "There are two exceptions. A model that runs in Ollama's cloud sends what it reads to Ollama. And what you type in a message you switch Web on for also goes to Brave, or, if you let PM decide when to search, words from what you typed in the chat."
@@ -466,13 +466,13 @@ export function LocalAiEndpoint({
         </p>
         <p>
           A <span className="text-ink2">remote</span> endpoint (another computer, your LAN, or a
-          Tailscale address) means your chats are sent to that server — PM can't vouch for what it
-          does with them. PM refuses to send a token and your chats in the clear to a public
+          Tailscale address) means your chats are sent to that server, and PM can't vouch for what
+          it does with them. PM refuses to send a token and your chats in the clear to a public
           address, and warns when a server is exposed on your network.
         </p>
         <p>
           PM never downloads model weights itself. Your runner (Ollama / LM Studio) fetches them
-          from wherever it's configured to — the Ollama registry or Hugging Face.
+          from wherever it's set up to: the Ollama registry or Hugging Face.
         </p>
       </SectionInfo>
     </div>

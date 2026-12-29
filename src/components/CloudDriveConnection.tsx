@@ -117,7 +117,8 @@ const CLOUD_DRIVE_META: Record<CloudProvider, CloudDriveMeta> = {
     ),
     emptyHint: (
       <>
-        Connect your <strong>main</strong> account first: it heads the list. You can add more later.
+        Connect your <strong>main</strong> account first: it heads the list. You can add more later,
+        and each is indexed on its own.
       </>
     ),
     needsFirstSync: (
@@ -125,7 +126,8 @@ const CLOUD_DRIVE_META: Record<CloudProvider, CloudDriveMeta> = {
         <span className="text-ink2">Choose what to index first.</span> By default that is your whole{" "}
         <strong>My Drive</strong>; narrow or add to it under{" "}
         <span className="text-ink2">Shared drives &amp; scope</span>. Then press{" "}
-        <span className="text-ink2">Sync now</span>. The first sync can take a while.
+        <span className="text-ink2">Sync now</span>. The first sync can take a while; later ones
+        only fetch what changed.
       </>
     ),
     status: driveStatus,
@@ -161,7 +163,8 @@ const CLOUD_DRIVE_META: Record<CloudProvider, CloudDriveMeta> = {
     ),
     emptyHint: (
       <>
-        Connect your <strong>main</strong> account first: it heads the list. You can add more later.
+        Connect your <strong>main</strong> account first: it heads the list. You can add more later,
+        and each is indexed on its own.
       </>
     ),
     needsFirstSync: (
@@ -169,7 +172,8 @@ const CLOUD_DRIVE_META: Record<CloudProvider, CloudDriveMeta> = {
         <span className="text-ink2">Choose what to index first.</span> By default that is your whole{" "}
         <strong>OneDrive</strong>; narrow it under{" "}
         <span className="text-ink2">Folders &amp; scope</span>. Then press{" "}
-        <span className="text-ink2">Sync now</span>. The first sync can take a while.
+        <span className="text-ink2">Sync now</span>. The first sync can take a while; later ones
+        only fetch what changed.
       </>
     ),
     status: oneDriveStatus,
@@ -410,7 +414,8 @@ export function CloudDriveConnection({
                             Spreadsheets are indexed by name only
                           </p>
                           <p className="mt-0.5 text-xs text-ink3">
-                            This account was connected before PM could read Sheets, so it needs one
+                            This account was connected before PM could read Sheets, and Google
+                            can&rsquo;t add a permission to an old sign-in, so it needs one
                             reconnect. Nothing is re-indexed or lost.
                           </p>
                         </div>

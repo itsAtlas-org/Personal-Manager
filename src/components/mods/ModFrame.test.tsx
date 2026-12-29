@@ -1691,7 +1691,7 @@ describe("About this mod", () => {
     // A hover over the frame lands on the iframe element itself, never on anything inside it.
     fireEvent.mouseOver(frame);
     expect(await screen.findByText(HELP_TEXT["nav-mod-tab"].title)).toBeTruthy();
-    expect(screen.getByText(/About this mod button above the page/)).toBeTruthy();
+    expect(screen.getByText(/About this mod button shows its maker/)).toBeTruthy();
     fireEvent.click(aboutButton()!);
     fireEvent.mouseOver(document.querySelector('[data-help="mod-about"] h3')!);
     expect(await screen.findByText(/simple text, with no links/)).toBeTruthy();

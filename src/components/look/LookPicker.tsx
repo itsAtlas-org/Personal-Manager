@@ -45,21 +45,17 @@ function Preview({ system, mode, accent }: { system: System; mode: Mode; accent:
   );
 }
 
-/** The seven looks, each shown as a small drawing of itself. */
-export function LookPicker({ compact = false }: { compact?: boolean }) {
+/** The seven looks, each shown as a small drawing of itself. Two or four to a row, so that the chosen
+ *  one's description takes the eighth place and the grid ends square. */
+export function LookPicker() {
   const { system, setSystem, mode, accent } = useTheme();
   return (
-    <div>
+    <div className="@container">
       <div
         role="radiogroup"
         aria-label="Look"
         onKeyDown={radioKeys(SYSTEMS, system, setSystem)}
-        className={cn(
-          "grid gap-3",
-          compact
-            ? "grid-cols-[repeat(auto-fill,minmax(8rem,1fr))]"
-            : "grid-cols-[repeat(auto-fill,minmax(10rem,1fr))]",
-        )}
+        className="grid grid-cols-2 gap-3 @lg:grid-cols-4"
       >
         {SYSTEMS.map((id) => {
           const on = id === system;
@@ -85,12 +81,12 @@ export function LookPicker({ compact = false }: { compact?: boolean }) {
             </button>
           );
         })}
+        <p className="flex flex-col justify-center px-2 text-sm text-ink2">
+          {LOOK_NAMES[system].about}
+          {system === "plain" &&
+            " Plain has no levels: nothing sits on top of anything, and size alone shows what matters."}
+        </p>
       </div>
-      <p className="mt-2 text-sm text-ink3">
-        {LOOK_NAMES[system].about}
-        {system === "plain" &&
-          " Plain has no levels: nothing sits on top of anything, and size alone shows what matters."}
-      </p>
     </div>
   );
 }
