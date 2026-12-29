@@ -56,6 +56,13 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
+    version: "3.285.1-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "Fixed: the steps for making a Microsoft sign-in were out of date. With a personal account, Microsoft now asks for a free Azure account before you can register an app, and PM's steps say so. They also say how to add an Outlook calendar or your OneDrive files without one. If your Microsoft sign-in works already, nothing changes.",
+    ],
+  },
+  {
     version: "3.285.0-alpha",
     date: "2026-12-29",
     highlights: [
