@@ -176,11 +176,17 @@ export function themeVars(
   const ink = legible(row.ink, [bg, panel, ...sky], 9);
   const cardInk = row.cardInk ? lchHex(row.cardInk) : legible(row.ink, [card], 9);
   // A raised surface on the page. The look's own card where the page's ink can be read on it and it can
-  // be told from the ground; otherwise the ground with a little ink in it.
+  // be told from the ground; otherwise a step off the ground in the tone of the side, so it stays paper. (The
+  // ground with ink in it went grey wherever the ink is a blue on a warm page.)
+  const stepped = lchHex([
+    mode === "light"
+      ? Math.min(row.side[0] - 0.015, row.ground[0] - 0.045)
+      : Math.max(row.side[0], row.ground[0]) + 0.04,
+    row.side[1] * 1.1,
+    row.side[2],
+  ]);
   const surface =
-    !row.cardInk && hexContrast(ink, card) >= 9 && hexContrast(card, bg) >= 1.04
-      ? card
-      : mixHex(bg, ink, 0.06);
+    !row.cardInk && hexContrast(ink, card) >= 9 && hexContrast(card, bg) >= 1.04 ? card : stepped;
   const status = (colorblind ? STATUS_CVD : STATUS)[mode];
   const textMin = contrast === "high" ? 7 : 4.9;
   const accents = (on: readonly string[], dark: string) => {
