@@ -24,6 +24,13 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.269.1-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "When PM decides by itself to search the web, a follow-up question such as “and who trained them?” now keeps the year of the search before it. Your chat model is shown what PM last searched for in that chat, next to what you typed.",
+    ],
+  },
+  {
     version: "3.269.0-alpha",
     date: "2026-12-29",
     highlights: [

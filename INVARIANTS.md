@@ -1661,8 +1661,9 @@ sent to. So a list of any length bills at most the one attempt that was sent.
 Where the person lets PM decide when to search the web, a chat message makes one request of its own
 before the reply (`web_decide`, through `llm_gateway::ask_once`): one attempt, to the row the reply
 would ask first, with no walk, no fallback after a failure and nothing remembered about how it went.
-It is shown only what the person typed in the chat, and its answer can cause one search at most, never
-one whose words hold the name of somebody in the person's contacts (I-40).
+It is shown only what the person typed in the chat and what PM last searched for by itself there
+(words chosen from the same), and its answer can cause one search at most, never one whose words hold
+the name of somebody in the person's contacts (I-40).
 
 A daily limit is a brake, not a switch of meter (the limits are per provider, with no total across
 them): a request whose row is paused by its limit never moves to another company's paid row by

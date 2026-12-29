@@ -71,7 +71,7 @@ fn the_question_holds_the_last_few_typed_messages_and_no_reply() {
         turn("assistant", "ANOTHER REPLY"),
         turn("user", "and now?"),
     ];
-    let messages = Question::of(&history, "and now?", "2026-12-27").messages();
+    let messages = Question::of(&history, "and now?", None, "2026-12-27").messages();
     assert_eq!(messages.len(), 2);
     assert_eq!(
         (messages[0].role.as_str(), messages[0].content.as_str()),
@@ -88,10 +88,35 @@ fn the_question_holds_the_last_few_typed_messages_and_no_reply() {
     );
 }
 
+/// Between the earlier messages and the one to judge, so that a follow-up keeps its year (#1395).
+#[test]
+fn what_was_last_searched_for_is_in_the_question() {
+    let history = [
+        ChatMessage {
+            role: "user".into(),
+            content: "Who won the last final?".into(),
+        },
+        ChatMessage {
+            role: "user".into(),
+            content: "and who trained them?".into(),
+        },
+    ];
+    let last = Some("2025-26 final winner");
+    let messages = Question::of(&history, "and who trained them?", last, "2026-12-27").messages();
+    assert_eq!(
+        messages[1].content,
+        format!(
+            "Today's date: Sunday 2026-12-27\n\nAn earlier message:\nWho won the last final?\n\n\
+             {LAST_SEARCH}\n2025-26 final winner\n\n\
+             The message to judge:\nand who trained them?\n\n{ASK}"
+        )
+    );
+}
+
 #[test]
 fn a_long_message_is_judged_by_its_two_ends() {
     let judged = |message: &str| {
-        let asked = Question::of(&[], message, "not a date").messages();
+        let asked = Question::of(&[], message, None, "not a date").messages();
         let asked = asked[1].content.clone();
         let asked = asked
             .strip_prefix("Today's date: not a date\n\nThe message to judge:\n")
@@ -172,7 +197,7 @@ fn runtime() -> LocalRuntime {
 }
 
 fn question() -> Vec<ChatMessage> {
-    Question::of(&[], "Who won?", "2026-12-27").messages()
+    Question::of(&[], "Who won?", None, "2026-12-27").messages()
 }
 
 /// The daily limit as a tripwire: counts every time a cloud model would be asked, and lets nothing

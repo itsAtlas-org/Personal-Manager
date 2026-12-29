@@ -737,7 +737,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-web-search-auto": {
     title: "Let PM decide when to search",
-    body: "Off until you turn it on, on each computer. Before each answer, PM asks your chat model whether the web would help, showing it your message and up to three before it. If so, the model's search words go to Brave without you pressing Web, even when chat runs on this computer. It never searches by itself for words that include a first name from your contacts. Each message takes one extra step, noticeably slower on a local model.",
+    body: "Off until you turn it on, on each computer. Before each answer, PM asks your chat model whether the web would help, showing it your message, up to three before it and what it last searched for in the chat. If so, the model's search words go to Brave without you pressing Web, even when chat runs on this computer. It never searches by itself for words that include a first name from your contacts. Each message takes one extra step, noticeably slower on a local model.",
   },
   "settings-direct-keys": {
     title: "Your own keys",

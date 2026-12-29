@@ -131,7 +131,8 @@ billing and troubleshooting, subject to its legal obligations. A mod, a connecte
 background work have no way to search. **Let PM decide when to search** (off unless you turn it on)
 lets a search happen without the button: before each answer PM asks your chat model one short
 question, holding only your message (the first and last 1,000 characters of one over 2,000), up to
-three you typed before it in that chat (each cut to 1,000 characters) and today's date, never a file,
+three you typed before it in that chat (each cut to 1,000 characters), what PM last searched for by
+itself for one of the last three answers there, and today's date, never a file,
 a reply, a summary, your profile or a project's name. It is off on each computer until you turn it on
 there. If
 the model says the web would help, the search words it wrote go to Brave, at most once for a message,
