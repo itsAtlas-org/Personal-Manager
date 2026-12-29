@@ -149,7 +149,7 @@ export function Modal({
     // DocumentReader. The scrim never covers the top chrome.
     <div
       className={cn(
-        "fixed inset-x-0 bottom-0 top-9 z-50 flex justify-center",
+        "pm-scrim fixed inset-x-0 bottom-0 top-9 z-50 flex justify-center",
         placement === "top" ? "items-start px-6 pb-6 pt-[12vh]" : "items-center p-6",
       )}
       style={{ background: "var(--scrim)" }}
@@ -168,7 +168,7 @@ export function Modal({
         tabIndex={-1}
         style={style}
         className={cn(
-          "w-full rounded-[var(--radius)] border border-border2 bg-surface shadow-2xl",
+          "pm-dialog pm-paper w-full rounded-[var(--radius)] border border-border2 bg-panel shadow-2xl",
           heightClassName ?? "max-h-[85vh]",
           overflowClassName ?? "overflow-y-auto",
           widthClassName ?? "max-w-lg",

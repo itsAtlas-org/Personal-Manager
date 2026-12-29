@@ -69,7 +69,7 @@ export function SegmentedControl<T extends string>({
   return (
     <div
       className={cn(
-        "inline-flex items-center gap-0.5 rounded-[var(--radius-sm)] border border-ink4 p-0.5",
+        "pm-seg inline-flex items-center gap-0.5 rounded-[var(--radius-sm)] border border-ink4 p-0.5",
         className,
       )}
       role="group"

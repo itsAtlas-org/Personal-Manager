@@ -86,6 +86,8 @@ function element({
         customBounds: {},
         onBoundsChange: vi.fn(),
         coords: null,
+        textTable: false,
+        onTextTableChange: vi.fn(),
         agendaMode,
         onAgendaModeChange: vi.fn(),
         showEvents: true,

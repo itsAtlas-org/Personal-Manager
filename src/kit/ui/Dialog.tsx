@@ -92,9 +92,7 @@ export function Dialog({
       >
         <div className="flex items-center justify-between border-b border-border px-6 py-4">
           <div className="min-w-0">
-            {eyebrow != null && (
-              <p className="font-mono text-xs uppercase tracking-wide text-ink4">{eyebrow}</p>
-            )}
+            {eyebrow != null && <p className="text-xs font-medium text-ink3">{eyebrow}</p>}
             <h1
               id={titleId}
               style={toneStyle}
@@ -123,9 +121,7 @@ export function Dialog({
   return (
     <Modal {...modal} onClose={onClose} labelledBy={titleId} className={className}>
       <div className="p-5">
-        {eyebrow != null && (
-          <p className="mb-1 font-mono text-xs uppercase tracking-wide text-ink4">{eyebrow}</p>
-        )}
+        {eyebrow != null && <p className="mb-1 text-xs font-medium text-ink3">{eyebrow}</p>}
         <h2
           id={titleId}
           style={toneStyle}

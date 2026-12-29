@@ -8,7 +8,6 @@
 
 import type { MouseEvent } from "react";
 import { labelIndent, type LabelRow } from "../../lib/peopleLabels";
-import { useTheme } from "../../theme";
 import { Button, cn } from "../ui";
 
 interface Props {
@@ -27,7 +26,6 @@ interface Props {
 }
 
 export function LabelItem({ row, on, nested, lifted, target, onPick, onFold, onMenu }: Props) {
-  const { system } = useTheme();
   const { label, depth, hasBelow, open } = row;
   return (
     <li
@@ -54,7 +52,7 @@ export function LabelItem({ row, on, nested, lifted, target, onPick, onFold, onM
             className="inline-block transition-transform duration-200 motion-reduce:transition-none"
             style={{ transform: open ? "rotate(90deg)" : "rotate(0deg)" }}
           >
-            {system === "terminal" ? ">" : "▸"}
+            ▸
           </span>
         </button>
       ) : (

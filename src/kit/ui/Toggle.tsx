@@ -104,7 +104,7 @@ export function Toggle({
           exactly what it was before the outline existed and is identical in both states. */}
       <span
         className={cn(
-          "relative inline-block h-[var(--tg-track-h,24px)] w-[var(--tg-track-w,44px)] rounded-full shadow-[inset_0_0_0_1px_var(--ink4)] transition-colors",
+          "pm-toggle relative inline-block h-[var(--tg-track-h,24px)] w-[var(--tg-track-w,44px)] rounded-full shadow-[inset_0_0_0_1px_var(--ink4)] transition-colors",
           checked ? "bg-accent" : "bg-surface",
         )}
       >
@@ -122,7 +122,7 @@ export function Toggle({
             // 2px, the original inset: the track's outline is a shadow and so consumes none of the
             // padding box these offsets resolve against. At both densities (44/24/20/20 and
             // 52/28/24/24) that is 2px of track on every side, ON and OFF alike.
-            "absolute left-[2px] top-1/2 h-[var(--tg-knob,20px)] w-[var(--tg-knob,20px)] -translate-y-1/2 rounded-full transition-transform",
+            "pm-toggle-knob absolute left-[2px] top-1/2 h-[var(--tg-knob,20px)] w-[var(--tg-knob,20px)] -translate-y-1/2 rounded-full transition-transform",
             checked ? "bg-accent-ink translate-x-[var(--tg-on,20px)]" : "bg-ink4 translate-x-0",
           )}
         />

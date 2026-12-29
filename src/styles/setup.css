@@ -1,0 +1,7 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Bobby Yu
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+/* Setup, as each look draws it: what is too particular to one surface for src/kit/looks.css. The same rules
+ * hold: colours and corners from the tokens only, keyed on `:root[data-system=…]`. */

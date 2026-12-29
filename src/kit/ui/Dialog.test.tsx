@@ -128,7 +128,7 @@ describe("Dialog", () => {
       </Dialog>,
     );
     const dialog = getByRole("dialog");
-    expect(dialog.className).toContain("bg-surface");
+    expect(dialog.className).toContain("bg-panel");
     expect(dialog.getAttribute("style") ?? "").not.toContain("--st-due");
   });
 

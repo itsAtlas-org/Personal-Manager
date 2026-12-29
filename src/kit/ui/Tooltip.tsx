@@ -155,7 +155,7 @@ export function Tooltip({ label, placement = "above", className, children }: Too
             role="tooltip"
             style={{ left: pos?.left ?? 0, top: pos?.top ?? 0 }}
             // No pointer-events-none: the pointer has to be able to rest on it (1.4.13).
-            className={`fixed z-[60] whitespace-nowrap rounded-[var(--radius-sm)] border border-border2 bg-panel px-1.5 py-0.5 text-[0.625rem] text-ink2 shadow-md ${
+            className={`pm-paper pm-tip fixed z-[60] whitespace-nowrap rounded-[var(--radius-sm)] border border-border2 bg-panel px-2 py-1 text-xs text-ink2 shadow-md ${
               pos ? "" : "invisible"
             }`}
             onPointerEnter={enter}

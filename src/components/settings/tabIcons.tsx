@@ -44,6 +44,25 @@ export function GeneralIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+/** Look — a palette. */
+export function LookIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <path d="M12 2a10 10 0 1 0 0 20c1.400 0 2.200-1 2.200-2.200 0-1.500-1.200-1.900-1.200-3.100 0-.9.7-1.700 1.700-1.700H17a5 5 0 0 0 5-5C22 5.500 17.500 2 12 2z" />
+      <path d="M7.500 11.500h.01M10.500 7h.01M15.500 7.500h.01" />
+    </Icon>
+  );
+}
+
+/** Connected apps — a plug. */
+export function AppsIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <path d="M12 22v-5M9 8V2M15 8V2M6 8h12v4a6 6 0 0 1-12 0z" />
+    </Icon>
+  );
+}
+
 /** AI & Models — sparkles. */
 export function AiIcon(props: SVGProps<SVGSVGElement>) {
   return (

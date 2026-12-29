@@ -196,7 +196,7 @@ export function Popover({
       // (the calendar's quick create) can tell a click in a picker it opened from one outside it.
       data-popover-panel=""
       className={cn(
-        "min-w-[15rem] rounded-[var(--radius-sm)] border border-border2 bg-panel p-1 shadow-lg",
+        "pm-menu min-w-[15rem] rounded-[var(--radius-sm)] border border-border2 bg-panel p-1 shadow-lg",
         // The z-index is part of the same conditional as `fixed`/`absolute`, NOT a constant above
         // it, and that is deliberate on two counts.
         //

@@ -18,7 +18,6 @@
 // purpose: nothing in ui/ touches localStorage, so the primitive has no idea where its state lives.
 
 import { useState, type ReactNode } from "react";
-import { useTheme } from "../theme";
 import { cn } from "./cn";
 
 export interface CollapsibleProps {
@@ -48,7 +47,6 @@ export function Collapsible({
   // `onOpenChange` alone just to observe), but `open` wins whenever it is supplied.
   const [selfOpen, setSelfOpen] = useState(defaultOpen);
   const open = controlledOpen ?? selfOpen;
-  const { system } = useTheme();
   return (
     <div className={cn("flex flex-col", className)}>
       <button
@@ -58,17 +56,17 @@ export function Collapsible({
           setSelfOpen(!open);
           onOpenChange?.(!open);
         }}
-        className="flex w-full items-center gap-2 text-left text-sm text-ink2 transition-colors hover:text-ink"
+        className="pm-fold flex w-full items-center gap-2 text-left text-sm text-ink2 transition-colors hover:text-ink"
       >
         <span
           aria-hidden
           className="inline-block text-xs text-ink4 transition-transform duration-200 motion-reduce:transition-none"
           style={{ transform: open ? "rotate(90deg)" : "rotate(0deg)" }}
         >
-          {system === "terminal" ? ">" : "▸"}
+          ▸
         </span>
         <span className="flex-1 font-medium">{title}</span>
-        {meta != null && <span className="shrink-0 font-mono text-xs text-ink4">{meta}</span>}
+        {meta != null && <span className="shrink-0 font-num text-xs text-ink4">{meta}</span>}
       </button>
       <div
         className="grid transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none"

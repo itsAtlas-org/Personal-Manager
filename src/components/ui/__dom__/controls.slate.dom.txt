@@ -7,7 +7,7 @@
       Careful
     </div>
     <div
-      class="border-b px-4 py-2 text-sm"
+      class="pm-strip border-b px-4 py-2 text-sm"
       role="alert"
       style="background: color-mix(in oklab, var(--st-due) 12%, transparent); border-color: color-mix(in oklab, var(--st-due) 40%, transparent); color: color-mix(in oklab, var(--st-due) 80%, var(--ink));"
     >
@@ -15,7 +15,7 @@
     </div>
     <select
       aria-label="Pick"
-      class="rounded-[var(--radius-sm)] border border-ink4 bg-surface text-ink2 outline-none transition focus:border-accent-text disabled:cursor-not-allowed disabled:border-border2 disabled:bg-transparent disabled:text-ink3 px-2 py-1 text-xs"
+      class="pm-input rounded-[var(--radius-sm)] border border-ink4 bg-surface text-ink2 outline-none transition focus:border-accent-text disabled:cursor-not-allowed disabled:border-border2 disabled:bg-transparent disabled:text-ink3 px-2 py-1 text-xs"
     >
       <option
         value="a"
@@ -31,7 +31,7 @@
     </select>
     <select
       aria-label="Bar"
-      class="rounded-[var(--radius-sm)] border border-ink4 bg-surface text-ink2 outline-none transition focus:border-accent-text disabled:cursor-not-allowed disabled:border-border2 disabled:bg-transparent disabled:text-ink3 min-h-[calc(max(var(--tap-min,24px),1.5rem)_+_0.25rem_+_2px)] px-2 py-0 text-xs"
+      class="pm-input rounded-[var(--radius-sm)] border border-ink4 bg-surface text-ink2 outline-none transition focus:border-accent-text disabled:cursor-not-allowed disabled:border-border2 disabled:bg-transparent disabled:text-ink3 min-h-[calc(max(var(--tap-min,24px),1.5rem)_+_0.25rem_+_2px)] px-2 py-0 text-xs"
     >
       <option>
         One
@@ -39,13 +39,13 @@
     </select>
     <input
       aria-label="Name"
-      class="w-full rounded-[var(--radius-sm)] border border-ink4 bg-surface px-3 py-2 text-sm text-ink2 outline-none transition placeholder:text-ink4 focus:border-accent-text disabled:cursor-not-allowed disabled:border-border2 disabled:bg-transparent disabled:text-ink3"
+      class="pm-input w-full rounded-[var(--radius-sm)] border border-ink4 bg-surface px-3 py-2 text-sm text-ink2 outline-none transition placeholder:text-ink4 focus:border-accent-text disabled:cursor-not-allowed disabled:border-border2 disabled:bg-transparent disabled:text-ink3"
       placeholder="Name"
       value="Atlas"
     />
     <div
       aria-label="View"
-      class="inline-flex items-center gap-0.5 rounded-[var(--radius-sm)] border border-ink4 p-0.5"
+      class="pm-seg inline-flex items-center gap-0.5 rounded-[var(--radius-sm)] border border-ink4 p-0.5"
       role="group"
     >
       <button
@@ -77,7 +77,7 @@
     >
       <button
         aria-expanded="true"
-        class="flex w-full items-center gap-2 text-left text-sm text-ink2 transition-colors hover:text-ink"
+        class="pm-fold flex w-full items-center gap-2 text-left text-sm text-ink2 transition-colors hover:text-ink"
         type="button"
       >
         <span
@@ -93,7 +93,7 @@
           Open fold
         </span>
         <span
-          class="shrink-0 font-mono text-xs text-ink4"
+          class="shrink-0 font-num text-xs text-ink4"
         >
           3
         </span>
@@ -114,7 +114,7 @@
     >
       <button
         aria-expanded="false"
-        class="flex w-full items-center gap-2 text-left text-sm text-ink2 transition-colors hover:text-ink"
+        class="pm-fold flex w-full items-center gap-2 text-left text-sm text-ink2 transition-colors hover:text-ink"
         type="button"
       >
         <span

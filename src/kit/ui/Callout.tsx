@@ -46,7 +46,7 @@ export type CalloutBody = "tone" | "ink";
 // follow, and for the same reason (see the file header on `cn()`).
 const VARIANT: Record<CalloutVariant, string> = {
   box: "rounded-[var(--radius-sm)] border px-3 py-2",
-  strip: "border-b px-4 py-2",
+  strip: "pm-strip border-b px-4 py-2",
 };
 
 const SIZE: Record<CalloutSize, string> = {

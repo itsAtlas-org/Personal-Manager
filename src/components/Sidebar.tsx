@@ -420,7 +420,7 @@ export function Sidebar({
       style={{ width }}
       // The width is a share of the window, but never less than the tab names need: a floor in rem, so
       // it follows the text size, where a share of a small window did not (every name cut short).
-      className="relative flex h-full min-w-[8rem] flex-col overflow-hidden border-r border-border bg-panel"
+      className="pm-side relative flex h-full min-w-[8rem] flex-col overflow-hidden"
     >
       {/* Right-edge grip: drag to resize; drag all the way to the window edge to snap it shut. */}
       <div
@@ -448,7 +448,7 @@ export function Sidebar({
           data-help="sidebar-search"
           title="Search and jump to any project, file, conversation, or calendar event"
           // A container, so a narrow sidebar can put the hint away instead of spilling it out.
-          className="@container flex w-full items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-ink4 bg-surface px-3 py-1.5 text-left text-sm text-ink4 hover:text-ink2"
+          className="pm-search @container flex w-full items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-ink4 bg-surface px-3 py-1.5 text-left text-sm text-ink4 hover:text-ink2"
         >
           <span>Search…</span>
           {/* Out of sight, not removed, so the button's name is the same at every width. */}

@@ -4,43 +4,74 @@
  */
 
 @import "tailwindcss";
+@import "./kit/looks.css";
+@import "./styles/focus.css";
+@import "./styles/calendar.css";
+@import "./styles/settings.css";
+@import "./styles/setup.css";
+@import "./styles/chat.css";
+@import "./styles/shell.css";
 
 /* ── Design tokens (bootstrap) ───────────────────────────────────────────────
- * The ThemeProvider (src/theme/ThemeContext.tsx) overwrites every --token on <html>
- * at runtime via applyTheme(). This :root block only styles the first paint before
- * React's mount effect runs; its values equal themeVars('editorial','dark',
- * ACCENTS.editorial[0]) (the default System/Mode/Accent — H=46.3 from #d2825b). Keep
- * it in sync if those defaults change. Components must read these only through the
- * Tailwind utilities mapped below (or var(--…)) — never as hex literals. */
+ * The ThemeProvider (src/kit/theme.tsx) overwrites every --token on <html> at runtime via
+ * applyTheme(). These blocks only style the first paint before React's mount effect runs; their values
+ * equal themeVars("daybook", "light" | "dark", "ink"), the default look, in the computer's own mode.
+ * Keep them in sync if that default changes. Components must read these only through the Tailwind
+ * utilities mapped below (or var(--…)) — never as hex literals. */
 :root {
-  color-scheme: dark;
+  color-scheme: light;
 
-  --bg: oklch(0.165 0.016 46.3);
-  --panel: oklch(0.145 0.016 46.3);
-  --surface: oklch(0.205 0.018 46.3);
-  --border: oklch(0.265 0.016 46.3);
-  --border2: oklch(0.315 0.016 46.3);
-  --rule: oklch(0.235 0.012 46.3);
-  --ink: oklch(0.915 0.018 46.3);
-  --ink2: oklch(0.845 0.02 46.3);
-  --ink3: oklch(0.685 0.018 46.3);
-  --ink4: oklch(0.575 0.016 46.3);
-  --faint: oklch(0.485 0.014 46.3);
-
-  --st-due: #e0856a;
-  --st-blocked: #c789a4;
-  --st-quick: #9aab66;
-  --st-look: #d2a24e;
-  --st-part: #7fa3a0;
-  --st-track: #9a8f80;
-
-  --accent: #d2825b;
-  --accent-text: #d2825b;
-  --accent-ink: oklch(0.16 0.024 46.3);
-  --accent-soft: rgba(210, 130, 91, 0.15);
+  --bg: #fcfaf3;
+  --panel: #f5f0e4;
+  --surface: #eeede8;
+  --ink: #1a2541;
+  --ink2: #3e475d;
+  --ink3: #575f71;
+  --ink4: #606778;
+  --faint: #a6a9af;
+  --border: #dadad8;
+  --border2: #c6c7c8;
+  --rule: #e3e3df;
+  --st-due: #990f0a;
+  --st-blocked: #8b235e;
+  --st-quick: #285b1b;
+  --st-look: #6c4a03;
+  --st-part: #015766;
+  --st-track: #4c5159;
+  --accent: #26499b;
+  --accent-text: #26499b;
+  --accent-ink: #ffffff;
+  --accent-soft: rgba(38, 73, 155, 0.12);
+  --hot: #f9de55;
+  --hot-ink: #101624;
+  --hot-text: #746403;
+  --hot-soft: rgba(249, 222, 85, 0.22);
+  --ruled: transparent;
+  --margin-line: transparent;
+  --hole: transparent;
+  --sky0: #fcfaf3;
+  --sky1: #fcfaf3;
+  --sky2: #fcfaf3;
+  --block0: #eeede8;
+  --block0-ink: #1a2541;
+  --block1: #eeede8;
+  --block1-ink: #1a2541;
+  --block2: #eeede8;
+  --block2-ink: #1a2541;
+  --block3: #eeede8;
+  --block3-ink: #1a2541;
+  --block4: #eeede8;
+  --block4-ink: #1a2541;
+  --head: "Familjen Grotesk", system-ui, sans-serif;
+  --ui: "Figtree", system-ui, sans-serif;
+  --mono: "JetBrains Mono", monospace;
+  --num: "Figtree", system-ui, sans-serif;
+  --radius: 16px;
+  --radius-sm: 10px;
+  --radius-page: 28px;
 
   /* The one intentionally-fixed colour in the system (DESIGN_TOKENS §7): the modal / overlay scrim, a
-     neutral warm darkening that reads the same in every theme. Tokenised here (I-02) so the ad-hoc
+     neutral darkening that reads the same in every theme. Tokenised here (I-02) so the ad-hoc
      copies in Modal / App / CommandPalette collapse to var(--scrim). */
   --scrim: rgba(8, 6, 4, 0.5);
 
@@ -49,12 +80,50 @@
   --mac-close: #ff5f57;
   --mac-minimize: #febc2e;
   --mac-zoom: #28c840;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
 
-  --head: "Newsreader", Georgia, serif;
-  --ui: "Hanken Grotesk", system-ui, sans-serif;
-  --mono: "JetBrains Mono", monospace;
-  --radius: 12px;
-  --radius-sm: 9px;
+    --bg: #2b251e;
+    --panel: #201b15;
+    --surface: #373129;
+    --ink: #eee7d8;
+    --ink2: #cfc8ba;
+    --ink3: #b4ada0;
+    --ink4: #a49d91;
+    --faint: #756f65;
+    --border: #48423a;
+    --border2: #5a544b;
+    --rule: #403a32;
+    --st-due: #febeb3;
+    --st-blocked: #febbda;
+    --st-quick: #a1df93;
+    --st-look: #fdc872;
+    --st-part: #8edbee;
+    --st-track: #c9cfd9;
+    --accent: #a0bef5;
+    --accent-text: #b7d0fd;
+    --accent-ink: #2b251e;
+    --accent-soft: rgba(160, 190, 245, 0.16);
+    --hot: #f0cf4c;
+    --hot-ink: #14131a;
+    --hot-text: #f0cf4c;
+    --hot-soft: rgba(240, 207, 76, 0.18);
+    --sky0: #2b251e;
+    --sky1: #2b251e;
+    --sky2: #2b251e;
+    --block0: #373129;
+    --block0-ink: #eee7d8;
+    --block1: #373129;
+    --block1-ink: #eee7d8;
+    --block2: #373129;
+    --block2-ink: #eee7d8;
+    --block3: #373129;
+    --block3-ink: #eee7d8;
+    --block4: #373129;
+    --block4-ink: #eee7d8;
+  }
 }
 
 /* The composer's tools have room beside the message box (Composer.tsx): one of them from 60rem of pane,
@@ -105,6 +174,12 @@
   --font-head: var(--head);
   --font-ui: var(--ui);
   --font-mono: var(--mono);
+  --font-num: var(--num);
+
+  --color-hot: var(--hot);
+  --color-hot-ink: var(--hot-ink);
+  --color-hot-text: var(--hot-text);
+  --color-hot-soft: var(--hot-soft);
 }
 
 html,
@@ -128,7 +203,7 @@ body {
  * font-size scales every rem-based size (type AND spacing) together, like the browser's own zoom.
  * Default 1 → the browser's 16px, so nothing changes until the user picks a larger size. */
 html {
-  font-size: calc(100% * var(--font-scale, 1));
+  font-size: calc(100% * var(--font-scale, 1) * var(--look-scale, 1));
 }
 
 body {

@@ -17,7 +17,6 @@ vi.mock("../lib/ipc", () => ({
 }));
 
 import * as ipc from "../lib/ipc";
-import { Select } from "../kit/ui/Select";
 import { useTheme as kitUseTheme } from "../kit/theme";
 import { ThemeProvider, useDepth, useTheme } from "./index";
 import { useTheme as contextUseTheme } from "./ThemeContext";
@@ -26,10 +25,14 @@ function CoreSide() {
   const { system, setSystem } = useTheme();
   const { depth } = useDepth();
   return (
-    <button onClick={() => setSystem("terminal")}>
+    <button onClick={() => setSystem("poster")}>
       core:{system}:{depth}
     </button>
   );
+}
+
+function KitSide() {
+  return <p>kit:{kitUseTheme().system}</p>;
 }
 
 beforeEach(() => localStorage.clear());
@@ -41,18 +44,17 @@ describe("one theme context", () => {
     expect(contextUseTheme).toBe(kitUseTheme);
   });
 
-  it("a kit component under core's provider reads the theme core's components set", async () => {
+  it("the kit's own hook under core's provider reads the theme core's components set", async () => {
     render(
       <ThemeProvider>
         <CoreSide />
-        <Select aria-label="pick" />
+        <KitSide />
       </ThemeProvider>,
     );
-    // The kit's Select reads `system` from the context: the terminal System sets it in mono.
-    expect(screen.getByRole("combobox").className).not.toContain("font-mono");
-    await act(async () => screen.getByText(/^core:slate/).click());
-    expect(screen.getByText(/^core:terminal/)).toBeTruthy();
-    expect(screen.getByRole("combobox").className).toContain("font-mono");
+    expect(screen.getByText("kit:daybook")).toBeTruthy();
+    await act(async () => screen.getByText(/^core:daybook/).click());
+    expect(screen.getByText(/^core:poster/)).toBeTruthy();
+    expect(screen.getByText("kit:poster")).toBeTruthy();
   });
 
   it("core's provider mirrors the theme through ipc, as the `appearance` setting", async () => {
@@ -65,6 +67,6 @@ describe("one theme context", () => {
     await waitFor(() => expect(ipc.setPref).toHaveBeenCalled());
     const [key, value] = vi.mocked(ipc.setPref).mock.calls.slice(-1)[0];
     expect(key).toBe("appearance");
-    expect(JSON.parse(value).system).toBe("slate");
+    expect(JSON.parse(value).system).toBe("daybook");
   });
 });

@@ -110,6 +110,7 @@ import {
   gutterZones,
   readAgendaHideDone,
   readAgendaMode,
+  readTextTable,
   readCursorDay,
   readDayCount,
   readEventKinds,
@@ -126,6 +127,7 @@ import {
   toggleHiddenId,
   writeAgendaHideDone,
   writeAgendaMode,
+  writeTextTable,
   writeCursorDay,
   writeDayCount,
   writeEventKinds,
@@ -441,6 +443,7 @@ export function CalendarView({
   >(null);
   const [hidden, setHidden] = useState<Set<string>>(() => readHidden());
   const [view, setView] = useState<CalendarViewMode>(() => readView(AVAILABLE_VIEWS, DEFAULT_VIEW));
+  const [textTable, setTextTable] = useState(readTextTable);
   const [agendaMode, setAgendaMode] = useState<AgendaMode>(() => readAgendaMode());
   // What Options can hide, remembered on this device: the Agenda's done items (Runway and List), all
   // but the all-day events (All | All-day, in Month, Year, the List and the Runway's strips) and the
@@ -1726,7 +1729,7 @@ export function CalendarView({
   );
 
   const label = viewLabel(view, cursor, dayCount);
-  const isTerminal = system === "terminal";
+  const isTerminal = textTable;
 
   // --- dragging an event to move it (#884, C16b) ---
 
@@ -2215,6 +2218,11 @@ export function CalendarView({
           customBounds,
           onBoundsChange,
           coords,
+          textTable,
+          onTextTableChange: (on) => {
+            setTextTable(on);
+            writeTextTable(on);
+          },
           agendaMode,
           onAgendaModeChange,
           showEvents,

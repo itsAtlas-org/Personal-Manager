@@ -53,6 +53,7 @@ import { ModsAppStrips } from "./components/mods/ModsStrips";
 import { TeachView } from "./components/TeachView";
 import { Sidebar } from "./components/Sidebar";
 import { SettingsView } from "./components/SettingsView";
+import { SetupFlow } from "./components/onboarding/SetupFlow";
 import { CONNECTOR_ANCHORS, type SettingsTab } from "./components/settings/registry";
 import { connectorFoldKey, writeFold } from "./lib/foldPrefs";
 import { SettingsPendingProvider } from "./lib/settingsPending";
@@ -227,6 +228,7 @@ export default function App() {
   // A dismissible banner naming the real problem, so it never masquerades as "locked"
   // until the next relaunch surprises the user (issue #343). Fixed from Settings → Data & Security.
   const [vaultFaultNotice, setVaultFaultNotice] = useState<string | null>(null);
+  const [runningSetup, setRunningSetup] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   // The Settings page the next open lands on. Every way in names one (`openSettings`), so a deep link
   // (a mod paused for developer mode points at "developer") never leaves the NEXT plain open there.
@@ -1304,15 +1306,28 @@ export default function App() {
         {/* Here as well: a new vault after "Start fresh" begins with this page. */}
         <FreshStartStrip vault={vault?.fresh_start ?? null} />
         <div className="min-h-0 flex-1">
-          <SettingsView
-            onboarding
-            onClose={async () => {
+          <SetupFlow
+            onDone={() => {
               setAiReady(true);
-              await refreshConversations(true);
+              void refreshConversations(true);
             }}
           />
         </div>
       </div>
+    );
+  }
+
+  // Settings' "Run setup again": the same steps over the vault in use, in place of the app until it is
+  // done. Nothing of the vault or its settings is changed by opening it.
+  if (runningSetup) {
+    return (
+      <SetupFlow
+        again
+        onDone={() => {
+          setRunningSetup(false);
+          refreshSettings();
+        }}
+      />
     );
   }
 
@@ -1333,7 +1348,7 @@ export default function App() {
               : undefined
           }
         >
-          <div className={`flex h-full flex-col bg-bg text-ink ${helpMode ? "help-mode" : ""}`}>
+          <div className={`pm-app flex h-full flex-col text-ink ${helpMode ? "help-mode" : ""}`}>
             <UpdateBanner update={update} />
             {metaWarning && (
               <div
@@ -1702,7 +1717,10 @@ export default function App() {
                 // both sides need a context neither of them owns.
                 <SettingsPendingProvider>
                   <SettingsView
-                    onboarding={false}
+                    onRunSetup={() => {
+                      setShowSettings(false);
+                      setRunningSetup(true);
+                    }}
                     initialTab={settingsTab}
                     initialSection={settingsSection}
                     onClose={() => {

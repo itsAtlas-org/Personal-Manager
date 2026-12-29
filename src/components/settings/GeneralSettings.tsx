@@ -53,9 +53,10 @@ import {
   accentName,
   coordsForTimezone,
   deviceCoords,
-  EIGENGRAU,
+  LOOK_NAMES,
   formatCoords,
-  MONO_ACCENT,
+  SYSTEMS,
+  accentHex,
   useDeviceZone,
   useOptionalUserTime,
   useTheme,
@@ -78,7 +79,7 @@ import { zoneOption } from "../../lib/zoneLabel";
 /** The General Settings tab: appearance (system/mode/accent/depth/location), time zone, and
  *  help mode. Everything here already persists immediately — theme axes through the theme context,
  *  the time zone on change — so there is nothing to batch. Errors surface inline. */
-export function GeneralSettings() {
+export function GeneralSettings(_props: { onRunSetup: () => void }) {
   const {
     system,
     setSystem,
@@ -348,23 +349,11 @@ export function GeneralSettings() {
               {...a11y}
               value={system}
               onChange={setSystem}
-              options={[
-                {
-                  value: "editorial",
-                  label: "Editorial",
-                  title: "Editorial — serif headings, warm paper tones",
-                },
-                {
-                  value: "slate",
-                  label: "Slate",
-                  title: "Slate — clean sans, cool neutrals (default)",
-                },
-                {
-                  value: "terminal",
-                  label: "Terminal",
-                  title: "Terminal — monospace, high contrast",
-                },
-              ]}
+              options={SYSTEMS.map((id) => ({
+                value: id,
+                label: LOOK_NAMES[id].name,
+                title: LOOK_NAMES[id].about,
+              }))}
             />
           )}
         </SettingRow>
@@ -464,20 +453,16 @@ export function GeneralSettings() {
           {(a11y) => (
             <div {...a11y} role="group" className="flex items-center gap-1.5">
               {ACCENTS[system].map((hex) => {
-                const isMono = hex === MONO_ACCENT;
                 const name = accentName(hex);
                 return (
                   <button
                     key={hex}
                     type="button"
-                    aria-label={isMono ? "Monochrome (Eigengrau)" : `Accent: ${name}`}
-                    title={isMono ? "Monochrome — Eigengrau base, white text & accents" : name}
+                    aria-label={`Accent: ${name}`}
+                    title={name}
                     onClick={() => setAccent(hex)}
                     style={{
-                      background: isMono ? EIGENGRAU : hex,
-                      // The Eigengrau swatch is near-black; a white rim makes it legible and
-                      // signals the "white accents" treatment.
-                      border: isMono ? "1px solid rgba(255,255,255,0.55)" : undefined,
+                      background: accentHex(system, mode, hex),
                     }}
                     className={`relative h-5 w-5 rounded-full transition before:absolute before:-inset-[2px] before:content-[''] ${
                       accent === hex

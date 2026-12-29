@@ -44,6 +44,8 @@ function element(over: Partial<CalendarOptionsProps> = {}) {
     onBoundsChange: vi.fn(),
     coords: null,
     cursor: new Date(2026, 9, 12),
+    textTable: false,
+    onTextTableChange: vi.fn(),
     agendaMode: "runway",
     onAgendaModeChange: vi.fn(),
     showEvents: true,

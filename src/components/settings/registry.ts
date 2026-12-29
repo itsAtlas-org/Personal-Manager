@@ -5,6 +5,10 @@
 // icon, and its in-rail sub-nav sections. `SettingsView` renders the rail straight from this — add a
 // tab or a section here and the rail, grouping, icons, and scroll-spy sub-nav all follow.
 //
+// The rail has five headings (look and feel, AI, connections, safety, advanced) and each tab is a page
+// under one. A tab's label is also how the rest of PM, Rust's messages included, sends people to it
+// ("Settings → Connectors"), so renaming one is a search through both.
+//
 // Adding a TAB:      append a `SettingsTabDef` to the right group, add an icon in `tabIcons.tsx`, and
 //                    render its component behind `{tab === "<id>" && …}` in `SettingsView`.
 // Adding a SECTION:  add a `{ id, label }` here AND put that same `id` on the section's element in the
@@ -20,17 +24,19 @@ import { LOCALAI_SECTIONS } from "../localai/sections";
 import {
   AccessibilityIcon,
   AiIcon,
+  AppsIcon,
   BackupIcon,
   ConnectorsIcon,
   DataIcon,
   DeveloperIcon,
   GeneralIcon,
   LocalAiIcon,
+  LookIcon,
   SearchIcon,
   StorageIcon,
 } from "./tabIcons";
 
-/** The Connected apps section's anchor id, in Data & Security. */
+/** The Connected apps section's anchor id, on the page of that name. */
 export const MCP_SECTION_ID = "sec-data-apps";
 
 /** Anchors on the Connectors page: the provider groups, and each provider's Contacts block.
@@ -46,12 +52,14 @@ export const CONNECTOR_ANCHORS = {
 } as const;
 
 export type SettingsTab =
-  | "general"
+  | "look"
   | "accessibility"
+  | "general"
   | "ai"
   | "localai"
   | "search"
   | "connectors"
+  | "apps"
   | "data"
   | "backup"
   | "storage"
@@ -72,25 +80,24 @@ export interface SettingsTabDef {
 }
 
 export interface SettingsGroupDef {
-  /** Small uppercase rail heading; `null` for the top, header-less group. */
-  header: string | null;
+  /** One of the five things Settings is about, and the heading its pages sit under in the rail. */
+  header: string;
   tabs: readonly SettingsTabDef[];
 }
 
 export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
   {
-    header: null,
+    header: "Look and feel",
     tabs: [
       {
-        id: "general",
-        label: "General",
-        Icon: GeneralIcon,
+        id: "look",
+        label: "Look",
+        Icon: LookIcon,
         sections: [
-          { id: "sec-general-appearance", label: "Appearance" },
-          { id: "sec-general-focus", label: "Focus" },
-          { id: "sec-general-open", label: "Open from anywhere" },
-          { id: "sec-general-timezone", label: "Time zone" },
-          { id: "sec-general-help", label: "Help mode" },
+          { id: "sec-general-appearance", label: "Look and colours" },
+          { id: "sec-look-type", label: "Font and size" },
+          { id: "sec-look-level", label: "How much shows" },
+          { id: "sec-look-motion", label: "Corners and motion" },
         ],
       },
       {
@@ -105,6 +112,18 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
           { id: "sec-a11y-font", label: "Legible font" },
           { id: "sec-a11y-color", label: "Colour" },
           { id: "sec-a11y-keys", label: "Keyboard" },
+        ],
+      },
+      {
+        id: "general",
+        label: "General",
+        Icon: GeneralIcon,
+        sections: [
+          { id: "sec-general-focus", label: "Focus" },
+          { id: "sec-general-open", label: "Open from anywhere" },
+          { id: "sec-general-timezone", label: "Time zone" },
+          { id: "sec-general-help", label: "Help mode" },
+          { id: "sec-general-setup", label: "Run setup again" },
         ],
       },
     ],
@@ -145,18 +164,27 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
     ],
   },
   {
-    header: "Data",
+    header: "Connections",
     tabs: [
       { id: "connectors", label: "Connectors", Icon: ConnectorsIcon, sections: [] },
+      {
+        id: "apps",
+        label: "Connected apps",
+        Icon: AppsIcon,
+        // The page is left off the rail where PM doesn't offer connected apps (`tabShown`).
+        sections: [],
+      },
+    ],
+  },
+  {
+    header: "Safety",
+    tabs: [
       {
         id: "data",
         label: "Data & Security",
         Icon: DataIcon,
         sections: [
           { id: "sec-data-applock", label: "App lock" },
-          // Left off the rail, and out of the page, where PM doesn't offer connected apps
-          // (`shownSections`): a rail link must never point at a section that isn't there.
-          { id: MCP_SECTION_ID, label: "Connected apps" },
           // Data and Vault merged into one section (#712) — the split was the incident. The id
           // is the surviving one of the two, deliberately: changing it breaks the in-rail
           // sub-nav and `scrollToSection` then silently no-ops.
@@ -198,11 +226,15 @@ export const SETTINGS_TABS: readonly SettingsTabDef[] = SETTINGS_GROUPS.flatMap(
  *  `tabShown`. */
 export interface SettingsFeatures {
   localAi: boolean;
+  /** Whether PM offers connected apps on this computer (`mcpOffered`, decided in Rust). */
+  apps: boolean;
 }
 
 /** Whether a tab is on the rail with these features. */
 export function tabShown(id: SettingsTab, features: SettingsFeatures): boolean {
-  return id !== "localai" || features.localAi;
+  if (id === "localai") return features.localAi;
+  if (id === "apps") return features.apps;
+  return true;
 }
 
 /** The rail with every switched-off tab left out, and any group that leaves empty dropped with
@@ -217,7 +249,7 @@ export function visibleGroups(
 }
 
 /** Where the reader lands when the open tab vanishes: the first tab left in its group, which for
- *  Local AI is AI & Models, where the switch's way back on lives; General if the whole group went.
+ *  Local AI is AI & Models, where the switch's way back on lives; the first page of all if the whole group went.
  *  The open tab itself while it is still shown. */
 export function fallbackTab(
   open: SettingsTab,
@@ -226,16 +258,7 @@ export function fallbackTab(
 ): SettingsTab {
   if (tabShown(open, features)) return open;
   const group = groups.find((g) => g.tabs.some((t) => t.id === open));
-  return group?.tabs.find((t) => tabShown(t.id, features))?.id ?? "general";
-}
-
-/** `sections` with Connected apps left out unless PM offers them on this computer (pure). Offered is
- *  decided by Rust (`mcpOffered`), so the rail, the scroll-spy and the page agree on one answer. */
-export function shownSections(
-  sections: readonly SettingsSectionDef[],
-  mcpOffered: boolean,
-): readonly SettingsSectionDef[] {
-  return mcpOffered ? sections : sections.filter((s) => s.id !== MCP_SECTION_ID);
+  return group?.tabs.find((t) => tabShown(t.id, features))?.id ?? "look";
 }
 
 /** The sub-nav sections for a tab (empty if it doesn't expand). */

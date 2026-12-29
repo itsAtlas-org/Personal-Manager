@@ -62,7 +62,7 @@ function expectOnly(offenders: string[], allowed: ReadonlySet<string>) {
 // the 32 rendered heads were `<label>` elements naming nothing. `ui/SectionLabel.tsx` owns it now.
 // ---------------------------------------------------------------------------------------------
 
-const HEAD_RECIPE = "font-mono text-xs font-medium uppercase tracking-wide text-ink3";
+const HEAD_RECIPE = "pm-h3 font-head text-base font-semibold text-ink";
 
 // The ten-file allow-list this rule shipped with is GONE, not emptied: all 32 rendered heads now go
 // through `SectionLabel`, so the rule states its final form directly. A file that retypes the recipe

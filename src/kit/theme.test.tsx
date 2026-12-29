@@ -8,12 +8,13 @@
 
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ACCENTS } from "./design/profiles";
 import { ThemeProvider, useTheme, type ThemeStore } from "./theme";
 
 function Show() {
   const { system, modePref, accent, setSystem } = useTheme();
   return (
-    <button onClick={() => setSystem("terminal")}>
+    <button onClick={() => setSystem("poster")}>
       {system}:{modePref}:{accent}
     </button>
   );
@@ -33,31 +34,31 @@ afterEach(cleanup);
 
 describe("ThemeProvider with a ThemeStore", () => {
   it("on a fresh machine (nothing in localStorage) takes the stored theme from the store", async () => {
-    const s = store(JSON.stringify({ system: "terminal", modePref: "light" }));
+    const s = store(JSON.stringify({ system: "poster", modePref: "light" }));
     render(
       <ThemeProvider store={s}>
         <Show />
       </ThemeProvider>,
     );
-    await waitFor(() => expect(screen.getByRole("button").textContent).toMatch(/^terminal:light:/));
+    await waitFor(() => expect(screen.getByRole("button").textContent).toMatch(/^poster:light:/));
     expect(s.get).toHaveBeenCalledTimes(1);
   });
 
   it("on a machine that already has its theme keeps it, and reads the store only to unlock the mirror", async () => {
-    localStorage.setItem("pm:theme:system", "slate");
+    localStorage.setItem("pm:theme:system", "sky");
     localStorage.setItem("pm:theme:modePref", "dark");
-    const s = store(JSON.stringify({ system: "terminal", modePref: "light" }));
+    const s = store(JSON.stringify({ system: "poster", modePref: "light" }));
     render(
       <ThemeProvider store={s}>
         <Show />
       </ThemeProvider>,
     );
     await settle();
-    expect(screen.getByRole("button").textContent).toMatch(/^slate:dark:/);
+    expect(screen.getByRole("button").textContent).toMatch(/^sky:dark:/);
     // Hydrated (the mirror is unlocked), so the first persist wrote the theme it has.
     await waitFor(() => expect(s.set).toHaveBeenCalled());
     expect(JSON.parse(s.set.mock.calls[s.set.mock.calls.length - 1][0])).toMatchObject({
-      system: "slate",
+      system: "sky",
       modePref: "dark",
     });
   });
@@ -91,7 +92,7 @@ describe("ThemeProvider with a ThemeStore", () => {
     await act(async () => screen.getByRole("button").click());
     await waitFor(() => expect(s.set).toHaveBeenCalled());
     const blob = JSON.parse(s.set.mock.calls[s.set.mock.calls.length - 1][0]);
-    expect(blob.system).toBe("terminal");
+    expect(blob.system).toBe("poster");
     expect(Object.keys(blob).sort()).toEqual(
       [
         "accent",
@@ -99,11 +100,14 @@ describe("ThemeProvider with a ThemeStore", () => {
         "autoLocation",
         "colorblind",
         "contrast",
+        "corners",
         "density",
         "depth",
+        "font",
         "fontScale",
         "legibleFont",
         "modePref",
+        "motion",
         "reduceMotion",
         "system",
       ].sort(),
@@ -125,7 +129,7 @@ describe("ThemeProvider with a ThemeStore", () => {
       </ThemeProvider>,
     );
     await waitFor(() => expect(s.set).toHaveBeenCalled());
-    expect(screen.getByRole("button").textContent).toMatch(/^slate:dark:/);
+    expect(screen.getByRole("button").textContent).toMatch(/^daybook:system:/);
   });
 
   it("throws outside a provider, as the core hook always has", () => {
@@ -133,6 +137,59 @@ describe("ThemeProvider with a ThemeStore", () => {
     expect(() => render(<Show />)).toThrow("useTheme must be used within <ThemeProvider>");
     quiet.mockRestore();
   });
+});
+
+describe("a theme stored before the seven looks", () => {
+  const wear = async (blob: object) => {
+    const seen: { theme?: ReturnType<typeof useTheme> } = {};
+    const See = () => ((seen.theme = useTheme()), null);
+    render(
+      <ThemeProvider store={store(JSON.stringify(blob))}>
+        <See />
+      </ThemeProvider>,
+    );
+    await settle();
+    return seen.theme!;
+  };
+
+  it.each([
+    ["editorial", "front"],
+    ["slate", "daybook"],
+    ["terminal", "strip"],
+  ])("%s becomes %s, in its first colours, and keeps its mode", async (was, is) => {
+    const theme = await wear({ system: was, accent: "#d2825b", modePref: "dark" });
+    expect([theme.system, theme.modePref]).toEqual([is, "dark"]);
+    expect(theme.accent).toBe(ACCENTS[theme.system][0]);
+  });
+
+  it("keeps the legible font and reduced motion that were switched on", async () => {
+    const theme = await wear({ system: "slate", legibleFont: true, reduceMotion: true });
+    expect([theme.font, theme.motion]).toEqual(["atkinson", "off"]);
+    expect([theme.legibleFont, theme.reduceMotion]).toEqual([true, true]);
+  });
+
+  it("reads them from this computer's own storage too", async () => {
+    localStorage.setItem("pm:theme:system", "terminal");
+    localStorage.setItem("pm:a11y:legibleFont", "true");
+    const theme = await wear({});
+    expect([theme.system, theme.font]).toEqual(["strip", "atkinson"]);
+  });
+});
+
+it("a look without levels shows the middle one, and gives back the one that was picked", async () => {
+  const seen: { theme?: ReturnType<typeof useTheme> } = {};
+  const See = () => ((seen.theme = useTheme()), null);
+  render(
+    <ThemeProvider store={store(JSON.stringify({ system: "daybook", depth: "power" }))}>
+      <See />
+    </ThemeProvider>,
+  );
+  await settle();
+  expect(seen.theme!.depth).toBe("power");
+  await act(async () => seen.theme!.setSystem("plain"));
+  expect([seen.theme!.depth, seen.theme!.hasLevels]).toEqual(["standard", false]);
+  await act(async () => seen.theme!.setSystem("poster"));
+  expect([seen.theme!.depth, seen.theme!.hasLevels]).toEqual(["power", true]);
 });
 
 describe("a ThemeStore that changes under the provider (a frame's)", () => {
@@ -165,8 +222,8 @@ describe("a ThemeStore that changes under the provider (a frame's)", () => {
     );
     await settle();
     expect(s.live()).toBe(1);
-    await act(async () => s.push(JSON.stringify({ system: "terminal", modePref: "light" })));
-    expect(screen.getByRole("button").textContent).toMatch(/^terminal:light:/);
+    await act(async () => s.push(JSON.stringify({ system: "poster", modePref: "light" })));
+    expect(screen.getByRole("button").textContent).toMatch(/^poster:light:/);
     unmount();
     expect(s.live()).toBe(0);
   });
@@ -198,7 +255,7 @@ describe("a ThemeStore that changes under the provider (a frame's)", () => {
     );
     await settle();
     await act(async () => s.push("{nope"));
-    expect(screen.getByRole("button").textContent).toMatch(/^slate:dark:/);
+    expect(screen.getByRole("button").textContent).toMatch(/^daybook:system:/);
   });
 
   it("a store with neither is core's: nothing is subscribed and nothing is overridden", async () => {
@@ -209,6 +266,6 @@ describe("a ThemeStore that changes under the provider (a frame's)", () => {
       </ThemeProvider>,
     );
     await settle();
-    expect(screen.getByRole("button").textContent).toMatch(/^slate:dark:/);
+    expect(screen.getByRole("button").textContent).toMatch(/^daybook:system:/);
   });
 });

@@ -9,7 +9,7 @@
         </button>
         <div
           aria-label="Inline"
-          class="min-w-[15rem] rounded-[var(--radius-sm)] border border-border2 bg-panel p-1 shadow-lg absolute z-30 mt-1 left-0"
+          class="pm-menu min-w-[15rem] rounded-[var(--radius-sm)] border border-border2 bg-panel p-1 shadow-lg absolute z-30 mt-1 left-0"
           data-popover-panel=""
           role="group"
         >
@@ -29,7 +29,7 @@
   </div>
   <div
     aria-label="Escaped"
-    class="min-w-[15rem] rounded-[var(--radius-sm)] border border-border2 bg-panel p-1 shadow-lg fixed z-[60]"
+    class="pm-menu min-w-[15rem] rounded-[var(--radius-sm)] border border-border2 bg-panel p-1 shadow-lg fixed z-[60]"
     data-popover-panel=""
     role="group"
     style="left: 8px; top: 6px;"

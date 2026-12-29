@@ -60,3 +60,76 @@ export function oklchLuminance(L: number, C: number, Hdeg: number): number {
 export function contrastRatio(y1: number, y2: number): number {
   return (Math.max(y1, y2) + 0.05) / (Math.min(y1, y2) + 0.05);
 }
+
+/** A colour as [L, C, H]: OKLCH, the hue in degrees. What the looks' tables are written in. */
+export type LCH = readonly [number, number, number];
+
+/** OKLCH to sRGB hex. A colour outside sRGB gives up chroma, never lightness or hue, until it fits, so
+ *  the contrast a table was written for is the contrast it draws. */
+export function lchHex([L, C0, H]: LCH): string {
+  const rad = (H * Math.PI) / 180;
+  let C = C0;
+  let rgb = [0, 0, 0];
+  for (let i = 0; i < 60; i += 1) {
+    const a = C * Math.cos(rad);
+    const b = C * Math.sin(rad);
+    const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+    const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+    const s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
+    rgb = [
+      4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+      -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+      -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
+    ];
+    if (rgb.every((v) => v > -0.0005 && v < 1.0005)) break;
+    C *= 0.96;
+  }
+  return `#${rgb
+    .map((v) => {
+      const x = Math.max(0, Math.min(1, v));
+      const e = x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055;
+      return Math.round(e * 255)
+        .toString(16)
+        .padStart(2, "0");
+    })
+    .join("")}`;
+}
+
+const channels = (hex: string): number[] => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+
+/** WCAG relative luminance of a `#rrggbb`. */
+export function hexLuminance(hex: string): number {
+  const [r, g, b] = channels(hex).map((v) => {
+    const x = v / 255;
+    return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/** Contrast of two `#rrggbb` colours, 1 to 21. */
+export function hexContrast(a: string, b: string): number {
+  return contrastRatio(hexLuminance(a), hexLuminance(b));
+}
+
+/** `a` with `t` (0 to 1) of `b` in it, channel by channel as an sRGB overlay is painted. */
+export function mixHex(a: string, b: string, t: number): string {
+  const [x, y] = [channels(a), channels(b)];
+  return `#${x
+    .map((v, i) =>
+      Math.round(v + (y[i] - v) * t)
+        .toString(16)
+        .padStart(2, "0"),
+    )
+    .join("")}`;
+}
+
+/** `c`, moved in lightness only as far as it has to be to reach `min` contrast on every one of `on`. */
+export function legible(c: LCH, on: readonly string[], min: number): string {
+  const [L0, C, H] = c;
+  const step = hexLuminance(on[0]) > 0.18 ? -0.006 : 0.006;
+  for (let L = L0; L > 0 && L < 1; L += step) {
+    const hex = lchHex([L, C, H]);
+    if (on.every((bg) => hexContrast(hex, bg) >= min)) return hex;
+  }
+  return step < 0 ? "#000000" : "#ffffff";
+}

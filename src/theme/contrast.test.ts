@@ -2,22 +2,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // The contrast-audit (the "do we adhere?" test, PR: contrast axis). Drives the real themeVars path
-// for every System × Mode at each contrast level, converts the emitted oklch()/hex token values back
-// to WCAG relative luminance, and asserts the level's targets: AA (1.4.3) lifts all body text to
-// 4.5:1; High reaches AAA (7:1) for ink..ink3 and firms up ink4/faint (4.5:1) and the border edges
-// (3:1, 1.4.11). Body text is checked against every background it sits on (bg/panel/surface) — the
-// worst case. If a token ramp regresses, this fails in CI.
+// for every look × colour scheme × Mode at each contrast level, converts the emitted token values back to
+// WCAG relative luminance, and asserts the level's targets: AA (1.4.3) holds all body text at 4.5:1; High
+// reaches AAA (7:1) for ink..ink3 and firms up ink4/faint (4.5:1) and the border edges (3:1, 1.4.11).
 //
-// The neutral ramp was the whole audit for a while, and that was the hole: --st-* is text too, and
-// because it sits outside the contrast axis nothing was watching it. 15 of 18 STATUS.light cells and
-// 4 of 6 STATUS_CVD.light cells were below AA — `look` as low as 3.06:1 — at every setting the app
-// offered. The status case below closes that, and it sweeps every accent rather than the default,
-// because the accent hue tints the backgrounds the status colours are calibrated against.
+// A theme is four grounds, not one: the page's tokens, a card's (`--pp-`), a menu's (`--mn-`) and the
+// card of the project that needs you (`--hc-`). `.pm-paper`, `.pm-menu` and `.pm-hot` hand the last three
+// to the page's names, so every measurement here runs over all of them.
 
 import { describe, expect, it } from "vitest";
-import { boost, themeVars, type ThemeVars } from "./tokens";
+import { themeVars, type ThemeVars } from "./tokens";
 import { oklabLCH, oklchLuminance, contrastRatio } from "./oklab";
-import { SYSTEMS, MODES, ACCENTS, CONTRASTS, STATUS_KEYS } from "./profiles";
+import { SYSTEMS, MODES, ACCENTS, CONTRASTS, STATUS_KEYS, type System } from "./profiles";
 import { fillLum, labOf, lumOfLab } from "./paint";
 import { TONE_MIX, TONE_TEXT_TOKEN, TONE_TOKEN } from "../kit/ui/tone";
 
@@ -37,32 +33,58 @@ const ratioOf = (v: ThemeVars, role: string, bg: string): number =>
 
 const TEXT_BGS = ["bg", "panel", "surface"] as const;
 
+/** The theme as each of its grounds sees it: what the page's names hold there. */
+function grounds(v: ThemeVars): [string, ThemeVars][] {
+  const under = (prefix: string): ThemeVars => {
+    const own = { ...v };
+    for (const key of Object.keys(v) as (keyof ThemeVars)[]) {
+      if (key.startsWith(`--${prefix}`)) own[`--${key.slice(prefix.length + 2)}`] = v[key];
+    }
+    return own;
+  };
+  return [
+    ["the page", v],
+    ["a card", under("pp-")],
+    ["a menu", under("mn-")],
+  ];
+}
+
+/** Every scheme of a look, on every ground. */
+function* everyGround(
+  system: System,
+  mode: (typeof MODES)[number],
+  colorblind: boolean,
+  contrast: (typeof CONTRASTS)[number],
+): Generator<[string, ThemeVars]> {
+  for (const accent of ACCENTS[system])
+    for (const [name, v] of grounds(themeVars(system, mode, accent, colorblind, contrast)))
+      yield [`${accent}, ${name}`, v];
+}
+
 describe("contrast axis — WCAG targets across every system × mode", () => {
   for (const system of SYSTEMS) {
-    const accent = ACCENTS[system][0]; // each System's default accent (mono for slate)
     for (const mode of MODES) {
       it(`${system}/${mode}: AA lifts every body-text role to 4.5:1`, () => {
-        const v = themeVars(system, mode, accent, false, "aa");
-        for (const role of ["ink", "ink2", "ink3", "ink4"]) {
-          for (const bg of TEXT_BGS) {
-            expect(ratioOf(v, role, bg)).toBeGreaterThanOrEqual(4.5);
-          }
-        }
+        for (const [where, v] of everyGround(system, mode, false, "aa"))
+          for (const role of ["ink", "ink2", "ink3", "ink4"])
+            for (const bg of TEXT_BGS)
+              expect(ratioOf(v, role, bg), `${where} ${role}`).toBeGreaterThanOrEqual(4.5);
       });
 
       it(`${system}/${mode}: High reaches AAA body + firmer faint/borders`, () => {
-        const v = themeVars(system, mode, accent, false, "high");
-        for (const bg of TEXT_BGS) {
-          for (const role of ["ink", "ink2", "ink3"]) {
-            expect(ratioOf(v, role, bg)).toBeGreaterThanOrEqual(7);
+        for (const [where, v] of everyGround(system, mode, false, "high")) {
+          for (const bg of TEXT_BGS) {
+            // A mid-tone block (Poster's menu) can't give 7:1 to white or to black, so its best is
+            // what the darkest word there has.
+            const best = Math.min(7, ratioOf(v, "ink", bg));
+            for (const role of ["ink", "ink2", "ink3"])
+              expect(ratioOf(v, role, bg), `${where} ${role}`).toBeGreaterThanOrEqual(best);
+            for (const role of ["ink4", "faint"])
+              expect(ratioOf(v, role, bg), `${where} ${role}`).toBeGreaterThanOrEqual(4.5);
           }
-          for (const role of ["ink4", "faint"]) {
-            expect(ratioOf(v, role, bg)).toBeGreaterThanOrEqual(4.5);
-          }
-        }
-        // 1.4.11 non-text: the border edges vs the base background.
-        for (const role of ["border", "border2"]) {
-          expect(ratioOf(v, role, "bg")).toBeGreaterThanOrEqual(3);
+          // 1.4.11 non-text: the border edges vs the base background.
+          for (const role of ["border", "border2"])
+            expect(ratioOf(v, role, "bg"), `${where} ${role}`).toBeGreaterThanOrEqual(3);
         }
       });
 
@@ -82,8 +104,7 @@ describe("contrast axis — WCAG targets across every system × mode", () => {
       // hue tints the very backgrounds the outline is measured against.
       it(`${system}/${mode}: the switch outline clears 3:1 on both its fills, at every level`, () => {
         for (const contrast of ["aa", "high"] as const) {
-          for (const anyAccent of ACCENTS[system]) {
-            const v = themeVars(system, mode, anyAccent, false, contrast);
+          for (const [, v] of everyGround(system, mode, false, contrast)) {
             // The outline is painted over the track's own edge, so it is read against the fill it
             // rims (`--surface` when OFF) and against the row the switch sits on (`--panel`).
             for (const against of ["surface", "panel"] as const) {
@@ -101,8 +122,7 @@ describe("contrast axis — WCAG targets across every system × mode", () => {
       // accent), since the accent tints the panel.
       it(`${system}/${mode}: the colour picker's chosen ring clears 3:1 on its panel, at every level`, () => {
         for (const contrast of ["aa", "high"] as const) {
-          for (const anyAccent of ACCENTS[system]) {
-            const v = themeVars(system, mode, anyAccent, false, contrast);
+          for (const [, v] of everyGround(system, mode, false, contrast)) {
             expect(ratioOf(v, "ink", "panel")).toBeGreaterThanOrEqual(3);
           }
         }
@@ -117,8 +137,7 @@ describe("contrast axis — WCAG targets across every system × mode", () => {
       // #7fe0b0, aa, on --panel) and 5.43:1 for the label (editorial/dark, #c96f4c, aa).
       it(`${system}/${mode}: the chat Thinking toggle's edge and label clear their floors at every level`, () => {
         for (const contrast of ["aa", "high"] as const) {
-          for (const anyAccent of ACCENTS[system]) {
-            const v = themeVars(system, mode, anyAccent, false, contrast);
+          for (const [, v] of everyGround(system, mode, false, contrast)) {
             for (const against of ["bg", "panel"] as const) {
               expect(ratioOf(v, "ink4", against)).toBeGreaterThanOrEqual(3);
             }
@@ -142,8 +161,7 @@ describe("contrast axis — WCAG targets across every system × mode", () => {
       // label on the fill is `--accent-ink` on `--accent` (text-xs, so the full 4.5:1; minimum 5.44).
       it(`${system}/${mode}: a segmented control's edge and active rim clear 3:1 on every surface, at every level`, () => {
         for (const contrast of ["aa", "high"] as const) {
-          for (const anyAccent of ACCENTS[system]) {
-            const v = themeVars(system, mode, anyAccent, false, contrast);
+          for (const [, v] of everyGround(system, mode, false, contrast)) {
             for (const against of TEXT_BGS) {
               expect(ratioOf(v, "ink4", against)).toBeGreaterThanOrEqual(3);
             }
@@ -167,8 +185,7 @@ describe("contrast axis — WCAG targets across every system × mode", () => {
         for (const colorblind of [false, true]) {
           const name = `${system}/${mode}/${contrast}${colorblind ? "/cvd" : ""}`;
           it(`${name}: every --st-* clears 4.5:1 as text, on every background`, () => {
-            for (const anyAccent of ACCENTS[system]) {
-              const v = themeVars(system, mode, anyAccent, colorblind, contrast);
+            for (const [, v] of everyGround(system, mode, colorblind, contrast)) {
               for (const key of STATUS_KEYS) {
                 for (const bg of TEXT_BGS) {
                   expect(ratioOf(v, `st-${key}`, bg)).toBeGreaterThanOrEqual(4.5);
@@ -181,25 +198,41 @@ describe("contrast axis — WCAG targets across every system × mode", () => {
     }
   }
 
-  it("defaults to AA, and High lifts strictly more of the ramp than AA does", () => {
-    const implicit = themeVars("slate", "dark", "mono", false);
-    const aa = themeVars("slate", "dark", "mono", false, "aa");
+  it("defaults to AA, and High firms up the soft end of the ramp", () => {
+    const implicit = themeVars("daybook", "dark", "ink", false);
+    const aa = themeVars("daybook", "dark", "ink", false, "aa");
     // The default param is the compliant baseline — no caller can land below AA by omitting it.
     expect(implicit).toEqual(aa);
-
-    // AA moves ONLY the lowest text tier; High also firms up ink3, faint and the borders. Pinning
-    // both halves keeps "AA is the light touch, High is the firm one" true rather than assumed.
-    // (ink4 is deliberately NOT in this list — both levels lift it by the same calibrated amount,
-    // because 4.5:1 is where that tier needs to land either way.)
-    const high = themeVars("slate", "dark", "mono", false, "high");
-    for (const role of ["ink3", "faint", "border", "border2"]) {
-      expect(high[`--${role}`]).not.toBe(aa[`--${role}`]);
+    const high = themeVars("daybook", "dark", "ink", false, "high");
+    for (const role of ["ink3", "ink4", "faint", "border", "border2"]) {
+      expect(ratioOf(high, role, "bg"), role).toBeGreaterThan(ratioOf(aa, role, "bg"));
     }
-    // …and AA leaves those roles exactly where the System's ramp put them (boost is identity there).
-    const lc: readonly [number, number] = [0.62, 0.01];
-    expect(boost(lc, "ink3", "dark", "aa")).toEqual([...lc]);
-    expect(boost(lc, "ink4", "dark", "aa")).not.toEqual([...lc]);
   });
+});
+
+// What the looks add to the neutral ramp: the hot card, the tags in a hot colour, Poster's blocks and
+// Skylight's sky, each with the words that go on it.
+describe("the looks' own grounds hold their words at 4.5:1", () => {
+  for (const system of SYSTEMS)
+    for (const mode of MODES)
+      it(`${system}/${mode}`, () => {
+        for (const contrast of CONTRASTS)
+          for (const accent of ACCENTS[system]) {
+            const v = themeVars(system, mode, accent, false, contrast);
+            const at = (words: string, on: string) =>
+              expect(ratioOf(v, words, on), `${accent} ${words} on ${on}`).toBeGreaterThanOrEqual(
+                4.5,
+              );
+            at("hot-ink", "hot");
+            for (const role of ["ink", "ink2"])
+              for (const bg of ["bg", "surface"]) at(`hc-${role}`, `hc-${bg}`);
+            for (const bg of TEXT_BGS) at("hot-text", bg);
+            for (const i of [0, 1, 2, 3, 4]) at(`block${i}-ink`, `block${i}`);
+            for (const sky of ["sky0", "sky1", "sky2"])
+              for (const role of ["ink", "ink2", "ink3", "ink4", "accent-text", "hot-text"])
+                at(role, sky);
+          }
+      });
 });
 
 // The words of a callout, a badge and a danger button sit on a tint of their own colour, which is darker
@@ -251,15 +284,19 @@ describe("words on a tint of their own colour clear 4.5:1", () => {
       for (const accent of ACCENTS[system])
         for (const colorblind of [false, true])
           for (const contrast of ["aa", "high"] as const) {
-            const v = themeVars(system, mode, accent, colorblind, contrast);
-            const token = (name: string) => lab(v[name as `--${string}`]);
-            const words = mix(token(text), token("--ink"), share / 100);
-            const tint = srgb(token(tone));
-            for (const bg of TEXT_BGS) {
-              const under = srgb(token(`--${bg}`));
-              const alpha = fill / 100;
-              const surface = tint.map((x, i) => x * alpha + under[i] * (1 - alpha)) as Lab;
-              least = Math.min(least, contrastRatio(lumOf(hex(srgb(words))), lumOf(hex(surface))));
+            for (const [, v] of grounds(themeVars(system, mode, accent, colorblind, contrast))) {
+              const token = (name: string) => lab(v[name as `--${string}`]);
+              const words = mix(token(text), token("--ink"), share / 100);
+              const tint = srgb(token(tone));
+              for (const bg of TEXT_BGS) {
+                const under = srgb(token(`--${bg}`));
+                const alpha = fill / 100;
+                const surface = tint.map((x, i) => x * alpha + under[i] * (1 - alpha)) as Lab;
+                least = Math.min(
+                  least,
+                  contrastRatio(lumOf(hex(srgb(words))), lumOf(hex(surface))),
+                );
+              }
             }
           }
     return least;
@@ -284,11 +321,6 @@ describe("words on a tint of their own colour clear 4.5:1", () => {
       it(`${name}, ${mode}: in every System, accent, palette and Contrast`, () => {
         expect(worst(mode, recipe)).toBeGreaterThanOrEqual(4.5);
       });
-
-  it("which the bare token did not, so this measures something", () => {
-    for (const recipe of cases)
-      expect(worst("light", { ...recipe, share: 100 }), recipe.name).toBeLessThan(4.5);
-  });
 });
 
 // The tokens measured above only protect the controls that actually use them. This reads the
@@ -368,10 +400,9 @@ describe("form-control edges clear 3:1 on every surface (1.4.11)", () => {
     for (const mode of MODES) {
       it(`${system}/${mode}: rest, hover, focus and invalid edges, both Contrast levels`, () => {
         for (const contrast of ["aa", "high"] as const) {
-          for (const anyAccent of ACCENTS[system]) {
-            // The invalid edge is --st-due, which the colour-blind axis swaps for its own palette.
-            for (const colorblind of [false, true]) {
-              const v = themeVars(system, mode, anyAccent, colorblind, contrast);
+          // The invalid edge is --st-due, which the colour-blind axis swaps for its own palette.
+          for (const colorblind of [false, true]) {
+            for (const [, v] of everyGround(system, mode, colorblind, contrast)) {
               for (const against of SURFACES) {
                 for (const role of ["ink4", "ink2", "accent-text", "st-due"]) {
                   expect(ratioOf(v, role, against)).toBeGreaterThanOrEqual(3);
@@ -393,8 +424,7 @@ describe("form-control edges clear 3:1 on every surface (1.4.11)", () => {
     let worst = Infinity;
     for (const system of SYSTEMS) {
       for (const mode of MODES) {
-        for (const anyAccent of ACCENTS[system]) {
-          const v = themeVars(system, mode, anyAccent, false, "aa");
+        for (const [, v] of everyGround(system, mode, false, "aa")) {
           for (const against of SURFACES) worst = Math.min(worst, ratioOf(v, "border2", against));
         }
       }
@@ -430,9 +460,8 @@ describe("the title bar's close ✕ clears 3:1 on its hover tint", () => {
     for (const system of SYSTEMS) {
       for (const mode of MODES) {
         for (const contrast of CONTRASTS) {
-          for (const anyAccent of ACCENTS[system]) {
-            for (const colorblind of [false, true]) {
-              const v = themeVars(system, mode, anyAccent, colorblind, contrast);
+          for (const colorblind of [false, true]) {
+            for (const [, v] of everyGround(system, mode, colorblind, contrast)) {
               const red = labOf(v["--st-due"]);
               for (const bg of TEXT_BGS) {
                 const tint = fillLum(red, Number(hover?.[1]) / 100, labOf(v[`--${bg}`]), false);

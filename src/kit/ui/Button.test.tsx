@@ -114,16 +114,6 @@ describe("Button sizing", () => {
     const { getByRole } = render(<Button size="sm">Go</Button>);
     expect(getByRole("button").hasAttribute("size")).toBe(false);
   });
-
-  it("still brackets the label under the terminal System at the smallest size", () => {
-    theme.system = "terminal";
-    const { getByRole } = render(<Button size="xs">×</Button>);
-    const btn = getByRole("button");
-    expect(btn.textContent).toContain("[");
-    expect(btn.textContent).toContain("]");
-    expect(btn.className).toContain("font-mono");
-    expect(btn.className).toContain("min-w-[var(--tap-min,24px)]");
-  });
 });
 
 describe("Button danger variant", () => {

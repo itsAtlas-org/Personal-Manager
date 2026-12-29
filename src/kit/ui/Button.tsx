@@ -1,11 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Token-driven button (DESIGN_TOKENS.md §7). Four variants × five sizes; the terminal System wraps
-// the label in brackets and forces mono. Never style a button instance directly — use this.
+// Token-driven button (DESIGN_TOKENS.md §7). Four variants × five sizes; each look
+// shapes them in looks.css (`.pm-btn`). Never style a button instance directly — use this.
 
 import type { ComponentPropsWithRef, ReactNode } from "react";
-import { useTheme } from "../theme";
 import { cn } from "./cn";
 
 export type ButtonVariant = "primary" | "secondary" | "tertiary" | "danger";
@@ -41,7 +40,7 @@ const VARIANT: Record<ButtonVariant, string> = {
   // value would compile to no CSS at all. Brightness is the wrong hover step for a translucent
   // tint (it barely moves), so the mix deepens instead.
   danger:
-    "bg-[color-mix(in_oklab,var(--st-due)_15%,transparent)] [color:color-mix(in_oklab,var(--st-due)_60%,var(--ink))] font-semibold enabled:hover:bg-[color-mix(in_oklab,var(--st-due)_24%,transparent)] enabled:active:brightness-95 disabled:bg-surface disabled:text-faint",
+    "bg-[color-mix(in_oklab,var(--st-due)_15%,transparent)] [color:color-mix(in_oklab,var(--st-due)_60%,var(--ink))] font-semibold enabled:hover:bg-[color-mix(in_oklab,var(--st-due)_18%,transparent)] enabled:active:brightness-95 disabled:bg-surface disabled:text-faint",
 };
 
 // SWAP the size classes, never layer them. `cn()` is a plain joiner, so emitting the base `px-3`
@@ -90,23 +89,20 @@ export function Button({
   children,
   ...rest
 }: ButtonProps) {
-  const { system } = useTheme();
-  const terminal = system === "terminal";
   return (
     <button
       // The variant, readable from outside: a test can count the primaries on a screen — the
       // one-primary-per-screen rule — without parsing class strings.
       data-variant={variant}
       className={cn(
-        "inline-flex min-w-[var(--tap-min,24px)] items-center justify-center gap-1.5 rounded-[var(--radius-sm)] transition disabled:cursor-not-allowed",
+        "pm-btn inline-flex min-w-[var(--tap-min,24px)] items-center justify-center gap-1.5 rounded-[var(--radius-sm)] transition disabled:cursor-not-allowed",
         SIZE[size],
-        terminal && "font-mono",
         VARIANT[variant],
         className,
       )}
       {...rest}
     >
-      {terminal ? <>[&nbsp;{children}&nbsp;]</> : children}
+      {children}
     </button>
   );
 }

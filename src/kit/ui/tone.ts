@@ -57,20 +57,17 @@ export const TONE_MIX = {
   border: 40,
   /** Background of a callout. */
   surface: 12,
-  /** The tone's share of a callout's own text; the rest is `--ink`. The text tokens clear 4.5:1 on
-   *  `--bg`, `--panel` and `--surface`, but not on this tint of themselves: 3.90:1 at worst in a light
-   *  theme (4.33 in a dark one, for info). At 80 every System, Mode, accent and palette clears it, the
-   *  worst at 4.69, and the hue still says which tone it is. `contrast.test.ts` measures it. */
+  /** The tone's share of a callout's own text; the rest is `--ink`. tokens.ts makes each text token
+   *  readable on a tint of itself; the ink adds a margin on top. `contrast.test.ts` measures every look,
+   *  colour scheme, mode, ground and palette. */
   text: 80,
-  /** Background of a badge or chip in a token's own colour, its words mixed as a callout's are: 4.56:1
-   *  at worst. At 15 they fell to 4.49. */
+  /** Background of a badge or chip in a token's own colour, its words mixed as a callout's are. */
   badge: 14,
   /** Background of a tinted control (`Button variant="danger"`). */
   fill: 15,
   /** Hover background of a tinted control. */
-  fillHover: 24,
-  /** The tone's share of such a control's label. Less than `text`, for the hover fill's sake: the bare
-   *  token was 3.72:1 at rest and 3.24 on hover, and at 60 it is 5.40 and 4.72 at worst. */
+  fillHover: 18,
+  /** The tone's share of such a control's label. Less than `text`, for the hover fill's sake. */
   fillText: 60,
 } as const;
 
