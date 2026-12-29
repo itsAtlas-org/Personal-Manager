@@ -35,7 +35,7 @@ import { addDays, dayKey, occurrenceKey, startOfDay } from "../lib/calendar-layo
 import { markDeclined } from "../lib/calendarEdit/rsvp";
 import { sourceColors, useSameDateAcrossZones, useTheme, useUserTime } from "../theme";
 import { formatEventWhen } from "../lib/format";
-import { SegmentedControl } from "./ui";
+import { SegmentedControl, cn } from "./ui";
 import { TimeGridView } from "./calendar/views/TimeGridView";
 import { CalendarEventPopover } from "./calendar/parts/CalendarEventPopover";
 import { describeSeries } from "./calendar/edit/useEventWrites";
@@ -381,35 +381,43 @@ function AgendaList({
           // AgendaEvent extends CalendarEvent, so a row passes straight to the popover. Its v40
           // detail columns (organiser, attendees, conferencing, recurrence) come back defaulted from
           // the agenda query, so a list-mode popover shows the core detail and simply omits those.
-          <li
-            key={e.id}
-            className={`flex cursor-pointer items-baseline gap-3 rounded-[var(--radius-sm)] text-sm hover:bg-surface${e.ended ? " opacity-45" : ""}`}
-            role="button"
-            tabIndex={0}
-            onClick={(ev) => onEventClick(e, ev.currentTarget.getBoundingClientRect())}
-            onKeyDown={(ev) => {
-              if (ev.key === "Enter" || ev.key === " ") {
-                ev.preventDefault();
-                onEventClick(e, ev.currentTarget.getBoundingClientRect());
-              }
-            }}
-          >
-            <span className="w-32 shrink-0 font-num text-sm leading-5 text-ink3">
-              {formatEventWhen(e.start, e.all_day)}
-            </span>
-            <span className="min-w-0 flex-1">
-              {/* `break-words` so a single unbroken token (a long URL-ish title) still folds rather
+          <li key={e.id}>
+            <div
+              className="flex cursor-pointer items-baseline gap-3 rounded-[var(--radius-sm)] text-sm hover:bg-surface"
+              role="button"
+              tabIndex={0}
+              onClick={(ev) => onEventClick(e, ev.currentTarget.getBoundingClientRect())}
+              onKeyDown={(ev) => {
+                if (ev.key === "Enter" || ev.key === " ") {
+                  ev.preventDefault();
+                  onEventClick(e, ev.currentTarget.getBoundingClientRect());
+                }
+              }}
+            >
+              <span className="w-32 shrink-0 font-num text-sm leading-5 text-ink3">
+                {formatEventWhen(e.start, e.all_day)}
+              </span>
+              <span className="min-w-0 flex-1">
+                {/* `break-words` so a single unbroken token (a long URL-ish title) still folds rather
                   than forcing the card to scroll sideways. Struck through when the user declined
                   it, as Google draws it (the agenda says so: its rows carry no guest list). */}
-              <span className={`break-words text-ink2${e.declined ? " line-through" : ""}`}>
-                {e.summary}
+                <span
+                  className={cn(
+                    "break-words",
+                    // Over: quieter, and it says "ended" beside it.
+                    e.ended ? "text-ink3" : "text-ink2",
+                    e.declined && "line-through",
+                  )}
+                >
+                  {e.summary}
+                </span>
+                {e.declined && <span className="sr-only">, declined</span>}
+                {e.location && (
+                  <span className="ml-2 break-words text-xs text-ink3">{e.location}</span>
+                )}
+                {e.ended && <span className="ml-2 whitespace-nowrap text-xs text-ink3">ended</span>}
               </span>
-              {e.declined && <span className="sr-only">, declined</span>}
-              {e.location && (
-                <span className="ml-2 break-words text-xs text-ink3">{e.location}</span>
-              )}
-              {e.ended && <span className="ml-2 whitespace-nowrap text-xs text-ink3">ended</span>}
-            </span>
+            </div>
           </li>
         ))}
       </ul>

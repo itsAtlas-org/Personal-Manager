@@ -67,7 +67,7 @@ export const LOOK_NAMES: Record<System, { name: string; about: string }> = {
   daybook: { name: "Daybook", about: "A desk diary. Soft corners and one highlighter." },
   front: { name: "Front Page", about: "A newspaper. What matters most is the headline." },
   strip: { name: "Strip Bay", about: "A control tower. Compact strips in a rack." },
-  sky: { name: "Skylight", about: "Glass panes over a wide sky." },
+  sky: { name: "Skylight", about: "Clear glass under an open sky." },
   plain: { name: "Plain", about: "Only type. The bigger it is, the more it needs you." },
   poster: { name: "Poster", about: "Colour blocks, with a shape for every status." },
   margin: { name: "Margin", about: "Lined paper, handwriting and a red pen." },

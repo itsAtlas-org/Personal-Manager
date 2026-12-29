@@ -33,11 +33,41 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
+    version: "3.269.1-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "When PM decides by itself to search the web, a follow-up question such as “and who trained them?” now keeps the year of the search before it. Your chat model is shown what PM last searched for in that chat, next to what you typed.",
+    ],
+  },
+  {
+    version: "3.269.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "The small briefing window that stays on top has the Focus box under the briefing. Tell it something is done, how you like to be reminded, or ask it a question, without opening PM first. It still asks before it crosses anything off.",
+      "A question, or a project you name, opens in PM's main window, which comes to the front. If something is open there that needs closing first, it waits for that.",
+      "What you mark done in one window is gone from the other too.",
+    ],
+  },
+  {
     version: "3.268.1-alpha",
     date: "2026-12-29",
     highlights: [
       "PM no longer uses its own old answers as a source. Answers from chats before the middle of July 2026 could still come back as one; PM takes them out by itself in the background, without a rebuild. Your chats stay as they are, and PM still finds one when you ask about it.",
       "Asking the same question in a new chat no longer fills the sources with the times you asked it before, so there is more room for your documents.",
+    ],
+  },
+  {
+    version: "3.268.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "Setup shows more and says less. The first step has an example Focus page that changes as you pick a look. What to add is three columns of panels, and which AI to use is three cards.",
+      "Light, Dark, Computer and Sunrise each say what they do. Computer follows your computer's own setting. Sunrise is light from sunrise to sunset where you are.",
+      "Skylight is made of clear glass: the sky shows through every pane, light catches its edges, and a menu blurs what is behind it.",
+      "The arc on Skylight's Focus page follows the hours your Calendar shows: your work day, the day or all 24 hours. After sunset where you are, the sun becomes a moon.",
+      "Settings uses the whole window. Pick a section and it opens on the right. If you would rather see everything on one page, choose Board in Settings › Look › Settings layout.",
+      "PM answers the pointer: a soft light follows it, a click leaves a mark, and buttons and tabs move a little, in each look's own way. Calm and Off keep it still.",
+      "High contrast now draws every edge in every look, such as the line beside the sidebar in Plain. Names for screen readers and faint colours were put right across PM.",
+      "Sunrise and sunset were worked out wrongly for many places, and for the afternoon everywhere. Sunrise mode and the Calendar's Day hours now follow the real times.",
     ],
   },
   {

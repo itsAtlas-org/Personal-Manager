@@ -169,7 +169,7 @@ describe("the list", () => {
     await openList();
     const groups = screen.getAllByRole("heading", { level: 2 }).map((h) => ({
       title: h.textContent,
-      offers: Array.from(h.parentElement!.querySelectorAll("li button")).map(
+      offers: Array.from(h.closest("section")!.querySelectorAll("li button")).map(
         (b) => b.getAttribute("aria-label") ?? b.textContent,
       ),
     }));

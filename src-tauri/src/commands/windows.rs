@@ -21,13 +21,15 @@ pub async fn open_calendar_window(app: AppHandle) -> Result<()> {
 /// Show one of the main window's views and bring it forward: the pop-out Calendar's links to a
 /// project or to the Pinboard's tab. `view` is an app view's name or a mod's tab (`"mod:<id>"`), and
 /// the main window checks it (`navigateTarget`); `project` goes with `"project"`, and `person` (a
-/// person's people `uid`) with `"people"`.
+/// person's people `uid`) with `"people"`. The briefing window's Focus box comes here too, for a project
+/// or, with `"chat"`, for a `question` to ask in a new chat, which is refused while PM is locked.
 #[tauri::command]
 pub fn show_in_main_window(
     app: AppHandle,
     view: String,
     project: Option<String>,
     person: Option<String>,
+    question: Option<String>,
 ) -> Result<()> {
     popout::show_in_main(
         &app,
@@ -35,6 +37,7 @@ pub fn show_in_main_window(
             view,
             project,
             person,
+            question,
         },
     )
 }

@@ -2808,22 +2808,26 @@ export const onOpenRequested = (handler: () => void): Promise<UnlistenFn> =>
 export const onOpenAnywhereStatus = (handler: () => void): Promise<UnlistenFn> =>
   listen("open-anywhere://status", () => handler());
 
-/** Where the main window should go, from a link in the pop-out Calendar. */
+/** Where the main window should go, from a link in the pop-out Calendar or the briefing window. */
 export interface MainNavigate {
   view: string;
   project?: string;
   /** With `view: "people"`, a person's people `uid`. */
   person?: string;
+  /** With `view: "chat"`, a question to ask in a new chat. */
+  question?: string;
 }
 
 /** Show `to` in the main window and bring it forward: the pop-out's links to a project, the
- *  Pinboard's tab (`view: "mod:atlas.pinboard"`) or a person (`view: "people"` with their `uid`).
+ *  Pinboard's tab (`view: "mod:atlas.pinboard"`) or a person (`view: "people"` with their `uid`),
+ *  and the briefing window's question (`view: "chat"`), which is refused while PM is locked.
  *  The main window checks what it is sent (`navigateTarget`). */
 export const showInMainWindow = (to: MainNavigate) =>
   invoke<void>("show_in_main_window", {
     view: to.view,
     project: to.project ?? null,
     person: to.person ?? null,
+    question: to.question ?? null,
   });
 
 /** Subscribe to `main://navigate` (popout.rs's `NAVIGATE_EVENT`), sent to the main window only. */

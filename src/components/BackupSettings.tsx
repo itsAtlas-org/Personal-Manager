@@ -565,6 +565,22 @@ export function BackupSettings() {
           onRemember={() => void doRememberPass()}
           onForget={() => setConfirmForget(true)}
         />
+        <div className="mt-4">
+          <SectionInfo title="How encrypted backup works">
+            <p>
+              A backup bundles your encrypted database, the Markdown vault, and the vault metadata,
+              compresses it with zstd, then encrypts the whole archive with a key stretched from
+              your passphrase (Argon2id). The archive is self-contained: it can be restored on a
+              different computer with only the passphrase.
+            </p>
+            <p>
+              An export (Settings → Data &amp; Security) is something else. A plain .zip of
+              everything stays locked to your vault&rsquo;s key. A plain export of just your
+              documents is readable and not encrypted. Keep your backup passphrase safe: a backup
+              can&rsquo;t be recovered without it.
+            </p>
+          </SectionInfo>
+        </div>
       </div>
 
       {/* --- 2 · Save a backup now --- */}
@@ -661,23 +677,6 @@ export function BackupSettings() {
           setRestored={setRestored}
           onStart={showTop}
         />
-      </div>
-
-      <div className="mt-4">
-        <SectionInfo title="How encrypted backup works">
-          <p>
-            A backup bundles your encrypted database, the Markdown vault, and the vault metadata,
-            compresses it with zstd, then encrypts the whole archive with a key stretched from your
-            passphrase (Argon2id). The archive is self-contained: it can be restored on a different
-            computer with only the passphrase.
-          </p>
-          <p>
-            An export (Settings → Data &amp; Security) is something else. A plain .zip of everything
-            stays locked to your vault&rsquo;s key. A plain export of just your documents is
-            readable and not encrypted. Keep your backup passphrase safe: a backup can&rsquo;t be
-            recovered without it.
-          </p>
-        </SectionInfo>
       </div>
 
       {/* Both confirmations stay here, as the last two children of the root div. `Modal` does not

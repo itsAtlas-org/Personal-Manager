@@ -3,6 +3,12 @@
 The Pinboard's own history. Its version is the one in `manifest.json`, separate from PM's (spec D12): a
 change that touches only this folder bumps this version and adds an entry here.
 
+## 1.2.0
+
+- In Skylight, the cards are clear glass, as in PM.
+- PM's high contrast setting draws the edges here too.
+- A soft light follows the pointer and a click leaves a mark, when Motion is Full.
+
 ## 1.1.0
 
 - The Pinboard wears PM's seven looks, light and dark, with their own faces: tape, cuttings, flight

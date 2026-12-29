@@ -6,7 +6,8 @@
 //!
 //! Not a tool the answering model calls: that model has read the person's files, and a hostile document
 //! could make it put private text into a search. The model that decides here is shown ONLY what the
-//! person typed ([`Question`] can hold nothing else), so nothing else can leave. A question that fails,
+//! person typed and what it chose from that before ([`Question`] can hold nothing else), so nothing else
+//! can leave. A question that fails,
 //! runs out of time or comes back as anything but the one line asked for means no search, and says
 //! nothing: the reply goes ahead as it would have.
 
@@ -24,7 +25,7 @@ use crate::{websearch, AppState};
 const DEADLINE: Duration = Duration::from_secs(15);
 
 /// How many typed messages before this one go along, so "and who trained them?" can be searched for.
-const EARLIER: usize = 3;
+pub(crate) const EARLIER: usize = 3;
 const EARLIER_CHARS: usize = 1_000;
 /// Kept of each end of a long message being judged: a question often follows a paste.
 const JUDGED_END_CHARS: usize = 1_000;
@@ -43,17 +44,29 @@ const ASK: &str =
     "Is a web search needed for that message? Don't answer the message itself. Reply \
 with one line only: SEARCH: and a short search query, or NO.";
 
-/// Everything the question holds: what the person typed in this chat, and today's date.
+/// Said before the words PM last searched for in the chat. Without them "and who trained them?" was
+/// searched for with last season's year (#1395).
+const LAST_SEARCH: &str =
+    "The last web search in this chat, whose year or date a message about the same thing keeps:";
+
+/// Everything the question holds: what the person typed in this chat, what an earlier question like
+/// this one said to search for (which came from the same), and today's date.
 pub struct Question<'a> {
     earlier: Vec<String>,
     message: &'a str,
+    last_search: Option<&'a str>,
     today: &'a str,
 }
 
 impl<'a> Question<'a> {
     /// `history` is the turn's replayed window, which ends with `message`. Only the person's own rows
     /// are read from it: a reply can quote their files.
-    pub fn of(history: &[ChatMessage], message: &'a str, today: &'a str) -> Self {
+    pub fn of(
+        history: &[ChatMessage],
+        message: &'a str,
+        last_search: Option<&'a str>,
+        today: &'a str,
+    ) -> Self {
         let mut earlier: Vec<String> = history
             .iter()
             .rev()
@@ -66,6 +79,7 @@ impl<'a> Question<'a> {
         Self {
             earlier,
             message,
+            last_search,
             today,
         }
     }
@@ -80,6 +94,9 @@ impl<'a> Question<'a> {
             asked.push_str("\nAn earlier message:\n");
             asked.push_str(text);
             asked.push('\n');
+        }
+        if let Some(words) = self.last_search {
+            asked.push_str(&format!("\n{LAST_SEARCH}\n{words}\n"));
         }
         asked.push_str("\nThe message to judge:\n");
         asked.push_str(&both_ends(self.message));

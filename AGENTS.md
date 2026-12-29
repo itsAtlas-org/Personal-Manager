@@ -86,7 +86,8 @@ release remain the open post-v1 work.
     the capability-gated Teach + Dev; the list itself, its gating
     and the user's pin and hide live in `src/lib/nav.ts`, which the sidebar, the command palette
     and App's fallback all read): `FocusView` (status
-    cards + triage + milestones + the calendar agenda + the daily briefing), `ProjectView`
+    cards + triage + milestones + the calendar agenda + the daily briefing), `FocusBox` (the line you type in, on Focus
+    and in the always-on-top briefing window), `ProjectView`
     (per-project files + scoped chat, with its milestones, linked meetings and tasks), `ChatView` / `Composer` (+ `ContextMeter`,
     `RetrievalExplainPanel`), `DocumentsView` + `DocumentReader`, `ReviewView`,
     `calendar/` (the unified calendar view, incl. the text table, `terminal/`), `people/` (the People tab: list,

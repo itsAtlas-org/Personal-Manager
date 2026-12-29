@@ -168,7 +168,7 @@ The variables you will want: `--bg`, `--panel`, `--surface`, `--border`, `--ink`
 `--ink4` (use it for the edge of a field or button), `--accent`, `--accent-text` (accent-coloured
 words), `--accent-ink` (words on an accent fill), `--accent-soft`, `--st-due` and the other status
 colours, `--head`, `--ui`, `--mono`, `--num`, `--radius`, `--radius-sm`. What the person chose over the
-look arrives as `--pm-motion`, `--pm-corners` and `--pm-font`. Looks and schemes may be added, so
+look arrives as `--pm-motion`, `--pm-corners`, `--pm-font` and `--pm-contrast`. Looks and schemes may be added, so
 dress by the variables and treat an id you don't know as fine. The full list is in
 [`design-system-docs/DESIGN_TOKENS.md`](../design-system-docs/DESIGN_TOKENS.md). A frame loads only
 its own fonts, so name a fallback after `--head` and `--ui`.

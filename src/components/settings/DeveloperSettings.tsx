@@ -45,7 +45,7 @@ export function DeveloperSettings({ onOpenDev }: { onOpenDev?: () => void }) {
         <SectionLabel>Developer mode</SectionLabel>
         <SettingRow
           label="Developer mode"
-          description="Shows PM’s internals and allows unsigned mods, on this computer only. Off unless you turn it on."
+          description="Shows PM’s internals and allows unsigned mods, on this computer only."
         >
           {(a11y) => <Toggle {...a11y} checked={devMode} disabled={busy} onChange={change} />}
         </SettingRow>

@@ -58,7 +58,12 @@ export function BackupModDataSection({ busy }: BackupModDataSectionProps) {
   }
 
   return (
-    <div className="mt-6" data-help="settings-backup-mod-data">
+    <div
+      id="sec-backup-mods"
+      data-settings-section
+      className="mt-6"
+      data-help="settings-backup-mod-data"
+    >
       <SectionLabel>Mods in your backups</SectionLabel>
       {keep === null ? (
         !error && <p className="mt-2 text-xs text-ink4">Loading&hellip;</p>

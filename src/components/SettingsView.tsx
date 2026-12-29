@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getSettings, setIndexingSpeed } from "../lib/ipc";
 import { localAiShown, useLocalAiSwitch } from "../lib/localAiSwitch";
 import { useMcpOffered } from "../lib/mcpOffered";
@@ -24,21 +24,25 @@ import { FileRunStrip } from "./FileRunStrip";
 import { SignInStrip } from "./SignInStrip";
 import { StorageSettings } from "./StorageSettings";
 import { VaultChangeFailedStrip } from "./VaultChange";
-import { useScrollSpy } from "../lib/useScrollSpy";
+import { useSettingsLayout } from "../lib/settingsLayout";
 import { scrollBehavior } from "../theme";
 import {
   fallbackTab,
-  SETTINGS_GROUPS,
+  RESET_SECTION,
   sectionsFor,
+  SETTINGS_GROUPS,
   SETTINGS_TABS,
   visibleGroups,
   type SettingsHit,
   type SettingsTab,
 } from "./settings/registry";
 import { useSettingsPending } from "../lib/settingsPending";
+import { ChosenSection } from "./settings/chosenSection";
+import { SectionList, useSectionsHere } from "./settings/SectionList";
+import { sectionIconStyles } from "./settings/sectionIcons";
 import { SavedTick } from "./settings/SavedTick";
 import { SettingsSearch } from "./settings/SettingsSearch";
-import { Button, Callout, cn, Modal, NavItem } from "./ui";
+import { Button, Callout, Modal, NavItem } from "./ui";
 
 /** The page's own heading, where a search result for a whole page puts the keyboard. */
 const PAGE_TITLE_ID = "settings-page-title";
@@ -100,12 +104,29 @@ export function SettingsView({
   // and until the switch has answered, the chosen tab stands (it could only be one that was shown).
   const tab = localAi === null ? chosenTab : fallbackTab(chosenTab, SETTINGS_GROUPS, features);
   const contentRef = useRef<HTMLDivElement>(null);
+  const [page, setPage] = useState<HTMLDivElement | null>(null);
+  const onPage = useCallback((el: HTMLDivElement | null) => {
+    contentRef.current = el;
+    setPage(el);
+  }, []);
+  // How a page shows its sections. Beside: the list of them, and the open one to its right (in a narrow
+  // window, the list and then the section). Board: all of them at once, as panels.
+  const layout = useSettingsLayout();
+  const sections = useSectionsHere(page, tab);
+  const beside = layout === "beside" && sections.length > 1;
+  // The section picked, if one was. Where the list and the section both fit, the first is open until then.
+  const [picked, setPicked] = useState<string | null>(null);
+  const chosen = sections.find((s) => s.id === picked)?.id ?? null;
+  const open = beside ? (chosen ?? sections[0].id) : null;
+  const listRef = useRef<HTMLDivElement>(null);
+  const toListRef = useRef<HTMLButtonElement>(null);
   // Edits on the current tab that save when you're done with them rather than per keystroke
   // (the backup schedule's "Keep last"), registered by their controls.
   const pending = useSettingsPending();
 
   function applyTab(next: SettingsTab) {
     setTab(next);
+    setPicked(null);
     contentRef.current?.scrollTo({ top: 0 });
   }
 
@@ -134,76 +155,93 @@ export function SettingsView({
     void leaveTab(onClose);
   }
 
-  // The active tab's in-rail sub-nav: scroll-spy lights the section currently in view; clicking a
-  // sub-item scrolls its section to the top of the pane. Self-contained tabs have no sections, so the
-  // hook simply finds no anchors and stays inert.
-  const activeSectionId = useScrollSpy(
-    contentRef,
-    sectionsFor(tab).map((s) => s.id),
-  );
+  /** Leave the open section for another, or for the list, committing what is still being typed on it. */
+  function pickSection(id: string | null) {
+    void leaveTab(() => {
+      setPicked(id);
+      setFocusNext(id ?? chosen);
+    });
+  }
 
-  // Jump to a section AND say so. Scrolling alone is invisible feedback on a tab short enough to fit
-  // — the click "did nothing", which is how this control read on most tabs. The wash fires either
-  // way, so the sub-nav always answers "which one is that?" and doubles as a locator rather than
-  // being purely a scroll shortcut. Re-triggering on an already-washed section needs the class
-  // removed and the layout flushed first, or the browser reuses the running animation.
-  function scrollToSection(id: string, moveFocus = false) {
-    const el = contentRef.current?.querySelector<HTMLElement>(`#${CSS.escape(id)}`);
-    if (!el) {
-      // A jump to an id nothing carries does nothing at all, which is invisible — say so while
-      // developing, where a renamed anchor would otherwise ship as a dead link.
-      if (import.meta.env.DEV) console.warn(`scrollToSection: no #${id}`);
-      return;
+  // In a narrow window the list and the section take each other's place, so the keyboard goes along: to the
+  // way back, or to the row it came from. Side by side, both stay and so does the keyboard.
+  const [focusNext, setFocusNext] = useState<string | null>(null);
+  useLayoutEffect(() => {
+    if (!focusNext) return;
+    setFocusNext(null);
+    if (picked) {
+      contentRef.current?.scrollTo?.({ top: 0 });
+      if (toListRef.current?.offsetParent) toListRef.current.focus();
+    } else {
+      listRef.current
+        ?.querySelector<HTMLElement>(`[data-section="${CSS.escape(focusNext)}"]`)
+        ?.focus();
     }
+  }, [focusNext, picked]);
+
+  // Where a deep link, a search result or a link between sections is headed. A new object each time, so
+  // going to the same place twice goes there twice. `focus` takes the keyboard along: to the section's
+  // heading if it asks for that (`tabIndex={-1}`), and after a search to what was found, heading or not.
+  const [target, setTarget] = useState<{ id: string; focus?: "heading" | "found" } | null>(
+    initialSection ? { id: initialSection, focus: "heading" } : null,
+  );
+  // What the search for a target reads while it waits, for its closure would hold an older render's.
+  const shown = useRef({ tab, layout, chosen });
+  useLayoutEffect(() => {
+    shown.current = { tab, layout, chosen };
+  });
+
+  // Jump there AND say so. Scrolling alone is invisible feedback on a page short enough to fit, so a wash
+  // says which one it is. Re-triggering on an already-washed one needs the class removed and the layout
+  // flushed first, or the browser reuses the running animation.
+  function reveal(el: HTMLElement, focus?: "heading" | "found") {
     el.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
     el.classList.remove("pm-locate");
     void el.offsetWidth; // force a reflow so the re-added class restarts the animation
     el.classList.add("pm-locate");
     el.addEventListener("animationend", () => el.classList.remove("pm-locate"), { once: true });
-    // A deep link (the not-working card's "Edit my list") lands a keyboard or screen-reader person
-    // on the section's heading, not at the start of Settings. Only a heading that opted in with
-    // tabIndex={-1} takes focus, so no other section changes.
-    if (moveFocus) {
-      const labelled = el.getAttribute("aria-labelledby");
-      const heading = labelled ? document.getElementById(labelled) : null;
-      if (heading?.getAttribute("tabindex") === "-1") heading.focus({ preventScroll: true });
+    if (!focus) return;
+    const labelled = el.getAttribute("aria-labelledby");
+    const heading = labelled ? document.getElementById(labelled) : null;
+    if (heading?.getAttribute("tabindex") === "-1") heading.focus({ preventScroll: true });
+    if (focus === "found" && !el.contains(document.activeElement)) {
+      if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1");
+      el.focus({ preventScroll: true });
     }
   }
 
-  // Where a deep link or a search result is headed. A new object each time, so picking the same
-  // result twice goes there twice.
-  const [target, setTarget] = useState(
-    initialSection ? { id: initialSection, searched: false } : null,
-  );
-
   // The page may still be reading its data, so look for the element for a few seconds, then give up
-  // quietly (the page itself is already open).
+  // quietly (the page itself is already open). If it is in a section that isn't open, open that first.
   useEffect(() => {
     if (!target) return;
     let tries = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const look = () => {
       const el = contentRef.current?.querySelector<HTMLElement>(`#${CSS.escape(target.id)}`);
-      if (el) {
-        scrollToSection(target.id, true);
-        // A search began in the box, so the keyboard goes to what was found, heading or not.
-        if (target.searched && !el.contains(document.activeElement)) {
-          if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1");
-          el.focus({ preventScroll: true });
-        }
-      } else if (tries++ < 30) {
-        timer = setTimeout(look, 100);
+      const now = shown.current;
+      const section =
+        now.layout === "beside" && el
+          ? [...sectionsFor(now.tab), RESET_SECTION].find((s) => el.closest(`#${CSS.escape(s.id)}`))
+              ?.id
+          : undefined;
+      if (el && (!section || section === now.chosen)) {
+        reveal(el, target.focus);
+        return;
       }
+      if (section) setPicked(section);
+      if (tries++ < 30) timer = setTimeout(look, el ? 0 : 100);
+      // A jump to an id nothing carries does nothing at all, which is invisible: say so while
+      // developing, where a renamed anchor would otherwise ship as a dead link.
+      else if (import.meta.env.DEV) console.warn(`Settings: no #${target.id}`);
     };
     look();
     return () => clearTimeout(timer);
-    // Once for each target: `scrollToSection` is a fresh function on every render.
   }, [target]);
 
   function pickHit(hit: SettingsHit) {
     void leaveTab(() => {
       if (hit.tab !== tab) applyTab(hit.tab);
-      setTarget({ id: hit.section ?? PAGE_TITLE_ID, searched: true });
+      setTarget({ id: hit.section ?? PAGE_TITLE_ID, focus: "found" });
     });
   }
 
@@ -232,6 +270,14 @@ export function SettingsView({
 
   // ── Settings: a rail of pages beside the page you are on. Every page saves as it changes. ────────
   const title = SETTINGS_TABS.find((t) => t.id === tab)?.label;
+  // Every section stays mounted, the ones not open hidden: syncs, listeners and half-typed text in them go
+  // on. By rule rather than by attribute, because the sections are drawn by the pages themselves.
+  const pageStyles = useMemo(() => {
+    const ids = sections.map((s) => s.id);
+    const others = open ? ids.filter((id) => id !== open).map((id) => `#${id}`) : [];
+    const hide = others.length > 0 ? `${others.join(",")}{display:none!important}` : "";
+    return sectionIconStyles(ids) + hide;
+  }, [sections, open]);
   return (
     // Settings is a dialog: `Modal` brings its name, the focus trap, focus restore and Escape. It
     // fills the window below the title bar, so it reads as a page of the app with a way back.
@@ -288,11 +334,10 @@ export function SettingsView({
                     </div>
                     <div className="flex flex-col gap-0.5">
                       {group.tabs.map((t) => {
-                        const active = tab === t.id;
                         return (
                           <div key={t.id}>
                             <NavItem
-                              active={active}
+                              active={tab === t.id}
                               onClick={() => selectTab(t.id)}
                               leading={<t.Icon className="h-4 w-4" />}
                               trailing={
@@ -309,47 +354,6 @@ export function SettingsView({
                             >
                               {t.label}
                             </NavItem>
-                            {/* The active page's sections: they animate open via the grid 0fr↔1fr
-                                trick and are kept mounted but collapsed (and out of reach) for the
-                                others, so switching pages slides smoothly. */}
-                            {t.sections.length > 0 && (
-                              <div
-                                className="grid transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none"
-                                style={{ gridTemplateRows: active ? "1fr" : "0fr" }}
-                              >
-                                <div className="overflow-hidden">
-                                  <div
-                                    className={cn(
-                                      "mt-0.5 flex flex-col gap-0.5 pb-1 pl-6",
-                                      !active && "pointer-events-none invisible",
-                                    )}
-                                    aria-hidden={!active}
-                                  >
-                                    {t.sections.map((s) => (
-                                      <button
-                                        key={s.id}
-                                        type="button"
-                                        tabIndex={active ? 0 : -1}
-                                        onClick={() => scrollToSection(s.id)}
-                                        aria-current={
-                                          active && activeSectionId === s.id
-                                            ? "location"
-                                            : undefined
-                                        }
-                                        className={cn(
-                                          "truncate border-l-2 py-1 pl-3 text-left text-xs transition-colors",
-                                          active && activeSectionId === s.id
-                                            ? "border-accent font-semibold text-ink"
-                                            : "border-transparent text-ink3 hover:text-ink",
-                                        )}
-                                      >
-                                        {s.label}
-                                      </button>
-                                    ))}
-                                  </div>
-                                </div>
-                              </div>
-                            )}
                           </div>
                         );
                       })}
@@ -371,56 +375,87 @@ export function SettingsView({
             `useDialogLayer`'s topmost rule is DOM containment, so a sibling would not shadow
             Settings and one Escape would close both. */}
         <div className="flex min-w-0 flex-1 flex-col">
-          <div ref={contentRef} className="pm-page min-h-0 flex-1 overflow-y-auto">
-            <div className="pm-settings-page max-w-[56rem] px-6 pb-16 pt-8 min-[60rem]:px-12">
-              <h2 id={PAGE_TITLE_ID} tabIndex={-1} className="pm-h1 mb-8 font-head text-ink">
+          <div ref={onPage} className="pm-page pm-set min-h-0 flex-1 overflow-y-auto">
+            <style>{pageStyles}</style>
+            <div
+              className="pm-settings-page"
+              data-layout={sections.length > 1 ? layout : undefined}
+              data-picked={chosen !== null || undefined}
+            >
+              <h2
+                id={PAGE_TITLE_ID}
+                tabIndex={-1}
+                className="pm-h1 pm-set-title font-head text-ink"
+              >
                 {title}
               </h2>
-              <div className="[&>*:first-child]:mt-0 [&>*:first-child]:border-t-0 [&>*:first-child]:pt-0">
-                {tab === "look" && (
-                  <LookSettings onOpenAccessibility={() => selectTab("accessibility")} />
-                )}
-
-                {tab === "general" && <GeneralSettings onRunSetup={onRunSetup} />}
-
-                {tab === "accessibility" && <AccessibilitySettings />}
-
-                {tab === "ai" && (
-                  <AiModelsSettings
-                    onOpenTeach={onOpenTeach}
-                    onOpenLocalAi={() => selectTab("localai")}
+              {beside && (
+                <div ref={listRef} className="pm-set-list">
+                  <SectionList
+                    title={title ?? ""}
+                    sections={sections}
+                    open={open}
+                    onPick={pickSection}
                   />
-                )}
+                </div>
+              )}
+              <ChosenSection value={open}>
+                <div className="pm-set-content">
+                  {beside && (
+                    <button
+                      ref={toListRef}
+                      type="button"
+                      onClick={() => pickSection(null)}
+                      className="pm-set-back text-sm text-ink2"
+                    >
+                      <span aria-hidden>‹ </span>All of {title}
+                    </button>
+                  )}
+                  {tab === "look" && (
+                    <LookSettings onOpenAccessibility={() => selectTab("accessibility")} />
+                  )}
 
-                {tab === "localai" && features.localAi && (
-                  <LocalAiSettings
-                    onBetterFitChange={onBetterFitChange}
-                    onLocate={scrollToSection}
-                    onOpenAiModels={() => selectTab("ai")}
-                  />
-                )}
+                  {tab === "general" && <GeneralSettings onRunSetup={onRunSetup} />}
 
-                {tab === "search" && <SearchSettings />}
+                  {tab === "accessibility" && <AccessibilitySettings />}
 
-                {tab === "connectors" && (
-                  <ConnectorsSettings
-                    indexingSpeed={indexingSpeed}
-                    onChangeIndexingSpeed={(s) => void changeIndexingSpeed(s)}
-                  />
-                )}
+                  {tab === "ai" && (
+                    <AiModelsSettings
+                      onOpenTeach={onOpenTeach}
+                      onOpenLocalAi={() => selectTab("localai")}
+                    />
+                  )}
 
-                {tab === "apps" && features.apps && <ConnectedApps />}
+                  {tab === "localai" && features.localAi && (
+                    <LocalAiSettings
+                      onBetterFitChange={onBetterFitChange}
+                      onLocate={(id) => setTarget({ id })}
+                      onOpenAiModels={() => selectTab("ai")}
+                    />
+                  )}
 
-                {tab === "data" && <DataSecuritySettings />}
+                  {tab === "search" && <SearchSettings />}
 
-                {tab === "backup" && <BackupSettings />}
+                  {tab === "connectors" && (
+                    <ConnectorsSettings
+                      indexingSpeed={indexingSpeed}
+                      onChangeIndexingSpeed={(s) => void changeIndexingSpeed(s)}
+                    />
+                  )}
 
-                {tab === "storage" && (
-                  <StorageSettings onNavigate={(t) => selectTab(t as SettingsTab)} />
-                )}
+                  {tab === "apps" && features.apps && <ConnectedApps />}
 
-                {tab === "developer" && <DeveloperSettings onOpenDev={onOpenDev} />}
-              </div>
+                  {tab === "data" && <DataSecuritySettings />}
+
+                  {tab === "backup" && <BackupSettings />}
+
+                  {tab === "storage" && (
+                    <StorageSettings onNavigate={(t) => selectTab(t as SettingsTab)} />
+                  )}
+
+                  {tab === "developer" && <DeveloperSettings onOpenDev={onOpenDev} />}
+                </div>
+              </ChosenSection>
             </div>
           </div>
           {error && (

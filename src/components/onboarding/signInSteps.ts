@@ -122,7 +122,13 @@ export const isShort = (service: Service, state: SignInState): boolean =>
       ? state.microsoftReady
       : heldFor(service, state) !== null;
 
-/** The line under a service on the list: what linking it takes from here. */
+/** How many steps linking a service takes from here, for its row on the list. */
+export function stepsLeft(service: Service, state: SignInState): string {
+  const n = guideSteps(service, state).length;
+  return `${n} ${n === 1 ? "step" : "steps"}`;
+}
+
+/** The same, with what the steps are. */
 export function effortLine(service: Service, state: SignInState): string {
   const n = guideSteps(service, state).length;
   const steps = `${n} ${n === 1 ? "step" : "steps"}`;

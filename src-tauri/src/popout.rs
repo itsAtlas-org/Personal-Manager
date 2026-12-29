@@ -48,7 +48,7 @@ pub const CALENDAR_LABEL: &str = "calendar";
 pub const NAVIGATE_EVENT: &str = "main://navigate";
 
 /// Where the main window should go, from a link in another window.
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
 pub struct Navigate {
     /// An app view's name, such as `"calendar"` or `"project"`, or a mod's tab, `"mod:<mod id>"`
     /// (the Pinboard's is `"mod:atlas.pinboard"`).
@@ -61,9 +61,14 @@ pub struct Navigate {
     /// opens the tab with nothing selected.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub person: Option<String>,
+    /// With `view: "chat"`, what was typed in the briefing window's Focus box: the main window asks it
+    /// in a new chat, as its own box does.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub question: Option<String>,
 }
 
-/// Whether PM may show its calendar in a window of its own right now: never while the app lock is
+/// Whether PM may show its calendar in a window of its own right now, or take a question for the chat:
+/// never while the app lock is
 /// up or the store is closed (a passphrase vault still locked, or another profile holding a shared
 /// vault). The button is only reachable past those gates in the main window, but the command is
 /// callable from any webview, so it checks for itself.
@@ -104,8 +109,15 @@ pub fn open(app: &AppHandle) -> Result<()> {
     Ok(())
 }
 
-/// Show `to` in the main window and bring it forward: the pop-out's links to the rest of PM.
+/// Show `to` in the main window and bring it forward: the pop-out's links to the rest of PM, and the
+/// briefing window's.
+///
+/// A question is refused while PM is locked or its store is closed: the main window would ask it behind
+/// its lock screen. The caller keeps the line and says why.
 pub fn show_in_main(app: &AppHandle, to: Navigate) -> Result<()> {
+    if to.question.is_some() {
+        may_open(app)?;
+    }
     app.emit_to("main", NAVIGATE_EVENT, &to)
         .map_err(|e| Error::Other(e.to_string()))?;
     tray::show_main_window(app);
@@ -130,6 +142,7 @@ mod tests {
             view: "project".into(),
             project: Some("Atlas".into()),
             person: None,
+            question: None,
         };
         assert_eq!(
             serde_json::to_value(&to).unwrap(),
@@ -139,6 +152,7 @@ mod tests {
             view: "mod:atlas.pinboard".into(),
             project: None,
             person: None,
+            question: None,
         };
         assert_eq!(
             serde_json::to_value(&to).unwrap(),
@@ -153,6 +167,7 @@ mod tests {
             view: "people".into(),
             project: None,
             person: Some(ident.into()),
+            question: None,
         };
         assert_eq!(
             serde_json::to_value(&to).unwrap(),
@@ -163,10 +178,24 @@ mod tests {
             view: "people".into(),
             project: None,
             person: None,
+            question: None,
         };
         assert_eq!(
             serde_json::to_value(&to).unwrap(),
             serde_json::json!({ "view": "people" })
+        );
+    }
+
+    #[test]
+    fn a_question_goes_with_the_chat() {
+        let to = Navigate {
+            view: "chat".into(),
+            question: Some("What is due this week?".into()),
+            ..Navigate::default()
+        };
+        assert_eq!(
+            serde_json::to_value(&to).unwrap(),
+            serde_json::json!({ "view": "chat", "question": "What is due this week?" })
         );
     }
 }

@@ -46,29 +46,318 @@
   color: var(--pp-ink);
 }
 :root[data-system="sky"] .pm-settings .pm-side .pm-nav[aria-current] {
-  background: var(--pp-bg);
-  box-shadow: 0 4px 12px rgba(20, 30, 60, 0.1);
+  background: var(--glass-drop);
+  box-shadow: var(--glass-shadow-low);
 }
 :root[data-system="sky"] .pm-settings .pm-side {
   margin-top: 0.75rem;
   height: calc(100% - 1.5rem);
 }
 
-/* A section: room around it, and a hairline before the next. Said for the pages that space their own
- * sections with a rule too, so every page breathes alike. */
+/* A page. By itself (one surface, no sections) it keeps to a readable width. With sections it is either a
+ * list and the open section beside it, or a board of panels, by the layout picked under Look. The rooms are
+ * measured on the page and not the window, so a larger text size counts. */
+.pm-set {
+  --set-pad: 1.25rem;
+  --sec-icon: none;
+  container: pm-set / inline-size;
+}
+.pm-settings-page {
+  padding: 2rem 1.5rem 4rem;
+}
+.pm-settings-page:not([data-layout]) > .pm-set-content {
+  max-width: 60rem;
+}
+.pm-set-title {
+  margin-bottom: 1.25rem;
+}
+.pm-set-back {
+  display: none;
+  margin: -0.25rem 0 0.75rem -0.5rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: var(--radius-sm);
+}
+.pm-set-back:hover {
+  background: var(--surface);
+  color: var(--ink);
+}
+
+/* One row of the list. */
+.pm-set-item {
+  display: flex;
+  width: 100%;
+  min-height: 3.5rem;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  text-align: left;
+  transition:
+    background-color 0.18s,
+    box-shadow 0.18s,
+    transform 0.18s cubic-bezier(0.2, 1.3, 0.4, 1);
+}
+.pm-set-item:hover {
+  background: var(--surface);
+}
+.pm-set-item[aria-current] {
+  border-color: var(--border2);
+  background: var(--panel);
+}
+.pm-set-tile {
+  display: grid;
+  flex: none;
+  width: 2.25rem;
+  height: 2.25rem;
+  place-items: center;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink2);
+}
+.pm-set-item[aria-current] .pm-set-tile {
+  background: var(--hot);
+  color: var(--hot-ink);
+}
+.pm-set-go {
+  color: var(--ink3);
+  font-size: 1.125rem;
+  line-height: 1;
+  transition: transform 0.2s cubic-bezier(0.2, 1.3, 0.4, 1);
+}
+.pm-set-item:hover .pm-set-go,
+.pm-set-item[aria-current] .pm-set-go {
+  transform: translateX(3px);
+}
+
+/* A section is a panel, its picture at the top left (`--sec-icon`, from sectionIcons.ts) and its heading
+ * beside that. The pages' own spacing between sections has no place here. */
+.pm-settings-page[data-layout] [data-settings-section]:not([data-settings-section] *) {
+  position: relative;
+  max-width: none;
+  margin: 0;
+  padding: var(--set-pad);
+  border: 1px solid var(--border2);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+.pm-settings-page[data-layout] [data-settings-section]:not([data-settings-section] *)::before,
+.pm-settings-page[data-layout] [data-settings-section]:not([data-settings-section] *)::after {
+  content: "";
+  position: absolute;
+  top: var(--set-pad);
+  left: var(--set-pad);
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  pointer-events: none;
+}
+.pm-settings-page[data-layout] [data-settings-section]:not([data-settings-section] *)::after {
+  background: var(--ink2);
+  mask: var(--sec-icon) center / 1.375rem no-repeat;
+}
+
+.pm-settings-page[data-layout]
+  [data-settings-section]:not([data-settings-section] *)
+  > :first-child {
+  min-height: 2.5rem;
+  margin-top: 0;
+  align-content: center;
+  padding-left: 3.25rem;
+}
+
+/* A page that wraps its sections in a box of its own: the room is the layout's to give. */
+.pm-settings-page[data-layout] .pm-set-content > div:has(> [data-settings-section]) {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.pm-settings-page[data-layout="beside"]
+  :is(.pm-set-content, .pm-set-content > div)
+  > :not([data-settings-section], :empty)
+  + [data-settings-section] {
+  margin-top: 1rem;
+}
+
+/* Connectors keeps its rows in a card, which the panels replace, and a picture on each, which theirs does. */
+.pm-settings-page[data-layout] .pm-set-rowlist {
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.pm-settings-page[data-layout] .pm-set-rowlist > * {
+  border: 0;
+}
+.pm-settings-page[data-layout] .pm-set-rowicon {
+  display: none;
+}
+.pm-settings-page[data-layout] .pm-set-rowbody {
+  padding: 1rem 0 0;
+}
+.pm-settings-page[data-layout] .pm-set-rowlist [data-settings-section] > :first-child {
+  padding-block: 0;
+}
+
+/* The looks, with an example page beside them where the panel is wide enough. */
+.set-look-example {
+  display: none;
+}
+.set-look-room {
+  container: set-look / inline-size;
+}
+@container set-look (min-width: 60rem) {
+  .set-look {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+    gap: 1.75rem;
+  }
+  .set-look-example {
+    display: block;
+  }
+}
+@container set-look (min-width: 72rem) {
+  .set-look {
+    grid-template-columns: minmax(0, 34rem) minmax(0, 1fr);
+  }
+}
+
+/* Side by side. Too narrow for both, the list and the section take each other's place. */
+.pm-settings-page[data-layout="beside"]:not([data-picked]) .pm-set-content,
+.pm-settings-page[data-layout="beside"][data-picked] :is(.pm-set-list, .pm-set-title) {
+  display: none;
+}
+.pm-settings-page[data-layout="beside"][data-picked] .pm-set-back {
+  display: block;
+}
+@container pm-set (min-width: 50rem) {
+  .pm-settings-page[data-layout="beside"] {
+    display: grid;
+    grid-template-columns: 17rem minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    column-gap: 1.5rem;
+  }
+  .pm-settings-page[data-layout="beside"] :is(.pm-set-list, .pm-set-title, .pm-set-content) {
+    display: block !important;
+  }
+  .pm-settings-page[data-layout="beside"] .pm-set-back {
+    display: none !important;
+  }
+  .pm-settings-page[data-layout="beside"] .pm-set-content {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+}
+@container pm-set (min-width: 78rem) {
+  .pm-settings-page[data-layout="beside"] {
+    grid-template-columns: 21rem minmax(0, 80rem);
+    column-gap: 2rem;
+    padding-inline: 2rem;
+  }
+  .pm-settings-page[data-layout="beside"] {
+    --set-pad: 1.75rem;
+  }
+}
+
+/* The board. What isn't a section (a status, an error) and the sections with a lot in them go across. */
+.pm-settings-page[data-layout="board"] .pm-set-content:has(> [data-settings-section]),
+.pm-settings-page[data-layout="board"] .pm-set-content > div:has(> [data-settings-section]) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+  gap: 1rem;
+}
+.pm-settings-page[data-layout="board"] .pm-set-rowlist {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+  gap: 1rem;
+}
+.pm-settings-page[data-layout="board"] .pm-set-content > :not([data-settings-section]),
+.pm-settings-page[data-layout="board"]
+  .pm-set-content
+  > div:has(> [data-settings-section])
+  > :not([data-settings-section]),
+.pm-settings-page[data-layout="board"]
+  :is(
+    #sec-general-appearance,
+    #sec-ai-models,
+    #sec-ai-usage,
+    #sec-localai-start,
+    #sec-localai-models,
+    #sec-backup-places,
+    #sec-dev-endpoints,
+    #sec-reset
+  ) {
+  grid-column: 1 / -1;
+}
+
+/* The little drawings of the two layouts, on the Look page. */
+.set-drawing {
+  display: grid;
+  height: 6rem;
+  gap: 5px;
+  padding: 8px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+.set-drawing i {
+  border-radius: 3px;
+  background: var(--border2);
+}
+.set-drawing[data-layout="beside"] {
+  grid-template-columns: 1fr 1.6fr 3.4fr;
+  grid-template-rows: repeat(4, 1fr);
+}
+.set-drawing[data-layout="beside"] i:nth-child(1),
+.set-drawing[data-layout="beside"] i:nth-child(2) {
+  grid-row: 1 / -1;
+}
+.set-drawing[data-layout="beside"] i:nth-child(2) {
+  grid-column: 3;
+  background: var(--ink4);
+}
+.set-drawing[data-layout="beside"] i:nth-child(n + 3) {
+  grid-column: 2;
+}
+.set-drawing[data-layout="beside"] i:nth-child(4) {
+  background: var(--hot);
+}
+.set-drawing[data-layout="board"] {
+  grid-template-columns: 1fr repeat(3, 1.65fr);
+  grid-template-rows: 1fr 1fr;
+}
+.set-drawing[data-layout="board"] i:first-child {
+  grid-row: 1 / -1;
+}
+.set-drawing[data-layout="board"] i:nth-child(3) {
+  background: var(--hot);
+}
+
+:root[data-system="sky"] .pm-set-item {
+  background: var(--glass);
+  box-shadow: var(--glass-shadow-low);
+}
+:root[data-system="sky"] :is(.pm-set-item:hover, .pm-set-item[aria-current]) {
+  background: var(--glass-drop);
+}
+:root[data-system="sky"]
+  .pm-settings-page[data-layout]
+  [data-settings-section]:not([data-settings-section] *) {
+  border-color: transparent;
+  background: var(--glass-side);
+  box-shadow: var(--glass-shadow);
+}
+:root[data-motion="full"] .pm-set-item:active {
+  transform: scale(0.98);
+}
+
+/* A section on a page that is one surface keeps its own room. */
 .pm-set-section {
   padding-block: 2rem;
 }
-.pm-set-section:first-child {
-  padding-top: 0;
-}
-.pm-set-section ~ .pm-set-section {
-  border-top: 1px solid var(--border);
-}
-.pm-settings-page [data-settings-section].border-t {
-  margin-top: 2rem;
-  padding-top: 1.75rem;
-}
+
 /* Rows with air between them, and a control that moves under its label when the pane is narrow. */
 .pm-set-rows > * + * {
   margin-top: 1rem;
