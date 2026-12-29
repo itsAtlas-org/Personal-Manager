@@ -40,7 +40,7 @@ const ZDR_ENDPOINT: &str = "https://openrouter.ai/api/v1/endpoints/zdr";
 // header or a `User-Agent`, are in `cloud_openai.rs`; the catalogue and ZDR fetches below go through
 // the same client, and `no_request_carries_app_attribution` holds the rule here too.
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct ChatMessage {
     pub role: String,
     pub content: String,

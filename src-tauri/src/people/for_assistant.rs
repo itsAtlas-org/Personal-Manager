@@ -1,18 +1,20 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The one read of the address book the assistant has (#1441, I-40): the people who matter now, each as
-//! one line with everything PM knows of them. Atlas decided on 29-12-2026 that the assistant may read
-//! every contact and every detail, on a cloud model as well as a local one, so a line may leave this
-//! computer. The screen says so where the assistant is switched on, and a switch there stops it.
+//! The one read of the address book the assistant and chat have (I-40), each person as one line with
+//! everything PM knows of them: the people who matter now, for the assistant ([`who_matters`], #1441), and
+//! the people a question is about, for chat ([`asked_about`], #1442). Atlas decided on 29-12-2026 that both
+//! may read every contact and every detail, on a cloud model as well as a local one, so a line may leave
+//! this computer. The Assistant tab says so beside the switches that stop it.
 //!
 //! `scripts/check-contacts-write-fence.mjs` holds this file to that (rule 10): it writes nothing, it names
-//! nothing that reaches the network or a model, and only `assistant/gather.rs` may name it, for this one
-//! function. A mod and the MCP server still get nothing from here.
+//! nothing that reaches the network or a model, and only `assistant/gather.rs` and `assistant/for_chat.rs`
+//! may name it, each for its own function. A mod and the MCP server still get nothing from here.
 //!
-//! **Not everybody.** An address book can hold thousands of people, so this is those in the events of the
-//! next days, with a birthday soon, seen or added since the last look, or linked to a project that is
-//! going on. The others are only counted. Nobody in Trash is either.
+//! **Not everybody.** An address book can hold thousands of people. The assistant gets those in the events
+//! of the next days, with a birthday soon, seen or added since the last look, or linked to a project that
+//! is going on. Chat gets those the question names or describes, and a plain list of names when it asks for
+//! one. The others are only counted. Nobody in Trash is either.
 //!
 //! No contact value reaches a log or an error, and nothing here has a `Debug`.
 
@@ -24,12 +26,16 @@ use rusqlite::{params, Connection};
 use super::fold::{email_key, fold_key};
 use super::partial_date::born_on_in;
 use super::{me, name_check, LeapDay, KIND_EMAIL, KIND_NICKNAME, KIND_TO_YOU};
+use crate::assistant::question::is_written_as_a_name;
 use crate::error::Result;
 
 /// How far ahead a birthday counts as soon.
 const BIRTHDAY_DAYS: u64 = 14;
 /// The most people one bundle reads in full.
 const PEOPLE_MOST: usize = 60;
+/// The most people a question gets in full, and of those the most that no name picked out.
+const ASKED_MOST: usize = 12;
+const DESCRIBED_MOST: usize = 8;
 /// The most details, meetings and characters of each that one line takes.
 const DETAILS_MOST: usize = 24;
 const MEETINGS_MOST: usize = 3;
@@ -66,11 +72,51 @@ pub struct People {
     pub others: usize,
 }
 
+/// What a question asks of the address book.
+pub struct Asked<'a> {
+    pub today: NaiveDate,
+    /// The message as it was typed, and what stands in for it when it names nobody: "and their number?".
+    pub typed: &'a str,
+    pub before: Option<&'a str>,
+    /// The question is about people, so a name in small letters is a name, and `words` are looked for in
+    /// everything PM knows of somebody.
+    pub about_people: bool,
+    pub words: &'a [String],
+    /// The guests' addresses of the events it asks after.
+    pub guests: &'a [String],
+    /// The days it names, the last one included.
+    pub days: Option<(NaiveDate, NaiveDate)>,
+    /// List the address book itself, in this order.
+    pub list: Option<Order>,
+    /// The project whose people it asks for.
+    pub project: Option<&'a str>,
+    /// The projects a line may name.
+    pub projects: &'a [String],
+}
+
+/// How the address book is listed.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Order {
+    Name,
+    NextBirthday,
+    LastSeen,
+    LongestAgo,
+}
+
+/// Names that are as often a plain word. In small letters, or at the start of a sentence, one of these is
+/// a name only in a question about people.
+const ALSO_WORDS: &str = "amber april art august autumn baker ball banks bell best bill black bob brown bush \
+chance chase christian church cook dawn day dean drew eve faith field fox frank gene grace grant green guy \
+hall harry hill holly hope ivy jack jay jean joy june king lance lily little long love mark max may miles \
+nick north olive page parks pat pearl penny pierce power price ray rich rob rose ruby sharp skip sky small \
+stone strong sue summer victor wade west white will winter wolf wood woods young";
+
 struct Row {
     id: i64,
     uid: String,
     name: String,
     given: Option<String>,
+    family: Option<String>,
     born_on: Option<String>,
     leap: Option<LeapDay>,
     met_where: String,
@@ -156,9 +202,372 @@ pub fn who_matters(conn: &Connection, now: &Now<'_>) -> Result<People> {
     Ok(People { known, others })
 }
 
+/// Those a question is about, the surest first, and how many others there are.
+pub fn asked_about(conn: &Connection, asked: &Asked<'_>) -> Result<People> {
+    let rows = everybody(conn)?;
+    let you = me::me(conn)?;
+    let theirs = projects_of(conn, asked.projects)?;
+    let nicknames = values_of(conn, KIND_NICKNAME)?;
+
+    let mut why: HashMap<i64, (u8, String)> = HashMap::new();
+    let mut because = |id: i64, rank: u8, words: &str| {
+        why.entry(id).or_insert_with(|| (rank, words.to_owned()));
+    };
+    let mut named = named_by(&rows, &nicknames, asked.typed, asked.about_people);
+    named.extend(yours_by_word(conn, asked.typed)?);
+    let own = format!(" {} ", name_check::split(&fold_key(asked.typed)).join(" "));
+    let about_you = [
+        "my number",
+        "my phone",
+        "my address",
+        "my birthday",
+        "my own",
+    ];
+    if let Some(id) = you.filter(|_| about_you.iter().any(|p| own.contains(&format!(" {p} ")))) {
+        named.push(id);
+    }
+    if let Some(before) = asked.before.filter(|_| named.is_empty()) {
+        named = named_by(&rows, &nicknames, before, false);
+    }
+    for id in named {
+        because(id, 0, "named in the question");
+    }
+    for id in guests_of(conn, asked.guests)? {
+        because(id, 1, "a guest at an event the question is about");
+    }
+    if asked.about_people {
+        if let Some((from, to)) = asked.days {
+            for id in seen_between(conn, from, to)? {
+                because(id, 1, "seen or spoken to in those days");
+            }
+        }
+        if let Some(project) = asked.project {
+            for (id, _) in theirs
+                .iter()
+                .filter(|(_, of)| of.iter().any(|p| p == project))
+            {
+                because(*id, 2, "on this project");
+            }
+        }
+        for id in described_by(conn, &rows, asked.words)? {
+            because(id, 2, "what PM knows of them fits the question");
+        }
+    }
+
+    let mut chosen: Vec<(&Row, u8, String)> = rows
+        .iter()
+        .filter_map(|r| why.remove(&r.id).map(|(rank, words)| (r, rank, words)))
+        .collect();
+    chosen.sort_by_key(|(_, rank, _)| *rank);
+    // Those over the limit keep their names, so that "which Daniel?" can be asked.
+    let over = chosen.split_off(chosen.len().min(ASKED_MOST));
+
+    let mut known = Vec::new();
+    let mut told: HashSet<i64> = HashSet::new();
+    for (row, rank, words) in &chosen {
+        let words = if you == Some(row.id) {
+            "this is the user"
+        } else {
+            words
+        };
+        let projects = theirs.get(&row.id).map(Vec::as_slice).unwrap_or_default();
+        told.insert(row.id);
+        known.push(Known {
+            rank: *rank,
+            project: None,
+            uid: row.uid.clone(),
+            name: row.name.clone(),
+            line: line_of(conn, row, words, projects)?,
+        });
+    }
+    for (row, _, words) in over {
+        told.insert(row.id);
+        known.push(Known {
+            rank: 3,
+            project: None,
+            uid: row.uid.clone(),
+            name: row.name.clone(),
+            line: format!("{}: {words}", cut(&row.name, 80)),
+        });
+    }
+    if let Some(order) = asked.list {
+        let rest = rows.iter().filter(|r| !told.contains(&r.id)).collect();
+        let listed = listed(conn, rest, order, asked.today)?;
+        told.extend(listed.iter().map(|(id, _)| *id));
+        let by_id: HashMap<i64, &Row> = rows.iter().map(|r| (r.id, r)).collect();
+        known.extend(listed.into_iter().map(|(id, line)| Known {
+            rank: 4,
+            project: None,
+            uid: by_id[&id].uid.clone(),
+            name: by_id[&id].name.clone(),
+            line,
+        }));
+    }
+    Ok(People {
+        others: rows.len() - told.len(),
+        known,
+    })
+}
+
+/// How many people there are, and nothing of any of them.
+pub fn how_many(conn: &Connection) -> Result<i64> {
+    let n = conn.query_row(
+        "SELECT count(*) FROM people WHERE trashed_at IS NULL",
+        [],
+        |r| r.get(0),
+    )?;
+    Ok(n)
+}
+
+/// Whether a question names somebody in the address book, sure enough to ask whether a chat may look
+/// there: by their whole name, by a first name standing alone as a name, and in a question about people by
+/// any of what [`asked_about`] goes by.
+pub fn names_somebody(conn: &Connection, typed: &str, about_people: bool) -> Result<bool> {
+    let rows = everybody(conn)?;
+    let folded = fold_key(typed);
+    let said = name_check::split(&folded);
+    let is_said = |name: &str| name_check::is_in(&fold_key(name), &folded, &said);
+    let part = |name: &str| {
+        let alone = is_written_as_a_name(name, typed, true);
+        // "Tom's number", and not "who is Tom Hanks?", who isn't the Tom in here.
+        alone || (about_people && is_said(name) && !is_written_as_a_name(name, typed, false))
+    };
+    let nicknames = values_of(conn, KIND_NICKNAME)?;
+    let named = rows.iter().any(|r| {
+        let whole = r.name.trim().contains(' ');
+        let first = r.given.as_deref().or((!whole).then_some(r.name.as_str()));
+        let known_as = nicknames.get(&r.id).into_iter().flatten();
+        (whole && is_said(&r.name))
+            || first.is_some_and(part)
+            || known_as.map(String::as_str).any(part)
+    });
+    Ok(named || (about_people && !yours_by_word(conn, typed)?.is_empty()))
+}
+
+/// Whom `text` names: by their whole name, else by a first name, a nickname or a family name. With a whole
+/// name in it, the others who share only a part of that name aren't meant.
+fn named_by(
+    rows: &[Row],
+    nicknames: &HashMap<i64, Vec<String>>,
+    text: &str,
+    about_people: bool,
+) -> Vec<i64> {
+    let folded = fold_key(text);
+    let said = name_check::split(&folded);
+    let also_words: HashSet<&str> = ALSO_WORDS.split_whitespace().collect();
+    let is_said = |name: &str| {
+        let key = fold_key(name);
+        name_check::is_in(&key, &folded, &said)
+            && (about_people
+                || !also_words.contains(key.as_str())
+                || is_written_as_a_name(name, text, false))
+    };
+    let whole: Vec<&Row> = rows
+        .iter()
+        .filter(|r| r.name.trim().contains(' ') && is_said(&r.name))
+        .collect();
+    let taken: HashSet<String> = whole
+        .iter()
+        .flat_map(|r| {
+            let key = fold_key(&r.name);
+            name_check::split(&key)
+                .into_iter()
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    let part = |name: &str| !taken.contains(&fold_key(name)) && is_said(name);
+    let mut out: Vec<i64> = whole.iter().map(|r| r.id).collect();
+    // A first name says more than a family name.
+    let by_first = rows.iter().filter(|r| {
+        r.given.as_deref().is_some_and(part)
+            || (!r.name.trim().contains(' ') && part(&r.name))
+            || nicknames
+                .get(&r.id)
+                .is_some_and(|of| of.iter().any(|n| part(n)))
+    });
+    out.extend(by_first.map(|r| r.id));
+    let by_family = rows.iter().filter(|r| {
+        r.family
+            .as_deref()
+            .is_some_and(|f| f.chars().count() > 2 && part(f))
+    });
+    out.extend(by_family.map(|r| r.id));
+    let mut seen = HashSet::new();
+    out.retain(|id| seen.insert(*id));
+    out
+}
+
+/// Whom the user calls theirs in `text`: "my sister", "my colleagues".
+fn yours_by_word(conn: &Connection, text: &str) -> Result<Vec<i64>> {
+    let folded = fold_key(text);
+    let spaced = format!(" {} ", name_check::split(&folded).join(" "));
+    if !spaced.contains(" my ") {
+        return Ok(Vec::new());
+    }
+    let relations = values_of(conn, KIND_TO_YOU)?;
+    let mut out: Vec<i64> = relations
+        .into_iter()
+        .filter(|(_, values)| {
+            values.iter().any(|v| {
+                let key = fold_key(v);
+                let word = name_check::split(&key).join(" ");
+                !word.is_empty()
+                    && ["", "s"]
+                        .iter()
+                        .any(|end| spaced.contains(&format!(" my {word}{end} ")))
+            })
+        })
+        .map(|(id, _)| id)
+        .collect();
+    out.sort_unstable();
+    Ok(out)
+}
+
+/// Everybody's values of one kind of detail.
+fn values_of(conn: &Connection, kind: &str) -> Result<HashMap<i64, Vec<String>>> {
+    let mut stmt = conn.prepare(
+        "SELECT person_id, value FROM person_details WHERE kind = ?1 ORDER BY person_id, position, id",
+    )?;
+    let rows = stmt.query_map([kind], |r| {
+        Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+    })?;
+    let mut out: HashMap<i64, Vec<String>> = HashMap::new();
+    for row in rows {
+        let (id, value) = row?;
+        out.entry(id).or_default().push(value);
+    }
+    Ok(out)
+}
+
+/// Those whose work, place, labels, notes or any other detail hold the most of `words`, a few.
+fn described_by(conn: &Connection, rows: &[Row], words: &[String]) -> Result<Vec<i64>> {
+    if words.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut text: HashMap<i64, String> = rows
+        .iter()
+        .map(|r| (r.id, format!("{} / {} / {}", r.name, r.met_where, r.notes)))
+        .collect();
+    let mut stmt = conn.prepare(
+        "SELECT person_id, label || ' ' || value || ' ' || COALESCE(parts, '') FROM person_details \
+         UNION ALL SELECT pl.person_id, l.name FROM person_labels pl \
+           JOIN contact_labels l ON l.id = pl.label_id",
+    )?;
+    let details = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
+    for row in details {
+        let (id, value) = row?;
+        if let Some(text) = text.get_mut(&id) {
+            text.push_str(" / ");
+            text.push_str(&value);
+        }
+    }
+    let mut fits: Vec<(usize, usize, i64)> = Vec::new();
+    for (at, row) in rows.iter().enumerate() {
+        let folded = fold_key(&text[&row.id]);
+        let said = name_check::split(&folded);
+        // The question's words are without their plural.
+        let singular: Vec<&str> = said
+            .iter()
+            .map(|w| w.strip_suffix('s').unwrap_or(w))
+            .collect();
+        let n = words
+            .iter()
+            .filter(|w| {
+                name_check::is_in(w, &folded, &said) || name_check::is_in(w, &folded, &singular)
+            })
+            .count();
+        if n > 0 {
+            fits.push((n, at, row.id));
+        }
+    }
+    fits.sort_by_key(|(n, at, _)| (std::cmp::Reverse(*n), *at));
+    Ok(fits
+        .into_iter()
+        .take(DESCRIBED_MOST)
+        .map(|(_, _, id)| id)
+        .collect())
+}
+
+/// Who has something on their timeline in those days.
+fn seen_between(conn: &Connection, from: NaiveDate, to: NaiveDate) -> Result<Vec<i64>> {
+    let mut stmt = conn.prepare(
+        "SELECT DISTINCT ip.person_id FROM interaction_people ip \
+           JOIN interactions i ON i.id = ip.interaction_id \
+          WHERE substr(i.on_date, 1, 10) BETWEEN ?1 AND ?2 ORDER BY ip.person_id",
+    )?;
+    let ids = stmt.query_map([from.to_string(), to.to_string()], |r| r.get(0))?;
+    Ok(ids.collect::<std::result::Result<_, _>>()?)
+}
+
+/// `rows` as short lines, in `order`. Someone without a birthday isn't on a list of birthdays, and is
+/// counted with the others.
+fn listed(
+    conn: &Connection,
+    rows: Vec<&Row>,
+    order: Order,
+    today: NaiveDate,
+) -> Result<Vec<(i64, String)>> {
+    let name = |r: &Row| cut(&r.name, 80);
+    match order {
+        Order::Name => Ok(rows.into_iter().map(|r| (r.id, name(r))).collect()),
+        Order::NextBirthday => {
+            let mut dated: Vec<(NaiveDate, &Row)> = rows
+                .into_iter()
+                .filter_map(|r| Some((next_birthday(r.born_on.as_deref()?, r.leap, today)?, r)))
+                .collect();
+            dated.sort_by_key(|(day, _)| *day);
+            Ok(dated
+                .into_iter()
+                .map(|(day, r)| {
+                    let born = r.born_on.as_deref().unwrap_or_default();
+                    (
+                        r.id,
+                        format!("{}: born {born}, next birthday {day}", name(r)),
+                    )
+                })
+                .collect())
+        }
+        Order::LastSeen | Order::LongestAgo => {
+            let mut stmt = conn.prepare(
+                "SELECT ip.person_id, max(substr(i.on_date, 1, 10)) FROM interaction_people ip \
+                   JOIN interactions i ON i.id = ip.interaction_id \
+                  WHERE i.kind <> 'note' GROUP BY ip.person_id",
+            )?;
+            let seen: HashMap<i64, String> = stmt
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<std::result::Result<_, _>>()?;
+            let mut dated: Vec<(&String, &Row)> = rows
+                .into_iter()
+                .filter_map(|r| Some((seen.get(&r.id)?, r)))
+                .collect();
+            dated.sort_by(|a, b| a.0.cmp(b.0));
+            if order == Order::LastSeen {
+                dated.reverse();
+            }
+            Ok(dated
+                .into_iter()
+                .map(|(day, r)| (r.id, format!("{}: last seen or spoken to {day}", name(r))))
+                .collect())
+        }
+    }
+}
+
+/// The date of the next birthday, today's included. None where the day or the month isn't known.
+fn next_birthday(born_on: &str, answer: Option<LeapDay>, today: NaiveDate) -> Option<NaiveDate> {
+    [today.year(), today.year() + 1]
+        .into_iter()
+        .filter_map(|year| {
+            let on = born_on_in(born_on, answer, u16::try_from(year).ok()?)?;
+            NaiveDate::from_ymd_opt(year, on.month?.into(), on.day?.into())
+        })
+        .find(|d| *d >= today)
+}
+
 fn everybody(conn: &Connection) -> Result<Vec<Row>> {
     let mut stmt = conn.prepare(
-        "SELECT id, display_name, given_name, birthday, met_where, met_on, notes, created_at, leap_day, uid \
+        "SELECT id, display_name, given_name, birthday, met_where, met_on, notes, created_at, leap_day, uid, \
+                family_name \
            FROM people WHERE trashed_at IS NULL ORDER BY sort_key, id",
     )?;
     let rows = stmt.query_map([], |r| {
@@ -175,6 +584,7 @@ fn everybody(conn: &Connection) -> Result<Vec<Row>> {
             met_on: r.get(5)?,
             notes: r.get(6)?,
             added: r.get(7)?,
+            family: r.get(10)?,
         })
     })?;
     Ok(rows.collect::<std::result::Result<_, _>>()?)
@@ -256,13 +666,7 @@ fn seen_since(conn: &Connection, since: Option<&str>) -> Result<HashSet<i64>> {
 /// The date of the next birthday when it is soon.
 fn birthday(born_on: &str, answer: Option<LeapDay>, today: NaiveDate) -> Option<NaiveDate> {
     let last = today.checked_add_days(Days::new(BIRTHDAY_DAYS))?;
-    [today.year(), today.year() + 1]
-        .into_iter()
-        .filter_map(|year| {
-            let on = born_on_in(born_on, answer, u16::try_from(year).ok()?)?;
-            NaiveDate::from_ymd_opt(year, on.month?.into(), on.day?.into())
-        })
-        .find(|d| (today..=last).contains(d))
+    next_birthday(born_on, answer, today).filter(|d| *d <= last)
 }
 
 fn cut(text: &str, most: usize) -> String {

@@ -44,12 +44,13 @@
 //      one thing PM tells such a map by itself of a person (`map.showPlace`, "Show on map" on a record) is
 //      sent from the same file and nowhere else, and it is the three keys `people.places` gives a row: no
 //      name, no address and no position.
-//  10. One read reaches a model, and only as the assistant's (#1441; Atlas, 29-12-2026: "the assistant can
-//      read all contacts"): the people who matter now, with everything PM knows of them.
-//      `people/for_assistant.rs` builds it, holds no statement that writes and names nothing that reaches
-//      the network or a model, and only `assistant/gather.rs` may name it, for that one function. What the
-//      gatherer makes is off-limits to a mod's Rust and the MCP server. Every other path to a model is as
-//      closed as before.
+//  10. Two reads reach a model (Atlas, 29-12-2026: "the assistant can read all contacts"). The assistant's
+//      gatherer (`assistant/gather.rs`, #1441) takes the people who matter now, with everything PM knows of
+//      them; a chat (`assistant/for_chat.rs`, #1442) takes whoever its question is about, once the user
+//      allowed chats to see contacts. `people/for_assistant.rs` builds both, holds no statement that writes
+//      and names nothing that reaches the network or a model, and only those two files may name it, each for
+//      its own functions. What they make is off-limits to a mod's Rust and the MCP server. Every other path
+//      to a model is as closed as before.
 // And the gate checks its own lists against the code, so a new or renamed write command can't
 // quietly fall outside it: the commands contacts_google.rs defines, the wrappers ipc.ts declares and
 // the names eslint.config.js restricts must all be the ones listed here.
@@ -184,6 +185,7 @@ const PLACE_CALLS = "src-tauri/src/mods/api/place_calls.rs";
 /** The one read of the address book the assistant has (rule 10), and the gatherer that takes it. */
 const FOR_ASSISTANT = "src-tauri/src/people/for_assistant.rs";
 const GATHER = "src-tauri/src/assistant/gather.rs";
+const FOR_CHAT = "src-tauri/src/assistant/for_chat.rs";
 
 /** The one thing each of these may take from the address book, scrubbed from the text before the rules
  *  read it, so it can't stand in for more:
@@ -194,12 +196,18 @@ const GATHER = "src-tauri/src/assistant/gather.rs";
  *  - a web search PM chose by itself is dropped when its words hold a contact's name (`web_decide.rs`,
  *    #1391): words in, yes or no out, and it can only stop something from being sent;
  *  - the assistant's gatherer reads the people who matter now, in full (#1441), through one function that
- *    only reads. */
+ *    only reads;
+ *  - a chat that may see contacts reads whoever its question is about (#1442), or how many there are, and
+ *    asks first when the question names somebody. */
 const MAY_NAME_PEOPLE = new Map([
   ["src-tauri/src/projects.rs", /\bcrate::people::touch_people\b/g],
   [PLACE_CALLS, /\bcrate::people::for_mods::(places|Cursor)\b/g],
   ["src-tauri/src/web_decide.rs", /\bcrate::people::name_check::names_a_contact\b/g],
   [GATHER, /\bcrate::people::for_assistant::(who_matters|Now)\b/g],
+  [
+    FOR_CHAT,
+    /\bcrate::people::for_assistant::(asked_about|how_many|names_somebody|Asked|Order)\b/g,
+  ],
 ]);
 
 /** What may name `for_mods`: the module that declares it, itself, and the call. */
@@ -221,8 +229,13 @@ const NO_WAY_OUT = [
   [/\.\s*(fetch\w*|hops|run|begin\w*)\s*(::<[^>]*>)?\(/, "something that fetches"],
 ];
 
-/** What may name `for_assistant`: the module that declares it, itself, and the gatherer. */
-const NAMES_FOR_ASSISTANT = new Set(["src-tauri/src/people/mod.rs", FOR_ASSISTANT, GATHER]);
+/** What may name `for_assistant`: the module that declares it, itself, the gatherer and what a chat is given. */
+const NAMES_FOR_ASSISTANT = new Set([
+  "src-tauri/src/people/mod.rs",
+  FOR_ASSISTANT,
+  GATHER,
+  FOR_CHAT,
+]);
 /** What the assistant's read may not hold: a way to write, a way out, or a model to hand it to. (A Rust set's
  *  own `insert` is no statement, so the words are read as SQL has them.) */
 const FOR_ASSISTANT_NEVER = [
@@ -729,7 +742,7 @@ export function scan(root) {
     );
   }
 
-  // 10. The one read a model has, through the assistant's gatherer. What ships is read, comments aside.
+  // 10. The two reads a model has, through the assistant's gatherer and what a chat is given. What ships is read, comments aside.
   for (const [path, text] of rust) {
     const code = codeOf(text);
     if (!NAMES_FOR_ASSISTANT.has(path)) {
@@ -737,12 +750,12 @@ export function scan(root) {
       if (at) {
         problems.push(
           `${at} names \`people::for_assistant\`, what the assistant may read of the address book; ` +
-            `only ${GATHER} may`,
+            `only ${GATHER} and ${FOR_CHAT} may`,
         );
       }
     }
     if (ALSO_KEPT_OFF(path)) {
-      const at = where(path, code, /\bassistant::(\{|gather\b|bundle\b)/);
+      const at = where(path, code, /\bassistant::(\{|gather\b|bundle\b|for_chat\b)/);
       if (at) {
         problems.push(
           `${at} is a mod's or the MCP server's Rust and names the assistant's gatherer, which holds ` +

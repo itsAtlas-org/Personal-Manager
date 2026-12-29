@@ -10,6 +10,9 @@ import type {
   AssistantMode,
   AssistantPart,
   AssistantSwitches,
+  ChatAccessRule,
+  ChatArea,
+  ChatAreaState,
   FollowOutcome,
   LocationReason,
   LocationState,
@@ -3478,6 +3481,21 @@ export const setAssistantOn = (enabled: boolean) =>
   invoke<AssistantSwitches>("set_assistant_on", { enabled });
 export const setAssistantContacts = (enabled: boolean) =>
   invoke<AssistantSwitches>("set_assistant_contacts", { enabled });
+
+/** What a chat may see of PM (#1442); with null, what holds for a chat that isn't there yet. */
+export const chatAccess = (conversationId: number | null) =>
+  invoke<ChatAreaState[]>("chat_access", { conversationId });
+
+/** This chat's own answer for `areas`; `allowed` null takes it back, so the rule for every chat holds. */
+export const answerChatAccess = (
+  conversationId: number,
+  areas: ChatArea[],
+  allowed: boolean | null,
+) => invoke<ChatAreaState[]>("answer_chat_access", { conversationId, areas, allowed });
+
+/** The rule for every chat. "never" also stops what a single chat was allowed. */
+export const setChatAccessRule = (areas: ChatArea[], rule: ChatAccessRule) =>
+  invoke<ChatAreaState[]>("set_chat_access_rule", { areas, rule });
 
 /** What the assistant would read now, exactly, for a model served with `modelWindow` tokens (null: not
  *  known), marking what is newer than `since`. Nothing is sent. Rejects while the assistant is off. */

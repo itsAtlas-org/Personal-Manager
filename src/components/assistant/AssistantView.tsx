@@ -3,9 +3,9 @@
 
 // The Assistant tab (#1440): the assistant's one home. You talk to it in the Focus box, not here; this is
 // where you see what it is allowed to do and what it knows. Its switches are first, with the notice of
-// where things may go, and below them one section for each thing there is to look at. Today that is what
+// where things may go, then what chats may see, which is not the assistant's (#1442), and below them one section for each thing there is to look at. Today that is what
 // it reads (#1441). What it changed (#1445), and its other choices, belong here too when they exist: a
-// section goes above "What it reads", a choice goes in the card with the switches.
+// section goes above "What the assistant reads", a choice goes in the card with the switches.
 //
 // PM keeps the answers to the switches, for this computer only; what shows here is what PM said back.
 
@@ -16,6 +16,7 @@ import { Callout, Explain } from "../ui";
 import { AssistantModel } from "./AssistantModel";
 import { AssistantReads } from "./AssistantReads";
 import { AssistantSwitches } from "./AssistantSwitches";
+import { ChatsMaySee } from "./ChatsMaySee";
 import { SOURCES, SourceIcon } from "./sources";
 
 const standing = (now: Switches | null) => {
@@ -78,6 +79,7 @@ export function AssistantView({ onOpenModels }: { onOpenModels?: () => void }) {
             onContacts={(on) => void change(setAssistantContacts(on))}
           />
           <AssistantModel onOpenModels={onOpenModels} />
+          <ChatsMaySee />
           {switches?.on && <AssistantReads contacts={switches.contacts} />}
           {switches && !switches.on && <WouldRead />}
         </div>
@@ -91,7 +93,7 @@ function WouldRead() {
   return (
     <section aria-labelledby="assistant-would-read">
       <h2 id="assistant-would-read" className="pm-h2">
-        What it reads once it is on
+        What the assistant reads once it is on
       </h2>
       <ul className="mt-3 grid gap-x-6 gap-y-2.5 text-sm text-ink2 @[30rem]:grid-cols-2 @[48rem]:grid-cols-3">
         {Object.entries(SOURCES).map(([kind, { label, d }]) => (

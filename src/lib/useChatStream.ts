@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { sendMessage } from "./ipc";
+import { answerChatAccess, sendMessage, setChatAccessRule } from "./ipc";
 import { useDevMode } from "./capabilities";
 import { readShowThinking } from "./chatPrefs";
 import { LOCAL_AI_SWITCH_EVENT } from "./localAiSwitch";
 import { useErrorUnderStrip } from "./vaultChange";
 import type {
+  ChatArea,
   ChatFallback,
   ChatThought,
   EntryRef,
@@ -32,6 +33,35 @@ export interface NotWorkingState {
    *  the first search found for some minutes, so that one message isn't paid for twice. */
   web: WebChoice;
   info: NotWorkingInfo;
+}
+
+/** `all` less the entry of one chat; the same object when it has none. */
+function without<T>(all: Record<number, T>, convId: number): Record<number, T> {
+  if (!(convId in all)) return all;
+  const others = { ...all };
+  delete others[convId];
+  return others;
+}
+
+/** PM asking what this chat may see before it answers (#1442). */
+export interface AccessAsk {
+  areas: ChatArea[];
+  /** The project whose chat this is, which is all it would see. */
+  project: string | null;
+}
+
+/** The message that waits for the answer, to be sent again. */
+export interface WaitingMessage {
+  text: string;
+  web: WebChoice;
+}
+
+/** What the person says to it. With `everyChat` it holds for every chat, and PM doesn't ask again; what
+ *  they left out of a yes is still refused in this chat alone. */
+export interface AccessAnswer {
+  grant: ChatArea[];
+  refuse: ChatArea[];
+  everyChat: boolean;
 }
 
 /** What a send can carry besides its text. */
@@ -82,6 +112,13 @@ export function useChatStream(currentConvId: () => number | null) {
   // Why the web wasn't searched for a turn that asked for it, or not for all of it: a line of the
   // backend's, keyed and kept like `providers`, for ChatView to show under that answer.
   const [webNotes, setWebNotes] = useState<Record<number, string>>({});
+  // The parts of PM looked in for an answer (#1442), keyed and kept the same way.
+  const [lookedIn, setLookedIn] = useState<Record<number, string[]>>({});
+  // PM is asking what a chat may see, by its chat. The send waits for the answer and goes on with it, but
+  // only while that chat is on screen: waiting any longer, it would hold up the next chat's messages. The
+  // question itself stays, and its message is sent anew when it is answered later.
+  const [asks, setAsks] = useState<Record<number, AccessAsk & WaitingMessage>>({});
+  const waiting = useRef(new Map<number, (go: boolean) => void>());
   // Transient like `error`: set when a turn fell back from the preferred local endpoint to cloud (the
   // `fallback` event, which arrives after the tokens and before `done`). Rendered as the dismissible
   // FallbackStrip and cleared on dismiss / next send / conversation switch — NOT on `done`.
@@ -142,6 +179,8 @@ export function useChatStream(currentConvId: () => number | null) {
    *  them lets a captured readout survive a tab switch or conversation revisit.
    *  `thoughts` is kept for the same reason; only the live `streamingThought` goes. */
   const clearTransient = useCallback(() => {
+    for (const go of waiting.current.values()) go(false);
+    waiting.current.clear();
     setStreaming(null);
     setStreamingThought(null);
     setSending(false);
@@ -194,6 +233,8 @@ export function useChatStream(currentConvId: () => number | null) {
       setError(null);
       setFallback(null);
       setNotWorking(null);
+      // Whatever was asked about an earlier message goes with it: this one asks for itself.
+      setAsks((all) => without(all, convId));
       // The last reply that couldn't be saved goes once PM has taken this message, which the first
       // event says: a message PM refuses (while a change of the vault waits for a restart, say) only
       // rejects. Until then it stays, or a refusal would take the reply with it for nothing.
@@ -201,11 +242,7 @@ export function useChatStream(currentConvId: () => number | null) {
       const takeUnsaved = () => {
         if (taken) return;
         taken = true;
-        setUnsaved((all) => {
-          const others = { ...all };
-          delete others[convId];
-          return others;
-        });
+        setUnsaved((all) => without(all, convId));
       };
       const optimistic: Message = {
         id: -Date.now(),
@@ -227,6 +264,9 @@ export function useChatStream(currentConvId: () => number | null) {
       let capturedConfidence: GroundingConfidence | null = null;
       // Likewise: it comes before the reply, and belongs under it.
       let webNote: string | null = null;
+      let parts: string[] = [];
+      // Set by the event, read once the send that carried it is refused.
+      const asking: { now: AccessAsk | null } = { now: null };
       // This turn's thinking, accumulated the same way as `acc` and committed to `thoughts` on `done`.
       // `skipped` is a `no_room` note: the turn was answered without thinking, and the UI says so.
       let live: LiveThought | null = null;
@@ -238,8 +278,8 @@ export function useChatStream(currentConvId: () => number | null) {
         if (live && isCurrent())
           setStreamingThought({ ...live, fold: liveFolds.current.get(convId) });
       };
-      try {
-        await sendMessage(
+      const once = () =>
+        sendMessage(
           convId,
           text,
           (event) => {
@@ -276,11 +316,17 @@ export function useChatStream(currentConvId: () => number | null) {
               capturedConfidence = event.confidence;
             } else if (event.type === "web_note") {
               webNote = event.note;
+            } else if (event.type === "looked_in") {
+              parts = event.parts;
+            } else if (event.type === "ask_access") {
+              asking.now = { areas: event.areas, project: event.project };
             } else if (event.type === "done") {
               // Whatever chat is on screen: it is keyed by its message, so it can only show under that
               // answer, and nothing else will say that the web wasn't searched for it.
               const note = webNote;
               if (note) setWebNotes((prev) => ({ ...prev, [event.message_id]: note }));
+              const looked = parts;
+              if (looked.length) setLookedIn((prev) => ({ ...prev, [event.message_id]: looked }));
               const p = captured;
               if (p && isCurrent()) setPrompts((prev) => ({ ...prev, [event.message_id]: p }));
               const c = capturedConfidence;
@@ -347,6 +393,29 @@ export function useChatStream(currentConvId: () => number | null) {
           tried,
           web,
         );
+      /** Whether to go on: the person answered, and didn't leave the chat first. */
+      const answerTo = async (asked: AccessAsk) => {
+        setAsks((all) => ({ ...all, [convId]: { ...asked, text, web } }));
+        if (!isCurrent()) return false;
+        setStreaming(null);
+        const go = await new Promise<boolean>((resolve) => waiting.current.set(convId, resolve));
+        if (go && isCurrent()) setStreaming("");
+        return go;
+      };
+      try {
+        for (;;) {
+          asking.now = null;
+          try {
+            await once();
+            break;
+          } catch (e) {
+            // PM asked instead of answering. Nothing was sent, so the same message goes again.
+            if (asking.now === null) throw e;
+            if (await answerTo(asking.now)) continue;
+            ok = false;
+            break;
+          }
+        }
       } catch (e) {
         ok = false;
         if (isCurrent() && !carded) setError(String(e));
@@ -363,6 +432,46 @@ export function useChatStream(currentConvId: () => number | null) {
     [],
   );
 
+  /** Take a message off the screen that is about to be sent again: the backend discards its unanswered
+   *  row itself, so the same text goes once. */
+  const takeBack = useCallback((text: string) => {
+    setMessages((prev) => {
+      const last = prev[prev.length - 1];
+      return last && last.role === "user" && last.content.trim() === text.trim()
+        ? prev.slice(0, -1)
+        : prev;
+    });
+  }, []);
+
+  /** Keep the person's answer to what PM asked in `convId`, and let the message go on. Gives the message
+   *  back when nothing waits any more (they left the chat meanwhile), for the caller to send. Rejects,
+   *  with the question still there, when PM couldn't keep the answer. */
+  const answerAccess = async (
+    convId: number,
+    said: AccessAnswer,
+  ): Promise<WaitingMessage | null> => {
+    const { grant, refuse, everyChat } = said;
+    if (grant.length) {
+      await (everyChat
+        ? setChatAccessRule(grant, "always")
+        : answerChatAccess(convId, grant, true));
+    }
+    if (refuse.length) {
+      // Left out of a yes, it is refused here; "never" is only for a plain no.
+      await (everyChat && grant.length === 0
+        ? setChatAccessRule(refuse, "never")
+        : answerChatAccess(convId, refuse, false));
+    }
+    const ask = asks[convId];
+    setAsks((all) => without(all, convId));
+    const go = waiting.current.get(convId);
+    waiting.current.delete(convId);
+    if (go) go(true);
+    if (go || !ask) return null;
+    if (currentRef.current() === convId) takeBack(ask.text);
+    return { text: ask.text, web: ask.web };
+  };
+
   /** Re-send the turn the card belongs to, to one model the person picked (or, with no override, as
    *  an ordinary send, which is what "from now on" does once the setting has changed). The failed
    *  user message is taken off the screen first: the backend discards its unanswered row itself, so
@@ -370,12 +479,7 @@ export function useChatStream(currentConvId: () => number | null) {
   const resend = useCallback(
     async (card: NotWorkingState, override: EntryRef | null): Promise<boolean> => {
       setNotWorking(null);
-      setMessages((prev) => {
-        const last = prev[prev.length - 1];
-        return last && last.role === "user" && last.content.trim() === card.text.trim()
-          ? prev.slice(0, -1)
-          : prev;
-      });
+      takeBack(card.text);
       const ok = await send(card.convId, card.text, {
         routeOverride: override,
         tried: card.info.tried,
@@ -400,15 +504,21 @@ export function useChatStream(currentConvId: () => number | null) {
       }
       return ok;
     },
-    [send],
+    [send, takeBack],
   );
 
   /** The unsaved reply of the chat on screen, if it has one. */
   const unsavedIn = (convId: number | null) => (convId === null ? null : (unsaved[convId] ?? null));
 
+  /** What PM is asking in the chat on screen, if anything. */
+  const askIn = (convId: number | null) => (convId === null ? null : (asks[convId] ?? null));
+
   return {
     messages,
     setMessages,
+    askIn,
+    answerAccess,
+    lookedIn,
     unsavedIn,
     streaming,
     sending,

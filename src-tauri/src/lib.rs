@@ -3191,6 +3191,9 @@ pub fn run() {
             commands::set_assistant_on,
             commands::set_assistant_contacts,
             commands::assistant_bundle,
+            commands::chat_access,
+            commands::answer_chat_access,
+            commands::set_chat_access_rule,
             #[cfg(debug_assertions)]
             commands_dev::dev_sidecar_net_selftest,
         ])

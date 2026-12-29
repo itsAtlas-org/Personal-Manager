@@ -732,8 +732,9 @@ processed.
 
 A contact is the plainest case. A person's names, notes and a vCard file's text are third parties'
 words, so they are rendered as text (never as Markdown or HTML), and nothing on a model path, in a
-mod or behind the MCP server names `people::` or `commands::people`, but for three things: the read a
-map of Atlas's own has, a yes or no that stops a web search, and the assistant's read (I-40).
+mod or behind the MCP server names `people::` or `commands::people`, but for four things: the read a
+map of Atlas's own has, a yes or no that stops a web search, the assistant's read, and the read of a chat
+that was allowed to see contacts (I-40).
 
 **The assistant reads people in full** (Atlas, 29-12-2026: "the assistant can read all contacts, all the
 information"; until then this entry promised names, last met and birthdays only, and never a phone number,
@@ -744,6 +745,19 @@ gatherer (`assistant/`) puts everything it read between two `SOURCE_FENCE`s, eac
 own with a dash in front (`bundle::data_line`), for the user message and never the system prompt. The
 tests that put a fence, a heading and an order in every title (`assistant/bundle_tests.rs`,
 `gather_tests.rs`) fail when a section forgets to.
+
+**A chat sees nothing of PM until the person allows it** (#1442; Atlas, 29-12-2026: "the chat does not get
+access to pm unless you allow it from a prompt which it asks"). A chat can search the web and its model may
+be in the cloud, so what it may see is a matter of its own, whatever the assistant has. `assistant/access.rs`
+keeps the answers, one for each kind of data: calendar, tasks and projects, files and past chats, contacts,
+notes and mods, and what PM learned. `assistant/for_chat.rs` takes them as a value and reads no kind that
+isn't in it, and so do the file search and the learned profile in `commands/conversations.rs`: the check is
+in Rust, not on the screen. `send_message` asks before it calls any model or the web, and only PM's main
+window can answer. "Never" for every chat beats what a single chat was allowed; an answer PM can't read counts
+as not given. What is looked up goes between two `SOURCE_FENCE`s in the one context message, for the user
+role, as above. Nothing gathered becomes a web search by itself: a query is made of typed words
+(`websearch.rs`, `web_decide.rs`), and the tests there plant a private title and look for it. A new kind of
+data in a chat gets its own `Area`, or it isn't read.
 
 The same goes for what comes back from
 Google Contacts: a contact's fields are stored and shown as text, a Google reply's body never reaches
@@ -1611,11 +1625,11 @@ slips, and the fence checks its own lists of commands and wrappers against conta
 ipc.ts and the ESLint rule. It also denies by default: only the modules on its
 `MAY_NAME_ADDRESS_BOOK` list, each with a one-line reason, may name the address book at all, so a
 module that builds a model's context without calling a gateway can't slip past the model-path rule.
-(A model-path module may take three things from `people::`, each in one file. `projects.rs` has
+(A model-path module may take four things from `people::`, each in one file. `projects.rs` has
 `touch_people`, which the project rename uses to move the people linked to it: a timestamp, no
 contact value. `web_decide.rs` has `name_check::names_a_contact`, so that a web search PM chose by itself
 is dropped when its words hold a contact's name: it answers yes or no, and can only stop a search.
-`assistant/gather.rs` has the assistant's read, next.)
+`assistant/gather.rs` has the assistant's read and `assistant/for_chat.rs` a chat's, next.)
 
 **The assistant has one read of the address book, and no way to change it.** `for_assistant::who_matters`
 (#1441) gives those who matter now: the guests of the next days' events and whoever their titles name,
@@ -1623,10 +1637,15 @@ birthdays within two weeks, people added or seen since the last look, and the pe
 are going on, sixty at most. Each is a line with everything PM knows of them, phone numbers, addresses and
 notes included; the others are only counted, and nobody in Trash is either. The fence's rule 10 keeps it to
 that: `people/for_assistant.rs` holds no statement that writes and names nothing that reaches the network or
-a model, `assistant/gather.rs` alone may name it and nothing else of `people::`, and neither a mod's Rust nor
+a model, `assistant/gather.rs` alone may name `who_matters` and nothing else of `people::`, and neither a mod's Rust nor
 the MCP server may name the gatherer. It runs only while the assistant is on for this computer and its
 contacts switch is too (`assistant::Switches`); a record of that switch that PM can't read counts as a no.
 Another model path that wants people is a new decision, made here.
+
+**A chat has one too, once it was allowed to see contacts** (#1442). `for_assistant::asked_about` gives those
+the question names or describes, in the same file under the same rule, and `names_somebody` answers yes or no
+so that PM knows to ask first. `assistant/for_chat.rs` alone may name them, and calls the first only with
+contacts among what the chat may see (I-17).
 
 **A mod has one read, and nothing else of the address book.** `people.places` (#1269) is Atlas's own map
 mods' alone, granted by the person, and gives for each person outside Trash: their id, what PM calls them,

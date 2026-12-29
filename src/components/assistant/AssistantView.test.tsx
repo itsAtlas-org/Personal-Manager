@@ -19,6 +19,7 @@ vi.mock("../../lib/ipc", () => ({
   setAssistantOn: (on: boolean) => setOn(on),
   setAssistantContacts: (on: boolean) => setContacts(on),
   assistantBundle: (...args: unknown[]) => bundle(...args),
+  chatAccess: () => Promise.resolve([]),
   routeStatus: () => routes(),
   onRouteChanged: () => Promise.resolve(() => {}),
 }));
@@ -50,7 +51,9 @@ describe("AssistantView", () => {
     expect(contacts().hasAttribute("disabled")).toBe(true);
     expect(checked(contacts())).toBe("false");
     // Nothing is read while it is off; the tab only names what would be.
-    expect(screen.getByRole("heading", { name: "What it reads once it is on" })).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { name: "What the assistant reads once it is on" }),
+    ).toBeTruthy();
     expect(bundle).not.toHaveBeenCalled();
   });
 
