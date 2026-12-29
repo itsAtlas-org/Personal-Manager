@@ -40,10 +40,17 @@ import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { DENSITY_VARS, themeVars } from "../src/theme/tokens.ts";
-import { ACCENTS, MONO_ACCENT } from "../src/theme/profiles.ts";
+import { ACCENTS } from "../src/theme/profiles.ts";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const CSS = readFileSync(join(repoRoot, "src/index.css"), "utf8").replace(/\r\n/g, "\n");
+
+/** The looks' stylesheets: `src/kit/looks.css` and one per surface. */
+const LOOK_SHEETS = [
+  "src/kit/looks.css",
+  ...readdirSync(join(repoRoot, "src/styles")).map((f) => `src/styles/${f}`),
+].map((path) => [path, readFileSync(join(repoRoot, path), "utf8")]);
+const LOOK_CSS = LOOK_SHEETS.map(([, text]) => text).join("\n");
 
 /** Every `.ts`/`.tsx` under `src/`, tests excluded — a test may legitimately quote what it forbids. */
 function sources(dir = join(repoRoot, "src")) {
@@ -77,11 +84,12 @@ const THEME_COLORS = new Map(
 const ROOT_PROPS = new Set([...rootBlock.matchAll(/^\s*(--[\w-]+)\s*:/gm)].map((m) => m[1]));
 
 /** Everything `applyTheme` writes onto <html> at runtime. Taken from the code that WRITES it, not a
- *  regex over it, so a renamed token is caught by construction. Both `themeVars` branches are
- *  sampled: the `mono` Eigengrau sentinel writes its accent roles down a separate path. */
+ *  regex over it, so a renamed token is caught by construction. Every look in every scheme is read: a look
+ *  with a sky or blocks of its own writes values another doesn't. */
 const RUNTIME_PROPS = new Set([
-  ...Object.keys(themeVars("editorial", "dark", ACCENTS.editorial[0])),
-  ...Object.keys(themeVars("terminal", "light", MONO_ACCENT)),
+  ...Object.entries(ACCENTS).flatMap(([look, schemes]) =>
+    schemes.flatMap((scheme) => Object.keys(themeVars(look, "light", scheme))),
+  ),
   ...Object.keys(DENSITY_VARS.standard),
   ...Object.keys(DENSITY_VARS.comfortable),
   "--font-scale", // applyTheme sets this one directly, outside both maps
@@ -208,6 +216,21 @@ describe("every var(--…) reference resolves to a property something writes", (
     }
   }
 
+  it("finds none in the looks' stylesheets either", () => {
+    // A stylesheet may set a property of its own (`--dot: …`) and a component may hand it one inline.
+    const local = new Set([...LOOK_CSS.matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]));
+    const inline = new Set(
+      SOURCES.flatMap(([, text]) => [...text.matchAll(/["'[](--[\w-]+)["'\]:]/g)].map((m) => m[1])),
+    );
+    const unknown = LOOK_SHEETS.flatMap(([path, text]) =>
+      [...text.matchAll(/var\(\s*(--[\w-]+)/g)]
+        .map((m) => m[1])
+        .filter((p) => !defined.has(p) && !local.has(p) && !inline.has(p))
+        .map((p) => `${path}: var(${p})`),
+    );
+    expect(unknown).toEqual([]);
+  });
+
   it("found references to check", () => {
     expect(seen).toBeGreaterThan(50);
     expect(defined.has("--tap-min")).toBe(true); // DENSITY_VARS
@@ -242,9 +265,14 @@ describe("the token map, the bootstrap :root and the runtime writer agree", () =
     // The reverse direction: a token nobody can name from a className is either dead weight or a
     // forgotten `@theme inline` line. Non-colour properties are excluded — they are read through
     // `var()` in arbitrary values (`rounded-[var(--radius)]`), never as a colour utility.
-    const NON_COLOR = /^--(head|ui|mono|radius|radius-sm|font-scale|tap-min|tg-.*)$/;
+    const NON_COLOR =
+      /^--(head|ui|mono|num|radius|radius-sm|radius-page|font-scale|tap-min|tg-.*|(pp|mn)-scheme)$/;
     const mapped = new Set(THEME_COLORS.values());
-    const unreachable = [...RUNTIME_PROPS].filter((p) => !NON_COLOR.test(p) && !mapped.has(p));
+    // The grounds' own copies (a card's, a menu's, the hot card's) and what a look draws with (its sky, its
+    // blocks, its ruled lines) are handed to the page's names, or painted, by the looks' stylesheets.
+    const unreachable = [...RUNTIME_PROPS].filter(
+      (p) => !NON_COLOR.test(p) && !mapped.has(p) && !LOOK_CSS.includes(`var(${p})`),
+    );
     expect(unreachable).toEqual([]);
   });
 
