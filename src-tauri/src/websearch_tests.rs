@@ -216,6 +216,31 @@ async fn a_decided_query_is_cut_like_any_and_named_as_pms() {
     assert_eq!(Query::typed("Who won?").pm_words(), None);
 }
 
+fn own_search(words: &str) -> OwnSearch {
+    OwnSearch {
+        words: words.into(),
+        line: searched_line(words),
+    }
+}
+
+/// Of the answers asked about, the newest PM searched for by itself, and never another vault's.
+#[test]
+fn the_last_words_are_those_of_the_newest_answer_that_has_some() {
+    let links = Links::default();
+    let here = InChat {
+        epoch: 0,
+        conversation_id: 1,
+    };
+    links.keep(here, 3, &[], Some(own_search("cup final")));
+    links.keep(here, 5, &[], Some(own_search("cup final trainer")));
+    links.keep(here, 7, &an_answer_with_a_page(), None);
+    let last = |answers: &[i64]| links.last_words(0, answers);
+    assert_eq!(last(&[9, 7, 5, 3]).as_deref(), Some("cup final trainer"));
+    assert_eq!(last(&[3]).as_deref(), Some("cup final"));
+    assert_eq!(last(&[9, 7]), None);
+    assert_eq!(links.last_words(1, &[5]), None, "another vault's");
+}
+
 #[test]
 fn what_pm_searched_for_stays_with_its_answer_as_the_links_do() {
     let links = Links::default();
@@ -224,7 +249,7 @@ fn what_pm_searched_for_stays_with_its_answer_as_the_links_do() {
         conversation_id: 1,
     };
     // Held also for an answer with no page.
-    links.keep(here, 7, &[], Some(searched_line("cup final")));
+    links.keep(here, 7, &[], Some(own_search("cup final")));
     assert_eq!(
         links.searched(0, 7).as_deref(),
         Some("PM searched the web for “cup final”.")
