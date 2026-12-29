@@ -35,6 +35,13 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
+    version: "3.279.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "The assistant's text now says how far a document has moved on since the last look: about how long it was then, how long it is now, and under which headings the most was written. Look under What it reads in the Assistant tab. It works for files in Google Drive, OneDrive and linked folders too. PM keeps only headings and lengths for this, never an older copy of the text, and it starts with the next change to each document.",
+    ],
+  },
+  {
     version: "3.278.0-alpha",
     date: "2026-12-29",
     highlights: [

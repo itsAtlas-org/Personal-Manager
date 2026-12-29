@@ -63,6 +63,7 @@ mod db;
 mod direct_models;
 mod direct_providers;
 mod doc_vectors;
+mod document_shapes;
 mod drive;
 mod duplicates;
 mod entities;

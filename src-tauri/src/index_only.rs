@@ -2263,6 +2263,7 @@ fn commit_reembed(conn: &mut Connection, r: ReEmbedded<'_>, input: &PointerInput
     {
         return Ok(false);
     }
+    crate::document_shapes::keep(&tx, doc_id, content_hash)?;
     ingest::replace_chunks(&tx, doc_id, chunks, embeddings, true, Some(summary))?;
     let now = ingest::iso_now(&tx)?;
     let anchor = anchor_id == source_id;
@@ -4204,6 +4205,12 @@ mod tests {
         ] {
             crate::locations::record(&conn, doc, &loc).unwrap();
         }
+        conn.execute(
+            "INSERT INTO chunks(document_id, ordinal, heading, content, char_count, start_offset, \
+                 end_offset) VALUES (?1, 0, 'Birds', 'notes', 5, 0, 605)",
+            [doc],
+        )
+        .unwrap();
 
         let at = crate::locations::fetchable(&conn, doc).unwrap().unwrap();
         let input = reindex_input(&conn, doc, &at, "Read from the copy.".into()).unwrap();
@@ -4234,6 +4241,9 @@ mod tests {
         )
         .unwrap();
         assert!(wrote);
+        // What the file looked like until now is kept, by the length of its text (#1441).
+        let was = crate::document_shapes::at(&conn, doc, "2020-01-01").unwrap();
+        assert_eq!(was.unwrap().under, [("Birds".to_string(), 600)]);
         let states: Vec<(String, String)> = crate::locations::list(&conn, doc)
             .unwrap()
             .into_iter()

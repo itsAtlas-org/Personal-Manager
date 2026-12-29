@@ -843,6 +843,7 @@ fn write_save(
     let tx = conn.transaction()?;
     let result = (|| -> Result<Document> {
         cipher.write_to(&plan.found.path, &new_file)?;
+        crate::document_shapes::keep(&tx, id, &plan.content_hash)?;
         replace_chunks(&tx, id, chunks, embeddings, false, None)?;
         // `pm_refreshed_at` is when PM last had something new to write down about the document. When it
         // was created and added are not a save's to say.
