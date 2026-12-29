@@ -24,6 +24,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.272.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "PM can now collect everything it knows for the assistant that is being built: your calendar, tasks, projects, chat and document summaries, contacts, Pinboard notes and what your mods keep. Nothing is sent to an AI model yet. To look at it, turn on developer mode, then the assistant in Settings, Developer, and open the Dev tab.",
+      "The assistant may read your contacts, which until now no AI part of PM could. The switch says so before you turn it on, and contacts have a switch of their own.",
+    ],
+  },
+  {
     version: "3.271.0-alpha",
     date: "2026-12-29",
     highlights: [

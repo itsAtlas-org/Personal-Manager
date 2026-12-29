@@ -1046,6 +1046,10 @@ export const HELP: Record<string, HelpEntry> = {
     title: "Developer mode",
     body: "Adds a read-only Dev tab and shows technical details across PM, for finding problems. It also allows unsigned mods, so it applies to this computer only, never through a backup or shared vault. Turning it off pauses unsigned mods. Off by default.",
   },
+  "settings-developer-assistant": {
+    title: "Assistant",
+    body: "The assistant is still being built. It reads everything in PM: calendar, tasks, projects, chats' summaries, documents, contacts, mods and the Pinboard. For now nothing is sent to an AI model; the Dev tab shows what it would read. Off by default, and set for each computer.",
+  },
   "settings-developer-api": {
     title: "API version",
     body: "The mod API version PM serves. Mods built for older versions still in support run, marked 'built for an older PM'. Experimental methods may change in any version.",
@@ -1087,6 +1091,10 @@ export const HELP: Record<string, HelpEntry> = {
   "dev-flights": {
     title: "Travel check: flights in your calendar",
     body: "Counts what your Google events say about flights, a year back and ahead, and lists flights found from 30 days ago to 30 days ahead. No titles, places or guests are shown. Older events only gain time zones when Google changes them, so trust recent counts.",
+  },
+  "dev-assistant": {
+    title: "What the assistant reads",
+    body: "The exact text the assistant would give an AI model now, how much of the space each part takes, and how many lines were left out. Nothing is sent, and looking changes nothing.",
   },
   "dev-corrections": {
     title: "Corrections log",

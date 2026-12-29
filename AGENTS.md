@@ -140,13 +140,18 @@ release remain the open post-v1 work.
     corrections), `projects.rs` (triage + the pure `derive_status`, spec §4.1), `entities.rs`,
     `preferences.rs`, `milestones.rs`, `flags.rs`, `project_activity.rs`,
     `briefing.rs`.
+  - **The assistant** (being built, #1440; in Developer mode, off by default) — `assistant/gather.rs`
+    (reads everything relevant in PM), `assistant/bundle.rs` (cuts it to a size a model can hold and fences
+    it, INVARIANTS.md I-17) and `commands/assistant_bundle.rs` (its switches and the look at the bundle in
+    the Dev tab). It calls no model yet.
   - **People** — `people/` (the address book: tables of v63, one owner per vocabulary const
     (INVARIANTS.md I-12), write-time search keys in `fold.rs`, the 30-day Trash, `dupes.rs` and
     `merge.rs`, `timeline.rs` and `meet.rs` for the timeline and the meetings owed an answer) and
     `people/vcard.rs` (the byte-level vCard parser and writer, no crate); `commands/people.rs` is the thin
     command surface. People are NOT `entities` rows (`entities.rs`), and no model path, mod or MCP
     tool names them (INVARIANTS.md I-17), but for `people/for_mods.rs`, which one file of the mod API reads
-    for a map of Atlas's own, and `people/name_check.rs`, a yes or no `web_decide.rs` asks so that a web
+    for a map of Atlas's own, `people/for_assistant.rs`, which `assistant/gather.rs` alone reads for the
+    assistant, and `people/name_check.rs`, a yes or no `web_decide.rs` asks so that a web
     search PM chose by itself never holds a contact's name (I-40). `people/address_format.rs` is the table of how each country writes
     an address (generated once from OpenCage's address-formatting data, MIT) behind `vcard::address_value`, the
     one composer every path calls, and `people/place.rs` the pin an address can carry (`person_details.place`,

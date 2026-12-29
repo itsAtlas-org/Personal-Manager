@@ -1,0 +1,766 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! The reads behind the assistant's bundle (#1441): one pass over the open store, each section's rows
+//! turned into lines in the words the briefing uses (`crate::briefing`), so a task or an event reads the
+//! same to every model. It takes a connection and gives back plain lines: nothing is written, the flags are
+//! read as the last check left them, and no lock outlives the call.
+//!
+//! **What stays out:** archived projects with all that is in them, quiet calendars, what the user
+//! declined, the raw turns of a chat, paused mods, and mail until PM reads it (#1450).
+//!
+//! This file cuts text for a model (`openrouter::`), so the contacts fence counts it as a model path. It
+//! may name one function of People and nothing else of it (`who_matters` in `people/for_assistant.rs`, I-40).
+
+use std::collections::{HashMap, HashSet};
+
+use chrono::{DateTime, Days, NaiveDate, SecondsFormat, Utc};
+use chrono_tz::Tz;
+use rusqlite::{params, Connection};
+use serde::Deserialize;
+
+use super::bundle::{self, Gathered, Item, Kind, Part, Room};
+use super::mod_data;
+use crate::briefing::{self, SnapshotFacts};
+use crate::calendar;
+use crate::clock;
+use crate::error::Result;
+use crate::flags;
+use crate::milestones::{self, Milestone};
+use crate::openrouter::clip_prompt_line;
+use crate::pinboard_legacy::{pinboard_notes, stored_board, PINBOARD_MOD_ID};
+use crate::preferences::{preferences_preamble, PrefContext};
+use crate::projects::{self, ProjectOverview, ProjectStatus};
+use crate::retag::PROMPT_TITLE_CHARS;
+use crate::tasks::{self, Task};
+
+/// How far the calendar looks: every event this near, and beyond it only what is new or moved.
+const NEAR_DAYS: u64 = 14;
+const FAR_DAYS: i64 = 90;
+const EVENTS_MOST: usize = 600;
+/// The guests and titles of the events up to this many days ahead decide who matters.
+const PEOPLE_DAYS: u64 = 2;
+/// The dates of mods up to this many days ahead.
+const MOD_DAYS: u64 = 30;
+/// The most chats and documents read. What is beyond is counted.
+const CHATS_MOST: usize = 60;
+const DOCUMENTS_MOST: usize = 300;
+/// A heading with fewer characters under it than this has barely been started.
+const BARELY_CHARS: i64 = 120;
+/// A word and the space after it, on average.
+const CHARS_PER_WORD: i64 = 6;
+
+/// Which bundle is wanted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Mode {
+    /// The standing picture and what is new since the last look, as one text.
+    WhatChanged,
+    /// Everything, one text for each project.
+    Everything,
+}
+
+pub struct Ask {
+    pub mode: Mode,
+    pub now: DateTime<Utc>,
+    pub zone: Tz,
+    /// The last look. `None` marks nothing as new.
+    pub since: Option<DateTime<Utc>>,
+    /// The person lets the assistant read their contacts.
+    pub contacts: bool,
+    pub room: Room,
+}
+
+/// Read everything and cut it to size.
+pub fn gather(conn: &Connection, ask: &Ask) -> Result<Vec<Part>> {
+    let reading = Reading::new(ask);
+    let mut projects = projects::list_active_overviews(conn, &reading.today)?;
+    // The inbox is not a project: nothing in it is on track or late, and its documents say they are in none.
+    projects.retain(|p| !is_inbox(&p.name));
+    let names: Vec<String> = projects.iter().map(|p| p.name.clone()).collect();
+    let all_tasks = tasks::list(conn, None, &reading.today)?;
+    let events = reading.events(conn)?;
+    let sections = vec![
+        reading.flags(conn, &projects)?,
+        reading.calendar(&events),
+        reading.tasks(&all_tasks),
+        reading.milestones(conn, &projects)?,
+        reading.projects(conn, &projects)?,
+        reading.chats(conn)?,
+        reading.documents(conn)?,
+        reading.people(conn, &events, &names)?,
+        pinboard(conn)?,
+        reading.mods(conn)?,
+        preferences(conn)?,
+        Gathered {
+            note: Some("PM doesn't read mail yet"),
+            ..Gathered::new(Kind::Mail, Vec::new())
+        },
+    ];
+    let opening = reading.opening();
+    Ok(match ask.mode {
+        Mode::WhatChanged => vec![bundle::what_changed(&opening, &sections, ask.room)],
+        Mode::Everything => bundle::everything(&opening, &names, sections, ask.room),
+    })
+}
+
+/// What a line says of itself when it is newer than the last look.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Fresh {
+    New,
+    Changed,
+    No,
+}
+
+impl Fresh {
+    fn note(self) -> Option<String> {
+        match self {
+            Fresh::New => Some("new".into()),
+            Fresh::Changed => Some("changed".into()),
+            Fresh::No => None,
+        }
+    }
+}
+
+/// A calendar row the bundle tells of.
+struct Event {
+    line: String,
+    title: String,
+    day: String,
+    fresh: Fresh,
+    guests: Vec<String>,
+}
+
+/// One pass: the clock and the last look, in every form the reads need.
+struct Reading {
+    mode: Mode,
+    contacts: bool,
+    zone: Tz,
+    now: DateTime<Utc>,
+    date: NaiveDate,
+    today: String,
+    since: Option<DateTime<Utc>>,
+    /// `since` as PM's tables write an instant, which compares as text.
+    since_text: Option<String>,
+}
+
+fn title(text: &str) -> String {
+    clip_prompt_line(&briefing::one_line(text), PROMPT_TITLE_CHARS)
+}
+
+fn is_inbox(project: &str) -> bool {
+    project.eq_ignore_ascii_case(projects::UNSORTED)
+}
+
+/// The notes behind a line: " (new, over)", or nothing.
+fn in_brackets(notes: &[String]) -> String {
+    if notes.is_empty() {
+        String::new()
+    } else {
+        format!(" ({})", notes.join(", "))
+    }
+}
+
+/// "1 note", "3 notes".
+fn count(n: i64, of: &str) -> String {
+    format!("{n} {of}{}", if n == 1 { "" } else { "s" })
+}
+
+impl Reading {
+    fn new(ask: &Ask) -> Self {
+        Self {
+            mode: ask.mode,
+            contacts: ask.contacts,
+            zone: ask.zone,
+            now: ask.now,
+            date: clock::today_in_at(ask.zone, ask.now),
+            today: clock::today_sql_in_at(ask.zone, ask.now),
+            since: ask.since,
+            since_text: ask
+                .since
+                .map(|at| at.to_rfc3339_opts(SecondsFormat::Millis, true)),
+        }
+    }
+
+    /// PM's own words above the data.
+    fn opening(&self) -> String {
+        let now = clock::now_local_iso_at(self.zone, self.now);
+        let mut text = format!("Today is {now} ({}).", self.zone);
+        if let Some(since) = &self.since_text {
+            let at = clock::to_zone_display(since, self.zone);
+            text.push_str(&format!(
+                " The last look was at {at}: \"new\", \"changed\" and \"done\" in brackets mean since then."
+            ));
+        }
+        text
+    }
+
+    /// Whether something made at `created` and last touched at `updated` is newer than the last look. The
+    /// instants may come from a calendar's provider, so they are compared as instants.
+    fn fresh(&self, created: Option<&str>, updated: Option<&str>) -> Fresh {
+        let Some(since) = self.since else {
+            return Fresh::No;
+        };
+        let after = |at: Option<&str>| {
+            at.and_then(|at| DateTime::parse_from_rfc3339(at).ok())
+                .is_some_and(|at| at >= since)
+        };
+        if after(created) {
+            Fresh::New
+        } else if after(updated) {
+            Fresh::Changed
+        } else {
+            Fresh::No
+        }
+    }
+
+    /// Whether the instant `at` is before this look's.
+    fn is_past(&self, at: &str) -> bool {
+        DateTime::parse_from_rfc3339(at).is_ok_and(|at| at < self.now)
+    }
+
+    fn days_ahead(&self, days: u64) -> String {
+        self.date
+            .checked_add_days(Days::new(days))
+            .unwrap_or(self.date)
+            .to_string()
+    }
+
+    fn flags(&self, conn: &Connection, projects: &[ProjectOverview]) -> Result<Gathered> {
+        let active = flags::list_active(conn, None)?;
+        let resolved_prep = flags::list_resolved(conn, flags::TYPE_PREPARE_AHEAD)?;
+        let events =
+            calendar::list_upcoming_going(conn, briefing::BRIEFING_AGENDA_DAYS, &self.today)?;
+        let facts = SnapshotFacts {
+            flags: &active,
+            resolved_prep: &resolved_prep,
+            projects,
+            events: &events,
+            ..Default::default()
+        };
+        let lines = briefing::flag_lines(&facts, &self.today, self.zone);
+        let as_items = |rank: u8, word: &'static str, lines: Vec<String>| {
+            lines
+                .into_iter()
+                .map(move |l| Item::new(rank, format!("{word}: {l}")))
+        };
+        let items = as_items(0, "overdue", lines.overdue)
+            .chain(as_items(0, "happening today", lines.today))
+            .chain(as_items(1, "deadline near", lines.due_soon))
+            .chain(as_items(2, "coming up", lines.prepare))
+            .collect();
+        Ok(Gathered::new(Kind::Flags, items))
+    }
+
+    /// Yesterday's events, the next two weeks', and further ahead those that are new or moved.
+    fn events(&self, conn: &Connection) -> Result<Vec<Event>> {
+        let from = self.date.pred_opt().unwrap_or(self.date);
+        let agenda = calendar::agenda_from(conn, from, FAR_DAYS, EVENTS_MOST, self.zone)?;
+        let mut stamps =
+            conn.prepare("SELECT created, updated, attendees FROM calendar_events WHERE id = ?1")?;
+        let near = self.days_ahead(NEAR_DAYS);
+        let guests_until = self.days_ahead(PEOPLE_DAYS);
+        // A series that was moved is one piece of news, not one for each time it happens.
+        let mut told: HashSet<String> = HashSet::new();
+        let mut out = Vec::new();
+        for a in agenda.into_iter().filter(|a| !a.declined) {
+            let e = &a.event;
+            let (created, updated, guests) = stamps.query_row([&e.id], |r| {
+                Ok((
+                    r.get::<_, Option<String>>(0)?,
+                    r.get::<_, Option<String>>(1)?,
+                    // Packed away for an old event, and then not text.
+                    r.get::<_, Option<String>>(2).unwrap_or_default(),
+                ))
+            })?;
+            let began = clock::zone_date_of(&e.start, self.zone);
+            let fresh = self.fresh(created.as_deref(), updated.as_deref());
+            if began > near {
+                let series = e.series_id.clone().or_else(|| e.uid.clone());
+                let first = series.is_none_or(|s| told.insert(s));
+                if fresh == Fresh::No || !first {
+                    continue;
+                }
+            }
+            // The day it is on: its own, or today for one that began before and still runs.
+            let over = !e.all_day && self.is_past(e.end.as_deref().unwrap_or(&e.start));
+            let day = if over {
+                began
+            } else {
+                began.max(self.today.clone())
+            };
+            let weekday = NaiveDate::parse_from_str(&day, "%Y-%m-%d")
+                .map(|d| format!("{} ", d.format("%a")))
+                .unwrap_or_default();
+            let mut line = format!(
+                "{weekday}{day} {} {}",
+                briefing::times_on(e, &day, self.zone),
+                title(&e.summary)
+            );
+            if let Some(place) = e.location.as_deref().filter(|l| !l.trim().is_empty()) {
+                line.push_str(&format!(" @ {}", title(place)));
+            }
+            let mut notes: Vec<String> = fresh.note().into_iter().collect();
+            if over {
+                notes.push("over".into());
+            }
+            line.push_str(&in_brackets(&notes));
+            out.push(Event {
+                line,
+                title: e.summary.clone(),
+                guests: if day.as_str() >= self.today.as_str() && day <= guests_until {
+                    addresses(guests.as_deref())
+                } else {
+                    Vec::new()
+                },
+                day,
+                fresh,
+            });
+        }
+        Ok(out)
+    }
+
+    fn calendar(&self, events: &[Event]) -> Gathered {
+        let tomorrow = self.days_ahead(1);
+        let week = self.days_ahead(7);
+        let rank = |e: &Event| match e.day.as_str() {
+            day if day == self.today || day == tomorrow => 0,
+            _ if e.fresh != Fresh::No => 1,
+            day if day < self.today.as_str() => 4,
+            day if day <= week.as_str() => 2,
+            _ => 3,
+        };
+        let items = events.iter().map(|e| Item::new(rank(e), e.line.clone()));
+        Gathered::new(Kind::Calendar, items.collect())
+    }
+
+    /// Every open task, and what was ticked since the last look.
+    fn tasks(&self, all: &[Task]) -> Gathered {
+        let soon = self.days_ahead(7);
+        let mut lines: Vec<(u8, String, i64, Item)> = Vec::new();
+        for t in all.iter().filter(|t| !t.project_archived) {
+            let done = t.status == tasks::STATUS_DONE;
+            let ticked = done && self.fresh(t.completed_at.as_deref(), None) == Fresh::New;
+            if done && !ticked {
+                continue;
+            }
+            let due = briefing::day_of(t.effective_deadline.as_deref());
+            let planned = briefing::day_of(t.do_start.as_deref());
+            let fresh = self.fresh(Some(&t.created_at), Some(&t.updated_at));
+            let mut notes: Vec<String> = Vec::new();
+            if ticked {
+                notes.push("done".into());
+            } else {
+                notes.extend(fresh.note());
+                notes.extend(planned.map(|d| format!("planned for {d}")));
+                notes.extend(
+                    due.map(|d| briefing::due_words(d, &self.today, t.deadline_kind == "soft")),
+                );
+                if t.status == "doing" {
+                    notes.push("in progress".into());
+                }
+                if t.parked {
+                    notes.push("parked".into());
+                }
+            }
+            let day = [due, planned].into_iter().flatten().min().unwrap_or("9999");
+            let rank = match day {
+                _ if ticked => 1,
+                _ if t.parked => 5,
+                day if day <= self.today.as_str() => 0,
+                _ if fresh != Fresh::No || t.status == "doing" => 1,
+                day if day <= soon.as_str() => 2,
+                "9999" => 4,
+                _ => 3,
+            };
+            let mut line = briefing::task_line(t, &[]);
+            line.push_str(&in_brackets(&notes));
+            let why = t.why.as_deref().filter(|w| !w.trim().is_empty());
+            if let Some(why) = why.filter(|_| self.mode == Mode::Everything) {
+                line.push_str(&format!(". Why: {}", title(why)));
+            }
+            let item = Item::new(rank, line).of(t.project_name.as_deref());
+            lines.push((rank, day.to_owned(), t.ordinal, item));
+        }
+        lines.sort_by(|a, b| (a.0, &a.1, a.2).cmp(&(b.0, &b.1, b.2)));
+        let items = lines.into_iter().map(|(_, _, _, item)| item);
+        Gathered::new(Kind::Tasks, items.collect())
+    }
+
+    /// The milestones that aren't met, those met since the last look, and all of them for a first look.
+    fn milestones(&self, conn: &Connection, projects: &[ProjectOverview]) -> Result<Gathered> {
+        let mut stmt = conn.prepare("SELECT id, created_at, updated_at FROM project_milestones")?;
+        let stamps: HashMap<i64, (String, String)> = stmt
+            .query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?
+            .collect::<std::result::Result<_, _>>()?;
+        let mut items = Vec::new();
+        for p in projects {
+            for m in &p.milestones {
+                let met = m.state.as_deref() == Some("met");
+                let stamp = stamps.get(&m.id);
+                let fresh = stamp.map_or(Fresh::No, |(c, u)| self.fresh(Some(c), Some(u)));
+                if met && fresh == Fresh::No && self.mode == Mode::WhatChanged {
+                    continue;
+                }
+                items.push(self.milestone(&p.name, m, met, fresh));
+            }
+        }
+        Ok(Gathered::new(Kind::Milestones, items))
+    }
+
+    fn milestone(&self, project: &str, m: &Milestone, met: bool, fresh: Fresh) -> Item {
+        let late = briefing::day_of(m.due_date.as_deref()).is_some_and(|d| d < self.today.as_str());
+        let plain = || format!("{} for {project}, no date", m.label);
+        let mut line = if met {
+            format!("{} for {project}", m.label)
+        } else {
+            briefing::dated_milestone(project, m, &self.today, late).unwrap_or_else(plain)
+        };
+        let mut notes: Vec<String> = Vec::new();
+        match (met, fresh) {
+            (true, Fresh::No) => notes.push("met earlier".into()),
+            (true, _) => notes.push("done".into()),
+            (false, _) => {
+                notes.extend(fresh.note());
+                notes.extend(match m.status.as_deref() {
+                    Some("in_progress") => Some("in progress".to_owned()),
+                    Some("almost_done") => Some("almost done".to_owned()),
+                    _ => None,
+                });
+            }
+        }
+        line.push_str(&in_brackets(&notes));
+        let days = m
+            .due_date
+            .as_deref()
+            .and_then(|d| milestones::days_until(&self.today, d));
+        let rank = match (met, fresh, days) {
+            (true, Fresh::No, _) => 4,
+            (true, _, _) => 1,
+            (_, _, Some(days)) if days <= 7.0 => 0,
+            (_, Fresh::New | Fresh::Changed, _) => 1,
+            (_, _, Some(_)) => 2,
+            (_, _, None) => 3,
+        };
+        Item::new(rank, line).of(Some(project))
+    }
+
+    fn projects(&self, conn: &Connection, projects: &[ProjectOverview]) -> Result<Gathered> {
+        let activity = self.activity(conn)?;
+        let items = projects.iter().map(|p| {
+            let mut said = vec![match (p.status, p.blocked_by.as_deref()) {
+                (ProjectStatus::DueSoon, _) => "due soon".to_owned(),
+                (ProjectStatus::Blocked, Some(by)) if !by.trim().is_empty() => {
+                    format!("blocked by {}", title(by))
+                }
+                (ProjectStatus::Blocked, _) => "blocked".to_owned(),
+                (ProjectStatus::QuickWin, _) => "a quick win".to_owned(),
+                (ProjectStatus::TakeALook, _) => "gone quiet".to_owned(),
+                (ProjectStatus::OnTrack, _) => "on track".to_owned(),
+            }];
+            let importance = p.importance.as_deref().or(p.auto_importance.as_deref());
+            said.extend(importance.map(|i| format!("{i} importance")));
+            if p.doc_count > 0 {
+                said.push(count(p.doc_count, "document"));
+            }
+            let last = briefing::day_of(p.last_activity.as_deref());
+            said.extend(last.map(|d| format!("last active {d}")));
+            said.extend(
+                p.standing_still
+                    .map(|days| format!("nothing has moved for {}", count(days, "day"))),
+            );
+            let recent = activity.get(&p.name);
+            said.extend(recent.map(|words| format!("since the last look: {words}")));
+            let rank = match (recent, p.status, importance) {
+                (Some(_), _, _) | (_, ProjectStatus::DueSoon | ProjectStatus::Blocked, _) => 0,
+                (_, _, Some("high")) | (_, ProjectStatus::TakeALook, _) => 1,
+                _ => 2,
+            };
+            Item::new(rank, format!("{}: {}", title(&p.name), said.join(", "))).of(Some(&p.name))
+        });
+        Ok(Gathered::new(Kind::Projects, items.collect()))
+    }
+
+    /// What happened in each project since the last look, from the activity log.
+    fn activity(&self, conn: &Connection) -> Result<HashMap<String, String>> {
+        let Some(since) = self.since else {
+            return Ok(HashMap::new());
+        };
+        let mut stmt = conn.prepare(
+            "SELECT project, SUM(kind = 'chat'), SUM(kind = 'ingest'), SUM(kind = 'milestone') \
+               FROM project_activity WHERE occurred_at >= ?1 GROUP BY project",
+        )?;
+        let rows = stmt.query_map([since.timestamp()], |r| {
+            let said: Vec<String> = [
+                (r.get::<_, i64>(1)?, "chat message"),
+                (r.get(2)?, "document filed"),
+                (r.get(3)?, "milestone change"),
+            ]
+            .into_iter()
+            .filter(|(n, _)| *n > 0)
+            .map(|(n, of)| match of {
+                "document filed" => format!("{} filed", count(n, "document")),
+                of => count(n, of),
+            })
+            .collect();
+            Ok((r.get(0)?, said.join(", ")))
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// The rolling summaries, newest first. A chat with none is only counted, and so is its name: until PM
+    /// has named a chat it is called by the first words the person typed, which are a raw turn.
+    fn chats(&self, conn: &Connection) -> Result<Gathered> {
+        let since = self
+            .since_text
+            .as_deref()
+            .filter(|_| self.mode == Mode::WhatChanged);
+        let mut stmt = conn.prepare(
+            "SELECT CASE WHEN s.title_state = 'pending' THEN NULL ELSE c.title END, c.project, \
+                    s.summary, substr(s.last_active_at, 1, 10) \
+               FROM chat_sessions s JOIN conversations c ON c.id = s.conversation_id \
+              WHERE s.last_active_at IS NOT NULL AND (?1 IS NULL OR s.last_active_at >= ?1) \
+                AND NOT EXISTS (SELECT 1 FROM projects p \
+                                 WHERE p.name = c.project AND p.archived_at IS NOT NULL) \
+              ORDER BY s.last_active_at DESC, s.conversation_id DESC",
+        )?;
+        let mut rows = stmt.query([since])?;
+        let mut items: Vec<Item> = Vec::new();
+        let (mut unread, mut without) = (0, false);
+        while let Some(row) = rows.next()? {
+            let summary: Option<String> = row.get(2)?;
+            let Some(summary) = summary.filter(|s| !s.trim().is_empty()) else {
+                without = true;
+                continue;
+            };
+            if items.len() == CHATS_MOST {
+                unread += 1;
+                continue;
+            }
+            let (name, project): (Option<String>, Option<String>) = (row.get(0)?, row.get(1)?);
+            let day: String = row.get(3)?;
+            let name = name.map_or_else(|| "A chat".to_owned(), |n| title(&n));
+            let about = project
+                .as_deref()
+                .map(|p| format!(" for {}", title(p)))
+                .unwrap_or_default();
+            let rank = u8::try_from(items.len() / 5).unwrap_or(u8::MAX);
+            items.push(
+                Item::new(rank, format!("{name}{about}, {day}: {summary}")).of(project.as_deref()),
+            );
+        }
+        Ok(Gathered {
+            unread,
+            note: without.then_some("some recent chats have no summary yet, so they aren't here"),
+            ..Gathered::new(Kind::Chats, items)
+        })
+    }
+
+    /// What was added or changed, and how far along it is: a list of bare headings and a written report
+    /// look different. How it compares with the last look isn't known, because PM keeps no copy of what it
+    /// was then. A document that a newer one replaced (#1452) is left out: only the newer one still counts.
+    fn documents(&self, conn: &Connection) -> Result<Gathered> {
+        let since = self
+            .since_text
+            .as_deref()
+            .filter(|_| self.mode == Mode::WhatChanged);
+        let mut stmt = conn.prepare(
+            "WITH d AS (SELECT id, title, project, ext, source_type, stored_summary, ingested_at, \
+                               max(ingested_at, COALESCE(pm_refreshed_at, ''), \
+                                   COALESCE(last_activity, '')) AS moved \
+                          FROM documents \
+                         WHERE source_type <> 'chat' AND importance IS NOT 'archive' \
+                           AND project NOT IN (SELECT name FROM projects \
+                                                WHERE archived_at IS NOT NULL)) \
+             SELECT id, title, project, ext, source_type, stored_summary, ingested_at, moved FROM d \
+              WHERE ?1 IS NULL OR moved >= ?1 ORDER BY moved DESC, id DESC",
+        )?;
+        let mut rows = stmt.query([since])?;
+        let mut items: Vec<Item> = Vec::new();
+        let old_versions = crate::versions::replaced(conn)?;
+        let mut unread = 0;
+        while let Some(row) = rows.next()? {
+            if old_versions.contains_key(&row.get(0)?) {
+                continue;
+            }
+            if items.len() == DOCUMENTS_MOST {
+                unread += 1;
+                continue;
+            }
+            let (id, name, project): (i64, String, String) =
+                (row.get(0)?, row.get(1)?, row.get(2)?);
+            let ext: Option<String> = row.get(3)?;
+            let kept_elsewhere = row.get::<_, String>(4)? == "index_only";
+            let summary: Option<String> = row.get(5)?;
+            let (added, moved): (String, String) = (row.get(6)?, row.get(7)?);
+            let mut line = title(&name);
+            if let Some(ext) = ext.filter(|e| !e.trim().is_empty()) {
+                line.push_str(&format!(
+                    " ({})",
+                    clip_prompt_line(ext.trim_start_matches('.'), 12)
+                ));
+            }
+            if is_inbox(&project) {
+                line.push_str(", not in a project");
+            } else {
+                line.push_str(&format!(" for {}", title(&project)));
+            }
+            let mut said = vec![match self.fresh(Some(&added), Some(&moved)) {
+                Fresh::New => "new".to_owned(),
+                Fresh::Changed => "changed".to_owned(),
+                Fresh::No => format!("last changed {}", moved.get(..10).unwrap_or(&moved)),
+            }];
+            if kept_elsewhere {
+                said.push("the text stays where the file is".into());
+            } else {
+                said.extend(progress(conn, id)?);
+            }
+            line.push_str(&in_brackets(&said));
+            if let Some(summary) = summary.filter(|s| !s.trim().is_empty()) {
+                line.push_str(&format!(": {summary}"));
+            }
+            let rank = u8::try_from(items.len() / 10).unwrap_or(u8::MAX);
+            items.push(Item::new(rank, line).of(Some(&project)));
+        }
+        Ok(Gathered {
+            unread,
+            ..Gathered::new(Kind::Documents, items)
+        })
+    }
+
+    fn people(&self, conn: &Connection, events: &[Event], projects: &[String]) -> Result<Gathered> {
+        if !self.contacts {
+            return Ok(Gathered {
+                note: Some("the user hasn't let the assistant read their contacts"),
+                ..Gathered::new(Kind::People, Vec::new())
+            });
+        }
+        let until = self.days_ahead(PEOPLE_DAYS);
+        let next: Vec<&Event> = events
+            .iter()
+            .filter(|e| e.day >= self.today && e.day <= until)
+            .collect();
+        let guests: Vec<String> = next.iter().flat_map(|e| e.guests.clone()).collect();
+        let titles: Vec<String> = next.iter().map(|e| e.title.clone()).collect();
+        let who = crate::people::for_assistant::who_matters(
+            conn,
+            &crate::people::for_assistant::Now {
+                today: self.date,
+                guests: &guests,
+                titles: &titles,
+                projects,
+                since: self.since_text.as_deref(),
+            },
+        )?;
+        let items = who
+            .known
+            .into_iter()
+            .map(|k| Item::new(k.rank, k.line).of(k.project.as_deref()));
+        Ok(Gathered {
+            unread: who.others,
+            ..Gathered::new(Kind::People, items.collect())
+        })
+    }
+
+    fn mods(&self, conn: &Connection) -> Result<Gathered> {
+        let until = self.days_ahead(MOD_DAYS);
+        let mut items = Vec::new();
+        for of in mod_data::dates(conn)? {
+            let mut entries: Vec<_> = of
+                .entries
+                .iter()
+                .filter(|e| e.date >= self.today && e.date <= until)
+                .collect();
+            entries.sort_by(|a, b| a.date.cmp(&b.date));
+            items.extend(
+                entries
+                    .into_iter()
+                    .map(|e| Item::new(0, format!("{}: {} {}", of.label, e.date, title(&e.label)))),
+            );
+        }
+        items.extend(
+            mod_data::stored(conn)?
+                .into_iter()
+                .map(|s| Item::new(if s.own { 1 } else { 2 }, s.text)),
+        );
+        Ok(Gathered::new(Kind::Mods, items))
+    }
+}
+
+/// The addresses on a stored guest list. One that can't be read has none.
+fn addresses(stored: Option<&str>) -> Vec<String> {
+    let guests: Vec<calendar::Attendee> = stored
+        .and_then(|raw| serde_json::from_str(raw).ok())
+        .unwrap_or_default();
+    guests
+        .into_iter()
+        .filter(|g| !g.is_self)
+        .filter_map(|g| g.email)
+        .collect()
+}
+
+/// "about 900 words under 6 headings, 2 of them barely started".
+fn progress(conn: &Connection, document: i64) -> Result<Option<String>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT heading, SUM(char_count) FROM chunks \
+          WHERE document_id = ?1 AND kind = 'leaf' GROUP BY heading",
+    )?;
+    let under: Vec<(Option<String>, i64)> = stmt
+        .query_map([document], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<std::result::Result<_, _>>()?;
+    if under.is_empty() {
+        return Ok(None);
+    }
+    let words = under.iter().map(|(_, chars)| chars).sum::<i64>() / CHARS_PER_WORD;
+    let mut said = format!("about {}", count(words, "word"));
+    let headings: Vec<i64> = under
+        .iter()
+        .filter_map(|(h, chars)| {
+            let own = i64::try_from(h.as_ref()?.chars().count()).unwrap_or(0);
+            Some(chars - own)
+        })
+        .collect();
+    if !headings.is_empty() {
+        let all = i64::try_from(headings.len()).unwrap_or(i64::MAX);
+        said.push_str(&format!(" under {}", count(all, "heading")));
+        let bare = headings.iter().filter(|c| **c < BARELY_CHARS).count();
+        if bare > 0 {
+            said.push_str(&format!(", {bare} of them barely started"));
+        }
+    }
+    Ok(Some(said))
+}
+
+/// The notes on the board, read only. None while the mod is switched off, or was never there.
+fn pinboard(conn: &Connection) -> Result<Gathered> {
+    let off: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM mods WHERE id = ?1 AND state = ?2)",
+        params![PINBOARD_MOD_ID, crate::mods::store::STATE_PAUSED],
+        |r| r.get(0),
+    )?;
+    let board = if off { None } else { stored_board(conn)? };
+    let notes = board.map(|b| pinboard_notes(&b.text())).unwrap_or_default();
+    let items = notes
+        .iter()
+        .filter(|n| !n.text.trim().is_empty() || !n.title.is_empty())
+        .map(|n| match (n.title.is_empty(), n.text.trim()) {
+            (true, text) => Item::new(0, text),
+            (false, "") => Item::new(0, title(&n.title)),
+            (false, text) => Item::new(0, format!("{}: {text}", title(&n.title))),
+        });
+    Ok(Gathered::new(Kind::Pinboard, items.collect()))
+}
+
+/// The learned profile as chat has it, a line for each thing.
+fn preferences(conn: &Connection) -> Result<Gathered> {
+    let profile = preferences_preamble(conn, PrefContext::global())?.unwrap_or_default();
+    let items = profile
+        .lines()
+        .filter_map(|l| l.strip_prefix("- "))
+        .map(|l| Item::new(0, l));
+    Ok(Gathered::new(Kind::Preferences, items.collect()))
+}
+
+#[cfg(test)]
+#[path = "gather_tests.rs"]
+mod tests;

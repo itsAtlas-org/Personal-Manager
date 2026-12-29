@@ -5493,3 +5493,34 @@ export interface OpenAnywhereStatus extends OpenAnywhereChoice {
   /** How to start this PM from a command line, without `--open`. */
   command: string;
 }
+
+// ---- The assistant (#1441): `commands/assistant_bundle.rs` and `assistant/bundle.rs` ----
+
+/** What this computer's person has said about the assistant. */
+export interface AssistantSwitches {
+  on: boolean;
+  contacts: boolean;
+}
+
+/** "What changed" is one text; "everything" is one for each project. */
+export type AssistantMode = "what_changed" | "everything";
+
+/** One section as it went in. Sizes are tokens, counted high. */
+export interface AssistantSection {
+  kind: string;
+  title: string;
+  lines: string[];
+  tokens: number;
+  budget: number;
+  left_out: number;
+  note: string | null;
+}
+
+/** One text for one request. `project` is null for what belongs to none. */
+export interface AssistantPart {
+  project: string | null;
+  sections: AssistantSection[];
+  text: string;
+  tokens: number;
+  room: number;
+}

@@ -7,6 +7,9 @@ import { announceSettingSaved, isSettingWrite } from "./settingsSaved";
 import { pushLanding } from "./documentFeed";
 import { vaultStill, type VaultChange } from "./vaultChange";
 import type {
+  AssistantMode,
+  AssistantPart,
+  AssistantSwitches,
   FollowOutcome,
   LocationReason,
   LocationState,
@@ -3447,6 +3450,24 @@ export const devModeState = () => invoke<DevModeState>("dev_mode_state");
 /** Switch developer mode for this device and wait for the write. Off pauses every unsigned mod, on
  *  resumes exactly those it paused. The answer is what it is now; a rejection means nothing changed. */
 export const devModeSwitch = (on: boolean) => invoke<DevSwitch>("dev_mode_switch", { on });
+
+// ---- The assistant (#1440, #1441) -------------------------------------------------------------------
+// Main window only, and off while developer mode is. Each switch answers with what holds now.
+
+/** Whether the assistant is on for this computer, and whether it may read contacts. */
+export const assistantState = () => invoke<AssistantSwitches>("assistant_state");
+export const setAssistantOn = (enabled: boolean) =>
+  invoke<AssistantSwitches>("set_assistant_on", { enabled });
+export const setAssistantContacts = (enabled: boolean) =>
+  invoke<AssistantSwitches>("set_assistant_contacts", { enabled });
+
+/** What the assistant would read now, exactly, for a model served with `modelWindow` tokens (null: not
+ *  known), marking what is newer than `since`. Nothing is sent. Rejects while the assistant is off. */
+export const assistantBundle = (
+  mode: AssistantMode,
+  modelWindow: number | null,
+  since: string | null,
+) => invoke<AssistantPart[]>("assistant_bundle", { mode, modelWindow, since });
 
 // ---- Connected apps (Mods spec 1.16) ----------------------------------------------------------------
 // Settings > Data & Security. A refusal rejects with `{code, message}` like the Mods commands; show the

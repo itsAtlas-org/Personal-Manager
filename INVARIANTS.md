@@ -732,14 +732,24 @@ processed.
 
 A contact is the plainest case. A person's names, notes and a vCard file's text are third parties'
 words, so they are rendered as text (never as Markdown or HTML), and nothing on a model path, in a
-mod or behind the MCP server names `people::` or `commands::people`, but for the one read a map of
-Atlas's own has and a yes or no that stops a web search (I-40): the assistant does not see people in v1. When a later feature lets it, it gets
-names, last met and birthdays through a permission designed then, never phones, emails or addresses by
-default. The same goes for what comes back from
+mod or behind the MCP server names `people::` or `commands::people`, but for three things: the read a
+map of Atlas's own has, a yes or no that stops a web search, and the assistant's read (I-40).
+
+**The assistant reads people in full** (Atlas, 29-12-2026: "the assistant can read all contacts, all the
+information"; until then this entry promised names, last met and birthdays only, and never a phone number,
+an email or an address). What it is told may go to a cloud model, so the switch that turns the assistant on
+says so in words that stay on screen, a second switch keeps contacts out, and a restore switches the
+assistant off (`location::opt_in`). The rest of this entry holds for a contact as for a title: the
+gatherer (`assistant/`) puts everything it read between two `SOURCE_FENCE`s, each thing on one line of its
+own with a dash in front (`bundle::data_line`), for the user message and never the system prompt. The
+tests that put a fence, a heading and an order in every title (`assistant/bundle_tests.rs`,
+`gather_tests.rs`) fail when a section forgets to.
+
+The same goes for what comes back from
 Google Contacts: a contact's fields are stored and shown as text, a Google reply's body never reaches
 an error, a log or a model, and `scripts/check-contacts-write-fence.mjs` (I-40) is the gate that
-fails the build when a model path, a mod or the MCP server names `people::`, `commands::people`, the
-People API or the sync.
+fails the build when any other model path, a mod or the MCP server names `people::`, `commands::people`,
+the People API or the sync.
 
 A web result is the most hostile case: anyone can write one, for a question they can guess. PM makes the
 search itself (`websearch.rs`) rather than letting a model's provider do it, so a page's words are PM's to
@@ -1601,10 +1611,22 @@ slips, and the fence checks its own lists of commands and wrappers against conta
 ipc.ts and the ESLint rule. It also denies by default: only the modules on its
 `MAY_NAME_ADDRESS_BOOK` list, each with a one-line reason, may name the address book at all, so a
 module that builds a model's context without calling a gateway can't slip past the model-path rule.
-(A model-path module may take two things from `people::`, each in one file. `projects.rs` has
+(A model-path module may take three things from `people::`, each in one file. `projects.rs` has
 `touch_people`, which the project rename uses to move the people linked to it: a timestamp, no
 contact value. `web_decide.rs` has `name_check::names_a_contact`, so that a web search PM chose by itself
-is dropped when its words hold a contact's name: it answers yes or no, and can only stop a search.)
+is dropped when its words hold a contact's name: it answers yes or no, and can only stop a search.
+`assistant/gather.rs` has the assistant's read, next.)
+
+**The assistant has one read of the address book, and no way to change it.** `for_assistant::who_matters`
+(#1441) gives those who matter now: the guests of the next days' events and whoever their titles name,
+birthdays within two weeks, people added or seen since the last look, and the people of the projects that
+are going on, sixty at most. Each is a line with everything PM knows of them, phone numbers, addresses and
+notes included; the others are only counted, and nobody in Trash is either. The fence's rule 10 keeps it to
+that: `people/for_assistant.rs` holds no statement that writes and names nothing that reaches the network or
+a model, `assistant/gather.rs` alone may name it and nothing else of `people::`, and neither a mod's Rust nor
+the MCP server may name the gatherer. It runs only while the assistant is on for this computer and its
+contacts switch is too (`assistant::Switches`); a record of that switch that PM can't read counts as a no.
+Another model path that wants people is a new decision, made here.
 
 **A mod has one read, and nothing else of the address book.** `people.places` (#1269) is Atlas's own map
 mods' alone, granted by the person, and gives for each person outside Trash: their id, what PM calls them,

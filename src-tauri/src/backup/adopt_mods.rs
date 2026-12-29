@@ -531,6 +531,22 @@ mod tests {
         assert!(!auto.is_on(&conn, &me).unwrap());
     }
 
+    /// And the assistant is off after a restore, on this computer too.
+    #[test]
+    fn a_restore_leaves_the_assistant_off() {
+        use crate::assistant::Switches;
+        use crate::location::opt_in::{ASSISTANT, ASSISTANT_WITHOUT_CONTACTS};
+        let (_d, conn) = store_conn();
+        let data_dir = dir_of(&_d, A);
+        let me = crate::mods::tab::device::device_id(&data_dir).unwrap();
+        ASSISTANT.switch(&conn, &me, true).unwrap();
+        ASSISTANT_WITHOUT_CONTACTS.switch(&conn, &me, true).unwrap();
+        let before = Switches::read(&conn, &me).unwrap();
+        assert!(before.on && !before.contacts);
+        reset_for_adopt(&conn, &data_dir, VAULT).unwrap();
+        assert!(!Switches::read(&conn, &me).unwrap().on);
+    }
+
     /// A yes to a mod running on the person's own key is this computer's: a restore asks again.
     #[test]
     fn a_restore_forgets_every_yes_to_your_own_key() {

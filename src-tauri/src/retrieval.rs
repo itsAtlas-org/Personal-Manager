@@ -1406,7 +1406,7 @@ pub fn citations_from(chunks: &[RetrievedChunk]) -> Vec<Citation> {
 /// prompt. Legitimate document text never contains it, and the `sanitize_source_*` helpers strip
 /// any a hostile document tries to smuggle in, so a chunk body cannot counterfeit a source
 /// boundary (M-1). Same pattern as `calendar::events_hash`.
-const SOURCE_FENCE: char = '\u{1f}';
+pub(crate) const SOURCE_FENCE: char = '\u{1f}';
 
 /// Rewrite a `[12]`-shaped run as `(12)` so untrusted source text can't counterfeit one of PM's own
 /// `[n]` inline citation markers and get cited as a real numbered source (M-1). Runs ONLY on
