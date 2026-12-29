@@ -30,7 +30,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "assistant-switches": {
     title: "What the assistant may do",
-    body: "The assistant reads everything in PM: calendar, tasks, projects, summaries of chats and documents, contacts, mods and the Pinboard. The second switch leaves your contacts out. The third choice is about one small change you ask for in your own words: PM asks first, or does it at once and shows Undo. Everything else always asks. All three are for this computer only, and a restored backup starts with the assistant off.",
+    body: "The assistant reads everything in PM: calendar, tasks, projects, summaries of chats and documents, contacts, mods and the Pinboard. The second switch leaves your contacts out. The third choice is about one small change you ask for in your own words: PM asks first, or does it at once and shows Undo. Everything else always asks. The fourth is how its answers show in Focus: one at a time under the box, or all of them above it, like messages. All are for this computer only, and a restored backup starts with the assistant off.",
   },
   "assistant-waiting": {
     title: "Waiting for your yes",
@@ -46,7 +46,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "assistant-plan": {
     title: "Daily plan",
-    body: "Once a day the assistant looks over everything it may read and writes a plan: today's focus in order, what you may have missed, and what only you can answer. A press on a line opens what it is about. You start the first one; after that PM makes one a day from the hour you set, and asks no model when nothing has changed. A plan that fails never replaces a good one. The amount is the most the plans may cost in a month.",
+    body: "Once a day the assistant looks over everything it may read and writes a plan: today's focus in order, what you may have missed, and what only you can answer. A press on a line opens what it is about. It may also suggest changes, such as another day for a task: nothing changes until you say yes, and you can undo it. You start the first one; after that PM makes one a day from the hour you set, and asks no model when nothing has changed. A plan that fails never replaces a good one. The amount is the most the plans may cost in a month.",
   },
   "chats-may-see": {
     title: "What chats can see",
@@ -59,6 +59,22 @@ export const HELP: Record<string, HelpEntry> = {
   "nav-calendar": {
     title: "Calendar",
     body: "Shows your Google, Outlook, iCloud and iCal calendars together, with their whole history. Switch between Day, Week, Month, Year and Agenda, and choose which calendars show. With editing turned on for a Google account, you can create, change, move and delete events you can edit, and answer invitations. Changes go straight to Google. PM also uses these events to answer schedule questions in chats you allow to see your calendar, and marks a project 'Due soon' when an event that doesn't repeat is linked to it or names it.",
+  },
+  "nav-mail": {
+    title: "Mail",
+    body: "Your iCloud Mail, all inboxes together or one at a time, copied to this computer and encrypted. PM only reads it: nothing you do here changes your mailbox, and a mail you open here stays unread on your iPhone. Turn it on for an Apple account in Settings, Connectors. Right-click the tab to pin or hide it.",
+  },
+  "mail-boxes": {
+    title: "Inboxes and folders",
+    body: "All inboxes shows the mail of every account together. The arrow beside it folds the separate inboxes away, and PM remembers that. Right-click an entry to hide it, or empty space to choose what shows. Hiding an entry hides no mail: All inboxes and the search still have it.",
+  },
+  "mail-list": {
+    title: "The mail list",
+    body: "Newest first. The coloured dot and the address say which inbox a mail came to. The search looks for every word you type in the sender, the subject and the text, in all folders; it runs on this computer. PM keeps the text of the last 90 days, so older mail is found by its sender and subject.",
+  },
+  "mail-open": {
+    title: "Reading a mail",
+    body: "The words of the mail only. Pictures aren't loaded, so the sender can't see that you read it. Links in this mail shows where each link really goes. Attached files are only named here: open them in Apple Mail for now.",
   },
   "nav-people": {
     title: "People",
@@ -142,15 +158,19 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-apple-contacts": {
     title: "Apple (iCloud) accounts",
-    body: "Shows your iCloud calendars (read-only) and brings iCloud contacts into People. Copy once copies contacts and deletes PM's copy of the password, unless your iCloud calendars use it. Keep in sync checks every 15 minutes while PM is open. Contact changes go to iCloud only while Send my PM changes to iCloud is on. Remove… never removes anyone from PM; if you forget the links, linking again brings everyone in as new people. Unlink removes the account and PM's copy of the password; delete the password itself at account.apple.com. Reconnect means you need a new app-specific password.",
+    body: "Shows your iCloud calendars and iCloud Mail (read-only) and brings iCloud contacts into People. Copy once copies contacts and deletes PM's copy of the password, unless your iCloud calendars or mail use it. Keep in sync checks every 15 minutes while PM is open. Contact changes go to iCloud only while Send my PM changes to iCloud is on. Remove… never removes anyone from PM; if you forget the links, linking again brings everyone in as new people. Unlink removes the account and PM's copy of the password; delete the password itself at account.apple.com. Reconnect means you need a new app-specific password.",
   },
   "settings-apple-calendar": {
     title: "Apple (iCloud) Calendar",
     body: "Shows this account's iCloud calendars in PM. PM never changes them. Tick the ones you want. Mark one Quiet to keep it out of reminders, the briefing, chat and connected apps, or set it as work or personal. Changes in iCloud show within about 2 minutes while PM is on screen. Reminders lists aren't shown. Remove calendars takes them out of PM only.",
   },
+  "settings-apple-mail": {
+    title: "Apple (iCloud) Mail",
+    body: "Reads this account's iCloud Mail into the Mail tab. PM never changes, moves, deletes or sends anything there. It copies who wrote, the subject and the date of all your mail and the text of the last 90 days, encrypted on this computer and in no backup. Remove mail takes PM's copy away; your mailbox stays as it is.",
+  },
   "settings-apple-link": {
     title: "Linking an Apple account",
-    body: "Apple makes you create an app-specific password for PM: at account.apple.com, under Sign-In and Security, App-Specific Passwords. You can delete it there at any time. PM keeps it only in this computer's keychain and sends it only to Apple's iCloud servers. Apple can't limit what it allows: it could read and change your iCloud mail, calendars and contacts. PM only reads your calendars, and changes contacts only if you turn on sending.",
+    body: "Apple makes you create an app-specific password for PM: at account.apple.com, under Sign-In and Security, App-Specific Passwords. You can delete it there at any time. PM keeps it only in this computer's keychain and sends it only to Apple's iCloud servers. Apple can't limit what it allows: it could read and change your iCloud mail, calendars and contacts. PM only reads your calendars and your mail, and changes contacts only if you turn on sending.",
   },
   "settings-apple-writing": {
     title: "Send my PM changes to iCloud",
@@ -368,11 +388,11 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-sidebar-placement": {
     title: "Sidebar tabs",
-    body: "Right-click a tab (or Shift+F10, or the Menu key) to pin or hide it, or to move it up or down. You can also hold a tab for a second and drag it; Escape cancels. Hidden tabs can still be found with Ctrl K (⌘K on a Mac), and 'Show' on any tab brings one back. Review and Teach move together; hiding them also hides filing controls in Documents and project files. They start hidden at Glance. Focus always stays. 'Reset sidebar placement' restores the original order. Remembered on this device.",
+    body: "Right-click a tab (or Shift+F10, or the Menu key) to pin or hide it, or to move it up or down. You can also hold a tab for a second and drag it; Escape cancels. Hidden tabs can still be found with Ctrl K (⌘K on a Mac), and the right-click menu lists every tab with a tick: tick one to bring it back. Review and Teach move together; hiding them also hides filing controls in Documents and project files. They start hidden at Glance. Focus always stays. 'Reset sidebar placement' restores the original order. Remembered on this device.",
   },
   "focus-panels": {
     title: "Panels",
-    body: "Choose what the Focus tab shows: today's briefing, today's tasks, Who did you meet?, the focus box, Upcoming and projects. The count is how many are on. One must stay on. Drag a panel by its heading to move it, or press Alt (Option on a Mac) with an arrow key here; Everything keeps a layout of its own. Remembered on this device; 'Reset Focus' in Settings → General puts it all back.",
+    body: "Choose what the Focus tab shows: what needs you first, today's briefing, today's tasks, Who did you meet?, the focus box, Upcoming and projects. The count is how many are on. One must stay on. Drag a panel by its heading to move it, up beside the top one too, or press Alt (Option on a Mac) with an arrow key here; Everything keeps a layout of its own. Remembered on this device; 'Reset Focus' in Settings → General puts it all back.",
   },
   "settings-briefing-sidebar": {
     title: "Today's briefing in the sidebar",
@@ -1176,7 +1196,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "focus-today": {
     title: "Today's tasks",
-    body: "Tasks planned or due today, unfinished ones from earlier, and milestones due or late. Tick to move a task from to do, to doing, to done; click a title to edit it; + New task adds one for today. It matches the Runway's Today column.",
+    body: "Tasks planned or due today, unfinished ones from earlier, and milestones due or late. Tick to move a task from to do, to doing, to done; click a title to edit it; + New task adds one for today. It matches the Runway's Today column, and follows its Show done: Hide completed here hides them there too.",
   },
   "focus-suggest": {
     title: "Suggest attributes",
@@ -1184,7 +1204,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "focus-box": {
     title: "Say what you mean",
-    body: "Type in plain words. Say something's done and PM ticks it off, say how you want reminders and it saves that, or ask a question and it opens a chat. It asks before crossing anything off.",
+    body: "Type in plain words. Say something's done and PM ticks it off, say how you want reminders and it saves that, or ask a question and it opens a chat. It asks before crossing anything off. With the assistant on, it answers questions about your own things right here, and your next line can go on from the answer. A question for a chat, which can search the web, goes there only when you press Ask in Chat.",
   },
   "focus-box-input": {
     title: "Type here",

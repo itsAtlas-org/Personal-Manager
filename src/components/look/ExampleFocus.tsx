@@ -7,9 +7,10 @@
 // screen reader.
 
 import { useMemo } from "react";
+import { useDepth } from "../../theme";
 import type { AgendaEvent, ProjectOverview, ProjectStatus } from "../../lib/types";
 import { FocusLead } from "../FocusLead";
-import { ProjectCard } from "../FocusView";
+import { ProjectCard, ProjectTableHead } from "../FocusView";
 import { NavItem } from "../ui";
 
 const nothing = () => {};
@@ -90,6 +91,7 @@ function example(now: Date): { projects: ProjectOverview[]; events: AgendaEvent[
 export function ExampleFocus({ label }: { label: string }) {
   // Settled as it opens: a picture has no need to follow the clock.
   const { projects, events } = useMemo(() => example(new Date()), []);
+  const { showPower } = useDepth();
   return (
     <div role="img" aria-label={label} className="look-example">
       <div inert className="pm-shell look-example-window">
@@ -104,7 +106,8 @@ export function ExampleFocus({ label }: { label: string }) {
           <p className="pm-h1 mb-3">Focus</p>
           <FocusLead projects={projects} events={events} calendars={[]} onOpenProject={nothing} />
           <div className="pm-projects @container">
-            <ul className="pm-proj-list">
+            {showPower && <ProjectTableHead />}
+            <ul className={`pm-proj-list ${showPower ? "pm-proj-table" : ""}`}>
               {projects.map((p) => (
                 <ProjectCard
                   key={p.name}

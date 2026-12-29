@@ -14,7 +14,8 @@
 // calendar cursor — is genuine chrome and deliberately STAYS in localStorage. A fourth, `contacts_ui`,
 // holds the Google and iCloud accounts the last new person went to: email addresses, so it lives
 // beside the others (its adoption only carries over a copy a pre-release Contacts build wrote to
-// localStorage).
+// localStorage). A fifth, `mail_ui`, holds which entries of the Mail tab's list are hidden: mail
+// addresses and folder names.
 //
 // THE TRICK THAT KEEPS THE DIFF SMALL: every read site is a synchronous `useState` initialiser or an
 // effect body, and `getPref` is async. So this module owns a module-level cache, hydrated once per
@@ -39,9 +40,16 @@ import { subscribeUntilCleanup } from "./subscribe";
 
 /** The store keys. Each is its own row: `project_ui` is rewritten whole by useSidebarSplit on
  *  every divider drag, so anything folded in there is silently deleted on the next drag. */
-export type StoredPrefKey = "milestone_ui" | "calendar_ui" | "backup_ui" | "contacts_ui";
+export type StoredPrefKey =
+  "milestone_ui" | "calendar_ui" | "backup_ui" | "contacts_ui" | "mail_ui";
 
-const KEYS: readonly StoredPrefKey[] = ["milestone_ui", "calendar_ui", "backup_ui", "contacts_ui"];
+const KEYS: readonly StoredPrefKey[] = [
+  "milestone_ui",
+  "calendar_ui",
+  "backup_ui",
+  "contacts_ui",
+  "mail_ui",
+];
 
 /** A stored blob is JSON we wrote; every FIELD is still validated by the module that reads it, so a
  *  hand-edited or newer-build row degrades to that module's fallback rather than throwing. */
@@ -54,6 +62,7 @@ const cache: Record<StoredPrefKey, PrefBlob> = {
   calendar_ui: EMPTY,
   backup_ui: EMPTY,
   contacts_ui: EMPTY,
+  mail_ui: EMPTY,
 };
 
 let hydrated = false;
@@ -256,6 +265,9 @@ const ADOPT: Record<StoredPrefKey, () => Adopted | null> = {
     if (raw === null) return null;
     return { blob: { lastAccount: raw }, from: [CONTACTS_LAST_ACCOUNT_LS] };
   },
+
+  // Born in the store: there is no older copy.
+  mail_ui: () => null,
 };
 
 function readLs(key: string): string | null {

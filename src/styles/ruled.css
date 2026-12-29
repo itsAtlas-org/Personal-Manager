@@ -135,6 +135,24 @@
     no-repeat;
 }
 
+/* The assistant's answer under it (FocusAnswer.tsx) keeps to the lines. What scrolls by itself can't, so it
+ * is a slip of paper laid on the page, as a field is. */
+:root[data-system="margin"] .pm-focus-page .pm-focus-answer {
+  margin-block: 0;
+  line-height: var(--line);
+}
+:root[data-system="margin"] .pm-focus-page .pm-focus-answer > section :is(p, ul, ol, li, div) {
+  margin-block: 0;
+}
+:root[data-system="margin"] .pm-focus-page .pm-focus-answer > .pm-answer-row {
+  min-height: var(--line);
+  margin-block: 0;
+}
+:root[data-system="margin"] .pm-focus-answer .pm-slip {
+  background: var(--bg);
+  line-height: 1.5;
+}
+
 /* Projects: the name on one line and each thing said about it on the next. */
 :root[data-system="margin"] .pm-proj-list {
   gap: 0;

@@ -27,6 +27,11 @@ import type {
   VaultFault,
   ComparedPlan,
   DayPlanState,
+  MailAccount,
+  MailAfter,
+  MailPage,
+  MailScope,
+  OpenedMail,
 } from "./types";
 import type {
   Catalogue,
@@ -145,7 +150,9 @@ import type {
   Entity,
   Flag,
   FlightEvidence,
+  FocusExchange,
   FocusRoute,
+  FocusTalk,
   ForgotContactsLinks,
   GoogleDisconnect,
   LinkedContacts,
@@ -1944,15 +1951,17 @@ export const chooseContactsLists = (
  *  new one. Reads the store and the keychain; no network. */
 export const icloudAccountsStatus = () => invoke<AppleAccount[]>("icloud_accounts_status");
 
-/** Link an Apple account for Contacts (in the chosen mode), Calendar (`calendar`), or both; `mode`
- *  null leaves Contacts out. Apple is asked first; nothing is saved unless it accepts the Apple ID and
+/** Link an Apple account for Contacts (in the chosen mode), Calendar (`calendar`), Mail (`mail`, with
+ *  its address when the Apple ID isn't an iCloud Mail address itself), or several; `mode` null leaves
+ *  Contacts out, `mail` null Mail. Apple is asked first; nothing is saved unless it accepts the Apple ID and
  *  app-specific password. */
 export const linkIcloudAccount = (
   appleId: string,
   appSecret: string,
   mode: ContactsMode | null,
   calendar = false,
-) => invoke<LinkedApple>("link_icloud_account", { appleId, appSecret, mode, calendar });
+  mail: { address: string | null } | null = null,
+) => invoke<LinkedApple>("link_icloud_account", { appleId, appSecret, mode, calendar, mail });
 
 /** Reconnect an Apple account that PM already has a row for (a restored vault, a revoked password):
  *  a new app-specific password for the same Apple ID. */
@@ -1963,6 +1972,45 @@ export const relinkIcloudAccount = (appleId: string, appSecret: string) =>
  *  are listed, ticked; follow with `syncCalendar` for their events. */
 export const turnOnIcloudCalendar = (appleId: string) =>
   invoke<WithHeld<{ apple: AppleAccount }>>("turn_on_icloud_calendar", { appleId });
+
+/** Turn Mail on for an Apple account already linked, with the password PM holds. `address` is its iCloud
+ *  Mail address when the Apple ID isn't one. PM starts reading it by itself. */
+export const turnOnIcloudMail = (appleId: string, address: string | null) =>
+  invoke<WithHeld<{ apple: AppleAccount }>>("turn_on_icloud_mail", { appleId, address });
+
+/** Take PM's copy of an Apple account's mail away. Nothing in the mailbox changes. */
+export const removeIcloudMail = (appleId: string) =>
+  invoke<AppleRelease>("remove_icloud_mail", { appleId });
+
+// Mail. Read-only: none of these changes a mailbox. The main window's and the vault owner's.
+
+/** The linked mailboxes with their folders, and what PM is doing with each. No network. */
+export const mailOverview = () => invoke<MailAccount[]>("mail_overview");
+
+/** A page of mail, newest first. `words` are looked for on this computer only. */
+export const listMail = (wanted: {
+  scope: MailScope;
+  words?: string;
+  unread_only?: boolean;
+  after?: MailAfter | null;
+}) => invoke<MailPage>("list_mail", { wanted });
+
+/** Open a mail: PM remembers that it was. A text PM doesn't keep is asked of the server. */
+export const openMail = (id: number) => invoke<OpenedMail>("open_mail", { id });
+
+/** Mark a mail as opened in PM, or not. The mailbox isn't told. */
+export const markMailOpened = (id: number, opened: boolean) =>
+  invoke<void>("mark_mail_opened", { id, opened });
+
+/** Look for new mail now, in the background. */
+export const syncMailNow = () => invoke<void>("sync_mail_now");
+
+/** The Mail tab opened or the window came back: look for new mail, at most once a minute. */
+export const syncMailIfDue = () => invoke<void>("sync_mail_if_due");
+
+/** Fires when PM's copy of the mail, or what PM is doing with it, changed. */
+export const onMailChanged = (handler: () => void): Promise<UnlistenFn> =>
+  listen("mail://changed", () => handler());
 
 /** Add Contacts, in the chosen mode, to an Apple account whose password PM already holds. */
 export const addIcloudContacts = (appleId: string, mode: ContactsMode) =>
@@ -2896,6 +2944,37 @@ export const resolveFlag = (flagId: number, artifactSourceId?: string) =>
  *  capture a durable preference, ask a flag-grounded question, or edit a project. One background
  *  classification call over the visible flags; the frontend acts on the returned route. */
 export const routeFocusInput = (text: string) => invoke<FocusRoute>("route_focus_input", { text });
+
+/** What was asked in the Focus box and answered under it (#1446), and the question PM is on. */
+export const focusTalk = () => invoke<FocusTalk>("focus_talk");
+
+/** Have the assistant answer one line. `onWords` gets the words as they come; the answer that is kept has
+ *  PM's links in it. Null when it was stopped. */
+export function askInFocus(
+  text: string,
+  onWords: (words: string) => void,
+): Promise<FocusExchange | null> {
+  const channel = new Channel<string>();
+  channel.onmessage = onWords;
+  return invoke<FocusExchange | null>("ask_in_focus", { text, onWords: channel });
+}
+
+/** Stop the answer that is being written, whichever window asked for it. */
+export const stopFocusAnswer = () => invoke<void>("stop_focus_answer");
+
+/** Fold the last answer away: the next line starts afresh. */
+export const putFocusAnswerAway = () => invoke<FocusTalk>("put_focus_answer_away");
+
+/** Forget every question and answer. */
+export const clearFocusTalk = () => invoke<FocusTalk>("clear_focus_talk");
+
+/** A new chat that begins with this exchange. Answers with its id. */
+export const continueFocusInChat = (exchange: number) =>
+  invoke<number>("continue_focus_in_chat", { exchange });
+
+/** Fires when a question is asked, answered, stopped or cleared, in any window. */
+export const onFocusTalk = (handler: () => void): Promise<UnlistenFn> =>
+  listen("assistant://talk", () => handler());
 
 // --- Data folder: reveal + export ---
 

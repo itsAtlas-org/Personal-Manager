@@ -226,7 +226,8 @@ fn two_lines_can_both_be_in_a_plan() {
     read_as(&conn, LOG);
     let reply = r#"{"focus":[{"about":["W1"],"action":"Choose the sail","why":"It waits."},
                              {"about":["W2"],"action":"Check the proof","why":"It is due."}]}"#;
-    let lists = crate::assistant::report::read(reply, &bundle(&conn).refs).unwrap();
+    let day = "2026-12-29".parse().unwrap();
+    let (lists, _) = crate::assistant::report::read(reply, &bundle(&conn).refs, day).unwrap();
     assert_eq!(lists.focus.len(), 2);
 }
 

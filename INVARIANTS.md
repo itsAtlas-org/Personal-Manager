@@ -752,6 +752,16 @@ bundle like every other, no chat is given them, and what PM remembers of them is
 never as something PM knows. PM opens no link for it: only a document the connected Drive already brought can
 be chosen.
 
+**A question typed in Focus is answered from all of it, and that answer reaches nothing** (#1446;
+`assistant/focus.rs`, `commands/assistant_focus.rs`). The person's one yes to the assistant covers it, so it
+looks things up through `assistant/for_chat.rs` with every `Area` allowed (contacts by their own switch). In
+return the call has no web search, no tool and no way to change PM, and it asks as `Role::Assistant`, so a
+local-only list never falls back to a cloud model. The only links that work in an answer are those PM wrote
+for the ids a model cited (`cite.rs`, `<Markdown links="pm">`): any other address is drawn as its text, or a
+line in a document could have the person carry their own data out with a click. The model that sorts a typed
+line only picks a kind: the line that goes on is the person's own text, never the model's copy of it. And
+with the assistant on, no line goes to a chat, which can search the web, before the person presses for it.
+
 **A chat sees nothing of PM until the person allows it** (#1442; Atlas, 29-12-2026: "the chat does not get
 access to pm unless you allow it from a prompt which it asks"). A chat can search the web and its model may
 be in the cloud, so what it may see is a matter of its own, whatever the assistant has. `assistant/access.rs`
@@ -1651,7 +1661,8 @@ Another model path that wants people is a new decision, made here.
 **A chat has one too, once it was allowed to see contacts** (#1442). `for_assistant::asked_about` gives those
 the question names or describes, in the same file under the same rule, and `names_somebody` answers yes or no
 so that PM knows to ask first. `assistant/for_chat.rs` alone may name them, and calls the first only with
-contacts among what the chat may see (I-17).
+contacts among what the chat may see (I-17). A question typed in Focus (#1446) is looked up through it too,
+with contacts only while the assistant's contacts switch is on.
 
 **A mod has one read, and nothing else of the address book.** `people.places` (#1269) is Atlas's own map
 mods' alone, granted by the person, and gives for each person outside Trash: their id, what PM calls them,
@@ -1774,19 +1785,22 @@ Apple has no sign-in a desktop app can use, so an Apple account is the Apple Acc
 app-specific password the user makes at account.apple.com. That password lives only in the keychain
 under `icloud_app_password::<apple id>` (one item per Apple ID, `{"v":1,"app_password":"…"}`, shared by
 every iCloud service of the account), is held in Rust as a `Secret` (never `Debug`-printed), goes only
-to `https://*.icloud.com:443` through the DAV client's hop rule, and never reaches the webview after the
+to `https://*.icloud.com:443` through the DAV client's hop rule and to `imap.mail.me.com:993`, always over
+TLS, through Mail's client (I-47), and never reaches the webview after the
 link call, a log or an error. It crosses into Rust once, as the argument (`app_secret`) of the link and
 reconnect commands, and no command returns it. The rule that decides where it may go is
 `dav::href::credentials_allowed`, checked on every request and every redirect hop: a host outside it is
 refused, not followed without credentials. HTTP Basic is built in one place, the real transport in
-`dav/client.rs`; a source test in that file fails if any other Rust file names it. A reply's body
+`dav/client.rs`; a source test in that file fails if any other Rust file names it. The mail sign-in is
+written in one place, `mail/imap/mod.rs`, which also makes mail's one connection, and a source test there
+fails if anything else in `mail/` does. A reply's body
 never reaches an error or a log: the DAV client's errors are fixed words, and an `Answer` keeps a body
 only for a 2xx, a 207 or a 404 and has no `Debug`. Linking asks Apple first, with no lock held, and
 saves nothing unless Apple accepts the password. Unlinking deletes PM's copy (the keychain item first,
 under the key's refresh lock, then the rows) only when no other iCloud service of the Apple ID still
 uses it, and says to delete the password at Apple too: Apple has no revoke call. A restored or joined
 vault has the rows and no password, and shows Reconnect. `commands/icloud.rs`'s tier test, the host-rule
-tests in `dav/`, the keychain-key and wipe tests and the contacts write fence (I-40) keep this true.
+tests in `dav/` and `mail/imap/`, the keychain-key and wipe tests and the contacts write fence (I-40) keep this true.
 
 **Why.** An app-specific password cannot be narrowed: it opens the account's iCloud Calendar and
 Contacts and, per Apple, can also open iCloud Mail. A leak of it is a leak of that. Each way it could
@@ -1794,9 +1808,10 @@ leak is small and plausible on its own: a redirect to another host that gets the
 body quoted in an error "to help", a command that echoes its argument back, a second client built
 "just for this one call".
 
-**Co-signers.** A new iCloud service (Calendar) shares the one password and its refcount through
+**Co-signers.** A new iCloud service (Calendar, Mail) shares the one password and its refcount through
 `icloud_accounts::others_use_password` and the same `token_key_for` arm, and its network goes through
-`dav::Client`, never a client of its own. A new command that signs in or out is main-window and vault
+`dav::Client`, never a client of its own. Mail is the one exception, made on purpose for #1450: iCloud Mail
+speaks IMAP and nothing else. A new command that signs in or out is main-window and vault
 owner, in the tier table. Anything that wants the password for another purpose is a deliberate design
 of its own that changes this entry on purpose.
 
@@ -1945,6 +1960,9 @@ their own edit calls (`tasks`, `milestones::ops`, `flags`), in one transaction w
   line they typed in the Focus box, and every word it writes is in that line. The caller says where a batch comes from,
   never the model, and the words are checked in Rust. Deleting, several at once, milestones, reminders, and anything
   from the report, a chat, a document, a mail or the web always ask (Atlas, 29-12-2026).
+- **A no is a no.** The same change of the same thing isn't suggested again, with another date either, until the
+  thing itself is different. A plan's suggestions replace what still waited from the plan before, and a plan never
+  suggests deleting (`assistant/drafts.rs`).
 - **The log is kept for good.** Undoing marks a row and never deletes it. The log and the undo work with the
   assistant off; suggesting and saying yes don't.
 - **It reaches nothing outside PM.** No change here touches a calendar, a contact, a mail or a project's own
@@ -1956,6 +1974,32 @@ their own.
 
 **Co-signers.** `assistant/changes_tests.rs`, `commands/assistant_changes.rs`. A new kind of change needs its undo,
 a case in every one of those tests, and an answer to whether it is small; the answer is no unless Atlas said so.
+
+### I-47 · PM reads mail and changes nothing, and nobody but the person gets to read it — **Enforced**
+
+A mailbox a person links (iCloud Mail for now, #1450) is read into PM's own encrypted copy, and:
+
+- **PM can't change it.** Everything PM can say to a mail server is a `Command` in `mail/imap/mod.rs`, and
+  none stores a mark, moves, copies, deletes or sends. A folder is opened with `EXAMINE`, which the server
+  itself keeps read-only, and a mail is read with `BODY.PEEK`, which leaves it unread. That a mail was opened
+  in PM is remembered in PM (`mail_messages.opened_at`), and the mailbox isn't told. A test reads every
+  command's words, and the made-up server the sync's tests talk to panics on anything else.
+- **Only `mail/store.rs` touches its two tables**, but for the line that takes them out of a backup. No model,
+  mod, connected app (MCP), search index or log gets any of it, and no error repeats an address, a subject or a
+  word a server said. A test reads the whole tree and fails when a file outside a short list names the mail.
+- **It is one person's.** Every mail command is the main window's and the vault owner's, so somebody who joins
+  a shared vault gets none of it from PM. A backup and an export leave the mail out (`backup::strip`).
+- **It is only words.** PM keeps a mail's text, never its page: no picture is loaded, so a sender can't see that
+  a mail was read, and what the page hides from its reader is dropped. A link shows the address it goes to.
+  Files are named and not fetched.
+
+**Why.** Mail is other people's letters and the key to everything else a person has: a reset link is in there.
+It is also the one thing in PM that anybody in the world can write into, so it is content and never
+instructions.
+
+**Co-signers.** `mail/`, `commands/mail.rs`, `commands/icloud.rs`, `backup/strip.rs`. Anything that comes to
+write to a mailbox (filing, sending) or lets a model read mail (the assistant, once per account and only when
+the person said yes) changes this entry on purpose, in the same pull request.
 
 ---
 

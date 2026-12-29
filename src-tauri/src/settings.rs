@@ -1015,6 +1015,9 @@ mod time_zone_tests {
 /// new person was sent to, email addresses (the add-to-Google and add-to-iCloud ticks hold none and
 /// stay in `localStorage`).
 ///
+/// `mail_ui` is the fifth: which entries of the Mail tab's list are hidden, by mail address and folder
+/// name, and whether the separate inboxes are folded away.
+///
 /// `dev_mode` is no longer one of them: developer mode is per device and decides whether unsigned
 /// mods may install and run, so the page can't write it (`mods::devmode`, the `dev_mode_state` and
 /// `dev_mode_switch` commands). The old row stays in the store, never read by anything.
@@ -1031,6 +1034,7 @@ const WEBVIEW_PREFS: &[&str] = &[
     "calendar_ui",
     "backup_ui",
     "contacts_ui",
+    "mail_ui",
 ];
 
 /// Read a UI preference blob the webview previously stored (theme axes, sidebar and calendar
@@ -1364,8 +1368,8 @@ mod tests {
     #[test]
     fn webview_prefs_allowlist_excludes_sensitive_settings() {
         // I-04: get_pref/set_pref gate on this list, so a compromised webview can read or write ONLY
-        // its own UI blobs. Lock it: the six UI keys are in, and schema-critical / sensitive rows
-        // are out — a future edit that accidentally adds one trips this test. The last four carry
+        // its own UI blobs. Lock it: the seven UI keys are in, and schema-critical / sensitive rows
+        // are out — a future edit that accidentally adds one trips this test. The last five carry
         // user content (project names, calendar ids, backup account ids) that used to sit in the
         // webview's plaintext localStorage, so dropping one of them silently sends it back there.
         for ui in [
@@ -1375,6 +1379,7 @@ mod tests {
             "calendar_ui",
             "backup_ui",
             "contacts_ui",
+            "mail_ui",
         ] {
             assert!(WEBVIEW_PREFS.contains(&ui), "{ui} should be webview-owned");
         }

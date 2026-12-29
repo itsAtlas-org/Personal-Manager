@@ -204,6 +204,28 @@ pub fn link(text: &str, refs: &[Cited]) -> String {
     })
 }
 
+/// What [`link`] made, without its links. They stand behind the words that name the thing, so nothing is
+/// lost.
+pub fn unlinked(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    let middle = format!("]({SCHEME}");
+    while let Some(at) = rest.find(&middle) {
+        // Neither a label nor an address PM writes holds a bracket.
+        let open = rest[..at].rfind('[').unwrap_or(at);
+        let Some(end) = rest[at..].find("\")").map(|i| at + i + 2) else {
+            break;
+        };
+        out.push_str(rest[..open].trim_end_matches(' '));
+        rest = &rest[end..];
+        if !(rest.is_empty() || rest.starts_with([' ', '\n', '.', ',', ';', ':', '!', '?', ')'])) {
+            out.push(' ');
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 /// The link's words are what it opens, and so is its hover text: PM draws it as a small mark.
 fn markdown_link(label: &str, target: &Target) -> String {
     let label = plain(label);
@@ -350,6 +372,24 @@ mod tests {
         }
         // Said again, it is only words.
         assert_eq!(link("[T1] and [T1]").matches("#pm-open/").count(), 1);
+    }
+
+    #[test]
+    fn a_text_without_its_links_is_what_was_written() {
+        for (written, plain) in [
+            ("Renew it [T1] today.", "Renew it today."),
+            ("See the project [P1].", "See the project."),
+            ("- Call [T1]\n- Go [P1]", "- Call\n- Go"),
+            ("[T1] first", " first"),
+            ("Both [T1, P1], yes", "Both, yes"),
+            ("no links, a [draft] (x)", "no links, a [draft] (x)"),
+        ] {
+            assert_eq!(unlinked(&link(written, &refs())), plain, "{written}");
+        }
+        assert_eq!(
+            unlinked("cut [x](#pm-open/task/1"),
+            "cut [x](#pm-open/task/1"
+        );
     }
 
     #[test]

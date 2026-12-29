@@ -180,14 +180,15 @@ fn an_empty_section_is_named_and_a_note_says_why() {
     let gathered = [
         Gathered::new(Kind::Tasks, Vec::new()),
         Gathered {
-            note: Some("PM doesn't read mail yet"),
+            note: Some("The assistant can't see mail yet"),
             ..Gathered::new(Kind::Mail, Vec::new())
         },
     ];
     let part = what_changed("", &gathered, Room::for_window(None));
     assert!(part.text.contains("Nothing in: Tasks."), "{}", part.text);
     assert!(
-        part.text.contains("## Mail\n(PM doesn't read mail yet)"),
+        part.text
+            .contains("## Mail\n(The assistant can't see mail yet)"),
         "{}",
         part.text
     );

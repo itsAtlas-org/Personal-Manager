@@ -252,6 +252,23 @@ fn every_kind_can_be_refused_and_is_not_suggested_again() {
     assert_eq!(suggest(&conn, all()).entries.len(), 1);
 }
 
+/// A plan is made every day, so a no to one day for a thing holds for the next day's date as well, until the
+/// thing itself is different. Another change of the same thing is another question.
+#[test]
+fn a_no_holds_for_another_day_too() {
+    let (_dir, conn) = store();
+    let to = |day: &str| edit(2, serde_json::json!({ "do_start": day }));
+    let kept = |change: Change| suggest(&conn, vec![change]).entries;
+    let id = kept(to("2027-01-02"))[0].id;
+    let _ = decide(&conn, &[id], false, false, &now()).unwrap();
+    assert!(kept(to("2027-01-03")).is_empty());
+    let deadline = serde_json::json!({ "deadline": "2027-01-03" });
+    assert_eq!(kept(edit(2, deadline)).len(), 1);
+    conn.execute("UPDATE tasks SET deadline = '2027-02-01' WHERE id = 2", [])
+        .unwrap();
+    assert_eq!(kept(to("2027-01-03")).len(), 1);
+}
+
 #[test]
 fn what_is_not_there_is_dropped_and_never_guessed() {
     let (_dir, conn) = store();

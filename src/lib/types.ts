@@ -1685,6 +1685,8 @@ export interface AppleAccount {
   contacts: boolean;
   /** The Apple ID has a Calendar row. */
   calendar: boolean;
+  /** The Apple ID has a Mail row. */
+  mail: boolean;
   /** The keychain holds a password PM can read. */
   has_password: boolean;
   /** A row is there and the password isn't (a restore, a joined vault), or Apple refused it: type a
@@ -1695,7 +1697,7 @@ export interface AppleAccount {
 /** What a link or a reconnect did: the Apple ID and its Contacts part as the account block reads it. */
 export interface LinkedApple {
   apple: AppleAccount;
-  /** Null when only the calendars are linked. */
+  /** Null when its contacts aren't linked. */
   contacts: ContactsAccount | null;
 }
 
@@ -1709,7 +1711,7 @@ export type WithHeld<T> = ({ outcome: "on" } & T) | { outcome: "needs_password";
 export interface AppleRelease {
   /** PM's copy of the app-specific password is gone from the keychain. */
   password_deleted: boolean;
-  /** It stays because another iCloud service of this Apple ID (Calendar) still uses it. */
+  /** It stays because another iCloud service of this Apple ID still uses it. */
   kept_for_other_service: boolean;
 }
 
@@ -1717,6 +1719,107 @@ export interface AppleRelease {
 export interface ForgotAppleLinks {
   release: AppleRelease;
   forgotten: { people: number; labels: number };
+}
+
+// --- Mail (Rust `mail`, `commands::mail`) ---
+
+/** A name and an address, as a mail gives them. Either may be empty. */
+export interface MailParty {
+  name: string;
+  address: string;
+}
+
+/** A folder of a linked mailbox. */
+export interface MailFolder {
+  id: number;
+  name: string;
+  role: "inbox" | "sent" | "archive" | "other";
+  unread: number;
+}
+
+/** A linked mailbox, in the Mail tab's list. */
+export interface MailAccount {
+  source_id: string;
+  apple_id: string;
+  /** The address its mail comes to. */
+  address: string;
+  /** The inbox first; none until PM has read the mailbox once. */
+  folders: MailFolder[];
+  last_synced_at: string | null;
+  needs_reconnect: boolean;
+  live: {
+    /** PM is reading it right now. */
+    reading: boolean;
+    /** PM hasn't all of it yet. */
+    more: boolean;
+    offline: boolean;
+    error: string | null;
+  };
+}
+
+/** Which mail to list. */
+export type MailScope =
+  { kind: "inboxes" } | { kind: "everything" } | { kind: "folder"; id: number };
+
+/** Where a page of the list ended. */
+export interface MailAfter {
+  received_at: string;
+  id: number;
+}
+
+/** A mail in a list. All of its words are its sender's: shown as text, never as markup. */
+export interface MailRow {
+  id: number;
+  source_id: string;
+  folder: string;
+  from: MailParty;
+  subject: string;
+  snippet: string;
+  received_at: string;
+  /** Unread at Apple and not opened in PM. */
+  unread: boolean;
+  /** Read at Apple, which PM can't change. */
+  read_there: boolean;
+  flagged: boolean;
+  answered: boolean;
+  /** How many files it has. */
+  files: number;
+}
+
+export interface MailPage {
+  rows: MailRow[];
+  /** Where the next page starts; null after the last. */
+  next: MailAfter | null;
+}
+
+export interface MailFile {
+  name: string;
+  /** In bytes, as sent. */
+  size: number;
+}
+
+/** Where a link in a mail really goes, and the words it was given. */
+export interface MailLink {
+  words: string;
+  url: string;
+}
+
+export interface MailMessage {
+  row: MailRow;
+  to: MailParty[];
+  cc: MailParty[];
+  files: MailFile[];
+  /** Null when PM has no text for it. */
+  text: string | null;
+  links: MailLink[];
+  /** Only the start of a very long mail is here. */
+  cut: boolean;
+}
+
+/** `no_text`: why its text couldn't be fetched. */
+export interface OpenedMail {
+  mail: MailMessage;
+  no_text: string | null;
 }
 
 /** One account's sync state (`contacts_sync::status::AccountStatus`): what the status line reads. */
@@ -3684,13 +3787,42 @@ export interface Flag {
 
 /** Where the polymorphic focus box routes one line the user typed (board card 9, decisions 6–7): a
  *  background classifier places it, then the frontend acts (resolve/prefer, on the user's confirm — both
- *  are writes) or navigates (ask/edit). Mirrors `FocusRoute` in src-tauri/src/flags.rs, tagged by `kind`. */
+ *  are writes), answers under the box or asks where to look (answer/choose, with the assistant on, #1446),
+ *  or navigates (ask/edit). Mirrors `FocusRoute` in src-tauri/src/flags.rs, tagged by `kind`. */
 export type FocusRoute =
   | { kind: "resolve"; flag_id: number; label: string }
   | { kind: "prefer"; draft: DraftPreference }
   | { kind: "ask"; text: string }
+  | { kind: "answer"; text: string }
+  /** `world`: it is about something outside PM. Otherwise PM couldn't place it. */
+  | { kind: "choose"; text: string; world: boolean }
   | { kind: "edit"; project: string | null }
+  /** Something is to be added, moved or deleted, which the box can't do yet. */
+  | { kind: "change"; text: string }
   | { kind: "unclear" };
+
+/** One question typed in the Focus box and the assistant's answer. Mirrors `Exchange` in
+ *  src-tauri/src/assistant/focus.rs. */
+export interface FocusExchange {
+  id: number;
+  asked_at: string;
+  question: string;
+  /** Markdown, with PM's own links in it. */
+  answer: string;
+  model: string | null;
+  /** Answered on a server of the person's own. */
+  local: boolean;
+  /** The next line may go on from it. */
+  open: boolean;
+}
+
+/** Mirrors `Talk` in src-tauri/src/commands/assistant_focus.rs. */
+export interface FocusTalk {
+  /** The newest first. */
+  exchanges: FocusExchange[];
+  /** The question that is being answered now, asked in any window. */
+  running: string | null;
+}
 
 /** Machine-readable cause of a setup failure, so the UI can show a tailored
  *  troubleshooting guide. Mirrors `SidecarErrorKind` in src-tauri/src/sidecar.rs. */

@@ -29,6 +29,10 @@ use crate::retrieval::{sanitize_source_field, SOURCE_FENCE};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
+    /// The plan the assistant made for today, for a question in the Focus box about it (#1446).
+    Plan,
+    /// What the files hold on a question typed there.
+    Passages,
     /// What a first look noted of each project, for the plan that follows it (#1444).
     Notes,
     Flags,
@@ -67,6 +71,8 @@ impl Kind {
     /// Its heading, for the model and for the inspector.
     pub fn title(self) -> &'static str {
         match self {
+            Kind::Plan => "The plan you made for today",
+            Kind::Passages => "Found in their files and past chats",
             Kind::Notes => "Your notes on each project",
             Kind::Flags => "Needs attention",
             Kind::Calendar => "Calendar",
@@ -88,9 +94,9 @@ impl Kind {
     /// the others ([`share_out`]).
     fn weight(self) -> i64 {
         match self {
-            Kind::Calendar | Kind::Tasks | Kind::Notes => 18,
+            Kind::Calendar | Kind::Tasks | Kind::Notes | Kind::Passages => 18,
             Kind::People => 12,
-            Kind::Projects => 10,
+            Kind::Projects | Kind::Plan => 10,
             Kind::Flags | Kind::Milestones | Kind::Chats | Kind::Documents | Kind::Work => 8,
             Kind::Pinboard | Kind::Mail => 4,
             Kind::Mods | Kind::Preferences => 3,
@@ -100,6 +106,7 @@ impl Kind {
     /// The most characters one line of it may have.
     fn line_max(self) -> usize {
         match self {
+            Kind::Passages => 2_400,
             Kind::People => 1_200,
             Kind::Chats | Kind::Documents => 600,
             Kind::Pinboard => 400,
@@ -191,7 +198,7 @@ impl Gathered {
 pub struct Room(i64);
 
 /// Kept free of a model's window for PM's own instructions, which go with the bundle.
-const INSTRUCTIONS_TOKENS: i64 = 700;
+const INSTRUCTIONS_TOKENS: i64 = 900;
 /// The most a bundle takes however large the window is: past this a cheap model stops using what it reads.
 const MOST_TOKENS: i64 = 12_000;
 

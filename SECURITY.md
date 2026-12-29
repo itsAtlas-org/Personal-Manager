@@ -27,7 +27,8 @@ sign-in service, openidconnect.googleapis.com, which account signed in), a read 
 calendars of an Apple (iCloud) account you link (PM talks only to Apple's own iCloud hosts,
 `contacts.icloud.com`, `caldav.icloud.com` and the `*.icloud.com` servers they send PM on to, with an
 app-specific password you made for PM, and, only if you turn on sending changes for that account's
-contacts, also writes the contact changes you make in PM there; its calendars are only ever read),
+contacts, also writes the contact changes you make in PM there; its calendars are only ever read; and, only if
+you turn on Mail for it, its mail from Apple's mail server, `imap.mail.me.com`, which is only ever read too),
 the parts of a map you look at, if you turn on streaming it for one of PM's own mods, and the parts of an
 area of it you press Download for (each fetched by its
 place in the map's grid from OpenFreeMap, `tiles.openfreemap.org`, with a fixed `PM-map/1` user agent and
@@ -190,7 +191,10 @@ reads everything in PM: your calendar, tasks, projects, chat summaries, document
 what mods have saved, and your contacts with their phone numbers, addresses, birthdays and your notes. It is
 made to give that to the AI model you chose, and if that model is in the cloud, the text leaves your
 computer; the switch says so. Nothing is sent until you press "Plan my day" in its tab; from then on it plans
-each day by itself, until you switch it off. The tab shows the text it collects, and the last plan is kept in
+each day by itself, until you switch it off. With the assistant on, a question typed in the Focus box also goes to that
+model, with what PM holds that fits it, passages of your files and past chats included. It never goes to the web: a line that
+looks like one for a chat, which can search the web, waits for your press. The answers are kept in the encrypted store until
+you clear them. The tab shows the text it collects, and the last plan is kept in
 the encrypted store. If you choose, in the Developer tab, a Google document in which another AI app logs your
 work, the assistant reads that as well, and PM remembers its lines in the encrypted store until you press "Stop
 and forget". You can give the assistant models of its own, apart from Chat's and Background's: with only a local
@@ -210,7 +214,8 @@ with your Apple Account email and an **app-specific password** you make at accou
 (Sign-In and Security, App-Specific Passwords). **That password can't be narrowed:** per Apple, an app
 holding one can access the mail, contacts and calendars you keep in iCloud (see
 support.apple.com/en-us/102654), so a stolen copy opens all of that, iCloud Mail included. PM reads your
-contacts and your calendars with it, never changes your calendars, and changes nothing in iCloud unless you
+contacts, your calendars and your mail with it, each only once you turn it on, never changes your calendars or
+your mail, and changes nothing in iCloud unless you
 turn on sending contacts for that account: a switch in
 PM, off until you do, because the password itself could change your contacts all along. With it on, PM
 changes a contact on a fresh copy of it, touching only the lines your change is about, so photos and
@@ -225,7 +230,8 @@ change unless `PM_CONTACTS_WRITE_ALLOW` names one of the account's lists, and th
 keeps the password only in the OS keychain, as
 `icloud_app_password::<apple id>` (never the database, a backup, an export or a log), holds it in memory
 as a redacting secret, and sends it only to `https://` hosts on port 443 at `icloud.com` or a subdomain
-of it: a redirect anywhere else is refused, not followed. It reaches PM's Rust code once, when you
+of it (a redirect anywhere else is refused, not followed) and, once you turn on Mail, to `imap.mail.me.com` on
+port 993, over TLS. It reaches PM's Rust code once, when you
 link, and is never sent back to the page. Apple is asked first and nothing is saved unless it accepts
 the password. A reply's body from Apple never reaches an error message or a log, only a status and a
 fixed sentence. **Only you can revoke it:** PM has no call that does, so unlinking deletes PM's copy and
@@ -235,6 +241,16 @@ keychain item and names the Apple IDs so you can do the same. A backup never hol
 restored or joined vault shows Reconnect. Contacts are third parties' personal data and are guarded as
 above (INVARIANTS.md I-40, I-42): no code on a model path, in a mod or on the connected-apps socket may name the
 DAV client, the Apple host or the Apple account code, and `just contacts-write-fence` fails the build if it does.
+
+**Mail.** PM reads a mailbox you link into its encrypted store and can't change it: it has no command that marks,
+moves, deletes or sends, opens folders read-only, and leaves a mail you read in PM unread at Apple. It keeps who
+wrote, the subject and the date of all of it, and the text for about 90 days; older text is fetched when you open
+the mail. Junk, deleted mail and drafts are left alone. A mail is shown as plain text: no picture or page is loaded,
+so a sender can't tell that you read it, what a page hides from its reader is dropped, each link shows the address
+it really goes to, and files are only named. Mail is in no backup and no export, and no model, mod or connected app
+gets any of it. In a shared vault PM shows it to the vault's owner alone, but whoever can open a shared vault holds
+the key to its store, and the mail is in that store like the rest: don't link a mailbox in a vault you share with
+somebody who shouldn't be able to read it (INVARIANTS.md I-47).
 
 **Connected apps: the one standing inbound surface.** Everything above is traffic PM sends. PM can also
 answer an AI app running on the same computer, over MCP, through a local Unix socket (no network
