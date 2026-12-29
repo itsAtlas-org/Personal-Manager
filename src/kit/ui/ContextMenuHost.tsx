@@ -26,6 +26,7 @@ import {
   openContextMenu,
   openMenuFromKeyboard,
   placeMenu,
+  refreshContextMenu,
   setFallbackActions,
   useContextMenu,
   type MenuItem,
@@ -243,6 +244,13 @@ function Menu() {
     });
   };
 
+  // A tick box leaves the menu where it is, with the focus on it.
+  const tick = (onSelect: () => void) => {
+    if (!menu.read) return choose(onSelect);
+    onSelect();
+    refreshContextMenu();
+  };
+
   function onKeyDown(e: KeyboardEvent) {
     if (e.key === "Escape") {
       e.preventDefault();
@@ -301,11 +309,15 @@ function Menu() {
       onContextMenu={(e) => e.preventDefault()}
       // Keep the selection and the caret where they were, so Copy and the table changes act on them.
       onMouseDown={(e) => e.preventDefault()}
-      className="pm-menu fixed z-[70] min-w-[11rem] outline-none max-w-[18rem] rounded-[var(--radius-sm)] border border-border2 bg-panel p-1 text-[0.8125rem] shadow-lg"
+      className="pm-menu fixed z-[70] max-h-[calc(100vh-8px)] min-w-[11rem] overflow-y-auto outline-none max-w-[18rem] rounded-[var(--radius-sm)] border border-border2 bg-panel p-1 text-[0.8125rem] shadow-lg"
       style={pos ?? { left: menu.x, top: menu.y, visibility: "hidden" }}
     >
       {menu.items.map((item, i) => (
-        <Row key={i} item={item} choose={choose} />
+        <Row
+          key={i}
+          item={item}
+          choose={item.kind !== "separator" && "toggle" in item && item.toggle ? tick : choose}
+        />
       ))}
     </div>
   );
@@ -346,8 +358,10 @@ function Row({ item, choose }: { item: MenuItem; choose: (f: () => void) => void
   return (
     <button
       type="button"
-      // One choice among several (a status) is a radio; anything else an action.
-      role={item.checked === undefined ? "menuitem" : "menuitemradio"}
+      // One choice among several (a status) is a radio, a tick box a checkbox, anything else an action.
+      role={
+        item.checked === undefined ? "menuitem" : item.toggle ? "menuitemcheckbox" : "menuitemradio"
+      }
       aria-checked={item.checked}
       // See ROWS for why this is not the native attribute.
       aria-disabled={item.disabled || undefined}
@@ -364,7 +378,14 @@ function Row({ item, choose }: { item: MenuItem; choose: (f: () => void) => void
       }`}
     >
       {item.checked !== undefined && (
-        <span aria-hidden className="-mr-2 w-3 shrink-0 text-accent-text">
+        <span
+          aria-hidden
+          className={`-mr-2 shrink-0 text-accent-text ${
+            item.toggle
+              ? "flex h-3.5 w-3.5 items-center justify-center rounded-[3px] border border-ink4 text-[0.6875rem] leading-none"
+              : "w-3"
+          }`}
+        >
           {item.checked ? "✓" : ""}
         </span>
       )}

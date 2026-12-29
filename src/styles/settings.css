@@ -202,21 +202,39 @@
   padding-block: 0;
 }
 
-/* The looks, with an example page beside them where the panel is wide enough. */
-.set-look-example {
-  display: none;
-}
+/* The looks, with an example page beside them, or under them where the panel is too narrow for
+   both. */
 .set-look-room {
   container: set-look / inline-size;
 }
-@container set-look (min-width: 60rem) {
+.set-look {
+  display: grid;
+  gap: 1.75rem;
+}
+@container set-look (max-width: 59.99rem) {
+  /* Right under the looks, so a pick is seen without scrolling to it. */
   .set-look {
-    display: grid;
-    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
-    gap: 1.75rem;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+  }
+  .set-look-picks {
+    display: contents;
   }
   .set-look-example {
-    display: block;
+    order: 1;
+  }
+  .set-look-picks > .pm-set-rows {
+    order: 2;
+    margin-top: 0;
+  }
+  .set-look-example .look-example-window {
+    height: clamp(20rem, 46vh, 30rem);
+    zoom: 0.8;
+  }
+}
+@container set-look (min-width: 60rem) {
+  .set-look {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
   }
 }
 @container set-look (min-width: 72rem) {

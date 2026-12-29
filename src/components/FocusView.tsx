@@ -548,18 +548,14 @@ export function FocusView({
     }
   }
 
-  const lead = (
-    <>
-      {!loading && (
-        <FocusLead
-          projects={projects}
-          events={events}
-          calendars={calendars}
-          onOpenProject={onOpenProject}
-          onOpenDocuments={onOpenDocuments}
-        />
-      )}
-    </>
+  const lead = !loading && (
+    <FocusLead
+      projects={projects}
+      events={events}
+      calendars={calendars}
+      onOpenProject={onOpenProject}
+      onOpenDocuments={onOpenDocuments}
+    />
   );
   // Not gated on having projects. The focus box routes four ways and only one of them (edit)
   // needs a project: asking a flag-grounded question, capturing a preference and marking a
@@ -645,16 +641,7 @@ export function FocusView({
       ) : (
         <>
           {sorted.length === 0 && <p className="text-sm text-ink3">Every project is archived.</p>}
-          {showPower && sorted.length > 0 && (
-            <div className="pm-tbl pm-tbl-head" aria-hidden="true">
-              <span className="pm-tbl-name">Project</span>
-              <span className="pm-tbl-status">Status</span>
-              <span className="pm-tbl-next">Next</span>
-              <span className="pm-tbl-date">Date</span>
-              <span className="pm-tbl-files">Files</span>
-              <span className="pm-tbl-active">Active</span>
-            </div>
-          )}
+          {showPower && sorted.length > 0 && <ProjectTableHead />}
           <ul
             className={`pm-proj-list ${showPower ? "pm-proj-table" : ""}`}
             data-help="focus-cards"
@@ -758,6 +745,8 @@ export function FocusView({
   const share = split / (split + (1 - split) * rightWeight);
 
   const content: Record<FocusPanel, ReactNode> = {
+    // At Glance the lead and the box are up above the rest.
+    lead: !minimal && lead,
     briefing: <Briefing />,
     // Not gated on `loading`: it reads tasks, not projects.
     today: <FocusToday onOpenProject={onOpenProject} />,
@@ -769,7 +758,6 @@ export function FocusView({
         onOpenPerson={onOpenPerson}
       />
     ),
-    // At Glance the box is up with the lead.
     actions: !minimal && focusBox,
     upcoming:
       events.length > 0 ? (
@@ -820,8 +808,6 @@ export function FocusView({
   // Only with BOTH columns present is there anything to divide — otherwise the one that's left takes
   // the full width and the divider would be a handle onto nothing.
   const bothColumns = columnShown.left && columnShown.right;
-  // The lead heads the left column, or the whole page when that has a table in it or isn't there.
-  const leadAbove = page === "table" || (layout === "split" && !columnShown.left);
   const column = (side: FocusColumn) =>
     columnShown[side] && (
       <div
@@ -830,7 +816,6 @@ export function FocusView({
         hidden={glance}
         data-focus-drop={oneColumn ? undefined : side}
       >
-        {side === "left" && !minimal && !leadAbove && lead}
         {sections(side)}
       </div>
     );
@@ -1022,7 +1007,6 @@ export function FocusView({
                 </Button>
               </div>
             )}
-            {!minimal && leadAbove && lead}
             {layout === "split" && !glance ? (
               // Two columns on a wide screen (briefing/actions/agenda | project list) with a draggable
               // divider between them; the grid falls back to ONE column below lg, where the divider is
@@ -1089,7 +1073,6 @@ export function FocusView({
               </div>
             ) : (
               <div hidden={glance} data-focus-drop="both">
-                {!minimal && !leadAbove && lead}
                 {sections("left")}
                 {sections("right")}
               </div>
@@ -1129,6 +1112,20 @@ function meetingBeside(p: ProjectOverview) {
   const m = p.next_meeting;
   const same = m?.summary === p.calendar_event?.summary && m?.start === p.calendar_event?.start;
   return same ? null : m;
+}
+
+/** The names over the columns, where the projects are laid out as a table (`pm-proj-table`). */
+export function ProjectTableHead() {
+  return (
+    <div className="pm-tbl pm-tbl-head" aria-hidden="true">
+      <span className="pm-tbl-name">Project</span>
+      <span className="pm-tbl-status">Status</span>
+      <span className="pm-tbl-next">Next</span>
+      <span className="pm-tbl-date">Date</span>
+      <span className="pm-tbl-files">Files</span>
+      <span className="pm-tbl-active">Active</span>
+    </div>
+  );
 }
 
 export function ProjectCard({

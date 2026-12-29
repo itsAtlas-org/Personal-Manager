@@ -223,10 +223,12 @@ export function writeFocusUpcomingDays(days: number): void {
 
 /** The Focus panels a user can switch off. The header is deliberately absent: it carries the control
  *  that brings a panel back, so hiding it would strand the user with no way to undo. */
-export type FocusPanel = "briefing" | "today" | "meetings" | "actions" | "upcoming" | "projects";
+export type FocusPanel =
+  "lead" | "briefing" | "today" | "meetings" | "actions" | "upcoming" | "projects";
 
 /** Display order + labels, shared by the Focus header control and any other lister. */
 export const FOCUS_PANELS: { id: FocusPanel; label: string }[] = [
+  { id: "lead", label: "What needs you first" },
   { id: "briefing", label: "Today's briefing" },
   { id: "today", label: "Today's tasks" },
   { id: "meetings", label: "Who did you meet?" },
@@ -283,16 +285,16 @@ const FOCUS_PAGES: readonly FocusPage[] = ["day", "table"];
 const arrangementKey = (page: FocusPage) =>
   page === "day" ? "pm.focus.arrangement" : "pm.focus.arrangement.table";
 
-/** PM's own. The day is on the left; what is coming up heads the right, over the projects, so that a
+/** PM's own. The day is on the left, under what needs you first; what is coming up heads the right, over the projects, so that a
  *  long briefing or task list can't push the calendar out of view. A table wants the wide side to
  *  itself. */
 export const FOCUS_ARRANGEMENTS: Readonly<Record<FocusPage, FocusArrangement>> = {
   day: {
-    left: ["briefing", "today", "meetings", "actions"],
+    left: ["lead", "briefing", "today", "meetings", "actions"],
     right: ["upcoming", "projects"],
   },
   table: {
-    left: ["projects"],
+    left: ["lead", "projects"],
     right: ["upcoming", "briefing", "today", "meetings", "actions"],
   },
 };
@@ -314,7 +316,10 @@ export function readFocusArrangement(page: FocusPage): FocusArrangement | null {
     };
     const next = { left: column("left"), right: column("right") };
     if (seen.size === 0) return null;
-    // A panel newer than what was stored goes at the end of its usual column.
+    // A panel newer than what was stored goes at the end of its usual column; the lead goes where it
+    // stood before it was one, over the left column.
+    if (!seen.has("lead")) next.left.unshift("lead");
+    seen.add("lead");
     for (const side of ["left", "right"] as const) {
       next[side].push(...FOCUS_ARRANGEMENTS[page][side].filter((id) => !seen.has(id)));
     }

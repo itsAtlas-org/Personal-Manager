@@ -16,7 +16,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { Button, Callout, RefreshIcon } from "./ui";
 import { Markdown } from "../lib/markdown";
-import { formatDateTime } from "../lib/format";
+import { formatDateTime, writeDates } from "../lib/format";
 import { useBriefing } from "../lib/briefing";
 import { onTargetClick } from "../lib/targets";
 import { DayPlan, planIsCut } from "./DayPlan";
@@ -118,7 +118,7 @@ export function Briefing({
     <DayPlan plan={plan} short={isCard && !all} />
   ) : text ? (
     <div className="pm-inline-md text-sm leading-relaxed text-ink2" onClick={onTargetClick}>
-      <Markdown>{text}</Markdown>
+      <Markdown>{writeDates(text)}</Markdown>
     </div>
   ) : busy ? (
     <p className="text-sm text-ink3">Putting together your briefing…</p>
