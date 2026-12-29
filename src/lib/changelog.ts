@@ -24,7 +24,7 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    version: "3.268.0-alpha",
+    version: "3.270.0-alpha",
     date: "2026-12-29",
     highlights: [
       "Answers about files in Google Drive, OneDrive and folders PM watches now come from the file itself. PM used to have only a short summary to go on, so it often missed a detail further down. When you ask, it reads the one or two files that fit best, where they are, and gives the matching parts to the AI you chat with. It still keeps no copy.",
@@ -33,7 +33,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
-    version: "3.267.1-alpha",
+    version: "3.268.1-alpha",
     date: "2026-12-29",
     highlights: [
       "PM no longer uses its own old answers as a source. Answers from chats before the middle of July 2026 could still come back as one; PM takes them out by itself in the background, without a rebuild. Your chats stay as they are, and PM still finds one when you ask about it.",
