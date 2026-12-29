@@ -30,6 +30,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       "The Calendar is quicker. Moving from day to day in Day and Week takes about half the work it did, coming back to PM's window no longer builds the whole Calendar again when nothing has changed, and reading your events no longer holds the window up.",
       "Short events can be read: in Day and Week the title of a 10, 15 or 20 minute event was cut off at the bottom. When the hours are drawn small, short events one after another now sit side by side, instead of each covering the end of the one before.",
       "On a Google calendar that hides the details of its private events from you, those events now say Busy, as in Google Calendar, instead of (no title). They change the next time the calendar syncs.",
+      "Closer to Google Calendar: a short event shows its start after its title, the hours down the side of Day and Week follow your computer's 12 or 24-hour clock, Month shows as many events as a day has room for before it says how many more there are, and the Agenda's List shows an event of several days on each of them (Day 2/5).",
     ],
   },
   {

@@ -15,12 +15,12 @@ import {
   compareEventsForDay,
   dayKey,
   eventDaySpan,
-  groupEventsFromDay,
   isEventPast,
   PAST_EVENT_CLASS,
   startOfDay,
   weekdayShort,
 } from "../../../lib/calendar-layout";
+import { groupEventsEachDay } from "../../../lib/agendaDays";
 import { isDeclined } from "../../../lib/calendarEdit/rsvp";
 import { useDepth } from "../../../theme";
 import { eventColour } from "../../../theme/eventPalette";
@@ -34,6 +34,8 @@ interface Props {
   days?: Date[];
   /** Open-ended Agenda anchor: group events on/after this day, omitting empty days. Ignored if `days`. */
   fromDay?: Date;
+  /** Where an event of many days stops being listed again on each day (exclusive). */
+  until?: Date;
   /** The ticking "now" (device-local) so a past event greys back. Defaults to the render clock. */
   now?: Date;
   /** Open an event's detail popup, anchored at the row's on-screen rect. */
@@ -68,6 +70,7 @@ export function TerminalAgenda({
   colorOf,
   days,
   fromDay,
+  until,
   now,
   onEventClick,
   emptyText,
@@ -89,9 +92,9 @@ export function TerminalAgenda({
         return { day, items };
       });
     }
-    // Open-ended agenda: shared grouping (keeps an in-progress multi-day event on the anchor day).
-    return groupEventsFromDay(events, fromDay ?? new Date());
-  }, [events, days, fromDay]);
+    // Open-ended agenda: shared grouping, an event of several days on each of them.
+    return groupEventsEachDay(events, fromDay ?? new Date(), until);
+  }, [events, days, fromDay, until]);
 
   // In a bounded (Week/Day) view every day is listed with a `·` skeleton for empty ones, so a
   // fully-empty week must still render its grid — only the open-ended agenda collapses to the panel.

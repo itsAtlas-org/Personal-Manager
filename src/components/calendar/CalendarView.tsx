@@ -2118,6 +2118,7 @@ export function CalendarView({
               events={list.shown}
               colorOf={colorOf}
               fromDay={cursor}
+              until={loadWindow.end}
               now={now}
               onEventClick={onEventClick}
               emptyText={listEmptyText}
@@ -2135,6 +2136,7 @@ export function CalendarView({
           <AgendaView
             events={list.shown}
             fromDay={cursor}
+            until={loadWindow.end}
             colorOf={colorOf}
             now={now}
             onEventClick={onEventClick}

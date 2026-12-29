@@ -98,7 +98,7 @@ export function chipsThatFit({
   rem,
   lanes,
   count,
-  max,
+  max = Infinity,
   othersHidden,
   chipPad = 2,
 }: {
@@ -106,7 +106,8 @@ export function chipsThatFit({
   rem: number;
   lanes: number;
   count: number;
-  max: number;
+  /** A cap below what fits; left out, a day draws all it has room for. */
+  max?: number;
   othersHidden: boolean;
   chipPad?: number;
 }): number {

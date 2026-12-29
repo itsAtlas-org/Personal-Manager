@@ -35,6 +35,8 @@ interface Props {
   own?: EventColour | null;
   /** Local clock label, e.g. "09:30–10:30", or for an event across days its dates and times. */
   timeLabel: string;
+  /** Its start alone, written after the title on a card too low for a time line, as Google does. */
+  startLabel?: string | null;
   location: string | null;
   /** Absolute geometry within the day column. */
   topPx: number;
@@ -91,6 +93,7 @@ export function EventCard({
   color,
   own = null,
   timeLabel,
+  startLabel = null,
   location,
   topPx,
   heightPx,
@@ -190,6 +193,11 @@ export function EventCard({
         }}
       >
         {summary}
+        {showTime && !withTime && startLabel && (
+          <span className="font-num text-[0.5625rem] font-normal text-ink2" style={inkOn(own)}>
+            , {startLabel}
+          </span>
+        )}
       </div>
       {/* --ink2, not --ink4: small text on the calendar's tint needs it for 4.5:1. */}
       {withTime && (

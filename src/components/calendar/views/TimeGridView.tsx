@@ -39,6 +39,7 @@ import {
 } from "../../../lib/calendar-layout";
 import { cardHeight, hourRowHeight, shortestCardMinutes } from "../../../lib/calendarGeom";
 import { eventsNear } from "../../../lib/calendarWindow";
+import { hourLabels } from "../../../lib/hourLabels";
 import { formatClock } from "../../../lib/format";
 import { useDepth } from "../../../theme";
 import { cn } from "../../ui";
@@ -110,18 +111,19 @@ export interface GridInteraction {
 const HOURS = 24;
 const MIN_ROW_H = 20; // never scrunch a row below this (the full-height calendar's floor)
 
+/** This computer's own hour labels: wall-clock hours, so read off a day no clock changes on. */
+const LOCAL_HOURS = Array.from({ length: HOURS }, (_, h) => new Date(2001, 0, 15, h));
+
 /** The 24 hour labels for `zone`, formatting the same absolute instants the local column marks on
  *  `refDay` — DST-safe, and shows fractional offsets (Kolkata :30, Kathmandu :45) natively. */
 function zoneHourLabels(refDay: Date, zone: string): string[] {
   try {
-    const f = new Intl.DateTimeFormat("en-GB", {
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23",
-      timeZone: zone,
-    });
-    return Array.from({ length: HOURS }, (_, h) =>
-      f.format(new Date(refDay.getFullYear(), refDay.getMonth(), refDay.getDate(), h)),
+    return hourLabels(
+      Array.from(
+        { length: HOURS },
+        (_, h) => new Date(refDay.getFullYear(), refDay.getMonth(), refDay.getDate(), h),
+      ),
+      zone,
     );
   } catch {
     return Array(HOURS).fill("");
@@ -138,6 +140,8 @@ interface CardGeom {
   widthPct: number;
   /** The clock range, or for an event across days its whole when, dates included. */
   timeLabel: string;
+  /** Its start alone, for a card with one line; null for a piece of an event across days. */
+  startLabel: string | null;
   continuesBefore: boolean;
   continuesAfter: boolean;
   /** The event's first piece on screen: the one Tab stops at (a 3-day event is one tab stop). */
@@ -241,6 +245,8 @@ export function TimeGridView({
   // the next one would be drawn over the end of the first.
   const cardMin = shortestCardMinutes(rowH);
 
+  const localLabels = useMemo(() => hourLabels(LOCAL_HOURS), []);
+
   const columns = useMemo<DayColumn[]>(() => {
     const todayKey = dayKey(startOfDay(new Date()));
     // Each timed event's pieces, by visible day: one per day it touches, so an evening-to-morning
@@ -283,6 +289,7 @@ export function TimeGridView({
             : endD
               ? `${formatClock(startD)}–${formatClock(endD)}`
               : formatClock(startD),
+          startLabel: acrossDays ? null : formatClock(startD),
           continuesBefore: seg.continuesBefore,
           continuesAfter: seg.continuesAfter,
           tabStop: first,
@@ -469,7 +476,7 @@ export function TimeGridView({
                   className="pm-cal-hour-label absolute right-2 -translate-y-1/2 font-num text-[0.625rem] text-ink3"
                   style={{ top: `${h * rowH}px` }}
                 >
-                  {h === 0 ? "" : `${String(h).padStart(2, "0")}:00`}
+                  {h === 0 ? "" : localLabels[h]}
                 </div>
               ))}
             </div>
@@ -508,6 +515,7 @@ export function TimeGridView({
                     color={colorOf(card.ev.calendar_id)}
                     own={eventColour(card.ev.color_id)}
                     timeLabel={card.timeLabel}
+                    startLabel={card.startLabel}
                     location={card.ev.location}
                     topPx={(card.startMin / 60) * rowH}
                     // A piece that runs on to the next day reaches the bottom of this one: no gap.
