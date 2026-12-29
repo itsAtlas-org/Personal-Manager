@@ -65,7 +65,12 @@ export function olderPmVars(vars: Vars, mode: "light" | "dark"): Vars {
 
 /** What the person chose over the look, which PM sends as variables (`modTheme.ts`): the snapshot
  *  has no field for them. An older PM sends none, and the look's own stand. */
-export function chosenOverLook(vars: Vars): { motion?: string; corners?: string; font?: string } {
+export function chosenOverLook(vars: Vars): {
+  motion?: string;
+  corners?: string;
+  font?: string;
+  contrast?: string;
+} {
   const pick = (name: string, allowed: readonly string[]) => {
     const value = vars[name];
     return value !== undefined && allowed.includes(value) ? value : undefined;
@@ -74,6 +79,7 @@ export function chosenOverLook(vars: Vars): { motion?: string; corners?: string;
     motion: pick("--pm-motion", ["full", "calm", "off"]),
     corners: pick("--pm-corners", ["theme", "square", "soft", "round"]),
     font: pick("--pm-font", ["theme", "serif", "mono", "system", "atkinson"]),
+    contrast: pick("--pm-contrast", ["aa", "high"]),
   };
 }
 

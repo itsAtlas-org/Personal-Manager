@@ -13,6 +13,7 @@ import { UnsavedQuestion } from "./components/docEditor/UnsavedQuestion";
 import { LinkNotice } from "./components/LinkNotice";
 import { UnderVaultChangeCover, VaultChangeCover } from "./components/VaultChange";
 import { showMainWindow } from "./lib/ipc";
+import { pointerFeedback } from "./kit/lib/pointerFeedback";
 import { keepTerminalsTable } from "./lib/calendarPrefs";
 import { watchVaultChange } from "./lib/vaultChangeWatch";
 import { PopoverRoot } from "./PopoverRoot";
@@ -33,6 +34,7 @@ const App = lazy(() => (isCalendarWindow ? import("./CalendarWindow") : import("
 
 // Before anything below sends a command: a window that loads while PM is changing the vault waits for it.
 watchVaultChange();
+pointerFeedback(window);
 keepTerminalsTable();
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(

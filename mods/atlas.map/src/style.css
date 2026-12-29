@@ -705,13 +705,19 @@ input[type="number"] {
 }
 :root[data-system="sky"] .bar {
   border-bottom: 0;
-  background: color-mix(in srgb, var(--panel, Canvas) 75%, transparent);
+  background: var(--glass-side, Canvas);
+  box-shadow: var(--glass-shadow-low, none);
 }
 :root[data-system="sky"] :is(.chip, select, input[type="number"], .tag, .nav-button) {
   border-radius: 99px;
 }
 :root[data-system="sky"] .card {
+  border: 0;
   border-radius: 20px;
+  background: var(--glass-float, Canvas);
+  box-shadow: var(--glass-shadow-high, none);
+  -webkit-backdrop-filter: var(--glass-behind, none);
+  backdrop-filter: var(--glass-behind, none);
 }
 
 /* Plain: type and hairlines. */

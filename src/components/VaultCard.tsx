@@ -231,7 +231,7 @@ export function VaultCard({
       {status && !shareable && !status.needs_unlock && !status.fault && (
         <SettingRow
           label="Encrypt your files too"
-          description="Documents, chats and saved photos. PM works at the same speed, but other tools can no longer open them."
+          description="Documents, chats and saved photos. Other tools can no longer open them."
           helpId="settings-vault-files"
         >
           {(a11y) => (

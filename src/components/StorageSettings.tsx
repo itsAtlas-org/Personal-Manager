@@ -23,6 +23,7 @@
 // stands in for it otherwise, so the rail and the search always have somewhere to land. They can be
 // larger than all the rest, so their room is counted on their own fold, as the mods' is.
 
+import { useAlone } from "./settings/chosenSection";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   installOptionalOcr,
@@ -180,7 +181,7 @@ export function StorageSettings({ onNavigate }: { onNavigate: (tab: string) => v
       : null);
 
   return (
-    <div data-help="settings-storage" className="max-w-2xl">
+    <div data-help="settings-storage">
       {error && <Callout className="mb-3">{error}</Callout>}
 
       <AnchoredFold
@@ -360,6 +361,7 @@ function AnchoredFold({
   instead?: ReactNode;
   children: ReactNode;
 }) {
+  const alone = useAlone(id);
   const [landed, setLanded] = useState(false);
   const wrapper = useRef<HTMLDivElement>(null);
 
@@ -383,7 +385,7 @@ function AnchoredFold({
     <div ref={wrapper} id={id} data-settings-section className={className}>
       {instead ?? (
         <Collapsible
-          open={open || landed}
+          open={alone || open || landed}
           onOpenChange={(next) => {
             setLanded(false);
             onOpenChange(next);

@@ -259,7 +259,7 @@ describe("a deep link into Connectors", () => {
     connectors(CONNECTOR_ANCHORS.google);
     const group = await anchor(CONNECTOR_ANCHORS.google);
     await waitFor(() => expect(group.classList.contains("pm-locate")).toBe(true));
-    expect(within(group).getAllByRole("button")[0].getAttribute("aria-expanded")).toBe("true");
+    expect(within(group).getByText("Google sign-in").closest("[inert]")).toBeNull();
     expect(within(group).getByText("Google sign-in")).toBeTruthy();
   });
 

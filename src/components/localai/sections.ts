@@ -12,7 +12,7 @@
  * the release settings On battery shares — and the reference material last.
  *
  * One list rather than three that have to agree. The rail (`settings/registry.ts`) is built from it,
- * the scroll-spy follows the rail's order, and copy that sends someone to a section reads the name
+ * and copy that sends someone to a section reads the name
  * from here — so renaming a section renames every pointer to it, instead of leaving one sentence
  * naming a heading that no longer exists.
  */
