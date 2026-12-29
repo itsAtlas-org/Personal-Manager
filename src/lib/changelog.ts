@@ -24,10 +24,17 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    version: "3.279.0-alpha",
+    version: "3.280.0-alpha",
     date: "2026-12-29",
     highlights: [
       "Today's briefing takes you there: a small arrow after a task, event, project or milestone opens it, on the Focus tab and from the small briefing window. Press Refresh once to get a briefing with arrows.",
+    ],
+  },
+  {
+    version: "3.279.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "The assistant's text now says how far a document has moved on since the last look: about how long it was then, how long it is now, and under which headings the most was written. Look under What it reads in the Assistant tab. It works for files in Google Drive, OneDrive and linked folders too. PM keeps only headings and lengths for this, never an older copy of the text, and it starts with the next change to each document.",
     ],
   },
   {
