@@ -11,6 +11,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const resetAccessibility = vi.fn();
 const themeIsDefault = { value: true };
+const themeMotion = { value: "full" };
+const setMotion = vi.fn();
 vi.mock("../../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useTheme: () => ({
@@ -22,8 +24,8 @@ vi.mock("../../kit/theme", async (importOriginal) => ({
     setFontScale: vi.fn(),
     density: "standard",
     setDensity: vi.fn(),
-    reduceMotion: false,
-    setReduceMotion: vi.fn(),
+    motion: themeMotion.value,
+    setMotion,
     legibleFont: false,
     setLegibleFont: vi.fn(),
     colorblind: false,
@@ -44,11 +46,28 @@ beforeEach(() => {
   localStorage.clear();
   resetAccessibility.mockReset();
   themeIsDefault.value = true;
+  themeMotion.value = "full";
+  setMotion.mockReset();
 });
 afterEach(cleanup);
 
 const keys = () => screen.getByRole("switch", { name: "Single-key shortcuts" });
 const resetButton = () => screen.getByRole("button", { name: "Reset to defaults" });
+
+describe("Settings → Accessibility → Motion", () => {
+  const reset = () =>
+    within(document.getElementById("sec-a11y-motion")!).queryByRole("button", { name: /reset/i });
+
+  it("offers a way back from Calm, not only from Off, and none at Full", () => {
+    render(<AccessibilitySettings />);
+    expect(reset()).toBeNull();
+    cleanup();
+    themeMotion.value = "calm";
+    render(<AccessibilitySettings />);
+    fireEvent.click(reset()!);
+    expect(setMotion).toHaveBeenCalledWith("full");
+  });
+});
 
 describe("Settings → Accessibility → Keyboard", () => {
   it("has a section registered for the search and the rail, and the div the registry points at", () => {

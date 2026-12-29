@@ -269,3 +269,17 @@ describe("a ThemeStore that changes under the provider (a frame's)", () => {
     expect(screen.getByRole("button").textContent).toMatch(/^daybook:system:/);
   });
 });
+
+it("counts Calm motion as changed on the Accessibility page, and resets it", async () => {
+  const seen: { theme?: ReturnType<typeof useTheme> } = {};
+  const See = () => ((seen.theme = useTheme()), null);
+  render(
+    <ThemeProvider store={store(null)}>
+      <See />
+    </ThemeProvider>,
+  );
+  await act(async () => seen.theme!.setMotion("calm"));
+  expect(seen.theme!.accessibilityIsDefault).toBe(false);
+  await act(async () => seen.theme!.resetAccessibility());
+  expect([seen.theme!.motion, seen.theme!.accessibilityIsDefault]).toEqual(["full", true]);
+});

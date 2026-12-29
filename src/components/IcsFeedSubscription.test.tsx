@@ -26,6 +26,8 @@ vi.mock("../lib/ipc", () => ({
 
 import { ThemeProvider } from "../theme";
 import { IcsFeedSubscription } from "./IcsFeedSubscription";
+import { ConnectorSummaryContext, type ConnectorSummary } from "./connectorSummary";
+import { formatWhen } from "../lib/format";
 
 const WARNING = /shows the same events as/;
 let synced: () => void = () => {};
@@ -101,4 +103,24 @@ describe("a subscription to a linked iCloud calendar", () => {
     expect(screen.queryByText(WARNING)).toBeNull();
     expect(screen.queryByText("no")).toBeNull();
   });
+});
+
+it("says when its own links last synced, not when another source did", async () => {
+  const own = "2026-11-01T08:00:00Z";
+  ipc.calendarOverview.mockResolvedValue({
+    accounts: [{ id: "ics:aa", state: "ok", last_synced_at: own }],
+    calendars: [],
+    last_sync: "2026-11-20T08:00:00Z",
+  });
+  const report = vi.fn<(key: string, summary: ConnectorSummary) => void>();
+  render(
+    <ThemeProvider>
+      <ConnectorSummaryContext.Provider value={report}>
+        <IcsFeedSubscription provider="apple" />
+      </ConnectorSummaryContext.Provider>
+    </ThemeProvider>,
+  );
+  await act(async () => {});
+  expect(report.mock.calls[report.mock.calls.length - 1]![1].lastSync).toBe(own);
+  expect(screen.getByText(`Last synced ${formatWhen(own)}`)).toBeTruthy();
 });

@@ -17,7 +17,7 @@ import { formatWhen } from "../lib/format";
 import { subscribeUntilCleanup } from "../lib/subscribe";
 import { useBusyRun } from "../lib/useBusyRun";
 import { Button, Callout, ConfirmDialog, Explain, Input, Select, tintedBadge } from "./ui";
-import { useConnectorSummary } from "./connectorSummary";
+import { newest, useConnectorSummary } from "./connectorSummary";
 
 /**
  * The **zero-auth calendar subscription**: paste a calendar's private "secret address in iCal format".
@@ -125,6 +125,10 @@ export function IcsFeedSubscription({ provider }: { provider?: "apple" } = {}) {
     : feeds.filter((f) => f.provider !== "apple");
 
   const read = overview !== null;
+  // These feeds' own time: `overview.last_sync` can be another source's.
+  const lastSync = newest(
+    shown.map((f) => overview?.accounts.find((a) => a.id === f.id)?.last_synced_at),
+  );
   useConnectorSummary(
     scoped ? "apple-links" : "links",
     !read && !error
@@ -140,7 +144,7 @@ export function IcsFeedSubscription({ provider }: { provider?: "apple" } = {}) {
             ]
               .filter(Boolean)
               .join(". ") || null,
-          lastSync: shown.length > 0 ? (overview?.last_sync ?? null) : null,
+          lastSync,
           syncing: busy === "sync",
         },
   );
@@ -281,9 +285,7 @@ export function IcsFeedSubscription({ provider }: { provider?: "apple" } = {}) {
       {shown.length > 0 && (
         <div className="mt-3 flex items-center justify-between">
           <p className="text-xs text-ink4">
-            {overview?.last_sync
-              ? `Last synced ${formatWhen(overview.last_sync)}`
-              : "Not synced yet"}
+            {lastSync ? `Last synced ${formatWhen(lastSync)}` : "Not synced yet"}
           </p>
           <Button size="sm" onClick={sync} disabled={busy != null}>
             {busy === "sync" ? "Syncing…" : "Sync now"}

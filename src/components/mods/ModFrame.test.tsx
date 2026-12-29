@@ -1694,7 +1694,7 @@ describe("About this mod", () => {
     expect(screen.getByText(/About this mod button shows its maker/)).toBeTruthy();
     fireEvent.click(aboutButton()!);
     fireEvent.mouseOver(document.querySelector('[data-help="mod-about"] h3')!);
-    expect(await screen.findByText(/simple text, with no links/)).toBeTruthy();
+    expect(await screen.findByText(/plain text with no links/)).toBeTruthy();
   });
 
   it("says so when only a description was written", async () => {

@@ -26,6 +26,19 @@ import type {
 /** "1 change to check" or "3 changes to check". */
 export const changesWords = (n: number) => `${n} ${n === 1 ? "change" : "changes"} to check`;
 
+/** What a shut connector row says when contacts wait on the person. */
+export const contactsWaiting = (
+  accounts: ContactsAccount[],
+  statuses: ContactsSyncStatus[],
+): (string | null)[] => [
+  accounts.some((a) => a.sending === "needs_consent" && a.paused_since === null)
+    ? "Sending contact changes needs your permission again"
+    : null,
+  statuses.some((s) => s.changes_to_check > 0)
+    ? "Contact changes are waiting for you to check"
+    : null,
+];
+
 /** The heading over the list, on the People tab and the record: "Changes to check (2)". */
 export const changesHeading = (n: number) => `Changes to check (${n})`;
 

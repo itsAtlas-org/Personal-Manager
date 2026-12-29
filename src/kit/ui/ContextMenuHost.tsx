@@ -180,8 +180,9 @@ function Menu() {
 
   // Measured before paint, so it never shows in the wrong place first.
   useLayoutEffect(() => {
-    const r = ref.current!.getBoundingClientRect();
-    setPos(placeMenu(menu.x, menu.y, r.width, r.height, window.innerWidth, window.innerHeight));
+    // Its laid-out size, not its rect: a look's entrance starts the menu smaller than it ends up.
+    const { offsetWidth: w, offsetHeight: h } = ref.current!;
+    setPos(placeMenu(menu.x, menu.y, w, h, window.innerWidth, window.innerHeight));
   }, [menu.x, menu.y]);
 
   // Focus only once it is placed and showing: until then it is `visibility: hidden`, and a browser

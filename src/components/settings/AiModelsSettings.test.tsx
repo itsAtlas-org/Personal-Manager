@@ -620,3 +620,9 @@ describe("resetting AI & Models", () => {
     await waitFor(() => expect(setBackgroundCloud).toHaveBeenCalledWith(false));
   });
 });
+
+it("has the Usage & cost anchor before there are any figures", async () => {
+  render(<AiModelsSettings />);
+  await waitFor(() => expect(costSummary).toHaveBeenCalled());
+  expect(document.getElementById("sec-ai-usage")?.textContent).toContain("No figures to show yet.");
+});

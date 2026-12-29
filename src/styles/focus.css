@@ -70,7 +70,9 @@
 .pm-clamp .pm-inline-md {
   max-height: 4.875em;
   overflow: hidden;
-  /* Fades out, so a half line reads as "there is more" and not as a fault. */
+}
+/* Fades out only where it is cut, so a half line reads as "there is more" and not as a fault. */
+.pm-clamp[data-cut] .pm-inline-md {
   mask-image: linear-gradient(#000 55%, transparent);
 }
 .pm-sec {
@@ -660,7 +662,7 @@
 :root[data-system="poster"] .pm-glance .pm-lead-head {
   font-size: clamp(2.25rem, 4.5vw, 3.5rem);
 }
-:root[data-system="poster"] .pm-lead .pm-btn:enabled {
+:root[data-system="poster"] .pm-lead-action > .pm-btn:enabled {
   background: var(--block1-ink);
   border-color: transparent;
   color: var(--block1);

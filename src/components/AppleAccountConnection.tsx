@@ -32,6 +32,7 @@ import {
   appleRemoveCalendarsWords,
   appleUnlinkConfirm,
   applePasswordDeletedFor,
+  contactsWaiting,
   modeWords,
   needsReconnect,
 } from "../lib/contactsWords";
@@ -417,7 +418,12 @@ export function AppleAccountConnection() {
     !loaded
       ? null
       : {
-          names: ids,
+          // An account kept only for its person links is not connected.
+          names: ids.filter(
+            (id) =>
+              apples.some((a) => a.apple_id === id) ||
+              accounts.some((a) => a.email === id && a.mode !== null),
+          ),
           attention:
             [
               apples.some((a) => a.needs_reconnect) ||
@@ -425,6 +431,13 @@ export function AppleAccountConnection() {
                 ? "Apple needs a new app-specific password"
                 : null,
               appleSources.some((s) => s.state !== "ok") ? "An iCloud calendar didn’t sync" : null,
+              contacts.statuses.some((s) => s.provider === "icloud" && s.error)
+                ? "Contacts has an error"
+                : null,
+              ...contactsWaiting(
+                accounts.filter((a) => a.mode !== null),
+                contacts.statuses.filter((s) => s.provider === "icloud"),
+              ),
               error || readError || overviewError ? "Apple has an error" : null,
             ]
               .filter(Boolean)

@@ -20,6 +20,10 @@ const { world } = vi.hoisted(() => ({
       onboarding_done: false,
     },
     switchOn: false,
+    /** Whether an OpenRouter key is kept, where that differs from the chat model having a key. */
+    openRouterKey: null as boolean | null,
+    /** A command that fails the next time it is called. */
+    failOnce: null as string | null,
   },
 }));
 
@@ -34,7 +38,7 @@ vi.mock("@tauri-apps/api/core", () => ({
       server_saved: false,
     });
     const answers: Record<string, () => unknown> = {
-      has_openrouter_key: () => world.status.has_cloud_key,
+      has_openrouter_key: () => world.openRouterKey ?? world.status.has_cloud_key,
       ai_provider_status: () => world.status,
       language_options: () => ({
         selected: "bge",
@@ -54,6 +58,10 @@ vi.mock("@tauri-apps/api/core", () => ({
       list_ics_feeds: () => [],
       add_local_folder: () => "key-1",
     };
+    if (world.failOnce === cmd) {
+      world.failOnce = null;
+      return Promise.reject(new Error("disk full"));
+    }
     return Promise.resolve(answers[cmd]?.() ?? null);
   },
 }));
@@ -75,6 +83,8 @@ beforeEach(() => {
   localStorage.clear();
   world.calls = [];
   world.switchOn = false;
+  world.openRouterKey = null;
+  world.failOnce = null;
   world.status.has_cloud_key = false;
   world.status.local_configured = false;
 });
@@ -286,5 +296,59 @@ describe("run setup again", () => {
     await next();
     press("Done");
     expect(writes()).toEqual([]);
+  });
+});
+
+describe("what setup says is set up", () => {
+  const think = async () => {
+    await next();
+    await next();
+  };
+
+  it("calls the chat model's key a cloud model, not an OpenRouter key", async () => {
+    world.status.has_cloud_key = true;
+    world.openRouterKey = false;
+    await open(true);
+    await think();
+    expect(screen.getByText(/^Set up now:/).textContent).toContain("a cloud model");
+    expect(screen.queryByText(/OpenRouter key/)).toBeNull();
+    await next();
+    expect(screen.getByText("a cloud model")).toBeTruthy();
+    expect(screen.queryByText(/OpenRouter key/)).toBeNull();
+  });
+
+  it("does not say chat stays off under Nobody yet when a model is set up and nothing changes", async () => {
+    world.status.has_cloud_key = true;
+    await open(true);
+    await think();
+    pick("Nobody yet");
+    expect(screen.queryByText(/stay off/)).toBeNull();
+    expect(screen.queryByText(/Nothing is sent to a model/)).toBeNull();
+    expect(screen.getByText(/what is set up keeps working/)).toBeTruthy();
+  });
+});
+
+describe("a finish that failed part of the way", () => {
+  it("takes the search language back again", async () => {
+    world.failOnce = "set_onboarding_done";
+    const onDone = await open();
+    await next();
+    press("Skip for now");
+    await settle();
+    press("Set up AI later");
+    await settle();
+    press("Multilingual");
+    await next();
+    press("Open PM");
+    await settle();
+    expect(onDone).not.toHaveBeenCalled();
+    press("Back");
+    press("English");
+    await next();
+    press("Open PM");
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(
+      world.calls.filter((c) => c.cmd === "set_vault_embedder").map((c) => Object.values(c.args)),
+    ).toEqual([["e5"], ["bge"]]);
   });
 });

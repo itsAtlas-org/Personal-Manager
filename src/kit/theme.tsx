@@ -512,7 +512,8 @@ export function ThemeProvider({ store, children }: { store: ThemeStore; children
 
   const accessibilityIsDefault =
     fontScale === DEFAULT_FONT_SCALE &&
-    !reduceMotion &&
+    // "full" is the default whatever the computer asks: that is honoured on top of this setting.
+    motion === "full" &&
     !legibleFont &&
     density === DEFAULT_DENSITY &&
     !colorblind &&
@@ -520,7 +521,7 @@ export function ThemeProvider({ store, children }: { store: ThemeStore; children
 
   function resetAccessibility(): void {
     setFontScale(DEFAULT_FONT_SCALE);
-    if (reduceMotion) setMotion("full");
+    setMotion("full");
     if (legibleFont) setFont("theme");
     setDensity(DEFAULT_DENSITY);
     setColorblind(false);

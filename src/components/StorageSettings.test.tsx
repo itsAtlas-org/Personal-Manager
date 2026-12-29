@@ -13,6 +13,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { writeFold } from "../lib/foldPrefs";
 import { HELP } from "../lib/help";
 import type { StorageComponent, StorageReport } from "../lib/types";
 
@@ -373,5 +374,30 @@ describe("the removal cascade", () => {
       expect(pill.className, pill.textContent ?? "").toContain("border-ink4");
       expect(pill.className).not.toContain("border-border2");
     }
+  });
+});
+
+describe("the anchors the rail and the search land on", () => {
+  const anchor = (id: string) => document.getElementById(id)!;
+
+  it("keeps the old vaults one, with a plain line, when there are none", async () => {
+    listStorageComponents.mockResolvedValue(report(ocr));
+    render(<StorageSettings onNavigate={() => {}} />);
+    expect(await screen.findByText("PM keeps no old vaults or copies.")).toBeTruthy();
+    expect(anchor("sec-storage-old").textContent).toBe("PM keeps no old vaults or copies.");
+  });
+
+  it.each([
+    ["sec-storage-builtin", "settings.storage.builtIn", /Built in/],
+    ["sec-storage-mods", "settings.storage.mods", /^Mods/],
+  ])("wraps %s around its fold, and opens it when landed on", async (id, key, name) => {
+    listStorageComponents.mockResolvedValue(report(ocr));
+    writeFold(key, false);
+    render(<StorageSettings onNavigate={() => {}} />);
+    await screen.findByText("PM keeps no old vaults or copies.");
+    const fold = within(anchor(id)).getByRole("button", { name });
+    expect(fold.getAttribute("aria-expanded")).toBe("false");
+    anchor(id).classList.add("pm-locate");
+    await waitFor(() => expect(fold.getAttribute("aria-expanded")).toBe("true"));
   });
 });

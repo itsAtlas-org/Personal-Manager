@@ -219,6 +219,9 @@ function LocalAiTab({
   /** The "Settings PM's numbers assume" fold under Model server — held here so a pointer from
    *  another section can open it. */
   const [tuningOpen, setTuningOpen] = useState(false);
+  /** The folds in On battery and Model memory, held here for the same reason. */
+  const [powerOpen, setPowerOpen] = useState(false);
+  const [lifecycleOpen, setLifecycleOpen] = useState(false);
   /** The "Show all … models" fold under All models, held here for the same reason. */
   const [catalogOpen, setCatalogOpen] = useState(false);
   /** A role was written in this mount, and the endpoint hasn't changed since — what makes "send a
@@ -257,6 +260,9 @@ function LocalAiTab({
    *  open. */
   function locate(target: LocalAiTarget) {
     let id: string = target;
+    // What these two are pointed at for is inside their folds.
+    if (target === "sec-localai-power") setPowerOpen(true);
+    if (target === "sec-localai-lifecycle") setLifecycleOpen(true);
     if (target === "tuning") {
       setTuningOpen(true);
       id = TUNING_ID;
@@ -739,6 +745,8 @@ function LocalAiTab({
         onError={(m) => setError("power", m)}
         release={release}
         error={errors.power}
+        open={powerOpen}
+        onOpenChange={setPowerOpen}
         elsewhere={config?.server_elsewhere}
       />
 
@@ -752,6 +760,8 @@ function LocalAiTab({
           recs ? recs.hardware.vram_gb != null && !recs.hardware.unified_memory : true
         }
         error={errors.lifecycle}
+        open={lifecycleOpen}
+        onOpenChange={setLifecycleOpen}
       />
 
       <LocalAiCatalog

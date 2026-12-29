@@ -62,6 +62,7 @@ vi.mock("../lib/capabilities", async (importOriginal) => ({
 }));
 
 import { CalendarConnection } from "./CalendarConnection";
+import { ConnectorSummaryContext, type ConnectorSummary } from "./connectorSummary";
 
 const EMAIL = "me@example.com";
 const ID = `gcal:${EMAIL}`;
@@ -276,4 +277,24 @@ describe("CalendarConnection calendar ticks", () => {
     finish(7);
     expect(await screen.findByText("Synced 7 events.")).toBeTruthy();
   });
+});
+
+it("tells the shut row its own accounts' newest sync, not another source's", async () => {
+  const base = overview("off");
+  calendarOverview.mockResolvedValue({
+    ...base,
+    accounts: [{ ...base.accounts[0], last_synced_at: "2026-11-01T08:00:00Z" }],
+    last_sync: "2026-11-20T08:00:00Z",
+  });
+  const report = vi.fn<(key: string, summary: ConnectorSummary) => void>();
+  render(
+    <ConnectorSummaryContext.Provider value={report}>
+      <CalendarConnection provider="google" />
+    </ConnectorSummaryContext.Provider>,
+  );
+  await waitFor(() =>
+    expect(report.mock.calls[report.mock.calls.length - 1]?.[1].lastSync).toBe(
+      "2026-11-01T08:00:00Z",
+    ),
+  );
 });

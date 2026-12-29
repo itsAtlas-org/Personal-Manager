@@ -690,270 +690,281 @@ export function AiModelsSettings({
         </div>
       </div>
 
-      {cost && (
-        <div
-          id="sec-ai-usage"
-          data-settings-section
-          className="mt-7 border-t border-rule pt-5"
-          data-help="settings-usage-cost"
-        >
-          <SectionLabel
-            action={
-              noOpenRouterAtAll ? undefined : (
-                <Button
-                  variant="tertiary"
-                  size="sm"
-                  onClick={refreshPrices}
-                  disabled={refreshingPrices}
-                >
-                  {refreshingPrices ? "Refreshing…" : "Refresh prices"}
-                </Button>
-              )
-            }
-          >
-            Usage &amp; cost
-          </SectionLabel>
-          {/* The "Spend & breakdown" Collapsible is gone: it hid your own numbers
+      {/* The anchor stands before the figures arrive, so the rail and the search can land on it. */}
+      <div
+        id="sec-ai-usage"
+        data-settings-section
+        className="mt-7 border-t border-rule pt-5"
+        data-help="settings-usage-cost"
+      >
+        {!cost ? (
+          <>
+            <SectionLabel>Usage &amp; cost</SectionLabel>
+            <p className="mt-2 text-xs text-ink3">No figures to show yet.</p>
+          </>
+        ) : (
+          <>
+            <SectionLabel
+              action={
+                noOpenRouterAtAll ? undefined : (
+                  <Button
+                    variant="tertiary"
+                    size="sm"
+                    onClick={refreshPrices}
+                    disabled={refreshingPrices}
+                  >
+                    {refreshingPrices ? "Refreshing…" : "Refresh prices"}
+                  </Button>
+                )
+              }
+            >
+              Usage &amp; cost
+            </SectionLabel>
+            {/* The "Spend & breakdown" Collapsible is gone: it hid your own numbers
               behind a caret (and unfolded them only for Everything), while its `meta` slot
               leaked the 30d total back out to prove the point. The totals and the
               per-model table are readouts — the thing you opened this section for — so
               they stay visible; only the pricing methodology folds away below. */}
-          <div className="mt-3 flex gap-6 text-sm">
-            <div>
-              <div className="text-xs text-ink3">Last 30 days</div>
-              <div
-                className="font-num text-lg text-ink"
-                title={partialTitle(cost.total_30d_usd, cost.total_30d_partial)}
-              >
-                {atLeast(cost.total_30d_usd, cost.total_30d_partial)}
+            <div className="mt-3 flex gap-6 text-sm">
+              <div>
+                <div className="text-xs text-ink3">Last 30 days</div>
+                <div
+                  className="font-num text-lg text-ink"
+                  title={partialTitle(cost.total_30d_usd, cost.total_30d_partial)}
+                >
+                  {atLeast(cost.total_30d_usd, cost.total_30d_partial)}
+                </div>
+              </div>
+              <div>
+                <div className="text-xs text-ink3">All time</div>
+                <div
+                  className="font-num text-lg text-ink"
+                  title={partialTitle(cost.total_all_time_usd, cost.total_all_time_partial)}
+                >
+                  {atLeast(cost.total_all_time_usd, cost.total_all_time_partial)}
+                </div>
               </div>
             </div>
-            <div>
-              <div className="text-xs text-ink3">All time</div>
-              <div
-                className="font-num text-lg text-ink"
-                title={partialTitle(cost.total_all_time_usd, cost.total_all_time_partial)}
-              >
-                {atLeast(cost.total_all_time_usd, cost.total_all_time_partial)}
-              </div>
-            </div>
-          </div>
-          {/* A read-out of each limit that is on: today against it. The control lives with the key it
+            {/* A read-out of each limit that is on: today against it. The control lives with the key it
               brakes; this only reads. "At least" appears only when some of today's calls had no
               price (the same count the totals use). */}
-          {todayLines.length > 0 && (
-            <ul
-              className="mt-2 space-y-0.5 text-xs text-ink3"
-              aria-label="Today against your daily limits"
-            >
-              {todayLines.map((line) => (
-                <li key={line}>{line}</li>
-              ))}
-            </ul>
-          )}
-          {/* Status, so it is never folded: how many calls the 30-day figure leaves out, and the
+            {todayLines.length > 0 && (
+              <ul
+                className="mt-2 space-y-0.5 text-xs text-ink3"
+                aria-label="Today against your daily limits"
+              >
+                {todayLines.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+            )}
+            {/* Status, so it is never folded: how many calls the 30-day figure leaves out, and the
               named token types PM can't price. The "Why?" beside it is the explanation. */}
-          {/* The count covers the last 30 days only; the "Why?" shows whenever either total says "at
+            {/* The count covers the last 30 days only; the "Why?" shows whenever either total says "at
               least", because an all-time floor can come from calls older than that. */}
-          {cost.unpriced_30d > 0 && (
-            <p className="mt-1 text-xs text-ink3">
-              {cost.unpriced_30d === 1
-                ? "1 call in the last 30 days couldn't be priced in full"
-                : `${cost.unpriced_30d} calls in the last 30 days couldn't be priced in full`}
-            </p>
-          )}
-          {/* Status, never folded: the record of replies a later row of the list answered. Background
+            {cost.unpriced_30d > 0 && (
+              <p className="mt-1 text-xs text-ink3">
+                {cost.unpriced_30d === 1
+                  ? "1 call in the last 30 days couldn't be priced in full"
+                  : `${cost.unpriced_30d} calls in the last 30 days couldn't be priced in full`}
+              </p>
+            )}
+            {/* Status, never folded: the record of replies a later row of the list answered. Background
               and Review have no strip, so this is where a bad first row would otherwise hide. */}
-          {cost.list_walks && (
-            <p className="mt-1 text-xs text-ink3" data-testid="list-walks">
-              {listWalksLine(cost.list_walks)}
-            </p>
-          )}
-          {(cost.unpriced_30d > 0 || cost.total_30d_partial || cost.total_all_time_partial) && (
-            <SectionInfo title="Why?">
-              <p>
-                Some replies don&apos;t say what they cost: ones that came back with no token count,
-                ones PM can only price in part, or ones that used a kind of token PM doesn&apos;t
-                know how to price. Your provider&apos;s own usage page has the exact figure.
+            {cost.list_walks && (
+              <p className="mt-1 text-xs text-ink3" data-testid="list-walks">
+                {listWalksLine(cost.list_walks)}
               </p>
-            </SectionInfo>
-          )}
-          {cost.partial_reasons.map((r) => {
-            const words = unpricedWarning(r.slug, r.replies);
-            return words ? (
-              <Callout key={r.slug} tone="warning" body="ink" live={false} className="mt-2">
-                {words}
-              </Callout>
-            ) : null;
-          })}
-          {cost.all_time.length > 0 ? (
-            <div className="mt-3">
-              <p className="pb-1 text-xs font-medium text-ink2">
-                By model · most expensive first (all time)
-              </p>
-              <table className="w-full text-left text-xs" data-help="settings-usage-via">
-                <thead className="text-ink3">
-                  <tr className="border-b border-rule">
-                    <th className="py-1 font-medium">Model</th>
-                    <th className="py-1 font-medium">Via</th>
-                    <th className={cn(USAGE_NUM_CELL, "font-medium")}>Reqs</th>
-                    <th className={cn(USAGE_NUM_CELL, "font-medium")}>Tokens in/out</th>
-                    <th className={cn(USAGE_NUM_CELL, "font-medium")}>Cost</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {cost.all_time.map((s) => {
-                    const detail = detailLine(s);
-                    return (
-                      <tr key={`${s.model}|${s.served ?? ""}`} className="border-b border-rule">
+            )}
+            {(cost.unpriced_30d > 0 || cost.total_30d_partial || cost.total_all_time_partial) && (
+              <SectionInfo title="Why?">
+                <p>
+                  Some replies don&apos;t say what they cost: ones that came back with no token
+                  count, ones PM can only price in part, or ones that used a kind of token PM
+                  doesn&apos;t know how to price. Your provider&apos;s own usage page has the exact
+                  figure.
+                </p>
+              </SectionInfo>
+            )}
+            {cost.partial_reasons.map((r) => {
+              const words = unpricedWarning(r.slug, r.replies);
+              return words ? (
+                <Callout key={r.slug} tone="warning" body="ink" live={false} className="mt-2">
+                  {words}
+                </Callout>
+              ) : null;
+            })}
+            {cost.all_time.length > 0 ? (
+              <div className="mt-3">
+                <p className="pb-1 text-xs font-medium text-ink2">
+                  By model · most expensive first (all time)
+                </p>
+                <table className="w-full text-left text-xs" data-help="settings-usage-via">
+                  <thead className="text-ink3">
+                    <tr className="border-b border-rule">
+                      <th className="py-1 font-medium">Model</th>
+                      <th className="py-1 font-medium">Via</th>
+                      <th className={cn(USAGE_NUM_CELL, "font-medium")}>Reqs</th>
+                      <th className={cn(USAGE_NUM_CELL, "font-medium")}>Tokens in/out</th>
+                      <th className={cn(USAGE_NUM_CELL, "font-medium")}>Cost</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {cost.all_time.map((s) => {
+                      const detail = detailLine(s);
+                      return (
+                        <tr key={`${s.model}|${s.served ?? ""}`} className="border-b border-rule">
+                          <td className={cn(USAGE_NAME_CELL, "text-ink2")}>
+                            {s.model}
+                            {detail && <div className="text-ink3">{detail}</div>}
+                          </td>
+                          <td className="py-1 pr-2 text-ink3">{viaLabel(s.served, s.model)}</td>
+                          <td className={cn(USAGE_NUM_CELL, "text-ink3")}>{s.request_count}</td>
+                          <td className={cn(USAGE_NUM_CELL, "font-num text-ink3")}>
+                            {s.prompt_tokens.toLocaleString()} /{" "}
+                            {s.completion_tokens.toLocaleString()}
+                          </td>
+                          <td
+                            className={cn(USAGE_NUM_CELL, "font-num text-ink3")}
+                            title={partialTitle(s.cost_usd, s.partial)}
+                          >
+                            {s.served !== "local"
+                              ? atLeast(s.cost_usd, s.partial)
+                              : namesACloudModel(s.model)
+                                ? "Not counted"
+                                : "No cost"}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="mt-2 text-xs text-ink3">No model calls logged yet.</p>
+            )}
+            {cost.by_mod.length > 0 && (
+              <div className="mt-3" data-help="settings-usage-by-mod">
+                <p className="pb-1 text-xs font-medium text-ink2">By mod (all time)</p>
+                <table className="w-full text-left text-xs">
+                  <thead className="text-ink3">
+                    <tr className="border-b border-rule">
+                      <th className="py-1 font-medium">Mod</th>
+                      <th className={cn(USAGE_NUM_CELL, "font-medium")}>Reqs</th>
+                      <th className={cn(USAGE_NUM_CELL, "font-medium")}>Tokens in/out</th>
+                      <th className={cn(USAGE_NUM_CELL, "font-medium")}>Cost</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {cost.by_mod.map((m) => (
+                      <tr key={m.mod_id} className="border-b border-rule">
+                        {/* The name is the mod's own text, made one plain line; a mod that is gone
+                          keeps its history under PM's words. */}
                         <td className={cn(USAGE_NAME_CELL, "text-ink2")}>
-                          {s.model}
-                          {detail && <div className="text-ink3">{detail}</div>}
+                          {m.name == null ? "removed mod" : modText(m.name)}
                         </td>
-                        <td className="py-1 pr-2 text-ink3">{viaLabel(s.served, s.model)}</td>
-                        <td className={cn(USAGE_NUM_CELL, "text-ink3")}>{s.request_count}</td>
+                        <td className={cn(USAGE_NUM_CELL, "text-ink3")}>{m.request_count}</td>
                         <td className={cn(USAGE_NUM_CELL, "font-num text-ink3")}>
-                          {s.prompt_tokens.toLocaleString()} /{" "}
-                          {s.completion_tokens.toLocaleString()}
+                          {m.prompt_tokens.toLocaleString()} /{" "}
+                          {m.completion_tokens.toLocaleString()}
                         </td>
                         <td
                           className={cn(USAGE_NUM_CELL, "font-num text-ink3")}
-                          title={partialTitle(s.cost_usd, s.partial)}
+                          title={partialTitle(m.cost_usd, m.partial)}
                         >
-                          {s.served !== "local"
-                            ? atLeast(s.cost_usd, s.partial)
-                            : namesACloudModel(s.model)
-                              ? "Not counted"
-                              : "No cost"}
+                          {/* A mod that only used models on this computer cost nothing (a dash would
+                            read as "couldn't be priced"). */}
+                          {m.cost_usd == null && !m.partial
+                            ? "No cost"
+                            : atLeast(m.cost_usd, m.partial)}
                         </td>
                       </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <p className="mt-2 text-xs text-ink3">No model calls logged yet.</p>
-          )}
-          {cost.by_mod.length > 0 && (
-            <div className="mt-3" data-help="settings-usage-by-mod">
-              <p className="pb-1 text-xs font-medium text-ink2">By mod (all time)</p>
-              <table className="w-full text-left text-xs">
-                <thead className="text-ink3">
-                  <tr className="border-b border-rule">
-                    <th className="py-1 font-medium">Mod</th>
-                    <th className={cn(USAGE_NUM_CELL, "font-medium")}>Reqs</th>
-                    <th className={cn(USAGE_NUM_CELL, "font-medium")}>Tokens in/out</th>
-                    <th className={cn(USAGE_NUM_CELL, "font-medium")}>Cost</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {cost.by_mod.map((m) => (
-                    <tr key={m.mod_id} className="border-b border-rule">
-                      {/* The name is the mod's own text, made one plain line; a mod that is gone
-                          keeps its history under PM's words. */}
-                      <td className={cn(USAGE_NAME_CELL, "text-ink2")}>
-                        {m.name == null ? "removed mod" : modText(m.name)}
-                      </td>
-                      <td className={cn(USAGE_NUM_CELL, "text-ink3")}>{m.request_count}</td>
-                      <td className={cn(USAGE_NUM_CELL, "font-num text-ink3")}>
-                        {m.prompt_tokens.toLocaleString()} / {m.completion_tokens.toLocaleString()}
-                      </td>
-                      <td
-                        className={cn(USAGE_NUM_CELL, "font-num text-ink3")}
-                        title={partialTitle(m.cost_usd, m.partial)}
-                      >
-                        {/* A mod that only used models on this computer cost nothing (a dash would
-                            read as "couldn't be priced"). */}
-                        {m.cost_usd == null && !m.partial
-                          ? "No cost"
-                          : atLeast(m.cost_usd, m.partial)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              <p className="mt-1 text-xs text-ink3">
-                Mods together:{" "}
-                <span className="font-num text-ink3">
-                  {modTotal(cost.by_mod).partial ? "at least " : ""}
-                  {fmtUsd(modTotal(cost.by_mod).usd)}
-                </span>
-                . Their calls are in the model table above too. Each mod&apos;s monthly limit, in
-                the Mods tab, counts its own ledger, so it can differ from this log.
-              </p>
-            </div>
-          )}
-          {/* Names a tab that only exists while Local AI is on. The table above lists the models on
+                    ))}
+                  </tbody>
+                </table>
+                <p className="mt-1 text-xs text-ink3">
+                  Mods together:{" "}
+                  <span className="font-num text-ink3">
+                    {modTotal(cost.by_mod).partial ? "at least " : ""}
+                    {fmtUsd(modTotal(cost.by_mod).usd)}
+                  </span>
+                  . Their calls are in the model table above too. Each mod&apos;s monthly limit, in
+                  the Mods tab, counts its own ledger, so it can differ from this log.
+                </p>
+              </div>
+            )}
+            {/* Names a tab that only exists while Local AI is on. The table above lists the models on
               this computer (the log keeps them), so this says what that listing means. */}
-          {localAi?.on && (
-            <p className="mt-2 text-xs text-ink3">
-              Models on this computer are listed with their request count. They don&apos;t cost
-              anything.
-            </p>
-          )}
-          <SectionInfo title="How this is calculated">
-            <p>
-              Your real per-call cost as reported by OpenRouter where available, otherwise estimated
-              from the tokens each call used × OpenRouter&apos;s per-token price
-              {cost.pricing_updated_at
-                ? ` (prices updated ${formatWhen(cost.pricing_updated_at)})`
-                : ""}
-              .
-            </p>
-            <p>
-              Each model reply reports the tokens it used (your prompt + its reply). PM logs those
-              per call. Once an OpenRouter key is saved, it fetches OpenRouter&apos;s public price
-              list about once a day and caches it — no extra model call, and your API key is never
-              used for it. Without a key it updates these prices only when you press Refresh prices
-              (opening the model list to add a model still loads OpenRouter&apos;s public
-              catalogue).
-            </p>
-            <p>
-              Where OpenRouter reports a call&apos;s actual cost (reflecting any prompt-cache
-              discount) PM shows that; for older calls without it, cost = prompt&nbsp;tokens ×
-              prompt&nbsp;price + reply&nbsp;tokens × reply&nbsp;price. It&apos;s computed when you
-              open this page, so a later price change re-prices your history. A model with no
-              reported cost and not yet in the price cache shows{" "}
-              <span className="font-mono text-ink3">—</span>, never an understated&nbsp;$0.
-            </p>
-            <p>
-              Cached tokens are billed at a lower price and thinking tokens are billed as output; PM
-              shows both so a total makes sense. A figure that says &ldquo;at least&rdquo; leaves
-              out calls PM couldn&apos;t price. A reply that failed after the provider began billing
-              it, and anything done with a key outside PM, isn&apos;t in this log at all.
-            </p>
-            {catalogueDate && (
-              <p>
-                Calls that go straight to your own key aren&apos;t priced by the provider. PM works
-                the cost out from the tokens the provider reports times the prices built into this
-                version of PM (checked on {dayMonthYear(catalogueDate)}). Cached input is priced at
-                the cached rate. It leaves out tax and anything the provider adds. Check your
-                provider&apos;s own dashboard for the bill.
+            {localAi?.on && (
+              <p className="mt-2 text-xs text-ink3">
+                Models on this computer are listed with their request count. They don&apos;t cost
+                anything.
               </p>
             )}
-            {anthropicInUse && (
+            <SectionInfo title="How this is calculated">
               <p>
-                Writing to the cache costs a little more than plain input. On Claude Haiku, a
-                request with more than 100,000 tokens of input costs five times as much per token.
-                If Anthropic stops, cuts off or errors a reply partway, it still bills what it had
-                written; PM can&apos;t see those tokens, so they aren&apos;t counted here.
+                Your real per-call cost as reported by OpenRouter where available, otherwise
+                estimated from the tokens each call used × OpenRouter&apos;s per-token price
+                {cost.pricing_updated_at
+                  ? ` (prices updated ${formatWhen(cost.pricing_updated_at)})`
+                  : ""}
+                .
               </p>
-            )}
-            {geminiInUse && (
               <p>
-                Gemini&apos;s replies report thinking in a total, not in the output count, so PM
-                works the output out as the total minus the prompt. A free Gemini key costs nothing,
-                so PM shows $0.00 for free-tier models while its last check says the key is free. If
-                you&apos;ve since upgraded the project, press Check again; until then, or until a
-                paid-only model answers, the figure can be too low. Some prices change on a set date
-                (checked {dayMonthYear(geminiInUse.catalogue_checked_on)}); PM&apos;s list knows the
-                dates.
+                Each model reply reports the tokens it used (your prompt + its reply). PM logs those
+                per call. Once an OpenRouter key is saved, it fetches OpenRouter&apos;s public price
+                list about once a day and caches it — no extra model call, and your API key is never
+                used for it. Without a key it updates these prices only when you press Refresh
+                prices (opening the model list to add a model still loads OpenRouter&apos;s public
+                catalogue).
               </p>
-            )}
-          </SectionInfo>
-        </div>
-      )}
+              <p>
+                Where OpenRouter reports a call&apos;s actual cost (reflecting any prompt-cache
+                discount) PM shows that; for older calls without it, cost = prompt&nbsp;tokens ×
+                prompt&nbsp;price + reply&nbsp;tokens × reply&nbsp;price. It&apos;s computed when
+                you open this page, so a later price change re-prices your history. A model with no
+                reported cost and not yet in the price cache shows{" "}
+                <span className="font-mono text-ink3">—</span>, never an understated&nbsp;$0.
+              </p>
+              <p>
+                Cached tokens are billed at a lower price and thinking tokens are billed as output;
+                PM shows both so a total makes sense. A figure that says &ldquo;at least&rdquo;
+                leaves out calls PM couldn&apos;t price. A reply that failed after the provider
+                began billing it, and anything done with a key outside PM, isn&apos;t in this log at
+                all.
+              </p>
+              {catalogueDate && (
+                <p>
+                  Calls that go straight to your own key aren&apos;t priced by the provider. PM
+                  works the cost out from the tokens the provider reports times the prices built
+                  into this version of PM (checked on {dayMonthYear(catalogueDate)}). Cached input
+                  is priced at the cached rate. It leaves out tax and anything the provider adds.
+                  Check your provider&apos;s own dashboard for the bill.
+                </p>
+              )}
+              {anthropicInUse && (
+                <p>
+                  Writing to the cache costs a little more than plain input. On Claude Haiku, a
+                  request with more than 100,000 tokens of input costs five times as much per token.
+                  If Anthropic stops, cuts off or errors a reply partway, it still bills what it had
+                  written; PM can&apos;t see those tokens, so they aren&apos;t counted here.
+                </p>
+              )}
+              {geminiInUse && (
+                <p>
+                  Gemini&apos;s replies report thinking in a total, not in the output count, so PM
+                  works the output out as the total minus the prompt. A free Gemini key costs
+                  nothing, so PM shows $0.00 for free-tier models while its last check says the key
+                  is free. If you&apos;ve since upgraded the project, press Check again; until then,
+                  or until a paid-only model answers, the figure can be too low. Some prices change
+                  on a set date (checked {dayMonthYear(geminiInUse.catalogue_checked_on)});
+                  PM&apos;s list knows the dates.
+                </p>
+              )}
+            </SectionInfo>
+          </>
+        )}
+      </div>
 
       <TabResetSection
         tabName="AI & Models"

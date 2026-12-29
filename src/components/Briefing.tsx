@@ -10,7 +10,7 @@
 // the text may take). The body, the empty/generating states and the Refresh control are shared —
 // which is the point: a change to how a briefing reads lands everywhere at once.
 
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Button, Callout, RefreshIcon } from "./ui";
 import { Markdown } from "../lib/markdown";
 import { formatDateTime } from "../lib/format";
@@ -70,7 +70,27 @@ export function Briefing({
   const { briefing, busy, error, requestRefresh } = useBriefing();
   const text = briefing?.briefing.trim() ?? "";
   const [all, setAll] = useState(false);
-  const long = text.length > 220 || text.split("\n").length > 3;
+  // Whether the card's few lines really cut this text, which only the drawn box can say: it turns on
+  // the width, the font and the text size. Where nothing is laid out there is no box to read, so a
+  // long text counts as cut.
+  const clamp = useRef<HTMLDivElement>(null);
+  const [cut, setCut] = useState(false);
+  useLayoutEffect(() => {
+    const el = clamp.current?.querySelector<HTMLElement>(".pm-inline-md");
+    if (all) return;
+    if (!el) return setCut(false);
+    const measure = () =>
+      setCut(
+        el.clientHeight > 0
+          ? el.scrollHeight > el.clientHeight + 1
+          : text.length > 220 || text.split("\n").length > 3,
+      );
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [text, all, variant]);
   if (!text && !busy && hideWhenEmpty) return null;
 
   const onRefresh = () => void requestRefresh();
@@ -110,8 +130,10 @@ export function Briefing({
           <RefreshButton busy={busy} onRefresh={onRefresh} />
         </div>
         {/* A long one is cut to a few lines under the headline, with the rest a press away. */}
-        <div className={long && !all ? "pm-clamp" : ""}>{body}</div>
-        {long && (
+        <div ref={clamp} className={all ? "" : "pm-clamp"} data-cut={cut ? "" : undefined}>
+          {body}
+        </div>
+        {text && (cut || all) && (
           <Button
             variant="tertiary"
             size="sm"

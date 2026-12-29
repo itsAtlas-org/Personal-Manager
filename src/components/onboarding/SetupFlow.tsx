@@ -248,6 +248,8 @@ export function SetupFlow({ onDone, again = false }: SetupFlowProps) {
       // and neither call may run against it (issue #337).
       if (!joinedVault && langOpts && embedderId && embedderId !== langOpts.selected) {
         await setVaultEmbedder(embedderId);
+        // So a change back after a later step fails is still seen as a change.
+        setLangOpts({ ...langOpts, selected: embedderId });
       }
       if (!joinedVault && filesEncrypted !== null && encryptFiles !== filesEncrypted) {
         await setFilesEncrypted(encryptFiles);
@@ -304,7 +306,8 @@ export function SetupFlow({ onDone, again = false }: SetupFlowProps) {
       name: "Thinking",
       value: again
         ? [
-            status?.has_cloud_key && "OpenRouter key saved",
+            // `has_cloud_key` is the chat model's provider, which need not be OpenRouter.
+            keyAlreadySet ? "OpenRouter key saved" : status?.has_cloud_key && "a cloud model",
             status?.local_configured && "a model on this computer",
           ]
             .filter(Boolean)

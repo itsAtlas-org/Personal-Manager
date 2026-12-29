@@ -384,3 +384,55 @@ describe("every native tick box and radio button fills with the accent", () => {
     );
   });
 });
+
+// What the look sheets must leave alone for a screen's own signals to show. Here because Vitest hands
+// a test inside src/ an empty string for a stylesheet.
+describe("look stylesheets leave a screen's signals alone", () => {
+  const read = (path) =>
+    readFileSync(join(repoRoot, path), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const calendar = read("src/styles/calendar.css");
+  /** Each rule as its selector and its declarations. */
+  const rules = [...calendar.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({
+    selector: m[1].replace(/\s+/g, " ").trim(),
+    body: m[2],
+  }));
+  const columns = rules.filter((r) => r.selector.includes("calendar-runway"));
+  const ruleFor = (part) => rules.filter((r) => r.selector.includes(part));
+
+  it("never recolour the edge of a Runway column that is saying Today or drop here", () => {
+    for (const r of columns.filter((r) => /border(-top)?(-color)?:/.test(r.body)))
+      expect(r.selector).toContain(":not(.border-accent)");
+  });
+
+  it("leave the Runway's edge widths alone", () => {
+    for (const r of columns) expect(r.body).not.toMatch(/border(-width)?:\s*[\d.]+px/);
+  });
+
+  it("shade every other month where the look empties its cells", () => {
+    const tint = ruleFor(".pm-cal-cell[data-tint]").find((r) => r.selector.includes("margin"));
+    expect(tint?.selector).toContain('[data-system="front"]');
+    expect(tint?.selector).toContain('[data-system="plain"]');
+  });
+
+  it("give see-through chips and Strip Bay's rows a hover", () => {
+    expect(ruleFor('.pm-ev-chip[role="button"]:not([data-own]):hover')).toHaveLength(1);
+    expect(ruleFor('.pm-ev-row[role="button"]:not([style*="background"]):hover')).toHaveLength(1);
+  });
+
+  it("paint the event fills whose contrast src/theme/contrast.test.ts measures", () => {
+    for (const fill of [
+      "color-mix(in oklab, var(--ev) 32%, var(--bg))",
+      "color-mix(in srgb, var(--pp-bg) 45%, transparent)",
+      "color-mix(in srgb, var(--pp-bg) 68%, transparent)",
+      "color-mix(in srgb, var(--ink) 9%, transparent) !important",
+      "color-mix(in srgb, var(--pp-ink) 6%, var(--pp-bg))",
+    ])
+      expect(calendar).toContain(fill);
+  });
+
+  it("style Poster's lead button by where it sits, not the popover inside the lead", () => {
+    const focus = read("src/styles/focus.css");
+    expect(focus).toContain(".pm-lead-action > .pm-btn:enabled");
+    expect(focus).not.toMatch(/\.pm-lead\s+\.pm-btn/);
+  });
+});

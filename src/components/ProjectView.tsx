@@ -245,9 +245,21 @@ export function ProjectView({
   );
   const displayMilestones = msVisibility.shown;
 
+  // Moves when something the header's status turns on really changes, to read its card again. A
+  // project's first list of milestones arriving is no change: that card was read with them.
+  const [cardRevision, setCardRevision] = useState(0);
+  const seenMilestones = useRef<{ project: string; list: string } | null>(null);
+  const takeMilestones = (of: string, ms: Milestone[]) => {
+    const list = JSON.stringify(ms);
+    const seen = seenMilestones.current;
+    seenMilestones.current = { project: of, list };
+    if (seen?.project === of && seen.list !== list) setCardRevision((n) => n + 1);
+    setMilestones(ms);
+  };
+
   const refreshMilestones = () => {
     listMilestones(project)
-      .then(setMilestones)
+      .then((ms) => takeMilestones(project, ms))
       .catch(() => {});
   };
 
@@ -294,7 +306,7 @@ export function ProjectView({
       onTasksChanged(() => {
         listMilestones(project)
           .then((ms) => {
-            if (live) setMilestones(ms);
+            if (live) takeMilestones(project, ms);
           })
           .catch(() => {});
       }),
@@ -353,6 +365,7 @@ export function ProjectView({
       // The one archive path (it regenerates the briefing, which this button never did).
       await archiveProject(project, !archived);
       setArchived(!archived);
+      setCardRevision((n) => n + 1);
       // An archived project gets no suggestions, and an unarchived one gets them back.
       void meetings.refresh();
     } catch (e) {
@@ -362,9 +375,9 @@ export function ProjectView({
     }
   }
 
-  // The card Focus has for this project, for the header's status and priority. Read again when what
-  // they turn on changes; without it the header simply says less.
-  const [overview, setOverview] = useState<ProjectOverview | null>(null);
+  // The card Focus has for this project, for the header's status and priority. Read when the project
+  // opens and again when `cardRevision` moves; without it the header simply says less.
+  const [card, setOverview] = useState<ProjectOverview | null>(null);
   useEffect(() => {
     let live = true;
     void (async () => {
@@ -378,7 +391,9 @@ export function ProjectView({
     return () => {
       live = false;
     };
-  }, [project, milestones, archived]);
+  }, [project, cardRevision]);
+  // Never the last project's, while this one's is on its way.
+  const overview = card?.name === project ? card : null;
   const nextStep = milestones
     .filter((m) => m.state !== "met" && m.due_date)
     .sort((a, b) => a.due_date!.localeCompare(b.due_date!))[0];

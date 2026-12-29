@@ -14,7 +14,8 @@ import { describe, expect, it } from "vitest";
 import { themeVars, type ThemeVars } from "./tokens";
 import { oklabLCH, oklchLuminance, contrastRatio } from "./oklab";
 import { SYSTEMS, MODES, ACCENTS, CONTRASTS, STATUS_KEYS, type System } from "./profiles";
-import { fillLum, labOf, lumOfLab } from "./paint";
+import { fillLum, labOf, lumOfLab, lumOfSrgb, srgbOf } from "./paint";
+import { milestoneColor, pinboardColor, sourcePalette, taskColor } from "./sourcePalette";
 import { TONE_MIX, TONE_TEXT_TOKEN, TONE_TOKEN } from "../kit/ui/tone";
 
 // Luminance of a token value, whether it's an oklch(L C H) string or a #hex (the mono --bg pin).
@@ -311,6 +312,91 @@ describe("words on a tint of their own colour clear 4.5:1", () => {
     for (const mode of MODES)
       it(`${name}, ${mode}: in every System, accent, palette and Contrast`, () => {
         expect(worst(mode, recipe)).toBeGreaterThanOrEqual(4.5);
+      });
+});
+
+// The looks that fill an event with something of their own (styles/calendar.css): Strip Bay's pale
+// strips, Poster's 32 per cent tint, and Skylight's chips and bars on its see-through panes, over the
+// sky. Each calendar colour, and PM's own overlays, under the words drawn on it. The shares measured
+// here are pinned to the stylesheet by scripts/design-tokens.test.mjs.
+describe("event words on the looks' own fills clear 4.5:1", () => {
+  const over = (top: readonly number[], alpha: number, under: readonly number[]) =>
+    top.map((x, i) => x * alpha + under[i] * (1 - alpha));
+
+  it("words stay readable on the hover washes", () => {
+    for (const mode of MODES)
+      for (const system of ["daybook", "front", "plain", "margin", "strip"] as const)
+        for (const [where, v] of everyGround(system, mode, false, "aa")) {
+          const rgb = (name: string) => srgbOf(labOf(v[name as `--${string}`]));
+          const [ink, under, share] =
+            system === "strip" ? ["--pp-ink", "--pp-bg", 0.06] : ["--ink", "--bg", 0.09];
+          const fill = lumOfSrgb(over(rgb(ink as string), share as number, rgb(under as string)));
+          for (const role of system === "strip" ? ["ink", "ink3"] : ["ink", "ink2"]) {
+            const words = system === "strip" ? `--pp-${role}` : `--${role}`;
+            expect(
+              contrastRatio(lumOf(v[words as `--${string}`]), fill),
+              `${system} ${where} ${role}`,
+            ).toBeGreaterThanOrEqual(4.5);
+          }
+        }
+  });
+
+  for (const system of ["strip", "poster", "sky"] as const)
+    for (const mode of MODES)
+      it(`${system}/${mode}: in every accent, palette, Contrast and ground`, () => {
+        let least = Infinity;
+        let worst = "";
+        for (const accent of ACCENTS[system])
+          for (const colorblind of [false, true])
+            for (const contrast of CONTRASTS) {
+              const v = themeVars(system, mode, accent, colorblind, contrast);
+              const colours = [
+                ...sourcePalette(system, accent, colorblind),
+                milestoneColor(system),
+                pinboardColor(system),
+                taskColor(system),
+              ];
+              for (const [ground, g] of grounds(v)) {
+                const rgb = (name: string) => srgbOf(labOf(g[name as `--${string}`]));
+                const measure = (role: string, fill: number, what: string) => {
+                  const ratio = contrastRatio(lumOf(g[`--${role}` as `--${string}`]), fill);
+                  if (ratio < least) {
+                    least = ratio;
+                    worst = `${accent} ${contrast} ${ground} ${role} ${what}`;
+                  }
+                };
+                if (system === "strip") {
+                  // A strip is the card, in the card's inks, whatever colour its calendar is.
+                  for (const role of ["ink", "ink2", "ink3"])
+                    measure(`pp-${role}`, lumOf(g["--pp-bg"]), "on a strip");
+                  continue;
+                }
+                for (const colour of colours) {
+                  if (system === "poster") {
+                    // The stylesheet sets --ink2 to --ink on these.
+                    const fill = fillLum(labOf(colour), 0.32, labOf(g["--bg"]), true);
+                    measure("ink", fill, `on ${colour}`);
+                    continue;
+                  }
+                  // Skylight: a week's card is opaque on the surface; a chip or a bar is see-through,
+                  // on a month pane (or none) over one of the sky's three stops.
+                  const card = fillLum(labOf(colour), 0.18, labOf(g["--surface"]), true);
+                  for (const role of ["ink", "ink2"]) measure(role, card, `card ${colour}`);
+                  // Only the page shows the sky; a card or a menu is its own solid ground.
+                  const behind = ground === "the page" ? ["--sky0", "--sky1", "--sky2"] : ["--bg"];
+                  for (const sky of behind)
+                    for (const pane of [0, 0.45, 0.68]) {
+                      const under = over(rgb("--pp-bg"), pane, rgb(sky));
+                      for (const share of [0.16, 0.22]) {
+                        const fill = lumOfSrgb(over(srgbOf(labOf(colour)), share, under));
+                        for (const role of ["ink", "ink2"])
+                          measure(role, fill, `${share} ${colour} pane ${pane} ${sky}`);
+                      }
+                    }
+                }
+              }
+            }
+        expect(least, worst).toBeGreaterThanOrEqual(4.5);
       });
 });
 

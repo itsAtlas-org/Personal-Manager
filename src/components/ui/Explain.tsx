@@ -32,6 +32,8 @@ export function Explain({ title, children, helpId, align = "left" }: ExplainProp
     <Popover
       align={align}
       escapeClipping
+      // In a dialog (Settings is one) it opens inside, where the Tab key and a screen reader can reach it.
+      withinDialog
       ariaLabel={title}
       rootClassName="inline-flex"
       panelClassName="w-80 max-w-[calc(100vw-1rem)]"

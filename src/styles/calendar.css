@@ -49,6 +49,23 @@
   box-shadow: inset 1px 0 0 color-mix(in srgb, var(--accent-ink) 35%, transparent);
 }
 
+/* The looks with unfilled cells still shade every other month, so a boundary shows while scrolling. */
+:root:is([data-system="front"], [data-system="plain"], [data-system="margin"])
+  .pm-cal-cell[data-tint] {
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+}
+
+/* A see-through chip has nothing to brighten under the pointer, so it takes a quiet wash. */
+:root:is(
+    [data-system="daybook"],
+    [data-system="front"],
+    [data-system="plain"],
+    [data-system="margin"]
+  )
+  .pm-ev-chip[role="button"]:not([data-own]):hover {
+  background: color-mix(in srgb, var(--ink) 9%, transparent) !important;
+}
+
 /* ── Daybook: tiles on the desk diary's page ─────────────────────────────── */
 :root[data-system="daybook"] .pm-cal-bar {
   border-bottom-color: transparent;
@@ -434,6 +451,9 @@
   --ink3: var(--pp-ink3);
   color: var(--pp-ink);
 }
+:root[data-system="strip"] .pm-ev-row[role="button"]:not([style*="background"]):hover {
+  background: color-mix(in srgb, var(--pp-ink) 6%, var(--pp-bg));
+}
 :root[data-system="front"] .pm-cal-agenda-day {
   border-color: var(--ink);
 }
@@ -455,13 +475,18 @@
   section:not([data-runway-parked]):not(.border-accent) {
   border-color: transparent;
 }
+/* A column's edge colour is also how it says Today and "drop here" (`border-accent`), so a look only
+ * colours the edges of a column that is saying neither. */
 :root:is([data-system="front"], [data-system="plain"])
   [data-help="calendar-runway"]
   section:not([data-runway-parked]) {
-  border-width: 1px 0 0;
   border-radius: 0;
-  border-top-color: var(--ink);
   background: transparent;
+}
+:root:is([data-system="front"], [data-system="plain"])
+  [data-help="calendar-runway"]
+  section:not([data-runway-parked]):not(.border-accent) {
+  border-color: var(--ink) transparent transparent;
 }
 :root[data-system="strip"] [data-help="calendar-runway"] section:not([data-runway-parked]) {
   --ink: var(--pp-ink);
@@ -480,17 +505,25 @@
   color: var(--pp-ink);
 }
 :root[data-system="sky"] [data-help="calendar-runway"] section:not([data-runway-parked]) {
-  border-color: color-mix(in srgb, var(--pp-bg) 70%, transparent);
   background: color-mix(in srgb, var(--pp-bg) 70%, transparent);
   box-shadow: 0 6px 22px rgba(20, 30, 70, 0.09);
+}
+:root[data-system="sky"]
+  [data-help="calendar-runway"]
+  section:not([data-runway-parked]):not(.border-accent) {
+  border-color: color-mix(in srgb, var(--pp-bg) 70%, transparent);
 }
 :root[data-system="poster"]
   [data-help="calendar-runway"]
   section:not([data-runway-parked]):not(.border-accent) {
   border-color: transparent;
 }
+:root[data-system="margin"]
+  [data-help="calendar-runway"]
+  section:not([data-runway-parked]):not(.border-accent) {
+  border-color: var(--ink4);
+}
 :root[data-system="margin"] [data-help="calendar-runway"] section:not([data-runway-parked]) {
-  border: 1.5px solid var(--ink4);
   border-radius: 14px 5px 12px 4px / 5px 12px 4px 14px;
   background: transparent;
 }

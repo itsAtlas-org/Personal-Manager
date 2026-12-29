@@ -195,10 +195,12 @@
 :root[data-system="daybook"] .pm-menu {
   border-radius: var(--radius);
   border-color: var(--border);
-  padding: 0.5rem;
   box-shadow:
     0 2px 4px rgba(40, 30, 20, 0.08),
     0 18px 40px rgba(40, 30, 20, 0.22);
+}
+:root[data-system="daybook"] .pm-menu[role="menu"] {
+  padding: 0.5rem;
 }
 
 /* ── Front Page: a newspaper ─────────────────────────────────────────────────
@@ -317,14 +319,12 @@
 }
 :root[data-system="strip"] .pm-menu {
   border-color: var(--ink);
-  padding: 0;
-  overflow: hidden;
   box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35);
 }
-/* A menu of controls, not of rows, keeps its breathing room. */
-:root[data-system="strip"] .pm-menu:not([role="menu"]) {
-  padding: 0.375rem;
-  overflow: visible;
+/* Rows run edge to edge. A menu of controls keeps the padding, and the scrolling, it was given. */
+:root[data-system="strip"] .pm-menu[role="menu"] {
+  padding: 0;
+  overflow: hidden;
 }
 :root[data-system="strip"] .pm-menu-row {
   border-radius: 0;
@@ -394,8 +394,10 @@
 :root[data-system="sky"] .pm-menu {
   border-radius: 20px;
   border-color: color-mix(in srgb, var(--ink) 12%, transparent);
-  padding: 0.5rem;
   box-shadow: 0 24px 60px rgba(15, 25, 60, 0.3);
+}
+:root[data-system="sky"] .pm-menu[role="menu"] {
+  padding: 0.5rem;
 }
 :root[data-system="sky"] .pm-check {
   border-radius: 99px;
@@ -510,8 +512,10 @@
 }
 :root[data-system="poster"] .pm-menu {
   border-color: transparent;
-  padding: 0.5rem;
   box-shadow: 0 14px 34px rgba(20, 15, 40, 0.28);
+}
+:root[data-system="poster"] .pm-menu[role="menu"] {
+  padding: 0.5rem;
 }
 :root[data-system="poster"] .pm-check {
   border-width: 2px;

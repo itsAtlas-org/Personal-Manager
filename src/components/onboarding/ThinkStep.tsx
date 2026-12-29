@@ -77,6 +77,13 @@ export function ThinkStep({
 }) {
   const field = useFieldA11y();
   const ids = CHOICES.map((c) => c.id);
+  // Run again, "Nobody yet" writes nothing: a model already set up goes on answering.
+  const answering =
+    !!status &&
+    (status.has_cloud_key ||
+      status.background_has_cloud_key ||
+      status.local_configured ||
+      status.background_local_configured);
 
   return (
     <div>
@@ -84,11 +91,12 @@ export function ThinkStep({
         <p className="mb-3 text-sm text-ink2">
           Set up now:{" "}
           {[
-            status.has_cloud_key && "an OpenRouter key",
+            // `has_cloud_key` is the chat model's provider, which need not be OpenRouter.
+            keySaved ? "an OpenRouter key" : status.has_cloud_key && "a cloud model",
             status.local_configured && "a model on this computer",
           ]
             .filter(Boolean)
-            .join(" and ") || "no OpenRouter key and no model on this computer"}
+            .join(" and ") || "no cloud model and no model on this computer"}
           . Nothing here changes until you press a button that says so.
         </p>
       )}
@@ -120,7 +128,7 @@ export function ThinkStep({
                 </span>
               </span>
               <span id={`setup-thinker-${c.id}`} className="text-sm text-ink3">
-                {c.line}
+                {again && c.id === "none" ? "Leaves your models as they are." : c.line}
               </span>
             </button>
           );
@@ -207,8 +215,11 @@ export function ThinkStep({
 
       {choice === "none" && (
         <p className="mt-6 text-sm text-ink2">
-          Chat and PM&rsquo;s own sorting and summaries stay off until you add a model, in Settings
-          → AI &amp; Models.
+          {!again
+            ? "Chat and PM’s own sorting and summaries stay off until you add a model, in Settings → AI & Models."
+            : answering
+              ? "Nothing changes: what is set up keeps working. To change or remove a model, go to Settings → AI & Models."
+              : "Nothing changes. You can add or change a model in Settings → AI & Models."}
         </p>
       )}
     </div>

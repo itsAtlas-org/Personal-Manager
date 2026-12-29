@@ -19,10 +19,11 @@
 // The map PM can stream for a mod has one row under Built in, only for whoever has to do with it: its
 // size, and a way to PM's "Map data" window, which owns the switch and the clearing.
 //
-// A third fold, "Old vaults and copies" (OldVaults), is there only when PM keeps any. They can be larger
-// than all the rest, so their room is counted on their own fold, as the mods' is.
+// A third fold, "Old vaults and copies" (OldVaults), is there only when PM keeps any; a plain line
+// stands in for it otherwise, so the rail and the search always have somewhere to land. They can be
+// larger than all the rest, so their room is counted on their own fold, as the mods' is.
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   installOptionalOcr,
   listOldVaults,
@@ -92,7 +93,8 @@ export function StorageSettings({ onNavigate }: { onNavigate: (tab: string) => v
   const [modsOpen, setModsOpen] = useRememberedFold("settings.storage.mods", true);
   const [oldOpen, setOldOpen] = useRememberedFold("settings.storage.oldVaults", true);
   // Measured on its own: a large one takes longer to go through than the rest of this tab.
-  const [oldVaults, setOldVaults] = useState<SizedVault[]>([]);
+  // null until read, so "none" is never said before PM knows; `false` when it couldn't be read.
+  const [oldVaults, setOldVaults] = useState<SizedVault[] | null | false>(null);
   const [mapDataOpen, setMapDataOpen] = useState(false);
   // Once its window has been opened here the row stays while this page does, whatever was turned off in
   // it: the button that opened the window has to be there for focus to come back to.
@@ -108,7 +110,10 @@ export function StorageSettings({ onNavigate }: { onNavigate: (tab: string) => v
   const loadOldVaults = useCallback(() => {
     listOldVaults()
       .then(setOldVaults)
-      .catch((e) => setError(String(e)));
+      .catch((e) => {
+        setOldVaults(false);
+        setError(String(e));
+      });
   }, []);
 
   useEffect(() => {
@@ -178,8 +183,8 @@ export function StorageSettings({ onNavigate }: { onNavigate: (tab: string) => v
     <div data-help="settings-storage" className="max-w-2xl">
       {error && <Callout className="mb-3">{error}</Callout>}
 
-      <div id="sec-storage-builtin" data-settings-section />
-      <Collapsible
+      <AnchoredFold
+        id="sec-storage-builtin"
         open={builtInOpen}
         onOpenChange={setBuiltInOpen}
         title={<SectionLabel as="span">Built in</SectionLabel>}
@@ -254,10 +259,10 @@ export function StorageSettings({ onNavigate }: { onNavigate: (tab: string) => v
             </p>
           </SectionInfo>
         </div>
-      </Collapsible>
+      </AnchoredFold>
 
-      <div id="sec-storage-mods" data-settings-section />
-      <Collapsible
+      <AnchoredFold
+        id="sec-storage-mods"
         className="mt-6"
         open={modsOpen}
         onOpenChange={setModsOpen}
@@ -277,23 +282,36 @@ export function StorageSettings({ onNavigate }: { onNavigate: (tab: string) => v
             </div>
           )}
         </div>
-      </Collapsible>
+      </AnchoredFold>
 
-      {oldVaults.length > 0 && (
-        <div id="sec-storage-old" data-settings-section>
-          <Collapsible
-            className="mt-6"
-            open={oldOpen}
-            onOpenChange={setOldOpen}
-            title={<SectionLabel as="span">Old vaults and copies</SectionLabel>}
-            meta={formatBytes(oldVaults.reduce((sum, vault) => sum + vault.size_bytes, 0))}
-          >
-            <div className="mt-3">
-              <OldVaults vaults={oldVaults} reload={loadOldVaults} />
-            </div>
-          </Collapsible>
+      {/* One wrapper whether or not there are any, so a jump made while PM is still looking holds. */}
+      <AnchoredFold
+        id="sec-storage-old"
+        className="mt-6"
+        open={oldOpen}
+        onOpenChange={setOldOpen}
+        title={<SectionLabel as="span">Old vaults and copies</SectionLabel>}
+        meta={
+          oldVaults
+            ? formatBytes(oldVaults.reduce((sum, vault) => sum + vault.size_bytes, 0))
+            : undefined
+        }
+        instead={
+          oldVaults && oldVaults.length > 0 ? undefined : (
+            <p className="text-xs text-ink3">
+              {oldVaults === null
+                ? "Looking for old vaults and copies…"
+                : oldVaults === false
+                  ? "PM couldn't look for old vaults and copies."
+                  : "PM keeps no old vaults or copies."}
+            </p>
+          )
+        }
+      >
+        <div className="mt-3">
+          {oldVaults && <OldVaults vaults={oldVaults} reload={loadOldVaults} />}
         </div>
-      )}
+      </AnchoredFold>
 
       {mapDataOpen && (
         <MapDataWindow
@@ -316,6 +334,66 @@ export function StorageSettings({ onNavigate }: { onNavigate: (tab: string) => v
       >
         {copy?.body}
       </ConfirmDialog>
+    </div>
+  );
+}
+
+/** A fold inside the anchor the rail and the search land on. Landing on it opens it for this visit
+ *  and leaves the remembered choice alone, as a connector row does. */
+function AnchoredFold({
+  id,
+  className,
+  open,
+  onOpenChange,
+  title,
+  meta,
+  instead,
+  children,
+}: {
+  id: string;
+  className?: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  title: ReactNode;
+  meta?: ReactNode;
+  /** Shown in place of the fold, when there is nothing to fold. */
+  instead?: ReactNode;
+  children: ReactNode;
+}) {
+  const [landed, setLanded] = useState(false);
+  const wrapper = useRef<HTMLDivElement>(null);
+
+  // Settings marks what a jump lands on with `pm-locate`.
+  useEffect(() => {
+    const el = wrapper.current;
+    if (!el) return;
+    const seen = new MutationObserver(() => {
+      if (el.classList.contains("pm-locate")) setLanded(true);
+    });
+    seen.observe(el, { attributes: true, attributeFilter: ["class"] });
+    return () => seen.disconnect();
+  }, []);
+
+  // The jump scrolled while the fold was shut, with less below to scroll to: do it again.
+  useLayoutEffect(() => {
+    if (landed) wrapper.current?.scrollIntoView?.({ block: "start" });
+  }, [landed]);
+
+  return (
+    <div ref={wrapper} id={id} data-settings-section className={className}>
+      {instead ?? (
+        <Collapsible
+          open={open || landed}
+          onOpenChange={(next) => {
+            setLanded(false);
+            onOpenChange(next);
+          }}
+          title={title}
+          meta={meta}
+        >
+          {children}
+        </Collapsible>
+      )}
     </div>
   );
 }

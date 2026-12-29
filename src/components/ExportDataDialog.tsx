@@ -57,7 +57,7 @@ function summary(scope: Scope, format: Format): string {
     return "One .pmbackup file, locked with a passphrase you choose.";
   }
   if (scope === "everything") {
-    return "One .zip with everything a restore needs. PM’s database stays encrypted; your documents are readable in it unless your vault encrypts them.";
+    return "One .zip with everything a restore needs. PM’s database stays encrypted in it, so on a device vault it opens only on this computer, and on a passphrase vault anywhere that passphrase does. Your documents are readable in it unless your vault encrypts them.";
   }
   return "A folder of plain .md files, decrypted and readable by anything. No projects, chats or search index.";
 }

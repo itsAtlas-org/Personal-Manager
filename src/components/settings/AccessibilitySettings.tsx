@@ -52,8 +52,6 @@ export function AccessibilitySettings() {
     setDensity,
     motion,
     setMotion,
-    reduceMotion,
-    setReduceMotion,
     legibleFont,
     setLegibleFont,
     colorblind,
@@ -166,7 +164,7 @@ export function AccessibilitySettings() {
               </p>
             </Explain>
           }
-          action={reduceMotion && <ResetLink onReset={() => setReduceMotion(false)} />}
+          action={motion !== "full" && <ResetLink onReset={() => setMotion("full")} />}
         >
           Motion
         </SectionLabel>

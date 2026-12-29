@@ -16,6 +16,7 @@ const ipc = vi.hoisted(() => ({
   setProjectArchived: vi.fn(async () => {}),
   deleteDocument: vi.fn(async () => {}),
   listMilestones: vi.fn(async () => [] as unknown[]),
+  listProjectOverviews: vi.fn(async () => [] as unknown[]),
 }));
 vi.mock("../lib/ipc", () => {
   const known: Record<string, unknown> = {
@@ -231,5 +232,41 @@ describe("the Milestones heading in a narrow panel", () => {
     const buttons = screen.getByRole("button", { name: "Manual" }).parentElement!;
     expect(buttons.className).toContain("flex-wrap");
     expect(buttons.parentElement!.className).toContain("flex-wrap");
+  });
+});
+
+describe("the header's status", () => {
+  const atlas = { name: "Atlas", status: "due_soon", importance: "auto", auto_importance: null };
+
+  it("is read once when the project opens, and never shown for another project", async () => {
+    ipc.listProjectOverviews.mockResolvedValue([atlas, { ...atlas, name: "Beta" }]);
+    vi.mocked(ipc.listMilestones).mockResolvedValue([
+      { id: 1, label: "m1", due_date: null, state: "unmet" },
+    ] as never);
+    const page = (project: string) => (
+      <ThemeProvider>
+        <CapabilityProvider>
+          <ReaderProvider view={`project:${project}`}>
+            <ProjectView
+              project={project}
+              chat={chat}
+              localAi={null}
+              onUpgrade={() => {}}
+              onBack={() => {}}
+            />
+          </ReaderProvider>
+        </CapabilityProvider>
+        <ContextMenuHost />
+      </ThemeProvider>
+    );
+    const { rerender } = render(page("Atlas"));
+    await act(async () => {});
+    expect(ipc.listProjectOverviews).toHaveBeenCalledOnce();
+    expect(screen.getByText("Due soon")).toBeTruthy();
+    // The next project's card is slow to come.
+    ipc.listProjectOverviews.mockReturnValue(new Promise(() => {}));
+    rerender(page("Gamma"));
+    await act(async () => {});
+    expect(screen.queryByText("Due soon")).toBeNull();
   });
 });

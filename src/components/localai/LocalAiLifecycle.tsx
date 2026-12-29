@@ -48,6 +48,8 @@ export function LocalAiLifecycle({
   release: shared,
   hasDiscreteGpu = true,
   error,
+  open,
+  onOpenChange,
 }: {
   configured: boolean;
   /** The On battery readout from the status, or null while it isn't known — which counts as "not
@@ -61,6 +63,9 @@ export function LocalAiLifecycle({
   hasDiscreteGpu?: boolean;
   /** Something in this section went wrong, said here rather than at the top of the tab. */
   error?: string | null;
+  /** The controls' fold, held by the tab so a pointer can open it. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
   // Always called, because a hook can't be conditional; inert whenever the tab handed one down.
   const own = useReleaseSettings({ status: null, enabled: !shared });
@@ -172,7 +177,13 @@ export function LocalAiLifecycle({
             </p>
           )}
 
-          <Collapsible title="Change when memory is freed" defaultOpen={false} className="mt-3">
+          <Collapsible
+            title="Change when memory is freed"
+            defaultOpen={false}
+            open={open}
+            onOpenChange={onOpenChange}
+            className="mt-3"
+          >
             <div className="mt-3 space-y-3">
               <SettingRow label="Give the memory back" helpId="settings-localai-lifecycle">
                 {(a11y) => (

@@ -385,13 +385,16 @@ export function FocusView({
       const rect = row.getBoundingClientRect();
       if (rect.width <= 0) return;
       const at = (ev.clientX - rect.left) / rect.width;
-      // From the share drawn back to the share stored.
-      const raw = (at * rightWeight) / (1 - at + at * rightWeight);
-      const floor = Math.max(FOCUS_SPLIT_MIN, FOCUS_SPLIT_MIN_PX / rect.width);
-      const ceil = Math.min(FOCUS_SPLIT_MAX, 1 - FOCUS_SPLIT_MIN_PX / rect.width);
+      // The pixel floor is about what is on screen, so it holds the share drawn; only then is that
+      // turned back into the share stored, which keeps its own limits.
+      const floor = FOCUS_SPLIT_MIN_PX / rect.width;
+      const drawn = Math.min(1 - floor, Math.max(floor, at));
       // A row too narrow to honour both floors at once (a very small window) sits at dead centre
       // rather than snapping to a bound.
-      latest = floor > ceil ? 0.5 : Math.min(ceil, Math.max(floor, raw));
+      latest =
+        floor > 0.5
+          ? 0.5
+          : clampFocusSplit((drawn * rightWeight) / (1 - drawn + drawn * rightWeight));
       setSplit(latest);
     };
     const finish = () => {
@@ -823,7 +826,10 @@ export function FocusView({
               </Button>
             </div>
           )}
-          {!minimal && projectsFirst && lead}
+          {/* Above the columns when the day's column is not there to carry it. */}
+          {!minimal &&
+            (projectsFirst || (layout === "split" && !glance && !leftColumnShown)) &&
+            lead}
           {layout === "split" && !glance ? (
             // Two columns on a wide screen (briefing/actions/agenda | project list) with a draggable
             // divider between them; the grid falls back to ONE column below lg, where the divider is

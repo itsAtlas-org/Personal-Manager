@@ -27,6 +27,7 @@ import {
   changesWords,
   consentNote,
   CONTACTS_BLURB,
+  contactsWaiting,
   LIVE_SIGNS_IN_AGAIN,
   MODE_WORDS,
   modeWords,
@@ -181,12 +182,13 @@ export function ContactsConnection({
   const anyBusy = busy != null;
 
   const linked = accounts.filter((a) => a.mode !== null);
+  // `linked` only from here: an account kept for its person links alone is not connected.
   useConnectorSummary(
     "google-contacts",
     !loaded && !error
       ? null
       : {
-          names: accounts.map((a) => a.email),
+          names: linked.map((a) => a.email),
           attention:
             [
               accounts.some((a) => needsReconnect(a, statusOf(a)))
@@ -195,6 +197,7 @@ export function ContactsConnection({
               apiDisabled || error || statuses.some((s) => s.error)
                 ? "Contacts has an error"
                 : null,
+              ...contactsWaiting(linked, statuses),
             ]
               .filter(Boolean)
               .join(". ") || null,

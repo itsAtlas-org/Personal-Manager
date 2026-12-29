@@ -260,3 +260,11 @@ describe("the cell that does not exist", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 });
+
+it("says on the page, not only in the fold, where the everything zip can be opened", () => {
+  open();
+  const line = screen.getByText(/^One \.zip with everything/);
+  expect(line.textContent).toContain("on a device vault it opens only on this computer");
+  expect(line.textContent).toContain("anywhere that passphrase does");
+  expect(line.closest("[hidden]")).toBeNull();
+});

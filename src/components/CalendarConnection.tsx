@@ -28,7 +28,7 @@ import { useDevMode } from "../lib/capabilities";
 import { formatWhen } from "../lib/format";
 import { useBusyRun } from "../lib/useBusyRun";
 import { Button, Callout, ConfirmDialog, Explain, Skeleton } from "./ui";
-import { useConnectorSummary } from "./connectorSummary";
+import { newest, useConnectorSummary } from "./connectorSummary";
 import { DevPanel } from "./dev/DevPanel";
 import { GoogleGrantNote } from "./GoogleGrantNote";
 import { GoogleOwnProjectConnect } from "./GoogleOwnProjectConnect";
@@ -245,7 +245,8 @@ export function CalendarConnection({
       : {
           names: accounts.map((a) => a.email ?? a.label),
           attention: needs.join(". ") || null,
-          lastSync: accounts.length > 0 ? (overview?.last_sync ?? null) : null,
+          // This row's own accounts: `overview.last_sync` can be another source's.
+          lastSync: newest(accounts.map((a) => a.last_synced_at)),
           syncing: busy === "sync" || syncing,
         },
   );

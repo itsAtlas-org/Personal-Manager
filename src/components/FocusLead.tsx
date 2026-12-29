@@ -11,7 +11,9 @@ import type { AgendaEvent, Calendar, ProjectOverview } from "../lib/types";
 import { formatDateOnly } from "../lib/format";
 import { DEFAULT_DIR, sortProjects } from "../lib/focusSort";
 import { useNowTick } from "../lib/useNowTick";
-import { sourceColors, useTheme } from "../theme";
+import { deviceTimeZone } from "../theme/timezones";
+import { wallTimeOf } from "../lib/wallTime";
+import { sourceColors, useOptionalUserTime, useTheme } from "../theme";
 import { CalendarEventPopover } from "./calendar/parts/CalendarEventPopover";
 import { describeSeries } from "./calendar/edit/useEventWrites";
 import { Button } from "./ui";
@@ -21,11 +23,17 @@ const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate(
 const clock = (iso: string) =>
   new Date(iso).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 
-/** A date as the lead says it: "today", "on Thursday", "on 14-02", "was due yesterday". */
-function dueWords(value: string, now: Date): { late: boolean; when: string } {
-  const [y, m, d] = value.slice(0, 10).split("-").map(Number);
-  const days = Math.round((new Date(y, m - 1, d).getTime() - midnight(now)) / DAY);
-  const date = new Date(y, m - 1, d);
+/** A date as the lead says it: "today", "on Thursday", "on 14-02", "was due yesterday".
+ *  Both sides are civil dates in the person's `zone`, as the backend reads them (`zone_date_of`): a
+ *  timed instant is converted first, since its leading ten characters are the date at its own
+ *  offset; an all-day or milestone date is already a date. */
+function dueWords(value: string, now: Date, zone: string): { late: boolean; when: string } {
+  const due = value.includes("T") ? wallTimeOf(new Date(value), zone).date : value.slice(0, 10);
+  const utc = (day: string) => {
+    const [y, m, d] = day.split("-").map(Number);
+    return Date.UTC(y, m - 1, d);
+  };
+  const days = Math.round((utc(due) - utc(wallTimeOf(now, zone).date)) / DAY);
   const when =
     days === 0
       ? "today"
@@ -34,8 +42,8 @@ function dueWords(value: string, now: Date): { late: boolean; when: string } {
         : days === -1
           ? "yesterday"
           : days > 1 && days < 7
-            ? `on ${date.toLocaleDateString("en-GB", { weekday: "long" })}`
-            : `on ${formatDateOnly(value.slice(0, 10))}`;
+            ? `on ${new Date(utc(due)).toLocaleDateString("en-GB", { weekday: "long", timeZone: "UTC" })}`
+            : `on ${formatDateOnly(due)}`;
   return { late: days < 0, when };
 }
 
@@ -58,7 +66,14 @@ function SkyArc({ events, now }: { events: AgendaEvent[]; now: Date }) {
   const sun = point(at(now));
   const today = events
     .filter((e) => !e.all_day && !e.declined && midnight(new Date(e.start)) === midnight(now))
-    .slice(0, 4);
+    .sort((a, b) => new Date(a.start).getTime() - new Date(b.start).getTime());
+  // The line has room for about four: those still to come first, earlier ones only to fill it.
+  const over = (e: AgendaEvent) => e.ended || new Date(e.end ?? e.start) <= now;
+  const named = [...today.filter((e) => !over(e)), ...today.filter(over).reverse()]
+    .slice(0, 4)
+    .sort((a, b) => new Date(a.start).getTime() - new Date(b.start).getTime());
+  const words = (list: AgendaEvent[]) =>
+    list.map((e) => `${clock(e.start)} ${e.summary}`).join(" · ");
   return (
     <div className="pm-lead-sky" aria-hidden="true">
       <svg viewBox="-12 0 624 100" className="block w-full">
@@ -71,8 +86,8 @@ function SkyArc({ events, now }: { events: AgendaEvent[]; now: Date }) {
       </svg>
       <div className="flex justify-between gap-2 text-xs text-ink3">
         <span className="font-num">07:00</span>
-        <span className="min-w-0 truncate">
-          {today.map((e) => `${clock(e.start)} ${e.summary}`).join(" · ")}
+        <span className="min-w-0 truncate" title={words(today)}>
+          {words(named)}
         </span>
         <span className="font-num">19:00</span>
       </div>
@@ -96,6 +111,8 @@ export function FocusLead({
 }) {
   const now = useNowTick();
   const { system, accent, colorblind } = useTheme();
+  // The zone the person chose, which is the one the backend dates things in.
+  const zone = useOptionalUserTime()?.timeZone ?? deviceTimeZone();
   const [popup, setPopup] = useState<{ ev: AgendaEvent; anchor: DOMRect } | null>(null);
 
   const live = projects.filter((p) => !p.archived);
@@ -115,7 +132,7 @@ export function FocusLead({
     // A milestone with its stand-in name says nothing; the project's name does.
     const subject =
       m && m.label !== "deadline" ? m.label : (!m && hot.calendar_event?.summary) || hot.name;
-    const due = date ? dueWords(date, now) : null;
+    const due = date ? dueWords(date, now, zone) : null;
     kicker = subject === hot.name ? null : hot.name;
     headline = (
       <>

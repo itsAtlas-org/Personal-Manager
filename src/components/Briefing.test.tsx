@@ -177,3 +177,32 @@ describe("Briefing's Updated stamp", () => {
     expect(screen.getByText(/^Updated /).textContent).not.toBe(before);
   });
 });
+
+describe("Briefing's Read it all", () => {
+  /** The text box as laid out: `lines` of text in room for four. */
+  function drawn(lines: number) {
+    const tall = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(lines * 20);
+    const room = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(80);
+    return () => [tall, room].forEach((s) => s.mockRestore());
+  }
+  const faded = (c: HTMLElement) => c.querySelector("[data-cut]") !== null;
+
+  it("is not offered for a long text that all fits, and nothing fades", () => {
+    state.text = "word ".repeat(60);
+    const restore = drawn(3);
+    const { container } = render(<Briefing />);
+    expect(screen.queryByRole("button", { name: "Read it all" })).toBeNull();
+    expect(faded(container)).toBe(false);
+    restore();
+  });
+
+  it("is offered for a short text the box cuts", () => {
+    state.text = "A quiet day.";
+    const restore = drawn(6);
+    const { container } = render(<Briefing />);
+    expect(faded(container)).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Read it all" }));
+    expect(screen.getByRole("button", { name: "Show less" })).toBeTruthy();
+    restore();
+  });
+});
