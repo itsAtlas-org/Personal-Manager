@@ -17,6 +17,9 @@ import { ConfirmRow } from "./ConfirmRow";
 import { FocusOffer } from "./FocusOffer";
 import { Button, Callout, VisuallyHidden } from "./ui";
 
+/** In the small window the box stays in reach, however long the words are. */
+const SMALL = "max-h-[min(13rem,35vh)]";
+
 type Asking = "chat" | "clear" | null;
 
 /** `texting`: every exchange as messages, the newest at the bottom, for above the box. Otherwise one at a
@@ -71,6 +74,9 @@ export function FocusAnswer({
             aria-label="The assistant's answer"
             aria-live="polite"
             aria-busy={running !== null}
+            // A scroller the keyboard can reach.
+            tabIndex={compact ? 0 : undefined}
+            className={compact ? `overflow-y-auto ${SMALL}` : undefined}
           >
             <p className="text-ink3 [overflow-wrap:anywhere]">{running ?? shown?.question}</p>
             {running !== null && !written ? (
@@ -111,7 +117,7 @@ export function FocusAnswer({
       )}
 
       {asking === null && (
-        <div className="mt-1.5 flex flex-wrap items-center gap-1">
+        <div className="pm-answer-row mt-1.5 flex flex-wrap items-center gap-1">
           {running !== null && (
             <Button size="sm" onClick={() => void run(stop)}>
               Stop
@@ -156,10 +162,10 @@ export function FocusAnswer({
       )}
 
       {!texting && earlier && folded.length > 0 && (
-        <div className="mt-1.5 border-t border-rule pt-1.5">
+        <div className="pm-slip mt-1.5 border-t border-rule pt-1.5">
           <ul
             aria-label="Earlier questions"
-            className={`overflow-y-auto ${compact ? "max-h-40" : "max-h-72"}`}
+            className={`overflow-y-auto ${compact ? SMALL : "max-h-72"}`}
           >
             {folded.map((e) => (
               <Earlier key={e.id} exchange={e} compact={compact} />
@@ -205,7 +211,7 @@ function Messages({
         const el = e.currentTarget;
         atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
       }}
-      className={`flex flex-col gap-2 overflow-y-auto ${compact ? "max-h-52" : "max-h-96"}`}
+      className={`pm-slip flex flex-col gap-2 overflow-y-auto ${compact ? SMALL : "max-h-96"}`}
     >
       {inOrder.map((e, i) => {
         const since =

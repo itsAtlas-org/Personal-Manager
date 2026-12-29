@@ -34,6 +34,16 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
+    version: "3.288.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "With the assistant on, you can ask it things in the Focus box: what is on this week, what is due, who someone is, what a document says, or why something is first in today's plan. The short answer comes right there, with a small arrow that opens what it names. It works in the small briefing window too.",
+      "Your next line can go on from the answer, such as “and on Thursday?”. Earlier questions fold away behind one button, and you can clear them. Continue in Chat takes an answer to a new chat.",
+      "Choose in the Assistant tab how its answers show: one at a time under the box, or all of them above it, like texting.",
+      "The assistant never looks on the web. When a question looks like one for the web, or PM can't tell, it asks where to look, and nothing goes to a chat until you press Ask in Chat.",
+    ],
+  },
+  {
     version: "3.285.0-alpha",
     date: "2026-12-29",
     highlights: [

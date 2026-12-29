@@ -336,7 +336,8 @@ only when they ask what PM has or what is coming, and want nothing themselves.\n
 - state: \"has\" when PM can do it today, \"listed\" when an entry of the public list is about the same \
 thing, \"new\" when neither is so.\n\
 - answer: when the state is \"new\", say that PM can't do that yet, and name the nearest thing it does have, if \
-there is one. When it is \"listed\", say so, with the id of the entry. When they ask what is coming, name up to \
+there is one. When it is \"listed\", say in your own words what became of it, such as \
+\"That is planned already [G2].\" When they ask what is coming, name up to \
 four entries that are planned or being built, each with its id. A plan is no promise: don't say when something \
 will come.\n\
 - a_mod: a mod is an add-on that anybody can make: a tab of its own, or marks on the Calendar, which can read \
