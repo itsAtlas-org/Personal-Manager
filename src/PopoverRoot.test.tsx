@@ -28,6 +28,8 @@ vi.mock("./lib/ipc", () => ({
   routeFocusInput: vi.fn(),
   resolveFlag: vi.fn(async () => undefined),
   addPreference: vi.fn(async () => undefined),
+  focusTalk: vi.fn(async () => ({ exchanges: [], running: null })),
+  onFocusTalk: vi.fn(async () => () => {}),
 }));
 const refresh = vi.hoisted(() => vi.fn(async () => {}));
 

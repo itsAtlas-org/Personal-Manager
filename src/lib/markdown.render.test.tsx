@@ -379,3 +379,21 @@ describe("links off", () => {
     expect(container.querySelector("a")?.getAttribute("href")).toBe("https://example.com/a");
   });
 });
+
+// An answer of the assistant's (`links="pm"`): only PM's own addresses work in it (#1446).
+describe("PM's own links only", () => {
+  it("keeps a link to a thing of PM's and draws every other as its text", () => {
+    const { container } = render(
+      <Markdown links="pm">
+        {'Due [budget](#pm-open/task/7 "Open budget"), see [here](https://evil.test/?q=1), ' +
+          "https://evil.test/bare, [cite](#pm-cite-1) and [mail](mailto:a@example.com)"}
+      </Markdown>,
+    );
+    const links = [...container.querySelectorAll("a")];
+    expect(links.map((a) => [a.getAttribute("href"), a.title])).toEqual([
+      ["#pm-open/task/7", "Open budget"],
+    ]);
+    expect(container.textContent).toContain("https://evil.test/bare");
+    expect(container.textContent).toContain("see here,");
+  });
+});

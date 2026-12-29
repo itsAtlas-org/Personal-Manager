@@ -51,6 +51,7 @@ vi.mock("../lib/ipc", () => ({
   continueFocusInChat: m.intoChat,
 }));
 
+import { writeFocusReplies } from "../lib/focusPrefs";
 import { useTargetOpener } from "../lib/targets";
 import { FocusBox } from "./FocusBox";
 import { ThemeProvider } from "../theme";
@@ -273,6 +274,31 @@ describe("a question for the assistant", () => {
     await press("Open the chat");
     expect(m.intoChat).toHaveBeenCalledWith(3);
     expect(opened).toHaveBeenCalledWith("#pm-open/chat/31");
+  });
+
+  it("shows all of them like messages when that is chosen, and follows the choice", async () => {
+    m.talk = {
+      exchanges: [exchange(3, "and then?", "Rest."), exchange(2, "what is due?", "The budget.")],
+      running: null,
+    };
+    show();
+    await screen.findByText("Rest.");
+    expect(screen.queryByRole("log")).toBeNull();
+    // As the Assistant tab does it, with this box still on the page.
+    act(() => writeFocusReplies("texting"));
+    const messages = screen.getByRole("log");
+    expect(messages.textContent).toMatch(/what is due\?.*The budget\..*and then\?.*Rest\./);
+    expect(messages.compareDocumentPosition(line())).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(screen.queryByRole("button", { name: /Earlier/ })).toBeNull();
+
+    await type("what else?", mine("what else?"));
+    await act(async () => m.asked!.words("Not"));
+    expect(messages.textContent).toMatch(/Rest\..*what else\?.*Not$/);
+    await answered(exchange(4, "what else?", "Nothing."));
+    await press("New topic");
+    // Still there to read: only the next line starts afresh.
+    expect(messages.textContent).toContain("Nothing.");
+    expect(screen.queryByRole("button", { name: "New topic" })).toBeNull();
   });
 
   it("shows what another window asked, and what became of it", async () => {
