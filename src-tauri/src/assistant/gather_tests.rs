@@ -425,6 +425,25 @@ fn an_archived_project_takes_everything_in_it_out() {
     }
 }
 
+/// Only the current version is worth the room (#1452). With it gone, the old one is current again.
+#[test]
+fn a_document_that_a_newer_one_replaced_is_left_out() {
+    let (_dir, conn) = store();
+    document(&conn, 1, "Lease 2025", "Unsorted", "", FRESH);
+    document(&conn, 2, "Lease 2026", "Unsorted", "", FRESH);
+    crate::versions::mark(&conn, 1, 2).unwrap();
+    let part = what_changed(&conn);
+    let said = lines(&part, Kind::Documents);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].contains("Lease 2026"));
+    run(
+        &conn,
+        "UPDATE documents SET version_key = NULL WHERE id = ?1",
+        [2],
+    );
+    assert_eq!(lines(&what_changed(&conn), Kind::Documents).len(), 2);
+}
+
 #[test]
 fn an_unnamed_chat_never_shows_the_words_that_were_typed() {
     let (_d, conn) = store();

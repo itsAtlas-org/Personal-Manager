@@ -558,7 +558,7 @@ impl Reading {
 
     /// What was added or changed, and how far along it is: a list of bare headings and a written report
     /// look different. How it compares with the last look isn't known, because PM keeps no copy of what it
-    /// was then.
+    /// was then. A document that a newer one replaced (#1452) is left out: only the newer one still counts.
     fn documents(&self, conn: &Connection) -> Result<Gathered> {
         let since = self
             .since_text
@@ -577,8 +577,12 @@ impl Reading {
         )?;
         let mut rows = stmt.query([since])?;
         let mut items: Vec<Item> = Vec::new();
+        let old_versions = crate::versions::replaced(conn)?;
         let mut unread = 0;
         while let Some(row) = rows.next()? {
+            if old_versions.contains_key(&row.get(0)?) {
+                continue;
+            }
             if items.len() == DOCUMENTS_MOST {
                 unread += 1;
                 continue;
