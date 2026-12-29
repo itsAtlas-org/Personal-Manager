@@ -220,8 +220,12 @@ body {
 
 /* Skylight: panes. */
 :root[data-system="sky"] .wm-panel {
+  border-color: transparent;
   border-radius: 20px;
-  background: color-mix(in srgb, var(--panel) 92%, transparent);
+  background: var(--glass-float);
+  box-shadow: var(--glass-shadow-high);
+  -webkit-backdrop-filter: var(--glass-behind);
+  backdrop-filter: var(--glass-behind);
 }
 :root[data-system="sky"] :is(.wm-tool, .wm-credit) {
   border-radius: 99px;
@@ -230,7 +234,8 @@ body {
   margin: 0.5rem;
   border: 0;
   border-radius: var(--radius);
-  background: color-mix(in srgb, var(--panel) 88%, transparent);
+  background: var(--glass-side);
+  box-shadow: var(--glass-shadow);
 }
 
 /* Plain: one ground, a hairline, no shadow. */

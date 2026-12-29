@@ -9,6 +9,7 @@ import "../../look.css";
 import "./style.css";
 import workerSource from "inline-worker:./worker/layout.worker.ts";
 import { connectHost } from "../../../src/kit/host";
+import { pointerFeedback } from "../../../src/kit/lib/pointerFeedback";
 import { spawnWorker } from "../../../src/kit/spawnWorker";
 import { boot } from "./boot";
 
@@ -18,3 +19,4 @@ void boot({
   connect: connectHost,
   spawn: () => spawnWorker(workerSource),
 });
+pointerFeedback(window);

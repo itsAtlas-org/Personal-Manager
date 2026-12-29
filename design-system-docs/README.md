@@ -32,7 +32,7 @@ dark, and one "hot" colour saved for the project that needs you.
 | **Daybook** (default) | A desk diary: a rounded page with a dot grid, the current tab part of the sheet, one highlighter | Ink, Moss, Plum |
 | **Front Page** | A newspaper: rules not boxes, serif headlines, the lead story first, a red underline for where you are | Newsprint, Cobalt, Bottle |
 | **Strip Bay** | A control tower: square paper strips in a rack, close together, a coloured end on each | Tower, Radar, Lamplight |
-| **Skylight** | Glass panes over one still sky. No blur, which would cost smooth scrolling | Clear, Overcast, Desert |
+| **Skylight** | Clear glass under one still sky: a lit rim, a sheen, the sky showing through. Only menus blur what is behind them, because a blur costs smooth scrolling | Clear, Overcast, Desert |
 | **Plain** | Only type: size and weight say what matters, one dot of colour says what is due. No levels | Eigengrau, Fog, Chalk |
 | **Poster** | Flat colour blocks, wide heavy headings, status shapes at full size | Lido, Market, Metro |
 | **Margin** | Lined paper, handwriting, a red margin line and a pen's marks; menus are sticky notes | Exercise, Legal, Pencil |
@@ -54,8 +54,8 @@ belong to the surface.
 | **Documents, Review, Teach** | A name, one line and the screen's buttons, then rows. Review asks before anything is changed |
 | **Calendar** | The period is the headline. Grids, agenda, year and Runway keep the same places in every look; a table of text can stand in for the grid. An event keeps its calendar's colour |
 | **People** | A list and one record |
-| **Settings** | A dialog filling the window, with the app's own sidebar and page. Looks are picked from drawn previews |
-| **Setup** | A few steps; a choice is a card or chip, ringed and ticked when chosen |
+| **Settings** | A dialog filling the window: groups, then their sections, then the open one beside them. Board, the other layout, puts a group's sections side by side as panels. Looks are picked beside an example page |
+| **Setup** | A few steps with pictures before words; the look step shows an example Focus page. A choice is a card or chip, ringed and ticked when chosen |
 | **Dialogs, menus, command palette** | Made of the look's card, so their words stay readable |
 
 ## Shared states

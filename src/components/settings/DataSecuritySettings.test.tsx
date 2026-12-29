@@ -70,7 +70,7 @@ describe("Wipe deleted data", () => {
 
   it("says what it doesn't cover", async () => {
     await settings();
-    expect(screen.getByText(/Backups made earlier and your files are not covered/)).toBeTruthy();
+    expect(screen.getByText(/Earlier backups and your files are not covered/)).toBeTruthy();
     fireEvent.click(screen.getByText("What does wiping cover?"));
     expect(screen.getByText(/deleted while it was off/)).toBeTruthy();
     // The keyword index is not cleared on the minute, and the text must not say it is.

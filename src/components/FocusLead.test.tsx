@@ -6,11 +6,15 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgendaEvent, ProjectOverview } from "../lib/types";
 
-const env = vi.hoisted(() => ({ zone: "UTC", system: "daybook" }));
+const env = vi.hoisted(() => ({
+  zone: "UTC",
+  system: "daybook",
+  coords: null as readonly [number, number] | null,
+}));
 vi.mock("../theme", async (original) => ({
   ...(await original<typeof import("../theme")>()),
   useTheme: () => ({ system: env.system, accent: "ink", colorblind: false }),
-  useOptionalUserTime: () => ({ timeZone: env.zone }),
+  useOptionalUserTime: () => ({ timeZone: env.zone, coords: env.coords }),
 }));
 
 import { FocusLead } from "./FocusLead";
@@ -47,6 +51,8 @@ function lead(projects: ProjectOverview[], events: AgendaEvent[] = []) {
 beforeEach(() => {
   vi.useFakeTimers();
   env.system = "daybook";
+  env.coords = null;
+  localStorage.clear();
 });
 afterEach(() => {
   cleanup();
@@ -113,5 +119,47 @@ describe("FocusLead sky caption", () => {
     expect(caption.textContent).toContain("At 14");
     expect(caption.textContent).not.toContain("At 8");
     expect(caption.getAttribute("title")).toContain("At 8");
+  });
+});
+
+describe("FocusLead sky arc", () => {
+  const ends = () =>
+    [...document.querySelectorAll(".pm-lead-sky span.font-num")].map((e) => e.textContent);
+  const body = () => document.querySelector<HTMLElement>(".pm-lead-sky")!.dataset.body;
+  const sky = (at: string) => {
+    env.system = "sky";
+    vi.setSystemTime(at);
+    lead([]);
+  };
+
+  it("runs over the hours the Calendar shows", () => {
+    localStorage.setItem("pm.calendar.range", "work");
+    sky("2026-11-04T12:00:00Z");
+    expect(ends()).toEqual(["08:30", "17:30"]);
+    cleanup();
+
+    localStorage.setItem("pm.calendar.rangeBounds", '{"work":{"startHour":10,"endHour":16}}');
+    sky("2026-11-04T12:00:00Z");
+    expect(ends()).toEqual(["10:00", "16:00"]);
+    cleanup();
+
+    localStorage.setItem("pm.calendar.range", "full");
+    sky("2026-11-04T12:00:00Z");
+    expect(ends()).toEqual(["00:00", "24:00"]);
+  });
+
+  it("has the sun by day, the moon by night and half a sun between them, where the person is", () => {
+    env.coords = [51.51, -0.13]; // sunrise about 07:00 and sunset about 16:30 on this day
+    for (const [at, kind] of [
+      ["2026-11-04T07:05:00Z", "sunrise"],
+      ["2026-11-04T12:00:00Z", "sun"],
+      ["2026-11-04T16:20:00Z", "sunset"],
+      ["2026-11-04T22:00:00Z", "moon"],
+      ["2026-11-04T03:00:00Z", "moon"],
+    ]) {
+      sky(at);
+      expect(body(), at).toBe(kind);
+      cleanup();
+    }
   });
 });

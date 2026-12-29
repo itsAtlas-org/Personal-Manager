@@ -90,7 +90,7 @@ const sw = (on: boolean): LocalAiSwitch => ({
 });
 
 beforeEach(() => {
-  // jsdom has no layout, and the Settings dialog's scroll-spy watches the pane's size.
+  // jsdom has no layout, and parts of the page watch their own size.
   if (!("ResizeObserver" in globalThis)) {
     (globalThis as unknown as { ResizeObserver: unknown }).ResizeObserver = class {
       observe() {}

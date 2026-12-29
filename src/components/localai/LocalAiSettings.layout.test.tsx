@@ -26,7 +26,7 @@ import type {
   PowerRoleView,
   PowerView,
 } from "../../lib/types";
-import { sectionsFor } from "../settings/registry";
+import { RESET_SECTION, sectionsFor } from "../settings/registry";
 
 const activeLocalPull = vi.fn();
 const cancelLocalPull = vi.fn();
@@ -393,7 +393,8 @@ async function mount() {
 /** The checks every state must pass. */
 function expectShape(container: HTMLElement) {
   const sections = Array.from(container.querySelectorAll<HTMLElement>("[data-settings-section]"));
-  // DOM order = registry order = scroll-spy order.
+  // DOM order = registry order = the list's order, with the page's own reset last.
+  expect(sections.pop()?.id).toBe(RESET_SECTION.id);
   expect(sections.map((s) => s.id)).toEqual(sectionsFor("localai").map((s) => s.id));
   for (const [k, s] of sections.entries()) {
     const row = LOCALAI_SECTIONS[k];
