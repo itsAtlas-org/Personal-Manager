@@ -24,6 +24,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.275.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "Focus opens in every look's own way. Front Page draws its double rule, Strip Bay pushes in a strip, Poster slides in its block, Plain's one dot appears, and Margin's pen underlines what matters. Calm and Off keep it still.",
+      "Choose how close the dots on Daybook's page are: Small, Medium or Large, in Settings › Look.",
+      "On the Pinboard, Alt with an arrow key moves a card and Shift with an arrow key resizes it, once the Pinboard mod is updated. Press Tab to reach a card.",
+    ],
+  },
+  {
     version: "3.269.0-alpha",
     date: "2026-12-29",
     highlights: [

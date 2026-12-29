@@ -148,7 +148,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             label: "Look and colours",
             hint: "The seven looks, colour schemes, light or dark",
             keywords:
-              "appearance theme style system mode dark light night day sunrise sunset location accent colour color scheme daybook front strip skylight plain poster margin",
+              "appearance theme style system mode dark light night day sunrise sunset location accent colour color scheme daybook front strip skylight plain poster margin dots dotted background grid",
           },
           {
             id: "sec-look-type",

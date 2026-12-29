@@ -32,6 +32,7 @@ The code is the source of truth for every number; this file says how the numbers
 | Font | `theme`, `serif`, `mono`, `system`, `atkinson` | `theme` keeps the look's own |
 | Corners | `theme`, `square`, `soft`, `round` | `theme` keeps the look's own |
 | Motion | `full`, `calm`, `off` | See section 9 |
+| Dots | `medium`, `small`, `large` | Daybook only: `--dot-grid`, how far apart the page's dots are |
 | Text size | `small`, `default`, `large`, `xlarge` | 0.9, 1, 1.15, 1.3 on the root font size |
 | Density | `standard`, `comfortable` | 24px and 44px target floor |
 | Contrast | `aa`, `high` | `high` also draws the edges a look leaves out (the High contrast block in `looks.css`) |
@@ -223,6 +224,7 @@ Components read only `var(--…)` or the Tailwind utilities mapped to them in `s
 | Grounds | `--pp-* --mn-* --hc-*` |
 | Look extras | `--block0..4 --block0..4-ink --sky0..2 --ruled --margin-line --hole` |
 | Type and shape | `--head --ui --mono --num --radius --radius-sm --radius-page` |
+| Daybook's page | `--dot-grid` |
 | Sizing | `--font-scale --tap-min --tg-track-h --tg-track-w --tg-knob --tg-on` |
 | Fixed | `--scrim` (`rgba(8, 6, 4, 0.5)`), `--mac-*` |
 
@@ -346,7 +348,9 @@ not capitals.
 - Keyframes are declared under `prefers-reduced-motion: no-preference`, so the computer's own
   setting always counts.
 - A look's flourish applies only under `data-motion="full"`: one short entrance on what has just
-  appeared (menus in the look's manner, Daybook's highlight, Skylight's sun).
+  appeared. Menus open in the look's manner, and Focus has one per look (`focus.css`): Daybook's
+  highlighter, Front Page's rule, Strip Bay's strip, Skylight's sun, Plain's dot, Poster's block and
+  Margin's pen. Something that slides in comes from the left, or the page gains a sideways scrollbar.
 - `off` also stamps `data-reduced-motion="on"`, which cuts all durations to nothing.
 - JavaScript asks `prefersReducedMotion()` or `scrollBehavior()` (`src/kit/design/motion.ts`); CSS
   can't stop an explicit smooth scroll.

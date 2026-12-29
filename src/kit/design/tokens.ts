@@ -28,6 +28,8 @@ import {
   type Density,
   type Contrast,
   type Corners,
+  DOT_GRID,
+  type Dots,
   type FontChoice,
   type Motion,
   type Role,
@@ -63,6 +65,8 @@ export interface A11yTheme {
   motion: Motion;
   font: FontChoice;
   corners: Corners;
+  /** The dots on Daybook's page. Other looks have none and ignore it. */
+  dots: Dots;
   /** Control density / touch-target size (WCAG 2.5.8 / 2.5.5). */
   density: Density;
   /** Use the colour-blind-safe (Okabe–Ito) categorical + status palettes. */
@@ -363,6 +367,7 @@ export function applyTheme(
       el.style.setProperty("--radius-sm", small);
       el.style.setProperty("--radius-page", page);
     }
+    el.style.setProperty("--dot-grid", DOT_GRID[a11y.dots]);
     // The looks draw back the edges they leave out (looks.css).
     el.dataset.contrast = a11y.contrast;
     el.dataset.corners = a11y.corners;

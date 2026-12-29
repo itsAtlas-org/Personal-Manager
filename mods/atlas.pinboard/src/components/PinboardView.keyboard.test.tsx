@@ -577,6 +577,75 @@ describe("a card's menu from the keyboard", () => {
   });
 });
 
+describe("the arrows with Alt or Shift, on a card", () => {
+  const said = () => screen.getByRole("status").textContent;
+
+  it("move it a square at a time, keep focus on it, and are saved", async () => {
+    const { card } = await mount();
+    await focus(card("n2"));
+    await press("ArrowDown", { altKey: true });
+    await press("ArrowDown", { altKey: true });
+    await press("ArrowRight", { altKey: true });
+    expect(document.activeElement).toBe(card("n2"));
+    expect(said()).toBe("Ideas moved to column 10, row 3.");
+    expect((await saved("n2"))!.rect).toEqual({ x: 9, y: 2, w: 7, h: 5 });
+  });
+
+  it("resize it from its bottom right corner", async () => {
+    const { card } = await mount();
+    await focus(card("n1"));
+    await press("ArrowRight", { shiftKey: true });
+    await press("ArrowDown", { shiftKey: true });
+    expect(said()).toBe("Plan is now 8 squares wide and 6 tall.");
+    await press("ArrowLeft", { shiftKey: true });
+    await press("ArrowUp", { shiftKey: true });
+    expect((await saved("n1"))!.rect).toEqual({ x: 0, y: 0, w: 7, h: 5 });
+  });
+
+  it("undo a run of steps in one go", async () => {
+    const { card } = await mount();
+    await focus(card("n2"));
+    for (let i = 0; i < 3; i++) await press("ArrowRight", { altKey: true });
+    expect(card("n2").style.left).toBe(`${11 * 24}px`);
+    await press("z", { ctrlKey: true });
+    expect(card("n2").style.left).toBe(`${8 * 24}px`);
+  });
+
+  it("say so when there is no room, and change nothing", async () => {
+    seed([{ ...note("a", "A", 0, 0), rect: { x: 0, y: 0, w: 4, h: 3 } }]);
+    const { card } = await mount();
+    await focus(card("a"));
+    await press("ArrowLeft", { altKey: true });
+    expect(said()).toBe("A is at the edge of the board.");
+    await press("ArrowLeft", { shiftKey: true });
+    expect(said()).toBe("A can\u2019t be any narrower.");
+    expect([card("a").style.left, card("a").style.width]).toEqual(["0px", "96px"]);
+  });
+
+  it("belong to the text inside a card, and to nothing with Ctrl", async () => {
+    const { card } = await mount();
+    const title = card("n2").querySelector("input")!;
+    await focus(title);
+    expect(fireEvent.keyDown(title, { key: "ArrowRight", shiftKey: true })).toBe(true);
+    await focus(card("n2"));
+    await press("ArrowRight", { altKey: true, ctrlKey: true });
+    await press("ArrowRight", { altKey: true, shiftKey: true });
+    expect([card("n2").style.left, card("n2").style.width]).toEqual(["192px", "168px"]);
+  });
+
+  it("work on a folder's own board too", async () => {
+    seed(WIDGETS.map((w) => (w.id === "f1" ? { ...w, expandMode: "overlay" as const } : w)));
+    const { card } = await mount();
+    await focus(card("f1"));
+    await press("Enter");
+    await focus(card("c1"));
+    await press("ArrowDown", { altKey: true });
+    await press("ArrowRight", { shiftKey: true });
+    expect([card("c1").style.top, card("c1").style.width]).toEqual(["24px", "192px"]);
+    expect(document.activeElement).toBe(card("c1"));
+  });
+});
+
 describe("after a delete from the keyboard", () => {
   it("focuses the next card", async () => {
     const { card } = await mount();

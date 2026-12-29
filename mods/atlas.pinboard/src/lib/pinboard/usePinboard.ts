@@ -779,13 +779,14 @@ export function usePinboard(viewport: BoardSpace = { cols: COLS, rows: ROWS }) {
     [change],
   );
 
-  /** Reposition a widget (used by resize; move gestures go through {@link dropWidget}). */
+  /** Reposition a widget, on the board or in a folder (used by resize and the keyboard; move gestures go
+   *  through {@link dropWidget}). Steps with the same `undoKey` in a row are undone together. */
   const moveWidget = useCallback(
-    (id: string, rect: Rect) => {
-      change((b) => ({
-        ...b,
-        widgets: b.widgets.map((w) => (w.id === id ? { ...w, rect } : w)),
-      }));
+    (id: string, rect: Rect, undoKey?: string) => {
+      change((b) => ({ ...b, widgets: mapWidget(b.widgets, id, (w) => ({ ...w, rect })) }), {
+        mode: "push",
+        key: undoKey,
+      });
     },
     [change],
   );
@@ -796,20 +797,28 @@ export function usePinboard(viewport: BoardSpace = { cols: COLS, rows: ROWS }) {
    *  optional so every caller has to say what it means — `null` (unknown) files into nothing,
    *  which is the safe reading. */
   const dropWidget = useCallback(
-    (id: string, rect: Rect, pointer: CellPoint | null, options?: { fold?: boolean }) => {
-      change((b) => ({
-        ...b,
-        widgets: resolveDrop(
-          b.widgets,
-          id,
-          rect,
-          boundsRef.current.cols,
-          boundsRef.current.rows,
-          makeId,
-          pointer,
-          options,
-        ),
-      }));
+    (
+      id: string,
+      rect: Rect,
+      pointer: CellPoint | null,
+      options?: { fold?: boolean; undoKey?: string },
+    ) => {
+      change(
+        (b) => ({
+          ...b,
+          widgets: resolveDrop(
+            b.widgets,
+            id,
+            rect,
+            boundsRef.current.cols,
+            boundsRef.current.rows,
+            makeId,
+            pointer,
+            options,
+          ),
+        }),
+        { mode: "push", key: options?.undoKey },
+      );
     },
     [change],
   );
