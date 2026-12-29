@@ -304,6 +304,9 @@ pub struct Filters {
     /// to BOTH branches before the pool is cut, over the scoped pool width, so the results backfill
     /// past what is filtered instead of coming back short. Off for every existing caller.
     pub mod_visible: bool,
+    /// Leave out this very question, asked before in another chat ([`echo_chunk_ids`]). Set for an
+    /// answer, where it takes the place of a document and scores best of all for repeating the words.
+    pub drop_echoes: bool,
 }
 
 /// The retrieval strategy — the seam for future adaptive routing and agentic retrieval. Exactly
@@ -348,6 +351,7 @@ pub fn retrieve_fused(conn: &Connection, q: &RetrieveQuery) -> Result<Vec<Retrie
             &q.filters.pinned_tags,
             q.filters.exclude_chat,
             q.filters.mod_visible,
+            q.filters.drop_echoes,
             q.multilingual,
         ),
     }
@@ -497,6 +501,7 @@ fn hybrid_core(
     pinned_tags: &[crate::tags::PinnedTag],
     exclude_chat: Option<(i64, i64)>,
     mod_visible: bool,
+    drop_echoes: bool,
     multilingual: bool,
 ) -> Result<Vec<RetrievedChunk>> {
     let branch_limit = BRANCH_LIMIT.max(k);
@@ -514,7 +519,11 @@ fn hybrid_core(
     // the branch limit. A pin needs this even in a global chat, where it adds no allow-set at all:
     // the boost can only lift candidates that are IN the pool, so fetching a bare `branch_limit`
     // would leave a pinned tag with nothing to lift and the pin doing visibly nothing.
-    let scoped = allowed.is_some() || excluded.is_some() || pinned_chunks.is_some() || mod_visible;
+    let scoped = allowed.is_some()
+        || excluded.is_some()
+        || pinned_chunks.is_some()
+        || mod_visible
+        || drop_echoes;
     let fetch = if scoped {
         SCOPED_POOL.max(branch_limit)
     } else {
@@ -537,6 +546,11 @@ fn hybrid_core(
         let hidden = mod_hidden_chunk_ids(conn, vec_hits.iter().chain(&fts_hits).copied())?;
         vec_hits.retain(|id| !hidden.contains(id));
         fts_hits.retain(|id| !hidden.contains(id));
+    }
+    if drop_echoes {
+        let echoes = echo_chunk_ids(conn, query_text, vec_hits.iter().chain(&fts_hits).copied())?;
+        vec_hits.retain(|id| !echoes.contains(id));
+        fts_hits.retain(|id| !echoes.contains(id));
     }
     if scoped {
         // One extra branch-limit's worth of candidates per pinned tag. Without it a tag pinned
@@ -720,6 +734,63 @@ fn mod_hidden_chunk_ids(
         }
     }
     Ok(hidden)
+}
+
+/// How many words a question may add to an earlier turn and still be the same question asked again
+/// ("please", "again").
+const ECHO_EXTRA_WORDS: usize = 2;
+
+/// Which of these candidates are `query_text` over again, asked in an earlier chat
+/// ([`Filters::drop_echoes`]). Asked in several chats, one question would otherwise fill several of the
+/// few places in the prompt with itself, and its near-perfect score would tell the confidence gate that
+/// something was found. A turn that holds even one word the question doesn't stays, because that word
+/// may be the answer; and so does one the question says much more than, because it may be asking about
+/// that turn ("did I ever ask when the lease ends?"). Like [`mod_hidden_chunk_ids`], asked only of what
+/// the two branches returned.
+fn echo_chunk_ids(
+    conn: &Connection,
+    query_text: &str,
+    candidates: impl IntoIterator<Item = i64>,
+) -> Result<std::collections::HashSet<i64>> {
+    use std::collections::HashSet;
+    // Bigrams for a script without spaces, whatever the vault's embedder, so that such a question is
+    // compared piece by piece and not as one long word.
+    let words = |text: &str| -> HashSet<String> {
+        crate::fts_segment::fts_tokens(text)
+            .iter()
+            .map(|w| w.to_lowercase())
+            .collect()
+    };
+    let asked = words(query_text);
+    let mut stmt = conn.prepare_cached(
+        "SELECT c.content FROM chunks c JOIN documents d ON d.id = c.document_id \
+         WHERE c.id = ?1 AND d.source_type = ?2",
+    )?;
+    let mut echoes = HashSet::new();
+    let mut seen = HashSet::new();
+    for id in candidates {
+        if !seen.insert(id) {
+            continue;
+        }
+        let row = stmt.query_row(params![id, crate::ingest::SOURCE_TYPE_CHAT], |r| {
+            r.get::<_, String>(0)
+        });
+        match row {
+            Ok(content) => {
+                let said = content
+                    .strip_prefix(crate::chat_index::USER_TURN_LABEL)
+                    .unwrap_or(&content);
+                let said = words(said);
+                if said.is_subset(&asked) && asked.len() - said.len() <= ECHO_EXTRA_WORDS {
+                    echoes.insert(id);
+                }
+            }
+            // Not a chat's, or gone since.
+            Err(rusqlite::Error::QueryReturnedNoRows) => {}
+            Err(e) => return Err(Error::from(e)),
+        }
+    }
+    Ok(echoes)
 }
 
 /// KNN over `chunk_vec`. Returns chunk ids best-first (nearest distance first).
@@ -1089,12 +1160,9 @@ pub fn explain(
         Some((doc_id, turn_floor)) => Some(in_window_chat_chunk_ids(conn, doc_id, turn_floor)?),
         None => None,
     };
-    let scoped = allowed.is_some() || excluded.is_some() || pinned_chunks.is_some();
-    let fetch = if scoped {
-        SCOPED_POOL.max(branch_limit)
-    } else {
-        branch_limit
-    };
+    // Always the wide fetch: an answer always leaves echoes out ([`Filters::drop_echoes`]), and this
+    // explains an answer.
+    let fetch = SCOPED_POOL.max(branch_limit);
 
     let mut vec_scored = vector_search_scored(conn, query_embedding, fetch)?;
     let mut fts_hits = keyword_search(conn, query_text, fetch, multilingual)?;
@@ -1106,13 +1174,15 @@ pub fn explain(
         vec_scored.retain(|(id, _)| !excluded.contains(id));
         fts_hits.retain(|id| !excluded.contains(id));
     }
-    if scoped {
-        // The same widening production applies — this panel is only worth having if the pool it
-        // explains is the pool the answer came from.
-        let widened = branch_limit.saturating_mul(1 + pinned_tags.len());
-        vec_scored.truncate(widened);
-        fts_hits.truncate(widened);
-    }
+    let candidates = vec_scored.iter().map(|(id, _)| *id);
+    let echoes = echo_chunk_ids(conn, query_text, candidates.chain(fts_hits.iter().copied()))?;
+    vec_scored.retain(|(id, _)| !echoes.contains(id));
+    fts_hits.retain(|id| !echoes.contains(id));
+    // The same widening production applies — this panel is only worth having if the pool it
+    // explains is the pool the answer came from.
+    let widened = branch_limit.saturating_mul(1 + pinned_tags.len());
+    vec_scored.truncate(widened);
+    fts_hits.truncate(widened);
 
     // Per-branch rank + (vector) distance, keeping the best (first) rank for any duplicate id.
     let mut vector_rank: HashMap<i64, usize> = HashMap::new();
@@ -2870,6 +2940,75 @@ mod tests {
         assert!(explained(None)
             .iter()
             .any(|c| c == "agenda recent in-window turn"));
+    }
+
+    #[test]
+    fn an_answer_leaves_out_only_the_same_question_asked_before() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("t.sqlite");
+        let key = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+        let conn = crate::db::open(&path, key).unwrap();
+        conn.execute(
+            "INSERT INTO documents(vault_path, title, content_hash, source_type) \
+             VALUES ('chat.md', 'A chat', 'chat-hash', 'chat')",
+            [],
+        )
+        .unwrap();
+        let chat = conn.last_insert_rowid();
+        let turns = [
+            "**You:** When is the boiler service?",
+            "**You:** boiler service",
+            "**You:** The boiler service is on Friday",
+            "**You:** 锅炉什么时候保养",
+        ];
+        for (n, said) in (0i64..).zip(turns) {
+            insert_chat_chunk(&conn, chat, n, said, &unit_vec(0), n + 1);
+        }
+        // A file is never left out, whatever it says.
+        insert_doc_chunk(&conn, "Note", "boiler service", &unit_vec(0));
+
+        let pool = |text: &str, drop_echoes| {
+            let query = RetrieveQuery {
+                text,
+                embedding: &unit_vec(0),
+                k: 6,
+                filters: Filters {
+                    drop_echoes,
+                    ..Default::default()
+                },
+                strategy: Strategy::HybridRrf,
+                multilingual: false,
+            };
+            let mut found: Vec<String> = retrieve_fused(&conn, &query)
+                .unwrap()
+                .into_iter()
+                .map(|c| c.content)
+                .collect();
+            found.sort();
+            found
+        };
+        let asked = "when is the BOILER service, please?";
+        assert_eq!(
+            pool(asked, true),
+            [turns[2], turns[1], turns[3], "boiler service"]
+        );
+        // Asking about the chat still finds it.
+        assert!(pool("Did I ever ask when is the boiler service?", true)
+            .contains(&turns[0].to_string()));
+        assert_eq!(pool(asked, false).len(), 5);
+        // Word for word in a script without spaces, and with something added.
+        assert!(!pool("锅炉什么时候保养？", true).contains(&turns[3].to_string()));
+        assert!(pool("锅炉保养", true).contains(&turns[3].to_string()));
+
+        // The panel explains an answer, so it leaves out the same.
+        let mut explained: Vec<String> =
+            explain(&conn, asked, &unit_vec(0), 6, None, &[], None, false)
+                .unwrap()
+                .into_iter()
+                .map(|c| c.chunk.content)
+                .collect();
+        explained.sort();
+        assert_eq!(explained, pool(asked, true));
     }
 
     #[test]

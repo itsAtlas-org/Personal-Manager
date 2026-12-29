@@ -196,51 +196,17 @@ pub(crate) fn index_session(
     )
     .with_embed_batch(embed_batch);
 
-    // 3. Chunk each SUBSTANTIVE new pair, then embed the whole sweep's leaf texts in ONE gateway
-    //    call. The triviality gate (card B's lean firehose filter) skips pure-acknowledgement/greeting
-    //    pairs from the index — they are never chunked, so they can't pollute retrieval — while the
-    //    cursor still advances past them below (they are handled, not reconsidered). The per-pair
-    //    content-hash seed keeps leaf UIDs unique across turns (two single-paragraph turns would
-    //    otherwise collide) yet stable on a rebuild. Batching the embed collapses one sidecar
-    //    round-trip per pair into one per sweep (the gateway sub-batches by byte budget internally);
-    //    error semantics are unchanged — any embed failure still aborts the whole sweep with the
-    //    cursor untouched, exactly as a per-pair failure did (nothing lands outside the one
-    //    transaction below).
-    let chat_hash = chat::content_hash(conversation_id);
-    // Each entry: one pair's (turn_id, at, chunks, leaf count) — the count partitions the batched
-    // embedding vector back into per-pair segments.
-    let mut pending: Vec<(i64, String, Vec<splitter::Chunk>, usize)> =
-        Vec::with_capacity(pairs.len());
-    let mut texts: Vec<String> = Vec::new();
-    for pair in &pairs {
-        if matches!(chat::triviality(pair), chat::Triviality::Trivial) {
-            continue;
-        }
-        let body = render_authored_segment(pair);
-        let seed = format!("{chat_hash}:{}", pair.turn_id);
-        let chunks = ingest::split_document(&gateway, &body, &plan.title, &seed)?;
-        let leaf_texts = ingest::leaf_embed_texts(&chunks);
-        let leaves = leaf_texts.len();
-        texts.extend(leaf_texts);
-        pending.push((pair.turn_id, pair.at.clone(), chunks, leaves));
-    }
-    let embeddings = if texts.is_empty() {
-        Vec::new()
-    } else {
-        let embeddings = gateway.embed_documents(&texts)?;
-        ingest::check_embeddings(&embeddings, texts.len(), gateway.embedder().dimension)?;
-        embeddings
-    };
-    let mut remaining = embeddings.into_iter();
-    let segments: Vec<IndexedSegment> = pending
-        .into_iter()
-        .map(|(turn_id, at, chunks, leaves)| IndexedSegment {
-            turn_id,
-            at,
-            chunks,
-            embeddings: remaining.by_ref().take(leaves).collect(),
-        })
-        .collect();
+    // 3. Chunk + embed each SUBSTANTIVE new pair, the whole sweep's leaf texts in ONE gateway call. The
+    //    triviality gate (card B's lean firehose filter) skips pure-acknowledgement/greeting pairs from
+    //    the index — they are never chunked, so they can't pollute retrieval — while the cursor still
+    //    advances past them below (they are handled, not reconsidered). Batching the embed collapses one
+    //    sidecar round-trip per pair into one per sweep (the gateway sub-batches by byte budget
+    //    internally); any embed failure aborts the whole sweep with the cursor untouched (nothing lands
+    //    outside the one transaction below).
+    let substantive = pairs
+        .iter()
+        .filter(|pair| !matches!(chat::triviality(pair), chat::Triviality::Trivial));
+    let segments = embed_pairs(&gateway, plan.conversation_id, &plan.title, substantive)?;
 
     // 4. Land it all in one transaction. The cursor advances to the newest pair PROCESSED — including any
     //    trivial pairs that were skipped — so a stretch of small talk is never re-examined every sweep.
@@ -648,11 +614,220 @@ fn reevaluate_on_append(tx: &Connection, doc_id: i64, scope: &str) -> Result<boo
 /// but they are never retrievable grounding. Otherwise a re-asked question retrieves PM's earlier
 /// answer and the model re-grounds on its own (possibly wrong) output — a compounding-hallucination
 /// loop (the "what is stage 4 of pm" retrieval-explain panels: PM's prior answers reranked at the very
-/// top and were parroted back). A Rebuild clears + re-indexes each chat through this same seam, so
-/// already-indexed PM-answer chunks are purged then; the RAG context is structurally absent here
-/// either way because we only ever read the authored messages, never the assembled prompt.
+/// top and were parroted back). A turn indexed before that decision still has its answer in the index:
+/// [`clear_indexed_answers`] takes those out. The RAG context is structurally absent here either way
+/// because we only ever read the authored messages, never the assembled prompt.
 fn render_authored_segment(pair: &chat::TurnPair) -> String {
-    format!("**You:** {}", pair.user.trim())
+    format!("{USER_TURN_LABEL}{}", pair.user.trim())
+}
+
+/// What an indexed turn opens with, before the user's own words.
+pub(crate) const USER_TURN_LABEL: &str = "**You:** ";
+
+/// The `settings` key that says this store's index holds none of PM's own answers any more, so
+/// [`clear_indexed_answers`] looks through the chats once and not at every launch.
+const ANSWERS_CLEARED_KEY: &str = "chat_index_answers_cleared";
+
+/// Take PM's own answers out of an index an earlier PM made (#392), without a Rebuild: until 2026-07-18
+/// a turn was indexed with its answer, and only a Rebuild replaced it. Each such turn is indexed again
+/// from the user's words alone, so an old chat is still found by what was asked in it. The transcript
+/// isn't touched.
+///
+/// A chat that fails is left as it was and tried at the next sweep; the note that the store is done is
+/// written only when none did.
+pub(crate) fn clear_indexed_answers(state: &AppState) -> Result<Summary> {
+    let mut summary = Summary::default();
+    let sessions: Vec<(i64, i64)> = {
+        let conn = state.conn()?;
+        if crate::db::get_setting(&conn, ANSWERS_CLEARED_KEY)?.is_some() {
+            return Ok(summary);
+        }
+        let mut stmt = conn.prepare(
+            "SELECT conversation_id, document_id FROM chat_sessions WHERE document_id IS NOT NULL",
+        )?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        rows.collect::<std::result::Result<_, _>>()?
+    };
+    for (conversation_id, document_id) in sessions {
+        match clear_answers_of(state, conversation_id, document_id) {
+            Ok((0, _)) => {}
+            Ok((turns, chunks)) => {
+                summary.sessions += 1;
+                summary.turns += turns;
+                summary.chunks += chunks;
+            }
+            Err(e) => {
+                summary.failed += 1;
+                eprintln!("chat-index: old answers of session {conversation_id} stay for now: {e}");
+            }
+        }
+    }
+    if summary.failed == 0 {
+        crate::db::set_setting(&*state.conn()?, ANSWERS_CLEARED_KEY, "1")?;
+    }
+    Ok(summary)
+}
+
+/// The turns of one chat whose index reaches past what the user wrote, with the ids of their chunks:
+/// the turn's text was the user's words and then the answer, so an answer makes the last chunk end
+/// beyond the user's words. Read from the offsets, so an answer cut into pieces is seen whole.
+fn turns_with_answers(
+    conn: &Connection,
+    conversation_id: i64,
+    document_id: i64,
+) -> Result<Vec<(chat::TurnPair, Vec<i64>)>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, end_offset FROM chunks WHERE document_id = ?1 AND chat_turn_id = ?2 ORDER BY id",
+    )?;
+    let mut found = Vec::new();
+    for pair in chat::completed_turn_pairs_after(conn, conversation_id, None)? {
+        let chunks: Vec<(i64, i64)> = stmt
+            .query_map(params![document_id, pair.turn_id], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })?
+            .collect::<std::result::Result<_, _>>()?;
+        let authored = render_authored_segment(&pair).len() as i64;
+        if chunks.iter().any(|(_, end)| *end > authored) {
+            found.push((pair, chunks.into_iter().map(|(id, _)| id).collect()));
+        }
+    }
+    Ok(found)
+}
+
+/// [`clear_indexed_answers`] for one chat: how many turns it indexed again, into how many chunks. The
+/// embedding is made off the lock, and every turn of the chat changes in one transaction.
+fn clear_answers_of(
+    state: &AppState,
+    conversation_id: i64,
+    document_id: i64,
+) -> Result<(usize, usize)> {
+    let (turns, title, embedder, embed_batch) = {
+        let conn = state.conn()?;
+        let turns = turns_with_answers(&conn, conversation_id, document_id)?;
+        if turns.is_empty() {
+            return Ok((0, 0));
+        }
+        let title: String = conn.query_row(
+            "SELECT title FROM conversations WHERE id = ?1",
+            params![conversation_id],
+            |r| r.get(0),
+        )?;
+        let embedder = crate::db::selected_embedder(&conn)?;
+        ingest::guard_dimension(&conn, &embedder)?;
+        let batch = crate::db::indexing_embed_batch(&conn);
+        (turns, title, embedder, batch)
+    };
+    let gateway = ModelGateway::new(
+        &state.sidecar,
+        embedder.clone(),
+        registry::reranker_for(&embedder),
+    )
+    .with_embed_batch(embed_batch);
+
+    let (pairs, old): (Vec<chat::TurnPair>, Vec<Vec<i64>>) = turns.into_iter().unzip();
+    let segments = embed_pairs(&gateway, conversation_id, &title, pairs.iter())?;
+    let mut conn = state.conn()?;
+    replace_turns(&mut conn, document_id, &old, &segments)
+}
+
+/// Put each segment in the place of the chunks its turn had. A turn whose chunks are no longer the
+/// ones that were read is passed over: the chat was deleted meanwhile, or a Rebuild indexed it anew.
+fn replace_turns(
+    conn: &mut Connection,
+    document_id: i64,
+    old: &[Vec<i64>],
+    segments: &[IndexedSegment],
+) -> Result<(usize, usize)> {
+    let tx = conn.transaction()?;
+    let (mut turns, mut appended) = (0, 0);
+    for (old, segment) in old.iter().zip(segments) {
+        let now: Vec<(i64, i64)> = tx
+            .prepare_cached(
+                "SELECT id, ordinal FROM chunks WHERE document_id = ?1 AND chat_turn_id = ?2 ORDER BY id",
+            )?
+            .query_map(params![document_id, segment.turn_id], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })?
+            .collect::<std::result::Result<_, _>>()?;
+        if !now.iter().map(|(id, _)| id).eq(old) {
+            continue;
+        }
+        for (id, _) in &now {
+            tx.execute("DELETE FROM chunk_vec WHERE rowid = ?1", params![id])?;
+            tx.execute("DELETE FROM chunks_fts WHERE rowid = ?1", params![id])?;
+        }
+        tx.execute(
+            "DELETE FROM chunks WHERE document_id = ?1 AND chat_turn_id = ?2",
+            params![document_id, segment.turn_id],
+        )?;
+        // The user's words are the front of what was there, so they need no more places than it had.
+        // Should they, they go last, rather than share a number with the next turn.
+        let first = now.iter().map(|(_, ordinal)| *ordinal).min().unwrap_or(0);
+        let start = if segment.chunks.len() <= now.len() {
+            first
+        } else {
+            tx.query_row(
+                "SELECT COALESCE(MAX(ordinal) + 1, 0) FROM chunks WHERE document_id = ?1",
+                params![document_id],
+                |r| r.get(0),
+            )?
+        };
+        let end = ingest::append_chat_chunks(
+            &tx,
+            document_id,
+            start,
+            &segment.chunks,
+            &segment.embeddings,
+            segment.turn_id,
+            &segment.at,
+        )?;
+        turns += 1;
+        appended += (end - start) as usize;
+    }
+    tx.commit()?;
+    Ok((turns, appended))
+}
+
+/// Split each pair's authored text and embed all of it in one gateway call, in the order given. The
+/// per-pair seed keeps leaf UIDs unique across turns (two single-paragraph turns would otherwise
+/// collide) yet stable on a rebuild.
+fn embed_pairs<'a>(
+    gateway: &ModelGateway,
+    conversation_id: i64,
+    title: &str,
+    pairs: impl Iterator<Item = &'a chat::TurnPair>,
+) -> Result<Vec<IndexedSegment>> {
+    let chat_hash = chat::content_hash(conversation_id);
+    // Each entry: one pair's (turn_id, at, chunks, leaf count) — the count partitions the batched
+    // embedding vector back into per-pair segments.
+    let mut pending: Vec<(i64, String, Vec<splitter::Chunk>, usize)> = Vec::new();
+    let mut texts: Vec<String> = Vec::new();
+    for pair in pairs {
+        let body = render_authored_segment(pair);
+        let seed = format!("{chat_hash}:{}", pair.turn_id);
+        let chunks = ingest::split_document(gateway, &body, title, &seed)?;
+        let leaf_texts = ingest::leaf_embed_texts(&chunks);
+        let leaves = leaf_texts.len();
+        texts.extend(leaf_texts);
+        pending.push((pair.turn_id, pair.at.clone(), chunks, leaves));
+    }
+    let embeddings = if texts.is_empty() {
+        Vec::new()
+    } else {
+        let embeddings = gateway.embed_documents(&texts)?;
+        ingest::check_embeddings(&embeddings, texts.len(), gateway.embedder().dimension)?;
+        embeddings
+    };
+    let mut remaining = embeddings.into_iter();
+    Ok(pending
+        .into_iter()
+        .map(|(turn_id, at, chunks, leaves)| IndexedSegment {
+            turn_id,
+            at,
+            chunks,
+            embeddings: remaining.by_ref().take(leaves).collect(),
+        })
+        .collect())
 }
 
 /// Index every chat session that has completed turn-pairs past its cursor. The launch/idle sweep. A
@@ -729,6 +904,14 @@ fn run_sweep_guarded(state: &AppState, label: &str) {
         return; // another sweep is already in flight
     };
     // `_guard` resets the flag on drop — including if the sweep panics — so indexing can't wedge.
+    match clear_indexed_answers(state) {
+        Ok(s) if s.sessions > 0 || s.failed > 0 => eprintln!(
+            "chat-index: {label} took PM's own answers out of {} turn(s) across {} session(s) ({} failed)",
+            s.turns, s.sessions, s.failed
+        ),
+        Ok(_) => {}
+        Err(e) => eprintln!("chat-index: {label} left old answers for later ({e})"),
+    }
     let result = reconcile_chat_index(state);
     match result {
         Ok(s) if s.sessions > 0 || s.failed > 0 => eprintln!(
@@ -1807,5 +1990,305 @@ mod tests {
             Some("7")
         );
         assert!(body.contains("**You:** hi") && body.contains("**PM:** hello"));
+    }
+
+    /// A store with a document engine made of rules: a text's vector counts its words, so texts that
+    /// share words are near each other, and four characters are a token.
+    fn world() -> (tempfile::TempDir, AppState) {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::for_tests(dir.path(), DB_KEY);
+        state.sidecar.answer_with(|method, params| {
+            let texts = || params["texts"].as_array().unwrap().iter();
+            match method {
+                "count_tokens" => serde_json::json!({
+                    "counts": texts().map(|t| t.as_str().unwrap().len() / 4 + 1).collect::<Vec<_>>(),
+                }),
+                "embed" => serde_json::json!({
+                    "vectors": texts().map(|t| words_vector(t.as_str().unwrap())).collect::<Vec<_>>(),
+                }),
+                _ => serde_json::json!({}),
+            }
+        });
+        (dir, state)
+    }
+
+    fn words_vector(text: &str) -> Vec<f32> {
+        let mut v = vec![0.0f32; DIM];
+        for word in crate::fts_segment::fts_tokens(&text.to_lowercase()) {
+            let at = word
+                .bytes()
+                .fold(7usize, |h, b| (h * 31 + b as usize) % DIM);
+            v[at] += 1.0;
+        }
+        let length = v.iter().map(|x| x * x).sum::<f32>().sqrt().max(1.0);
+        v.iter().map(|x| x / length).collect()
+    }
+
+    fn gateway(state: &AppState) -> ModelGateway<'_> {
+        let embedder = registry::active_embedder();
+        let reranker = registry::reranker_for(&embedder);
+        ModelGateway::new(&state.sidecar, embedder, reranker)
+    }
+
+    /// A chat whose turns are indexed as PM did before 2026-07-18, each with its answer.
+    fn chat_with_answers_indexed(state: &AppState, turns: &[(&str, &str)]) -> (i64, i64) {
+        let conv = new_session(&state.conn().unwrap(), "general");
+        say(state, conv, turns);
+        let pairs = chat::completed_turn_pairs_after(&state.conn().unwrap(), conv, None).unwrap();
+        let gateway = gateway(state);
+        let segments: Vec<IndexedSegment> = pairs
+            .iter()
+            .map(|pair| {
+                let body = format!("**You:** {}\n\n**PM:** {}", pair.user, pair.assistant);
+                let seed = format!("{}:{}", chat::content_hash(conv), pair.turn_id);
+                let chunks = ingest::split_document(&gateway, &body, "My chat", &seed).unwrap();
+                let embeddings = gateway
+                    .embed_documents(&ingest::leaf_embed_texts(&chunks))
+                    .unwrap();
+                IndexedSegment {
+                    turn_id: pair.turn_id,
+                    at: pair.at.clone(),
+                    chunks,
+                    embeddings,
+                }
+            })
+            .collect();
+        let mut conn = state.conn().unwrap();
+        let plan = plan(&conn, conv);
+        let last = pairs.last().unwrap();
+        let (doc, ..) =
+            commit_session_index(&mut conn, &plan, &segments, last.turn_id, &last.at).unwrap();
+        (conv, doc.unwrap())
+    }
+
+    fn say(state: &AppState, conv: i64, turns: &[(&str, &str)]) {
+        let conn = state.conn().unwrap();
+        for (user, answer) in turns {
+            conn.execute(
+                "INSERT INTO messages(conversation_id, role, content) \
+                 VALUES (?1, 'user', ?2), (?1, 'assistant', ?3)",
+                params![conv, user, answer],
+            )
+            .unwrap();
+        }
+    }
+
+    fn file(state: &AppState, title: &str, text: &str) {
+        let conn = state.conn().unwrap();
+        conn.execute(
+            "INSERT INTO documents(vault_path, title, content_hash) VALUES (?1, ?1, ?1)",
+            params![title],
+        )
+        .unwrap();
+        let doc = conn.last_insert_rowid();
+        conn.execute(
+            "INSERT INTO chunks(document_id, ordinal, content, char_count) VALUES (?1, 0, ?2, 1)",
+            params![doc, text],
+        )
+        .unwrap();
+        let id = conn.last_insert_rowid();
+        conn.execute(
+            "INSERT INTO chunk_vec(rowid, embedding) VALUES (?1, ?2)",
+            params![id, ingest::embedding_blob(&words_vector(text))],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO chunks_fts(rowid, content) VALUES (?1, ?2)",
+            params![id, text],
+        )
+        .unwrap();
+    }
+
+    /// What a question finds, with the filter an answer sets or without it.
+    fn found(state: &AppState, asked: &str, k: usize, for_an_answer: bool) -> Vec<String> {
+        use crate::retrieval::{retrieve, Filters, RetrieveQuery, Strategy};
+        let query = RetrieveQuery {
+            text: asked,
+            embedding: &words_vector(asked),
+            k,
+            filters: Filters {
+                drop_echoes: for_an_answer,
+                ..Default::default()
+            },
+            strategy: Strategy::HybridRrf,
+            multilingual: false,
+        };
+        retrieve(&state.conn().unwrap(), &query, None)
+            .unwrap()
+            .into_iter()
+            .map(|c| c.content)
+            .collect()
+    }
+
+    /// What of a chat is in each of the three tables a search reads.
+    fn indexed(state: &AppState, doc: i64) -> (Vec<(i64, String)>, i64, i64) {
+        let conn = state.conn().unwrap();
+        let chunks = conn
+            .prepare("SELECT ordinal, content FROM chunks WHERE document_id = ?1 ORDER BY ordinal")
+            .unwrap()
+            .query_map(params![doc], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<std::result::Result<_, _>>()
+            .unwrap();
+        let rows = |table: &str| {
+            conn.query_row(
+                &format!("SELECT count(*) FROM {table} WHERE rowid IN (SELECT id FROM chunks WHERE document_id = ?1 AND kind = 'leaf')"),
+                params![doc],
+                |r| r.get(0),
+            )
+            .unwrap()
+        };
+        let (vectors, words) = (rows("chunk_vec"), rows("chunks_fts"));
+        (chunks, vectors, words)
+    }
+
+    fn all_rows(state: &AppState, table: &str) -> i64 {
+        let conn = state.conn().unwrap();
+        conn.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
+            .unwrap()
+    }
+
+    #[test]
+    fn a_question_asked_twice_gets_the_document_both_times() {
+        let question = "When does the lease of the workshop end?";
+        let document = "Lease of the workshop. It ends on the last day of March.";
+        let (_dir, state) = world();
+        file(&state, "Lease", document);
+        assert_eq!(found(&state, question, 1, true), [document]);
+
+        // Asked in an earlier PM, which indexed its wrong answer: that is what comes back.
+        chat_with_answers_indexed(
+            &state,
+            &[(question, "The lease of the workshop does end in June.")],
+        );
+        assert_ne!(found(&state, question, 1, true), [document]);
+
+        let done = clear_indexed_answers(&state).unwrap();
+        assert_eq!((done.turns, done.failed), (1, 0));
+        assert_eq!(found(&state, question, 1, true), [document]);
+
+        // And however often it is asked from now on, in as many chats.
+        for _ in 0..3 {
+            let conv = new_session(&state.conn().unwrap(), "general");
+            say(&state, conv, &[(question, "It ends in March.")]);
+            index_session(&state, conv, false).unwrap();
+        }
+        assert_eq!(found(&state, question, 1, true), [document]);
+
+        // The old chat is still found by what was asked in it.
+        let searched = found(&state, "workshop lease end", 6, false);
+        let turn = format!("**You:** {question}");
+        assert_eq!(searched.iter().filter(|c| **c == turn).count(), 4);
+        assert!(found(&state, question, 6, false).contains(&turn));
+    }
+
+    #[test]
+    fn clearing_old_answers_leaves_every_question_in_its_place_and_runs_once() {
+        let long = |of: &str| format!("{of} is a word of the answer.\n\n").repeat(120);
+        let (_dir, state) = world();
+        let (conv, doc) = chat_with_answers_indexed(
+            &state,
+            &[
+                ("What did the surveyor say?", "Nothing yet."),
+                ("And the roof?", &long("Slate")),
+                ("Who paid the deposit in the end?", "You did."),
+            ],
+        );
+        // A turn this PM indexed already, which has nothing to clear.
+        say(
+            &state,
+            conv,
+            &[("Remind me of the surveyor's name", "Marsh.")],
+        );
+        index_session(&state, conv, false).unwrap();
+        assert!(
+            indexed(&state, doc).0.len() > 5,
+            "the long answer is in pieces"
+        );
+        let cursor = |state: &AppState| -> i64 {
+            let conn = state.conn().unwrap();
+            conn.query_row("SELECT last_indexed_turn_id FROM chat_sessions", [], |r| {
+                r.get(0)
+            })
+            .unwrap()
+        };
+        let before = cursor(&state);
+
+        let done = clear_indexed_answers(&state).unwrap();
+        assert_eq!((done.sessions, done.turns, done.chunks), (1, 3, 3));
+        let (chunks, vectors, words) = indexed(&state, doc);
+        let said: Vec<&str> = chunks.iter().map(|(_, c)| c.as_str()).collect();
+        assert_eq!(
+            said,
+            [
+                "**You:** What did the surveyor say?",
+                "**You:** And the roof?",
+                "**You:** Who paid the deposit in the end?",
+                "**You:** Remind me of the surveyor's name",
+            ],
+            "in the order they were said"
+        );
+        assert_eq!((vectors, words), (4, 4));
+        // Nothing is left behind of the chunks that went.
+        assert_eq!(all_rows(&state, "chunk_vec"), 4);
+        assert_eq!(all_rows(&state, "chunks_fts"), 4);
+        assert_eq!(cursor(&state), before, "nothing is indexed twice for it");
+        let kept: i64 = {
+            let conn = state.conn().unwrap();
+            conn.query_row("SELECT count(*) FROM messages", [], |r| r.get(0))
+                .unwrap()
+        };
+        assert_eq!(kept, 8, "the conversation itself is untouched");
+
+        // Done for this store: a later launch doesn't look again.
+        chat_with_answers_indexed(&state, &[("Is it dry?", "Yes.")]);
+        assert_eq!(clear_indexed_answers(&state).unwrap().sessions, 0);
+    }
+
+    #[test]
+    fn a_chat_whose_answers_could_not_be_cleared_is_tried_again() {
+        let (_dir, state) = world();
+        let (_, doc) = chat_with_answers_indexed(&state, &[("Is it dry?", "Bone dry.")]);
+        state.sidecar.answer_with(|method, params| match method {
+            "count_tokens" => {
+                let n = params["texts"].as_array().unwrap().len();
+                serde_json::json!({ "counts": vec![1; n] })
+            }
+            // Too few vectors, so the embedding is refused.
+            _ => serde_json::json!({ "vectors": [] }),
+        });
+        let before = indexed(&state, doc);
+        assert_eq!(clear_indexed_answers(&state).unwrap().failed, 1);
+        assert_eq!(indexed(&state, doc), before, "it stays findable meanwhile");
+        let conn = state.conn().unwrap();
+        assert!(crate::db::get_setting(&conn, ANSWERS_CLEARED_KEY)
+            .unwrap()
+            .is_none());
+    }
+
+    #[test]
+    fn a_turn_that_changed_while_it_was_embedded_is_passed_over() {
+        let (_dir, state) = world();
+        let (conv, doc) = chat_with_answers_indexed(&state, &[("Is it dry?", "Bone dry.")]);
+        let mut conn = state.conn().unwrap();
+        let (pairs, old): (Vec<_>, Vec<_>) = turns_with_answers(&conn, conv, doc)
+            .unwrap()
+            .into_iter()
+            .unzip();
+        let segments = [segment(pairs[0].turn_id, "2026-06-28T10:00:01.000Z", "x")];
+        ingest::clear_document_chunks(&conn, doc).unwrap();
+        assert_eq!(
+            replace_turns(&mut conn, doc, &old, &segments).unwrap(),
+            (0, 0)
+        );
+        assert_eq!(
+            count(
+                &conn,
+                "SELECT count(*) FROM chunks WHERE document_id = ?1",
+                doc
+            ),
+            0,
+            "a chat that is gone doesn't get chunks back"
+        );
     }
 }
