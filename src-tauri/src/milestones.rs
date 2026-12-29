@@ -77,7 +77,7 @@ pub struct Milestone {
     pub status: Option<String>,
     /// The days it has been "in progress", once that is more than two weeks and unless the person said
     /// "Not now" ([`quiet_in_progress`]). `None` too where PM never saw it start: a row that was already
-    /// in progress before v73.
+    /// in progress before v74.
     pub in_progress_days: Option<i64>,
     /// Where an externally-owned milestone came from (`"sheets"`, `"notion"`, …); `None` = PM-native
     /// (v42). Paired with `external_id` as the durable anchor, the same pattern `event_uid` uses for

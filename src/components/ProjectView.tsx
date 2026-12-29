@@ -40,6 +40,7 @@ import { subscribeUntilCleanup } from "../lib/subscribe";
 import { TagEditor } from "./TagEditor";
 import { ChatBadge } from "./ChatBadge";
 import { DeleteDocumentButton, DeleteDocumentDialog } from "./DeleteDocumentDialog";
+import { OldVersionBadge } from "./DocumentVersion";
 import { CollapseTab } from "./CollapseTab";
 import { rankImportance } from "../lib/importance";
 import { useReader } from "../lib/reader";
@@ -556,6 +557,7 @@ export function ProjectView({
                 {/* Only when this project is NOT the document's home: otherwise every row in a
                     single-project store would carry a badge that told the user nothing. */}
                 {d.project !== project && <LinkedBadge home={d.project} />}
+                {d.newer_version && <OldVersionBadge newer={d.newer_version.title} />}
                 <DeleteDocumentButton onClick={() => setDeleting(d)} />
               </div>
               {teachVisible ? (

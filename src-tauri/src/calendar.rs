@@ -3177,6 +3177,24 @@ pub fn focus_agenda(conn: &Connection, days: i64, zone: chrono_tz::Tz) -> Result
     )
 }
 
+/// The agenda from the start of `from` (a date in the user's `zone`) on, for `days` days: what the
+/// assistant's bundle reads, which looks back a day as well as ahead. The same rows as every other
+/// assistant path, so quiet calendars are out.
+pub(crate) fn agenda_from(
+    conn: &Connection,
+    from: chrono::NaiveDate,
+    days: i64,
+    limit: usize,
+    zone: chrono_tz::Tz,
+) -> Result<Vec<AgendaEvent>> {
+    let noon = from.and_hms_opt(12, 0, 0).unwrap_or_default();
+    let floor = match noon.and_local_timezone(zone).earliest() {
+        Some(at) => clock::day_start_utc_in_at(zone, at.with_timezone(&chrono::Utc)),
+        None => format!("{from}T00:00:00Z"),
+    };
+    agenda_query(conn, days, limit, &from.to_string(), &floor)
+}
+
 /// Every mirrored event, ordered by start: the tests' whole-calendar read. The app reads by range
 /// ([`list_events_between`]), since the mirror keeps every event (#1047).
 #[cfg(test)]

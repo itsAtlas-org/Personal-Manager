@@ -118,7 +118,7 @@ function ConnectorList() {
   return (
     <ConnectorSummaryContext value={report}>
       <div ref={list}>
-        <Card className="mt-4 divide-y divide-rule px-4">
+        <Card className="pm-set-rowlist mt-4 divide-y divide-rule px-4">
           {order.map((row) => (
             <div key={row}>{rows[row]}</div>
           ))}
@@ -166,6 +166,7 @@ function ThisDevice({ state }: { state: RowState }) {
   return (
     <ConnectorRow
       title="Folders on this computer"
+      id={CONNECTOR_ANCHORS.device}
       namesAreEnough
       foldName="This device"
       brings="Files in the folders you choose"
@@ -325,6 +326,7 @@ function CalendarSubscriptions({ state }: { state: RowState }) {
   return (
     <ConnectorRow
       title="Calendar subscriptions"
+      id={CONNECTOR_ANCHORS.links}
       namesAreEnough
       brings="Any calendar by its private link"
       icon={<LinkGlyph />}
@@ -394,7 +396,12 @@ function IndexingSpeedControl({
   onChange: (speed: "fast" | "gentle") => void;
 }) {
   return (
-    <Card className="mt-4 px-4 py-3" data-help="settings-indexing-speed">
+    <Card
+      id={CONNECTOR_ANCHORS.speed}
+      data-settings-section
+      className="mt-4 px-4 py-3"
+      data-help="settings-indexing-speed"
+    >
       <SettingRow
         label="Indexing speed"
         emphasis="strong"

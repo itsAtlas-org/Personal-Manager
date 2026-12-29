@@ -86,7 +86,8 @@ release remain the open post-v1 work.
     the capability-gated Teach + Dev; the list itself, its gating
     and the user's pin and hide live in `src/lib/nav.ts`, which the sidebar, the command palette
     and App's fallback all read): `FocusView` (status
-    cards + triage + milestones + the calendar agenda + the daily briefing), `ProjectView`
+    cards + triage + milestones + the calendar agenda + the daily briefing), `FocusBox` (the line you type in, on Focus
+    and in the always-on-top briefing window), `ProjectView`
     (per-project files + scoped chat, with its milestones, linked meetings and tasks), `ChatView` / `Composer` (+ `ContextMeter`,
     `RetrievalExplainPanel`), `DocumentsView` + `DocumentReader`, `ReviewView`,
     `calendar/` (the unified calendar view, incl. the text table, `terminal/`), `people/` (the People tab: list,
@@ -130,20 +131,27 @@ release remain the open post-v1 work.
     editor's Save, Save as and New document, and which documents may be edited: INVARIANTS.md
     I-43), `splitter.rs` (structure-aware
     token-sized chunker), `retrieval.rs` (hybrid sqlite-vec KNN + FTS5 fused with Reciprocal
-    Rank Fusion → grounding prompt + citations), `registry.rs` / `retrieval_config.rs` /
+    Rank Fusion → grounding prompt + citations), `connector_text.rs` (for an answer, the matching
+    passages of the best one or two connected files, read at their source and never kept),
+    `versions.rs` (which documents the user marked as replaced by a newer one), `registry.rs` / `retrieval_config.rs` /
     `model_gateway.rs` (model roles, the config stamp, the model gateway), `retrieval_diag.rs`,
     `index_only.rs` (the pointer+embed observe-and-react reducer), `photos.rs` /
     `spreadsheets.rs` (dedicated processors), `review.rs` (sorting-review proposal +
     corrections), `projects.rs` (triage + the pure `derive_status`, spec §4.1), `entities.rs`,
     `preferences.rs`, `milestones.rs`, `flags.rs`, `project_activity.rs`,
     `briefing.rs`.
+  - **The assistant** (being built, #1440; in Developer mode, off by default) — `assistant/gather.rs`
+    (reads everything relevant in PM), `assistant/bundle.rs` (cuts it to a size a model can hold and fences
+    it, INVARIANTS.md I-17) and `commands/assistant_bundle.rs` (its switches and the look at the bundle in
+    the Dev tab). It calls no model yet.
   - **People** — `people/` (the address book: tables of v63, one owner per vocabulary const
     (INVARIANTS.md I-12), write-time search keys in `fold.rs`, the 30-day Trash, `dupes.rs` and
     `merge.rs`, `timeline.rs` and `meet.rs` for the timeline and the meetings owed an answer) and
     `people/vcard.rs` (the byte-level vCard parser and writer, no crate); `commands/people.rs` is the thin
     command surface. People are NOT `entities` rows (`entities.rs`), and no model path, mod or MCP
     tool names them (INVARIANTS.md I-17), but for `people/for_mods.rs`, which one file of the mod API reads
-    for a map of Atlas's own, and `people/name_check.rs`, a yes or no `web_decide.rs` asks so that a web
+    for a map of Atlas's own, `people/for_assistant.rs`, which `assistant/gather.rs` alone reads for the
+    assistant, and `people/name_check.rs`, a yes or no `web_decide.rs` asks so that a web
     search PM chose by itself never holds a contact's name (I-40). `people/address_format.rs` is the table of how each country writes
     an address (generated once from OpenCage's address-formatting data, MIT) behind `vcard::address_value`, the
     one composer every path calls, and `people/place.rs` the pin an address can carry (`person_details.place`,

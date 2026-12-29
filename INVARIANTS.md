@@ -44,6 +44,15 @@ visible and explainable, not in the scoring pass.
 A message that is small talk and nothing more (a whole-message match, `retrieval::is_small_talk`)
 sends no files while the confidence gate is on: that is a rule about the message, not a score.
 
+An answer leaves out the same question asked before in another chat (`Filters::drop_echoes`, #392). It
+is a filter, so it is in `Filters`, and the Retrieval-explain panel applies it too.
+
+A document the user marked as replaced by a newer one (`versions.rs`, #1452) is a score, never a filter.
+It gets the recency floor whatever its date, and loses a fixed amount after the rerank
+(`OLD_VERSION_PENALTY`). It is labelled in the prompt, among the sources and in the lists, and the
+confidence gate judges it by the score it had. Something that gathers documents by itself, with no
+question asked, may leave old versions out: it asks `versions::replaced`.
+
 ### I-02 · One writer owns a document's filing — **Held**
 
 `ingest::write_document_truth` is the single choke-point that files a document: it writes
@@ -68,6 +77,10 @@ field — a user re-tags a document and a connector's pointer disappears.
 
 **Co-signers.** Any PR adding a new front-matter key adds it to both the parse and the emit side,
 and covers it with a round-trip test that writes → rebuilds → asserts the key survived.
+
+A link from one document to another (`version_key:` / `replaced_by:`, #1452) names a key the other one
+carries, never its path or source id, which change. When a delete changes a link, the row is right at
+once and the older document's file is owed (`versions::owed`) until `carry_owed_versions` writes it.
 
 ### I-43 · A stored document's text is overwritten in one place, and only where the policy says so — **Held**
 
@@ -539,6 +552,11 @@ them.
 **Co-signers.** A new consumer of `chunks.content` states which of the two it does. There is no
 third option, and "it works in testing" means the test corpus had no index-only rows.
 
+Retrieval does both. `retrieval::load_chunks` shows the document's summary and marks the chunk
+`summary_only`, and a document is judged by its summary once (`one_summary_each`). For an answer,
+`connector_text` then reads the best one or two at their source and puts the matching passages in the
+summary's place (#1451). It writes nothing, and when it can't read a file the summary stands.
+
 ---
 
 ## 4. Accounting, model access, and the DB lock
@@ -714,14 +732,24 @@ processed.
 
 A contact is the plainest case. A person's names, notes and a vCard file's text are third parties'
 words, so they are rendered as text (never as Markdown or HTML), and nothing on a model path, in a
-mod or behind the MCP server names `people::` or `commands::people`, but for the one read a map of
-Atlas's own has and a yes or no that stops a web search (I-40): the assistant does not see people in v1. When a later feature lets it, it gets
-names, last met and birthdays through a permission designed then, never phones, emails or addresses by
-default. The same goes for what comes back from
+mod or behind the MCP server names `people::` or `commands::people`, but for three things: the read a
+map of Atlas's own has, a yes or no that stops a web search, and the assistant's read (I-40).
+
+**The assistant reads people in full** (Atlas, 29-12-2026: "the assistant can read all contacts, all the
+information"; until then this entry promised names, last met and birthdays only, and never a phone number,
+an email or an address). What it is told may go to a cloud model, so the switch that turns the assistant on
+says so in words that stay on screen, a second switch keeps contacts out, and a restore switches the
+assistant off (`location::opt_in`). The rest of this entry holds for a contact as for a title: the
+gatherer (`assistant/`) puts everything it read between two `SOURCE_FENCE`s, each thing on one line of its
+own with a dash in front (`bundle::data_line`), for the user message and never the system prompt. The
+tests that put a fence, a heading and an order in every title (`assistant/bundle_tests.rs`,
+`gather_tests.rs`) fail when a section forgets to.
+
+The same goes for what comes back from
 Google Contacts: a contact's fields are stored and shown as text, a Google reply's body never reaches
 an error, a log or a model, and `scripts/check-contacts-write-fence.mjs` (I-40) is the gate that
-fails the build when a model path, a mod or the MCP server names `people::`, `commands::people`, the
-People API or the sync.
+fails the build when any other model path, a mod or the MCP server names `people::`, `commands::people`,
+the People API or the sync.
 
 A web result is the most hostile case: anyone can write one, for a question they can guess. PM makes the
 search itself (`websearch.rs`) rather than letting a model's provider do it, so a page's words are PM's to
@@ -1583,10 +1611,22 @@ slips, and the fence checks its own lists of commands and wrappers against conta
 ipc.ts and the ESLint rule. It also denies by default: only the modules on its
 `MAY_NAME_ADDRESS_BOOK` list, each with a one-line reason, may name the address book at all, so a
 module that builds a model's context without calling a gateway can't slip past the model-path rule.
-(A model-path module may take two things from `people::`, each in one file. `projects.rs` has
+(A model-path module may take three things from `people::`, each in one file. `projects.rs` has
 `touch_people`, which the project rename uses to move the people linked to it: a timestamp, no
 contact value. `web_decide.rs` has `name_check::names_a_contact`, so that a web search PM chose by itself
-is dropped when its words hold a contact's name: it answers yes or no, and can only stop a search.)
+is dropped when its words hold a contact's name: it answers yes or no, and can only stop a search.
+`assistant/gather.rs` has the assistant's read, next.)
+
+**The assistant has one read of the address book, and no way to change it.** `for_assistant::who_matters`
+(#1441) gives those who matter now: the guests of the next days' events and whoever their titles name,
+birthdays within two weeks, people added or seen since the last look, and the people of the projects that
+are going on, sixty at most. Each is a line with everything PM knows of them, phone numbers, addresses and
+notes included; the others are only counted, and nobody in Trash is either. The fence's rule 10 keeps it to
+that: `people/for_assistant.rs` holds no statement that writes and names nothing that reaches the network or
+a model, `assistant/gather.rs` alone may name it and nothing else of `people::`, and neither a mod's Rust nor
+the MCP server may name the gatherer. It runs only while the assistant is on for this computer and its
+contacts switch is too (`assistant::Switches`); a record of that switch that PM can't read counts as a no.
+Another model path that wants people is a new decision, made here.
 
 **A mod has one read, and nothing else of the address book.** `people.places` (#1269) is Atlas's own map
 mods' alone, granted by the person, and gives for each person outside Trash: their id, what PM calls them,
@@ -1658,8 +1698,9 @@ sent to. So a list of any length bills at most the one attempt that was sent.
 Where the person lets PM decide when to search the web, a chat message makes one request of its own
 before the reply (`web_decide`, through `llm_gateway::ask_once`): one attempt, to the row the reply
 would ask first, with no walk, no fallback after a failure and nothing remembered about how it went.
-It is shown only what the person typed in the chat, and its answer can cause one search at most, never
-one whose words hold the name of somebody in the person's contacts (I-40).
+It is shown only what the person typed in the chat and what PM last searched for by itself there
+(words chosen from the same), and its answer can cause one search at most, never one whose words hold
+the name of somebody in the person's contacts (I-40).
 
 A daily limit is a brake, not a switch of meter (the limits are per provider, with no total across
 them): a request whose row is paused by its limit never moves to another company's paid row by

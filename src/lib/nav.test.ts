@@ -703,6 +703,20 @@ describe("navigateTarget: what the main window does with the pop-out's link", ()
     });
   });
 
+  it("asks a question that came with the chat, and opens no chat without one", () => {
+    expect(navigateTarget("chat", undefined, undefined, " What is due? ")).toEqual({
+      kind: "ask",
+      question: "What is due?",
+    });
+    expect(navigateTarget("chat")).toBeNull();
+    expect(navigateTarget("chat", undefined, undefined, "  ")).toBeNull();
+    // Beside any other view it is not read.
+    expect(navigateTarget("calendar", undefined, undefined, "What is due?")).toEqual({
+      kind: "view",
+      view: "calendar",
+    });
+  });
+
   it("refuses a project with no name, a bad mod id, a path and any other view", () => {
     expect(navigateTarget("project")).toBeNull();
     expect(navigateTarget("project", "")).toBeNull();

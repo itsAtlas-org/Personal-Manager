@@ -67,7 +67,7 @@ afterEach(cleanup);
 describe("Sidebar tabs", () => {
   it("says the tabs can be dragged, and offers nothing to reset while none were", async () => {
     await general();
-    expect(screen.getByText(/hold it for a second and drag it to a new place/)).toBeTruthy();
+    expect(screen.getByText(/Hold it for a second to drag it/)).toBeTruthy();
     expect(resetSidebar().disabled).toBe(true);
     expect(resetGeneral().disabled).toBe(true);
   });

@@ -8,6 +8,8 @@ import "../../../src/kit/looks.css";
 import "../../look.css";
 import "./style.css";
 import { connectHost } from "../../../src/kit/host";
+import { pointerFeedback } from "../../../src/kit/lib/pointerFeedback";
 import { boot } from "./frame/boot";
 
 void boot({ doc: document, win: window, connect: connectHost });
+pointerFeedback(window);

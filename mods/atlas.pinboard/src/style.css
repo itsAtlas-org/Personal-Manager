@@ -796,10 +796,10 @@ html.pm-rz-sw * {
   border-color: transparent;
 }
 :root[data-system="sky"] .pm-pin-card {
-  background: color-mix(in srgb, var(--pp-bg) 86%, transparent);
-  border-color: color-mix(in srgb, var(--pp-bg) 70%, transparent);
+  background: var(--glass-drop);
+  border-color: transparent;
   border-radius: var(--radius-sm);
-  box-shadow: 0 6px 22px rgba(20, 30, 70, 0.14);
+  box-shadow: var(--glass-shadow);
 }
 :root[data-system="sky"] .pm-pin-card[data-tint] {
   background: color-mix(in oklab, var(--pin-tint) 18%, var(--pp-bg));

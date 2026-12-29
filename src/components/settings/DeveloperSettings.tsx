@@ -5,6 +5,7 @@ import { useState } from "react";
 import { isDevBuild, useDevMode } from "../../lib/capabilities";
 import { failureText } from "../../lib/modsTypes";
 import { Button, SectionInfo, SectionLabel, SettingRow, Toggle } from "../ui";
+import { AssistantSettings } from "./AssistantSettings";
 import { DevSection, DeveloperKit } from "./DeveloperKit";
 import { OFF_HINT } from "./kitWords";
 import { TestKeys } from "./TestKeys";
@@ -45,7 +46,7 @@ export function DeveloperSettings({ onOpenDev }: { onOpenDev?: () => void }) {
         <SectionLabel>Developer mode</SectionLabel>
         <SettingRow
           label="Developer mode"
-          description="Shows PM’s internals and allows unsigned mods, on this computer only. Off unless you turn it on."
+          description="Shows PM’s internals and allows unsigned mods, on this computer only."
         >
           {(a11y) => <Toggle {...a11y} checked={devMode} disabled={busy} onChange={change} />}
         </SettingRow>
@@ -85,6 +86,15 @@ export function DeveloperSettings({ onOpenDev }: { onOpenDev?: () => void }) {
           </p>
         </SectionInfo>
       </div>
+
+      <DevSection
+        id="sec-dev-assistant"
+        helpId="settings-developer-assistant"
+        title="Assistant"
+        off={!devMode}
+      >
+        {devMode ? <AssistantSettings /> : <p className="text-sm text-ink3">{OFF_HINT}</p>}
+      </DevSection>
 
       <DeveloperKit on={devMode} />
 

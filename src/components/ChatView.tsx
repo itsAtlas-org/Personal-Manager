@@ -384,6 +384,12 @@ function Sources({
                     {c.title}
                   </button>
                 )}
+                {c.kind === "document" && c.replaced_by && (
+                  <span className="text-ink3" title={`Replaced by “${c.replaced_by}”`}>
+                    {" "}
+                    (old version)
+                  </span>
+                )}
               </li>
             );
           })}

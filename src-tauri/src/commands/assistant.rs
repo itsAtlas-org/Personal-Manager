@@ -490,6 +490,7 @@ fn retire_empty_day(app: &AppHandle, state: &AppState) -> Result<()> {
 /// can surface "you're prepared — file's here" (decision 3). Returns the resolved flag.
 #[tauri::command]
 pub fn resolve_flag(
+    app: AppHandle,
     state: State<'_, AppState>,
     flag_id: i64,
     artifact_source_id: Option<String>,
@@ -525,6 +526,11 @@ pub fn resolve_flag(
     // A resolved flag leaves the active set the briefing renders, so the briefing that still names
     // it is now wrong about the user's day — exactly the case worth re-briefing for.
     briefing::nudge(&state);
+    drop(conn);
+    // The box that did it may be in another window than the project's card, which shows the milestone.
+    if milestone_id.is_some() {
+        tasks::announce_changed(&app);
+    }
     Ok(flag)
 }
 

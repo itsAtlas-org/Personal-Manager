@@ -7,6 +7,7 @@
 import { useId } from "react";
 
 import {
+  LOOK_NAMES,
   coordsForTimezone,
   deviceCoords,
   formatCoords,
@@ -16,8 +17,15 @@ import {
   type FontScale,
   type Motion,
 } from "../../theme";
-import { LookPicker, ModePicker, SchemePicker } from "../look/LookPicker";
+import { LookAbout, LookPicker, ModePicker, SchemePicker } from "../look/LookPicker";
 import { Button, Explain, Input, SectionLabel, SegmentedControl, SettingRow, Toggle } from "../ui";
+import {
+  useSettingsLayout,
+  writeSettingsLayout,
+  type SettingsLayout,
+} from "../../lib/settingsLayout";
+import { ExampleFocus } from "../look/ExampleFocus";
+import { radioKeys } from "../look/radioKeys";
 import { ResetLink } from "./ResetControls";
 
 const FONTS: ReadonlyArray<{ value: FontChoice; label: string }> = [
@@ -57,6 +65,7 @@ function placedZone(): string {
 
 export function LookSettings({ onOpenAccessibility }: { onOpenAccessibility?: () => void }) {
   const {
+    system,
     mode,
     modePref,
     modeSource,
@@ -108,95 +117,103 @@ export function LookSettings({ onOpenAccessibility }: { onOpenAccessibility?: ()
         >
           Look and colours
         </SectionLabel>
-        <div className="mt-4">
-          <LookPicker />
-        </div>
-        <div className="pm-set-rows mt-5">
-          <div className="flex items-center justify-between gap-3">
-            <span className="flex items-center gap-1 text-sm text-ink2">
-              Colours
-              <Explain title="What do the colours change?">
-                <p>
-                  The highlight used for selection, links and focus rings, and the ground it sits
-                  on.
-                </p>
-              </Explain>
-            </span>
-            <SchemePicker />
-          </div>
-          <div className="flex items-center justify-between gap-3">
-            <span className="flex items-center gap-1 text-sm text-ink2">
-              Light or dark
-              <Explain title="What do Computer and Sunrise do?">
-                <p>Computer follows your computer’s own light or dark setting.</p>
-                <p>
-                  Sunrise follows sunrise and sunset where you are, so PM turns dark in the evening
-                  by itself.
-                </p>
-              </Explain>
-            </span>
-            <ModePicker />
-          </div>
-          {modePref === "system" && (
-            <p className="text-xs text-ink3">Following your computer’s setting: {now} now.</p>
-          )}
-          {modePref === "auto" && (
-            <>
-              <p className="text-xs text-ink3">
-                {modeSource === "auto" ? (
+        <div className="set-look-room mt-4">
+          <div className="set-look">
+            <div className="min-w-0">
+              <LookPicker />
+              <LookAbout className="mt-3" />
+              <div className="pm-set-rows mt-5">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="flex items-center gap-1 text-sm text-ink2">
+                    Colours
+                    <Explain title="What do the colours change?">
+                      <p>
+                        The highlight used for selection, links and focus rings, and the ground it
+                        sits on.
+                      </p>
+                    </Explain>
+                  </span>
+                  <SchemePicker />
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="flex items-center gap-1 text-sm text-ink2">
+                    Light or dark
+                    <Explain title="What do Computer and Sunrise do?">
+                      <p>Computer follows your computer’s own light or dark setting.</p>
+                      <p>
+                        Sunrise follows sunrise and sunset where you are, so PM turns dark in the
+                        evening by itself.
+                      </p>
+                    </Explain>
+                  </span>
+                  <ModePicker />
+                </div>
+                {modePref === "system" && (
+                  <p className="text-xs text-ink3">Following your computer’s setting: {now} now.</p>
+                )}
+                {modePref === "auto" && (
                   <>
-                    Sunrise and sunset: {now} now
-                    {modeCoords ? ` · ${formatCoords(modeCoords)}` : ""}
-                    {modeNextChange
-                      ? ` · ${mode === "dark" ? "light" : "dark"} from ${modeNextChange.toLocaleTimeString(
-                          [],
-                          { hour: "2-digit", minute: "2-digit" },
-                        )}`
-                      : ""}
-                    .
-                  </>
-                ) : (
-                  <>
-                    PM couldn’t work out where you are, so it follows your computer’s light or dark
-                    setting for now. Enter a location below for sunrise and sunset.
+                    <p className="text-xs text-ink3">
+                      {modeSource === "auto" ? (
+                        <>
+                          Sunrise and sunset: {now} now
+                          {modeCoords ? ` · ${formatCoords(modeCoords)}` : ""}
+                          {modeNextChange
+                            ? ` · ${mode === "dark" ? "light" : "dark"} from ${modeNextChange.toLocaleTimeString(
+                                [],
+                                { hour: "2-digit", minute: "2-digit" },
+                              )}`
+                            : ""}
+                          .
+                        </>
+                      ) : (
+                        <>
+                          PM couldn’t work out where you are, so it follows your computer’s light or
+                          dark setting for now. Enter a location below for sunrise and sunset.
+                        </>
+                      )}
+                    </p>
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="flex items-center gap-1 text-sm text-ink2">
+                        Location
+                        <Explain title="How is my location used?">
+                          <p>
+                            A latitude and longitude, used only to work out sunrise and sunset. Left
+                            blank, PM uses your computer’s time zone{placedZone()}.
+                          </p>
+                          <p>Nothing about your location leaves this device.</p>
+                        </Explain>
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <Input
+                          value={autoLocation}
+                          onChange={(e) => setAutoLocation(e.target.value)}
+                          placeholder={
+                            detected ? `${formatCoords(detected)} (detected)` : "e.g. 51.51, -0.13"
+                          }
+                          aria-label="Location for sunrise and sunset, as latitude, longitude"
+                          className="w-48"
+                        />
+                        {autoLocation && (
+                          <Button
+                            variant="tertiary"
+                            size="sm"
+                            aria-label="Reset location"
+                            onClick={() => setAutoLocation("")}
+                          >
+                            Reset
+                          </Button>
+                        )}
+                      </div>
+                    </div>
                   </>
                 )}
-              </p>
-              <div className="flex items-center justify-between gap-3">
-                <span className="flex items-center gap-1 text-sm text-ink2">
-                  Location
-                  <Explain title="How is my location used?">
-                    <p>
-                      A latitude and longitude, used only to work out sunrise and sunset. Left
-                      blank, PM uses your computer’s time zone{placedZone()}.
-                    </p>
-                    <p>Nothing about your location leaves this device.</p>
-                  </Explain>
-                </span>
-                <div className="flex items-center gap-2">
-                  <Input
-                    value={autoLocation}
-                    onChange={(e) => setAutoLocation(e.target.value)}
-                    placeholder={
-                      detected ? `${formatCoords(detected)} (detected)` : "e.g. 51.51, -0.13"
-                    }
-                    aria-label="Location for sunrise and sunset, as latitude, longitude"
-                    className="w-48"
-                  />
-                  {autoLocation && (
-                    <Button
-                      variant="tertiary"
-                      size="sm"
-                      aria-label="Reset location"
-                      onClick={() => setAutoLocation("")}
-                    >
-                      Reset
-                    </Button>
-                  )}
-                </div>
               </div>
-            </>
-          )}
+            </div>
+            <div className="set-look-example">
+              <ExampleFocus label={`An example Focus page in ${LOOK_NAMES[system].name}`} />
+            </div>
+          </div>
         </div>
       </div>
 
@@ -327,6 +344,68 @@ export function LookSettings({ onOpenAccessibility }: { onOpenAccessibility?: ()
           )}
         </div>
       </div>
+
+      <div id="sec-look-settings" data-settings-section className="pm-set-section">
+        <SectionLabel>Settings layout</SectionLabel>
+        <SettingsLayoutPicker />
+      </div>
     </>
+  );
+}
+
+const LAYOUTS: { id: SettingsLayout; name: string; line: string }[] = [
+  { id: "beside", name: "Side by side", line: "Pick a section and it opens on the right." },
+  { id: "board", name: "Board", line: "Every section of a page at once, as panels." },
+];
+
+/** How Settings itself shows a page, each way as a small drawing of it. */
+function SettingsLayoutPicker() {
+  const layout = useSettingsLayout();
+  const id = useId();
+  return (
+    <div
+      role="radiogroup"
+      aria-label="Settings layout"
+      onKeyDown={radioKeys(
+        LAYOUTS.map((l) => l.id),
+        layout,
+        writeSettingsLayout,
+      )}
+      className="mt-4 grid max-w-2xl gap-3 min-[40rem]:grid-cols-2"
+    >
+      {LAYOUTS.map((l) => {
+        const on = l.id === layout;
+        return (
+          <button
+            key={l.id}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            aria-label={l.name}
+            aria-describedby={`${id}-${l.id}`}
+            tabIndex={on ? 0 : -1}
+            onClick={() => writeSettingsLayout(l.id)}
+            className="setup-choice flex flex-col gap-3 p-3 text-left text-sm"
+          >
+            <span aria-hidden className="set-drawing" data-layout={l.id}>
+              {Array.from({ length: l.id === "board" ? 7 : 6 }, (_, i) => (
+                <i key={i} />
+              ))}
+            </span>
+            <span className="px-1">
+              <span className="flex items-center justify-between font-medium text-ink">
+                {l.name}
+                <span aria-hidden className={on ? "text-accent-text" : "invisible"}>
+                  ✓
+                </span>
+              </span>
+              <span id={`${id}-${l.id}`} className="block text-xs text-ink3">
+                {l.line}
+              </span>
+            </span>
+          </button>
+        );
+      })}
+    </div>
   );
 }

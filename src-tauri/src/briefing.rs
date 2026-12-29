@@ -302,14 +302,123 @@ pub struct SnapshotFacts<'a> {
 pub fn build_flag_snapshot(facts: &SnapshotFacts<'_>, now: &str, zone: Tz) -> Option<String> {
     let SnapshotFacts {
         flags,
-        resolved_prep,
         projects,
-        events,
         agenda,
         tasks,
+        ..
     } = *facts;
     let today = now.get(0..10).unwrap_or(now);
 
+    let FlagLines {
+        overdue,
+        due_soon,
+        today: today_events,
+        prepare,
+        in_progress,
+        named: flagged,
+    } = flag_lines(facts, today, zone);
+
+    let mut blocked = Vec::new();
+    let mut quick = Vec::new();
+    let mut stale = Vec::new();
+    let mut on_track = 0usize;
+    for p in projects {
+        match p.status {
+            // Due-soon is now expressed by the milestone-anchored flags above, not a project line.
+            ProjectStatus::DueSoon => {}
+            ProjectStatus::Blocked => blocked.push(match &p.blocked_by {
+                Some(b) if !b.trim().is_empty() => format!("{} (blocked by {b})", p.name),
+                _ => p.name.clone(),
+            }),
+            ProjectStatus::QuickWin => quick.push(p.name.clone()),
+            ProjectStatus::TakeALook => stale.push(match &p.last_activity {
+                Some(a) => format!(
+                    "{} (last active {})",
+                    p.name,
+                    a.chars().take(10).collect::<String>()
+                ),
+                None => p.name.clone(),
+            }),
+            ProjectStatus::OnTrack => on_track += 1,
+        }
+    }
+
+    let to_do = task_lines(tasks, today);
+    let calendar = calendar_lines(agenda, &flagged, today, zone);
+    // Projects that are all on track say nothing a briefing needs: a quiet week is an empty day, not
+    // a model call over "N projects on track".
+    if flags.is_empty()
+        && blocked.is_empty()
+        && quick.is_empty()
+        && stale.is_empty()
+        && to_do.today.is_empty()
+        && to_do.due_soon.is_empty()
+        && calendar.today.is_empty()
+        && calendar.later.is_empty()
+    {
+        return None;
+    }
+
+    let mut out = String::new();
+    out.push_str(&format!("Today is {now} ({zone}).\n"));
+    push_group(&mut out, "Overdue (most pressing)", &overdue);
+    push_group(&mut out, "Due soon (deadlines approaching)", &due_soon);
+    push_group(&mut out, "Tasks for today", &to_do.today);
+    push_group(&mut out, "Tasks due in the next few days", &to_do.due_soon);
+    push_group(&mut out, "Happening today", &today_events);
+    let calendar_today = if today_events.is_empty() {
+        "On your calendar today"
+    } else {
+        "Also on your calendar today"
+    };
+    push_group_capped(&mut out, calendar_today, &calendar.today, MAX_TODAY_EVENTS);
+    push_group(&mut out, "Prepare ahead (coming up)", &prepare);
+    push_group(
+        &mut out,
+        "On your calendar later this week",
+        &calendar.later,
+    );
+    push_group(&mut out, "Blocked", &blocked);
+    push_group(&mut out, "Quick wins (≈ an hour each)", &quick);
+    push_group(
+        &mut out,
+        "In progress for a long time — is it stuck?",
+        &in_progress,
+    );
+    push_group(&mut out, "Gone quiet — take a look", &stale);
+    // "N part of a bigger one" retired with `parent` (#278) — a project folded into another is
+    // now merged away rather than left standing with a suppressed status, so there is no such
+    // group left to count.
+    if on_track > 0 {
+        out.push_str(&format!("Otherwise: {on_track} project(s) on track.\n"));
+    }
+
+    Some(out)
+}
+
+/// The active flags as lines, one per flag, grouped as the briefing groups them.
+#[derive(Default)]
+pub(crate) struct FlagLines<'a> {
+    pub overdue: Vec<String>,
+    pub due_soon: Vec<String>,
+    pub today: Vec<String>,
+    pub prepare: Vec<String>,
+    /// Milestones in progress for over two weeks (#1439), less those said on their deadline's line.
+    pub in_progress: Vec<String>,
+    /// The occurrences (uid, start) a flag line names, which a plain calendar view then leaves out.
+    pub named: HashSet<(&'a str, &'a str)>,
+}
+
+/// Each active flag joined back to the milestone or event it is about, in words. Pure. Shared by the
+/// briefing and the assistant's bundle ([`crate::assistant`]), so a flag reads the same in both.
+pub(crate) fn flag_lines<'a>(facts: &SnapshotFacts<'a>, today: &str, zone: Tz) -> FlagLines<'a> {
+    let SnapshotFacts {
+        flags,
+        resolved_prep,
+        projects,
+        events,
+        ..
+    } = *facts;
     // Anchor → label lookups, built from the same snapshot detection ran on, so every active flag
     // resolves. Calendar recurrences share a uid → keep the soonest instance for display.
     let milestone_by_id: HashMap<i64, (&str, &Milestone)> = projects
@@ -418,83 +527,14 @@ pub fn build_flag_snapshot(facts: &SnapshotFacts<'_>, now: &str, zone: Tz) -> Op
             _ => {}
         }
     }
-
-    let mut blocked = Vec::new();
-    let mut quick = Vec::new();
-    let mut stale = Vec::new();
-    let mut on_track = 0usize;
-    for p in projects {
-        match p.status {
-            // Due-soon is now expressed by the milestone-anchored flags above, not a project line.
-            ProjectStatus::DueSoon => {}
-            ProjectStatus::Blocked => blocked.push(match &p.blocked_by {
-                Some(b) if !b.trim().is_empty() => format!("{} (blocked by {b})", p.name),
-                _ => p.name.clone(),
-            }),
-            ProjectStatus::QuickWin => quick.push(p.name.clone()),
-            ProjectStatus::TakeALook => stale.push(match &p.last_activity {
-                Some(a) => format!(
-                    "{} (last active {})",
-                    p.name,
-                    a.chars().take(10).collect::<String>()
-                ),
-                None => p.name.clone(),
-            }),
-            ProjectStatus::OnTrack => on_track += 1,
-        }
+    FlagLines {
+        overdue,
+        due_soon,
+        today: today_events,
+        prepare,
+        in_progress,
+        named: flagged,
     }
-
-    let to_do = task_lines(tasks, today);
-    let calendar = calendar_lines(agenda, &flagged, today, zone);
-    // Projects that are all on track say nothing a briefing needs: a quiet week is an empty day, not
-    // a model call over "N projects on track".
-    if flags.is_empty()
-        && blocked.is_empty()
-        && quick.is_empty()
-        && stale.is_empty()
-        && to_do.today.is_empty()
-        && to_do.due_soon.is_empty()
-        && calendar.today.is_empty()
-        && calendar.later.is_empty()
-    {
-        return None;
-    }
-
-    let mut out = String::new();
-    out.push_str(&format!("Today is {now} ({zone}).\n"));
-    push_group(&mut out, "Overdue (most pressing)", &overdue);
-    push_group(&mut out, "Due soon (deadlines approaching)", &due_soon);
-    push_group(&mut out, "Tasks for today", &to_do.today);
-    push_group(&mut out, "Tasks due in the next few days", &to_do.due_soon);
-    push_group(&mut out, "Happening today", &today_events);
-    let calendar_today = if today_events.is_empty() {
-        "On your calendar today"
-    } else {
-        "Also on your calendar today"
-    };
-    push_group_capped(&mut out, calendar_today, &calendar.today, MAX_TODAY_EVENTS);
-    push_group(&mut out, "Prepare ahead (coming up)", &prepare);
-    push_group(
-        &mut out,
-        "On your calendar later this week",
-        &calendar.later,
-    );
-    push_group(&mut out, "Blocked", &blocked);
-    push_group(&mut out, "Quick wins (≈ an hour each)", &quick);
-    push_group(
-        &mut out,
-        "In progress for a long time — is it stuck?",
-        &in_progress,
-    );
-    push_group(&mut out, "Gone quiet — take a look", &stale);
-    // "N part of a bigger one" retired with `parent` (#278) — a project folded into another is
-    // now merged away rather than left standing with a suppressed status, so there is no such
-    // group left to count.
-    if on_track > 0 {
-        out.push_str(&format!("Otherwise: {on_track} project(s) on track.\n"));
-    }
-
-    Some(out)
 }
 
 /// One milestone-anchored flag line: "`label` for `project` — due `date` (in N days)" (or "was due
@@ -508,6 +548,16 @@ fn milestone_line(
 ) -> Option<String> {
     let id: i64 = anchor.parse().ok()?;
     let (project, m) = by_id.get(&id)?;
+    dated_milestone(project, m, today, overdue)
+}
+
+/// A milestone with a date, in words. `None` for one without.
+pub(crate) fn dated_milestone(
+    project: &str,
+    m: &Milestone,
+    today: &str,
+    overdue: bool,
+) -> Option<String> {
     let due = m.due_date.as_deref()?;
     let date = due.chars().take(10).collect::<String>();
     let when = match milestones::days_until(today, due).map(|d| d as i64) {
@@ -583,7 +633,7 @@ fn capped(items: &[String], cap: usize, sep: &str) -> String {
 
 /// A title as one short line: whitespace (a newline included) folded to single spaces, so a title
 /// can't break the snapshot's one-group-per-line shape, and cut to [`TITLE_CHARS`].
-fn one_line(title: &str) -> String {
+pub(crate) fn one_line(title: &str) -> String {
     let flat = title.split_whitespace().collect::<Vec<_>>().join(" ");
     if flat.chars().count() <= TITLE_CHARS {
         return flat;
@@ -593,7 +643,7 @@ fn one_line(title: &str) -> String {
 }
 
 /// The `YYYY-MM-DD` part of a stored date, or `None` when it isn't one (runway.ts `dayOf`).
-fn day_of(value: Option<&str>) -> Option<&str> {
+pub(crate) fn day_of(value: Option<&str>) -> Option<&str> {
     let d = value?.get(0..10)?;
     NaiveDate::parse_from_str(d, "%Y-%m-%d").ok().map(|_| d)
 }
@@ -709,7 +759,7 @@ fn task_lines(all: &[Task], today: &str) -> TaskLines {
 
 /// A task's deadline in words, from today: "overdue: was due 2026-11-02", "due today", "due
 /// 2026-11-06". A soft deadline is a date to aim for, and says so.
-fn due_words(due: &str, today: &str, soft: bool) -> String {
+pub(crate) fn due_words(due: &str, today: &str, soft: bool) -> String {
     match (due.cmp(today), soft) {
         (std::cmp::Ordering::Less, false) => format!("overdue: was due {due}"),
         (std::cmp::Ordering::Less, true) => format!("overdue: aimed for {due}"),
@@ -721,7 +771,7 @@ fn due_words(due: &str, today: &str, soft: bool) -> String {
 }
 
 /// One task line: "`title` for `project` — notes".
-fn task_line(t: &Task, notes: &[String]) -> String {
+pub(crate) fn task_line(t: &Task, notes: &[String]) -> String {
     let mut line = one_line(&t.title);
     if let Some(p) = t.project_name.as_deref().filter(|p| !p.trim().is_empty()) {
         line.push_str(&format!(" for {}", one_line(p)));
@@ -773,20 +823,7 @@ fn calendar_lines(
         let title = one_line(&e.summary);
         let day = clock::zone_date_of(&e.start, zone);
         if day.as_str() <= today {
-            let start = clock_in(&e.start, zone);
-            let end = e
-                .end
-                .as_deref()
-                .filter(|end| clock::zone_date_of(end, zone) == today)
-                .and_then(|end| clock_in(end, zone));
-            let when = match (e.all_day, day.as_str() < today, start, end) {
-                (true, _, _, _) => "all day".to_string(),
-                (false, true, _, Some(end)) => format!("until {end}"),
-                (false, true, _, None) => "all day".to_string(),
-                (false, false, Some(start), Some(end)) if end != start => format!("{start}–{end}"),
-                (false, false, Some(start), _) => start,
-                (false, false, None, _) => e.start.clone(),
-            };
+            let when = times_on(e, today, zone);
             let over = if a.ended { OVER_MARK } else { "" };
             out.today.push(format!("{when} {title}{over}"));
             continue;
@@ -818,6 +855,27 @@ fn calendar_lines(
         })
         .collect();
     out
+}
+
+/// When an event is, on one day it touches (`day`, in `zone`): "09:00–09:30", "all day", or "until 11:00"
+/// for one that began before.
+pub(crate) fn times_on(e: &CalendarEvent, day: &str, zone: Tz) -> String {
+    let began = clock::zone_date_of(&e.start, zone);
+    let began = began.as_str();
+    let start = clock_in(&e.start, zone);
+    let end = e
+        .end
+        .as_deref()
+        .filter(|end| clock::zone_date_of(end, zone) == day)
+        .and_then(|end| clock_in(end, zone));
+    match (e.all_day, began < day, start, end) {
+        (true, _, _, _) => "all day".to_string(),
+        (false, true, _, Some(end)) => format!("until {end}"),
+        (false, true, _, None) => "all day".to_string(),
+        (false, false, Some(start), Some(end)) if end != start => format!("{start}–{end}"),
+        (false, false, Some(start), _) => start,
+        (false, false, None, _) => e.start.clone(),
+    }
 }
 
 /// A stored instant's local clock time ("14:30") in `zone`, or `None` for a date (all-day) or a value

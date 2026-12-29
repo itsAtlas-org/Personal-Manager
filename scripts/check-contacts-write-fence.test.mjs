@@ -33,6 +33,9 @@ const SYNC_MOD = `mod icloud_io;\nfn wire() { crate::commands::contacts_wire(); 
 /** The one read a mod has, and the call that hands it over. */
 const FOR_MODS = `// never an email, and it doesn't UPDATE\nuse crate::map_data::address::Wanted; use crate::map_data::geo::Position;\npub fn places() { "SELECT p.uid FROM people p"; }\n`;
 const PLACE_CALLS = `use crate::people::for_mods::Cursor;\nuse crate::map_data::geo::Found;\nfn f() { crate::people::for_mods::places(&conn, after); lists.place(&wanted); }\nfn s() { emit_with(host, MAP_SHOW_PLACE, one, json!({ "person": person, "kind": kind, "id": id })); }\n`;
+/** The one read the assistant has, and the gatherer that takes it (a model path: it cuts text for one). */
+const FOR_ASSISTANT = `// it doesn't UPDATE\npub fn who_matters() { "SELECT display_name FROM people"; }\n`;
+const GATHER = `use crate::openrouter::clip_prompt_line;\nfn f() { crate::people::for_assistant::who_matters(&conn, &crate::people::for_assistant::Now { today }); }\n`;
 const EVENTS = `pub const MAP_SHOW_PLACE: &str = "map.showPlace";\n`;
 
 /** A tree that passes: the write module, its registration, the wrappers, the hook, and enough
@@ -73,7 +76,9 @@ function fixture(extra = {}) {
     "src-tauri/src/commands/mod.rs": `pub mod people;\npub use contacts_google::*;`,
     "src-tauri/src/db/migrations.rs": `// people::PROVIDERS`,
     "src-tauri/src/mods/host.rs": `fn host() {}`,
-    "src-tauri/src/people/mod.rs": `pub mod for_mods;`,
+    "src-tauri/src/people/mod.rs": `pub mod for_assistant;\npub mod for_mods;`,
+    "src-tauri/src/people/for_assistant.rs": FOR_ASSISTANT,
+    "src-tauri/src/assistant/gather.rs": GATHER,
     "src-tauri/src/people/for_mods.rs": FOR_MODS,
     "src-tauri/src/mods/api/place_calls.rs": PLACE_CALLS,
     "src-tauri/src/mods/api/events.rs": EVENTS,
@@ -189,6 +194,85 @@ describe("contacts write fence", () => {
     expect(
       problems({ "src-tauri/src/mcp_shim/tools.rs": `use crate::people::search_people;` }),
     ).toMatch(/tools\.rs:1 is a mod's or the MCP server's Rust and names the address book/);
+  });
+
+  describe("the one read the assistant has", () => {
+    const READ = "src-tauri/src/people/for_assistant.rs";
+    const GATHERER = "src-tauri/src/assistant/gather.rs";
+    const names = `fn f() { crate::people::for_assistant::who_matters(&conn, &now); }`;
+
+    it("lets the gatherer take that one function and nothing else of people::", () => {
+      expect(problems({})).toBe("");
+      for (const more of [
+        "crate::people::get_person(&conn, 1);",
+        "crate::people::for_assistant::everybody(&conn);",
+        "crate::people::for_assistant::who_matters_not(&conn);",
+        "crate::people::for_mods::places(&conn, None);",
+        "crate::commands::people::list_people();",
+        "crate::contacts_sync::outbound::run();",
+      ]) {
+        expect(problems({ [GATHERER]: `${GATHER}fn g() { ${more} }` }), more).toMatch(
+          /gather\.rs:3 is on a model path/,
+        );
+      }
+    });
+
+    it("refuses every other path to a model, a mod, the MCP server and the rest of PM", () => {
+      const asked = `use crate::openrouter::complete;\n${names}`;
+      for (const path of ["briefing.rs", "chat.rs", "assistant/bundle.rs", "assistant/ask.rs"]) {
+        const said = problems({ [`src-tauri/src/${path}`]: asked });
+        expect(said, path).toMatch(/:2 is on a model path .* names the address book/);
+      }
+      for (const path of ["mods/api/ai_calls.rs", "mods/mcp/tools.rs", "mcp_shim.rs"]) {
+        const said = problems({ [`src-tauri/src/${path}`]: names });
+        expect(said, path).toMatch(/:1 is a mod's or the MCP server's Rust/);
+      }
+      expect(problems({ "src-tauri/src/context.rs": names })).toMatch(/context\.rs:1/);
+      // And by a file that may name the rest of the address book.
+      for (const taken of [names, "use crate::people::{card, for_assistant};"]) {
+        expect(problems({ "src-tauri/src/commands/people.rs": taken }), taken).toMatch(
+          /commands\/people\.rs:1 names `people::for_assistant`/,
+        );
+      }
+    });
+
+    it("keeps what the gatherer makes from a mod and the MCP server", () => {
+      for (const path of ["mods/mcp/tools.rs", "mcp_shim/tools.rs"]) {
+        for (const taken of [
+          "crate::assistant::gather::gather(&conn)",
+          "crate::assistant::{gather}",
+        ]) {
+          expect(problems({ [`src-tauri/src/${path}`]: `fn f() { ${taken}; }` }), taken).toMatch(
+            /tools\.rs:1 .* names the assistant's gatherer/,
+          );
+        }
+      }
+    });
+
+    it("refuses a write, a way out or a model in the read", () => {
+      for (const planted of [
+        `"UPDATE people SET starred = 1"`,
+        `"insert into people(uid)"`,
+        `"DELETE FROM person_details"`,
+        `"REPLACE INTO people"`,
+        `conn.execute_batch(sql)`,
+        `conn.transaction()`,
+        `reqwest::get(url)`,
+        `crate::llm_gateway::complete(line)`,
+        `crate::openrouter::complete(line)`,
+      ]) {
+        const said = problems({ [READ]: `${FOR_ASSISTANT}fn g() { ${planted}; }` });
+        expect(said, planted).toMatch(/for_assistant\.rs:3 is what the assistant may read/);
+      }
+    });
+
+    it("fails when either file is gone or the gatherer reads people some other way", () => {
+      expect(problems({ [READ]: null })).toMatch(/for_assistant\.rs is missing/);
+      expect(problems({ [GATHERER]: null })).toMatch(/gather\.rs no longer reads people/);
+      expect(problems({ [GATHERER]: `use crate::openrouter::x;` })).toMatch(
+        /no longer reads people/,
+      );
+    });
   });
 
   describe("the one read a mod has", () => {
@@ -668,6 +752,7 @@ describe("contacts write fence", () => {
   it("fails when too few model-path modules are found, which means the matching broke", () => {
     const gone = {};
     for (let i = 0; i < 10; i++) gone[`src-tauri/src/model_${i}.rs`] = null;
-    expect(problems(gone)).toMatch(/only 0 model-path modules found/);
+    // The one left is the gatherer the baseline has.
+    expect(problems(gone)).toMatch(/only 1 model-path modules found/);
   });
 });

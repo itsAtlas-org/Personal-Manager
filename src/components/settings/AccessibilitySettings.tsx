@@ -255,7 +255,7 @@ export function AccessibilitySettings() {
         </SectionLabel>
         <SettingRow
           label="Single-key shortcuts"
-          description="Turns off the Calendar's t, c, Shift+C, j, k, n and p, which speech input or a stray key press can set off. The arrow keys and every button still work."
+          description="Turns off the Calendar's t, c, Shift+C, j, k, n and p, which speech input can set off. The arrow keys and every button still work."
         >
           {(a11y) => (
             <Toggle {...a11y} checked={characterShortcuts} onChange={writeCharacterShortcuts} />

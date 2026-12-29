@@ -2,6 +2,12 @@
 
 World Map's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.4.0
+
+- In Skylight, the cards and the list are clear glass, as in PM.
+- PM's high contrast setting draws the edges here too.
+- A soft light follows the pointer and a click leaves a mark, when Motion is Full.
+
 ## 1.3.0
 
 - World Map wears PM's seven looks, light and dark: its buttons, cards, list and the colours of the

@@ -31,8 +31,9 @@
 //!
 //! Not model-path code: nothing here may be named from `chat`, `briefing`, `mods` or the MCP tools
 //! (E13; the fence that fails the build on it is `scripts/check-contacts-write-fence.mjs`, I-40), but for
-//! the one read a map of Atlas's own has ([`for_mods`], named by `mods/api/place_calls.rs` alone) and the
-//! yes or no that stops a web search with a contact's name in it ([`name_check`], by `web_decide.rs` alone).
+//! the one read a map of Atlas's own has ([`for_mods`], named by `mods/api/place_calls.rs` alone), the one
+//! the assistant has ([`for_assistant`], by `assistant/gather.rs` alone) and the yes or no that stops a web
+//! search with a contact's name in it ([`name_check`], by `web_decide.rs` alone).
 
 pub mod address_format;
 pub mod card;
@@ -40,6 +41,7 @@ pub mod deletes;
 pub mod dupes;
 pub mod export;
 pub mod fold;
+pub mod for_assistant;
 pub mod for_mods;
 pub mod guest_matches;
 pub mod import;

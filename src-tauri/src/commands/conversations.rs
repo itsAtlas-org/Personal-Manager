@@ -936,10 +936,14 @@ fn assemble_chat_messages(
         // fabricate. Same source-gating + system placement; only the instruction TEXT differs (it
         // still carries no source bytes, so it stays M-7-safe in the system role).
         // Web results have variants of their own, since "from the user's own files" is then false.
-        let instruction = retrieval::instruction_for(retrieved, files);
+        let mut instruction = retrieval::instruction_for(retrieved, files).to_string();
+        if retrieved.iter().any(|c| c.replaced_by.is_some()) {
+            instruction.push_str("\n\n");
+            instruction.push_str(retrieval::OLD_VERSION_INSTRUCTION);
+        }
         messages.push(openrouter::ChatMessage {
             role: "system".into(),
-            content: instruction.to_string(),
+            content: instruction,
         });
     } else if files == FileMatch::LeftOut {
         messages.push(openrouter::ChatMessage {
@@ -993,7 +997,8 @@ fn assemble_chat_messages(
 /// What one turn has to go on besides its sources, read from the store in one go when the message is
 /// saved. All of it is private and goes to the model answering the chat. [`ground_turn`] may send ONE
 /// field of it to the web: `typed`. Where PM decides whether to search, the question and its words come
-/// from `typed` and the person's own rows of `history` alone (`web_decide::Question`).
+/// from `typed`, the person's own rows of `history`, and the words an earlier such question chose from
+/// those alone (`web_decide::Question`).
 struct TurnContext {
     /// The message as the person typed it.
     typed: String,
@@ -1145,6 +1150,26 @@ fn gather_turn(conn: &Connection, conversation_id: i64, typed: String) -> Result
     })
 }
 
+/// What PM last searched for by itself in this chat, if that was for one of the last few answers: the
+/// question whether to search shows as many earlier messages, and an older search is about something else.
+fn last_own_search(
+    conn: &Connection,
+    conversation_id: i64,
+    epoch: u64,
+    links: &websearch::Links,
+) -> Result<Option<String>> {
+    let mut stmt = conn.prepare(
+        "SELECT id FROM messages WHERE conversation_id = ?1 AND role = 'assistant' \
+         ORDER BY id DESC LIMIT ?2",
+    )?;
+    let answers = stmt
+        .query_map(params![conversation_id, web_decide::EARLIER as i64], |r| {
+            r.get(0)
+        })?
+        .collect::<std::result::Result<Vec<i64>, _>>()?;
+    Ok(links.last_words(epoch, &answers))
+}
+
 /// The sources of one answer.
 struct Grounding {
     /// The person's own files, best first, then any web pages. The order is the numbering.
@@ -1161,7 +1186,7 @@ struct Grounding {
     /// What the search did with the message, for the card if the reply fails.
     web: crate::offers::Web,
     /// The line about a search PM made by itself, to be held with the answer.
-    searched_line: Option<String>,
+    own_search: Option<websearch::OwnSearch>,
 }
 
 /// What a message asks of the web.
@@ -1241,7 +1266,7 @@ async fn ground_turn(
             ..Web::default()
         },
     };
-    let mut searched_line = None;
+    let mut own_search = None;
     // PM's own words are said wherever they left, or may have: beside the failure's line too.
     if let Some(w) = &web {
         let line = match web_did.sent {
@@ -1249,11 +1274,14 @@ async fn ground_turn(
             SentToBrave::Maybe => Some(websearch::may_have_searched_line as fn(&str) -> String),
             SentToBrave::No => None,
         };
-        searched_line = w
+        own_search = w
             .query
-            .as_deref()
+            .clone()
             .zip(line)
-            .map(|(words, line)| line(words));
+            .map(|(words, line)| websearch::OwnSearch {
+                line: line(&words),
+                words,
+            });
     }
     let web_note = match web {
         Some(Searched {
@@ -1278,7 +1306,7 @@ async fn ground_turn(
         files_searched: files.searched,
         web_note,
         web: web_did,
-        searched_line,
+        own_search,
     }
 }
 
@@ -1390,7 +1418,7 @@ pub async fn send_message(
     // same number.
     // Which computer this is, for the yes that is kept per computer. Unknown reads as no.
     let device = crate::location::commands::this_device(&app).ok();
-    let (turn, web_on, web_auto, epoch, power_hint) = {
+    let (turn, web_on, web_auto, last_search, epoch, power_hint) = {
         // Waits for a change of the vault's key, and is refused after one that stopped half-way: the next
         // launch puts the vault back, this message with it, so nothing is saved or asked of a model.
         let _hold = state.hold_vault_async().await?;
@@ -1399,9 +1427,10 @@ pub async fn send_message(
         let web_on = db::get_bool(&conn, websearch::ENABLED_KEY, true)?;
         let web_auto = websearch::decides_on_its_own(&conn, device.as_deref())?;
         let turn = gather_turn(&conn, conversation_id, content.clone())?;
+        let last_search = last_own_search(&conn, conversation_id, epoch, &state.web_links)?;
         // How a power-routed turn that fails names the way back.
         let power_hint = llm_gateway::power_hint(&conn, &plan)?;
-        (turn, web_on, web_auto, epoch, power_hint)
+        (turn, web_on, web_auto, last_search, epoch, power_hint)
     };
 
     // Web search (#593): when the person switched it on for this message, or left it to PM and lets PM
@@ -1430,7 +1459,12 @@ pub async fn send_message(
             let refused = !paid_for
                 && Box::pin(llm_gateway::no_model_would_be_asked(&plan, &state.local_ai)).await;
             Some(if may_decide {
-                let question = web_decide::Question::of(&turn.history, &turn.typed, &turn.today);
+                let question = web_decide::Question::of(
+                    &turn.history,
+                    &turn.typed,
+                    last_search.as_deref(),
+                    &turn.today,
+                );
                 WebAsk::Decides(
                     search,
                     if refused {
@@ -1465,7 +1499,7 @@ pub async fn send_message(
         files_searched,
         web_note,
         web,
-        searched_line,
+        own_search,
     } = ground_turn(&turn, search, &state.web_unanswered, chat, files).await;
     if let Some(note) = web_note {
         let _ = on_event.send(ChatEvent::WebNote { note });
@@ -1705,7 +1739,7 @@ pub async fn send_message(
         )?;
         let id = conn.last_insert_rowid();
         // What the row may not hold stays in memory, so the links are there while PM is open.
-        state.web_links.keep(chat, id, &citations, searched_line);
+        state.web_links.keep(chat, id, &citations, own_search);
         // Record WHAT grounded this answer while the retrieved set is still in scope (card 10). By
         // the time the user reacts, the frontend knows only the message id — so if the chunk ids
         // aren't banked here, the relevance signal has nothing to attach to and is lost. An
@@ -2294,6 +2328,7 @@ async fn retrieve_grounding(
                 project: project.clone(),
                 pinned_tags: pinned_tags.clone(),
                 exclude_chat,
+                drop_echoes: true,
                 ..Default::default()
             },
             strategy: retrieval::Strategy::HybridRrf,
@@ -2308,6 +2343,8 @@ async fn retrieve_grounding(
             let conn = state.conn()?;
             retrieval::retrieve_fused(&conn, &q)?
         };
+        // A connected file has only a summary here; the best of them are read for this answer.
+        let pool = crate::connector_text::read_into(&app, &state, &gateway, &query, pool, k)?;
         let reranker = rerank_on.then_some(&gateway as &dyn retrieval::Reranker);
         // Keep the TOP rerank score (over the whole pool) alongside the selected chunks — the
         // confidence-gate signal.
@@ -3633,6 +3670,8 @@ mod tests {
             chat_turn_id: None,
             chunk_at: None,
             conversation_id: None,
+            summary_only: false,
+            replaced_by: None,
         }
     }
 
@@ -4008,6 +4047,8 @@ mod tests {
             chat_turn_id: None,
             chunk_at: None,
             conversation_id: None,
+            summary_only: false,
+            replaced_by: None,
         };
         // Clean success: the chunks + top score flow through and nothing is logged.
         let (found, note) = interpret_grounding(Ok(Ok(FilesFound {
@@ -4190,7 +4231,7 @@ mod tests {
     fn only_typed_messages_are_in_the_question_whether_to_search() {
         let typed = "What did the rivals of @Pitch announce this week?";
         let (_dir, turn) = a_turn_with_secrets_everywhere(typed);
-        let question = web_decide::Question::of(&turn.history, &turn.typed, &turn.today);
+        let question = web_decide::Question::of(&turn.history, &turn.typed, None, &turn.today);
         let asked = question.messages();
         let wire: String = asked.iter().map(|m| m.content.as_str()).collect();
         assert!(wire.contains("PLANTED-OLD-QUESTION"), "{wire}");
@@ -4492,6 +4533,7 @@ mod tests {
             title: "Lease".into(),
             source_path: Some("/home/me/lease.pdf".into()),
             vault_path: "lease.md".into(),
+            replaced_by: None,
         };
         let oldest = r#"[{"document_id":7,"title":"Lease","source_path":"/home/me/lease.pdf","vault_path":"lease.md"}]"#;
         assert_eq!(read(oldest).unwrap(), std::slice::from_ref(&lease));
@@ -4623,7 +4665,7 @@ mod tests {
         assert!(send.contains("to_string(&stored)"));
         assert!(!send.contains("to_string(&citations)"));
         assert!(send.contains("let stored = retrieval::without_web_results(&citations);"));
-        assert!(send.contains("state.web_links.keep(chat, id, &citations, searched_line);"));
+        assert!(send.contains("state.web_links.keep(chat, id, &citations, own_search);"));
     }
 
     // ---- PM decides when to search ----
@@ -4632,6 +4674,10 @@ mod tests {
     fn decides<'a>(url: &str, reply: Option<&'static str>) -> Option<WebAsk<'a>> {
         let decision = async move { web_decide::parse(reply?) };
         Some(WebAsk::Decides(search_at(url), Box::pin(decision)))
+    }
+
+    fn said(sources: &Grounding) -> Option<&str> {
+        sources.own_search.as_ref().map(|own| own.line.as_str())
     }
 
     /// PM's own words go out, once, and the answer is to say what they were.
@@ -4650,7 +4696,7 @@ mod tests {
         assert_eq!(sources.retrieved.len(), 2, "the file and the page");
         assert_eq!(sources.web_note, None);
         assert_eq!(
-            sources.searched_line.as_deref(),
+            said(&sources),
             Some("PM searched the web for “cup final winner”.")
         );
         let by_pm = crate::offers::Web {
@@ -4677,10 +4723,49 @@ mod tests {
         ] {
             let sources = ground_turn(&turn, ask, &unanswered, CHAT, planted_files()).await;
             assert_eq!(sources.retrieved.len(), 2);
-            assert!(sources.searched_line.is_some());
+            assert!(sources.own_search.is_some());
             assert!(sources.web.by_pm);
         }
         assert_eq!(seen.lock().unwrap().len(), 1);
+    }
+
+    /// What PM searched for goes with the next few messages of the same chat, and no further.
+    #[test]
+    fn the_last_search_is_remembered_for_as_many_answers_as_the_question_shows() {
+        let (_dir, conn) = temp_db();
+        conn.execute_batch(
+            "INSERT INTO conversations DEFAULT VALUES; INSERT INTO conversations DEFAULT VALUES;",
+        )
+        .unwrap();
+        let links = websearch::Links::default();
+        let answer = |conversation_id: i64| {
+            conn.execute(
+                "INSERT INTO messages(conversation_id, role, content) VALUES (?1, 'user', 'q')",
+                params![conversation_id],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO messages(conversation_id, role, content) VALUES (?1, 'assistant', 'a')",
+                params![conversation_id],
+            )
+            .unwrap();
+            conn.last_insert_rowid()
+        };
+        let last = |conversation_id| last_own_search(&conn, conversation_id, 0, &links).unwrap();
+        let own = websearch::OwnSearch {
+            words: "cup final".into(),
+            line: "a line".into(),
+        };
+        links.keep(CHAT, answer(1), &[], Some(own));
+        for _ in 1..web_decide::EARLIER {
+            assert_eq!(last(1).as_deref(), Some("cup final"));
+            answer(1);
+        }
+        answer(2);
+        assert_eq!(last(2), None, "another chat's");
+        assert_eq!(last(1).as_deref(), Some("cup final"));
+        answer(1);
+        assert_eq!(last(1), None);
     }
 
     /// No, nonsense, or no reply at all (a failure, the deadline): no search, and not a word.
@@ -4694,7 +4779,7 @@ mod tests {
             let sources = ground_turn(&turn, ask, &unanswered, CHAT, planted_files()).await;
             assert_eq!(sources.retrieved.len(), 1);
             assert_eq!(sources.web_note, None);
-            assert_eq!(sources.searched_line, None);
+            assert_eq!(sources.own_search, None);
             // A re-send asks again, so the card may not say the message stays here.
             let may = crate::offers::Web {
                 sent: crate::offers::SentToBrave::No,
@@ -4719,10 +4804,7 @@ mod tests {
             Some(websearch::Trouble::Unavailable.line())
         );
         // Brave answered, so the words reached it, and are shown beside why that didn't help.
-        assert_eq!(
-            sources.searched_line.as_deref(),
-            Some("PM searched the web for “cats”.")
-        );
+        assert_eq!(said(&sources), Some("PM searched the web for “cats”."));
     }
 
     /// Where PM can't tell whether its words reached Brave, it says that they may have.
@@ -4739,7 +4821,7 @@ mod tests {
         );
         assert_eq!(sources.web.sent, crate::offers::SentToBrave::Maybe);
         assert_eq!(
-            sources.searched_line.as_deref(),
+            said(&sources),
             Some("PM may have searched the web for “cats”.")
         );
     }
