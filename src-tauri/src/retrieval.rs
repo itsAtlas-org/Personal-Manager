@@ -9,7 +9,7 @@
 //! `hybrid_search` is pure SQL — the caller supplies the query embedding (it
 //! comes from the sidecar) — so it is unit-testable without Python.
 
-use rusqlite::{params, params_from_iter, Connection};
+use rusqlite::{params, params_from_iter, Connection, OptionalExtension};
 use serde::Serialize;
 
 use crate::error::{Error, Result};
@@ -36,6 +36,12 @@ pub const HALF_LIFE_DAYS: f64 = 90.0;
 /// a filter — a stale document that is the only match for a rare term (a name, an
 /// ID) still surfaces. Exact-term recall is preserved (spec §3 acceptance).
 const MIN_DECAY: f64 = 0.5;
+
+/// What an old version (#1452) loses on the reranker's own scale, where a passage that answers scores
+/// around 5 and one that doesn't around -10. Enough to put the same passage of the newer version first,
+/// and to give its place to another document that fits about as well. Not enough to lose a detail that
+/// only the old version has.
+const OLD_VERSION_PENALTY: f32 = 3.0;
 
 /// A chunk retrieved for a query, with enough provenance to cite its document.
 #[derive(Clone, Serialize)]
@@ -67,6 +73,10 @@ pub struct RetrievedChunk {
     /// [`crate::connector_text`] has read it for an answer.
     #[serde(skip)]
     pub summary_only: bool,
+    /// The title of the current version, when the user marked this chunk's document as an old one
+    /// (#1452).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replaced_by: Option<String>,
 }
 
 /// The `source_type` of a web search result (`crate::websearch`). It lives only on a chunk made for
@@ -96,6 +106,8 @@ pub enum Citation {
         title: String,
         source_path: Option<String>,
         vault_path: String,
+        /// The title of its newer version, when it was an old one at the time of the answer (#1452).
+        replaced_by: Option<String>,
     },
     /// A past chat (board card 7E PR3), with a pointer to the exact turn, so the UI can open the
     /// archived conversation there instead of showing it like a plain file.
@@ -171,6 +183,8 @@ struct StoredCitation {
     url: Option<String>,
     #[serde(default)]
     fetched_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    replaced_by: Option<String>,
 }
 
 impl TryFrom<StoredCitation> for Citation {
@@ -184,6 +198,7 @@ impl TryFrom<StoredCitation> for Citation {
                 title: s.title,
                 source_path: s.source_path,
                 vault_path: s.vault_path,
+                replaced_by: s.replaced_by,
             }),
             "chat" => Ok(Citation::Chat {
                 document_id: s.document_id.ok_or("a chat source with no id")?,
@@ -215,8 +230,10 @@ impl From<Citation> for StoredCitation {
                 title,
                 source_path,
                 vault_path,
+                replaced_by,
             } => Self {
                 kind: kind("document"),
+                replaced_by,
                 document_id: Some(document_id),
                 title,
                 source_path,
@@ -490,6 +507,15 @@ pub fn rerank_text(chunk: &RetrievedChunk) -> String {
     }
 }
 
+/// The score a passage is ranked by: the reranker's, less [`OLD_VERSION_PENALTY`] for an old version.
+/// Shared with the retrieval-explain panel, which shows the reranker's own score and ranks by this.
+pub fn rank_score(chunk: &RetrievedChunk, score: f32) -> f32 {
+    match chunk.replaced_by {
+        Some(_) => score - OLD_VERSION_PENALTY,
+        None => score,
+    }
+}
+
 /// Reorder the fused passages by a reranker's scores, and return the top (best-candidate) score. A
 /// `None` result (PR 1's inert path) or a malformed score list leaves the order untouched and yields
 /// no score — never mis-orders on bad input, and the confidence gate simply doesn't fire.
@@ -507,15 +533,21 @@ fn apply_reranker(
     if scores.len() != chunks.len() {
         return Ok((chunks, None));
     }
+    let ranks_at: Vec<f32> = chunks
+        .iter()
+        .zip(&scores)
+        .map(|(chunk, score)| rank_score(chunk, *score))
+        .collect();
     let mut order: Vec<usize> = (0..chunks.len()).collect();
     order.sort_by(|&a, &b| {
-        scores[b]
-            .partial_cmp(&scores[a])
+        ranks_at[b]
+            .partial_cmp(&ranks_at[a])
             .unwrap_or(std::cmp::Ordering::Equal)
             .then(a.cmp(&b))
     });
-    // The top score is the best candidate's — the one now at index 0.
-    let top = order.first().map(|&i| scores[i]);
+    // The best score as the reranker gave it, whoever has it: an old version that answers the question
+    // is still an answer, so it mustn't read as a weak match.
+    let top = scores.iter().copied().reduce(f32::max);
     Ok((order.into_iter().map(|i| chunks[i].clone()).collect(), top))
 }
 
@@ -992,6 +1024,33 @@ fn fetch_ages(conn: &Connection, ids: &[i64]) -> Result<std::collections::HashMa
     Ok(ages)
 }
 
+/// Each candidate's age in days, where it has one, and what its fused score is multiplied by for it.
+/// An old version (#1452) counts as the stalest a document can be, whatever its date: [`MIN_DECAY`]
+/// ranks it lower and, being a floor, never filters it out.
+fn recency_factors(
+    conn: &Connection,
+    ids: &[i64],
+) -> Result<std::collections::HashMap<i64, (Option<f64>, f64)>> {
+    let mut factors: std::collections::HashMap<i64, (Option<f64>, f64)> = fetch_ages(conn, ids)?
+        .into_iter()
+        .map(|(id, age)| (id, (Some(age), decay_factor(age.max(0.0), HALF_LIFE_DAYS))))
+        .collect();
+    let replaced = crate::versions::replaced(conn)?;
+    if !replaced.is_empty() {
+        let mut document_of =
+            conn.prepare_cached("SELECT document_id FROM chunks WHERE id = ?1")?;
+        for id in ids {
+            let document: Option<i64> = document_of
+                .query_row(params![id], |r| r.get(0))
+                .optional()?;
+            if document.is_some_and(|d| replaced.contains_key(&d)) {
+                factors.entry(*id).or_insert((None, 1.0)).1 = MIN_DECAY;
+            }
+        }
+    }
+    Ok(factors)
+}
+
 /// Multiply each candidate's fused score by its document's recency decay, re-sort,
 /// and return the chunk ids, best first. A document with no parseable timestamp (or a
 /// vanished chunk) is left undecayed. One batched query for all candidates.
@@ -1000,15 +1059,12 @@ fn apply_recency(conn: &Connection, fused: Vec<(i64, f64)>) -> Result<Vec<i64>> 
         return Ok(Vec::new());
     }
     let ids: Vec<i64> = fused.iter().map(|(id, _)| *id).collect();
-    let ages = fetch_ages(conn, &ids)?;
+    let factors = recency_factors(conn, &ids)?;
 
     let mut scored: Vec<(i64, f64)> = fused
         .into_iter()
         .map(|(id, score)| {
-            let factor = ages
-                .get(&id)
-                .map(|a| decay_factor(a.max(0.0), HALF_LIFE_DAYS))
-                .unwrap_or(1.0);
+            let factor = factors.get(&id).map_or(1.0, |(_, factor)| *factor);
             (id, score * factor)
         })
         .collect();
@@ -1102,6 +1158,7 @@ fn load_chunks(conn: &Connection, ids: &[i64]) -> Result<Vec<RetrievedChunk>> {
          LEFT JOIN chat_sessions cs ON cs.document_id = d.id \
          WHERE c.id = ?1 AND c.kind = 'leaf'",
     )?;
+    let replaced = crate::versions::replaced(conn)?;
     let mut out = Vec::with_capacity(ids.len());
     for &id in ids {
         match stmt.query_row(params![id], |row| {
@@ -1120,6 +1177,7 @@ fn load_chunks(conn: &Connection, ids: &[i64]) -> Result<Vec<RetrievedChunk>> {
                 conversation_id: row.get(11)?,
                 summary_only: row.get::<_, Option<String>>(8)?.as_deref()
                     == Some(crate::ingest::SOURCE_TYPE_INDEX_ONLY),
+                replaced_by: replaced.get(&row.get(1)?).map(|newer| newer.title.clone()),
             })
         }) {
             Ok(c) => out.push(c),
@@ -1262,14 +1320,11 @@ pub fn explain(
 
     // Recency: age + factor per candidate, then the top-k cut by decayed score (mirrors apply_recency).
     let fused_ids: Vec<i64> = fused.iter().map(|(id, _)| *id).collect();
-    let ages = fetch_ages(conn, &fused_ids)?;
+    let factors = recency_factors(conn, &fused_ids)?;
     let mut decayed: Vec<(i64, Option<f64>, f64, f64)> = fused
         .into_iter()
         .map(|(id, score)| {
-            let age = ages.get(&id).copied();
-            let factor = age
-                .map(|a| decay_factor(a.max(0.0), HALF_LIFE_DAYS))
-                .unwrap_or(1.0);
+            let (age, factor) = factors.get(&id).copied().unwrap_or((None, 1.0));
             (id, age, factor, score * factor)
         })
         .collect();
@@ -1339,6 +1394,7 @@ pub fn citations_from(chunks: &[RetrievedChunk]) -> Vec<Citation> {
                     title: c.title.clone(),
                     source_path: c.source_path.clone(),
                     vault_path: c.vault_path.clone(),
+                    replaced_by: c.replaced_by.clone(),
                 }
             }
         })
@@ -1637,6 +1693,21 @@ fn web_label(chunk: &RetrievedChunk) -> String {
     }
 }
 
+/// How an old version is told apart (#1452), in the same place. The newer title is as untrusted as any.
+fn old_version_label(newer: &str) -> String {
+    format!(
+        "Old version, replaced by \"{}\": ",
+        sanitize_source_field(newer)
+    )
+}
+
+/// Said after the grounding instruction when a source is an old version. PM's own words, with no source
+/// text in them, so they may stand in the system role.
+pub const OLD_VERSION_INSTRUCTION: &str =
+    "A source labelled \"Old version\" was replaced by a newer document. Prefer the other sources. If \
+     only an old version answers the question, answer from it and say that it comes from a version that \
+     has been replaced.";
+
 /// The host of a web result's address, which `websearch` has checked and written back.
 fn web_host(url: &str) -> String {
     reqwest::Url::parse(url)
@@ -1671,10 +1742,10 @@ pub fn grounding_sources(chunks: &[RetrievedChunk]) -> String {
         let host = head.is_web().then(|| web_host(loc));
         let loc = host.as_deref().unwrap_or(loc);
         s.push(SOURCE_FENCE);
-        let origin = if head.is_web() {
-            web_label(head)
-        } else {
-            String::new()
+        let origin = match &head.replaced_by {
+            _ if head.is_web() => web_label(head),
+            Some(newer) => old_version_label(newer),
+            None => String::new(),
         };
         s.push_str(&format!(
             "[{}] {origin}{} ({})\n",
@@ -1763,6 +1834,7 @@ mod tests {
             chunk_at: None,
             conversation_id: None,
             summary_only: false,
+            replaced_by: None,
         };
         let p = grounding_sources(&[chunk]);
         // The one real citation label is PM-authored [1].
@@ -1799,6 +1871,7 @@ mod tests {
             chunk_at: None,
             conversation_id: None,
             summary_only: false,
+            replaced_by: None,
         }
     }
 
@@ -1970,6 +2043,7 @@ mod tests {
                 title: "Lease".into(),
                 source_path: Some("/home/me/lease.pdf".into()),
                 vault_path: "lease.md".into(),
+                replaced_by: None,
             },
             Citation::Chat {
                 document_id: 9,
@@ -2026,6 +2100,7 @@ mod tests {
             chunk_at: None,
             conversation_id: None,
             summary_only: false,
+            replaced_by: None,
         }
     }
 
@@ -2045,6 +2120,7 @@ mod tests {
             chunk_at: None,
             conversation_id: None,
             summary_only: false,
+            replaced_by: None,
         }
     }
 

@@ -614,6 +614,7 @@ impl Found {
                 chunk_at: Some(fetched_at.to_string()),
                 conversation_id: None,
                 summary_only: false,
+                replaced_by: None,
             })
             .collect()
     }

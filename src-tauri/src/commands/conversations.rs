@@ -936,10 +936,14 @@ fn assemble_chat_messages(
         // fabricate. Same source-gating + system placement; only the instruction TEXT differs (it
         // still carries no source bytes, so it stays M-7-safe in the system role).
         // Web results have variants of their own, since "from the user's own files" is then false.
-        let instruction = retrieval::instruction_for(retrieved, files);
+        let mut instruction = retrieval::instruction_for(retrieved, files).to_string();
+        if retrieved.iter().any(|c| c.replaced_by.is_some()) {
+            instruction.push_str("\n\n");
+            instruction.push_str(retrieval::OLD_VERSION_INSTRUCTION);
+        }
         messages.push(openrouter::ChatMessage {
             role: "system".into(),
-            content: instruction.to_string(),
+            content: instruction,
         });
     } else if files == FileMatch::LeftOut {
         messages.push(openrouter::ChatMessage {
@@ -3637,6 +3641,7 @@ mod tests {
             chunk_at: None,
             conversation_id: None,
             summary_only: false,
+            replaced_by: None,
         }
     }
 
@@ -4013,6 +4018,7 @@ mod tests {
             chunk_at: None,
             conversation_id: None,
             summary_only: false,
+            replaced_by: None,
         };
         // Clean success: the chunks + top score flow through and nothing is logged.
         let (found, note) = interpret_grounding(Ok(Ok(FilesFound {
@@ -4497,6 +4503,7 @@ mod tests {
             title: "Lease".into(),
             source_path: Some("/home/me/lease.pdf".into()),
             vault_path: "lease.md".into(),
+            replaced_by: None,
         };
         let oldest = r#"[{"document_id":7,"title":"Lease","source_path":"/home/me/lease.pdf","vault_path":"lease.md"}]"#;
         assert_eq!(read(oldest).unwrap(), std::slice::from_ref(&lease));

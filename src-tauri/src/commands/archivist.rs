@@ -208,6 +208,8 @@ fn tidy_after_delete(forget: &dyn Fn(i64), hold: &VaultHold<'_>, leftovers: Vec<
         held.extend(left.held);
     }
     forget_in_manifest(hold.state, &sources, &held);
+    // After the strip, so the manifest this may write no longer has the deleted documents in it.
+    super::organise::carry_owed_versions(hold.state);
 }
 
 /// Strip deleted index-only documents from the manifest in ONE rewrite, under the DB guard, so no
@@ -722,7 +724,12 @@ where
     // `unreadable` comes only from phase 1: phase 2 works from the encrypted manifest, not a walk of
     // the filesystem, so it has no entries it could fail to enumerate.
     let (ingested, skipped, failed, unreadable) = spawn_blocking_result("rebuild", move || {
-        ingest::rebuild(&app2, &sink2, extra_total, &pass2, &on_pass_start)
+        // Before, because the files are about to be read as the truth. After, because the sweep at the
+        // end may have found the middle one of three versions gone.
+        super::organise::carry_owed_versions(&app2.state::<AppState>());
+        let rebuilt = ingest::rebuild(&app2, &sink2, extra_total, &pass2, &on_pass_start);
+        super::organise::carry_owed_versions(&app2.state::<AppState>());
+        rebuilt
     })
     .await?;
     let (upgraded, up_skipped, up_failed) =

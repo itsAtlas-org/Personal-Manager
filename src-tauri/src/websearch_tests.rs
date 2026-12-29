@@ -401,6 +401,7 @@ fn an_answer_with_a_page() -> Vec<Citation> {
             title: "Lease".into(),
             source_path: None,
             vault_path: "lease.md".into(),
+            replaced_by: None,
         },
         Citation::Web {
             title: "T".into(),

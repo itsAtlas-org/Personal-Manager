@@ -24,6 +24,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.271.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "You can now tell PM that one document replaces another. Open the older one and choose 'Replaced by a newer document'. PM still finds it, but ranks it lower, and marks it as an old version in your lists and in answers.",
+      "When only an old version answers your question, PM is told to say so. You can take the mark off again, and if you delete the newer document, the old one counts as current.",
+    ],
+  },
+  {
     version: "3.270.0-alpha",
     date: "2026-12-29",
     highlights: [

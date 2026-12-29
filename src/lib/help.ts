@@ -517,6 +517,10 @@ export const HELP: Record<string, HelpEntry> = {
     title: "Indexed-only, or a source problem",
     body: "A connected file: PM keeps a summary and search index, and reads the full text from its source when you open it or ask about it. 'Source missing' means it was deleted there. 'Source unreachable' means PM can't get to it right now. It stays searchable.",
   },
+  "document-old-version": {
+    title: "Old versions",
+    body: "Open a document to say which newer one replaced it. The old one stays searchable, but ranks lower, and answers say when they come from a replaced version. You can take the mark off again. If the newer document is deleted, the old one counts as current.",
+  },
   "documents-row-delete": {
     title: "Delete",
     body: "Removes the document from PM, after asking. Originals are never touched: not in connected accounts, nor the file you imported. A saved chat is deleted with its messages.",
