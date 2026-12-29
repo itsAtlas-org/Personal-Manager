@@ -165,7 +165,8 @@ export function Briefing({
       <div className={fill ? "min-h-0 flex-1 overflow-y-auto" : "max-h-48 overflow-y-auto"}>
         {body}
       </div>
-      {updated}
+      {/* A briefing window made as small as it goes has room for the text or for this. */}
+      {updated && <div className={fill ? "[@media(max-height:16rem)]:hidden" : ""}>{updated}</div>}
       {failure}
     </div>
   );

@@ -48,11 +48,12 @@
 //!   the main window's HWNDs are alive at that moment too, by construction. The OS reclaims both
 //!   classes and windows at process death.
 //!
-//! It deliberately holds NO capability entry. PM's own `#[tauri::command]`s are not ACL-gated (the
+//! Its capability entry (capabilities/briefing.json) grants dragging, listening for events and reading
+//! whether it is maximized, and nothing else. PM's own `#[tauri::command]`s are not ACL-gated (the
 //! app ships no `permissions/` directory, so there is no `__app-acl__` manifest and the reject arm
 //! in tauri's `on_message` is never taken), which means the popover can call `get_daily_briefing`
-//! freely — while `plugin:`-prefixed calls stay denied. **That is the invariant to preserve: the
-//! popover root calls PM app commands ONLY.** Adding `getCurrentWindow().hide()` or `listen()` there
+//! and what its Focus box needs freely — while `plugin:`-prefixed calls stay denied. **That is the
+//! invariant to preserve: the popover root calls PM app commands ONLY.** Adding `getCurrentWindow().hide()` or `emit()` there
 //! would fail at runtime with nothing in `just check` catching it; the Rust side owns show/hide, and
 //! widening `capabilities/default.json` to cover this window would hand it dialog/process/updater
 //! permissions it has no business holding.

@@ -13,10 +13,10 @@ import appSource from "../App.tsx?raw";
 
 /** The body of the `main://navigate` handler: from its assignment to the first line that closes it. */
 function navigateHandler(): string {
-  const start = appSource.indexOf("navigateRef.current = (to, project, person) => {");
+  const start = appSource.indexOf("navigateRef.current = (to, project, person, question) => {");
   expect(
     start,
-    "the handler is no longer assigned as `navigateRef.current = (to, project, person) => {`",
+    "the handler is no longer assigned as `navigateRef.current = (to, project, person, question) => {`",
   ).toBeGreaterThan(-1);
   const end = appSource.indexOf("\n  };", start);
   expect(end).toBeGreaterThan(start);
@@ -26,22 +26,22 @@ function navigateHandler(): string {
 describe("App's handling of the pop-out Calendar's links", () => {
   it("opens only what navigateTarget returns", () => {
     const handler = navigateHandler();
-    expect(handler).toContain("navigateTarget(to, project, person)");
+    expect(handler).toContain("navigateTarget(to, project, person, question)");
     expect(handler).toContain("setView(target.view)");
     expect(handler).toContain("openProject(target.project)");
     expect(handler).toContain("openPerson(target.uid)");
+    expect(handler).toContain("askInChat(target.question)");
   });
 
   it("never sets the view, or opens a person, from the pop-out's own strings", () => {
     expect(navigateHandler()).not.toMatch(/setView\(\s*to\b/);
     expect(appSource).not.toMatch(/setView\(\s*to\b/);
     expect(navigateHandler()).not.toMatch(/openPerson\(\s*person\b/);
+    expect(navigateHandler()).not.toMatch(/askInChat\(\s*question\b/);
   });
 
-  it("hands every event from the pop-out to that handler, person included", () => {
-    expect(appSource).toContain(
-      "onMainNavigate((to) => navigateRef.current(to.view, to.project, to.person))",
-    );
+  it("hands every event from the pop-out to that handler, person and question included", () => {
+    expect(appSource).toContain("navigateRef.current(to.view, to.project, to.person, to.question)");
   });
 
   it("opens a mod's tab from its entry on the Calendar, and has no core `pinboard` view left", () => {
