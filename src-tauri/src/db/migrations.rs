@@ -2270,6 +2270,40 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (document_id, until)
     ) WITHOUT ROWID;
     "#,
+    // v76: what the assistant wants changed, what it changed, and what was undone (#1445). One row of
+    // `assistant_changes` lives through all of it, so the log is the table and nothing leaves it by age.
+    // `change` is what to do, `before` and `after` how its thing was and became, all JSON, read and
+    // written only by `assistant/changes.rs`, which owns the CHECK set (I-12). `target_id`,
+    // `conversation_id` and `message_id` have no FK: the log outlives the task, the milestone and the chat,
+    // and undoing a delete needs the id. `came_from` has no CHECK, so another kind of place needs no step
+    // here. Purely additive.
+    r#"
+    CREATE TABLE assistant_batches (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        came_from  TEXT NOT NULL,
+        conversation_id INTEGER,
+        message_id INTEGER,
+        said       TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    );
+    CREATE TABLE assistant_changes (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        batch_id   INTEGER NOT NULL REFERENCES assistant_batches(id) ON DELETE CASCADE,
+        state      TEXT NOT NULL DEFAULT 'proposed'
+                   CHECK (state IN ('proposed','applied','undone','rejected')),
+        change     TEXT NOT NULL,
+        target_id  INTEGER,
+        about      TEXT NOT NULL DEFAULT '',
+        before     TEXT,
+        after      TEXT,
+        reason     TEXT NOT NULL DEFAULT '',
+        based_on   TEXT NOT NULL DEFAULT '[]',
+        decided_at TEXT,
+        undone_at  TEXT
+    );
+    CREATE INDEX idx_assistant_changes_batch ON assistant_changes(batch_id);
+    CREATE INDEX idx_assistant_changes_state ON assistant_changes(state, decided_at);
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -2403,7 +2437,10 @@ mod tests {
              ALTER TABLE usage_log DROP COLUMN mod_id;
              DROP TABLE tasks;
              DROP TABLE task_stacks;
-             DROP TABLE document_locations;              DROP TABLE document_shapes;              ALTER TABLE documents DROP COLUMN source_folder_path;
+             DROP TABLE document_locations;              DROP TABLE document_shapes;
+             DROP TABLE assistant_changes;
+             DROP TABLE assistant_batches;
+             ALTER TABLE documents DROP COLUMN source_folder_path;
              ALTER TABLE calendar_events DROP COLUMN etag;
              ALTER TABLE calendar_events DROP COLUMN event_type;
              ALTER TABLE calendar_events DROP COLUMN organizer_self;
@@ -2681,7 +2718,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 75,
+            version, 76,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -2726,7 +2763,8 @@ mod tests {
              the day a preference ends on is v71; usage_log's web_decide kind is v72; \
              a document marked as replaced by another is v73; \
              when a milestone's progress last changed is v74; \
-             what a document looked like before is v75)"
+             what a document looked like before is v75; \
+             what the assistant suggested and changed is v76)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).

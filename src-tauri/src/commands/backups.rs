@@ -236,6 +236,8 @@ fn db_holds_user_data(conn: &rusqlite::Connection) -> bool {
         "chat_sessions",
         "tasks",
         "task_stacks",
+        // What the assistant changed, which can hold a deleted task the person may still want back.
+        "assistant_changes",
         // The address book: a store holding only contacts is not pristine, or a restore's re-home
         // could delete it. `interactions` stands alone too, since a timeline entry can outlive
         // everyone it was about.
@@ -2503,6 +2505,10 @@ mod tests {
             (
                 "task_stacks",
                 "INSERT INTO task_stacks(title) VALUES ('launch')",
+            ),
+            (
+                "a change of the assistant's",
+                "INSERT INTO assistant_changes(batch_id, change) VALUES (1, '{}')",
             ),
             (
                 "entities beyond the seeded inbox",

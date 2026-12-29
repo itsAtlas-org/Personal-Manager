@@ -24,6 +24,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.284.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "The assistant can change things in PM: add, edit, move, tick off or delete a task, a milestone's progress or date, and a reminder. It always shows what will change first, and does nothing until you say yes. You can edit a change before you approve it.",
+      "Everything it changed is listed in the Assistant tab, for good. Undo the last one, and again the one before it, or tick the ones you want and undo just those, also weeks later. If something has changed since, PM shows that first.",
+      "Choose there what happens with one small task change you ask for in your own words: PM asks first, or does it at once and shows Undo. Deleting, several changes at once, milestones and reminders always ask.",
+      "It doesn't suggest anything by itself yet: that comes with the Focus box and the daily plan. To try it now, turn on developer mode and look in the Assistant tab.",
+    ],
+  },
+  {
     version: "3.283.0-alpha",
     date: "2026-12-29",
     highlights: [

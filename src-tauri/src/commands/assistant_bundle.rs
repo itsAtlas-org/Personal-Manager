@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The assistant's two switches and the look at what it reads (#1441): thin commands over
+//! The assistant's switches and the look at what it reads (#1441): thin commands over
 //! [`crate::assistant`], for its tab. The main window's only. The switches are read again for every look, so
 //! a page that is out of date gets a refusal. Nothing here calls a model or sends anything.
 
@@ -17,6 +17,7 @@ use crate::error::{Error, Result};
 use crate::location::opt_in::{Kind, ASSISTANT, ASSISTANT_WITHOUT_CONTACTS};
 use crate::AppState;
 
+use super::assistant_changes::require_changes_window;
 use super::shared::{main_window_ok, resolve_zone};
 
 fn require_main_window(window: &tauri::Window) -> Result<()> {
@@ -104,6 +105,20 @@ pub async fn set_assistant_contacts(window: tauri::Window, enabled: bool) -> Res
     .await
 }
 
+/// Whether a small change the person asked for is made at once, or PM asks every time.
+#[tauri::command]
+pub async fn set_assistant_small(window: tauri::Window, at_once: bool) -> Result<Switches> {
+    require_changes_window(&window)?;
+    let app: AppHandle = window.app_handle().clone();
+    spawn_blocking_result("the assistant", move || {
+        let device = crate::location::commands::this_device(&app)?;
+        let state = app.state::<AppState>();
+        let conn = state.conn()?;
+        Switches::choose_small(&conn, &device, at_once)
+    })
+    .await
+}
+
 /// What the assistant would read, for a model served with `model_window` tokens (`None`: not known),
 /// marking what is newer than `since`. Nothing is sent.
 #[tauri::command]
@@ -171,6 +186,7 @@ mod tests {
             Switches {
                 on: true,
                 contacts: false,
+                small: crate::assistant::Small::NotSaid,
             },
         )
         .unwrap();

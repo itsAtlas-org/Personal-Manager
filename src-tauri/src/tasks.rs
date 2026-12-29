@@ -85,6 +85,8 @@ pub const STACK_KINDS: [&str; 3] = ["sequential", "in_order", "waiting_on"];
 pub const SOURCES: [&str; 2] = ["user", "assistant"];
 /// A task the user made (every path in this PR).
 pub const SOURCE_USER: &str = "user";
+/// A task the assistant made, after the user's yes (`assistant::changes`).
+pub const SOURCE_ASSISTANT: &str = "assistant";
 
 /// The longest title a task may have, in characters.
 pub const TITLE_MAX: usize = 500;
@@ -714,10 +716,19 @@ pub(crate) fn require_transaction(conn: &Connection) -> Result<()> {
 
 /// Rewrite a task's editable fields. An unknown id is an error.
 pub fn update(conn: &Connection, id: i64, fields: &TaskFields) -> Result<()> {
-    let mut f = validate_fields(fields)?;
     let tx = conn.unchecked_transaction()?;
-    resolve_links(&tx, &mut f)?;
-    ensure_project(&tx, f.project.as_deref())?;
+    update_in(&tx, id, fields)?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// [`update`] inside the caller's transaction (see [`add_in`]): the assistant's change commits with its
+/// line in the log, or not at all. Refused outside a transaction.
+pub fn update_in(tx: &Connection, id: i64, fields: &TaskFields) -> Result<()> {
+    require_transaction(tx)?;
+    let mut f = validate_fields(fields)?;
+    resolve_links(tx, &mut f)?;
+    ensure_project(tx, f.project.as_deref())?;
     let changed = tx.execute(
         "UPDATE tasks SET title = ?2, why = ?3, project_name = ?4, milestone_id = ?5, \
                           event_uid = ?6, do_start = ?7, do_end = ?8, deadline = ?9, \
@@ -744,7 +755,6 @@ pub fn update(conn: &Connection, id: i64, fields: &TaskFields) -> Result<()> {
     if changed == 0 {
         return Err(no_task());
     }
-    tx.commit()?;
     Ok(())
 }
 
@@ -841,6 +851,144 @@ pub fn reorder_in(tx: &Connection, ordered_ids: &[i64]) -> Result<()> {
 /// Delete a task. An unknown id is a no-op.
 pub fn remove(conn: &Connection, id: i64) -> Result<()> {
     conn.execute("DELETE FROM tasks WHERE id = ?1", params![id])?;
+    Ok(())
+}
+
+/// A task's row as it is stored, for taking a change back long after it was made ([`put_back_in`]).
+#[derive(Clone, Serialize, Deserialize)]
+pub struct StoredTask {
+    pub title: String,
+    pub why: Option<String>,
+    pub project: Option<String>,
+    pub milestone_id: Option<i64>,
+    pub event_uid: Option<String>,
+    pub do_start: Option<String>,
+    pub do_end: Option<String>,
+    pub deadline: Option<String>,
+    pub deadline_kind: String,
+    pub deadline_from: String,
+    pub lane: String,
+    pub stack_id: Option<i64>,
+    pub parked: bool,
+    pub status: String,
+    pub completed_at: Option<String>,
+    pub ordinal: i64,
+    pub source: String,
+    pub created_at: String,
+}
+
+impl StoredTask {
+    /// The part of it the editor writes.
+    pub fn fields(&self) -> TaskFields {
+        TaskFields {
+            title: self.title.clone(),
+            why: self.why.clone(),
+            project: self.project.clone(),
+            milestone_id: self.milestone_id,
+            event_uid: self.event_uid.clone(),
+            do_start: self.do_start.clone(),
+            do_end: self.do_end.clone(),
+            deadline: self.deadline.clone(),
+            deadline_kind: self.deadline_kind.clone(),
+            deadline_from: self.deadline_from.clone(),
+            lane: self.lane.clone(),
+            stack_id: self.stack_id,
+            parked: self.parked,
+        }
+    }
+}
+
+/// The row of task `id`, or `None` when there is none.
+pub fn stored(conn: &Connection, id: i64) -> Result<Option<StoredTask>> {
+    Ok(conn
+        .query_row(
+            "SELECT title, why, project_name, milestone_id, event_uid, do_start, do_end, deadline, \
+                    deadline_kind, deadline_from, lane, stack_id, parked, status, completed_at, \
+                    ordinal, source, created_at \
+               FROM tasks WHERE id = ?1",
+            params![id],
+            |r| {
+                Ok(StoredTask {
+                    title: r.get(0)?,
+                    why: r.get(1)?,
+                    project: r.get(2)?,
+                    milestone_id: r.get(3)?,
+                    event_uid: r.get(4)?,
+                    do_start: r.get(5)?,
+                    do_end: r.get(6)?,
+                    deadline: r.get(7)?,
+                    deadline_kind: r.get(8)?,
+                    deadline_from: r.get(9)?,
+                    lane: r.get(10)?,
+                    stack_id: r.get(11)?,
+                    parked: r.get(12)?,
+                    status: r.get(13)?,
+                    completed_at: r.get(14)?,
+                    ordinal: r.get(15)?,
+                    source: r.get(16)?,
+                    created_at: r.get(17)?,
+                })
+            },
+        )
+        .optional()?)
+}
+
+/// Make task `id` what `was` says, status and finishing time included; one that was deleted comes back
+/// under its own id, which is never given out twice. A link whose other end is gone since is left out, as
+/// it would be had the task been there: a task outlives its project, its milestone and its stack. Refused
+/// outside a transaction.
+pub fn put_back_in(tx: &Connection, id: i64, was: &StoredTask) -> Result<()> {
+    require_transaction(tx)?;
+    let owner = match was.milestone_id {
+        Some(mid) => crate::milestones::project_of(tx, mid)?,
+        None => None,
+    };
+    let milestone_id = was.milestone_id.filter(|_| owner.is_some());
+    let project = match (owner, was.project.as_deref()) {
+        (Some(owner), _) => Some(owner),
+        (None, Some(name)) => find_existing_project(tx, name)?,
+        (None, None) => None,
+    };
+    ensure_project(tx, project.as_deref())?;
+    let stack_id = match was.stack_id {
+        Some(sid) if stack_exists(tx, sid)? => Some(sid),
+        _ => None,
+    };
+    tx.execute(
+        "INSERT INTO tasks(id, title, why, project_name, milestone_id, event_uid, do_start, do_end, \
+                           deadline, deadline_kind, deadline_from, lane, stack_id, parked, status, \
+                           completed_at, ordinal, source, created_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19) \
+         ON CONFLICT(id) DO UPDATE SET \
+             title = excluded.title, why = excluded.why, project_name = excluded.project_name, \
+             milestone_id = excluded.milestone_id, event_uid = excluded.event_uid, \
+             do_start = excluded.do_start, do_end = excluded.do_end, deadline = excluded.deadline, \
+             deadline_kind = excluded.deadline_kind, deadline_from = excluded.deadline_from, \
+             lane = excluded.lane, stack_id = excluded.stack_id, parked = excluded.parked, \
+             status = excluded.status, completed_at = excluded.completed_at, \
+             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')",
+        params![
+            id,
+            was.title,
+            was.why,
+            project,
+            milestone_id,
+            was.event_uid,
+            was.do_start,
+            was.do_end,
+            was.deadline,
+            was.deadline_kind,
+            was.deadline_from,
+            was.lane,
+            stack_id,
+            was.parked,
+            was.status,
+            was.completed_at,
+            was.ordinal,
+            was.source,
+            was.created_at
+        ],
+    )?;
     Ok(())
 }
 

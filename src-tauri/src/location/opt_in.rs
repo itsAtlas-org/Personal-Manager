@@ -12,8 +12,9 @@
 //! the other. [`Kind`] names a record; the module-level [`is_on`], [`switch`] and [`SETTING`] are
 //! the location check's own, unchanged, and [`all_off`] empties every record at a restore.
 //! "Let PM decide when to search" (`web_search_auto`, [`WEB_SEARCH_AUTO`]) is a third such record:
-//! with it, words can go to Brave for a message Web wasn't pressed for. The assistant has two more
-//! ([`ASSISTANT`], [`ASSISTANT_WITHOUT_CONTACTS`], #1441).
+//! with it, words can go to Brave for a message Web wasn't pressed for. The assistant has four more
+//! ([`ASSISTANT`], [`ASSISTANT_WITHOUT_CONTACTS`], #1441; [`ASSISTANT_SMALL_AT_ONCE`],
+//! [`ASSISTANT_SMALL_ASK`], #1445).
 //! (`place_lookup`, the online address search's record, was a third until #1306 took the search
 //! out. `SYNC-SET.md`: its key is never reused.)
 //!
@@ -86,13 +87,29 @@ pub(crate) const ASSISTANT_WITHOUT_CONTACTS: Kind = Kind {
     credential_domain: "pm-assistant-without-contacts-v1",
 };
 
+/// The person let the assistant make a small change they asked for at once, with no question
+/// ([`crate::assistant::Small`]).
+pub(crate) const ASSISTANT_SMALL_AT_ONCE: Kind = Kind {
+    setting: "assistant_small_at_once",
+    credential_domain: "pm-assistant-small-at-once-v1",
+};
+
+/// The person chose to be asked every time, so PM stops offering the choice. Losing an entry only means
+/// that it is offered again.
+pub(crate) const ASSISTANT_SMALL_ASK: Kind = Kind {
+    setting: "assistant_small_ask",
+    credential_domain: "pm-assistant-small-ask-v1",
+};
+
 /// Every record this module keeps, for the restore's reset.
-const ALL: [Kind; 5] = [
+const ALL: [Kind; 7] = [
     LOCATION,
     BACKGROUND_CLOUD,
     WEB_SEARCH_AUTO,
     ASSISTANT,
     ASSISTANT_WITHOUT_CONTACTS,
+    ASSISTANT_SMALL_AT_ONCE,
+    ASSISTANT_SMALL_ASK,
 ];
 
 /// The location record's `settings` key (the tests name it; the code reads it through [`LOCATION`]).

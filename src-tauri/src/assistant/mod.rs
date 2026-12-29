@@ -3,8 +3,10 @@
 
 //! The assistant (#1440). It thinks once over the whole picture, so PM's own code does the collecting:
 //! [`gather`] reads everything relevant and [`bundle`] cuts it to a size a model can hold and says what it
-//! left out (#1441). Chat asks a narrower thing of the same reads: [`for_chat`] works out what one question
-//! is about and looks up only that (#1442), and only what the person lets that chat see ([`access`]). Nothing here calls a model, writes anything or sends anything.
+//! left out (#1441). [`changes`] is the one way anything the assistant wants changed is changed: suggested,
+//! asked about, made, and undone (#1445). Chat asks a narrower thing of the same reads: [`for_chat`] works
+//! out what one question is about and looks up only that (#1442), and only what the person lets that chat
+//! see ([`access`]). Nothing here calls a model or sends anything.
 //!
 //! **Two switches, per computer** (`location::opt_in`): the assistant, off until it is turned on in
 //! its tab, and its reading of the address book, on with it until it is turned off.
@@ -13,6 +15,7 @@
 
 pub mod access;
 pub mod bundle;
+pub mod changes;
 pub mod cite;
 pub mod for_chat;
 pub mod gather;
@@ -23,7 +26,21 @@ use rusqlite::Connection;
 use serde::Serialize;
 
 use crate::error::Result;
-use crate::location::opt_in::{ASSISTANT, ASSISTANT_WITHOUT_CONTACTS};
+use crate::location::opt_in::{
+    ASSISTANT, ASSISTANT_SMALL_ASK, ASSISTANT_SMALL_AT_ONCE, ASSISTANT_WITHOUT_CONTACTS,
+};
+
+/// What happens with a small change the person asked for ([`changes::Change::is_small`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Small {
+    /// They haven't said: PM asks, and after the first yes offers the choice.
+    NotSaid,
+    /// It is made at once, and shows Undo.
+    AtOnce,
+    /// PM asks every time.
+    Ask,
+}
 
 /// What this computer's person has said about the assistant.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -32,6 +49,7 @@ pub struct Switches {
     pub on: bool,
     /// It may read the address book.
     pub contacts: bool,
+    pub small: Small,
 }
 
 impl Switches {
@@ -39,6 +57,20 @@ impl Switches {
         Ok(Self {
             on: ASSISTANT.is_on(conn, device)?,
             contacts: ASSISTANT_WITHOUT_CONTACTS.surely_not_listed(conn, device)?,
+            small: if ASSISTANT_SMALL_AT_ONCE.is_on(conn, device)? {
+                Small::AtOnce
+            } else if ASSISTANT_SMALL_ASK.is_on(conn, device)? {
+                Small::Ask
+            } else {
+                Small::NotSaid
+            },
         })
+    }
+
+    /// Keep the person's answer about small changes, for this computer.
+    pub fn choose_small(conn: &Connection, device: &str, at_once: bool) -> Result<Self> {
+        ASSISTANT_SMALL_AT_ONCE.switch(conn, device, at_once)?;
+        ASSISTANT_SMALL_ASK.switch(conn, device, !at_once)?;
+        Self::read(conn, device)
     }
 }

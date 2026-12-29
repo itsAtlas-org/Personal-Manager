@@ -731,8 +731,22 @@ pub fn assert_done(
     artifact_url: Option<&str>,
 ) -> Result<(Flag, Option<i64>)> {
     let tx = conn.unchecked_transaction()?;
-    resolve(&tx, id, SOURCE_ASSERTION, artifact_ptr, artifact_url)?;
-    let flag = get(&tx, id)?.ok_or_else(|| crate::error::Error::Other("Flag not found.".into()))?;
+    let done = assert_done_in(&tx, id, artifact_ptr, artifact_url)?;
+    tx.commit()?;
+    Ok(done)
+}
+
+/// [`assert_done`] inside the caller's transaction: the assistant's change commits with its line in the
+/// log. Refused outside a transaction.
+pub fn assert_done_in(
+    tx: &Connection,
+    id: i64,
+    artifact_ptr: Option<&str>,
+    artifact_url: Option<&str>,
+) -> Result<(Flag, Option<i64>)> {
+    crate::tasks::require_transaction(tx)?;
+    resolve(tx, id, SOURCE_ASSERTION, artifact_ptr, artifact_url)?;
+    let flag = get(tx, id)?.ok_or_else(|| crate::error::Error::Other("Flag not found.".into()))?;
     // A milestone-anchored flag's `anchor` IS a `project_milestones.id` — write the "done" through so
     // the milestone truth and the flag never disagree. A stale/unparseable anchor simply writes nothing.
     let milestone_id = if flag.anchor_kind == ANCHOR_MILESTONE {
@@ -741,10 +755,20 @@ pub fn assert_done(
         None
     };
     if let Some(mid) = milestone_id {
-        milestones::set_state(&tx, mid, true)?;
+        milestones::set_state(tx, mid, true)?;
     }
-    tx.commit()?;
     Ok((flag, milestone_id))
+}
+
+/// Take back that a flag was marked done: it is active again, until detection says its day has passed.
+/// Whether there was one to take back.
+pub fn reopen(conn: &Connection, id: i64) -> Result<bool> {
+    Ok(conn.execute(
+        "UPDATE flags SET state = 'active', source = NULL, user_confirmed = 0, resolved_at = NULL, \
+                          updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') \
+         WHERE id = ?1 AND state = 'resolved'",
+        params![id],
+    )? > 0)
 }
 
 /// Re-open a milestone's flags when the user UN-marks it done (ticks it back to `unmet`) — the "I made a

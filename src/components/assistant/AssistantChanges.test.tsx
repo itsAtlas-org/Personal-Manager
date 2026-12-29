@@ -1,0 +1,311 @@
+// @vitest-environment jsdom
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// The assistant's changes on the page (#1445): the small strip, the review and the log. Nothing happens
+// without a press, what moved on is shown before it is overwritten, and hostile text stays text.
+
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type {
+  AssistantChange,
+  AssistantEntry,
+  AssistantLog as Log,
+  AssistantOutcome,
+  AssistantSwitches,
+} from "../../lib/types";
+
+const waiting = vi.fn<() => Promise<AssistantEntry[]>>();
+const log = vi.fn<(skip: number, most: number) => Promise<Log>>();
+const decide =
+  vi.fn<(ids: number[], yes: boolean, anyway?: boolean) => Promise<AssistantOutcome[]>>();
+const revise = vi.fn<(id: number, change: AssistantChange) => Promise<AssistantEntry>>();
+const undo = vi.fn<(ids: number[], anyway?: boolean) => Promise<AssistantOutcome[]>>();
+const undoLast = vi.fn<() => Promise<AssistantOutcome[]>>();
+const setSmall = vi.fn<(atOnce: boolean) => Promise<AssistantSwitches>>();
+let changed: () => void = () => {};
+vi.mock("../../lib/ipc", () => ({
+  assistantWaiting: () => waiting(),
+  assistantLog: (skip: number, most: number) => log(skip, most),
+  decideAssistantChanges: (ids: number[], yes: boolean, anyway?: boolean) =>
+    decide(ids, yes, anyway),
+  reviseAssistantChange: (id: number, change: AssistantChange) => revise(id, change),
+  undoAssistantChanges: (ids: number[], anyway?: boolean) => undo(ids, anyway),
+  undoLastAssistantChange: () => undoLast(),
+  setAssistantSmall: (atOnce: boolean) => setSmall(atOnce),
+  listProjects: async () => ["Garden", "Kitchen"],
+  onAssistantChanged: async (heard: () => void) => {
+    changed = heard;
+    return () => {};
+  },
+}));
+
+import { AssistantAsk } from "./AssistantAsk";
+import { AssistantLog } from "./AssistantLog";
+import { AssistantWaiting } from "./AssistantWaiting";
+
+const done = (ids: number[]): AssistantOutcome[] => ids.map((id) => ({ result: "done", id }));
+
+beforeEach(() => {
+  for (const f of [waiting, log, revise, undoLast, setSmall]) f.mockReset();
+  decide.mockReset().mockImplementation(async (ids) => done(ids));
+  undo.mockReset().mockImplementation(async (ids) => done(ids));
+});
+afterEach(cleanup);
+
+const task: AssistantChange = {
+  kind: "add_task",
+  title: "Call the bank",
+  why: null,
+  project: null,
+  milestone_id: null,
+  do_start: "2026-12-30",
+  do_end: null,
+  deadline: null,
+};
+
+const entry = (id: number, over: Partial<AssistantEntry> = {}): AssistantEntry => ({
+  id,
+  batch: 1,
+  origin: { from: "report", conversation: null, message: null },
+  said: "Daily plan",
+  small: false,
+  state: "proposed",
+  change: task,
+  about: "Call the bank",
+  project: null,
+  fields: [{ name: "do_start", from: null, to: "2026-12-30" }],
+  becomes: { title: "Call the bank", project: null, do_start: "2026-12-30", deadline: null },
+  reason: "",
+  based_on: [],
+  since: [],
+  at: "2026-12-29T10:00:00.000Z",
+  undone_at: null,
+  ...over,
+});
+
+const move = (id: number, over: Partial<AssistantEntry> = {}) =>
+  entry(id, {
+    change: {
+      kind: "edit_task",
+      id: 7,
+      title: null,
+      why: null,
+      project: null,
+      do_start: "2026-12-30",
+      do_end: null,
+      deadline: null,
+      clear: [],
+    },
+    about: "Order seeds",
+    fields: [{ name: "do_start", from: "2026-12-20", to: "2026-12-30" }],
+    ...over,
+  });
+
+const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+
+describe("AssistantAsk", () => {
+  const ask = (entries: AssistantEntry[], offer = false) => {
+    const onDone = vi.fn();
+    render(<AssistantAsk proposed={{ entries, dropped: 0, offer }} onDone={onDone} />);
+    return onDone;
+  };
+
+  it("does it on a yes, asks once about small ones, and undoes it", async () => {
+    setSmall.mockResolvedValue({ on: true, contacts: true, small: "at_once" });
+    ask([entry(1, { small: true })], true);
+    expect(screen.getByText("Add the task")).toBeTruthy();
+    expect(screen.getByText(/30-12/)).toBeTruthy();
+    expect(decide).not.toHaveBeenCalled();
+    expect(screen.queryByText(/from now on/)).toBeNull();
+
+    press("Yes");
+    expect(await screen.findByText("Added the task")).toBeTruthy();
+    expect(decide).toHaveBeenCalledWith([1], true, false);
+    press("Don't ask again");
+    await waitFor(() => expect(screen.queryByText(/from now on/)).toBeNull());
+    expect(setSmall).toHaveBeenCalledWith(true);
+
+    press("Undo");
+    expect(await screen.findByText("Undone.")).toBeTruthy();
+    expect(undo).toHaveBeenCalledWith([1], false);
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it("shows one that was made at once as done, with Undo", () => {
+    ask([entry(1, { small: true, state: "applied" })]);
+    expect(screen.getByText("Added the task")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Yes" })).toBeNull();
+  });
+
+  it("goes away on a no and changes nothing", async () => {
+    const onDone = ask([entry(1)]);
+    press("No");
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(decide).toHaveBeenCalledWith([1], false, undefined);
+  });
+
+  it("takes an edit first and still waits for the yes", async () => {
+    revise.mockResolvedValue(entry(1, { about: "Call the bank about the card" }));
+    ask([entry(1)]);
+    press("Edit");
+    fireEvent.change(screen.getByLabelText("Title"), {
+      target: { value: "Call the bank about the card" },
+    });
+    press("Save");
+    expect(await screen.findByText("Call the bank about the card")).toBeTruthy();
+    expect(revise).toHaveBeenCalledWith(1, { ...task, title: "Call the bank about the card" });
+    expect(decide).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Yes" })).toBeTruthy();
+  });
+
+  it("says what moved on and goes ahead only when told to", async () => {
+    decide.mockResolvedValueOnce([
+      {
+        result: "changed",
+        id: 2,
+        since: [{ name: "title", from: "Order seeds", to: "Buy seeds" }],
+      },
+    ]);
+    ask([move(2)]);
+    press("Yes");
+    expect(await screen.findByText(/It has changed since/)).toBeTruthy();
+    expect(screen.getByText("Buy seeds")).toBeTruthy();
+    press("Do it anyway");
+    expect(await screen.findByText("Moved")).toBeTruthy();
+    expect(decide).toHaveBeenLastCalledWith([2], true, true);
+  });
+});
+
+describe("AssistantWaiting", () => {
+  const all = [
+    move(1, { reason: "Its day has passed.", based_on: ["Garden plan"] }),
+    entry(2, {
+      change: { kind: "milestone_status", id: 3, status: "in_progress" },
+      about: "Plan ready",
+      fields: [{ name: "status", from: null, to: "in_progress" }],
+      becomes: { status: "in_progress" },
+    }),
+    entry(3, {
+      change: { kind: "delete_task", id: 9 },
+      about: "Sharpen tools",
+      fields: [],
+      becomes: null,
+    }),
+  ];
+
+  it("groups what waits, with its reason and source, and one yes does them all", async () => {
+    waiting.mockResolvedValueOnce(all).mockResolvedValue([]);
+    render(<AssistantWaiting />);
+    const tasks = (await screen.findByRole("heading", { name: "Tasks" })).parentElement!;
+    expect(within(tasks).getByText("Delete the task")).toBeTruthy();
+    expect(within(tasks).getByText(/Its day has passed/).textContent).toContain("Garden plan");
+    expect(screen.getByRole("heading", { name: "Milestones" })).toBeTruthy();
+    // A delete is a yes or a no: there is nothing of it to edit.
+    expect(screen.getAllByRole("button", { name: "Edit" })).toHaveLength(2);
+    press("Yes to all");
+    expect(decide).toHaveBeenCalledWith([1, 2, 3], true, false);
+    await waitFor(() => expect(screen.queryByText(/Waiting for your yes/)).toBeNull());
+  });
+
+  it("turns one down and leaves the rest", async () => {
+    waiting.mockResolvedValueOnce(all).mockResolvedValue(all.slice(1));
+    render(<AssistantWaiting />);
+    await screen.findByText("Order seeds");
+    fireEvent.click(screen.getAllByRole("button", { name: "No" })[0]);
+    expect(decide).toHaveBeenCalledWith([1], false, false);
+    await waitFor(() => expect(screen.queryByText("Order seeds")).toBeNull());
+    expect(screen.getByText("Plan ready")).toBeTruthy();
+  });
+
+  it("asks again about one that moved on, and hears of new ones", async () => {
+    waiting.mockResolvedValue([]);
+    render(<AssistantWaiting />);
+    await waitFor(() => expect(waiting).toHaveBeenCalledTimes(1));
+    waiting.mockResolvedValue([
+      move(1, { since: [{ name: "do_start", from: "2026-12-20", to: "2027-01-02" }] }),
+    ]);
+    changed();
+    expect(await screen.findByText(/It has changed since/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Yes" })).toBeNull();
+    press("Do it anyway");
+    expect(decide).toHaveBeenCalledWith([1], true, true);
+  });
+
+  it("shows a hostile reason as plain text", async () => {
+    const reason = '<img src=x onerror="alert(1)"> [click](https://example.com) **yes**';
+    waiting.mockResolvedValue([entry(1, { reason })]);
+    const { container } = render(<AssistantWaiting />);
+    expect((await screen.findByText(/onerror/)).textContent).toBe(reason);
+    expect(container.querySelector("img, a, strong")).toBeNull();
+  });
+});
+
+describe("AssistantLog", () => {
+  const applied = (id: number) => move(id, { state: "applied", about: `Task ${id}` });
+  const undone = (id: number) => ({
+    ...applied(id),
+    state: "undone" as const,
+    undone_at: "2026-12-29T11:00:00.000Z",
+  });
+
+  it("undoes the last one, and the one before it when pressed again", async () => {
+    log.mockResolvedValueOnce({ entries: [applied(3), applied(2)], standing: 2 });
+    log.mockResolvedValueOnce({ entries: [undone(3), applied(2)], standing: 1 });
+    log.mockResolvedValue({ entries: [undone(3), undone(2)], standing: 0 });
+    undoLast.mockResolvedValueOnce(done([3])).mockResolvedValueOnce(done([2]));
+    render(<AssistantLog />);
+    await screen.findByText("Task 3");
+    press("Undo last");
+    await waitFor(() => expect(screen.getAllByRole("button", { name: /^Undo:/ })).toHaveLength(1));
+    press("Undo last");
+    await waitFor(() => expect(screen.queryAllByRole("button", { name: /^Undo:/ })).toEqual([]));
+    expect(undoLast).toHaveBeenCalledTimes(2);
+    // They stay in the list, and there is nothing left to take back.
+    expect(screen.getByText("Task 2")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Undo last" }).hasAttribute("disabled")).toBe(true);
+  });
+
+  it("undoes the ticked ones, and not one that was undone already", async () => {
+    log.mockResolvedValue({ entries: [applied(4), undone(3), applied(2)], standing: 2 });
+    render(<AssistantLog />);
+    await screen.findByText("Task 4");
+    const [four, three, two] = screen.getAllByRole("checkbox");
+    expect(three.hasAttribute("disabled")).toBe(true);
+    fireEvent.click(four);
+    fireEvent.click(two);
+    press("Undo 2 selected");
+    expect(undo).toHaveBeenCalledWith([4, 2], undefined);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Undo last" })).toBeTruthy());
+  });
+
+  it("says what changed since and undoes it only when told to", async () => {
+    log.mockResolvedValue({ entries: [applied(2)], standing: 1 });
+    undo.mockResolvedValueOnce([
+      { result: "changed", id: 2, since: [{ name: "do_start", from: "2026-12-30", to: null }] },
+    ]);
+    render(<AssistantLog />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Undo:/ }));
+    expect(await screen.findByText(/It has changed since/)).toBeTruthy();
+    press("Undo anyway");
+    await waitFor(() => expect(undo).toHaveBeenLastCalledWith([2], true));
+  });
+
+  it("opens further down when the last one that stands is there", async () => {
+    const rows = [...Array(29).keys()].map((n) => undone(100 - n)).concat([applied(5) as never]);
+    log.mockImplementation(async (skip, most) => ({
+      entries: rows.slice(skip, skip + most),
+      standing: 1,
+    }));
+    undoLast.mockResolvedValue([
+      { result: "changed", id: 5, since: [{ name: "title", from: "Task 5", to: "Mine" }] },
+    ]);
+    render(<AssistantLog />);
+    await screen.findByText("Task 100");
+    expect(screen.queryByText("Task 5")).toBeNull();
+    press("Undo last");
+    expect(await screen.findByText("Task 5")).toBeTruthy();
+    expect(await screen.findByText(/It has changed since/)).toBeTruthy();
+  });
+});

@@ -7,30 +7,40 @@
 
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AssistantPart, AssistantSwitches } from "../../lib/types";
+import type { AssistantEntry, AssistantPart, AssistantSwitches } from "../../lib/types";
 
 const state = vi.fn<() => Promise<AssistantSwitches>>();
 const setOn = vi.fn<(on: boolean) => Promise<AssistantSwitches>>();
 const bundle = vi.fn<(...args: unknown[]) => Promise<AssistantPart[]>>();
 const setContacts = vi.fn<(on: boolean) => Promise<AssistantSwitches>>();
+const setSmall = vi.fn<(atOnce: boolean) => Promise<AssistantSwitches>>();
+const waiting = vi.fn<() => Promise<AssistantEntry[]>>();
 const routes = vi.fn();
 vi.mock("../../lib/ipc", () => ({
   assistantState: () => state(),
   setAssistantOn: (on: boolean) => setOn(on),
   setAssistantContacts: (on: boolean) => setContacts(on),
   assistantBundle: (...args: unknown[]) => bundle(...args),
+  setAssistantSmall: (atOnce: boolean) => setSmall(atOnce),
+  assistantWaiting: () => waiting(),
+  assistantLog: async () => ({ entries: [], standing: 0 }),
+  onAssistantChanged: async () => () => {},
   chatAccess: () => Promise.resolve([]),
   routeStatus: () => routes(),
   onRouteChanged: () => Promise.resolve(() => {}),
 }));
+let devMode = false;
+vi.mock("../../lib/capabilities", () => ({ useDevMode: () => ({ devMode }) }));
 
 import { localRow, orRow, routeView } from "../../lib/routeFixture";
 import { AssistantView } from "./AssistantView";
 
 beforeEach(() => {
-  for (const f of [state, setOn, setContacts]) f.mockReset();
+  devMode = false;
+  for (const f of [state, setOn, setContacts, setSmall]) f.mockReset();
   bundle.mockReset().mockResolvedValue([]);
-  state.mockResolvedValue({ on: false, contacts: true });
+  waiting.mockReset().mockResolvedValue([]);
+  state.mockResolvedValue({ on: false, contacts: true, small: "not_said" });
   routes.mockReset().mockRejectedValue(new Error("not in this test"));
 });
 afterEach(cleanup);
@@ -58,8 +68,8 @@ describe("AssistantView", () => {
   });
 
   it("switches the assistant on with contacts, and contacts off on their own", async () => {
-    setOn.mockResolvedValue({ on: true, contacts: true });
-    setContacts.mockResolvedValue({ on: true, contacts: false });
+    setOn.mockResolvedValue({ on: true, contacts: true, small: "not_said" });
+    setContacts.mockResolvedValue({ on: true, contacts: false, small: "not_said" });
     render(<AssistantView />);
     await waitFor(() => expect(assistant().hasAttribute("disabled")).toBe(false));
     fireEvent.click(assistant());
@@ -82,6 +92,37 @@ describe("AssistantView", () => {
     fireEvent.click(assistant());
     expect((await screen.findByRole("alert")).textContent).toContain("locked");
     expect(checked(assistant())).toBe("false");
+  });
+
+  it("keeps the choice about small changes, which asks until it is changed", async () => {
+    state.mockResolvedValue({ on: true, contacts: true, small: "not_said" });
+    setSmall.mockResolvedValue({ on: true, contacts: true, small: "at_once" });
+    render(<AssistantView />);
+    const atOnce = await screen.findByRole("button", { name: "Just do it" });
+    await waitFor(() => expect(atOnce.hasAttribute("disabled")).toBe(false));
+    const pressed = (el: HTMLElement) => el.getAttribute("aria-pressed");
+    expect(pressed(screen.getByRole("button", { name: "Ask first" }))).toBe("true");
+    fireEvent.click(atOnce);
+    expect(setSmall).toHaveBeenCalledWith(true);
+    await waitFor(() => expect(pressed(atOnce)).toBe("true"));
+  });
+
+  it("shows what it changed while it is off, and asks about nothing", async () => {
+    render(<AssistantView />);
+    expect(await screen.findByText(/Nothing yet/)).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "What it changed" })).toBeTruthy();
+    expect(waiting).not.toHaveBeenCalled();
+  });
+
+  it("offers the try-out in developer mode only", async () => {
+    state.mockResolvedValue({ on: true, contacts: true, small: "ask" });
+    const { unmount } = render(<AssistantView />);
+    await waitFor(() => expect(waiting).toHaveBeenCalled());
+    expect(screen.queryByText("Try the changes")).toBeNull();
+    unmount();
+    devMode = true;
+    render(<AssistantView />);
+    expect(await screen.findByText("Try the changes")).toBeTruthy();
   });
 
   it("names the model the assistant uses, and links to where it is changed", async () => {

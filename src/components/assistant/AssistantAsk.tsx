@@ -1,0 +1,175 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// The small version of the review (#1445): one or two changes, under the line that asked for them. What
+// will change, then Yes, Edit or No; after a yes, Undo. After the first yes to a small one it asks once
+// what to do with small ones from now on (Atlas, 29-12-2026). For the Focus box, on the Focus tab and in
+// the small briefing window (#1446), so it may only bring along what that window has already.
+//
+// Mount it with a `key` for each new suggestion: it keeps what happened to the one it was given.
+
+import { useState } from "react";
+import { decideAssistantChanges, setAssistantSmall, undoAssistantChanges } from "../../lib/ipc";
+import type { AssistantEntry, AssistantOutcome, AssistantProposed } from "../../lib/types";
+import { Button, Callout } from "../ui";
+import { canEdit, ChangeEditor } from "./ChangeEditor";
+import { ChangeText, MovedOn } from "./ChangeText";
+
+type Held = { action: "yes" | "undo"; outcome: AssistantOutcome };
+
+export function AssistantAsk({
+  proposed,
+  onDone,
+}: {
+  proposed: AssistantProposed;
+  /** The person said no, or put away what is done: the strip can go. */
+  onDone: () => void;
+}) {
+  const [entries, setEntries] = useState(proposed.entries);
+  const [offer, setOffer] = useState(proposed.offer);
+  const [editing, setEditing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  /** What didn't go through, by the change's id. */
+  const [held, setHeld] = useState<Record<number, Held>>({});
+
+  async function run(work: () => Promise<void>) {
+    setBusy(true);
+    setError(null);
+    try {
+      await work();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const act = (action: Held["action"], ids: number[], anyway = false) =>
+    run(async () => {
+      const outcomes =
+        action === "yes"
+          ? await decideAssistantChanges(ids, true, anyway)
+          : await undoAssistantChanges(ids, anyway);
+      const state = action === "yes" ? "applied" : "undone";
+      const done = new Set(outcomes.filter((o) => o.result === "done").map((o) => o.id));
+      setEntries((all) => all.map((e) => (done.has(e.id) ? { ...e, state } : e)));
+      setHeld(
+        Object.fromEntries(
+          outcomes.filter((o) => o.result !== "done").map((o) => [o.id, { action, outcome: o }]),
+        ),
+      );
+    });
+
+  const waits = entries.filter((e) => e.state === "proposed");
+  const made = entries.filter((e) => e.state === "applied");
+  const ids = (of: AssistantEntry[]) => of.map((e) => e.id);
+  if (entries.length === 0) return null;
+
+  return (
+    <div className="mt-2" role="group" aria-label="The assistant's change" aria-busy={busy}>
+      <ul className="flex flex-col gap-2" role="status">
+        {entries.map((entry) => {
+          const stop = held[entry.id];
+          return (
+            <li key={entry.id}>
+              <ChangeText entry={entry} why={entry.state === "proposed"} />
+              {entry.state === "undone" && <p className="text-xs text-ink3">Undone.</p>}
+              {stop?.outcome.result === "changed" && (
+                <MovedOn
+                  since={stop.outcome.since}
+                  goAhead={stop.action === "yes" ? "Do it anyway" : "Undo anyway"}
+                  busy={busy}
+                  onGoAhead={() => void act(stop.action, [entry.id], true)}
+                />
+              )}
+              {stop?.outcome.result === "refused" && (
+                <Callout className="mt-1">{stop.outcome.why}</Callout>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+
+      {editing && entries.length === 1 ? (
+        <ChangeEditor
+          entry={entries[0]}
+          onCancel={() => setEditing(false)}
+          onSaved={(entry) => {
+            setEntries([entry]);
+            setHeld({});
+            setEditing(false);
+          }}
+        />
+      ) : (
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          {waits.length > 0 && (
+            <>
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={busy}
+                onClick={() => void act("yes", ids(waits))}
+              >
+                {waits.length > 1 ? "Yes, all" : "Yes"}
+              </Button>
+              {entries.length === 1 && canEdit(entries[0]) && (
+                <Button size="sm" disabled={busy} onClick={() => setEditing(true)}>
+                  Edit
+                </Button>
+              )}
+              <Button
+                variant="tertiary"
+                size="sm"
+                disabled={busy}
+                onClick={() =>
+                  void run(async () => {
+                    await decideAssistantChanges(ids(waits), false);
+                    onDone();
+                  })
+                }
+              >
+                No
+              </Button>
+            </>
+          )}
+          {waits.length === 0 && made.length > 0 && (
+            <Button size="sm" disabled={busy} onClick={() => void act("undo", ids(made))}>
+              Undo
+            </Button>
+          )}
+          {waits.length === 0 && (
+            <Button variant="tertiary" size="sm" disabled={busy} onClick={onDone}>
+              Close
+            </Button>
+          )}
+        </div>
+      )}
+
+      {offer && made.length > 0 && (
+        <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-ink2">
+          <span>For small things like this, from now on:</span>
+          {[
+            { label: "Don't ask again", atOnce: true },
+            { label: "Ask every time", atOnce: false },
+          ].map(({ label, atOnce }) => (
+            <Button
+              key={label}
+              size="sm"
+              disabled={busy}
+              onClick={() =>
+                void run(async () => {
+                  await setAssistantSmall(atOnce);
+                  setOffer(false);
+                })
+              }
+            >
+              {label}
+            </Button>
+          ))}
+        </div>
+      )}
+      {error && <Callout className="mt-2">{error}</Callout>}
+    </div>
+  );
+}
