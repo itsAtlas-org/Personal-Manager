@@ -5,6 +5,7 @@
 // error shapes, not a flavour of the shared dialect) and its key check.
 mod anthropic_direct;
 mod applock;
+mod assistant;
 mod backup;
 // A scripted loopback server for the direct providers' wire tests (test-only).
 #[cfg(test)]
@@ -3179,6 +3180,10 @@ pub fn run() {
             commands_dev::dev_retrieval_explain,
             commands_dev::dev_sidecar_sandbox_report,
             commands_dev::dev_flight_probe,
+            commands::assistant_state,
+            commands::set_assistant_on,
+            commands::set_assistant_contacts,
+            commands::assistant_bundle,
             #[cfg(debug_assertions)]
             commands_dev::dev_sidecar_net_selftest,
         ])

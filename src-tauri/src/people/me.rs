@@ -7,8 +7,8 @@
 //!
 //! The row can point at someone in Trash: it is kept, and counts as nobody until they are restored.
 //! A merge moves it to the survivor ([`follow_merge`]) and deleting for good clears it
-//! ([`forget`]). Google and iCloud are never told, and like the rest of `people` it is not for any
-//! model path (I-40).
+//! ([`forget`]). Google and iCloud are never told, and like the rest of `people` it is for no
+//! model path but the assistant's one read (I-40).
 
 use std::collections::HashSet;
 

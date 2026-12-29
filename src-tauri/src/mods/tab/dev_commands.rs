@@ -56,7 +56,7 @@ pub struct DevModeState {
 
 /// This device in the open vault (the file read for the id happens before the store is touched).
 /// No store open is the typed refusal, so nothing is answered for a vault that isn't there.
-pub(super) fn this_device(app: &AppHandle) -> Result<devmode::Here> {
+pub(crate) fn this_device(app: &AppHandle) -> Result<devmode::Here> {
     let data_dir = crate::paths::data_dir(app).map_err(ModsError::internal)?;
     let (vault, root) = app
         .state::<AppState>()
