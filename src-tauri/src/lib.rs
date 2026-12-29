@@ -5,6 +5,7 @@
 // error shapes, not a flavour of the shared dialect) and its key check.
 mod anthropic_direct;
 mod applock;
+mod assistant;
 mod backup;
 // A scripted loopback server for the direct providers' wire tests (test-only).
 #[cfg(test)]
@@ -43,6 +44,7 @@ mod commands;
 mod commands_dev;
 mod components;
 mod connector_sync;
+mod connector_text;
 mod contacts_accounts;
 // Syncing with Google Contacts (PR B): the scheduler, one pass per account (send, then read),
 // matching and applying.
@@ -227,6 +229,7 @@ mod unsaved;
 mod update_delivery;
 mod usage_keys;
 mod vault;
+mod versions;
 mod web_decide;
 mod websearch;
 mod wipe;
@@ -2750,6 +2753,7 @@ pub fn run() {
             commands::list_tag_proposals,
             commands::discard_tag_proposals,
             commands::commit_retag,
+            commands::set_document_replaced_by,
             commands::list_tags,
             commands::list_milestone_mentions,
             commands::review_queue,
@@ -2785,6 +2789,7 @@ pub fn run() {
             commands::set_milestone_event,
             commands::set_milestone_state,
             commands::set_milestone_status,
+            commands::quiet_milestone_in_progress,
             commands::rate_answer,
             commands::record_citation_click,
             commands::answer_feedback,
@@ -3179,6 +3184,10 @@ pub fn run() {
             commands_dev::dev_retrieval_explain,
             commands_dev::dev_sidecar_sandbox_report,
             commands_dev::dev_flight_probe,
+            commands::assistant_state,
+            commands::set_assistant_on,
+            commands::set_assistant_contacts,
+            commands::assistant_bundle,
             #[cfg(debug_assertions)]
             commands_dev::dev_sidecar_net_selftest,
         ])

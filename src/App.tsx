@@ -6,7 +6,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import { CONNECTOR_POLL_MS, shouldIncludeSharedWithMe } from "./lib/connectorPoll";
 import { useCalendarChangeCheck } from "./lib/useCalendarChangeCheck";
 import { isTypingTarget } from "./lib/calendarNavKey";
-import { isAnyDialogOpen } from "./lib/useDialogLayer";
+import { isAnyDialogOpen, onceNoDialogIsOpen } from "./lib/useDialogLayer";
 import { CalendarView } from "./components/calendar/CalendarView";
 import { watchHeldDeletes } from "./components/calendar/edit/useEventWrites";
 import { ChatView } from "./components/ChatView";
@@ -952,19 +952,27 @@ export default function App() {
   useEffect(() => followStoredPrefs(), []);
 
   // The pop-out Calendar's links to a project or the Pinboard's tab land here (popout.rs
-  // `show_in_main`). Through a ref, so the subscription is made once and always calls the current
+  // `show_in_main`), and what the briefing window's Focus box asks for. Not while a dialog is open:
+  // PM is in front, and it happens once that is closed. Through a ref, so the subscription is made once and always calls the current
   // `openProject`. What it accepts is `navigateTarget`'s say: the pop-out is another webview.
-  const navigateRef = useRef<(view: string, project?: string, person?: string) => void>(() => {});
-  navigateRef.current = (to, project, person) => {
-    const target = navigateTarget(to, project, person);
+  const navigateRef = useRef<
+    (view: string, project?: string, person?: string, question?: string) => void
+  >(() => {});
+  navigateRef.current = (to, project, person, question) => {
+    const target = navigateTarget(to, project, person, question);
     if (target?.kind === "project") openProject(target.project);
     else if (target?.kind === "person") openPerson(target.uid);
+    else if (target?.kind === "ask") void askInChat(target.question);
     else if (target?.kind === "view") setView(target.view);
   };
   useEffect(
     () =>
       subscribeUntilCleanup(() =>
-        onMainNavigate((to) => navigateRef.current(to.view, to.project, to.person)),
+        onMainNavigate((to) =>
+          onceNoDialogIsOpen(() =>
+            navigateRef.current(to.view, to.project, to.person, to.question),
+          ),
+        ),
       ),
     [],
   );
@@ -1511,6 +1519,7 @@ export default function App() {
                   </main>
                 ) : view === "calendar" ? (
                   <main className="flex h-full flex-1 flex-col">
+                    <h1 className="sr-only">Calendar</h1>
                     <CalendarView
                       onOpenProject={openProject}
                       onOpenMod={setView}
@@ -1608,6 +1617,7 @@ export default function App() {
                         />
                       </div>
                     )}
+                    <h1 className="sr-only">Chats</h1>
                     <ChatView
                       messages={chat.messages}
                       prompts={chat.prompts}

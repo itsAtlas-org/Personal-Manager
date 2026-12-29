@@ -8,7 +8,7 @@ import { formatBytes } from "../../lib/format";
 import type { KitLimits } from "../../lib/modsTypes";
 
 /** What a kit section says while developer mode is off (the backend refuses the read then). */
-export const OFF_HINT = "Turn developer mode on above to see this.";
+export const OFF_HINT = "Turn on developer mode to see this.";
 
 /** What a developer must know about a mod page's scripts, said whether or not developer mode is on:
  *  the sealed frame's scheme sends no cross-origin headers, so only classic scripts load. */

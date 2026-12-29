@@ -54,6 +54,8 @@ pub struct Observed {
 /// How active a project is, and since when. The default is a project nothing was ever logged for.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Heat {
+    // Read next by general chat and the order of flags (#1453).
+    #[allow(dead_code)]
     pub score: f64,
     pub active: bool,
     /// For an active project the day this stretch of work began, else the last day anything happened.

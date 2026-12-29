@@ -28,6 +28,7 @@ use crate::splitter::{self, ChunkKind, SplitMeta, Splitter};
 use crate::spreadsheets::{self, SpreadsheetRecord};
 use crate::vault::hold::{HeldFor, VaultHold};
 use crate::vault::MarkdownCipher;
+use crate::versions::VersionLinks;
 use crate::AppState;
 
 pub mod edit;
@@ -128,6 +129,9 @@ pub struct Document {
     /// home. Filled by a single join pass in the list readers rather than by a column, so
     /// `row_to_document`'s positional `row.get(n)` indices stay exactly where they are.
     pub linked_projects: Vec<String>,
+    /// The current version, when the user marked this document as an old one (#1452). `None` for every
+    /// other, and for an old version whose newer one is gone. Filled as `linked_projects` is.
+    pub newer_version: Option<crate::versions::Newer>,
     pub tags: Vec<String>,
     pub importance: Option<String>,
     pub reviewed: bool,
@@ -667,6 +671,7 @@ fn write_and_index_import(
         chat: None,
         source_id: None,
         external_ref: None,
+        versions: VersionLinks::default(),
     };
     let vault_file = vault.join(&vault_name);
     cipher.write_to(&vault_file, &render_markdown(&front, &markdown))?;
@@ -863,6 +868,7 @@ fn ingest_photo(
         chat: None,
         source_id: None,
         external_ref: None,
+        versions: VersionLinks::default(),
     };
     let vault_file = vault.join(&vault_name);
     cipher.write_to(&vault_file, &render_markdown(&front, &body))?;
@@ -1048,6 +1054,7 @@ fn ingest_spreadsheet(
         chat: None,
         source_id: None,
         external_ref: None,
+        versions: VersionLinks::default(),
     };
     let vault_file = vault.join(&vault_name);
     cipher.write_to(&vault_file, &render_markdown(&front, &body))?;
@@ -1128,6 +1135,7 @@ pub(crate) fn promote_spreadsheet(
         created_at,
         now,
         linked_projects,
+        versions,
     ): (
         String,
         Option<String>,
@@ -1139,6 +1147,7 @@ pub(crate) fn promote_spreadsheet(
         Option<String>,
         String,
         Vec<String>,
+        VersionLinks,
     ) = {
         let conn = state.conn()?;
         let (
@@ -1188,6 +1197,7 @@ pub(crate) fn promote_spreadsheet(
         // Promotion preserves the user's filing, and that now includes which OTHER projects the
         // item was linked into. Read here, beside the rest of it, while the connection is open.
         let linked_projects = crate::tags::linked_projects(&conn, doc_id, &project)?;
+        let versions = VersionLinks::of(&conn, doc_id)?;
         let source_id = source_id.ok_or_else(|| {
             Error::Other("This indexed item has no source pointer to import from.".into())
         })?;
@@ -1204,6 +1214,7 @@ pub(crate) fn promote_spreadsheet(
             created_at,
             now,
             linked_projects,
+            versions,
         )
     };
 
@@ -1264,6 +1275,7 @@ pub(crate) fn promote_spreadsheet(
         chat: None,
         source_id: Some(&source_id),
         external_ref: external_ref.as_deref(),
+        versions,
     };
     let vault_file = vault.join(&vault_name);
     cipher.write_to(&vault_file, &render_markdown(&front, &body))?;
@@ -1577,12 +1589,16 @@ pub(crate) fn ingest_note_document(
     // Editing a note re-writes its whole vault file, so its other project memberships have to be
     // carried across with the rest of the filing or the edit quietly unlinks it. A brand-new note
     // has none.
-    let linked_projects = match &existing {
+    // The same goes for its place among the versions of a document (#1452).
+    let (linked_projects, versions) = match &existing {
         Some(e) => {
             let conn = state.conn()?;
-            crate::tags::linked_projects(&conn, e.doc_id, &project)?
+            (
+                crate::tags::linked_projects(&conn, e.doc_id, &project)?,
+                VersionLinks::of(&conn, e.doc_id)?,
+            )
         }
-        None => Vec::new(),
+        None => (Vec::new(), VersionLinks::default()),
     };
 
     // If we're overwriting an existing note's file in place, snapshot its bytes first so a failed DB
@@ -1617,6 +1633,7 @@ pub(crate) fn ingest_note_document(
         chat: None,
         source_id: Some(&source_id),
         external_ref: None,
+        versions,
     };
     cipher.write_to(&vault_file, &render_markdown(&front, body))?;
 
@@ -2384,6 +2401,7 @@ fn rebuild_one(
         &embeddings,
         photo.as_ref(),
         spreadsheet.as_ref(),
+        &VersionLinks::from_fields(&fields),
         pass,
     )
 }
@@ -2687,6 +2705,7 @@ fn insert_satellites(
 /// `corrections.document_id` (declared `ON DELETE SET NULL`, so every rebuild silently orphaned the whole
 /// Learning-You correction corpus from its documents), the `messages.citations` blobs behind chat
 /// citations, and the reader's saved document links.
+#[allow(clippy::too_many_arguments)]
 fn upsert_document(
     state: &AppState,
     meta: &DocMeta,
@@ -2694,6 +2713,7 @@ fn upsert_document(
     embeddings: &[Vec<f32>],
     photo: Option<&PhotoRecord>,
     spreadsheet: Option<&SpreadsheetRecord>,
+    versions: &VersionLinks,
     pass: &str,
 ) -> Result<Document> {
     let mut conn = state.conn()?;
@@ -2741,6 +2761,7 @@ fn upsert_document(
             doc_id
         }
     };
+    versions.write(&tx, doc_id)?;
     stamp_rebuild_pass(&tx, doc_id, pass)?;
     tx.commit()?;
     load_document(&conn, doc_id)
@@ -3140,6 +3161,8 @@ pub(crate) fn delete_document(tx: &Connection, doc_id: i64) -> Result<()> {
     // Whether a mod could see it, read before it goes: the mod events announce only those
     // (`mods::api::events`).
     let visible_to_mods = crate::mods::api::events::is_listed(tx, doc_id);
+    // What it replaced is replaced by what came after it now, or by nothing (#1452).
+    crate::versions::close_gap(tx, doc_id)?;
     tx.execute("DELETE FROM documents WHERE id = ?1", params![doc_id])?;
     crate::tags::prune_orphan_tags_by_id(tx, &held)?;
     // This function is the one every document row's deletion goes through (a delete, a bulk delete,
@@ -3189,8 +3212,8 @@ const DOCUMENT_COLUMNS: &str = "d.id, d.title, d.source_path, d.ext, d.byte_size
      d.source_parent_folder_id, d.source_parent_folder_name,      d.source_author, d.source_last_modified_by, d.source_created_at, d.source_size_bytes, \
      d.source_modified_at, COALESCE(d.pm_refreshed_at, d.ingested_at), d.source_folder_path";
 
-/// Fill in each document's extra project memberships from the join, in ONE query for the whole
-/// list. A lookup per document would be an N+1 across the entire library — which is exactly the
+/// Fill in each document's extra project memberships and its newer version, in ONE query each for the
+/// whole list. A lookup per document would be an N+1 across the entire library — which is exactly the
 /// size this list grows to.
 fn attach_memberships(conn: &Connection, docs: &mut [Document]) -> Result<()> {
     if docs.is_empty() {
@@ -3209,6 +3232,10 @@ fn attach_memberships(conn: &Connection, docs: &mut [Document]) -> Result<()> {
                     .collect()
             })
             .unwrap_or_default();
+    }
+    let mut replaced = crate::versions::replaced(conn)?;
+    for doc in docs.iter_mut() {
+        doc.newer_version = replaced.remove(&doc.id);
     }
     Ok(())
 }
@@ -3255,6 +3282,7 @@ pub fn load_document(conn: &Connection, id: i64) -> Result<Document> {
         row_to_document,
     )?;
     doc.linked_projects = crate::tags::linked_projects(conn, doc.id, &doc.project)?;
+    doc.newer_version = crate::versions::replaced(conn)?.remove(&doc.id);
     Ok(doc)
 }
 
@@ -3275,6 +3303,7 @@ fn row_to_document(row: &rusqlite::Row) -> rusqlite::Result<Document> {
         // a column here would shift every index after it — silently, because `tags` is parsed with
         // `unwrap_or_default()` and would simply come back empty.
         linked_projects: Vec::new(),
+        newer_version: None,
         tags: serde_json::from_str(&tags_json).unwrap_or_default(),
         importance: row.get(10)?,
         reviewed: reviewed != 0,
@@ -3661,6 +3690,7 @@ fn rewrite_photo_vault_block(
         chat: None,
         source_id: fields.get("source_id").map(String::as_str),
         external_ref: fields.get("external_ref").map(String::as_str),
+        versions: VersionLinks::from_fields(&fields),
     };
     cipher.write_to(&file, &render_markdown(&front, body))?;
     Ok(())
@@ -3828,6 +3858,7 @@ fn rewrite_vault_metadata(
         // document has neither line → both `None`, unchanged behaviour).
         source_id: fields.get("source_id").map(String::as_str),
         external_ref: fields.get("external_ref").map(String::as_str),
+        versions: VersionLinks::of(tx, doc_id)?,
     };
     cipher.write_to(&file, &render_markdown(&front, body))?;
 
@@ -3961,6 +3992,9 @@ struct Frontmatter<'a> {
     /// vault ingest (a local file has no remote pointer). Only the spreadsheet arm reads them back today.
     source_id: Option<&'a str>,
     external_ref: Option<&'a str>,
+    /// Which document replaced this one, and the key others name this one by (#1452). Two lines, each
+    /// there only when set. A document that is new to PM has neither.
+    versions: VersionLinks,
 }
 
 /// Render YAML front-matter + body. `tags` is written flow-style on one line
@@ -3986,7 +4020,7 @@ fn render_markdown(f: &Frontmatter, body: &str) -> String {
          importance: {}\n\
          last_activity: {}\n\
          reviewed: {}\n\
-         {}{}{}{}---\n\n{}\n",
+         {}{}{}{}{}---\n\n{}\n",
         yaml_quote(f.title),
         yaml_quote(f.source_path),
         f.ext.unwrap_or(""),
@@ -4000,6 +4034,7 @@ fn render_markdown(f: &Frontmatter, body: &str) -> String {
         f.last_activity,
         f.reviewed,
         render_source_pointer(f.source_id, f.external_ref),
+        f.versions.header_lines(),
         f.photo.map(render_photo_block).unwrap_or_default(),
         f.spreadsheet
             .map(render_spreadsheet_block)
@@ -7044,6 +7079,7 @@ mod tests {
             chat: None,
             source_id: None,
             external_ref: None,
+            versions: VersionLinks::default(),
         };
         let rendered = render_markdown(&front, "Body text here.");
         let (fields, body) = parse_frontmatter(&rendered).unwrap();
@@ -7105,6 +7141,7 @@ mod tests {
             chat: None,
             source_id: None,
             external_ref: None,
+            versions: VersionLinks::default(),
         };
         let rendered = render_markdown(&front, &body);
         let (fields, parsed_body) = parse_frontmatter(&rendered).unwrap();
@@ -7149,6 +7186,7 @@ mod tests {
                 chat: None,
                 source_id: None,
                 external_ref: None,
+                versions: VersionLinks::default(),
             },
             "just text",
         );
@@ -7185,6 +7223,7 @@ mod tests {
             chat: None,
             source_id: None,
             external_ref: None,
+            versions: VersionLinks::default(),
         };
         let rendered = render_markdown(&front, "## Sheet: Budget\n\n### Overview\n\ntext\n");
         let (fields, _) = parse_frontmatter(&rendered).unwrap();
@@ -7220,6 +7259,7 @@ mod tests {
                 chat: None,
                 source_id: None,
                 external_ref: None,
+                versions: VersionLinks::default(),
             },
             "just text",
         );
@@ -7255,6 +7295,7 @@ mod tests {
             chat: None,
             source_id: Some("gdrive:a@b.com:F1"),
             external_ref: Some("https://docs.google.com/spreadsheets/d/F1/edit"),
+            versions: VersionLinks::default(),
         };
         let rendered = render_markdown(&front, "## Sheet: S\n\n### Overview\n\ntext\n");
         let (fields, _) = parse_frontmatter(&rendered).unwrap();
@@ -7412,6 +7453,7 @@ mod tests {
             chat: None,
             source_id: None,
             external_ref: None,
+            versions: VersionLinks::default(),
         };
         cipher
             .write_to(&vault.join(name), &render_markdown(&front, &body))
@@ -7635,6 +7677,7 @@ mod tests {
             chat: None,
             source_id: None,
             external_ref: None,
+            versions: VersionLinks::default(),
         };
         let rendered = render_markdown(&front, "x");
         let (fields, _) = parse_frontmatter(&rendered).unwrap();
@@ -7668,6 +7711,7 @@ mod tests {
             chat: None,
             source_id: None,
             external_ref: None,
+            versions: VersionLinks::default(),
         };
         let rendered = render_markdown(&front, "body");
         let (fields, _) = parse_frontmatter(&rendered).unwrap();
@@ -8053,6 +8097,7 @@ mod tests {
             chat: None,
             source_id: None,
             external_ref: None,
+            versions: VersionLinks::default(),
         };
         let original = render_markdown(&front, "body");
         std::fs::write(vault.join("doc.md"), &original).unwrap();
@@ -8147,6 +8192,7 @@ mod tests {
             chat: None,
             source_id: Some("note:n1"),
             external_ref: None,
+            versions: VersionLinks::default(),
         };
         let rendered = render_markdown(&front, body);
         let (fields, read) = parse_frontmatter(&rendered).unwrap();
@@ -8202,6 +8248,7 @@ mod tests {
             chat: None,
             source_id: None,
             external_ref: None,
+            versions: VersionLinks::default(),
         };
         let rendered = render_markdown(&front, "body");
         let (fields, _) = parse_frontmatter(&rendered).unwrap();
@@ -8254,6 +8301,7 @@ mod tests {
             chat: None,
             source_id: Some(source_id),
             external_ref: None,
+            versions: VersionLinks::default(),
         };
         cipher
             .write_to(file, &render_markdown(&front, "body"))

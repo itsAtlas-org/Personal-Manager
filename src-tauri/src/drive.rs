@@ -235,7 +235,7 @@ pub fn resolve_shared_drive_twins(conn: &Connection) -> Result<TwinSweep> {
         Option<i64>,
     );
     // (project, tags, importance, reviewed, entity_id) — a survivor's comparable classification.
-    type SurvivorClass = (String, String, Option<String>, i64, Option<i64>);
+    type SurvivorClass = (String, String, Option<String>, i64, Option<i64>, i64);
     let twins: Vec<TwinRow> = {
         let mut stmt = conn.prepare(
             "SELECT id, source_id, project, tags, importance, reviewed, entity_id FROM documents \
@@ -262,10 +262,19 @@ pub fn resolve_shared_drive_twins(conn: &Connection) -> Result<TwinSweep> {
         };
         let survivor: Option<SurvivorClass> = conn
             .query_row(
-                "SELECT project, tags, importance, reviewed, entity_id FROM documents \
+                "SELECT project, tags, importance, reviewed, entity_id, id FROM documents \
                  WHERE source_type = 'index_only' AND source_id = ?1",
                 params![survivor_id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get(5)?,
+                    ))
+                },
             )
             .optional()?;
         match survivor {
@@ -283,7 +292,7 @@ pub fn resolve_shared_drive_twins(conn: &Connection) -> Result<TwinSweep> {
                     sweep.adopted += 1;
                 }
             }
-            Some((s_project, s_tags, s_importance, s_reviewed, s_entity)) => {
+            Some((s_project, s_tags, s_importance, s_reviewed, s_entity, s_id)) => {
                 let identical = project == s_project
                     && tags == s_tags
                     && importance == s_importance
@@ -291,6 +300,7 @@ pub fn resolve_shared_drive_twins(conn: &Connection) -> Result<TwinSweep> {
                     && entity_id == s_entity;
                 if identical {
                     let tx = conn.unchecked_transaction()?;
+                    crate::versions::absorb(&tx, s_id, id)?;
                     crate::ingest::delete_document(&tx, id)?;
                     tx.commit()?;
                     sweep.retired_ids.push(source_id.clone());
@@ -1767,6 +1777,7 @@ pub fn resolve_owned_swm_duplicate(
          SELECT ?1, tag_id FROM document_tags WHERE document_id = ?2",
         params![my_row, swm_row],
     )?;
+    crate::versions::absorb(&tx, my_row, swm_row)?;
     crate::ingest::delete_document(&tx, swm_row)?;
     tx.commit()?;
     // Same reasoning as the boot fold ([`crate::duplicates::fold_by_identity`]): the survivor's

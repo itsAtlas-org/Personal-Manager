@@ -34,7 +34,7 @@ The code is the source of truth for every number; this file says how the numbers
 | Motion | `full`, `calm`, `off` | See section 9 |
 | Text size | `small`, `default`, `large`, `xlarge` | 0.9, 1, 1.15, 1.3 on the root font size |
 | Density | `standard`, `comfortable` | 24px and 44px target floor |
-| Contrast | `aa`, `high` | |
+| Contrast | `aa`, `high` | `high` also draws the edges a look leaves out (the High contrast block in `looks.css`) |
 | Colour-blind safe | off, on | Swaps status and calendar hues |
 
 The preference is stored, never the resolved mode. It lives in localStorage (read synchronously, so
@@ -233,7 +233,7 @@ saved for the one thing that needs you.
 ### What `applyTheme` stamps on `<html>`
 
 The tokens, `color-scheme`, `data-system`, `data-mode`, `data-depth`, and with accessibility
-settings `data-corners`, `data-font`, `data-motion`, `data-density` and `data-reduced-motion="on"`
+settings `data-corners`, `data-font`, `data-motion`, `data-density`, `data-contrast` and `data-reduced-motion="on"`
 (motion off). A person's font and corners are written after the look's tokens, so they win.
 
 ### Class hooks
@@ -275,12 +275,20 @@ A sealed frame cannot use PM's CSS or fonts, so it gets the look like this:
 
 1. `theme.get` and `theme.changed` send `vars` (every custom property on PM's root) and the axes
    (`system`, `mode`, `accent`, `colorblind`, `depth`, `reduceMotion`). What the person chose over
-   the look travels as `--pm-motion`, `--pm-corners` and `--pm-font`
+   the look travels as `--pm-motion`, `--pm-corners`, `--pm-font` and `--pm-contrast`
    (`src/components/mods/modTheme.ts`).
 2. The mod sets them on its root and stamps the same `data-*` hooks.
 3. First-party mods bundle `src/kit/looks.css` (less the rules drawing with `data:` URLs),
    `mods/look.css`, the faces in `mods/fonts.ts`, and `mods/look.ts`, which also works out missing
    variables for an older PM.
+
+### Skylight's glass
+
+`looks.css` sets `--glass` (a pane), `--glass-side`, `--glass-float` (a menu) and `--glass-drop` (the
+chosen tab or segment), with `--glass-shadow`, `-low` and `-high` for the rim and shadow. How much sky
+shows is in `GLASS` (`src/kit/design/tokens.ts`), because the inks are worked out against it: change a
+share in both places, and `scripts/design-tokens.test.mjs` checks that they agree. Only what floats
+over other things has a blur. High contrast, and a computer set to less transparency, make it solid.
 
 ---
 
@@ -343,6 +351,9 @@ not capitals.
 - JavaScript asks `prefersReducedMotion()` or `scrollBehavior()` (`src/kit/design/motion.ts`); CSS
   can't stop an explicit smooth scroll.
 - View fade-up is 0.25s with a 4px rise.
+- The pointer is answered only under `full`: `--press` is how a look's buttons move under a press, and
+  `--glow` the light that follows the pointer over a panel. `src/kit/lib/pointerFeedback.ts` places
+  that light (`.pm-glow`) and the mark a click leaves (`.pm-press`); neither takes a click.
 
 ---
 

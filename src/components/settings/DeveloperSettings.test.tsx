@@ -19,6 +19,7 @@ vi.mock("../../lib/capabilities", () => ({
 const devKitInfo = vi.fn();
 const listTestMods = vi.fn();
 vi.mock("../../lib/ipc", () => ({
+  assistantState: () => Promise.resolve({ on: false, contacts: true }),
   devKitInfo: () => devKitInfo(),
   listTestMods: () => listTestMods(),
   onModsChanged: () => Promise.resolve(() => {}),
@@ -48,7 +49,7 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-const toggle = () => screen.getByRole("switch");
+const toggle = () => screen.getByRole("switch", { name: "Developer mode" });
 
 describe("the toggle", () => {
   it("asks the backend for the opposite of what it shows", async () => {

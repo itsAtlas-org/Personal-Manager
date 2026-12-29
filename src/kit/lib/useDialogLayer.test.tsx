@@ -8,8 +8,13 @@
 
 import { cleanup, render } from "@testing-library/react";
 import { useRef } from "react";
-import { afterEach, describe, expect, it } from "vitest";
-import { isAnyDialogOpen, isDialogOpenOutside, useDialogLayer } from "./useDialogLayer";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  isAnyDialogOpen,
+  isDialogOpenOutside,
+  onceNoDialogIsOpen,
+  useDialogLayer,
+} from "./useDialogLayer";
 
 afterEach(cleanup);
 
@@ -46,5 +51,25 @@ describe("isDialogOpenOutside", () => {
     expect(isDialogOpenOutside(getByTestId("view"))).toBe(true);
     // No view to judge by: any open dialog counts.
     expect(isDialogOpenOutside(null)).toBe(true);
+  });
+});
+
+describe("onceNoDialogIsOpen", () => {
+  it("acts at once with none open", () => {
+    const act = vi.fn();
+    onceNoDialogIsOpen(act);
+    expect(act).toHaveBeenCalledOnce();
+  });
+
+  it("waits for the last dialog to close, keeps the order, and isn't let in between two", async () => {
+    const said: string[] = [];
+    const { rerender } = render(<Dialog key="a" id="a" />);
+    onceNoDialogIsOpen(() => said.push("first"));
+    onceNoDialogIsOpen(() => said.push("second"));
+    rerender(<Dialog key="b" id="b" />);
+    await new Promise((r) => setTimeout(r, 5));
+    expect(said).toEqual([]);
+    rerender(<div />);
+    await vi.waitFor(() => expect(said).toEqual(["first", "second"]));
   });
 });

@@ -29,6 +29,7 @@ use crate::error::{Error, Result};
 use crate::ingest::{self, DocMeta, SourceMeta};
 use crate::model_gateway::ModelGateway;
 use crate::vault::crypto;
+use crate::versions::VersionLinks;
 use crate::AppState;
 
 /// Current manifest schema version.
@@ -102,6 +103,11 @@ pub struct ManifestItem {
     /// is a claim PM can re-derive, and the newer build folds it again.
     #[serde(default)]
     pub locations: Vec<ManifestLocation>,
+    /// Which document replaced this one, and the key others name this one by (#1452): the manifest's
+    /// counterpart to a vault file's `version_key:` and `replaced_by:` lines. `#[serde(default)]` for
+    /// the reason above, and written only for a document that has either.
+    #[serde(default, skip_serializing_if = "VersionLinks::is_empty")]
+    pub versions: VersionLinks,
 }
 
 /// One non-anchor place a file lives, as the portable manifest carries it.
@@ -289,7 +295,7 @@ fn mirror_items(conn: &Connection) -> Result<Vec<ManifestItem>> {
     let mut stmt = conn.prepare(
         "SELECT source_id, title, project, tags, importance, reviewed, last_activity, \
                 external_ref, source_modified_at, source_content_hash, source_state, stored_summary, \
-                id \
+                id, version_key, replaced_by \
          FROM documents \
          WHERE source_type = ?1 AND source_id IS NOT NULL \
          ORDER BY source_id",
@@ -325,6 +331,10 @@ fn mirror_items(conn: &Connection) -> Result<Vec<ManifestItem>> {
                 source_state: r.get(10)?,
                 stored_summary: r.get(11)?,
                 locations: siblings.remove(&doc_id).unwrap_or_default(),
+                versions: VersionLinks {
+                    key: r.get(13)?,
+                    replaced_by: r.get(14)?,
+                },
             })
         })?
         .collect::<std::result::Result<Vec<_>, _>>()?;
@@ -768,6 +778,7 @@ fn apply_classification(conn: &Connection, manifest: &Manifest) -> Result<bool> 
         title: Option<String>,
         entity_id: Option<i64>,
         id: i64,
+        versions: VersionLinks,
     }
     // F-04 ("mirror ⊆ rules after any mint"). The loop's `resolve_project(.., true)` below MINTS a
     // project entity when the manifest names one the mirror lacks — but nothing here pushed it to
@@ -796,7 +807,7 @@ fn apply_classification(conn: &Connection, manifest: &Manifest) -> Result<bool> 
             .query_row(
                 "SELECT project, tags, importance, reviewed, last_activity, external_ref, \
                         source_modified_at, source_content_hash, source_state, stored_summary, \
-                        title, entity_id, id \
+                        title, entity_id, id, version_key, replaced_by \
                  FROM documents WHERE source_id = ?1 AND source_type = ?2",
                 params![it.source_id, ingest::SOURCE_TYPE_INDEX_ONLY],
                 |r| {
@@ -814,6 +825,10 @@ fn apply_classification(conn: &Connection, manifest: &Manifest) -> Result<bool> 
                         title: r.get(10)?,
                         entity_id: r.get(11)?,
                         id: r.get(12)?,
+                        versions: VersionLinks {
+                            key: r.get(13)?,
+                            replaced_by: r.get(14)?,
+                        },
                     })
                 },
             )
@@ -845,6 +860,7 @@ fn apply_classification(conn: &Connection, manifest: &Manifest) -> Result<bool> 
             && current.source_state.as_deref() == Some(it.source_state.as_str())
             && current.stored_summary == it.stored_summary
             && current.title.as_deref() == Some(it.title.as_str())
+            && current.versions == it.versions
             && current.entity_id == entity_id;
         if unchanged {
             continue;
@@ -871,6 +887,7 @@ fn apply_classification(conn: &Connection, manifest: &Manifest) -> Result<bool> 
                 entity_id,
             ],
         )?;
+        it.versions.write(conn, current.id)?;
         // The manifest (another machine's filing) can shelve the document or bring it back.
         crate::mods::api::events::note_listing_change(
             conn,
@@ -1521,7 +1538,7 @@ fn heal_if_promoted(
 
 /// Re-create one index-only document row from its manifest item, re-embedding from the summary. Returns
 /// whether a row was actually created — `false` means the item needed no restoring (see below).
-fn restore_item(
+pub(crate) fn restore_item(
     state: &AppState,
     gateway: &ModelGateway<'_>,
     vault_root: &Path,
@@ -1618,6 +1635,8 @@ fn restore_item(
     // reaches for when something has already gone wrong.
     {
         let conn = state.conn()?;
+        // Its place among the versions of a document, for the same reason (#1452).
+        item.versions.write(&conn, document.id)?;
         let mut all = vec![crate::locations::Location {
             source_id: item.source_id.clone(),
             state: SourceState::from_db(&item.source_state),
@@ -2719,6 +2738,7 @@ mod tests {
                 source_state: "ok".into(),
                 stored_summary: Some("A short readable summary.".into()),
                 locations: Vec::new(),
+                versions: VersionLinks::default(),
             }],
         }
     }
@@ -2794,6 +2814,7 @@ mod tests {
             source_state: "ok".into(),
             stored_summary: Some("s".into()),
             locations: Vec::new(),
+            versions: VersionLinks::default(),
         }
     }
 
@@ -3888,6 +3909,7 @@ mod tests {
             source_state: "ok".into(),
             stored_summary: Some("s".into()),
             locations: Vec::new(),
+            versions: VersionLinks::default(),
         }
     }
 

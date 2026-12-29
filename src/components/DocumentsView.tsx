@@ -120,6 +120,7 @@ import {
   DeleteUnreachableDialog,
   deadSources,
 } from "./DeleteDocumentDialog";
+import { OldVersionBadge } from "./DocumentVersion";
 import {
   ResetConnectorDocumentsDialog,
   connectorDocumentCount,
@@ -1617,6 +1618,9 @@ export function DocumentsView({ onReviewClick }: Props) {
                                 alignment is the whole value of the badge; ragged, it may as well not
                                 be there. */}
                                 <div className="ml-auto flex shrink-0 items-center gap-2">
+                                  {doc.newer_version && (
+                                    <OldVersionBadge newer={doc.newer_version.title} />
+                                  )}
                                   {doc.source_type === "index_only" && <SourceBadge doc={doc} />}
                                   <DeleteDocumentButton onClick={() => setDeletingDoc(doc)} />
                                   {teachVisible && (

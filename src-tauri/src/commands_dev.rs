@@ -706,9 +706,8 @@ pub async fn dev_retrieval_explain(
     conversation_id: Option<i64>,
 ) -> Result<DevRetrievalExplain> {
     tokio::task::spawn_blocking(move || -> Result<DevRetrievalExplain> {
-        let state = app.state::<AppState>();
         let k = k.unwrap_or(retrieval::DEFAULT_TOP_K);
-        run_retrieval_explain(&state, &query, project.as_deref(), k, conversation_id)
+        run_retrieval_explain(&app, &query, project.as_deref(), k, conversation_id)
     })
     .await
     .map_err(|e| Error::Other(format!("retrieval explain task panicked: {e}")))?
@@ -744,7 +743,7 @@ fn chat_window_exclusion(
 /// `spawn_blocking`. Shared by the Developer-mode panel and the in-chat panel (card 7H) so both read
 /// the exact same instrumented pipeline; `k` is clamped to the retrieval-depth bounds here.
 pub(crate) fn run_retrieval_explain(
-    state: &AppState,
+    app: &AppHandle,
     query: &str,
     project: Option<&str>,
     k: usize,
@@ -754,6 +753,7 @@ pub(crate) fn run_retrieval_explain(
     // `None` from a surface with no conversation (the Developer-mode panel's free-text box).
     conversation_id: Option<i64>,
 ) -> Result<DevRetrievalExplain> {
+    let state = app.state::<AppState>();
     let k = k.clamp(db::RETRIEVAL_K_MIN, db::RETRIEVAL_K_MAX);
 
     // Don't trigger a slow first-run install mid-inspection — require the engine ready.
@@ -806,6 +806,22 @@ pub(crate) fn run_retrieval_explain(
         )?
     };
 
+    // The same reading of connected files an answer does, so the panel judges what the model gets: the
+    // scores go back onto the chunks by id, and a passage added for its words has none.
+    let mut stages: std::collections::HashMap<i64, retrieval::ExplainCandidate> = candidates
+        .iter()
+        .map(|c| (c.chunk.chunk_id, c.clone()))
+        .collect();
+    let pool = candidates.into_iter().map(|c| c.chunk).collect();
+    let pool = crate::connector_text::read_into(app, &state, &gateway, query, pool, k)?;
+    let candidates: Vec<retrieval::ExplainCandidate> = retrieval::one_summary_each(pool)
+        .into_iter()
+        .map(|chunk| match stages.remove(&chunk.chunk_id) {
+            Some(scored) => retrieval::ExplainCandidate { chunk, ..scored },
+            None => retrieval::ExplainCandidate::unranked(chunk),
+        })
+        .collect();
+
     // Off-lock reranking: capture each candidate's score and reorder, mirroring production but
     // keeping the scores. A `None`/mismatched result leaves the fused order (`reranked=false`).
     let mut scored: Vec<(retrieval::ExplainCandidate, Option<f32>)> =
@@ -826,8 +842,11 @@ pub(crate) fn run_retrieval_explain(
                     *slot = Some(*s);
                 }
                 scored.sort_by(|a, b| {
-                    b.1.unwrap_or(f32::MIN)
-                        .partial_cmp(&a.1.unwrap_or(f32::MIN))
+                    let at = |c: &(retrieval::ExplainCandidate, Option<f32>)| {
+                        c.1.map_or(f32::MIN, |s| retrieval::rank_score(&c.0.chunk, s))
+                    };
+                    at(b)
+                        .partial_cmp(&at(a))
                         .unwrap_or(std::cmp::Ordering::Equal)
                         .then(a.0.chunk.chunk_id.cmp(&b.0.chunk.chunk_id))
                 });

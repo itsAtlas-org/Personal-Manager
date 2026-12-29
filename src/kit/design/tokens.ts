@@ -33,6 +33,24 @@ import {
   type Role,
 } from "./profiles";
 
+/** Skylight's glass: how much of a pane is its own colour, and what a menu's may have behind it. The
+ *  inks are worked out against these, so src/kit/looks.css must paint the same shares
+ *  (scripts/design-tokens.test.mjs holds them together). */
+export const GLASS = {
+  /** A pane on the page. */
+  pane: 0.58,
+  /** A menu, over whatever it opens on. */
+  float: 0.8,
+  /** The hot colour in the pane of the project that needs you (src/styles/focus.css). */
+  hot: 0.14,
+  /** The white in a pane's lit corner. */
+  sheen: { light: 0.35, dark: 0.09 },
+  /** White behind a menu in a dark look, after the backdrop's `brightness(0.6)`. */
+  brightest: "#999999",
+  /** A solid dark block behind a menu in a light look, blurred into what is round it. */
+  darkest: "#5a6274",
+} as const;
+
 export type ThemeVars = Record<`--${string}`, string>;
 
 /** What a person changes over the look itself, and the accessibility settings. `fontScale: 1`,
@@ -204,8 +222,17 @@ export function themeVars(
   put("", statusesOn(page, status, mode, textMin));
   put("", accents(page, mode === "dark" ? bg : "#14131a"));
 
-  // Skylight's cards are panes the sky shows through, at the most this much (looks.css).
-  const panes = sky.map((c) => mixHex(c, card, 0.78));
+  // Skylight's cards are panes the sky shows through, with a sheen of white across a corner.
+  const panes = sky.flatMap((c) => {
+    const pane = mixHex(c, card, GLASS.pane);
+    const tinted = mixHex(pane, lchHex(row.hot), GLASS.hot);
+    return [pane, tinted].flatMap((p) => [p, mixHex(p, "#ffffff", GLASS.sheen[mode])]);
+  });
+  // Its menus lie over the page itself: at worst a white block in a dark look, which `--glass-behind` dims
+  // first, or a dark one in a light look.
+  const floats = sky.length
+    ? [mixHex(mode === "dark" ? GLASS.brightest : GLASS.darkest, card, GLASS.float)]
+    : [];
   const set = (prefix: string, ground: string, words: string, on: Mode, also: string[]) => {
     const soft = mixHex(ground, words, 0.06);
     const grounds = [ground, soft, ...also];
@@ -236,7 +263,7 @@ export function themeVars(
       ["accent-ink", main],
       ["accent-soft", hexA(words, 0.18)],
     ]);
-  } else set("mn-", card, cardInk, cardMode, panes);
+  } else set("mn-", card, cardInk, cardMode, [...panes, ...floats]);
 
   const hot = lchHex(row.hot);
   const hotInk = wordsOn(hot, mode === "dark" ? "#14131a" : lchHex([0.2, 0.03, row.ink[2]]));
@@ -336,6 +363,8 @@ export function applyTheme(
       el.style.setProperty("--radius-sm", small);
       el.style.setProperty("--radius-page", page);
     }
+    // The looks draw back the edges they leave out (looks.css).
+    el.dataset.contrast = a11y.contrast;
     el.dataset.corners = a11y.corners;
     el.dataset.font = a11y.font;
     el.dataset.motion = a11y.motion;

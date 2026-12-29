@@ -29,8 +29,6 @@ use tauri::{AppHandle, Manager};
 use crate::error::Result;
 use crate::{db, AppState};
 
-// Its first caller is the assistant's bundle (#1441), then general chat and the order of flags (#1453).
-#[allow(dead_code)]
 pub mod heat;
 
 /// The engagement discriminator, at call-site granularity. A closed enum so call sites can't

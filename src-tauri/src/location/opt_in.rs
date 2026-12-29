@@ -6,13 +6,14 @@
 //! [`MAX_DEVICES`] entries, newest last. A device is opted in only while its credential is listed.
 //! The location commands read it before every read, so the webview's toggle is never the authority.
 //!
-//! **One record shape, two records.** The yes to "a background job a chat interrupts may use the
+//! **One record shape, several records.** The yes to "a background job a chat interrupts may use the
 //! cloud" (`background_cloud_when_pushed_aside`, [`BACKGROUND_CLOUD`], #787) is the same
 //! per-computer record under its own key and credential domain, so one record's entry is no use in
 //! the other. [`Kind`] names a record; the module-level [`is_on`], [`switch`] and [`SETTING`] are
 //! the location check's own, unchanged, and [`all_off`] empties every record at a restore.
 //! "Let PM decide when to search" (`web_search_auto`, [`WEB_SEARCH_AUTO`]) is a third such record:
-//! with it, words can go to Brave for a message Web wasn't pressed for.
+//! with it, words can go to Brave for a message Web wasn't pressed for. The assistant has two more
+//! ([`ASSISTANT`], [`ASSISTANT_WITHOUT_CONTACTS`], #1441).
 //! (`place_lookup`, the online address search's record, was a third until #1306 took the search
 //! out. `SYNC-SET.md`: its key is never reused.)
 //!
@@ -69,8 +70,30 @@ pub(crate) const WEB_SEARCH_AUTO: Kind = Kind {
     credential_domain: "pm-web-search-auto-v1",
 };
 
+/// The assistant ([`crate::assistant`]): given per computer, because what it reads goes to the model that
+/// computer's key pays for.
+pub(crate) const ASSISTANT: Kind = Kind {
+    setting: "assistant_on",
+    credential_domain: "pm-assistant-v1",
+};
+
+/// The computers whose assistant may **not** read the address book. A no rather than a yes, because the
+/// assistant reads contacts from the moment it is switched on (its screen says so), so ask it with
+/// [`Kind::surely_not_listed`]. A restore empties it with the others, and is safe to: it switches the
+/// assistant itself off too.
+pub(crate) const ASSISTANT_WITHOUT_CONTACTS: Kind = Kind {
+    setting: "assistant_without_contacts",
+    credential_domain: "pm-assistant-without-contacts-v1",
+};
+
 /// Every record this module keeps, for the restore's reset.
-const ALL: [Kind; 3] = [LOCATION, BACKGROUND_CLOUD, WEB_SEARCH_AUTO];
+const ALL: [Kind; 5] = [
+    LOCATION,
+    BACKGROUND_CLOUD,
+    WEB_SEARCH_AUTO,
+    ASSISTANT,
+    ASSISTANT_WITHOUT_CONTACTS,
+];
 
 /// The location record's `settings` key (the tests name it; the code reads it through [`LOCATION`]).
 #[cfg(test)]
@@ -94,6 +117,18 @@ impl Kind {
             db::get_setting(conn, self.setting)?.as_deref(),
             &self.credential(device),
         ))
+    }
+
+    /// Whether the record can be trusted to say that `device` is not in it. A record of noes must not
+    /// lose one: one PM can't read, or one that is full and may have dropped its oldest, answers no.
+    pub(crate) fn surely_not_listed(self, conn: &Connection, device: &str) -> Result<bool> {
+        let Some(stored) = db::get_setting(conn, self.setting)? else {
+            return Ok(true);
+        };
+        let ours = device::record::<Record>(&stored).filter(|r| r.v == FORMAT);
+        Ok(ours.is_some_and(|r| {
+            r.devices.len() < MAX_DEVICES && !r.devices.contains(&self.credential(device))
+        }))
     }
 
     /// Opt every device out: an empty record.
@@ -278,6 +313,26 @@ mod tests {
         // The old raw form (an id where a credential belongs) names nobody.
         let raw = format!(r#"{{"v":1,"devices":["{A}"]}}"#);
         assert!(!listed(Some(&raw), &c));
+    }
+
+    #[test]
+    fn a_record_of_noes_never_loses_one() {
+        let (_dir, conn) = store();
+        let no = ASSISTANT_WITHOUT_CONTACTS;
+        assert!(no.surely_not_listed(&conn, A).unwrap());
+        no.switch(&conn, A, true).unwrap();
+        assert!(!no.surely_not_listed(&conn, A).unwrap());
+        assert!(no.surely_not_listed(&conn, B).unwrap());
+        no.switch(&conn, A, false).unwrap();
+        assert!(no.surely_not_listed(&conn, A).unwrap());
+        // Unreadable, or full and perhaps missing its oldest: not sure, so a no.
+        db::set_setting(&conn, no.setting(), "junk").unwrap();
+        assert!(!no.surely_not_listed(&conn, A).unwrap());
+        no.all_off(&conn).unwrap();
+        for i in 0..MAX_DEVICES {
+            no.switch(&conn, &format!("{i:032x}"), true).unwrap();
+        }
+        assert!(!no.surely_not_listed(&conn, A).unwrap());
     }
 
     #[test]

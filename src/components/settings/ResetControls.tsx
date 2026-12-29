@@ -4,6 +4,7 @@
 import { useState, type ReactNode } from "react";
 
 import { Button, ConfirmDialog } from "../ui";
+import { RESET_SECTION } from "./registry";
 
 /** A small inline "Reset" affordance shown next to a control that differs from its default (#445).
  *  The caller decides when to render it (i.e. when `value !== default`); this is just the button,
@@ -62,7 +63,7 @@ export function TabResetSection({
   }
 
   return (
-    <div className="mt-6 border-t border-border pt-4">
+    <div id={RESET_SECTION.id} data-settings-section className="mt-6 border-t border-border pt-4">
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           <p className="text-sm font-medium text-ink2">Reset {tabName}</p>

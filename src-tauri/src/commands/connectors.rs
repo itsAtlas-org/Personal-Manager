@@ -726,6 +726,12 @@ async fn fetch_index_only_text(
     Ok((body, location))
 }
 
+/// [`fetch_index_only_text`] without the place: what the reader and an answer
+/// ([`crate::connector_text`]) need.
+pub(crate) async fn live_text_of(app: &AppHandle, doc_id: i64) -> Result<String> {
+    Ok(fetch_index_only_text(app, doc_id).await?.0)
+}
+
 /// The reader's live fetch of an index-only body plus whether the stored chunk offsets still index it
 /// EXACTLY (a `content_hash` identity match, not a length heuristic) — so the overlay is drawn only
 /// when its byte offsets would land in the right places, and offers Re-index otherwise.
@@ -740,23 +746,11 @@ pub struct IndexOnlyFetch {
 /// index this exact body, so the chunk overlay can decide between drawing and offering a Re-index.
 #[tauri::command]
 pub async fn fetch_index_only_body(app: AppHandle, doc_id: i64) -> Result<IndexOnlyFetch> {
-    let (body, _) = fetch_index_only_text(&app, doc_id).await?;
+    let body = live_text_of(&app, doc_id).await?;
     let state = app.state::<AppState>();
-    let (source_id, stored_hash): (Option<String>, Option<String>) = {
-        let conn = state.conn()?;
-        conn.query_row(
-            "SELECT source_id, content_hash FROM documents WHERE id = ?1",
-            params![doc_id],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )?
-    };
-    // `documents.content_hash` for an index-only item IS pointer_content_hash(source_id, indexed
-    // trimmed body). Recompute it over the freshly fetched (trimmed) body: equal ⇒ the offsets index
-    // this exact string, so the overlay is safe to draw; unequal ⇒ the map is stale (offer Re-index).
-    let aligned = match (source_id, stored_hash) {
-        (Some(sid), Some(stored)) => index_only::pointer_content_hash(&sid, &body) == stored,
-        _ => false,
-    };
+    // Aligned ⇒ the offsets index this exact string, so the overlay is safe to draw; else the map is
+    // stale (offer Re-index).
+    let aligned = crate::connector_text::is_the_indexed_text(&*state.conn()?, doc_id, &body)?;
     Ok(IndexOnlyFetch { body, aligned })
 }
 
@@ -811,16 +805,8 @@ pub async fn reindex_index_only(app: AppHandle, doc_id: i64) -> Result<IndexOnly
     let body = reindex_index_only_core(&app, doc_id).await?;
     // The overlay now indexes the exact body we just embedded — confirm against the freshly written
     // content_hash and hand the body back so the reader needn't fetch a second time.
-    let aligned = {
-        let state = app.state::<AppState>();
-        let conn = state.conn()?;
-        let (source_id, stored): (Option<String>, String) = conn.query_row(
-            "SELECT source_id, content_hash FROM documents WHERE id = ?1",
-            params![doc_id],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )?;
-        source_id.is_some_and(|sid| index_only::pointer_content_hash(&sid, &body) == stored)
-    };
+    let state = app.state::<AppState>();
+    let aligned = crate::connector_text::is_the_indexed_text(&*state.conn()?, doc_id, &body)?;
     Ok(IndexOnlyFetch { body, aligned })
 }
 

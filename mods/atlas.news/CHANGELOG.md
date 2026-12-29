@@ -2,6 +2,12 @@
 
 News's own history. Its version is the one in `manifest.json`, separate from PM's.
 
+## 1.2.0
+
+- In Skylight, News is made of clear glass, as in PM.
+- PM's high contrast setting draws the edges here too.
+- A soft light follows the pointer and a click leaves a mark, when Motion is Full.
+
 ## 1.1.0
 
 - News wears PM's seven looks, light and dark, with their own faces. In Front Page it is laid out as

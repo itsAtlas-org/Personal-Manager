@@ -71,7 +71,7 @@ export function BriefingProvider({
   children: ReactNode;
   /** Whether this provider runs the launch check. The main window's provider owns it; the
    *  always-on-top window passes false and simply follows `briefing://updated`. Since #540 a second
-   *  check would be harmless (the backend folds it into the running one), but a display-only window
+   *  check would be harmless (the backend folds it into the running one), but a small side window
    *  has no business deciding when the model runs -- it shows what the app decided. */
   autoRefresh?: boolean;
 }) {
