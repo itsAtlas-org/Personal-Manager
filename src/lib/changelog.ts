@@ -31,6 +31,17 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
+    version: "3.280.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "Move Focus around. Drag a section by its heading to another place or the other column, and PM keeps it there. From the keyboard, open Panels and press Alt (Option on a Mac) with an arrow key. Everything keeps a layout of its own.",
+      "Upcoming now starts at the top of Focus's right column, so a long briefing no longer pushes the calendar out of view.",
+      "Margin has its lined paper: every page and the sidebar are ruled, and on Focus the writing sits on the lines.",
+      "Daybook's dots come in four sizes and five spacings, in Settings › Look.",
+      "People's initials can be read again in Strip Bay's dark Tower colours.",
+    ],
+  },
+  {
     version: "3.279.0-alpha",
     date: "2026-12-29",
     highlights: [

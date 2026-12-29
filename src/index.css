@@ -11,6 +11,7 @@
 @import "./styles/setup.css";
 @import "./styles/chat.css";
 @import "./styles/shell.css";
+@import "./styles/ruled.css";
 
 /* ── Design tokens (bootstrap) ───────────────────────────────────────────────
  * The ThemeProvider (src/kit/theme.tsx) overwrites every --token on <html> at runtime via

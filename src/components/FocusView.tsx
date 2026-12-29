@@ -1,7 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
+import {
+  Fragment,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+  type ReactNode,
+} from "react";
 import {
   addMilestone,
   calendarOverview,
@@ -19,7 +27,8 @@ import { useArchiveProject } from "../lib/archiveProject";
 import { useDocumentWrites } from "../lib/documentWrites";
 import { subscribeUntilCleanup } from "../lib/subscribe";
 import { projectMenuItems } from "../lib/projectMenu";
-import { openContextMenu, wantsAppMenu } from "../lib/contextMenu";
+import { openContextMenu, wantsAppMenu, type MenuItem } from "../lib/contextMenu";
+import { IS_MAC } from "../lib/setupGuide";
 import { MilestoneList } from "./MilestoneList";
 import { MergeProjectDialog } from "./MergeProjectDialog";
 import { DeleteProjectDialog } from "./DeleteProjectDialog";
@@ -28,6 +37,8 @@ import { FocusToday } from "./FocusToday";
 import { Briefing } from "./Briefing";
 import { FocusBox } from "./FocusBox";
 import { FocusLead } from "./FocusLead";
+import { FocusSection } from "./FocusSection";
+import { useFocusDrag } from "./useFocusDrag";
 import { MeetPanel } from "./people/MeetPanel";
 import { ZoneNotice } from "./ZoneNotice";
 import type {
@@ -63,21 +74,32 @@ import {
   STATUS_LABEL,
   Select,
   SegmentedControl,
+  VisuallyHidden,
 } from "./ui";
 import {
   FOCUS_PANELS,
   FOCUS_SPLIT_MAX,
   FOCUS_SPLIT_MIN,
   FOCUS_SPLIT_MIN_PX,
+  FOCUS_ARRANGEMENTS,
   clampFocusSplit,
+  focusColumnOf,
+  placeFocusPanel,
+  readFocusArrangement,
   readFocusHiddenPanels,
   readFocusLayout,
   readFocusSplit,
+  stepFocusPanel,
+  writeFocusArrangement,
   writeFocusHiddenPanels,
   writeFocusLayout,
   writeFocusSplit,
+  type FocusArrangement,
+  type FocusColumn,
   type FocusLayout,
+  type FocusPage,
   type FocusPanel,
+  type FocusStep,
 } from "../lib/focusPrefs";
 import { useDepth, useTheme } from "../theme";
 import { useBriefing } from "../lib/briefing";
@@ -113,6 +135,31 @@ let cachedProjects: ProjectOverview[] | null = null;
 let cachedEvents: AgendaEvent[] = [];
 
 const NO_MEETINGS: readonly OwedMeeting[] = [];
+
+const SIDES: readonly FocusColumn[] = ["left", "right"];
+const PANEL_LABEL = Object.fromEntries(FOCUS_PANELS.map((p) => [p.id, p.label])) as Record<
+  FocusPanel,
+  string
+>;
+/** Moving a panel, as the Pinboard moves a card: Alt with an arrow, and the same steps in a menu. */
+const ALT = IS_MAC ? "⌥" : "Alt+";
+const ALT_NAME = IS_MAC ? "Option" : "Alt";
+const MOVES: readonly [FocusStep, string, string][] = [
+  ["up", "Move up", "↑"],
+  ["down", "Move down", "↓"],
+  ["left", "Move to the left column", "←"],
+  ["right", "Move to the right column", "→"],
+];
+const STEP_KEYS: Record<string, FocusStep | undefined> = {
+  ArrowUp: "up",
+  ArrowDown: "down",
+  ArrowLeft: "left",
+  ArrowRight: "right",
+};
+const readArrangements = () => ({
+  day: readFocusArrangement("day"),
+  table: readFocusArrangement("table"),
+});
 
 export function FocusView({
   onOpenProject,
@@ -212,6 +259,13 @@ export function FocusView({
           setNoCalendar(overview.calendars.length === 0 && overview.accounts.length === 0);
         }
         if (overview.accounts.length > 0) {
+          // What is already here first: Upcoming heads a column, and the projects under it would
+          // otherwise jump down when the checks below come back.
+          const held = await listCalendarEvents();
+          if (aliveRef.current) {
+            setEvents(held);
+            cachedEvents = held;
+          }
           // One at a time: both take the sync's lock, and a check that finds it taken does nothing.
           await checkGoogleCalendars().catch(() => {});
           await checkIcloudCalendars().catch(() => {});
@@ -340,9 +394,6 @@ export function FocusView({
   // between the columns, persisted per-device (see focusPrefs), and reset by "Reset Focus".
   const [split, setSplit] = useState<number>(readFocusSplit);
   const [dragging, setDragging] = useState(false);
-  // At Everything the projects are a table in the wide left column, so the right one is weighted
-  // down. The stored share keeps its meaning (more is a wider left column).
-  const rightWeight = showPower ? 0.55 : 1;
   const splitRowRef = useRef<HTMLDivElement>(null);
   // The two-column template is applied as an INLINE style (it carries a live fraction), and inline
   // styles beat Tailwind's `grid-cols-1` — so the lg breakpoint has to be evaluated here rather than
@@ -357,6 +408,71 @@ export function FocusView({
     mql.addEventListener("change", onChange);
     return () => mql.removeEventListener("change", onChange);
   }, []);
+
+  // Where each panel sits. Kept apart for Everything's two columns, whose table wants the wide one.
+  const page: FocusPage = showPower && layout === "split" ? "table" : "day";
+  const [arrangements, setArrangements] = useState(readArrangements);
+  useEffect(() => {
+    const onChanged = () => setArrangements(readArrangements());
+    window.addEventListener("pm:settings-changed", onChanged);
+    return () => window.removeEventListener("pm:settings-changed", onChanged);
+  }, []);
+  const arrangement = arrangements[page] ?? FOCUS_ARRANGEMENTS[page];
+  // One column on screen, whether chosen or because the window is narrow.
+  const oneColumn = layout !== "split" || !wideScreen;
+  // At Everything the column holding the table is the wide one, so the right one is weighted. The
+  // stored share keeps its meaning (more is a wider left column).
+  const rightWeight =
+    page === "day" ? 1 : focusColumnOf(arrangement, "projects") === "left" ? 0.55 : 1 / 0.55;
+  const pageRef = useRef<HTMLDivElement>(null);
+  const [said, setSaid] = useState("");
+
+  function arrange(id: FocusPanel, next: FocusArrangement | null) {
+    const name = PANEL_LABEL[id];
+    if (!next) return setSaid(`${name} can\u2019t go further that way.`);
+    if (next === arrangement) return setSaid(`${name} put back.`);
+    writeFocusArrangement(page, next);
+    setArrangements((cur) => ({ ...cur, [page]: next }));
+    const column = focusColumnOf(next, id);
+    const list = (oneColumn ? [...next.left, ...next.right] : next[column]).filter(
+      (x) => x === id || onPage(x),
+    );
+    const where = oneColumn ? "" : ` in the ${column} column`;
+    setSaid(`${name} moved to place ${list.indexOf(id) + 1} of ${list.length}${where}.`);
+  }
+  const drag = useFocusDrag(pageRef, {
+    name: (id) => PANEL_LABEL[id],
+    onDrop: (id, at) => arrange(id, placeFocusPanel(arrangement, id, at.column, at.before)),
+    say: setSaid,
+  });
+  /** The rows of a panel's menu that stand in for the drag. `counts` is which panels a step passes:
+   *  those on the page, or all of them in the Panels list, which names every one. */
+  function moveItems(
+    id: FocusPanel,
+    counts: (id: FocusPanel) => boolean,
+    keys = false,
+  ): MenuItem[] {
+    return MOVES.filter(([step]) => !oneColumn || step === "up" || step === "down").map(
+      ([step, label, arrow]) => {
+        const next = stepFocusPanel(arrangement, id, step, counts, oneColumn);
+        return {
+          label,
+          // Only the list takes the keys.
+          hint: keys ? `${ALT}${arrow}` : undefined,
+          disabled: next === null,
+          onSelect: () => arrange(id, next),
+        };
+      },
+    );
+  }
+  // Moving a row of the Panels list takes the keyboard focus off it, so it is given back.
+  const panelListRef = useRef<HTMLUListElement>(null);
+  const refocusRef = useRef<FocusPanel | null>(null);
+  useEffect(() => {
+    const id = refocusRef.current;
+    refocusRef.current = null;
+    if (id) panelListRef.current?.querySelector<HTMLElement>(`[data-panel-row="${id}"]`)?.focus();
+  }, [arrangement]);
 
   // One pointer gesture, window-level so a fast drag that outruns the pointer keeps tracking (the
   // BriefingPanel pattern). The fraction is measured against the ROW, not the window, so it means the
@@ -462,50 +578,6 @@ export function FocusView({
     />
   );
 
-  // The two columns, split out so the side-by-side and stacked layouts arrange the same JSX without
-  // duplicating it. In stacked mode they render one after another exactly as before.
-  const briefingAndActions = (
-    <>
-      {shown("briefing") && <Briefing />}
-      {/* The Agenda's Today list, straight under the briefing: the day reads briefing, then
-          today's work, then the rest. Not gated on `loading`: it reads tasks, not projects. */}
-      {shown("today") && <FocusToday onOpenProject={onOpenProject} />}
-      {shown("meetings") && (
-        <MeetPanel
-          owed={owed}
-          zone={zone}
-          onAnswered={onMeetingAnswered}
-          onOpenPerson={onOpenPerson}
-        />
-      )}
-      {!minimal && focusBox}
-      {shown("upcoming") && events.length > 0 && (
-        <FocusUpcoming listEvents={events} calendars={calendars} onOpenProject={onOpenProject} />
-      )}
-      {shown("upcoming") && noCalendar && onConnectCalendar && (
-        <section className="pm-sec mb-6">
-          <h2 className="pm-h2">Upcoming</h2>
-          <p className="mb-2 mt-1 text-sm text-ink3">
-            Connect a calendar to see what is coming up.
-          </p>
-          <Button variant="secondary" size="sm" onClick={onConnectCalendar}>
-            Connect a calendar
-          </Button>
-        </section>
-      )}
-    </>
-  );
-  // Whether the split layout's left column has anything in it. With all of them off, its track would
-  // otherwise render empty and hold the project list pinned to a dead offset.
-  const leftColumnShown =
-    shown("briefing") ||
-    shown("today") ||
-    shown("meetings") ||
-    shown("actions") ||
-    shown("upcoming");
-  // Only with BOTH columns present is there anything to divide — otherwise the one that's left takes
-  // the full width and the divider would be a handle onto nothing.
-  const bothColumns = leftColumnShown && shown("projects");
   // The heading rides in the Sort row rather than above it, which is exactly what Briefing ("Today")
   // and FocusUpcoming ("Upcoming") do — this column was the only Focus panel without one, leaving the
   // corner left of the Sort control empty. It stays up in every branch (loading, empty, populated) so
@@ -683,20 +755,89 @@ export function FocusView({
     />
   );
   const plain = system === "plain";
-  // Everything puts the table first; the tab order follows what is on screen.
-  const projectsFirst = showPower;
   const share = split / (split + (1 - split) * rightWeight);
-  const dayColumn = leftColumnShown && (
-    <div key="day" className="min-w-0" hidden={glance}>
-      {!minimal && !projectsFirst && lead}
-      {briefingAndActions}
-    </div>
-  );
-  const projectColumn = shown("projects") && (
-    <div key="projects" className="min-w-0" hidden={glance}>
-      {projectList}
-    </div>
-  );
+
+  const content: Record<FocusPanel, ReactNode> = {
+    briefing: <Briefing />,
+    // Not gated on `loading`: it reads tasks, not projects.
+    today: <FocusToday onOpenProject={onOpenProject} />,
+    meetings: (
+      <MeetPanel
+        owed={owed}
+        zone={zone}
+        onAnswered={onMeetingAnswered}
+        onOpenPerson={onOpenPerson}
+      />
+    ),
+    // At Glance the box is up with the lead.
+    actions: !minimal && focusBox,
+    upcoming:
+      events.length > 0 ? (
+        <FocusUpcoming listEvents={events} calendars={calendars} onOpenProject={onOpenProject} />
+      ) : (
+        noCalendar &&
+        onConnectCalendar && (
+          <section className="pm-sec mb-6">
+            <h2 className="pm-h2">Upcoming</h2>
+            <p className="mb-2 mt-1 text-sm text-ink3">
+              Connect a calendar to see what is coming up.
+            </p>
+            <Button variant="secondary" size="sm" onClick={onConnectCalendar}>
+              Connect a calendar
+            </Button>
+          </section>
+        )
+      ),
+    projects: projectList,
+  };
+  // A panel can be on with nothing to say. It neither holds a column open nor counts as a step.
+  const onPage = (id: FocusPanel) =>
+    shown(id) && Boolean(content[id]) && (id !== "meetings" || owed.length > 0);
+  const sections = (column: FocusColumn) =>
+    arrangement[column]
+      .filter((id) => shown(id) && Boolean(content[id]))
+      .map((id) => (
+        <FocusSection
+          key={id}
+          id={id}
+          column={column}
+          label={PANEL_LABEL[id]}
+          lifted={drag.dragging === id}
+          onPointerDown={drag.onPointerDown}
+          menu={() => [
+            ...moveItems(id, onPage),
+            { kind: "separator" },
+            { label: "Hide", disabled: visibleCount === 1, onSelect: () => togglePanel(id) },
+          ]}
+        >
+          {content[id]}
+        </FocusSection>
+      ));
+  const columnShown = {
+    left: arrangement.left.some(onPage),
+    right: arrangement.right.some(onPage),
+  };
+  // Only with BOTH columns present is there anything to divide — otherwise the one that's left takes
+  // the full width and the divider would be a handle onto nothing.
+  const bothColumns = columnShown.left && columnShown.right;
+  // The lead heads the left column, or the whole page when that has a table in it or isn't there.
+  const leadAbove = page === "table" || (layout === "split" && !columnShown.left);
+  const column = (side: FocusColumn) =>
+    columnShown[side] && (
+      <div
+        key={side}
+        className="min-w-0"
+        hidden={glance}
+        data-focus-drop={oneColumn ? undefined : side}
+      >
+        {side === "left" && !minimal && !leadAbove && lead}
+        {sections(side)}
+      </div>
+    );
+  // With everything in one column, a drag offers the other side as somewhere to go.
+  const emptySide: FocusColumn | null =
+    oneColumn || bothColumns ? null : columnShown.left ? "right" : "left";
+  const panelRows = SIDES.map((side) => ({ side, ids: arrangement[side] }));
 
   return (
     <div className="pm-focus flex h-full flex-col">
@@ -762,32 +903,88 @@ export function FocusView({
               )}
             >
               {plain && <div className="hidden px-2 pb-1 lg:block">{layoutControl}</div>}
-              <ul>
-                {FOCUS_PANELS.map((p) => {
-                  const on = shown(p.id);
-                  // The last one standing can't be switched off, or the tab body would be empty.
-                  const locked = on && visibleCount === 1;
-                  return (
-                    <li key={p.id}>
-                      <label
-                        className={`flex items-center gap-2 rounded-[var(--radius-sm)] px-2 py-1 text-sm text-ink ${
-                          locked ? "cursor-default opacity-60" : "cursor-pointer hover:bg-surface"
-                        }`}
-                        title={locked ? "At least one panel has to stay visible" : undefined}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={on}
-                          disabled={locked}
-                          onChange={() => togglePanel(p.id)}
-                          className="accent-[var(--accent)]"
-                        />
-                        <span className={on ? "" : "text-ink3"}>{p.label}</span>
-                      </label>
-                    </li>
-                  );
-                })}
+              <ul ref={panelListRef}>
+                {panelRows.map(({ side, ids }) => (
+                  <Fragment key={side}>
+                    {!oneColumn && (
+                      <li className="px-2 pb-0.5 pt-1.5 text-xs font-semibold text-ink3">
+                        {side === "left" ? "Left" : "Right"}
+                      </li>
+                    )}
+                    {ids.map((id) => {
+                      const on = shown(id);
+                      // The last one standing can't be switched off, or the tab body would be empty.
+                      const locked = on && visibleCount === 1;
+                      return (
+                        <li
+                          key={id}
+                          onContextMenu={(e) => {
+                            // Not `wantsAppMenu`: the checkbox is an input, but not one to type in.
+                            if (e.defaultPrevented || e.shiftKey) return;
+                            openContextMenu(
+                              e,
+                              PANEL_LABEL[id],
+                              moveItems(id, () => true, true),
+                            );
+                          }}
+                        >
+                          <label
+                            className={`flex items-center gap-2 rounded-[var(--radius-sm)] px-2 py-1 text-sm text-ink ${
+                              locked
+                                ? "cursor-default opacity-60"
+                                : "cursor-pointer hover:bg-surface"
+                            }`}
+                            title={locked ? "At least one panel has to stay visible" : undefined}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={on}
+                              // Not `disabled`, which would take its Alt+arrows away with the click.
+                              aria-disabled={locked || undefined}
+                              data-panel-row={id}
+                              aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight"
+                              onChange={() => togglePanel(id)}
+                              onKeyDown={(e) => {
+                                const step = STEP_KEYS[e.key];
+                                if (!step || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) {
+                                  return;
+                                }
+                                e.preventDefault();
+                                const next = stepFocusPanel(
+                                  arrangement,
+                                  id,
+                                  step,
+                                  () => true,
+                                  oneColumn,
+                                );
+                                if (next) refocusRef.current = id;
+                                arrange(id, next);
+                              }}
+                              className="accent-[var(--accent)]"
+                            />
+                            <span className={on ? "" : "text-ink3"}>{PANEL_LABEL[id]}</span>
+                          </label>
+                        </li>
+                      );
+                    })}
+                  </Fragment>
+                ))}
               </ul>
+              <p className="max-w-52 px-2 pt-2 text-xs text-ink3">
+                Drag a heading to move its panel, or press {ALT_NAME} with an arrow key here.
+              </p>
+              {arrangements[page] && (
+                <Button
+                  variant="tertiary"
+                  size="sm"
+                  onClick={() => {
+                    writeFocusArrangement(page, null);
+                    setSaid("The panels are back where they started.");
+                  }}
+                >
+                  Put them back
+                </Button>
+              )}
             </Popover>
           )}
         </div>
@@ -803,97 +1000,123 @@ export function FocusView({
             that symptom but kept one. Stacked KEEPS max-w-3xl: a single column of prose is a reading
             measure, and removing it there would make the layout worse, not better.
             `flex min-h-full flex-col` so the grid below can claim the viewport height. */}
-        <div
-          className={`mx-auto flex min-h-full flex-col px-6 pb-8 pt-2 ${
-            layout === "split" && !glance ? "" : "max-w-3xl"
-          }`}
-        >
-          {error && (
-            <Callout size="md" className="mb-4">
-              {error}
-            </Callout>
-          )}
-          {minimal && (
-            <div className={glance ? "pm-glance my-auto" : "pm-glance"}>
-              {lead}
-              {focusBox}
-              <Button variant="tertiary" onClick={() => setMore((v) => !v)} aria-expanded={more}>
-                {more ? "Show less" : "Show more"}
-              </Button>
-            </div>
-          )}
-          {/* Above the columns when the day's column is not there to carry it. */}
-          {!minimal &&
-            (projectsFirst || (layout === "split" && !glance && !leftColumnShown)) &&
-            lead}
-          {layout === "split" && !glance ? (
-            // Two columns on a wide screen (briefing/actions/agenda | project list) with a draggable
-            // divider between them; the grid falls back to ONE column below lg, where the divider is
-            // hidden and the row reads like the stacked layout. `bothColumns` matters because with
-            // only one side showing there is nothing to divide — the single column takes the width.
-            <div
-              ref={splitRowRef}
-              // `min-h-0 flex-1` so the row spans the remaining height: the divider rule then runs
-              // full height instead of stopping at the tallest card, which was the most visible tell
-              // that the panels weren't using the screen.
-              className={`grid min-h-0 flex-1 grid-cols-1 gap-6 ${dragging ? "select-none" : ""}`}
-              style={
-                bothColumns
-                  ? {
-                      // Set only at lg+ via the media query below; the inline value is the wide-screen
-                      // template and Tailwind's `grid-cols-1` governs narrow.
-                      gridTemplateColumns: wideScreen
-                        ? `minmax(0, ${share}fr) auto minmax(0, ${1 - share}fr)`
-                        : undefined,
-                    }
-                  : undefined
-              }
-            >
-              {projectsFirst && bothColumns ? projectColumn : dayColumn}
-              {bothColumns && (
-                <div
-                  role="separator"
-                  aria-orientation="vertical"
-                  aria-label="Resize the columns"
-                  aria-valuenow={Math.round(split * 100)}
-                  aria-valuemin={Math.round(FOCUS_SPLIT_MIN * 100)}
-                  aria-valuemax={Math.round(FOCUS_SPLIT_MAX * 100)}
-                  tabIndex={0}
-                  title="Drag to resize · double-click for the usual split"
-                  onPointerDown={startSplitDrag}
-                  onDoubleClick={() => {
-                    setSplit(0.5);
-                    writeFocusSplit(0.5);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "ArrowLeft") {
-                      e.preventDefault();
-                      nudgeSplit(-0.02);
-                    } else if (e.key === "ArrowRight") {
-                      e.preventDefault();
-                      nudgeSplit(0.02);
-                    }
-                  }}
-                  // `-mx-3` pulls the 24px hit area back into the gap so the grab zone is generous
-                  // without the columns moving apart; the visible rule is the 1px child.
-                  className="group -mx-3 hidden w-6 cursor-col-resize touch-none items-stretch justify-center focus:outline-none lg:flex"
-                >
+        {/* The sheet is the page's whole width, for a look that rules its paper. */}
+        <div className="pm-focus-sheet flex min-h-full flex-col">
+          <div
+            ref={pageRef}
+            className={`pm-focus-page relative mx-auto flex w-full flex-1 flex-col px-6 pb-8 pt-2 ${
+              layout === "split" && !glance ? "" : "max-w-3xl"
+            }`}
+          >
+            {error && (
+              <Callout size="md" className="mb-4">
+                {error}
+              </Callout>
+            )}
+            {minimal && (
+              <div className={glance ? "pm-glance my-auto" : "pm-glance"}>
+                {lead}
+                {focusBox}
+                <Button variant="tertiary" onClick={() => setMore((v) => !v)} aria-expanded={more}>
+                  {more ? "Show less" : "Show more"}
+                </Button>
+              </div>
+            )}
+            {!minimal && leadAbove && lead}
+            {layout === "split" && !glance ? (
+              // Two columns on a wide screen (briefing/actions/agenda | project list) with a draggable
+              // divider between them; the grid falls back to ONE column below lg, where the divider is
+              // hidden and the row reads like the stacked layout. `bothColumns` matters because with
+              // only one side showing there is nothing to divide — the single column takes the width.
+              <div
+                ref={splitRowRef}
+                // `min-h-0 flex-1` so the row spans the remaining height: the divider rule then runs
+                // full height instead of stopping at the tallest card, which was the most visible tell
+                // that the panels weren't using the screen.
+                className={`grid min-h-0 flex-1 grid-cols-1 gap-6 ${dragging ? "select-none" : ""}`}
+                data-focus-drop={oneColumn ? "both" : undefined}
+                style={
+                  bothColumns
+                    ? {
+                        // Set only at lg+ via the media query below; the inline value is the wide-screen
+                        // template and Tailwind's `grid-cols-1` governs narrow.
+                        gridTemplateColumns: wideScreen
+                          ? `minmax(0, ${share}fr) auto minmax(0, ${1 - share}fr)`
+                          : undefined,
+                      }
+                    : undefined
+                }
+              >
+                {column("left")}
+                {bothColumns && (
                   <div
-                    className={`w-px transition-colors ${
-                      dragging ? "bg-accent" : "bg-border group-hover:bg-ink4 group-focus:bg-accent"
-                    }`}
-                  />
-                </div>
-              )}
-              {projectsFirst && bothColumns ? dayColumn : projectColumn}
-            </div>
-          ) : (
-            <div hidden={glance}>
-              {!minimal && !projectsFirst && lead}
-              {briefingAndActions}
-              {shown("projects") && projectList}
-            </div>
-          )}
+                    role="separator"
+                    aria-orientation="vertical"
+                    aria-label="Resize the columns"
+                    aria-valuenow={Math.round(split * 100)}
+                    aria-valuemin={Math.round(FOCUS_SPLIT_MIN * 100)}
+                    aria-valuemax={Math.round(FOCUS_SPLIT_MAX * 100)}
+                    tabIndex={0}
+                    title="Drag to resize · double-click for the usual split"
+                    onPointerDown={startSplitDrag}
+                    onDoubleClick={() => {
+                      setSplit(0.5);
+                      writeFocusSplit(0.5);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "ArrowLeft") {
+                        e.preventDefault();
+                        nudgeSplit(-0.02);
+                      } else if (e.key === "ArrowRight") {
+                        e.preventDefault();
+                        nudgeSplit(0.02);
+                      }
+                    }}
+                    // `-mx-3` pulls the 24px hit area back into the gap so the grab zone is generous
+                    // without the columns moving apart; the visible rule is the 1px child.
+                    className="group -mx-3 hidden w-6 cursor-col-resize touch-none items-stretch justify-center focus:outline-none lg:flex"
+                  >
+                    <div
+                      className={`w-px transition-colors ${
+                        dragging
+                          ? "bg-accent"
+                          : "bg-border group-hover:bg-ink4 group-focus:bg-accent"
+                      }`}
+                    />
+                  </div>
+                )}
+                {column("right")}
+              </div>
+            ) : (
+              <div hidden={glance} data-focus-drop="both">
+                {!minimal && !leadAbove && lead}
+                {sections("left")}
+                {sections("right")}
+              </div>
+            )}
+            {drag.dragging && emptySide && (
+              <div
+                aria-hidden
+                data-focus-drop={emptySide}
+                className={`pointer-events-none absolute inset-y-2 z-10 grid w-1/4 place-items-center rounded-[var(--radius)] border-2 border-dashed border-ink4 bg-bg text-sm text-ink3 ${
+                  emptySide === "right" ? "right-6" : "left-6"
+                }`}
+              >
+                {emptySide === "right" ? "Right column" : "Left column"}
+              </div>
+            )}
+            {drag.line && (
+              <div
+                aria-hidden
+                data-focus-line=""
+                className="pointer-events-none absolute z-20 h-0.5 rounded-full bg-accent"
+                style={drag.line}
+              />
+            )}
+            <VisuallyHidden role="status" aria-live="polite">
+              {said}
+            </VisuallyHidden>
+          </div>
         </div>
       </div>
     </div>
