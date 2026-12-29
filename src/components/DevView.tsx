@@ -32,7 +32,6 @@ import type {
 } from "../lib/types";
 import { isDevBuild } from "../lib/capabilities";
 import { Button, Explain, Select } from "./ui";
-import { AssistantPanel } from "./dev/AssistantPanel";
 import { DevPanel } from "./dev/DevPanel";
 import { DevTableGrid } from "./dev/DevTableGrid";
 import { FlightProbePanel } from "./dev/FlightProbePanel";
@@ -456,10 +455,6 @@ export function DevView() {
                 </div>
               )}
             </DevPanel>
-          </Group>
-
-          <Group title="Assistant">
-            <AssistantPanel />
           </Group>
 
           <Group title="Calendar">

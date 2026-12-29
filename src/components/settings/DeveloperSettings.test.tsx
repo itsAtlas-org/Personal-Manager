@@ -19,7 +19,6 @@ vi.mock("../../lib/capabilities", () => ({
 const devKitInfo = vi.fn();
 const listTestMods = vi.fn();
 vi.mock("../../lib/ipc", () => ({
-  assistantState: () => Promise.resolve({ on: false, contacts: true }),
   devKitInfo: () => devKitInfo(),
   listTestMods: () => listTestMods(),
   onModsChanged: () => Promise.resolve(() => {}),

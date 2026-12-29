@@ -81,7 +81,7 @@ release remain the open post-v1 work.
     convention: `no-restricted-imports` in `eslint.config.js` bans `@tauri-apps/api/core`
     everywhere but this file, and the `frontend` CI job (pr.yml) runs it.
   - `src/lib/types.ts` — shared types mirroring the Rust structs.
-  - `src/components/` — the nav surfaces (`Sidebar` → Focus / Chats / Documents / Review /
+  - `src/components/` — the nav surfaces (`Sidebar` → Focus / Chats / Assistant / Documents / Review /
     Calendar / People, any installed mod's tab (the Document Map and the Pinboard are two), plus
     the capability-gated Teach + Dev; the list itself, its gating
     and the user's pin and hide live in `src/lib/nav.ts`, which the sidebar, the command palette
@@ -92,6 +92,7 @@ release remain the open post-v1 work.
     `RetrievalExplainPanel`), `DocumentsView` + `DocumentReader`, `ReviewView`,
     `calendar/` (the unified calendar view, incl. the text table, `terminal/`), `people/` (the People tab: list,
     record, editor, duplicates and merge, import and export, the timeline and the meeting prompt),
+    `assistant/` (the Assistant tab: its switches and what it reads),
     `docEditor/` (the document editor, over `src/lib/docEditor/`: the Markdown codec, the commands and
     the session that holds unsaved text; ProseMirror, loaded when a document is opened),
     `TeachView` / `TeachPreferences` (entities + preferences), `DevView`
@@ -140,10 +141,12 @@ release remain the open post-v1 work.
     corrections), `projects.rs` (triage + the pure `derive_status`, spec §4.1), `entities.rs`,
     `preferences.rs`, `milestones.rs`, `flags.rs`, `project_activity.rs`,
     `briefing.rs`.
-  - **The assistant** (being built, #1440; in Developer mode, off by default) — `assistant/gather.rs`
+  - **The assistant** (being built, #1440; off by default) — `assistant/gather.rs`
     (reads everything relevant in PM), `assistant/bundle.rs` (cuts it to a size a model can hold and fences
-    it, INVARIANTS.md I-17) and `commands/assistant_bundle.rs` (its switches and the look at the bundle in
-    the Dev tab). It calls no model yet.
+    it, INVARIANTS.md I-17) and `commands/assistant_bundle.rs` (its switches and the look at the bundle).
+    Its screen is a tab of its own, `src/components/assistant/`: the switches with the notice of where
+    things may go, and what it reads. Anything new to see or choose about the assistant goes there, not in
+    Settings; it is talked to in the Focus box. It calls no model yet.
   - **People** — `people/` (the address book: tables of v63, one owner per vocabulary const
     (INVARIANTS.md I-12), write-time search keys in `fold.rs`, the 30-day Trash, `dupes.rs` and
     `merge.rs`, `timeline.rs` and `meet.rs` for the timeline and the meetings owed an answer) and
