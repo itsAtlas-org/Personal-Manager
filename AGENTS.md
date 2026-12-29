@@ -149,8 +149,9 @@ release remain the open post-v1 work.
     `src/lib/targets.ts` opens) and `commands/assistant_bundle.rs` (its switches and the look at the bundle).
     `document_shapes.rs` keeps what a document looked like before its text changed, for the comparison.
     The day's plan (#1444) is `assistant/report.rs` (what is asked, and the reply read into rows whose ids PM
-    looked up), `assistant/daily.rs` (when it is due, what it may cost, the last good plan, all in `settings`)
-    and `commands/assistant_report.rs` (the run). It asks as `Role::Assistant`, starts by itself only after
+    looked up), `assistant/daily.rs` (when it is due, what it may cost, the last good plan, all in `settings`),
+    `assistant/drafts.rs` (the changes a model wrote, made into drafts for `changes::propose`) and
+    `commands/assistant_report.rs` (the run). It asks as `Role::Assistant`, starts by itself only after
     the user's first "Plan my day", shows in place of the briefing (`src/components/DayPlan.tsx`), and a
     reply that is cut off or can't be read never replaces it. A model's words there are plain text, never
     Markdown.

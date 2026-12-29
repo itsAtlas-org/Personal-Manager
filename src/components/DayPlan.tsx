@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // The day's plan as a page (#1444): what to do today with why, what you may have missed, and what only you
-// can answer. The model wrote the words, which show as plain text; the order, the headings and the links are
+// can answer, and what the assistant would change, which the host passes in (PlanChanges.tsx). The model wrote the words, which show as plain text; the order, the headings and the links are
 // PM's. The words of a row open the first thing it is about, and the others stand after it. The end of a row
 // is left free for one small button (#1445, #1446).
 
@@ -27,7 +27,16 @@ type Lists = Pick<Plan, "focus" | "findings" | "questions">;
 export const planIsCut = (plan: Lists) =>
   plan.findings.length > FINDINGS_SHORT || plan.questions.length > 0;
 
-export function DayPlan({ plan, short = false }: { plan: Lists; short?: boolean }) {
+export function DayPlan({
+  plan,
+  short = false,
+  changes,
+}: {
+  plan: Lists;
+  short?: boolean;
+  /** The rows of what it suggests to change, where there are any to show. */
+  changes?: React.ReactNode;
+}) {
   const findings = short ? plan.findings.slice(0, FINDINGS_SHORT) : plan.findings;
   const questions = short ? [] : plan.questions;
   return (
@@ -47,6 +56,7 @@ export function DayPlan({ plan, short = false }: { plan: Lists; short?: boolean 
           ))}
         </Part>
       )}
+      {changes && <Part title="Suggested changes">{changes}</Part>}
       {questions.length > 0 && (
         <Part title="Only you can say">
           {questions.map((row) => (
