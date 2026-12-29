@@ -736,6 +736,13 @@ mod or behind the MCP server names `people::` or `commands::people`, but for fou
 map of Atlas's own has, a yes or no that stops a web search, the assistant's read, and the read of a chat
 that was allowed to see contacts (I-40).
 
+**PM's own public list is a stranger's text too.** When somebody asks PM for something it doesn't have,
+`pm_public.rs` fetches the project's issues and pull requests from two constant addresses, with nothing of the
+person's in the request, and looks in them here. The titles go between the fences of the one request about PM itself
+(`assistant/about_pm.rs`), which holds none of the person's files, days or people, only what says that they make PM.
+An issue by somebody who doesn't work on PM is told of as a wish and never as a plan, and without its text. The
+request that writes a prompt to copy doesn't get what says that they make PM either.
+
 **The assistant reads people in full** (Atlas, 29-12-2026: "the assistant can read all contacts, all the
 information"; until then this entry promised names, last met and birthdays only, and never a phone number,
 an email or an address). What it is told may go to a cloud model, so the switch that turns the assistant on,
@@ -745,6 +752,12 @@ gatherer (`assistant/`) puts everything it read between two `SOURCE_FENCE`s, eac
 own with a dash in front (`bundle::data_line`), for the user message and never the system prompt. The
 tests that put a fence, a heading and an order in every title (`assistant/bundle_tests.rs`,
 `gather_tests.rs`) fail when a section forgets to.
+
+**What another AI app wrote is outside text too.** The document about the user's work in Claude or another app
+(`assistant/work_log.rs`) was written by a model that read other things. Its lines go into the assistant's
+bundle like every other, no chat is given them, and what PM remembers of them is kept as the document's words,
+never as something PM knows. PM opens no link for it: only a document the connected Drive already brought can
+be chosen.
 
 **A question typed in Focus is answered from all of it, and that answer reaches nothing** (#1446;
 `assistant/focus.rs`, `commands/assistant_focus.rs`). The person's one yes to the assistant covers it, so it

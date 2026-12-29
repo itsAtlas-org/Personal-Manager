@@ -242,6 +242,7 @@ import type {
   PersonOrder,
   PersonLabel,
   PersonRow,
+  PmGuide,
   PersonSaved,
   Task,
   TaskInput,
@@ -289,6 +290,7 @@ import type {
   MilestoneMention,
   WebChoice,
   WebSearchState,
+  WorkLog,
   WipeReport,
   WipeSelection,
   CalendarWriteLanded,
@@ -2972,6 +2974,11 @@ export function askInFocus(
   return invoke<FocusExchange | null>("ask_in_focus", { text, onWords: channel });
 }
 
+/** Have one line about PM itself answered (#1478). `guide` is what PM says about itself (`lib/pmGuide`), `idea`
+ *  whether the line asks for something new. Null when it was stopped. */
+export const askAboutPm = (text: string, guide: PmGuide, idea: boolean) =>
+  invoke<FocusExchange | null>("ask_about_pm", { text, guide, idea });
+
 /** Stop the answer that is being written, whichever window asked for it. */
 export const stopFocusAnswer = () => invoke<void>("stop_focus_answer");
 
@@ -3645,6 +3652,15 @@ export const undoAssistantChanges = (ids: number[], anyway = false) =>
 /** Undo the newest change that stands; again, the one before it. Empty when there is none. */
 export const undoLastAssistantChange = () =>
   invoke<AssistantOutcome[]>("undo_last_assistant_change");
+
+/** The Developer tab's trial: the document that says what other AI apps are doing, as PM last read it; null
+ *  while none is chosen. */
+export const workLogState = () => invoke<WorkLog | null>("work_log_state");
+/** Read the Google document at `link` from now on. PM has to have it already. */
+export const chooseWorkLog = (link: string) => invoke<WorkLog | null>("choose_work_log", { link });
+export const readWorkLog = () => invoke<WorkLog | null>("read_work_log");
+/** Stop reading it, and forget what was read. The document stays where it is. */
+export const stopWorkLog = () => invoke<WorkLog | null>("stop_work_log");
 
 /** Developer mode: suggest `task` as if it was asked for, or with null a few changes to what is in PM. */
 export const assistantTry = (task: string | null) =>

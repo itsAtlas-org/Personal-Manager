@@ -38,6 +38,7 @@ const refresh = vi.hoisted(() => vi.fn(async () => {}));
 // declares its own, because `vi.mock` is hoisted above every module-level binding.
 type Wrap = { children?: ReactNode };
 vi.mock("./theme", () => ({
+  useTheme: () => ({ depth: "min" }),
   ThemeProvider: ({ children }: Wrap) => <>{children}</>,
   UserTimeProvider: ({ children }: Wrap) => <>{children}</>,
 }));

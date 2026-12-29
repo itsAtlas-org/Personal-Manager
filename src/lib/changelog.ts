@@ -33,6 +33,24 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
+    version: "3.291.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "Ask PM about PM. Type in the Focus box where something is, how it works, or what is on or installed here, and the answer comes with a link that opens the right tab or settings page. It works with the assistant off too.",
+      "Tell the Focus box what you wish PM could do. It says whether PM has it, looks at PM's public list on GitHub to see if it is planned, being built or in a newer version, and shows how to make a mod or how to contribute. Nothing you type goes to GitHub.",
+      "If you make PM yourself, it writes your idea out as a prompt to copy instead. It knows from what you told PM about yourself, and with the assistant on also from things like a project or folder about PM.",
+      "You can tell the Focus box something about yourself to remember for good, not only until a day.",
+    ],
+  },
+  {
+    version: "3.290.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "A trial for developer mode: the assistant can know what goes on in Claude, or another AI app. Have a scheduled task there write a few lines a day into a Google document in a Drive you connected, and paste the document's link in the Developer tab, under Work in other AI apps.",
+      "PM reads it about once an hour and before it plans your day. It remembers since when something waits on you and what was finished lately, until you press Stop and forget. Chats don't see it.",
+    ],
+  },
+  {
     version: "3.289.0-alpha",
     date: "2026-12-29",
     highlights: [

@@ -42,11 +42,22 @@ pub enum Kind {
     Projects,
     Chats,
     Documents,
+    /// What the user's other AI apps say they are doing ([`super::work_log`]); only once one is chosen.
+    Work,
     People,
     Pinboard,
     Mods,
     Preferences,
     Mail,
+    /// What PM says about itself, for a question about PM (#1478). None of the next four is in the daily
+    /// bundle, and no chat sees them.
+    Guide,
+    /// What is on, installed and connected on this computer.
+    Here,
+    /// PM's public list on GitHub.
+    Public,
+    /// What says that the person makes PM themselves.
+    Maker,
 }
 
 impl Kind {
@@ -79,11 +90,16 @@ impl Kind {
             Kind::Projects => "Projects",
             Kind::Chats => "Recent chats",
             Kind::Documents => "Documents",
+            Kind::Work => "Work in other AI apps",
             Kind::People => "People",
             Kind::Pinboard => "Pinboard notes",
             Kind::Mods => "Other mods",
             Kind::Preferences => "How the user likes things",
             Kind::Mail => "Mail",
+            Kind::Guide => "How PM works",
+            Kind::Here => "On this computer",
+            Kind::Public => "PM's public list",
+            Kind::Maker => "Whether the user makes PM",
         }
     }
 
@@ -94,9 +110,13 @@ impl Kind {
             Kind::Calendar | Kind::Tasks | Kind::Notes | Kind::Passages => 18,
             Kind::People => 12,
             Kind::Projects | Kind::Plan => 10,
-            Kind::Flags | Kind::Milestones | Kind::Chats | Kind::Documents => 8,
+            Kind::Flags | Kind::Milestones | Kind::Chats | Kind::Documents | Kind::Work => 8,
             Kind::Pinboard | Kind::Mail => 4,
             Kind::Mods | Kind::Preferences => 3,
+            Kind::Guide => 40,
+            Kind::Public => 22,
+            Kind::Here => 18,
+            Kind::Maker => 10,
         }
     }
 
@@ -106,6 +126,7 @@ impl Kind {
             Kind::Passages => 2_400,
             Kind::People => 1_200,
             Kind::Chats | Kind::Documents => 600,
+            Kind::Guide => 1_000,
             Kind::Pinboard => 400,
             Kind::Mods => 200,
             _ => 320,

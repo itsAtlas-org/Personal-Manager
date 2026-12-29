@@ -22,7 +22,7 @@ use crate::tasks;
 use crate::tray;
 use crate::{briefing, clock, entities, flags, preferences, AppState};
 
-use super::assistant_focus::line_before;
+use super::assistant_focus::before_it;
 use super::assistant_report::{self, standing, Standing};
 use super::shared::resolve_zone;
 use super::spend::log_usage;
@@ -594,7 +594,8 @@ pub async fn route_focus_input(app: AppHandle, text: String) -> Result<flags::Fo
             Some(device) => Switches::read(&conn, device)?.on,
             None => false,
         };
-        let before = if assistant { line_before(&conn)? } else { None };
+        // With the assistant off only a line about PM has an answer that another may go on from.
+        let before = before_it(&conn)?.filter(|e| assistant || e.about_pm.is_some());
         let zone = resolve_zone(&conn);
         let today = clock::today_sql_in(zone);
         let candidates = flags::describe_active(&conn, &today, zone)?;
@@ -611,8 +612,9 @@ pub async fn route_focus_input(app: AppHandle, text: String) -> Result<flags::Fo
     };
     let plan = plan.while_somebody_waits();
 
+    let line_before = before.as_ref().map(|e| e.question.as_str());
     let messages =
-        flags::render_route_request(&text, &candidates, &project_names, day, before.as_deref());
+        flags::render_route_request(&text, &candidates, &project_names, day, line_before);
     let shape = flags::route_shape();
     let llm_gateway::LlmOutcome { completion, meta } =
         llm_gateway::complete(&app, &plan, &messages, false, Some(&shape)).await?;
@@ -637,6 +639,11 @@ pub async fn route_focus_input(app: AppHandle, text: String) -> Result<flags::Fo
     let route = match completion.usable_text() {
         Some(text_out) => flags::parse_route(text_out, &candidates, &text, day),
         None => flags::FocusRoute::Unclear,
+    };
+    let about_pm = before.and_then(|e| e.about_pm);
+    let route = match about_pm.filter(|_| focus::leans(&text, day)) {
+        Some(offer) => route.after_one_about_pm(&text, offer.wish),
+        None => route,
     };
     // Small models call "what's on my calendar this week?" a question about the world. Where PM's own reading
     // of the words finds something of the person's, it is answered from PM, and no chat is offered for it.

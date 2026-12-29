@@ -15,7 +15,7 @@ token and chats in the clear to a public address); a launch-time update check ag
 signed release feed (and the download if you accept an update); a fetch of PM's signed mod safety
 list (two small files from the project's public `PM-Mods` GitHub release, at launch and every six
 hours, sending nothing but a generic `PM-mods/1` user agent, accepted only with the project's
-signature; plus, for a mod you install from the catalogue, its package and its updates from the same place, checked against that list's hash before PM reads them). PM also installs the Document Map once from that same catalogue, for a vault that already had documents when the Map stopped being built in, and says so on the screen where you turn it on; the websites each installed mod declares it will fetch from and you allow (a mod reaches only those exact hostnames, over HTTPS on the standard port, to the public internet only and never to an address on this machine or your network, with no proxy, and a fixed `PM-mod/1` user agent), and, if a mod uses AI, the requests it makes through your own Background AI route (see below); a one-time first-run download
+signature; plus, for a mod you install from the catalogue, its package and its updates from the same place, checked against that list's hash before PM reads them). PM also installs the Document Map once from that same catalogue, for a vault that already had documents when the Map stopped being built in, and says so on the screen where you turn it on; a look at this project's public list of issues and pull requests on GitHub (two fixed addresses on `api.github.com`, `src-tauri/src/pm_public.rs`), when you ask in the Focus box for something PM doesn't have or what is coming to it, at most once an hour, with nothing you typed and nothing about you in the request; the websites each installed mod declares it will fetch from and you allow (a mod reaches only those exact hostnames, over HTTPS on the standard port, to the public internet only and never to an address on this machine or your network, with no proxy, and a fixed `PM-mod/1` user agent), and, if a mod uses AI, the requests it makes through your own Background AI route (see below); a one-time first-run download
 of PM's on-device models and Python dependencies (your local model runner, if you use one, fetches
 model weights itself — PM does not); and, only if you configure them, a web search for each chat
 message you switch it on for, or, if you let PM decide, one it decides needs it (see below), a calendar fetch
@@ -204,7 +204,9 @@ each day by itself, until you switch it off. With the assistant on, a question t
 model, with what PM holds that fits it, passages of your files and past chats included. It never goes to the web: a line that
 looks like one for a chat, which can search the web, waits for your press. The answers are kept in the encrypted store until
 you clear them. The tab shows the text it collects, and the last plan is kept in
-the encrypted store. You can give the assistant models of its own, apart from Chat's and Background's: with only a local
+the encrypted store. If you choose, in the Developer tab, a Google document in which another AI app logs your
+work, the assistant reads that as well, and PM remembers its lines in the encrypted store until you press "Stop
+and forget". You can give the assistant models of its own, apart from Chat's and Background's: with only a local
 model in its list, nothing it reads goes to a cloud model. Contacts have a switch of their own, which keeps them out. Only the people who matter now are read, the
 assistant can't change a contact, and a restored backup starts with the assistant off.
 

@@ -68,13 +68,16 @@ export function useFocusTalk(): TalkState {
   return useSyncExternalStore(subscribe, () => state);
 }
 
-/** Ask, and show the words as they come. False when it was stopped. */
-export async function ask(text: string): Promise<boolean> {
+/** Ask, and show the words as they come. False when it was stopped. `send` is how the line is asked, when it
+ *  isn't the assistant's to answer from what PM holds. */
+export async function ask(
+  text: string,
+  send: (onWords: (words: string) => void) => Promise<FocusExchange | null> = (onWords) =>
+    askInFocus(text, onWords),
+): Promise<boolean> {
   set({ running: text, words: "" });
   try {
-    const exchange: FocusExchange | null = await askInFocus(text, (words) =>
-      set({ words: state.words + words }),
-    );
+    const exchange = await send((words) => set({ words: state.words + words }));
     if (exchange) {
       const others = state.exchanges.filter((e) => e.id !== exchange.id);
       take({ exchanges: [exchange, ...others], running: null });
