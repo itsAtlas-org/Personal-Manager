@@ -191,7 +191,10 @@ reads everything in PM: your calendar, tasks, projects, chat summaries, document
 what mods have saved, and your contacts with their phone numbers, addresses, birthdays and your notes. It is
 made to give that to the AI model you chose, and if that model is in the cloud, the text leaves your
 computer; the switch says so. Nothing is sent until you press "Plan my day" in its tab; from then on it plans
-each day by itself, until you switch it off. The tab shows the text it collects, and the last plan is kept in
+each day by itself, until you switch it off. With the assistant on, a question typed in the Focus box also goes to that
+model, with what PM holds that fits it, passages of your files and past chats included. It never goes to the web: a line that
+looks like one for a chat, which can search the web, waits for your press. The answers are kept in the encrypted store until
+you clear them. The tab shows the text it collects, and the last plan is kept in
 the encrypted store. You can give the assistant models of its own, apart from Chat's and Background's: with only a local
 model in its list, nothing it reads goes to a cloud model. Contacts have a switch of their own, which keeps them out. Only the people who matter now are read, the
 assistant can't change a contact, and a restored backup starts with the assistant off.

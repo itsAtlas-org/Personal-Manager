@@ -111,9 +111,9 @@ export interface NavContext {
 export interface ResolvedNav {
   /** In the sidebar, in order. */
   shown: NavEntryDef[];
-  /** Hidden by the user: not in the sidebar, still in Ctrl K and the menu's "Show". */
+  /** Hidden by the user: not in the sidebar, still in Ctrl K and the menu's tick list. */
   hidden: NavEntryDef[];
-  /** Left out by default at this Depth: only the menu's "Show" (which pins) brings one back. */
+  /** Left out by default at this Depth: only the menu's tick (which pins) brings one back. */
   dormant: NavEntryDef[];
 }
 
@@ -684,8 +684,9 @@ export function navMovesBlocked(modsKnown: boolean, readFailed: boolean): string
 }
 
 /** The right-click menu over the sidebar's tabs: Pin / Unpin, Move up, Move down and Hide for the
- *  tab under the pointer (`targetId`, null on the empty part of the list), then a Show for every tab
- *  you can't see there. `apply` receives the new placement, and with a Move the id of the tab that
+ *  tab under the pointer (`targetId`, null on the empty part of the list), then every tab with a tick
+ *  box: ticked is in the sidebar. The menu stays open while ticking, so a tab hidden from it keeps its
+ *  own rows, greyed, and nothing moves under the pointer. `apply` receives the new placement, and with a Move the id of the tab that
  *  moved (so the caller can give it back the keyboard focus a reorder takes away); the caller
  *  persists it. `movesBlocked` (the reason, in words) greys the Moves and is shown under them, so a
  *  greyed item says why: until the installed mods are read, an order written would keep no slot
@@ -701,26 +702,38 @@ export function navMenuItems(
   const canMove = movesBlocked === null;
   const resolved = resolveNav(entries, placement, ctx);
   const items: MenuItem[] = [];
-  const target = resolved.shown.find((e) => e.id === targetId);
+  const usable = entries.filter((e) => available(e, ctx));
+  const isShown = (e: NavEntryDef) => resolved.shown.includes(e);
+  const target = usable.find((e) => e.id === targetId);
   if (target) {
+    const gone = !isShown(target);
     // Only the mates that exist here: a group never names a tab the user can't have.
     const unit = unitOf(entries, target.id).filter((e) => available(e, ctx));
     const both = unit.length > 1 ? ` ${names(unit)}` : "";
     if (placement.pinned.includes(target.id)) {
       items.push({
         label: `Unpin${both}`,
+        disabled: gone,
         onSelect: () => apply(unpinEntry(placement, target.id, entries)),
       });
     } else {
       items.push({
         label: `Pin${both} to the top`,
+        disabled: gone,
         onSelect: () => apply(pinEntry(placement, target.id, entries)),
       });
     }
     // The way to reorder without holding and dragging: a step within the tab's own group, so they
     // never pin or unpin (Pin and Unpin above do that). Greyed at either end of the group.
     const frame = navMoveFrame(entries, placement, ctx, target.id);
-    if (frame) {
+    if (!frame) {
+      const row = (way: string) => ({
+        label: `Move${both} ${way}`,
+        disabled: true,
+        onSelect: () => {},
+      });
+      items.push(row("up"), row("down"));
+    } else {
       const { pinned, index } = frame.from;
       const size = (pinned ? frame.pinned : frame.rest).length;
       const step = (by: number) => () =>
@@ -732,33 +745,41 @@ export function navMenuItems(
         { label: `Move${both} up`, disabled: !canMove || index === 0, onSelect: step(-1) },
         { label: `Move${both} down`, disabled: !canMove || index >= size, onSelect: step(1) },
       );
-      // A greyed Move with no word on why reads as broken: say what it waits for.
-      if (movesBlocked !== null)
-        items.push({ label: movesBlocked, disabled: true, onSelect: () => {} });
     }
+    // A greyed Move with no word on why reads as broken: say what it waits for.
+    if (movesBlocked !== null)
+      items.push({ label: movesBlocked, disabled: true, onSelect: () => {} });
     if (target.hideable) {
       items.push({
         label: `Hide${both}`,
+        disabled: gone,
         onSelect: () => apply(hideEntry(placement, target.id, entries)),
       });
     }
   }
-  // One Show per unit, in canonical order, so the learning tools come back as one line.
-  const away = new Set([...resolved.hidden, ...resolved.dormant]);
-  const offered = new Set<string>();
-  const shows: MenuItem[] = [];
-  for (const entry of entries) {
-    if (!away.has(entry)) continue;
+  // One row per unit, so the learning tools go and come back together. In the user's order without the
+  // pins, which a tick can change: a row must not move while its neighbours are ticked.
+  const listed = new Set<string>();
+  items.push({ kind: "separator" });
+  for (const entry of inOrder(usable, placement.order)) {
     const key = entry.group ?? entry.id;
-    if (offered.has(key)) continue;
-    offered.add(key);
-    const unit = unitOf(entries, entry.id).filter((e) => away.has(e));
-    shows.push({
-      label: `Show ${names(unit)}`,
-      onSelect: () => apply(showEntry(placement, entry.id, entries, ctx)),
+    if (listed.has(key)) continue;
+    listed.add(key);
+    const unit = unitOf(entries, entry.id).filter((e) => available(e, ctx));
+    const on = unit.every(isShown);
+    items.push({
+      label: names(unit),
+      toggle: true,
+      checked: on,
+      disabled: on && !entry.hideable,
+      onSelect: () =>
+        apply(
+          on
+            ? hideEntry(placement, entry.id, entries)
+            : showEntry(placement, entry.id, entries, ctx),
+        ),
     });
   }
-  if (shows.length > 0) items.push({ kind: "separator" }, ...shows);
   return items;
 }
 

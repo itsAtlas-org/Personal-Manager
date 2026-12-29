@@ -140,7 +140,7 @@ export function LookSettings({ onOpenAccessibility }: { onOpenAccessibility?: ()
         </SectionLabel>
         <div className="set-look-room mt-4">
           <div className="set-look">
-            <div className="min-w-0">
+            <div className="set-look-picks min-w-0">
               <LookPicker />
               <LookAbout className="mt-3" />
               <div className="pm-set-rows mt-5">

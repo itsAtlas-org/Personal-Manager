@@ -19,9 +19,12 @@ type Held = { action: "yes" | "undo"; outcome: AssistantOutcome };
 
 export function AssistantAsk({
   proposed,
+  onYes,
   onDone,
 }: {
   proposed: AssistantProposed;
+  /** The person says yes. Called first, for a host that lists what waits: these stop waiting. */
+  onYes?: () => void;
   /** The person said no, or put away what is done: the strip can go. */
   onDone: () => void;
 }) {
@@ -47,6 +50,7 @@ export function AssistantAsk({
 
   const act = (action: Held["action"], ids: number[], anyway = false) =>
     run(async () => {
+      if (action === "yes") onYes?.();
       const outcomes =
         action === "yes"
           ? await decideAssistantChanges(ids, true, anyway)
@@ -67,7 +71,13 @@ export function AssistantAsk({
   if (entries.length === 0) return null;
 
   return (
-    <div className="mt-2" role="group" aria-label="The assistant's change" aria-busy={busy}>
+    <div
+      className="mt-2"
+      role="group"
+      // With its name: several can stand in one list, each with the same buttons.
+      aria-label={`The assistant's change: ${entries.map((e) => e.about).join(", ")}`}
+      aria-busy={busy}
+    >
       <ul className="flex flex-col gap-2" role="status">
         {entries.map((entry) => {
           const stop = held[entry.id];

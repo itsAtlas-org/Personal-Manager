@@ -888,15 +888,29 @@ describe("navMenuItems", () => {
     return item;
   };
 
-  it("offers Pin and Hide on a tab, and Show for each tab that isn't there", () => {
+  /** The menu without its list of ticks, which the first test below has. */
+  const own = (items: MenuItem[]) =>
+    labels(items.filter((i) => !("toggle" in i)).filter((i) => i.kind !== "separator"));
+  const ticks = (items: MenuItem[]) =>
+    items.flatMap((i) =>
+      "toggle" in i && i.toggle
+        ? [`${i.checked ? "x" : "-"} ${i.label}${i.disabled ? " (fixed)" : ""}`]
+        : [],
+    );
+
+  it("offers Pin and Hide on a tab, and every tab with a tick", () => {
     const p = { hidden: [SPARE], pinned: [] };
-    expect(labels(navMenuItems("calendar", WITH_SPARE, p, STANDARD, () => {}))).toEqual([
-      "Pin to the top",
-      "Move up",
-      "Move down",
-      "Hide",
-      "—",
-      "Show Spare",
+    const items = navMenuItems("calendar", WITH_SPARE, p, STANDARD, () => {});
+    expect(own(items)).toEqual(["Pin to the top", "Move up", "Move down", "Hide"]);
+    expect(ticks(items)).toEqual([
+      "x Focus (fixed)",
+      "x Chats",
+      "x Calendar",
+      "x People",
+      "x Documents",
+      "x Review and Teach",
+      "- Spare",
+      "x Mods (fixed)",
     ]);
   });
 
@@ -908,13 +922,13 @@ describe("navMenuItems", () => {
     ];
     // Pin and Hide act on the tab under the pointer and name nothing; Show names what comes back.
     const items = navMenuItems("mod:acme.tool", entries, NONE, STANDARD, () => {});
-    expect(labels(items)).toEqual(["Pin to the top", "Move up", "Move down", "Hide"]);
+    expect(own(items)).toEqual(["Pin to the top", "Move up", "Move down", "Hide"]);
     const hidden = { hidden: ["mod:acme.tool"], pinned: [] };
-    expect(labels(navMenuItems(null, entries, hidden, STANDARD, () => {}))).toContain(
-      "Show “Review” (mod)",
+    expect(ticks(navMenuItems(null, entries, hidden, STANDARD, () => {}))).toContain(
+      "- “Review” (mod)",
     );
     // PM's own tabs are named as they always were.
-    expect(labels(navMenuItems("review", entries, NONE, STANDARD, () => {}))).toEqual([
+    expect(own(navMenuItems("review", entries, NONE, STANDARD, () => {}))).toEqual([
       "Pin Review and Teach to the top",
       "Move Review and Teach up",
       "Move Review and Teach down",
@@ -923,25 +937,20 @@ describe("navMenuItems", () => {
   });
 
   it("names both learning tools, and offers them back as one line", () => {
-    expect(labels(navMenuItems("review", WITH_SPARE, NONE, STANDARD, () => {}))).toEqual([
+    expect(own(navMenuItems("review", WITH_SPARE, NONE, STANDARD, () => {}))).toEqual([
       "Pin Review and Teach to the top",
       "Move Review and Teach up",
       "Move Review and Teach down",
       "Hide Review and Teach",
     ]);
-    expect(labels(navMenuItems("focus", WITH_SPARE, NONE, MINIMAL, () => {}))).toEqual([
-      "Pin to the top",
-      "Move up",
-      "Move down",
-      "—",
-      "Show Review and Teach",
-      "Show Spare",
-    ]);
+    expect(ticks(navMenuItems("focus", WITH_SPARE, NONE, MINIMAL, () => {}))).toEqual(
+      expect.arrayContaining(["- Review and Teach", "- Spare"]),
+    );
   });
 
   it("offers Unpin on a pinned tab, and no Hide where it can't hide", () => {
     const p = { hidden: [], pinned: ["focus"] };
-    expect(labels(navMenuItems("focus", WITH_SPARE, p, STANDARD, () => {}))).toEqual([
+    expect(own(navMenuItems("focus", WITH_SPARE, p, STANDARD, () => {}))).toEqual([
       "Unpin",
       "Move up",
       "Move down",
@@ -954,12 +963,29 @@ describe("navMenuItems", () => {
     pick(navMenuItems(SPARE, WITH_SPARE, NONE, STANDARD, apply), "Hide").onSelect();
     expect(applied[0]).toEqual({ hidden: [SPARE], pinned: [] });
     // From the empty part of the list, on Glance: showing the hidden Map pins it.
-    pick(navMenuItems(null, WITH_SPARE, applied[0], MINIMAL, apply), "Show Spare").onSelect();
+    pick(navMenuItems(null, WITH_SPARE, applied[0], MINIMAL, apply), "Spare").onSelect();
     expect(applied[1]).toEqual({ hidden: [], pinned: [SPARE] });
   });
 
-  it("has nothing for the empty part of the list when every tab is there", () => {
-    expect(navMenuItems(null, WITH_SPARE, NONE, STANDARD, () => {})).toEqual([]);
+  it("has the ticks alone for the empty part of the list, in the user's order", () => {
+    const p = { hidden: ["chat"], pinned: ["people"], order: ["documents", "focus"] };
+    const items = navMenuItems(null, WITH_SPARE, p, STANDARD, () => {});
+    expect(own(items)).toEqual([]);
+    // A pin doesn't move its row: ticking a tab may pin it, and the rows must stay put.
+    expect(ticks(items).slice(0, 5)).toEqual([
+      "x Documents",
+      "x Focus (fixed)",
+      "- Chats",
+      "x Calendar",
+      "x People",
+    ]);
+  });
+
+  it("keeps a tab's own rows, greyed, once it is hidden with the menu open", () => {
+    const p = { hidden: ["calendar"], pinned: [] };
+    const items = navMenuItems("calendar", WITH_SPARE, p, STANDARD, () => {});
+    expect(own(items)).toEqual(["Pin to the top", "Move up", "Move down", "Hide"]);
+    for (const label of own(items)) expect(pick(items, label).disabled).toBe(true);
   });
 
   it("offers Move up and Move down inside the tab's own group, greyed at its ends", () => {

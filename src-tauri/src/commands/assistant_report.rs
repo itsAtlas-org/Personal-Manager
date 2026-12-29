@@ -18,10 +18,11 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::assistant::bundle::{self, Part, Room};
+use crate::assistant::changes::{self, Draft, From, Now, Origin, Proposed};
 use crate::assistant::daily::{self, At, Choices, Stored};
 use crate::assistant::gather::{self, Ask, Gathering, Mode};
 use crate::assistant::report::{self, Finding, Lists, Row};
-use crate::assistant::Switches;
+use crate::assistant::{Small, Switches};
 use crate::briefing::BRIEFING_UPDATED_EVENT;
 use crate::error::{Error, Result};
 use crate::list_plan::Plan;
@@ -33,6 +34,7 @@ use crate::reply_shape::ReplyShape;
 use crate::AppState;
 
 use super::assistant_bundle::require_main_window;
+use super::assistant_changes::ASSISTANT_CHANGED;
 use super::shared::resolve_zone;
 use super::spend::log_usage;
 
@@ -412,12 +414,15 @@ async fn run_now(app: &AppHandle) -> Result<()> {
     let answer = send(app, &plan, &ask, &report::day_shape(), &p.month).await?;
     add(answer.cost);
     let text = answer.text.map_err(Error::Other)?;
-    let lists = report::read(&text, &part.refs)?;
+    // Nothing waits from here on, so the store is held to the end.
     let conn = state.conn()?;
+    let zone = resolve_zone(&conn);
+    let date = p.now.with_timezone(&zone).date_naive();
+    let (lists, drafts) = report::read(&text, &part.refs, date)?;
     daily::keep_plan(
         &conn,
         &Stored {
-            day: p.today,
+            day: p.today.clone(),
             made_at: At(p.now),
             checked_at: None,
             model: answer.model,
@@ -426,7 +431,23 @@ async fn run_now(app: &AppHandle) -> Result<()> {
             fingerprint: p.fingerprint,
             lists,
         },
-    )
+    )?;
+    let now = Now {
+        today: date.to_string(),
+        zone,
+    };
+    // The plan is good without them.
+    if let Err(e) = suggest(&conn, drafts, &now) {
+        eprintln!("the plan's suggested changes were not kept: {e}");
+    }
+    Ok(())
+}
+
+/// Put what the plan would change before the user, in place of what still waited from the last one. A plan
+/// is never the user's own words, so whatever they chose for small changes, each of these asks (I-46).
+fn suggest(conn: &Connection, drafts: Vec<Draft>, now: &Now) -> Result<Proposed> {
+    let origin = Origin::of(From::Report);
+    changes::propose(conn, origin, "The daily plan", drafts, Small::Ask, now)
 }
 
 /// One run at a time, with the ordinary briefing's. Someone who asked while another run was under way gets
@@ -467,6 +488,7 @@ pub(super) async fn run(app: &AppHandle) -> Result<()> {
         .in_one_vault(run_in_turn(app))
         .await?;
     let _ = app.emit(BRIEFING_UPDATED_EVENT, ());
+    let _ = app.emit(ASSISTANT_CHANGED, ());
     Ok(())
 }
 
@@ -624,8 +646,8 @@ async fn compare(app: &AppHandle, entry: &EntryRef) -> Result<Vec<Compared>> {
                 let read = answer
                     .text
                     .map_err(Error::Other)
-                    .and_then(|text| report::read(&text, &part.refs))
-                    .and_then(|lists| shown_lists(&conn, &lists, Utc::now()));
+                    .and_then(|text| report::read(&text, &part.refs, Utc::now().date_naive()))
+                    .and_then(|(lists, _)| shown_lists(&conn, &lists, Utc::now()));
                 Compared {
                     model: answer.model,
                     local: answer.local,
@@ -774,5 +796,40 @@ mod tests {
         assert_eq!(next.fingerprint, first.fingerprint);
         let day = next.day(room);
         assert!(day.text.contains("The last look was at"), "{}", day.text);
+    }
+
+    /// What a plan suggests waits, whatever the user chose for small changes, and the next plan's takes its
+    /// place, also when it suggests nothing.
+    #[test]
+    fn a_plans_changes_wait_until_the_next_plan() {
+        let (_dir, state) = a_store();
+        let conn = state.conn().unwrap();
+        conn.execute("INSERT INTO tasks(title) VALUES ('Order seeds')", [])
+            .unwrap();
+        ASSISTANT.switch(&conn, ME, true).unwrap();
+        let now = Now {
+            today: "2026-12-29".into(),
+            zone: chrono_tz::UTC,
+        };
+        let refs = [crate::assistant::cite::Cited {
+            id: "T1".into(),
+            target: crate::assistant::cite::Target::Task { id: 1 },
+            label: "Order seeds".into(),
+        }];
+        let reply = r#"{"focus":[{"about":["T1"],"action":"Order seeds","why":""}],
+            "changes":[{"about":["T1"],"kind":"plan","date":"2026-12-30","why":"Today is full."}]}"#;
+        let (_, drafts) = report::read(reply, &refs, "2026-12-29".parse().unwrap()).unwrap();
+        let told = suggest(&conn, drafts, &now).unwrap();
+        assert!(told.entries[0].state == "proposed" && !told.offer);
+        let waits = changes::waiting(&conn).unwrap();
+        assert_eq!(waits[0].reason, "Today is full.");
+        assert!(crate::tasks::stored(&conn, 1)
+            .unwrap()
+            .unwrap()
+            .fields()
+            .do_start
+            .is_none());
+        let _ = suggest(&conn, Vec::new(), &now).unwrap();
+        assert!(changes::waiting(&conn).unwrap().is_empty());
     }
 }

@@ -7,11 +7,23 @@
 
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { FocusRoute } from "../lib/types";
+import type { FocusExchange, FocusRoute, FocusTalk } from "../lib/types";
 
 const m = vi.hoisted(() => ({
   route: null as unknown,
   resolveFlag: vi.fn<(id: number) => Promise<void>>(async () => {}),
+  talk: { exchanges: [], running: null } as unknown,
+  /** The answer being written: its words, and how it ends. */
+  asked: null as null | {
+    text: string;
+    words: (w: string) => void;
+    end: (e: unknown) => void;
+    fail: (e: unknown) => void;
+  },
+  heard: new Set<() => void>(),
+  stop: vi.fn(async () => {}),
+  clear: vi.fn(),
+  intoChat: vi.fn(async () => 31),
 }));
 vi.mock("../lib/ipc", () => ({
   routeFocusInput: async () => m.route,
@@ -19,8 +31,28 @@ vi.mock("../lib/ipc", () => ({
   addPreference: vi.fn(async () => {}),
   getPref: async () => null,
   setPref: async () => {},
+  focusTalk: async () => m.talk,
+  askInFocus: (text: string, words: (w: string) => void) =>
+    new Promise((end, fail) => (m.asked = { text, words, end, fail })),
+  onFocusTalk: async (heard: () => void) => {
+    m.heard.add(heard);
+    return () => m.heard.delete(heard);
+  },
+  stopFocusAnswer: m.stop,
+  putFocusAnswerAway: async () => {
+    const talk = m.talk as FocusTalk;
+    m.talk = { ...talk, exchanges: talk.exchanges.map((e) => ({ ...e, open: false })) };
+    return m.talk;
+  },
+  clearFocusTalk: async () => {
+    m.clear();
+    return (m.talk = { exchanges: [], running: null });
+  },
+  continueFocusInChat: m.intoChat,
 }));
 
+import { writeFocusReplies } from "../lib/focusPrefs";
+import { useTargetOpener } from "../lib/targets";
 import { FocusBox } from "./FocusBox";
 import { ThemeProvider } from "../theme";
 
@@ -46,7 +78,27 @@ const type = async (text: string, route: FocusRoute) => {
   await act(async () => fireEvent.keyDown(line(), { key: "Enter" }));
 };
 
+const exchange = (id: number, question: string, answer: string, open = true): FocusExchange => ({
+  id,
+  asked_at: "2026-12-29T12:00:00Z",
+  question,
+  answer,
+  model: "llama3",
+  local: true,
+  open,
+});
+/** PM keeps an answer, and says that something changed. */
+const answered = async (e: FocusExchange) => {
+  const talk = m.talk as FocusTalk;
+  m.talk = { exchanges: [e, ...talk.exchanges], running: null };
+  await act(async () => m.asked!.end(e));
+};
+const press = (name: string | RegExp) =>
+  act(async () => fireEvent.click(screen.getByRole("button", { name })));
+
 beforeEach(() => {
+  m.talk = { exchanges: [], running: null };
+  m.asked = null;
   localStorage.clear();
   onAsk.mockReset();
   onOpenProject.mockReset();
@@ -90,6 +142,14 @@ describe("the Focus box", () => {
     expect(line().value).toBe("");
   });
 
+  it("keeps a line that asks for a change, and says that it can't yet", async () => {
+    show();
+    await type("add a task to buy bread", { kind: "change", text: "add a task to buy bread" });
+    expect(onAsk).not.toHaveBeenCalled();
+    expect(line().value).toBe("add a task to buy bread");
+    expect(screen.getByRole("status").textContent).toMatch(/can't add or change things/);
+  });
+
   it("keeps the line, and says why, when the question was refused", async () => {
     onAsk.mockRejectedValue("PM is locked: unlock it first");
     show(true);
@@ -109,5 +169,154 @@ describe("the Focus box", () => {
     await type("what is due?", { kind: "ask", text: "what is due?" }).catch(() => {});
     show();
     expect(line().value).toBe("");
+  });
+});
+
+describe("a question for the assistant", () => {
+  const mine = (text: string): FocusRoute => ({ kind: "answer", text });
+
+  it("is answered under the box, and the line is free for the next", async () => {
+    show();
+    await type("what is due?", mine("what is due?"));
+    expect(onAsk).not.toHaveBeenCalled();
+    expect(line().value).toBe("");
+    expect(screen.getByText("Looking in PM…")).toBeTruthy();
+    await act(async () => m.asked!.words("The budget [T1] is due 2099-01-02. [T"));
+    const region = screen.getByLabelText("The assistant's answer");
+    expect(region.textContent).toContain("The budget is due 02-01-2099.");
+    expect(region.textContent).not.toContain("[T");
+    // The next line can be typed meanwhile, and waits for its turn.
+    fireEvent.change(line(), { target: { value: "and then?" } });
+    expect((screen.getByRole("button", { name: "Go" }) as HTMLButtonElement).disabled).toBe(true);
+
+    await answered(exchange(1, "what is due?", 'The [budget](#pm-open/task/7 "Open budget").'));
+    expect(screen.getByRole("link").getAttribute("href")).toBe("#pm-open/task/7");
+    expect(line().value).toBe("and then?");
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+  });
+
+  it("goes on being answered while the box is off the page", async () => {
+    const first = show();
+    await type("what is due?", mine("what is due?"));
+    await act(async () => m.asked!.words("The bud"));
+    first.unmount();
+    await act(async () => m.asked!.words("get."));
+    show();
+    expect(screen.getByLabelText("The assistant's answer").textContent).toContain("The budget.");
+    cleanup();
+    await answered(exchange(1, "what is due?", "The budget."));
+    show();
+    expect(await screen.findByText("The budget.")).toBeTruthy();
+  });
+
+  it("gives the line back when it fails or is stopped", async () => {
+    show();
+    await type("what is due?", mine("what is due?"));
+    await act(async () => m.asked!.fail("The local model isn't running."));
+    expect(line().value).toBe("what is due?");
+    expect(screen.getByText("The local model isn't running.")).toBeTruthy();
+    expect(onAsk).not.toHaveBeenCalled();
+
+    await type("what is due?", mine("what is due?"));
+    await press("Stop");
+    expect(m.stop).toHaveBeenCalledOnce();
+    await act(async () => m.asked!.end(null));
+    expect(line().value).toBe("what is due?");
+    expect(screen.getByText("Stopped.")).toBeTruthy();
+  });
+
+  it("goes nowhere by itself when PM can't tell where to look", async () => {
+    show();
+    await type("trains to Ghent", { kind: "choose", text: "trains to Ghent", world: true });
+    expect(onAsk).not.toHaveBeenCalled();
+    expect(m.asked).toBeNull();
+    expect(line().value).toBe("trains to Ghent");
+    // Another line is another question.
+    fireEvent.change(line(), { target: { value: "trains" } });
+    expect(screen.queryByRole("button", { name: "Ask in Chat" })).toBeNull();
+
+    await type("trains to Ghent", { kind: "choose", text: "trains to Ghent", world: true });
+    await press("Ask in Chat");
+    expect(onAsk).toHaveBeenCalledWith("trains to Ghent");
+    expect(line().value).toBe("");
+
+    await type("the budget", { kind: "choose", text: "the budget", world: false });
+    await press("Answer from PM");
+    expect(m.asked!.text).toBe("the budget");
+    await act(async () => m.asked!.end(null));
+  });
+
+  it("folds the earlier ones, and clears them after a yes", async () => {
+    m.talk = {
+      exchanges: [exchange(3, "and then?", "Rest."), exchange(2, "what is due?", "The budget.")],
+      running: null,
+    };
+    show();
+    expect(await screen.findByText("Rest.")).toBeTruthy();
+    expect(screen.queryByText("The budget.")).toBeNull();
+    await press("Earlier (1)");
+    expect(screen.getByText("The budget.")).toBeTruthy();
+    // Done with it: it joins the others.
+    await press("Done");
+    expect(screen.queryByLabelText("The assistant's answer")).toBeNull();
+    await press("Clear all");
+    expect(m.clear).not.toHaveBeenCalled();
+    await press("Clear");
+    expect(m.clear).toHaveBeenCalledOnce();
+    expect(screen.queryByText("and then?")).toBeNull();
+  });
+
+  it("goes on in a chat after saying what the chat gets", async () => {
+    m.talk = { exchanges: [exchange(3, "what is due?", "The budget.")], running: null };
+    const opened = vi.fn();
+    function Opener() {
+      useTargetOpener(opened);
+      return null;
+    }
+    render(<Opener />);
+    show(true);
+    await screen.findByText("The budget.");
+    await press("Continue in Chat");
+    expect(m.intoChat).not.toHaveBeenCalled();
+    expect(screen.getByText(/It uses your Chat model/)).toBeTruthy();
+    await press("Open the chat");
+    expect(m.intoChat).toHaveBeenCalledWith(3);
+    expect(opened).toHaveBeenCalledWith("#pm-open/chat/31");
+  });
+
+  it("shows all of them like messages when that is chosen, and follows the choice", async () => {
+    m.talk = {
+      exchanges: [exchange(3, "and then?", "Rest."), exchange(2, "what is due?", "The budget.")],
+      running: null,
+    };
+    show();
+    await screen.findByText("Rest.");
+    expect(screen.queryByRole("log")).toBeNull();
+    // As the Assistant tab does it, with this box still on the page.
+    act(() => writeFocusReplies("texting"));
+    const messages = screen.getByRole("log");
+    expect(messages.textContent).toMatch(/what is due\?.*The budget\..*and then\?.*Rest\./);
+    expect(messages.compareDocumentPosition(line())).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(screen.queryByRole("button", { name: /Earlier/ })).toBeNull();
+
+    await type("what else?", mine("what else?"));
+    await act(async () => m.asked!.words("Not"));
+    expect(messages.textContent).toMatch(/Rest\..*what else\?.*Not$/);
+    await answered(exchange(4, "what else?", "Nothing."));
+    await press("New topic");
+    // Still there to read: only the next line starts afresh.
+    expect(messages.textContent).toContain("Nothing.");
+    expect(screen.queryByRole("button", { name: "New topic" })).toBeNull();
+  });
+
+  it("shows what another window asked, and what became of it", async () => {
+    show();
+    m.talk = { exchanges: [], running: "what is due?" };
+    await act(async () => m.heard.forEach((h) => h()));
+    expect(screen.getByText("what is due?")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Stop" })).toBeTruthy();
+    m.talk = { exchanges: [exchange(4, "what is due?", "The budget.")], running: null };
+    await act(async () => m.heard.forEach((h) => h()));
+    expect(screen.getByText("The budget.")).toBeTruthy();
   });
 });

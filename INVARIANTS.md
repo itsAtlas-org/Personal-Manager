@@ -746,6 +746,16 @@ own with a dash in front (`bundle::data_line`), for the user message and never t
 tests that put a fence, a heading and an order in every title (`assistant/bundle_tests.rs`,
 `gather_tests.rs`) fail when a section forgets to.
 
+**A question typed in Focus is answered from all of it, and that answer reaches nothing** (#1446;
+`assistant/focus.rs`, `commands/assistant_focus.rs`). The person's one yes to the assistant covers it, so it
+looks things up through `assistant/for_chat.rs` with every `Area` allowed (contacts by their own switch). In
+return the call has no web search, no tool and no way to change PM, and it asks as `Role::Assistant`, so a
+local-only list never falls back to a cloud model. The only links that work in an answer are those PM wrote
+for the ids a model cited (`cite.rs`, `<Markdown links="pm">`): any other address is drawn as its text, or a
+line in a document could have the person carry their own data out with a click. The model that sorts a typed
+line only picks a kind: the line that goes on is the person's own text, never the model's copy of it. And
+with the assistant on, no line goes to a chat, which can search the web, before the person presses for it.
+
 **A chat sees nothing of PM until the person allows it** (#1442; Atlas, 29-12-2026: "the chat does not get
 access to pm unless you allow it from a prompt which it asks"). A chat can search the web and its model may
 be in the cloud, so what it may see is a matter of its own, whatever the assistant has. `assistant/access.rs`
@@ -1645,7 +1655,8 @@ Another model path that wants people is a new decision, made here.
 **A chat has one too, once it was allowed to see contacts** (#1442). `for_assistant::asked_about` gives those
 the question names or describes, in the same file under the same rule, and `names_somebody` answers yes or no
 so that PM knows to ask first. `assistant/for_chat.rs` alone may name them, and calls the first only with
-contacts among what the chat may see (I-17).
+contacts among what the chat may see (I-17). A question typed in Focus (#1446) is looked up through it too,
+with contacts only while the assistant's contacts switch is on.
 
 **A mod has one read, and nothing else of the address book.** `people.places` (#1269) is Atlas's own map
 mods' alone, granted by the person, and gives for each person outside Trash: their id, what PM calls them,
@@ -1943,6 +1954,9 @@ their own edit calls (`tasks`, `milestones::ops`, `flags`), in one transaction w
   line they typed in the Focus box, and every word it writes is in that line. The caller says where a batch comes from,
   never the model, and the words are checked in Rust. Deleting, several at once, milestones, reminders, and anything
   from the report, a chat, a document, a mail or the web always ask (Atlas, 29-12-2026).
+- **A no is a no.** The same change of the same thing isn't suggested again, with another date either, until the
+  thing itself is different. A plan's suggestions replace what still waited from the plan before, and a plan never
+  suggests deleting (`assistant/drafts.rs`).
 - **The log is kept for good.** Undoing marks a row and never deletes it. The log and the undo work with the
   assistant off; suggesting and saying yes don't.
 - **It reaches nothing outside PM.** No change here touches a calendar, a contact, a mail or a project's own

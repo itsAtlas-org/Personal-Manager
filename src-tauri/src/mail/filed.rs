@@ -163,10 +163,14 @@ pub fn groups(conn: &Connection, wanted: &[Wanted]) -> Result<Vec<Group>> {
     Ok(out)
 }
 
+/// A row of a press: its id, the folder it put the mail in and took it from, the mail's number there, and
+/// whether filing marked it read.
+type Row = (i64, i64, Option<i64>, Option<u32>, bool);
+
 /// The way back of a press: what is still where it put it. Also how many mails PM can't take back,
 /// because it doesn't know what they are called there.
 pub fn groups_back(conn: &Connection, press: i64) -> Result<(Vec<Group>, usize)> {
-    let rows: Vec<(i64, i64, Option<i64>, Option<u32>, bool)> = conn
+    let rows: Vec<Row> = conn
         .prepare(
             "SELECT f.id, f.folder_id, f.from_folder_id, \
                     COALESCE(f.uid, (SELECT MAX(m.uid) FROM mail_messages m \

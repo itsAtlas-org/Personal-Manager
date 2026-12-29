@@ -76,6 +76,7 @@ fn local() -> Rung {
         base_url: "http://127.0.0.1:1".into(),
         model: "llama3".into(),
         token: None,
+        waited_for: false,
     })
 }
 
@@ -1365,6 +1366,7 @@ fn a_local_rungs_label_knows_whether_its_server_is_this_computer() {
         base_url: "http://192.168.1.20:11434".into(),
         model: "llama3".into(),
         token: None,
+        waited_for: false,
     });
     assert!(away.label().local_elsewhere);
     assert_eq!(away.label().company(), "your Local AI server");
@@ -1536,6 +1538,7 @@ fn the_stop_note_names_a_local_ai_server_on_another_machine_as_one() {
         base_url: base.into(),
         model: "llama3".into(),
         token: None,
+        waited_for: false,
     };
     let stop_sentence = |base: &str| {
         let rungs = planned_while_local_is_off_at(

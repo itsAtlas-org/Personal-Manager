@@ -2304,7 +2304,24 @@ const MIGRATIONS: &[&str] = &[
     CREATE INDEX idx_assistant_changes_batch ON assistant_changes(batch_id);
     CREATE INDEX idx_assistant_changes_state ON assistant_changes(state, decided_at);
     "#,
-    // v77: mail (`mail/store.rs`, INVARIANTS.md I-47): the folders of each mail account and PM's copy of
+    // v77: what was asked in the Focus box and what the assistant answered (#1446). A table of its own and
+    // not a conversation: nothing that titles, sums up, learns from or indexes conversations may find it.
+    // `open` is 0 once the person has folded an answer away, so that the next line doesn't go on from it.
+    // `extra` is JSON for what an answer offers besides its words, and is empty so far.
+    // Owner: `assistant/focus.rs`, which keeps the newest 50. Purely additive.
+    r#"
+    CREATE TABLE assistant_exchanges (
+        id       INTEGER PRIMARY KEY AUTOINCREMENT,
+        asked_at TEXT NOT NULL,
+        question TEXT NOT NULL,
+        answer   TEXT NOT NULL,
+        model    TEXT,
+        local    INTEGER NOT NULL DEFAULT 0,
+        open     INTEGER NOT NULL DEFAULT 1,
+        extra    TEXT
+    );
+    "#,
+    // v78: mail (`mail/store.rs`, INVARIANTS.md I-47): the folders of each mail account and PM's copy of
     // what is in them. An account is a `connector_sources` row (`service = 'mail'`), and both tables go
     // with it. Who, what and when is kept for every message; the text only for the newest
     // (`mail::KEEP_TEXT_DAYS`), so `body` NULL means "not here", and '' means there is none. All of it is
@@ -2349,7 +2366,7 @@ const MIGRATIONS: &[&str] = &[
     CREATE INDEX idx_mail_messages_received ON mail_messages(folder_id, received_at DESC, id DESC);
     CREATE INDEX idx_mail_messages_message_id ON mail_messages(message_id) WHERE message_id IS NOT NULL;
     "#,
-    // v78: what the person filed where (`mail/filed.rs`): one row for each mail a press moved. It is what PM
+    // v79: what the person filed where (`mail/filed.rs`): one row for each mail a press moved. It is what PM
     // learns from, how a press is taken back, and what keeps a sync that began before a move from bringing
     // the mail back. It goes with its folder, and so with its account. The indexes find the earlier mail of
     // a sender or a list, and the two on the mail hold all that is read of it, so a large mailbox stays quick. One new table, no backfill.
@@ -2514,10 +2531,12 @@ mod tests {
              ALTER TABLE usage_log DROP COLUMN mod_id;
              DROP TABLE tasks;
              DROP TABLE task_stacks;
-             DROP TABLE document_locations;              DROP TABLE document_shapes;
+             DROP TABLE document_locations;
+             DROP TABLE document_shapes;
              DROP TABLE mail_filings;
              DROP TABLE mail_messages;
              DROP TABLE mail_folders;
+             DROP TABLE assistant_exchanges;
              DROP TABLE assistant_changes;
              DROP TABLE assistant_batches;
              ALTER TABLE documents DROP COLUMN source_folder_path;
@@ -2798,7 +2817,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 78,
+            version, 79,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -2845,7 +2864,8 @@ mod tests {
              when a milestone's progress last changed is v74; \
              what a document looked like before is v75; \
              what the assistant suggested and changed is v76; \
-             the mail and its folders are v77; what was filed where is v78)"
+             what was asked in the Focus box is v77; mail is v78; \
+             which mail was filed where is v79)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).

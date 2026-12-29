@@ -35,6 +35,7 @@ import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import rehypeExternalLinks from "rehype-external-links";
 
 import { remarkPlainLines } from "./markdownPlainLines";
+import { TARGET_PREFIX } from "./targets";
 
 // Taken from react-markdown's own props rather than importing `unified` directly: `unified` is a
 // transitive dependency, not a declared one, so a type imported from it rides on hoisting.
@@ -118,9 +119,28 @@ function InertLink({ children }: { children?: React.ReactNode }) {
   return <span>{children}</span>;
 }
 
+/** A link to one of PM's own things (`lib/targets.ts`) as it is, and any other as its text. */
+function PmLink({
+  href,
+  title,
+  children,
+}: {
+  href?: string;
+  title?: string;
+  children?: React.ReactNode;
+}) {
+  if (!href?.startsWith(TARGET_PREFIX)) return <InertLink>{children}</InertLink>;
+  return (
+    <a href={href} title={title}>
+      {children}
+    </a>
+  );
+}
+
 const COMPONENTS = { img: MarkdownImage };
 // Module-level for the same reason as the plugin arrays: a stable identity across renders.
 const COMPONENTS_NO_LINKS = { img: MarkdownImage, a: InertLink };
+const COMPONENTS_PM_LINKS = { img: MarkdownImage, a: PmLink };
 
 /**
  * Render user-authored Markdown through the app's single sanitizing boundary. Element styling lives in
@@ -130,7 +150,8 @@ const COMPONENTS_NO_LINKS = { img: MarkdownImage, a: InertLink };
  * `plainLines` reads plain typed lines as such (see `remarkPlainLines`): an event's description.
  * `links={false}` draws every link as its text only. For words a third party wrote that PM shows in
  * its own voice (a mod's help): a link there would be a button PM seems to vouch for, and a click
- * goes to the OS browser.
+ * goes to the OS browser. `links="pm"` keeps those to PM's own things and draws the rest as text: for an
+ * answer written from everything PM holds, where an address could carry some of it out with a click.
  */
 export function Markdown({
   children,
@@ -139,15 +160,17 @@ export function Markdown({
 }: {
   children: string;
   plainLines?: boolean;
-  links?: boolean;
+  links?: boolean | "pm";
 }) {
+  const components =
+    links === "pm" ? COMPONENTS_PM_LINKS : links ? COMPONENTS : COMPONENTS_NO_LINKS;
   return (
     <div className="pm-markdown">
       <ReactMarkdown
         remarkPlugins={plainLines ? REMARK_PLUGINS_PLAIN_LINES : REMARK_PLUGINS}
         rehypePlugins={REHYPE_PLUGINS}
         urlTransform={safeUrl}
-        components={links ? COMPONENTS : COMPONENTS_NO_LINKS}
+        components={components}
       >
         {children}
       </ReactMarkdown>

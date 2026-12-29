@@ -3823,13 +3823,42 @@ export interface Flag {
 
 /** Where the polymorphic focus box routes one line the user typed (board card 9, decisions 6–7): a
  *  background classifier places it, then the frontend acts (resolve/prefer, on the user's confirm — both
- *  are writes) or navigates (ask/edit). Mirrors `FocusRoute` in src-tauri/src/flags.rs, tagged by `kind`. */
+ *  are writes), answers under the box or asks where to look (answer/choose, with the assistant on, #1446),
+ *  or navigates (ask/edit). Mirrors `FocusRoute` in src-tauri/src/flags.rs, tagged by `kind`. */
 export type FocusRoute =
   | { kind: "resolve"; flag_id: number; label: string }
   | { kind: "prefer"; draft: DraftPreference }
   | { kind: "ask"; text: string }
+  | { kind: "answer"; text: string }
+  /** `world`: it is about something outside PM. Otherwise PM couldn't place it. */
+  | { kind: "choose"; text: string; world: boolean }
   | { kind: "edit"; project: string | null }
+  /** Something is to be added, moved or deleted, which the box can't do yet. */
+  | { kind: "change"; text: string }
   | { kind: "unclear" };
+
+/** One question typed in the Focus box and the assistant's answer. Mirrors `Exchange` in
+ *  src-tauri/src/assistant/focus.rs. */
+export interface FocusExchange {
+  id: number;
+  asked_at: string;
+  question: string;
+  /** Markdown, with PM's own links in it. */
+  answer: string;
+  model: string | null;
+  /** Answered on a server of the person's own. */
+  local: boolean;
+  /** The next line may go on from it. */
+  open: boolean;
+}
+
+/** Mirrors `Talk` in src-tauri/src/commands/assistant_focus.rs. */
+export interface FocusTalk {
+  /** The newest first. */
+  exchanges: FocusExchange[];
+  /** The question that is being answered now, asked in any window. */
+  running: string | null;
+}
 
 /** Machine-readable cause of a setup failure, so the UI can show a tailored
  *  troubleshooting guide. Mirrors `SidecarErrorKind` in src-tauri/src/sidecar.rs. */
