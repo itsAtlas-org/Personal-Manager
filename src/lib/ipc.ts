@@ -17,6 +17,8 @@ import type {
   TimeZoneMode,
   TimeZoneSetting,
   VaultFault,
+  ComparedPlan,
+  DayPlanState,
 } from "./types";
 import type {
   Catalogue,
@@ -3480,6 +3482,17 @@ export const assistantBundle = (
   modelWindow: number | null,
   since: string | null,
 ) => invoke<AssistantPart[]>("assistant_bundle", { mode, modelWindow, since });
+
+/** The day's plan, its settings, and what one is likely to cost. */
+export const assistantPlan = () => invoke<DayPlanState>("assistant_plan");
+/** Set the hour a day begins at and the monthly limit in dollars (null: none). */
+export const setAssistantPlan = (hour: number, limitUsd: number | null) =>
+  invoke<DayPlanState>("set_assistant_plan", { hour, limitUsd });
+/** Have the assistant plan the day now. Rejects with why it couldn't, and then the last plan stays. */
+export const planTheDay = () => invoke<DayPlanState>("plan_the_day");
+/** Developer mode: today's bundle to the assistant's model and to this one. Neither answer is kept. */
+export const compareDayPlans = (entry: { provider: string; model: string }) =>
+  invoke<ComparedPlan[]>("compare_day_plans", { entry });
 
 // ---- Connected apps (Mods spec 1.16) ----------------------------------------------------------------
 // Settings > Data & Security. A refusal rejects with `{code, message}` like the Mods commands; show the

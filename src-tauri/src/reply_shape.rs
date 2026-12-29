@@ -23,6 +23,18 @@ pub struct ReplyShape {
     pub schema: Value,
 }
 
+/// The day's plan and its notes on one project (`assistant/report.rs`): the longest replies PM asks for.
+pub const DAY_PLAN: &str = "day_plan";
+pub const DAY_NOTES: &str = "day_notes";
+
+impl ReplyShape {
+    /// How long a local server may take over it, where the usual time for background work is too short.
+    pub fn deadline(&self) -> Option<std::time::Duration> {
+        matches!(self.name, DAY_PLAN | DAY_NOTES)
+            .then_some(crate::local_slot::tunables::DAY_PLAN_TIMEOUT)
+    }
+}
+
 /// An object with exactly these keys, in this order.
 ///
 /// Written as an `allOf` of one-key objects because the order matters and `properties` can't carry it:

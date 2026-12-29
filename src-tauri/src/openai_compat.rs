@@ -1727,7 +1727,9 @@ pub async fn complete(
         model,
         token,
         messages,
-        tunables::BACKGROUND_TOTAL_TIMEOUT,
+        shape
+            .and_then(ReplyShape::deadline)
+            .unwrap_or(tunables::BACKGROUND_TOTAL_TIMEOUT),
         max_tokens,
         shape,
     )

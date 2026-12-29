@@ -14,10 +14,11 @@
 
 use std::collections::{HashMap, HashSet};
 
-use chrono::{DateTime, Days, NaiveDate, SecondsFormat, Utc};
+use chrono::{DateTime, Days, NaiveDate, NaiveDateTime, SecondsFormat, Utc};
 use chrono_tz::Tz;
 use rusqlite::{params, Connection};
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
 
 use super::bundle::{self, Gathered, Item, Kind, Part, Room};
 use super::cite::{self, Target};
@@ -76,8 +77,59 @@ pub struct Ask {
     pub room: Room,
 }
 
+/// Everything as it was read, each line with its id, before it is cut to size.
+pub struct Gathering {
+    /// PM's own words above the data.
+    pub opening: String,
+    /// The projects, in the order [`Gathering::parts`] gives them.
+    pub projects: Vec<String>,
+    pub sections: Vec<Gathered>,
+}
+
+impl Gathering {
+    pub fn parts(&self, mode: Mode, room: Room) -> Vec<Part> {
+        let (opening, sections) = (&self.opening, &self.sections);
+        match mode {
+            Mode::WhatChanged => vec![bundle::what_changed(opening, sections, room)],
+            Mode::Everything => bundle::everything(opening, &self.projects, sections.clone(), room),
+        }
+    }
+}
+
 /// Read everything and cut it to size.
 pub fn gather(conn: &Connection, ask: &Ask) -> Result<Vec<Part>> {
+    Ok(read(conn, ask)?.parts(ask.mode, ask.room))
+}
+
+/// A short word for the facts as they stand and for the `models` that would read them: the same word, and
+/// there is nothing new to say. The facts are read as of the start of the day and with nothing marked as
+/// new, so that neither the hour nor the last look makes a difference.
+pub fn fingerprint(conn: &Connection, ask: &Ask, models: &[String]) -> Result<String> {
+    let midnight = clock::day_start_utc_in_at(ask.zone, ask.now);
+    let now = NaiveDateTime::parse_from_str(&midnight, "%Y-%m-%d %H:%M:%S")
+        .map_or(ask.now, |at| at.and_utc());
+    let standing = Ask {
+        mode: Mode::Everything,
+        now,
+        since: None,
+        ..*ask
+    };
+    let mut hash = Sha256::new();
+    for model in models {
+        hash.update(model);
+        hash.update([0]);
+    }
+    for section in read(conn, &standing)?.sections {
+        for item in section.items {
+            hash.update(item.text);
+            hash.update([0]);
+        }
+    }
+    Ok(hex::encode(hash.finalize()))
+}
+
+/// Read everything.
+pub fn read(conn: &Connection, ask: &Ask) -> Result<Gathering> {
     let reading = Reading::new(ask);
     let mut projects = projects::list_active_overviews(conn, &reading.today)?;
     // The inbox is not a project: nothing in it is on track or late, and its documents say they are in none.
@@ -103,10 +155,10 @@ pub fn gather(conn: &Connection, ask: &Ask) -> Result<Vec<Part>> {
         },
     ];
     cite::number(&mut sections);
-    let opening = reading.opening();
-    Ok(match ask.mode {
-        Mode::WhatChanged => vec![bundle::what_changed(&opening, &sections, ask.room)],
-        Mode::Everything => bundle::everything(&opening, &names, sections, ask.room),
+    Ok(Gathering {
+        opening: reading.opening(),
+        projects: names,
+        sections,
     })
 }
 
@@ -136,6 +188,36 @@ struct Event {
     day: String,
     fresh: Fresh,
     guests: Vec<String>,
+    /// From when to when, for one that takes up the user's time and isn't over.
+    span: Option<(DateTime<Utc>, DateTime<Utc>)>,
+}
+
+/// Say on each event what else is on at the same time, two names at most. The same event on two calendars
+/// is one event. A small model doesn't work this out from the hours, so PM does.
+fn mark_clashes(events: &mut [Event]) {
+    let clashes: Vec<Vec<String>> = events
+        .iter()
+        .map(|e| {
+            let Some((from, to)) = e.span else {
+                return Vec::new();
+            };
+            let mut with: Vec<String> = events
+                .iter()
+                .filter(|o| o.id != e.id && title(&o.title) != title(&e.title))
+                .filter(|o| o.span.is_some_and(|(start, end)| start < to && from < end))
+                .map(|o| title(&o.title))
+                .collect();
+            with.dedup();
+            with.truncate(2);
+            with
+        })
+        .collect();
+    for (e, with) in events.iter_mut().zip(clashes) {
+        if !with.is_empty() {
+            e.line
+                .push_str(&format!(" (at the same time as {})", with.join(" and ")));
+        }
+    }
 }
 
 /// One pass: the clock and the last look, in every form the reads need.
@@ -313,8 +395,16 @@ impl Reading {
                 notes.push("over".into());
             }
             line.push_str(&in_brackets(&notes));
+            let instant = |at: &str| {
+                let at = DateTime::parse_from_rfc3339(at).ok()?;
+                Some(at.with_timezone(&Utc))
+            };
+            let span = instant(&e.start).zip(e.end.as_deref().and_then(instant));
             out.push(Event {
                 id: e.id.clone(),
+                span: span
+                    .filter(|(from, to)| !e.all_day && !over && from < to)
+                    .filter(|_| e.show_as.as_deref() != Some("free")),
                 line,
                 title: e.summary.clone(),
                 guests: if day.as_str() >= self.today.as_str() && day <= guests_until {
@@ -326,6 +416,7 @@ impl Reading {
                 fresh,
             });
         }
+        mark_clashes(&mut out);
         Ok(out)
     }
 
@@ -365,6 +456,9 @@ impl Reading {
             } else {
                 notes.extend(fresh.note());
                 notes.extend(planned.map(|d| format!("planned for {d}")));
+                if planned.zip(due).is_some_and(|(planned, due)| planned > due) {
+                    notes.push("planned after its own deadline".into());
+                }
                 notes.extend(
                     due.map(|d| briefing::due_words(d, &self.today, t.deadline_kind == "soft")),
                 );

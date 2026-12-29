@@ -35,7 +35,8 @@ export function AssistantSwitches({
         description={
           <span className="text-sm text-ink2">
             Reads everything in PM, your contacts too, to give to the AI model you chose, which may
-            be in the cloud. Nothing is sent yet.
+            be in the cloud. Nothing is sent until you press Plan my day; after that it plans every
+            day by itself.
           </span>
         }
         explain={
@@ -46,8 +47,8 @@ export function AssistantSwitches({
               learned about how you like things. Never the chats themselves.
             </p>
             <p>
-              For now it only collects this, and shows it to you here. The switch is for this
-              computer only.
+              It plans your day from this, and shows you here exactly what it reads. It changes
+              nothing by itself. The switch is for this computer only.
             </p>
           </Explain>
         }

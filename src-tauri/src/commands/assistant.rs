@@ -21,6 +21,7 @@ use crate::tasks;
 use crate::tray;
 use crate::{briefing, clock, entities, flags, preferences, AppState};
 
+use super::assistant_report::{self, standing, Standing};
 use super::shared::resolve_zone;
 use super::spend::log_usage;
 
@@ -271,9 +272,24 @@ pub fn show_main_window(app: AppHandle) -> Result<()> {
 }
 
 #[tauri::command]
-pub fn get_daily_briefing(state: State<'_, AppState>) -> Result<briefing::DailyBriefing> {
+pub fn get_daily_briefing(app: AppHandle) -> Result<briefing::DailyBriefing> {
+    with_the_plan(&app, |_| ())
+}
+
+/// The stored briefing, with the assistant's plan for today where there is one (#1444).
+fn with_the_plan(app: &AppHandle, look: impl FnOnce(&Standing)) -> Result<briefing::DailyBriefing> {
+    // A file, so before the store is taken. A computer that can't be named has no assistant.
+    let device = crate::location::commands::this_device(app).ok();
+    let state = app.state::<AppState>();
     let conn = state.conn()?;
-    briefing::get_briefing(&conn)
+    let mut now = briefing::get_briefing(&conn)?;
+    if let Some(device) = device {
+        let standing = standing(&conn, &device, chrono::Utc::now())?;
+        look(&standing);
+        now.plan = standing.plan;
+        now.note = standing.note;
+    }
+    Ok(now)
 }
 
 /// Regenerate the daily briefing unconditionally — the "Refresh" button in every surface that
@@ -313,14 +329,43 @@ pub(crate) async fn refresh_briefing_auto(app: &AppHandle) -> Result<briefing::D
 /// surfaces a missing-provider error. Unforced, it calls the model only when
 /// [`briefing::auto_refresh_due`] says the facts moved, and stays quiet when there's no provider —
 /// an hourly scheduler must not manufacture an error the user never triggered.
+///
+/// Once the user has had the assistant plan a day, its plan comes first (#1444). A Refresh makes that plan
+/// again, and by itself this does nothing while today's stands or is about to be made. When the plan can't be
+/// made, the ordinary briefing takes over, as it does with the assistant off.
 async fn run_briefing_refresh(app: &AppHandle, force: bool) -> Result<briefing::DailyBriefing> {
+    let (mut on, mut started, mut planned, mut stands_down) = (false, false, false, false);
+    let stored = with_the_plan(app, |s| {
+        (on, started, planned, stands_down) = (s.on, s.started, s.plan.is_some(), s.stands_down);
+    })?;
+    if force && started {
+        match assistant_report::run(app).await {
+            Err(e) if planned => return Err(e),
+            Err(e) => eprintln!("the day's plan was not made, so the briefing is: {e}"),
+            Ok(()) => return with_the_plan(app, |_| ()),
+        }
+    } else if stands_down {
+        return Ok(stored);
+    }
+    let role = if on {
+        assistant_report::role()
+    } else {
+        Role::Background
+    };
     // One vault's day isn't written into another that is opened while the model is at it.
     app.state::<AppState>()
-        .in_one_vault(refresh_briefing_now(app, force))
-        .await
+        .in_one_vault(refresh_briefing_now(app, force, role))
+        .await?;
+    with_the_plan(app, |_| ())
 }
 
-async fn refresh_briefing_now(app: &AppHandle, force: bool) -> Result<briefing::DailyBriefing> {
+/// `role` is whose model writes it: the assistant's while it is on, so that a day which it may not send to a
+/// cloud model isn't sent to one by the briefing that stands in for it.
+async fn refresh_briefing_now(
+    app: &AppHandle,
+    force: bool,
+    role: Role,
+) -> Result<briefing::DailyBriefing> {
     let state = app.state::<AppState>();
 
     // SINGLE-FLIGHT. The briefing renders in up to three places at once (Focus card, sidebar
@@ -410,14 +455,13 @@ async fn refresh_briefing_now(app: &AppHandle, force: bool) -> Result<briefing::
         return Ok(fresh);
     };
 
-    let Some(plan) = llm_gateway::resolve_plan(app, Role::Background)? else {
+    let Some(plan) = llm_gateway::resolve_plan(app, role)? else {
         // There are facts now, but nothing can write about them: a stored empty day would go on
         // saying "nothing needs you" over them, so it is cleared.
         retire_empty_day(app, &state)?;
         if force {
             return Err(Error::Other(llm_gateway::no_provider_message_for(
-                app,
-                Role::Background,
+                app, role,
             )));
         }
         let conn = state.conn()?;

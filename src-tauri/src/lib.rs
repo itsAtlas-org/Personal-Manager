@@ -3190,6 +3190,10 @@ pub fn run() {
             commands::set_assistant_on,
             commands::set_assistant_contacts,
             commands::assistant_bundle,
+            commands::assistant_plan,
+            commands::set_assistant_plan,
+            commands::plan_the_day,
+            commands::compare_day_plans,
             #[cfg(debug_assertions)]
             commands_dev::dev_sidecar_net_selftest,
         ])

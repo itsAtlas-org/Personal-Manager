@@ -32,6 +32,10 @@ export const HELP: Record<string, HelpEntry> = {
     title: "What the assistant may do",
     body: "The assistant reads everything in PM: calendar, tasks, projects, summaries of chats and documents, contacts, mods and the Pinboard. The second switch leaves your contacts out. Both are for this computer only, and a restored backup starts with the assistant off.",
   },
+  "assistant-plan": {
+    title: "Daily plan",
+    body: "Once a day the assistant looks over everything it may read and writes a plan: today's focus in order, what you may have missed, and what only you can answer. A press on a line opens what it is about. You start the first one; after that PM makes one a day from the hour you set, and asks no model when nothing has changed. A plan that fails never replaces a good one. The amount is the most the plans may cost in a month.",
+  },
   "assistant-reads": {
     title: "What the assistant reads",
     body: "Each part of PM it looks at, with the lines it takes from there. What changed marks what is new since the time you pick; Everything reads each project in full. The exact text is what an AI model would get, and how much of its space that takes. Nothing is sent, and looking changes nothing.",
@@ -1132,7 +1136,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "focus-briefing": {
     title: "Today's briefing",
-    body: "A short AI summary of what to focus on today, from your tasks, deadlines, this week's calendar, quick wins and quiet projects. It updates when they change and at least hourly; Refresh rebuilds it now. The small arrow after a name opens that task, event or project. With nothing to cover, it says so without using AI.",
+    body: "A short AI summary of what to focus on today, from your tasks, deadlines, this week's calendar, quick wins and quiet projects. It updates when they change and at least hourly; Refresh rebuilds it now. The small arrow after a name opens that task, event or project. With nothing to cover, it says so without using AI. With the assistant on, its plan for the day shows here instead.",
   },
   "focus-today": {
     title: "Today's tasks",

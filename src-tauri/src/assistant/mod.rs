@@ -3,7 +3,9 @@
 
 //! The assistant (#1440). It thinks once over the whole picture, so PM's own code does the collecting:
 //! [`gather`] reads everything relevant and [`bundle`] cuts it to a size a model can hold and says what it
-//! left out (#1441). Nothing here calls a model, writes anything or sends anything.
+//! left out (#1441). Once a day a model turns that into a plan: [`report`] is what it is asked and how its
+//! answer is read, [`daily`] when that happens and what it may cost (#1444). Nothing here calls a model or
+//! sends anything; `commands/assistant_report.rs` does.
 //!
 //! **Two switches, per computer** (`location::opt_in`): the assistant, off until it is turned on in
 //! its tab, and its reading of the address book, on with it until it is turned off.
@@ -12,8 +14,10 @@
 
 pub mod bundle;
 pub mod cite;
+pub mod daily;
 pub mod gather;
 mod mod_data;
+pub mod report;
 
 use rusqlite::Connection;
 use serde::Serialize;

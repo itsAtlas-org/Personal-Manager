@@ -672,3 +672,80 @@ fn each_line_about_one_thing_has_an_id_that_pm_can_open() {
     let targets: HashSet<&Target> = part.refs.iter().map(|r| &r.target).collect();
     assert_eq!(targets.len(), part.refs.len(), "one id for each thing");
 }
+
+#[test]
+fn what_is_on_at_the_same_time_says_so() {
+    let (_dir, conn) = store();
+    let on = |id: &str, title: &str, from: &str, to: &str| {
+        let day = |hour| format!("2026-12-30T{hour}:00Z");
+        event(&conn, id, title, &day(from), &day(to), OLD);
+    };
+    on("a", "Site visit", "09:00", "12:00");
+    on("b", "Dentist", "11:00", "11:30");
+    on("c", "Lunch", "12:00", "13:00");
+    // The same event on a second calendar, and one that leaves the time free.
+    on("d", "Site visit", "09:00", "12:00");
+    on("e", "Bins out", "11:00", "12:00");
+    run(
+        &conn,
+        "UPDATE calendar_events SET show_as = 'free' WHERE id = ?1",
+        ["e"],
+    );
+    let part = what_changed(&conn);
+    let of = |word| line(&part, Kind::Calendar, word).to_owned();
+    let dentist = of(" Dentist");
+    assert!(
+        dentist.ends_with("Dentist (at the same time as Site visit)"),
+        "{dentist}"
+    );
+    let visit = of(" Site visit");
+    assert!(
+        visit.ends_with("Site visit (at the same time as Dentist)"),
+        "{visit}"
+    );
+    assert!(!of("Lunch").contains("same time"));
+    assert!(!of("Bins out").contains("same time"));
+}
+
+#[test]
+fn a_task_planned_after_its_own_deadline_says_so() {
+    let (_dir, conn) = store();
+    task(&conn, "Send the budget", None, Some("2027-01-04"), OLD);
+    task(&conn, "Book a room", None, Some("2027-01-04"), OLD);
+    let plan = |title: &str, day: &str| {
+        run(
+            &conn,
+            "UPDATE tasks SET do_start = ?2 WHERE title = ?1",
+            [title, day],
+        );
+    };
+    plan("Send the budget", "2027-01-06");
+    plan("Book a room", "2027-01-04");
+    let part = what_changed(&conn);
+    assert!(line(&part, Kind::Tasks, "budget").contains("planned after its own deadline"));
+    assert!(!line(&part, Kind::Tasks, "room").contains("after its own"));
+}
+
+#[test]
+fn the_fingerprint_moves_with_the_facts_and_the_model_and_with_nothing_else() {
+    let (_dir, conn) = store();
+    fill(&conn, "Harbour");
+    let of = |ask: &Ask, model: &str| fingerprint(&conn, ask, &[model.to_owned()]).unwrap();
+    let first = of(&ask(Mode::Everything), "a");
+    // Later on the same day, after another look, in a smaller room.
+    let later = Ask {
+        now: at("2026-12-29T19:30:00Z"),
+        since: None,
+        room: Room::for_window(Some(4_096)),
+        ..ask(Mode::WhatChanged)
+    };
+    assert_eq!(of(&later, "a"), first);
+    assert_ne!(of(&later, "b"), first);
+    let without = Ask {
+        contacts: false,
+        ..ask(Mode::Everything)
+    };
+    assert_ne!(of(&without, "a"), first);
+    task(&conn, "One more", None, None, FRESH);
+    assert_ne!(of(&later, "a"), first);
+}

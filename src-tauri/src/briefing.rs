@@ -94,6 +94,10 @@ pub struct DailyBriefing {
     pub briefing: String,
     pub updated_at: Option<String>,
     pub stale: bool,
+    /// The assistant's plan for today, which shows instead of `briefing` (#1444). Filled in by the command.
+    pub plan: Option<crate::commands::ShownPlan>,
+    /// Why there is no such plan today, where there should be one.
+    pub note: Option<String>,
 }
 
 /// Read the stored briefing + whether it's due for a refresh.
@@ -105,6 +109,8 @@ pub fn get_briefing(conn: &Connection) -> Result<DailyBriefing> {
         briefing,
         updated_at,
         stale,
+        plan: None,
+        note: None,
     })
 }
 
@@ -1165,6 +1171,9 @@ pub fn spawn_briefing_scheduler(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         loop {
             tokio::time::sleep(Duration::from_secs(TICK_SECS)).await;
+
+            // The assistant's plan of the day first: while it stands, the check below asks no model.
+            crate::commands::plan_the_day_if_due(&app).await;
 
             // Everything in this block is synchronous, so no guard crosses the `.await` below.
             let due = {

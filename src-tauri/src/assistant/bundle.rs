@@ -29,6 +29,8 @@ use crate::retrieval::{sanitize_source_field, SOURCE_FENCE};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
+    /// What a first look noted of each project, for the plan that follows it (#1444).
+    Notes,
     Flags,
     Calendar,
     Tasks,
@@ -63,6 +65,7 @@ impl Kind {
     /// Its heading, for the model and for the inspector.
     pub fn title(self) -> &'static str {
         match self {
+            Kind::Notes => "Your notes on each project",
             Kind::Flags => "Needs attention",
             Kind::Calendar => "Calendar",
             Kind::Tasks => "Tasks",
@@ -82,7 +85,7 @@ impl Kind {
     /// the others ([`share_out`]).
     fn weight(self) -> i64 {
         match self {
-            Kind::Calendar | Kind::Tasks => 18,
+            Kind::Calendar | Kind::Tasks | Kind::Notes => 18,
             Kind::People => 12,
             Kind::Projects => 10,
             Kind::Flags | Kind::Milestones | Kind::Chats | Kind::Documents => 8,
@@ -180,7 +183,7 @@ impl Gathered {
 }
 
 /// How much there is room for, in tokens.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Room(i64);
 
 /// Kept free of a model's window for PM's own instructions, which go with the bundle.
@@ -192,7 +195,12 @@ impl Room {
     /// For a model served with `window` tokens; `None` is one PM doesn't know the window of. A window too
     /// small for the instructions still gets half of what may be sent.
     pub fn for_window(window: Option<i64>) -> Self {
-        let Some(ceiling) = prompt_ceiling(window) else {
+        Self::for_ceiling(prompt_ceiling(window))
+    }
+
+    /// For a prompt of `ceiling` tokens at most (`llm_gateway::prompt_ceiling_for`).
+    pub fn for_ceiling(ceiling: Option<i64>) -> Self {
+        let Some(ceiling) = ceiling else {
             return Self(MOST_TOKENS);
         };
         Self((ceiling - INSTRUCTIONS_TOKENS.min(ceiling / 2)).min(MOST_TOKENS))
@@ -226,8 +234,6 @@ pub struct Part {
     pub text: String,
     /// What the ids in `text` stand for. PM's own to look up, so it isn't sent to the page.
     #[serde(skip)]
-    #[allow(dead_code)]
-    // for the assistant's next steps (#1442, #1444, #1445); the tests read it
     pub refs: Vec<Cited>,
     /// The size of `text`, counted high, and the room it had.
     pub tokens: i64,

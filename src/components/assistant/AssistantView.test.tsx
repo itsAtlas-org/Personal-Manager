@@ -20,6 +20,9 @@ vi.mock("../../lib/ipc", () => ({
   assistantBundle: (...args: unknown[]) => bundle(...args),
 }));
 
+// Its own tests are in DailyPlan.test.tsx.
+vi.mock("./DailyPlan", () => ({ DailyPlan: () => null }));
+
 import { AssistantView } from "./AssistantView";
 
 beforeEach(() => {
@@ -40,7 +43,7 @@ describe("AssistantView", () => {
     expect(checked(assistant())).toBe("false");
     const notice = screen.getByText(/your contacts too/);
     expect(notice.textContent).toMatch(/cloud/);
-    expect(notice.textContent).toMatch(/Nothing is sent yet/);
+    expect(notice.textContent).toMatch(/Nothing is sent until you press Plan my day/);
     // Contacts can't be switched while there is no assistant to read them.
     expect(contacts().hasAttribute("disabled")).toBe(true);
     expect(checked(contacts())).toBe("false");

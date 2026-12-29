@@ -675,6 +675,21 @@ body {
   font-size: 0.8125rem;
 }
 
+/* The day's plan (DayPlan.tsx): rows of words, spaced by padding so a look that rules its paper can take
+   the space away and keep the writing on the lines. */
+.pm-day-plan li {
+  padding-block: 0.1875rem;
+  line-height: 1.5;
+}
+.pm-day-plan .pm-day-part {
+  padding-top: 0.625rem;
+  padding-bottom: 0.125rem;
+}
+:root[data-system="margin"] .pm-briefing .pm-day-plan :is(li, .pm-day-part) {
+  padding-block: 0;
+  line-height: var(--line);
+}
+
 /* Motion primitives — skeleton shimmer, typewriter caret, spinner, view fade-up.
  * Defined only when the user hasn't requested reduced motion; under
  * prefers-reduced-motion the animation-name doesn't resolve, so elements rest in their
