@@ -737,8 +737,8 @@ map of Atlas's own has, a yes or no that stops a web search, and the assistant's
 
 **The assistant reads people in full** (Atlas, 29-12-2026: "the assistant can read all contacts, all the
 information"; until then this entry promised names, last met and birthdays only, and never a phone number,
-an email or an address). What it is told may go to a cloud model, so the switch that turns the assistant on
-says so in words that stay on screen, a second switch keeps contacts out, and a restore switches the
+an email or an address). What it is told may go to a cloud model, so the switch that turns the assistant on,
+in its own tab, says so in words that stay on screen, a second switch keeps contacts out, and a restore switches the
 assistant off (`location::opt_in`). The rest of this entry holds for a contact as for a title: the
 gatherer (`assistant/`) puts everything it read between two `SOURCE_FENCE`s, each thing on one line of its
 own with a dash in front (`bundle::data_line`), for the user message and never the system prompt. The

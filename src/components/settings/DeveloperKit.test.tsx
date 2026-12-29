@@ -326,7 +326,6 @@ describe("help", () => {
     const dev = SETTINGS_TABS.find((t) => t.id === "developer")!;
     expect(dev.sections.map((s) => s.id)).toEqual([
       "sec-dev-mode",
-      "sec-dev-assistant",
       "sec-dev-api",
       "sec-dev-endpoints",
       "sec-dev-limits",

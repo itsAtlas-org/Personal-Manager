@@ -24,6 +24,18 @@ export const HELP: Record<string, HelpEntry> = {
     title: "Chats",
     body: "Ask questions in plain words. PM answers from your own documents and shows which files it used. Open a project to chat about its files only, or start a global chat to search everything.",
   },
+  "nav-assistant": {
+    title: "Assistant",
+    body: "The assistant's own tab: turn it on or off, choose whether it may read your contacts, and see what it reads. It is still being built, so nothing is sent to an AI model yet. Off by default, and set for each computer. Right-click the tab to pin or hide it.",
+  },
+  "assistant-switches": {
+    title: "What the assistant may do",
+    body: "The assistant reads everything in PM: calendar, tasks, projects, summaries of chats and documents, contacts, mods and the Pinboard. The second switch leaves your contacts out. Both are for this computer only, and a restored backup starts with the assistant off.",
+  },
+  "assistant-reads": {
+    title: "What the assistant reads",
+    body: "Each part of PM it looks at, with the lines it takes from there. What changed marks what is new since the time you pick; Everything reads each project in full. The exact text is what an AI model would get, and how much of its space that takes. Nothing is sent, and looking changes nothing.",
+  },
   "nav-calendar": {
     title: "Calendar",
     body: "Shows your Google, Outlook, iCloud and iCal calendars together, with their whole history. Switch between Day, Week, Month, Year and Agenda, and choose which calendars show. With editing turned on for a Google account, you can create, change, move and delete events you can edit, and answer invitations. Changes go straight to Google. PM also uses these events to answer schedule questions in chat, and marks a project 'Due soon' when an event that doesn't repeat is linked to it or names it.",
@@ -1046,10 +1058,6 @@ export const HELP: Record<string, HelpEntry> = {
     title: "Developer mode",
     body: "Adds a read-only Dev tab and shows technical details across PM, for finding problems. It also allows unsigned mods, so it applies to this computer only, never through a backup or shared vault. Turning it off pauses unsigned mods. Off by default.",
   },
-  "settings-developer-assistant": {
-    title: "Assistant",
-    body: "The assistant is still being built. It reads everything in PM: calendar, tasks, projects, chats' summaries, documents, contacts, mods and the Pinboard. For now nothing is sent to an AI model; the Dev tab shows what it would read. Off by default, and set for each computer.",
-  },
   "settings-developer-api": {
     title: "API version",
     body: "The mod API version PM serves. Mods built for older versions still in support run, marked 'built for an older PM'. Experimental methods may change in any version.",
@@ -1091,10 +1099,6 @@ export const HELP: Record<string, HelpEntry> = {
   "dev-flights": {
     title: "Travel check: flights in your calendar",
     body: "Counts what your Google events say about flights, a year back and ahead, and lists flights found from 30 days ago to 30 days ahead. No titles, places or guests are shown. Older events only gain time zones when Google changes them, so trust recent counts.",
-  },
-  "dev-assistant": {
-    title: "What the assistant reads",
-    body: "The exact text the assistant would give an AI model now, how much of the space each part takes, and how many lines were left out. Nothing is sent, and looking changes nothing.",
   },
   "dev-corrections": {
     title: "Corrections log",

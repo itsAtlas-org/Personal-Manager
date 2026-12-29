@@ -551,12 +551,6 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             keywords: "developer mode dev tools unsigned mods",
           },
           {
-            id: "sec-dev-assistant",
-            label: "Assistant",
-            hint: "Still being built, off unless you turn it on",
-            keywords: "assistant ai contacts people reads everything",
-          },
-          {
             id: "sec-dev-api",
             label: "API version",
             hint: "What mods can build against",

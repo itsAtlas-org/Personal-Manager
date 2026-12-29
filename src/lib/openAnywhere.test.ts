@@ -39,6 +39,7 @@ describe("what Settings offers", () => {
     expect(offered.tabs.map((t) => t.word)).toEqual([
       "focus",
       "chat",
+      "assistant",
       "calendar",
       "people",
       "documents",

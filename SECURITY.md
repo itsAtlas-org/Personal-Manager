@@ -185,11 +185,11 @@ those named reads, and `just contacts-write-fence` fails the build if it does, a
 file names the address book without a reasoned entry on its allow-list (INVARIANTS.md I-40, I-17). Reports of a
 way around any of that are in scope.
 
-**The assistant** (being built, in Developer mode, off on each computer until you turn it on there). It
+**The assistant** (being built, off on each computer until you turn it on in its tab). It
 reads everything in PM: your calendar, tasks, projects, chat summaries, document summaries, Pinboard notes,
 what mods have saved, and your contacts with their phone numbers, addresses, birthdays and your notes. It is
 made to give that to the AI model you chose, and if that model is in the cloud, the text leaves your
-computer; the switch says so. Today it only collects it: nothing is sent, and the Dev tab shows the exact
+computer; the switch says so. Today it only collects it: nothing is sent, and its tab shows the exact
 text. Contacts have a switch of their own, which keeps them out. Only the people who matter now are read, the
 assistant can't change a contact, and a restored backup starts with the assistant off.
 

@@ -5,8 +5,8 @@
 //! [`gather`] reads everything relevant and [`bundle`] cuts it to a size a model can hold and says what it
 //! left out (#1441). Nothing here calls a model, writes anything or sends anything.
 //!
-//! **Two switches, per computer** (`location::opt_in`): the assistant, off until it is turned on and off
-//! while developer mode is, and its reading of the address book, on with it until it is turned off.
+//! **Two switches, per computer** (`location::opt_in`): the assistant, off until it is turned on in
+//! its tab, and its reading of the address book, on with it until it is turned off.
 //! Turning the assistant on is where the screen says that contacts are read and may go to a cloud model
 //! (Atlas, 29-12-2026), so a later step that calls a model must ask [`Switches::read`] first.
 
