@@ -2,8 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // The Agenda view: synced events from the anchor day onward, grouped by local day. Each event reads
-// its calendar's source colour as a left rule (the same move as the active nav item). This is also
-// the layout the Terminal system will reuse for Week/Day (mono, no pixel grid) in a later PR.
+// its calendar's source colour as a left rule (the same move as the active nav item).
 
 import { useMemo } from "react";
 import type { CalendarEvent } from "../../../lib/types";

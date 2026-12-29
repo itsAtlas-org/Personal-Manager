@@ -143,7 +143,7 @@ export function CommandPalette({
   const { showPower } = useDepth();
   // The tabs to offer under "Go to": the sidebar's, in its order, then any the user hid there —
   // hiding a tab takes it out of the sidebar, never out of reach. A tab that isn't there at all
-  // (developer mode off, Minimal leaving the learning tools out) isn't offered either.
+  // (developer mode off, Glance leaving the learning tools out) isn't offered either.
   const { resolved: nav } = useNav();
   const [query, setQuery] = useState("");
   // The highlighted row, by its id: rows that land later (the lists, the calendar's hits) never

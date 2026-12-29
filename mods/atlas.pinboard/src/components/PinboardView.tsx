@@ -988,7 +988,7 @@ export function PinboardView() {
             Depth, but "your work isn't being saved" is a loss warning, and those show at every
             Depth, in full (never cut short). It also replaces the prose rather than sitting beside
             it: the last line of that sentence is the very promise being broken. Nothing is drawn
-            here at Minimal while there is nothing to say, so the row is just the tools. */}
+            here at Glance while there is nothing to say, so the row is just the tools. */}
         {warning ? (
           <div className="min-w-[min(100%,18rem)] flex-1">
             {tooBig ? (
@@ -1026,7 +1026,7 @@ export function PinboardView() {
         )}
         {/* How full the board is against what PM keeps in one save. Always there when it is nearly
             full or over: that is a loss warning, and those show at every Depth. Below that it is
-            detail, so it waits for Power. */}
+            detail, so it waits for Everything. */}
         {load === "ready" && (showPower || fullness >= SIZE_WARN_AT) && (
           <SizeMeter bytes={sizeBytes} percent={fullness} />
         )}
@@ -1930,7 +1930,7 @@ const NoteBody = memo(function NoteBody({
         />
       )}
       {/* Footer: only render when it has something to show — the format toolbar + colour swatches
-          appear while editing, and the size (w×h) at power depth. An idle filled note has neither,
+          appear while editing, and the size (w×h) at Everything. An idle filled note has neither,
           so the footer vanishes and the note gains that space. */}
       {(showEditor || showPower) && (
         <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 px-2 pb-1">

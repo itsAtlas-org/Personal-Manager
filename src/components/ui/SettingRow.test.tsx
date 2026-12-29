@@ -10,8 +10,8 @@
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// `Select` reaches for `useTheme` (the terminal System's mono treatment); the real ThemeProvider
-// pulls in IPC. Same stub the other component tests use.
+// The real ThemeProvider pulls in IPC, so `useTheme` is stubbed.
+// Same stub the other component tests use.
 vi.mock("../../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useTheme: () => ({ system: "daybook", mode: "dark", accent: "ink", depth: "standard" }),

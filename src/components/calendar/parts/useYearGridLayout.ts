@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Sizes a 12-month Year-view grid to its measured container instead of a fixed compact size — shared
-// by the Slate/Editorial YearView and TerminalYearTable so both scale identically with the window.
+// by YearView and TerminalYearTable so both scale identically with the window.
 
 import { useEffect, useRef, useState, type RefObject } from "react";
 

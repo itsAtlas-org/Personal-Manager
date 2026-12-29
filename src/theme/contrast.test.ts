@@ -131,10 +131,9 @@ describe("contrast axis — WCAG targets across every system × mode", () => {
       // The chat Thinking and Web toggles (ComposerToggle.tsx) are bordered text buttons that fill with the
       // accent when on. Same choice as the switch above, for the same reason: its edge is `--ink4` in
       // BOTH states, because an accent edge is drawn in the colour of a pale-accent light theme's
-      // row (1.36:1). The edge sits on the composer (`--bg` in the global chat, `--panel` beside a
+      // row. The edge sits on the composer (`--bg` in the global chat, `--panel` beside a
       // project), and the on state's label is `--accent-ink` on the `--accent` fill — text-xs, so
-      // the full 4.5:1. Measured minimums over this sweep: 4.89:1 for the edge (terminal/light,
-      // #7fe0b0, aa, on --panel) and 5.43:1 for the label (editorial/dark, #c96f4c, aa).
+      // the full 4.5:1.
       it(`${system}/${mode}: the chat Thinking toggle's edge and label clear their floors at every level`, () => {
         for (const contrast of ["aa", "high"] as const) {
           for (const [, v] of everyGround(system, mode, false, contrast)) {
@@ -148,17 +147,13 @@ describe("contrast axis — WCAG targets across every system × mode", () => {
 
       // The segmented controls (SegmentedControl, the Calendar's RangeControl, the pressed IconButton,
       // the Map's By project / Semantic switch). Two things
-      // there failed 1.4.11, measured with the real themeVars over every System x Mode x accent x
-      // Contrast level (76 combinations):
-      //   - the group's edge in `--border2` (or `--border`): 1.33-1.84:1 against bg/panel/surface at
-      //     the default Contrast, and still 2.73-2.95:1 on light themes at High;
-      //   - the active segment's accent fill on a light theme with a pale accent: 1.32-3.03:1 (only
-      //     one of 18 coloured accents reaches 3:1), at BOTH levels because boost() never touches
-      //     --accent. The fill is the accent's own business, so the segment carries a 1px inset rim
-      //     in `--ink4` (Toggle's pattern) and the rim is the boundary.
+      // there failed 1.4.11:
+      //   - the group's edge in `--border2` (or `--border`), under 3:1 at the default Contrast;
+      //   - the active segment's accent fill, which with a pale accent on a light theme barely
+      //     differs from its neighbours. The fill is the accent's own business, so the segment
+      //     carries a 1px inset rim in `--ink4` (Toggle's pattern) and the rim is the boundary.
       // So the edge and the rim are both `--ink4`, read against all three surfaces the controls sit
-      // on. Measured minimum over the sweep: 4.73:1 (terminal/light, #7fe0b0, on --surface). The
-      // label on the fill is `--accent-ink` on `--accent` (text-xs, so the full 4.5:1; minimum 5.44).
+      // on. The label on the fill is `--accent-ink` on `--accent` (text-xs, so the full 4.5:1).
       it(`${system}/${mode}: a segmented control's edge and active rim clear 3:1 on every surface, at every level`, () => {
         for (const contrast of ["aa", "high"] as const) {
           for (const [, v] of everyGround(system, mode, false, contrast)) {
@@ -172,15 +167,11 @@ describe("contrast axis — WCAG targets across every system × mode", () => {
 
       // The semantic status colours are TEXT: the error banner's message, Field's role="alert", the
       // "Due soon" chip, every connector failure string. They render at text-xs, so the 3:1
-      // large-text exemption never applies. They also sit OUTSIDE the contrast axis — boost() only
-      // touches the neutral ramp and themeVars emits --st-* verbatim, so `aa` and `high` are
-      // byte-identical here and High contrast rescues nothing. Both levels are asserted anyway, so
-      // that the day someone routes --st-* through boost(), this test is already watching.
+      // large-text exemption never applies. themeVars works each --st-* out against the grounds it
+      // is drawn on, at a higher floor under High.
       //
-      // Every accent, not just the default: the accent hue tints bg/panel/surface, and the light
-      // table is calibrated on the WORST of them. `mono` stays in the loop — it is not a colour, but
-      // it is a real theme state producing real (chroma-0) backgrounds, and it happens to be the
-      // worst case for slate. Both palettes, because the colour-blind axis swaps the whole row.
+      // Every scheme, not just the default: each has its own grounds. Both palettes, because the
+      // colour-blind axis swaps the whole row.
       for (const contrast of ["aa", "high"] as const) {
         for (const colorblind of [false, true]) {
           const name = `${system}/${mode}/${contrast}${colorblind ? "/cvd" : ""}`;
@@ -382,10 +373,8 @@ describe("segmented controls use the measured edge and rim", () => {
 // WCAG 1.4.11: an interactive control's edge is its visual boundary when nothing else marks it out,
 // so it owes 3:1 against whatever it sits on. A text field, dropdown, secondary button or chip is
 // exactly that case (`--surface` on `--panel` is 1.03-1.16:1, so the fill adds no boundary). The
-// ramp's "strong edge" `--border2` measures 1.33-1.84:1 at the default Contrast and 2.73-3.29:1
-// even at `high` in a light theme, so it was never an edge a person could see. Every control now
-// uses `--ink4`: 4.73:1 or better on every surface (measured minimum: terminal/light/#7fe0b0 on
-// --surface).
+// ramp's "strong edge" `--border2` stays under 3:1 at the default Contrast, so it was never an edge a
+// person could see. Every control now uses `--ink4`.
 //
 // The pairs are the ones the sweep found, by class:
 //   rest edge     border-ink4          on --bg / --panel / --surface  (fields sit on all three)
@@ -436,8 +425,7 @@ describe("form-control edges clear 3:1 on every surface (1.4.11)", () => {
 
 // ===== The title bar's close button, hovered ================================================
 // Its ✕ is an icon, so it owes 3:1 (1.4.11) against the hover tint it sits on. The tint and the ✕ are
-// the same --st-due, so a deeper tint eats the contrast: at 30% it was 2.94:1 (slate/light/mono on
-// --surface). The percentage is read from the component, so the measurement is of what is painted:
+// the same --st-due, so a deeper tint eats the contrast: at 30% it fell under 3:1. The percentage is read from the component, so the measurement is of what is painted:
 // `tone.ts`'s own hover step. Over all three surfaces, as every case here is, though the bar itself
 // is --panel.
 describe("the title bar's close ✕ clears 3:1 on its hover tint", () => {

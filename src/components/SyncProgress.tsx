@@ -25,7 +25,7 @@ export function SyncProgress({
   processed: number;
   total: number | null;
   label: string;
-  /** Epoch ms the backend started this sync, so the Power-depth elapsed timer survives a remount. */
+  /** Epoch ms the backend started this sync, so the Everything-level elapsed timer survives a remount. */
   startedAt?: number | null;
   sizeQuestion?: string;
   stopping: boolean;

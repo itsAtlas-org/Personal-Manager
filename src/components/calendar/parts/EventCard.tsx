@@ -43,7 +43,7 @@ interface Props {
   widthPct: number;
   /** Depth gate for the time line (also needs a tall-enough card). */
   showTime: boolean;
-  /** Depth gate for the location line (Power, and only on tall cards). */
+  /** Depth gate for the location line (Everything, and only on tall cards). */
   showLocation: boolean;
   /** The event has fully passed — grey it back so what's done recedes. */
   isPast?: boolean;

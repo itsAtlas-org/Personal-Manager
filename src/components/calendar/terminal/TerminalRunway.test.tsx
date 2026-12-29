@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The Terminal Runway (PA-2): the same columns and cards as the board, as mono text. `── Today ──`
+// The text table's Runway (PA-2): the same columns and cards as the board, as mono text. `── Today ──`
 // rules with `fg`/`bg` sub-heads, `[ ]`/`[~]`/`[x]` ticks, accent on today alone, every column
 // folding from its rule, each column's events under it, and no pointer drag: a task moves (and
 // moves up or down its lane) from its Move… menu, a stack opens to its whole chain, and a named
@@ -431,7 +431,7 @@ describe("TerminalRunway", () => {
   });
 });
 
-// The same card menus as the board's (one builder, `runwayMenu`), on the Terminal's text rows.
+// The same card menus as the board's (one builder, `runwayMenu`), on the text table's rows.
 describe("TerminalRunway right-click menu", () => {
   afterEach(() => act(() => closeContextMenu()));
 

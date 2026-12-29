@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The Runway (PA-2): the Agenda's board layout in Slate and Editorial. Tasks and milestones sit in
+// The Runway (PA-2): the Agenda's board layout (the table of text has its own). Tasks and milestones sit in
 // columns running forward from today (Before today, Today, Tomorrow, the rest of this week, next
 // week, Later, and any named window the user adds), each with a foreground and a background lane,
 // over a shelf of parked tasks. A task's card ticks, opens its why, opens its project and its

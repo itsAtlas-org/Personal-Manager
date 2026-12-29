@@ -1,245 +1,392 @@
-# PM — Design Tokens
+<!-- SPDX-FileCopyrightText: 2026 Bobby Yu -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 
-Everything here is **framework-agnostic**. Port it into whatever theming mechanism the codebase
-already uses (CSS variables + a provider, Tailwind theme, etc.). **Components must only ever read
-the resulting CSS custom properties** (`var(--ink)`, `var(--accent)`, …) — never a hex literal.
+# PM design tokens
 
-The palette is **accent-driven OKLCH**: the accent's hue tints every neutral. Pick `{ system, mode,
-accent }` → compute hue from the accent → build all neutrals as `oklch(L C H)` from a per-system,
-per-mode `[L, C]` profile.
+How the design is built. What each look and surface is for is in [`README.md`](README.md).
+The code is the source of truth for every number; this file says how the numbers are used.
 
----
+| What | Where |
+|------|-------|
+| Axes, fonts, corners, status hues | `src/kit/design/profiles.ts` |
+| Each look's colour schemes | `src/kit/design/looks.ts` |
+| A row turned into tokens, `applyTheme` | `src/kit/design/tokens.ts` |
+| Colour maths | `src/kit/design/oklab.ts` |
+| State, persistence, legacy values | `src/kit/theme.tsx` |
+| What isn't a token | `src/kit/looks.css`, `src/styles/*.css` |
+| Fonts bundled | `src/theme/fonts.ts`, `mods/fonts.ts` |
+| First paint | `src/index.css`, `mods/look.css` |
 
-## 1. Fonts & radii (per System)
-
-```
-editorial:  head = "Newsreader, Georgia, serif"
-            ui   = "Hanken Grotesk, system-ui, sans-serif"
-            mono = "JetBrains Mono, monospace"
-            radius = 12px   radiusSm = 9px
-
-slate:      head = ui = "Hanken Grotesk, system-ui, sans-serif"
-            mono = "JetBrains Mono, monospace"
-            radius = 10px   radiusSm = 8px
-
-terminal:   head = ui = mono = "JetBrains Mono, monospace"
-            radius = 2px    radiusSm = 2px
-```
-
-Token names: `--head` (headings/display), `--ui` (body/controls), `--mono` (numbers, ids, code,
-meta), `--radius`, `--radius-sm`.
+`src/theme/*` re-exports the kit's design files, so older imports still work.
 
 ---
 
-## 2. Neutral ramps — `[L, C]` per role (hue comes from the accent)
+## 1. The axes
 
-Each value is `oklch(L C H)`. Roles, lightest-surface → text:
-`bg, panel, surface, border, border2, rule, ink, ink2, ink3, ink4, faint`.
+| Axis | Values (first is the default) | Notes |
+|------|-------------------------------|-------|
+| Look (`system`) | `daybook`, `front`, `strip`, `sky`, `plain`, `poster`, `margin` | Shown by the names in `LOOK_NAMES` |
+| Colour scheme (`accent`) | three per look, the first its default | The name `accent` is kept from when it was one colour |
+| Mode | `system`, `light`, `dark`, `auto` | `resolveMode.ts` turns this into `light` or `dark`; `auto` is sunrise and sunset, worked out offline |
+| Level (`depth`) | `standard`, `min`, `power` | See "Level names" |
+| Font | `theme`, `serif`, `mono`, `system`, `atkinson` | `theme` keeps the look's own |
+| Corners | `theme`, `square`, `soft`, `round` | `theme` keeps the look's own |
+| Motion | `full`, `calm`, `off` | See section 9 |
+| Text size | `small`, `default`, `large`, `xlarge` | 0.9, 1, 1.15, 1.3 on the root font size |
+| Density | `standard`, `comfortable` | 24px and 44px target floor |
+| Contrast | `aa`, `high` | |
+| Colour-blind safe | off, on | Swaps status and calendar hues |
 
-```
-editorial.dark   bg[.165,.016] panel[.145,.016] surface[.205,.018] border[.265,.016] border2[.315,.016] rule[.235,.012]
-                 ink[.915,.018] ink2[.845,.020] ink3[.685,.018] ink4[.575,.016] faint[.485,.014]
-editorial.light  bg[.985,.008] panel[.962,.010] surface[.944,.012] border[.884,.013] border2[.820,.015] rule[.918,.010]
-                 ink[.290,.030] ink2[.405,.026] ink3[.520,.022] ink4[.600,.018] faint[.700,.014]
+The preference is stored, never the resolved mode. It lives in localStorage (read synchronously, so
+the first paint is themed) and is mirrored to the `appearance` row of the settings table so it
+travels with the data folder. A value no longer offered falls back to the default on the next read.
+The looks from before map over (`LEGACY_SYSTEMS`): `editorial` to `front`, `slate` to `daybook`,
+`terminal` to `strip`. Someone who wore `terminal` also keeps the Calendar's table of text, which is
+now a choice of its own in any look (`keepTerminalsTable`).
 
-slate.dark       bg[.155,.013] panel[.135,.013] surface[.205,.015] border[.255,.013] border2[.305,.015] rule[.225,.011]
-                 ink[.925,.013] ink2[.835,.015] ink3[.665,.015] ink4[.565,.013] faint[.455,.011]
-slate.light      bg[.992,.004] panel[.974,.005] surface[.962,.006] border[.902,.008] border2[.845,.010] rule[.935,.006]
-                 ink[.265,.018] ink2[.385,.016] ink3[.510,.015] ink4[.600,.012] faint[.710,.009]
+### Level names
 
-terminal.dark    bg[.135,.007] panel[.115,.007] surface[.165,.007] border[.235,.007] border2[.285,.009] rule[.205,.006]
-                 ink[.865,.011] ink2[.795,.011] ink3[.585,.009] ink4[.495,.008] faint[.345,.007]
-terminal.light   bg[.967,.010] panel[.945,.011] surface[.934,.011] border[.860,.013] border2[.805,.013] rule[.905,.008]
-                 ink[.300,.018] ink2[.395,.016] ink3[.520,.013] ink4[.600,.011] faint[.690,.008]
-```
-
-Role intent: `bg` = window/main; `panel` = titlebar/sidebar; `surface` = cards/raised; `border` =
-hairlines; `border2` = stronger container border (never a control's outline: it measures 1.33–1.84:1, see Input); `rule` = faint row dividers; `ink`→`ink4`
-= text from primary to faintest.
-
-`faint` is **not** a text tier. It is the decorative/disabled role — separators, placeholder glyphs,
-and the `disabled:` colour of a control — and it is the one role no Contrast level lifts, so it
-renders as low as 1.67:1 and must never carry text a reader is expected to read. Anything
-informational stops at `ink4`, which every Contrast level holds to 4.5:1.
-`src/theme/designGuards.test.ts` enforces this with a named allow-list.
+The ids are `min`, `standard`, `power`; people see **Glance**, **Day**, **Everything**. A level shows
+and hides detail and never moves things. Gate optional content with `useDepth()` (`minimal`,
+`showMeta`, `showPower`). Plain has no levels (`hasLevels` is false) and draws Day; the picked level
+is kept for the next look.
 
 ---
 
-## 3. Accent palettes (per System) — the picker options
+## 2. From a row to tokens
 
-```
-editorial:  #d2825b  #c96f4c  #cda44e  #8f9a5b  #c789a4  #6f8bbf
-slate:      mono     #5b8cff  #5bb5c0  #9b8cf0  #5fd6a0  #e0a86a  #ff93b4
-terminal:   #9ece6a  #e0af68  #7dcfff  #bb9af7  #f7768e  #7fe0b0
-```
+A look's row in `SCHEMES[look][scheme][mode]` holds only what a designer picks, each as
+`[lightness, chroma, hue]` in OKLCH: `ground`, `side`, `card`, `ink`, `accent`, `hot`, and where
+needed `cardInk`, `ruled`, `margin`, `hole`, `sky` (three stops) and `blocks` (five). `themeVars(system,
+mode, scheme, colorblind, contrast)` works out everything else. `lchHex` fits a colour into sRGB by
+giving up chroma, never lightness or hue.
 
-The first entry is each System's default accent. Switching System resets the accent to that
-System's default unless the user has chosen one for it.
+### Legibility rules
 
-### Monochrome accent (`mono` / Eigengrau) — Slate only, the app default
+`legible(colour, grounds, min)` moves a text colour in lightness only, and only as far as needed for
+`min` contrast on every ground listed (black or white if it never gets there).
 
-`mono` is a **sentinel, not a hex**: it selects a monochrome treatment instead of a hue, and is
-Slate's default accent (so a fresh install is Eigengrau). `themeVars` special-cases it:
+| Token | Rule at `aa` | At `high` |
+|-------|--------------|-----------|
+| `ink` | 9:1 on ground, side and sky | same |
+| `cardInk` | taken as written; without one, `ink` at 9:1 on the card | same |
+| `accent` (fill) | 4.7:1 | 7:1 |
+| `accent-text` | 4.9:1, also on a 22% tint of itself | 7:1 |
+| `hot-text` | 4.9:1 | 7:1 |
+| `st-*` | 4.9:1, also on a 22% tint of itself | 7:1 |
+| `accent-ink`, `hot-ink`, `block*-ink` | whichever of near-black and white reads better | same |
 
-- **Neutral ramp** → the chroma-0 `MONO_RAMP` (a straight greyscale; **no** accent hue tints the
-  cosmetics), *not* the §2 slate ramp. `--bg` is pinned to the exact **Eigengrau `#16161D`** in dark.
-- **Accent-derived tokens** → dark: `--accent`/`--accent-text` = white, `--accent-ink` = Eigengrau,
-  `--accent-soft` = `rgba(255,255,255,.12)`. light: near-black text/accents on paper.
-- **Feature colours are unaffected** — the §4 semantic status set still renders in colour (so does the
-  Document Map mod's own node palette, `mods/atlas.map/src/palette.ts`); only cosmetic hue is removed.
+In light mode a status hue also starts no lighter than 0.52. `accent-soft` is the fill colour at 0.12
+(light) or 0.16 (dark).
 
-`sourcePalette` always drops `mono` (it's not a colour), so calendar source hues are never affected.
+### The ramp
 
-### Accent-derived tokens
-Given the active accent's OKLab `{ L, C, H }`:
-```
---accent       = <accent hex>                     (fills, dots, borders, active indicators)
---accent-text  = dark:  <accent hex>
-                 light: oklch(0.52  min(C, 0.17)  H)   (deepened for legibility on white)
---accent-ink   = oklch(0.16  0.024  H)            (text/icon ON an accent fill)
---accent-soft  = rgba(accent, 0.15) dark / rgba(accent, 0.14) light   (tint backgrounds)
-```
-Rule of thumb in components: **fill / dot / border → `--accent`; colored text → `--accent-text`;
-label on a filled accent → `--accent-ink`; subtle tint behind something → `--accent-soft`.**
+Each neutral below `ink` is the ground with some of the ink in it. `t` is the share of ground let in,
+`min` the contrast it must keep on every ground it can sit on. Where both can't be had, `min` wins
+and less ground is let in (`soften`).
 
----
+| Role | `aa` t / min | `high` t / min |
+|------|--------------|----------------|
+| `ink2` | 0.16 / 7 | 0.06 / 9 |
+| `ink3` | 0.30 / 5.4 | 0.18 / 7.1 |
+| `ink4` | 0.42 / 4.7 | 0.30 / 5.6 |
+| `faint` | 0.62 / 1.6 | 0.50 / 4.6 |
+| `border` | 0.85 / 1 | 0.60 / 3.1 |
+| `border2` | 0.76 / 1 | 0.54 / 3.4 |
+| `rule` | 0.89 / 1 | 0.80 / 1 |
 
-## 4. Status colors (semantic — NOT accent-tied)
+`faint` is decorative or disabled only. At `aa` it has almost no floor on purpose, so no text a
+person must read may wear it. The text ramp stops at `ink4`.
 
-Order: `due, blocked, quick, look, part, track`. Separate dark/light sets per System. Tokens:
-`--st-due`, `--st-blocked`, `--st-quick`, `--st-look`, `--st-part`, `--st-track`.
+### The surface step
 
-These are **text** colours (error messages, `role="alert"` copy, status chips) as much as they are
-fills, so the light rows are calibrated to clear WCAG AA (4.5:1) — built to 4.6:1 — against the
-worst background they can land on. That is `surface`, the *darkest* of `bg/panel/surface` in light
-mode, under whichever accent hue drives it lowest; `bg` is the lightest and therefore the most
-forgiving. Note that a contrast axis cannot save them: the status row is emitted verbatim and is
-byte-identical at every contrast level.
+`bg` is `ground` and `panel` is `side`. `surface`, a raised area on the page, is the look's `card`
+when there is no `cardInk`, the page's ink reads on it at 9:1 and it differs from the ground by at
+least 1.04:1. Otherwise it is a step off the ground in the side's tone: in light mode the lower of
+`side` lightness less 0.015 and `ground` less 0.045; in dark the higher of the two plus 0.04; chroma
+the side's times 1.1.
 
-Deepening holds each colour's OKLab hue, and its chroma except where sRGB clips it. The competing
-rule is that the six stay distinguishable from **each other** — a row pushed uniformly toward one
-lightness passes AA and destroys the taxonomy — so each row's minimum pairwise OKLab ΔE is held at
-or above where it started, with one measured exception (slate's `due`/`blocked`, −4.7%). Dark rows
-already clear comfortably (worst 5.20:1) and are untouched.
+### Grounds: `pp`, `mn`, `hc`
 
-```
-editorial.dark   #e0856a #c789a4 #9aab66 #d2a24e #7fa3a0 #9a8f80
-editorial.light  #b2472c #a14e74 #626f2c #8f6000 #3a726e #6f6457
-slate.dark       #ff8088 #ff93b4 #5fd6a0 #ffc266 #79c0ff #9aa0ad
-slate.light      #ca2a3f #be3473 #007b4d #965f01 #2d6db3 #5f6470
-terminal.dark    #f7768e #bb9af7 #9ece6a #e0af68 #7dcfff #82867f
-terminal.light   #bc344d #7950be #36750e #8d5e03 #2a6a9a #5a5e57
-```
+Besides the page's names there are three more sets, so words stay readable on anything that isn't
+the page. A class in `looks.css` hands a set to the page's names for everything inside, so
+`text-ink3` or `border-border` is right there without the component knowing.
 
-Status taxonomy (labels are the design's vocabulary; map to your real states):
-`due soon · blocked · quick win · take a look · part of · on track`.
+| Set | Class | What it is |
+|-----|-------|------------|
+| `--pp-*` | `.pm-paper` (and `.pm-card` in Strip Bay, Skylight, Poster) | The look's card. Margin uses another sheet of the page, not the sticky note |
+| `--mn-*` | `.pm-menu` | The card, except Poster (its second block, deepened or paled until words hold 9:1, with the words doing the accent's work) |
+| `--hc-*` | `.pm-hot` | The one thing that needs you: ground `hot`, words picked against it. Its statuses and accent are all the ink |
 
----
+`pp` and `mn` have ramp, status, accent and `scheme` tokens; `hc` has the ramp, and `looks.css`
+fills the rest from it. A pale card in a dark look is treated as light (`--pp-scheme`).
 
-## 5. OKLab hue/L/C from a hex (port verbatim)
+### Blocks, sky and paper
 
-```js
-// sRGB hex -> OKLab. Returns { L, C, H } (H in degrees 0..360).
-function oklabLCH(hex) {
-  const h = hex.replace('#', '');
-  const lin = (v) => { v = parseInt(v, 16) / 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
-  const r = lin(h.slice(0, 2)), g = lin(h.slice(2, 4)), b = lin(h.slice(4, 6));
-  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
-  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
-  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
-  const L = 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s;
-  const A = 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s;
-  const B = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s;
-  let H = Math.atan2(B, A) * 180 / Math.PI; if (H < 0) H += 360;
-  return { L: +L.toFixed(3), C: +Math.hypot(A, B).toFixed(3), H: +H.toFixed(1) };
-}
-```
+- **Blocks** (Poster): `--block0` to `--block4`, each with `--block*-ink`, in the order needs you,
+  main, take a look, quick win, on track. Other looks set them to `surface` and `ink`.
+- **Sky** (Skylight): `--sky0` to `--sky2`, top to bottom. They count as grounds for the page's
+  words, and card panes (the sky mixed 78% towards the card) count for the card's. Other looks set
+  them to `bg`.
+- **Paper** (Margin): `--ruled`, `--margin-line`, `--hole`. Transparent elsewhere.
+
+Every look sets every name, so nothing is left over from the look before (`tokens.test.ts`, which
+also keeps the count under the 200 a mod's frame accepts).
 
 ---
 
-## 6. `themeVars(system, mode, accent)` — build the CSS custom properties
+## 3. Fonts and corners
 
-```js
-const FONTS = {
-  editorial: { head: "'Newsreader',Georgia,serif", ui: "'Hanken Grotesk',system-ui,sans-serif", mono: "'JetBrains Mono',monospace" },
-  slate:     { head: "'Hanken Grotesk',system-ui,sans-serif", ui: "'Hanken Grotesk',system-ui,sans-serif", mono: "'JetBrains Mono',monospace" },
-  terminal:  { head: "'JetBrains Mono',monospace", ui: "'JetBrains Mono',monospace", mono: "'JetBrains Mono',monospace" },
-};
-const RADII = { editorial: ['12px','9px'], slate: ['10px','8px'], terminal: ['2px','2px'] };
+| Look | Headings (`--head`) | Text (`--ui`) | Numbers (`--num`) | Code (`--mono`) |
+|------|---------------------|---------------|-------------------|-----------------|
+| Daybook | Familjen Grotesk | Figtree | Figtree | JetBrains Mono |
+| Front Page | Newsreader | Libre Franklin | Libre Franklin | JetBrains Mono |
+| Strip Bay | IBM Plex Sans Condensed | IBM Plex Sans Condensed | IBM Plex Mono | IBM Plex Mono |
+| Skylight | Hanken Grotesk | Hanken Grotesk | Hanken Grotesk | JetBrains Mono |
+| Plain | Instrument Sans | Instrument Sans | Instrument Sans | JetBrains Mono |
+| Poster | Archivo | Archivo | Archivo | JetBrains Mono |
+| Margin | Kalam | Kalam | Kalam | JetBrains Mono |
 
-// PROFILES[system][mode] = the [L,C] table from §2. STATUS[system][mode] = the array from §4.
-// ACCENTS[system] = palette from §3.
-const ROLES = ['bg','panel','surface','border','border2','rule','ink','ink2','ink3','ink4','faint'];
-const ST = ['due','blocked','quick','look','part','track'];
+Times, dates and counts use `font-num`. `font-mono` is only for code, keys, paths and ids. A chosen
+font replaces `--ui`, `--head` and `--num`, not `--mono`. Atkinson Hyperlegible is the legible
+choice. All faces are bundled (`src/theme/fonts.ts`), never fetched from a CDN. Margin also sets
+`--look-scale: 1.1` because the handwriting runs small.
 
-function hexA(hex, a) {
-  const h = hex.replace('#',''); 
-  return `rgba(${parseInt(h.slice(0,2),16)},${parseInt(h.slice(2,4),16)},${parseInt(h.slice(4,6),16)},${a})`;
-}
+| Look | `--radius` | `--radius-sm` | `--radius-page` |
+|------|-----------|---------------|-----------------|
+| Daybook | 16px | 10px | 28px |
+| Front Page | 0 | 0 | 0 |
+| Strip Bay | 3px | 2px | 4px |
+| Skylight | 24px | 14px | 28px |
+| Plain | 0 | 0 | 0 |
+| Poster | 6px | 6px | 8px |
+| Margin | 10px | 4px | 10px |
+| Choice `square` | 0 | 0 | 0 |
+| Choice `soft` | 10px | 6px | 14px |
+| Choice `round` | 22px | 14px | 28px |
 
-function themeVars(system, mode, accent) {
-  const ramp = PROFILES[system][mode];
-  const stat = STATUS[system][mode];
-  const { C, H } = oklabLCH(accent);
-  const ok = ([L, c]) => `oklch(${L} ${c} ${H})`;
-  const v = {};
-  ROLES.forEach(r => v[`--${r}`] = ok(ramp[r]));
-  ST.forEach((k, i) => v[`--st-${k}`] = stat[i]);
-  v['--head'] = FONTS[system].head; v['--ui'] = FONTS[system].ui; v['--mono'] = FONTS[system].mono;
-  v['--radius'] = RADII[system][0]; v['--radius-sm'] = RADII[system][1];
-  v['--accent'] = accent;
-  v['--accent-text'] = mode === 'light' ? `oklch(0.52 ${Math.min(C, 0.17)} ${H})` : accent;
-  v['--accent-ink'] = `oklch(0.16 0.024 ${H})`;
-  v['--accent-soft'] = hexA(accent, mode === 'light' ? 0.14 : 0.15);
-  return v; // spread onto a root element's style, or emit as a :root rule
-}
-```
-
-> The recipe above is the **coloured** path only. The shipped `themeVars` adds the `mono` branch
-> from §3 (chroma-0 ramp, white/near-black accents, Eigengrau `--bg`).
-
-### `mode` is *resolved* before it reaches `themeVars`
-
-`themeVars` always receives a concrete `dark | light`. What the user actually picks is a **Mode
-preference** — `light | dark | system | auto` — which a resolver (`resolveMode.ts`) collapses to that
-concrete value before styling. This is the single place four options become two; everything
-downstream still only ever sees `dark | light`.
-
-- `system` → the OS `prefers-color-scheme` (kept live via a media-query listener).
-- `auto` → sunrise/sunset at the user's location, computed **offline** (`solar.ts`) from
-  timezone-derived coordinates (`timezones.ts`) or a manual `lat, lon` override; re-resolved at each
-  transition and whenever the app regains focus. With no location it degrades to `system`.
-
-The preference (not the resolved value) is what's persisted in localStorage + the appearance blob.
+Some looks shape things further in CSS (Skylight's pills, Margin's hand-drawn edges). A person's
+own corners win over all of it (the last rule before Motion in `looks.css`).
 
 ---
 
-## 7. Component rules (apply to the **type**, never an instance)
+## 4. Status colours and marks
 
-All values below are tokens. Build primitives; let every concrete button/card/etc. inherit.
+`STATUS` holds a hue, chroma and starting lightness per status and mode; `themeVars` adjusts the
+lightness to the rules above. They are the same in every look, so red always means due, and are
+never the scheme's accent or hot colour. `STATUS_CVD` is the Okabe and Ito based set for the
+colour-blind setting.
 
-- **Button**
-  - *Primary*: `background var(--accent)`, `color var(--accent-ink)`, `border-radius var(--radius-sm)`, weight 600. Hover: lighten accent ~6%. Active: darken ~8%. Disabled: `background var(--surface)`, `color var(--faint)`.
-  - *Secondary*: transparent bg, `color var(--ink2)`, `1px solid var(--ink4)`. Hover: `background var(--surface)`. Disabled: border `var(--border2)` (disabled controls are exempt from 1.4.11 and should recede).
-  - *Tertiary*: text-only `color var(--ink4)`; hover `color var(--ink2)`.
-  - *Terminal flavor*: wrap label in `[ … ]`, square corners, mono.
-  - *Bar size* (`size="bar"`, and Select's `bar`): for a control in a row with a Segmented control (the Calendar header). It stands exactly as tall as the segmented control, `max(--tap-min, 1.5rem) + 0.25rem + 2px`, whatever is inside it (a label, an icon, or no edge), with `0.75rem` type, so the row reads as one at every Text size and Density. `Button.test.tsx` pins it to SegmentedControl's own classes.
-- **Switch (Toggle)**: track ON `background var(--accent)`, OFF `background var(--surface)`, both with `box-shadow inset 0 0 0 1px var(--ink4)`, knob inset `2px`. The outline is an **inset shadow, never a border**: a border is part of the box, so under `border-box` it eats a pixel off the padding box that the knob's `left`/percentage `top` resolve against — it shrinks the knob's surround from 2px to 1px on all four sides and lands the ON and OFF edges on different device-pixel boundaries at a fractional DPR, which reads as the dot changing size when you flip it. A shadow paints over the track's edge and takes part in no layout. **One outline token for both states, and it is `--ink4`, because a switch owes 3:1 at its boundary (WCAG 1.4.11) and nothing else in the ramp delivers it.** The measurements, swept across every System × Mode × Accent by `contrast.test.ts`: the OFF fill against the row behind it is 1.03–1.16:1 (a fill is not an edge); `--border2`, the ramp's nominal "strong edge", is 1.42–1.84:1 at the default Contrast and still only 2.82–4.29:1 at **High**, so a switch outlined in it is invisible at every level the app offers — it shipped, and the report back was that nothing had changed; `--accent` fails from the other side, since a pale accent on a light theme puts the ON fill at 1.36:1, making an accent-coloured outline a line drawn in the colour beneath it. `--ink4` is the lowest neutral `boost()` floors at 4.5:1 at every Contrast level and measures 4.77–6.76:1 against both `--surface` and `--panel` everywhere. Being neutral it is mode-relative for free (dark line on a light page, light on a dark one) and independent of the accent — which is why it is written outside the `checked` branch rather than duplicated into it. Knob ON `background var(--accent-ink)`, OFF `background var(--ink4)`. The knob's two states use **different** tokens on purpose: `--accent-ink` is calibrated only against the accent fill it sits on when ON, and has no contrast contract anywhere else — painted unconditionally it drew the OFF knob at 1.0–1.15:1, and under the `mono` accent `--accent-ink` and `--bg` are the same literal. Any control whose state changes the surface beneath a part must re-pick that part's token with it. Disabled: `opacity` on the wrapper — the switch has no disabled colour branch, so unlike Button this alpha is its only inert cue and cannot simply be dropped.
-- **Input** (and Textarea, Select, and every hand-styled field, chip button or picker whose edge is what marks it out): `background var(--surface)`, `1px solid var(--ink4)`, `var(--radius-sm)`, text `var(--ink2)`, placeholder `var(--ink4)`. Hover (where there is one): border `var(--ink2)`. Focus: border `var(--accent-text)`, never `var(--accent)`, which falls to about 1.4:1 on a pale accent in a light theme. Disabled: border `var(--border2)`. Why: WCAG 1.4.11 wants 3:1 at a control's boundary, the `--surface` fill on `--panel` is only 1.03–1.16:1, and `--border2` is 1.33–1.84:1 at the default Contrast, while `--ink4` is 4.73:1 or better on bg, panel and surface at both Contrast levels (`contrast.test.ts`, block "form-control edges"; `designGuards.test.ts` fails on a bare `border-border2` on a control). Plain containers (cards, dialogs, popovers) are not controls and keep `--border`/`--border2`. Terminal: prepend `❯`, caret in `var(--accent-text)`.
-- **Chip-row field** (the small text field at the end of a row of chips: add a tag, add another name, link a project): `CHIP_INPUT` in `src/components/ui/chipInput.ts`. The same edge rule as Input (`1px solid var(--ink4)`, focus `var(--accent-text)`, disabled `var(--border2)`), but `background transparent`, text `0.75rem`, and vertical padding of a chip's `0.125rem` less the `1px` edge, so it is exactly as tall as a plain chip beside it at every Text size. It used to have no edge at all, so only its placeholder said it was a field. `designGuards.test.ts` keeps every chip-row field on the class.
-- **Segmented control** (two or three options, e.g. Event | Task; also pressed icon buttons and other accent-filled toggles): group edge `1px solid var(--ink4)`; the selected segment is `background var(--accent)`, `color var(--accent-ink)` plus `box-shadow inset 0 0 0 1px var(--ink4)`. The rim carries the 3:1 boundary because a pale accent's fill is only 1.32–3.03:1 against its neighbours in light mode.
-- **Card / surface**: `background var(--surface)`, `1px solid var(--border)`, `var(--radius)`. Editorial often replaces cards with a top `1px solid var(--border)` rule + breathing room.
-- **List row**: divider `1px solid var(--rule)`; title `var(--head)`/`var(--ink)`; meta `var(--mono)`/`var(--ink4)`.
-- **Status badge/dot**: dot = `background var(--st-*)`. Slate badge = `color var(--st-*)`, `background rgba(st, .12)`, `border rgba(st, .28)`. Editorial = colored dot + italic label in the status color. Terminal = `● label` in the status color.
-- **Nav item (active)**: Editorial/Terminal = `border-left 2px var(--accent)` + `background var(--surface)`; Slate = `background var(--surface)`, `color var(--ink)`. Inactive = `var(--ink3)`.
-- **Window chrome**: titlebar/sidebar use `var(--panel)` + `1px solid var(--border)`. Editorial/Slate: traffic-light dots in `var(--border2)`. Terminal: `● pm [alpha] ~/pm/<view>` status bar.
-- **Modal / scrim**: scrim `rgba(8,6,4,.5)`; dialog = `var(--surface)`, `1px solid var(--border2)`, `var(--radius)`, large soft shadow. `Esc` / scrim-click closes.
-- **Skeleton**: block `var(--surface)`; shimmer = `linear-gradient(90deg, var(--surface), var(--border), var(--surface))` at `background-size:200% 100%`, animate position 200%→-200% over ~1.4 s.
+A status is always **a shape and a word**, the same shape in every look, so nothing rests on telling
+two hues apart (`StatusBadge`, `StatusMark`):
 
-## 8. Type scale (approximate — from the prototype)
-- Display/greeting `var(--head)` ~30–31px / 600 · Surface title ~20–22px · Card/row title ~16–19px ·
-  Body ~13–18px (Editorial leans larger serif) · Meta/labels `var(--mono)` 10–11px, ~0.12em tracking, uppercase for section labels.
-- Mobile/responsive isn't in scope (desktop app); keep min hit targets ≥ 32px for dense controls.
+| Token | Word | Shape |
+|-------|------|-------|
+| `--st-due` | Due soon | filled circle |
+| `--st-blocked` | Blocked | square struck through |
+| `--st-quick` | Quick win | filled diamond |
+| `--st-look` | Take a look | ring with a dot |
+| `--st-track` | On track | empty ring |
+| `--st-part` | (part of) | no project status uses it |
+
+The status tokens are also text colours (errors, callouts). Tone recipes are in `src/kit/ui/tone.ts`.
+
+Colours outside the tokens, each on purpose: the calendar's per-calendar hues
+(`src/theme/sourcePalette.ts`: six hues at a strength set per look, less any near the scheme's
+accent, or the Okabe and Ito set), the colours Google allows on one event
+(`src/theme/eventPalette.ts`), the Map mod's node categories (`mods/atlas.map/src/palette.ts`), the
+scrim, and macOS's window controls.
+
+---
+
+## 5. Colour maths
+
+`oklabLCH` (hex to OKLCH), `lchHex` (back, fitting sRGB), `hexContrast` (WCAG 2), `mixHex` and
+`legible` are in `src/kit/design/oklab.ts`. The matrix constants are the standard OKLab ones; don't
+"simplify" them.
+
+---
+
+## 6. `themeVars`, `applyTheme` and the hooks
+
+Components read only `var(--…)` or the Tailwind utilities mapped to them in `src/index.css`
+(`@theme inline`), never a hex literal.
+
+### Role list
+
+| Group | Tokens |
+|-------|--------|
+| Neutrals | `--bg --panel --surface --border --border2 --rule --ink --ink2 --ink3 --ink4 --faint` |
+| Accent | `--accent --accent-text --accent-ink --accent-soft` |
+| Hot | `--hot --hot-ink --hot-text --hot-soft` |
+| Status | `--st-due --st-blocked --st-quick --st-look --st-part --st-track` |
+| Grounds | `--pp-* --mn-* --hc-*` |
+| Look extras | `--block0..4 --block0..4-ink --sky0..2 --ruled --margin-line --hole` |
+| Type and shape | `--head --ui --mono --num --radius --radius-sm --radius-page` |
+| Sizing | `--font-scale --tap-min --tg-track-h --tg-track-w --tg-knob --tg-on` |
+| Fixed | `--scrim` (`rgba(8, 6, 4, 0.5)`), `--mac-*` |
+
+Use: fill, dot or border is `--accent`; coloured text is `--accent-text`; words on an accent fill are
+`--accent-ink`; a tint behind something is `--accent-soft`. Hot follows the same pattern and is
+saved for the one thing that needs you.
+
+### What `applyTheme` stamps on `<html>`
+
+The tokens, `color-scheme`, `data-system`, `data-mode`, `data-depth`, and with accessibility
+settings `data-corners`, `data-font`, `data-motion`, `data-density` and `data-reduced-motion="on"`
+(motion off). A person's font and corners are written after the look's tokens, so they win.
+
+### Class hooks
+
+A component wears a class; the look dresses it. It never asks which look is on to pick a colour or a
+corner. These rules are unlayered, so they beat a Tailwind utility on the same element.
+
+| Class | For |
+|-------|-----|
+| `pm-shell`, `pm-titlebar`, `pm-app`, `pm-page`, `pm-side` | The window: its backdrop, title bar, main area, page and sidebar |
+| `pm-nav` | A sidebar or rail tab; the look marks the current one |
+| `pm-btn` (with `data-variant`), `pm-icon-btn`, `pm-split-main` | Buttons |
+| `pm-seg` | Segmented control |
+| `pm-input`, `pm-search`, `pm-toggle`, `pm-toggle-knob`, `pm-check` | Fields and switches |
+| `pm-card` | A card |
+| `pm-paper`, `pm-hot` | Takes the card's ground; takes the hot ground |
+| `pm-menu`, `pm-menu-row`, `pm-dialog` | Floating surfaces |
+| `pm-h1`, `pm-h2`, `pm-h3` | Headings |
+| `pm-sec`, `pm-rows`, `pm-ruled` | A section, a list of rows, rows on Margin's 2rem lines |
+| `pm-badge` | A status badge |
+| `pm-lead-*`, `pm-proj-*`, `pm-cal-*`, `pm-ev-*`, `pm-said`, `pm-answer`, `pm-turn`, `pm-people-*` | One surface's parts, dressed in `src/styles/` |
+
+### Headings
+
+`pm-h1` names a page (1.625rem, 700), `pm-h2` a section (1.0625rem, 600), `pm-h3` a group, all in
+`--head`. Each look sets its own sizes and weights in `looks.css`: Front Page's are large serif,
+Plain's small and light, Margin's larger handwriting. Don't size a heading on the instance.
+
+### First paint
+
+The `:root` blocks at the top of `src/index.css` style the frame before React mounts. They must
+equal `themeVars("daybook", "light" | "dark", "ink")`, the default look in the computer's own mode.
+`mods/look.css` holds the same values in OKLCH for a mod that has not heard from PM. Change the
+default look or its row and you change both by hand: tests check the names, not the values.
+
+### Mods
+
+A sealed frame cannot use PM's CSS or fonts, so it gets the look like this:
+
+1. `theme.get` and `theme.changed` send `vars` (every custom property on PM's root) and the axes
+   (`system`, `mode`, `accent`, `colorblind`, `depth`, `reduceMotion`). What the person chose over
+   the look travels as `--pm-motion`, `--pm-corners` and `--pm-font`
+   (`src/components/mods/modTheme.ts`).
+2. The mod sets them on its root and stamps the same `data-*` hooks.
+3. First-party mods bundle `src/kit/looks.css` (less the rules drawing with `data:` URLs),
+   `mods/look.css`, the faces in `mods/fonts.ts`, and `mods/look.ts`, which also works out missing
+   variables for an older PM.
+
+---
+
+## 7. Component rules
+
+Apply them to the type, never to one instance.
+
+**Control edges.** A control marked out by its edge (field, select, secondary button, chip, switch,
+segmented group) uses `1px` of `--ink4`, because it owes 3:1 (WCAG 1.4.11) and `--border2` does not
+give it at `aa`. Focus is `--accent-text` (never `--accent`, which can be pale). Disabled edges
+recede to `--border2`. Cards, dialogs and popovers are not controls and keep `--border` or
+`--border2`.
+
+- **Button** (`primary`, `secondary`, `tertiary`, `danger`; sizes `xs`, `sm`, `md`, `lg`, `bar`).
+  Primary is an accent fill with `--accent-ink`; secondary has the control edge; tertiary is text
+  only; danger is a `--st-due` tint. Disabled swaps colour (`--surface`, `--faint`) with no opacity.
+  `bar` matches a segmented control's height beside it. Some looks redraw primary (ink, or a block).
+- **Switch.** On: `--accent` track, `--accent-ink` knob. Off: `--surface` track, `--ink4` knob. The
+  outline is an inset shadow of `--ink4` in both states, never a border, which would shrink the
+  knob's surround. A part whose ground changes with state picks its token with it.
+- **Segmented control.** Group edge `--ink4`; chosen segment is accent filled with an inset `--ink4`
+  rim, and heavier. Looks may mark it with a tab, underline or block instead.
+- **Chip-row field.** `CHIP_INPUT` (`src/components/ui/chipInput.ts`): the control edge, the height of
+  the chips beside it.
+- **Card.** `pm-card`: `--surface`, `--border`, `--radius` before the look dresses it.
+  `variant="rule"` is a rule above in every look.
+- **Nav item.** `pm-nav` with `aria-current="page"`. The look marks it.
+- **Modal.** `--scrim`, `pm-dialog pm-paper`; `Esc` and a scrim click close.
+- **Skeleton.** A `--surface`, `--border`, `--surface` sweep, 1.4s.
+- **Targets** are floored by `--tap-min`.
+
+**`?`, fold or visible.** At most one short line under a control.
+
+- `Explain` (the **?** button and popover): what it is, how it works, why.
+- `SectionInfo` (a fold, closed at every level): the same kind of thing when it needs room.
+- On the page, never folded: a live status, why a control is dead, a cost, where data goes, and
+  anything that can't be undone.
+
+---
+
+## 8. Type and size
+
+Sizes are in rem, so Text size and `--look-scale` grow everything together. Headings are in section
+6. Body and control text is mostly 0.875rem, meta 0.75rem. Weekday names and labels read as words,
+not capitals.
 
 ## 9. Motion
-`view transition` 0.25s ease (opacity + 4px translateY) · `caret blink` 1s steps · `spinner` 0.8s linear · `shimmer` 1.4s linear. Respect `prefers-reduced-motion`.
+
+| `data-motion` | What moves |
+|---------------|-----------|
+| `full` | Everything, including each look's own entrance |
+| `calm` | Only what says something happened: spinner, shimmer, caret, fade-up, fold |
+| `off` | Nothing |
+
+- Keyframes are declared under `prefers-reduced-motion: no-preference`, so the computer's own
+  setting always counts.
+- A look's flourish applies only under `data-motion="full"`: one short entrance on what has just
+  appeared (menus in the look's manner, Daybook's highlight, Skylight's sun).
+- `off` also stamps `data-reduced-motion="on"`, which cuts all durations to nothing.
+- JavaScript asks `prefersReducedMotion()` or `scrollBehavior()` (`src/kit/design/motion.ts`); CSS
+  can't stop an explicit smooth scroll.
+- View fade-up is 0.25s with a 4px rise.
+
+---
+
+## 10. Adding to the design
+
+### A colour scheme
+
+1. Add a row (light and dark) under the look in `SCHEMES`, `looks.ts`. Put it first only if it is
+   to be the default.
+2. Add its name to `SCHEME_NAMES`. Never rename an id: it is stored on people's computers.
+3. Run the tests below. `contrast.test.ts` sweeps it automatically. Look at it in both modes: check
+   `surface` can be told from `bg`, and that `hot` and `accent` differ from the status colours.
+
+Three per look is the pattern; the pickers read the table.
+
+### A look
+
+1. Add the id to `System`, `SYSTEMS` and `LOOK_NAMES` in `profiles.ts`.
+2. Add its `FONTS` and `RADII`, and its strength in `CHROMA` in `sourcePalette.ts`.
+3. Add its schemes to `looks.ts` and names to `SCHEME_NAMES`.
+4. Bundle any new face in `src/theme/fonts.ts` and `mods/fonts.ts`, check its licence passes
+   `scripts/check-npm-licenses.mjs`, and regenerate the notices.
+5. Dress it: a block in `looks.css` (nav, segmented control, card, menu, headings, menu entrance)
+   and, where a surface needs it, in `src/styles/*.css`. Paint only where layout is the surface's own.
+6. Draw its preview on the picker's card (`setup.css`, `LookPicker.tsx`).
+7. Check every class hook, `.pm-paper`/`.pm-hot` grounds, chosen corners and fonts, `calm` and `off`,
+   Comfortable density and the largest text.
+8. Run the tests, and rebuild the Map mod (its pinned bundle hashes include the looks).
+
+A look never hides, moves or changes what a control does. If it has to, it is the wrong look.
+
+---
+
+## 11. Tests that guard this
+
+| Test | Holds |
+|------|-------|
+| `src/theme/contrast.test.ts` | Every look, scheme, mode and contrast level: text, grounds, tints and control edges |
+| `src/theme/designGuards.test.ts` | `faint` allow-list, `--ink4` control edges, chip fields, dialog names, labels, section heads |
+| `scripts/design-tokens.test.mjs` | Every colour utility and `var(--…)` names something real; `:root`, `@theme` and `themeVars` agree on names; tick boxes |
+| `src/kit/design/tokens.test.ts` | `applyTheme`: accessibility axes, corners, the same names in every look |
+| `src/kit/design/motion.test.ts` | The reduced-motion signal |
+| `src/kit/theme.test.tsx`, `src/theme/ThemeContext.test.ts` | Persistence, legacy values, levels |
+| `src/theme/palettes.test.ts`, `eventPalette.test.ts` | Calendar and mod colours |
+| `src/kit/ui/*.test.tsx` | Button heights, switch parts, segmented control |
+| `mods/look.test.ts` | Variables worked out for an older PM |
+| `scripts/mods-build.test.mjs` | Mod bundles: no `data:` rules, pinned hashes |

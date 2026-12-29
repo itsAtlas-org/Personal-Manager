@@ -63,7 +63,7 @@ export function moveItems(
   return out;
 }
 
-/** A task's card (or a stack's open member, or a Terminal row). `laneCards` is the lane it is drawn
+/** A task's card (or a stack's open member, or a text-table row). `laneCards` is the lane it is drawn
  *  in, for Move up and down; a member of an open stack has none, as its Move… has none. `anchor` is
  *  where the linked event's details open from: the card. */
 export function taskCardItems(

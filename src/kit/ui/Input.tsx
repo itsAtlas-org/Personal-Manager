@@ -1,8 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Token-driven text input (DESIGN_TOKENS.md §7). Terminal flavour: mono + accent caret.
-// (The ❯ prompt adornment is applied at call sites that want it, e.g. the composer/palette.)
+// Token-driven text input (DESIGN_TOKENS.md §7). Each look shapes it in looks.css (`.pm-input`).
 
 import type { ComponentPropsWithRef } from "react";
 import { cn } from "./cn";

@@ -714,7 +714,7 @@ export function AiModelsSettings({
             Usage &amp; cost
           </SectionLabel>
           {/* The "Spend & breakdown" Collapsible is gone: it hid your own numbers
-              behind a caret (and unfolded them only for Power), while its `meta` slot
+              behind a caret (and unfolded them only for Everything), while its `meta` slot
               leaked the 30d total back out to prove the point. The totals and the
               per-model table are readouts — the thing you opened this section for — so
               they stay visible; only the pricing methodology folds away below. */}

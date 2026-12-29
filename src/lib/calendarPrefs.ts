@@ -169,7 +169,7 @@ export function writeAgendaMode(mode: AgendaMode): void {
 
 const TEXT_TABLE_KEY = "pm.calendar.textTable";
 
-/** Is the Calendar drawn as a table of text, in place of the grid? Once this was how one theme (Terminal)
+/** Is the Calendar drawn as a table of text, in place of the grid? Once this was how one look (Terminal, since replaced)
  *  drew it; it is a choice of its own now, in any look. */
 export function readTextTable(): boolean {
   try {

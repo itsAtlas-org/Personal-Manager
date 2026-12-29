@@ -598,7 +598,7 @@ describe("CalendarView: the whole calendar", () => {
   });
 
   it("lands a hit on its piece in the Terminal look too", async () => {
-    // The Terminal System draws its own lists and tables, which marked no pieces at first.
+    // The table of text draws its own lists and tables, which marked no pieces at first.
     localStorage.setItem("pm.calendar.textTable", "true");
     localStorage.setItem("pm.calendar.view", "week");
     const year = now.getFullYear() - 2;
@@ -1230,7 +1230,7 @@ describe("CalendarView: a new event", () => {
   });
 
   // The ghost joins after the hide filter (the box says the calendar is hidden), and only the views
-  // that draw it get it: the Year overview and the Terminal tables show what's in the calendar.
+  // that draw it get it: the Year overview and the text tables show what's in the calendar.
   it("the ghost shows on a hidden calendar, and only in the views that draw it", async () => {
     env.hidden = new Set([WORK_CAL]);
     await mount();
@@ -1872,7 +1872,7 @@ describe("CalendarView: invitations", () => {
     expect(going()).toEqual(["No"]);
   });
 
-  // C14 critiques C1-L7, C2-L7: the Terminal look's agenda (also its Day and Week) and month table.
+  // C14 critiques C1-L7, C2-L7: the text table's agenda (also its Day and Week) and month table.
   it("the Terminal look strikes it through too, and says so", async () => {
     localStorage.setItem("pm.calendar.textTable", "true");
     rows = [invite("declined")];
@@ -2651,7 +2651,7 @@ describe("CalendarView: the paging keys", () => {
     localStorage.setItem("pm.calendar.view", view);
     const { CalendarView } = await import("./CalendarView");
     const utils = render(<CalendarView />);
-    // The label is the header's, in every System (the Terminal's chrome has no "+ New event").
+    // The label is the header's, in every look (the text table's strip has no "+ New event").
     await screen.findByTitle("Pick a date");
     await act(async () => {});
     return utils;
@@ -2793,7 +2793,7 @@ describe("CalendarView: the paging keys", () => {
     press("j");
     expect(label()).toContain(monthName(1));
     cleanup();
-    // Terminal's Month is one table driven by the same cursor, so ↑ ↓ page it too.
+    // The text table's Month is one table driven by the same cursor, so ↑ ↓ page it too.
     localStorage.setItem("pm.calendar.textTable", "true");
     await mountIn("month");
     press("ArrowDown");
@@ -4511,7 +4511,7 @@ describe("CalendarView: Month's day list", () => {
       fireEvent.click(screen.getByRole("button", { name: `Open ${name} in Day` }));
     });
     const weekday = day.toLocaleDateString(undefined, { weekday: "long" });
-    // The header's label: the Terminal's strip says it too.
+    // The header's label: the text table's strip says it too.
     expect(screen.getByTitle("Pick a date").textContent).toBe(`${weekday} ${formatDateLocal(day)}`);
     expect(localStorage.getItem("pm.calendar.view")).toBe("day");
     expect(screen.queryByRole("dialog", { name })).toBeNull();

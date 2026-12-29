@@ -30,7 +30,7 @@ const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
  * deny.toml takes for crates. Adding an entry is a decision: it means PM is prepared to satisfy that
  * licence's terms in a distributed binary.
  *
- * OFL-1.1 is here for the four @fontsource families PM self-hosts. It permits bundling in software;
+ * OFL-1.1 is here for the @fontsource families PM self-hosts. It permits bundling in software;
  * what it forbids is selling the fonts on their own, which PM does not do.
  */
 const ALLOWED = new Set([

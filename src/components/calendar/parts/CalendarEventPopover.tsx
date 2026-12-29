@@ -723,7 +723,7 @@ export function CalendarEventPopover({
           </div>
         )}
 
-        {/* Power-depth provenance: status, visibility, recurrence UID, timestamps. */}
+        {/* Everything-level provenance: status, visibility, recurrence UID, timestamps. */}
         {showPower && (
           <div className="mt-1 flex flex-col gap-1 border-t border-border pt-2 text-[0.6875rem] text-ink3">
             {event.status && <div>Status: {event.status}</div>}

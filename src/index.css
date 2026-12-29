@@ -232,7 +232,7 @@ body {
 }
 
 /* Every tick box and radio button fills with the accent: left alone the engine fills them in its own
- * bright blue, which the monochrome and Terminal looks have nowhere else. In `base`, so a control
+ * bright blue, which no look has anywhere else. In `base`, so a control
  * that wants another colour (a destructive one) still says so with a class. */
 @layer base {
   :where(input[type="checkbox"], input[type="radio"]) {
@@ -260,7 +260,7 @@ body {
 }
 
 /* A scroller without a scrollbar, for Month and Year: years long, they are scrolled by wheel, touchpad
- * and keys, and a press on the bar would jump years. In the Terminal's Month it covered the last day. (The second rule is for a macOS that doesn't know
+ * and keys, and a press on the bar would jump years. In the table-of-text Month it covered the last day. (The second rule is for a macOS that doesn't know
  * the first.) */
 .pm-no-scrollbar {
   scrollbar-width: none;

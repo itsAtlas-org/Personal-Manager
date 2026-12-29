@@ -385,7 +385,7 @@ describe("the one-time line after the upgrade switched the zone", () => {
   });
 
   it("is kept until the line has been on screen (review m2)", async () => {
-    // General opens on Appearance; the time zone is further down, out of sight.
+    // General opens at its top; the time zone is further down, out of sight.
     let report: (visible: boolean) => void = () => {};
     vi.stubGlobal(
       "IntersectionObserver",

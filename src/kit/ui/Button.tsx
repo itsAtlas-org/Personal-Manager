@@ -19,7 +19,7 @@ export type ButtonSize = "xs" | "sm" | "md" | "lg" | "bar";
 // There used to be a `disabled:opacity-40` here as well. Two dimming mechanisms multiplied:
 // because `opacity` on the button creates a group, the label AND its fill composited toward the
 // background together, landing the label at 1.16-1.42:1 against its own fill in every theme.
-// DESIGN_TOKENS.md:222 specifies the disabled state as a colour change with no alpha; the alpha
+// DESIGN_TOKENS.md §7 specifies the disabled state as a colour change with no alpha; the alpha
 // was added in #181 to fix the opposite complaint (a disabled secondary looked enabled) and
 // over-corrected. designGuards.test.ts already recorded the consequence — "no token choice makes
 // the drawn colour compliant there anyway" — which is true only while the alpha is applied.

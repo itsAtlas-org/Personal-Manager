@@ -380,7 +380,7 @@ export function TimeGridView({
             className={cn(
               "pm-cal-dayhead flex-1 border-l px-2 py-1 text-center",
               // Today's column carries the accent-soft wash below; use the heavier neutral rule so the
-              // divider doesn't vanish into it on low-chroma accents (mono/Eigengrau) in slate/editorial.
+              // divider doesn't vanish into it on a grey accent (Eigengrau).
               c.isToday ? "border-border" : "border-rule",
             )}
             data-today={c.isToday ? "" : undefined}

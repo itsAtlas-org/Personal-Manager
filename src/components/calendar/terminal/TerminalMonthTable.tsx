@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The Terminal system's Month grid: the same geometry as the shared MonthView (Monday-first weeks,
+// The table of text's Month grid: the same geometry as the shared MonthView (Monday-first weeks,
 // calendar-layout.packBands multi-day overlay, single-day chips, depth-gated dots/counts) rendered in
 // the mono/flat CLI treatment. Everything is JetBrains Mono, corners drop to --radius-sm squares, and
-// chips lose their fill for a flat source-coloured left tick. Green (the accent) is reserved for
+// chips lose their fill for a flat source-coloured left tick. The accent is reserved for
 // today's number chip only — every source colour comes from the categorical palette, never the accent.
 // A day's "+N more" is a button that lists everything on it, as the shared MonthView's is, and a day
 // shows only what its row has room for (`parts/monthRoom`). Rows too low for one lane and that button
@@ -167,7 +167,7 @@ export function TerminalMonthTable({
               const chips = chipsShown(cell.chips, drafting ? Math.max(1, fit) : fit);
               const hiddenCount = cell.chips.length - chips.length + cell.hiddenBands;
               const countUp = !minimal && drafting && fit === 0 && hiddenCount > 0;
-              // At Minimal depth, the whole dots the day is wide enough for.
+              // At Glance, the whole dots the day is wide enough for.
               const dotRoom = dotsThatFit({
                 cellPx: paneW / 7,
                 rem,
@@ -250,7 +250,7 @@ export function TerminalMonthTable({
                             style={{
                               borderLeftColor: colorOf(ev.calendar_id),
                               // Only an event given its own colour in Google gets a fill (solid, in
-                              // its own text colour); the rest stay the flat Terminal row.
+                              // its own text colour); the rest stay the flat text row.
                               background: eventFill(own, colorOf(ev.calendar_id), null),
                             }}
                             title={ev.summary}

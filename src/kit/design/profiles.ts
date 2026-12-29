@@ -30,7 +30,7 @@ export type Depth = "min" | "standard" | "power";
 export type Density = "standard" | "comfortable";
 /** Contrast level (Accessibility). `aa` is the default and lifts the lowest text tier to WCAG 1.4.3
  *  AA (4.5:1); `high` reaches AAA (7:1) for body text and firms up `faint` + the borders. Applied
- *  by boost() in tokens.ts. See {@link CONTRASTS}.
+ *  by the RAMP table in tokens.ts. See {@link CONTRASTS}.
  *
  *  `legacy` (PM's original, softer ramp) is gone for the same reason `compact` is — see above. */
 export type Contrast = "aa" | "high";
@@ -46,8 +46,8 @@ export type Role =
   | "ink3"
   | "ink4"
   /** DECORATIVE/DISABLED ONLY — separators, placeholder glyphs, `disabled:` control colour. It is
-   *  the one role `aa` does not lift (see CONTRAST_SHIFT in tokens.ts), so it renders as low as
-   *  1.67:1: the TEXT ramp is `ink`→`ink4`, and `designGuards.test.ts` keeps it that way. */
+   *  the one role `aa` does not lift (see RAMP in tokens.ts), so it can render
+   *  well under 4.5:1: the TEXT ramp is `ink`→`ink4`, and `designGuards.test.ts` keeps it that way. */
   | "faint";
 export type StatusKey = "due" | "blocked" | "quick" | "look" | "part" | "track";
 

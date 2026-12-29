@@ -362,7 +362,7 @@ export default function App() {
   const { entries: navEntries, resolved: nav } = useNav();
   const teachVisible = learningToolsShown(nav);
   // If the open tab goes away entirely — developer mode switched off, a Depth change that leaves it
-  // out (Minimal's Review, Teach and Map) — fall back to Focus so the user is never stranded on a
+  // out (Glance's Review, Teach and Map) — fall back to Focus so the user is never stranded on a
   // view with no nav entry and no palette destination. A tab the user HID stays: it's still in Ctrl
   // K, which is how they got there. A mod's tab is only "gone" once the mods have been read: when the
   // store re-opens the provider empties the rows until the new read lands, and the tab must survive

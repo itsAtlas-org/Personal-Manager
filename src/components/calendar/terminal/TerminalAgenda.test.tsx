@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The Terminal's open-ended agenda mirrors AgendaView's empty list (#1090): when a filter (Hide done,
+// The text table's open-ended agenda mirrors AgendaView's empty list (#1090): when a filter (Hide done,
 // All-day) is why nothing is left, it says so rather than the plain line, which would read as an empty
 // calendar.
 

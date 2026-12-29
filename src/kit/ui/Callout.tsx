@@ -22,10 +22,9 @@
 //   `className`. This is not stylistic tidiness — `cn()` is a plain joiner, so if the primitive
 //   emitted `mb-3` and a caller passed `mt-4`, BOTH would survive and CSS source order would pick
 //   the winner. Emitting nothing means there is never a conflicting pair.
-// • **It does not fork by System.** `StatusBadge` forks editorial/slate/terminal and an argument
-//   exists that a tinted box is wrong for editorial's set-like-a-page language — but no callout in
-//   the tree forks today, so building the fork in would smuggle an unrequested design decision
-//   through a refactor. One treatment; the fork is a separate, deliberate call.
+// • **It does not fork by look.** A look may dress it in looks.css, but no callout in the tree asks
+//   for a different one, so building a fork in would smuggle an unrequested design decision
+//   through a refactor. One treatment; a fork is a separate, deliberate call.
 //
 // It reads no Depth either: Depth shows and hides features, and an error is not a feature.
 

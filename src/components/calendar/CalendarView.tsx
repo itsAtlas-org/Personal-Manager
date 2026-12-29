@@ -3,9 +3,9 @@
 
 // The unified multi-calendar aggregator tab (card 8). Reads the widened mirror
 // (listAllCalendarEvents) plus the account/calendar registry (calendarOverview), themes entirely
-// from the global tokens, and colours each source from the categorical source palette. Slate/Editorial
-// render the pixel grids (Day/Week time-grid, Month, Year) + Agenda; Terminal forks to a mono, flat set
-// (a CLI status strip + agenda/tables, never a pixel grid) enumerated explicitly per view so nothing
+// from the global tokens, and colours each source from the categorical source palette. It renders
+// the pixel grids (Day/Week time-grid, Month, Year) + Agenda, or, with the table of text chosen, a mono,
+// flat set (a status strip + agenda/tables, never a pixel grid) enumerated explicitly per view so nothing
 // falls through to the wrong body. A neutral hint flags paging past the synced band; each view fades up
 // on switch (respecting prefers-reduced-motion); ←/→/t drive navigation. A synced event opens its
 // detail popover, where a Google event PM may change offers Edit and Delete, and one the user is
@@ -22,7 +22,7 @@
 // tasks (PA-1) ride the same way on their plan window or deadline, and a click opens the task editor.
 //
 // Agenda has two layouts (PA-2): the dated list, and the Runway, a board of tasks in columns from
-// today (`views/RunwayBoard`, Terminal's `terminal/TerminalRunway`). The tasks come from the one
+// today (`views/RunwayBoard`, the table of text's `terminal/TerminalRunway`). The tasks come from the one
 // global list, read here and again on every `tasks://changed`; the Runway writes them through the
 // task IPC only, never a calendar write. Its columns also show, read-only, the events and mods'
 // entries this tab shows on their days.
@@ -836,7 +836,7 @@ export function CalendarView({
   // The Runway is on screen: Agenda in its board layout. It always runs from today, so paging,
   // the date label and the out-of-range hint have nothing to say there.
   const runwayShown = view === "agenda" && agendaMode === "runway";
-  // Month and Year (Terminal's single-period tables too) run their periods down the screen, so ↑ and
+  // Month and Year (the single-period tables too) run their periods down the screen, so ↑ and
   // ↓ page them as ← and → do; Week, Day and the Agenda keep ↑ and ↓ for their own scrolling.
   const pagesVertically = view === "month" || view === "year";
 
@@ -1734,7 +1734,7 @@ export function CalendarView({
   // --- dragging an event to move it (#884, C16b) ---
 
   // Day, Week and Month drag, on the pixel grid, once a Google account has editing on, or for the
-  // milestones alone without one (#1362: their dates are PM's own); Terminal draws no grid, and
+  // milestones alone without one (#1362: their dates are PM's own); the table of text draws no grid, and
   // Focus's read-only one has no gesture at all.
   const editingOn = overview ? Object.values(overview.editing).some((s) => s === "on") : false;
   const interactive =
@@ -1984,7 +1984,7 @@ export function CalendarView({
     );
   }, [hideDone, hiddenDoneCount, view, announce]);
 
-  // The count the Terminal chrome strip shows at Power depth. For the bounded grids it's the events
+  // The count the text table's status strip shows at Everything. For the bounded grids it's the events
   // touching the visible period (so it matches what's on screen, not the whole −1..+13-month mirror);
   // for the open-ended agenda it's everything from the anchor day forward. What a filter is hiding
   // isn't counted: the strip says what the view shows.
@@ -2036,7 +2036,7 @@ export function CalendarView({
     milestoneEvents.length > 0 ||
     overlays.some((o) => o.entries.length > 0) ||
     taskEvents.length > 0;
-  // Where the extra time-zone columns are on screen: Day and Week's pixel grid (Terminal's tables
+  // Where the extra time-zone columns are on screen: Day and Week's pixel grid (the text table's
   // draw none), while the grid is drawn at all ("No calendars connected yet." stands in its place
   // when there is nothing to draw, also after a failed first read of the calendar list).
   const zoneColumnsDrawn =
@@ -2057,7 +2057,7 @@ export function CalendarView({
     announce,
   };
 
-  // The active body for the current System + view. Terminal forks to the mono set and never mounts the
+  // The active body for the current view. The text table forks to the mono set and never mounts the
   // pixel TimeGridView; both branches enumerate all five views so none falls through to the wrong body.
   const renderBody = () => {
     if (isTerminal) {
@@ -2109,7 +2109,7 @@ export function CalendarView({
       }
     }
     // The ghost of a new event joins the pixel views and the Agenda (`shownEvents`); the Year
-    // overview and the Terminal tables show what's in the calendar only.
+    // overview and the text tables show what's in the calendar only.
     switch (view) {
       case "agenda":
         return agendaMode === "runway" ? (
@@ -2282,7 +2282,7 @@ export function CalendarView({
 
       {/* PM's "today" follows another zone than these times, or PM needs a restart to catch up;
           and, when this computer moved, the offer to keep the home zone as a column: only where
-          zone columns are drawn (Day and Week's grid, not Terminal's tables or the empty state),
+          zone columns are drawn (Day and Week's grid, not the text tables or the empty state),
           so Keep visibly does something. The offer stays pending meanwhile and shows once they
           are. */}
       <ZoneNotice

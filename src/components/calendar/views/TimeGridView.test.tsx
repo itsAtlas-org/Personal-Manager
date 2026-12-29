@@ -113,7 +113,7 @@ describe("TimeGridView", () => {
   });
 
   // The "N events" line under each date is gone at every Depth: it said little the day's own cards
-  // don't, and it cost a line of header height. (It used to print at Power, "1 events" included.)
+  // don't, and it cost a line of header height. (It used to print at Everything, "1 events" included.)
   it.each(["min", "standard", "power"])(
     "has no per-day event count under the dates at %s depth",
     (depth) => {

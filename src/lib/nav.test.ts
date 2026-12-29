@@ -54,7 +54,7 @@ import {
   type NavSlot,
 } from "./nav";
 
-// The Map was a core tab: hideable, in no group, shown at every Depth but Minimal. A good many rules
+// The Map was a core tab: hideable, in no group, shown at every Depth but Glance. A good many rules
 // below are about exactly that shape, and no core tab has it now (the Document Map is a mod's tab),
 // so the list under test carries a stand-in with the same shape rather than the rules losing their
 // subject. It is only ever in these lists; `CORE_NAV` itself is checked on its own where it matters.
@@ -241,7 +241,7 @@ describe("resolveNav: the user's order", () => {
     expect(ids(resolveNav(WITH_SPARE, hidden, STANDARD).hidden)).toEqual(["documents"]);
     const back = showEntry(hidden, "documents", WITH_SPARE, STANDARD);
     expect(shown(back).slice(0, 3)).toEqual(["review", "teach", "documents"]);
-    // Minimal leaves the learning tools out, and the rest keep their order around the gap.
+    // Glance leaves the learning tools out, and the rest keep their order around the gap.
     expect(shown(back, MINIMAL).slice(0, 2)).toEqual(["documents", "focus"]);
   });
 });
@@ -406,7 +406,7 @@ describe("moveEntry", () => {
   });
 
   it("puts back a tab already between Review and Teach when it is dropped where it is", () => {
-    // Minimal: the stand-in shows only because it is pinned, so a drop below the line puts it back.
+    // Glance: the stand-in shows only because it is pinned, so a drop below the line puts it back.
     // It was left between the pinned pair before that was refused; the put-back must not move it.
     const p = { hidden: [], pinned: ["review", SPARE, "teach"] };
     expect(move(p, SPARE, rest(0), MINIMAL)).toBe(p);
@@ -471,7 +471,7 @@ describe("moveEntry", () => {
   });
 
   it("puts a tab that shows only because it's pinned back when dropped below the line", () => {
-    // Minimal leaves the learning tools out; "Show" pinned them back. A drop that misses the pinned
+    // Glance leaves the learning tools out; "Show" pinned them back. A drop that misses the pinned
     // group is no move at all: it neither unpins them (they'd vanish) nor sends them to its end.
     const p = pinEntry(showEntry(NONE, "teach", WITH_SPARE, MINIMAL), "calendar", WITH_SPARE);
     expect(p.pinned).toEqual(["review", "teach", "calendar"]);
@@ -917,7 +917,7 @@ describe("navMenuItems", () => {
     const apply = (next: NavPlacement) => void applied.push(next);
     pick(navMenuItems(SPARE, WITH_SPARE, NONE, STANDARD, apply), "Hide").onSelect();
     expect(applied[0]).toEqual({ hidden: [SPARE], pinned: [] });
-    // From the empty part of the list, on Minimal: showing the hidden Map pins it.
+    // From the empty part of the list, on Glance: showing the hidden Map pins it.
     pick(navMenuItems(null, WITH_SPARE, applied[0], MINIMAL, apply), "Show Spare").onSelect();
     expect(applied[1]).toEqual({ hidden: [], pinned: [SPARE] });
   });

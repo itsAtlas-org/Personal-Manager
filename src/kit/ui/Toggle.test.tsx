@@ -7,9 +7,8 @@
 //
 // The knob used to be an unconditional `bg-accent-ink`. That token is calibrated ONLY against the
 // accent fill it sits on when the switch is ON; when OFF the knob sits on `--surface` instead and
-// the token carries no contract there at all. Under the `mono` (Eigengrau) accent `--accent-ink`
-// and `--bg` are the same literal, so the OFF knob was drawn in the page background — 1.00:1
-// against the page and 1.04:1 against its own track, on the default slate + dark + mono install.
+// the token carries no contract there at all. Under a monochrome accent the OFF knob was drawn all
+// but in the page background.
 
 import { render, cleanup, fireEvent } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -28,7 +27,7 @@ describe("Toggle", () => {
   it("paints the OFF knob in a neutral role, never the accent's ink", () => {
     const { getByRole } = render(<Toggle checked={false} onChange={() => {}} ariaLabel="Sync" />);
     const knob = knobOf(getByRole("switch", { name: "Sync" }));
-    // `ink4` is the lowest neutral role `boost()` floors at 4.5:1 against bg/panel/surface at
+    // `ink4` is the lowest neutral role the ramp floors at 4.5:1 against bg/panel/surface at
     // every Contrast level (contrast.test.ts pins that), so the OFF knob inherits a real floor
     // instead of depending on whichever accent the user picked.
     expect(knob.className).toContain("bg-ink4");
@@ -58,7 +57,7 @@ describe("Toggle", () => {
     // `--border2` is 1.42–1.84:1 at the default Contrast (2.82–4.29:1 even at `high`), and an ON
     // track outlined in `--accent` draws a line in the colour underneath it. Both shipped and both
     // read as no outline at all. `--ink4` measures 4.77–6.76:1 against surface AND panel at every
-    // level; contrast.test.ts sweeps that across every System × Mode × Accent so this class cannot
+    // level; contrast.test.ts sweeps that across every look, mode and scheme so this class cannot
     // drift back onto a token that only looks like an edge.
     //
     // ONE class, outside the checked branch, is the point: the outline must not depend on the

@@ -11,8 +11,7 @@
 // rows, Tab carries on past it, and Escape closes it with focus back on the arrow.
 //
 // Its parts are its own <button>s rather than two `Button`s: each has one rounded end, and `cn()` can't
-// take a corner off a class list that already rounds all four. In Terminal one pair of brackets goes
-// round both, so it still reads as one control.
+// take a corner off a class list that already rounds all four.
 
 import { useEffect, useId, useRef, type KeyboardEvent, type Ref, type RefObject } from "react";
 import { ChevronDownIcon } from "./ActionIcons";

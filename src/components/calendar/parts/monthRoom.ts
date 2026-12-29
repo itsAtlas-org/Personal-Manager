@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// How much of a Month day fits in its row, shared by the two Months (`MonthView` and the Terminal's
+// How much of a Month day fits in its row, shared by the two Months (`MonthView` and the text table's
 // `TerminalMonthTable`). Everything in a row is drawn in rem, so it grows with Text size: the heights
 // are worked out from the root font size, in px, rounded up (and the room there is rounded down), so
 // nothing is ever cut.
@@ -34,7 +34,7 @@ export function monthHeights(rem: number) {
     chipLine: up(0.6875 * rem * 1.25),
     /** Between chips (`gap-0.5`). */
     gap: up(0.125 * rem),
-    /** "+N more" (its `leading-[0.875rem]`), and the dots' line at Minimal depth, which holds it. */
+    /** "+N more" (its `leading-[0.875rem]`), and the dots' line at Glance, which holds it. */
     more: up(0.875 * rem),
   };
 }
@@ -58,7 +58,7 @@ export function lanesThatFit(rowPx: number, rem: number): number {
   return Math.max(1, Math.min(MONTH_MAX_BAND_LANES, fit));
 }
 
-/** How many dots a day draws at Minimal depth, however wide it is. */
+/** How many dots a day draws at Glance, however wide it is. */
 export const MAX_DOTS = 5;
 
 /** How many of a day's `count` dots fit whole on their one line in a cell `cellPx` wide, leaving room

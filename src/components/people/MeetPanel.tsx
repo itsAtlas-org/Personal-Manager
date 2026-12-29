@@ -20,7 +20,7 @@
 // Skip all skips what is on screen, never a meeting folded behind "Show {n} more meetings": a skip
 // is a stored answer the user must have seen the question for.
 //
-// Depth only reveals: Minimal shows the newest meeting alone, with no reply words, count or Skip
+// Depth only reveals: Glance shows the newest meeting alone, with no reply words, count or Skip
 // all, and no address under a known guest; Standard and up show the rest. A guest PM doesn't know is
 // named by what the invite carries (name and address), at every depth, since the address is all there
 // is to tell them apart by.

@@ -5,7 +5,7 @@
 //
 // **Depth seeds the default; the picker is the control.** Before this, Depth WAS the control — it
 // alone decided whether the Ingested column appeared. Adding source author / modified-by / created /
-// size would have made that a nine-column `table-fixed` layout at Power, squeezing Title on any
+// size would have made that a nine-column `table-fixed` layout at Everything, squeezing Title on any
 // narrow window, and "what do I want to see in this table" is not the same question as "how much
 // detail do I want across the whole app".
 //
@@ -110,7 +110,7 @@ export function isSourceFactColumn(key: DocColumnKey): key is SourceFactKey {
  *  This replaces the original seeding, which was "exactly what the table showed before the picker
  *  existed". That was the right call while the picker was new and nobody had opinions about it yet;
  *  it is not a permanent claim. Note who moves: a user who has never opened the picker follows this
- *  and will see their table change shape once (at Power, `Ingested` goes and `Author`/`Size` arrive);
+ *  and will see their table change shape once (at Everything, `Ingested` goes and `Author`/`Size` arrive);
  *  a user who has ever toggled a column has a stored explicit set and is untouched until they press
  *  Reset. */
 export function defaultColumns(depth: Depth): DocColumnKey[] {

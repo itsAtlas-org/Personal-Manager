@@ -23,9 +23,9 @@
 // full-width second row, right-aligned, and wraps there, while Refresh stays beside the nav on the
 // first row. DOM order stays nav, controls, Refresh, so Tab ends on Refresh in either layout.
 //
-// 56rem is measured, not guessed: the widest bar in Slate and Editorial, a week of another year with
-// the dates in full, needs 55.3rem there at Standard density, so it fits on one line from the moment
-// it is put on one. Terminal's mono labels need more, and Comfortable's taller targets sometimes do;
+// 56rem is measured, not guessed: the widest bar, a week of another year with the dates in full,
+// needed 55.3rem at Standard density, so it fits on one line from the moment it is put on one.
+// Wider faces need more, and Comfortable's taller targets sometimes do;
 // there the group wraps in its own column, which is why the cells sit at the top, not the middle: a
 // second line under the controls must not push Refresh down.
 //

@@ -12,7 +12,7 @@ const offer = (over: Partial<Parameters<typeof addOffer>[0]> = {}) =>
 
 describe("addOffer", () => {
   it("makes an event everywhere but the Agenda, which makes a task; the arrow has the other", () => {
-    // Month, Year, and Terminal's Day and Week.
+    // Month, Year, and the text table's Day and Week.
     expect(offer()).toEqual({ main: "event", menu: ["task", "quick"] });
     // Day and Week's grid, whose hours have the time zones.
     expect(offer({ zones: true })).toEqual({ main: "event", menu: ["task", "quick", "zone"] });

@@ -39,7 +39,7 @@ export function BatteryReleaseRow({
             {...a11y}
             value={batteryIdle == null ? "" : String(batteryIdle)}
             disabled={off}
-            // Its longest choice is wider than the row leaves at the largest Terminal text: min-w-0
+            // Its longest choice is wider than the row leaves at the largest text in a wide face: min-w-0
             // lets it shrink instead of being cut off, and contain: paint keeps WebKitGTK from
             // counting the shortened words as overflow.
             className="min-w-0 [contain:paint]"

@@ -532,7 +532,7 @@ export function mountMap(options: MapAppOptions): MapApp {
     applied = applyTheme(options.themeRoot, next, applied);
     wearFonts(next.vars, doc);
     pushLook();
-    // The card shows more at Power depth.
+    // The card shows more at Everything.
     fillCard(shell, doc, hovered, theme.depth === "power");
   };
 

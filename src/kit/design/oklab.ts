@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// sRGB hex -> OKLab, ported verbatim from design-system-docs/DESIGN_TOKENS.md §5. The matrix
+// sRGB hex -> OKLab (design-system-docs/DESIGN_TOKENS.md §5). The matrix
 // constants are load-bearing colour maths — do not refactor or "simplify" them.
 
 export interface OkLCH {
@@ -30,14 +30,14 @@ export function oklabLCH(hex: string): OkLCH {
   return { L: +L.toFixed(3), C: +Math.hypot(A, B).toFixed(3), H: +H.toFixed(1) };
 }
 
-// rgba(...) from a hex + alpha — used for the --accent-soft tint. From DESIGN_TOKENS.md §6.
+// rgba(...) from a hex + alpha — used for the --accent-soft tint. See DESIGN_TOKENS.md §6.
 export function hexA(hex: string, a: number): string {
   const h = hex.replace("#", "");
   return `rgba(${parseInt(h.slice(0, 2), 16)},${parseInt(h.slice(2, 4), 16)},${parseInt(h.slice(4, 6), 16)},${a})`;
 }
 
 // WCAG relative luminance of an oklch(L C H) colour: the inverse of oklabLCH's forward transform
-// (OKLab → linear-light sRGB, matrices from DESIGN_TOKENS.md §5) followed by the 0.2126/0.7152/0.0722
+// (OKLab → linear-light sRGB, the standard OKLab matrices) followed by the 0.2126/0.7152/0.0722
 // weighting. Lets the contrast-audit test measure the token ramps as the browser would render them.
 // Load-bearing colour maths — do not "simplify" the constants.
 export function oklchLuminance(L: number, C: number, Hdeg: number): number {

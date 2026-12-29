@@ -743,7 +743,7 @@ export function Sidebar({
           </div>
         )}
         {/* Today's briefing, off by default and switched on in Settings. It sits at the top of the
-            footer — above the model rows at Standard/Power, above What's New at Minimal — so it is
+            footer — above the model rows at Day/Everything, above What's New at Glance — so it is
             pinned outside the scroller above and stays put whichever tab is open. With
             `hideWhenEmpty`, `Briefing` renders nothing at all while there's no briefing yet (the
             Focus card is where a first run and a failure show). The divider is its own class, not
@@ -757,7 +757,7 @@ export function Sidebar({
         )}
         {/* The model footer is an optional feature reveal. It follows the Depth preset by default,
             but is a switch of its own in Settings → Look — so you can see which
-            model is answering on Minimal, or hide it on Power. Gate the entire button (not just the
+            model is answering on Glance, or hide it on Everything. Gate the entire button (not just the
             rows) so no empty, hover-highlighting ghost box is left behind and the divider sits
             directly above "What's New". */}
         {modelsVisible && (

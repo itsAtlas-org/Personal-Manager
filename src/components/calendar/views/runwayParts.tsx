@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // The pieces both Runways draw alike (PA-2): a column's read-only events strip and the Move… menu (the
-// keyboard's way to do what a drag does, and the Terminal's only way). With them, the dialog that
+// keyboard's way to do what a drag does, and the text table's only way). With them, the dialog that
 // adds, edits or deletes a named window, which CalendarView owns: the top bar's New window and either
 // Runway's column headings open the one it draws. The hooks and words they share are in
 // `runwayLogic.ts`.
@@ -122,7 +122,7 @@ export function EventsStrip({
 
 /** The Move… popover: up or down within its lane, then the columns a task can go to, then the other
  *  lane, then parking. For a stack, it moves all of its tasks. Up and down are the keyboard's (and
- *  the Terminal's) way to reorder, as a drag within a column is the pointer's. What it lists is
+ *  the text table's) way to reorder, as a drag within a column is the pointer's. What it lists is
  *  `moveChoices`, which the card's right-click menu draws too. */
 export function MoveMenu({
   name,

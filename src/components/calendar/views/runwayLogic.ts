@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The hooks and words both Runways share (PA-2): the pixel board (`RunwayBoard`, Slate and
-// Editorial) and the mono one (`TerminalRunway`) lay out differently but read the same model and
+// The hooks and words both Runways share (PA-2): the pixel board (`RunwayBoard`) and
+// the mono one (`TerminalRunway`) lay out differently but read the same model and
 // make the same writes. The pieces they draw alike are in `runwayParts.tsx`.
 //
 // Every write goes through the task IPC (`planTask`, `reorderTasks`, `changeTaskStatus`), never a

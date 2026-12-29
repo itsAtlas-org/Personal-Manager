@@ -525,7 +525,7 @@ function PromptPanel({ messages }: { messages: PromptMessage[] }) {
   );
 }
 
-/** A "Save as note" affordance under an assistant answer (standard + power depth). PM's own answers
+/** A "Save as note" affordance under an assistant answer (Day and Everything). PM's own answers
  *  are no longer indexed as retrievable grounding (they'd otherwise let the model re-ground on its own
  *  earlier output), so a genuinely useful one is kept by promoting it to a real, searchable vault note.
  *  Reuses the pinboard note-ingest path, keyed on the message id so it is idempotent (saving twice

@@ -62,7 +62,7 @@ export function MeetCard({
 }: Props) {
   const base = useId();
   // Depth reveals, never re-lays-out: the address under a known guest and every guest's reply word
-  // are meta, so Minimal leaves them out.
+  // are meta, so Glance leaves them out.
   const { showMeta } = useDepth();
   // Their time beside each guest PM knows, at every Depth: it is what you want before writing.
   const clock = useZoneClock();

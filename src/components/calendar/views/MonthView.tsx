@@ -457,7 +457,7 @@ export function MonthView({
                     const chips = chipsShown(cell.chips, drafting ? Math.max(1, fit) : fit);
                     const hidden = cell.chips.length - chips.length + cell.hiddenBands;
                     const countUp = !minimal && drafting && fit === 0 && hidden > 0;
-                    // At Minimal depth, the whole dots the day is wide enough for.
+                    // At Glance, the whole dots the day is wide enough for.
                     const dotRoom = dotsThatFit({
                       cellPx: paneW / 7,
                       rem,

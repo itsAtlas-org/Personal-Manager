@@ -21,7 +21,7 @@
 //   - `requires` is a capability, not a default. Dev exists only in developer mode, and no pin can
 //     bring back a tab whose capability is off.
 //   - A HIDDEN tab stays reachable from Ctrl K, but a tab its Depth leaves out by default does not.
-//     That is today's Minimal: no Teach, Review or Map anywhere until you ask for them, and asking
+//     That is today's Glance: no Teach, Review or Map anywhere until you ask for them, and asking
 //     ("Show" in the right-click menu) pins them, the only thing the rule lets override a default.
 //
 // Review and Teach are one feature, the "learning tools", and have been since they shared a single
@@ -118,7 +118,7 @@ export interface ResolvedNav {
 export const LEARNING_GROUP = "learning";
 
 const always = () => true;
-// The optional reveals: hidden on Minimal, shown on Standard and Power (what `teachVisible` and
+// The optional reveals: hidden on Glance, shown on Day and Everything (what `teachVisible` and
 // `mapVisible` computed for "auto").
 const notMinimal = (depth: Depth) => depth !== "min";
 
@@ -255,7 +255,7 @@ export function modNavEntries(
       helpId: MOD_TAB_HELP_ID,
       hideable: true,
       ...(row.state?.kind === "files-missing" ? { absent: true } : {}),
-      // A placeholder (PM is still installing the mod) shows by the old tab's rule, so a Minimal-Depth
+      // A placeholder (PM is still installing the mod) shows by the old tab's rule, so a Glance-level
       // user doesn't see the tab flicker in and then hide once the mod lands: the installed-hidden rule
       // (`placementAfterPilotLanded`) runs only after landing. A landed mod's tab is "always".
       defaultShown:
@@ -331,7 +331,7 @@ export function isActiveEntry(entry: NavEntryDef, view: View): boolean {
 
 /** Whether App may stay on `view`. A view with no entry of its own ("project") always may; an
  *  entry's view may while it's shown or hidden, since a hidden tab is still a Ctrl K away. One that
- *  is gone (developer mode off, Minimal's default, a mod that isn't there) sends App to Focus.
+ *  is gone (developer mode off, Glance's default, a mod that isn't there) sends App to Focus.
  *  `modsKnown` is whether the installed mods have been read: while they haven't (the store has just
  *  re-opened and the list is being read again) a mod's tab is unknown, not gone, so it stays. */
 export function isReachable(
@@ -460,7 +460,7 @@ export interface NavMoveFrame {
    *  With nothing pinned a move only reorders; "Pin to the top" is what starts the group. */
   readonly pinGroup: boolean;
   /** Whether the tab may leave the pinned group. Not when this Depth would then leave it out (the
-   *  learning tools on Minimal show BECAUSE they are pinned): a drop must never make a tab vanish. */
+   *  learning tools on Glance show BECAUSE they are pinned): a drop must never make a tab vanish. */
   readonly canUnpin: boolean;
   /** Where the tab is now. */
   readonly from: NavSlot;
@@ -900,7 +900,7 @@ export function pilotHiddenRuleApplies(
 }
 
 /** The placement after a pilot mod landed in this vault, on a device where its core tab wasn't
- *  showing (Minimal, and not pinned): the new tab is added to the hidden set, so installing the mod
+ *  showing (Glance, and not pinned): the new tab is added to the hidden set, so installing the mod
  *  doesn't make a tab appear that the user's sidebar had left out. A tab the user had pinned stays
  *  pinned, one already hidden is left as it is, and nothing changes while the core tab still exists
  *  ([`pilotHiddenRuleApplies`]). Pure. */

@@ -1,12 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The Terminal system's Runway (PA-2): the same columns, lanes and cards as `RunwayBoard`, drawn as
+// The table of text's Runway (PA-2): the same columns, lanes and cards as `RunwayBoard`, drawn as
 // mono text blocks, never a pixel board. Each column is a `── Today ──` rule with its days beside
 // it, then `fg` and `bg` sub-heads over `[ ]` / `[~]` / `[x]` rows, each deadline in its tone.
-// Green (the accent) is on today alone. Any column's rule folds it. Under each rule from today on,
-// the column's events, read-only. There's no pointer drag here (the Terminal rule: nothing is
-// dragged in this look); a task moves, and moves up or down its lane, from its Move… menu, the same
+// The accent is on today alone. Any column's rule folds it. Under each rule from today on,
+// the column's events, read-only. There's no pointer drag here (the rule here: nothing is
+// dragged in this layout); a task moves, and moves up or down its lane, from its Move… menu, the same
 // one the board's cards have.
 
 import { useState } from "react";

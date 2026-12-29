@@ -106,7 +106,7 @@ export interface ThemeState {
   resetAppearance: () => void;
 
   // Accessibility axes (opt-in; see the FontScale block above).
-  /** Whole-UI text size. Surfaced in both the Appearance section and the Accessibility tab. */
+  /** Whole-UI text size. Surfaced in both the Look page and the Accessibility tab. */
   fontScale: FontScale;
   setFontScale: (v: FontScale) => void;
   /** How much moves: everything, only what says something happened, or nothing. The OS's own setting

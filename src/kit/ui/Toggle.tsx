@@ -79,20 +79,12 @@ export function Toggle({
           That token choice is measured, not aesthetic — contrast.test.ts now pins it.
 
           A switch is a user-interface component, so its visual boundary owes 3:1 against the
-          adjacent colour (WCAG 1.4.11). Nothing here used to clear that. The OFF fill is `--surface`
-          on a `--panel` row: 1.03–1.16:1 across every System × Mode × Accent, i.e. no boundary at
-          all. `--border2` — the ramp's "strong edge", and the obvious first pick — measures
-          1.42–1.84:1 at the default Contrast and only 2.82–4.29:1 at `high`, so a switch outlined in
-          it stayed invisible at every level the app offers. That is not a subtle miss to tune; a
-          1.8:1 hairline is not a line anyone can see, which is why outlining the track in it read as
-          no change at all. The ON state is no better off: `--accent` on `--panel` falls to 1.36:1
-          under a light theme with a pale accent, so the filled pill has no edge either, and giving
-          it an `--accent` outline (as a first pass did) drew a line in the colour it sat on.
-          `--ink4` is the lowest neutral `boost()` floors at 4.5:1 at EVERY Contrast level, and it
-          measures 4.77–6.76:1 against both `--surface` and `--panel` everywhere — the only ramp
-          token that clears the requirement without a per-theme exception. Being neutral it is also
-          mode-relative for free (dark line on a light page, light line on a dark one) and never
-          depends on the accent, which is why one class serves both states.
+          adjacent colour (WCAG 1.4.11). The fills don't give it: `--surface` on a `--panel` row is
+          barely a step, `--border2` (the ramp's "strong edge", and the obvious first pick) stays
+          under 3:1 at the default Contrast, and a pale accent leaves the ON pill no edge either.
+          `--ink4` is held to text contrast on every ground at every Contrast level. Being neutral it
+          is also mode-relative for free (dark line on a light page, light line on a dark one) and
+          never depends on the accent, which is why one class serves both states.
 
           AN INSET SHADOW, NOT A BORDER, and that is not a stylistic choice. A border is part of the
           box, so with `border-box` it eats a pixel off the padding box — which is what `absolute`
@@ -110,12 +102,9 @@ export function Toggle({
       >
         {/* The knob colour follows `checked`, exactly as the track above does. It used to be
             an unconditional `bg-accent-ink` — a token calibrated ONLY against the accent fill
-            it sits on when the switch is ON. Off the accent it has no contract at all, and
-            under the mono accent `--accent-ink` and `--bg` are the same literal, so an OFF
-            knob was drawn in the page background: 1.00:1 against the page, 1.04:1 against its
-            own track. Every default install (slate + dark + mono) saw it. `ink4` is the
-            lowest neutral role `boost()` floors at 4.5:1 at every Contrast level, which
-            contrast.test.ts already pins, so the OFF knob inherits a real floor instead of
+            it sits on when the switch is ON. Off the accent it has no contract at all, and an
+            OFF knob could be drawn all but in the page background. `ink4` keeps its contrast on
+            every ground (contrast.test.ts), so the OFF knob has a real floor instead of
             depending on the accent. */}
         <span
           className={cn(

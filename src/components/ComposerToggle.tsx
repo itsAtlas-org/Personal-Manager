@@ -3,9 +3,8 @@
 
 // Each state carries its WHOLE class string: `cn` is a plain joiner, not tailwind-merge, so an
 // "override" class appended for the on state would sit beside the off one and the stylesheet's order
-// would pick the winner. The edge is `--ink4` in BOTH states — measured across every System × Mode ×
-// Accent at both Contrast levels it clears 4.89:1 against `--bg`/`--panel`, while an accent-coloured
-// edge falls to 1.36:1 on a pale accent. The dot, full or hollow, marks the state by shape, not by fill
+// would pick the winner. The edge is `--ink4` in BOTH states — it clears 3:1 against `--bg`/`--panel` in
+// every look, mode, scheme and Contrast level, while an accent-coloured edge can all but vanish. The dot, full or hollow, marks the state by shape, not by fill
 // contrast, and is there in both so that a press moves nothing beside it.
 const OFF_CLASS =
   "inline-flex shrink-0 items-center gap-1 rounded-[var(--radius-sm)] border border-ink4 px-2 py-1 text-xs text-ink3 transition-colors hover:text-ink";

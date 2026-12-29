@@ -295,7 +295,7 @@ export function keepLiveWindowFolds(
 }
 
 /** How many cards a column's two lanes hold, counting a stack's tasks (not the stack as one). The
- *  rail's count on the board and the rule's count in the Terminal both say this. */
+ *  rail's count on the board and the rule's count in the text table both say this. */
 export function cardCount(lanes: RunwayLanes): number {
   let n = 0;
   for (const c of [...lanes.foreground, ...lanes.background])

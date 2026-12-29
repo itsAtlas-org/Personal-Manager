@@ -115,7 +115,7 @@ export function ContextMeter({ conversationId, refreshKey, onUpgrade }: Props) {
   const modelLabel =
     provider === "openrouter" ? status.model : `${status.model} on ${providerName(provider)}`;
 
-  // Minimal depth stays out of the way entirely until usage is in alert territory.
+  // Glance stays out of the way entirely until usage is in alert territory.
   if (minimal && !alerting) return null;
 
   async function handleCompress() {

@@ -370,7 +370,7 @@ export function fillLegend(
   shell.legend.replaceChildren(...items);
 }
 
-/** The hover card for `document`: title, a few facts, its tags. At Power depth the date it was
+/** The hover card for `document`: title, a few facts, its tags. At Everything the date it was
  *  ingested; never its path (a mod is not given one). */
 export function fillCard(shell: Shell, doc: Document, mapDoc: MapDoc | null, power: boolean): void {
   const card = shell.card;

@@ -237,7 +237,7 @@ export function ProjectView({
 
   // The list actually shown, and whether the "Completed" checkbox is on screen. ONE predicate drives
   // both (milestoneVisibility), so the saved "hide completed" choice only ever applies while the
-  // box that undoes it is visible: not at Minimal depth, not with a single milestone, and not under
+  // box that undoes it is visible: not at Glance, not with a single milestone, and not under
   // Manual sort, where the ↑/↓ reorder maps array indices to sort_order and must see every row.
   const msVisibility = useMemo(
     () => milestoneVisibility(sortedMilestones, { showMeta, showCompleted, sortKey: msSort.key }),
@@ -545,7 +545,7 @@ export function ProjectView({
               </div>
               {teachVisible ? (
                 // Manual triage, same controls as the Review tab. Everyone gets the importance
-                // toggle; power depth also gets project (re-file) + tags, like a Review row.
+                // toggle; Everything also gets project (re-file) + tags, like a Review row.
                 // Stop clicks here from bubbling to the row's open-reader handler.
                 <div className="mt-1.5 flex flex-col gap-1.5" onClick={(e) => e.stopPropagation()}>
                   {showPower && (

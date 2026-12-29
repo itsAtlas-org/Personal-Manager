@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// A single-day event chip in the Month grid: a source-tinted pill with the title (and, in Power
+// A single-day event chip in the Month grid: a source-tinted pill with the title (and, at Everything
 // depth, its start time). The fill and left rule are the per-source colour mixed into transparency
 // via color-mix, so the categorical hue arrives as a prop and no source hex is written in a component.
 // An event given its own colour in Google fills with that, solid, the rule keeping its calendar's
@@ -27,7 +27,7 @@ interface Props {
   own?: EventColour | null;
   /** Local clock label for a timed event, e.g. "09:30"; empty for all-day. */
   timeLabel: string;
-  /** Depth gate: show the time prefix (Power). */
+  /** Depth gate: show the time prefix (Everything). */
   showTime: boolean;
   /** The event has fully passed — grey it back so what's done recedes. */
   isPast?: boolean;
