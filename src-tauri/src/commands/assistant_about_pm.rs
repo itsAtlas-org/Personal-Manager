@@ -270,6 +270,7 @@ fn connected(conn: &rusqlite::Connection) -> Result<Vec<String>> {
             ("microsoft", "calendar") => "Outlook Calendar",
             ("icloud", "calendar") => "Apple Calendar",
             ("icloud", "contacts") => "Apple Contacts",
+            ("icloud", "mail") => "iCloud Mail",
             ("local", _) => "Folders on this computer",
             ("apple", "calendar") => "Calendar links from Apple",
             ("outlook", "calendar") => "Calendar links from Outlook",

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Apple (iCloud) accounts: link one with an app-specific password, reconnect it, turn its Calendar
-//! on, remove its calendars, turn sending its contacts on or off, stop its Contacts, unlink it, read
+//! or its Mail on, remove either, turn sending its contacts on or off, stop its Contacts, unlink it, read
 //! its state and ask for a read now. Thin commands over [`crate::icloud_accounts`], which owns the
 //! rules, and [`crate::dav`], which talks to Apple. None of them sends a contact: the sync does, once
 //! sending is on (INVARIANTS.md I-40).
@@ -10,7 +10,8 @@
 //! **The password crosses the webview once**, as the argument of the link and reconnect commands
 //! (`app_secret`, so CodeQL's clear-text heuristics stay quiet), and is never returned: every answer
 //! says whether a password is saved, never what it is. In Rust it is a `Secret`, and it goes only to
-//! the keychain and to `https://*.icloud.com:443` through the DAV client (INVARIANTS.md I-42).
+//! the keychain, to `https://*.icloud.com:443` through the DAV client and to Apple's mail server through
+//! Mail's client (INVARIANTS.md I-42).
 //!
 //! **Every command belongs to the main window**, and every one that signs in or out is the vault owner's,
 //! like every connector change. The DB guard is never held across an `.await` (Apple is asked first,
@@ -23,14 +24,16 @@
 //! failure stops there with the rows still listed), then the rows. The password goes only when no other
 //! iCloud service of the Apple ID still has a row.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
 use crate::contacts_accounts::{self, AccountsRead, ContactsAccount, SyncMode, SERVICE};
 use crate::contacts_sync::{self, status::AccountStatus};
 use crate::error::{Error, Result};
 use crate::icloud_accounts::{self, AppleAccount, AppleRead};
+use crate::mail::{self, store::SignIn};
 use crate::people::sources::ForgottenLinks;
+use crate::secret::Secret;
 use crate::{briefing, calendar, oauth_loopback, AppState};
 
 use super::calendars::{announce_synced, icloud_answers_again};
@@ -53,8 +56,15 @@ pub struct LinkedApple {
 pub struct AppleRelease {
     /// PM's copy of the app-specific password is gone from the keychain.
     pub password_deleted: bool,
-    /// It stays because another iCloud service of this Apple ID (Calendar) still uses it.
+    /// It stays because another iCloud service of this Apple ID still uses it.
     pub kept_for_other_service: bool,
+}
+
+/// Mail, ticked on the link form.
+#[derive(Debug, Deserialize)]
+pub struct MailWish {
+    /// The iCloud Mail address, when the Apple ID isn't one itself.
+    pub address: Option<String>,
 }
 
 /// Apple has just taken the account's password: whatever wait the calendar sync kept for it is over,
@@ -71,12 +81,15 @@ fn same_store(state: &AppState, epoch: u64) -> Result<()> {
     store_unchanged(state, epoch, "Apple")
 }
 
-/// Whether the Apple ID has Contacts, and Calendar. The guard is gone when this returns.
-fn services_of(state: &AppState, apple_id: &str) -> Result<(bool, bool)> {
+/// Whether the Apple ID has Contacts, and Calendar, and the address of its Mail when it has that. The
+/// guard is gone when this returns.
+fn services_of(state: &AppState, apple_id: &str) -> Result<(bool, bool, Option<String>)> {
     let conn = state.conn()?;
+    let mail = mail::store::account(&conn, &mail::store::icloud_source_id(apple_id))?;
     Ok((
         contacts_accounts::is_linked_for(&conn, icloud_accounts::acct(apple_id))?,
         icloud_accounts::has_calendar(&conn, apple_id)?,
+        mail.map(|m| m.sign_in.address),
     ))
 }
 
@@ -98,7 +111,7 @@ pub async fn icloud_accounts_status(
 }
 
 /// Link an Apple account for what is ticked: Contacts, in the chosen mode (Copy once or Keep in
-/// sync), Calendar, or both.
+/// sync), Calendar, Mail (with its address when the Apple ID isn't an iCloud Mail address itself), or several.
 ///
 /// Apple is asked first, with the password and no lock held: discovery for each ticked service must
 /// succeed before anything is saved, so a refused password saves nothing. Only then is the password
@@ -112,14 +125,20 @@ pub async fn link_icloud_account(
     app_secret: String,
     mode: Option<SyncMode>,
     calendar: Option<bool>,
+    mail: Option<MailWish>,
 ) -> Result<LinkedApple> {
     require_people_main_window(&window)?;
     require_vault_owner(&app)?;
     let calendars = calendar.unwrap_or(false);
-    if mode.is_none() && !calendars {
-        return Err(Error::Other("Choose Calendar, Contacts or both.".into()));
+    if mode.is_none() && !calendars && mail.is_none() {
+        return Err(Error::Other(
+            "Choose at least one of Calendar, Contacts and Mail.".into(),
+        ));
     }
     let apple_id = icloud_accounts::parse_apple_id(&apple_id)?;
+    let address = mail
+        .map(|m| mail::address_or_ask(&apple_id, m.address.as_deref()))
+        .transpose()?;
     let password = icloud_accounts::parse_password(&app_secret)?;
     let state = app.state::<AppState>();
     // The store the user linked from: Apple can take a while to answer.
@@ -131,6 +150,10 @@ pub async fn link_icloud_account(
         Some(icloud_accounts::find_calendars(&apple_id, &password).await?)
     } else {
         None
+    };
+    let mailbox = match &address {
+        Some(address) => Some(find_mailbox(address, &password).await?),
+        None => None,
     };
     same_store(&state, epoch)?;
     // Saving under the key's refresh lock, so a release in flight can't delete what this saves.
@@ -147,6 +170,9 @@ pub async fn link_icloud_account(
         if let Some((account, listing)) = &found {
             icloud_accounts::record_calendar_link(&conn, &apple_id, account, listing)?;
         }
+        if let Some(sign_in) = &mailbox {
+            mail::store::link(&conn, &apple_id, sign_in)?;
+        }
         // Apple has just taken this password, so a service it had refused is well again.
         icloud_accounts::mark_reconnected(&conn, &apple_id)?;
         Ok((AppleRead::read(&conn)?, AccountsRead::read(&conn)?))
@@ -157,7 +183,25 @@ pub async fn link_icloud_account(
     if mode.is_some() {
         contacts_sync::start_first_sync_for(&app, icloud_accounts::acct(&apple_id));
     }
+    if linked.apple.mail {
+        read_mail(&app, &apple_id);
+    }
     Ok(linked)
+}
+
+/// The mailbox behind `address`, or in words what to look at when Apple refused it.
+async fn find_mailbox(address: &str, password: &Secret) -> Result<SignIn> {
+    mail::opens_mail(address, password)
+        .await?
+        .ok_or_else(mail::refused)
+}
+
+/// Read an account's mail now, whatever PM thought of it before.
+fn read_mail(app: &AppHandle, apple_id: &str) {
+    let source = mail::store::icloud_source_id(apple_id);
+    app.state::<AppState>().mail.forget(&source);
+    mail::announce(app);
+    mail::start(app, Some(source));
 }
 
 /// What adding a service with the password PM already holds came to. Offline, a busy Apple and a
@@ -227,6 +271,62 @@ pub async fn turn_on_icloud_calendar(
         .one(&apple_id, icloud_accounts::may_have_password)
         .ok_or_else(|| Error::Other("PM couldn't read the account back after saving it.".into()))?;
     Ok(WithHeld::On(CalendarOn { apple }))
+}
+
+/// The account once its Mail is on.
+#[derive(Debug, Serialize)]
+pub struct MailOn {
+    pub apple: AppleAccount,
+}
+
+/// Turn Mail on for an Apple account PM is already linked to, with the password it holds. `address` is
+/// the iCloud Mail address, when the Apple ID isn't one. Its mail is read in the background; nothing in
+/// the mailbox changes. As with the calendars, a refusal here marks nothing.
+#[tauri::command]
+pub async fn turn_on_icloud_mail(
+    window: tauri::Window,
+    app: AppHandle,
+    apple_id: String,
+    address: Option<String>,
+) -> Result<WithHeld<MailOn>> {
+    require_people_main_window(&window)?;
+    require_vault_owner(&app)?;
+    let apple_id = icloud_accounts::parse_apple_id(&apple_id)?;
+    let address = mail::address_or_ask(&apple_id, address.as_deref())?;
+    let state = app.state::<AppState>();
+    let epoch = state.store_epoch();
+    if !icloud_accounts::has_rows(&*state.conn()?, &apple_id)? {
+        return Err(Error::Other(
+            "PM isn't linked to that Apple Account. Link it first.".into(),
+        ));
+    }
+    let Some(password) = icloud_accounts::read_password(&apple_id)? else {
+        return Ok(WithHeld::NeedsPassword { refused: false });
+    };
+    let Some(sign_in) = mail::opens_mail(&address, &password).await? else {
+        return Ok(WithHeld::NeedsPassword { refused: true });
+    };
+    same_store(&state, epoch)?;
+    // Under the key's refresh lock, so an unlink can't run between the check and the write.
+    let _lock = oauth_loopback::refresh_lock(&icloud_accounts::password_key(&apple_id)).await;
+    let rows = {
+        let conn = state.conn()?;
+        same_store(&state, epoch)?;
+        // Unlinked while Apple answered: PM's password went with it, and no row may come back.
+        if !icloud_accounts::has_rows(&conn, &apple_id)? {
+            return Err(Error::Other(
+                "This account was unlinked while Apple was answering, so PM didn't turn Mail on."
+                    .into(),
+            ));
+        }
+        mail::store::link(&conn, &apple_id, &sign_in)?;
+        AppleRead::read(&conn)?
+    };
+    read_mail(&app, &apple_id);
+    let apple = rows
+        .one(&apple_id, icloud_accounts::may_have_password)
+        .ok_or_else(|| Error::Other("PM couldn't read the account back after saving it.".into()))?;
+    Ok(WithHeld::On(MailOn { apple }))
 }
 
 /// Add Contacts, in the chosen mode, to an Apple account PM already holds the password of: "Add
@@ -302,7 +402,7 @@ pub async fn relink_icloud_account(
         ));
     }
     // The password is tried on what the account has.
-    let (contacts, calendars) = services_of(&state, &apple_id)?;
+    let (contacts, calendars, address) = services_of(&state, &apple_id)?;
     if contacts {
         icloud_accounts::check_credentials(&apple_id, &password).await?;
     }
@@ -310,6 +410,10 @@ pub async fn relink_icloud_account(
         Some(icloud_accounts::find_calendars(&apple_id, &password).await?)
     } else {
         None
+    };
+    let mailbox = match &address {
+        Some(address) => Some(find_mailbox(address, &password).await?),
+        None => None,
     };
     same_store(&state, epoch)?;
     let _lock = oauth_loopback::refresh_lock(&icloud_accounts::password_key(&apple_id)).await;
@@ -336,12 +440,18 @@ pub async fn relink_icloud_account(
         if !icloud_accounts::record_reconnect(&conn, &apple_id, found.as_ref())? {
             return Err(stopped());
         }
+        if let Some(sign_in) = &mailbox {
+            mail::store::put_sign_in(&conn, &apple_id, sign_in)?;
+        }
         Ok((AppleRead::read(&conn)?, AccountsRead::read(&conn)?))
     })();
     let (rows, accounts) = saved.inspect_err(|_| drop_unused_password(&state, &apple_id, had))?;
     calendars_may_ask_again(&state, &apple_id);
     let linked = linked_from(&rows, &accounts, &apple_id)?;
     contacts_sync::start_first_sync_for(&app, icloud_accounts::acct(&apple_id));
+    if linked.apple.mail {
+        read_mail(&app, &apple_id);
+    }
     Ok(linked)
 }
 
@@ -382,6 +492,8 @@ enum Release {
     Contacts,
     /// The Calendar service: its calendars, their events and its row. The password likewise.
     Calendar,
+    /// The Mail service: its row and PM's copy of the mail. The password likewise.
+    Mail,
     /// The whole Apple account: every iCloud row of the Apple ID and the password.
     Account,
 }
@@ -400,6 +512,9 @@ async fn release(app: &AppHandle, apple_id: &str, what: Release) -> Result<Apple
         Release::Calendar => {
             icloud_accounts::others_use_password(&conn, &apple_id, calendar::SERVICE)?
         }
+        Release::Mail => {
+            icloud_accounts::others_use_password(&conn, &apple_id, icloud_accounts::MAIL)?
+        }
         Release::Account => false,
     };
     if !kept {
@@ -407,7 +522,7 @@ async fn release(app: &AppHandle, apple_id: &str, what: Release) -> Result<Apple
         // because dropping them over a live password would leave nothing to clear it with.
         icloud_accounts::clear_password(&apple_id)?;
     }
-    let gone: Vec<String> = if what == Release::Contacts {
+    let gone: Vec<String> = if matches!(what, Release::Contacts | Release::Mail) {
         Vec::new()
     } else {
         calendar::list_calendars_for_source(&conn, &icloud_accounts::calendar_source_id(&apple_id))?
@@ -418,9 +533,15 @@ async fn release(app: &AppHandle, apple_id: &str, what: Release) -> Result<Apple
     match what {
         Release::Contacts => icloud_accounts::settle_contacts_stopped(&conn, &apple_id)?,
         Release::Calendar => icloud_accounts::settle_calendar_removed(&conn, &apple_id)?,
+        Release::Mail => mail::store::unlink(&conn, &apple_id)?,
         Release::Account => icloud_accounts::settle_unlinked(&conn, &apple_id)?,
     }
     drop(conn);
+    if matches!(what, Release::Mail | Release::Account) {
+        let source = mail::store::icloud_source_id(&apple_id);
+        state.mail.forget(&source);
+        mail::announce(app);
+    }
     if !gone.is_empty() {
         // Their events left the mirror: the open views re-read, and the briefing looks again.
         briefing::nudge(&state);
@@ -489,6 +610,19 @@ pub async fn remove_icloud_calendars(
     require_people_main_window(&window)?;
     require_vault_owner(&app)?;
     release(&app, &apple_id, Release::Calendar).await
+}
+
+/// Take an Apple account's mail out of PM: PM's copy of it goes, and nothing changes in iCloud. PM's
+/// copy of the password goes too unless Contacts or Calendar uses it.
+#[tauri::command]
+pub async fn remove_icloud_mail(
+    window: tauri::Window,
+    app: AppHandle,
+    apple_id: String,
+) -> Result<AppleRelease> {
+    require_people_main_window(&window)?;
+    require_vault_owner(&app)?;
+    release(&app, &apple_id, Release::Mail).await
 }
 
 /// What Forget this account's links did: what became of the password, and the links it deleted.
@@ -628,6 +762,8 @@ mod tests {
         ("link_icloud_account", true),
         ("relink_icloud_account", true),
         ("turn_on_icloud_calendar", true),
+        ("turn_on_icloud_mail", true),
+        ("remove_icloud_mail", true),
         ("add_icloud_contacts", true),
         ("remove_icloud_calendars", true),
         ("stop_icloud_contacts", true),
@@ -693,6 +829,8 @@ mod tests {
                 "icloud_accounts::find_calendars",
                 "icloud_accounts::opens_calendars",
                 "icloud_accounts::opens_contacts",
+                "mail::opens_mail",
+                "find_mailbox(",
                 "icloud_accounts::read_password",
                 "icloud_accounts::store_password",
                 "release(",
@@ -734,10 +872,12 @@ mod tests {
                 "icloud_accounts::find_calendars",
                 "icloud_accounts::opens_calendars",
                 "icloud_accounts::opens_contacts",
+                "mail::opens_mail",
+                "find_mailbox(",
             ]
             .iter()
             .filter_map(|ask| body.find(ask))
-            .min() else {
+            .max() else {
                 continue;
             };
             checked += 1;
@@ -760,6 +900,7 @@ mod tests {
                 "icloud_accounts::store_password",
                 "icloud_accounts::record_calendar_link",
                 "icloud_accounts::record_link",
+                "mail::store::link",
             ]
             .iter()
             .find_map(|save| body.find(save))
@@ -778,11 +919,20 @@ mod tests {
                 );
             }
         }
-        assert_eq!(checked, 4, "link, relink, and adding Calendar or Contacts");
+        assert_eq!(
+            checked, 5,
+            "link, relink, and adding Calendar, Contacts or Mail"
+        );
         // Adding a service never saves the password it used, and a refusal marks no row: what
         // refused may be only the new service.
         for (name, body) in commands() {
-            if name == "turn_on_icloud_calendar" || name == "add_icloud_contacts" {
+            if [
+                "turn_on_icloud_calendar",
+                "turn_on_icloud_mail",
+                "add_icloud_contacts",
+            ]
+            .contains(&name.as_str())
+            {
                 assert!(!body.contains("store_password"), "{name}");
                 assert!(!body.contains("set_source_state"), "{name}");
                 assert!(body.contains("NeedsPassword { refused: true }"), "{name}");
@@ -826,6 +976,7 @@ mod tests {
                 apple_id: "ramit@example.org".into(),
                 contacts: true,
                 calendar: true,
+                mail: false,
                 has_password: true,
                 needs_reconnect: false,
             },
@@ -851,6 +1002,7 @@ mod tests {
                 "calendar",
                 "contacts",
                 "has_password",
+                "mail",
                 "needs_reconnect"
             ]
         );
@@ -880,6 +1032,7 @@ mod tests {
                 apple_id: "ramit@example.org".into(),
                 contacts: true,
                 calendar: true,
+                mail: false,
                 has_password: true,
                 needs_reconnect: false,
             },

@@ -42,6 +42,8 @@ pub enum Kind {
     Projects,
     Chats,
     Documents,
+    /// What the user's other AI apps say they are doing ([`super::work_log`]); only once one is chosen.
+    Work,
     People,
     Pinboard,
     Mods,
@@ -88,6 +90,7 @@ impl Kind {
             Kind::Projects => "Projects",
             Kind::Chats => "Recent chats",
             Kind::Documents => "Documents",
+            Kind::Work => "Work in other AI apps",
             Kind::People => "People",
             Kind::Pinboard => "Pinboard notes",
             Kind::Mods => "Other mods",
@@ -107,7 +110,7 @@ impl Kind {
             Kind::Calendar | Kind::Tasks | Kind::Notes | Kind::Passages => 18,
             Kind::People => 12,
             Kind::Projects | Kind::Plan => 10,
-            Kind::Flags | Kind::Milestones | Kind::Chats | Kind::Documents => 8,
+            Kind::Flags | Kind::Milestones | Kind::Chats | Kind::Documents | Kind::Work => 8,
             Kind::Pinboard | Kind::Mail => 4,
             Kind::Mods | Kind::Preferences => 3,
             Kind::Guide => 40,
@@ -213,7 +216,7 @@ impl Gathered {
 pub struct Room(i64);
 
 /// Kept free of a model's window for PM's own instructions, which go with the bundle.
-const INSTRUCTIONS_TOKENS: i64 = 700;
+const INSTRUCTIONS_TOKENS: i64 = 900;
 /// The most a bundle takes however large the window is: past this a cheap model stops using what it reads.
 const MOST_TOKENS: i64 = 12_000;
 

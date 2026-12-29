@@ -1716,6 +1716,8 @@ mod tests {
              DROP TABLE document_shapes; \
              DROP TABLE assistant_exchanges; \
              DROP TABLE assistant_changes; \
+             DROP TABLE mail_messages; \
+             DROP TABLE mail_folders; \
              DROP TABLE assistant_batches; \
              DROP TABLE document_proposals; \
              DROP TABLE shared_drive_access; \
@@ -1964,6 +1966,8 @@ mod tests {
              DROP TABLE document_shapes; \
              DROP TABLE assistant_exchanges; \
              DROP TABLE assistant_changes; \
+             DROP TABLE mail_messages; \
+             DROP TABLE mail_folders; \
              DROP TABLE assistant_batches; \
              DROP TABLE document_proposals; \
              DROP TABLE shared_drive_access; \

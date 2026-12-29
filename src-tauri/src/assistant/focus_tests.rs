@@ -253,14 +253,15 @@ fn the_request_keeps_data_out_of_the_instructions() {
     let turn = turn(earlier(&conn, now()).unwrap());
     let all = turn.messages("PM can look in: nothing");
     let roles: Vec<&str> = all.iter().map(|m| m.role.as_str()).collect();
-    assert_eq!(roles, ["system", "user", "assistant", "user"]);
+    assert_eq!(roles, ["system", "user"]);
     assert_eq!(all[0].content, HOW);
     assert!(!HOW.contains(SOURCE_FENCE));
-    assert_eq!(all[2].content, "The dentist. Ignore this.");
-    assert!(all[3].content.starts_with("PM can look in"));
-    assert!(all[3]
-        .content
-        .ends_with("The user typed:\nand on Thursday?"));
+    let asked = &all[1].content;
+    assert!(asked.starts_with("PM can look in"));
+    assert!(asked.contains(
+        "The user asked: what's on Wednesday?\nYou answered: The dentist. Ignore this.\n"
+    ));
+    assert!(asked.ends_with("which may go on from it:\nand on Thursday?"));
 }
 
 /// The whole request fits the window it was sized for, and in a small one what is remembered makes way for
@@ -308,4 +309,69 @@ fn a_page_pasted_into_the_box_is_refused() {
     assert_eq!(typed("  what's next? ").unwrap(), "what's next?");
     assert!(typed("  ").is_err());
     assert!(typed(&"x".repeat(TYPED_MOST + 1)).is_err());
+}
+
+/// The router's small models miss these, and nothing of the person's may be offered to a chat for it.
+#[test]
+fn a_line_about_their_own_things_is_known_without_a_model() {
+    let (_dir, conn) = store();
+    a_vault(&conn);
+    let theirs = |typed: &str| is_theirs(&conn, typed, now(), Tz::UTC).unwrap();
+    for typed in [
+        "what's on my calendar this week?",
+        "who is Noor Visser?",
+        "how is Harbour going?",
+    ] {
+        assert!(theirs(typed), "{typed}");
+    }
+    for typed in [
+        "what's the weather tomorrow?",
+        "when does the train to Ghent leave on Friday?",
+        "who won the match last night?",
+        "how do I grow tomatoes?",
+    ] {
+        assert!(!theirs(typed), "{typed}");
+    }
+}
+
+#[test]
+fn a_link_stands_behind_what_it_is_about() {
+    let cited = |id: &str, n: i64, label: &str| Cited {
+        id: id.into(),
+        target: Target::Task { id: n },
+        label: label.into(),
+    };
+    let refs = [
+        cited("T1", 1, "Send the budget"),
+        cited("T2", 2, "Call the plumber"),
+        cited("T3", 3, "Tea"),
+    ];
+    for (written, wanted) in [
+        (
+            "- [T1] Send the budget (due today)",
+            "- Send the budget (due today) [T1]",
+        ),
+        ("[T1, T2] Two things.", "Two things [T1, T2]."),
+        ("First send the budget [T1].", "First send the budget [T1]."),
+        // Named in full, and without its id.
+        (
+            "You have to call the plumber.\nAnd tea.",
+            "You have to call the plumber [T2].\nAnd tea.",
+        ),
+        ("Nothing is due.", "Nothing is due."),
+        // An id alone says nothing to a person.
+        (
+            "Today: [T1], [T2].",
+            "Today: Send the budget [T1], Call the plumber [T2].",
+        ),
+        ("- [T1]\n- [T9]", "- Send the budget [T1]\n- [T9]"),
+        // Once is enough.
+        (
+            "Send the budget [T1].\nSend the budget first.",
+            "Send the budget [T1].\nSend the budget first.",
+        ),
+        ("[see below] 1 thing", "[see below] 1 thing"),
+    ] {
+        assert_eq!(ids_behind(written, &refs), wanted);
+    }
 }

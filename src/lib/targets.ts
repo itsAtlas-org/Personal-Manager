@@ -53,6 +53,11 @@ export function readTarget(href: string | null | undefined): Target | null {
     const project = second === undefined ? null : decoded(second);
     return id !== null && project !== null ? { kind, id, project } : null;
   }
+  // A line of the log of another AI app's work: what opens is the log.
+  if (kind === "work") {
+    const id = rowId(first);
+    return id !== null && /^[0-9a-f]{10}$/.test(second ?? "") ? { kind: "document", id } : null;
+  }
   if (second !== undefined) return null;
   if (kind === "task" || kind === "document" || kind === "chat") {
     const id = rowId(first);

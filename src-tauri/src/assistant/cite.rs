@@ -48,6 +48,11 @@ pub enum Target {
     Public {
         number: i64,
     },
+    /// One line of the log of another AI app's work ([`super::work_log`]); it opens the log's document.
+    Work {
+        document: i64,
+        line: String,
+    },
 }
 
 impl Target {
@@ -62,6 +67,7 @@ impl Target {
             Target::Person { .. } => 'H',
             Target::Place { .. } => 'S',
             Target::Public { .. } => 'G',
+            Target::Work { .. } => 'W',
         }
     }
 
@@ -78,6 +84,7 @@ impl Target {
             Target::Person { uid } => format!("person/{}", encoded(uid)),
             Target::Place { at } => format!("place/{}", encoded(at)),
             Target::Public { number } => format!("public/{number}"),
+            Target::Work { document, line } => format!("work/{document}/{}", encoded(line)),
         };
         format!("{SCHEME}{rest}")
     }
@@ -94,7 +101,7 @@ fn encoded(text: &str) -> String {
     each.collect()
 }
 
-const LETTERS: &str = "TPEMDCHSG";
+const LETTERS: &str = "TPEMDCHSGW";
 
 /// One id, what it stands for and what that is called. A label can be a contact's name, so no `Debug`.
 #[derive(Clone)]

@@ -1,16 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The pure month-grid computation shared by MonthView and the text
-// MonthTable — a Monday-first 6×7 grid with single-day events bucketed as chips and multi-day events
-// packed into stacked bands. Extracted so the two can't drift (a band-lane or overflow fix
-// lands once). Multi-day bands are packed ONCE across the whole grid, so a run keeps the same lane
+// MonthView's pure computation: Monday-first weeks with single-day events bucketed as chips and
+// multi-day events packed into stacked bands. Multi-day bands are packed ONCE across the whole grid, so a run keeps the same lane
 // row across week boundaries (while a new event is drafted, the weeks its ghost touches are packed
 // with the ghost on top). A band whose lane is past a week's cap takes one that is free in that week;
 // with none, it is counted per covered day so the view can surface a "+N more" instead of silently
 // dropping it.
 
-import { useMemo } from "react";
 import type { CalendarEvent } from "../../../lib/types";
 import {
   addDays,
@@ -58,11 +55,6 @@ export interface MonthWeekRow {
   bands: MonthBandBar[];
   /** Lanes to reserve height for in this week (max shown lane + 1). */
   laneCount: number;
-}
-
-export interface MonthGrid {
-  weeks: MonthWeekRow[];
-  weekdayLabels: string[];
 }
 
 /** Monday of the week `cursor` falls in (the grid/stream anchor). */
@@ -266,29 +258,4 @@ export const longDay = localFormat({ weekday: "long", day: "numeric", month: "lo
 export function weekdayLabels(): string[] {
   const monday = weekStartMonday(new Date());
   return Array.from({ length: 7 }, (_, i) => weekdayShort(addDays(monday, i)));
-}
-
-/** How many week rows `cursor`'s month takes, Monday-first. */
-export function weeksInMonth(cursor: Date): number {
-  const lead = (new Date(cursor.getFullYear(), cursor.getMonth(), 1).getDay() + 6) % 7;
-  const daysInMonth = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 0).getDate();
-  return Math.ceil((lead + daysInMonth) / 7);
-}
-
-function buildMonthGrid(cursor: Date, events: CalendarEvent[], maxLanes: number): MonthGrid {
-  const year = cursor.getFullYear();
-  const month = cursor.getMonth();
-  const gridStart = weekStartMonday(new Date(year, month, 1));
-  const rows = weeksInMonth(cursor);
-  const weeks = buildWeekRows(gridStart, rows, events, { year, month }, undefined, maxLanes);
-  return { weeks, weekdayLabels: weekdayLabels() };
-}
-
-/** Memoised {@link buildMonthGrid} for a component. */
-export function useMonthGrid(
-  cursor: Date,
-  events: CalendarEvent[],
-  maxLanes: number = MONTH_MAX_BAND_LANES,
-): MonthGrid {
-  return useMemo(() => buildMonthGrid(cursor, events, maxLanes), [cursor, events, maxLanes]);
 }

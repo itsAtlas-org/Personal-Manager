@@ -33,7 +33,7 @@ const part = (over: Partial<AssistantPart> = {}): AssistantPart => ({
       tokens: 0,
       budget: 0,
       left_out: 0,
-      note: "PM doesn't read mail yet",
+      note: "The assistant can't see mail yet",
     },
   ],
   text: "Today is Tuesday.\n\u001f\n## Tasks\n- water the plants, due 2026-12-31\n(3 more left out)\n\u001f",
@@ -64,7 +64,7 @@ describe("AssistantReads", () => {
     expect(list.textContent).toBe("Water the plants, due 31-12-2026");
     expect(screen.getByRole("button", { name: /^Tasks/ }).textContent).toBe("Tasks1");
     expect(screen.getByText(/3 more left out/)).toBeTruthy();
-    // PM doesn't read mail, so there is no row for it to open.
+    // The assistant can't see mail, so there is no row for it to open.
     expect(screen.queryByRole("button", { name: /Mail/ })).toBeNull();
   });
 

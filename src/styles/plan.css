@@ -1,0 +1,282 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Bobby Yu
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+/* The day's plan (src/components/DayPlan.tsx), and each look's own way of drawing it. The numbered rows are
+ * what to do today; under each heading (`.pm-day-part`) come rows of findings and of questions. */
+
+.pm-day-plan > :is(ol, ul) {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+.pm-plan-row {
+  display: flex;
+  gap: 0.625rem;
+  line-height: 1.45;
+}
+.pm-plan-mark {
+  display: inline-flex;
+  width: 1.5rem;
+  height: 1.5rem;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--ink2);
+}
+.pm-day-plan ol .pm-plan-text {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+.pm-plan-why {
+  display: block;
+  font-size: 0.8125rem;
+  color: var(--ink3);
+}
+.pm-plan-tag {
+  margin-right: 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--ink2);
+}
+.pm-day-part {
+  margin-block: 0.875rem 0.375rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--ink3);
+}
+
+/* ── Daybook: numbered date chips, and tags of paper ──────────────────────────── */
+:root[data-system="daybook"] .pm-day-plan ol {
+  border-radius: calc(var(--radius) + 2px);
+  padding: 0.75rem 0.875rem;
+  background: var(--panel);
+}
+:root[data-system="daybook"] .pm-plan-mark {
+  border-radius: 0.4375rem;
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+:root[data-system="daybook"] .pm-plan-tag {
+  border-radius: 4px;
+  padding: 0.0625rem 0.375rem;
+  background: var(--hot);
+  color: var(--hot-ink);
+}
+:root[data-system="daybook"] .pm-plan-tag[data-finding="resolved"] {
+  background: var(--panel);
+  color: var(--ink2);
+}
+
+/* ── Front Page: a numbered column of stories ─────────────────────────────────── */
+:root[data-system="front"] .pm-day-plan > :is(ol, ul) {
+  gap: 0;
+}
+:root[data-system="front"] .pm-plan-row {
+  border-bottom: 1px solid var(--border);
+  padding-block: 0.5rem;
+}
+:root[data-system="front"] .pm-plan-row:last-child {
+  border-bottom: 0;
+}
+:root[data-system="front"] .pm-plan-mark {
+  width: 1.75rem;
+  height: auto;
+  align-items: flex-start;
+  justify-content: flex-start;
+  font-family: var(--head);
+  font-size: 1.875rem;
+  font-weight: 500;
+  line-height: 1;
+  color: var(--hot-text);
+}
+:root[data-system="front"] .pm-day-plan ol .pm-plan-text {
+  font-family: var(--head);
+  font-size: 1.1875rem;
+  font-weight: 500;
+  line-height: 1.25;
+}
+:root[data-system="front"] .pm-day-part {
+  margin-bottom: 0;
+  border-top: 1px solid var(--ink);
+  padding-top: 0.5rem;
+  color: var(--ink);
+}
+:root[data-system="front"] .pm-plan-tag {
+  color: var(--hot-text);
+}
+
+/* ── Strip Bay: a strip for each, in its holder ───────────────────────────────── */
+:root[data-system="strip"] .pm-day-plan > :is(ol, ul) {
+  gap: 0.1875rem;
+}
+:root[data-system="strip"] .pm-plan-row {
+  border-radius: var(--radius-sm);
+  padding: 0.3125rem 0.625rem;
+  background: var(--pp-bg);
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.2);
+  --ink: var(--pp-ink);
+  --ink2: var(--pp-ink2);
+  --ink3: var(--pp-ink3);
+  --accent: var(--pp-accent);
+  --accent-text: var(--pp-accent-text);
+  --accent-ink: var(--pp-accent-ink);
+  color: var(--pp-ink2);
+}
+:root[data-system="strip"] .pm-plan-mark {
+  width: 2rem;
+  height: auto;
+  margin: -0.3125rem 0 -0.3125rem -0.625rem;
+  border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+:root[data-system="strip"] .pm-day-plan ol .pm-plan-row:first-child .pm-plan-mark {
+  background: var(--hot);
+  color: var(--hot-ink);
+}
+:root[data-system="strip"] .pm-plan-tag {
+  border: 1px solid currentColor;
+  padding: 0 0.3125rem;
+  color: var(--pp-ink);
+}
+
+/* ── Skylight: lenses of glass ────────────────────────────────────────────────── */
+:root[data-system="sky"] .pm-plan-mark {
+  width: 1.75rem;
+  height: 1.75rem;
+  margin-top: -0.125rem;
+  border-radius: 99px;
+  background: var(--glass);
+  box-shadow: var(--glass-shadow-low);
+  color: var(--ink);
+}
+:root[data-system="sky"] .pm-day-plan ol .pm-plan-row:first-child .pm-plan-mark {
+  background: var(--hot);
+  color: var(--hot-ink);
+}
+:root[data-system="sky"] .pm-day-plan > :is(ol, ul) {
+  gap: 0.625rem;
+}
+:root[data-system="sky"] .pm-plan-tag {
+  border-radius: 99px;
+  padding: 0.125rem 0.5625rem;
+  background: var(--glass);
+  box-shadow: var(--glass-shadow-low);
+  color: var(--ink);
+}
+
+/* ── Plain: size alone ────────────────────────────────────────────────────────── */
+:root[data-system="plain"] .pm-day-plan > :is(ol, ul) {
+  gap: 0;
+}
+:root[data-system="plain"] .pm-plan-row {
+  border-top: 1px solid var(--border);
+  padding-block: 0.5rem;
+}
+:root[data-system="plain"] .pm-plan-mark {
+  width: 1rem;
+  height: auto;
+  align-items: baseline;
+  justify-content: flex-start;
+  font-weight: 400;
+  line-height: 1.625rem;
+  color: var(--ink3);
+}
+:root[data-system="plain"] .pm-day-plan ol .pm-plan-text {
+  font-size: 1.125rem;
+  font-weight: 400;
+}
+:root[data-system="plain"] .pm-day-plan ol .pm-plan-row:first-child .pm-plan-text {
+  font-size: 1.5rem;
+  font-weight: 500;
+  line-height: 1.25;
+  letter-spacing: -0.015em;
+}
+:root[data-system="plain"] .pm-day-part {
+  margin-top: 1.25rem;
+  font-weight: 400;
+}
+
+/* ── Poster: a block of colour for each ───────────────────────────────────────── */
+:root[data-system="poster"] .pm-day-plan ol .pm-plan-row {
+  align-items: center;
+  border-radius: var(--radius-sm);
+  padding: 0.625rem 0.875rem;
+  background: var(--block);
+  --block: var(--block2);
+  --ink: var(--on);
+  --ink2: var(--on);
+  --ink3: var(--on);
+  --on: var(--block2-ink);
+  color: var(--on);
+}
+:root[data-system="poster"] .pm-day-plan ol .pm-plan-row:first-child {
+  --block: var(--block0);
+  --on: var(--block0-ink);
+}
+:root[data-system="poster"] .pm-day-plan ol .pm-plan-row:nth-child(3n) {
+  --block: var(--block3);
+  --on: var(--block3-ink);
+}
+:root[data-system="poster"] .pm-day-plan ol .pm-plan-mark {
+  width: 1.75rem;
+  height: auto;
+  justify-content: flex-start;
+  font-family: var(--head);
+  font-size: 2.25rem;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--on);
+}
+:root[data-system="poster"] .pm-day-plan ol .pm-plan-text {
+  font-size: 1rem;
+  font-weight: 700;
+}
+:root[data-system="poster"] .pm-day-part {
+  font-weight: 800;
+  color: var(--ink);
+}
+:root[data-system="poster"] .pm-plan-tag {
+  border-radius: var(--radius-sm);
+  padding: 0.125rem 0.4375rem;
+  background: var(--block1);
+  color: var(--block1-ink);
+}
+
+/* ── Margin: a written list, numbered in red, each row on the paper's lines ───── */
+:root[data-system="margin"] .pm-day-plan > :is(ol, ul) {
+  gap: 0;
+}
+:root[data-system="margin"] .pm-day-plan :is(.pm-plan-row, .pm-plan-why, .pm-day-part) {
+  line-height: var(--line);
+}
+:root[data-system="margin"] .pm-day-part {
+  margin-block: 0;
+  color: var(--accent-text);
+}
+:root[data-system="margin"] .pm-plan-mark {
+  width: auto;
+  height: var(--line);
+  align-items: baseline;
+  font-family: var(--head);
+  font-size: 1.125rem;
+  color: var(--hot-text);
+}
+:root[data-system="margin"] .pm-plan-mark::after {
+  content: ".";
+}
+:root[data-system="margin"] .pm-day-plan ol .pm-plan-text {
+  font-family: var(--head);
+  font-size: 1.125rem;
+}
+:root[data-system="margin"] .pm-plan-tag {
+  color: var(--hot-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

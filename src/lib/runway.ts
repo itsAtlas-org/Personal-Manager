@@ -609,15 +609,15 @@ export type TodayCard = RunwayTaskCard | RunwayMilestoneCard;
 
 /** The Runway's Today column alone, for the Focus tab's Today panel. It is `placeCards` itself over
  *  the default columns, so Focus and the Agenda place today's plan and deadlines, work rolled
- *  forward, late milestones, and what was ticked off today (struck through, as the Runway shows it
- *  with Show done ticked) the same way. Named windows are left out: the panel is today, not the trip
+ *  forward, late milestones, and what was ticked off today (struck through, or left out by
+ *  `hideDoneBefore`, and then counted in `hidden`) the same way. Named windows are left out: the panel is today, not the trip
  *  that holds it, so a task planned over a window that is running today sits in that window's column
- *  on the Runway but in Today here, and Options' Show done does not apply. A stack card
- *  is opened into its tasks in this column (a short list has no room for a card that opens), each
+ *  on the Runway but in Today here. A stack card is opened into its tasks in this column (a short list has no room for a card that opens), each
  *  keeping its rolled mark. */
-export function todayCards(input: Omit<PlaceInput, "columns" | "hideDoneBefore">): {
+export function todayCards(input: Omit<PlaceInput, "columns">): {
   foreground: TodayCard[];
   background: TodayCard[];
+  hidden: number;
 } {
   const columns = buildColumns(input.today, []);
   const model = placeCards({ ...input, columns });
@@ -625,10 +625,16 @@ export function todayCards(input: Omit<PlaceInput, "columns" | "hideDoneBefore">
   const lanes = id === undefined ? undefined : model.lanes[id];
   const open = (cards: readonly RunwayCard[]): TodayCard[] =>
     cards.flatMap((c) => (c.kind === "stack" ? c.members : [c]));
-  return {
+  const shown = {
     foreground: open(lanes?.foreground ?? []),
     background: open(lanes?.background ?? []),
   };
+  const count = (c: { foreground: TodayCard[]; background: TodayCard[] }) =>
+    c.foreground.length + c.background.length;
+  // The model counts the later columns' too, so Today's own are what a second look has more of.
+  const hidden =
+    model.hiddenDone > 0 ? count(todayCards({ ...input, hideDoneBefore: null })) - count(shown) : 0;
+  return { ...shown, hidden };
 }
 
 /** When a task finished, as a time; NaN when it has no `completed_at` (or it doesn't parse), which

@@ -645,6 +645,21 @@ pub async fn route_focus_input(app: AppHandle, text: String) -> Result<flags::Fo
         Some(offer) => route.after_one_about_pm(&text, offer.wish),
         None => route,
     };
+    // Small models call "what's on my calendar this week?" a question about the world. Where PM's own reading
+    // of the words finds something of the person's, it is answered from PM, and no chat is offered for it.
+    let route = match route {
+        flags::FocusRoute::Choose { .. } | flags::FocusRoute::Unclear if assistant => {
+            let state = app.state::<AppState>();
+            let conn = state.conn()?;
+            let theirs = focus::is_theirs(&conn, &text, chrono::Utc::now(), resolve_zone(&conn))?;
+            if theirs {
+                flags::FocusRoute::Ask { text: text.clone() }
+            } else {
+                route
+            }
+        }
+        route => route,
+    };
 
     // Resolve the entity for a project-scoped preference draft (read-only — never invent an entity the
     // user hasn't confirmed; a name that doesn't resolve falls back to a global preference, exactly like

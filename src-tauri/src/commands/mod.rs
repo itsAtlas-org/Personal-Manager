@@ -33,6 +33,7 @@ pub(crate) mod direct_keys;
 mod export;
 mod icloud;
 mod keys;
+mod mail;
 mod map_data;
 mod open_anywhere;
 mod organise;
@@ -50,6 +51,7 @@ pub(crate) mod vault_writes;
 mod vaults;
 mod web_search;
 mod windows;
+mod work_log;
 
 pub use archivist::*;
 pub use assistant::*;
@@ -72,6 +74,7 @@ pub use direct_keys::*;
 pub use export::*;
 pub use icloud::*;
 pub use keys::*;
+pub use mail::*;
 pub use map_data::*;
 pub use open_anywhere::*;
 pub use organise::*;
@@ -84,6 +87,7 @@ pub use tasks::*;
 pub use vaults::*;
 pub use web_search::*;
 pub use windows::*;
+pub use work_log::*;
 
 // `resolve_zone` is called from `flags`, `milestones` and `projects` as
 // `crate::commands::resolve_zone`, so `shared` is re-exported too — at `pub(crate)`, which is

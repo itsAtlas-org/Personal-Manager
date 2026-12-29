@@ -150,6 +150,14 @@ describe("the Focus box", () => {
     expect(line().value).toBe("");
   });
 
+  it("keeps a line that asks for a change, and says that it can't yet", async () => {
+    show();
+    await type("add a task to buy bread", { kind: "change", text: "add a task to buy bread" });
+    expect(onAsk).not.toHaveBeenCalled();
+    expect(line().value).toBe("add a task to buy bread");
+    expect(screen.getByRole("status").textContent).toMatch(/can't add or change things/);
+  });
+
   it("keeps the line, and says why, when the question was refused", async () => {
     onAsk.mockRejectedValue("PM is locked: unlock it first");
     show(true);

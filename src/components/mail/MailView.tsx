@@ -1,0 +1,320 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// The Mail tab (#1450): the inboxes, the list, and one mail. It reads PM's own encrypted copy, and
+// nothing in it changes a mailbox (INVARIANTS.md I-47): a mail opened here is remembered in PM only.
+
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { markMailOpened, openMail, syncMailNow } from "../../lib/ipc";
+import { statusLine } from "../../lib/mail";
+import { folderEntry, inboxEntry, useMailPrefs } from "../../lib/mailPrefs";
+import type { MailRow, MailScope, OpenedMail } from "../../lib/types";
+import { useTheme } from "../../theme";
+import { sourceColors } from "../../theme/sourcePalette";
+import { Button, Callout, Explain, Input, Skeleton } from "../ui";
+import { MailBoxes } from "./MailBoxes";
+import { MailList } from "./MailList";
+import { MailReader } from "./MailReader";
+import { useMailData } from "./useMailData";
+
+const INBOXES: MailScope = { kind: "inboxes" };
+/** Long enough that a word typed at speed is one search. */
+const SEARCH_DELAY_MS = 200;
+
+export function MailView({ onLinkAccount }: { onLinkAccount: () => void }) {
+  const prefs = useMailPrefs();
+  const [scope, setScope] = useState<MailScope>(INBOXES);
+  const [typed, setTyped] = useState("");
+  const [words, setWords] = useState("");
+  const [unreadOnly, setUnreadOnly] = useState(false);
+  const searching = words !== "";
+  const data = useMailData({
+    // The search looks through every folder, whichever is open.
+    scope: searching ? { kind: "everything" } : scope,
+    words,
+    unreadOnly,
+  });
+  const [openId, setOpenId] = useState<number | null>(null);
+  const [opened, setOpened] = useState<OpenedMail | null>(null);
+  const [openError, setOpenError] = useState<string | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const asked = useRef(0);
+  const reader = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    const next = typed.trim();
+    // Emptied, the list is back at once.
+    const timer = window.setTimeout(() => setWords(next), next ? SEARCH_DELAY_MS : 0);
+    return () => window.clearTimeout(timer);
+  }, [typed]);
+
+  const { system, accent, colorblind } = useTheme();
+  const { accounts } = data;
+  const colors = useMemo(
+    () =>
+      sourceColors(
+        (accounts ?? []).map((a) => a.source_id),
+        system,
+        accent,
+        colorblind,
+      ),
+    [accounts, system, accent, colorblind],
+  );
+
+  // The entry being read can go: hidden, folded away, or its account removed. All inboxes stays.
+  const gone =
+    scope.kind === "folder" &&
+    accounts !== null &&
+    (prefs.accountsClosed ||
+      !accounts.some((a) =>
+        a.folders.some(
+          (f) =>
+            f.id === scope.id &&
+            !prefs.hidden.has(inboxEntry(a)) &&
+            (f.role === "inbox" || !prefs.hidden.has(folderEntry(a, f))),
+        ),
+      ));
+  useEffect(() => {
+    if (gone) setScope(INBOXES);
+  }, [gone]);
+
+  const close = () => {
+    asked.current++;
+    setOpenId(null);
+    setOpened(null);
+    setOpenError(null);
+  };
+
+  function pick(next: MailScope) {
+    setTyped("");
+    setWords("");
+    setScope(next);
+    close();
+  }
+
+  async function open(id: number) {
+    const n = ++asked.current;
+    setOpenId(id);
+    setOpenError(null);
+    setOpened((o) => (o?.mail.row.id === id ? o : null));
+    reader.current?.scrollTo?.({ top: 0 });
+    try {
+      const mail = await openMail(id);
+      if (n !== asked.current) return;
+      setOpened(mail);
+      data.patchRow(id, { unread: false });
+      void data.reloadAccounts();
+    } catch (e) {
+      if (n === asked.current) setOpenError(String(e));
+    }
+  }
+
+  async function markUnread(row: MailRow) {
+    try {
+      await markMailOpened(row.id, false);
+      // Left open it would look read.
+      close();
+      data.patchRow(row.id, { unread: true });
+      void data.reloadAccounts();
+    } catch (e) {
+      setOpenError(String(e));
+    }
+  }
+
+  const status = accounts ? statusLine(accounts) : "";
+  const reading = accounts?.some((a) => a.live.reading) === true;
+  const stuck = accounts?.filter((a) => a.needs_reconnect) ?? [];
+  const failed = accounts?.find((a) => !a.needs_reconnect && !a.live.reading && a.live.error);
+  // The first copy of a big mailbox takes a while: an empty list then isn't an empty mailbox.
+  const copying = accounts?.some((a) => a.live.more || a.last_synced_at === null) === true;
+  const rows = useDeferredValue(data.rows);
+  const inbox = opened && accounts?.find((a) => a.source_id === opened.mail.row.source_id);
+
+  const head = (
+    <header className="pm-people-head flex flex-wrap items-center justify-between gap-3 border-b border-border px-6 py-3">
+      <div className="flex items-center gap-1.5" data-help="nav-mail">
+        <h1 className="pm-h1 pm-people-title">Mail</h1>
+        <Explain title="What does PM do with mail?">
+          <p>
+            PM copies your mail to this computer, encrypted, and only reads your mailbox: it
+            changes, moves, deletes and sends nothing. A mail you open here stays unread in iCloud.
+          </p>
+        </Explain>
+      </div>
+      {accounts !== null && accounts.length > 0 && (
+        <div className="flex min-w-0 flex-wrap items-center gap-3">
+          <span role="status" className="text-xs text-ink3">
+            {status}
+          </span>
+          <Button
+            size="sm"
+            variant="tertiary"
+            disabled={reading}
+            onClick={() => {
+              setSyncError(null);
+              syncMailNow().catch((e) => setSyncError(String(e)));
+            }}
+          >
+            Check now
+          </Button>
+          <div className="w-60" data-help="mail-list">
+            <Input
+              type="search"
+              aria-label="Search all mail"
+              placeholder="Search all mail"
+              value={typed}
+              onChange={(e) => {
+                setTyped(e.target.value);
+                close();
+              }}
+            />
+          </div>
+        </div>
+      )}
+    </header>
+  );
+
+  if (accounts === null || accounts.length === 0)
+    return (
+      <div className="flex h-full min-h-0 flex-1 flex-col">
+        {head}
+        <div className="flex max-w-xl flex-col items-start gap-4 px-6 py-8">
+          {data.accountsError !== null ? (
+            <Callout>PM couldn&rsquo;t open your mail: {data.accountsError}</Callout>
+          ) : accounts === null ? (
+            <Skeleton className="h-7 w-full" />
+          ) : (
+            <>
+              <h2 className="pm-h2">Read your iCloud Mail here</h2>
+              <p className="text-sm text-ink2">
+                Every inbox in one list, copied to this computer and encrypted. PM only reads it.
+                Gmail and Outlook come later.
+              </p>
+              <Button variant="primary" onClick={onLinkAccount}>
+                Link iCloud Mail
+              </Button>
+            </>
+          )}
+        </div>
+      </div>
+    );
+
+  return (
+    <div className="flex h-full min-h-0 flex-1 flex-col">
+      {head}
+      {(stuck.length > 0 || failed || syncError || data.accountsError) && (
+        <div className="flex flex-col gap-2 border-b border-border px-6 py-2">
+          {stuck.length > 0 && (
+            <Callout>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  Apple needs a new app-specific password for{" "}
+                  {stuck.map((a) => a.address).join(", ")}. The mail already here is kept.
+                </span>
+                <Button size="sm" onClick={onLinkAccount}>
+                  Reconnect
+                </Button>
+              </div>
+            </Callout>
+          )}
+          {failed && (
+            <p className="text-xs text-ink3">
+              {failed.address}: {failed.live.error}
+            </p>
+          )}
+          {(syncError ?? data.accountsError) && (
+            <Callout>{syncError ?? data.accountsError}</Callout>
+          )}
+        </div>
+      )}
+      <div className="flex min-h-0 flex-1">
+        <aside className="pm-people-pane flex w-52 shrink-0 flex-col overflow-y-auto border-r border-border">
+          <MailBoxes
+            accounts={accounts}
+            colors={colors}
+            scope={searching ? null : scope}
+            prefs={prefs}
+            onPick={pick}
+            onFold={prefs.setAccountsClosed}
+            onShow={prefs.setShown}
+          />
+        </aside>
+        <section
+          aria-label={searching ? "Found mail" : "Mail"}
+          className="pm-people-pane flex min-h-0 min-w-0 flex-1 basis-0 flex-col border-r border-border"
+        >
+          <div className="flex items-center justify-end border-b border-border px-3 py-1">
+            <Button
+              size="xs"
+              variant={unreadOnly ? "secondary" : "tertiary"}
+              aria-pressed={unreadOnly}
+              onClick={() => {
+                setUnreadOnly((on) => !on);
+                close();
+              }}
+            >
+              Unread only
+            </Button>
+          </div>
+          {data.listError !== null ? (
+            <Callout className="m-4">PM couldn&rsquo;t list your mail: {data.listError}</Callout>
+          ) : rows === null ? (
+            <div className="flex flex-col gap-3 p-4">
+              <Skeleton className="h-10 w-full" />
+              <Skeleton className="h-10 w-full" />
+              <Skeleton className="h-10 w-full" />
+            </div>
+          ) : rows.length === 0 ? (
+            <p className="px-4 py-8 text-center text-sm text-ink3">
+              {searching
+                ? "No mail has all of those words."
+                : unreadOnly
+                  ? "Nothing unread."
+                  : copying && stuck.length < accounts.length
+                    ? "PM is copying your mail. The newest comes first."
+                    : "Nothing here."}
+            </p>
+          ) : (
+            <MailList
+              rows={rows}
+              accounts={accounts}
+              colors={colors}
+              openId={openId}
+              withFolder={searching}
+              oneAccount={!searching && scope.kind === "folder"}
+              more={data.more}
+              loadingMore={data.loadingMore}
+              now={new Date()}
+              onOpen={(row) => void open(row.id)}
+              onMore={data.loadMore}
+            />
+          )}
+        </section>
+        <section
+          ref={reader}
+          aria-label="Message"
+          aria-busy={openId !== null && opened === null && openError === null}
+          className="pm-people-pane min-h-0 min-w-0 flex-[1.45] basis-0 overflow-y-auto"
+        >
+          {openError !== null && <Callout className="m-6">{openError}</Callout>}
+          {opened ? (
+            <MailReader
+              opened={opened}
+              address={inbox?.address ?? ""}
+              color={colors.get(opened.mail.row.source_id) ?? "currentColor"}
+              onUnread={() => void markUnread(opened.mail.row)}
+              onRetry={() => void open(opened.mail.row.id)}
+            />
+          ) : openId !== null && openError === null ? (
+            <div className="flex flex-col gap-3 p-6">
+              <Skeleton className="h-7 w-2/3" />
+              <Skeleton className="h-24 w-full" />
+            </div>
+          ) : (
+            openError === null && <p className="p-6 text-sm text-ink3">Pick a mail to read it.</p>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}

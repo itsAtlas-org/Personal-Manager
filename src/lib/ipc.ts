@@ -27,6 +27,11 @@ import type {
   VaultFault,
   ComparedPlan,
   DayPlanState,
+  MailAccount,
+  MailAfter,
+  MailPage,
+  MailScope,
+  OpenedMail,
 } from "./types";
 import type {
   Catalogue,
@@ -285,6 +290,7 @@ import type {
   MilestoneMention,
   WebChoice,
   WebSearchState,
+  WorkLog,
   WipeReport,
   WipeSelection,
   CalendarWriteLanded,
@@ -1946,15 +1952,17 @@ export const chooseContactsLists = (
  *  new one. Reads the store and the keychain; no network. */
 export const icloudAccountsStatus = () => invoke<AppleAccount[]>("icloud_accounts_status");
 
-/** Link an Apple account for Contacts (in the chosen mode), Calendar (`calendar`), or both; `mode`
- *  null leaves Contacts out. Apple is asked first; nothing is saved unless it accepts the Apple ID and
+/** Link an Apple account for Contacts (in the chosen mode), Calendar (`calendar`), Mail (`mail`, with
+ *  its address when the Apple ID isn't an iCloud Mail address itself), or several; `mode` null leaves
+ *  Contacts out, `mail` null Mail. Apple is asked first; nothing is saved unless it accepts the Apple ID and
  *  app-specific password. */
 export const linkIcloudAccount = (
   appleId: string,
   appSecret: string,
   mode: ContactsMode | null,
   calendar = false,
-) => invoke<LinkedApple>("link_icloud_account", { appleId, appSecret, mode, calendar });
+  mail: { address: string | null } | null = null,
+) => invoke<LinkedApple>("link_icloud_account", { appleId, appSecret, mode, calendar, mail });
 
 /** Reconnect an Apple account that PM already has a row for (a restored vault, a revoked password):
  *  a new app-specific password for the same Apple ID. */
@@ -1965,6 +1973,45 @@ export const relinkIcloudAccount = (appleId: string, appSecret: string) =>
  *  are listed, ticked; follow with `syncCalendar` for their events. */
 export const turnOnIcloudCalendar = (appleId: string) =>
   invoke<WithHeld<{ apple: AppleAccount }>>("turn_on_icloud_calendar", { appleId });
+
+/** Turn Mail on for an Apple account already linked, with the password PM holds. `address` is its iCloud
+ *  Mail address when the Apple ID isn't one. PM starts reading it by itself. */
+export const turnOnIcloudMail = (appleId: string, address: string | null) =>
+  invoke<WithHeld<{ apple: AppleAccount }>>("turn_on_icloud_mail", { appleId, address });
+
+/** Take PM's copy of an Apple account's mail away. Nothing in the mailbox changes. */
+export const removeIcloudMail = (appleId: string) =>
+  invoke<AppleRelease>("remove_icloud_mail", { appleId });
+
+// Mail. Read-only: none of these changes a mailbox. The main window's and the vault owner's.
+
+/** The linked mailboxes with their folders, and what PM is doing with each. No network. */
+export const mailOverview = () => invoke<MailAccount[]>("mail_overview");
+
+/** A page of mail, newest first. `words` are looked for on this computer only. */
+export const listMail = (wanted: {
+  scope: MailScope;
+  words?: string;
+  unread_only?: boolean;
+  after?: MailAfter | null;
+}) => invoke<MailPage>("list_mail", { wanted });
+
+/** Open a mail: PM remembers that it was. A text PM doesn't keep is asked of the server. */
+export const openMail = (id: number) => invoke<OpenedMail>("open_mail", { id });
+
+/** Mark a mail as opened in PM, or not. The mailbox isn't told. */
+export const markMailOpened = (id: number, opened: boolean) =>
+  invoke<void>("mark_mail_opened", { id, opened });
+
+/** Look for new mail now, in the background. */
+export const syncMailNow = () => invoke<void>("sync_mail_now");
+
+/** The Mail tab opened or the window came back: look for new mail, at most once a minute. */
+export const syncMailIfDue = () => invoke<void>("sync_mail_if_due");
+
+/** Fires when PM's copy of the mail, or what PM is doing with it, changed. */
+export const onMailChanged = (handler: () => void): Promise<UnlistenFn> =>
+  listen("mail://changed", () => handler());
 
 /** Add Contacts, in the chosen mode, to an Apple account whose password PM already holds. */
 export const addIcloudContacts = (appleId: string, mode: ContactsMode) =>
@@ -3591,6 +3638,15 @@ export const undoAssistantChanges = (ids: number[], anyway = false) =>
 /** Undo the newest change that stands; again, the one before it. Empty when there is none. */
 export const undoLastAssistantChange = () =>
   invoke<AssistantOutcome[]>("undo_last_assistant_change");
+
+/** The Developer tab's trial: the document that says what other AI apps are doing, as PM last read it; null
+ *  while none is chosen. */
+export const workLogState = () => invoke<WorkLog | null>("work_log_state");
+/** Read the Google document at `link` from now on. PM has to have it already. */
+export const chooseWorkLog = (link: string) => invoke<WorkLog | null>("choose_work_log", { link });
+export const readWorkLog = () => invoke<WorkLog | null>("read_work_log");
+/** Stop reading it, and forget what was read. The document stays where it is. */
+export const stopWorkLog = () => invoke<WorkLog | null>("stop_work_log");
 
 /** Developer mode: suggest `task` as if it was asked for, or with null a few changes to what is in PM. */
 export const assistantTry = (task: string | null) =>

@@ -5,7 +5,8 @@
 //! [`gather`] reads everything relevant and [`bundle`] cuts it to a size a model can hold and says what it
 //! left out (#1441). Once a day a model turns that into a plan: [`report`] is what it is asked and how its
 //! answer is read, [`daily`] when that happens and what it may cost (#1444). [`changes`] is the one way
-//! anything the assistant wants changed is changed: suggested, asked about, made, and undone (#1445). Chat
+//! anything the assistant wants changed is changed: suggested, asked about, made, and undone (#1445). [`work_log`] is what the
+//! user's other AI apps say they are doing. Chat
 //! asks a narrower thing of the same reads: [`for_chat`] works out what one question is about and looks up
 //! only that (#1442), and only what the person lets that chat see ([`access`]). [`focus`] is a question typed
 //! in the Focus box, which the assistant answers from the same look-up (#1446), and [`about_pm`] one about PM
@@ -23,12 +24,14 @@ pub mod bundle;
 pub mod changes;
 pub mod cite;
 pub mod daily;
+pub mod drafts;
 pub mod focus;
 pub mod for_chat;
 pub mod gather;
 mod mod_data;
 pub mod question;
 pub mod report;
+pub mod work_log;
 
 use rusqlite::Connection;
 use serde::Serialize;

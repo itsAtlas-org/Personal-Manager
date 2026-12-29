@@ -240,7 +240,7 @@ async fn answer(app: &AppHandle, typed: &str, on_words: &Channel<String>) -> Res
             completion.unusable_reason().unwrap_or("it came back empty")
         )));
     }
-    let mut said = cite::link(written, &part.refs);
+    let mut said = cite::link(&focus::ids_behind(written, &part.refs), &part.refs);
     if completion.truncated {
         said.push_str("… (cut off: the model reached its maximum length)");
     }
