@@ -33,6 +33,14 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
+    version: "3.282.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "The assistant can have its own AI model, in Settings › AI & Models, below Chat and Background. For example, a model on your own computer for the assistant, and cloud models for the rest. Until you pick one, it uses the same as Background.",
+      "Settings and the Assistant tab now say where the assistant's data goes with the model it uses. If its list has only a local model, it never moves to a cloud model: when that model can't answer, it stops and says so.",
+    ],
+  },
+  {
     version: "3.281.1-alpha",
     date: "2026-12-29",
     highlights: [

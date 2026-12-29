@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { getLocalLlmConfig } from "../../lib/ipc";
 import { useLocalAiSwitch } from "../../lib/localAiSwitch";
 import type { LocalFacts } from "../../lib/roleRoute";
-import type { RoleName } from "../../lib/types";
+import type { ListRole } from "../../lib/types";
 
 /**
  * What a role's "Add a model" picker needs to know about this computer: whether Local AI is on,
@@ -20,17 +20,18 @@ import type { RoleName } from "../../lib/types";
 export function useLocalFacts(
   refreshKey?: unknown,
   where?: LocalFacts["where"],
-): Record<RoleName, LocalFacts> {
+): Record<ListRole, LocalFacts> {
   const localAi = useLocalAiSwitch();
   const on = localAi?.on === true;
   const [chosen, setChosen] = useState<{
     chat: string | null;
     background: string | null;
+    assistant: string | null;
     elsewhere: boolean;
-  }>({ chat: null, background: null, elsewhere: false });
+  }>({ chat: null, background: null, assistant: null, elsewhere: false });
   useEffect(() => {
     if (!on) {
-      setChosen({ chat: null, background: null, elsewhere: false });
+      setChosen({ chat: null, background: null, assistant: null, elsewhere: false });
       return;
     }
     let cancelled = false;
@@ -40,6 +41,7 @@ export function useLocalFacts(
           setChosen({
             chat: c.chat_model?.trim() || null,
             background: c.background_model?.trim() || null,
+            assistant: c.assistant_model?.trim() || null,
             // Local AI points at a server on another machine: the picker then says "Your Local AI
             // server", never "This computer" (the rows, the card and the strip say the same, by the
             // same backend test).
@@ -55,5 +57,6 @@ export function useLocalFacts(
   return {
     chat: { on, model: chosen.chat, elsewhere: chosen.elsewhere, where },
     background: { on, model: chosen.background, elsewhere: chosen.elsewhere, where },
+    assistant: { on, model: chosen.assistant, elsewhere: chosen.elsewhere, where },
   };
 }

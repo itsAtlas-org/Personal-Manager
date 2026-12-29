@@ -83,7 +83,8 @@ impl DirectProvider {
     pub(crate) fn role(&self, role: Role) -> &RoleKeys {
         match role {
             Role::Chat => &self.chat,
-            Role::Background => &self.background,
+            // It has no older rows of its own (`llm_gateway::cloud_provider_key`).
+            Role::Background | Role::Assistant => &self.background,
         }
     }
 }
@@ -851,7 +852,7 @@ pub(crate) fn effort_for(
 pub(crate) fn default_effort(role: Role, model: &DirectModel) -> Option<String> {
     match role {
         Role::Chat => None,
-        Role::Background => background_default_effort(model),
+        Role::Background | Role::Assistant => background_default_effort(model),
     }
 }
 
@@ -1154,6 +1155,8 @@ pub(crate) struct DirectRoleView {
 pub(crate) struct DirectRolesView {
     pub chat: DirectRoleView,
     pub background: DirectRoleView,
+    /// `None` while the assistant follows Background: then there is nothing of its own to say.
+    pub assistant: Option<DirectRoleView>,
 }
 
 #[derive(Debug, Serialize)]
@@ -1303,6 +1306,12 @@ pub(crate) fn build_state(
             roles: DirectRolesView {
                 chat: role_view(conn, d.provider, Role::Chat)?,
                 background: role_view(conn, d.provider, Role::Background)?,
+                assistant: if crate::route::serving_role(conn, Role::Assistant)? == Role::Assistant
+                {
+                    Some(role_view(conn, d.provider, Role::Assistant)?)
+                } else {
+                    None
+                },
             },
             // What the pickers draw: a model whose company has retired it is never offered (a row
             // already in someone's list stays there and says so; it is not added from here).

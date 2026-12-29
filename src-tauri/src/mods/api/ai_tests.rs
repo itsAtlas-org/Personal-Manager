@@ -1643,6 +1643,7 @@ fn only_an_arm_on_your_own_key_needs_a_yes() {
     let cloud =
         |provider| CloudArm::new(provider, Secret::from("k".to_string()), vec!["a/b".into()]);
     let local = || LocalArm {
+        role: crate::llm_gateway::Role::Background,
         base_url: "http://127.0.0.1:1".into(),
         model: "m".into(),
         token: None,

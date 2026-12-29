@@ -4,8 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { activeLocalTest, testLocalLlm } from "../../lib/ipc";
-import type { LocalRole } from "../../lib/localModelState";
-import type { LocalTestResult } from "../../lib/types";
+import type { ListRole, LocalTestResult } from "../../lib/types";
 
 /** One role's last test: a result the backend returned, or a refusal it raised before running. */
 export type RoleTest = { result: LocalTestResult | null; error: string | null };
@@ -16,8 +15,8 @@ export interface RoleTests {
   testing: string | null;
   /** The last outcome per role. */
   tests: Record<string, RoleTest>;
-  runTest: (role: LocalRole) => Promise<void>;
-  clearTest: (role: LocalRole) => void;
+  runTest: (role: ListRole) => Promise<void>;
+  clearTest: (role: ListRole) => void;
 }
 
 /**
@@ -68,7 +67,7 @@ export function useRoleTests(endpointEpoch: number): RoleTests {
   /** Drop a test result the settings above it have just made untrue — the same rule the endpoint
    *  Check follows when the URL or token changes. A pass shown against a model you have since
    *  swapped is worse than no pass at all. */
-  function clearTest(role: LocalRole) {
+  function clearTest(role: ListRole) {
     setTests((t) => ({ ...t, [role]: { result: null, error: null } }));
   }
 
@@ -80,7 +79,7 @@ export function useRoleTests(endpointEpoch: number): RoleTests {
    *  starts loading and never finishes. The backend does the careful part (report what was already
    *  loaded, yield to chat, own nothing it did not load, record no health verdict) and OWNS the job,
    *  so this promise resolving is a convenience rather than the only way the answer arrives. */
-  async function runTest(role: LocalRole) {
+  async function runTest(role: ListRole) {
     const asked = endpointEpoch;
     setTesting(role);
     setTests((t) => ({ ...t, [role]: { result: null, error: null } }));

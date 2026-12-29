@@ -13,6 +13,7 @@ import { useEffect, useState } from "react";
 import { assistantState, setAssistantContacts, setAssistantOn } from "../../lib/ipc";
 import type { AssistantSwitches as Switches } from "../../lib/types";
 import { Callout, Explain } from "../ui";
+import { AssistantModel } from "./AssistantModel";
 import { AssistantReads } from "./AssistantReads";
 import { AssistantSwitches } from "./AssistantSwitches";
 import { ChatsMaySee } from "./ChatsMaySee";
@@ -24,7 +25,7 @@ const standing = (now: Switches | null) => {
   return now.contacts ? "On" : "On, without your contacts";
 };
 
-export function AssistantView() {
+export function AssistantView({ onOpenModels }: { onOpenModels?: () => void }) {
   const [switches, setSwitches] = useState<Switches | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -77,6 +78,7 @@ export function AssistantView() {
             onAssistant={(on) => void change(setAssistantOn(on))}
             onContacts={(on) => void change(setAssistantContacts(on))}
           />
+          <AssistantModel onOpenModels={onOpenModels} />
           <ChatsMaySee />
           {switches?.on && <AssistantReads contacts={switches.contacts} />}
           {switches && !switches.on && <WouldRead />}

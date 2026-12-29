@@ -291,8 +291,8 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
           {
             id: "sec-ai-models",
             label: "Models",
-            hint: "Which models chat and background work use",
-            keywords: "model chat background cloud fallback switch list free",
+            hint: "Which models chat, background work and the assistant use",
+            keywords: "model chat background assistant cloud fallback switch list free",
           },
           {
             id: "sec-ai-keys",

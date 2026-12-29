@@ -648,6 +648,7 @@ mod tests {
 
     fn local_arm() -> LocalArm {
         LocalArm {
+            role: Role::Background,
             base_url: "http://127.0.0.1:1".into(),
             model: "llama3".into(),
             token: None,
@@ -849,7 +850,7 @@ mod tests {
                     llm_gateway::CHAT_ROUTING_KEY,
                     llm_gateway::CHAT_MODEL_EMPTIED_KEY,
                 ),
-                Role::Background => (
+                Role::Background | Role::Assistant => (
                     llm_gateway::BACKGROUND_ROUTING_KEY,
                     llm_gateway::BACKGROUND_MODEL_EMPTIED_KEY,
                 ),
@@ -1260,6 +1261,7 @@ mod tests {
         prefs.emptied = llm_gateway::Emptied {
             chat: true,
             background: false,
+            assistant: false,
         };
         let p = plan(
             Inputs {
@@ -1356,6 +1358,7 @@ mod tests {
         prefs.emptied = llm_gateway::Emptied {
             chat: true,
             background: false,
+            assistant: false,
         };
         let route = stored(vec![a.clone(), Entry::Local, or("v/a")]);
         let p = plan(
@@ -1579,6 +1582,63 @@ mod tests {
             true
         ))
         .starts_with("CloudForPower"));
+    }
+
+    /// The battery question names Chat and background work, so even a yes to both moves nothing for
+    /// an assistant with a list of its own. And one that may only use this computer has no cloud
+    /// model in its plan at all, whatever is wrong with the local one.
+    #[test]
+    fn an_assistant_with_its_own_list_never_goes_to_a_company_it_was_not_given() {
+        let at = CloudProvider::Anthropic;
+        let ctx = RuntimeContext {
+            battery_low: true,
+            scope: PowerScope::Both,
+            consent: Consent::ALL,
+            direct_consent: DirectConsent::NONE.with(at, PowerScope::Both),
+            providers: RoleProviders {
+                chat: at,
+                background: at,
+            },
+            keep_local: false,
+        };
+        assert!(ctx.moves(Role::Chat) && ctx.moves(Role::Background));
+        assert!(!ctx.moves(Role::Assistant));
+        let mut prefs = llm_gateway::RoutingPrefs::uniform(llm_gateway::ProviderPref::Local);
+        prefs.assistant_own = true;
+        let go = |entries: Vec<Entry>, prefs: &RoutingPrefs, local: Option<LocalArm>| {
+            let mut asked = 0;
+            let p = plan(
+                Inputs {
+                    role: Role::Assistant,
+                    route: &stored(entries),
+                    prefs,
+                    ctx: &ctx,
+                    local,
+                },
+                Mode::Person,
+                &mut |p| {
+                    asked += 1;
+                    all_keyed(p)
+                },
+                &|_| true,
+            )
+            .unwrap();
+            (shape(&p), asked)
+        };
+        let both = go(vec![Entry::Local, direct(at)], &prefs, Some(local_arm())).0;
+        assert!(both.starts_with("LocalThenCloud["), "{both}");
+        let only = || vec![Entry::Local];
+        let ready = go(only(), &prefs, Some(local_arm()));
+        assert!(
+            ready.0.starts_with("LocalOnly[") && ready.1 == 0,
+            "{ready:?}"
+        );
+        assert_eq!(go(only(), &prefs, None), ("nothing".into(), 0));
+        prefs.local_ai_on = false;
+        assert_eq!(go(only(), &prefs, Some(local_arm())), ("nothing".into(), 0));
+        prefs.local_ai_on = true;
+        prefs.emptied.assistant = true;
+        assert_eq!(go(only(), &prefs, None), ("nothing".into(), 0));
     }
 
     /// The plan answers for the models it may use (the cost logger) and for whether it needs Local AI.

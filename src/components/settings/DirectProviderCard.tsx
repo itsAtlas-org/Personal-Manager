@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 
 import {
   dayMonthYear,
+  andList,
   flippedLine,
   keyVerdict,
   movedLine,
@@ -32,7 +33,7 @@ import type {
   DirectProviderView,
   KeyCheckResult,
   RegionRefusal,
-  RoleName,
+  ListRole,
 } from "../../lib/types";
 import {
   Button,
@@ -221,7 +222,7 @@ export function DirectProviderCard({ info, view, reload, orKey, onError, onKeySa
   }
 
   function askRemove() {
-    if (view.roles.chat.uses_this_provider || view.roles.background.uses_this_provider) {
+    if (using.length > 0) {
       setConfirming(true);
     } else {
       void remove();
@@ -301,13 +302,13 @@ export function DirectProviderCard({ info, view, reload, orKey, onError, onKeySa
   const canRecheck = hasKey && offersRecheckFor(info, current, tier, view.blocked);
   const terms = termsFor(info, view);
   const badge = tierBadge(info, view);
-  const using = (["chat", "background"] as RoleName[]).filter(
-    (r) => view.roles[r].uses_this_provider,
+  const using = (["chat", "background", "assistant"] as ListRole[]).filter(
+    (r) => view.roles[r]?.uses_this_provider,
   );
   const usingSentence =
-    using.length === 2
-      ? "Chat and Background use it now. They'll go back to OpenRouter."
-      : `${roleName(using[0] ?? "chat")} uses it now. It'll go back to OpenRouter.`;
+    using.length === 1
+      ? `${roleName(using[0])} uses it now. It'll go back to OpenRouter.`
+      : `${andList(using.map(roleName))} use it now. They'll go back to OpenRouter.`;
 
   return (
     <div ref={cardRef} className="border-t border-rule py-3">

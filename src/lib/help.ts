@@ -820,6 +820,10 @@ export const HELP: Record<string, HelpEntry> = {
     title: "Background model",
     body: "The models that do background work: the Focus briefing, sorting suggestions in Review, your Learning You profile, chat titles and summaries, and mods' AI requests. Free models work well. Add several so work carries on when one hits its daily cap. The list works like Chat's.",
   },
+  "settings-assistant-models": {
+    title: "Assistant model",
+    body: "The models the assistant uses when it reads PM for Focus. It uses Background's list until you give it its own, for example a local model here and cloud models for Chat and Background. If its list only has a local model, nothing it reads goes to a cloud model: when that model can't answer, the assistant stops and says so. The On battery rules never move it.",
+  },
   "settings-indexing-speed": {
     title: "Indexing speed",
     body: "How hard your computer works while indexing files. Fast uses whatever it needs. Gentle pauses between files and works in smaller batches, so your computer stays usable. Calendars always sync at full speed. Changes apply at once, even mid-sync, and never change what gets indexed.",

@@ -2194,6 +2194,7 @@ fn local_budget_window(
     let is_local_model = [
         llm_gateway::LOCAL_CHAT_MODEL_KEY,
         llm_gateway::LOCAL_BACKGROUND_MODEL_KEY,
+        llm_gateway::LOCAL_ASSISTANT_MODEL_KEY,
     ]
     .iter()
     .any(|k| db::get_setting(conn, k).ok().flatten().as_deref() == Some(model));
@@ -2674,6 +2675,7 @@ mod tests {
 
     fn local_arm() -> llm_gateway::LocalArm {
         llm_gateway::LocalArm {
+            role: crate::llm_gateway::Role::Chat,
             base_url: "http://127.0.0.1:1".into(),
             model: "llama3".into(),
             token: None,

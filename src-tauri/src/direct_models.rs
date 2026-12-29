@@ -312,7 +312,9 @@ pub(crate) fn default_for(
     let s = section(provider)?;
     let id = match role {
         crate::llm_gateway::Role::Chat => &s.default_chat,
-        crate::llm_gateway::Role::Background => &s.default_background,
+        crate::llm_gateway::Role::Background | crate::llm_gateway::Role::Assistant => {
+            &s.default_background
+        }
     };
     s.models.iter().find(|m| &m.id == id)
 }
