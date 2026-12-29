@@ -357,6 +357,13 @@ pub fn build_flag_snapshot(facts: &SnapshotFacts<'_>, now: &str, zone: Tz) -> Op
         })
         .collect();
 
+    // A milestone that is due soon and long in progress is said once, on its deadline's line.
+    let due: HashSet<&str> = flags
+        .iter()
+        .filter(|f| f.r#type == flags::TYPE_DEADLINE_APPROACHING)
+        .map(|f| f.anchor.as_str())
+        .collect();
+    let mut in_progress = Vec::new();
     let mut overdue = Vec::new();
     let mut due_soon = Vec::new();
     let mut today_events = Vec::new();
@@ -377,12 +384,19 @@ pub fn build_flag_snapshot(facts: &SnapshotFacts<'_>, now: &str, zone: Tz) -> Op
             }
             flags::TYPE_DEADLINE_APPROACHING => {
                 if let Some(mut line) = milestone_line(&milestone_by_id, &f.anchor, today, false) {
-                    let still = f.anchor.parse().ok();
-                    if let Some(days) = still.and_then(|id: i64| still_by_milestone.get(&id)) {
+                    let id: Option<i64> = f.anchor.parse().ok();
+                    if let Some(days) = id.and_then(|id| still_by_milestone.get(&id)) {
                         line.push_str(&still_suffix(*days));
+                    }
+                    let m = id.and_then(|id| milestone_by_id.get(&id));
+                    if let Some(days) = m.and_then(|(_, m)| m.in_progress_days) {
+                        line.push_str(&format!(", and it has been in progress for {days} days"));
                     }
                     due_soon.push(line);
                 }
+            }
+            flags::TYPE_LONG_IN_PROGRESS if !due.contains(f.anchor.as_str()) => {
+                in_progress.extend(flags::long_in_progress_line(&milestone_by_id, &f.anchor));
             }
             flags::TYPE_HAPPENING_TODAY => {
                 if let Some(mut line) = event_line(&event_by_uid, &f.anchor, zone, true) {
@@ -467,6 +481,11 @@ pub fn build_flag_snapshot(facts: &SnapshotFacts<'_>, now: &str, zone: Tz) -> Op
     );
     push_group(&mut out, "Blocked", &blocked);
     push_group(&mut out, "Quick wins (≈ an hour each)", &quick);
+    push_group(
+        &mut out,
+        "In progress for a long time — is it stuck?",
+        &in_progress,
+    );
     push_group(&mut out, "Gone quiet — take a look", &stale);
     // "N part of a bigger one" retired with `parent` (#278) — a project folded into another is
     // now merged away rather than left standing with a suppressed status, so there is no such
@@ -870,7 +889,7 @@ fn build_messages(snapshot: &str, profile: Option<&str>) -> Vec<ChatMessage> {
          is simply gone). When a deadline says nothing has moved on its project, keep that with it, \
          number and all. Lead with what's most pressing (overdue, due soon), then today's events and \
          what to prepare for, then blocked work and quick wins they could knock out in a gap, and \
-         gently flag anything that's gone quiet. The task groups are the user's own to-do list for \
+         gently flag anything that's gone quiet or has been in progress for a long time. The task groups are the user's own to-do list for \
          today and the next few days, and the calendar groups are what is on their calendar this \
          week: use them to say what to get done today and where the day's gaps are, and mention a \
          calendar event only when it matters for the day. Name the actual projects, tasks and events \
@@ -1039,6 +1058,7 @@ mod tests {
             event_missing: false,
             state: Some("unmet".into()),
             status: Some("in_progress".into()),
+            in_progress_days: None,
             source_type: None,
             external_id: None,
             sort_order: id,
@@ -1153,6 +1173,44 @@ mod tests {
             NOW,
             Tz::UTC,
         )
+    }
+
+    /// A milestone long in progress has a line of its own, or ends its deadline's.
+    #[test]
+    fn a_milestone_long_in_progress_is_said_once() {
+        let long = |id, label, due| Milestone {
+            in_progress_days: Some(20),
+            ..ms(id, label, due)
+        };
+        let projects = [overview(
+            "PM v1",
+            ProjectStatus::OnTrack,
+            vec![
+                long(1, "pitch", "2026-11-06"),
+                long(2, "demo", "2027-03-01"),
+            ],
+        )];
+        let of = |id, kind| flag(flags::ANCHOR_MILESTONE, id, kind);
+        let flags = [
+            of("1", flags::TYPE_LONG_IN_PROGRESS),
+            of("1", flags::TYPE_DEADLINE_APPROACHING),
+            of("2", flags::TYPE_LONG_IN_PROGRESS),
+        ];
+        let facts = SnapshotFacts {
+            flags: &flags,
+            projects: &projects,
+            ..Default::default()
+        };
+        let snap = build_flag_snapshot(&facts, NOW, Tz::UTC).unwrap();
+        let due = group(&snap, "Due soon (deadlines approaching)").unwrap();
+        assert!(
+            due.ends_with(", and it has been in progress for 20 days"),
+            "{due}"
+        );
+        assert_eq!(
+            group(&snap, "In progress for a long time — is it stuck?"),
+            Some("demo for PM v1 — in progress for 20 days")
+        );
     }
 
     /// A project standing still says so on its governing milestone's line alone, and a resolved

@@ -1152,7 +1152,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "project-milestones": {
     title: "Milestones",
-    body: "The project's deadlines. Set progress from each one's menu; the nearest not Done drives 'Due soon'. Reorder with the arrows; × removes, after asking. One linked to a calendar event (📅) takes its date; Unlink makes the date yours to edit, but you can't link it again. Right-click (Shift+F10) for the same.",
+    body: "The project's deadlines. Set progress from each one's menu; the nearest not Done drives 'Due soon'. One in progress for over two weeks says so, here and in the briefing; Not now quiets it for a week. Reorder with the arrows; × removes, after asking. One linked to a calendar event (📅) takes its date; Unlink makes the date yours to edit, but you can't link it again. Right-click (Shift+F10) for the same.",
   },
   "project-meetings": {
     title: "Meetings",

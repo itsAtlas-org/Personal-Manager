@@ -1351,6 +1351,9 @@ export interface Milestone {
    *  (see `milestoneStatus`) rather than showing a blank. `state` stays what drives the focus
    *  view; the backend writes both together so they can't disagree. */
   status: MilestoneStatus | null;
+  /** The days it has been in progress, once that is over two weeks and unless "Not now" was pressed
+   *  within the last one. Left out or null = nothing to say. */
+  in_progress_days?: number | null;
   /** Where an externally-owned milestone came from ("sheets", "notion", …); null = PM-native. */
   source_type: string | null;
   /** The source's own row id for an externally-owned milestone; null = PM-native. */

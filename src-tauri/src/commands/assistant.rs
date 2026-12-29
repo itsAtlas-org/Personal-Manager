@@ -172,6 +172,22 @@ pub fn set_milestone_status(
     Ok(())
 }
 
+/// "Not now" on the reminder that a milestone has been in progress for a long time: quiet for a week, or
+/// until its progress changes.
+#[tauri::command]
+pub fn quiet_milestone_in_progress(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: i64,
+) -> Result<()> {
+    let conn = state.conn()?;
+    let today = clock::today_sql_in(resolve_zone(&conn));
+    let after = ops::quiet_in_progress(&conn, id, &today)?;
+    drop(conn);
+    after.finish(&state, &app);
+    Ok(())
+}
+
 /// Delete a milestone by id. A task linked to it loses the link (the FK nulls it), so the task views
 /// re-read.
 #[tauri::command]

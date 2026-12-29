@@ -26,6 +26,7 @@ import { closeContextMenu } from "../lib/contextMenu";
 vi.mock("../lib/ipc", () => ({
   addMilestone: vi.fn(async () => 1),
   deleteMilestone: vi.fn(async () => {}),
+  quietMilestoneInProgress: vi.fn(async () => {}),
   reorderMilestones: vi.fn(async () => {}),
   setMilestoneEvent: vi.fn(async () => {}),
   setMilestoneStatus: vi.fn(async () => {}),
@@ -54,6 +55,7 @@ vi.mock("../kit/theme", async (importOriginal) => ({
 
 import {
   deleteMilestone,
+  quietMilestoneInProgress,
   reorderMilestones,
   setMilestoneEvent,
   setMilestoneStatus,
@@ -100,6 +102,38 @@ beforeEach(() => {
 });
 
 afterEach(cleanup);
+
+describe("a milestone in progress for a long time", () => {
+  const long = { status: "in_progress", in_progress_days: 20 } as const;
+
+  it("says for how long, and Not now quiets it and keeps the keyboard in the row", async () => {
+    const onChanged = vi.fn();
+    render(<MilestoneList project="Atlas" milestones={[milestone(long)]} onChanged={onChanged} />);
+    expect(document.body.textContent).toContain("In progress for 20 days");
+    fireEvent.click(screen.getByRole("button", { name: /^Not now: pitch has been in progress/ }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
+    expect(quietMilestoneInProgress).toHaveBeenCalledExactlyOnceWith(1);
+    expect(document.activeElement).toBe(screen.getByLabelText("Milestone progress"));
+  });
+
+  it("says nothing without a number of days", () => {
+    renderList(milestone({ status: "in_progress", in_progress_days: null }));
+    expect(screen.queryByText("Not now")).toBeNull();
+  });
+
+  it("is said in the read-only list too, where there is nothing to press", () => {
+    render(
+      <MilestoneList
+        project="Atlas"
+        milestones={[milestone(long)]}
+        onChanged={() => {}}
+        readOnly
+      />,
+    );
+    expect(document.body.textContent).toContain("In progress for 20 days");
+    expect(screen.queryByText("Not now")).toBeNull();
+  });
+});
 
 describe("a refetch moving the milestone underneath the row", () => {
   it("shows the new date, not the one it mounted with", () => {

@@ -1459,6 +1459,11 @@ export const setMilestoneEvent = (
 export const setMilestoneStatus = (id: number, status: MilestoneStatus) =>
   invoke<void>("set_milestone_status", { id, status });
 
+/** "Not now" on a milestone's "in progress for N days": quiet for a week, or until its progress
+ *  changes. */
+export const quietMilestoneInProgress = (id: number) =>
+  invoke<void>("quiet_milestone_in_progress", { id });
+
 // --- Retrieval-relevance feedback (Stage-4 card 10) ---
 //
 // Capture only — nothing reads these signals yet. They accrue so a learned reranker has a corpus

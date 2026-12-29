@@ -41,6 +41,15 @@ pub const STATUS_DONE: &str = "done";
 /// whether the user had it at `almost_done` or never set one at all.
 const STATUS_REOPENED: &str = "in_progress";
 
+/// The `status` that can go on for too long ([`Milestone::in_progress_days`]).
+const STATUS_IN_PROGRESS: &str = "in_progress";
+
+/// In progress for more days than this is worth a reminder (#1439).
+const LONG_IN_PROGRESS_DAYS: i64 = 14;
+
+/// How long "Not now" keeps that reminder quiet.
+const QUIET_DAYS: u64 = 7;
+
 /// One milestone as the frontend sees it: a stored row with its date *resolved*
 /// (calendar-linked dates taken from the live calendar mirror) and a couple of derived
 /// flags. `due_date` is the EFFECTIVE date — the stored value for a PM-native
@@ -66,6 +75,10 @@ pub struct Milestone {
     /// pre-v42 row). Additive beside `state`, which remains what `is_met` — and so `governing` and
     /// every deadline flag — actually reads; the two setters write both so they cannot contradict.
     pub status: Option<String>,
+    /// The days it has been "in progress", once that is more than two weeks and unless the person said
+    /// "Not now" ([`quiet_in_progress`]). `None` too where PM never saw it start: a row that was already
+    /// in progress before v73.
+    pub in_progress_days: Option<i64>,
     /// Where an externally-owned milestone came from (`"sheets"`, `"notion"`, …); `None` = PM-native
     /// (v42). Paired with `external_id` as the durable anchor, the same pattern `event_uid` uses for
     /// calendar-linked rows.
@@ -129,6 +142,8 @@ struct Row {
     event_uid: Option<String>,
     state: Option<String>,
     status: Option<String>,
+    status_changed_at: Option<String>,
+    in_progress_quiet_until: Option<String>,
     source_type: Option<String>,
     external_id: Option<String>,
     sort_order: i64,
@@ -240,8 +255,38 @@ pub fn calendar_occurrences_by_uid(conn: &Connection) -> Result<HashMap<String, 
     Ok(by_uid)
 }
 
+/// The days a milestone has been in progress on `today`, if that is worth saying. `since` is the day its
+/// status last changed and `quiet_until` the day a "Not now" ends, all three the person's own days. PURE.
+fn long_in_progress(
+    status: Option<&str>,
+    since: Option<&str>,
+    quiet_until: Option<&str>,
+    today: &str,
+) -> Option<i64> {
+    if status != Some(STATUS_IN_PROGRESS) || quiet_until.is_some_and(|until| today < until) {
+        return None;
+    }
+    let days = -days_until(today, since?)? as i64;
+    (days > LONG_IN_PROGRESS_DAYS).then_some(days)
+}
+
 /// Resolve a raw row against the uid→date map into the frontend `Milestone`.
-fn resolve(row: Row, uid_dates: &HashMap<String, String>) -> Milestone {
+fn resolve(
+    row: Row,
+    uid_dates: &HashMap<String, String>,
+    today: &str,
+    zone: chrono_tz::Tz,
+) -> Milestone {
+    let since = row
+        .status_changed_at
+        .as_deref()
+        .map(|at| crate::clock::zone_date_of(at, zone));
+    let in_progress_days = long_in_progress(
+        row.status.as_deref(),
+        since.as_deref(),
+        row.in_progress_quiet_until.as_deref(),
+        today,
+    );
     let calendar_linked = row.event_uid.is_some();
     let (due_date, event_missing) = match &row.event_uid {
         Some(uid) => match uid_dates.get(uid) {
@@ -261,6 +306,7 @@ fn resolve(row: Row, uid_dates: &HashMap<String, String>) -> Milestone {
         event_missing,
         state: row.state,
         status: row.status,
+        in_progress_days,
         source_type: row.source_type,
         external_id: row.external_id,
         sort_order: row.sort_order,
@@ -274,7 +320,8 @@ fn resolve(row: Row, uid_dates: &HashMap<String, String>) -> Milestone {
 macro_rules! load_select {
     () => {
         "SELECT m.id, m.project_name, m.label, m.due_date, m.event_uid, m.state, \
-                m.status, m.source_type, m.external_id, m.sort_order, \
+                m.status, m.status_changed_at, m.in_progress_quiet_until, \
+                m.source_type, m.external_id, m.sort_order, \
                 l.mod_name, l.tier, l.signed \
            FROM project_milestones m LEFT JOIN mod_ledger l ON l.milestone_id = m.id"
     };
@@ -300,10 +347,12 @@ fn load_rows(conn: &Connection, project: Option<&str>) -> Result<Vec<Row>> {
             event_uid: r.get(4)?,
             state: r.get(5)?,
             status: r.get(6)?,
-            source_type: r.get(7)?,
-            external_id: r.get(8)?,
-            sort_order: r.get(9)?,
-            made_by: crate::made_by::read(r, 10)?,
+            status_changed_at: r.get(7)?,
+            in_progress_quiet_until: r.get(8)?,
+            source_type: r.get(9)?,
+            external_id: r.get(10)?,
+            sort_order: r.get(11)?,
+            made_by: crate::made_by::read(r, 12)?,
         })
     };
     let rows = match project {
@@ -330,9 +379,10 @@ fn load_rows(conn: &Connection, project: Option<&str>) -> Result<Vec<Row>> {
 /// calendar-date resolution agrees with the focus view's boundaries.
 pub fn list_for_project(conn: &Connection, project: &str, today: &str) -> Result<Vec<Milestone>> {
     let uid_dates = calendar_dates_by_uid(conn, today)?;
+    let zone = crate::commands::resolve_zone(conn);
     Ok(load_rows(conn, Some(project))?
         .into_iter()
-        .map(|r| resolve(r, &uid_dates))
+        .map(|r| resolve(r, &uid_dates, today, zone))
         .collect())
 }
 
@@ -341,9 +391,10 @@ pub fn list_for_project(conn: &Connection, project: &str, today: &str) -> Result
 /// date, so calendar-linked dates resolve the same way the project surface sees them.
 pub fn list_all(conn: &Connection, today: &str) -> Result<Vec<Milestone>> {
     let uid_dates = calendar_dates_by_uid(conn, today)?;
+    let zone = crate::commands::resolve_zone(conn);
     Ok(load_rows(conn, None)?
         .into_iter()
-        .map(|r| resolve(r, &uid_dates))
+        .map(|r| resolve(r, &uid_dates, today, zone))
         .collect())
 }
 
@@ -359,10 +410,11 @@ pub fn linked_on_or_after(
     today: &str,
 ) -> Result<Vec<Milestone>> {
     let dates = calendar_dates_by_uid(conn, today)?;
+    let zone = crate::commands::resolve_zone(conn);
     Ok(load_rows(conn, None)?
         .into_iter()
         .filter(|r| r.event_uid.as_deref() == Some(ical))
-        .map(|r| resolve(r, &dates))
+        .map(|r| resolve(r, &dates, today, zone))
         .filter(|m| !m.is_met())
         .filter(|m| {
             m.due_date
@@ -398,9 +450,10 @@ pub fn first_linked_to(conn: &Connection, ical: &str) -> Result<Option<(String, 
 /// Every milestone, resolved and grouped by project name — one pass for `list_overviews`.
 pub fn all_by_project(conn: &Connection, today: &str) -> Result<HashMap<String, Vec<Milestone>>> {
     let uid_dates = calendar_dates_by_uid(conn, today)?;
+    let zone = crate::commands::resolve_zone(conn);
     let mut out: HashMap<String, Vec<Milestone>> = HashMap::new();
     for row in load_rows(conn, None)? {
-        let m = resolve(row, &uid_dates);
+        let m = resolve(row, &uid_dates, today, zone);
         out.entry(m.project_name.clone()).or_default().push(m);
     }
     Ok(out)
@@ -568,7 +621,8 @@ pub fn set_event(
 /// Mark a milestone met or unmet (the row's tick-box). Also carries `status` along so the pair
 /// stays consistent: ticking means `done`; un-ticking a `done` milestone reopens it at
 /// `in_progress`, while a milestone that was already unfinished keeps whatever progress value the
-/// user had chosen (un-ticking an already-unticked row must not wipe `almost_done`).
+/// user had chosen (un-ticking an already-unticked row must not wipe `almost_done`). When the status last
+/// changed moves only where the tick changes it: ticking what isn't `done`, or un-ticking what is.
 pub fn set_state(conn: &Connection, id: i64, met: bool) -> Result<()> {
     let state = if met { "met" } else { "unmet" };
     conn.execute(
@@ -579,6 +633,10 @@ pub fn set_state(conn: &Connection, id: i64, met: bool) -> Result<()> {
                         WHEN status = ?3     THEN ?4 \
                         ELSE status \
                       END, \
+             status_changed_at = CASE WHEN (?2 = 'met') = (status IS ?3) THEN status_changed_at \
+                                      ELSE strftime('%Y-%m-%dT%H:%M:%fZ','now') END, \
+             in_progress_quiet_until = CASE WHEN (?2 = 'met') = (status IS ?3) \
+                                            THEN in_progress_quiet_until END, \
              updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') \
          WHERE id = ?1",
         params![id, state, STATUS_DONE, STATUS_REOPENED],
@@ -589,17 +647,34 @@ pub fn set_state(conn: &Connection, id: i64, met: bool) -> Result<()> {
 /// Set a milestone's progress `status` (v42), carrying `state` with it so the pair can never
 /// disagree — `done` is met, every other value is unmet. This is the richer counterpart to
 /// `set_state`; both write both columns, which is what lets `is_met` keep reading `state` alone
-/// while the UI shows four levels of progress.
+/// while the UI shows four levels of progress. Choosing the value it already has is no change, so it
+/// moves neither when the status changed nor a "Not now".
 pub fn set_status(conn: &Connection, id: i64, status: &str) -> Result<()> {
     validate_status(status)?;
     conn.execute(
         "UPDATE project_milestones \
          SET status = ?2, state = ?3, \
+             status_changed_at = CASE WHEN status IS ?2 THEN status_changed_at \
+                                      ELSE strftime('%Y-%m-%dT%H:%M:%fZ','now') END, \
+             in_progress_quiet_until = CASE WHEN status IS ?2 THEN in_progress_quiet_until END, \
              updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') \
          WHERE id = ?1",
         params![id, status, state_for_status(status)],
     )?;
     Ok(())
+}
+
+/// "Not now" on the reminder that a milestone has been in progress for a long time: quiet for a week from
+/// `today`, or until its status changes, whichever comes first. False where it isn't in progress.
+pub fn quiet_in_progress(conn: &Connection, id: i64, today: &str) -> Result<bool> {
+    let until = parse_date(today)
+        .and_then(|day| day.checked_add_days(chrono::Days::new(QUIET_DAYS)))
+        .ok_or_else(|| Error::Other("PM couldn't read today's date.".into()))?;
+    let changed = conn.execute(
+        "UPDATE project_milestones SET in_progress_quiet_until = ?2 WHERE id = ?1 AND status = ?3",
+        params![id, until.format("%Y-%m-%d").to_string(), STATUS_IN_PROGRESS],
+    )?;
+    Ok(changed > 0)
 }
 
 /// Create-or-update the milestone owned by an external source, keyed on its own durable
@@ -651,6 +726,12 @@ pub fn upsert_external(
              project_name = excluded.project_name, \
              label        = excluded.label, \
              due_date     = excluded.due_date, \
+             status_changed_at = CASE \
+                 WHEN excluded.status IS NULL OR excluded.status IS status THEN status_changed_at \
+                 ELSE strftime('%Y-%m-%dT%H:%M:%fZ','now') END, \
+             in_progress_quiet_until = CASE \
+                 WHEN excluded.status IS NULL OR excluded.status IS status \
+                 THEN in_progress_quiet_until END, \
              status       = COALESCE(excluded.status, status), \
              state        = COALESCE(excluded.state,  state), \
              updated_at   = strftime('%Y-%m-%dT%H:%M:%fZ','now')",
@@ -755,6 +836,7 @@ mod tests {
             event_missing: false,
             state: Some(if met { "met" } else { "unmet" }.into()),
             status: Some(if met { "done" } else { "in_progress" }.into()),
+            in_progress_days: None,
             source_type: None,
             external_id: None,
             sort_order: id,
@@ -886,6 +968,101 @@ mod tests {
             row(&conn, id),
             (Some("unmet".into()), Some("almost_done".into()))
         );
+    }
+
+    /// Said from the fifteenth day, in the person's own days, and only of what is in progress.
+    #[test]
+    fn long_in_progress_is_more_than_two_weeks_and_never_a_guess() {
+        let days = |status, since, quiet| long_in_progress(status, since, quiet, "2026-12-29");
+        let busy = Some("in_progress");
+        assert_eq!(days(busy, Some("2026-12-15"), None), None, "two weeks");
+        assert_eq!(days(busy, Some("2026-12-14"), None), Some(15));
+        assert_eq!(days(busy, None, None), None, "PM doesn't know since when");
+        assert_eq!(
+            days(busy, Some("2027-01-20"), None),
+            None,
+            "a clock put back"
+        );
+        for status in [None, Some("not_started"), Some("almost_done"), Some("done")] {
+            assert_eq!(days(status, Some("2026-01-01"), None), None, "{status:?}");
+        }
+        // "Not now" ends on its day.
+        assert_eq!(days(busy, Some("2026-12-01"), Some("2026-12-30")), None);
+        assert_eq!(days(busy, Some("2026-12-01"), Some("2026-12-29")), Some(28));
+    }
+
+    /// Only a change of progress moves the date, whichever way it is made, and it ends a "Not now".
+    #[test]
+    fn only_a_change_of_progress_moves_when_it_changed() {
+        const OLD: &str = "2020-01-01T00:00:00.000Z";
+        let (_dir, conn) = store();
+        let id = add(&conn, "Atlas", "pitch", None, None).unwrap();
+        let dates = |conn: &Connection| -> (Option<String>, Option<String>) {
+            conn.query_row(
+                "SELECT status_changed_at, in_progress_quiet_until FROM project_milestones WHERE id = ?1",
+                params![id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap()
+        };
+        assert_eq!(dates(&conn), (None, None), "a new one has no progress yet");
+        let old = |status: Option<&str>| {
+            conn.execute(
+                "UPDATE project_milestones SET status = ?2, status_changed_at = ?3, \
+                     state = CASE WHEN ?2 = 'done' THEN 'met' END, \
+                     in_progress_quiet_until = '2020-01-08' WHERE id = ?1",
+                params![id, status, OLD],
+            )
+            .unwrap();
+        };
+        type Change = fn(&Connection, i64) -> Result<()>;
+        let tick: Change = |c, id| set_state(c, id, true);
+        let untick: Change = |c, id| set_state(c, id, false);
+        let start: Change = |c, id| set_status(c, id, "in_progress");
+        let nearly: Change = |c, id| set_status(c, id, "almost_done");
+        let edit: Change = |c, id| update(c, id, "deck", Some(Some("2027-01-05".into())));
+        for (from, change, moves) in [
+            (Some("in_progress"), start, false),
+            (Some("in_progress"), edit, false),
+            (Some("in_progress"), untick, false),
+            (Some("done"), tick, false),
+            (None, untick, false),
+            (Some("in_progress"), nearly, true),
+            (Some("in_progress"), tick, true),
+            (Some("done"), untick, true),
+            (None, start, true),
+            (None, tick, true),
+        ] {
+            old(from);
+            change(&conn, id).unwrap();
+            let (changed, quiet) = dates(&conn);
+            assert_eq!(changed.as_deref() != Some(OLD), moves, "{from:?}");
+            assert_eq!(quiet.is_none(), moves, "{from:?}");
+        }
+    }
+
+    /// A sync that brings the same progress again is no change either.
+    #[test]
+    fn a_resync_moves_the_date_only_with_the_progress() {
+        let (_dir, conn) = store();
+        let sync = |status| {
+            upsert_external(&conn, "Atlas", "sheets", "r1", "pitch", None, status).unwrap()
+        };
+        let id = sync(Some("in_progress"));
+        let changed = || -> Option<String> {
+            conn.query_row(
+                "SELECT status_changed_at FROM project_milestones WHERE id = ?1",
+                params![id],
+                |r| r.get(0),
+            )
+            .unwrap()
+        };
+        assert_eq!(changed(), None, "PM can't know since when");
+        sync(Some("in_progress"));
+        sync(None);
+        assert_eq!(changed(), None);
+        sync(Some("almost_done"));
+        assert!(changed().is_some());
     }
 
     #[test]
