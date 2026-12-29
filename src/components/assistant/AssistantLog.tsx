@@ -1,0 +1,193 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// What the assistant changed (#1445), the newest first, kept for good. "Undo last" takes back the newest one
+// that stands, and pressed again the one before it; ticking some undoes just those. It is here whether the
+// assistant is on or off: what it did stays the person's to take back.
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  assistantLog,
+  onAssistantChanged,
+  undoAssistantChanges,
+  undoLastAssistantChange,
+} from "../../lib/ipc";
+import { formatDateTime } from "../../lib/format";
+import type { AssistantEntry, AssistantLog as Log, AssistantOutcome } from "../../lib/types";
+import { Button, Callout, Card } from "../ui";
+import { ChangeText, MovedOn } from "./ChangeText";
+import { origin, verb } from "./changeWords";
+
+const PAGE = 20;
+/** The most the backend gives in one read. */
+const MOST = 100;
+
+export function AssistantLog() {
+  const [log, setLog] = useState<Log | null>(null);
+  const [picked, setPicked] = useState<ReadonlySet<number>>(new Set());
+  const [held, setHeld] = useState<Record<number, AssistantOutcome>>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [more, setMore] = useState(true);
+  // How many rows are open, for a read that isn't a press of "Show more".
+  const open = useRef(PAGE);
+
+  /** Reads what is open, and further down when one of `wanted` is there. */
+  const read = useCallback(async (wanted: number[] = []) => {
+    try {
+      const entries: AssistantEntry[] = [];
+      let standing = 0;
+      let end = false;
+      const missing = () => wanted.some((id) => !entries.some((e) => e.id === id));
+      while (!end && (entries.length < open.current || missing())) {
+        if (entries.length >= open.current) open.current += PAGE;
+        const most = Math.min(open.current - entries.length, MOST);
+        const page = await assistantLog(entries.length, most);
+        entries.push(...page.entries);
+        standing = page.standing;
+        end = page.entries.length < most;
+      }
+      setLog({ entries, standing });
+      setMore(!end);
+      setError(null);
+    } catch (e) {
+      setError(String(e));
+    }
+  }, []);
+
+  useEffect(() => {
+    void read();
+    const stop = onAssistantChanged(() => void read());
+    return () => void stop.then((off) => off());
+  }, [read]);
+
+  async function undo(work: Promise<AssistantOutcome[]>) {
+    setBusy(true);
+    try {
+      const outcomes = await work;
+      setHeld(Object.fromEntries(outcomes.map((o) => [o.id, o])));
+      setPicked(new Set());
+      await read(outcomes.map((o) => o.id));
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const pick = (id: number, on: boolean) =>
+    setPicked((was) => {
+      const next = new Set(was);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+
+  const entries = log?.entries ?? [];
+  const chosen = entries.filter((e) => e.state === "applied" && picked.has(e.id)).map((e) => e.id);
+  return (
+    <section aria-labelledby="assistant-log" aria-busy={busy} data-help="assistant-log">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <h2 id="assistant-log" className="pm-h2 mr-auto">
+          What it changed
+        </h2>
+        {chosen.length > 0 && (
+          <Button variant="tertiary" disabled={busy} onClick={() => setPicked(new Set())}>
+            Clear selection
+          </Button>
+        )}
+        {entries.length > 0 && (
+          <Button
+            disabled={busy || log?.standing === 0}
+            onClick={() =>
+              void undo(chosen.length ? undoAssistantChanges(chosen) : undoLastAssistantChange())
+            }
+          >
+            {chosen.length ? `Undo ${chosen.length} selected` : "Undo last"}
+          </Button>
+        )}
+      </div>
+      {error && <Callout className="mt-3">{error}</Callout>}
+      {log && entries.length === 0 && (
+        <p className="mt-2 text-sm text-ink3">
+          Nothing yet. Everything it changes is listed here, and you can undo it at any time.
+        </p>
+      )}
+      {entries.length > 0 && (
+        <Card className="mt-3 px-4">
+          <ul className="divide-y divide-rule">
+            {entries.map((entry) => {
+              const stands = entry.state === "applied";
+              const stop = held[entry.id];
+              return (
+                <li key={entry.id} className="py-2.5">
+                  <div className="flex items-start gap-3">
+                    <input
+                      type="checkbox"
+                      className="mt-1 accent-accent"
+                      aria-label={`Select: ${verb(entry)} ${entry.about}`}
+                      checked={stands && picked.has(entry.id)}
+                      disabled={!stands || busy}
+                      onChange={(e) => pick(entry.id, e.target.checked)}
+                    />
+                    <div className="min-w-0 flex-1">
+                      <ChangeText entry={entry} />
+                      <p className="mt-1 text-xs text-ink3 [overflow-wrap:anywhere]">
+                        <span className="font-num">{formatDateTime(entry.at)}</span> ·{" "}
+                        {origin(entry)}
+                        {entry.undone_at && (
+                          <>
+                            {" "}
+                            · Undone{" "}
+                            <span className="font-num">{formatDateTime(entry.undone_at)}</span>
+                          </>
+                        )}
+                      </p>
+                    </div>
+                    {stands && (
+                      <Button
+                        size="sm"
+                        variant="tertiary"
+                        disabled={busy}
+                        aria-label={`Undo: ${verb(entry)} ${entry.about}`}
+                        onClick={() => void undo(undoAssistantChanges([entry.id]))}
+                      >
+                        Undo
+                      </Button>
+                    )}
+                  </div>
+                  {stands && stop?.result === "changed" && (
+                    <MovedOn
+                      since={stop.since}
+                      goAhead="Undo anyway"
+                      leave="Leave it"
+                      busy={busy}
+                      onGoAhead={() => void undo(undoAssistantChanges([entry.id], true))}
+                      onLeave={() => setHeld({})}
+                    />
+                  )}
+                  {stands && stop?.result === "refused" && (
+                    <Callout className="mt-2">{stop.why}</Callout>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </Card>
+      )}
+      {more && entries.length > 0 && (
+        <Button
+          variant="tertiary"
+          className="mt-2"
+          disabled={busy}
+          onClick={() => {
+            open.current += PAGE;
+            void read();
+          }}
+        >
+          Show more
+        </Button>
+      )}
+    </section>
+  );
+}

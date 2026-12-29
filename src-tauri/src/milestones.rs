@@ -19,7 +19,7 @@ use std::collections::HashMap;
 
 use chrono::NaiveDate;
 use rusqlite::{params, Connection, OptionalExtension};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
 
@@ -675,6 +675,65 @@ pub fn quiet_in_progress(conn: &Connection, id: i64, today: &str) -> Result<bool
         params![id, until.format("%Y-%m-%d").to_string(), STATUS_IN_PROGRESS],
     )?;
     Ok(changed > 0)
+}
+
+/// What the assistant can change about a milestone, as it is stored, and what names it: for taking a
+/// change back ([`put_back`]).
+#[derive(Clone, Serialize, Deserialize)]
+pub struct StoredMilestone {
+    pub label: String,
+    pub project: String,
+    pub event_uid: Option<String>,
+    pub due_date: Option<String>,
+    pub met: Option<String>,
+    pub status: Option<String>,
+    pub status_changed_at: Option<String>,
+    pub quiet_until: Option<String>,
+}
+
+/// The row of milestone `id`, or `None` when there is none.
+pub fn stored(conn: &Connection, id: i64) -> Result<Option<StoredMilestone>> {
+    Ok(conn
+        .query_row(
+            "SELECT label, project_name, event_uid, due_date, state, status, status_changed_at, \
+                    in_progress_quiet_until \
+               FROM project_milestones WHERE id = ?1",
+            params![id],
+            |r| {
+                Ok(StoredMilestone {
+                    label: r.get(0)?,
+                    project: r.get(1)?,
+                    event_uid: r.get(2)?,
+                    due_date: r.get(3)?,
+                    met: r.get(4)?,
+                    status: r.get(5)?,
+                    status_changed_at: r.get(6)?,
+                    quiet_until: r.get(7)?,
+                })
+            },
+        )
+        .optional()?)
+}
+
+/// Give a milestone back the date and the progress `was` holds, one that never had any included. The date
+/// stays the calendar's where an event gives it.
+pub fn put_back(conn: &Connection, id: i64, was: &StoredMilestone) -> Result<()> {
+    conn.execute(
+        "UPDATE project_milestones \
+         SET due_date = CASE WHEN event_uid IS NULL THEN ?2 ELSE due_date END, \
+             state = ?3, status = ?4, status_changed_at = ?5, in_progress_quiet_until = ?6, \
+             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') \
+         WHERE id = ?1",
+        params![
+            id,
+            was.due_date,
+            was.met,
+            was.status,
+            was.status_changed_at,
+            was.quiet_until
+        ],
+    )?;
+    Ok(())
 }
 
 /// Create-or-update the milestone owned by an external source, keyed on its own durable

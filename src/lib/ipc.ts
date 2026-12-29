@@ -7,8 +7,13 @@ import { announceSettingSaved, isSettingWrite } from "./settingsSaved";
 import { pushLanding } from "./documentFeed";
 import { vaultStill, type VaultChange } from "./vaultChange";
 import type {
+  AssistantChange,
+  AssistantEntry,
+  AssistantLog,
   AssistantMode,
+  AssistantOutcome,
   AssistantPart,
+  AssistantProposed,
   AssistantSwitches,
   FollowOutcome,
   LocationReason,
@@ -3499,6 +3504,44 @@ export const planTheDay = () => invoke<DayPlanState>("plan_the_day");
 /** Developer mode: today's bundle to the assistant's model and to this one. Neither answer is kept. */
 export const compareDayPlans = (entry: { provider: string; model: string }) =>
   invoke<ComparedPlan[]>("compare_day_plans", { entry });
+
+// What the assistant changes (#1445). The Focus box's two windows may call these; suggesting and saying yes
+// need the assistant on, the log and undo don't.
+
+/** Whether one small change the person asked for is made at once, or PM asks every time. */
+export const setAssistantSmall = (atOnce: boolean) =>
+  invoke<AssistantSwitches>("set_assistant_small", { atOnce });
+
+/** What waits for a yes. */
+export const assistantWaiting = () => invoke<AssistantEntry[]>("assistant_waiting");
+
+/** What the assistant changed, the newest first: `most` after the first `skip`. */
+export const assistantLog = (skip: number, most: number) =>
+  invoke<AssistantLog>("assistant_log", { skip, most });
+
+/** Yes or no to these, each on its own. `anyway` goes ahead with one that came back as `changed`. */
+export const decideAssistantChanges = (ids: number[], yes: boolean, anyway = false) =>
+  invoke<AssistantOutcome[]>("decide_assistant_changes", { ids, yes, anyway });
+
+/** The person's own version of a change that waits. */
+export const reviseAssistantChange = (id: number, change: AssistantChange) =>
+  invoke<AssistantEntry>("revise_assistant_change", { id, change });
+
+/** Undo these, the newest first whatever order they are in. */
+export const undoAssistantChanges = (ids: number[], anyway = false) =>
+  invoke<AssistantOutcome[]>("undo_assistant_changes", { ids, anyway });
+
+/** Undo the newest change that stands; again, the one before it. Empty when there is none. */
+export const undoLastAssistantChange = () =>
+  invoke<AssistantOutcome[]>("undo_last_assistant_change");
+
+/** Developer mode: suggest `task` as if it was asked for, or with null a few changes to what is in PM. */
+export const assistantTry = (task: string | null) =>
+  invoke<AssistantProposed>("assistant_try", { task });
+
+/** Fires after anything changed what waits or what the log says, in any window. */
+export const onAssistantChanged = (handler: () => void): Promise<UnlistenFn> =>
+  listen("assistant://changed", () => handler());
 
 // ---- Connected apps (Mods spec 1.16) ----------------------------------------------------------------
 // Settings > Data & Security. A refusal rejects with `{code, message}` like the Mods commands; show the

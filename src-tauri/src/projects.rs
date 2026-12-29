@@ -824,6 +824,8 @@ pub fn rename_project_satellites(conn: &Connection, old: &str, new: &str) -> Res
         "UPDATE tasks SET project_name = ?2 WHERE project_name = ?1",
         params![old, new],
     )?;
+    //    What the assistant changed names projects too (v76), and an undo goes by that name.
+    crate::assistant::changes::rename_project(conn, old, new)?;
     //    Calendar events' links too (v70): step 6's cascade would take them otherwise. The project is
     //    in no unique index there, so a merge of two linked projects can't collide. A merge into the
     //    inbox is left to that cascade: the inbox is nobody's project, so the events are free again.

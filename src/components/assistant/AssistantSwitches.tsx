@@ -1,12 +1,17 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The assistant's two switches (#1441), at the top of its tab. This is the one place that says what the
+// The assistant's switches (#1441) and its choice about small changes (#1445), at the top of its tab. This is the one place that says what the
 // assistant reads and where that may go, contacts included, so the words beside the switches are the
 // notice Atlas asked for (29-12-2026) and stay on screen, on or off.
 
 import type { AssistantSwitches as Switches } from "../../lib/types";
-import { Card, Explain, SettingRow, Toggle } from "../ui";
+import { Card, Explain, SegmentedControl, SettingRow, Toggle } from "../ui";
+
+const SMALL: { value: "ask" | "at_once"; label: string }[] = [
+  { value: "ask", label: "Ask first" },
+  { value: "at_once", label: "Just do it" },
+];
 
 interface AssistantSwitchesProps {
   /** What PM last said; null until it has answered. */
@@ -14,6 +19,7 @@ interface AssistantSwitchesProps {
   busy: boolean;
   onAssistant: (on: boolean) => void;
   onContacts: (on: boolean) => void;
+  onSmall: (atOnce: boolean) => void;
 }
 
 export function AssistantSwitches({
@@ -21,6 +27,7 @@ export function AssistantSwitches({
   busy,
   onAssistant,
   onContacts,
+  onSmall,
 }: AssistantSwitchesProps) {
   const waiting = busy || switches === null;
   return (
@@ -87,6 +94,37 @@ export function AssistantSwitches({
             checked={(switches?.on && switches.contacts) ?? false}
             disabled={waiting || !switches.on}
             onChange={onContacts}
+          />
+        )}
+      </SettingRow>
+      <SettingRow
+        label="Small changes you ask for"
+        spacing="none"
+        emphasis="strong"
+        description={
+          <span className="text-sm text-ink2">
+            One task added, moved, changed or ticked off, in your own words.
+          </span>
+        }
+        explain={
+          <Explain title="When does it ask first?">
+            <p>
+              Always, for anything it thought of itself, for more than one thing at once, and for
+              deleting, milestones and reminders. Also when the words come from somewhere else, such
+              as an answer or a document.
+            </p>
+            <p>Whatever it changes is listed below, and you can undo it at any time.</p>
+          </Explain>
+        }
+      >
+        {(a11y) => (
+          <SegmentedControl
+            {...a11y}
+            className="shrink-0 whitespace-nowrap"
+            options={SMALL}
+            value={switches?.small === "at_once" ? "at_once" : "ask"}
+            disabled={waiting || !switches.on}
+            onChange={(next) => onSmall(next === "at_once")}
           />
         )}
       </SettingRow>

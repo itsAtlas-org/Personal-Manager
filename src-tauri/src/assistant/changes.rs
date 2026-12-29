@@ -1,0 +1,1319 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! What the assistant wants changed, what it changed, and taking that back (#1445). The one owner of
+//! `assistant_batches` and `assistant_changes` (v76), and the only way from the assistant to a write
+//! (INVARIANTS.md I-46).
+//!
+//! **One row lives through all of it.** [`propose`] writes it, [`decide`] makes the change or keeps the no,
+//! and [`undo`] takes it back however much later. So the log is the table itself: nothing in it goes away
+//! by age, and undoing marks a row and never deletes it.
+//!
+//! **Nothing is written a second way.** A change is made by the functions the person's own edit calls
+//! (`tasks`, `milestones::ops`, `flags`), in one transaction with its row. What it would do is found the same
+//! way: made in a transaction that is thrown away ([`preview`]), so what the person is shown can't differ from
+//! what happens.
+//!
+//! **Things move on.** A row keeps how its thing was `before` and `after`. If the thing isn't as it was,
+//! [`decide`] and [`undo`] say what is different and do nothing, until the person says to go ahead.
+//!
+//! **Who may skip the question.** A lone small change ([`Change::is_small`]) from a line typed in the Focus
+//! box, whose texts are the person's own words, once they said so ([`super::Small`]). The caller says where a
+//! batch comes from, never the model, and whether the words are theirs is worked out here from the line
+//! ([`Change::in_the_words_of`]): "add that as a task" takes them from an answer, a document or a mail
+//! somebody else wrote, so it asks. Reasons and sources can come from such text too, so they are cut to one
+//! plain line and are only ever shown.
+
+use super::Small;
+use chrono_tz::Tz;
+use rusqlite::{params, Connection};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+use crate::error::{Error, Result};
+use crate::milestones::ops::{self, Aftermath};
+use crate::mods::package::tidy_user_line;
+use crate::tasks::{self, TaskFields};
+use crate::{flags, milestones, projects};
+
+/// The most changes one batch may hold; what comes after is dropped.
+const MOST: usize = 50;
+/// The longest reason, source and quoted request, in characters.
+const REASON_MAX: usize = 300;
+const SOURCE_MAX: usize = 160;
+const SOURCES_MAX: usize = 6;
+
+/// Where a batch comes from: `assistant_batches.came_from`. No CHECK holds these, so another kind needs no
+/// migration; a word this build doesn't know reads as [`From::Elsewhere`], which always asks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum From {
+    /// A line the person typed in the Focus box.
+    Focus,
+    /// The daily report.
+    Report,
+    /// Something PM noticed during the day.
+    Notice,
+    /// Taken from an answer in a chat.
+    Chat,
+    Elsewhere,
+}
+
+impl From {
+    const KNOWN: [From; 4] = [From::Focus, From::Report, From::Notice, From::Chat];
+
+    fn word(self) -> &'static str {
+        match self {
+            From::Focus => "focus",
+            From::Report => "report",
+            From::Notice => "notice",
+            From::Chat => "chat",
+            From::Elsewhere => "elsewhere",
+        }
+    }
+
+    fn from_word(word: &str) -> Self {
+        let known = Self::KNOWN.into_iter().find(|from| from.word() == word);
+        known.unwrap_or(From::Elsewhere)
+    }
+
+    /// The assistant thought of it by itself, with nobody asking.
+    fn unasked(self) -> bool {
+        matches!(self, From::Report | From::Notice)
+    }
+}
+
+/// [`From`], with the chat and the message where there is one. Plain ids and no link: the log outlives the
+/// chat.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct Origin {
+    pub from: From,
+    pub conversation: Option<i64>,
+    pub message: Option<i64>,
+}
+
+impl Origin {
+    pub fn of(from: From) -> Self {
+        Self {
+            from,
+            conversation: None,
+            message: None,
+        }
+    }
+}
+
+/// `assistant_changes.state`: the whole set, held to the table's CHECK by a test.
+#[cfg(test)]
+const STATES: [&str; 4] = [PROPOSED, APPLIED, UNDONE, REJECTED];
+const PROPOSED: &str = "proposed";
+const APPLIED: &str = "applied";
+const UNDONE: &str = "undone";
+const REJECTED: &str = "rejected";
+
+/// What can be emptied on a task.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Clearable {
+    Why,
+    Project,
+    DoDate,
+    Deadline,
+}
+
+/// One change, by the ids of PM's own rows. What is left out stays as it is.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Change {
+    AddTask {
+        title: String,
+        #[serde(default)]
+        why: Option<String>,
+        #[serde(default)]
+        project: Option<String>,
+        #[serde(default)]
+        milestone_id: Option<i64>,
+        #[serde(default)]
+        do_start: Option<String>,
+        #[serde(default)]
+        do_end: Option<String>,
+        #[serde(default)]
+        deadline: Option<String>,
+    },
+    /// Edit or move a task.
+    EditTask {
+        id: i64,
+        #[serde(default)]
+        title: Option<String>,
+        #[serde(default)]
+        why: Option<String>,
+        #[serde(default)]
+        project: Option<String>,
+        #[serde(default)]
+        do_start: Option<String>,
+        #[serde(default)]
+        do_end: Option<String>,
+        #[serde(default)]
+        deadline: Option<String>,
+        #[serde(default)]
+        clear: Vec<Clearable>,
+    },
+    /// Tick a task off, start it, or open it again.
+    TaskStatus {
+        id: i64,
+        status: String,
+    },
+    DeleteTask {
+        id: i64,
+    },
+    MilestoneStatus {
+        id: i64,
+        status: String,
+    },
+    MilestoneDate {
+        id: i64,
+        date: String,
+    },
+    /// "Not now" on a milestone that has been in progress for long.
+    QuietMilestone {
+        id: i64,
+    },
+    /// Mark a flag done. One about a milestone becomes [`Change::MilestoneStatus`]: they are one fact.
+    ResolveFlag {
+        id: i64,
+    },
+    /// Snooze a flag. PM can do that for a milestone long in progress only, so it becomes
+    /// [`Change::QuietMilestone`], and for any other flag there is nothing to propose.
+    QuietFlag {
+        id: i64,
+    },
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Thing {
+    Task,
+    Milestone,
+    Flag,
+}
+
+impl Change {
+    /// Whether it may skip the question once the person said so: one task added, edited, moved or ticked
+    /// (Atlas, 29-12-2026). Deleting, milestones and flags ask every time.
+    pub fn is_small(&self) -> bool {
+        matches!(
+            self,
+            Change::AddTask { .. } | Change::EditTask { .. } | Change::TaskStatus { .. }
+        )
+    }
+
+    /// Whether every word it would write is in `said`, which the person typed. Strict on purpose: a word
+    /// the model put in another form only means that PM asks.
+    fn in_the_words_of(&self, said: &str) -> bool {
+        let said = said.to_lowercase();
+        let theirs = |text: &Option<String>| {
+            text.iter().all(|text| {
+                text.to_lowercase()
+                    .split(|c: char| !c.is_alphanumeric())
+                    .all(|word| said.contains(word))
+            })
+        };
+        match self {
+            Change::AddTask { title, why, .. } => theirs(&Some(title.clone())) && theirs(why),
+            Change::EditTask { title, why, .. } => theirs(title) && theirs(why),
+            _ => true,
+        }
+    }
+
+    fn target(&self) -> (Thing, Option<i64>) {
+        match self {
+            Change::AddTask { .. } => (Thing::Task, None),
+            Change::EditTask { id, .. }
+            | Change::TaskStatus { id, .. }
+            | Change::DeleteTask { id } => (Thing::Task, Some(*id)),
+            Change::MilestoneStatus { id, .. }
+            | Change::MilestoneDate { id, .. }
+            | Change::QuietMilestone { id } => (Thing::Milestone, Some(*id)),
+            Change::ResolveFlag { id } | Change::QuietFlag { id } => (Thing::Flag, Some(*id)),
+        }
+    }
+}
+
+/// A change as a caller hands it in, with why and what it is based on.
+#[derive(Clone, Deserialize)]
+pub struct Draft {
+    pub change: Change,
+    #[serde(default)]
+    pub reason: String,
+    /// The names of what it is based on, as the person knows them.
+    #[serde(default)]
+    pub based_on: Vec<String>,
+}
+
+/// The day and the zone a change is made in.
+pub struct Now {
+    pub today: String,
+    pub zone: Tz,
+}
+
+/// One thing that is or would be different.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Field {
+    pub name: String,
+    pub from: Option<String>,
+    pub to: Option<String>,
+}
+
+/// One row, for the review and the log.
+#[derive(Clone, Serialize)]
+pub struct Entry {
+    pub id: i64,
+    pub batch: i64,
+    pub origin: Origin,
+    /// What the person typed, or what the run is called.
+    pub said: String,
+    /// It is one that "Don't ask again for small things" covers.
+    pub small: bool,
+    pub state: String,
+    pub change: Change,
+    /// The task, milestone or event it is about, and its project.
+    pub about: String,
+    pub project: Option<String>,
+    pub fields: Vec<Field>,
+    /// The whole of the thing as it would be, or became, for the page's own editor; `None` once deleted.
+    pub becomes: Option<Value>,
+    pub reason: String,
+    pub based_on: Vec<String>,
+    /// While it waits: what is different since it was suggested.
+    pub since: Vec<Field>,
+    /// When it was decided, or suggested while it waits; and when it was undone.
+    pub at: String,
+    pub undone_at: Option<String>,
+}
+
+/// How one row of a [`decide`] or an [`undo`] went.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "result", rename_all = "snake_case")]
+pub enum Outcome {
+    Done {
+        id: i64,
+    },
+    /// The thing isn't as it was, so nothing was done. `since` says what is different.
+    Changed {
+        id: i64,
+        since: Vec<Field>,
+    },
+    /// It can't be done, in words for the person.
+    Refused {
+        id: i64,
+        why: String,
+    },
+}
+
+/// What became of a [`propose`].
+#[derive(Serialize)]
+pub struct Proposed {
+    /// The rows, waiting or, for one that skipped the question, applied.
+    pub entries: Vec<Entry>,
+    /// How many named something that isn't there, can't be done, or would change nothing.
+    pub dropped: usize,
+    /// It waits only because the person hasn't said yet what to do with small ones: with their yes comes
+    /// the choice.
+    pub offer: bool,
+    #[serde(skip)]
+    pub after: Aftermath,
+}
+
+/// A row's JSON is PM's own, so this is a fault of PM's or a damaged store. Never quotes it.
+fn unreadable(_: serde_json::Error) -> Error {
+    Error::Other("PM couldn't read its record of that change.".into())
+}
+
+// --- what a thing looks like ---------------------------------------------------------------------
+
+/// How a thing is now, as a flat object, or `None` when it isn't there.
+fn seen(conn: &Connection, thing: Thing, id: i64) -> Result<Option<Value>> {
+    let value = match thing {
+        Thing::Task => tasks::stored(conn, id)?.map(serde_json::to_value),
+        Thing::Milestone => milestones::stored(conn, id)?.map(serde_json::to_value),
+        Thing::Flag => {
+            flags::get(conn, id)?.map(|f| Ok(serde_json::json!({ "reminder": f.state })))
+        }
+    };
+    value.transpose().map_err(unreadable)
+}
+
+/// What the person is shown of a change, in this order, and what counts as the thing having moved on. The
+/// rest of a row (its place in the list, when it was finished) follows from these.
+const SHOWN: [&str; 14] = [
+    "title",
+    "status",
+    "project",
+    "milestone_id",
+    "do_start",
+    "do_end",
+    "due_date",
+    "deadline",
+    "deadline_from",
+    "deadline_kind",
+    "parked",
+    "quiet_until",
+    "reminder",
+    "why",
+];
+
+/// What a new task has unless somebody chose otherwise, so not worth showing.
+const PLAIN: [(&str, &str); 4] = [
+    ("status", "todo"),
+    ("deadline_from", "date"),
+    ("deadline_kind", "hard"),
+    ("parked", "false"),
+];
+
+fn part<'a>(value: Option<&'a Value>, key: &str) -> &'a Value {
+    value.and_then(|v| v.get(key)).unwrap_or(&Value::Null)
+}
+
+fn words(value: &Value) -> Option<String> {
+    match value {
+        Value::Null => None,
+        Value::String(s) => Some(s.clone()),
+        other => Some(other.to_string()),
+    }
+}
+
+/// What is different between two looks at a thing, of what the person is shown.
+fn difference(from: Option<&Value>, to: Option<&Value>) -> Vec<Field> {
+    SHOWN
+        .iter()
+        .filter(|key| part(from, key) != part(to, key))
+        .map(|key| Field {
+            name: (*key).to_owned(),
+            from: words(part(from, key)),
+            to: words(part(to, key)),
+        })
+        .collect()
+}
+
+/// [`difference`] for the page: a milestone by its name, and nothing a new or deleted task has anyway.
+fn shown(conn: &Connection, from: Option<&Value>, to: Option<&Value>) -> Result<Vec<Field>> {
+    let whole = from.is_none() || to.is_none();
+    let mut fields = difference(from, to);
+    fields.retain(|f| {
+        let value = f.from.as_deref().or(f.to.as_deref()).unwrap_or_default();
+        !(whole && (f.name == "title" || PLAIN.contains(&(f.name.as_str(), value))))
+    });
+    for f in fields.iter_mut().filter(|f| f.name == "milestone_id") {
+        for side in [&mut f.from, &mut f.to] {
+            if let Some(id) = side.as_deref().and_then(|id| id.parse().ok()) {
+                *side = Some(match milestones::stored(conn, id)? {
+                    Some(m) => m.label,
+                    None => "a milestone that is gone".into(),
+                });
+            }
+        }
+    }
+    Ok(fields)
+}
+
+// --- making a change -----------------------------------------------------------------------------
+
+/// A line of the model's as PM keeps it: plain, on one line, no hidden characters.
+fn line(text: &str, max: usize) -> String {
+    let folded = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let cut: String = tidy_user_line(&folded).chars().take(max).collect();
+    cut.trim_end().to_owned()
+}
+
+/// The change in the terms PM works in, its texts cleaned, or why there is none.
+fn settle(conn: &Connection, change: Change) -> Result<Change> {
+    let title = |t: String| line(&t, tasks::TITLE_MAX);
+    Ok(match change {
+        Change::AddTask {
+            title: t,
+            why,
+            project,
+            milestone_id,
+            do_start,
+            do_end,
+            deadline,
+        } => Change::AddTask {
+            title: title(t),
+            why: why.map(|w| line(&w, tasks::NOTE_MAX)),
+            project,
+            milestone_id,
+            do_start,
+            do_end,
+            deadline,
+        },
+        Change::EditTask {
+            id,
+            title: t,
+            why,
+            project,
+            do_start,
+            do_end,
+            deadline,
+            clear,
+        } => Change::EditTask {
+            id,
+            title: t.map(title),
+            why: why.map(|w| line(&w, tasks::NOTE_MAX)),
+            project,
+            do_start,
+            do_end,
+            deadline,
+            clear,
+        },
+        Change::ResolveFlag { id } | Change::QuietFlag { id } => {
+            let flag = flags::get(conn, id)?
+                .filter(|f| f.state == flags::STATE_ACTIVE)
+                .ok_or_else(|| Error::Other("That reminder is gone.".into()))?;
+            let milestone = (flag.anchor_kind == flags::ANCHOR_MILESTONE)
+                .then(|| flag.anchor.parse::<i64>().ok())
+                .flatten();
+            let resolve = matches!(change, Change::ResolveFlag { .. });
+            match milestone {
+                Some(id) if resolve => Change::MilestoneStatus {
+                    id,
+                    status: milestones::STATUS_DONE.into(),
+                },
+                Some(id) if flag.r#type == flags::TYPE_LONG_IN_PROGRESS => {
+                    Change::QuietMilestone { id }
+                }
+                None if resolve => Change::ResolveFlag { id },
+                _ => return Err(Error::Other("PM can't put that reminder off.".into())),
+            }
+        }
+        same => same,
+    })
+}
+
+/// A date as many days after `date` as `to` is after `from`.
+fn moved_along(date: &str, from: &str, to: &str) -> Option<String> {
+    let day = |s: &str| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").ok();
+    let moved = day(date)?.checked_add_signed(day(to)? - day(from)?)?;
+    Some(moved.format("%Y-%m-%d").to_string())
+}
+
+/// The edit's fields, over the task as it is now.
+#[allow(clippy::too_many_arguments)]
+fn edited(
+    conn: &Connection,
+    mut f: TaskFields,
+    title: &Option<String>,
+    why: &Option<String>,
+    project: &Option<String>,
+    do_start: &Option<String>,
+    do_end: &Option<String>,
+    deadline: &Option<String>,
+    clear: &[Clearable],
+) -> Result<TaskFields> {
+    if let Some(title) = title {
+        f.title.clone_from(title);
+    }
+    if why.is_some() || clear.contains(&Clearable::Why) {
+        f.why.clone_from(why);
+    }
+    if project.is_some() || clear.contains(&Clearable::Project) {
+        let to = match project {
+            Some(name) => Some(tasks::resolve_existing_project(conn, name)?),
+            None => None,
+        };
+        // A milestone is its own project's, so it doesn't come along, as in the task editor.
+        if f.project != to
+            && f.milestone_id.take().is_some()
+            && f.deadline_from == tasks::FROM_MILESTONE
+        {
+            f.deadline_from = tasks::FROM_DATE.into();
+        }
+        f.project = to;
+    }
+    if clear.contains(&Clearable::DoDate) {
+        (f.do_start, f.do_end) = (None, None);
+    }
+    if let Some(start) = do_start {
+        // A plan of several days that is given a new start keeps its length.
+        f.do_end = match (&f.do_start, &f.do_end) {
+            (Some(from), Some(end)) => moved_along(end, from, start),
+            _ => None,
+        };
+        f.do_start = Some(start.clone());
+        f.parked = false;
+    }
+    if do_end.is_some() {
+        f.do_end.clone_from(do_end);
+    }
+    if deadline.is_some() || clear.contains(&Clearable::Deadline) {
+        f.deadline.clone_from(deadline);
+        f.deadline_from = tasks::FROM_DATE.into();
+    }
+    Ok(f)
+}
+
+fn gone(thing: Thing) -> Error {
+    Error::Other(
+        match thing {
+            Thing::Task => "That task no longer exists.",
+            Thing::Milestone => "That milestone no longer exists.",
+            Thing::Flag => "That reminder is gone.",
+        }
+        .into(),
+    )
+}
+
+const TASKS: Aftermath = Aftermath {
+    briefing: false, // `tasks::announce_changed` nudges it
+    tasks: true,
+    overlays: false,
+};
+
+/// Make `change` in the caller's transaction, with everything the person's own edit does. Answers the id of
+/// what it changed.
+fn make(tx: &Connection, change: &Change, now: &Now) -> Result<(i64, Aftermath)> {
+    let touch = |project: Option<&str>| match project {
+        Some(p) => projects::touch(tx, p),
+        None => Ok(()),
+    };
+    let (thing, target) = change.target();
+    let id = target.unwrap_or_default();
+    if target.is_some() && seen(tx, thing, id)?.is_none() {
+        return Err(gone(thing));
+    }
+    let project = match thing {
+        Thing::Task => tasks::project_of(tx, id)?,
+        _ => None,
+    };
+    let after = match change {
+        Change::AddTask {
+            title,
+            why,
+            project,
+            milestone_id,
+            do_start,
+            do_end,
+            deadline,
+        } => {
+            // PM never makes up a project from a name the assistant wrote.
+            let project = match project {
+                Some(name) => Some(tasks::resolve_existing_project(tx, name)?),
+                None => None,
+            };
+            let fields = TaskFields {
+                title: title.clone(),
+                why: why.clone(),
+                project,
+                milestone_id: *milestone_id,
+                event_uid: None,
+                do_start: do_start.clone(),
+                do_end: do_end.clone(),
+                deadline: deadline.clone(),
+                deadline_kind: tasks::DEADLINE_KINDS[0].into(),
+                deadline_from: tasks::FROM_DATE.into(),
+                lane: tasks::LANES[0].into(),
+                stack_id: None,
+                parked: false,
+            };
+            let id = tasks::add_in(tx, &fields, tasks::SOURCE_ASSISTANT)?;
+            touch(tasks::project_of(tx, id)?.as_deref())?;
+            return Ok((id, TASKS));
+        }
+        Change::EditTask {
+            title,
+            why,
+            project: to,
+            do_start,
+            do_end,
+            deadline,
+            clear,
+            ..
+        } => {
+            let was = tasks::stored(tx, id)?.ok_or_else(|| gone(thing))?;
+            let fields = edited(
+                tx,
+                was.fields(),
+                title,
+                why,
+                to,
+                do_start,
+                do_end,
+                deadline,
+                clear,
+            )?;
+            tasks::update_in(tx, id, &fields)?;
+            touch(project.as_deref())?;
+            touch(tasks::project_of(tx, id)?.as_deref())?;
+            TASKS
+        }
+        Change::TaskStatus { status, .. } => {
+            tasks::change_status(tx, id, status)?;
+            touch(project.as_deref())?;
+            TASKS
+        }
+        Change::DeleteTask { .. } => {
+            tasks::remove(tx, id)?;
+            touch(project.as_deref())?;
+            TASKS
+        }
+        Change::MilestoneStatus { status, .. } => ops::set_status(tx, id, status)?,
+        Change::MilestoneDate { date, .. } => {
+            let was = milestones::stored(tx, id)?.ok_or_else(|| gone(thing))?;
+            if was.event_uid.is_some() {
+                return Err(Error::Other("Its date comes from a calendar event.".into()));
+            }
+            let date = tasks::validate_date("milestone date", Some(date.clone()))?
+                .filter(|d| crate::mods::api::real_overlay_date(d))
+                .ok_or_else(|| Error::Other("That isn't a date PM can use.".into()))?;
+            ops::update(tx, id, &was.label, Some(Some(date)))?
+        }
+        Change::QuietMilestone { .. } => ops::quiet_in_progress(tx, id, &now.today)?,
+        Change::ResolveFlag { .. } => {
+            flags::assert_done_in(tx, id, None, None)?;
+            Aftermath {
+                briefing: true,
+                ..Aftermath::default()
+            }
+        }
+        // `settle` turned it into what it means.
+        Change::QuietFlag { .. } => {
+            return Err(Error::Other("PM can't put that reminder off.".into()))
+        }
+    };
+    Ok((id, after))
+}
+
+/// What a change would do, found by making it and throwing that away.
+struct Planned {
+    before: Option<Value>,
+    after: Option<Value>,
+    about: String,
+}
+
+/// [`Planned`], or `None` where it would change nothing the person can see. Never leaves anything behind.
+fn preview(conn: &Connection, change: &Change, now: &Now) -> Result<Option<Planned>> {
+    let (thing, target) = change.target();
+    let before = match target {
+        Some(id) => Some(seen(conn, thing, id)?.ok_or_else(|| gone(thing))?),
+        None => None,
+    };
+    let about = match (thing, target) {
+        (Thing::Flag, Some(id)) => flags::describe_active(conn, &now.today, now.zone)?
+            .into_iter()
+            .find(|f| f.id == id)
+            .map(|f| line(&f.label, SOURCE_MAX)),
+        _ => None,
+    };
+    let after = {
+        // Dropped without a commit, which rolls it back.
+        let tx = conn.unchecked_transaction()?;
+        let (id, _) = make(&tx, change, now)?;
+        seen(&tx, thing, id)?
+    };
+    if difference(before.as_ref(), after.as_ref()).is_empty() {
+        return Ok(None);
+    }
+    let named = before.as_ref().or(after.as_ref());
+    let about = about
+        .or_else(|| words(part(named, "title")))
+        .or_else(|| words(part(named, "label")))
+        .unwrap_or_default();
+    Ok(Some(Planned {
+        before,
+        after,
+        about,
+    }))
+}
+
+// --- the rows --------------------------------------------------------------------------------------
+
+struct Row {
+    id: i64,
+    batch: i64,
+    origin: Origin,
+    said: String,
+    state: String,
+    change: Change,
+    target: Option<i64>,
+    about: String,
+    before: Option<Value>,
+    after: Option<Value>,
+    reason: String,
+    based_on: Vec<String>,
+    /// How many its batch has.
+    of: i64,
+    at: String,
+    undone_at: Option<String>,
+}
+
+const ROW_SQL: &str =
+    "SELECT c.id, c.batch_id, b.came_from, b.said, c.state, c.change, c.target_id, \
+        c.about, c.before, c.after, c.reason, c.based_on, COALESCE(c.decided_at, b.created_at), \
+        c.undone_at, b.conversation_id, b.message_id, \
+        (SELECT COUNT(*) FROM assistant_changes o WHERE o.batch_id = c.batch_id) \
+   FROM assistant_changes c JOIN assistant_batches b ON b.id = c.batch_id";
+
+fn rows(conn: &Connection, tail: &str, args: impl rusqlite::Params) -> Result<Vec<Row>> {
+    let mut stmt = conn.prepare(&format!("{ROW_SQL} {tail}"))?;
+    let read = stmt
+        .query_map(args, |r| {
+            Ok((
+                Row {
+                    id: r.get(0)?,
+                    batch: r.get(1)?,
+                    origin: Origin {
+                        from: From::from_word(&r.get::<_, String>(2)?),
+                        conversation: r.get(14)?,
+                        message: r.get(15)?,
+                    },
+                    said: r.get(3)?,
+                    state: r.get(4)?,
+                    // Filled in below, where a text that can't be read is an error of ours.
+                    change: Change::QuietFlag { id: 0 },
+                    target: r.get(6)?,
+                    about: r.get(7)?,
+                    before: None,
+                    after: None,
+                    reason: r.get(10)?,
+                    based_on: Vec::new(),
+                    of: r.get(16)?,
+                    at: r.get(12)?,
+                    undone_at: r.get(13)?,
+                },
+                r.get::<_, String>(5)?,
+                r.get::<_, Option<String>>(8)?,
+                r.get::<_, Option<String>>(9)?,
+                r.get::<_, String>(11)?,
+            ))
+        })?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    let value = |v: Option<String>| -> Result<Option<Value>> {
+        v.map(|v| serde_json::from_str(&v))
+            .transpose()
+            .map_err(unreadable)
+    };
+    read.into_iter()
+        .map(|(row, change, before, after, based_on)| {
+            Ok(Row {
+                change: serde_json::from_str(&change).map_err(unreadable)?,
+                before: value(before)?,
+                after: value(after)?,
+                based_on: serde_json::from_str(&based_on).map_err(unreadable)?,
+                ..row
+            })
+        })
+        .collect()
+}
+
+fn row(conn: &Connection, id: i64, state: &str) -> Result<Option<Row>> {
+    Ok(rows(conn, "WHERE c.id = ?1 AND c.state = ?2", params![id, state])?.pop())
+}
+
+fn text(value: &Option<Value>) -> Option<String> {
+    value.as_ref().map(Value::to_string)
+}
+
+impl Row {
+    fn thing(&self) -> Thing {
+        self.change.target().0
+    }
+
+    /// The thing as it is now; `None` for one that isn't there, or isn't made yet.
+    fn now(&self, conn: &Connection) -> Result<Option<Value>> {
+        match self.target {
+            Some(id) => seen(conn, self.thing(), id),
+            None => Ok(None),
+        }
+    }
+
+    fn entry(self, conn: &Connection) -> Result<Entry> {
+        let since = if self.state == PROPOSED && self.target.is_some() {
+            let now = self.now(conn)?;
+            shown(conn, self.before.as_ref(), now.as_ref())?
+        } else {
+            Vec::new()
+        };
+        let known = self.after.as_ref().or(self.before.as_ref());
+        Ok(Entry {
+            id: self.id,
+            batch: self.batch,
+            origin: self.origin,
+            state: self.state,
+            project: words(part(known, "project")),
+            small: self.of == 1 && skips(&self.change, self.origin, &self.said),
+            fields: shown(conn, self.before.as_ref(), self.after.as_ref())?,
+            becomes: self.after,
+            about: self.about,
+            said: self.said,
+            change: self.change,
+            reason: self.reason,
+            based_on: self.based_on,
+            since,
+            at: self.at,
+            undone_at: self.undone_at,
+        })
+    }
+}
+
+/// Whether a lone `change` may be made with no question, if the person said so.
+fn skips(change: &Change, origin: Origin, said: &str) -> bool {
+    origin.from == From::Focus && change.is_small() && change.in_the_words_of(said)
+}
+
+/// Batches with nothing left in them.
+fn tidy(conn: &Connection) -> Result<()> {
+    conn.execute(
+        "DELETE FROM assistant_batches \
+         WHERE NOT EXISTS (SELECT 1 FROM assistant_changes c WHERE c.batch_id = assistant_batches.id)",
+        [],
+    )?;
+    Ok(())
+}
+
+/// Whether the person already said no to exactly this, with the thing as it is now.
+fn said_no(conn: &Connection, change: &str, before: Option<&Value>) -> Result<bool> {
+    let noes = rows(
+        conn,
+        "WHERE c.state = ?1 AND c.change = ?2",
+        params![REJECTED, change],
+    )?;
+    Ok(noes
+        .iter()
+        .any(|no| difference(no.before.as_ref(), before).is_empty()))
+}
+
+/// Put changes before the person: a new batch, which takes the place of what still waited from the same
+/// place (with no drafts it only clears that). `said` is what the person typed, or the run's name. A
+/// draft that names something that isn't there is dropped, never matched to something like it, and so is one
+/// the assistant thought of that the person said no to before.
+///
+/// With [`super::Small::AtOnce`] a lone small change the person asked for is made here.
+pub fn propose(
+    conn: &Connection,
+    origin: Origin,
+    said: &str,
+    drafts: Vec<Draft>,
+    choice: Small,
+    now: &Now,
+) -> Result<Proposed> {
+    let given = drafts.len();
+    let mut kept: Vec<(Change, String, Planned, Draft)> = Vec::new();
+    for draft in drafts.into_iter().take(MOST) {
+        let Ok(change) = settle(conn, draft.change.clone()) else {
+            continue;
+        };
+        let Ok(Some(plan)) = preview(conn, &change, now) else {
+            continue;
+        };
+        let written = serde_json::to_string(&change).map_err(unreadable)?;
+        let again = kept.iter().any(|(_, other, ..)| *other == written);
+        let refused = origin.from.unasked() && said_no(conn, &written, plan.before.as_ref())?;
+        if !again && !refused {
+            kept.push((change, written, plan, draft));
+        }
+    }
+
+    let small = given == 1
+        && kept
+            .first()
+            .is_some_and(|(change, ..)| skips(change, origin, said));
+    let tx = conn.unchecked_transaction()?;
+    tx.execute(
+        "DELETE FROM assistant_changes WHERE state = ?1 \
+            AND batch_id IN (SELECT id FROM assistant_batches WHERE came_from = ?2)",
+        params![PROPOSED, origin.from.word()],
+    )?;
+    tidy(&tx)?;
+    let mut ids = Vec::new();
+    if !kept.is_empty() {
+        tx.execute(
+            "INSERT INTO assistant_batches(came_from, conversation_id, message_id, said) \
+             VALUES (?1, ?2, ?3, ?4)",
+            params![
+                origin.from.word(),
+                origin.conversation,
+                origin.message,
+                line(said, REASON_MAX)
+            ],
+        )?;
+        let batch = tx.last_insert_rowid();
+        for (change, written, plan, draft) in &kept {
+            let based_on: Vec<String> = draft
+                .based_on
+                .iter()
+                .map(|s| line(s, SOURCE_MAX))
+                .filter(|s| !s.is_empty())
+                .take(SOURCES_MAX)
+                .collect();
+            tx.execute(
+                "INSERT INTO assistant_changes(batch_id, change, target_id, about, before, after, \
+                                               reason, based_on) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![
+                    batch,
+                    written,
+                    change.target().1,
+                    plan.about,
+                    text(&plan.before),
+                    text(&plan.after),
+                    line(&draft.reason, REASON_MAX),
+                    serde_json::to_string(&based_on).map_err(unreadable)?
+                ],
+            )?;
+            ids.push(tx.last_insert_rowid());
+        }
+    }
+    tx.commit()?;
+
+    let mut after = Aftermath::default();
+    if small && choice == Small::AtOnce {
+        after = decide(conn, &ids, true, false, now)?.1;
+    }
+    Ok(Proposed {
+        dropped: given - ids.len(),
+        offer: small && choice == Small::NotSaid,
+        entries: entries(conn, &ids)?,
+        after,
+    })
+}
+
+/// These rows, in this order.
+pub fn entries(conn: &Connection, ids: &[i64]) -> Result<Vec<Entry>> {
+    let mut found = Vec::new();
+    for id in ids {
+        for row in rows(conn, "WHERE c.id = ?1", params![id])? {
+            found.push(row.entry(conn)?);
+        }
+    }
+    Ok(found)
+}
+
+/// What waits for the person's yes, oldest batch first. One whose thing is gone since is left out.
+pub fn waiting(conn: &Connection) -> Result<Vec<Entry>> {
+    let mut found = Vec::new();
+    for row in rows(
+        conn,
+        "WHERE c.state = ?1 ORDER BY c.batch_id, c.id",
+        params![PROPOSED],
+    )? {
+        if row.target.is_none() || row.now(conn)?.is_some() {
+            found.push(row.entry(conn)?);
+        }
+    }
+    Ok(found)
+}
+
+/// What the assistant changed, the newest first, undone or not: `most` rows after the first `skip`.
+pub fn log(conn: &Connection, skip: i64, most: i64) -> Result<Vec<Entry>> {
+    rows(
+        conn,
+        "WHERE c.state IN (?1, ?2) ORDER BY c.decided_at DESC, c.id DESC LIMIT ?3 OFFSET ?4",
+        params![APPLIED, UNDONE, most, skip],
+    )?
+    .into_iter()
+    .map(|row| row.entry(conn))
+    .collect()
+}
+
+/// How many changes stand that could be undone.
+pub fn standing(conn: &Connection) -> Result<i64> {
+    Ok(conn.query_row(
+        "SELECT COUNT(*) FROM assistant_changes WHERE state = ?1",
+        [APPLIED],
+        |r| r.get(0),
+    )?)
+}
+
+/// The person's yes or no to these, each on its own: one that can't be made doesn't hold up the others.
+/// `anyway` is their yes to one they were told had moved on.
+pub fn decide(
+    conn: &Connection,
+    ids: &[i64],
+    yes: bool,
+    anyway: bool,
+    now: &Now,
+) -> Result<(Vec<Outcome>, Aftermath)> {
+    let mut ids = ids.to_vec();
+    ids.sort_unstable();
+    ids.dedup();
+    let mut all = Aftermath::default();
+    let mut outcomes = Vec::new();
+    for id in ids {
+        outcomes.push(if yes {
+            let (outcome, after) = approve(conn, id, anyway, now)?;
+            all = all.and(after);
+            outcome
+        } else {
+            conn.execute(
+                "UPDATE assistant_changes \
+                    SET state = ?2, decided_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') \
+                  WHERE id = ?1 AND state = ?3",
+                params![id, REJECTED, PROPOSED],
+            )?;
+            Outcome::Done { id }
+        });
+    }
+    Ok((outcomes, all))
+}
+
+const NOTHING: Aftermath = Aftermath {
+    briefing: false,
+    tasks: false,
+    overlays: false,
+};
+
+fn refused(id: i64, why: impl Into<String>) -> (Outcome, Aftermath) {
+    (
+        Outcome::Refused {
+            id,
+            why: why.into(),
+        },
+        NOTHING,
+    )
+}
+
+fn approve(conn: &Connection, id: i64, anyway: bool, now: &Now) -> Result<(Outcome, Aftermath)> {
+    let Some(row) = row(conn, id, PROPOSED)? else {
+        return Ok(refused(id, "That isn't waiting any more."));
+    };
+    let thing = row.thing();
+    let is = row.now(conn)?;
+    if row.target.is_some() {
+        if is.is_none() {
+            return Ok(refused(id, gone(thing).to_string()));
+        }
+        let since = shown(conn, row.before.as_ref(), is.as_ref())?;
+        if !since.is_empty() && !anyway {
+            return Ok((Outcome::Changed { id, since }, NOTHING));
+        }
+    }
+    let tx = conn.unchecked_transaction()?;
+    let (target, after) = match make(&tx, &row.change, now) {
+        Ok(made) => made,
+        Err(e) => return Ok(refused(id, e.to_string())),
+    };
+    let became = seen(&tx, thing, target)?;
+    tx.execute(
+        "UPDATE assistant_changes \
+            SET state = ?2, target_id = ?3, before = ?4, after = ?5, \
+                decided_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') \
+          WHERE id = ?1",
+        params![id, APPLIED, target, text(&is), text(&became)],
+    )?;
+    tx.commit()?;
+
+    // What else waits for the same thing was worked out from how it was. The person's own yes is no
+    // surprise to them, so those are worked out again, unless they had moved on already.
+    for other in rows(
+        conn,
+        "WHERE c.state = ?1 AND c.target_id = ?2",
+        params![PROPOSED, target],
+    )? {
+        if other.thing() == thing
+            && difference(other.before.as_ref(), is.as_ref()).is_empty()
+            && became.is_some()
+        {
+            replan(conn, other.id, &other.change, now)?;
+        }
+    }
+    Ok((Outcome::Done { id }, after))
+}
+
+/// Work a waiting row out again; one that would change nothing now goes.
+fn replan(conn: &Connection, id: i64, change: &Change, now: &Now) -> Result<()> {
+    match preview(conn, change, now) {
+        Ok(Some(plan)) => {
+            conn.execute(
+                "UPDATE assistant_changes SET change = ?2, about = ?3, before = ?4, after = ?5 \
+                  WHERE id = ?1 AND state = ?6",
+                params![
+                    id,
+                    serde_json::to_string(change).map_err(unreadable)?,
+                    plan.about,
+                    text(&plan.before),
+                    text(&plan.after),
+                    PROPOSED
+                ],
+            )?;
+        }
+        _ => {
+            conn.execute(
+                "DELETE FROM assistant_changes WHERE id = ?1 AND state = ?2",
+                params![id, PROPOSED],
+            )?;
+            tidy(conn)?;
+        }
+    }
+    Ok(())
+}
+
+/// The person rewrote a waiting change. It stays about the same thing, and still waits for their yes.
+pub fn revise(conn: &Connection, id: i64, change: Change, now: &Now) -> Result<Entry> {
+    let row = row(conn, id, PROPOSED)?
+        .ok_or_else(|| Error::Other("That isn't waiting any more.".into()))?;
+    let change = settle(conn, change)?;
+    if change.target() != row.change.target()
+        || std::mem::discriminant(&change) != std::mem::discriminant(&row.change)
+    {
+        return Err(Error::Other("That is a different change.".into()));
+    }
+    if preview(conn, &change, now)?.is_none() {
+        return Err(Error::Other("That wouldn't change anything.".into()));
+    }
+    replan(conn, id, &change, now)?;
+    entries(conn, &[id])?
+        .pop()
+        .ok_or_else(|| Error::Other("That isn't waiting any more.".into()))
+}
+
+/// Take changes back, the newest first whatever order they are named in, so several to one thing come off
+/// the way they went on. Each on its own; `anyway` is the person's yes to losing what changed since.
+pub fn undo(conn: &Connection, ids: &[i64], anyway: bool) -> Result<(Vec<Outcome>, Aftermath)> {
+    let mut chosen = Vec::new();
+    for id in ids {
+        chosen.extend(row(conn, *id, APPLIED)?);
+    }
+    chosen.sort_by(|a, b| (&b.at, b.id).cmp(&(&a.at, a.id)));
+    chosen.dedup_by_key(|row| row.id);
+    let mut all = Aftermath::default();
+    let mut outcomes = Vec::new();
+    for row in chosen {
+        let (outcome, after) = take_back(conn, &row, anyway)?;
+        all = all.and(after);
+        outcomes.push(outcome);
+    }
+    Ok((outcomes, all))
+}
+
+/// The columns a change moved.
+fn moved(before: &Value, after: &Value) -> Vec<String> {
+    let empty = Map::new();
+    let before = before.as_object().unwrap_or(&empty);
+    before
+        .iter()
+        .filter(|(key, value)| after.get(key.as_str()) != Some(value))
+        .map(|(key, _)| key.clone())
+        .collect()
+}
+
+fn take_back(conn: &Connection, row: &Row, anyway: bool) -> Result<(Outcome, Aftermath)> {
+    let id = row.id;
+    let thing = row.thing();
+    let Some(target) = row.target else {
+        return Ok(refused(id, gone(thing).to_string()));
+    };
+    let is = row.now(conn)?;
+    let tx = conn.unchecked_transaction()?;
+    let after = match (&row.before, &row.after, &is) {
+        // It was added. If it is gone already there is nothing left to take back.
+        (None, _, None) => NOTHING,
+        (None, was, Some(_)) => {
+            let since = shown(conn, was.as_ref(), is.as_ref())?;
+            if !since.is_empty() && !anyway {
+                return Ok((Outcome::Changed { id, since }, NOTHING));
+            }
+            let project = tasks::project_of(&tx, target)?;
+            tasks::remove(&tx, target)?;
+            if let Some(project) = project {
+                projects::touch(&tx, &project)?;
+            }
+            TASKS
+        }
+        // It was deleted, and ids aren't given out twice, so nothing can be in its place.
+        (Some(before), None, None) => put_back(&tx, thing, target, before)?,
+        (Some(_), None, Some(_)) => NOTHING,
+        (Some(_), Some(_), None) => return Ok(refused(id, gone(thing).to_string())),
+        (Some(before), Some(became), Some(now)) => {
+            let columns = moved(before, became);
+            // Only what the change moved: anything else the person did to it since stays, and so does
+            // nothing of theirs get lost where they put it back by hand.
+            let since: Vec<Field> = shown(conn, Some(became), Some(now))?
+                .into_iter()
+                .filter(|f| {
+                    columns.contains(&f.name)
+                        && part(Some(now), &f.name) != part(Some(before), &f.name)
+                })
+                .collect();
+            if !since.is_empty() && !anyway {
+                return Ok((Outcome::Changed { id, since }, NOTHING));
+            }
+            let mut merged = now.clone();
+            for column in columns {
+                merged[column.as_str()] = before[column.as_str()].clone();
+            }
+            put_back(&tx, thing, target, &merged)?
+        }
+    };
+    tx.execute(
+        "UPDATE assistant_changes \
+            SET state = ?2, undone_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?1",
+        params![id, UNDONE],
+    )?;
+    tx.commit()?;
+    Ok((Outcome::Done { id }, after))
+}
+
+/// Make a thing what `was` says.
+fn put_back(tx: &Connection, thing: Thing, id: i64, was: &Value) -> Result<Aftermath> {
+    match thing {
+        Thing::Task => {
+            tasks::put_back_in(
+                tx,
+                id,
+                &serde_json::from_value(was.clone()).map_err(unreadable)?,
+            )?;
+            if let Some(project) = tasks::project_of(tx, id)? {
+                projects::touch(tx, &project)?;
+            }
+            Ok(TASKS)
+        }
+        Thing::Milestone => ops::put_back(
+            tx,
+            id,
+            &serde_json::from_value(was.clone()).map_err(unreadable)?,
+        ),
+        Thing::Flag => {
+            flags::reopen(tx, id)?;
+            Ok(Aftermath {
+                briefing: true,
+                ..Aftermath::default()
+            })
+        }
+    }
+}
+
+/// Undo the newest change that stands. One whose thing is gone can't be undone any more, so it doesn't stand
+/// in the way of the one before it: it is only the answer when nothing else is left. Empty when there is none.
+pub fn undo_last(conn: &Connection) -> Result<(Vec<Outcome>, Aftermath)> {
+    let ids = conn
+        .prepare(
+            "SELECT id FROM assistant_changes WHERE state = ?1 ORDER BY decided_at DESC, id DESC",
+        )?
+        .query_map([APPLIED], |r| r.get(0))?
+        .collect::<std::result::Result<Vec<i64>, _>>()?;
+    let mut first = None;
+    for id in ids {
+        let (outcomes, after) = undo(conn, &[id], false)?;
+        if !matches!(outcomes[..], [Outcome::Refused { .. }]) {
+            return Ok((outcomes, after));
+        }
+        first.get_or_insert((outcomes, after));
+    }
+    Ok(first.unwrap_or((Vec::new(), NOTHING)))
+}
+
+/// A project has another name now, or went up in another one. The rows go along, so an undo puts a task back
+/// in it and doesn't take the new name for a change of the person's.
+pub fn rename_project(conn: &Connection, old: &str, new: &str) -> Result<()> {
+    for column in ["change", "before", "after"] {
+        conn.execute(
+            &format!(
+                "UPDATE assistant_changes SET {column} = json_set({column}, '$.project', ?2) \
+                  WHERE json_extract({column}, '$.project') = ?1"
+            ),
+            params![old, new],
+        )?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "changes_tests.rs"]
+mod tests;

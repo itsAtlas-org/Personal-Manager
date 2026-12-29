@@ -1903,6 +1903,35 @@ or shared vault could mean somebody else's folder on another computer.
 **Co-signers.** `backup/folder_tests.rs`, `backup/folder_choice.rs`, `commands/backup_folder.rs`. Whatever else
 PM comes to write in a folder of the person's keeps to the same: whole or not at all, and never over anything.
 
+### I-46 · The assistant changes something only through `assistant/changes.rs`, and only the person's own words can skip the question — **Held**
+
+What a model answers is never a write. It is a list of `Change`s, by the ids of PM's own rows, handed to
+`changes::propose`, which keeps them as rows that wait. `changes::decide`, on the person's yes, makes a change with the functions
+their own edit calls (`tasks`, `milestones::ops`, `flags`), in one transaction with its row in the log.
+
+- **Nothing is guessed.** A change that names something that isn't there, that PM wouldn't let the person make,
+  or that would change nothing is dropped. PM makes no project from a name the assistant wrote.
+- **What is shown is what happens.** The preview is the change itself, made in a transaction that is thrown away.
+- **Nothing is overwritten unseen.** If the thing isn't as it was when the change was suggested, or since it was made
+  for an undo, PM says what is different and does nothing until the person goes ahead. An undo puts back only the
+  columns the change moved.
+- **Everything asks, but for one thing.** A lone change of one task, added, edited, moved or ticked, may be made
+  at once, with Undo in sight, when the person chose that on this computer (`Small::AtOnce`), it comes from a
+  line they typed in the Focus box, and every word it writes is in that line. The caller says where a batch comes from,
+  never the model, and the words are checked in Rust. Deleting, several at once, milestones, reminders, and anything
+  from the report, a chat, a document, a mail or the web always ask (Atlas, 29-12-2026).
+- **The log is kept for good.** Undoing marks a row and never deletes it. The log and the undo work with the
+  assistant off; suggesting and saying yes don't.
+- **It reaches nothing outside PM.** No change here touches a calendar, a contact, a mail or a project's own
+  status. One that is added later keeps the rule of its own surface as well (I-16, I-22, I-40).
+
+**Why.** Whatever a document, a mail or a web page says can come out of the model again as a change (I-17). The
+yes is what stands between those words and the person's data, so the one way round it takes nobody's words but
+their own.
+
+**Co-signers.** `assistant/changes_tests.rs`, `commands/assistant_changes.rs`. A new kind of change needs its undo,
+a case in every one of those tests, and an answer to whether it is small; the answer is no unless Atlas said so.
+
 ---
 
 ## 6. Build tooling and dependencies

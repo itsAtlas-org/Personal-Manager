@@ -71,7 +71,7 @@ describe("the day's plan in the briefing", () => {
     renderHook(() => useTargetOpener(opened));
     show(plan());
     expect(screen.queryByText("The old words.")).toBeNull();
-    expect(screen.getByText("It was due yesterday.")).toBeTruthy();
+    expect(screen.getByText(/It was due yesterday\./)).toBeTruthy();
     fireEvent.click(screen.getByRole("link", { name: "Send the budget" }));
     expect(opened).toHaveBeenCalledWith("#pm-open/task/1");
     fireEvent.click(screen.getByRole("button", { name: "Plan again" }));

@@ -5521,6 +5521,7 @@ export interface OpenAnywhereStatus extends OpenAnywhereChoice {
 export interface AssistantSwitches {
   on: boolean;
   contacts: boolean;
+  small: AssistantSmall;
 }
 
 // ---- The day's plan (#1444): `commands/assistant_report.rs`, `assistant/report.rs` ----
@@ -5590,6 +5591,10 @@ export interface ComparedPlan {
   error: string | null;
 }
 
+/** What happens with one small change the person asked for: they haven't said yet, it is made at once, or
+ *  PM asks every time. */
+export type AssistantSmall = "not_said" | "at_once" | "ask";
+
 /** "What changed" is one text; "everything" is one for each project. */
 export type AssistantMode = "what_changed" | "everything";
 
@@ -5611,4 +5616,98 @@ export interface AssistantPart {
   text: string;
   tokens: number;
   room: number;
+}
+
+// ---- What the assistant changes (#1445): `assistant/changes.rs` ----
+
+/** What can be emptied on a task. */
+export type AssistantClear = "why" | "project" | "do_date" | "deadline";
+
+/** One change, by the ids of PM's own rows. What is left out stays as it is. */
+export type AssistantChange =
+  | {
+      kind: "add_task";
+      title: string;
+      why: string | null;
+      project: string | null;
+      milestone_id: number | null;
+      do_start: string | null;
+      do_end: string | null;
+      deadline: string | null;
+    }
+  | {
+      kind: "edit_task";
+      id: number;
+      title: string | null;
+      why: string | null;
+      project: string | null;
+      do_start: string | null;
+      do_end: string | null;
+      deadline: string | null;
+      clear: AssistantClear[];
+    }
+  | { kind: "task_status"; id: number; status: TaskStatus }
+  | { kind: "delete_task"; id: number }
+  | { kind: "milestone_status"; id: number; status: MilestoneStatus }
+  | { kind: "milestone_date"; id: number; date: string }
+  | { kind: "quiet_milestone"; id: number }
+  | { kind: "resolve_flag"; id: number }
+  | { kind: "quiet_flag"; id: number };
+
+/** One thing that is or would be different. */
+export interface AssistantField {
+  name: string;
+  from: string | null;
+  to: string | null;
+}
+
+/** One change, from the day it was suggested until long after it was undone. */
+export interface AssistantEntry {
+  id: number;
+  batch: number;
+  origin: {
+    from: "focus" | "report" | "notice" | "chat" | "elsewhere";
+    conversation: number | null;
+    message: number | null;
+  };
+  /** What the person typed, or what the run is called. */
+  said: string;
+  /** "Don't ask again for small things" covers it. */
+  small: boolean;
+  state: "proposed" | "applied" | "undone" | "rejected";
+  change: AssistantChange;
+  /** The task, milestone or event it is about. */
+  about: string;
+  project: string | null;
+  fields: AssistantField[];
+  /** The whole of the thing as it would be, or became; null once deleted. */
+  becomes: Record<string, string | number | boolean | null> | null;
+  reason: string;
+  based_on: string[];
+  /** While it waits: what is different since it was suggested. */
+  since: AssistantField[];
+  /** When it was decided, or suggested while it waits. */
+  at: string;
+  undone_at: string | null;
+}
+
+/** How one change of a yes, a no or an undo went. `changed`: the thing isn't as it was, so nothing was
+ *  done. */
+export type AssistantOutcome =
+  | { result: "done"; id: number }
+  | { result: "changed"; id: number; since: AssistantField[] }
+  | { result: "refused"; id: number; why: string };
+
+export interface AssistantProposed {
+  entries: AssistantEntry[];
+  /** How many named something that isn't there, or would change nothing. */
+  dropped: number;
+  /** After the yes, ask what to do with small ones from now on. */
+  offer: boolean;
+}
+
+export interface AssistantLog {
+  entries: AssistantEntry[];
+  /** How many changes in the whole log can be undone. */
+  standing: number;
 }

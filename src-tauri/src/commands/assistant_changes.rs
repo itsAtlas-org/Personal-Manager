@@ -1,0 +1,344 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! What the assistant suggests, the person's yes or no, and the log with its undo (#1445): thin commands
+//! over [`crate::assistant::changes`], which says why each step is safe. For the main window and the small
+//! briefing window, where the Focus box is too. Nothing here calls a model.
+//!
+//! Suggesting and saying yes need the assistant to be on. The log and undo don't: what it did stays the
+//! person's to take back after they switch it off.
+
+use chrono::NaiveDate;
+use rusqlite::Connection;
+use tauri::{AppHandle, Emitter, Manager};
+
+use crate::assistant::changes::{self, Change, Draft, Entry, From, Now, Origin, Outcome, Proposed};
+use crate::assistant::Switches;
+use crate::blocking::spawn_blocking_result;
+use crate::error::{Error, Result};
+use crate::milestones::ops::Aftermath;
+use crate::{clock, flags, milestones, tasks, AppState};
+
+use super::shared::{main_window_ok, resolve_zone};
+
+/// Emitted (with `()`) after anything here changed what waits or what the log says.
+const ASSISTANT_CHANGED: &str = "assistant://changed";
+
+/// The most rows of the log one read gives.
+const LOG_MOST: i64 = 100;
+
+fn changes_window_ok(label: &str) -> bool {
+    main_window_ok(label) || label == crate::tray::BRIEFING_LABEL
+}
+
+pub(super) fn require_changes_window(window: &tauri::Window) -> Result<()> {
+    if changes_window_ok(window.label()) {
+        Ok(())
+    } else {
+        Err(Error::Other(
+            "The assistant's changes can't be used from this window.".into(),
+        ))
+    }
+}
+
+/// Run `work` on the open store, off the UI's thread.
+async fn read<T: Send + 'static>(
+    window: tauri::Window,
+    work: impl FnOnce(&Connection, Switches) -> Result<T> + Send + 'static,
+) -> Result<T> {
+    require_changes_window(&window)?;
+    let app: AppHandle = window.app_handle().clone();
+    spawn_blocking_result("the assistant", move || {
+        let device = crate::location::commands::this_device(&app)?;
+        let state = app.state::<AppState>();
+        let conn = state.conn()?;
+        let switches = Switches::read(&conn, &device)?;
+        work(&conn, switches)
+    })
+    .await
+}
+
+/// [`read`] for work that changes something: once the store is let go, every window hears of it.
+async fn write<T: Send + 'static>(
+    window: tauri::Window,
+    work: impl FnOnce(&Connection, Switches, &Now) -> Result<(T, Aftermath)> + Send + 'static,
+) -> Result<T> {
+    let app: AppHandle = window.app_handle().clone();
+    let (answer, after) = read(window, move |conn, switches| {
+        let zone = resolve_zone(conn);
+        let now = Now {
+            today: clock::today_sql_in(zone),
+            zone,
+        };
+        work(conn, switches, &now)
+    })
+    .await?;
+    after.finish(&app.state::<AppState>(), &app);
+    let _ = app.emit(ASSISTANT_CHANGED, ());
+    Ok(answer)
+}
+
+fn require_on(switches: Switches) -> Result<()> {
+    if switches.on {
+        Ok(())
+    } else {
+        Err(Error::Other(
+            "The assistant is off on this computer. Turn it on in the Assistant tab.".into(),
+        ))
+    }
+}
+
+/// What waits for a yes; nothing while the assistant is off.
+#[tauri::command]
+pub async fn assistant_waiting(window: tauri::Window) -> Result<Vec<Entry>> {
+    read(window, |conn, switches| {
+        if switches.on {
+            changes::waiting(conn)
+        } else {
+            Ok(Vec::new())
+        }
+    })
+    .await
+}
+
+/// A page of the log, and how many changes in all of it can be undone.
+#[derive(serde::Serialize)]
+pub struct Log {
+    pub entries: Vec<Entry>,
+    pub standing: i64,
+}
+
+/// What the assistant changed, the newest first.
+#[tauri::command]
+pub async fn assistant_log(window: tauri::Window, skip: i64, most: i64) -> Result<Log> {
+    read(window, move |conn, _| {
+        Ok(Log {
+            entries: changes::log(conn, skip.max(0), most.clamp(1, LOG_MOST))?,
+            standing: changes::standing(conn)?,
+        })
+    })
+    .await
+}
+
+/// Yes or no to these. `anyway` goes ahead with one that has moved on, after the person saw how.
+#[tauri::command]
+pub async fn decide_assistant_changes(
+    window: tauri::Window,
+    ids: Vec<i64>,
+    yes: bool,
+    anyway: bool,
+) -> Result<Vec<Outcome>> {
+    write(window, move |conn, switches, now| {
+        require_on(switches)?;
+        changes::decide(conn, &ids, yes, anyway, now)
+    })
+    .await
+}
+
+/// The person's own version of a change that waits.
+#[tauri::command]
+pub async fn revise_assistant_change(
+    window: tauri::Window,
+    id: i64,
+    change: Change,
+) -> Result<Entry> {
+    write(window, move |conn, switches, now| {
+        require_on(switches)?;
+        Ok((
+            changes::revise(conn, id, change, now)?,
+            Aftermath::default(),
+        ))
+    })
+    .await
+}
+
+/// Undo these, the newest first.
+#[tauri::command]
+pub async fn undo_assistant_changes(
+    window: tauri::Window,
+    ids: Vec<i64>,
+    anyway: bool,
+) -> Result<Vec<Outcome>> {
+    write(window, move |conn, _, _| changes::undo(conn, &ids, anyway)).await
+}
+
+/// Undo the newest change that stands; pressed again, the one before it. None left is an empty answer.
+#[tauri::command]
+pub async fn undo_last_assistant_change(window: tauri::Window) -> Result<Vec<Outcome>> {
+    write(window, |conn, _, _| changes::undo_last(conn)).await
+}
+
+/// Developer mode's way to see all this work before the Focus box and the daily plan suggest anything: a
+/// `task` as if the person had asked for it, or, with none, changes to what is really in PM as if a run had
+/// thought of them. Both go the way everything goes, so nothing happens without the usual yes.
+#[tauri::command]
+pub async fn assistant_try(window: tauri::Window, task: Option<String>) -> Result<Proposed> {
+    write(window, move |conn, switches, now| {
+        require_on(switches)?;
+        let (origin, said, drafts) = match task {
+            Some(title) => (
+                Origin::of(From::Focus),
+                title.clone(),
+                vec![new_task(title)],
+            ),
+            None => (
+                Origin::of(From::Report),
+                "Suggestions to try".to_owned(),
+                from_what_is_there(conn, now)?,
+            ),
+        };
+        let mut proposed = changes::propose(conn, origin, &said, drafts, switches.small, now)?;
+        let after = std::mem::take(&mut proposed.after);
+        Ok((proposed, after))
+    })
+    .await
+}
+
+fn new_task(title: String) -> Draft {
+    Draft {
+        change: Change::AddTask {
+            title,
+            why: None,
+            project: None,
+            milestone_id: None,
+            do_start: None,
+            do_end: None,
+            deadline: None,
+        },
+        reason: String::new(),
+        based_on: Vec::new(),
+    }
+}
+
+/// Up to three late tasks to today, a milestone that is close to start, the task finished longest ago to
+/// delete, a snooze where there is something to snooze, and a new task, so there is always one.
+fn from_what_is_there(conn: &Connection, now: &Now) -> Result<Vec<Draft>> {
+    let draft = |change: Change, reason: &str, based_on: &str| Draft {
+        change,
+        reason: reason.into(),
+        based_on: vec![based_on.into()],
+    };
+    let all = tasks::list(conn, None, &now.today)?;
+    let mut drafts: Vec<Draft> = all
+        .iter()
+        .filter(|t| t.status != tasks::STATUS_DONE && !t.project_archived)
+        .filter(|t| {
+            t.do_start
+                .as_deref()
+                .is_some_and(|d| d < now.today.as_str())
+        })
+        .take(3)
+        .map(|t| {
+            draft(
+                Change::EditTask {
+                    id: t.id,
+                    title: None,
+                    why: None,
+                    project: None,
+                    do_start: Some(now.today.clone()),
+                    do_end: None,
+                    deadline: None,
+                    clear: Vec::new(),
+                },
+                "It was planned for a day that has passed.",
+                &t.title,
+            )
+        })
+        .collect();
+
+    let soon = |due: &str| {
+        let day = |s: &str| NaiveDate::parse_from_str(s, "%Y-%m-%d").ok();
+        day(due)
+            .zip(day(&now.today))
+            .is_some_and(|(due, today)| (0..=14).contains(&(due - today).num_days()))
+    };
+    let not_begun = milestones::list_all(conn, &now.today)?
+        .into_iter()
+        .find(|m| {
+            !m.is_met()
+                && matches!(m.status.as_deref(), None | Some("not_started"))
+                && m.due_date.as_deref().is_some_and(soon)
+        });
+    if let Some(m) = not_begun {
+        drafts.push(draft(
+            Change::MilestoneStatus {
+                id: m.id,
+                status: "in_progress".into(),
+            },
+            "It is due within two weeks and hasn't been started.",
+            &m.project_name,
+        ));
+    }
+    if let Some(flag) = flags::list_active(conn, Some(flags::ANCHOR_MILESTONE))?
+        .into_iter()
+        .find(|f| f.r#type == flags::TYPE_LONG_IN_PROGRESS)
+    {
+        drafts.push(draft(
+            Change::QuietFlag { id: flag.id },
+            "PM has reminded you of this one for a while.",
+            "Reminders",
+        ));
+    }
+    if let Some(done) = all
+        .iter()
+        .filter(|t| t.completed_at.is_some())
+        .min_by(|a, b| a.completed_at.cmp(&b.completed_at))
+    {
+        drafts.push(draft(
+            Change::DeleteTask { id: done.id },
+            "Of your finished tasks, this one was finished longest ago.",
+            &done.title,
+        ));
+    }
+    let mut task = new_task("Look through what the assistant changed".into());
+    task.reason = "So there is always one suggestion to try.".into();
+    drafts.push(task);
+    Ok(drafts)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::assistant::Small;
+
+    #[test]
+    fn only_the_windows_with_a_focus_box_may_change_things() {
+        assert!(changes_window_ok("main"));
+        assert!(changes_window_ok(crate::tray::BRIEFING_LABEL));
+        for label in [crate::popout::CALENDAR_LABEL, "Briefing", "mod", ""] {
+            assert!(!changes_window_ok(label), "{label:?}");
+        }
+    }
+
+    #[test]
+    fn what_there_is_to_try_all_goes_through() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = crate::db::open(&dir.path().join("pm.sqlite"), &"00".repeat(32)).unwrap();
+        let now = Now {
+            today: "2026-12-29".into(),
+            zone: chrono_tz::UTC,
+        };
+        let count = |conn: &Connection| {
+            let drafts = from_what_is_there(conn, &now).unwrap();
+            let given = drafts.len();
+            let told =
+                changes::propose(conn, Origin::of(From::Report), "", drafts, Small::Ask, &now)
+                    .unwrap();
+            assert_eq!(told.dropped, 0);
+            assert_eq!(told.entries.len(), given);
+            given
+        };
+        assert_eq!(count(&conn), 1);
+
+        conn.execute_batch(
+            "INSERT INTO projects(name) VALUES ('Garden');
+             INSERT INTO project_milestones(project_name, label, due_date)
+                  VALUES ('Garden', 'Plan', '2027-01-04');
+             INSERT INTO tasks(title, do_start) VALUES ('Order seeds', '2026-12-20');
+             INSERT INTO tasks(title, status, completed_at)
+                  VALUES ('Sharpen tools', 'done', '2026-12-01T10:00:00.000Z');",
+        )
+        .unwrap();
+        assert_eq!(count(&conn), 4);
+    }
+}

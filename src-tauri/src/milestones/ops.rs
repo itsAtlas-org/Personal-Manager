@@ -28,7 +28,8 @@ use crate::error::{Error, Result};
 use crate::mods::api::real_overlay_date;
 use crate::{briefing, flags, milestones, mods, project_activity, projects, tasks, AppState};
 
-/// What a milestone change, or a mod's write, leaves to do after the caller's DB guard is dropped.
+/// What a milestone change, a mod's write, or a change of the assistant's leaves to do after the caller's DB
+/// guard is dropped.
 #[must_use = "settle it with `finish` once the DB guard is dropped, or the briefing and the task views are not told"]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Aftermath {
@@ -42,6 +43,15 @@ pub struct Aftermath {
 }
 
 impl Aftermath {
+    /// Both, for a caller that made several changes.
+    pub fn and(self, other: Self) -> Self {
+        Self {
+            briefing: self.briefing || other.briefing,
+            tasks: self.tasks || other.tasks,
+            overlays: self.overlays || other.overlays,
+        }
+    }
+
     /// Settle it. Call with no DB guard held (the announcement reaches every window).
     pub fn finish(self, state: &AppState, app: &tauri::AppHandle) {
         if self.briefing {
@@ -252,6 +262,21 @@ pub fn quiet_in_progress(conn: &Connection, id: i64, today: &str) -> Result<Afte
         briefing: true,
         ..Aftermath::default()
     })
+}
+
+/// Take back a change of a milestone's date or progress (see [`milestones::put_back`]), with the step that
+/// un-ticking one has: its flag can come up again.
+pub fn put_back(
+    conn: &Connection,
+    id: i64,
+    was: &milestones::StoredMilestone,
+) -> Result<Aftermath> {
+    milestones::put_back(conn, id, was)?;
+    if was.met.as_deref() != Some("met") {
+        flags::reopen_milestone(conn, id)?;
+    }
+    touch_milestone_project(conn, id)?;
+    Ok(CHANGED)
 }
 
 /// Delete a milestone by id. A task linked to it loses the link (the FK nulls it), so the task views
