@@ -5011,11 +5011,15 @@ mod tests {
                 || text.contains(concat!("route_", "override"));
             let allowed = matches!(
                 rel.as_str(),
-                "llm_gateway.rs" | "commands/conversations.rs" | "offers.rs"
+                "llm_gateway.rs"
+                    | "commands/conversations.rs"
+                    | "offers.rs"
+                    // Developer mode: the day's plan on a second model, for the person's own eyes.
+                    | "commands/assistant_report.rs"
             );
             assert!(
                 !mentions || allowed,
-                "{rel} names the route override: only the chat send may"
+                "{rel} names the route override: only the chat send and the plans' comparison may"
             );
             assert!(
                 !(rel.starts_with("mods/") && mentions),

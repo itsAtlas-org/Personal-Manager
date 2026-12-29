@@ -1,0 +1,124 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// The day's plan as a page (#1444): what to do today with why, what you may have missed, and what only you
+// can answer. The model wrote the words, which show as plain text; the order, the headings and the links are
+// PM's. The words of a row open the first thing it is about, and the others stand after it. The end of a row
+// is left free for one small button (#1445, #1446).
+
+import type { DayPlan as Plan, DayPlanRow, Finding } from "../lib/types";
+import { onTargetClick } from "../lib/targets";
+import { cn, VisuallyHidden } from "./ui";
+
+const FINDINGS: Record<Finding, string> = {
+  clash: "Clash",
+  quiet: "Gone quiet",
+  gap: "Missing",
+  overload: "Too much",
+  resolved: "Settled",
+};
+
+/** How many findings show while the plan is kept short. */
+const FINDINGS_SHORT = 2;
+
+type Lists = Pick<Plan, "focus" | "findings" | "questions">;
+
+/** Whether `short` leaves something out. */
+export const planIsCut = (plan: Lists) =>
+  plan.findings.length > FINDINGS_SHORT || plan.questions.length > 0;
+
+export function DayPlan({ plan, short = false }: { plan: Lists; short?: boolean }) {
+  const findings = short ? plan.findings.slice(0, FINDINGS_SHORT) : plan.findings;
+  const questions = short ? [] : plan.questions;
+  return (
+    // One listener for every link in it, each a real link, so Enter works too.
+    <div className="pm-day-plan text-sm text-ink2" onClick={onTargetClick}>
+      {plan.focus.length > 0 && (
+        <ol aria-label="Today's focus">
+          {plan.focus.map((row, i) => (
+            <Row key={row.key} row={row} mark={<span className="font-num">{i + 1}</span>} strong />
+          ))}
+        </ol>
+      )}
+      {findings.length > 0 && (
+        <Part title="Worth knowing">
+          {findings.map((row) => (
+            <Row key={row.key} row={row} />
+          ))}
+        </Part>
+      )}
+      {questions.length > 0 && (
+        <Part title="Only you can say">
+          {questions.map((row) => (
+            <Row key={row.key} row={row} />
+          ))}
+        </Part>
+      )}
+    </div>
+  );
+}
+
+function Part({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <>
+      <h3 className="pm-day-part text-xs font-semibold text-ink3">{title}</h3>
+      <ul aria-label={title}>{children}</ul>
+    </>
+  );
+}
+
+function Row({
+  row,
+  mark,
+  strong = false,
+}: {
+  row: DayPlanRow;
+  mark?: React.ReactNode;
+  strong?: boolean;
+}) {
+  const [first, ...others] = row.about;
+  return (
+    <li className="flex gap-2">
+      {mark && (
+        <span aria-hidden className="w-4 shrink-0 text-right text-ink3">
+          {mark}
+        </span>
+      )}
+      <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+        {row.finding && <span className="text-ink3">{FINDINGS[row.finding]}: </span>}
+        <span className={cn(row.over && "line-through", strong && "font-medium text-ink")}>
+          {first ? (
+            <a href={first.href} title={`Open ${first.label}`} className="hover:underline">
+              {row.text}
+            </a>
+          ) : (
+            row.text
+          )}
+        </span>
+        {row.over && <VisuallyHidden> (done)</VisuallyHidden>}
+        {row.why && (
+          <span className="text-ink3">
+            {/[.!?:…。！？]$/.test(row.text) ? " " : ". "}
+            {row.why}
+          </span>
+        )}
+        {others.map((a) => (
+          <span key={a.href} className="text-ink3">
+            {" · "}
+            <a href={a.href} title={`Open ${a.label}`} className="hover:underline">
+              {a.label}
+            </a>
+          </span>
+        ))}
+        {row.check && (
+          <span
+            className="ml-1.5 whitespace-nowrap text-xs text-ink3 underline decoration-dotted"
+            title="This rests on something PM can't see, such as opening hours or a price."
+          >
+            Check this
+          </span>
+        )}
+      </div>
+    </li>
+  );
+}

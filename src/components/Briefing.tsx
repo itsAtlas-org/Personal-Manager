@@ -9,6 +9,9 @@
 // The variants differ only in chrome (a Card vs. a bare block, heading size, how much vertical room
 // the text may take). The body, the empty/generating states and the Refresh control are shared —
 // which is the point: a change to how a briefing reads lands everywhere at once.
+//
+// With the assistant on, its plan for today takes the place of the text (#1444, DayPlan.tsx), and Refresh is
+// "Plan again". Without one, the briefing shows as ever, with why there is none under it.
 
 import { useLayoutEffect, useRef, useState } from "react";
 import { Button, Callout, RefreshIcon } from "./ui";
@@ -16,12 +19,22 @@ import { Markdown } from "../lib/markdown";
 import { formatDateTime } from "../lib/format";
 import { useBriefing } from "../lib/briefing";
 import { onTargetClick } from "../lib/targets";
+import { DayPlan, planIsCut } from "./DayPlan";
 
 /** How much chrome the briefing wears. `card` is the Focus tab's full-width card; `panel` is the
  *  compact form used by the sidebar footer and the floating panel, where vertical room is scarce. */
 export type BriefingVariant = "card" | "panel";
 
-function RefreshButton({ busy, onRefresh }: { busy: boolean; onRefresh: () => void }) {
+function RefreshButton({
+  busy,
+  planned,
+  onRefresh,
+}: {
+  busy: boolean;
+  planned: boolean;
+  onRefresh: () => void;
+}) {
+  const [still, going] = planned ? ["Plan again", "Planning…"] : ["Refresh", "Refreshing…"];
   return (
     <Button
       variant="tertiary"
@@ -31,10 +44,14 @@ function RefreshButton({ busy, onRefresh }: { busy: boolean; onRefresh: () => vo
       // The name is the visible word (WCAG 2.5.3 Label in Name: a speech user says "click Refresh"),
       // so there is no aria-label; what it does is the hover text, which a screen reader gets as the
       // description.
-      title="Regenerate today's briefing from your current tasks, projects and calendar"
+      title={
+        planned
+          ? "Have the assistant look over everything again and plan today"
+          : "Regenerate today's briefing from your current tasks, projects and calendar"
+      }
     >
       <RefreshIcon spinning={busy} />
-      <span>{busy ? "Refreshing…" : "Refresh"}</span>
+      <span>{busy ? going : still}</span>
     </Button>
   );
 }
@@ -70,6 +87,7 @@ export function Briefing({
 }) {
   const { briefing, busy, error, requestRefresh } = useBriefing();
   const text = briefing?.briefing.trim() ?? "";
+  const plan = briefing?.plan ?? null;
   const [all, setAll] = useState(false);
   // Whether the card's few lines really cut this text, which only the drawn box can say: it turns on
   // the width, the font and the text size. Where nothing is laid out there is no box to read, so a
@@ -92,10 +110,13 @@ export function Briefing({
     watch.observe(el);
     return () => watch.disconnect();
   }, [text, all, variant]);
-  if (!text && !busy && hideWhenEmpty) return null;
+  if (!text && !plan && !busy && hideWhenEmpty) return null;
 
   const onRefresh = () => void requestRefresh();
-  const body = text ? (
+  const isCard = variant === "card";
+  const body = plan ? (
+    <DayPlan plan={plan} short={isCard && !all} />
+  ) : text ? (
     <div className="pm-inline-md text-sm leading-relaxed text-ink2" onClick={onTargetClick}>
       <Markdown>{text}</Markdown>
     </div>
@@ -106,8 +127,20 @@ export function Briefing({
   );
   // The time as well as the day: a Refresh that works on unchanged facts reads much like the old
   // briefing, and a date-only stamp could not tell the user it had run at all.
-  const updated = text && briefing?.updated_at && (
-    <p className="mt-2 text-xs text-ink3">Updated {formatDateTime(briefing.updated_at)}</p>
+  const updated = plan ? (
+    <p className="mt-2 text-xs text-ink3">
+      Planned {formatDateTime(plan.made_at)}
+      {plan.checked_at &&
+        `. Looked again ${formatDateTime(plan.checked_at)}: nothing has changed since.`}
+    </p>
+  ) : (
+    text &&
+    briefing?.updated_at && (
+      <p className="mt-2 text-xs text-ink3">
+        Updated {formatDateTime(briefing.updated_at)}
+        {briefing.note && `. ${briefing.note}`}
+      </p>
+    )
   );
   // Only a failure the user asked for (their Refresh click): the briefing itself stays as it was.
   // Kept OUT of the sidebar's `max-h-48` text box, so a long message neither scrolls away with the
@@ -123,21 +156,23 @@ export function Briefing({
     </Callout>
   );
 
-  if (variant === "card") {
+  const more = plan ? planIsCut(plan) : text && (cut || all);
+  if (isCard) {
     return (
       <section className={`pm-sec pm-briefing mb-6 ${className}`} data-help="focus-briefing">
         <div className="mb-1 flex items-center justify-between gap-2">
           <h2 className="pm-h2">Today</h2>
-          <RefreshButton busy={busy} onRefresh={onRefresh} />
+          <RefreshButton busy={busy} planned={plan !== null} onRefresh={onRefresh} />
         </div>
         {/* A long one is cut to a few lines under the headline, with the rest a press away. */}
-        <div ref={clamp} className={all ? "" : "pm-clamp"} data-cut={cut ? "" : undefined}>
+        <div ref={clamp} className={all || plan ? "" : "pm-clamp"} data-cut={cut ? "" : undefined}>
           {body}
         </div>
-        {text && (cut || all) && (
+        {more && (
           <Button
             variant="tertiary"
             size="sm"
+            className="-ml-2"
             onClick={() => setAll((v) => !v)}
             aria-expanded={all}
           >
@@ -161,7 +196,7 @@ export function Briefing({
     >
       <div className="mb-1 flex shrink-0 items-center justify-between gap-2">
         <h2 className="text-xs font-semibold text-ink3">Today</h2>
-        <RefreshButton busy={busy} onRefresh={onRefresh} />
+        <RefreshButton busy={busy} planned={plan !== null} onRefresh={onRefresh} />
       </div>
       <div className={fill ? "min-h-0 flex-1 overflow-y-auto" : "max-h-48 overflow-y-auto"}>
         {body}

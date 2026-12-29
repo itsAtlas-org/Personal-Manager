@@ -189,8 +189,9 @@ way around any of that are in scope.
 reads everything in PM: your calendar, tasks, projects, chat summaries, document summaries, Pinboard notes,
 what mods have saved, and your contacts with their phone numbers, addresses, birthdays and your notes. It is
 made to give that to the AI model you chose, and if that model is in the cloud, the text leaves your
-computer; the switch says so. Today it only collects it: nothing is sent, and its tab shows the exact
-text. You can give the assistant models of its own, apart from Chat's and Background's: with only a local
+computer; the switch says so. Nothing is sent until you press "Plan my day" in its tab; from then on it plans
+each day by itself, until you switch it off. The tab shows the text it collects, and the last plan is kept in
+the encrypted store. You can give the assistant models of its own, apart from Chat's and Background's: with only a local
 model in its list, nothing it reads goes to a cloud model. Contacts have a switch of their own, which keeps them out. Only the people who matter now are read, the
 assistant can't change a contact, and a restored backup starts with the assistant off.
 

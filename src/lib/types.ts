@@ -3645,6 +3645,10 @@ export interface DailyBriefing {
   briefing: string;
   updated_at: string | null;
   stale: boolean;
+  /** The assistant's plan for today, which shows instead of `briefing`. */
+  plan?: DayPlan | null;
+  /** Why there is no plan for today where there should be one. */
+  note?: string | null;
 }
 
 /** A structured proactive flag (board card 9): a decision the briefing and chat render, anchored on a
@@ -5524,6 +5528,73 @@ export interface AssistantSwitches {
   on: boolean;
   contacts: boolean;
   small: AssistantSmall;
+}
+
+// ---- The day's plan (#1444): `commands/assistant_report.rs`, `assistant/report.rs` ----
+
+/** What kind of finding a row is. */
+export type Finding = "clash" | "quiet" | "gap" | "overload" | "resolved";
+
+/** One thing a row is about: where it opens (`lib/targets.ts`), and whether it is over since. */
+export interface DayPlanAbout {
+  href: string;
+  label: string;
+  over: boolean;
+}
+
+export interface DayPlanRow {
+  /** The same for the same point in the next plan. */
+  key: string;
+  text: string;
+  why: string | null;
+  finding: Finding | null;
+  /** It rests on a fact about the world that nothing in PM says. */
+  check: boolean;
+  about: DayPlanAbout[];
+  over: boolean;
+}
+
+export interface DayPlanLists {
+  focus: DayPlanRow[];
+  findings: DayPlanRow[];
+  questions: DayPlanRow[];
+}
+
+export interface DayPlan extends DayPlanLists {
+  day: string;
+  /** It is today's. */
+  current: boolean;
+  made_at: string;
+  /** When PM last looked again and found nothing new. */
+  checked_at: string | null;
+  model: string;
+  local: boolean;
+  /** In dollars; null when no price is known. */
+  cost_usd: number | null;
+}
+
+/** The "Daily plan" part of the Assistant tab. */
+export interface DayPlanState {
+  /** The hour a day begins at. */
+  hour: number;
+  limit_usd: number | null;
+  spent_usd: number;
+  unpriced: number;
+  /** What a run now is likely to take; null when no model is set up. */
+  estimate: { model: string; local: boolean; usd: number | null; requests: number } | null;
+  plan: DayPlan | null;
+  /** Why the last try failed. */
+  error: string | null;
+}
+
+/** One model's answer in developer mode's comparison. */
+export interface ComparedPlan {
+  model: string;
+  local: boolean;
+  seconds: number;
+  cost_usd: number | null;
+  lists: DayPlanLists | null;
+  error: string | null;
 }
 
 /** What happens with one small change the person asked for: they haven't said yet, it is made at once, or

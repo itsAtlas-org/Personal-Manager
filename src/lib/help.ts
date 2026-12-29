@@ -26,7 +26,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "nav-assistant": {
     title: "Assistant",
-    body: "The assistant's own tab: turn it on or off, choose whether it may read your contacts and whether it asks before a small change, set what chats can see, see what it reads, and see and undo what it changed. It is still being built, so nothing is sent to an AI model yet. Off by default, and set for each computer. Right-click the tab to pin or hide it.",
+    body: "The assistant's own tab: turn it on or off, choose whether it may read your contacts and whether it asks before a small change, have it plan your day, set what chats can see, see what it reads, and see and undo what it changed. Nothing is sent to an AI model before you ask for the first plan. Off by default, and set for each computer. Right-click the tab to pin or hide it.",
   },
   "assistant-switches": {
     title: "What the assistant may do",
@@ -44,13 +44,17 @@ export const HELP: Record<string, HelpEntry> = {
     title: "Try the changes",
     body: "Only in developer mode. Ask for a task as you would in the Focus box, or let PM suggest a few changes to what you have. They work like real ones, so what you say yes to really changes, and Undo takes it back.",
   },
+  "assistant-plan": {
+    title: "Daily plan",
+    body: "Once a day the assistant looks over everything it may read and writes a plan: today's focus in order, what you may have missed, and what only you can answer. A press on a line opens what it is about. You start the first one; after that PM makes one a day from the hour you set, and asks no model when nothing has changed. A plan that fails never replaces a good one. The amount is the most the plans may cost in a month.",
+  },
   "chats-may-see": {
     title: "What chats can see",
     body: "Chats can search the web, so they see nothing of yours by themselves. For each kind of data, choose whether PM asks in the chat when a question needs it, always allows it, or never does. This holds for every chat, old ones too.",
   },
   "assistant-reads": {
     title: "What the assistant reads",
-    body: "Each part of PM it looks at, with the lines it takes from there. What changed marks what is new since the time you pick; Everything reads each project in full. The exact text is what an AI model would get, and how much of its space that takes. Nothing is sent, and looking changes nothing.",
+    body: "Each part of PM it looks at, with the lines it takes from there. What changed marks what is new since the time you pick; Everything reads each project in full. The exact text is what an AI model would get, and how much of its space that takes. Looking here sends nothing and changes nothing.",
   },
   "nav-calendar": {
     title: "Calendar",
@@ -1164,7 +1168,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "focus-briefing": {
     title: "Today's briefing",
-    body: "A short AI summary of what to focus on today, from your tasks, deadlines, this week's calendar, quick wins and quiet projects. It updates when they change and at least hourly; Refresh rebuilds it now. The small arrow after a name opens that task, event or project. With nothing to cover, it says so without using AI.",
+    body: "A short AI summary of what to focus on today, from your tasks, deadlines, this week's calendar, quick wins and quiet projects. It updates when they change and at least hourly; Refresh rebuilds it now. The small arrow after a name opens that task, event or project. With nothing to cover, it says so without using AI. With the assistant on, its plan for the day shows here instead.",
   },
   "focus-today": {
     title: "Today's tasks",

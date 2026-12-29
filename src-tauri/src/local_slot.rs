@@ -110,6 +110,11 @@ pub mod tunables {
     /// still caught fast by the connect timeout; this only bounds an accepted-then-wedged request.
     pub const BACKGROUND_TOTAL_TIMEOUT: Duration = Duration::from_secs(180);
 
+    /// The same for the assistant's day plan (`ReplyShape::deadline`), which reads everything in PM and
+    /// writes the longest reply of any background job. It runs once a day and early in the morning, and
+    /// chat still pushes it aside, so a computer that needs minutes for it gets them.
+    pub const DAY_PLAN_TIMEOUT: Duration = Duration::from_secs(600);
+
     /// The ~60 s worst-case load BACKGROUND_TOTAL_TIMEOUT's 180 s already assumes (above).
     ///
     /// Named so the one other place that needs it says so rather than repeating a bare 60: PM's pick

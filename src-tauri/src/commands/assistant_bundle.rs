@@ -20,7 +20,7 @@ use crate::AppState;
 use super::assistant_changes::require_changes_window;
 use super::shared::{main_window_ok, resolve_zone};
 
-fn require_main_window(window: &tauri::Window) -> Result<()> {
+pub(super) fn require_main_window(window: &tauri::Window) -> Result<()> {
     if main_window_ok(window.label()) {
         Ok(())
     } else {

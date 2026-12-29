@@ -19,7 +19,7 @@ const WINDOWS: { label: string; tokens: number | null }[] = [
   { label: "Local model, 4,096 tokens", tokens: 4_096 },
 ];
 
-/** How long ago the last look is taken to be. PM keeps no last look until the briefing uses this. */
+/** How long ago the last look is taken to be. The daily plan goes by its own last run; this is only a look. */
 const SINCE: { label: string; hours: number | null }[] = [
   { label: "yesterday", hours: 24 },
   { label: "3 days ago", hours: 72 },

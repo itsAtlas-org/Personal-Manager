@@ -148,13 +148,19 @@ release remain the open post-v1 work.
     it, INVARIANTS.md I-17), `assistant/cite.rs` (the short ids a model cites, which PM turns into links that
     `src/lib/targets.ts` opens) and `commands/assistant_bundle.rs` (its switches and the look at the bundle).
     `document_shapes.rs` keeps what a document looked like before its text changed, for the comparison.
+    The day's plan (#1444) is `assistant/report.rs` (what is asked, and the reply read into rows whose ids PM
+    looked up), `assistant/daily.rs` (when it is due, what it may cost, the last good plan, all in `settings`)
+    and `commands/assistant_report.rs` (the run). It asks as `Role::Assistant`, starts by itself only after
+    the user's first "Plan my day", shows in place of the briefing (`src/components/DayPlan.tsx`), and a
+    reply that is cut off or can't be read never replaces it. A model's words there are plain text, never
+    Markdown.
     `assistant/changes.rs` is the only way it changes anything (I-46): `propose` keeps suggestions as rows,
     `decide` makes them on the person's yes, `undo` takes them back however much later, and the table is the
     log; `commands/assistant_changes.rs` is its thin command surface.
     Its screen is a tab of its own, `src/components/assistant/`: the switches with the notice of where
-    things may go, what waits for a yes, what it changed, and what it reads. `AssistantAsk` there is the
+    things may go, its plan of the day, what waits for a yes, what it changed, and what it reads. `AssistantAsk` there is the
     small yes, edit, no and undo for under the Focus box. Anything new to see or choose about the assistant
-    goes there, not in Settings; it is talked to in the Focus box. It calls no model yet.
+    goes there, not in Settings; it is talked to in the Focus box.
   - **What a chat may see of PM** (#1442) — nothing, until the person allows it: `assistant/access.rs`
     (the answers, one per kind of data, for a chat or for every chat), `assistant/question.rs` (what a
     question needs, by its words, with no model), `assistant/for_chat.rs` (looks that up, of the allowed

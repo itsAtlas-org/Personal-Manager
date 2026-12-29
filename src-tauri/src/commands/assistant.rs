@@ -21,6 +21,7 @@ use crate::tasks;
 use crate::tray;
 use crate::{briefing, clock, entities, flags, preferences, AppState};
 
+use super::assistant_report::{self, standing, Standing};
 use super::shared::resolve_zone;
 use super::spend::log_usage;
 
@@ -271,9 +272,24 @@ pub fn show_main_window(app: AppHandle) -> Result<()> {
 }
 
 #[tauri::command]
-pub fn get_daily_briefing(state: State<'_, AppState>) -> Result<briefing::DailyBriefing> {
+pub fn get_daily_briefing(app: AppHandle) -> Result<briefing::DailyBriefing> {
+    with_the_plan(&app, |_| ())
+}
+
+/// The stored briefing, with the assistant's plan for today where there is one (#1444).
+fn with_the_plan(app: &AppHandle, look: impl FnOnce(&Standing)) -> Result<briefing::DailyBriefing> {
+    // A file, so before the store is taken. A computer that can't be named has no assistant.
+    let device = crate::location::commands::this_device(app).ok();
+    let state = app.state::<AppState>();
     let conn = state.conn()?;
-    briefing::get_briefing(&conn)
+    let mut now = briefing::get_briefing(&conn)?;
+    if let Some(device) = device {
+        let standing = standing(&conn, &device, chrono::Utc::now())?;
+        look(&standing);
+        now.plan = standing.plan;
+        now.note = standing.note;
+    }
+    Ok(now)
 }
 
 /// Regenerate the daily briefing unconditionally — the "Refresh" button in every surface that
@@ -313,11 +329,29 @@ pub(crate) async fn refresh_briefing_auto(app: &AppHandle) -> Result<briefing::D
 /// surfaces a missing-provider error. Unforced, it calls the model only when
 /// [`briefing::auto_refresh_due`] says the facts moved, and stays quiet when there's no provider —
 /// an hourly scheduler must not manufacture an error the user never triggered.
+///
+/// Once the user has had the assistant plan a day, its plan comes first (#1444). A Refresh makes that plan
+/// again, and by itself this does nothing while today's stands or is about to be made. When the plan can't be
+/// made, the ordinary briefing takes over, as it does with the assistant off.
 async fn run_briefing_refresh(app: &AppHandle, force: bool) -> Result<briefing::DailyBriefing> {
+    let (mut started, mut planned, mut stands_down) = (false, false, false);
+    let stored = with_the_plan(app, |s| {
+        (started, planned, stands_down) = (s.started, s.plan.is_some(), s.stands_down);
+    })?;
+    if force && started {
+        match assistant_report::run(app).await {
+            Err(e) if planned => return Err(e),
+            Err(e) => eprintln!("the day's plan was not made, so the briefing is: {e}"),
+            Ok(()) => return with_the_plan(app, |_| ()),
+        }
+    } else if stands_down {
+        return Ok(stored);
+    }
     // One vault's day isn't written into another that is opened while the model is at it.
     app.state::<AppState>()
         .in_one_vault(refresh_briefing_now(app, force))
-        .await
+        .await?;
+    with_the_plan(app, |_| ())
 }
 
 async fn refresh_briefing_now(app: &AppHandle, force: bool) -> Result<briefing::DailyBriefing> {
