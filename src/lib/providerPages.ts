@@ -19,6 +19,8 @@ export const GOOGLE_PAGES = {
 
 export const MICROSOFT_REGISTER_URL =
   "https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade";
+/** Where a personal account gets the directory Microsoft asks for before it lets anyone register an app. */
+export const AZURE_FREE_URL = "https://azure.microsoft.com/free";
 
 /** Where an Apple ID's app-specific passwords are made. */
 export const APPLE_ACCOUNT_URL = "https://account.apple.com";

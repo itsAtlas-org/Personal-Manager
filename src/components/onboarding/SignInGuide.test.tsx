@@ -410,6 +410,8 @@ describe("Microsoft", () => {
       "Paste its ID",
       "Sign in with Microsoft",
     ]);
+    expect(screen.getByRole("link", { name: "Open Azure free account" })).toBeTruthy();
+    expect(screen.getByText(/pick A folder/)).toBeTruthy();
     await press("Done, next");
     type("Application (client) ID", "made-up-id");
     await press("Save");

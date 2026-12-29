@@ -3,7 +3,7 @@
 
 import { useState } from "react";
 import { clearMicrosoftClient, setMicrosoftClient } from "../lib/ipc";
-import { MICROSOFT_REGISTER_URL } from "../lib/providerPages";
+import { AZURE_FREE_URL, MICROSOFT_REGISTER_URL } from "../lib/providerPages";
 import { useBusyRun } from "../lib/useBusyRun";
 import { Button, Callout, ConfirmDialog, Explain, Input } from "./ui";
 
@@ -146,6 +146,15 @@ function ClientSetupGuide() {
     <div className="mt-2 space-y-2 rounded-[var(--radius)] bg-surface px-3 py-2 text-xs text-ink3">
       <ol className="list-decimal space-y-1.5 pl-5">
         <li>
+          With a personal Microsoft account, make a{" "}
+          <a href={AZURE_FREE_URL} target="_blank" rel="noreferrer" className={link}>
+            free Azure account
+          </a>{" "}
+          first: Microsoft no longer lets you register an app without one. Azure asks for a phone
+          number and a bank card to check who you are. A work or school account doesn’t need this,
+          but its admin may have to let you register apps.
+        </li>
+        <li>
           Open{" "}
           <a href={MICROSOFT_REGISTER_URL} target="_blank" rel="noreferrer" className={link}>
             Entra ID → App registrations
@@ -177,6 +186,12 @@ function ClientSetupGuide() {
           secret to create: leave it as a public client.
         </li>
       </ol>
+      <p>
+        Rather not make an Azure account? Add your Outlook calendar by its published link, under{" "}
+        <span className="text-ink2">Calendar subscriptions</span>, or let the OneDrive app keep your
+        files on this computer and add that folder under{" "}
+        <span className="text-ink2">Folders on this computer</span>.
+      </p>
       <p>
         If a sign-in fails: <span className="text-ink2">“need admin approval / AADSTS65001”</span>{" "}
         means a work/school tenant requires an admin to approve the permission:{" "}
