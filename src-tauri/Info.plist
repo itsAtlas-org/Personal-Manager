@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 Bobby Yu -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Merged by Tauri into the Mac app's own Info.plist. -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- What macOS shows when it asks whether PM may read iCloud Drive, or another cloud folder. -->
+  <key>NSFileProviderDomainUsageDescription</key>
+  <string>PM reads the files in the folders you add, so you can search them and ask about them.</string>
+</dict>
+</plist>

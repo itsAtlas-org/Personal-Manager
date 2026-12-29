@@ -24,6 +24,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.299.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "PM can read iCloud Drive on a Mac, and on a PC with iCloud for Windows. Press Add iCloud Drive in Settings › Connectors, under Apple (iCloud), or in setup. There is no sign-in: Apple offers other apps none for iCloud Drive, so PM reads the folder it keeps on your computer. Apple makes none for Linux, and PM says so there.",
+      "Files that are only in iCloud, and not on your computer, aren't downloaded behind your back. The folder's row in Settings says how many there are and how big they are, and a button downloads them so PM can read them.",
+      "The same goes for any folder you add from now on that OneDrive, Dropbox or another service keeps in step. Folders you already added work as before.",
+      "When macOS doesn't let PM into a folder, PM says so and where to change it, in place of a message that some files couldn't be listed.",
+    ],
+  },
+  {
     version: "3.285.0-alpha",
     date: "2026-12-29",
     highlights: [

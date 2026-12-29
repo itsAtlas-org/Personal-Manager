@@ -178,6 +178,7 @@ import type {
   PullProgress,
   PullSnapshot,
   LanguageOptions,
+  ICloudDrive,
   LocalFolder,
   LocalFolderSyncState,
   LocalSubfolder,
@@ -2579,6 +2580,14 @@ export const listLocalSubfolders = (key: string, rel: string | null) =>
  *  {@link syncLocalFolder} — newly-excluded files soft-remove, un-excluded ones re-index. */
 export const setLocalExcludes = (key: string, exclude: string[]) =>
   invoke<void>("set_local_excludes", { key, exclude });
+
+/** Whether PM downloads a folder's files that are only in the cloud. Apply a yes with a
+ *  {@link syncLocalFolder}. */
+export const setLocalDownload = (key: string, download: boolean) =>
+  invoke<void>("set_local_download", { key, download });
+
+/** iCloud Drive's folder on this computer. Added with {@link addLocalFolder}, like any other. */
+export const icloudDrive = () => invoke<ICloudDrive>("icloud_drive");
 
 /** Start syncing one folder (or all when `folder` is null). Detached in the backend — progress arrives
  *  via the global `local://sync` event (subscribe with {@link onLocalSync}). */

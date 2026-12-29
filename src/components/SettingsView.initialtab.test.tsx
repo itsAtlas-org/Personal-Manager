@@ -54,6 +54,7 @@ vi.mock("../lib/ipc", async (importOriginal) => ({
 // The Connectors page's other services stand in as their names: the Contacts block is the real one.
 vi.mock("./CalendarConnection", () => ({ CalendarConnection: () => <p>Calendar</p> }));
 vi.mock("./CloudDriveConnection", () => ({ CloudDriveConnection: () => <p>Drive</p> }));
+vi.mock("./ICloudDriveConnection", () => ({ ICloudDriveConnection: () => <p>iCloud Drive</p> }));
 vi.mock("./LocalFolderConnection", () => ({ LocalFolderConnection: () => <p>Folders</p> }));
 vi.mock("./GoogleCredentialBlock", () => ({ GoogleCredentialBlock: () => <p>Google sign-in</p> }));
 vi.mock("./MicrosoftCredentialBlock", () => ({

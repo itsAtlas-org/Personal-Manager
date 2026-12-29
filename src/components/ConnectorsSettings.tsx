@@ -14,6 +14,7 @@ import { ContactsConnection } from "./ContactsConnection";
 import { LocalFolderConnection } from "./LocalFolderConnection";
 import { GoogleCredentialBlock } from "./GoogleCredentialBlock";
 import { MicrosoftCredentialBlock } from "./MicrosoftCredentialBlock";
+import { ICloudDriveConnection } from "./ICloudDriveConnection";
 import { IcsFeedSubscription } from "./IcsFeedSubscription";
 import { ConnectorRow } from "./ConnectorRow";
 import {
@@ -71,7 +72,7 @@ export function ConnectorsSettings({
 const PARTS = {
   google: ["google-calendar", "google-contacts", "google-drive"],
   microsoft: ["microsoft-drive", "microsoft-calendar"],
-  apple: ["apple-accounts", "apple-links"],
+  apple: ["apple-accounts", "apple-links", "apple-drive"],
   device: ["folders"],
   links: ["links"],
 } as const;
@@ -299,7 +300,7 @@ function MicrosoftProvider({ state }: { state: RowState }) {
 }
 
 /** The **Apple (iCloud)** row: the Apple accounts linked with an app-specific password (calendars
- *  and contacts), and below them the public-link calendar, the option that needs no password. The
+ *  and contacts), and below them the public-link calendar and iCloud Drive, which need no password. The
  *  fold is stored under "Apple", its name before iCloud joined it. */
 function AppleProvider({ state }: { state: RowState }) {
   return (
@@ -307,7 +308,7 @@ function AppleProvider({ state }: { state: RowState }) {
       title="Apple (iCloud)"
       foldName="Apple"
       id={CONNECTOR_ANCHORS.apple}
-      brings="Calendar and Contacts"
+      brings="Calendar, Contacts and iCloud Drive"
       icon={<PersonGlyph />}
       state={state}
     >
@@ -315,7 +316,7 @@ function AppleProvider({ state }: { state: RowState }) {
       <Divider />
       <IcsFeedSubscription provider="apple" />
       <Divider />
-      <ComingSoonRow name="iCloud Drive" />
+      <ICloudDriveConnection />
     </ConnectorRow>
   );
 }

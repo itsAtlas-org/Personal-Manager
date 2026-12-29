@@ -2571,6 +2571,19 @@ export interface LocalFolder {
   twice: boolean;
   /** The key of a watched folder inside this one. */
   contains: string | null;
+  /** Whether this is iCloud Drive's own folder. */
+  icloud: boolean;
+  /** Whether PM downloads files that are only in the cloud, to read them. Null on a folder from before
+   *  PM asked: it does, as it always has. */
+  download: boolean | null;
+  /** The files the last sync left unread because they are only in the cloud. */
+  cloud_only: { files: number; bytes: number };
+}
+
+/** iCloud Drive's folder on this computer (mirrors the Rust `ICloudDrive`): `path` is null without one. */
+export interface ICloudDrive {
+  system: "macos" | "windows" | "linux";
+  path: string | null;
 }
 
 /** One immediate subfolder for the local folder picker: its root-relative path (what an exclude
