@@ -24,7 +24,7 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    version: "3.287.0-alpha",
+    version: "3.289.0-alpha",
     date: "2026-12-29",
     highlights: [
       "PM has a Mail tab. It shows your iCloud Mail, every inbox in one list, and each mail says which inbox it came to. Turn it on for an Apple account in Settings › Connectors. Gmail and Outlook come later.",
