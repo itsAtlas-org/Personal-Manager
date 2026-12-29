@@ -5,6 +5,8 @@
 // the ones near the viewport drawn. Pure, so the views stay thin and jsdom (which lays nothing out)
 // can still check the numbers. Rows are `stride` px apart; a row's top is `index × stride`.
 
+import { IS_LINUX } from "./setupGuide";
+
 /** A run of rows: `first` is the first drawn, `last` one past the last (so `last - first` rows). */
 export interface RowSlice {
   first: number;
@@ -84,3 +86,8 @@ export function glideOrJump(
 ): "smooth" | "auto" {
   return Math.abs(toRow - fromRow) <= maxGlideRows ? "smooth" : "auto";
 }
+
+/** On a drawn row, its own layer. WebKitGTK draws the whole stream again, every drawn row of it, whenever a
+ *  row is added or taken away, which is what scrolling does; a row with a layer of its own is drawn once.
+ *  Only on Linux: the engine on Windows draws just what changed, and would lose its sharper text for it. */
+export const ROW_LAYER = IS_LINUX ? "will-change-transform" : undefined;

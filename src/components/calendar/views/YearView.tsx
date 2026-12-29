@@ -37,6 +37,7 @@ import {
   focusRow,
   glideOrJump,
   nextSlice,
+  ROW_LAYER,
   rowAtTop,
   sliceRows,
   type RowSlice,
@@ -324,7 +325,7 @@ export function YearView({ cursor, events, onSelectDay, onFocusDate }: Props) {
             return (
               <div
                 key={monthKey(m)}
-                className="absolute overflow-hidden"
+                className={cn("absolute overflow-hidden", ROW_LAYER)}
                 style={{
                   top: `${Math.floor(at / cols) * rowStride}px`,
                   // The columns share the width less their gaps, as the grid's 1fr tracks did.

@@ -356,7 +356,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "focus-panels": {
     title: "Panels",
-    body: "Choose what the Focus tab shows: today's briefing, today's tasks, Who did you meet?, the focus box, Upcoming and projects. The count is how many are on. One must stay on. Remembered on this device; 'Reset Focus' in Settings → General brings them all back.",
+    body: "Choose what the Focus tab shows: today's briefing, today's tasks, Who did you meet?, the focus box, Upcoming and projects. The count is how many are on. One must stay on. Drag a panel by its heading to move it, or press Alt (Option on a Mac) with an arrow key here; Everything keeps a layout of its own. Remembered on this device; 'Reset Focus' in Settings → General puts it all back.",
   },
   "settings-briefing-sidebar": {
     title: "Today's briefing in the sidebar",

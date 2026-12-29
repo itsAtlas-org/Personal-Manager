@@ -84,14 +84,6 @@
   --tab-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.4' stroke-linecap='round'%3E%3Cpath d='M2 4.500h7M13 4.500h1M2 11.500h1M7 11.500h7'/%3E%3Ccircle cx='11' cy='4.500' r='1.750'/%3E%3Ccircle cx='5' cy='11.500' r='1.750'/%3E%3C/svg%3E");
 }
 
-/* Margin: the sidebar is the paper's margin, so it has the red line and the binder's holes and no ruling
- * behind the tabs (the sketch), where the lines crossed the words. */
-:root[data-system="margin"] .pm-side {
-  background-image:
-    radial-gradient(circle at 0.875rem 22%, var(--hole) 0.4375rem, transparent 0.5rem),
-    radial-gradient(circle at 0.875rem 51%, var(--hole) 0.4375rem, transparent 0.5rem),
-    radial-gradient(circle at 0.875rem 80%, var(--hole) 0.4375rem, transparent 0.5rem);
-}
 :root[data-system="margin"] .pm-side nav {
   gap: 0;
 }
@@ -234,14 +226,13 @@
   border: 0;
   border-radius: 2px;
 }
-/* The initials' circle keeps the mode's own colour, so its letters keep the page's ink, not the paper's. */
-:root[data-system="strip"] .pm-people-pane {
-  --page-ink: var(--ink);
-}
+/* The colour is mixed into the strip's own paper, for the strip's own ink: a dark page can have pale strips. */
 :root[data-system="strip"] .pm-people-circle {
-  /* The colour is mixed into it: the strip's paper, so the initials stay readable. */
   --bg: var(--pp-bg);
-  color: var(--page-ink);
+  --st-blocked: var(--pp-st-blocked);
+  --st-quick: var(--pp-st-quick);
+  --st-part: var(--pp-st-part);
+  --st-track: var(--pp-st-track);
 }
 :root[data-system="strip"] .pm-people-row > input {
   color-scheme: light;

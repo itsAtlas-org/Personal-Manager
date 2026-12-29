@@ -319,7 +319,7 @@ export function FocusUpcoming({ listEvents, calendars, onOpenProject }: Props) {
               />
             </div>
           </div>
-          <div className="h-[26rem]">
+          <div className="pm-days h-[26rem]">
             <TimeGridView
               days={gridDays}
               events={gridEvents}

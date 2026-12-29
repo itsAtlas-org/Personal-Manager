@@ -78,6 +78,7 @@ import { BriefingPanel } from "./components/BriefingPanel";
 import { DocumentEditorHost } from "./components/docEditor/DocumentEditorHost";
 import { beforeLosingText, newDocument } from "./lib/docEditor/shown";
 import { openAction, useOpenRequests } from "./lib/openAnywhere";
+import { readPreviewFontsWhenQuiet } from "./components/look/previewFonts";
 import { readBriefingFloat, writeBriefingFloat } from "./lib/briefingPrefs";
 import { installAxisScrollNormalizer } from "./lib/scrollAxis";
 import { useResizable } from "./lib/useResizable";
@@ -244,6 +245,7 @@ export default function App() {
     setSettingsSection(section);
     setShowSettings(true);
   };
+  useEffect(() => readPreviewFontsWhenQuiet(), []);
   const closeSetupAgain = () => {
     setRunningSetup(false);
     refreshSettings();
