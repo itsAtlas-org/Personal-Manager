@@ -31,6 +31,7 @@ import {
   parseLocal,
   startOfDay,
 } from "../../../lib/calendar-layout";
+import { localFormat } from "../../../lib/format";
 import {
   coverSlices,
   focusRow,
@@ -54,6 +55,8 @@ interface Props {
   /** Reports the year filling the view as the user scrolls, so the header label can track it. */
   onFocusDate: (d: Date) => void;
 }
+
+const monthLong = localFormat({ month: "long" });
 
 const TITLE_PX = 26; // the month-name row above each mini-month
 const WEEKDAY_PX = 16;
@@ -337,7 +340,7 @@ export function YearView({ cursor, events, onSelectDay, onFocusDate }: Props) {
                   )}
                   style={{ height: `${TITLE_PX}px` }}
                 >
-                  {m.toLocaleDateString(undefined, { month: "long" })}
+                  {monthLong(m)}
                   <span className="font-num text-[0.6875rem] text-ink3">{m.getFullYear()}</span>
                   {isCurrent && (
                     <span className="font-num text-[0.625rem] text-accent-text">this month</span>

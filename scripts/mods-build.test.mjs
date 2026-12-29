@@ -309,6 +309,8 @@ describe("the real mods/atlas.map", () => {
     // gives the same code other short names, and folds one function into its caller.
     // 1.3.0 moved both again before it was published: the light under the pointer is one picture that is
     // shifted, and Skylight's sky a layer of its own (mods/look.css), so neither is drawn at every move.
+    // Then the kit moved both: a click's mark heeds PM's switch for it (lib/pointerFeedback), and Skylight's
+    // glass has its lit edge without a blur (looks.css).
     const sha = (f) =>
       createHash("sha256")
         .update(readFileSync(join(MAP, "dist", "app", f)))
@@ -319,11 +321,11 @@ describe("the real mods/atlas.map", () => {
       "assets/style.css": sha("assets/style.css"),
     }).toEqual({
       "index.html": "774b8fd43cc22f9685ab10e2b3076e51ac413c9814a3225e364050ff03baa778",
-      "assets/app.js": "59d605a6723fcad7017d251dca0cee4ab56ec6665b29f0b980bf05c5dcb6f8a9",
-      "assets/style.css": "6718551975531f79333d4369b1577e773cdd008eed1d27bfd869211eca7e9568",
+      "assets/app.js": "07223a68ffe023242c50205ffb272251bd85812da6f8173f8f33b58ed07ad2fb",
+      "assets/style.css": "80b4c3b9c79fb93f1944cf8c93dbebb512919829f18ef1288ae1c191e6f666a4",
     });
     expect(JSON.parse(readFileSync(join(MAP, MODULES_RECORD), "utf8")).bundle).toBe(
-      "f283991f1f79e5b3a23db5d3b9685520d61ca81b81c124b1ac3851c5a099d219",
+      "b0623679d0fc83a38184330b3bf0dfc03d2778f611de68ae50c43527fae2e44f",
     );
   }, 60_000);
 

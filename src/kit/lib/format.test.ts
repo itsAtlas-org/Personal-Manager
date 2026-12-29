@@ -12,6 +12,7 @@ import {
   formatDateTime,
   formatGib,
   formatWhen,
+  localFormat,
 } from "./format";
 
 // Dates are round-tripped through a *local* Date so the assertions hold regardless of the runner's
@@ -180,5 +181,22 @@ describe("formatGib", () => {
     expect(formatGib(null)).toBe("—");
     expect(formatGib(undefined)).toBe("—");
     expect(formatGib(0)).toBe("0 B");
+  });
+});
+
+describe("localFormat", () => {
+  it("says what the date's own toLocaleString says, on every hour of two clock changes", () => {
+    const options = { weekday: "short", month: "long", day: "numeric", hour: "2-digit" } as const;
+    const kept = localFormat({ ...options, minute: "2-digit" });
+    for (const from of [new Date(2026, 2, 28), new Date(2026, 9, 24)]) {
+      for (let hour = 0; hour < 72; hour++) {
+        const d = new Date(from.getFullYear(), from.getMonth(), from.getDate(), hour, 5);
+        expect(kept(d)).toBe(d.toLocaleString(undefined, { ...options, minute: "2-digit" }));
+      }
+    }
+  });
+
+  it("says a date that isn't one the way the browser does", () => {
+    expect(localFormat({ month: "long" })(new Date("nonsense"))).toBe("Invalid Date");
   });
 });

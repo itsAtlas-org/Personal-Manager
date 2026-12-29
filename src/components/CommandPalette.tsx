@@ -28,6 +28,7 @@ import type {
   ProjectOverview,
 } from "../lib/types";
 import { useNav, type View } from "../lib/nav";
+import { LongRows } from "./LongRows";
 import { Modal, STATUS_LABEL } from "./ui";
 import { useDepth } from "../theme";
 
@@ -65,6 +66,10 @@ interface PaletteItem {
   searchOnly?: boolean;
   activate: () => void;
 }
+
+/** About how tall a row is, until the first ones have been measured. */
+const ROW_PX = 36;
+const itemKey = (item: PaletteItem) => item.id;
 
 const KIND_HEADING: Record<ItemKind, string> = {
   project: "Projects",
@@ -502,7 +507,6 @@ export function CommandPalette({
     // `window`, which works from any focus position.
   }
 
-  let flatIndex = -1;
   const showHint = query.trim() === "" && !!actions?.addTask;
 
   return (
@@ -554,46 +558,64 @@ export function CommandPalette({
         {flat.length === 0 && asked.why === undefined ? (
           <p className="px-4 py-6 text-center text-sm text-ink3">No matches.</p>
         ) : (
-          groups.map((group) => (
-            <div key={group.kind} role="group" aria-label={KIND_HEADING[group.kind]}>
-              <p className="pm-palette-head px-3 pb-1 pt-3 text-xs font-semibold text-ink3">
-                {KIND_HEADING[group.kind]}
-              </p>
-              {group.items.map((item) => {
-                flatIndex++;
-                const idx = flatIndex;
-                return (
-                  <button
-                    key={item.id}
-                    data-palette-index={idx}
-                    id={`pm-cmdk-opt-${idx}`}
-                    role="option"
-                    aria-selected={idx === active}
-                    // Arrow keys drive selection from the input via aria-activedescendant, so the
-                    // options aren't separate tab stops; mouse click still activates.
-                    tabIndex={-1}
-                    onMouseMove={() => setActiveId(item.id)}
-                    onClick={item.activate}
-                    className={`pm-palette-row flex w-full items-center gap-3 px-3 py-2 text-left ${
-                      idx === active ? "bg-accent-soft" : "hover:bg-surface"
-                    }`}
-                  >
-                    <span className="w-12 shrink-0 text-[0.6875rem] text-ink3">
-                      {KIND_BADGE[item.kind]}
-                    </span>
-                    <span className="min-w-0 flex-1 truncate text-sm text-ink" title={item.label}>
-                      {item.label}
-                    </span>
-                    {item.sublabel && (
-                      <span className="shrink-0 truncate text-xs text-ink3" title={item.sublabel}>
-                        {item.sublabel}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          ))
+          groups.map((group, g) => {
+            // Where the group's first row is among them all.
+            const from = groups.slice(0, g).reduce((n, before) => n + before.items.length, 0);
+            return (
+              <div key={group.kind} role="group" aria-label={KIND_HEADING[group.kind]}>
+                <p className="pm-palette-head px-3 pb-1 pt-3 text-xs font-semibold text-ink3">
+                  {KIND_HEADING[group.kind]}
+                </p>
+                <LongRows
+                  items={group.items}
+                  rowKey={itemKey}
+                  rowPx={ROW_PX}
+                  keep={[active - from]}
+                  gap={(ref, height) => <div ref={ref} aria-hidden style={{ height }} />}
+                >
+                  {(item, index) => {
+                    const idx = from + index;
+                    return (
+                      <button
+                        data-palette-index={idx}
+                        id={`pm-cmdk-opt-${idx}`}
+                        role="option"
+                        aria-selected={idx === active}
+                        aria-setsize={flat.length}
+                        aria-posinset={idx + 1}
+                        // Arrow keys drive selection from the input via aria-activedescendant, so the
+                        // options aren't separate tab stops; mouse click still activates.
+                        tabIndex={-1}
+                        onMouseMove={() => setActiveId(item.id)}
+                        onClick={item.activate}
+                        className={`pm-palette-row flex w-full items-center gap-3 px-3 py-2 text-left ${
+                          idx === active ? "bg-accent-soft" : "hover:bg-surface"
+                        }`}
+                      >
+                        <span className="w-12 shrink-0 text-[0.6875rem] text-ink3">
+                          {KIND_BADGE[item.kind]}
+                        </span>
+                        <span
+                          className="min-w-0 flex-1 truncate text-sm text-ink"
+                          title={item.label}
+                        >
+                          {item.label}
+                        </span>
+                        {item.sublabel && (
+                          <span
+                            className="shrink-0 truncate text-xs text-ink3"
+                            title={item.sublabel}
+                          >
+                            {item.sublabel}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  }}
+                </LongRows>
+              </div>
+            );
+          })
         )}
       </div>
 

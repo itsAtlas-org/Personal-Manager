@@ -10,7 +10,7 @@
 // press must never create on, draws the ghost over the days it would land on, and stops snapping
 // while a drag scrolls it; without that, nothing changes.
 
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CalendarEvent } from "../../../lib/types";
 import { dayKey, DRAFT_EVENT_ID } from "../../../lib/calendar-layout";
@@ -268,7 +268,7 @@ describe("MonthView: dragging", () => {
     expect(drawnRows().some((w) => w.className.includes("snap-start"))).toBe(false);
   });
 
-  it("marks the weeks, each day, and each chip and band with its event", () => {
+  it("marks the weeks, each day, and each chip and band with its event", async () => {
     month(busy, still);
     const s = stream();
     expect(s.dataset.surface).toBe("month");
@@ -277,10 +277,11 @@ describe("MonthView: dragging", () => {
     expect(s.dataset.gridStart).toBe("2016-09-26");
     expect(s.dataset.weekH).toBe("100");
     // One row a week over ten years each side, and the drag knows how many; only the rows near
-    // the viewport are drawn: the six in view and twelve more each side.
+    // the viewport are drawn: the six in view and one more each side as the tab opens, twelve more
+    // right after.
     expect(Number(s.dataset.weeks)).toBeGreaterThan(1000);
-    expect(drawnRows().length).toBeLessThanOrEqual(6 + 2 * 12);
-    expect(drawnRows().length).toBeGreaterThan(12);
+    expect(drawnRows()).toHaveLength(6 + 2 * 1);
+    await waitFor(() => expect(drawnRows()).toHaveLength(6 + 2 * 12));
     expect(s.className).toContain("select-none");
     expect(document.querySelector("[data-day='2026-10-13']")).not.toBeNull();
     const chip = screen.getByRole("button", { name: `${clock(8)}, One` });

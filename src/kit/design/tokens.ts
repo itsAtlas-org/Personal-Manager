@@ -61,6 +61,8 @@ export interface A11yTheme {
   fontScale: number;
   /** "off" forces motion off regardless of the OS `prefers-reduced-motion` setting. */
   motion: Motion;
+  /** A click leaves a mark (`lib/pointerFeedback`), while `motion` is "full". */
+  ripples: boolean;
   font: FontChoice;
   corners: Corners;
   /** Control density / touch-target size (WCAG 2.5.8 / 2.5.5). */
@@ -180,6 +182,26 @@ export function themeVars(
   accent: string,
   colorblind = false,
   contrast: Contrast = "aa",
+): Readonly<ThemeVars> {
+  // Worked out once for each choice: finding readable colours takes thousands of tries, and the look picker
+  // asks for all seven looks each time it is drawn.
+  const key = `${system} ${mode} ${accent} ${colorblind} ${contrast}`;
+  let vars = workedOut.get(key);
+  if (!vars) {
+    vars = Object.freeze(workOut(system, mode, accent, colorblind, contrast));
+    workedOut.set(key, vars);
+  }
+  return vars;
+}
+
+const workedOut = new Map<string, Readonly<ThemeVars>>();
+
+function workOut(
+  system: System,
+  mode: Mode,
+  accent: string,
+  colorblind: boolean,
+  contrast: Contrast,
 ): ThemeVars {
   const row = rowOf(system, mode, accent);
   const v: ThemeVars = {};
@@ -368,6 +390,8 @@ export function applyTheme(
     el.dataset.corners = a11y.corners;
     el.dataset.font = a11y.font;
     el.dataset.motion = a11y.motion;
+    // A variable, not a stamp: a mod's page is given every one of PM's variables, so this reaches it too.
+    el.style.setProperty("--pm-ripples", a11y.ripples ? "on" : "off");
     if (a11y.motion === "off") el.dataset.reducedMotion = "on";
     else delete el.dataset.reducedMotion;
     el.dataset.density = a11y.density;

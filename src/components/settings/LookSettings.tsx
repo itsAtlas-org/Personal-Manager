@@ -84,6 +84,8 @@ export function LookSettings({ onOpenAccessibility }: { onOpenAccessibility?: ()
     setCorners,
     motion,
     setMotion,
+    ripples,
+    setRipples,
     modelsVisible,
     setModelsVisible,
     appearanceIsDefault,
@@ -329,6 +331,27 @@ export function LookSettings({ onOpenAccessibility }: { onOpenAccessibility?: ()
                 value={motion}
                 onChange={setMotion}
                 options={MOTION_OPTIONS}
+              />
+            )}
+          </SettingRow>
+          <SettingRow
+            label="Click ripples"
+            description={motion === "full" ? undefined : "Shown only with Motion on Full."}
+            explain={
+              <Explain title="What are click ripples?">
+                <p>
+                  The small mark a click leaves where you pressed. Each look draws its own. The soft
+                  light that follows the pointer is not part of this.
+                </p>
+              </Explain>
+            }
+          >
+            {(a11y) => (
+              <Toggle
+                {...a11y}
+                checked={ripples}
+                onChange={setRipples}
+                disabled={motion !== "full"}
               />
             )}
           </SettingRow>

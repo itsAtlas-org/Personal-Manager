@@ -109,6 +109,7 @@ describe("ThemeProvider with a ThemeStore", () => {
         "modePref",
         "motion",
         "reduceMotion",
+        "ripples",
         "system",
       ].sort(),
     );

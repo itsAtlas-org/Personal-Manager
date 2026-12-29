@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import {
-  Fragment,
+  memo,
   useEffect,
   useMemo,
   useRef,
   useState,
   type MouseEvent as ReactMouseEvent,
+  type ReactNode,
 } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -128,11 +129,16 @@ import { ProjectPicker, ProjectSummary, projectsOf } from "./ProjectPicker";
 import { IngestProgress } from "./IngestProgress";
 import { DocumentEngineGuide } from "./DocumentEngineGuide";
 import { DuplicatesPanel } from "./DuplicatesPanel";
+import { LongRows, leavesRowsOut } from "./LongRows";
 import { useReader } from "../lib/reader";
 import { useModRows } from "../lib/modRows";
 
 // Datalist backing the inline-reclassify project field (existing project names for autocomplete).
 const RECLASSIFY_PROJECTS_LIST_ID = "documents-reclassify-projects";
+
+/** About how tall a row of the table is, until the first ones have been measured. */
+const DOC_ROW_PX = 53;
+const docKey = (doc: Document) => doc.id;
 
 type ItemStatus = "working" | "done" | "skipped" | "failed";
 interface ProgressItem {
@@ -222,7 +228,7 @@ export function DocumentsView({ onReviewClick }: Props) {
   // Depth — which is what keeps switching Depth working for anyone who never opens the picker, and
   // what Reset restores by clearing the stored value rather than writing today's Depth set out.
   const [columnChoice, setColumnChoice] = useState<DocColumnKey[] | null>(readColumns);
-  const columns = columnChoice ?? defaultColumns(depth);
+  const columns = useMemo(() => columnChoice ?? defaultColumns(depth), [columnChoice, depth]);
   const shows = (key: DocColumnKey) => columns.includes(key);
   const setColumns = (next: DocColumnKey[] | null) => {
     setColumnChoice(next);
@@ -954,6 +960,12 @@ export function DocumentsView({ onReviewClick }: Props) {
   );
   const opened = folderTree ? openFolder(folderTree, folderPath) : null;
   const tableDocuments = opened ? opened.folder.files : sortedDocuments;
+  // The rows that stay on the page wherever the list is scrolled to: the open one, and those with a
+  // panel under them.
+  const rowsInUse = [readerDoc?.id, editingId, chunksFor].flatMap((id) => {
+    const at = id == null ? -1 : tableDocuments.findIndex((d) => d.id === id);
+    return at < 0 ? [] : [at];
+  });
   // The project whose folder is open in the Projects layout: where a new document starts out.
   const openProjectName =
     (docView === "projects" && opened?.trail.find((f) => f.key.startsWith("p:"))?.name) || "";
@@ -1486,7 +1498,10 @@ export function DocumentsView({ onReviewClick }: Props) {
               // columns cap themselves through `DOC_COLUMN_CAPS` on an inner block, so one long path
               // or author name can't set the width of a whole column or push the page sideways.
               <div className="pm-doc-pane overflow-x-auto">
-                <table className="pm-doc-table w-full text-left text-sm">
+                <table
+                  className="pm-doc-table w-full text-left text-sm"
+                  aria-rowcount={tableDocuments.length + 1}
+                >
                   <thead className="text-xs font-semibold text-ink3">
                     <tr className="border-b border-border">
                       <SortHeader
@@ -1569,12 +1584,31 @@ export function DocumentsView({ onReviewClick }: Props) {
                       )}
                     </tr>
                   </thead>
+                  {leavesRowsOut(tableDocuments.length) && (
+                    <WidestCells
+                      docs={tableDocuments}
+                      columns={columns}
+                      teachVisible={teachVisible}
+                    />
+                  )}
                   <tbody onContextMenu={onRowMenu}>
-                    {tableDocuments.map((doc) => {
-                      return (
-                        <Fragment key={doc.id}>
+                    <LongRows
+                      items={tableDocuments}
+                      rowKey={docKey}
+                      rowPx={DOC_ROW_PX}
+                      keep={rowsInUse}
+                      gap={(ref, height) => (
+                        <tr ref={ref} aria-hidden>
+                          <td colSpan={columns.length + 1} className="p-0" style={{ height }} />
+                        </tr>
+                      )}
+                    >
+                      {(doc, index) => (
+                        <>
                           <tr
                             data-doc-id={doc.id}
+                            // Rows out of reach aren't on the page: say which one this is of all.
+                            aria-rowindex={index + 2}
                             onClick={() => openReader(doc)}
                             // Keyboard access without claiming role="button" (which would break the row's
                             // table semantics and nest a button inside a button): make the row focusable and
@@ -1590,10 +1624,6 @@ export function DocumentsView({ onReviewClick }: Props) {
                                 openReader(doc);
                               }
                             }}
-                            // F-48: let the browser skip layout/paint for off-screen rows (the table isn't
-                            // virtualized and grows with connector estates). `contain-intrinsic-size` reserves
-                            // a row-height placeholder so the scrollbar stays stable.
-                            style={{ contentVisibility: "auto", containIntrinsicSize: "auto 41px" }}
                             className={`group cursor-pointer border-b border-rule hover:bg-surface ${
                               readerDoc?.id === doc.id ? "bg-accent-soft" : ""
                             }`}
@@ -1637,8 +1667,12 @@ export function DocumentsView({ onReviewClick }: Props) {
                                       // pointer-only action, and it stays lit while its own panel is
                                       // OPEN, because a Close button you can only find by hovering is
                                       // worse than one that was never hidden.
-                                      className={`shrink-0 text-xs text-ink4 transition-opacity hover:text-accent-text focus-visible:opacity-100 group-hover:opacity-100 ${
-                                        editingId === doc.id ? "opacity-100" : "opacity-0"
+                                      // (Hidden by its colour, not its opacity: a see-through
+                                      // element is a layer of its own, one for every row.)
+                                      className={`shrink-0 text-xs transition-colors hover:text-accent-text ${
+                                        editingId === doc.id
+                                          ? "text-ink4"
+                                          : "text-transparent focus-visible:text-ink4 group-hover:text-ink4"
                                       }`}
                                       data-help="documents-row-edit"
                                       title="Change project or importance"
@@ -1857,9 +1891,9 @@ export function DocumentsView({ onReviewClick }: Props) {
                               </td>
                             </tr>
                           )}
-                        </Fragment>
-                      );
-                    })}
+                        </>
+                      )}
+                    </LongRows>
                   </tbody>
                 </table>
               </div>
@@ -2017,6 +2051,80 @@ function SourceBadge({ doc }: { doc: Document }) {
     </span>
   );
 }
+
+/** The longest text among all the documents, for each cell. */
+function longest(docs: readonly Document[], text: (doc: Document) => string): Document {
+  return docs.reduce((a, b) => (text(b).length > text(a).length ? b : a));
+}
+
+/**
+ * An unseen row, no height, with the longest value of every column. The table sizes its columns to
+ * what is on the page, and in a long list most rows aren't yet: without this the columns would shift
+ * as the list is scrolled.
+ */
+const WidestCells = memo(function WidestCells({
+  docs,
+  columns,
+  teachVisible,
+}: {
+  docs: readonly Document[];
+  columns: readonly DocColumnKey[];
+  teachVisible: boolean;
+}) {
+  const value = (key: DocColumnKey): ReactNode => {
+    if (isSourceFactColumn(key)) {
+      return sourceFactValue(
+        longest(docs, (d) => sourceFactValue(d, key)),
+        key,
+      );
+    }
+    switch (key) {
+      case "project":
+        return (
+          <ProjectSummary
+            doc={longest(docs, (d) => d.project + (d.linked_projects.join() && "+1"))}
+          />
+        );
+      case "importance":
+        return longest(docs, (d) => d.importance ?? "").importance ?? "—";
+      case "source":
+        return sourceSummary(longest(docs, sourceSummary));
+      case "chunks":
+        return Math.max(...docs.map((d) => d.chunk_count));
+      case "ingested":
+        return formatDateTime(longest(docs, (d) => formatDateTime(d.ingested_at)).ingested_at);
+      case "synced": {
+        const synced = docs.find((d) => d.pm_refreshed_at)?.pm_refreshed_at;
+        return synced ? formatDateTime(synced) : "—";
+      }
+    }
+  };
+  const indexOnly = docs.find((d) => d.source_type === "index_only");
+  return (
+    <tbody aria-hidden inert className="invisible">
+      <tr>
+        <td className="py-0 pr-3 last:pr-0">
+          <div className="flex h-0 items-center gap-2 overflow-hidden">
+            <div className={`truncate ${DOC_TITLE_CAP}`}>{longest(docs, (d) => d.title).title}</div>
+            <div className="flex shrink-0 items-center gap-2">
+              {indexOnly && <SourceBadge doc={indexOnly} />}
+              <span className="px-1.5 text-xs">Delete</span>
+              {teachVisible && <span className="text-xs">Edit</span>}
+            </div>
+          </div>
+        </td>
+        {columns.map((key) => (
+          <td
+            key={key}
+            className={`whitespace-nowrap py-0 pr-3 last:pr-0 ${key === "importance" ? "capitalize" : ""}`}
+          >
+            <div className={`h-0 truncate ${DOC_COLUMN_CAPS[key] ?? ""}`}>{value(key)}</div>
+          </td>
+        ))}
+      </tr>
+    </tbody>
+  );
+});
 
 /** A clickable column header that sorts the document table and shows the active direction. */
 function SortHeader({

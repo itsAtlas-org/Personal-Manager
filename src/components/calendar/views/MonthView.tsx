@@ -20,12 +20,14 @@
 // A day's "+N more" is a button that lists everything on it (`parts/DayListPanel`).
 
 import {
+  startTransition,
   useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  type ReactNode,
   type UIEvent,
 } from "react";
 import type { CalendarEvent } from "../../../lib/types";
@@ -45,7 +47,7 @@ import {
   spokenName,
   startOfDay,
 } from "../../../lib/calendar-layout";
-import { formatClockIso } from "../../../lib/format";
+import { formatClockIso, localFormat } from "../../../lib/format";
 import {
   coverSlices,
   focusRow,
@@ -53,6 +55,7 @@ import {
   nextSlice,
   rowAtTop,
   sliceRows,
+  STREAM_OVERSCAN,
   type RowSlice,
 } from "../../../lib/streamWindow";
 import { useDepth } from "../../../theme";
@@ -64,7 +67,7 @@ import { EventChip } from "../parts/EventChip";
 import { SnapMarkers } from "../parts/SnapMarkers";
 import { SourceDot } from "../parts/SourceDot";
 import { useProgrammaticScroll } from "../parts/useProgrammaticScroll";
-import { buildWeekRows, chipsShown, weekStartMonday, weekdayLabels } from "../parts/useMonthGrid";
+import { chipsShown, weekRowBuilder, weekStartMonday, weekdayLabels } from "../parts/useMonthGrid";
 import { moreWords, useDayList } from "../parts/useDayList";
 import {
   chipsThatFit,
@@ -74,6 +77,8 @@ import {
   monthHeights,
   rootRem,
 } from "../parts/monthRoom";
+
+const monthShort = localFormat({ month: "short" });
 
 interface Props {
   /** The anchor day; its month is what the view scrolls to when it changes from outside. */
@@ -127,6 +132,8 @@ function lookOf(
 const PAST_MONTHS = 120;
 const FUTURE_MONTHS = 120;
 const VISIBLE_WEEKS = 6; // weeks that fill the pane (a full month) → sets the week-row height
+/** Weeks drawn each side of the view in the tab's first frame. */
+const FIRST_OVERSCAN = 1;
 const MS_PER_WEEK = 7 * 86_400_000;
 // A PM-driven scroll farther than a quarter ahead jumps rather than glides (a held ↓ outruns a glide).
 const MAX_GLIDE_WEEKS = 13;
@@ -139,6 +146,8 @@ const rowMonthKey = (gridStart: Date, row: number) =>
   monthKey(
     new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + row * 7 + 3),
   );
+const sliceOfWeeks = (slice: RowSlice): number[] =>
+  Array.from({ length: slice.last - slice.first }, (_, i) => slice.first + i);
 /** The stream around an anchor month: its first Monday and its week count. */
 function streamBounds(anchor: Date): { gridStart: Date; rows: number } {
   const start = weekStartMonday(new Date(anchor.getFullYear(), anchor.getMonth() - PAST_MONTHS, 1));
@@ -194,20 +203,18 @@ export function MonthView({
   const heights = monthHeights(rem);
   // (Nothing measured yet: all three lanes.)
   const lanes = weekH > 0 ? lanesThatFit(weekH, rem) : undefined;
-  // Lanes are packed over the whole stream; only the drawn rows are built (`weeks[i]` is row
-  // `slice.first + i`), so a keystroke in quick create's draft doesn't rebuild a decade.
-  const weeks = useMemo(
-    () =>
-      buildWeekRows(
-        gridStart,
-        rows,
-        events,
-        undefined,
-        { from: slice.first, to: slice.last },
-        lanes,
-      ),
-    [gridStart, rows, events, slice, lanes],
+  // Lanes are packed over the whole stream; only the drawn rows are built, so a keystroke in quick create's draft doesn't rebuild a decade.
+  const weekAt = useMemo(
+    () => weekRowBuilder(gridStart, rows, events, undefined, lanes),
+    [gridStart, rows, events, lanes],
   );
+  // Each drawn week with what it was drawn from; those scrolled away are forgotten.
+  const drawnWeeks = useRef(new Map<number, { from: unknown[]; week: ReactNode }>());
+  useEffect(() => {
+    for (const row of drawnWeeks.current.keys()) {
+      if (row < slice.first || row >= slice.last) drawnWeeks.current.delete(row);
+    }
+  }, [slice]);
   const labels = useMemo(() => weekdayLabels(), []);
 
   // A day's "+N more" and the list it opens.
@@ -222,6 +229,9 @@ export function MonthView({
   // PM was scrolling when an event of the frame asked for came in: see `onScroll`.
   const ownScrollRef = useRef(false);
   const didInitRef = useRef(false);
+  // The first frame draws the month and little more; the weeks around it, five times as many, come
+  // right after, when they no longer hold the tab's opening up.
+  const openedRef = useRef(false);
   const prevAnchorRef = useRef(anchor);
   // The week the user means to have at the top (a row, fractional while half-scrolled), kept when the
   // rows change height; and the offset PM's own write landed on, so its scroll event, which may have
@@ -250,7 +260,8 @@ export function MonthView({
       if (!el || weekH === 0) return;
       // Draw the target's rows before scrolling to them, so a search reveal finds its piece, and a
       // glide keeps what it starts from until the scroll events trim it (a jump drops it at once).
-      const target = sliceRows(idx * weekH, el.clientHeight, weekH, rows);
+      const lead = openedRef.current ? STREAM_OVERSCAN : FIRST_OVERSCAN;
+      const target = sliceRows(idx * weekH, el.clientHeight, weekH, rows, lead);
       setSlice((cur) => (smooth ? coverSlices(cur, target) : target));
       topRowRef.current = idx;
       ownTopRef.current = null;
@@ -325,6 +336,23 @@ export function MonthView({
     scrollToIndex(target, smooth);
   }, [cursor, anchor, weekH, inWindow, weekIndexOfMonth, scrollToIndex, closeList]);
 
+  const followScroll = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el || weekH === 0) return;
+    setSlice((cur) => nextSlice(cur, sliceRows(el.scrollTop, el.clientHeight, weekH, rows), rows));
+  }, [weekH, rows]);
+  useEffect(() => {
+    if (weekH === 0 || openedRef.current) return;
+    // Two frames: the first is the one being painted.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        openedRef.current = true;
+        startTransition(followScroll);
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [weekH, followScroll]);
+
   // Tells the header which month fills the view, if it isn't the one it already has.
   const reportFocus = useCallback(() => {
     const el = scrollRef.current;
@@ -373,15 +401,15 @@ export function MonthView({
         const el = scrollRef.current;
         if (!el) return;
         // The rows drawn follow every scroll, PM's own included (a drag's auto-scroll needs its rows).
-        setSlice((cur) =>
-          nextSlice(cur, sliceRows(el.scrollTop, el.clientHeight, weekH, rows), rows),
-        );
+        // (Not where PM put the view as the tab opens: the rows around it are on their way.)
+        if (el.scrollTop !== ownTopRef.current) openedRef.current = true;
+        if (openedRef.current) followScroll();
         // The focus isn't reported while PM scrolls: the cursor it was sent to is already right.
         if (own || programmaticRef.current) return;
         reportFocus();
       });
     },
-    [weekH, rows, reportFocus, programmaticRef, openDay, closeList, gridStart],
+    [weekH, reportFocus, programmaticRef, openDay, closeList, gridStart, followScroll],
   );
 
   useEffect(() => () => cancelAnimationFrame(rafRef.current), []);
@@ -425,7 +453,8 @@ export function MonthView({
             in it, each placed at its own row. */}
         <div className="relative" style={{ height: `${rows * weekH}px` }}>
           {weekH > 0 &&
-            weeks.map((week, i) => {
+            sliceOfWeeks(slice).map((row) => {
+              const week = weekAt(row);
               // The ghost's days in this week, if any.
               const ghostHere =
                 ghost && ghostSpan
@@ -435,11 +464,33 @@ export function MonthView({
                       6,
                     )
                   : null;
-              return (
+              // A week already drawn from the same things is left as it is. Scrolling moves the drawn
+              // rows and changes the month named above, and only a few of the thirty weeks with either.
+              const from: unknown[] = [
+                week,
+                weekH,
+                rem,
+                paneW,
+                minimal,
+                showMeta,
+                showPower,
+                colorOf,
+                shapeOf,
+                nowDate,
+                onEventClick,
+                interaction !== undefined,
+                interaction?.originId,
+                interaction?.pendingIds,
+                ghostHere && ghost,
+                week.cells.some((c) => monthKey(c.date) === monthKey(cursor)) && monthKey(cursor),
+              ];
+              const drawn = drawnWeeks.current.get(row);
+              if (drawn && from.every((v, i) => Object.is(v, drawn.from[i]))) return drawn.week;
+              const made = (
                 <div
                   key={dayKey(week.cells[0].date)}
                   className="pm-cal-week absolute inset-x-0 grid grid-cols-7 border-b border-rule"
-                  style={{ top: `${(slice.first + i) * weekH}px`, height: `${weekH}px` }}
+                  style={{ top: `${row * weekH}px`, height: `${weekH}px` }}
                 >
                   {week.cells.map((cell) => {
                     const fit = chipsThatFit({
@@ -492,7 +543,7 @@ export function MonthView({
                                 className="pm-cal-first truncate font-head text-[0.625rem] text-accent-text"
                                 data-no-create={noCreate}
                               >
-                                {cell.date.toLocaleDateString(undefined, { month: "short" })}
+                                {monthShort(cell.date)}
                                 {cell.date.getMonth() === 0 ? ` ${cell.date.getFullYear()}` : ""}
                               </span>
                             )}
@@ -731,6 +782,8 @@ export function MonthView({
                   </div>
                 </div>
               );
+              drawnWeeks.current.set(row, { from, week: made });
+              return made;
             })}
         </div>
         {/* What the weeks settle onto: a marker per week of the whole stream, not the drawn rows,

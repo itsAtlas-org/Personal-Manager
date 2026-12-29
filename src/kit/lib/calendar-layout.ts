@@ -6,7 +6,7 @@
 // so the fiddly parts (all-day exclusive ends, midnight/DST boundaries, overlap clustering) are
 // deterministic and testable in isolation; the view components only position what these return.
 
-import { pad2 } from "./format";
+import { localFormat, pad2 } from "./format";
 import type { CalendarEvent, TimeDraft } from "../../lib/types";
 import { wallInstant } from "./wallTime";
 
@@ -321,9 +321,7 @@ export function eventDaySpan(ev: CalendarEvent): DaySpan | null {
 }
 
 /** Locale short weekday name ("Mon"), shared by both agendas so the day header never drifts. */
-export function weekdayShort(d: Date): string {
-  return d.toLocaleDateString(undefined, { weekday: "short" });
-}
+export const weekdayShort = localFormat({ weekday: "short" });
 
 /** Ordering for a day's event list: all-day events first, then by start instant, and last what mods
  *  other than the Pinboard put there, timed events of the person's own before them. Shared by the

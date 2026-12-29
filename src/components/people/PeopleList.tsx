@@ -4,9 +4,9 @@
 // The rows of the People list. Each row is a tick box (always drawn, not Google's circle that turns
 // into one on hover: a box that only shows when pointed at was a box nobody found), the initials
 // circle, the name with one secondary line, the label chips and a star. The view's header row holds
-// the box that ticks everyone shown. There is no virtualisation library: a long list is
-// kept cheap by `content-visibility: auto` on each row with a placeholder height, the way the
-// Documents table does it, so the scrollbar stays steady while off-screen rows are skipped.
+// the box that ticks everyone shown. A long list is kept cheap by `LongRows`, which builds a row only
+// once the scrolling comes near it. (Not by `content-visibility: auto` on each row as well: every row
+// it wakes or puts to sleep redraws the pane behind it, which in Skylight was most of a scroll.)
 //
 // One tab stop for the whole list (the row you last touched), arrow keys between rows. The menu is
 // ONE handler on the list: it finds the row under the pointer, so a right-click, the Menu key and
@@ -22,14 +22,15 @@ import { minutesFrom } from "../../lib/personTime";
 import { relationWords } from "../../lib/relations";
 import type { PersonRow } from "../../lib/types";
 import { Button } from "../ui";
+import { LongRows } from "../LongRows";
 import { ShortLabelName } from "./LabelChipName";
 import { TimeChip } from "./TimeThere";
 import { useZoneClock } from "./useZoneClock";
 import { YouBadge } from "./YouBadge";
 
-/** The height of a row's content before it is drawn (its padding and edge are added to it), so
- *  `content-visibility: auto` keeps the scrollbar steady. */
-const ROW_PLACEHOLDER = "auto 2.25rem";
+/** About how tall a whole row is, until the first ones have been measured. */
+const ROW_PX = 57;
+const rowKey = (row: PersonRow) => row.id;
 
 /** What a row keeps for the rest of it before its label chips, in rem: the box, the circle, the name (at its
  *  narrowest), the star and the gaps; and for their time ("+5 h 30"), or for Restore in place of the star. */
@@ -77,7 +78,7 @@ export function PeopleList({
   const clock = useZoneClock(60_000);
 
   // How much of a row its chips may have, in rem, so they follow Text size too. Measured once for the
-  // list, never row by row: a long one is cheap only while its rows off screen are skipped.
+  // list, never row by row.
   const listRef = useRef<HTMLUListElement>(null);
   const [room, setRoom] = useState(Infinity);
   useLayoutEffect(() => {
@@ -119,140 +120,149 @@ export function PeopleList({
       onKeyDown={onKeyDown}
       onContextMenu={onContextMenu}
     >
-      {rows.map((row) => {
-        const isChecked = checked.has(row.id);
-        const isActive = row.id === activeId;
-        const tab = row.id === tabId ? 0 : -1;
-        // Your own clock is the one the others are measured against.
-        const apart =
-          inTrash || row.is_me ? null : minutesFrom(clock.mine, row.zone_hint, clock.now);
-        const left = inTrash || apart ? room - EXTRA_REM : room;
-        const chips = rowChips(row.labels, labelsAbove, chipNames, left);
-        const allLabels = row.labels.map((l) => l.name).join(", ");
-        const second =
-          inTrash && row.trashed_at
-            ? `In Trash since ${formatDate(row.trashed_at)}`
-            : secondaryLine(row);
-        return (
-          <li
-            key={row.id}
-            data-person-id={row.id}
-            onFocus={() => setStop(row.id)}
-            style={{ contentVisibility: "auto", containIntrinsicSize: ROW_PLACEHOLDER }}
-            data-active={isActive ? "" : undefined}
-            className={`pm-people-row flex items-center gap-3 border-b border-border px-4 py-2 ${
-              isActive ? "bg-accent-soft" : isChecked ? "bg-surface" : "hover:bg-surface"
-            }`}
-          >
-            {/* onClick, not onChange: the click carries Shift, which extends from the last row
+      <LongRows
+        items={rows}
+        rowKey={rowKey}
+        rowPx={ROW_PX}
+        // Where Tab lands, and whose record is open.
+        keep={[rows.findIndex((r) => r.id === tabId), rows.findIndex((r) => r.id === activeId)]}
+        gap={(ref, height) => <li ref={ref} aria-hidden style={{ height }} />}
+      >
+        {(row, index) => {
+          const isChecked = checked.has(row.id);
+          const isActive = row.id === activeId;
+          const tab = row.id === tabId ? 0 : -1;
+          // Your own clock is the one the others are measured against.
+          const apart =
+            inTrash || row.is_me ? null : minutesFrom(clock.mine, row.zone_hint, clock.now);
+          const left = inTrash || apart ? room - EXTRA_REM : room;
+          const chips = rowChips(row.labels, labelsAbove, chipNames, left);
+          const allLabels = row.labels.map((l) => l.name).join(", ");
+          const second =
+            inTrash && row.trashed_at
+              ? `In Trash since ${formatDate(row.trashed_at)}`
+              : secondaryLine(row);
+          return (
+            <li
+              data-person-id={row.id}
+              aria-setsize={rows.length}
+              aria-posinset={index + 1}
+              onFocus={() => setStop(row.id)}
+              data-active={isActive ? "" : undefined}
+              className={`pm-people-row flex items-center gap-3 border-b border-border px-4 py-2 ${
+                isActive ? "bg-accent-soft" : isChecked ? "bg-surface" : "hover:bg-surface"
+              }`}
+            >
+              {/* onClick, not onChange: the click carries Shift, which extends from the last row
                 touched. */}
-            <input
-              type="checkbox"
-              aria-label={`Select ${row.display_name}`}
-              checked={isChecked}
-              tabIndex={tab}
-              onChange={() => {}}
-              onClick={(e) => onToggle(row, e.shiftKey)}
-              className="h-5 w-5 shrink-0 cursor-pointer accent-[var(--accent)]"
-            />
-            <span
-              aria-hidden
-              style={{ background: personCircleBackground(row.uid) }}
-              className="pm-people-circle grid h-9 w-9 shrink-0 place-items-center rounded-full text-xs font-semibold text-ink"
-            >
-              {personInitials(row.display_name)}
-            </span>
-            <button
-              type="button"
-              data-person-main={row.id}
-              tabIndex={tab}
-              aria-current={isActive ? "true" : undefined}
-              onClick={(e) => onOpen(row, e)}
-              // Less in a narrow list, where a time beside it would push the star off the row.
-              className="min-w-[min(7rem,24%)] flex-1 text-left"
-            >
-              {/* Your own row wraps: in a narrow list the badge goes under the name, not in its place. */}
-              <span
-                className={`flex items-center gap-x-1.5 text-sm text-ink ${row.is_me ? "flex-wrap" : ""}`}
-              >
-                <span className="truncate">{row.display_name}</span>
-                {row.is_me && <YouBadge />}
-                {/* What they are to you, quietly; it narrows before the name does. */}
-                {!!row.relations?.length && (
-                  <span className="min-w-0 shrink-[4] truncate text-xs text-ink3">
-                    {relationWords(row.relations)}
-                  </span>
-                )}
-              </span>
-              {second && <span className="block truncate text-xs text-ink3">{second}</span>}
-            </button>
-            <TimeChip minutes={apart} />
-            {row.labels.length > 0 && (
-              // The chips are only as many as fit; the title, and a screen reader, have every label by
-              // its whole path. How many fit is a guess, so any of them narrows if it must, a long one
-              // first, and the count after them is outside the box that clips.
-              <span
-                data-label-chips
-                title={allLabels}
-                className="relative hidden min-w-0 shrink-[99] items-center gap-1 sm:flex"
-              >
-                <span className="sr-only">Labels: {allLabels}</span>
-                {chips.shown.length > 0 && (
-                  <span className="flex min-w-0 items-center gap-1 overflow-hidden">
-                    {chips.shown.map((l) => (
-                      <span
-                        key={l.id}
-                        aria-hidden
-                        className={`flex max-w-[8rem] rounded-full border border-ink4 px-2 py-0.5 text-xs text-ink3 ${
-                          isLongChip(l.name) && chips.shown.length > 1
-                            ? "min-w-[5rem] shrink-[99]"
-                            : "min-w-0"
-                        }`}
-                      >
-                        <ShortLabelName name={l.name} />
-                      </span>
-                    ))}
-                  </span>
-                )}
-                {chips.more > 0 && (
-                  <span
-                    aria-hidden
-                    className={`text-xs text-ink3 ${chips.shown.length > 0 ? "shrink-0" : "min-w-0 truncate"}`}
-                  >
-                    {chips.shown.length > 0
-                      ? `+${chips.more}`
-                      : `${chips.more} ${chips.more === 1 ? "label" : "labels"}`}
-                  </span>
-                )}
-              </span>
-            )}
-            {inTrash ? (
-              <Button
-                variant="tertiary"
-                size="xs"
+              <input
+                type="checkbox"
+                aria-label={`Select ${row.display_name}`}
+                checked={isChecked}
                 tabIndex={tab}
-                aria-label={`Restore ${row.display_name}`}
-                onClick={() => onRestore(row)}
+                onChange={() => {}}
+                onClick={(e) => onToggle(row, e.shiftKey)}
+                className="h-5 w-5 shrink-0 cursor-pointer accent-[var(--accent)]"
+              />
+              <span
+                aria-hidden
+                style={{ background: personCircleBackground(row.uid) }}
+                className="pm-people-circle grid h-9 w-9 shrink-0 place-items-center rounded-full text-xs font-semibold text-ink"
               >
-                Restore
-              </Button>
-            ) : (
+                {personInitials(row.display_name)}
+              </span>
               <button
                 type="button"
+                data-person-main={row.id}
                 tabIndex={tab}
-                aria-pressed={row.starred}
-                aria-label={`Star ${row.display_name}`}
-                onClick={() => onStar(row)}
-                className={`shrink-0 px-1 text-base leading-none ${
-                  row.starred ? "text-st-look" : "text-ink3 hover:text-ink2"
-                }`}
+                aria-current={isActive ? "true" : undefined}
+                onClick={(e) => onOpen(row, e)}
+                // Less in a narrow list, where a time beside it would push the star off the row.
+                className="min-w-[min(7rem,24%)] flex-1 text-left"
               >
-                {row.starred ? "★" : "☆"}
+                {/* Your own row wraps: in a narrow list the badge goes under the name, not in its place. */}
+                <span
+                  className={`flex items-center gap-x-1.5 text-sm text-ink ${row.is_me ? "flex-wrap" : ""}`}
+                >
+                  <span className="truncate">{row.display_name}</span>
+                  {row.is_me && <YouBadge />}
+                  {/* What they are to you, quietly; it narrows before the name does. */}
+                  {!!row.relations?.length && (
+                    <span className="min-w-0 shrink-[4] truncate text-xs text-ink3">
+                      {relationWords(row.relations)}
+                    </span>
+                  )}
+                </span>
+                {second && <span className="block truncate text-xs text-ink3">{second}</span>}
               </button>
-            )}
-          </li>
-        );
-      })}
+              <TimeChip minutes={apart} />
+              {row.labels.length > 0 && (
+                // The chips are only as many as fit; the title, and a screen reader, have every label by
+                // its whole path. How many fit is a guess, so any of them narrows if it must, a long one
+                // first, and the count after them is outside the box that clips.
+                <span
+                  data-label-chips
+                  title={allLabels}
+                  className="relative hidden min-w-0 shrink-[99] items-center gap-1 sm:flex"
+                >
+                  <span className="sr-only">Labels: {allLabels}</span>
+                  {chips.shown.length > 0 && (
+                    <span className="flex min-w-0 items-center gap-1 overflow-hidden">
+                      {chips.shown.map((l) => (
+                        <span
+                          key={l.id}
+                          aria-hidden
+                          className={`flex max-w-[8rem] rounded-full border border-ink4 px-2 py-0.5 text-xs text-ink3 ${
+                            isLongChip(l.name) && chips.shown.length > 1
+                              ? "min-w-[5rem] shrink-[99]"
+                              : "min-w-0"
+                          }`}
+                        >
+                          <ShortLabelName name={l.name} />
+                        </span>
+                      ))}
+                    </span>
+                  )}
+                  {chips.more > 0 && (
+                    <span
+                      aria-hidden
+                      className={`text-xs text-ink3 ${chips.shown.length > 0 ? "shrink-0" : "min-w-0 truncate"}`}
+                    >
+                      {chips.shown.length > 0
+                        ? `+${chips.more}`
+                        : `${chips.more} ${chips.more === 1 ? "label" : "labels"}`}
+                    </span>
+                  )}
+                </span>
+              )}
+              {inTrash ? (
+                <Button
+                  variant="tertiary"
+                  size="xs"
+                  tabIndex={tab}
+                  aria-label={`Restore ${row.display_name}`}
+                  onClick={() => onRestore(row)}
+                >
+                  Restore
+                </Button>
+              ) : (
+                <button
+                  type="button"
+                  tabIndex={tab}
+                  aria-pressed={row.starred}
+                  aria-label={`Star ${row.display_name}`}
+                  onClick={() => onStar(row)}
+                  className={`shrink-0 px-1 text-base leading-none ${
+                    row.starred ? "text-st-look" : "text-ink3 hover:text-ink2"
+                  }`}
+                >
+                  {row.starred ? "★" : "☆"}
+                </button>
+              )}
+            </li>
+          );
+        }}
+      </LongRows>
     </ul>
   );
 }

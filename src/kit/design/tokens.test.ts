@@ -16,6 +16,7 @@ import { applyTheme, themeVars, type A11yTheme } from "./tokens";
 const BASE: A11yTheme = {
   fontScale: 1,
   motion: "full",
+  ripples: true,
   font: "theme",
   corners: "theme",
   density: "standard",
@@ -45,6 +46,15 @@ describe("applyTheme accessibility axes", () => {
     expect(el.dataset.reducedMotion).toBe("on");
     expect(el.style.getPropertyValue("--ui")).toContain("Atkinson Hyperlegible");
     expect(el.style.getPropertyValue("--head")).toContain("Atkinson Hyperlegible");
+  });
+
+  it("says whether a click leaves its mark", () => {
+    const el = document.createElement("div");
+    const ripples = () => el.style.getPropertyValue("--pm-ripples");
+    applyTheme(el, "daybook", "light", "ink", "standard", { ...BASE, ripples: false });
+    expect(ripples()).toBe("off");
+    applyTheme(el, "daybook", "light", "ink", "standard", BASE);
+    expect(ripples()).toBe("on");
   });
 
   it("clears the reduced-motion stamp when it's toggled back off", () => {

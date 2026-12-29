@@ -168,7 +168,8 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
             id: "sec-look-motion",
             label: "Corners and motion",
             hint: "Square or round, and how much moves",
-            keywords: "corners rounded square soft animation animations motion calm transitions",
+            keywords:
+              "corners rounded square soft animation animations motion calm transitions click ripple ripples cursor pointer",
           },
           {
             id: "sec-look-settings",
