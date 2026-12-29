@@ -391,7 +391,7 @@ describe("who can be chosen, and what is wrong with a stored choice", () => {
 });
 
 describe("what moved, and where a role's route goes", () => {
-  const move = (role: "chat" | "background") => ({
+  const move = (role: "chat" | "background" | "assistant") => ({
     role,
     from: "openai" as const,
     to: "openrouter" as const,
@@ -404,6 +404,9 @@ describe("what moved, and where a role's route goes", () => {
       "Chat and Background are back on OpenRouter.",
     );
     expect(movedLine([move("chat")], withKey)).toBe("Chat is back on OpenRouter.");
+    expect(movedLine([move("chat"), move("background"), move("assistant")], withKey)).toBe(
+      "Chat, Background and Assistant are back on OpenRouter.",
+    );
     expect(movedLine([move("background")], withKey)).toBe("Background is back on OpenRouter.");
     expect(movedLine([move("chat")], { chat: false, background: true })).toBe(
       "Chat is back on OpenRouter, but there's no OpenRouter key yet. Add one above, or choose another provider.",

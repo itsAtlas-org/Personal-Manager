@@ -24,7 +24,14 @@ import {
 import { useDirectProviders } from "../../lib/useDirectProviders";
 import { atDefaultCloudRows, HOW_TITLE, howParagraphs, LIST_RULE } from "../../lib/roleRoute";
 import { useRoutes } from "../../lib/useRoutes";
-import type { CostSummary, LimitView, RoleName, RouteView, Settings } from "../../lib/types";
+import type {
+  CostSummary,
+  LimitView,
+  ListRole,
+  RoleName,
+  RouteView,
+  Settings,
+} from "../../lib/types";
 import {
   atLeast,
   detailLine,
@@ -51,6 +58,7 @@ import {
 } from "../ui";
 import { DailyLimitControl } from "./DailyLimitControl";
 import { DirectProviders } from "./DirectProviders";
+import { AssistantModels } from "./AssistantModels";
 import { RoleRoute } from "./RoleRoute";
 import { TabResetSection } from "./ResetControls";
 import { LocalAiOffRow, LocalAiPickPrompt } from "./LocalAiOffControls";
@@ -143,7 +151,8 @@ export function AiModelsSettings({
   const routes = useRoutes();
   // What "This computer" in a list means for each role (the switch, the model chosen, whether the
   // server is another machine): the same facts the first-run setup's picker words.
-  const localFacts = useLocalFacts();
+  // Giving the assistant a list of its own also gives it Background's local model, so read it again then.
+  const localFacts = useLocalFacts(routes.assistantOwn);
   // A provider turned off, a key removed or a key saved changes the lists in Rust (its rows leave, or
   // a row's status moves): whenever the own-keys card re-reads, so do the lists.
   const { reload: reloadRoutes } = routes;
@@ -331,6 +340,9 @@ export function AiModelsSettings({
   const roles: RoleName[] = ["chat", "background"];
   const chatRoleIsDefault = isDefaultRoute(routes.chat, defaults?.chat_route);
   const backgroundRoleIsDefault = isDefaultRoute(routes.background, defaults?.background_route);
+  // One that uses a local model at all keeps its list: a reset never sends anything further away.
+  const assistantIsDefault =
+    !routes.assistantOwn || !!routes.assistant?.entries.some((e) => e.kind === "local");
   async function resetRoles() {
     for (const role of roles) {
       // A role already on the default list is left alone: nothing is stored for a role nobody edited.
@@ -338,6 +350,8 @@ export function AiModelsSettings({
       const fresh = await routeReset(role);
       routes.set(role, fresh.route);
     }
+    // The assistant's default is Background's list (the lists are read again after a reset).
+    if (!assistantIsDefault) await routeReset("assistant");
   }
 
   // The cloud model each role will really use, for the Local AI prompt: the first cloud row of its
@@ -357,7 +371,7 @@ export function AiModelsSettings({
     backgroundRows.slice(localAt + 1).some((e) => e.kind === "cloud");
   // An edit answered with the list as it now is. The own-keys card reads which provider each role is
   // on from the same list, so it is read again too.
-  function onRoute(role: RoleName, route: RouteView) {
+  function onRoute(role: ListRole, route: RouteView) {
     routes.set(role, route);
     void dp.reload();
   }
@@ -398,7 +412,7 @@ export function AiModelsSettings({
             {howParagraphs(
               !!localFacts.chat.elsewhere,
               // Said once for both lists, so a row of either that runs in Ollama's cloud decides.
-              [routes.chat, routes.background]
+              [routes.chat, routes.background, routes.assistant]
                 .map((r) => r?.entries.find((e) => e.kind === "local")?.model)
                 .find((m) => inOllamaCloud(m)) ??
                 routes.chat?.entries.find((e) => e.kind === "local")?.model ??
@@ -416,6 +430,7 @@ export function AiModelsSettings({
             sw={localAi}
             chatModel={routes.chat ? cloudModelOf("chat") : null}
             backgroundModel={routes.background ? cloudModelOf("background") : null}
+            background={routes.background}
             onError={setError}
           />
         )}
@@ -446,6 +461,14 @@ export function AiModelsSettings({
           defaultRoute={defaults?.background_route}
           failed={routes.failed}
           notes={false}
+        />
+        <AssistantModels
+          routes={routes}
+          dp={dp.state}
+          openRouterKey={orKey.background}
+          local={localFacts.assistant}
+          onRoute={onRoute}
+          onError={setError}
         />
         {canPushToCloud && (
           <div className="flex items-start justify-between gap-3">
@@ -968,7 +991,13 @@ export function AiModelsSettings({
 
       <TabResetSection
         tabName="AI & Models"
-        isDefault={chatRoleIsDefault && backgroundRoleIsDefault && !reviewAi && !pushedToCloud}
+        isDefault={
+          chatRoleIsDefault &&
+          backgroundRoleIsDefault &&
+          assistantIsDefault &&
+          !reviewAi &&
+          !pushedToCloud
+        }
         onReset={async () => {
           changeReviewAi(false);
           try {
@@ -983,7 +1012,8 @@ export function AiModelsSettings({
         }}
         confirmBody={
           <>
-            Puts the chat and background lists back to PM&apos;s default model on OpenRouter, and
+            Puts the chat and background lists back to PM&apos;s default model on OpenRouter, has
+            the assistant use Background&apos;s list again (unless its own has a local model), and
             turns Review filing suggestions and using the cloud when a chat interrupts back off.
             Your saved API keys, and which providers you&apos;ve turned on, aren&apos;t affected.
             Nor are your daily limits: they only ever hold spending back, so a reset leaves them as

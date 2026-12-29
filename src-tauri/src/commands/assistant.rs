@@ -410,14 +410,14 @@ async fn refresh_briefing_now(app: &AppHandle, force: bool) -> Result<briefing::
         return Ok(fresh);
     };
 
-    let Some(plan) = llm_gateway::resolve_plan(app, Role::Background)? else {
+    let Some(plan) = llm_gateway::resolve_plan(app, Role::Assistant)? else {
         // There are facts now, but nothing can write about them: a stored empty day would go on
         // saying "nothing needs you" over them, so it is cleared.
         retire_empty_day(app, &state)?;
         if force {
             return Err(Error::Other(llm_gateway::no_provider_message_for(
                 app,
-                Role::Background,
+                Role::Assistant,
             )));
         }
         let conn = state.conn()?;
@@ -559,10 +559,10 @@ pub async fn route_focus_input(app: AppHandle, text: String) -> Result<flags::Fo
         let day = clock::today_in_at(zone, chrono::Utc::now());
         (candidates, project_names, day)
     };
-    let Some(plan) = llm_gateway::resolve_plan(&app, Role::Background)? else {
+    let Some(plan) = llm_gateway::resolve_plan(&app, Role::Assistant)? else {
         return Err(Error::Other(llm_gateway::no_provider_message_for(
             &app,
-            Role::Background,
+            Role::Assistant,
         )));
     };
 

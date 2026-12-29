@@ -35,7 +35,7 @@ import {
 import type {
   CloudProviderId,
   DirectProvidersState,
-  RoleName,
+  ListRole,
   RouteEdited,
   RouteView,
 } from "../../lib/types";
@@ -73,7 +73,7 @@ export function RoleRoute({
   failed = false,
   notes = true,
 }: {
-  role: RoleName;
+  role: ListRole;
   /** null until the backend has answered: the heading shows and the list is not guessed. */
   route: RouteView | null;
   dp: DirectProvidersState | null;
@@ -82,7 +82,7 @@ export function RoleRoute({
   local: LocalFacts;
   helpId: string;
   /** An edit answered with the list as it now is. */
-  onRoute: (role: RoleName, route: RouteView) => void;
+  onRoute: (role: ListRole, route: RouteView) => void;
   /** A row's health was cleared: read the lists again. */
   onChanged: () => void;
   onError: (message: string | null) => void;

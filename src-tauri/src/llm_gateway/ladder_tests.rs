@@ -72,6 +72,7 @@ fn arm(p: CloudProvider, models: &[&str]) -> Rung {
 
 fn local() -> Rung {
     Rung::Local(LocalArm {
+        role: Role::Chat,
         base_url: "http://127.0.0.1:1".into(),
         model: "llama3".into(),
         token: None,
@@ -1360,6 +1361,7 @@ fn a_local_rungs_label_knows_whether_its_server_is_this_computer() {
     assert!(!local().label().local_elsewhere);
     assert_eq!(local().label().company(), "this computer");
     let away = Rung::Local(LocalArm {
+        role: Role::Chat,
         base_url: "http://192.168.1.20:11434".into(),
         model: "llama3".into(),
         token: None,
@@ -1530,6 +1532,7 @@ async fn local_ai_off_a_failed_row_walks_to_the_local_row_and_stops_there() {
 #[test]
 fn the_stop_note_names_a_local_ai_server_on_another_machine_as_one() {
     let arm = |base: &str| LocalArm {
+        role: Role::Chat,
         base_url: base.into(),
         model: "llama3".into(),
         token: None,

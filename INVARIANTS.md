@@ -1714,6 +1714,14 @@ computer in it behaves the same whether or not it was ever edited), and "Use …
 card re-sends to that one row like every other offer, never as an ordinary walk that could ask the
 row that just refused or failed a second time.
 
+The assistant has a list like Chat's and Background's, and uses Background's until the person gives it
+one (`route::serving_role`), so an update never sends what it reads to another company. What it reads is
+everything in PM, so nothing but its own list may send that to the cloud: the On battery rules never move
+it, the yes to using the cloud when a chat interrupts is not about it (`llm_gateway::local_leg`), and a
+stored list PM can't read counts as this computer only (`route::stored_entries`). With no cloud row and
+no local model that answers, it fails and says so. A new call that hands a model what the assistant
+gathered asks as `Role::Assistant`.
+
 The "not working" card (`offers.rs`) offers other models, the person's own list rows after the failed
 one first and then each other company's default, each only after it passes the same entry gate the
 list writer uses (`gate_entry`: opted in, a readable key, not paused where the person is, which

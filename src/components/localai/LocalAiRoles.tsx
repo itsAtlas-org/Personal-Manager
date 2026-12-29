@@ -5,7 +5,6 @@ import { useState } from "react";
 
 import { localRowName } from "../../lib/directProviders";
 import { setLocalLlmRoleModel } from "../../lib/ipc";
-import type { LocalRole } from "../../lib/localModelState";
 import { inOllamaCloud, namesACloudModel, needsCloudAsk } from "../../lib/ollamaCloud";
 import { localLinkText, localPlaceLine } from "../../lib/roleRoute";
 import { useRoutes } from "../../lib/useRoutes";
@@ -16,6 +15,7 @@ import type {
   LocalLlmStatus,
   LocalServedModel,
   LocalTestResult,
+  ListRole,
 } from "../../lib/types";
 import { formatGib } from "../../lib/format";
 import { powerOf } from "../../lib/powerRoute";
@@ -82,11 +82,16 @@ export function LocalAiRoles({
   // sends. A server on another machine is "Your Local AI server" here, as in the lists themselves.
   const elsewhere = !!config?.server_elsewhere;
   const where = whereOf(elsewhere);
+  const models = [
+    config?.chat_model,
+    config?.background_model,
+    ...(routes.assistantOwn ? [config?.assistant_model] : []),
+  ];
   // What the fold below calls the row: one of its jobs may run in Ollama's cloud.
-  const Row = localRowName(elsewhere, [config?.chat_model, config?.background_model]);
+  const Row = localRowName(elsewhere, models);
   const row = Row.charAt(0).toLowerCase() + Row.slice(1);
   // A model in Ollama's cloud is never loaded here, so this server's memory and window are not its.
-  const chosen = [config?.chat_model, config?.background_model].filter((m): m is string => !!m);
+  const chosen = models.filter((m): m is string => !!m);
   const anyCloud = chosen.some((m) => inOllamaCloud(m, served));
   const allCloud = chosen.length > 0 && chosen.every((m) => inOllamaCloud(m, served));
   /** A role's bound model, when its routing reaches the server and the listing has answered that
@@ -98,8 +103,8 @@ export function LocalAiRoles({
 
   /** A model in Ollama's cloud on a Local only job is asked about first; until the yes nothing is
    *  written and the Select keeps showing the old model. */
-  function changeRoleModel(role: "chat" | "background", model: string) {
-    const routing = role === "chat" ? config?.chat_routing : config?.background_routing;
+  function changeRoleModel(role: ListRole, model: string) {
+    const routing = config?.[`${role}_routing`];
     const write = () => writeRoleModel(role, model);
     if (routing === "local" && needsCloudAsk(model, served))
       setCloudAsk({ model, roles: [role], go: write });
@@ -107,7 +112,7 @@ export function LocalAiRoles({
   }
 
   // Each write clears this section's last error first: it was about a write this one supersedes.
-  function writeRoleModel(role: "chat" | "background", model: string) {
+  function writeRoleModel(role: ListRole, model: string) {
     onError(null);
     onConfigPatch({ [`${role}_model`]: model || null });
     clearTest(role);
@@ -175,6 +180,53 @@ export function LocalAiRoles({
             busy={status?.background_answering ?? false}
             test={tests.background}
           />
+          {/* The assistant's own model is only used by a list of its own, so there is nothing to pick
+              here until it has one. */}
+          {routes.assistantOwn ? (
+            <RoleRow
+              role="assistant"
+              label="Assistant"
+              hint="Reads PM to answer you in Focus."
+              model={config?.assistant_model ?? ""}
+              routing={config?.assistant_routing ?? "cloud"}
+              // The power route covers Chat and Background: the battery never moves the assistant.
+              effective={null}
+              where={where}
+              notServed={notServed(
+                config?.assistant_model ?? "",
+                config?.assistant_routing ?? "cloud",
+              )}
+              served={served}
+              onModel={(m) => changeRoleModel("assistant", m)}
+              placeLine={localPlaceLine("assistant", routes.assistant, elsewhere)}
+              linkText={localLinkText(elsewhere, config?.assistant_model)}
+              onOpenAiModels={onOpenAiModels}
+              onTest={() => void runTest("assistant")}
+              testing={testing === "assistant"}
+              testsBlocked={testing !== null || measuring}
+              measuring={measuring}
+              busy={false}
+              test={tests.assistant}
+            />
+          ) : (
+            routes.assistant && (
+              <p className="text-xs text-ink3">
+                The assistant uses the same models as Background. You can give it its own in{" "}
+                {onOpenAiModels ? (
+                  <button
+                    type="button"
+                    onClick={onOpenAiModels}
+                    className="text-accent-text hover:brightness-110"
+                  >
+                    AI &amp; Models <span aria-hidden="true">→</span>
+                  </button>
+                ) : (
+                  "AI & Models"
+                )}
+                .
+              </p>
+            )
+          )}
           {servedLoaded && served.length === 0 && (
             // Unfolded, for the same reason as the two hints below: the settings doctrine folds
             // prose but never a gating hint, and "both dropdowns are empty, and here is why" is
@@ -319,9 +371,10 @@ const WHEN_SERVER_CANT =
 const WHEN_CLOUD_CANT = "when the model above it can't answer";
 
 /** The model Select's name, per role. */
-const ROLE_NAMES: Record<LocalRole, { model: string }> = {
+const ROLE_NAMES: Record<ListRole, { model: string }> = {
   chat: { model: "Chat model" },
   background: { model: "Background work model" },
+  assistant: { model: "Assistant model" },
 };
 
 /**
@@ -391,7 +444,7 @@ function RoleRow({
   busy,
   test,
 }: {
-  role: LocalRole;
+  role: ListRole;
   label: string;
   hint: string;
   model: string;

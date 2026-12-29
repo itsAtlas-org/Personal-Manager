@@ -434,7 +434,7 @@ pub(crate) fn direct_facts(
 fn other_role(role: Role) -> Role {
     match role {
         Role::Chat => Role::Background,
-        Role::Background => Role::Chat,
+        Role::Background | Role::Assistant => Role::Chat,
     }
 }
 
