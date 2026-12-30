@@ -526,6 +526,20 @@ export function sendDetail(from: string | null): string {
   return from ? `Google sends the emails from ${from}.` : "Google sends the emails.";
 }
 
+/** Outlook's side of the question: it emails the guests about every change, so PM says so before it
+ *  is made rather than asking whether (#1490). */
+export function outlookTells(n: GuestNotice, kind: NotifyKind): string {
+  if (cancels(n, kind)) return "Outlook will email guests a cancellation";
+  if (n.invited > 0 && n.updated === 0 && n.removed === 0 && n.told_cancelled === 0) {
+    return "Outlook will email guests an invitation";
+  }
+  return "Outlook will email guests an update";
+}
+
+export function outlookEmailsDetail(from: string | null): string {
+  return `Outlook always emails guests${from ? `, from ${from}` : ""}. PM can't turn that off.`;
+}
+
 /** Don't send's line, with Google's own warning about it ("can stop events from syncing to external
  *  calendars or cause events to be lost") in plain words. */
 export function dontSendDetail(kind: NotifyKind): string {

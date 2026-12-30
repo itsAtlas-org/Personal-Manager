@@ -15,7 +15,7 @@ token and chats in the clear to a public address); a launch-time update check ag
 signed release feed (and the download if you accept an update); a fetch of PM's signed mod safety
 list (two small files from the project's public `PM-Mods` GitHub release, at launch and every six
 hours, sending nothing but a generic `PM-mods/1` user agent, accepted only with the project's
-signature; plus, for a mod you install from the catalogue, its package and its updates from the same place, checked against that list's hash before PM reads them). PM also installs the Document Map once from that same catalogue, for a vault that already had documents when the Map stopped being built in, and says so on the screen where you turn it on; the websites each installed mod declares it will fetch from and you allow (a mod reaches only those exact hostnames, over HTTPS on the standard port, to the public internet only and never to an address on this machine or your network, with no proxy, and a fixed `PM-mod/1` user agent), and, if a mod uses AI, the requests it makes through your own Background AI route (see below); a one-time first-run download
+signature; plus, for a mod you install from the catalogue, its package and its updates from the same place, checked against that list's hash before PM reads them). PM also installs the Document Map once from that same catalogue, for a vault that already had documents when the Map stopped being built in, and says so on the screen where you turn it on; a look at this project's public list of issues and pull requests on GitHub (two fixed addresses on `api.github.com`, `src-tauri/src/pm_public.rs`), when you ask in the Focus box for something PM doesn't have or what is coming to it, at most once an hour, with nothing you typed and nothing about you in the request; the websites each installed mod declares it will fetch from and you allow (a mod reaches only those exact hostnames, over HTTPS on the standard port, to the public internet only and never to an address on this machine or your network, with no proxy, and a fixed `PM-mod/1` user agent), and, if a mod uses AI, the requests it makes through your own Background AI route (see below); a one-time first-run download
 of PM's on-device models and Python dependencies (your local model runner, if you use one, fetches
 model weights itself — PM does not); and, only if you configure them, a web search for each chat
 message you switch it on for, or, if you let PM decide, one it decides needs it (see below), a calendar fetch
@@ -27,7 +27,13 @@ sign-in service, openidconnect.googleapis.com, which account signed in), a read 
 calendars of an Apple (iCloud) account you link (PM talks only to Apple's own iCloud hosts,
 `contacts.icloud.com`, `caldav.icloud.com` and the `*.icloud.com` servers they send PM on to, with an
 app-specific password you made for PM, and, only if you turn on sending changes for that account's
-contacts, also writes the contact changes you make in PM there; its calendars are only ever read),
+contacts, also writes the contact changes you make in PM there; its calendars are only ever read; and, only if
+you turn on Mail for it, its mail from Apple's mail server, `imap.mail.me.com`, where PM changes nothing but
+what you press: a mail moved to a folder, a folder made),
+a read of the contacts of a Microsoft account you link for People (from Microsoft Graph,
+`graph.microsoft.com`; PM asks for no permission to change them),
+the mail of a Google account you link under Gmail (from Google's Gmail API, `gmail.googleapis.com`, only ever read),
+the mail of a Microsoft account you link under Outlook Mail (from Microsoft Graph, `graph.microsoft.com`, only ever read),
 the parts of a map you look at, if you turn on streaming it for one of PM's own mods, and the parts of an
 area of it you press Download for (each fetched by its
 place in the map's grid from OpenFreeMap, `tiles.openfreemap.org`, with a fixed `PM-map/1` user agent and
@@ -157,6 +163,22 @@ failed, so that sending the message again doesn't search, and charge you, twice;
 sooner when the message is answered, its chat is deleted or the vault closes, and always within about
 half an hour. An error says what went wrong in PM's words and never quotes Brave's reply.
 
+**Gmail.** Linking a Google account's mail asks Google for `gmail.readonly`'s narrower part,
+`gmail.messages.readonly` (your messages, not your mail settings), and `gmail.labels.readonly` (the names of your
+labels), besides the two sign-in scopes below. PM only ever asks: it sends Gmail nothing but reads. A stolen
+sign-in could read all of that account's mail, password-reset links included. It is its own keychain entry,
+`google_oauth_token_mail::<email>`, never the database, a backup or a log. The mail PM copies is in the encrypted
+database and in no backup or export. Removing the account deletes the copy and the sign-in, and takes PM's access
+back at Google when nothing else in PM uses that account.
+
+**Outlook Mail.** Linking a Microsoft account's mail, personal or work, asks Microsoft for `Mail.Read` (your own
+mailbox; not the shared ones you can open), `User.Read` (which account signed in) and `offline_access` (to stay
+signed in). PM only ever asks: it sends Microsoft Graph nothing but reads, and refuses to follow a link to any
+other host. A stolen sign-in could read all of that account's mail. It is its own keychain entry,
+`microsoft_oauth_token_mail::<email>`, never the database, a backup or a log. The mail PM copies is kept as Gmail's
+is. Removing the account deletes the copy and the sign-in here. Microsoft gives an app no way to end its own
+access, so PM links to the page where you do. An error shows PM's own words and never quotes Microsoft's reply.
+
 **Google Contacts.** Linking an account for People asks Google for `contacts.readonly`, to read its
 contacts, and two non-sensitive sign-in scopes, `userinfo.email` and `openid`, with which PM asks
 Google's userinfo endpoint which account signed in before anything is saved (PM reads only the
@@ -190,8 +212,13 @@ reads everything in PM: your calendar, tasks, projects, chat summaries, document
 what mods have saved, and your contacts with their phone numbers, addresses, birthdays and your notes. It is
 made to give that to the AI model you chose, and if that model is in the cloud, the text leaves your
 computer; the switch says so. Nothing is sent until you press "Plan my day" in its tab; from then on it plans
-each day by itself, until you switch it off. The tab shows the text it collects, and the last plan is kept in
-the encrypted store. You can give the assistant models of its own, apart from Chat's and Background's: with only a local
+each day by itself, until you switch it off. With the assistant on, a question typed in the Focus box also goes to that
+model, with what PM holds that fits it, passages of your files and past chats included. It never goes to the web: a line that
+looks like one for a chat, which can search the web, waits for your press. The answers are kept in the encrypted store until
+you clear them. The tab shows the text it collects, and the last plan is kept in
+the encrypted store. If you choose, in the Developer tab, a Google document in which another AI app logs your
+work, the assistant reads that as well, and PM remembers its lines in the encrypted store until you press "Stop
+and forget". You can give the assistant models of its own, apart from Chat's and Background's: with only a local
 model in its list, nothing it reads goes to a cloud model. Contacts have a switch of their own, which keeps them out. Only the people who matter now are read, the
 assistant can't change a contact, and a restored backup starts with the assistant off.
 
@@ -208,7 +235,8 @@ with your Apple Account email and an **app-specific password** you make at accou
 (Sign-In and Security, App-Specific Passwords). **That password can't be narrowed:** per Apple, an app
 holding one can access the mail, contacts and calendars you keep in iCloud (see
 support.apple.com/en-us/102654), so a stolen copy opens all of that, iCloud Mail included. PM reads your
-contacts and your calendars with it, never changes your calendars, and changes nothing in iCloud unless you
+contacts, your calendars and your mail with it, each only once you turn it on, never changes your calendars, moves
+a mail to a folder only when you press it, and changes nothing else in iCloud unless you
 turn on sending contacts for that account: a switch in
 PM, off until you do, because the password itself could change your contacts all along. With it on, PM
 changes a contact on a fresh copy of it, touching only the lines your change is about, so photos and
@@ -223,7 +251,8 @@ change unless `PM_CONTACTS_WRITE_ALLOW` names one of the account's lists, and th
 keeps the password only in the OS keychain, as
 `icloud_app_password::<apple id>` (never the database, a backup, an export or a log), holds it in memory
 as a redacting secret, and sends it only to `https://` hosts on port 443 at `icloud.com` or a subdomain
-of it: a redirect anywhere else is refused, not followed. It reaches PM's Rust code once, when you
+of it (a redirect anywhere else is refused, not followed) and, once you turn on Mail, to `imap.mail.me.com` on
+port 993, over TLS. It reaches PM's Rust code once, when you
 link, and is never sent back to the page. Apple is asked first and nothing is saved unless it accepts
 the password. A reply's body from Apple never reaches an error message or a log, only a status and a
 fixed sentence. **Only you can revoke it:** PM has no call that does, so unlinking deletes PM's copy and
@@ -233,6 +262,27 @@ keychain item and names the Apple IDs so you can do the same. A backup never hol
 restored or joined vault shows Reconnect. Contacts are third parties' personal data and are guarded as
 above (INVARIANTS.md I-40, I-42): no code on a model path, in a mod or on the connected-apps socket may name the
 DAV client, the Apple host or the Apple account code, and `just contacts-write-fence` fails the build if it does.
+
+**Outlook contacts.** Linking a Microsoft account for People asks Microsoft for `Contacts.Read`, in a sign-in
+of its own apart from OneDrive's and Outlook Calendar's, so PM can read that account's contacts and can't change
+one. The sign-in is kept only in your keychain, as `microsoft_oauth_token_contacts::<email>`, never in the
+database, a backup or a log, and a reply's body never reaches an error message or a log. Microsoft has no call
+that lets PM give a permission back: Stop syncing and Copy once delete PM's copy, and you take PM off
+Microsoft's own list at account.live.com. The contacts are guarded as Google's and Apple's are
+(INVARIANTS.md I-40).
+**Mail.** PM reads a mailbox you link into its encrypted store. Reading changes nothing: PM opens folders read-only
+and leaves a mail you read in PM unread at Apple. A Gmail mailbox PM can't
+change at all. An iCloud one changes only when you press it in the Mail tab: PM
+can move a mail to another folder of the same account (and marks it read there if you read it in PM), undo that,
+and make a folder. It has no command that deletes, empties or sends. Which folder it offers is worked out on your
+computer by counting where mail like it went before, and nothing moves until you press. It keeps who
+wrote, the subject and the date of all of it, and the text for about 90 days; older text is fetched when you open
+the mail. Junk, deleted mail and drafts are left alone. A mail is shown as plain text: no picture or page is loaded,
+so a sender can't tell that you read it, what a page hides from its reader is dropped, each link shows the address
+it really goes to, and files are only named. Mail is in no backup and no export, and no model, mod or connected app
+gets any of it. In a shared vault PM shows it to the vault's owner alone, but whoever can open a shared vault holds
+the key to its store, and the mail is in that store like the rest: don't link a mailbox in a vault you share with
+somebody who shouldn't be able to read it (INVARIANTS.md I-47).
 
 **Connected apps: the one standing inbound surface.** Everything above is traffic PM sends. PM can also
 answer an AI app running on the same computer, over MCP, through a local Unix socket (no network

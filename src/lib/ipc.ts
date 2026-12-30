@@ -27,6 +27,14 @@ import type {
   VaultFault,
   ComparedPlan,
   DayPlanState,
+  MailAccount,
+  MailAfter,
+  MailExpected,
+  MailFiled,
+  MailPage,
+  MailReady,
+  MailScope,
+  OpenedMail,
 } from "./types";
 import type {
   Catalogue,
@@ -145,7 +153,9 @@ import type {
   Entity,
   Flag,
   FlightEvidence,
+  FocusExchange,
   FocusRoute,
+  FocusTalk,
   ForgotContactsLinks,
   GoogleDisconnect,
   LinkedContacts,
@@ -235,6 +245,7 @@ import type {
   PersonOrder,
   PersonLabel,
   PersonRow,
+  PmGuide,
   PersonSaved,
   Task,
   TaskInput,
@@ -282,6 +293,7 @@ import type {
   MilestoneMention,
   WebChoice,
   WebSearchState,
+  WorkLog,
   WipeReport,
   WipeSelection,
   CalendarWriteLanded,
@@ -1870,6 +1882,15 @@ export const enableCalendarEditing = (email: string) =>
 export const setCalendarEditingPaused = (email: string, paused: boolean) =>
   invoke<EditingStatus>("set_calendar_editing_paused", { email, paused });
 
+/** {@link enableCalendarEditing} for a connected Outlook calendar account: Microsoft's sign-in.
+ *  Resolves to `"off"` when Microsoft held the permission to change events back. Main window only. */
+export const enableOutlookEditing = (email: string) =>
+  invoke<EditingStatus>("enable_outlook_editing", { email });
+
+/** {@link setCalendarEditingPaused} for an Outlook calendar account. Main window only. */
+export const setOutlookEditingPaused = (email: string, paused: boolean) =>
+  invoke<EditingStatus>("set_outlook_editing_paused", { email, paused });
+
 // Google Contacts accounts. Every command is the main window's, and the ones that sign in or out are
 // the vault owner's. The sync itself runs in Rust; the user's answers and the counts of changes
 // waiting come through the wrappers further down.
@@ -1913,7 +1934,7 @@ export const stopContactsSyncing = (email: string) =>
 export const forgetContactsLinks = (email: string) =>
   invoke<ForgotContactsLinks>("forget_contacts_links", { email });
 
-/** Turn an account's Sync to Paused or back On, for either provider. Paused: nothing is read or
+/** Turn an account's Sync to Paused or back On, for any provider. Paused: nothing is read or
  *  sent, and everything stays. On: read at once. `holdSending` leaves sending Paused on the way back
  *  (changes waited and the user said "Not now"). */
 export const pauseContactsSyncing = (
@@ -1923,7 +1944,7 @@ export const pauseContactsSyncing = (
   holdSending = false,
 ) => invoke<ContactsAccount>("pause_contacts_syncing", { provider, email, paused, holdSending });
 
-/** What an account does with its lists, for either provider. Choosing `"once"` again copies them
+/** What an account does with its lists, for any provider. Choosing `"once"` again copies them
  *  again. A Copy once contacts account takes `"keep"` (copy the lists too) or `"off"`. `holdSending`
  *  leaves sending Paused (`"keep"` would send label changes, and the user said "Not now"). */
 export const chooseContactsLists = (
@@ -1943,15 +1964,17 @@ export const chooseContactsLists = (
  *  new one. Reads the store and the keychain; no network. */
 export const icloudAccountsStatus = () => invoke<AppleAccount[]>("icloud_accounts_status");
 
-/** Link an Apple account for Contacts (in the chosen mode), Calendar (`calendar`), or both; `mode`
- *  null leaves Contacts out. Apple is asked first; nothing is saved unless it accepts the Apple ID and
+/** Link an Apple account for Contacts (in the chosen mode), Calendar (`calendar`), Mail (`mail`, with
+ *  its address when the Apple ID isn't an iCloud Mail address itself), or several; `mode` null leaves
+ *  Contacts out, `mail` null Mail. Apple is asked first; nothing is saved unless it accepts the Apple ID and
  *  app-specific password. */
 export const linkIcloudAccount = (
   appleId: string,
   appSecret: string,
   mode: ContactsMode | null,
   calendar = false,
-) => invoke<LinkedApple>("link_icloud_account", { appleId, appSecret, mode, calendar });
+  mail: { address: string | null } | null = null,
+) => invoke<LinkedApple>("link_icloud_account", { appleId, appSecret, mode, calendar, mail });
 
 /** Reconnect an Apple account that PM already has a row for (a restored vault, a revoked password):
  *  a new app-specific password for the same Apple ID. */
@@ -1962,6 +1985,87 @@ export const relinkIcloudAccount = (appleId: string, appSecret: string) =>
  *  are listed, ticked; follow with `syncCalendar` for their events. */
 export const turnOnIcloudCalendar = (appleId: string) =>
   invoke<WithHeld<{ apple: AppleAccount }>>("turn_on_icloud_calendar", { appleId });
+
+/** Turn Mail on for an Apple account already linked, with the password PM holds. `address` is its iCloud
+ *  Mail address when the Apple ID isn't one. PM starts reading it by itself. */
+export const turnOnIcloudMail = (appleId: string, address: string | null) =>
+  invoke<WithHeld<{ apple: AppleAccount }>>("turn_on_icloud_mail", { appleId, address });
+
+/** Take PM's copy of an Apple account's mail away. Nothing in the mailbox changes. */
+export const removeIcloudMail = (appleId: string) =>
+  invoke<AppleRelease>("remove_icloud_mail", { appleId });
+
+/** Read a Google account's mail, after its sign-in in the browser. `reconnect` names an account PM knows,
+ *  so signing in as another is refused; a Client ID and secret, or `projectOf` (an account whose own
+ *  project is saved), sign in through that account's own project. Answers with the address. */
+export const linkGoogleMail = (o: {
+  reconnect?: string;
+  clientId?: string;
+  clientSecret?: string;
+  projectOf?: string;
+}) => invoke<string>("link_google_mail", o);
+
+/** Take PM's copy of a Google account's mail away, and its sign-in. Nothing in the mailbox changes. */
+export const unlinkGoogleMail = (email: string) =>
+  invoke<GoogleDisconnect>("unlink_google_mail", { email });
+
+/** Read a Microsoft account's mail, after its sign-in in the browser. `reconnect` names an account PM
+ *  knows, so signing in as another is refused. Answers with the address. */
+export const linkOutlookMail = (reconnect: string | null) =>
+  invoke<string>("link_outlook_mail", { reconnect });
+
+/** Take PM's copy of a Microsoft account's mail away, and its sign-in. Nothing in the mailbox changes. */
+export const unlinkOutlookMail = (email: string) => invoke<void>("unlink_outlook_mail", { email });
+
+// Mail. The main window's and the vault owner's. Only the three under "Filing" change a mailbox.
+
+/** The linked mailboxes with their folders, and what PM is doing with each. No network. */
+export const mailOverview = () => invoke<MailAccount[]>("mail_overview");
+
+/** A page of mail, newest first. `words` are looked for on this computer only. */
+export const listMail = (wanted: {
+  scope: MailScope;
+  words?: string;
+  unread_only?: boolean;
+  after?: MailAfter | null;
+}) => invoke<MailPage>("list_mail", { wanted });
+
+/** Open a mail: PM remembers that it was. A text PM doesn't keep is asked of the server. */
+export const openMail = (id: number) => invoke<OpenedMail>("open_mail", { id });
+
+/** Mark a mail as opened in PM, or not. The mailbox isn't told. */
+export const markMailOpened = (id: number, opened: boolean) =>
+  invoke<void>("mark_mail_opened", { id, opened });
+
+// Filing: each is a press of the person's.
+
+/** Move mails to folders of their account. A mail read in PM is marked read on the way. */
+export const fileMail = (mails: { id: number; folder: number }[]) =>
+  invoke<MailFiled>("file_mail", { mails });
+
+/** Put back what one press moved. */
+export const undoMailFiling = (press: number) => invoke<MailFiled>("undo_mail_filing", { press });
+
+/** Make a folder in an account, or find the one that is called this. Gives back its id. */
+export const makeMailFolder = (sourceId: string, name: string) =>
+  invoke<number>("make_mail_folder", { sourceId, name });
+
+/** The folder PM expects each of these mails in, by id. Counted on this computer. */
+export const expectedMailFolders = (ids: number[]) =>
+  invoke<Record<number, MailExpected>>("expected_mail_folders", { ids });
+
+/** The mail in the inboxes that was read and has a folder PM expects, newest first. */
+export const mailReadyToFile = () => invoke<MailReady[]>("mail_ready_to_file");
+
+/** Look for new mail now, in the background. */
+export const syncMailNow = () => invoke<void>("sync_mail_now");
+
+/** The Mail tab opened or the window came back: look for new mail, at most once a minute. */
+export const syncMailIfDue = () => invoke<void>("sync_mail_if_due");
+
+/** Fires when PM's copy of the mail, or what PM is doing with it, changed. */
+export const onMailChanged = (handler: () => void): Promise<UnlistenFn> =>
+  listen("mail://changed", () => handler());
 
 /** Add Contacts, in the chosen mode, to an Apple account whose password PM already holds. */
 export const addIcloudContacts = (appleId: string, mode: ContactsMode) =>
@@ -1996,6 +2100,33 @@ export const switchIcloudContactsSending = (appleId: string, on: boolean) =>
 /** Read one Apple account's contacts now, and answer with the sync state it left. */
 export const syncIcloudContactsNow = (appleId: string) =>
   invoke<ContactsSyncStatus[]>("sync_icloud_contacts_now", { appleId });
+
+// Outlook contacts (Microsoft 365 and personal Microsoft accounts). PM only reads them, so there is
+// nothing here that sends. Pausing and the categories choice are the shared `pauseContactsSyncing` and
+// `chooseContactsLists`. Microsoft has no call that takes a permission back: letting go deletes PM's copy
+// of the sign-in, and the page says where to remove PM at Microsoft.
+
+/** Link a Microsoft account for Contacts, in the chosen mode: opens the browser for Microsoft's sign-in
+ *  (reading only). `email` is the account being reconnected, so signing in as another is refused. */
+export const linkOutlookContacts = (mode: ContactsMode, email?: string) =>
+  invoke<ContactsAccount>("link_outlook_contacts", { email, mode });
+
+/** Switch an Outlook account from Keep in sync to Copy once: the sign-in goes, every link stays. */
+export const switchOutlookContactsToCopyOnce = (email: string) =>
+  invoke<void>("switch_outlook_contacts_to_copy_once", { email });
+
+/** Stop syncing an Outlook account: the sign-in goes and every link stays ("Not syncing"). */
+export const stopOutlookContacts = (email: string) =>
+  invoke<void>("stop_outlook_contacts", { email });
+
+/** Forget an Outlook account's links: it stops syncing first, then the links go. Nobody is deleted.
+ *  Resolves to how many links went. */
+export const forgetOutlookContactsLinks = (email: string) =>
+  invoke<{ people: number; labels: number }>("forget_outlook_contacts_links", { email });
+
+/** Read one Outlook account's contacts now, and answer with the sync state it left. */
+export const syncOutlookContactsNow = (email: string) =>
+  invoke<ContactsSyncStatus[]>("sync_outlook_contacts_now", { email });
 
 /** Every account's sync state: mode, last synced, signed out, changes to check, offline or backing
  *  off. Reads the store and what the sync remembers; no network. Main window only. */
@@ -2896,6 +3027,42 @@ export const resolveFlag = (flagId: number, artifactSourceId?: string) =>
  *  classification call over the visible flags; the frontend acts on the returned route. */
 export const routeFocusInput = (text: string) => invoke<FocusRoute>("route_focus_input", { text });
 
+/** What was asked in the Focus box and answered under it (#1446), and the question PM is on. */
+export const focusTalk = () => invoke<FocusTalk>("focus_talk");
+
+/** Have the assistant answer one line. `onWords` gets the words as they come; the answer that is kept has
+ *  PM's links in it. Null when it was stopped. */
+export function askInFocus(
+  text: string,
+  onWords: (words: string) => void,
+): Promise<FocusExchange | null> {
+  const channel = new Channel<string>();
+  channel.onmessage = onWords;
+  return invoke<FocusExchange | null>("ask_in_focus", { text, onWords: channel });
+}
+
+/** Have one line about PM itself answered (#1478). `guide` is what PM says about itself (`lib/pmGuide`), `idea`
+ *  whether the line asks for something new. Null when it was stopped. */
+export const askAboutPm = (text: string, guide: PmGuide, idea: boolean) =>
+  invoke<FocusExchange | null>("ask_about_pm", { text, guide, idea });
+
+/** Stop the answer that is being written, whichever window asked for it. */
+export const stopFocusAnswer = () => invoke<void>("stop_focus_answer");
+
+/** Fold the last answer away: the next line starts afresh. */
+export const putFocusAnswerAway = () => invoke<FocusTalk>("put_focus_answer_away");
+
+/** Forget every question and answer. */
+export const clearFocusTalk = () => invoke<FocusTalk>("clear_focus_talk");
+
+/** A new chat that begins with this exchange. Answers with its id. */
+export const continueFocusInChat = (exchange: number) =>
+  invoke<number>("continue_focus_in_chat", { exchange });
+
+/** Fires when a question is asked, answered, stopped or cleared, in any window. */
+export const onFocusTalk = (handler: () => void): Promise<UnlistenFn> =>
+  listen("assistant://talk", () => handler());
+
 // --- Data folder: reveal + export ---
 
 /** Where PM's data actually is (#712) — the vault folder the button below opens, plus this
@@ -3552,6 +3719,15 @@ export const undoAssistantChanges = (ids: number[], anyway = false) =>
 /** Undo the newest change that stands; again, the one before it. Empty when there is none. */
 export const undoLastAssistantChange = () =>
   invoke<AssistantOutcome[]>("undo_last_assistant_change");
+
+/** The Developer tab's trial: the document that says what other AI apps are doing, as PM last read it; null
+ *  while none is chosen. */
+export const workLogState = () => invoke<WorkLog | null>("work_log_state");
+/** Read the Google document at `link` from now on. PM has to have it already. */
+export const chooseWorkLog = (link: string) => invoke<WorkLog | null>("choose_work_log", { link });
+export const readWorkLog = () => invoke<WorkLog | null>("read_work_log");
+/** Stop reading it, and forget what was read. The document stays where it is. */
+export const stopWorkLog = () => invoke<WorkLog | null>("stop_work_log");
 
 /** Developer mode: suggest `task` as if it was asked for, or with null a few changes to what is in PM. */
 export const assistantTry = (task: string | null) =>

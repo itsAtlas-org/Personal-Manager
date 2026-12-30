@@ -24,6 +24,10 @@ export const SOURCES: Record<string, Source> = {
     label: "Document summaries",
     d: "M6 3h8l5 5v13H6zM14 3v5h5M9.5 13h6M9.5 17h6",
   },
+  work: {
+    label: "Work in other AI apps",
+    d: "M4 5h16v11H4zM9 20h6M12 16v4M8 9l2 1.75L8 12.5M12.5 12.5H16",
+  },
   people: {
     label: "Contacts",
     d: "M9 4.3a3.75 3.75 0 1 0 0 7.5 3.75 3.75 0 0 0 0-7.5zM2.5 20.5c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6M16 4.7a3.75 3.75 0 0 1 0 6.6M18 15c2.2.8 3.5 2.8 3.5 5.5",

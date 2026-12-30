@@ -115,6 +115,7 @@ import { CalendarPicker } from "./CalendarPicker";
 import { MeetField } from "./MeetField";
 import { NO_ZONE_CREATE, RepeatRow, type Timed } from "./EventFields";
 import type { CreateHandover, Unproven } from "./NewEventEditor";
+import { ServiceContext, serviceOf } from "./service";
 import { createEvent, noteCreateResult, noteHeldCreate, type CreateSent } from "./useEventWrites";
 import { useRepeatView } from "./useRepeat";
 
@@ -780,6 +781,7 @@ export function QuickCreatePopover({
     refocusSave();
   }
 
+  const service = serviceOf(calendarId);
   const locked = saving || held !== null;
   const timeOff = deviceZone === null;
   const timeEditable = !locked && !timeOff;
@@ -808,251 +810,255 @@ export function QuickCreatePopover({
       ];
 
   return (
-    <div
-      ref={panelRef}
-      role="dialog"
-      // No `aria-modal`: the calendar behind stays live, and Tab can leave. Over the calendar's write
-      // notices (z-[48]), as a modal's scrim is: a notice that never goes would cover Save.
-      aria-label={isTask ? "New task" : "New event"}
-      tabIndex={-1}
-      data-help={isTask ? "calendar-new-task" : "calendar-new-event"}
-      className="pm-paper pm-cal-pop fixed z-50 flex w-[22rem] max-w-[calc(100vw-1rem)] flex-col gap-3 rounded-[var(--radius)] border border-border2 bg-panel p-3 shadow-2xl focus:outline-none"
-      style={{
-        left: pos?.left ?? anchor.left,
-        top: pos?.top ?? anchor.bottom + 6,
-        visibility: pos ? "visible" : "hidden",
-      }}
-    >
-      <div className="flex items-center gap-2">
-        <Input
-          ref={titleRef}
-          aria-label="Title"
-          placeholder="Add title"
-          value={draft.summary}
-          disabled={locked}
-          onChange={(e) => setDraft({ ...draftRef.current, summary: e.target.value })}
-          onKeyDown={(e) => {
-            // Enter saves, as in Google's quick box; not with a modifier, nor while composing text
-            // (WebKit sends the Enter that ends a composition after it, as key code 229), nor again
-            // on a held key's repeats.
-            if (e.key !== "Enter" || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
-            if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
-            e.preventDefault();
-            if (e.repeat) return;
-            void save();
-          }}
-        />
-        <IconButton
-          label={held ? "Close" : "Discard"}
-          onClick={discard}
-          disabled={saving}
-          className="shrink-0"
-        >
-          ×
-        </IconButton>
-      </div>
+    <ServiceContext.Provider value={service}>
+      <div
+        ref={panelRef}
+        role="dialog"
+        // No `aria-modal`: the calendar behind stays live, and Tab can leave. Over the calendar's write
+        // notices (z-[48]), as a modal's scrim is: a notice that never goes would cover Save.
+        aria-label={isTask ? "New task" : "New event"}
+        tabIndex={-1}
+        data-help={isTask ? "calendar-new-task" : "calendar-new-event"}
+        className="pm-paper pm-cal-pop fixed z-50 flex w-[22rem] max-w-[calc(100vw-1rem)] flex-col gap-3 rounded-[var(--radius)] border border-border2 bg-panel p-3 shadow-2xl focus:outline-none"
+        style={{
+          left: pos?.left ?? anchor.left,
+          top: pos?.top ?? anchor.bottom + 6,
+          visibility: pos ? "visible" : "hidden",
+        }}
+      >
+        <div className="flex items-center gap-2">
+          <Input
+            ref={titleRef}
+            aria-label="Title"
+            placeholder="Add title"
+            value={draft.summary}
+            disabled={locked}
+            onChange={(e) => setDraft({ ...draftRef.current, summary: e.target.value })}
+            onKeyDown={(e) => {
+              // Enter saves, as in Google's quick box; not with a modifier, nor while composing text
+              // (WebKit sends the Enter that ends a composition after it, as key code 229), nor again
+              // on a held key's repeats.
+              if (e.key !== "Enter" || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
+              if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
+              e.preventDefault();
+              if (e.repeat) return;
+              void save();
+            }}
+          />
+          <IconButton
+            label={held ? "Close" : "Discard"}
+            onClick={discard}
+            disabled={saving}
+            className="shrink-0"
+          >
+            ×
+          </IconButton>
+        </div>
 
-      {/* Event | Task. A pointer press hands focus back to the title, so typing and Enter carry on
+        {/* Event | Task. A pointer press hands focus back to the title, so typing and Enter carry on
           (MeetField's rule, critique C2-M3); a key press leaves it on the segment. Its own help id,
           so help on the switch explains a task even in Event mode; the dialog's id follows the kind,
           so help on any other field of a task explains the task. */}
-      <div
-        data-help="calendar-new-task"
-        className="w-fit"
-        onClick={(e) => {
-          if (e.detail > 0) titleRef.current?.focus();
-        }}
-      >
-        <SegmentedControl
-          ariaLabel="Create"
-          value={kind}
-          onChange={pickKind}
-          options={[
-            { value: "event", label: "Event" },
-            { value: "task", label: "Task" },
-          ]}
-          // An event PM may already have made can never also become a task.
-          disabled={held !== null || unproven !== null}
-          busy={saving}
-        />
-      </div>
-
-      {banner && (
-        <Callout tone={CALLOUT_TONE[banner.tone]} live>
-          {banner.text}
-        </Callout>
-      )}
-
-      <fieldset className="flex flex-col gap-2" disabled={!dayEditable}>
-        <legend className="sr-only">When</legend>
-        <div className="flex flex-wrap items-center gap-1.5 text-xs text-ink3">
-          <DateField
-            id={dateId}
-            ariaLabel={dateName}
-            value={timed ? timed.start_date : t.kind === "all_day" ? t.first_day : ""}
-            clearable={false}
-            disabled={!dayEditable}
-            // A refusal it holds marks it wrong and points it at the line that names it.
-            refused={badDate !== null}
-            describedBy={badDate !== null ? refusedLineId : undefined}
-            className="px-2 py-1 text-xs"
-            wrapperClassName="w-28"
-            onReject={setBadDate}
-            onAccept={() => setBadDate(null)}
-            onCommit={(date) => {
-              // The whole event moves, keeping its length.
-              const was = draftRef.current.time;
-              changeTime(
-                was.kind === "timed" ? moveStart(was, date, was.start_time) : moveAllDay(was, date),
-              );
-            }}
+        <div
+          data-help="calendar-new-task"
+          className="w-fit"
+          onClick={(e) => {
+            if (e.detail > 0) titleRef.current?.focus();
+          }}
+        >
+          <SegmentedControl
+            ariaLabel="Create"
+            value={kind}
+            onChange={pickKind}
+            options={[
+              { value: "event", label: "Event" },
+              { value: "task", label: "Task" },
+            ]}
+            // An event PM may already have made can never also become a task.
+            disabled={held !== null || unproven !== null}
+            busy={saving}
           />
-          {isTask ? (
-            // A task keeps a stretch dragged in Month as its planned span, and drops a time.
-            t.kind === "all_day" &&
-            t.last_day !== t.first_day && <span>to {formatDateOnly(t.last_day)}</span>
-          ) : timed ? (
-            <>
-              <TimeField
-                ariaLabel="Start time"
-                compact
-                value={timed.start_time}
-                disabled={!timeEditable}
-                onChange={(hm) => changeTime(moveStart(timed, timed.start_date, hm))}
-              />
-              {timed.end_date === timed.start_date ? (
-                <>
-                  <span aria-hidden>–</span>
-                  <TimeField
-                    ariaLabel="End time"
-                    compact
-                    value={timed.end_time}
-                    choices={endChoices}
-                    disabled={!timeEditable}
-                    onChange={(end_time) => changeTime({ ...timed, end_time })}
-                  />
-                </>
-              ) : (
-                // Another day for the end is the full editor's to change.
-                <span>
-                  ends {formatDateOnly(timed.end_date)} · {timed.end_time}
-                </span>
-              )}
-            </>
-          ) : (
-            t.kind === "all_day" &&
-            t.last_day !== t.first_day && <span>to {formatDateOnly(t.last_day)}</span>
-          )}
         </div>
-        {!isTask && (
-          <>
-            {/* Only as wide as the switch and its words: stretched across the box, a click on empty
-                space beside it switched All day. */}
-            <label className="flex w-fit items-center gap-2 text-xs text-ink3">
-              <Toggle
-                ariaLabel="All day"
-                checked={t.kind === "all_day"}
-                disabled={!timeEditable}
-                onChange={switchKind}
-              />
-              All day
-            </label>
-            <RepeatRow
-              compact
-              value={draft.recurrence}
-              view={repeat.state}
-              time={t}
-              deviceZone={deviceZone}
-              skippedTime={check.problems.some((p) => p.kind === "gap")}
-              disabled={!timeEditable}
-              onChange={(recurrence) => setDraft({ ...draftRef.current, recurrence })}
-              onCustom={() => more(true)}
-            />
-          </>
-        )}
-        {/* A date the field couldn't read, said as it happens and naming the field it points at. */}
-        {badDate !== null && (
-          <p id={refusedLineId} role="alert" className="text-xs text-st-due">
-            {badDateText(dateName, badDate)}
-          </p>
-        )}
-      </fieldset>
 
-      {/* The event's own lines about its times: a task has none to be wrong. */}
-      {!isTask &&
-        check.ambiguous.map((half) => (
-          <p key={half} className="text-xs text-ink3">
-            {ambiguousText(half)}
-          </p>
-        ))}
-      {/* What would stop the save, shown as it happens rather than only on Save. */}
-      {!isTask &&
-        lines.map((text) => (
-          <p key={text} className="text-xs text-st-due">
-            {text}
-          </p>
-        ))}
-      {notes.map((n) => (
-        <p key={n} className="font-num text-[0.6875rem] leading-relaxed text-ink3">
-          {n}
-        </p>
-      ))}
+        {banner && (
+          <Callout tone={CALLOUT_TONE[banner.tone]} live>
+            {service.say(banner.text)}
+          </Callout>
+        )}
 
-      <div className="flex flex-wrap items-center gap-2">
-        {!isTask && (
-          <>
-            <CalendarPicker
-              compact
-              targets={targets}
-              value={calendarId}
-              onChange={pickCalendar}
-              privateDraft={false}
-              hidden={hidden}
-              colorOf={colorOf}
-              shapeOf={shapeOf}
-              disabled={locked}
-            />
-            <MeetField
-              compact
-              call={null}
-              value={draft.meet}
-              offered={meetOffered(targetById(targets, calendarId))}
-              disabled={locked}
-              onChange={(meet) => {
-                meetTouched.current = true;
-                setMeetNote(null);
-                setDraft({ ...draftRef.current, meet });
+        <fieldset className="flex flex-col gap-2" disabled={!dayEditable}>
+          <legend className="sr-only">When</legend>
+          <div className="flex flex-wrap items-center gap-1.5 text-xs text-ink3">
+            <DateField
+              id={dateId}
+              ariaLabel={dateName}
+              value={timed ? timed.start_date : t.kind === "all_day" ? t.first_day : ""}
+              clearable={false}
+              disabled={!dayEditable}
+              // A refusal it holds marks it wrong and points it at the line that names it.
+              refused={badDate !== null}
+              describedBy={badDate !== null ? refusedLineId : undefined}
+              className="px-2 py-1 text-xs"
+              wrapperClassName="w-28"
+              onReject={setBadDate}
+              onAccept={() => setBadDate(null)}
+              onCommit={(date) => {
+                // The whole event moves, keeping its length.
+                const was = draftRef.current.time;
+                changeTime(
+                  was.kind === "timed"
+                    ? moveStart(was, date, was.start_time)
+                    : moveAllDay(was, date),
+                );
               }}
-              // A click leaves the keyboard in the title, where Enter saves (critique C2-M3).
-              onPointerPress={() => titleRef.current?.focus()}
             />
-          </>
-        )}
-        <div className="ml-auto flex items-center gap-2">
-          <Button
-            variant="tertiary"
-            size="sm"
-            onClick={() => (isTask ? moreTask() : more())}
-            disabled={saving}
-          >
-            More options
-          </Button>
-          <Button
-            ref={saveButton}
-            variant="primary"
-            size="sm"
-            onClick={() => void save()}
-            // A held Enter here, once an answer put focus on it, clicks it again on every repeat.
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && e.repeat) e.preventDefault();
-            }}
-            // Each kind gates its own: a Repeat chosen first, or no device zone, are an event's.
-            disabled={isTask ? saving : saving || timeOff || repeatHolds}
-          >
-            {saving ? (held ? "Checking…" : "Saving…") : held ? "Check again" : "Save"}
-          </Button>
+            {isTask ? (
+              // A task keeps a stretch dragged in Month as its planned span, and drops a time.
+              t.kind === "all_day" &&
+              t.last_day !== t.first_day && <span>to {formatDateOnly(t.last_day)}</span>
+            ) : timed ? (
+              <>
+                <TimeField
+                  ariaLabel="Start time"
+                  compact
+                  value={timed.start_time}
+                  disabled={!timeEditable}
+                  onChange={(hm) => changeTime(moveStart(timed, timed.start_date, hm))}
+                />
+                {timed.end_date === timed.start_date ? (
+                  <>
+                    <span aria-hidden>–</span>
+                    <TimeField
+                      ariaLabel="End time"
+                      compact
+                      value={timed.end_time}
+                      choices={endChoices}
+                      disabled={!timeEditable}
+                      onChange={(end_time) => changeTime({ ...timed, end_time })}
+                    />
+                  </>
+                ) : (
+                  // Another day for the end is the full editor's to change.
+                  <span>
+                    ends {formatDateOnly(timed.end_date)} · {timed.end_time}
+                  </span>
+                )}
+              </>
+            ) : (
+              t.kind === "all_day" &&
+              t.last_day !== t.first_day && <span>to {formatDateOnly(t.last_day)}</span>
+            )}
+          </div>
+          {!isTask && (
+            <>
+              {/* Only as wide as the switch and its words: stretched across the box, a click on empty
+                space beside it switched All day. */}
+              <label className="flex w-fit items-center gap-2 text-xs text-ink3">
+                <Toggle
+                  ariaLabel="All day"
+                  checked={t.kind === "all_day"}
+                  disabled={!timeEditable}
+                  onChange={switchKind}
+                />
+                All day
+              </label>
+              <RepeatRow
+                compact
+                value={draft.recurrence}
+                view={repeat.state}
+                time={t}
+                deviceZone={deviceZone}
+                skippedTime={check.problems.some((p) => p.kind === "gap")}
+                disabled={!timeEditable}
+                onChange={(recurrence) => setDraft({ ...draftRef.current, recurrence })}
+                onCustom={() => more(true)}
+              />
+            </>
+          )}
+          {/* A date the field couldn't read, said as it happens and naming the field it points at. */}
+          {badDate !== null && (
+            <p id={refusedLineId} role="alert" className="text-xs text-st-due">
+              {badDateText(dateName, badDate)}
+            </p>
+          )}
+        </fieldset>
+
+        {/* The event's own lines about its times: a task has none to be wrong. */}
+        {!isTask &&
+          check.ambiguous.map((half) => (
+            <p key={half} className="text-xs text-ink3">
+              {ambiguousText(half)}
+            </p>
+          ))}
+        {/* What would stop the save, shown as it happens rather than only on Save. */}
+        {!isTask &&
+          lines.map((text) => (
+            <p key={text} className="text-xs text-st-due">
+              {text}
+            </p>
+          ))}
+        {notes.map((n) => (
+          <p key={n} className="font-num text-[0.6875rem] leading-relaxed text-ink3">
+            {n}
+          </p>
+        ))}
+
+        <div className="flex flex-wrap items-center gap-2">
+          {!isTask && (
+            <>
+              <CalendarPicker
+                compact
+                targets={targets}
+                value={calendarId}
+                onChange={pickCalendar}
+                privateDraft={false}
+                hidden={hidden}
+                colorOf={colorOf}
+                shapeOf={shapeOf}
+                disabled={locked}
+              />
+              <MeetField
+                compact
+                call={null}
+                value={draft.meet}
+                offered={meetOffered(targetById(targets, calendarId))}
+                disabled={locked}
+                onChange={(meet) => {
+                  meetTouched.current = true;
+                  setMeetNote(null);
+                  setDraft({ ...draftRef.current, meet });
+                }}
+                // A click leaves the keyboard in the title, where Enter saves (critique C2-M3).
+                onPointerPress={() => titleRef.current?.focus()}
+              />
+            </>
+          )}
+          <div className="ml-auto flex items-center gap-2">
+            <Button
+              variant="tertiary"
+              size="sm"
+              onClick={() => (isTask ? moreTask() : more())}
+              disabled={saving}
+            >
+              More options
+            </Button>
+            <Button
+              ref={saveButton}
+              variant="primary"
+              size="sm"
+              onClick={() => void save()}
+              // A held Enter here, once an answer put focus on it, clicks it again on every repeat.
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && e.repeat) e.preventDefault();
+              }}
+              // Each kind gates its own: a Repeat chosen first, or no device zone, are an event's.
+              disabled={isTask ? saving : saving || timeOff || repeatHolds}
+            >
+              {saving ? (held ? "Checking…" : "Saving…") : held ? "Check again" : "Save"}
+            </Button>
+          </div>
         </div>
       </div>
-    </div>
+    </ServiceContext.Provider>
   );
 }

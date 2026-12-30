@@ -81,6 +81,7 @@ import {
   replyingAs,
 } from "../../lib/calendarEdit/rsvp";
 import { isRepeating } from "../../lib/calendarEdit/saveChoices";
+import { isEditableProvider } from "../../lib/calendarEdit/serviceWords";
 import { settingsPlace } from "../../lib/calendarEdit/settingsPlace";
 import {
   accountLength,
@@ -241,9 +242,7 @@ import { TimeGridView } from "./views/TimeGridView";
 import { MonthView } from "./views/MonthView";
 import { YearView } from "./views/YearView";
 import { TerminalChrome } from "./terminal/TerminalChrome";
-import { TerminalAgenda } from "./terminal/TerminalAgenda";
-import { TerminalMonthTable } from "./terminal/TerminalMonthTable";
-import { TerminalYearTable } from "./terminal/TerminalYearTable";
+import { TerminalAgenda, TerminalDays } from "./terminal/TerminalAgenda";
 
 // The view switcher's order + the default for a fresh install. readView() clamps a persisted value to
 // this set, so a value from a newer/older build never lands on a missing view.
@@ -1025,10 +1024,10 @@ export function CalendarView({
     quickDraftRef.current = { draft, calendarId, state };
     setQuickDraft(quickDraftRef.current);
   }, []);
-  // Where a new event can go. With no Google account nothing offers one (the add button makes a task);
+  // Where a new event can go. With no account PM can edit nothing offers one (the add button makes a task);
   // with one but no calendar to take an event, what offers it says why.
   const targets = useMemo(() => (overview ? createTargets(overview) : null), [overview]);
-  const hasGoogle = overview?.accounts.some((a) => a.provider === "google") ?? false;
+  const canTakeEvents = overview?.accounts.some((a) => isEditableProvider(a.provider)) ?? false;
   // What the zone strip needs to offer a column (keep home): the saved zones, this computer's, and
   // "home" from the first Google account's primary calendar. The tab draws only a skeleton until
   // the first read of the calendar list lands, so the offer never names the zone left and then the
@@ -2081,10 +2080,12 @@ export function CalendarView({
       switch (view) {
         case "month":
           return (
-            <TerminalMonthTable
+            <MonthView
+              text
               cursor={cursor}
               events={kindsVisible}
               colorOf={colorOf}
+              onFocusDate={onFocusDate}
               now={now}
               onEventClick={onEventClick}
               onSelectDay={onSelectYearDay}
@@ -2092,19 +2093,23 @@ export function CalendarView({
           );
         case "year":
           return (
-            <TerminalYearTable
+            <YearView
+              text
               cursor={cursor}
               events={kindsVisible}
               onSelectDay={onSelectYearDay}
+              onFocusDate={onFocusDate}
             />
           );
         case "day":
         case "week":
           return (
-            <TerminalAgenda
+            <TerminalDays
+              cursor={cursor}
+              days={gridDays.length}
               events={visibleEvents}
               colorOf={colorOf}
-              days={gridDays}
+              onFocusDate={onFocusDate}
               now={now}
               onEventClick={onEventClick}
             />
@@ -2253,7 +2258,7 @@ export function CalendarView({
           onEventKindsChange,
         }}
         add={{
-          google: hasGoogle,
+          google: canTakeEvents,
           createReason,
           onCreate: () => startCreate("full"),
           onQuickCreate: () => startCreate("quick"),

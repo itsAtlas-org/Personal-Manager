@@ -736,6 +736,13 @@ mod or behind the MCP server names `people::` or `commands::people`, but for fou
 map of Atlas's own has, a yes or no that stops a web search, the assistant's read, and the read of a chat
 that was allowed to see contacts (I-40).
 
+**PM's own public list is a stranger's text too.** When somebody asks PM for something it doesn't have,
+`pm_public.rs` fetches the project's issues and pull requests from two constant addresses, with nothing of the
+person's in the request, and looks in them here. The titles go between the fences of the one request about PM itself
+(`assistant/about_pm.rs`), which holds none of the person's files, days or people, only what says that they make PM.
+An issue by somebody who doesn't work on PM is told of as a wish and never as a plan, and without its text. The
+request that writes a prompt to copy doesn't get what says that they make PM either.
+
 **The assistant reads people in full** (Atlas, 29-12-2026: "the assistant can read all contacts, all the
 information"; until then this entry promised names, last met and birthdays only, and never a phone number,
 an email or an address). What it is told may go to a cloud model, so the switch that turns the assistant on,
@@ -745,6 +752,22 @@ gatherer (`assistant/`) puts everything it read between two `SOURCE_FENCE`s, eac
 own with a dash in front (`bundle::data_line`), for the user message and never the system prompt. The
 tests that put a fence, a heading and an order in every title (`assistant/bundle_tests.rs`,
 `gather_tests.rs`) fail when a section forgets to.
+
+**What another AI app wrote is outside text too.** The document about the user's work in Claude or another app
+(`assistant/work_log.rs`) was written by a model that read other things. Its lines go into the assistant's
+bundle like every other, no chat is given them, and what PM remembers of them is kept as the document's words,
+never as something PM knows. PM opens no link for it: only a document the connected Drive already brought can
+be chosen.
+
+**A question typed in Focus is answered from all of it, and that answer reaches nothing** (#1446;
+`assistant/focus.rs`, `commands/assistant_focus.rs`). The person's one yes to the assistant covers it, so it
+looks things up through `assistant/for_chat.rs` with every `Area` allowed (contacts by their own switch). In
+return the call has no web search, no tool and no way to change PM, and it asks as `Role::Assistant`, so a
+local-only list never falls back to a cloud model. The only links that work in an answer are those PM wrote
+for the ids a model cited (`cite.rs`, `<Markdown links="pm">`): any other address is drawn as its text, or a
+line in a document could have the person carry their own data out with a click. The model that sorts a typed
+line only picks a kind: the line that goes on is the person's own text, never the model's copy of it. And
+with the assistant on, no line goes to a chat, which can search the web, before the person presses for it.
 
 **A chat sees nothing of PM until the person allows it** (#1442; Atlas, 29-12-2026: "the chat does not get
 access to pm unless you allow it from a prompt which it asks"). A chat can search the web and its model may
@@ -848,16 +871,17 @@ own message, it redacts through `error::redact_url` first and never interpolates
 
 ### I-22 · Calendar writes have one path, and nothing on a model path reaches it — **Enforced**
 
-Changing a Google event (#884) goes through `commands/calendar_edit.rs` and nowhere else: its three
-commands refuse every window but the main one and the pop-out Calendar (`shared::caller_may_write`;
-the briefing window and any window added later are refused), its private `google_io` is the only
-code that sends a calendar write, and the webview's wrappers are imported only by the editor's
-hook. No module that calls a model names any of it, sends an authorised Google request, or holds a
-Calendar API URL; no other module holds that URL beside anything that could send more than a read;
-and the write path calls no model. `scripts/check-calendar-write-fence.mjs`
-(`just calendar-write-fence`) and an `eslint.config.js` import rule fail the build when any of that
-slips, and the fence checks its own lists of commands and wrappers against calendar_edit.rs, ipc.ts
-and the ESLint rule.
+Changing a Google event (#884) or an Outlook one (#1490) goes through `commands/calendar_edit.rs` and
+nowhere else: its commands refuse every window but the main one and the pop-out Calendar
+(`shared::caller_may_write`; the briefing window and any window added later are refused), its private
+`google_io` and `outlook_io` are the only code that sends a calendar write (`outlook_io` alone may name
+`microsoft::calendar_request`, the one function that can change anything in an Outlook calendar), and the
+webview's wrappers are imported only by the editor's hook. No module that calls a model names any of it,
+sends an authorised Google request, or holds a Google or Outlook calendar API URL; no other module holds
+such a URL beside anything that could send more than a read; and the write path calls no model.
+`scripts/check-calendar-write-fence.mjs` (`just calendar-write-fence`) and an `eslint.config.js` import
+rule fail the build when any of that slips, and the fence checks its own lists of commands and wrappers
+against calendar_edit.rs, ipc.ts and the ESLint rule.
 
 **Why.** Each step that would let model output edit someone's calendar is small and plausible on its
 own: a chat helper that imports the wrapper "to fix a time", a briefing that calls the command, a
@@ -866,9 +890,18 @@ PM's model calls also have no tools today, which is the other half of this guara
 
 **Co-signers.** A new write (create, RSVP, a series edit) is a command in `calendar_edit.rs`, added
 to the fence's `WRITE_COMMANDS` and the ESLint rule with its wrapper (the fence fails until it is),
-and sends through `google_io`. AI editing (Stage 4) is a deliberate design of
+and sends through `google_io` or `outlook_io`. AI editing (Stage 4) is a deliberate design of
 its own, with the user approving each change before it is sent, and it changes this entry and the
 fence on purpose rather than routing around them.
+
+**Outlook calendars are read-only until the user turns editing on**, per account, as Google's are.
+Linking asks Microsoft for `Calendars.Read`; only the account's own "Turn on editing" asks for
+`Calendars.ReadWrite`, and PM writes only while the user's choice is on *and* the stored sign-in holds
+that permission. The rules a write follows (a fresh copy first, a version compared before it is sent,
+who is emailed, what Undo may put back) are written once, against Google's event shape;
+`calendar_write/outlook/` translates, and what Outlook can't hold is refused there with nothing sent.
+Outlook emails an event's guests whatever PM asks, so a change to an event with guests is always
+shown with who will be emailed before it goes. A calendar shared with the account stays read-only.
 
 **Apple (iCloud) calendars are read-only.** `calendar_icloud.rs` asks through `dav::Client` with
 PROPFIND, REPORT and GET only: the client's one function that writes is for the contacts sender, and
@@ -1613,11 +1646,20 @@ check both passes make), and a contact PM can no longer read as anybody is never
 what protects it. The iCloud list of a label deleted in PM goes by the same rule
 (`people::outbox::ListCheck`).
 
+**Outlook contacts are only read.** The sign-in asks Microsoft for `Contacts.Read` and nothing that
+changes a contact, `contacts_accounts::can_send` says no for the provider whatever a store's settings
+hold, and what reads them (`people_microsoft/`, `contacts_sync/pass_microsoft.rs`,
+`commands/contacts_microsoft.rs`) names no other HTTP method, no network library and no function of
+`microsoft.rs` but `authorized_read` to reach Graph with: the fence's rule 11. The same files are as
+off-limits to a model path, a mod and the MCP server as Google's and Apple's. Sending to Outlook, if it
+is ever built, gets one path of its own here first.
+
 The webview's wrappers (answers, the switch, what waits) only queue work in the store, are imported
 only by `useContactsWrites.ts`, and nothing is sent until the outbound pass finds the account's sending
 On. No module that calls a model, no mod's Rust and not the MCP server names any of it, sends an
 authorised Google request, holds the People API URL or the `icloud.com` host, names the DAV client, the
-Apple account code (`icloud_accounts`, `people_icloud`) or the Apple commands, or names the address book
+Apple account code (`icloud_accounts`, `people_icloud`) or the Apple commands, the Outlook contacts
+code (`people_microsoft`) or its commands, or names the address book
 (`people::`, `commands::people`: E13); and no other module holds Google's URL beside anything that could
 send more than a read. `scripts/check-contacts-write-fence.mjs`
 (`just contacts-write-fence`) and an `eslint.config.js` import rule fail the build when any of that
@@ -1645,7 +1687,8 @@ Another model path that wants people is a new decision, made here.
 **A chat has one too, once it was allowed to see contacts** (#1442). `for_assistant::asked_about` gives those
 the question names or describes, in the same file under the same rule, and `names_somebody` answers yes or no
 so that PM knows to ask first. `assistant/for_chat.rs` alone may name them, and calls the first only with
-contacts among what the chat may see (I-17).
+contacts among what the chat may see (I-17). A question typed in Focus (#1446) is looked up through it too,
+with contacts only while the assistant's contacts switch is on.
 
 **A mod has one read, and nothing else of the address book.** `people.places` (#1269) is Atlas's own map
 mods' alone, granted by the person, and gives for each person outside Trash: their id, what PM calls them,
@@ -1768,19 +1811,22 @@ Apple has no sign-in a desktop app can use, so an Apple account is the Apple Acc
 app-specific password the user makes at account.apple.com. That password lives only in the keychain
 under `icloud_app_password::<apple id>` (one item per Apple ID, `{"v":1,"app_password":"…"}`, shared by
 every iCloud service of the account), is held in Rust as a `Secret` (never `Debug`-printed), goes only
-to `https://*.icloud.com:443` through the DAV client's hop rule, and never reaches the webview after the
+to `https://*.icloud.com:443` through the DAV client's hop rule and to `imap.mail.me.com:993`, always over
+TLS, through Mail's client (I-47), and never reaches the webview after the
 link call, a log or an error. It crosses into Rust once, as the argument (`app_secret`) of the link and
 reconnect commands, and no command returns it. The rule that decides where it may go is
 `dav::href::credentials_allowed`, checked on every request and every redirect hop: a host outside it is
 refused, not followed without credentials. HTTP Basic is built in one place, the real transport in
-`dav/client.rs`; a source test in that file fails if any other Rust file names it. A reply's body
+`dav/client.rs`; a source test in that file fails if any other Rust file names it. The mail sign-in is
+written in one place, `mail/imap/mod.rs`, which also makes mail's one connection, and a source test there
+fails if anything else in `mail/` does. A reply's body
 never reaches an error or a log: the DAV client's errors are fixed words, and an `Answer` keeps a body
 only for a 2xx, a 207 or a 404 and has no `Debug`. Linking asks Apple first, with no lock held, and
 saves nothing unless Apple accepts the password. Unlinking deletes PM's copy (the keychain item first,
 under the key's refresh lock, then the rows) only when no other iCloud service of the Apple ID still
 uses it, and says to delete the password at Apple too: Apple has no revoke call. A restored or joined
 vault has the rows and no password, and shows Reconnect. `commands/icloud.rs`'s tier test, the host-rule
-tests in `dav/`, the keychain-key and wipe tests and the contacts write fence (I-40) keep this true.
+tests in `dav/` and `mail/imap/`, the keychain-key and wipe tests and the contacts write fence (I-40) keep this true.
 
 **Why.** An app-specific password cannot be narrowed: it opens the account's iCloud Calendar and
 Contacts and, per Apple, can also open iCloud Mail. A leak of it is a leak of that. Each way it could
@@ -1788,9 +1834,10 @@ leak is small and plausible on its own: a redirect to another host that gets the
 body quoted in an error "to help", a command that echoes its argument back, a second client built
 "just for this one call".
 
-**Co-signers.** A new iCloud service (Calendar) shares the one password and its refcount through
+**Co-signers.** A new iCloud service (Calendar, Mail) shares the one password and its refcount through
 `icloud_accounts::others_use_password` and the same `token_key_for` arm, and its network goes through
-`dav::Client`, never a client of its own. A new command that signs in or out is main-window and vault
+`dav::Client`, never a client of its own. Mail is the one exception, made on purpose for #1450: iCloud Mail
+speaks IMAP and nothing else. A new command that signs in or out is main-window and vault
 owner, in the tier table. Anything that wants the password for another purpose is a deliberate design
 of its own that changes this entry on purpose.
 
@@ -1939,6 +1986,9 @@ their own edit calls (`tasks`, `milestones::ops`, `flags`), in one transaction w
   line they typed in the Focus box, and every word it writes is in that line. The caller says where a batch comes from,
   never the model, and the words are checked in Rust. Deleting, several at once, milestones, reminders, and anything
   from the report, a chat, a document, a mail or the web always ask (Atlas, 29-12-2026).
+- **A no is a no.** The same change of the same thing isn't suggested again, with another date either, until the
+  thing itself is different. A plan's suggestions replace what still waited from the plan before, and a plan never
+  suggests deleting (`assistant/drafts.rs`).
 - **The log is kept for good.** Undoing marks a row and never deletes it. The log and the undo work with the
   assistant off; suggesting and saying yes don't.
 - **It reaches nothing outside PM.** No change here touches a calendar, a contact, a mail or a project's own
@@ -1950,6 +2000,53 @@ their own.
 
 **Co-signers.** `assistant/changes_tests.rs`, `commands/assistant_changes.rs`. A new kind of change needs its undo,
 a case in every one of those tests, and an answer to whether it is small; the answer is no unless Atlas said so.
+
+### I-47 · PM changes a mailbox only on the person's press, and nobody but the person gets to read it — **Enforced**
+
+A mailbox a person links (iCloud Mail, Gmail or Outlook, #1450) is read into PM's own encrypted copy, and:
+
+- **Reading changes nothing.** Everything PM can say to Apple's mail server is a `Command` in `mail/imap/mod.rs`. A
+  sync opens a folder with `EXAMINE`, which the server itself keeps read-only, and reads a mail with
+  `BODY.PEEK`, which leaves it unread. That a mail was opened in PM is remembered in PM
+  (`mail_messages.opened_at`), and the mailbox isn't told until the person files it. The made-up server the
+  sync's tests talk to panics on anything that isn't reading.
+- **To Gmail it only puts questions.** `mail/gmail/mod.rs` talks to one host, `gmail.googleapis.com`, and its one
+  way out is a `GET` (`google::authorized_get_text`). It signs in under a key of its own
+  (`google_oauth_token_mail::<address>`), with leave to read messages and the names of labels and nothing that
+  writes. A test reads the folder and fails on any other verb or permission.
+- **To Outlook too.** `mail/outlook/mod.rs` asks Microsoft Graph, `graph.microsoft.com`, and its one way out is a
+  `GET` (`microsoft::authorized_read`, which refuses any other host, also for the addresses Graph hands back for
+  the next page). It signs in under a key of its own (`microsoft_oauth_token_mail::<address>`) with leave for
+  `Mail.Read`, which writes nothing. A test reads the folder and fails on any other verb or permission.
+- **Only the person's press files a mail.** Three commands change a mailbox: move a mail to a folder of the same
+  account, mark it read (a mail read in PM, as it is filed) or unread again (undo), and make a folder.
+  `mail/filing.rs` alone says them, `commands/mail_filing.rs` alone calls it, and no sync, schedule, model, mod
+  or connected app can. PM names the folder it expects and moves nothing by itself. Only iCloud's mail can be
+  filed so far: `filed::can_file` says so in one place, and for a Gmail or an Outlook account it says no.
+- **PM can't lose a mail.** No command deletes, empties, copies or sends. A move is the server's own one step
+  (`UID MOVE`): where a server refuses it PM says so and moves nothing, and never copies and deletes in its
+  place. Tests read every command's words and which file says them.
+- **Which folder is worked out by counting** (`mail/learn.rs`), on this computer: where mail from that sender
+  went before, by the person's presses (`mail_filings`) and by what lies in the folders. No model is asked.
+- **Only `mail/store.rs`, `mail/store/` and `mail/filed.rs` touch its four tables**, but for the line that takes them out of a
+  backup. No model, mod, connected app (MCP), search index or log gets any of it, and no error repeats an
+  address, a subject or a word a server said. Of an answer from Gmail that PM can't use, the log and the screen get
+  the kind of question, the status and Google's reason codes (`mail/gmail/odd.rs`), so that it can be reported. A test reads the whole tree and fails when a file outside a short
+  list names the mail.
+- **It is one person's.** Every mail command is the main window's and the vault owner's, so somebody who joins
+  a shared vault gets none of it from PM. A backup and an export leave the mail out (`backup::strip`).
+- **It is only words.** PM keeps a mail's text, never its page: no picture is loaded, so a sender can't see that
+  a mail was read, and what the page hides from its reader is dropped. A link shows the address it goes to.
+  Files are named and not fetched.
+
+**Why.** Mail is other people's letters and the key to everything else a person has: a reset link is in there.
+It is also the one thing in PM that anybody in the world can write into, so it is content and never
+instructions.
+
+**Co-signers.** `mail/`, `commands/mail.rs`, `commands/mail_filing.rs`, `commands/mail_google.rs`,
+`commands/mail_outlook.rs`, `commands/icloud.rs`, `microsoft.rs` (`authorized_read`), `backup/strip.rs`. Anything
+that comes to change a mailbox in another way (filing in Gmail or Outlook, rules, sending) or lets a model read mail (the assistant, once per account and only when the person said
+yes) changes this entry on purpose, in the same pull request.
 
 ---
 

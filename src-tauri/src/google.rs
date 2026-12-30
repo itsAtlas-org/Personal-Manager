@@ -69,6 +69,13 @@ pub const USERINFO_EMAIL_SCOPE: &str = "https://www.googleapis.com/auth/userinfo
 /// new kind of access. The People API's `people/me` is not used for this: Google is widely reported
 /// to refuse it to a token without the `profile` scope, which PM has no reason to ask for.
 pub const OPENID_SCOPE: &str = "openid";
+/// Reading mail, for the Mail tab: every mail's words and headers, and nothing that changes, sends or
+/// deletes one. The narrowest scope Gmail has that holds a mail's text.
+pub const GMAIL_READ_SCOPE: &str = "https://www.googleapis.com/auth/gmail.messages.readonly";
+/// What a Google account's mail row is called among its services (`connector_sources.service`).
+pub const MAIL_SERVICE: &str = "mail";
+/// The names of the labels: [`GMAIL_READ_SCOPE`] gives only their ids.
+pub const GMAIL_LABELS_SCOPE: &str = "https://www.googleapis.com/auth/gmail.labels.readonly";
 /// The keychain key for the Calendar service's token — passed into the per-service token
 /// helpers below (the connector-generic flow takes a key so Drive accounts get their own).
 pub const CALENDAR_TOKEN_KEY: &str = secrets::GOOGLE_TOKEN_CALENDAR;
@@ -90,6 +97,13 @@ pub fn contacts_link_scopes() -> String {
 /// The scope set of the "Send my PM changes to Google" consent: read and write, stated in full.
 pub fn contacts_sending_scopes() -> String {
     format!("{CONTACTS_READONLY_SCOPE} {CONTACTS_SCOPE} {USERINFO_EMAIL_SCOPE} {OPENID_SCOPE}")
+}
+
+/// The scope set of the Mail tab's sign-in: read-only, plus the address and `openid` scopes that say
+/// which account signed in. Mail consents never ask Google to fold in earlier grants
+/// ([`merges_granted_scopes`]), so this token opens the mail and nothing else.
+pub fn mail_scopes() -> String {
+    format!("{GMAIL_READ_SCOPE} {GMAIL_LABELS_SCOPE} {USERINFO_EMAIL_SCOPE} {OPENID_SCOPE}")
 }
 
 /// Whether the space-separated scope set `scopes` (a token's granted `scope`, or a consent request)
@@ -398,6 +412,25 @@ async fn run_consent_inner(
     Ok(token)
 }
 
+/// GET a Google API URL with the token under `token_key`, and hand back the status and the body whatever
+/// the status. For a body that is somebody's mail: no error, and so no log line, is ever made of it (the
+/// caller answers a refusal in fixed words of its own). `query` is written into the address escaped. A
+/// body over `max_bytes` is an error. A 429 is handed back at once: the caller has a pace of its own.
+pub async fn authorized_get_text(
+    token_key: &str,
+    url: &str,
+    query: &[(&str, &str)],
+    max_bytes: usize,
+) -> Result<(u16, String)> {
+    let resp = authorized_send_with(&http()?, token_key, SendPolicy::CHECK, |c, bearer| {
+        c.get(url).query(query).bearer_auth(bearer)
+    })
+    .await?;
+    let status = resp.status().as_u16();
+    let body = read_capped_bytes(resp, max_bytes).await?;
+    Ok((status, String::from_utf8_lossy(&body).into_owned()))
+}
+
 /// GET a Google API URL as JSON, authorised with the token under `token_key`. Refreshes the
 /// access token first if it's near expiry, and retries once after a refresh on 401. Never
 /// touches the DB, so callers hold no lock across it (rule #4).
@@ -572,7 +605,7 @@ impl SendPolicy {
 
     /// How long to wait before the one retry when Google asks for `asked` seconds, or `None` to
     /// hand the 429 straight back.
-    fn wait_for(self, asked: u64) -> Option<u64> {
+    pub(crate) fn wait_for(self, asked: u64) -> Option<u64> {
         if asked > self.max_wait_secs && self.give_up_beyond_max {
             None
         } else {

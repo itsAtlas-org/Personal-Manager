@@ -22,6 +22,7 @@ describe("readTarget", () => {
       project: "Thesis",
     });
     expect(readTarget("#pm-open/document/9")).toEqual({ kind: "document", id: 9 });
+    expect(readTarget("#pm-open/work/9/0123456789")).toEqual({ kind: "document", id: 9 });
     expect(readTarget("#pm-open/chat/2")).toEqual({ kind: "chat", id: 2 });
     expect(readTarget(`#pm-open/person/${UID}`)).toEqual({ kind: "person", uid: UID });
   });
@@ -40,6 +41,8 @@ describe("readTarget", () => {
       "#pm-open/task/1.5",
       "#pm-open/task/1/2",
       "#pm-open/milestone/3",
+      "#pm-open/work/9",
+      "#pm-open/work/9/a%2Fb",
       "#pm-open/project/%",
       "#pm-open/person/me",
       "#pm-open/settings/1",

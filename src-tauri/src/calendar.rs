@@ -1340,6 +1340,10 @@ pub(crate) fn parse_event(calendar_id: &str, it: &serde_json::Value) -> Option<C
     if is_master(it) {
         return None;
     }
+    // An Outlook event the write path translated: its row is the one an Outlook sync makes.
+    if let Some(own) = it.get(crate::outlook_calendar::ORIGINAL) {
+        return crate::outlook_calendar::parse_translated(calendar_id, own);
+    }
     let event_id = it
         .get("id")
         .and_then(|v| v.as_str())
