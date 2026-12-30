@@ -150,6 +150,7 @@ import {
   resumeLocalFolderSync,
   resumeOneDriveSync,
   reviewQueueCount,
+  onWatchChanged,
   promoteEntry,
   switchToLargerChatModel,
   setConversationProject,
@@ -769,6 +770,12 @@ export default function App() {
   useEffect(() => {
     if (aiReady) void refreshReviewCount();
   }, [aiReady, view, refreshReviewCount]);
+
+  // New entries of a watched document wait in Review too, and are answered there and on a project's page.
+  useEffect(
+    () => subscribeUntilCleanup(() => onWatchChanged(() => void refreshReviewCount())),
+    [refreshReviewCount],
+  );
 
   // A calendar delete waiting out its Undo when the window reloaded is picked up here, whatever tab
   // PM opens on (it opens on Focus): otherwise how it ended would only be heard if the Calendar tab

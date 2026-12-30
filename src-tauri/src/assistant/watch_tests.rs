@@ -91,8 +91,8 @@ fn count(conn: &Connection, table: &str) -> i64 {
 fn what_was_there_is_known_and_what_comes_after_is_new() {
     let (_d, mut conn) = store();
     connected(&conn, 1, "List");
-    watch_document(&conn, 1, at(1)).unwrap();
-    watch_document(&conn, 1, at(1)).unwrap();
+    watch_document(&conn, 1, Sorting::Off, at(1)).unwrap();
+    watch_document(&conn, 1, Sorting::Off, at(1)).unwrap();
     assert_eq!(turn(&mut conn, at(1), |_| TWO.into()), [1]);
     let now = only(&conn);
     assert_eq!((now.entries, now.fresh, now.unread), (2, 0, 0));
@@ -119,7 +119,7 @@ fn what_was_there_is_known_and_what_comes_after_is_new() {
 fn a_failed_read_leaves_what_was_read() {
     let (_d, mut conn) = store();
     connected(&conn, 1, "List");
-    watch_document(&conn, 1, at(1)).unwrap();
+    watch_document(&conn, 1, Sorting::Off, at(1)).unwrap();
     turn(&mut conn, at(1), |_| TWO.into());
     let one = due(&conn, at(2), None, 1).unwrap().remove(0);
     keep_reading(&mut conn, &one, Err("no network".into()), at(2)).unwrap();
@@ -133,7 +133,7 @@ fn a_failed_read_leaves_what_was_read() {
 fn a_document_that_did_not_change_is_not_fetched_again() {
     let (_d, mut conn) = store();
     connected(&conn, 1, "List");
-    watch_document(&conn, 1, at(1)).unwrap();
+    watch_document(&conn, 1, Sorting::Off, at(1)).unwrap();
     follow(&mut conn, at(1), false).unwrap();
     let ask = |conn: &Connection, hour| due(conn, at(hour), None, 1).unwrap().remove(0);
     let first = ask(&conn, 1);
@@ -184,7 +184,7 @@ fn synced(conn: &Connection, state: &str, at: &str) {
 fn a_document_the_syncs_look_after_is_asked_about_when_they_find_it_changed() {
     let (_d, mut conn) = store();
     connected(&conn, 1, "List");
-    watch_document(&conn, 1, at(1)).unwrap();
+    watch_document(&conn, 1, Sorting::Off, at(1)).unwrap();
     follow(&mut conn, at(1), false).unwrap();
     let then = |time: &str| -> DateTime<Utc> { format!("2026-12-30T{time}:00Z").parse().unwrap() };
     let due_at = |conn: &Connection, time: &str| due(conn, then(time), None, 1).unwrap().pop();
@@ -253,7 +253,7 @@ fn a_document_the_syncs_look_after_is_asked_about_when_they_find_it_changed() {
 fn another_layout_makes_nothing_new() {
     let (_d, mut conn) = store();
     connected(&conn, 1, "List");
-    watch_document(&conn, 1, at(1)).unwrap();
+    watch_document(&conn, 1, Sorting::Off, at(1)).unwrap();
     turn(&mut conn, at(1), |_| {
         "An old line\nAnother old line\n".into()
     });
@@ -266,7 +266,7 @@ fn another_layout_makes_nothing_new() {
 fn stopping_deletes_all_of_it() {
     let (_d, mut conn) = store();
     connected(&conn, 1, "List");
-    watch_document(&conn, 1, at(1)).unwrap();
+    watch_document(&conn, 1, Sorting::Off, at(1)).unwrap();
     turn(&mut conn, at(1), |_| TWO.into());
     let under_way = due(&conn, at(2), None, 1).unwrap().remove(0);
     let id = only(&conn).id;
@@ -284,7 +284,7 @@ fn a_new_document_in_a_watched_folder_is_new() {
     let (_d, mut conn) = store();
     connected(&conn, 1, "List");
     connected(&conn, 2, "Notes");
-    watch_folder(&conn, FOLDER_ID, at(1)).unwrap();
+    watch_folder(&conn, FOLDER_ID, Sorting::Off, at(1)).unwrap();
     let text = |id| match id {
         3 => "A thought about boats.\nAnd one about sails.\n".to_owned(),
         _ => TWO.to_owned(),
@@ -337,7 +337,7 @@ fn a_large_folder_is_not_read_from_end_to_end() {
     for id in 1..=all {
         connected(&conn, id, "Old");
     }
-    watch_folder(&conn, FOLDER_ID, at(1)).unwrap();
+    watch_folder(&conn, FOLDER_ID, Sorting::Off, at(1)).unwrap();
     follow(&mut conn, at(1), false).unwrap();
     let now = only(&conn);
     assert_eq!((now.documents, now.unread), (all, FOLDER_READS_MOST as i64));
@@ -353,10 +353,10 @@ fn a_large_folder_is_not_read_from_end_to_end() {
 fn a_document_watched_by_itself_goes_on_with_its_folder() {
     let (_d, mut conn) = store();
     connected(&conn, 1, "List");
-    watch_document(&conn, 1, at(1)).unwrap();
+    watch_document(&conn, 1, Sorting::Off, at(1)).unwrap();
     turn(&mut conn, at(1), |_| TWO.into());
     let itself = only(&conn).id;
-    watch_folder(&conn, FOLDER_ID, at(2)).unwrap();
+    watch_folder(&conn, FOLDER_ID, Sorting::Off, at(2)).unwrap();
     follow(&mut conn, at(2), false).unwrap();
     assert_eq!(count(&conn, "watched_documents"), 1);
     stop(&mut conn, itself).unwrap();
@@ -370,7 +370,7 @@ fn a_document_watched_by_itself_goes_on_with_its_folder() {
 fn what_left_pm_takes_its_entries_along() {
     let (_d, mut conn) = store();
     connected(&conn, 1, "List");
-    watch_document(&conn, 1, at(1)).unwrap();
+    watch_document(&conn, 1, Sorting::Off, at(1)).unwrap();
     turn(&mut conn, at(1), |_| TWO.into());
     conn.execute("DELETE FROM documents", []).unwrap();
     assert!(turn(&mut conn, at(2), |_| TWO.into()).is_empty());
@@ -391,9 +391,9 @@ fn a_document_pm_stores_is_read_when_it_changed() {
              VALUES (2, 'chats/c.md', 'A chat', 'h2', 'chat');",
     )
     .unwrap();
-    assert!(watch_document(&conn, 2, at(1)).is_err());
-    assert!(watch_document(&conn, 9, at(1)).is_err());
-    watch_document(&conn, 1, at(1)).unwrap();
+    assert!(watch_document(&conn, 2, Sorting::Off, at(1)).is_err());
+    assert!(watch_document(&conn, 9, Sorting::Off, at(1)).is_err());
+    watch_document(&conn, 1, Sorting::Off, at(1)).unwrap();
     let text = |_| "# One\na\n# Two\nb\n".to_owned();
     assert_eq!(turn(&mut conn, at(1), text), [1]);
     assert!(turn(&mut conn, at(3), text).is_empty());
@@ -410,5 +410,5 @@ fn a_document_pm_stores_is_read_when_it_changed() {
 #[test]
 fn a_folder_pm_knows_nothing_of_is_refused() {
     let (_d, conn) = store();
-    assert!(watch_folder(&conn, "nowhere", at(1)).is_err());
+    assert!(watch_folder(&conn, "nowhere", Sorting::Off, at(1)).is_err());
 }

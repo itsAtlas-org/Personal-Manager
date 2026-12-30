@@ -210,10 +210,15 @@ impl Meant {
     }
 }
 
+/// With the project it was filed in, so that a question about one finds what is in it.
 fn own_words(held: &Held) -> String {
     let e = &held.entry;
+    let project = held.project.as_deref().unwrap_or_default();
     [&e.title, &e.says, &e.why, &e.kind, &e.source, &e.check]
         .map(String::as_str)
+        .into_iter()
+        .chain([project])
+        .collect::<Vec<_>>()
         .join(" ")
 }
 
@@ -228,6 +233,9 @@ fn line(held: &Held, zone: Tz) -> String {
     if let Some(at) = held.found_at {
         let day = at.with_timezone(&zone).date_naive();
         line.push_str(&format!(", added {day}"));
+    }
+    if let Some(project) = &held.project {
+        line.push_str(&format!(", filed in \"{project}\""));
     }
     let more = [
         ("", &e.says),

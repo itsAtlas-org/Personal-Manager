@@ -7,7 +7,8 @@
 //! answer is read, [`daily`] when that happens and what it may cost (#1444). [`changes`] is the one way
 //! anything the assistant wants changed is changed: suggested, asked about, made, and undone (#1445). [`work_log`] is what the
 //! user's other AI apps say they are doing, and [`watch`] what was added to the documents and folders they asked
-//! PM to watch (#1513): both are read at their source, again and again, by one schedule ([`source`]). [`pick`] is
+//! PM to watch (#1513): both are read at their source, again and again, by one schedule ([`source`]). [`entry_filing`] is which
+//! project each new piece of those belongs to. [`pick`] is
 //! the one line a day on top of Focus, chosen by the plan's one call or by PM (#1514). Chat
 //! asks a narrower thing of the same reads: [`for_chat`] works out what one question is about and looks up
 //! only that (#1442), and only what the person lets that chat see ([`access`]). [`focus`] is a question typed
@@ -30,6 +31,7 @@ pub mod cite;
 pub mod daily;
 pub mod drafts;
 mod entries;
+pub mod entry_filing;
 pub mod events;
 pub mod focus;
 pub mod for_app;

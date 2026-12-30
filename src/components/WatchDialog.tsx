@@ -6,9 +6,11 @@
 // where, and how it ends are said here, before the yes.
 
 import { useState } from "react";
+import { SORTINGS } from "../lib/entryFiling";
 import { stopWatching, watchDocument, watchFolder } from "../lib/ipc";
+import type { WatchSorting } from "../lib/types";
 import type { WatchAsk } from "../lib/watching";
-import { Callout, ConfirmDialog } from "./ui";
+import { Callout, ConfirmDialog, RadioChoice } from "./ui";
 
 export function WatchDialog({
   ask,
@@ -20,6 +22,7 @@ export function WatchDialog({
   on: boolean;
   onClose: () => void;
 }) {
+  const [sorting, setSorting] = useState<WatchSorting>("ask");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -28,8 +31,8 @@ export function WatchDialog({
     setError(null);
     try {
       if ("stop" in ask) await stopWatching(ask.stop.id);
-      else if (ask.begin === "document") await watchDocument(ask.document);
-      else await watchFolder(ask.folder);
+      else if (ask.begin === "document") await watchDocument(ask.document, sorting);
+      else await watchFolder(ask.folder, sorting);
       onClose();
     } catch (e) {
       setError(String(e));
@@ -61,7 +64,7 @@ export function WatchDialog({
       </p>
       {stopping ? (
         <p className="mt-2">
-          PM deletes the entries it kept and which of them were new. The{" "}
+          PM deletes the entries it kept, which of them were new, and where they were filed. The{" "}
           {folder ? "folder" : "document"} stays where it is.
         </p>
       ) : (
@@ -76,6 +79,29 @@ export function WatchDialog({
             are deleted. A few entries go to the assistant&apos;s model with the daily plan, to pick
             the line on top of Focus, and with a question in Focus that they fit.
           </p>
+          <fieldset className="mt-3">
+            <legend className="font-medium text-ink">New entries and your projects</legend>
+            <div className="mt-1">
+              {SORTINGS.map(({ value, label, detail }) => (
+                <RadioChoice
+                  key={value}
+                  name="watch-sorting"
+                  value={value}
+                  current={sorting}
+                  onSelect={setSorting}
+                  label={label}
+                  detail={detail}
+                  disabled={busy}
+                />
+              ))}
+            </div>
+            {sorting !== "off" && (
+              <p className="mt-1 text-xs text-ink3">
+                Your background AI model reads each new entry with the names of your projects. A
+                cloud model may charge for it. With nothing new, no model is asked.
+              </p>
+            )}
+          </fieldset>
           {!on && (
             <Callout tone="info" className="mt-3">
               The assistant is off on this computer. PM starts reading once you turn it on.

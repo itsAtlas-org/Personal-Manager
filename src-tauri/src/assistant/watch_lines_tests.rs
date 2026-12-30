@@ -4,7 +4,8 @@
 use rusqlite::params;
 
 use super::*;
-use crate::{db, locations};
+use crate::assistant::entry_filing::{self, Decision, Sorting};
+use crate::{db, locations, projects};
 
 fn at(text: &str) -> DateTime<Utc> {
     format!("{text}:00Z").parse().unwrap()
@@ -36,7 +37,7 @@ fn vault() -> (tempfile::TempDir, Connection) {
     }
     locations::backfill_keys(&conn).unwrap();
     for id in [1, 2] {
-        watch::watch_document(&conn, id, at("2026-12-01T08:00")).unwrap();
+        watch::watch_document(&conn, id, Sorting::Ask, at("2026-12-01T08:00")).unwrap();
     }
     let rows = [
         ("Garden ideas", 0, "A pond", "Frogs like it.", None),
@@ -229,4 +230,34 @@ fn what_an_entry_says_stays_data() {
         1
     );
     assert!(!part.text.contains("[T1]"));
+}
+
+#[test]
+fn an_entry_that_was_filed_says_where_and_is_found_by_it() {
+    let (_d, mut conn) = vault();
+    projects::ensure_named(&conn, "Orchard").unwrap();
+    let id = |title: &str| -> i64 {
+        conn.query_row(
+            "SELECT id FROM watched_entries WHERE key = ?1",
+            [title],
+            |r| r.get(0),
+        )
+        .unwrap()
+    };
+    let pond = Decision {
+        entry: id("A pond"),
+        project: Some("Orchard".into()),
+    };
+    // One that only waits says nothing of the project PM suggests.
+    let suggested = entry_filing::Place {
+        project: Some("Orchard".into()),
+        why: String::new(),
+    };
+    let greenhouse = id("A greenhouse");
+    entry_filing::keep(&conn, &[(greenhouse, suggested)], now()).unwrap();
+    entry_filing::decide(&mut conn, &[pond], now()).unwrap();
+    assert_eq!(
+        asked(&conn, "what do we have for the orchard?"),
+        ["\"A pond\", in \"Garden ideas\", filed in \"Orchard\": Frogs like it."]
+    );
 }

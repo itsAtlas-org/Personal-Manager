@@ -2578,6 +2578,29 @@ const MIGRATIONS: &[&str] = &[
         changed_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
     );
     "#,
+    // v89: which project each new entry of a watched document belongs to, and which one a name in the work log
+    // is (`assistant::entry_filing`, the only code that touches these). `watched_entries` is written again at
+    // each read, under the same ids, so nothing refers to it: `entry_filing::tidy` drops what is left over. A
+    // watch from before this sorts nothing until the person says so, so no backfill.
+    //
+    // To renumber: this heading and the count pin in `connector_sources_lands_with_defaults`. Its own test
+    // finds it by the table's name.
+    r#"
+    ALTER TABLE watches ADD COLUMN sorting TEXT NOT NULL DEFAULT 'off';  -- entry_filing::Sorting
+    CREATE TABLE entry_filings (
+        entry_id  INTEGER PRIMARY KEY,           -- watched_entries.id
+        project   TEXT,                          -- its name, NULL = none
+        reason    TEXT NOT NULL,                 -- the model's, in a few words
+        state     TEXT NOT NULL CHECK (state IN ('waiting', 'filed', 'left')),
+        by_person INTEGER NOT NULL DEFAULT 0,    -- the person filed it, or said yes
+        at        TEXT NOT NULL
+    );
+    CREATE INDEX idx_entry_filings_project ON entry_filings(project, state);
+    CREATE TABLE work_names (
+        name    TEXT PRIMARY KEY,                -- in small letters
+        project TEXT                             -- NULL = the person said it is none of them
+    );
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -2703,6 +2726,8 @@ mod tests {
              DROP TABLE mod_overlay;
              DROP TABLE mod_focus_lines;
              DROP TABLE focus_shown;
+             DROP TABLE entry_filings;
+             DROP TABLE work_names;
              DROP TABLE watched_entries;
              DROP TABLE watched_documents;
              DROP TABLE watches;
@@ -3006,7 +3031,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 88,
+            version, 89,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -3057,7 +3082,8 @@ mod tests {
              which mail was filed where is v80, the lines a mod puts on Focus are v82, \
              what the person watches is v83, which lines Focus showed is v84, \
              who a relation is is v85, usage_log's speech kind is v86, \
-             who is coming to an event is v87, mails being written are v88)"
+             who is coming to an event is v87, mails being written are v88, \
+             where new entries of a watched document go is v89)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).
@@ -6375,6 +6401,22 @@ mod tests {
             "INSERT ",
             "GUARD:ALLOW",
         ] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
+    }
+
+    /// Where entries are filed: two new tables and one column that says "off".
+    #[test]
+    fn the_entry_filing_step_only_adds() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("CREATE TABLE entry_filings"))
+            .expect("the step is there")
+            .to_uppercase();
+        assert_eq!(sql.matches("CREATE TABLE").count(), 2);
+        assert_eq!(sql.matches("ALTER TABLE").count(), 1);
+        assert!(sql.contains("ADD COLUMN SORTING TEXT NOT NULL DEFAULT 'OFF'"));
+        for forbidden in ["UPDATE ", "DELETE ", "DROP ", "RENAME ", "INSERT "] {
             assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
         }
     }

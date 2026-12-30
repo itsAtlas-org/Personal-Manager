@@ -9,18 +9,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { formatDate, formatDateTime } from "../../lib/format";
 import { chooseWorkLog, readWorkLog, stopWorkLog, workLogState } from "../../lib/ipc";
-import type { WorkLog, WorkLogPart } from "../../lib/types";
+import { WORK_PARTS } from "../../lib/entryFiling";
+import type { WorkLog } from "../../lib/types";
 import { Button, Callout, Explain, Input } from "../ui";
 import { DevPanel } from "./DevPanel";
-
-const PARTS: { part: WorkLogPart; label: string }[] = [
-  { part: "waiting", label: "Waiting on you" },
-  { part: "working", label: "Working now" },
-  { part: "other", label: "Other lines" },
-  { part: "quiet", label: "Quiet" },
-  { part: "finished", label: "Finished" },
-  { part: "notes", label: "Notes" },
-];
 
 /** The layout PM knows, as another app would be told to write it. */
 const LAYOUT = `Work in Claude
@@ -156,7 +148,7 @@ function Shown({ log }: { log: WorkLog }) {
         {log.age && <p>Note: {log.age}.</p>}
       </div>
       {log.error && <Callout>PM couldn&apos;t read it the last time. {log.error}</Callout>}
-      {PARTS.map(({ part, label }) => {
+      {WORK_PARTS.map(({ part, label }) => {
         const lines = log.lines.filter((l) => l.part === part);
         return (
           lines.length > 0 && (
