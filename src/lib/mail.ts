@@ -95,6 +95,15 @@ export function statusLine(accounts: readonly MailAccount[]): string {
   return `Checked ${formatWhen(times.sort()[0])}`;
 }
 
+/** What to say of mails PM went past. Null when there are none. */
+export function leftOutWords(account: MailAccount): string | null {
+  const left = account.live.left_out;
+  if (!left) return null;
+  const [mails, still] =
+    left.mails === 1 ? ["1 mail", "It is"] : [`${left.mails} mails`, "They are"];
+  return `PM couldn’t read ${mails} (code ${left.code}). ${still} still in Gmail.`;
+}
+
 /** Which inbox a mail came to: always said where more than one account is listed. The folder is said
  *  where a list goes past the inboxes. */
 export function whereWords(
