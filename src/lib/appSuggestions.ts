@@ -12,11 +12,10 @@ export function useAppSuggested(): boolean {
   useEffect(() => {
     let gone = false;
     const read = () =>
-      assistantWaiting().then(
-        (all) => gone || setWaits(all.some((e) => e.origin.from === "app")),
+      assistantWaiting()
+        .then((all) => gone || setWaits(all.some((e) => e.origin.from === "app")))
         // A nicety: the tab itself says when it can't be read.
-        () => gone || setWaits(false),
-      );
+        .catch(() => gone || setWaits(false));
     void read();
     const stop = onAssistantChanged(() => void read());
     return () => {
