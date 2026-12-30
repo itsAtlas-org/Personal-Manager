@@ -306,10 +306,9 @@ pub fn with_block(description: &str, block: Option<&str>) -> String {
 
 fn trim_gap(text: &str, html: bool) -> &str {
     let mut text = text.trim_end();
-    while html {
-        match text.strip_suffix("<br>") {
-            Some(rest) => text = rest.trim_end(),
-            None => break,
+    if html {
+        while let Some(rest) = text.strip_suffix("<br>") {
+            text = rest.trim_end();
         }
     }
     text

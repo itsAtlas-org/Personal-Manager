@@ -291,7 +291,7 @@ describe("Google Calendar", () => {
     expect(pm.of("ui.openCalendarSync")).toHaveLength(1);
     fireEvent.click(screen.getByRole("switch", { name: "Leave the amounts out there" }));
     await settle();
-    expect(JSON.stringify(pm.of("calendar.sync.set").at(-1)?.args)).not.toContain("10.99");
+    expect(JSON.stringify(pm.of("calendar.sync.set").slice(-1))).not.toContain("10.99");
     await hear({ on: true, problem: true, changes: [] });
     expect(screen.getByText(/isn't up to date/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Google Calendar" })).toBeTruthy();
