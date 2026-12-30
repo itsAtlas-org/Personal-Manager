@@ -757,7 +757,12 @@ tests that put a fence, a heading and an order in every title (`assistant/bundle
 (`assistant/work_log.rs`) was written by a model that read other things. Its lines go into the assistant's
 bundle like every other, no chat is given them, and what PM remembers of them is kept as the document's words,
 never as something PM knows. PM opens no link for it: only a document the connected Drive already brought can
-be chosen.
+be chosen. The same goes for the entries of a document the person asked PM to watch (`assistant/entries.rs`):
+they are split and compared in code, kept without control or invisible characters, drawn as plain text, and only
+an `http` or `https` address without a name or password in it is kept as a link. A few of them a day go into the
+plan's request as data between fences, one line each, to pick the line on top of Focus (`assistant/pick.rs`).
+What comes back is only which one: PM shows the entry's own words, and a reply that names none of them leaves
+the choice to PM.
 
 **A question typed in Focus is answered from all of it, and that answer reaches nothing** (#1446;
 `assistant/focus.rs`, `commands/assistant_focus.rs`). The person's one yes to the assistant covers it, so it
@@ -871,12 +876,13 @@ own message, it redacts through `error::redact_url` first and never interpolates
 
 ### I-22 · Calendar writes have one path, and nothing on a model path reaches it — **Enforced**
 
-Changing a Google event (#884) or an Outlook one (#1490) goes through `commands/calendar_edit.rs` and
-nowhere else: its commands refuse every window but the main one and the pop-out Calendar
+Changing a Google event (#884), an Outlook one (#1490) or an iCloud one (#1491) goes through
+`commands/calendar_edit.rs` and nowhere else: its commands refuse every window but the main one and the pop-out Calendar
 (`shared::caller_may_write`; the briefing window and any window added later are refused), its private
-`google_io` and `outlook_io` are the only code that sends a calendar write (`outlook_io` alone may name
-`microsoft::calendar_request`, the one function that can change anything in an Outlook calendar), and the
-webview's wrappers are imported only by the editor's hook. No module that calls a model names any of it,
+`google_io`, `outlook_io` and `icloud_events` are the only code that sends a calendar write (`outlook_io`
+alone may name `microsoft::calendar_request`, the one function that can change anything in an Outlook
+calendar, and `icloud_events` alone `dav::Client::save_to_icloud_calendar`, the one that can in an iCloud
+calendar), and the webview's wrappers are imported only by the editor's hook. No module that calls a model names any of it,
 sends an authorised Google request, or holds a Google or Outlook calendar API URL; no other module holds
 such a URL beside anything that could send more than a read; and the write path calls no model.
 `scripts/check-calendar-write-fence.mjs` (`just calendar-write-fence`) and an `eslint.config.js` import
@@ -890,7 +896,7 @@ PM's model calls also have no tools today, which is the other half of this guara
 
 **Co-signers.** A new write (create, RSVP, a series edit) is a command in `calendar_edit.rs`, added
 to the fence's `WRITE_COMMANDS` and the ESLint rule with its wrapper (the fence fails until it is),
-and sends through `google_io` or `outlook_io`. AI editing (Stage 4) is a deliberate design of
+and sends through `google_io`, `outlook_io` or `icloud_events`. AI editing (Stage 4) is a deliberate design of
 its own, with the user approving each change before it is sent, and it changes this entry and the
 fence on purpose rather than routing around them.
 
@@ -903,12 +909,15 @@ who is emailed, what Undo may put back) are written once, against Google's event
 Outlook emails an event's guests whatever PM asks, so a change to an event with guests is always
 shown with who will be emailed before it goes. A calendar shared with the account stays read-only.
 
-**Apple (iCloud) calendars are read-only.** `calendar_icloud.rs` asks through `dav::Client` with
-PROPFIND, REPORT and GET only: the client's one function that writes is for the contacts sender, and
-the contacts write fence lets no other file name it (I-40). An iCloud calendar row's `edit_block` is
-the read-only one, and the change-check command writes only PM's mirror and its own copy of the event
-files. Writing to an iCloud calendar would be a new write path that changes this entry and the fence
-on purpose.
+**Apple (iCloud) calendars are read-only until the user turns editing on**, per account, too. An
+app-specific password can always change a calendar, so nothing at Apple holds PM back before then: the
+user's choice (`icloud_editing`) is read by every write command when an event is opened and again when it
+is saved, and removing the account's calendars clears it. Syncing (`calendar_icloud.rs`, `commands/calendars/icloud_turn.rs`)
+asks with PROPFIND, REPORT and GET only. A change is one event file, read fresh, changed line by line
+(`calendar_write/icloud/`: what PM doesn't model goes back as it was) and sent with that version's
+`If-Match`, or `If-None-Match: *` for a new one, so nothing changed at Apple meanwhile is overwritten.
+An event with guests is never changed, since it isn't known whether Apple emails them, and a calendar
+shared to read stays read-only.
 
 ### I-23 · Nothing in the page parses HTML or writes an HTML string into it — **Enforced**
 
@@ -1192,7 +1201,7 @@ the pure `safety::plan_row`): the registry is cut first, then the row is written
 so a failed write never leaves a restricted mod running, and a "removed" row stays `paused` with
 `state_reason = blacklist-removed` until the user answers the uninstall dialog. It deletes the
 mod's folder, its grants and its rebuildable rows (cache-class `mod_kv`, `mod_doc_data`,
-`mod_overlay`), and leaves content-class `mod_kv` rows, `mod_ledger` gifts and the secrets for the
+`mod_overlay`, `mod_focus_lines`), and leaves content-class `mod_kv` rows, `mod_ledger` gifts and the secrets for the
 user's confirmation; nothing installs onto, loads or copies back a removed row. An expired index
 restricts but never resumes, installs or updates. The backup manifest carries the cached index
 *pair* (`mods_index`), never a bare seq, so what a restore feeds the acceptance rules is
@@ -1534,6 +1543,12 @@ holds one open question; three noes within two minutes, counted for that window'
 the mod for two minutes (a yes clears the count, and noes spread over a longer time never add up),
 so a mod cannot lock the person out of the Mods tab.
 
+A line of a mod's panel on Focus is not a mod's act: the person presses it on PM's own page, and no frame
+can. It still goes by the same rule (`mods/focus.rs`). The page names the mod and the line, Rust reads the
+address from its row and checks it and the `links` permission there and then, and for a mod that isn't
+first party it asks first. The yes comes back with the address the question named, which is only compared:
+if the row holds another one by then, the person is asked about that.
+
 **Why.** A confirmation the requester can influence is no confirmation. The summary is the only
 thing the person sees before saying yes, so it must come from the side that will act.
 
@@ -1625,7 +1640,8 @@ written only from Google's reply (R3).
 
 PM changes the user's real iCloud Contacts (updates, creates and deletes, and its lists while the
 account keeps them in sync) by writing whole cards, so the path is narrower still. The DAV client has one function that changes
-anything, `dav::Client::write_to_icloud` (PUT and DELETE; there is no other verb), and only
+a contact, `dav::Client::write_to_icloud` (PUT and DELETE; there is no other verb; the one for events is
+I-22's), and only
 `contacts_sync/icloud_io.rs`, private to the sync, may name it; only `contacts_sync/outbound_icloud.rs`
 takes that sender. Every write is conditional: a new card only where nothing is, a change or a delete
 only of the version just read, and never `If-Match: *`. A card is changed on the text Apple has just
@@ -1985,7 +2001,8 @@ their own edit calls (`tasks`, `milestones::ops`, `flags`), in one transaction w
   at once, with Undo in sight, when the person chose that on this computer (`Small::AtOnce`), it comes from a
   line they typed in the Focus box, and every word it writes is in that line. The caller says where a batch comes from,
   never the model, and the words are checked in Rust. Deleting, several at once, milestones, reminders, and anything
-  from the report, a chat, a document, a mail or the web always ask (Atlas, 29-12-2026).
+  from the report, a chat, a document, a mail or the web always ask (Atlas, 29-12-2026). So does "Make it a task" on
+  the line of the day, whose words are a document's (`commands/focus_line.rs`).
 - **A no is a no.** The same change of the same thing isn't suggested again, with another date either, until the
   thing itself is different. A plan's suggestions replace what still waited from the plan before, and a plan never
   suggests deleting (`assistant/drafts.rs`).

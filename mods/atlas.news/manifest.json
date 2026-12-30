@@ -2,8 +2,8 @@
   "id": "atlas.news",
   "name": "News",
   "description": "News on the topics you choose, read straight from each publisher, with optional AI briefings. Fetches only while its tab is open.",
-  "version": "1.2.0",
-  "apiVersion": { "min": "1.0", "target": "1.0" },
+  "version": "1.3.0",
+  "apiVersion": { "min": "1.5", "target": "1.5" },
   "publisher": {
     "tier": "first",
     "author": "Atlas",
@@ -32,6 +32,7 @@
   ],
   "contributions": {
     "nav.tab": { "label": "News" },
+    "focus.panel": { "label": "News" },
     "help": [
       {
         "id": "news-views",
@@ -41,7 +42,7 @@
       {
         "id": "news-refresh",
         "title": "When the news is fetched",
-        "body": "When you open this tab, News reads each source you follow that is due, and again while you stay on it: every 2 hours for TLDR and EFF, every 6 hours for arXiv, which publishes one list a day, and every hour for the others. Going to another part of PM stops it. Refresh asks sooner, but not within 2 minutes of the last reading or while a site has asked News to wait.\nA feed lists only its newest stories, so News can miss some that came out while you were away.\nPM asks each publisher's own site for its public feed. No account is used and nothing about you is sent, though a site can see your internet address, as it does when you open it in a browser."
+        "body": "When you open this tab, News reads each source you follow that is due, and again while you stay on it: every 2 hours for TLDR and EFF, every 6 hours for arXiv, which publishes one list a day, and every hour for the others. Going to another part of PM stops it. Refresh asks sooner, but not within 2 minutes of the last reading or while a site has asked News to wait.\nA feed lists only its newest stories, so News can miss some that came out while you were away.\nPM asks each publisher's own site for its public feed. No account is used and nothing about you is sent, though a site can see your internet address, as it does when you open it in a browser.\nPM's Focus shows the latest six headlines too, from each of your sources in turn. They are the ones News had when this tab was last open. Hide or move them with Panels at the top of Focus."
       },
       {
         "id": "news-sources",

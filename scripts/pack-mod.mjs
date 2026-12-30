@@ -644,7 +644,7 @@ export function checkManifest(raw, files) {
       raw.contributions,
       "contributions",
       [],
-      ["nav.tab", "calendar.overlay", "help"],
+      ["nav.tab", "calendar.overlay", "focus.panel", "help"],
     );
     if ("nav.tab" in c) {
       fields(c["nav.tab"], "nav.tab", ["label"]);
@@ -654,6 +654,13 @@ export function checkManifest(raw, files) {
     if ("calendar.overlay" in c) {
       fields(c["calendar.overlay"], "calendar.overlay", ["label"]);
       plainText("calendar.overlay's label", c["calendar.overlay"].label, 40, false, false);
+    }
+    if ("focus.panel" in c) {
+      const { shape } = fields(c["focus.panel"], "focus.panel", ["label"], ["shape"]);
+      if (shape !== undefined && shape !== "panel" && shape !== "strip") {
+        manifestError('focus.panel\'s shape must be "panel" or "strip"');
+      }
+      plainText("focus.panel's label", c["focus.panel"].label, 40, false, false);
     }
     const help = "help" in c ? list(c.help, "help") : [];
     if (help.length > 64) manifestError("too many help entries");

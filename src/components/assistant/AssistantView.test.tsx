@@ -25,6 +25,8 @@ vi.mock("../../lib/ipc", () => ({
   assistantWaiting: () => waiting(),
   assistantLog: async () => ({ entries: [], standing: 0 }),
   onAssistantChanged: async () => () => {},
+  watchList: async () => ({ on: false, watches: [] }),
+  onWatchChanged: async () => () => {},
   chatAccess: () => Promise.resolve([]),
   routeStatus: () => routes(),
   onRouteChanged: () => Promise.resolve(() => {}),
