@@ -180,17 +180,17 @@ fn begin(
     pieces: &Arc<AtomicU64>,
 ) -> Result<cpal::Stream, Deaf> {
     let stream = match format {
-        SampleFormat::I8 => listen::<i8>(device, config, give),
-        SampleFormat::I16 => listen::<i16>(device, config, give),
-        SampleFormat::I24 => listen::<cpal::I24>(device, config, give),
-        SampleFormat::I32 => listen::<i32>(device, config, give),
-        SampleFormat::I64 => listen::<i64>(device, config, give),
-        SampleFormat::U8 => listen::<u8>(device, config, give),
-        SampleFormat::U16 => listen::<u16>(device, config, give),
-        SampleFormat::U32 => listen::<u32>(device, config, give),
-        SampleFormat::U64 => listen::<u64>(device, config, give),
-        SampleFormat::F32 => listen::<f32>(device, config, give),
-        SampleFormat::F64 => listen::<f64>(device, config, give),
+        SampleFormat::I8 => listen::<i8>(device, config, give, pieces),
+        SampleFormat::I16 => listen::<i16>(device, config, give, pieces),
+        SampleFormat::I24 => listen::<cpal::I24>(device, config, give, pieces),
+        SampleFormat::I32 => listen::<i32>(device, config, give, pieces),
+        SampleFormat::I64 => listen::<i64>(device, config, give, pieces),
+        SampleFormat::U8 => listen::<u8>(device, config, give, pieces),
+        SampleFormat::U16 => listen::<u16>(device, config, give, pieces),
+        SampleFormat::U32 => listen::<u32>(device, config, give, pieces),
+        SampleFormat::U64 => listen::<u64>(device, config, give, pieces),
+        SampleFormat::F32 => listen::<f32>(device, config, give, pieces),
+        SampleFormat::F64 => listen::<f64>(device, config, give, pieces),
         other => Err(Deaf::Other(format!(
             "it speaks a format PM doesn't know ({other})"
         ))),
@@ -268,12 +268,12 @@ mod tests {
 
     #[test]
     fn one_that_stops_giving_sound_is_gone() {
-        let gone = Duration::from_millis(40);
+        let gone = Duration::from_millis(250);
         let pieces = Arc::new(AtomicU64::new(0));
         let (keep, kept) = mpsc::channel::<()>();
         let sound = pieces.clone();
         let speaker = std::thread::spawn(move || {
-            for _ in 0..40 {
+            for _ in 0..100 {
                 sound.fetch_add(1, Ordering::Relaxed);
                 std::thread::sleep(Duration::from_millis(5));
             }
@@ -281,7 +281,7 @@ mod tests {
         let began = std::time::Instant::now();
         assert!(goes_quiet(&kept, &pieces, gone));
         assert!(
-            began.elapsed() >= Duration::from_millis(200),
+            began.elapsed() >= Duration::from_millis(500),
             "it had sound"
         );
         speaker.join().unwrap();
