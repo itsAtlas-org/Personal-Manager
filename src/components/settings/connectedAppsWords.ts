@@ -4,20 +4,23 @@
 // What the Connected apps section says and offers, apart from the component so the words and the
 // defaults are one place a test and a reviewer can read (and the component file exports only a
 // component, which Fast Refresh needs). Scope ids are API 1.0's permission ids; `calendar.details`
-// is never offered, and nothing here lets an app change anything.
+// is never offered, and nothing here lets an app change anything: a suggestion waits for a yes.
 
 import type { McpScope } from "../../lib/modsTypes";
 
 /** The longest an app's name may be (Rust's `NAME_MAX_CHARS`). */
 export const NAME_MAX = 60;
 
-/** What an app may be given, in the order the form lists it. `on` is whether it starts ticked. */
-export const SCOPE_CHOICES: readonly {
+interface Choice {
   id: McpScope;
   label: string;
   detail: string;
+  /** Whether it starts ticked. */
   on: boolean;
-}[] = [
+}
+
+/** What an app may read, in the order the form lists it. */
+export const SCOPE_CHOICES: readonly Choice[] = [
   {
     id: "tasks.read",
     label: "Tasks",
@@ -54,14 +57,32 @@ export const SCOPE_CHOICES: readonly {
   },
 ];
 
+/** What an app may do besides reading, each with its own tick. All start off. */
+export const DO_CHOICES: readonly Choice[] = [
+  {
+    id: "assistant.ask",
+    label: "Ask the assistant",
+    detail:
+      "PM's assistant answers its questions from what you ticked above and nothing else. An answer can cost AI credit.",
+    on: false,
+  },
+  {
+    id: "assistant.suggest",
+    label: "Leave suggestions",
+    detail:
+      "A new task, another day for one, or that something is finished. Each waits for your yes in the Assistant tab.",
+    on: false,
+  },
+];
+
+const ALL_CHOICES = [...SCOPE_CHOICES, ...DO_CHOICES];
+
 /** The scopes ticked when the form opens. */
-export const DEFAULT_SCOPES: readonly McpScope[] = SCOPE_CHOICES.filter((s) => s.on).map(
-  (s) => s.id,
-);
+export const DEFAULT_SCOPES: readonly McpScope[] = ALL_CHOICES.filter((s) => s.on).map((s) => s.id);
 
 /** A scope's name as the list shows it. */
 export const SCOPE_LABEL: Record<string, string> = Object.fromEntries(
-  SCOPE_CHOICES.map((s) => [s.id, s.label]),
+  ALL_CHOICES.map((s) => [s.id, s.label]),
 );
 
 export const WARN_PROVIDER =

@@ -835,3 +835,86 @@ fn a_project_that_is_renamed_keeps_its_undo() {
     assert_eq!(back(&conn, &[moved]), [Outcome::Done { id: moved }]);
     assert_eq!(project(1).as_deref(), Some("Allotment"));
 }
+
+// --- another app's suggestions -------------------------------------------------------------------
+
+fn left(conn: &Connection, app: &str, change: Change) -> Left {
+    left_by_app(conn, app, draft(change), &now()).unwrap()
+}
+
+fn done(id: i64) -> Change {
+    Change::TaskStatus {
+        id,
+        status: "done".into(),
+    }
+}
+
+#[test]
+fn an_apps_suggestion_waits_and_changes_nothing() {
+    let (_dir, conn) = store();
+    assert_eq!(left(&conn, "Desk", done(2)), Left::Waits);
+    let open = |conn: &Connection| tasks::stored(conn, 2).unwrap().unwrap().status;
+    assert_eq!(open(&conn), "todo");
+    let waits = waiting(&conn).unwrap();
+    assert_eq!(waits.len(), 1);
+    assert_eq!(waits[0].origin.from, From::App);
+    assert_eq!(waits[0].said, "Desk");
+    // Never one of the small things that skip the question.
+    assert!(!waits[0].small);
+    let _ = decide(&conn, &[waits[0].id], true, false, &now()).unwrap();
+    assert_eq!(open(&conn), "done");
+    // Done already, or not there at all.
+    assert_eq!(left(&conn, "Desk", done(2)), Left::Nothing);
+    assert_eq!(left(&conn, "Desk", done(99)), Left::Nothing);
+}
+
+/// The plan of the day clears what waited from the last one. An app only ever adds to what waits, and takes
+/// back nothing but its own word on the same point.
+#[test]
+fn one_app_never_clears_what_another_or_the_assistant_suggested() {
+    let (_dir, conn) = store();
+    propose(
+        &conn,
+        REPORT,
+        "",
+        vec![draft(edit(
+            1,
+            serde_json::json!({"deadline": "2027-01-20"}),
+        ))],
+        Small::Ask,
+        &now(),
+    )
+    .unwrap();
+    assert_eq!(left(&conn, "Desk", done(1)), Left::Waits);
+    assert_eq!(left(&conn, "Other", done(1)), Left::Waits);
+    assert_eq!(left(&conn, "Desk", add("Buy string")), Left::Waits);
+    assert_eq!(waiting(&conn).unwrap().len(), 4);
+    let day = |d: &str| edit(2, serde_json::json!({ "do_start": d }));
+    left(&conn, "Desk", day("2026-12-30"));
+    left(&conn, "Desk", day("2026-12-31"));
+    let waits = waiting(&conn).unwrap();
+    assert_eq!(waits.len(), 5);
+    let planned = waits.iter().filter(|w| w.target == Some(2));
+    let days: Vec<_> = planned.map(|w| w.fields[0].to.clone()).collect();
+    assert_eq!(days, [Some("2026-12-31".to_owned())]);
+    // And a new plan of the day leaves the apps' alone.
+    propose(&conn, REPORT, "", Vec::new(), Small::Ask, &now()).unwrap();
+    assert_eq!(waiting(&conn).unwrap().len(), 4);
+}
+
+#[test]
+fn an_app_is_told_of_a_no_and_can_only_leave_so_many() {
+    let (_dir, conn) = store();
+    left(&conn, "Desk", add("Buy string"));
+    let id = waiting(&conn).unwrap()[0].id;
+    let _ = decide(&conn, &[id], false, false, &now()).unwrap();
+    assert_eq!(left(&conn, "Desk", add("buy string")), Left::SaidNo);
+    for n in 0..FROM_APPS_MOST {
+        assert_eq!(left(&conn, "Desk", add(&format!("Task {n}"))), Left::Waits);
+    }
+    assert_eq!(left(&conn, "Desk", add("One more")), Left::TooMany);
+    assert_eq!(left(&conn, "Other", add("One more")), Left::TooMany);
+    // The same one again takes its own place.
+    assert_eq!(left(&conn, "Desk", add("Task 3")), Left::Waits);
+    assert_eq!(waiting(&conn).unwrap().len(), FROM_APPS_MOST);
+}
