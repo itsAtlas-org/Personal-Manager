@@ -28,6 +28,7 @@ import { editingTurnedOff } from "../lib/calendarEditing";
 import type { GoogleGrantOutcome } from "../lib/googleGrantNote";
 import { useDevMode } from "../lib/capabilities";
 import { formatWhen } from "../lib/format";
+import { MICROSOFT_APPS } from "../lib/providerPages";
 import { useBusyRun } from "../lib/useBusyRun";
 import { Button, Callout, ConfirmDialog, Explain, Skeleton } from "./ui";
 import { newest, useConnectorSummary } from "./connectorSummary";
@@ -38,7 +39,6 @@ import { GoogleOwnProjectConnect } from "./GoogleOwnProjectConnect";
 /** Microsoft's app-access management page. Microsoft has no programmatic token revocation (unlike
  *  Google's RFC-7009 revoke), so disconnecting can only forget the local token — fully removing PM's
  *  access is done by the user here (L-3). */
-const MICROSOFT_APPS_URL = "https://account.live.com/consent/Manage";
 
 /** The two OAuth calendar providers. Apple's calendars come through the Apple account block
  *  ({@link "./AppleCalendarPart"}), or a public link ({@link "./IcsFeedSubscription"}). */
@@ -396,7 +396,7 @@ export function CalendarConnection({
           Disconnecting only forgets PM&rsquo;s access on this device, because Microsoft
           doesn&rsquo;t let an app remove its own. To remove it fully, manage app access at{" "}
           <a
-            href={MICROSOFT_APPS_URL}
+            href={MICROSOFT_APPS.personal}
             target="_blank"
             rel="noreferrer"
             className="underline hover:text-ink2"

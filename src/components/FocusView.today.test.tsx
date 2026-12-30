@@ -76,12 +76,12 @@ describe("Today's tasks on the Focus tab", () => {
   it("is listed in Panels with the count, switches off and stays off", async () => {
     await mount();
     fireEvent.click(screen.getByRole("button", { name: /Panels/ }));
-    expect(screen.getByText("6/6")).toBeTruthy();
+    expect(screen.getByText("7/7")).toBeTruthy();
     const box = screen.getByRole("checkbox", { name: "Today's tasks" }) as HTMLInputElement;
     expect(box.checked).toBe(true);
     fireEvent.click(box);
     expect(screen.queryByRole("heading", { name: "Today's tasks" })).toBeNull();
-    expect(screen.getByText("5/6")).toBeTruthy();
+    expect(screen.getByText("6/7")).toBeTruthy();
     expect(JSON.parse(localStorage.getItem("pm.focus.hidden") ?? "[]")).toEqual(["today"]);
     cleanup();
     await mount();

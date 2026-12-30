@@ -249,6 +249,26 @@
   }
 }
 
+/* A narrow column: the status stands under the name, which keeps the width to be read in. */
+@container (max-width: 23.99rem) {
+  .pm-proj-list .pm-proj-open {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      "mark name"
+      ".    status"
+      ".    body";
+  }
+  .pm-proj-list.pm-proj-table .pm-proj-open {
+    grid-template-areas:
+      "mark name"
+      ".    status"
+      ".    next"
+      ".    date"
+      ".    files"
+      ".    active";
+  }
+}
+
 /* ── Daybook ─────────────────────────────────────────────────────────────────── */
 :root[data-system="daybook"] .pm-lead-date {
   display: flex;
@@ -503,17 +523,28 @@
   background: var(--glass);
   box-shadow: var(--glass-shadow);
 }
+/* The day's arc stands beside the words where there is room for both, and under them where there isn't. */
 :root[data-system="sky"] .pm-lead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.5rem;
   margin-bottom: 1rem;
+}
+:root[data-system="sky"] .pm-lead-words {
+  flex: 1 1 18rem;
 }
 :root[data-system="sky"] .pm-sec {
   margin-bottom: 1rem;
 }
 :root[data-system="sky"] .pm-lead-sky {
-  grid-column: 1 / -1;
+  flex: 1 1 22rem;
+  min-width: 0;
   /* The arc scales with its width; across a whole screen it stood taller than the words. */
   max-width: 40rem;
-  margin-top: 0.5rem;
+}
+:root[data-system="sky"] .pm-glance :is(.pm-lead-words, .pm-lead-sky) {
+  flex-basis: 100%;
 }
 :root[data-system="sky"] .pm-lead-arc {
   stroke: var(--ink4);

@@ -313,6 +313,7 @@ fn the_models_told_are_the_routes_own_names_in_order_with_blanks_left_out() {
         base_url: "http://127.0.0.1:1".into(),
         model: model.into(),
         token: None,
+        waited_for: false,
     };
     let told = |plan: RoutePlan| {
         let said = describe(Some(&plan), Some(EndpointClass::Loopback), &[]);

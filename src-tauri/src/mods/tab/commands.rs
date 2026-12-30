@@ -235,6 +235,40 @@ pub async fn list_mods(webview: Webview) -> Result<Vec<ModDto>> {
     .await
 }
 
+/// What the assistant is told of mods (#1478): those that are installed, and those the catalogue offers
+/// besides. Names and descriptions are their authors' words, so data. Empty where it can't be read.
+pub(crate) fn told(app: &AppHandle) -> Vec<String> {
+    let read = || -> Result<Vec<String>> {
+        let view = View::read(app)?;
+        let installed = installed_mods(app)?;
+        let offered = catalogue::list(view.index(), &installed, Utc::now());
+        let ctx = listing::Ctx {
+            index: view.index(),
+            engine_sealed: Host::engine_sealed(app),
+            device: None,
+        };
+        let state = app.state::<AppState>();
+        let conn = state.conn().map_err(|_| ModsError::no_store())?;
+        let here = listing::list(&conn, &ctx).map_err(ModsError::internal)?;
+        let mut lines: Vec<String> = here
+            .iter()
+            .map(|m| {
+                let on = if m.state.running { "on" } else { "not on" };
+                format!("Mod installed, {on}: {}. {}", m.name, m.description)
+            })
+            .collect();
+        let others = offered.entries.iter().filter(|e| !e.installed);
+        lines.extend(others.map(|e| {
+            format!(
+                "Mod that can be installed from the Mods tab: {}. {}",
+                e.name, e.description
+            )
+        }));
+        Ok(lines)
+    };
+    read().unwrap_or_default()
+}
+
 /// A mod's icon as bytes and a media type, for a `blob:` URL (the page's CSP has no `pmmod:` in
 /// `img-src`, and isn't widened). Only a PNG or WebP of the installed, verified files.
 #[tauri::command]

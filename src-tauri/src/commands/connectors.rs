@@ -939,8 +939,10 @@ pub fn set_microsoft_client(app: AppHandle, client_id: String) -> Result<()> {
 }
 
 /// Clear the Microsoft client id and sign out every account that depends on it: each OneDrive account
-/// (indexed items kept but flagged unreachable, never deleted) and each Outlook calendar account (its
-/// calendars and mirrored events dropped, as the Google-client clear does for Google Calendar). An
+/// (indexed items kept but flagged unreachable, never deleted), each Outlook calendar account (its
+/// calendars and mirrored events dropped, as the Google-client clear does for Google Calendar) and each
+/// Outlook mailbox, with PM's copy of it, and each account whose contacts PM reads (its people and their
+/// links kept, "Not syncing"). An
 /// Outlook account left behind would fail every sync, since it can't refresh without the client.
 /// Each account's token is cleared before its row, and a keychain failure stops the clear with the
 /// remaining accounts still listed, so a retry finishes the job. Owner-only, like every connector
@@ -953,9 +955,15 @@ pub fn clear_microsoft_client(app: AppHandle, state: State<'_, AppState>) -> Res
         onedrive::forget_all_accounts(&conn)?;
         crate::outlook_calendar::remove_all_accounts(&conn, secrets::clear_microsoft_token_for)?;
         crate::outlook_editing::clear_all(&conn)?;
+        super::contacts_microsoft::release_every_account(
+            &conn,
+            secrets::clear_microsoft_token_for,
+        )?;
+        super::mail_outlook::forget_all(&conn, secrets::clear_microsoft_token_for)?;
     }
     secrets::clear_microsoft_client()?;
     state.sync_index_only();
+    crate::people::announce_changed(&app);
     Ok(())
 }
 

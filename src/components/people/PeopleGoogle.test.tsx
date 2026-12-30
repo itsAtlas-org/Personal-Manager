@@ -665,6 +665,47 @@ describe("the record's Sources rows", () => {
   });
 });
 
+describe("a person from Outlook, which PM only reads", () => {
+  const outlook = account({ provider: "microsoft", sending: "off" });
+
+  it("has a row that says so, with no switch, and is never offered an account to go to", async () => {
+    await record(
+      person({ sources: [source({ provider: "microsoft" })] }),
+      contactsOf({ accounts: [outlook, account({ ...outlook, email: OTHER })] }),
+    );
+    expect(sources().getByText(/^In Outlook Contacts \(me@example\.com\), synced/)).toBeTruthy();
+    expect(
+      sources().getByText("PM only reads Outlook, so what you change here stays in PM."),
+    ).toBeTruthy();
+    expect(sources().queryByRole("switch")).toBeNull();
+    expect(sources().queryByText(/Not in Outlook/)).toBeNull();
+  });
+
+  it("has no Sources section when they are in no account and only Outlook is linked", async () => {
+    await record(person(), contactsOf({ accounts: [outlook] }));
+    expect(screen.queryByRole("region", { name: "Sources" })).toBeNull();
+  });
+
+  it("offers Keep in PM only and Move to Trash once deleted there, and no way to add them back", async () => {
+    await record(
+      person({ sources: [source({ provider: "microsoft", state: "gone" })] }),
+      contactsOf({ accounts: [outlook] }),
+    );
+    expect(sources().getByText(/This contact was deleted in Outlook Contacts/)).toBeTruthy();
+    expect(
+      sources()
+        .getAllByRole("button")
+        .map((b) => b.textContent)
+        // Less the section's own fold.
+        .filter((words) => !words?.includes("Sources")),
+    ).toEqual(["Keep in PM only", "Move to Trash"]);
+    expect(sources().queryByText(/to add back/)).toBeNull();
+    fireEvent.click(sources().getByRole("button", { name: "Keep in PM only" }));
+    await act(async () => {});
+    expect(ipc.answerContactsDeleted).toHaveBeenCalledWith(7, "keep_in_pm_only");
+  });
+});
+
 describe("a contact deleted in Google", () => {
   const gone = () => person({ sources: [source({ id: 5, state: "gone" })] });
 

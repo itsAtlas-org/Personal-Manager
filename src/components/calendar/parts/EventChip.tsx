@@ -54,6 +54,9 @@ interface Props {
   wrap?: boolean;
   /** A move of it is being asked about or saved, on a chip that doesn't drag (the day's list). */
   pending?: boolean;
+  /** In the table of text: only the tick of its calendar's colour, with no fill and no look's dress.
+   *  An event with a colour of its own in Google keeps that as its fill. */
+  flat?: boolean;
 }
 
 export function EventChip({
@@ -70,12 +73,14 @@ export function EventChip({
   pieceOf,
   wrap = false,
   pending = false,
+  flat = false,
 }: Props) {
   return (
     <div
       className={cn(
         wrap ? "items-baseline" : "items-center",
-        "pm-ev pm-ev-chip flex shrink-0 gap-1 overflow-hidden rounded-[var(--radius-sm)] border-l-[2px] px-1 py-px text-[0.6875rem] leading-tight",
+        flat ? "rounded-none" : "pm-ev pm-ev-chip rounded-[var(--radius-sm)]",
+        "flex shrink-0 gap-1 overflow-hidden border-l-[2px] px-1 py-px text-[0.6875rem] leading-tight",
         onClick && `cursor-pointer ${eventHover(own)}`,
         // One look, so only one opacity utility is ever on the chip.
         ghost !== null
@@ -92,7 +97,7 @@ export function EventChip({
       data-own={own ? "" : undefined}
       style={{
         ["--ev" as string]: color,
-        background: eventFill(own, color, 16),
+        background: flat && !own ? undefined : eventFill(own, color, 16),
         borderLeftColor: color,
       }}
       title={summary}

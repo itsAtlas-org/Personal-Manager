@@ -12,8 +12,10 @@
 
 mod archivist;
 mod assistant;
+mod assistant_about_pm;
 mod assistant_bundle;
 mod assistant_changes;
+mod assistant_focus;
 mod assistant_report;
 mod backup_folder;
 mod backups;
@@ -24,6 +26,7 @@ mod canon;
 mod chat_access;
 mod connectors;
 mod contacts_google;
+mod contacts_microsoft;
 mod conversations;
 // `pub(crate)`: the entry gate (`gate_entry`, `gate_entry_now`) is the one rule for putting a provider
 // in front of a reply, and the not-working card (`crate::offers`) asks it too.
@@ -31,6 +34,10 @@ pub(crate) mod direct_keys;
 mod export;
 mod icloud;
 mod keys;
+mod mail;
+mod mail_filing;
+mod mail_google;
+mod mail_outlook;
 mod map_data;
 mod open_anywhere;
 mod organise;
@@ -48,11 +55,14 @@ pub(crate) mod vault_writes;
 mod vaults;
 mod web_search;
 mod windows;
+mod work_log;
 
 pub use archivist::*;
 pub use assistant::*;
+pub use assistant_about_pm::*;
 pub use assistant_bundle::*;
 pub use assistant_changes::*;
+pub use assistant_focus::*;
 pub use assistant_report::*;
 pub use backup_folder::*;
 pub use backups::*;
@@ -63,11 +73,16 @@ pub use canon::*;
 pub use chat_access::*;
 pub use connectors::*;
 pub use contacts_google::*;
+pub use contacts_microsoft::*;
 pub use conversations::*;
 pub use direct_keys::*;
 pub use export::*;
 pub use icloud::*;
 pub use keys::*;
+pub use mail::*;
+pub use mail_filing::*;
+pub use mail_google::*;
+pub use mail_outlook::*;
 pub use map_data::*;
 pub use open_anywhere::*;
 pub use organise::*;
@@ -80,6 +95,7 @@ pub use tasks::*;
 pub use vaults::*;
 pub use web_search::*;
 pub use windows::*;
+pub use work_log::*;
 
 // `resolve_zone` is called from `flags`, `milestones` and `projects` as
 // `crate::commands::resolve_zone`, so `shared` is re-exported too — at `pub(crate)`, which is

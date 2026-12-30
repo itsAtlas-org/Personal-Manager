@@ -36,6 +36,9 @@ const ipc = vi.hoisted(() => ({
   switchIcloudContactsSending: vi.fn(),
   calendarOverview: vi.fn(),
   turnOnIcloudCalendar: vi.fn(),
+  mailOverview: vi.fn(),
+  turnOnIcloudMail: vi.fn(),
+  removeIcloudMail: vi.fn(),
   addIcloudContacts: vi.fn(),
   onCalendarSynced: vi.fn(),
   removeIcloudCalendars: vi.fn(),
@@ -104,6 +107,7 @@ const apple = (over: Partial<AppleAccount> = {}): AppleAccount => ({
   apple_id: ID,
   contacts: true,
   calendar: false,
+  mail: false,
   has_password: true,
   needs_reconnect: false,
   ...over,
@@ -199,12 +203,13 @@ describe("linking an Apple account", () => {
     ipc.linkIcloudAccount.mockReturnValue(new Promise((r) => (finish = r)));
     await show([], []);
     await press("Link an Apple account");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Mail" }));
     type("Apple Account email", ` ${ID} `);
     type("App-specific password", PASSWORD);
     fireEvent.click(screen.getByRole("radio", { name: /Keep in sync/ }));
     fireEvent.click(screen.getByRole("button", { name: "Link" }));
     await act(async () => {});
-    expect(ipc.linkIcloudAccount).toHaveBeenCalledWith(ID, PASSWORD, "live", true);
+    expect(ipc.linkIcloudAccount).toHaveBeenCalledWith(ID, PASSWORD, "live", true, null);
     expect(field("App-specific password").value).toBe("");
     await act(async () => finish({ apple: apple(), contacts: account() }));
     expect(screen.queryByLabelText("App-specific password")).toBeNull();
@@ -217,6 +222,7 @@ describe("linking an Apple account", () => {
     ipc.linkIcloudAccount.mockRejectedValue("Apple didn't accept that password.");
     await show([], []);
     await press("Link an Apple account");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Mail" }));
     type("Apple Account email", ID);
     type("App-specific password", PASSWORD);
     await press("Link");
@@ -377,7 +383,7 @@ describe("a linked Apple account", () => {
     await act(async () => {});
     type("App-specific password", PASSWORD);
     await press("Link");
-    expect(ipc.linkIcloudAccount).toHaveBeenCalledWith(ID, PASSWORD, "live", false);
+    expect(ipc.linkIcloudAccount).toHaveBeenCalledWith(ID, PASSWORD, "live", false, null);
   });
 
   it("stops, forgets and unlinks each after a question", async () => {
@@ -423,7 +429,7 @@ describe("a linked Apple account", () => {
     await act(async () => {});
     type("App-specific password", PASSWORD);
     await press("Link");
-    expect(ipc.linkIcloudAccount).toHaveBeenCalledWith(ID, PASSWORD, "live", false);
+    expect(ipc.linkIcloudAccount).toHaveBeenCalledWith(ID, PASSWORD, "live", false, null);
   });
 
   it("says a copy's password is gone only once the copy has a date", async () => {
@@ -759,7 +765,7 @@ describe("an Apple account's calendars", () => {
     expect(screen.queryByRole("group", { name: /How should PM use/ })).toBeNull();
     type("App-specific password", PASSWORD);
     await press("Link");
-    expect(ipc.linkIcloudAccount).toHaveBeenCalledWith(ID, PASSWORD, null, true);
+    expect(ipc.linkIcloudAccount).toHaveBeenCalledWith(ID, PASSWORD, null, true, null);
   });
 
   it("links a calendar-only account, asking no contacts question, and syncs", async () => {
@@ -767,18 +773,20 @@ describe("an Apple account's calendars", () => {
     calendars([]);
     await show([], []);
     await press("Link an Apple account");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Mail" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Contacts" }));
     expect(screen.queryByRole("group", { name: /How should PM use/ })).toBeNull();
     type("Apple Account email", ID);
     type("App-specific password", PASSWORD);
     await press("Link");
-    expect(ipc.linkIcloudAccount).toHaveBeenCalledWith(ID, PASSWORD, null, true);
+    expect(ipc.linkIcloudAccount).toHaveBeenCalledWith(ID, PASSWORD, null, true, null);
     expect(ipc.syncCalendar).toHaveBeenCalledTimes(1);
   });
 
-  it("links nothing with neither ticked", async () => {
+  it("links nothing with none ticked", async () => {
     await show([], []);
     await press("Link an Apple account");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Mail" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Contacts" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Calendar" }));
     type("Apple Account email", ID);
@@ -849,7 +857,7 @@ describe("an Apple account's calendars", () => {
     await show([apple({ calendar: true })], [account()], [status()]);
     await press("Remove calendars");
     const dialog = screen.getByRole("dialog");
-    expect(dialog.textContent).toContain("because your contacts use it");
+    expect(dialog.textContent).toContain("PM keeps the app-specific password for your contacts.");
     await press("Remove", dialog);
     expect(ipc.removeIcloudCalendars).toHaveBeenCalledWith(ID);
     expect(screen.getByText(/PM keeps the password for your contacts/)).toBeTruthy();
@@ -884,7 +892,7 @@ describe("an Apple account's calendars", () => {
     await press("Turn on Calendar");
     type("App-specific password", PASSWORD);
     await press("Link");
-    expect(ipc.linkIcloudAccount).toHaveBeenCalledWith(ID, PASSWORD, null, true);
+    expect(ipc.linkIcloudAccount).toHaveBeenCalledWith(ID, PASSWORD, null, true, null);
   });
 
   it("asks for a password, with nothing said to be refused, when PM turns out to have none", async () => {
@@ -1014,6 +1022,7 @@ describe("an Apple account's calendars", () => {
     calendars([]);
     await show([], []);
     await press("Link an Apple account");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Mail" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Contacts" }));
     type("Apple Account email", ID);
     type("App-specific password", PASSWORD);
@@ -1093,7 +1102,7 @@ describe("contacts beside calendars that keep the password", () => {
     const step = screen.getByRole("form", { name: `Add contacts for ${ID}` });
     expect(document.activeElement).toBe(step);
     expect(step.textContent).toContain(
-      "PM changes your calendars and contacts only after you turn on editing and sending.",
+      "PM changes your calendars only after you turn on editing, and changes your contacts only after you turn on sending.",
     );
     ipc.icloudAccountsStatus.mockResolvedValue([apple({ calendar: true })]);
     ipc.contactsGoogleStatus.mockResolvedValue([account({ mode: "once" })]);
@@ -1114,7 +1123,7 @@ describe("contacts beside calendars that keep the password", () => {
     expect(screen.getByText("Apple refused the password PM has.")).toBeTruthy();
     type("App-specific password", PASSWORD);
     await press("Link");
-    expect(ipc.linkIcloudAccount).toHaveBeenCalledWith(ID, PASSWORD, "once", false);
+    expect(ipc.linkIcloudAccount).toHaveBeenCalledWith(ID, PASSWORD, "once", false, null);
   });
 
   it("keeps the choice made when Apple refuses the held password", async () => {
@@ -1127,7 +1136,7 @@ describe("contacts beside calendars that keep the password", () => {
     expect(ipc.addIcloudContacts).toHaveBeenCalledWith(ID, "live");
     type("App-specific password", PASSWORD);
     await press("Link");
-    expect(ipc.linkIcloudAccount).toHaveBeenCalledWith(ID, PASSWORD, "live", false);
+    expect(ipc.linkIcloudAccount).toHaveBeenCalledWith(ID, PASSWORD, "live", false, null);
   });
 
   it("asks for a password straight away when Apple has refused the held one already", async () => {
@@ -1167,7 +1176,7 @@ describe("contacts beside calendars that keep the password", () => {
     await act(async () => {});
     type("App-specific password", PASSWORD);
     await press("Link");
-    expect(ipc.linkIcloudAccount).toHaveBeenCalledWith(ID, PASSWORD, "live", false);
+    expect(ipc.linkIcloudAccount).toHaveBeenCalledWith(ID, PASSWORD, "live", false, null);
   });
 
   it("says the password is deleted once the calendars go too", async () => {
@@ -1184,8 +1193,8 @@ describe("contacts beside calendars that keep the password", () => {
 });
 
 describe("what Copy once says about the password", () => {
-  it("says, in the choice and in the help, that calendars keep it", () => {
-    const unless = "unless your iCloud calendars use it";
+  it("says, in the choice and in the help, that calendars and mail keep it", () => {
+    const unless = "unless your iCloud calendars or mail use it";
     expect(modeWords("icloud").once.detail).toContain(unless);
     expect(HELP["settings-apple-contacts"].body).toContain(unless);
   });
@@ -1238,5 +1247,117 @@ describe("what the shut Apple row is told", () => {
     expect(summary.attention).toContain("Contacts has an error");
     expect(summary.attention).toContain("Sending contact changes needs your permission again");
     expect(summary.attention).toContain("Contact changes are waiting for you to check");
+  });
+});
+
+describe("iCloud Mail on an Apple account", () => {
+  const ICLOUD = "sam@icloud.com";
+  const mailPart = () => screen.getByRole("group", { name: "Mail" });
+  beforeEach(() => {
+    ipc.mailOverview.mockResolvedValue([]);
+    ipc.turnOnIcloudMail.mockResolvedValue({ outcome: "on", apple: apple({ mail: true }) });
+    ipc.removeIcloudMail.mockResolvedValue({
+      password_deleted: false,
+      kept_for_other_service: true,
+    });
+  });
+
+  it("turns on at once where the Apple ID is the mail address", async () => {
+    await show(
+      [apple({ apple_id: ICLOUD })],
+      [account({ email: ICLOUD })],
+      [status({ account: ICLOUD })],
+    );
+    await press("Turn on Mail");
+    expect(ipc.turnOnIcloudMail).toHaveBeenCalledWith(ICLOUD, null);
+    expect(screen.getByText(/PM is copying it now, the newest first/)).toBeTruthy();
+    expect(document.activeElement).toBe(mailPart());
+  });
+
+  it("asks for the mail address, and nothing else, where it isn't", async () => {
+    await show([apple()], [account()], [status()]);
+    await press("Turn on Mail");
+    expect(screen.queryByLabelText("App-specific password")).toBeNull();
+    const step = screen.getByRole("form", { name: `Turn on Mail for ${ID}` });
+    const go = within(step).getByRole("button", { name: "Turn on Mail" }) as HTMLButtonElement;
+    expect(go.disabled).toBe(true);
+    expect(document.activeElement).toBe(field("Your iCloud Mail address"));
+    type("Your iCloud Mail address", " mia@me.com ");
+    await press("Turn on Mail", step);
+    expect(ipc.turnOnIcloudMail).toHaveBeenCalledWith(ID, "mia@me.com");
+    expect(screen.queryByRole("form")).toBeNull();
+  });
+
+  it("keeps the address typed when Apple refuses the password PM holds", async () => {
+    ipc.turnOnIcloudMail.mockResolvedValue({ outcome: "needs_password", refused: true });
+    await show([apple()], [account()], [status()]);
+    await press("Turn on Mail");
+    type("Your iCloud Mail address", "mia@me.com");
+    await press("Turn on Mail", screen.getByRole("form"));
+    expect(screen.getByText("Apple refused the password PM has.")).toBeTruthy();
+    expect(field("Your iCloud Mail address").value).toBe("mia@me.com");
+    type("App-specific password", PASSWORD);
+    await press("Turn on Mail", screen.getByRole("form"));
+    expect(ipc.linkIcloudAccount).toHaveBeenCalledWith(ID, PASSWORD, null, false, {
+      address: "mia@me.com",
+    });
+  });
+
+  it("links a new account for mail alone", async () => {
+    ipc.linkIcloudAccount.mockResolvedValue({
+      apple: apple({ apple_id: ICLOUD, contacts: false, mail: true }),
+      contacts: null,
+    });
+    await show([], []);
+    await press("Link an Apple account");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Contacts" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Calendar" }));
+    expect(screen.getByRole("form").textContent).toContain("PM moves mail only when you file it.");
+    type("Apple Account email", ICLOUD);
+    expect(screen.queryByLabelText(/iCloud Mail address/)).toBeNull();
+    type("App-specific password", PASSWORD);
+    await press("Link");
+    expect(ipc.linkIcloudAccount).toHaveBeenCalledWith(ICLOUD, PASSWORD, null, false, {
+      address: null,
+    });
+    expect(screen.getByText(`Linked ${ICLOUD}. PM is reading its mail now.`)).toBeTruthy();
+  });
+
+  it("removes mail after a question that says what keeps the password", async () => {
+    await show([apple({ mail: true, calendar: true })], [account()], [status()]);
+    await press("Remove mail");
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.textContent).toContain("Nothing changes in your mailbox.");
+    expect(dialog.textContent).toContain(
+      "PM keeps the app-specific password for your calendars and contacts.",
+    );
+    await press("Remove", dialog);
+    expect(ipc.removeIcloudMail).toHaveBeenCalledWith(ID);
+    expect(screen.getByText(/PM keeps the password for your calendars and contacts/)).toBeTruthy();
+  });
+
+  it("says when it was last read, and that unlinking takes it", async () => {
+    ipc.mailOverview.mockResolvedValue([
+      {
+        source_id: "mail:x",
+        provider: "icloud",
+        owner: ID,
+        address: "mia@me.com",
+        folders: [],
+        last_synced_at: "2026-12-29T09:00:00Z",
+        needs_reconnect: false,
+        live: { reading: false, more: false, offline: false, error: null },
+      },
+    ]);
+    await show([apple({ mail: true })], [account()], [status()]);
+    expect(mailPart().textContent).toContain("mia@me.com. Last read 29-12-2026");
+    expect(appleUnlinkConfirm(apple({ mail: true, calendar: true }))).toContain(
+      "Its calendars, their events and its mail leave PM",
+    );
+  });
+
+  it("offers one Reconnect", async () => {
+    await show([apple({ contacts: false, mail: true, needs_reconnect: true })], []);
+    expect(screen.getAllByRole("button", { name: "Reconnect" })).toHaveLength(1);
   });
 });

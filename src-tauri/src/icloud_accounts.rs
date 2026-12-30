@@ -31,8 +31,10 @@
 //! password and the rows. A refused password saves nothing. **Status needs no network:** linked, signed out (the row is `unreachable`) or
 //! needing a password again (a restored or joined vault has rows and no password).
 //!
-//! Nothing here reads or writes a contact. The password never leaves the keychain and the DAV client
-//! except as the link command's one argument, and no reply body reaches an error.
+//! Mail is a row of the same Apple ID with service `mail`; everything else about it is Mail's own.
+//!
+//! Nothing here reads or writes a contact. The password never leaves the keychain, the DAV client and
+//! Mail's client except as the link command's one argument, and no reply body reaches an error.
 
 use std::collections::BTreeMap;
 
@@ -57,6 +59,8 @@ pub const CONTACTS_ID_PREFIX: &str = "icloudcontacts:";
 /// The id prefix of a Calendar connector row: `icloudcal:<apple id>`, and so of its calendars' ids.
 /// The same kind of one-way door.
 pub const CALENDAR_ID_PREFIX: &str = "icloudcal:";
+/// `connector_sources.service` of an Apple ID's mail, whose row and tables are Mail's own.
+pub const MAIL: &str = "mail";
 
 /// `settings` key: `{ "<apple id>": "once" | "live" }`. An account that isn't listed is not synced.
 pub const SYNC_KEY: &str = "icloud_contacts_sync";
@@ -555,6 +559,8 @@ pub struct AppleAccount {
     pub contacts: bool,
     /// The Apple ID has a Calendar row.
     pub calendar: bool,
+    /// The Apple ID has a Mail row (`service = 'mail'`, INVARIANTS.md I-47).
+    pub mail: bool,
     /// The keychain holds a password, or wouldn't say ([`may_have_password`]).
     pub has_password: bool,
     /// A row is there and the password isn't (a restore, a joined vault, a keychain that lost it), or
@@ -565,9 +571,17 @@ pub struct AppleAccount {
 /// The store's half of the Apple accounts, read under the DB guard; the keychain's half is asked after
 /// the guard is released ([`Self::all`]), because a keychain can wait on an unlock prompt.
 pub struct AppleRead {
-    /// Per Apple ID: has a Contacts row, has a Calendar row, and some row is `unreachable` (Apple
-    /// refused it).
-    rows: BTreeMap<String, (bool, bool, bool)>,
+    rows: BTreeMap<String, AppleRow>,
+}
+
+/// What the store has of one Apple ID.
+#[derive(Default)]
+struct AppleRow {
+    contacts: bool,
+    calendar: bool,
+    mail: bool,
+    /// Some row is `unreachable`: Apple refused the password.
+    refused: bool,
 }
 
 impl AppleRead {
@@ -585,12 +599,13 @@ impl AppleRead {
                 ))
             })?
             .collect::<std::result::Result<Vec<_>, _>>()?;
-        let mut rows: BTreeMap<String, (bool, bool, bool)> = BTreeMap::new();
+        let mut rows: BTreeMap<String, AppleRow> = BTreeMap::new();
         for (apple_id, service, state) in found {
             let entry = rows.entry(apple_id).or_default();
-            entry.0 |= service == CONTACTS;
-            entry.1 |= service == CALENDAR;
-            entry.2 |= state == "unreachable";
+            entry.contacts |= service == CONTACTS;
+            entry.calendar |= service == CALENDAR;
+            entry.mail |= service == MAIL;
+            entry.refused |= state == "unreachable";
         }
         Ok(AppleRead { rows })
     }
@@ -600,14 +615,15 @@ impl AppleRead {
     pub fn all(&self, has_password: impl Fn(&str) -> bool) -> Vec<AppleAccount> {
         self.rows
             .iter()
-            .map(|(apple_id, (contacts, calendar, refused))| {
+            .map(|(apple_id, row)| {
                 let has = has_password(apple_id);
                 AppleAccount {
                     apple_id: apple_id.clone(),
-                    contacts: *contacts,
-                    calendar: *calendar,
+                    contacts: row.contacts,
+                    calendar: row.calendar,
+                    mail: row.mail,
                     has_password: has,
-                    needs_reconnect: !has || *refused,
+                    needs_reconnect: !has || row.refused,
                 }
             })
             .collect()
@@ -1052,6 +1068,7 @@ mod tests {
                     apple_id: ID.into(),
                     contacts: true,
                     calendar: false,
+                    mail: false,
                     has_password: true,
                     needs_reconnect: false
                 },
@@ -1059,6 +1076,7 @@ mod tests {
                     apple_id: "sam@example.org".into(),
                     contacts: true,
                     calendar: false,
+                    mail: false,
                     has_password: false,
                     needs_reconnect: true
                 },
@@ -1178,6 +1196,7 @@ mod tests {
             apple_id: ID.into(),
             contacts: true,
             calendar: true,
+            mail: false,
             has_password: true,
             needs_reconnect: false,
         })
@@ -1196,6 +1215,7 @@ mod tests {
                 "calendar",
                 "contacts",
                 "has_password",
+                "mail",
                 "needs_reconnect"
             ]
         );

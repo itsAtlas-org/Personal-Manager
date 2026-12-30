@@ -1,12 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The day's plan as a page (#1444): what to do today with why, what you may have missed, and what only you
-// can answer. The model wrote the words, which show as plain text; the order, the headings and the links are
-// PM's. The words of a row open the first thing it is about, and the others stand after it. The end of a row
-// is left free for one small button (#1445, #1446).
+// The day's plan as a page (#1444): what to do today with why, what you may have missed, what only you can
+// answer, and what the assistant would change, which the host passes in (PlanChanges.tsx). The model wrote the
+// words, which show as plain text; the order, the headings and the links are PM's. The words of a row open the
+// first thing it is about, and the others stand after it. The end of a row is left free for one small button
+// (#1445, #1446). How it is drawn, a look at a time: src/styles/plan.css.
 
 import type { DayPlan as Plan, DayPlanRow, Finding } from "../lib/types";
+import { writeDates } from "../lib/format";
 import { onTargetClick } from "../lib/targets";
 import { cn, VisuallyHidden } from "./ui";
 
@@ -27,7 +29,16 @@ type Lists = Pick<Plan, "focus" | "findings" | "questions">;
 export const planIsCut = (plan: Lists) =>
   plan.findings.length > FINDINGS_SHORT || plan.questions.length > 0;
 
-export function DayPlan({ plan, short = false }: { plan: Lists; short?: boolean }) {
+export function DayPlan({
+  plan,
+  short = false,
+  changes,
+}: {
+  plan: Lists;
+  short?: boolean;
+  /** The rows of what it suggests to change, where there are any to show. */
+  changes?: React.ReactNode;
+}) {
   const findings = short ? plan.findings.slice(0, FINDINGS_SHORT) : plan.findings;
   const questions = short ? [] : plan.questions;
   return (
@@ -36,7 +47,7 @@ export function DayPlan({ plan, short = false }: { plan: Lists; short?: boolean 
       {plan.focus.length > 0 && (
         <ol aria-label="Today's focus">
           {plan.focus.map((row, i) => (
-            <Row key={row.key} row={row} mark={<span className="font-num">{i + 1}</span>} strong />
+            <Row key={row.key} row={row} number={i + 1} />
           ))}
         </ol>
       )}
@@ -47,6 +58,7 @@ export function DayPlan({ plan, short = false }: { plan: Lists; short?: boolean 
           ))}
         </Part>
       )}
+      {changes && <Part title="Suggested changes">{changes}</Part>}
       {questions.length > 0 && (
         <Part title="Only you can say">
           {questions.map((row) => (
@@ -61,61 +73,63 @@ export function DayPlan({ plan, short = false }: { plan: Lists; short?: boolean 
 function Part({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <>
-      <h3 className="pm-day-part text-xs font-semibold text-ink3">{title}</h3>
+      <h3 className="pm-day-part">{title}</h3>
       <ul aria-label={title}>{children}</ul>
     </>
   );
 }
 
-function Row({
-  row,
-  mark,
-  strong = false,
-}: {
-  row: DayPlanRow;
-  mark?: React.ReactNode;
-  strong?: boolean;
-}) {
+/** One row. A number stands before what to do today, and a finding's kind before its words. */
+function Row({ row, number }: { row: DayPlanRow; number?: number }) {
   const [first, ...others] = row.about;
   return (
-    <li className="flex gap-2">
-      {mark && (
-        <span aria-hidden className="w-4 shrink-0 text-right text-ink3">
-          {mark}
+    <li className="pm-plan-row">
+      {number && (
+        <span aria-hidden className="pm-plan-mark font-num">
+          {number}
         </span>
       )}
       <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-        {row.finding && <span className="text-ink3">{FINDINGS[row.finding]}: </span>}
-        <span className={cn(row.over && "line-through", strong && "font-medium text-ink")}>
+        {row.finding && (
+          <span className="pm-plan-tag" data-finding={row.finding}>
+            {FINDINGS[row.finding]}
+            <VisuallyHidden>: </VisuallyHidden>
+          </span>
+        )}
+        <span className={cn("pm-plan-text", row.over && "line-through")}>
           {first ? (
             <a href={first.href} title={`Open ${first.label}`} className="hover:underline">
-              {row.text}
+              {writeDates(row.text)}
             </a>
           ) : (
-            row.text
+            writeDates(row.text)
           )}
         </span>
         {row.over && <VisuallyHidden> (done)</VisuallyHidden>}
-        {row.why && (
-          <span className="text-ink3">
-            {/[.!?:…。！？]$/.test(row.text) ? " " : ". "}
-            {row.why}
-          </span>
-        )}
-        {others.map((a) => (
-          <span key={a.href} className="text-ink3">
-            {" · "}
-            <a href={a.href} title={`Open ${a.label}`} className="hover:underline">
-              {a.label}
-            </a>
-          </span>
-        ))}
         {row.check && (
           <span
             className="ml-1.5 whitespace-nowrap text-xs text-ink3 underline decoration-dotted"
             title="This rests on something PM can't see, such as opening hours or a price."
           >
             Check this
+          </span>
+        )}
+        {(row.why || others.length > 0) && (
+          <span className="pm-plan-why">
+            {row.why && (
+              <>
+                <VisuallyHidden>{/[.!?:…。！？]$/.test(row.text) ? " " : ". "}</VisuallyHidden>
+                {writeDates(row.why)}
+              </>
+            )}
+            {others.map((a, i) => (
+              <span key={a.href}>
+                {(row.why || i > 0) && " · "}
+                <a href={a.href} title={`Open ${a.label}`} className="hover:underline">
+                  {a.label}
+                </a>
+              </span>
+            ))}
           </span>
         )}
       </div>

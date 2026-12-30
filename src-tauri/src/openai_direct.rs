@@ -926,6 +926,7 @@ mod tests {
                 base_url: "http://127.0.0.1:1".into(),
                 model: "qwen-local".into(),
                 token: None,
+                waited_for: false,
             },
             cloud: CloudArm::new(
                 CloudProvider::OpenAi,
