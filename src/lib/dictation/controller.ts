@@ -7,10 +7,10 @@ import { Dictation } from "../../kit/dictation/controller";
 import { dropDictation, retryDictation, startDictation, stopDictation } from "../ipc";
 
 export const dictation = new Dictation({
-  start: startDictation,
-  retry: retryDictation,
-  stop: stopDictation,
-  drop: dropDictation,
+  start: (on) => startDictation(on),
+  retry: (id, on) => retryDictation(id, on),
+  stop: (id) => stopDictation(id),
+  drop: (id) => dropDictation(id),
 });
 
 // ---- The way to Settings › Voice, from a window that has Settings ------------------------------

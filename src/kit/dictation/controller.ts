@@ -15,6 +15,7 @@
 // Where a company gives the words only after the end, leaving would lose all that was said. So they are
 // still fetched, and shown beside the page to copy when the box is no longer the one the cursor is in. And
 // where the company couldn't be reached Rust keeps the sound, until the user has tried again or lets it go.
+// When a mod's page is gone with its box, PM's own page takes over what is still to come (`Dictation.late`).
 
 import type { DictationBegun, DictationEvent } from "../../lib/types";
 import { fieldOf, toSelectionEnd, Writer, type Field } from "./field";
@@ -93,6 +94,8 @@ class Session {
   private live = true;
   /** Said, but not in the box. */
   private kept: string[] = [];
+  /** Words went into the box while the keyboard was somewhere else. */
+  private unseen = false;
 
   /** `late` is the number of the one whose sound is tried again, without the microphone. */
   constructor(
@@ -124,6 +127,11 @@ class Session {
     if (this.asked) this.tell(this.asked);
   }
 
+  /** Go on with the one Rust has under this number, which is at its last words. */
+  takeOver(id: number): void {
+    this.id = id;
+  }
+
   /** The user went on by hand. */
   leave(): void {
     this.left = true;
@@ -144,7 +152,7 @@ class Session {
     void this.board.voice[how](this.id).catch(() => {});
   }
 
-  private on(event: DictationEvent): void {
+  on(event: DictationEvent): void {
     const { board } = this;
     if (board.running !== this) return;
     // Its box was taken off the page with the cursor in it, which WebKit says to nobody.
@@ -167,7 +175,7 @@ class Session {
       case "words":
         this.heard = true;
         if (this.live) {
-          if (!this.writer.take(event.done, event.text)) this.end("drop");
+          if (!this.type(event.done, event.text)) this.end("drop");
         } else this.put(event.done);
         break;
       case "over":
@@ -185,6 +193,12 @@ class Session {
     else if (Date.now() - this.away >= AWAY_MS) this.end("stop");
   }
 
+  private type(done: string[], text: string): boolean {
+    if (!this.writer.take(done, text)) return false;
+    if (!document.hasFocus()) this.unseen = true;
+    return true;
+  }
+
   /** Words that come after the end: into the box while it is still the one, or kept. */
   private put(done: string[]): void {
     const here = fieldOf(document.activeElement) === this.field;
@@ -192,7 +206,7 @@ class Session {
       // What was typed or selected in the meantime stays, and the words come after it.
       if (this.left) toSelectionEnd(this.field);
       if (!this.writer.wrote) this.writer = new Writer(this.field);
-      if (this.writer.take(done, "")) return;
+      if (this.type(done, "")) return;
     }
     this.kept.push(...done);
   }
@@ -205,7 +219,18 @@ class Session {
     // Beside whatever still waits to be copied from an earlier one.
     const words = [board.state.words, this.kept.join(" ")].filter(Boolean).join("\n");
     board.set({ now: null, trouble: unsent ? null : why, words: words || null, unsent });
+    // A box that saves when it is left was left before these words came, so it is left once more.
+    if (this.unseen && !document.hasFocus()) {
+      this.field.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    }
   }
+}
+
+/** Where the last words go of one whose page is gone. */
+export interface Late {
+  /** Something is still to come. */
+  begin(): void;
+  hear(event: DictationEvent): void;
 }
 
 /** Everything the microphone's host (DictationHost.tsx) asks of it. */
@@ -256,6 +281,34 @@ export class Dictation {
     this.board.running = session;
     void session.start();
   }
+
+  /** Take over the one with number `id`, whose box went away with the page it was in: a mod's tab that the
+   *  user left while `company` was writing it down. What comes is shown here to copy, and what can't be sent
+   *  can be tried again here. */
+  readonly late = (id: number, company: string | null): Late => {
+    const { board } = this;
+    let session: Session | null = null;
+    let over = false;
+    const begin = () => {
+      if (session || over || board.running) return;
+      // Nobody's box: whatever comes doesn't go into it.
+      const field = document.createElement("textarea");
+      session = new Session(board, field, id);
+      session.takeOver(id);
+      board.running = session;
+      board.set({
+        now: { field, phase: "ending", level: 0, hint: null, company, live: false },
+        trouble: null,
+        unsent: null,
+      });
+    };
+    const hear = (event: DictationEvent) => {
+      begin();
+      session?.on(event);
+      over ||= event.kind === "over";
+    };
+    return { begin, hear };
+  };
 
   /** The user doesn't want what couldn't be sent. */
   readonly giveUp = (): void => {

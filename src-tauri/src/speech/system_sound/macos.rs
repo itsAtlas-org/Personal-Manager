@@ -40,9 +40,9 @@ pub struct Ear {
     _stream: cpal::Stream,
     _tap: Tap,
     lost: Arc<AtomicBool>,
-    /// The output the system used when this began. The tap hears every one of them, but its rate is that
-    /// one's.
-    of: Option<String>,
+    /// The output the system used when this began, and its rate. The tap hears every one of them, but its
+    /// rate is that one's, which can change: wireless headphones have another one while their microphone is on.
+    of: Option<(String, Option<u32>)>,
 }
 
 impl Ear {
@@ -78,9 +78,11 @@ impl Ear {
     }
 }
 
-/// The output the system uses.
-fn output() -> Option<String> {
-    cpal::default_host().default_output_device()?.name().ok()
+/// The output the system uses, and its rate.
+fn output() -> Option<(String, Option<u32>)> {
+    let output = cpal::default_host().default_output_device()?;
+    let rate = output.default_output_config().map(|c| c.sample_rate().0);
+    Some((output.name().ok()?, rate.ok()))
 }
 
 /// A tap on everything that is played, and the device it is heard through.

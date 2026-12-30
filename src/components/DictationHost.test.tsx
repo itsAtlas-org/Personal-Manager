@@ -355,6 +355,22 @@ describe("the microphone on a text box", () => {
     expect(screen.queryByText(/PM hears nothing\./)).toBeNull();
   });
 
+  it("says so on screen, also when the box has been scrolled away", async () => {
+    await open();
+    await begin();
+    const sign = () => screen.getByText("Listening", { selector: "span span" }).closest("div")!;
+    const at = (top: number) => {
+      vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockReturnValue(
+        rect(10, top, 400, 36),
+      );
+      say({ kind: "level", level: 0.1 });
+    };
+    at(window.innerHeight + 500);
+    expect(sign().style.bottom).toBe("8px");
+    at(-500);
+    expect(sign().style.top).toBe("8px");
+  });
+
   it("says who hears it for as long as it leaves this computer", async () => {
     hears = { company: "OpenAI", live: true };
     await open();
@@ -479,6 +495,47 @@ describe("words that come only after the end", () => {
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
     expect(ipc.dropDictation).toHaveBeenCalledWith(1);
     expect(screen.queryByText("PM couldn't reach OpenRouter.")).toBeNull();
+  });
+
+  it("are saved by a box that saves when it is left, though they come after that", async () => {
+    await open();
+    const saved: string[] = [];
+    box().addEventListener("focusout", () => saved.push(box().value));
+    await begin();
+    say({ kind: "level", level: 0.5 });
+    vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    await act(async () => dictation.stop());
+    say({ kind: "words", done: ["Buy milk."], text: "" });
+    say({ kind: "over", why: null, again: null });
+    expect(saved).toEqual(["Buy milk"]);
+
+    // In front, the box is left when the user leaves it.
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    await begin();
+    await act(async () => dictation.stop());
+    say({ kind: "words", done: ["And eggs."], text: "" });
+    say({ kind: "over", why: null, again: null });
+    expect(saved).toHaveLength(1);
+  });
+
+  it("are shown, and what went wrong, when the box is in a page that is gone", async () => {
+    await open();
+    hears = { company: "OpenRouter", live: false };
+    box().blur();
+    const late = dictation.late(9, "OpenRouter");
+    act(() => late.begin());
+    expect(screen.getAllByText("OpenRouter is writing it down…")).toHaveLength(2);
+    // Nothing new begins until they are there.
+    await go("Other");
+    expect(mic()).toBeNull();
+    act(() => late.hear({ kind: "over", why: "No connection.", again: 9 }));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Try again" })));
+    expect(ipc.retryDictation).toHaveBeenCalledWith(9, expect.any(Function));
+    say({ kind: "words", done: ["Buy milk."], text: "" });
+    say({ kind: "over", why: null, again: null });
+    expect(screen.getByText("Buy milk.")).toBeTruthy();
+    expect(box("Other").value).toBe("");
+    expect(mic()).not.toBeNull();
   });
 
   it("aren't asked for when nothing was said", async () => {

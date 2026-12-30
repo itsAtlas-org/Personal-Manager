@@ -24,6 +24,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.360.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Words spoken into a mod aren't lost when you go to another tab.",
+      "Meetings: the computer's sound stays in time with yours, and a recording left running with only music on ends by itself.",
+    ],
+  },
+  {
     version: "3.359.0-alpha",
     date: "2026-12-30",
     highlights: [

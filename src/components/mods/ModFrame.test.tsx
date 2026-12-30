@@ -49,6 +49,9 @@ const modAiPromptInfo = vi.fn();
 const modFrameFlushed = vi.fn();
 const modConfirm = vi.fn();
 const startModDictation = vi.fn();
+const stopDictation = vi.fn(() => Promise.resolve());
+const dropDictation = vi.fn(() => Promise.resolve());
+const leaveDictation = vi.fn(() => Promise.resolve(false));
 
 vi.mock("../../lib/ipc", () => ({
   modsHeartbeat: (visible: boolean) => modsHeartbeat(visible),
@@ -64,6 +67,9 @@ vi.mock("../../lib/ipc", () => ({
   modFrameFlushed: (session: string) => modFrameFlushed(session),
   modConfirm: (token: string, accept: boolean) => modConfirm(token, accept),
   startModDictation: (session: string, again: number | null) => startModDictation(session, again),
+  stopDictation: (...args: []) => stopDictation(...args),
+  dropDictation: (...args: []) => dropDictation(...args),
+  leaveDictation: (...args: []) => leaveDictation(...args),
 }));
 
 // The theme a `theme.get` is answered from: the same stub the other component tests use (the real
@@ -551,7 +557,10 @@ describe("ModFrame", () => {
     modCall.mockResolvedValue({ kind: "page", action: "voice.start", args: { again: null } });
     startModDictation.mockResolvedValueOnce({ id: 3, company: null, live: true });
     mount("first");
-    const { port } = connect(await theFrame());
+    const frame = await theFrame();
+    const { port } = connect(frame);
+    // Where the press was.
+    frame.focus();
     expect(await ask(port, { id: 1, method: "voice.start", args: {} })).toEqual({
       id: 1,
       ok: true,
@@ -564,6 +573,48 @@ describe("ModFrame", () => {
       ok: false,
       error: { code: MOD_ERRORS.declined, message: "PM is locked." },
     });
+    vi.unstubAllGlobals();
+  });
+
+  it("ends the listening for a box of the frame when the user goes on around it, or closes it", async () => {
+    vi.stubGlobal("navigator", { userActivation: { isActive: true } });
+    modCall.mockResolvedValue({ kind: "page", action: "voice.start", args: { again: null } });
+    startModDictation.mockResolvedValueOnce({ id: 3, company: "OpenRouter", live: false });
+    const { unmount } = mount("first");
+    const frame = await theFrame();
+    const { port } = connect(frame);
+    frame.focus();
+    await ask(port, { id: 1, method: "voice.start", args: {} });
+    // The keyboard going into the frame is no reason.
+    fireEvent.focusIn(frame);
+    expect(stopDictation).not.toHaveBeenCalled();
+    fireEvent.pointerDown(document.body);
+    fireEvent.keyDown(document.body, { key: "Tab" });
+    expect(stopDictation.mock.calls).toEqual([[3]]);
+    expect(dropDictation).not.toHaveBeenCalled();
+    // The words can still be on their way when the tab is closed.
+    unmount();
+    expect(leaveDictation.mock.calls).toEqual([[3]]);
+    // Before the session, or they would find nobody.
+    const [leaves, closes] = [leaveDictation, modFrameClose].map((f) => f.mock.invocationCallOrder);
+    expect(leaves[0]).toBeLessThan(closes[closes.length - 1]);
+    vi.unstubAllGlobals();
+  });
+
+  it("hands over what a company still writes down before the frame is taken down", async () => {
+    vi.stubGlobal("navigator", { userActivation: { isActive: true } });
+    modCall.mockResolvedValue({ kind: "page", action: "voice.start", args: { again: null } });
+    startModDictation.mockResolvedValueOnce({ id: 3, company: "OpenRouter", live: false });
+    mount("first");
+    const frame = await theFrame();
+    const { port } = connect(frame);
+    frame.focus();
+    await ask(port, { id: 1, method: "voice.start", args: {} });
+    const channel = modFrameOpen.mock.calls[modFrameOpen.mock.calls.length - 1][1] as (
+      message: unknown,
+    ) => void;
+    channel({ seq: 1, name: "lifecycle.suspend", payload: { reason: "hidden" } });
+    expect(leaveDictation.mock.calls).toEqual([[3]]);
     vi.unstubAllGlobals();
   });
 

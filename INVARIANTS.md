@@ -2299,13 +2299,16 @@ yes) changes this entry on purpose, in the same pull request.
 - **A mod may ask for words, never for sound, and only on the person's press.** A mod with a text box of its own and
   `voice.words`, which only an Atlas mod may ask for, can have PM listen for that box
   (`mods/api/voice_calls.rs`). PM's page begins it only while a press or a key in that frame is fresh
-  (`navigator.userActivation`, in `frameVoice.ts`; without it, nothing begins). The words go to that one frame, and
-  for each of them PM asks again whether it still may have them (`events::emit_with`); when it may not, or it is
-  gone, the microphone closes.
+  (`navigator.userActivation`, in `frameVoice.ts`; without it, nothing begins, and a press in PM's own page isn't
+  one in the frame). The words go to that one frame, and for each of them PM asks again whether it still may have
+  them (`events::emit_with`); when it may not, or it is gone, the microphone closes. Words a company was still
+  writing down when the person left the tab go to PM's own page, which shows them to copy, and to no other frame
+  (`Dictation::leave`).
 - **It shows for as long as it is open**: "Listening" beside the box, with the loudness. When the window that
   shows it is gone or loads again, the microphone closes (`Dictation::drop_any`, and `tell`'s answer).
 - **It ends by itself** after a minute without a word, when another program has been in front for a second, and at
-  once when the person types, presses somewhere else, goes to another box or the box is taken off the page.
+  once when the person types, presses somewhere else, goes to another box or the box is taken off the page. For a
+  box in a mod's page, somewhere else is also PM around it (`ModFrame.tsx`).
 - **What is said into a text box is never kept as sound.** It goes from the microphone to the engine in memory, and
   the engine is a process of its own whose sandbox keeps it off the network (`sidecar_engine.rs`). No log has a word
   of what was said. What couldn't be sent to a company stays in memory for "Try again", until the person closes that
@@ -2322,16 +2325,21 @@ yes) changes this entry on purpose, in the same pull request.
 - **A meeting's recording is the exception to the last points, and says so.** It goes on when the person leaves the
   tab, so its sign is in the title bar of every window, on the lock screen too, with the time and Stop
   (`RecordingSign.tsx`), and in the window's name in the taskbar; closing the window to the tray minimises it
-  instead (`tray.rs`). It ends after 15 minutes without speech, after 8 hours, and when the vault is closed. Its
+  instead (`tray.rs`). It ends after 15 minutes without speech, after 8 hours, and when the vault is closed. What
+  the computer plays counts too: a video, or anything else with speech in it, is somebody speaking, and Stop is
+  what ends that. Sound without words, such as music that was left playing, ends it as well, but only when for
+  those 15 minutes the microphone alone heard nobody and no words came although PM had listened to all there was.
+  Words that are behind, that never came, or that a company writes down minutes later, decide nothing. Its
   sound is on the disk until the document is there, encrypted under a key of its own that only the vault has
   (`speech/tape.rs`), then deleted, unless the person ticked "Keep the sound" before it began
   (`speech/recorder.rs`). The key goes first, so a file the disk won't let go of can't be read.
 - **What the computer plays is heard for a meeting, and for nothing else.** In an online call the others are in
   there. A switch beside Record says so and can be turned off before each one; it is on, because a call without the
-  others is half a meeting. PM takes the whole of it, music and other programs too, while that recording runs, and
-  the page says whether it hears any (`speech/system_sound.rs`). It goes into the same sound as the microphone's
-  and is kept or deleted with it. `SystemSound::open` has one caller, `commands/meetings.rs`, held by the same
-  test. No text box and no mod gets it.
+  others is half a meeting. PM takes all of it, music and other programs too, while that recording runs: on a Mac
+  what goes to any output, on Windows and Linux only what goes to the one the system uses. A call on another one
+  is missing there. The page says whether PM hears any, and what to do while it hears none
+  (`speech/system_sound.rs`). It goes into the same sound as the microphone's and is kept or deleted with it.
+  `SystemSound::open` has one caller, `commands/meetings.rs`, held by the same test. No text box and no mod gets it.
 - **PM says to tell the others, on the page that records, every time.** It can't check that they were told.
 - **No page of PM's can open it either.** The webview refuses microphone, camera and screen to every page and
   every mod's frame (`mods/engine.rs`).

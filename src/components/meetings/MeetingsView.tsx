@@ -73,7 +73,8 @@ export function MeetingsView({ backgroundModel, onOpenVoice }: Props) {
             </p>
             <p>
               It goes on when you use the rest of PM, and stops when nobody has spoken for 15
-              minutes.
+              minutes. A video, or anything else with speech in it, counts as somebody speaking, and
+              music may too, so press Stop when the meeting is over.
             </p>
             <p>
               The sound is kept encrypted on this computer until the document is there, then deleted
@@ -175,7 +176,7 @@ function Begin({ busy, run, backgroundModel, onOpenVoice }: { busy: boolean; run
       <div>
         <SettingRow
           label="Record what this computer plays too"
-          description="For an online call: PM then hears the others as well as you."
+          description={`For an online call: PM then hears the others as well as you.${onMac() ? "" : " The call has to use the same loudspeakers or headphones as this computer."}`}
         >
           {(a11y) => <Toggle {...a11y} checked={computer} onChange={setComputer} />}
         </SettingRow>
@@ -265,20 +266,30 @@ function Heard({ computer }: { computer: Meeting["computer"] }) {
   return (
     <p role="status" className="text-xs text-ink3">
       {computer.is === "off" && "PM records your microphone."}
-      {computer.is === "heard" && "PM records your microphone and what this computer plays."}
+      {computer.is === "heard" &&
+        (onMac()
+          ? "PM records your microphone and what this computer plays."
+          : "PM records your microphone and what plays on the loudspeakers or headphones this computer uses. A call on other ones is missing.")}
       {computer.is === "quiet" && (
         <>
           PM records your microphone. This computer hasn’t played anything yet.
-          {/mac/i.test(navigator.platform) && ` ${ALLOW_ON_MAC}`}
+          {` ${onMac() ? ALLOW_ON_MAC : SAME_OUTPUT}`}
         </>
       )}
     </p>
   );
 }
 
+/** There PM hears what goes to any output. */
+const onMac = () => /mac/i.test(navigator.platform);
+
 /** A Mac that was told no gives PM silence, and doesn't say so. */
 const ALLOW_ON_MAC =
   "If you can hear the others, allow PM in System Settings, under Privacy & Security, Screen & System Audio Recording.";
+
+/** On Windows and Linux PM hears the one output the system uses, and a call can use another. */
+const SAME_OUTPUT =
+  "PM hears only what plays on the loudspeakers or headphones this computer uses. If you can hear the others, the call uses different ones: choose the same in the call and in your sound settings.";
 
 const DOING = {
   writing: "Writing down the rest…",

@@ -484,8 +484,9 @@ release remain the open post-v1 work.
   WebSocket on PM's own HTTP client (`speech/line.rs`), with the user's own key, to OpenAI (`openai_speech.rs`) or
   ElevenLabs (`elevenlabs_speech.rs`). Both go through `llm_gateway::speech_call`, which asks the daily limit, and
   book a `speech` usage row. A further service is one more `By` and, for live words, one more `Protocol`: what
-  its messages look like, and nothing about when they are sent. ElevenLabs answers no chat, so its key is kept
-  from Settings → Voice (`commands/voice.rs`) and `CloudProvider::ElevenLabs` is in no list of models.
+  its messages look like and how long a passage may last, and nothing else about when they are sent. ElevenLabs
+  answers no chat, so its key is kept from Settings → Voice (`commands/voice.rs`) and
+  `CloudProvider::ElevenLabs` is in no list of models.
   **Recording a meeting (#1271):** `speech/recorder.rs`, one thread that writes the sound to an encrypted file
   (`tape.rs`) and one that turns it into words at its own pace and has the document made (`minutes.rs`). What it
   needs of PM is the `Desk` in `commands/meetings.rs`; its tests bring a made-up one. What the computer plays,
