@@ -33,6 +33,9 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
+    ],
+  },
+  {
     version: "3.299.0-alpha",
     date: "2026-12-30",
     highlights: [
