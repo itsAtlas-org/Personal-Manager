@@ -6,15 +6,22 @@
 //! asks [`voice_status`] again until it has ended. Then speaking into a text box: [`start_dictation`] is
 //! the one command that opens the microphone, and only while the Voice mod runs.
 
+use std::sync::Arc;
+
+use serde::Serialize;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, Window};
 
 use crate::error::{Error, Result};
+use crate::llm_gateway::CloudProvider;
 use crate::mods::voice;
-use crate::speech::dictation::{Dictation, Event};
+use crate::openrouter::{self, SpeechModel};
+use crate::secret::Secret;
+use crate::speech::cloud::{Bill, Book, By, Live, Pieces, Way};
+use crate::speech::dictation::{Dictation, Event, Listener};
 use crate::speech::microphone::Microphone;
 use crate::speech::{Speech, Status, Trouble};
-use crate::AppState;
+use crate::{direct_providers, secrets, AppState};
 
 /// Do `what` off the async runtime, and say how things stand after it.
 async fn then_status(
@@ -94,30 +101,161 @@ pub async fn voice_input_on(app: AppHandle) -> Result<bool> {
     .await
 }
 
+/// Who turns speech into words from now on. A company needs its key first, so that nobody finds out in the
+/// middle of a sentence.
+#[tauri::command]
+pub async fn set_voice_by(app: AppHandle, by: By) -> Result<Status> {
+    let asked = app.clone();
+    crate::blocking::spawn_blocking_result("voice", move || {
+        by.company()
+            .map_or(Ok(()), |company| key_for(&asked, company).map(drop))
+    })
+    .await?;
+    if by == By::OpenRouter && app.state::<Speech>().cloud_model().is_none() {
+        // So that it works from now on; the page lists the others.
+        let models = openrouter::list_speech_models().await?;
+        let first = first_choice(&models).ok_or_else(|| {
+            Error::Other(
+                "OpenRouter offers no speech model with zero data retention right now.".into(),
+            )
+        })?;
+        let first = first.id.clone();
+        then_status(app.clone(), move |speech| speech.choose_cloud_model(&first)).await?;
+    }
+    then_status(app, move |speech| speech.choose_by(by)).await
+}
+
+/// The model PM takes when the user hasn't chosen: the first of these that OpenRouter offers with zero
+/// retention, best known first, or whichever comes first in its list.
+fn first_choice(models: &[SpeechModel]) -> Option<&SpeechModel> {
+    const KNOWN: [&str; 6] = [
+        "/gpt-transcribe",
+        "/nova-3",
+        "/scribe",
+        "/voxtral",
+        "/whisper-large-v3",
+        "/chirp",
+    ];
+    KNOWN
+        .iter()
+        .find_map(|known| models.iter().find(|m| m.id.contains(known)))
+        .or(models.first())
+}
+
+/// OpenRouter's speech models that keep nothing of what they are sent.
+#[tauri::command]
+pub async fn voice_cloud_models() -> Result<Vec<SpeechModel>> {
+    openrouter::list_speech_models().await
+}
+
+#[tauri::command]
+pub async fn set_voice_cloud_model(app: AppHandle, model: String) -> Result<Status> {
+    then_status(app, move |speech| speech.choose_cloud_model(&model)).await
+}
+
+/// The user's key for `company`, if they have one there and turned it on.
+fn key_for(app: &AppHandle, company: CloudProvider) -> Result<Secret> {
+    let name = company.display_name();
+    let key = match direct_providers::provider(company) {
+        Some(direct) => {
+            if !direct_providers::opted_in(&*app.state::<AppState>().conn()?, company)? {
+                return Err(Error::Other(format!(
+                    "{name} is off. Turn it on in Settings, under AI & Models."
+                )));
+            }
+            (direct.get_key)()?
+        }
+        None => secrets::get_openrouter_key()?,
+    };
+    key.ok_or_else(|| {
+        Error::Other(format!(
+            "PM has no key for {name}. Add it in Settings, under AI & Models."
+        ))
+    })
+}
+
+/// Puts what speech cost in the log of the vault that is open now, and in no other.
+fn book(app: &AppHandle) -> Book {
+    let app = app.clone();
+    let epoch = app.state::<AppState>().store_epoch();
+    Arc::new(move |bill: Bill| {
+        let state = app.state::<AppState>();
+        let Ok(conn) = state.conn() else { return };
+        if state.check_same_vault(epoch).is_ok() {
+            super::log_usage(&conn, "speech", Some(&bill.model), &bill.usage, &bill.meta);
+        }
+    })
+}
+
+type Ears = Box<dyn Listener>;
+type Listen = Box<dyn FnOnce() -> std::result::Result<Ears, Trouble> + Send>;
+
+/// What will turn speech into words, by the user's choice. Everything that can be missing is asked for
+/// here, before the microphone opens; what takes a while is left to the function it returns.
+fn ears(app: &AppHandle) -> Result<Listen> {
+    let speech = app.state::<Speech>().inner().clone();
+    let by = speech.by();
+    let Some(company) = by.company() else {
+        speech
+            .require_here()
+            .map_err(|trouble| Error::Other(trouble.to_string()))?;
+        return Ok(Box::new(move || Ok(Box::new(speech.listen()?) as Ears)));
+    };
+    let key = key_for(app, company)?;
+    let book = book(app);
+    let language = speech.cloud_language();
+    if by == By::OpenAi {
+        return Ok(Box::new(move || {
+            Ok(Box::new(Live::open(&key, language.as_deref(), book)?) as Ears)
+        }));
+    }
+    let model = speech.cloud_model().ok_or_else(|| {
+        Error::Other("Choose one of OpenRouter's speech models in Settings, under Voice.".into())
+    })?;
+    let way = Way {
+        by: company,
+        key,
+        model,
+        language,
+    };
+    Ok(Box::new(move || {
+        Ok(Box::new(Pieces::new(way, book)) as Ears)
+    }))
+}
+
+/// What the page needs to know of the listening it began.
+#[derive(Serialize)]
+pub struct Begun {
+    id: u64,
+    /// The company that hears it, or `None` when it stays on this computer.
+    company: Option<&'static str>,
+    /// Whether words come while somebody speaks.
+    live: bool,
+}
+
 /// Open the microphone and send the words to the window that asked, until [`stop_dictation`] or
 /// [`drop_dictation`] with the number this returns.
 #[tauri::command]
-pub async fn start_dictation(window: Window, on_event: Channel<Event>) -> Result<u64> {
+pub async fn start_dictation(window: Window, on_event: Channel<Event>) -> Result<Begun> {
     let app = window.app_handle().clone();
     let label = window.label().to_owned();
     crate::blocking::spawn_blocking_result("voice", move || {
         voice::require_on(&app.state::<AppState>())?;
-        let speech = app.state::<Speech>().inner().clone();
-        speech
-            .require_here()
-            .map_err(|trouble| Error::Other(trouble.to_string()))?;
+        let by = app.state::<Speech>().by();
+        let listen = ears(&app)?;
         let dictation = app.state::<Dictation>().inner().clone();
-        Ok(dictation.begin(
-            Microphone::open,
-            move || speech.listen(),
-            move |event| {
-                if matches!(event, Event::Words { .. }) {
-                    // Somebody who speaks is at work, as somebody who types is.
-                    app.state::<AppState>().mark_user_activity();
-                }
-                app.get_webview_window(&label).is_some() && on_event.send(event).is_ok()
-            },
-        ))
+        let id = dictation.begin(Microphone::open, listen, move |event| {
+            if matches!(event, Event::Words { .. }) {
+                // Somebody who speaks is at work, as somebody who types is.
+                app.state::<AppState>().mark_user_activity();
+            }
+            app.get_webview_window(&label).is_some() && on_event.send(event).is_ok()
+        });
+        Ok(Begun {
+            id,
+            company: by.company().map(CloudProvider::display_name),
+            live: by != By::OpenRouter,
+        })
     })
     .await
 }
@@ -132,4 +270,29 @@ pub fn stop_dictation(app: AppHandle, id: u64) {
 #[tauri::command]
 pub fn drop_dictation(app: AppHandle, id: u64) {
     app.state::<Dictation>().drop_it(id);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_first_choice_is_one_that_is_offered() {
+        let of = |ids: &[&str]| {
+            let models: Vec<_> = ids
+                .iter()
+                .map(|id| SpeechModel {
+                    id: (*id).into(),
+                    name: String::new(),
+                })
+                .collect();
+            first_choice(&models).map(|m| m.id.clone())
+        };
+        assert_eq!(of(&[]), None);
+        assert_eq!(of(&["a/unknown", "b/other"]).as_deref(), Some("a/unknown"));
+        assert_eq!(
+            of(&["openai/whisper-large-v3-turbo", "deepgram/nova-3"]).as_deref(),
+            Some("deepgram/nova-3")
+        );
+    }
 }

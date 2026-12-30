@@ -424,7 +424,7 @@ fn typed(f: &Failure) -> Error {
 
 /// How a mid-stream `error` chunk reads: the same table, with the status the chunk carries as a
 /// number, else worked out from its type or code.
-fn stream_error(err: &Value) -> Error {
+pub(crate) fn stream_error(err: &Value) -> Error {
     let f = fields_from_value(err);
     let derived = match (f.kind.as_str(), f.code.as_str()) {
         ("insufficient_quota", _) | (_, "rate_limit_exceeded") => Some(429),

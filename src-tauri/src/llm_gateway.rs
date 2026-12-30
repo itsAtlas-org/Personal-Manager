@@ -2542,21 +2542,38 @@ async fn attempt<T>(
     arm: &CloudArm,
     call: impl std::future::Future<Output = Result<T>>,
 ) -> Result<T> {
+    // With auto-switch on there are several models and the error doesn't say which one failed: naming
+    // the first would put the wrong model in the headline, so none is named.
+    let model = match arm.models.as_slice() {
+        [only] => Some(only.as_str()),
+        _ => None,
+    };
+    attempt_on(arm.provider, model, call).await
+}
+
+async fn attempt_on<T>(
+    provider: CloudProvider,
+    model: Option<&str>,
+    call: impl std::future::Future<Output = Result<T>>,
+) -> Result<T> {
     let mark = crate::wire_mark::WireMark::nested();
     let out = mark.scope(call).await;
-    out.map_err(|e| {
-        stamp_attempt(
-            e,
-            arm.provider,
-            // With auto-switch on there are several models and the error doesn't say which one
-            // failed: naming the first would put the wrong model in the headline, so none is named.
-            match arm.models.as_slice() {
-                [only] => Some(only.as_str()),
-                _ => None,
-            },
-            mark.may_have_reached_the_wire(),
-        )
+    out.map_err(|e| stamp_attempt(e, provider, model, mark.may_have_reached_the_wire()))
+}
+
+/// ONE request that turns speech into words (`speech/cloud.rs`). There are no messages and no list of
+/// models in it, so it is no arm: the person chose the company for their voice, and it goes to no other. It
+/// asks the same daily limit first, and a failure says what it proved in the same way.
+pub(crate) async fn speech_call<T>(
+    provider: CloudProvider,
+    model: &str,
+    call: impl std::future::Future<Output = Result<T>>,
+) -> Result<T> {
+    attempt_on(provider, Some(model), async {
+        crate::daily_limit::gate(provider)?;
+        call.await
     })
+    .await
 }
 
 /// What a failed cloud attempt is, given whether anything of it may have reached the provider. PURE.

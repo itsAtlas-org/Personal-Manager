@@ -26,6 +26,7 @@ import type {
   TimeZoneSetting,
   VaultFault,
   ComparedPlan,
+  DictationBegun,
   DictationEvent,
   DayPlanState,
   MailAccount,
@@ -295,6 +296,8 @@ import type {
   TagSummary,
   MilestoneMention,
   WebChoice,
+  VoiceBy,
+  VoiceCloudModel,
   VoiceStatus,
   WebSearchState,
   WorkLog,
@@ -2793,6 +2796,15 @@ export const setVoiceModel = (model: string) => invoke<VoiceStatus>("set_voice_m
 export const setVoiceLanguage = (language: string) =>
   invoke<VoiceStatus>("set_voice_language", { language });
 
+/** Who turns speech into words. Refused for a company there is no key for. */
+export const setVoiceBy = (by: VoiceBy) => invoke<VoiceStatus>("set_voice_by", { by });
+
+/** OpenRouter's speech models that keep nothing of what they are sent. */
+export const voiceCloudModels = () => invoke<VoiceCloudModel[]>("voice_cloud_models");
+
+export const setVoiceCloudModel = (model: string) =>
+  invoke<VoiceStatus>("set_voice_cloud_model", { model });
+
 // ---- Speaking into PM's text boxes (Rust `commands/voice.rs`, `speech/dictation.rs`). The microphone and
 // the sound stay in Rust; the page gets words. ----
 
@@ -2801,11 +2813,11 @@ export const voiceInputOn = () => invoke<boolean>("voice_input_on");
 /** Fires in every window when {@link voiceInputOn} may answer differently. */
 export const onVoiceInputChanged = (handler: () => void): Promise<UnlistenFn> =>
   listen("voice://changed", () => handler());
-/** Opens the microphone. Resolves with the number to end it by; `onEvent` ends with `over`. */
+/** Opens the microphone. `onEvent` ends with `over`. */
 export const startDictation = (onEvent: (event: DictationEvent) => void) => {
   const channel = new Channel<DictationEvent>();
   channel.onmessage = onEvent;
-  return invoke<number>("start_dictation", { onEvent: channel });
+  return invoke<DictationBegun>("start_dictation", { onEvent: channel });
 };
 /** Closes the microphone. The last words still come. */
 export const stopDictation = (id: number) => invoke<void>("stop_dictation", { id });

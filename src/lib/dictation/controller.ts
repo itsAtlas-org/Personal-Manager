@@ -5,15 +5,18 @@
 // words; this decides when to begin and end, and writes what comes into the box. One at a time.
 //
 // Three ways it ends. **Stop** (the button, the shortcut, Escape, Enter, another window in front) closes
-// the microphone and still writes the last words. **Drop** closes it and writes nothing more: the user
+// the microphone and still writes the last words. **Leave** closes it and writes nothing more: the user
 // went on by hand, typing or pressing somewhere else, and words that land there later would be in the way.
 // And Rust ends it by itself, after a minute without a word or when something is wrong.
+//
+// Where a company gives the words only after the end, leaving would lose all that was said. So they are
+// still fetched, and shown beside the page to copy when the box is no longer the one the cursor is in.
 
 import { useSyncExternalStore } from "react";
 
 import { dropDictation, startDictation, stopDictation } from "../ipc";
 import type { DictationEvent } from "../types";
-import { Writer, type Field } from "./field";
+import { fieldOf, Writer, type Field } from "./field";
 
 export interface Dictating {
   field: Field;
@@ -23,18 +26,24 @@ export interface Dictating {
   level: number;
   /** Nothing at all comes from the microphone: what to do about it. */
   hint: string | null;
+  /** The company that hears it, or null when it stays on this computer. */
+  company: string | null;
+  /** Whether words come while the user speaks. */
+  live: boolean;
 }
 
 export interface DictationState {
   now: Dictating | null;
   /** Why the last one ended, when it wasn't the user's doing. */
   trouble: string | null;
+  /** What was said, when it couldn't go into its box. */
+  words: string | null;
 }
 
 /** Below this it is the room, or a microphone that isn't open yet. */
 const HEARD = 0.02;
 
-let state: DictationState = { now: null, trouble: null };
+let state: DictationState = { now: null, trouble: null, words: null };
 const listeners = new Set<() => void>();
 
 const set = (next: Partial<DictationState>) => {
@@ -53,21 +62,32 @@ class Session {
   private asked: "stop" | "drop" | null = null;
   /** The user's voice, or any sound, has been heard. */
   heard = false;
-  private readonly writer: Writer;
+  private writer: Writer;
+  private live = true;
+  /** Said, but not in the box. */
+  private kept: string[] = [];
 
-  constructor(field: Field) {
+  constructor(private readonly field: Field) {
     this.writer = new Writer(field);
   }
 
   async start(): Promise<void> {
     try {
-      this.id = await startDictation((event) => this.on(event));
+      const { id, company, live } = await startDictation((event) => this.on(event));
+      this.id = id;
+      this.live = live;
+      if (running === this) change({ company, live });
     } catch (e) {
       this.over(String(e));
       return;
     }
     // Ended before Rust had given it a number.
     if (this.asked) this.tell(this.asked);
+  }
+
+  /** The user went on by hand. */
+  leave(): void {
+    this.end(this.live || !this.heard ? "drop" : "stop");
   }
 
   end(how: "stop" | "drop"): void {
@@ -99,19 +119,32 @@ class Session {
         break;
       case "words":
         this.heard = true;
-        if (!this.writer.write(event.done, event.text)) this.end("drop");
+        if (this.live) {
+          if (!this.writer.write(event.done, event.text)) this.end("drop");
+        } else this.put(event.done);
         break;
       case "over":
-        this.writer.end();
+        if (this.kept.length === 0) this.writer.end();
         this.over(event.why);
         break;
     }
   }
 
+  /** Words that come after the end: into the box while it is still the one, or kept. */
+  private put(done: string[]): void {
+    const here = fieldOf(document.activeElement) === this.field;
+    if (here && this.kept.length === 0) {
+      // What was typed in the meantime stays, and the words come after it.
+      if (!this.writer.wrote) this.writer = new Writer(this.field);
+      if (this.writer.write(done, "")) return;
+    }
+    this.kept.push(...done);
+  }
+
   private over(why: string | null): void {
     if (running !== this) return;
     running = null;
-    set({ now: null, trouble: why });
+    set({ now: null, trouble: why, words: this.kept.join(" ") || null });
   }
 }
 
@@ -125,18 +158,27 @@ export const dictation = {
 
   start(field: Field): void {
     if (running) return;
-    set({ now: { field, phase: "opening", level: 0, hint: null }, trouble: null });
+    set({
+      now: { field, phase: "opening", level: 0, hint: null, company: null, live: true },
+      trouble: null,
+      words: null,
+    });
     running = new Session(field);
     void running.start();
   },
 
   stop: () => running?.end("stop"),
+  leave: () => running?.leave(),
+  /** The switch went off, or the window is closing: nothing is wanted any more. */
   drop: () => running?.end("drop"),
 
   /** Take down the line that says why the last one ended. */
   dismiss(): void {
     if (state.trouble !== null) set({ trouble: null });
   },
+
+  /** The user has the words that couldn't go into their box. */
+  putAway: () => set({ words: null }),
 };
 
 export function useDictation(): DictationState {

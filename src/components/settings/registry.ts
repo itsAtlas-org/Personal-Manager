@@ -366,14 +366,20 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
         id: "voice",
         label: "Voice",
         Icon: VoiceIcon,
-        hint: "Turning speech into words on this computer",
+        hint: "Turning speech into words",
         keywords: "speech dictation dictate microphone talk speak transcribe",
         sections: [
           {
+            id: "sec-voice-by",
+            label: "Who writes down what you say",
+            hint: "This computer, OpenRouter or OpenAI",
+            keywords: "cloud private local openrouter openai key language",
+          },
+          {
             id: "sec-voice-model",
-            label: "Speech model",
+            label: "Speech model on this computer",
             hint: "The model that turns speech into words",
-            keywords: "download language nemotron nvidia offline private remove",
+            keywords: "download nemotron nvidia offline private remove",
           },
           {
             id: "sec-voice-try",

@@ -25,6 +25,8 @@ import { DictationHost } from "./DictationHost";
 let say: (event: DictationEvent) => void;
 let changed: () => void;
 let ids = 0;
+/** Who turns it into words. */
+let hears: { company: string | null; live: boolean };
 
 const rect = (left: number, top: number, width: number, height: number) =>
   ({
@@ -40,6 +42,7 @@ const rect = (left: number, top: number, width: number, height: number) =>
 
 beforeEach(() => {
   ids = 0;
+  hears = { company: null, live: true };
   ipc.voiceInputOn.mockResolvedValue(true);
   ipc.onVoiceInputChanged.mockImplementation((f: () => void) => {
     changed = f;
@@ -48,7 +51,7 @@ beforeEach(() => {
   ipc.onModsChanged.mockResolvedValue(() => {});
   ipc.startDictation.mockImplementation((on: typeof say) => {
     say = (event) => act(() => on(event));
-    return Promise.resolve(++ids);
+    return Promise.resolve({ id: ++ids, ...hears });
   });
   ipc.stopDictation.mockResolvedValue(undefined);
   ipc.dropDictation.mockResolvedValue(undefined);
@@ -275,12 +278,12 @@ describe("the microphone on a text box", () => {
 
   it("stops one that was ended before it had begun", async () => {
     await open();
-    let answer: (id: number) => void = () => {};
+    let answer: (begun: { id: number } & typeof hears) => void = () => {};
     ipc.startDictation.mockImplementation(() => new Promise((r) => (answer = r)));
     await act(async () => fireEvent.click(mic()!));
     await act(async () => fireEvent.click(mic()!));
     expect(ipc.stopDictation).not.toHaveBeenCalled();
-    await act(async () => answer(7));
+    await act(async () => answer({ id: 7, ...hears }));
     expect(ipc.stopDictation).toHaveBeenCalledWith(7);
   });
 
@@ -304,5 +307,70 @@ describe("the microphone on a text box", () => {
     expect(screen.getAllByText(/PM hears nothing\./).length).toBeGreaterThan(0);
     say({ kind: "level", level: 0.2 });
     expect(screen.queryByText(/PM hears nothing\./)).toBeNull();
+  });
+
+  it("says who hears it for as long as it leaves this computer", async () => {
+    hears = { company: "OpenAI", live: true };
+    await open();
+    await begin();
+    expect(screen.getAllByText("Listening, through OpenAI").length).toBeGreaterThan(0);
+  });
+});
+
+describe("words that come only after the end", () => {
+  const speak = async () => {
+    hears = { company: "OpenRouter", live: false };
+    await open();
+    await begin();
+    say({ kind: "level", level: 0.5 });
+  };
+
+  it("go into the box after Stop", async () => {
+    await speak();
+    expect(screen.getAllByText(/The words come when you stop/).length).toBeGreaterThan(0);
+    await key("keyDown", { key: "Enter" });
+    expect(ipc.stopDictation).toHaveBeenCalledWith(1);
+    expect(sent).not.toHaveBeenCalled();
+    expect(screen.getAllByText("OpenRouter is writing it down…").length).toBeGreaterThan(0);
+    say({ kind: "words", done: ["Call the bank"], text: "" });
+    say({ kind: "over", why: null });
+    expect(box().value).toBe("Call the bank");
+  });
+
+  it("come after what the user typed in the meantime", async () => {
+    await speak();
+    await key("keyDown", { key: "x" });
+    expect(ipc.dropDictation).not.toHaveBeenCalled();
+    expect(ipc.stopDictation).toHaveBeenCalledWith(1);
+    fireEvent.change(box(), { target: { value: "Today" } });
+    box().setSelectionRange(5, 5);
+    say({ kind: "words", done: ["call the bank"], text: "" });
+    say({ kind: "over", why: null });
+    expect(box().value).toBe("Today call the bank");
+  });
+
+  it("are kept to copy when the user is in another box", async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    await speak();
+    await go("Other");
+    await act(async () => new Promise((r) => setTimeout(r, 5)));
+    expect(ipc.stopDictation).toHaveBeenCalledWith(1);
+    say({ kind: "words", done: ["call the bank"], text: "" });
+    say({ kind: "over", why: null });
+    expect(box().value).toBe("");
+    expect(box("Other").value).toBe("");
+    expect(screen.getByText("call the bank")).toBeTruthy();
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Copy" })));
+    expect(writeText).toHaveBeenCalledWith("call the bank");
+    expect(screen.queryByText("call the bank")).toBeNull();
+  });
+
+  it("aren't asked for when nothing was said", async () => {
+    hears = { company: "OpenRouter", live: false };
+    await open();
+    await begin();
+    await key("keyDown", { key: "x" });
+    expect(ipc.dropDictation).toHaveBeenCalledWith(1);
   });
 });

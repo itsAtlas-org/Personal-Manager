@@ -52,6 +52,25 @@ pub enum Event {
 pub trait Listener: Send {
     fn hear(&mut self, sound: &[i16]) -> Result<Heard, Trouble>;
     fn finish(&mut self) -> Result<Heard, Trouble>;
+
+    /// Whether somebody spoke a moment ago, for a listener whose words come only at the end.
+    fn speaking(&self) -> bool {
+        false
+    }
+}
+
+impl Listener for Box<dyn Listener> {
+    fn hear(&mut self, sound: &[i16]) -> Result<Heard, Trouble> {
+        (**self).hear(sound)
+    }
+
+    fn finish(&mut self) -> Result<Heard, Trouble> {
+        (**self).finish()
+    }
+
+    fn speaking(&self) -> bool {
+        (**self).speaking()
+    }
 }
 
 impl Listener for super::Session {
@@ -203,6 +222,9 @@ fn run<L: Listener + 'static>(
         if waiting.len() >= LEAST {
             let piece: Vec<i16> = waiting.drain(..waiting.len().min(MOST)).collect();
             let heard = listener.hear(&piece).map_err(|t| t.to_string())?;
+            if listener.speaking() {
+                quiet = 0;
+            }
             if let Some(news) = news(heard, &mut before) {
                 quiet = 0;
                 if !tell(news) {

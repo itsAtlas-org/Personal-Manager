@@ -39,6 +39,15 @@ const WORDS: Record<Dictating["phase"], string> = {
   ending: "Writing the last words…",
 };
 
+/** What the sign says. Speech that leaves this computer is said for as long as it does. */
+function saying({ phase, company, live }: Dictating): string {
+  if (!company || phase === "opening") return WORDS[phase];
+  if (phase === "ending") return live ? WORDS.ending : `${company} is writing it down…`;
+  return live
+    ? `Listening, through ${company}`
+    : `Listening, through ${company}. The words come when you stop.`;
+}
+
 /** The box the cursor is in, when words can go into it. */
 function useFocusedField(): Field | null {
   const [field, setField] = useState<Field | null>(() => fieldOf(document.activeElement));
@@ -61,7 +70,7 @@ export function DictationHost() {
 }
 
 function Host() {
-  const { now, trouble } = useDictation();
+  const { now, trouble, words } = useDictation();
   const focused = useFocusedField();
   const field = now?.field ?? focused;
   const dialog = useTopmostModalDialog();
@@ -128,9 +137,7 @@ function Host() {
 
   const view = (
     <div ref={host} data-popover-panel="" data-dictation-host="" className="contents">
-      <VisuallyHidden role="status">
-        {now ? `${WORDS[now.phase]} ${now.hint ?? ""}` : ""}
-      </VisuallyHidden>
+      <VisuallyHidden role="status">{now ? `${saying(now)} ${now.hint ?? ""}` : ""}</VisuallyHidden>
       {field && spot && (
         <IconButton
           label={now ? "Stop listening" : "Speak"}
@@ -150,7 +157,7 @@ function Host() {
         <Beside field={field}>
           <span className="pm-paper pointer-events-auto flex items-center gap-2 rounded-[var(--radius-sm)] border border-border2 bg-panel py-1 pl-3 pr-1 text-xs text-ink2 shadow-lg">
             <Loudness level={now.phase === "listening" ? now.level : 0} />
-            <span className="min-w-0">{now.hint ?? WORDS[now.phase]}</span>
+            <span className="min-w-0">{now.hint ?? saying(now)}</span>
             {now.phase !== "ending" && (
               <Button variant="tertiary" size="xs" tabIndex={-1} onClick={() => dictation.stop()}>
                 Stop
@@ -163,6 +170,11 @@ function Host() {
         <Beside field={field}>
           <Trouble text={trouble} />
         </Beside>
+      )}
+      {words && (
+        <div className="pointer-events-none fixed inset-x-2 bottom-4 z-[60] flex justify-center">
+          <Unplaced text={words} />
+        </div>
       )}
     </div>
   );
@@ -201,6 +213,34 @@ function Loudness({ level }: { level: number }) {
         />
       ))}
     </span>
+  );
+}
+
+/** What was said for a box the user has left since. */
+function Unplaced({ text }: { text: string }) {
+  return (
+    <div
+      role="status"
+      className="pm-paper pointer-events-auto flex max-w-[34rem] flex-col gap-2 rounded-[var(--radius-sm)] border border-border2 bg-panel p-3 text-sm text-ink shadow-lg"
+    >
+      <span className="text-xs text-ink3">What you said, for the box you left</span>
+      <span className="max-h-40 select-text overflow-y-auto [overflow-wrap:anywhere]">{text}</span>
+      <span className="flex justify-end gap-2">
+        <Button
+          size="xs"
+          variant="secondary"
+          // Where the system refuses, it stays, and can be selected.
+          onClick={() =>
+            void navigator.clipboard?.writeText(text).then(dictation.putAway, () => {})
+          }
+        >
+          Copy
+        </Button>
+        <Button size="xs" variant="tertiary" onClick={() => dictation.putAway()}>
+          Dismiss
+        </Button>
+      </span>
+    </div>
   );
 }
 
@@ -277,7 +317,7 @@ function useKeysAndPresses(host: React.RefObject<HTMLElement | null>) {
           dictation.stop();
           break;
         case "drop":
-          dictation.drop();
+          dictation.leave();
           break;
       }
     };
@@ -289,9 +329,9 @@ function useKeysAndPresses(host: React.RefObject<HTMLElement | null>) {
       held = null;
     };
     const onPress = (e: Event) => {
-      if (dictation.isOn() && !host.current?.contains(e.target as Node)) dictation.drop();
+      if (dictation.isOn() && !host.current?.contains(e.target as Node)) dictation.leave();
     };
-    const onCompose = () => dictation.drop();
+    const onCompose = () => dictation.leave();
     // Out of the box, or out of the window. The system's question whether PM may use the microphone takes
     // PM out of the front too, so before the first sound that ends nothing.
     const onLeave = () =>
@@ -303,7 +343,7 @@ function useKeysAndPresses(host: React.RefObject<HTMLElement | null>) {
         if (!dictation.isOn()) return;
         if (!document.hasFocus()) {
           if (dictation.hasHeard()) dictation.stop();
-        } else if (fieldOf(document.activeElement) !== dictation.field()) dictation.drop();
+        } else if (fieldOf(document.activeElement) !== dictation.field()) dictation.leave();
       });
     window.addEventListener("keydown", onKeyDown, true);
     window.addEventListener("keyup", onKeyUp, true);

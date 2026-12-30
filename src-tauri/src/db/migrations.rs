@@ -2433,6 +2433,18 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (mod_id, id)
     );
     "#,
+    // v82: `usage_log.kind` admits 'speech', what turning speech into words cost where a company does it
+    // (`speech/cloud.rs`, #1268). The same text patch as v36 and v72.
+    //
+    // To renumber: this heading and the count pin in `connector_sources_lands_with_defaults`. Its own
+    // test finds it by the kind's name.
+    r#"
+    PRAGMA writable_schema = ON;
+    UPDATE sqlite_master
+       SET sql = replace(sql, '''web_decide''', '''web_decide'',''speech''')
+     WHERE type = 'table' AND name = 'usage_log';
+    PRAGMA writable_schema = OFF;
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -2854,7 +2866,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 81,
+            version, 82,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -2902,7 +2914,7 @@ mod tests {
              what a document looked like before is v75; \
              what the assistant suggested and changed is v76; \
              what was asked in the Focus box is v77; mail is v78; Gmail is v79; \
-             which mail was filed where is v80, the lines a mod puts on Focus are v81)"
+             which mail was filed where is v80, the lines a mod puts on Focus are v81; usage_log's speech kind is v82)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).
@@ -4099,6 +4111,8 @@ mod tests {
             "chat_prefs",
             // v72's.
             "web_decide",
+            // v82's.
+            "speech",
         ] {
             conn.execute(
                 "INSERT INTO usage_log(model, kind) VALUES ('m', ?1)",
@@ -4109,7 +4123,7 @@ mod tests {
         let count: i64 = conn
             .query_row("SELECT COUNT(*) FROM usage_log", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(count, 7, "all seven kinds persisted");
+        assert_eq!(count, 8, "all eight kinds persisted");
 
         // An unknown kind must still violate the relaxed CHECK — the constraint is narrowed, not dropped.
         assert!(

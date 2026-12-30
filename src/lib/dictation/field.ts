@@ -52,7 +52,8 @@ export class Writer {
   /** What goes before the next word: a space, and a full stop held back. */
   private lead: string;
   private readonly isLine: boolean;
-  private wrote = false;
+  /** Whether any word went in. */
+  wrote = false;
 
   constructor(readonly field: Field) {
     this.isLine = isInput(field);

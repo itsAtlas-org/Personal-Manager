@@ -935,9 +935,13 @@ export const HELP: Record<string, HelpEntry> = {
     title: "Your machine",
     body: "PM reads your memory, processor and graphics card, on this computer only, to work out which models would run well. It sends nothing about your hardware by itself. Measure speed times three short answers from a model your server has, to correct the estimates. Results are saved with your PM data, so backups and shared vaults include them. Copy results puts a summary on your clipboard.",
   },
+  "settings-voice-by": {
+    title: "Who writes down what you say",
+    body: "This computer does it unless you choose a company. Then what you say into PM's text boxes leaves this computer and is charged to your key: OpenRouter gives the words when you stop, OpenAI while you speak. The Listening sign names the company for as long as it hears you. With the language left on automatic, it is worked out from what is said. Kept on this computer only: another computer starts with its own.",
+  },
   "settings-voice-model": {
-    title: "Speech model",
-    body: "The program and the model that turn speech into words on this computer. Nothing is downloaded until you press Download, and you can remove it all again. With the language left on automatic, the model works out which one it hears; naming yours can help if it guesses wrong. Kept on this computer only: another computer asks again.",
+    title: "Speech model on this computer",
+    body: "The program and the model that turn speech into words on this computer. Nothing is downloaded until you press Download, and you can remove it all again. Kept on this computer only: another computer asks again.",
   },
   "settings-voice-try": {
     title: "Try it on this computer",

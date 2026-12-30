@@ -32,7 +32,12 @@ pub struct Resampler {
 
 impl Resampler {
     pub fn new(rate: u32, channels: u16) -> Self {
-        let (rate, out) = (u64::from(rate.max(1)), SAMPLE_RATE as u64);
+        Self::to(rate, SAMPLE_RATE as u32, channels)
+    }
+
+    /// The same, for somebody who takes another number of samples a second.
+    pub fn to(rate: u32, out: u32, channels: u16) -> Self {
+        let (rate, out) = (u64::from(rate.max(1)), u64::from(out));
         let divisor = gcd(rate, out);
         let (from, per) = (rate / divisor, out / divisor);
         let band = (out as f64 / rate as f64).min(1.0) * ROLL_OFF;
