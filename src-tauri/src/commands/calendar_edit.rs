@@ -118,8 +118,14 @@ pub struct CalendarEditState {
     creates: Mutex<HashMap<String, HeldCreate>>,
     /// One calendar sync at a time, so a fetch that started earlier can never finish after a later
     /// one has settled a save (plan A23). A second caller waits, then runs; the change check
-    /// ([`super::check_google_calendars`]) never waits, it skips.
+    /// ([`super::check_google_calendars`]) never waits, it skips. A download of history runs without
+    /// it and takes it only to write, over a mirror that may have moved on
+    /// (`crate::calendar_write::reconcile::keep_newer`).
     pub(crate) sync_lock: tokio::sync::Mutex<()>,
+    /// One pass over the calendars' histories at a time. Taken before the sync lock, never after it.
+    pub(crate) history_lock: tokio::sync::Mutex<()>,
+    /// The calendars whose history is waiting for the next pass, each once.
+    pub(crate) history_due: Mutex<Vec<super::calendars::HistoryDue>>,
     /// What the change check knows about each Google calendar (F3). Lock order: the DB, then this;
     /// never held across an await.
     pub(crate) fresh: Mutex<crate::calendar_fresh::Freshness>,

@@ -729,7 +729,7 @@ fn what_was_begun_in_one_vault_does_not_end_in_another() {
         ),
         (
             include_str!("../commands/calendars.rs"),
-            "async fn sync_every_calendar(",
+            "fn bring_histories_up_to_date(",
         ),
         (
             include_str!("../commands/calendars.rs"),
