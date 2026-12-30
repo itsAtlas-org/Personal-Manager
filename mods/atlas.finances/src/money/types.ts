@@ -3,6 +3,10 @@
 
 // What the page works with.
 
+import type { Layout } from "../statement/layout";
+import type { Payment } from "../statement/payments";
+import type { Statements } from "../statement/store";
+
 /** A day, as `YYYY-MM-DD`. */
 export type Day = string;
 
@@ -72,6 +76,8 @@ export interface MoneyState {
   /** Brought in from a calendar, with something still to fill in. */
   waiting: readonly Waiting[];
   google: GoogleState;
+  /** What came in from bank statements. */
+  statements: Statements;
   /** The amounts go to Google Calendar too, once that is on. */
   amounts: boolean;
   /** What is kept can't be read, so it is left alone and nothing can be changed. */
@@ -106,6 +112,16 @@ export interface MoneyStore {
   takeChange(id: string, draft: SubscriptionDraft): void;
   /** Have PM write the subscription over what was changed there. */
   keepMine(id: string): void;
+  /** Keep what is new in a statement file, and how its columns are matched. */
+  addStatement(layout: Layout, payments: readonly Payment[]): void;
+  /** Delete the payments of one account. */
+  forgetAccount(account: string): void;
+  /** A suggestion is a subscription now. */
+  addFound(key: string, draft: SubscriptionDraft): void;
+  /** A suggestion isn't one, and isn't made again. */
+  notOne(key: string): void;
+  /** Something the page itself has to tell the person. */
+  say(words: string): void;
   dismissNotice(): void;
   /** Resolves when nothing is on its way to PM any more. */
   idle(): Promise<void>;

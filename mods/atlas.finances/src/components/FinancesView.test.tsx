@@ -323,3 +323,140 @@ describe("Google Calendar", () => {
     expect(screen.queryByRole("region", { name: "Changed in Google Calendar" })).toBeNull();
   });
 });
+
+describe("a bank statement", () => {
+  /** Three months of an invented account, in a file with two lines above the names. */
+  const BODY = [
+    ["15/09/2026", "CARD PAYMENT TO EXAMPLE MUSIC 881", "-10.99"],
+    ["15/10/2026", "CARD PAYMENT TO EXAMPLE MUSIC 882", "-10.99"],
+    ["02/11/2026", "Example Employer", "1500.00"],
+    ["15/11/2026", "CARD PAYMENT TO EXAMPLE MUSIC 883", "-10.99"],
+  ];
+  const csv = (lines = BODY) =>
+    [
+      "Example account,1234",
+      "Made for you",
+      "Date,Description,Amount",
+      ...lines.map((l) => l.join(",")),
+    ].join("\n");
+  const choose = async (text: string, name = "november.csv") => {
+    const input = screen.getByLabelText<HTMLInputElement>("A bank statement file");
+    await act(async () => {
+      fireEvent.change(input, { target: { files: [new File([text], name)] } });
+      await new Promise((done) => setTimeout(done, 20));
+    });
+    await settle();
+  };
+  const dialog = () => screen.getByRole("dialog", { name: "Add a bank statement" });
+  const pick = (label: string, value: string) =>
+    fireEvent.change(within(dialog()).getByLabelText(label), { target: { value } });
+
+  it("is matched once, shown before it is kept, and suggests what repeats", async () => {
+    await show([]);
+    await choose(csv());
+    expect(dialog().textContent).toContain("november.csv");
+    expect(dialog().textContent).toContain("4 payments, from 15-09 to 15-11.");
+    expect(dialog().textContent).toContain("Out $32.97, in $1,500.00.");
+    await press("Add 4 payments");
+    expect(dialog().textContent).toContain("Give the account a name.");
+    expect(store.get().statements.payments).toEqual([]);
+    fireEvent.change(screen.getByLabelText("Name of the account"), { target: { value: "Main" } });
+    await press("Add 4 payments");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByText("4 payments came in.")).toBeTruthy();
+    const months = screen.getByRole("region", { name: "From your statements" });
+    expect(within(months).getAllByRole("group")).toHaveLength(3);
+    // Nothing is added by itself.
+    expect(store.get().subscriptions).toEqual([]);
+    const found = screen.getByRole("region", { name: "These look like subscriptions" });
+    expect(found.textContent).toContain("Paid 3 times, last on 15-11");
+    await press("Add Example Music");
+    expect(store.get().subscriptions).toMatchObject([
+      { name: "Example Music", amount: 1099, every: 1, unit: "month", from: "2026-11-15" },
+    ]);
+    expect(screen.queryByRole("region", { name: "These look like subscriptions" })).toBeNull();
+  });
+
+  it("the next file is read the same way, and only what is new in it counts", async () => {
+    await show([]);
+    await choose(csv());
+    fireEvent.change(screen.getByLabelText("Name of the account"), { target: { value: "Main" } });
+    await press("Add 4 payments");
+    await choose(csv([...BODY.slice(2), ["20/11/2026", "Example Shop", "-3.00"]]));
+    expect(within(dialog()).queryByLabelText("Amount")).toBeNull();
+    expect(dialog().textContent).toContain("2 payments are here already");
+    expect(within(dialog()).getByLabelText<HTMLSelectElement>("Which account is it?").value).toBe(
+      "Main",
+    );
+    pick("Which account is it?", "\u001fnew");
+    fireEvent.change(screen.getByLabelText("Name of the account"), { target: { value: "Card" } });
+    expect(dialog().textContent).toContain("are here already, under Main");
+    pick("Which account is it?", "Main");
+    await press("Add 1 payment");
+    expect(store.get().statements.payments).toHaveLength(5);
+    await choose(csv());
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", { name: "Nothing new to add" }).disabled,
+    ).toBe(true);
+    await press("Change the columns");
+    expect(within(dialog()).getByLabelText("Amount")).toBeTruthy();
+    await press("Cancel");
+    await press("Delete the payments of Main");
+    await press("Delete");
+    expect(store.get().statements.payments).toEqual([]);
+  });
+
+  it("asks which way round the dates are, and what a minus means, when the file doesn't say", async () => {
+    await show([]);
+    await choose("When,What,Amount\n03/04/2026,Example A,5.00\n05/04/2026,Example B,6.00\n");
+    expect(dialog().textContent).toContain("Say how the date is written");
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", { name: "Nothing new to add" }).disabled,
+    ).toBe(true);
+    pick("How the date is written", "mdy");
+    expect(dialog().textContent).toContain("from 04-03 to 04-05");
+    expect(dialog().textContent).toContain("Out $11.00, in $0.00.");
+    pick("An amount with a minus is", "out");
+    expect(dialog().textContent).toContain("Out $0.00, in $11.00.");
+  });
+
+  it("columns can be matched by hand: out and in apart, a fee and a currency", async () => {
+    await show([]);
+    await choose(
+      "Day,Who,A,B,Extra,Kind\n13/11/2026,Example A,5.00,,0.50,EUR\n14/11/2026,Example B,,6.00,,USD\n",
+    );
+    pick("The amounts are in", "two");
+    pick("Money out", "2");
+    pick("Money in", "3");
+    pick("Fee", "4");
+    pick("Currency", "5");
+    expect(dialog().textContent).toContain("Out \u20ac5.50, in \u20ac0.00.");
+    expect(dialog().textContent).toContain("in $6.00");
+    pick("The fee is", "in");
+    expect(dialog().textContent).toContain("Out \u20ac5.00");
+    pick("The columns' names", "");
+    expect(within(dialog()).getByLabelText("Date").textContent).toContain("Column 1: Day");
+  });
+
+  it("a file that is no table is refused in words", async () => {
+    await show([]);
+    for (const text of ["%PDF-1.7 and so on", "PK\u0003\u0004", "just words"]) {
+      await choose(text, "statement.bin");
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.getByText(/found no payments table/)).toBeTruthy();
+    }
+  });
+
+  it("a suggestion can be put right first, or taken away for good", async () => {
+    await show([]);
+    await choose(csv());
+    fireEvent.change(screen.getByLabelText("Name of the account"), { target: { value: "Main" } });
+    await press("Add 4 payments");
+    await press("Change Example Music first");
+    expect(screen.getByLabelText<HTMLInputElement>("Amount").value).toBe("10.99");
+    await press("Cancel");
+    await press("Example Music isn't a subscription");
+    expect(store.get().subscriptions).toEqual([]);
+    expect(screen.queryByRole("region", { name: "These look like subscriptions" })).toBeNull();
+  });
+});

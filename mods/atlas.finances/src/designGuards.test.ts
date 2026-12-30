@@ -32,9 +32,9 @@ it("every colour is one of PM's tokens, so every theme and contrast level reache
 });
 
 it("every <label> names its control: the form's Field has the only one", () => {
-  expect(filesWith(/<label\s/)).toEqual(["components/SubscriptionForm.tsx"]);
+  expect(filesWith(/<label\s/)).toEqual(["components/Field.tsx"]);
   expect(filesWith(/<label id=\{`\$\{id\}-label`\} htmlFor=\{id\}/)).toEqual([
-    "components/SubscriptionForm.tsx",
+    "components/Field.tsx",
   ]);
 });
 

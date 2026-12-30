@@ -3,12 +3,13 @@
 
 // The form for one subscription, new or already there.
 
-import { useId, useState, type FormEvent, type ReactNode } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { Button, DateField, Dialog, Input, Select } from "../../../../src/kit";
 import { amountText, currencies, currencyText, readAmount } from "../money/amount";
 import { nextCharge } from "../money/recur";
 import { CANCEL_MOST, NAME_MOST, NOTE_MOST } from "../money/stored";
 import type { Day, Subscription, SubscriptionDraft, Waiting } from "../money/types";
+import { Field } from "./Field";
 import { RHYTHMS, rhythmKey, rhythmText, type Rhythm } from "./words";
 
 const WRONG = {
@@ -23,6 +24,7 @@ type Fault = keyof typeof WRONG;
 export function SubscriptionForm({
   sub,
   waiting,
+  start,
   today,
   currency: startCurrency,
   onSave,
@@ -32,20 +34,23 @@ export function SubscriptionForm({
   sub: Subscription | null;
   /** What a new one starts from: an event that was brought in from a calendar. */
   waiting?: Waiting;
+  /** What a new one starts from: payments that look like one. */
+  start?: SubscriptionDraft;
   today: Day;
   /** The currency a new one starts with. */
   currency: string;
   onSave: (draft: SubscriptionDraft) => void;
   onClose: () => void;
 }) {
-  const [shown] = useState(() => (sub ? nextCharge(sub, today) : (waiting?.next ?? "")));
-  const [name, setName] = useState(sub?.name ?? waiting?.name ?? "");
-  const [currency, setCurrency] = useState(sub?.currency ?? startCurrency);
-  const [amount, setAmount] = useState(sub ? amountText(sub.amount, sub.currency) : "");
+  const begun = sub ?? start ?? null;
+  const [shown] = useState(() => (begun ? nextCharge(begun, today) : (waiting?.next ?? "")));
+  const [name, setName] = useState(begun?.name ?? waiting?.name ?? "");
+  const [currency, setCurrency] = useState(begun?.currency ?? startCurrency);
+  const [amount, setAmount] = useState(begun ? amountText(begun.amount, begun.currency) : "");
   // Null: PM couldn't tell how often the event repeats, and a guess would go by unseen.
   const [rhythm, setRhythm] = useState<Rhythm | null>(
-    sub
-      ? { every: sub.every, unit: sub.unit }
+    begun
+      ? { every: begun.every, unit: begun.unit }
       : waiting
         ? waiting.repeat
         : { every: 1, unit: "month" },
@@ -75,13 +80,16 @@ export function SubscriptionForm({
     // The date shown for one that is already there is its next charge. Left alone, the day it is counted
     // from stays too: one from the 31st that shows 28-02 is still the 31st's.
     const same =
-      sub !== null && from === shown && rhythm.every === sub.every && rhythm.unit === sub.unit;
+      begun !== null &&
+      from === shown &&
+      rhythm.every === begun.every &&
+      rhythm.unit === begun.unit;
     onSave({
       name,
       amount: kept,
       currency,
       ...rhythm,
-      from: same ? sub.from : from,
+      from: same ? begun.from : from,
       cancelDays: days === "" ? null : Number(days),
       note,
     });
@@ -228,45 +236,5 @@ export function SubscriptionForm({
         </Field>
       </form>
     </Dialog>
-  );
-}
-
-/** A control under its label, with one line about it or what is wrong with it. */
-function Field({
-  label,
-  about,
-  fault = null,
-  children,
-}: {
-  label: string;
-  about?: string;
-  fault?: string | null;
-  children: (field: {
-    id: string;
-    "aria-describedby": string | undefined;
-    "aria-invalid": boolean | undefined;
-  }) => ReactNode;
-}) {
-  const id = useId();
-  const line = fault ?? about;
-  return (
-    <div className="space-y-1">
-      <label id={`${id}-label`} htmlFor={id} className="block text-xs font-medium text-ink2">
-        {label}
-      </label>
-      {children({
-        id,
-        "aria-describedby": line === undefined ? undefined : `${id}-line`,
-        "aria-invalid": fault === null ? undefined : true,
-      })}
-      {line !== undefined && (
-        <p
-          id={`${id}-line`}
-          className={fault === null ? "text-xs text-ink3" : "text-xs text-st-due"}
-        >
-          {line}
-        </p>
-      )}
-    </div>
   );
 }
