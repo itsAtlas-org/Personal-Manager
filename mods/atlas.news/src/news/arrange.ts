@@ -16,7 +16,7 @@ const topicOf = (story: Story): TopicId => sourceOf(story.source).topic;
 
 /** Each source's newest group, then each one's next, and so on. Newest first in, so a source's first
  *  group is its newest and the sources come in the order of theirs. A group counts as its lead's. */
-function inTurns(groups: readonly StoryGroup[]): StoryGroup[] {
+export function inTurns(groups: readonly StoryGroup[]): StoryGroup[] {
   const bySource = new Map<SourceId, StoryGroup[]>();
   for (const group of groups) {
     const own = bySource.get(group.lead.source);
