@@ -418,8 +418,9 @@ export type DictationEvent =
   | { kind: "nothing"; hint: string }
   /** The passages that are done since the last time, and the one being said. */
   | { kind: "words"; done: string[]; text: string }
-  /** The last one. `why` when the user didn't ask for it. */
-  | { kind: "over"; why: string | null };
+  /** The last one. `why` when the user didn't ask for it, and `again` the number for `retryDictation`
+   *  when Rust still has sound whose words never came. */
+  | { kind: "over"; why: string | null; again: number | null };
 
 /** How a meeting's recording goes (Rust `speech::recorder::View`). */
 export interface Meeting {

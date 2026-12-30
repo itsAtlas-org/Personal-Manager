@@ -191,17 +191,24 @@ def get_recognizer(model, threads):
 
     _sessions.clear()
     _recognizer = None  # let go of the old one first: two at once would need twice the memory
-    _recognizer = sherpa_onnx.OnlineRecognizer.from_transducer(
-        num_threads=threads,
-        sample_rate=SAMPLE_RATE,
-        enable_endpoint_detection=True,
-        # Rule 1 closes a stretch with no words in it, which keeps the model fresh through a long
-        # silence. Rule 2 closes a passage. Rule 3 would cut by length.
-        rule1_min_trailing_silence=10.0,
-        rule2_min_trailing_silence=PAUSE_SECONDS,
-        rule3_min_utterance_length=NEVER,
-        **paths,
-    )
+    # From inside the folder, by the files' plain names: on Windows a path with a letter outside the
+    # system's own code page, as somebody's name can have, may not open in native code.
+    before = os.getcwd()
+    os.chdir(os.path.dirname(paths["tokens"]))
+    try:
+        _recognizer = sherpa_onnx.OnlineRecognizer.from_transducer(
+            num_threads=threads,
+            sample_rate=SAMPLE_RATE,
+            enable_endpoint_detection=True,
+            # Rule 1 closes a stretch with no words in it, which keeps the model fresh through a
+            # long silence. Rule 2 closes a passage. Rule 3 would cut by length.
+            rule1_min_trailing_silence=10.0,
+            rule2_min_trailing_silence=PAUSE_SECONDS,
+            rule3_min_utterance_length=NEVER,
+            **MODEL_FILES,
+        )
+    finally:
+        os.chdir(before)
     _loaded = (model, threads)
     return _recognizer
 

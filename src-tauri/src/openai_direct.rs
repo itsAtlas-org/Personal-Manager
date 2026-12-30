@@ -430,6 +430,7 @@ pub(crate) fn stream_error(err: &Value) -> Error {
         ("insufficient_quota", _) | (_, "rate_limit_exceeded") => Some(429),
         ("server_error", _) | (_, "server_error") => Some(500),
         (_, "server_is_overloaded") => Some(503),
+        (_, "invalid_api_key") => Some(401),
         _ => None,
     };
     let status = text_of(&err["code"]).parse::<u16>().ok().or(derived);

@@ -45,6 +45,8 @@ use crate::sidecar_engine::SPEECH;
 /// What the engine takes: 16-bit samples of one channel, this many a second.
 pub const SAMPLE_RATE: usize = 16_000;
 
+/// Said instead of ending the engine under somebody who speaks.
+const LISTENING: &str = "PM is listening right now. Stop that first.";
 /// How long the engine stays loaded after the last word. Loading takes a few seconds and holding it takes
 /// about 1 GB, so it waits for somebody who only paused, and no longer.
 const REST_AFTER: Duration = Duration::from_secs(5 * 60);
@@ -360,6 +362,7 @@ impl Speech {
     }
 
     /// The chosen language as companies name it, in two or three letters, or `None` for whichever they hear.
+    /// Norwegian is `no` to them: not each of them knows its two written forms apart.
     pub fn cloud_language(&self) -> Option<String> {
         let language = self.language(self.model());
         (language != AUTO)
@@ -371,6 +374,7 @@ impl Speech {
                     .to_lowercase()
             })
             .filter(|l| !l.is_empty())
+            .map(|l| if l == "nb" { "no".into() } else { l })
     }
 
     pub fn status(&self) -> Status {
@@ -434,7 +438,6 @@ impl Speech {
             }
             job.at(Phase::Loading, 0)?;
             speech.load(job.model)?;
-            speech.rest_later();
             Ok(())
         })
     }
@@ -454,6 +457,9 @@ impl Speech {
                 .and_then(|bytes| trial::read_wav(&bytes))
                 .ok_or(Trouble::NotHere)?;
             job.at(Phase::Loading, 0)?;
+            if !speech.0.listening.lock().unwrap().sessions.is_empty() {
+                return Err(Trouble::Other(LISTENING.into()));
+            }
             // As it is the first time somebody speaks: with nothing loaded.
             speech.manager().stop_worker();
             let load = speech.load(model)?;
@@ -498,13 +504,20 @@ impl Speech {
     }
 
     fn delete(&self, these: &[&Model]) -> Result<(), Trouble> {
+        // Held until the files are gone: whoever is listened to would have the engine started again on them.
+        let listening = self.0.listening.lock().unwrap();
+        if !listening.sessions.is_empty() {
+            return Err(Trouble::Other(LISTENING.into()));
+        }
         self.manager().prepare_for_runtime_removal();
         let models = self.models_dir();
-        let gone = |dir: &Path| match std::fs::remove_dir_all(dir) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-                Err(Trouble::Other(format!("PM couldn't delete all of it: {e}")))
-            }
-            _ => Ok(()),
+        // On Windows an engine that has just ended holds its files for a moment longer.
+        let gone = |dir: &Path| {
+            crate::wipe::remove_retrying(dir)
+                .then_some(())
+                .ok_or_else(|| {
+                    Trouble::Other("PM couldn't delete all of it. Try again in a moment.".into())
+                })
         };
         for model in these {
             gone(&model.dir(&models))?;
@@ -606,7 +619,10 @@ impl Speech {
     fn load(&self, model: &Model) -> Result<Duration, Trouble> {
         let began = Instant::now();
         let params = json!({ "model": model.id, "threads": model.threads });
-        self.call("load", params)?;
+        let loaded = self.call("load", params);
+        // Whatever comes next, or nothing: it holds the model from now on.
+        self.rest_later();
+        loaded?;
         Ok(began.elapsed())
     }
 

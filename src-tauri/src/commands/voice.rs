@@ -108,6 +108,7 @@ pub async fn voice_input_on(app: AppHandle) -> Result<bool> {
 #[tauri::command]
 pub async fn set_voice_by(app: AppHandle, by: By) -> Result<Status> {
     let asked = app.clone();
+    let before = app.state::<Speech>().by();
     crate::blocking::spawn_blocking_result("voice", move || {
         by.company().map_or(Ok(()), |company| {
             llm_gateway::speech_key(&asked, company).map(drop)
@@ -125,7 +126,15 @@ pub async fn set_voice_by(app: AppHandle, by: By) -> Result<Status> {
         let first = first.id.clone();
         then_status(app.clone(), move |speech| speech.choose_cloud_model(&first)).await?;
     }
-    then_status(app, move |speech| speech.choose_by(by)).await
+    then_status(app, move |speech| {
+        // The list may take a while, and whoever chose again in the meantime meant that.
+        if speech.by() == before {
+            speech.choose_by(by)
+        } else {
+            Ok(())
+        }
+    })
+    .await
 }
 
 /// The model PM takes when the user hasn't chosen: the first of these that OpenRouter offers with zero
@@ -191,14 +200,15 @@ fn ears(app: &AppHandle) -> Result<Listen> {
             Ok(Box::new(Live::open(&key, language.as_deref(), book)?) as Ears)
         }));
     }
-    let way = way(&speech, company, key)?;
+    let way = way(app, company, key)?;
     Ok(Box::new(move || {
         Ok(Box::new(Pieces::new(way, book)) as Ears)
     }))
 }
 
 /// How `company` is sent a piece of sound at a time.
-fn way(speech: &Speech, company: CloudProvider, key: Secret) -> Result<Way> {
+fn way(app: &AppHandle, company: CloudProvider, key: Secret) -> Result<Way> {
+    let speech = app.state::<Speech>().inner().clone();
     let model = match company {
         CloudProvider::OpenAi => FILES_MODEL.to_owned(),
         _ => speech.cloud_model().ok_or_else(|| {
@@ -212,7 +222,26 @@ fn way(speech: &Speech, company: CloudProvider, key: Secret) -> Result<Way> {
         key,
         model,
         language: speech.cloud_language(),
+        still: {
+            let app = app.clone();
+            Arc::new(move || {
+                app.state::<Speech>().by().company() == Some(company)
+                    && llm_gateway::speech_key(&app, company).is_ok()
+            })
+        },
     })
+}
+
+/// The same choice, for sound that is already here: a company gets it as a recording.
+fn late_ears(app: &AppHandle) -> Result<Listen> {
+    let Some(company) = app.state::<Speech>().by().company() else {
+        return ears(app);
+    };
+    let way = way(app, company, llm_gateway::speech_key(app, company)?)?;
+    let book = book(app);
+    Ok(Box::new(move || {
+        Ok(Box::new(Pieces::new(way, book)) as Ears)
+    }))
 }
 
 /// Whether there is anything to write a meeting down with.
@@ -231,7 +260,7 @@ pub(super) fn long_ears(app: &AppHandle) -> std::result::Result<recorder::Ears, 
         });
     };
     let way = llm_gateway::speech_key(app, company)
-        .and_then(|key| way(&speech, company, key))
+        .and_then(|key| way(app, company, key))
         .map_err(|e| Trouble::Other(e.to_string()))?;
     Ok(recorder::Ears {
         listener: Box::new(Pieces::one_by_one(way, book(app))),
@@ -249,29 +278,29 @@ pub struct Begun {
     live: bool,
 }
 
+fn for_a_text_box(app: &AppHandle) -> Result<()> {
+    voice::require_on(&app.state::<AppState>(), Switch::TextBoxes)?;
+    if app.state::<Recorder>().is_on() {
+        return Err(Error::Other(
+            "PM is recording a meeting. Stop that first to speak into a text box.".into(),
+        ));
+    }
+    Ok(())
+}
+
 /// Open the microphone and send the words to the window that asked, until [`stop_dictation`] or
 /// [`drop_dictation`] with the number this returns.
 #[tauri::command]
 pub async fn start_dictation(window: Window, on_event: Channel<Event>) -> Result<Begun> {
     let app = window.app_handle().clone();
-    let label = window.label().to_owned();
+    let tell = teller(&window, on_event);
     crate::blocking::spawn_blocking_result("voice", move || {
-        voice::require_on(&app.state::<AppState>(), Switch::TextBoxes)?;
-        if app.state::<Recorder>().is_on() {
-            return Err(Error::Other(
-                "PM is recording a meeting. Stop that first to speak into a text box.".into(),
-            ));
-        }
+        for_a_text_box(&app)?;
         let by = app.state::<Speech>().by();
         let listen = ears(&app)?;
-        let dictation = app.state::<Dictation>().inner().clone();
-        let id = dictation.begin(Microphone::open, listen, move |event| {
-            if matches!(event, Event::Words { .. }) {
-                // Somebody who speaks is at work, as somebody who types is.
-                app.state::<AppState>().mark_user_activity();
-            }
-            app.get_webview_window(&label).is_some() && on_event.send(event).is_ok()
-        });
+        let id = app
+            .state::<Dictation>()
+            .begin(Microphone::open, listen, tell);
         Ok(Begun {
             id,
             company: by.company().map(CloudProvider::display_name),
@@ -279,6 +308,42 @@ pub async fn start_dictation(window: Window, on_event: Channel<Event>) -> Result
         })
     })
     .await
+}
+
+/// Ask again for the words of what the one with number `id` couldn't send, by whatever the user has chosen
+/// now. The microphone stays closed.
+#[tauri::command]
+pub async fn retry_dictation(window: Window, id: u64, on_event: Channel<Event>) -> Result<Begun> {
+    let app = window.app_handle().clone();
+    let tell = teller(&window, on_event);
+    crate::blocking::spawn_blocking_result("voice", move || {
+        for_a_text_box(&app)?;
+        let by = app.state::<Speech>().by();
+        let listen = late_ears(&app)?;
+        let id = app
+            .state::<Dictation>()
+            .again(id, listen, tell)
+            .ok_or_else(|| Error::Other("PM no longer has what you said.".into()))?;
+        Ok(Begun {
+            id,
+            company: by.company().map(CloudProvider::display_name),
+            live: false,
+        })
+    })
+    .await
+}
+
+/// Tells the window that asked, for as long as it is there.
+fn teller(window: &Window, on_event: Channel<Event>) -> impl Fn(Event) -> bool + Send + 'static {
+    let app = window.app_handle().clone();
+    let label = window.label().to_owned();
+    move |event| {
+        if matches!(event, Event::Words { .. }) {
+            // Somebody who speaks is at work, as somebody who types is.
+            app.state::<AppState>().mark_user_activity();
+        }
+        app.get_webview_window(&label).is_some() && on_event.send(event).is_ok()
+    }
 }
 
 /// Close the microphone. The last words still come.

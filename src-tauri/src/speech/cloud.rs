@@ -102,7 +102,12 @@ pub struct Way {
     pub model: String,
     /// Two letters, or `None` for whichever it hears.
     pub language: Option<String>,
+    /// Whether it is still the user's choice. Asked before each time something is sent, because a recording
+    /// goes on for hours. It may read the disk.
+    pub still: Still,
 }
+
+pub type Still = Arc<dyn Fn() -> bool + Send + Sync>;
 
 impl Way {
     fn sender(self, book: Book) -> Send1 {
@@ -113,6 +118,15 @@ impl Way {
                 let mut tries = 0;
                 loop {
                     tries += 1;
+                    let still = way.still.clone();
+                    let still =
+                        crate::blocking::spawn_blocking_result("voice", move || Ok(still()));
+                    if !still.await.unwrap_or(false) {
+                        return Err(Trouble::Unpaid(format!(
+                            "PM no longer sends your voice to {}.",
+                            way.by.display_name()
+                        )));
+                    }
                     match way.once(&wav, seconds, &book).await {
                         Ok(words) => return Ok(words),
                         Err(e) if tries < 3 && may_ask_again(&e) => {
@@ -170,8 +184,19 @@ fn said(by: CloudProvider, e: &Error) -> Trouble {
         return Trouble::Other(e.to_string());
     };
     let why = match f.class {
+        // PM chose the model here, so it isn't gone: the key's project doesn't have it.
+        FailureClass::ModelGone if by == CloudProvider::OpenAi => {
+            "Your OpenAI key can't use OpenAI's speech model. Allow it for the key's project at \
+             platform.openai.com, or choose another way in Settings, under Voice."
+                .into()
+        }
         FailureClass::ModelGone => {
             format!("{company} no longer offers this speech model. Choose another one in Settings, under Voice.")
+        }
+        FailureClass::KeyBad if by == CloudProvider::OpenAi => {
+            "OpenAI doesn't accept your key for speech: it is wrong, or it isn't allowed to use audio. \
+             Look at it in Settings, under AI & Models."
+                .into()
         }
         FailureClass::KeyBad => {
             format!("{company} doesn't accept your key. Look at it in Settings, under AI & Models.")
@@ -202,10 +227,20 @@ pub struct Pieces {
     from: usize,
     piece: Vec<i16>,
     pauses: Pauses,
-    under_way: VecDeque<(Passage, Receiver<Result<String, Trouble>>)>,
+    under_way: VecDeque<Sent>,
+    /// What was sent and never came back as words, and the first reason why.
+    unsent: Vec<i16>,
+    trouble: Option<Trouble>,
     /// Never more than one under way, for sound that waits by itself: a piece that fails then takes no
     /// other with it that was paid for.
     one_by_one: bool,
+}
+
+/// A piece that is under way. The sound stays until its words are there.
+struct Sent {
+    passage: Passage,
+    sound: Vec<i16>,
+    words: Receiver<Result<String, Trouble>>,
 }
 
 impl Pieces {
@@ -228,15 +263,17 @@ impl Pieces {
             piece: Vec::new(),
             pauses: Pauses::default(),
             under_way: VecDeque::new(),
+            unsent: Vec::new(),
+            trouble: None,
             one_by_one: false,
         }
     }
 
     /// Send what there is, if anything was said in it.
     fn cut(&mut self) {
-        let piece = std::mem::take(&mut self.piece);
+        let sound = std::mem::take(&mut self.piece);
         let from = self.from;
-        self.from += piece.len();
+        self.from += sound.len();
         let spoken = self.pauses.spoken();
         self.pauses.forget();
         if !spoken {
@@ -248,46 +285,60 @@ impl Pieces {
             start: seconds(from),
             end: seconds(self.from),
         };
-        let words = (self.send)(wav(&piece), seconds(piece.len()));
-        let (give, take) = std::sync::mpsc::channel();
+        let answer = (self.send)(wav(&sound), seconds(sound.len()));
+        let (give, words) = std::sync::mpsc::channel();
         tauri::async_runtime::spawn(async move {
-            let _ = give.send(words.await);
+            let _ = give.send(answer.await);
         });
-        self.under_way.push_back((passage, take));
+        self.under_way.push_back(Sent {
+            passage,
+            sound,
+            words,
+        });
     }
 
     /// The words that have come, in the order they were said.
     fn come(&mut self) -> Result<Heard, Trouble> {
-        let mut heard = Heard::default();
-        while let Some((_, take)) = self.under_way.front() {
-            let words = match take.try_recv() {
-                Ok(words) => words?,
-                Err(TryRecvError::Empty) => break,
-                Err(TryRecvError::Disconnected) => return Err(Trouble::Lost),
-            };
-            self.arrived(words, &mut heard);
-        }
-        Ok(heard)
+        self.answers(|words| match words.try_recv() {
+            Ok(answer) => Some(answer),
+            Err(TryRecvError::Empty) => None,
+            Err(TryRecvError::Disconnected) => Some(Err(Trouble::Lost)),
+        })
     }
 
     /// All that are under way, however long they take.
     fn all(&mut self) -> Result<Heard, Trouble> {
-        let mut heard = Heard::default();
-        while let Some((_, take)) = self.under_way.front() {
-            let words = take.recv().map_err(|_| Trouble::Lost)??;
-            self.arrived(words, &mut heard);
-        }
-        Ok(heard)
+        self.answers(|words| Some(words.recv().unwrap_or(Err(Trouble::Lost))))
     }
 
-    fn arrived(&mut self, words: String, heard: &mut Heard) {
-        let Some((mut passage, _)) = self.under_way.pop_front() else {
-            return;
-        };
-        passage.text = words.trim().to_owned();
-        if !passage.text.is_empty() {
-            heard.done.push(passage);
+    /// `take` each answer until it gives none. A piece that fails takes no other with it: the words of the
+    /// others are told first, and why it failed is there for [`Listener::trouble`].
+    fn answers(
+        &mut self,
+        take: impl Fn(&Receiver<Result<String, Trouble>>) -> Option<Result<String, Trouble>>,
+    ) -> Result<Heard, Trouble> {
+        let mut heard = Heard::default();
+        while let Some(answer) = self.under_way.front().and_then(|sent| take(&sent.words)) {
+            let Some(mut sent) = self.under_way.pop_front() else {
+                break;
+            };
+            match answer {
+                Ok(words) => {
+                    words.trim().clone_into(&mut sent.passage.text);
+                    if !sent.passage.text.is_empty() {
+                        heard.done.push(sent.passage);
+                    }
+                }
+                Err(trouble) => {
+                    self.unsent.append(&mut sent.sound);
+                    self.trouble.get_or_insert(trouble);
+                }
+            }
         }
+        if heard.done.is_empty() {
+            return self.trouble.take().map_or(Ok(heard), Err);
+        }
+        Ok(heard)
     }
 }
 
@@ -313,6 +364,19 @@ impl Listener for Pieces {
 
     fn speaking(&self) -> bool {
         self.pauses.quiet_for() < 1.0
+    }
+
+    fn trouble(&mut self) -> Option<Trouble> {
+        self.trouble.take()
+    }
+
+    fn unsent(&mut self) -> Vec<i16> {
+        let mut unsent = std::mem::take(&mut self.unsent);
+        for sent in self.under_way.drain(..) {
+            unsent.extend(sent.sound);
+        }
+        unsent.append(&mut self.piece);
+        unsent
     }
 }
 
@@ -486,7 +550,8 @@ impl Live {
         if self.passage < SHORTEST {
             return Ok(());
         }
-        self.line.close_passage().map_err(wrong)?;
+        let closed = self.line.close_passage();
+        self.or_why(closed)?;
         self.told.open += 1;
         self.passage = 0;
         self.pauses.forget();
@@ -506,6 +571,22 @@ impl Live {
     fn heard(&mut self) -> Heard {
         self.told.heard(self.all as f64 / SAMPLE_RATE as f64)
     }
+
+    /// What OpenAI has said since the last time.
+    fn take_news(&mut self) -> Result<(), Trouble> {
+        while let Ok(news) = self.line.news.try_recv() {
+            self.take(news)?;
+        }
+        Ok(())
+    }
+
+    /// A line that is closed doesn't know why. OpenAI said it before it hung up.
+    fn or_why(&mut self, sent: crate::error::Result<()>) -> Result<(), Trouble> {
+        match sent {
+            Ok(()) => Ok(()),
+            Err(e) => self.take_news().and(Err(wrong(e))),
+        }
+    }
 }
 
 fn wrong(e: Error) -> Trouble {
@@ -520,7 +601,8 @@ impl Listener for Live {
             .take(sound.iter().map(|s| f32::from(*s) / 32_768.0), &mut out);
         // In tenths of a second, so that what waits for a slow line can be counted.
         for piece in out.chunks(openai_speech::LIVE_RATE as usize / 10) {
-            self.line.sound(piece).map_err(wrong)?;
+            let sent = self.line.sound(piece);
+            self.or_why(sent)?;
         }
         self.passage += sound.len();
         self.all += sound.len();
@@ -528,9 +610,7 @@ impl Listener for Live {
         if pause || self.passage >= LONGEST {
             self.close_passage()?;
         }
-        while let Ok(news) = self.line.news.try_recv() {
-            self.take(news)?;
-        }
+        self.take_news()?;
         Ok(self.heard())
     }
 

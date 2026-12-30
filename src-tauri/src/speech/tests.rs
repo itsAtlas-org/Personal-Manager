@@ -202,6 +202,23 @@ fn removing_the_last_model_takes_the_engine_with_it() {
 }
 
 #[test]
+fn nothing_is_removed_while_somebody_is_listened_to() {
+    let (speech, _, _tmp) = speech(fine);
+    let model = catalogue::first();
+    std::fs::create_dir_all(model.part_dir(&speech.models_dir())).unwrap();
+    let session = speech.listen_in(model, AUTO).unwrap();
+    speech.remove(&model.id).unwrap();
+    settle(&speech);
+    let why = speech.status().trouble.unwrap();
+    assert!(why.contains("listening"), "{why}");
+    assert!(speech.dir().exists());
+    drop(session);
+    speech.remove(&model.id).unwrap();
+    settle(&speech);
+    assert!(!speech.dir().exists());
+}
+
+#[test]
 fn a_try_of_what_is_not_here_says_so() {
     let (speech, asked, _tmp) = speech(fine);
     speech.try_it().unwrap();
@@ -331,7 +348,7 @@ fn by_hand_spoken_into_a_microphone_becomes_words() {
         }
         match event {
             Event::Words { done, .. } => words.extend(done),
-            Event::Over { why } => {
+            Event::Over { why, .. } => {
                 assert_eq!(why, None);
                 break;
             }
