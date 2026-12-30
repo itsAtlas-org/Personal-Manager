@@ -24,6 +24,32 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.354.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Save the files of a mail. PM never opens one itself, and marks it as downloaded, so your computer warns before a program in it runs.",
+      "Attach files to a mail. A forwarded mail brings its own, and you can leave one out. The last look before sending names every file.",
+    ],
+  },
+  {
+    version: "3.353.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Paste from Google Docs, Word or a web page and the formatting stays: headings, lists, checklists, tables, links and colours. Ctrl+Shift+V (⌘⇧V) pastes only the words.",
+      "Zoom in the document editor with − and +, or hold Ctrl (⌘) and scroll.",
+    ],
+  },
+  {
+    version: "3.352.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Change a Word file, a Google Doc or a text file right in PM. Press Edit, change it, and Save writes it back into the file where it lives: a watched folder, Google Drive or OneDrive.",
+      "If the file changed somewhere else in the meantime, PM writes nothing over it and offers to load it again or save yours as a new document.",
+      "Everything you didn't touch stays as it was. If something would look different in the file, PM says so before it saves.",
+      "The first time, PM asks for the permission to change files, for each account.",
+    ],
+  },
+  {
     version: "3.351.0-alpha",
     date: "2026-12-30",
     highlights: [

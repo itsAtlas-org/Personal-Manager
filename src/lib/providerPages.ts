@@ -14,6 +14,7 @@ export const GOOGLE_PAGES = {
   peopleApi: "https://console.cloud.google.com/apis/library/people.googleapis.com",
   gmailApi: "https://console.cloud.google.com/apis/library/gmail.googleapis.com",
   driveApi: "https://console.cloud.google.com/apis/library/drive.googleapis.com",
+  docsApi: "https://console.cloud.google.com/apis/library/docs.googleapis.com",
   sheetsApi: "https://console.cloud.google.com/apis/library/sheets.googleapis.com",
 } as const;
 

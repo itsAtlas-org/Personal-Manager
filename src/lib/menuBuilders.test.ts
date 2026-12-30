@@ -60,6 +60,18 @@ describe("documentMenuItems", () => {
     expect(last).toMatchObject({ label: "Delete…", danger: true });
   });
 
+  it("offers the editor on connected documents it can change where they live", () => {
+    const has = (over: Partial<Document>) =>
+      names(
+        documentMenuItems(doc({ source_type: "index_only", ...over }), { ...h, editText: vi.fn() }),
+      ).includes("Open in the editor");
+    expect(has({ title: "Beds.docx" })).toBe(true);
+    expect(has({ title: "Beds", external_ref: "/home/a/beds.md" })).toBe(true);
+    expect(has({ external_ref: "https://docs.google.com/document/d/x/edit" })).toBe(true);
+    expect(has({ external_ref: "https://docs.google.com/spreadsheets/d/x/edit" })).toBe(false);
+    expect(has({ title: "Beds.pdf" })).toBe(false);
+  });
+
   // The words promise no more than is known: some of these can only be edited as a copy.
   it("offers the editor on what PM holds the text of, and nowhere else", () => {
     const editText = vi.fn();
