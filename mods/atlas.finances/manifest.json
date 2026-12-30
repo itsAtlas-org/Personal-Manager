@@ -1,0 +1,49 @@
+{
+  "id": "atlas.finances",
+  "name": "Finances",
+  "description": "Keep track of your subscriptions: what they cost, when each is charged next, and the last day to cancel, on PM's Calendar.",
+  "version": "1.0.0",
+  "apiVersion": { "min": "1.0", "target": "1.0" },
+  "publisher": {
+    "tier": "first",
+    "author": "Atlas",
+    "sourceRepo": "itsAtlas-org/Personal-Manager",
+    "commit": "0000000000000000000000000000000000000000"
+  },
+  "authors": ["Bobby Yu"],
+  "licence": "AGPL-3.0-or-later",
+  "permissions": [
+    {
+      "id": "storage",
+      "why": "Keeps your subscriptions in your vault, and puts their dates on PM's Calendar."
+    },
+    { "id": "ui.tab", "why": "Shows your subscriptions in a tab of their own." }
+  ],
+  "contributions": {
+    "nav.tab": { "label": "Finances" },
+    "calendar.overlay": { "label": "Finances" },
+    "help": [
+      {
+        "id": "finances-totals",
+        "title": "What it comes to",
+        "body": "Every subscription you still have, added up for a month and for a year. A yearly one counts as a twelfth of its price each month, and a weekly one as a little over four charges.\nAmounts in different currencies are never added together: each has a line of its own."
+      },
+      {
+        "id": "finances-subscriptions",
+        "title": "Your subscriptions",
+        "body": "You type these in yourself: a name, what it costs, how often, and the day of the next charge. Finances works out the days after that. One charged on the 31st is charged on the last day of a shorter month.\nIf you have to cancel some days ahead, say how many, and the last day to cancel is shown too.\nPress Mark stopped when you have cancelled one. It is kept in a list of its own and no longer counted, and you can start it again.\nFinances never talks to a bank, a shop or any website. What you type stays in your vault and travels with a backup."
+      },
+      {
+        "id": "finances-calendar",
+        "title": "On the Calendar",
+        "body": "The coming charges, and the last days to cancel, are on PM's Calendar for the next two years. They show in PM only, not in Google Calendar or on your phone.\nFinances counts on each time you open this tab. To hide the dates, untick Finances under Mods in the Calendar's list."
+      }
+    ]
+  },
+  "data": {
+    "keys": [{ "key": "subscriptions", "class": "content" }]
+  },
+  "entry": { "page": "app/index.html" },
+  "answersSuspend": true,
+  "engines": { "frame": true }
+}
