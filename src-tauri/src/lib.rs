@@ -2639,6 +2639,7 @@ pub fn run() {
             commands::set_voice_cloud_model,
             commands::voice_input_on,
             commands::start_dictation,
+            commands::retry_dictation,
             commands::stop_dictation,
             commands::drop_dictation,
             commands::web_search_state,

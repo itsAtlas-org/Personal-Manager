@@ -13,6 +13,7 @@ const ipc = vi.hoisted(() => ({
   onVoiceInputChanged: vi.fn(),
   onModsChanged: vi.fn(),
   startDictation: vi.fn(),
+  retryDictation: vi.fn(),
   stopDictation: vi.fn(),
   dropDictation: vi.fn(),
 }));
@@ -51,6 +52,10 @@ beforeEach(() => {
   });
   ipc.onModsChanged.mockResolvedValue(() => {});
   ipc.startDictation.mockImplementation((on: typeof say) => {
+    say = (event) => act(() => on(event));
+    return Promise.resolve({ id: ++ids, ...hears });
+  });
+  ipc.retryDictation.mockImplementation((_id: number, on: typeof say) => {
     say = (event) => act(() => on(event));
     return Promise.resolve({ id: ++ids, ...hears });
   });
@@ -150,7 +155,7 @@ describe("the microphone on a text box", () => {
     await key("keyDown", { key: "Enter" });
     expect(sent).not.toHaveBeenCalled();
     say({ kind: "words", done: ["Call the bank today."], text: "" });
-    say({ kind: "over", why: null });
+    say({ kind: "over", why: null, again: null });
     expect(box().value).toBe("Call the bank today");
     expect(screen.getByRole("status").textContent).toBe("");
     await key("keyDown", { key: "Enter" });
@@ -179,7 +184,7 @@ describe("the microphone on a text box", () => {
     await key("keyDown", SHORTCUT);
     expect(ipc.stopDictation).toHaveBeenCalledWith(1);
     await key("keyUp", up);
-    say({ kind: "over", why: null });
+    say({ kind: "over", why: null, again: null });
 
     const now = vi.spyOn(Date, "now").mockReturnValue(1000);
     await key("keyDown", SHORTCUT);
@@ -220,7 +225,7 @@ describe("the microphone on a text box", () => {
     expect(ipc.stopDictation).not.toHaveBeenCalled();
     await key("keyDown", cmd);
     expect(ipc.stopDictation).toHaveBeenCalledWith(1);
-    say({ kind: "over", why: null });
+    say({ kind: "over", why: null, again: null });
     await key("keyUp", { key: "Meta" });
     const typed = new KeyboardEvent("keydown", { key: "d", code: "KeyD", cancelable: true });
     act(() => void window.dispatchEvent(typed));
@@ -374,7 +379,7 @@ describe("words that come only after the end", () => {
     expect(sent).not.toHaveBeenCalled();
     expect(screen.getAllByText("OpenRouter is writing it down…").length).toBeGreaterThan(0);
     say({ kind: "words", done: ["Call the bank"], text: "" });
-    say({ kind: "over", why: null });
+    say({ kind: "over", why: null, again: null });
     expect(box().value).toBe("Call the bank");
   });
 
@@ -386,7 +391,7 @@ describe("words that come only after the end", () => {
     fireEvent.change(box(), { target: { value: "Today" } });
     box().setSelectionRange(5, 5);
     say({ kind: "words", done: ["call the bank"], text: "" });
-    say({ kind: "over", why: null });
+    say({ kind: "over", why: null, again: null });
     expect(box().value).toBe("Today call the bank");
   });
 
@@ -398,13 +403,82 @@ describe("words that come only after the end", () => {
     await act(async () => new Promise((r) => setTimeout(r, 5)));
     expect(ipc.stopDictation).toHaveBeenCalledWith(1);
     say({ kind: "words", done: ["call the bank"], text: "" });
-    say({ kind: "over", why: null });
+    say({ kind: "over", why: null, again: null });
     expect(box().value).toBe("");
     expect(box("Other").value).toBe("");
     expect(screen.getByText("call the bank")).toBeTruthy();
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Copy" })));
     expect(writeText).toHaveBeenCalledWith("call the bank");
     expect(screen.queryByText("call the bank")).toBeNull();
+  });
+
+  it("leave the other box's keys alone while they are on their way", async () => {
+    await speak();
+    await key("keyDown", { key: "Enter" });
+    box("Other").focus();
+    fireEvent.keyDown(box("Other"), { key: "Enter" });
+    fireEvent.keyDown(box("Other"), { key: "Escape" });
+    say({ kind: "words", done: ["call the bank"], text: "" });
+    say({ kind: "over", why: null, again: null });
+    expect(box("Other").value).toBe("");
+    expect(screen.getByText("call the bank")).toBeTruthy();
+  });
+
+  it("write over nothing that was selected in the meantime", async () => {
+    await speak();
+    await key("keyDown", { key: "x" });
+    fireEvent.change(box(), { target: { value: "Today" } });
+    box().setSelectionRange(0, 5);
+    say({ kind: "words", done: ["call the bank"], text: "" });
+    say({ kind: "over", why: null, again: null });
+    expect(box().value).toBe("Today call the bank");
+  });
+
+  it("wait beside the ones that came before until they are copied", async () => {
+    const lose = async (words: string) => {
+      await go("Other");
+      await act(async () => new Promise((r) => setTimeout(r, 5)));
+      say({ kind: "words", done: [words], text: "" });
+      say({ kind: "over", why: null, again: null });
+    };
+    await speak();
+    await lose("call the bank");
+    await go("Message");
+    await begin();
+    say({ kind: "level", level: 0.5 });
+    expect(screen.getByText("call the bank")).toBeTruthy();
+    await lose("and eat");
+    expect(screen.getByText(/call the bank\s+and eat/)).toBeTruthy();
+  });
+
+  it("can be tried again when the company couldn't be reached", async () => {
+    await speak();
+    await key("keyDown", { key: "Enter" });
+    say({ kind: "over", why: "PM couldn't reach OpenRouter.", again: 1 });
+    expect(screen.getByText("PM couldn't reach OpenRouter.")).toBeTruthy();
+    // It stays while the user looks at something else.
+    await go("Other");
+    await go("Message");
+    const again = () => screen.getByRole("button", { name: "Try again" });
+    await act(async () => fireEvent.click(again()));
+    expect(ipc.retryDictation).toHaveBeenCalledWith(1, expect.any(Function));
+    expect(screen.queryByText("PM couldn't reach OpenRouter.")).toBeNull();
+    say({ kind: "over", why: "Still no way out.", again: 2 });
+    await act(async () => fireEvent.click(again()));
+    expect(ipc.retryDictation).toHaveBeenLastCalledWith(2, expect.any(Function));
+    say({ kind: "words", done: ["Call the bank"], text: "" });
+    say({ kind: "over", why: null, again: null });
+    expect(box().value).toBe("Call the bank");
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("are forgotten when the user doesn't want them", async () => {
+    await speak();
+    await key("keyDown", { key: "Enter" });
+    say({ kind: "over", why: "PM couldn't reach OpenRouter.", again: 1 });
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(ipc.dropDictation).toHaveBeenCalledWith(1);
+    expect(screen.queryByText("PM couldn't reach OpenRouter.")).toBeNull();
   });
 
   it("aren't asked for when nothing was said", async () => {

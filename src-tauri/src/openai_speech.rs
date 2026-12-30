@@ -172,6 +172,14 @@ impl Line {
         self.say(&json!({ "type": "input_audio_buffer.commit" }))
     }
 
+    /// One whose other end has hung up, and the way to say why it did.
+    #[cfg(test)]
+    pub fn broken() -> (Self, std::sync::mpsc::Sender<News>) {
+        let (to, _) = mpsc::channel(1);
+        let (tell, news) = std::sync::mpsc::channel();
+        (Self { to, news }, tell)
+    }
+
     fn say(&self, what: &Value) -> Result<()> {
         self.to.try_send(what.to_string()).map_err(|e| match e {
             mpsc::error::TrySendError::Full(_) => partway(

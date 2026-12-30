@@ -15,7 +15,9 @@ use tauri::{AppHandle, Manager, Window};
 use crate::error::{Error, Result};
 use crate::llm_gateway::{self, CloudProvider};
 use crate::mods::voice;
+use crate::openai_speech::FILES_MODEL;
 use crate::openrouter::{self, SpeechModel};
+use crate::secret::Secret;
 use crate::speech::cloud::{Bill, Book, By, Live, Pieces, Way};
 use crate::speech::dictation::{Dictation, Event, Listener};
 use crate::speech::microphone::Microphone;
@@ -105,6 +107,7 @@ pub async fn voice_input_on(app: AppHandle) -> Result<bool> {
 #[tauri::command]
 pub async fn set_voice_by(app: AppHandle, by: By) -> Result<Status> {
     let asked = app.clone();
+    let before = app.state::<Speech>().by();
     crate::blocking::spawn_blocking_result("voice", move || {
         by.company().map_or(Ok(()), |company| {
             llm_gateway::speech_key(&asked, company).map(drop)
@@ -122,7 +125,15 @@ pub async fn set_voice_by(app: AppHandle, by: By) -> Result<Status> {
         let first = first.id.clone();
         then_status(app.clone(), move |speech| speech.choose_cloud_model(&first)).await?;
     }
-    then_status(app, move |speech| speech.choose_by(by)).await
+    then_status(app, move |speech| {
+        // The list may take a while, and whoever chose again in the meantime meant that.
+        if speech.by() == before {
+            speech.choose_by(by)
+        } else {
+            Ok(())
+        }
+    })
+    .await
 }
 
 /// The model PM takes when the user hasn't chosen: the first of these that OpenRouter offers with zero
@@ -188,15 +199,45 @@ fn ears(app: &AppHandle) -> Result<Listen> {
             Ok(Box::new(Live::open(&key, language.as_deref(), book)?) as Ears)
         }));
     }
-    let model = speech.cloud_model().ok_or_else(|| {
-        Error::Other("Choose one of OpenRouter's speech models in Settings, under Voice.".into())
-    })?;
-    let way = Way {
+    let way = way(app, company, key)?;
+    Ok(Box::new(move || {
+        Ok(Box::new(Pieces::new(way, book)) as Ears)
+    }))
+}
+
+/// How `company` is sent a piece of sound at a time.
+fn way(app: &AppHandle, company: CloudProvider, key: Secret) -> Result<Way> {
+    let speech = app.state::<Speech>().inner().clone();
+    let model = match company {
+        CloudProvider::OpenAi => FILES_MODEL.to_owned(),
+        _ => speech.cloud_model().ok_or_else(|| {
+            Error::Other(
+                "Choose one of OpenRouter's speech models in Settings, under Voice.".into(),
+            )
+        })?,
+    };
+    Ok(Way {
         by: company,
         key,
         model,
-        language,
+        language: speech.cloud_language(),
+        still: {
+            let app = app.clone();
+            Arc::new(move || {
+                app.state::<Speech>().by().company() == Some(company)
+                    && llm_gateway::speech_key(&app, company).is_ok()
+            })
+        },
+    })
+}
+
+/// The same choice, for sound that is already here: a company gets it as a recording.
+fn late_ears(app: &AppHandle) -> Result<Listen> {
+    let Some(company) = app.state::<Speech>().by().company() else {
+        return ears(app);
     };
+    let way = way(app, company, llm_gateway::speech_key(app, company)?)?;
+    let book = book(app);
     Ok(Box::new(move || {
         Ok(Box::new(Pieces::new(way, book)) as Ears)
     }))
@@ -217,19 +258,14 @@ pub struct Begun {
 #[tauri::command]
 pub async fn start_dictation(window: Window, on_event: Channel<Event>) -> Result<Begun> {
     let app = window.app_handle().clone();
-    let label = window.label().to_owned();
+    let tell = teller(&window, on_event);
     crate::blocking::spawn_blocking_result("voice", move || {
         voice::require_on(&app.state::<AppState>())?;
         let by = app.state::<Speech>().by();
         let listen = ears(&app)?;
-        let dictation = app.state::<Dictation>().inner().clone();
-        let id = dictation.begin(Microphone::open, listen, move |event| {
-            if matches!(event, Event::Words { .. }) {
-                // Somebody who speaks is at work, as somebody who types is.
-                app.state::<AppState>().mark_user_activity();
-            }
-            app.get_webview_window(&label).is_some() && on_event.send(event).is_ok()
-        });
+        let id = app
+            .state::<Dictation>()
+            .begin(Microphone::open, listen, tell);
         Ok(Begun {
             id,
             company: by.company().map(CloudProvider::display_name),
@@ -237,6 +273,42 @@ pub async fn start_dictation(window: Window, on_event: Channel<Event>) -> Result
         })
     })
     .await
+}
+
+/// Ask again for the words of what the one with number `id` couldn't send, by whatever the user has chosen
+/// now. The microphone stays closed.
+#[tauri::command]
+pub async fn retry_dictation(window: Window, id: u64, on_event: Channel<Event>) -> Result<Begun> {
+    let app = window.app_handle().clone();
+    let tell = teller(&window, on_event);
+    crate::blocking::spawn_blocking_result("voice", move || {
+        voice::require_on(&app.state::<AppState>())?;
+        let by = app.state::<Speech>().by();
+        let listen = late_ears(&app)?;
+        let id = app
+            .state::<Dictation>()
+            .again(id, listen, tell)
+            .ok_or_else(|| Error::Other("PM no longer has what you said.".into()))?;
+        Ok(Begun {
+            id,
+            company: by.company().map(CloudProvider::display_name),
+            live: false,
+        })
+    })
+    .await
+}
+
+/// Tells the window that asked, for as long as it is there.
+fn teller(window: &Window, on_event: Channel<Event>) -> impl Fn(Event) -> bool + Send + 'static {
+    let app = window.app_handle().clone();
+    let label = window.label().to_owned();
+    move |event| {
+        if matches!(event, Event::Words { .. }) {
+            // Somebody who speaks is at work, as somebody who types is.
+            app.state::<AppState>().mark_user_activity();
+        }
+        app.get_webview_window(&label).is_some() && on_event.send(event).is_ok()
+    }
 }
 
 /// Close the microphone. The last words still come.

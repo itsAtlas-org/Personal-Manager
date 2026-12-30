@@ -2884,9 +2884,15 @@ export const startDictation = (onEvent: (event: DictationEvent) => void) => {
   channel.onmessage = onEvent;
   return invoke<DictationBegun>("start_dictation", { onEvent: channel });
 };
+/** Asks once more for the words of what `over` said PM still has. The microphone stays closed. */
+export const retryDictation = (id: number, onEvent: (event: DictationEvent) => void) => {
+  const channel = new Channel<DictationEvent>();
+  channel.onmessage = onEvent;
+  return invoke<DictationBegun>("retry_dictation", { id, onEvent: channel });
+};
 /** Closes the microphone. The last words still come. */
 export const stopDictation = (id: number) => invoke<void>("stop_dictation", { id });
-/** Closes the microphone, and nothing more comes. */
+/** Closes the microphone, and nothing more comes. What PM still has of it goes too. */
 export const dropDictation = (id: number) => invoke<void>("drop_dictation", { id });
 
 /** Install the optional photo-OCR component into the managed venv (a one-time download). Progress

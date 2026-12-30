@@ -10,11 +10,12 @@
 // And Rust ends it by itself, after a minute without a word or when something is wrong.
 //
 // Where a company gives the words only after the end, leaving would lose all that was said. So they are
-// still fetched, and shown beside the page to copy when the box is no longer the one the cursor is in.
+// still fetched, and shown beside the page to copy when the box is no longer the one the cursor is in. And
+// where the company couldn't be reached Rust keeps the sound, until the user has tried again or lets it go.
 
 import { useSyncExternalStore } from "react";
 
-import { dropDictation, startDictation, stopDictation } from "../ipc";
+import { dropDictation, retryDictation, startDictation, stopDictation } from "../ipc";
 import type { DictationEvent } from "../types";
 import { fieldOf, toSelectionEnd, Writer, type Field } from "./field";
 
@@ -38,6 +39,8 @@ export interface DictationState {
   trouble: string | null;
   /** What was said, when it couldn't go into its box. */
   words: string | null;
+  /** What was said and couldn't be sent, by its number, and why. The sound is in Rust. */
+  unsent: { id: number; why: string; field: Field } | null;
 }
 
 /** Below this it is the room, or a microphone that isn't open yet. */
@@ -46,7 +49,7 @@ const HEARD = 0.02;
  *  system's question whether it may use the microphone. */
 const AWAY_MS = 1000;
 
-let state: DictationState = { now: null, trouble: null, words: null };
+let state: DictationState = { now: null, trouble: null, words: null, unsent: null };
 const listeners = new Set<() => void>();
 
 const set = (next: Partial<DictationState>) => {
@@ -74,18 +77,28 @@ class Session {
   /** Said, but not in the box. */
   private kept: string[] = [];
 
-  constructor(private readonly field: Field) {
+  /** `late` is the number of the one whose sound is tried again, without the microphone. */
+  constructor(
+    private readonly field: Field,
+    private readonly late: number | null = null,
+  ) {
     this.writer = new Writer(field);
+    if (late === null) return;
+    this.asked = "stop";
+    this.heard = true;
+    this.live = false;
   }
 
   async start(): Promise<void> {
     try {
-      const { id, company, live } = await startDictation((event) => this.on(event));
+      const on = (event: DictationEvent) => this.on(event);
+      const begun = this.late === null ? startDictation(on) : retryDictation(this.late, on);
+      const { id, company, live } = await begun;
       this.id = id;
       this.live = live;
       if (running === this) change({ company, live });
     } catch (e) {
-      this.over(String(e));
+      this.over(String(e), this.late);
       return;
     }
     // Ended before Rust had given it a number.
@@ -137,7 +150,7 @@ class Session {
         break;
       case "over":
         if (this.kept.length === 0) this.writer.end();
-        this.over(event.why);
+        this.over(event.why, event.again);
         break;
     }
   }
@@ -162,12 +175,13 @@ class Session {
     this.kept.push(...done);
   }
 
-  private over(why: string | null): void {
+  private over(why: string | null, again: number | null = null): void {
     if (running !== this) return;
     running = null;
+    const unsent = again === null ? null : { id: again, why: why ?? "", field: this.field };
     // Beside whatever still waits to be copied from an earlier one.
     const words = [state.words, this.kept.join(" ")].filter(Boolean).join("\n");
-    set({ now: null, trouble: why, words: words || null });
+    set({ now: null, trouble: unsent ? null : why, words: words || null, unsent });
   }
 }
 
@@ -181,18 +195,44 @@ export const dictation = {
 
   start(field: Field): void {
     if (running) return;
+    // Rust lets go of what couldn't be sent, too.
     set({
       now: { field, phase: "opening", level: 0, hint: null, company: null, live: true },
       trouble: null,
+      unsent: null,
     });
     running = new Session(field);
     void running.start();
   },
 
+  /** Try once more to get the words of what couldn't be sent. */
+  again(): void {
+    const { unsent } = state;
+    if (running || !unsent) return;
+    const { id, field } = unsent;
+    set({
+      now: { field, phase: "ending", level: 0, hint: null, company: null, live: false },
+      unsent: null,
+    });
+    running = new Session(field, id);
+    void running.start();
+  },
+
+  /** The user doesn't want what couldn't be sent. */
+  giveUp(): void {
+    if (!state.unsent) return;
+    void dropDictation(state.unsent.id).catch(() => {});
+    set({ unsent: null });
+  },
+
   stop: () => running?.end("stop"),
   leave: () => running?.leave(),
-  /** The switch went off, or the window is closing: nothing is wanted any more. */
-  drop: () => running?.end("drop"),
+  /** The switch went off, PM locked, or the window is closing: nothing is wanted any more. */
+  drop(): void {
+    running?.end("drop");
+    dictation.giveUp();
+    dictation.putAway();
+  },
 
   /** Take down the line that says why the last one ended. */
   dismiss(): void {

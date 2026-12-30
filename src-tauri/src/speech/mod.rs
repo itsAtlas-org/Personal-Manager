@@ -356,6 +356,7 @@ impl Speech {
     }
 
     /// The chosen language as companies name it, in two or three letters, or `None` for whichever they hear.
+    /// Norwegian is `no` to them: not each of them knows its two written forms apart.
     pub fn cloud_language(&self) -> Option<String> {
         let language = self.language(self.model());
         (language != AUTO)
@@ -367,6 +368,7 @@ impl Speech {
                     .to_lowercase()
             })
             .filter(|l| !l.is_empty())
+            .map(|l| if l == "nb" { "no".into() } else { l })
     }
 
     pub fn status(&self) -> Status {

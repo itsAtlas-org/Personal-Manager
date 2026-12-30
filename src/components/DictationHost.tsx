@@ -71,7 +71,7 @@ export function DictationHost() {
 }
 
 function Host() {
-  const { now, trouble, words } = useDictation();
+  const { now, trouble, words, unsent } = useDictation();
   const focused = useFocusedField();
   const field = now?.field ?? focused;
   const dialog = useTopmostModalDialog();
@@ -79,7 +79,7 @@ function Host() {
   const [spot, setSpot] = useState<Spot | null>(null);
 
   useKeysAndPresses(host);
-  // The switch went off, or the window is closing.
+  // The switch went off, PM locked, or the window is closing.
   useEffect(() => () => dictation.drop(), []);
   // Why it ended is said beside its box, and goes with it.
   useEffect(() => dictation.dismiss, [focused]);
@@ -172,9 +172,10 @@ function Host() {
           <Trouble text={trouble} />
         </Beside>
       )}
-      {words && (
-        <div className="pointer-events-none fixed inset-x-2 bottom-4 z-[60] flex justify-center">
-          <Unplaced text={words} />
+      {(words || unsent) && (
+        <div className="pointer-events-none fixed inset-x-2 bottom-4 z-[60] flex flex-col items-center gap-2">
+          {unsent && <Unsent why={unsent.why} />}
+          {words && <Unplaced text={words} />}
         </div>
       )}
     </div>
@@ -214,6 +215,27 @@ function Loudness({ level }: { level: number }) {
         />
       ))}
     </span>
+  );
+}
+
+/** What was said and couldn't be sent. It stays while the user looks at their connection or their key. */
+function Unsent({ why }: { why: string }) {
+  return (
+    <div
+      role="alert"
+      className="pm-paper pointer-events-auto flex max-w-[34rem] flex-col gap-2 rounded-[var(--radius-sm)] border border-border2 bg-panel p-3 text-sm text-ink shadow-lg"
+    >
+      <span className="[overflow-wrap:anywhere]">{why}</span>
+      <span className="text-xs text-ink3">PM still has what you said, until you close this.</span>
+      <span className="flex justify-end gap-2">
+        <Button size="xs" variant="secondary" onClick={() => dictation.again()}>
+          Try again
+        </Button>
+        <Button size="xs" variant="tertiary" onClick={() => dictation.giveUp()}>
+          Dismiss
+        </Button>
+      </span>
+    </div>
   );
 }
 

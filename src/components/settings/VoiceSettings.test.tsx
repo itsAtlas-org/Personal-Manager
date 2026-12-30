@@ -245,6 +245,18 @@ describe("Settings → Voice", () => {
     expect(screen.getByRole("alert").textContent).toBe("The speech engine is already busy.");
   });
 
+  it("takes no other choice until PM has the last one", async () => {
+    await open({ ...nothing, by: "openai" });
+    let done: (s: VoiceStatus) => void = () => {};
+    ipc.setVoiceBy.mockReturnValue(new Promise((r) => (done = r)));
+    const here = () => screen.getByLabelText<HTMLInputElement>(/^This computer/);
+    await act(async () => void fireEvent.click(here()));
+    expect(ipc.setVoiceBy).toHaveBeenCalledWith("here");
+    expect(here().disabled).toBe(true);
+    await act(async () => done(nothing));
+    expect([here().disabled, here().checked]).toEqual([false, true]);
+  });
+
   it("sends speech to a company only after a yes that says so", async () => {
     await open(nothing);
     expect(screen.getByLabelText<HTMLInputElement>(/^This computer/).checked).toBe(true);

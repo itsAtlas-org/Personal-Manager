@@ -93,13 +93,23 @@ export function VoiceSettings() {
   const [removing, setRemoving] = useState<VoiceModel | null>(null);
   /** The company that was pressed, until the user has said yes to it. */
   const [asking, setAsking] = useState<Company | null>(null);
+  /** Until PM has the choice: OpenRouter's list may take a while. */
+  const [choosing, setChoosing] = useState(false);
 
-  const run = useCallback((what: () => Promise<VoiceStatus>) => {
+  const run = useCallback((what: () => Promise<VoiceStatus>, then?: () => void) => {
     setError(null);
     what()
       .then(setStatus)
-      .catch((e) => setError(String(e)));
+      .catch((e) => setError(String(e)))
+      .finally(then);
   }, []);
+  const choose = (by: VoiceBy) => {
+    setChoosing(true);
+    run(
+      () => setVoiceBy(by),
+      () => setChoosing(false),
+    );
+  };
 
   useEffect(() => run(voiceStatus), [run]);
 
@@ -142,10 +152,10 @@ export function VoiceSettings() {
               name="voice-by"
               value={value}
               current={status.by}
-              onSelect={(by) => (by === "here" ? run(() => setVoiceBy(by)) : setAsking(by))}
+              onSelect={(by) => (by === "here" ? choose(by) : setAsking(by))}
               label={label}
               detail={detail}
-              disabled={false}
+              disabled={choosing}
             />
           ))}
         </div>
@@ -191,8 +201,9 @@ export function VoiceSettings() {
             <b>This computer:</b> nowhere. The model below does the work.
           </p>
           <p>
-            <b>OpenRouter:</b> what you say goes out as one recording when you stop. PM asks for
-            zero data retention every time, as in chat, and lists only models that offer it.
+            <b>OpenRouter:</b> what you say goes out as a recording when you stop. Of anything
+            longer than about two minutes, pieces go out while you speak. PM asks for zero data
+            retention every time, as in chat, and lists only models that offer it.
           </p>
           <p>
             <b>OpenAI:</b> what you say goes out while you speak, with your own key. OpenAI says it
@@ -261,7 +272,7 @@ export function VoiceSettings() {
         onConfirm={() => {
           const by = asking!;
           setAsking(null);
-          run(() => setVoiceBy(by));
+          choose(by);
         }}
         onClose={() => setAsking(null)}
       >

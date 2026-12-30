@@ -3,6 +3,7 @@
 
 //! What is sent, when, and what is made of the answers, with a made-up company in place of a real one.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use serde_json::json;
@@ -128,6 +129,68 @@ fn a_refusal_ends_it_with_why() {
     assert_eq!(pieces.finish(), Err(Trouble::Other("no credit".into())));
 }
 
+/// The middle one of three fails: the words of the others are told, and only its sound is kept.
+#[test]
+fn a_piece_that_fails_takes_no_other_with_it() {
+    let count = Arc::new(Mutex::new(0));
+    let all_sent = Arc::new(AtomicBool::new(false));
+    let wait = all_sent.clone();
+    let send: Send1 = Arc::new(move |_, _| {
+        let mut n = count.lock().unwrap();
+        *n += 1;
+        let wait = wait.clone();
+        let answer = match *n {
+            2 => Err(Trouble::Other("busy".into())),
+            n => Ok(format!("piece {n}")),
+        };
+        Box::pin(async move {
+            while !wait.load(Ordering::SeqCst) {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            answer
+        })
+    });
+    let mut pieces = Pieces::with(send);
+    feed(&mut pieces, &quiet(1.0));
+    assert!(feed(&mut pieces, &talk(650.0)).is_empty());
+    all_sent.store(true, Ordering::SeqCst);
+    let done = pieces.finish().unwrap().done;
+    let words: Vec<_> = done.iter().map(|p| p.text.as_str()).collect();
+    assert_eq!(words, ["piece 1", "piece 3"]);
+    assert_eq!(pieces.trouble(), Some(Trouble::Other("busy".into())));
+    assert_eq!(pieces.trouble(), None);
+    assert_eq!(pieces.unsent().len(), MOST);
+    assert!(pieces.unsent().is_empty());
+}
+
+/// The user changed their mind in the middle of it: nothing more goes there.
+#[test]
+fn a_company_that_is_no_longer_the_choice_gets_nothing() {
+    let way = Way {
+        by: CloudProvider::OpenRouter,
+        key: "no-key".into(),
+        model: "a/model".into(),
+        language: None,
+        still: Arc::new(|| false),
+    };
+    let mut pieces = Pieces::new(way, Arc::new(|_| panic!("nothing was bought")));
+    feed(&mut pieces, &quiet(1.0));
+    feed(&mut pieces, &talk(2.0));
+    let why = pieces.finish().unwrap_err().to_string();
+    assert_eq!(why, "PM no longer sends your voice to OpenRouter.");
+    assert_eq!(pieces.unsent().len(), 3 * SAMPLE_RATE);
+}
+
+#[test]
+fn what_was_not_sent_is_all_that_is_left() {
+    let send: Send1 = Arc::new(|_, _| Box::pin(async { Err(Trouble::Other("no".into())) }));
+    let mut pieces = Pieces::with(send);
+    let sound = [quiet(1.0), talk(2.0)].concat();
+    feed(&mut pieces, &sound);
+    assert!(pieces.finish().is_err());
+    assert_eq!(pieces.unsent(), sound);
+}
+
 #[test]
 fn a_wav_file_is_one() {
     let sound = talk(0.5);
@@ -163,6 +226,17 @@ fn a_failure_is_said_to_somebody_who_was_speaking() {
     );
     let limit = Error::refused_before_send(or, FailureClass::LimitReached, "The limit.".into());
     assert_eq!(said(or, &limit).to_string(), "The limit.");
+    // The user can choose another model only with OpenRouter.
+    let gone = |by| {
+        said(
+            by,
+            &Error::provider(by, FailureClass::ModelGone, "404".into()),
+        )
+    };
+    assert!(gone(or).to_string().contains("Choose another one"));
+    assert!(gone(CloudProvider::OpenAi)
+        .to_string()
+        .contains("platform.openai.com"));
 }
 
 #[test]
@@ -173,6 +247,20 @@ fn a_word_pm_does_not_know_is_this_computer() {
         assert_eq!(By::from_setting(Some(by.as_str())), by);
         assert_eq!(serde_json::to_value(by).unwrap(), by.as_str());
     }
+}
+
+/// OpenAI says why before it hangs up, and PM finds the line closed only when it says something.
+#[test]
+fn a_line_that_was_closed_says_why() {
+    let (line, tell) = Line::broken();
+    let mut live = Live::on(line, Arc::new(|_| {}));
+    tell.send(News::Event(delta("a", "Call"))).unwrap();
+    tell.send(News::Over(crate::openai_direct::stream_error(
+        &json!({ "code": "invalid_api_key", "message": "Incorrect API key provided" }),
+    )))
+    .unwrap();
+    let why = live.hear(&talk(1.0)).unwrap_err().to_string();
+    assert!(why.contains("doesn't accept your key"), "{why}");
 }
 
 // ---- Live -----------------------------------------------------------------------------------------
