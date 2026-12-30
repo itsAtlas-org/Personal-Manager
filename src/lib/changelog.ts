@@ -24,6 +24,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.340.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "PM's assistant gives one finished answer when another app asks it something: no corrections in the middle, no missing names, planned days as a range, and only what was asked for.",
+      "Ask a chat or the Focus box what is on this week, and events that are over stay out. The next question no longer takes back what PM just told you.",
+      "“What is the most important thing I have to get done” now looks at every open task.",
+      "With web on Auto, a chat searches for trains, flights and the weather, and tells you how to have it search when it didn't.",
+    ],
+  },
+  {
     version: "3.334.0-alpha",
     date: "2026-12-30",
     highlights: [
