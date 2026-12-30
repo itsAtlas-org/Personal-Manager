@@ -39,6 +39,10 @@
 // off and says so. A click on it hands focus back to the title, so Enter then saves as there; a key
 // press leaves focus on it. More options carries it on, and whether it was pressed.
 //
+// With a call it offers the people expected at the meeting (`ExpectedChips`): a press puts one on the
+// guest list, shown as chips to take off again. Saving with guests asks whether to email them first, as
+// the full editor does (`NotifyPrompt`, over the box: a click in it isn't a click outside).
+//
 // It can make a task instead (Event | Task, as Google's quick box has): the same draft read as a PM
 // task. The box opens on Event every time and never remembers the choice. A task has a day and no
 // time, so Task shows the one Day field (the clicked day, or the stretch dragged in Month, is its
@@ -60,7 +64,15 @@ import {
   type RefObject,
 } from "react";
 import { flushSync } from "react-dom";
-import type { CalendarOverview, CreatedEvent, TaskInput, TimeDraft } from "../../../lib/types";
+import type {
+  CalendarOverview,
+  CreatedEvent,
+  GuestNotice,
+  Notify,
+  TaskInput,
+  TimeDraft,
+} from "../../../lib/types";
+import { newGuest, organiserLeftText, sameAddress } from "../../../lib/calendarEdit/guests";
 import { keptPart, NOTHING_KEPT, withPerson, type NewEventKept } from "../../../lib/eventPeople";
 import { TASK_CALENDAR_ID, dayKey, type DraftState } from "../../../lib/calendar-layout";
 import {
@@ -70,6 +82,7 @@ import {
   endAfterStart,
   endTimeChoices,
   followStart,
+  guestNotice,
   halfInstant,
   lengthOnCalendar,
   newEventLength,
@@ -113,13 +126,16 @@ import { Button, Callout, IconButton, SegmentedControl, Toggle } from "../../ui"
 import { DateField } from "../../DateField";
 import { TimeField } from "../../TimeField";
 import { CalendarPicker } from "./CalendarPicker";
-import { KeptChips } from "../parts/PeopleOnEvent";
+import { KeptChips, PersonChip } from "../parts/PeopleOnEvent";
+import { ExpectedChips } from "./ExpectedChips";
 import { MeetField } from "./MeetField";
 import { MentionInput } from "./MentionInput";
+import { NotifyPrompt } from "./NotifyPrompt";
 import { NO_ZONE_CREATE, RepeatRow, type Timed } from "./EventFields";
 import type { CreateHandover, Unproven } from "./NewEventEditor";
 import { ServiceContext, serviceOf } from "./service";
 import { createEvent, noteCreateResult, noteHeldCreate, type CreateSent } from "./useEventWrites";
+import { useExpectedGuests, type AskExpected } from "./useExpectedGuests";
 import { useRepeatView } from "./useRepeat";
 
 interface Props {
@@ -154,6 +170,8 @@ interface Props {
   resume?: LeftDraft;
   /** The draft and calendar as they change, and how far the event has got, for the ghost. */
   onDraft: (draft: EditorFields, calendarId: string, state: DraftState) => void;
+  /** Who to offer as guests once Google Meet is chosen, from CalendarView. */
+  expectedGuests?: AskExpected;
   /** More options: carry on in the full editor. */
   onMore: (handover: CreateHandover) => void;
   /** More options on Task: the task editor carries on with the title and plan days; nothing is saved. */
@@ -197,6 +215,17 @@ interface Held {
   fields: EditorFields;
 }
 
+/** The email question, open: what it is for, as it will be sent once answered. */
+interface Prompt {
+  sent: CreateSent;
+  fields: EditorFields;
+  notice: GuestNotice;
+  /** The backend's numbers weren't the ones answered. */
+  again: boolean;
+}
+
+const NO_GUESTS_HERE = "PM can't add guests to iCloud events yet.";
+
 type AllDay = Extract<TimeDraft, { kind: "all_day" }>;
 
 /** Room kept between the box and the window's edge. */
@@ -231,6 +260,7 @@ export function QuickCreatePopover({
   focusRef,
   resume,
   onDraft,
+  expectedGuests,
   onMore,
   onTaskMore,
   onClose,
@@ -290,6 +320,17 @@ export function QuickCreatePopover({
     keptRef.current = next;
     setKeptState(next);
   };
+  // Guests who came off the list with another calendar: said with the notes until the next change.
+  const [guestNote, setGuestNote] = useState<string | null>(null);
+  // Google's question about emailing the guests; nothing was sent while it is open.
+  const [prompt, setPromptState] = useState<Prompt | null>(null);
+  const promptRef = useRef<Prompt | null>(null);
+  const setPrompt = (next: Prompt | null) => {
+    promptRef.current = next;
+    setPromptState(next);
+  };
+  // How often one Save has been asked again with the backend's own numbers: once at most.
+  const guestAsks = useRef(0);
   const [banner, setBanner] = useState<{ tone: Tone; text: string } | null>(null);
   // Event or Task. Every new box opens on Event (never remembered, Bobby: "default event all the
   // time"); only a task draft the tab handed back opens on Task. The ref is for what the box says as
@@ -531,7 +572,7 @@ export function QuickCreatePopover({
   /** A click outside, or Escape: the box goes only while there's no title to lose, and never
    *  while saving. Escape hands focus back; a click has already put it where it was aimed. */
   function dismiss(by: "click" | "escape") {
-    if (savingRef.current || draftRef.current.summary.trim() !== "") return;
+    if (savingRef.current || promptRef.current || draftRef.current.summary.trim() !== "") return;
     if (by === "escape") {
       closeBack(false);
     } else {
@@ -611,6 +652,17 @@ export function QuickCreatePopover({
     }
     const call = meetOnCalendar(overviewRef.current, target, next, meetTouched.current);
     if (call.meet !== next.meet) next = { ...next, meet: call.meet };
+    // As the full editor: the calendar organises the event, so it is no guest of its own, and iCloud's
+    // take none.
+    const organiser = target?.calendar.remote_id ?? null;
+    const guests = serviceOf(id).icloud
+      ? []
+      : next.guests.filter((g) => !organiser || !sameAddress(g.email, organiser));
+    const dropped = guests.length !== next.guests.length;
+    if (dropped) next = { ...next, guests };
+    setGuestNote(
+      !dropped ? null : serviceOf(id).icloud ? NO_GUESTS_HERE : organiserLeftText(organiser ?? ""),
+    );
     setMeetNote(call.off && target ? meetOffText(target.calendar.name) : null);
     if (next !== was) setDraft(next);
   }
@@ -707,50 +759,75 @@ export function QuickCreatePopover({
 
   async function save() {
     // Refused before anything is blurred: focus stays put.
-    if (savingRef.current) return;
+    if (savingRef.current || promptRef.current) return;
     if (kindRef.current === "task") return saveTask();
     const h = heldRef.current;
     // Without a zone a new draft can't go (that's said under the times); a held one goes as sent.
     if (!h && deviceZone === null) return;
     const focused = document.activeElement;
     commitFocused();
-    let sent: CreateSent;
-    let fields: EditorFields;
+    guestAsks.current = 0;
     if (h) {
-      // Check again: exactly what was sent, under its token.
-      sent = h.sent;
-      fields = h.fields;
-    } else {
-      const current = draftRef.current;
-      // What stops it is already said under the times, as it happened. A date the field couldn't
-      // read puts focus on that field, which the line names and only a date typed or picked there
-      // clears (a blur gives it nothing, so the refusal stands); anything else puts focus back where
-      // it was.
-      if (badDateRef.current !== null) {
-        setBanner(null);
-        refocus(document.getElementById(dateId));
-        return;
-      }
-      // A repeat the backend refused, or hasn't answered for yet, is said under the Repeat row too.
-      if (checkDraft(NEW_EVENT_BASE, current).problems.length > 0 || !repeatReady(current)) {
-        setBanner(null);
-        refocus(focused);
-        return;
-      }
-      sent = {
-        calendarId: calendarRef.current,
-        draft: toNewEvent(current),
-        ...keptPart(keptRef.current),
-      };
-      fields = current;
+      // Check again: exactly what was sent, its answer included, under its token.
+      await send(h.sent, h.fields, h.token);
+      return;
     }
-    const token = h?.token ?? null;
+    const current = draftRef.current;
+    // What stops it is already said under the times, as it happened. A date the field couldn't
+    // read puts focus on that field, which the line names and only a date typed or picked there
+    // clears (a blur gives it nothing, so the refusal stands); anything else puts focus back where
+    // it was.
+    if (badDateRef.current !== null) {
+      setBanner(null);
+      refocus(document.getElementById(dateId));
+      return;
+    }
+    // A repeat the backend refused, or hasn't answered for yet, is said under the Repeat row too.
+    if (checkDraft(NEW_EVENT_BASE, current).problems.length > 0 || !repeatReady(current)) {
+      setBanner(null);
+      refocus(focused);
+      return;
+    }
+    const sent: CreateSent = {
+      calendarId: calendarRef.current,
+      draft: toNewEvent(current),
+      ...keptPart(keptRef.current),
+    };
+    // Who it would invite is asked about before anything is sent, as in the full editor.
+    const notice = guestNotice(NEW_EVENT_BASE, current, false, accountOf(sent.calendarId));
+    if (notice) {
+      setBanner(null);
+      setPrompt({ sent, fields: current, notice, again: false });
+      return;
+    }
+    await send(sent, current, null);
+  }
+
+  const accountOf = (id: string) => targetById(targets, id)?.account.email ?? null;
+
+  /** The email question answered: the event goes with the answer, for its numbers. */
+  function onNotify(n: Notify) {
+    const p = promptRef.current;
+    if (!p) return;
+    setPrompt(null);
+    void send({ ...p.sent, answer: { notify: n, asked: p.notice } }, p.fields, null);
+  }
+
+  /** Back from the email question: nothing was sent, and the draft stays. */
+  function onNotifyBack() {
+    setPrompt(null);
+    refocusSave();
+  }
+
+  /** Send `sent` (`fields` being what it was made from), under `token` when it's Check again, and act on
+   *  what came back. */
+  async function send(sent: CreateSent, fields: EditorFields, token: string | null) {
     savingRef.current = true;
     setSaving(true);
     setBanner(null);
     let outcome: CreatedEvent;
     try {
-      outcome = await createEvent(sent.calendarId, sent.draft, token);
+      outcome = await createEvent(sent.calendarId, sent.draft, token, sent.answer ?? null);
     } catch (e) {
       // No answer at all (the app's own channel failed): a held token stays held.
       savingRef.current = false;
@@ -784,6 +861,22 @@ export function QuickCreatePopover({
       closeBack(true);
       return;
     }
+    // The backend counts other guests than the ones answered for: asked again with its numbers, once.
+    if (
+      outcome.outcome === "needs_choice" &&
+      outcome.guests &&
+      !outcome.scope &&
+      token === null &&
+      ++guestAsks.current <= 1
+    ) {
+      setPrompt({
+        sent: { calendarId: sent.calendarId, draft: sent.draft, ...keptPart(sent.kept) },
+        fields,
+        notice: outcome.guests,
+        again: sent.answer !== undefined,
+      });
+      return;
+    }
     const next = retryAfter(token, outcome);
     if (next !== null) {
       // It may be in Google: show exactly what was sent, locked, for Check again.
@@ -794,7 +887,7 @@ export function QuickCreatePopover({
     } else {
       setHeld(null);
       // A held token ended without Google showing it made: it may still be there.
-      if (h) setUnproven({ sent, outcome });
+      if (token !== null) setUnproven({ sent, outcome });
     }
     setBanner(createText(outcome, fields.summary, next !== null));
     refocusSave();
@@ -826,7 +919,22 @@ export function QuickCreatePopover({
         ...createNotes(overview, hidden, calendarId),
         // The compact button has no line of its own (critique C2-L4).
         ...(meetNote !== null ? [meetNote] : []),
+        ...(guestNote !== null ? [guestNote] : []),
       ];
+  const offersGuests = !isTask && draft.meet && !service.icloud;
+  const expected = useExpectedGuests(
+    expectedGuests,
+    offersGuests && !locked,
+    { title: draft.summary, guests: draft.guests, people: kept.people },
+    {
+      me: accountOf(calendarId),
+      organizer: targetById(targets, calendarId)?.calendar.remote_id ?? null,
+    },
+  );
+  const setGuests = (guests: EditorFields["guests"]) => {
+    setGuestNote(null);
+    setDraft({ ...draftRef.current, guests });
+  };
 
   return (
     <ServiceContext.Provider value={service}>
@@ -1035,6 +1143,36 @@ export function QuickCreatePopover({
           </p>
         ))}
 
+        {/* Google Meet chosen: who it is with. The whole guest list is the full editor's. */}
+        {!isTask && draft.guests.length > 0 && (
+          <div role="group" aria-label="Guests" className="flex flex-wrap items-center gap-1.5">
+            <span aria-hidden className="text-xs text-ink3">
+              Guests
+            </span>
+            {draft.guests.map((g) => (
+              <PersonChip
+                key={g.email}
+                name={g.name ?? g.email}
+                disabled={locked}
+                onRemove={() => {
+                  setGuests(draftRef.current.guests.filter((x) => x.email !== g.email));
+                  titleRef.current?.focus();
+                }}
+              />
+            ))}
+          </div>
+        )}
+        {offersGuests && (
+          <ExpectedChips
+            offered={expected}
+            disabled={locked}
+            onAdd={(s) => {
+              setGuests([...draftRef.current.guests, newGuest(s)]);
+              titleRef.current?.focus();
+            }}
+          />
+        )}
+
         <div className="flex flex-wrap items-center gap-2">
           {!isTask && (
             <>
@@ -1091,6 +1229,16 @@ export function QuickCreatePopover({
           </div>
         </div>
       </div>
+      {prompt && (
+        <NotifyPrompt
+          kind="create"
+          notice={prompt.notice}
+          from={accountOf(prompt.sent.calendarId)}
+          again={prompt.again}
+          onSend={onNotify}
+          onBack={onNotifyBack}
+        />
+      )}
     </ServiceContext.Provider>
   );
 }

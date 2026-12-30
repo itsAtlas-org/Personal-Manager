@@ -191,6 +191,9 @@ enum Provider {
     Microsoft,
     /// An app-specific password: no revoke call exists, one keychain item per Apple ID.
     Icloud,
+    /// The password of a mailbox on a server the person named. Often their only one for it, so there is
+    /// nothing to take back: PM deletes its copy.
+    MailServer,
 }
 
 /// Everything the keychain teardown needs, gathered from the open store up front — but nothing is
@@ -318,6 +321,7 @@ fn enumerate_oauth_accounts(conn: &rusqlite::Connection) -> Result<Vec<OauthAcco
             "google" => Provider::Google,
             "microsoft" => Provider::Microsoft,
             "icloud" => Provider::Icloud,
+            "mail_server" => Provider::MailServer,
             _ => continue,
         };
         out.push(OauthAccount {
@@ -793,6 +797,7 @@ struct SplitAccounts {
     microsoft_token_keys: Vec<String>,
     /// Each Apple ID's password key once, however many iCloud services it had.
     apple_token_keys: Vec<String>,
+    mail_server_keys: Vec<String>,
 }
 
 /// Sort `accounts`, recording the Microsoft and Apple accounts the finish screen names, one entry
@@ -809,6 +814,7 @@ fn split_accounts(
         google: Vec::new(),
         microsoft_token_keys: Vec::new(),
         apple_token_keys: Vec::new(),
+        mail_server_keys: Vec::new(),
     };
     for a in accounts {
         match a.provider {
@@ -819,6 +825,7 @@ fn split_accounts(
                 }
                 split.microsoft_token_keys.push(a.token_key);
             }
+            Provider::MailServer => split.mail_server_keys.push(a.token_key),
             Provider::Icloud => {
                 if !report.apple_accounts.contains(&a.email) {
                     report.apple_accounts.push(a.email);
@@ -906,6 +913,7 @@ fn plan_keychain_wipe(
         google,
         microsoft_token_keys,
         apple_token_keys,
+        mail_server_keys,
     } = split_accounts(accounts, copied_apple_ids, report);
     let google = plan_google_tokens(
         google,
@@ -923,6 +931,7 @@ fn plan_keychain_wipe(
     token_keys.extend(google.unrevoked.iter().cloned());
     token_keys.extend(microsoft_token_keys);
     token_keys.extend(apple_token_keys);
+    token_keys.extend(mail_server_keys);
 
     KeychainWipePlan {
         token_keys,
@@ -2465,9 +2474,10 @@ mod tests {
             ("microsoft", "calendar", "ramit@example.org"),
             // A public-link subscription is `apple`, which holds no secret.
             ("apple", "calendar", "e@example.org"),
+            ("mail_server", "mail", "tom@pier4.example"),
         ]);
         let accounts = enumerate_oauth_accounts(&conn).unwrap();
-        assert_eq!(accounts.len(), 6);
+        assert_eq!(accounts.len(), 7);
         assert_eq!(
             accounts
                 .iter()
@@ -2505,6 +2515,11 @@ mod tests {
             vec!["ramit@example.org".to_string()]
         );
         assert_eq!(split.microsoft_token_keys.len(), 1);
+        // A password for a mail server the person named goes too, and names nobody to visit.
+        assert_eq!(
+            split.mail_server_keys,
+            vec!["mail_server_password::tom@pier4.example".to_string()]
+        );
         // (That the keychain list itself holds each key once is pinned in secrets::tests.)
         // The report names them in the shape the frontend reads.
         let json = serde_json::to_value(&report).unwrap();

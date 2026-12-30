@@ -1881,6 +1881,18 @@ pub fn event_by_id(conn: &Connection, id: &str) -> Result<Option<CalendarEvent>>
         .next())
 }
 
+/// The first event with this iCal UID on a mirrored calendar, or `None`.
+pub fn first_with_uid(
+    conn: &Connection,
+    calendar_id: &str,
+    uid: &str,
+) -> Result<Option<CalendarEvent>> {
+    let sql = "WHERE uid = ?1 AND calendar_id = ?2 ORDER BY start, id LIMIT 1";
+    Ok(list_events_where(conn, sql, params![uid, calendar_id])?
+        .into_iter()
+        .next())
+}
+
 /// The Google series a calendar's mirrored occurrences belong to (their masters' ids), each once:
 /// how editing tells that a series has another part split off it (#884).
 pub fn series_ids(conn: &Connection, calendar_id: &str) -> Result<Vec<String>> {
@@ -3087,7 +3099,7 @@ fn agenda_of(
         "SELECT id, calendar_id, summary, description, location, start, end, all_day, html_link, uid, \
                 (all_day = 0 AND julianday(COALESCE(end, start)) < julianday('now')) AS ended, \
                 recurring, series_id, original_start, attendees, \
-                (SELECT remote_id FROM calendars c WHERE c.id = calendar_events.calendar_id) \
+                (SELECT remote_id FROM calendars c WHERE c.id = calendar_events.calendar_id), show_as \
          FROM calendar_events \
          WHERE (CASE WHEN all_day = 1 \
                      THEN date(COALESCE(end, date(start, '+1 day'))) > ?1 \
@@ -3106,9 +3118,10 @@ fn agenda_of(
         let reply = own_declined(attendees.as_deref(), calendar.as_deref());
         let description = text_at(r, 3)?;
         let row = AgendaEvent {
-            // The v40 detail fields (show_as/attendees/…) are only surfaced by the Calendar tab's
+            // The v40 detail fields (attendees/organizer/…) are only surfaced by the Calendar tab's
             // event popup via `list_all_events`; the assistant/focus paths this query feeds don't use
-            // them, so they default to empty here rather than widening this hot query. The series
+            // them, so they default to empty here rather than widening this hot query. Whether an
+            // event leaves the time free is read: a day's load and a mail's free times go by it. The series
             // facts are read: flag detection keys an occurrence by them (flags::occurrence_of). The
             // guest list is read only for the user's own reply, then dropped (`declined`).
             description_cut: description_cut(description.as_deref()),
@@ -3126,6 +3139,7 @@ fn agenda_of(
                 recurring: recurring != 0,
                 series_id: r.get(12)?,
                 original_start: r.get(13)?,
+                show_as: r.get(16)?,
                 ..Default::default()
             },
             ended: ended != 0,

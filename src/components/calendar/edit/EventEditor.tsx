@@ -164,7 +164,7 @@ import {
 } from "../../../lib/calendarEdit/descriptionHtml";
 import { withPerson, type KeptPerson } from "../../../lib/eventPeople";
 import { putPersonOnEvent } from "../../../lib/ipc";
-import { replyOf, type GuestSuggestion } from "../../../lib/calendarEdit/guests";
+import { newGuest, replyOf, type GuestSuggestion } from "../../../lib/calendarEdit/guests";
 import {
   guestsWithReply,
   replyHeld,
@@ -179,6 +179,7 @@ import { Button, Callout, ConfirmDialog, Dialog, Skeleton } from "../../ui";
 import { CustomRecurrenceDialog } from "./CustomRecurrenceDialog";
 import { EventColorPicker } from "./EventColorPicker";
 import { GuestField } from "./GuestField";
+import { ExpectedChips } from "./ExpectedChips";
 import { MeetField } from "./MeetField";
 import { NotifyPrompt } from "./NotifyPrompt";
 import { CalendarPicker } from "./CalendarPicker";
@@ -198,6 +199,7 @@ import {
 import { PeopleOnEvent } from "../parts/PeopleOnEvent";
 import { useMailLink } from "../parts/useMailLink";
 import { ServiceContext, serviceOf } from "./service";
+import { useExpectedGuests, type AskExpected } from "./useExpectedGuests";
 import { SaveChoicesDialog, type ChoicesView } from "./SaveChoicesDialog";
 import { useRepeatView, type RepeatState } from "./useRepeat";
 import {
@@ -223,6 +225,8 @@ interface Props {
   suggestions: readonly GuestSuggestion[];
   /** People matching what the guest field holds (#1224), from CalendarView. */
   guestsFromPeople?: (query: string) => Promise<GuestSuggestion[]>;
+  /** Who to offer as guests before anything is typed, from CalendarView. */
+  expectedGuests?: AskExpected;
   /** A milestone linked to this event, which moves with it. */
   milestone: Milestone | null;
   /** The colour PM draws a calendar in: the colour list's "Calendar colour", and the Calendar row's
@@ -315,6 +319,7 @@ export function EventEditor({
   account,
   suggestions,
   guestsFromPeople,
+  expectedGuests,
   milestone,
   colorOf,
   targets,
@@ -348,6 +353,7 @@ export function EventEditor({
   // Who was picked at an "@": on the event once the user saves, for the occurrences the save is for. The
   // People field itself keeps what is chosen there at once, as the event's details do.
   const [atSave, setAtSave] = useState<readonly KeptPerson[]>([]);
+  const [askGuests, setAskGuests] = useState(false);
   const pickPerson = (person: PersonRow) => setAtSave((was) => withPerson(was, person));
   // Text a date field couldn't read, by the half it sets: no save until that field is given a date.
   const badDatesRef = useRef<BadDates>(NO_BAD_DATES);
@@ -1152,6 +1158,14 @@ export function EventEditor({
   const title = (draft?.summary ?? row.summary).trim() || "(no title)";
   const perms = loaded?.permissions;
   const may = (f: Parameters<typeof canEdit>[1]) => !!perms && canEdit(perms, f) && !saving;
+  // Who to offer: asked for once the guest box is opened or a Google Meet is being added.
+  const addsMeet = !!draft?.meet && !loaded?.event.call && !loaded?.event.guests_omitted;
+  const expected = useExpectedGuests(
+    expectedGuests,
+    may("guests") && (askGuests || addsMeet),
+    { title: draft?.summary ?? "", guests: draft?.guests ?? [], people: atSave },
+    { me: account, organizer: loaded?.event.organizer_email ?? null },
+  );
   /** A calendar's name, from the overview; null for one PM no longer has. */
   const calendarName = (id: string) => overview?.calendars.find((c) => c.id === id)?.name ?? null;
   // Once Google's copy has opened: an event that couldn't be read can't be copied either.
@@ -1490,6 +1504,8 @@ export function EventEditor({
                 perms={draft.guest_perms}
                 suggestions={suggestions}
                 fromPeople={guestsFromPeople}
+                expected={expected}
+                onAsk={() => setAskGuests(true)}
                 me={account}
                 organizer={loaded.event.organizer_email}
                 disabled={!may("guests")}
@@ -1517,6 +1533,16 @@ export function EventEditor({
               disabled={!may("meet")}
               onChange={(meet) => draftRef.current && setDraft({ ...draftRef.current, meet })}
             />
+            {addsMeet && (
+              <ExpectedChips
+                offered={expected}
+                disabled={!may("guests")}
+                onAdd={(s) => {
+                  const was = draftRef.current;
+                  if (was) setDraft({ ...was, guests: [...was.guests, newGuest(s)] });
+                }}
+              />
+            )}
 
             <TextRow
               label="Location"

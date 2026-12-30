@@ -553,7 +553,8 @@ fn what_it_says_it_can_see_is_so() {
             "(3 events from today on)",
             "5 open tasks, 2 projects, 2 milestones, 2 files, 0 chats, 3 contacts, 2 Pinboard notes",
             "what 1 other mod keep",
-            "No chat can see mail. PM can't read at all: passwords, photo libraries",
+            "No mail account is linked to PM.",
+            "PM can't read at all: passwords, photo libraries",
         ],
         &["hasn't let"],
     );
@@ -562,7 +563,7 @@ fn what_it_says_it_can_see_is_so() {
         &some,
         &[
             "PM can look in: 5 open tasks",
-            "hasn't let this chat see: calendar; files and past chats; contacts; notes and mods; what PM learned",
+            "hasn't let this chat see: calendar; files and past chats; contacts; notes and mods; what PM learned about the user; mail.",
         ],
         &["3 contacts", "Dentist", "2 files", "Pinboard note"],
     );

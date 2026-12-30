@@ -30,6 +30,7 @@ import { DraftFiles, FileWords } from "./DraftFiles";
 import { Recipients } from "./Recipients";
 import { TurnOnSending } from "./TurnOnSending";
 import { useDraftFiles } from "./useDraftFiles";
+import { WriteHelp } from "./WriteHelp";
 
 /** How long after the last key a draft is kept. */
 const SAVE_AFTER_MS = 800;
@@ -39,6 +40,12 @@ type Line = "to" | "cc" | "bcc";
 interface Props {
   draft: MailDraft;
   accounts: readonly MailAccount[];
+  /** The assistant is on, and helps to write. */
+  helps?: boolean;
+  /** What it is to write at once, from the Focus box. */
+  ask?: string;
+  /** The account that the mail it answers lies in, where PM shows it. */
+  answersIn?: string;
   /** Close it. `said` is what became of the mail, for the line above the reader. */
   onClose: (said?: string) => void;
   /** What is kept of the drafts changed. */
@@ -176,13 +183,22 @@ function Unsure({
   );
 }
 
-export function Composer({ draft: first, accounts, onClose, onChanged }: Props) {
+export function Composer({
+  draft: first,
+  accounts,
+  helps = false,
+  ask,
+  answersIn,
+  onClose,
+  onChanged,
+}: Props) {
   const [draft, setDraft] = useState(first);
   const [edit, setEditState] = useState<MailDraftEdit>(() => editOf(first));
   const [copies, setCopies] = useState(first.cc.length + first.bcc.length > 0);
   const [look, setLook] = useState<MailLookOver | null>(null);
   const [busy, setBusy] = useState<"look" | "send" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [helping, setHelping] = useState(false);
 
   // What the draft is to be, what PM has of it, and the one write at a time that brings the two together.
   const wanted = useRef(edit);
@@ -256,6 +272,7 @@ export function Composer({ draft: first, accounts, onClose, onChanged }: Props) 
   };
 
   async function toLook() {
+    if (helping) return;
     const bad = Object.values(left.current)[0];
     if (bad !== undefined) {
       setError(`“${bad}” isn’t an address. Change it or take it out.`);
@@ -424,8 +441,23 @@ export function Composer({ draft: first, accounts, onClose, onChanged }: Props) 
         rows={9}
         className="mt-1 min-h-40 resize-y leading-relaxed"
         value={edit.text}
+        readOnly={helping}
+        aria-busy={helping || undefined}
         onChange={(e) => setEdit({ text: e.target.value })}
       />
+      {helps && (
+        <WriteHelp
+          draftId={id}
+          now={{ text: edit.text, subject: edit.subject }}
+          reads={accounts.filter(
+            (a) => a.source_id === edit.source_id || a.source_id === answersIn,
+          )}
+          ask={ask}
+          keep={keep}
+          onPut={setEdit}
+          onWriting={setHelping}
+        />
+      )}
       {draft.quote !== null && edit.quoted && (
         <details className="text-xs text-ink3">
           <summary className="cursor-pointer">
@@ -453,7 +485,11 @@ export function Composer({ draft: first, accounts, onClose, onChanged }: Props) 
         {account && !account.can_send ? (
           <TurnOnSending key={account.source_id} account={account} />
         ) : (
-          <Button variant="primary" disabled={busy !== null} onClick={() => void toLook()}>
+          <Button
+            variant="primary"
+            disabled={busy !== null || helping}
+            onClick={() => void toLook()}
+          >
             Check and send
           </Button>
         )}

@@ -40,7 +40,7 @@ type Which = {
 /** Changes that wait for a yes, or were made and can be undone here. */
 type Changes = { kind: "changes"; proposed: AssistantProposed };
 /** What a line asks of the calendar, shown before the Calendar tab does it. */
-type OfCalendar = { kind: "calendar"; asked: AskedOfCalendar };
+type OfCalendar = { kind: "calendar"; asked: AskedOfCalendar; said: string };
 
 /** Loaded when a line is about the calendar: the small briefing window does without it. */
 const FocusEvent = lazy(() => import("./FocusEvent").then((m) => ({ default: m.FocusEvent })));
@@ -114,6 +114,7 @@ export function FocusBox({
   onOpenProject,
   onResolved,
   onCalendar,
+  onMail,
   className = "",
   compact = false,
   replies,
@@ -124,6 +125,8 @@ export function FocusBox({
   onResolved: () => void;
   /** Take a line about the calendar to the Calendar tab. Absent where there is none (I-22). */
   onCalendar?: (ask: CalendarAsk) => void;
+  /** Take a line that asks for a mail to the Mail tab. Absent where there is none (I-22). */
+  onMail?: (text: string) => void;
   className?: string;
   /** For a narrow window: a shorter hint, and a question's buttons under it, not beside it. */
   compact?: boolean;
@@ -204,6 +207,13 @@ export function FocusBox({
         case "change":
           show(route.text, await changeFromFocus(route.text, route.flag));
           break;
+        case "mail":
+          if (onMail) {
+            set({ text: "" });
+            onMail(route.text);
+          } else
+            set({ note: "PM's own window can write mail, this small one can't. Ask it there." });
+          break;
         case "unclear":
           set({ note: "Not sure what to do with that — try rephrasing, or ask it as a question." });
           break;
@@ -233,7 +243,7 @@ export function FocusBox({
         break;
       case "new_event":
       case "move_event":
-        if (onCalendar) set({ pending: { kind: "calendar", asked: ordered } });
+        if (onCalendar) set({ pending: { kind: "calendar", asked: ordered, said: line } });
         else
           set({
             note: "PM's own window can change your calendar, this small one can't. Ask it there.",
@@ -397,6 +407,7 @@ export function FocusBox({
         <Suspense fallback={null}>
           <FocusEvent
             asked={pending.asked}
+            said={pending.said}
             onGo={(ask) => {
               set(EMPTY);
               onCalendar?.(ask);

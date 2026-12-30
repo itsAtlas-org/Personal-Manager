@@ -10,6 +10,7 @@ import { vaultStill, type VaultChange } from "./vaultChange";
 import type {
   AssistantAppTalk,
   AssistantChange,
+  EventChange,
   AssistantEntry,
   AssistantLog,
   AssistantMode,
@@ -37,6 +38,7 @@ import type {
   MailDraft,
   MailDraftEdit,
   MailDraftKind,
+  MailForWords,
   MailExpected,
   MailFiled,
   MailLists,
@@ -57,8 +59,10 @@ import type {
   MailRuleWhen,
   MailRuleWords,
   MailTag,
+  MailWritten,
   MailSendOutcome,
   MailToFile,
+  MailServerFound,
   Meeting,
   OpenedMail,
 } from "./types";
@@ -266,6 +270,8 @@ import type {
   OwedMeeting,
   PeopleCountry,
   PeopleGuestMatch,
+  ExpectedGuest,
+  MeetingToFill,
   PersonRef,
   TimelineCursor,
   TimelinePage,
@@ -1815,6 +1821,12 @@ export const searchPeople = (query: string, limit: number) =>
 export const peopleGuestMatches = (query: string, limit: number) =>
   invoke<PeopleGuestMatch[]>("people_guest_matches", { query, limit });
 
+/** Who to offer as guests of a meeting before anything is typed: those expected at it, then those the
+ *  user meets most. Worked out from PM's calendars and People, with no model; invites nobody. Main window
+ *  or the pop-out Calendar. */
+export const expectedGuests = (meeting: MeetingToFill) =>
+  invoke<ExpectedGuest[]>("expected_guests", { meeting });
+
 /** The text an address's parts make, the way its country writes it (Rust composes it: the page never
  *  writes an address). Reads and writes nothing. */
 export const composeAddress = (parts: Record<string, string>) =>
@@ -2127,6 +2139,20 @@ export const linkOutlookMail = (reconnect: string | null, sending = false, rules
 /** Take PM's copy of a Microsoft account's mail away, and its sign-in. Nothing in the mailbox changes. */
 export const unlinkOutlookMail = (email: string) => invoke<void>("unlink_outlook_mail", { email });
 
+/** The mail server behind an address at any other provider. It asks the address's own domain only, and takes
+ *  no password. Rejects with what to do instead for a provider that has a sign-in of its own, or none. */
+export const findMailServer = (address: string) =>
+  invoke<MailServerFound>("find_mail_server", { address });
+
+/** Read a mailbox on a server the person named: asked first, and kept only if it lets PM in. Again with a
+ *  new password for one PM has. `name` empty is the address. Answers with the address. */
+export const linkServerMail = (address: string, server: string, name: string, appSecret: string) =>
+  invoke<string>("link_server_mail", { address, server, name, appSecret });
+
+/** Take PM's copy of such a mailbox away, and its password. Nothing in the mailbox changes. */
+export const unlinkServerMail = (address: string) =>
+  invoke<void>("unlink_server_mail", { address });
+
 // Mail. The main window's and the vault owner's. Only the three under "Filing" change a mailbox, and only
 // `sendMailDraft` sends a mail.
 
@@ -2292,6 +2318,19 @@ export const decideMailDraft = (id: number, went: boolean) =>
  *  (`linkGoogleMail`, `linkOutlookMail`). */
 export const letMailSend = (sourceId: string, on: boolean) =>
   invoke<void>("let_mail_send", { sourceId, on });
+
+/** Let the assistant read an account's mail when it is asked to write one, or not any more. */
+export const letAssistantReadMail = (sourceId: string, reads: boolean) =>
+  invoke<void>("let_assistant_read_mail", { sourceId, reads });
+
+/** Have the assistant write a draft's text, or change it, as `words` say. The draft stays as it is: the
+ *  page puts the text in. Null when it was stopped. */
+export const helpWriteMail = (id: number, words: string) =>
+  invoke<MailWritten | null>("help_write_mail", { id, words });
+export const stopMailWriting = () => invoke<void>("stop_mail_writing");
+
+/** Whom a line from the Focus box means ("reply to Ann that Thursday works"). No model is asked. */
+export const mailForWords = (words: string) => invoke<MailForWords>("mail_for_words", { words });
 
 /** People the person wrote to before whose name or address has these words, the most written to first. */
 export const mailPeople = (words: string) => invoke<MailParty[]>("mail_people", { words });
@@ -3154,13 +3193,14 @@ export const meetingStatus = () => invoke<Meeting>("meeting_status");
 export const onMeeting = (handler: (meeting: Meeting) => void): Promise<UnlistenFn> =>
   listen<Meeting>("meeting://status", (e) => handler(e.payload));
 /** Opens the microphone. An empty name becomes the date and time. With `computer` what this computer plays
- *  is recorded too. */
+ *  is recorded too, and your microphone turned down meanwhile unless you wear `headphones`. */
 export const startMeeting = (
   name: string,
   keepSound: boolean,
   summary: boolean,
   computer: boolean,
-) => invoke<Meeting>("start_meeting", { name, keepSound, summary, computer });
+  headphones: boolean,
+) => invoke<Meeting>("start_meeting", { name, keepSound, summary, computer, headphones });
 /** Closes the microphone. The document comes later. */
 export const stopMeeting = () => invoke<Meeting>("stop_meeting");
 /** Tries again to write it down. */
@@ -4199,6 +4239,15 @@ export const undoAssistantChanges = (ids: number[], anyway = false) =>
 /** Undo the newest change that stands; again, the one before it. Empty when there is none. */
 export const undoLastAssistantChange = () =>
   invoke<AssistantOutcome[]>("undo_last_assistant_change");
+
+/** Write down in that list what the Calendar tab did for a line `said` in the Focus box. Changes no calendar.
+ *  Answers the row, for `setEventUndone`. */
+export const noteEventChange = (said: string, title: string, change: EventChange) =>
+  invoke<number>("note_event_change", { said, title, change });
+
+/** The Calendar tab took that change back, or put it on again. */
+export const setEventUndone = (id: number, undone: boolean) =>
+  invoke<void>("set_event_undone", { id, undone });
 
 /** The Developer tab's trial: the document that says what other AI apps are doing, as PM last read it; null
  *  while none is chosen. */

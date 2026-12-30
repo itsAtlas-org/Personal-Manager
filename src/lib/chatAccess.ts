@@ -37,6 +37,11 @@ export const CHAT_AREAS: Record<ChatArea, { label: string; yours: string; holds:
     yours: "what PM learned about you",
     holds: "How you like your answers, and the like.",
   },
+  mail: {
+    label: "Mail",
+    yours: "your mail",
+    holds: "The mails that fit your question, of the accounts you let the assistant read.",
+  },
 };
 
 /** "your calendar", "your calendar and your contacts", "your calendar, your files and past chats and …". */

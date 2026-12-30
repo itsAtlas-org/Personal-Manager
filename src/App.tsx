@@ -45,7 +45,7 @@ import { RetrievalExplainPanel } from "./components/RetrievalExplainPanel";
 import { DevView } from "./components/DevView";
 import { DocumentsView } from "./components/DocumentsView";
 import { FocusView } from "./components/FocusView";
-import type { CalendarAsk } from "./lib/calendarAsk";
+import type { CalendarAsk, EventAsk } from "./lib/calendarAsk";
 import { HelpOverlay } from "./components/HelpOverlay";
 import { OpenTargets } from "./components/OpenTargets";
 import { LockScreen } from "./components/LockScreen";
@@ -288,15 +288,15 @@ export default function App() {
   // What the palette's "Do" rows asked for, each taken once by what draws it: a new task's title,
   // and a new event's and a new person's for their tabs.
   const [newTask, setNewTask] = useState<string | null>(null);
-  const [eventAdd, setEventAdd] = useState<{ title: string; at?: EventAt; nonce: number } | null>(
-    null,
-  );
-  // An event the Focus box moves after a yes there (#1447): the Calendar tab does it, once.
-  const [eventMove, setEventMove] = useState<{
-    event: CalendarEvent;
-    at: EventAt;
+  const [eventAdd, setEventAdd] = useState<{
+    title: string;
+    at?: EventAt;
+    said?: string;
     nonce: number;
   } | null>(null);
+  // An event the Focus box moves after a yes there, or that is put back from the assistant's list (#1447):
+  // the Calendar tab does it, once.
+  const [eventAsked, setEventAsked] = useState<{ ask: EventAsk; nonce: number } | null>(null);
   const [personAdd, setPersonAdd] = useState<{ name: string; nonce: number } | null>(null);
   // An event not yet opened (the calendars were still being read) goes with the Calendar: it must
   // not open on a later visit, when nobody asked.
@@ -1037,11 +1037,16 @@ export default function App() {
     setView("calendar");
   }
 
-  /** What a line in the Focus box asks of the calendar, after the person's yes there. */
+  /** The mail a line in the Focus box asks for, until the Mail tab has it. */
+  const [mailAsk, setMailAsk] = useState<string | null>(null);
+  /** The mail a link leads to, until the Mail tab has opened it. */
+  const [mailShown, setMailShown] = useState<number | null>(null);
+
+  /** What a line in the Focus box asks of the calendar, after the person's yes there, or its undo. */
   function toCalendar(ask: CalendarAsk) {
     const nonce = Date.now();
-    if (ask.kind === "add") setEventAdd({ title: ask.title, at: ask.at, nonce });
-    else setEventMove({ event: ask.event, at: ask.at, nonce });
+    if (ask.kind === "add") setEventAdd({ title: ask.title, at: ask.at, said: ask.said, nonce });
+    else setEventAsked({ ask, nonce });
     setView("calendar");
   }
 
@@ -1496,6 +1501,10 @@ export default function App() {
                       onOpenProject={openProject}
                       onAsk={askInChat}
                       onCalendar={toCalendar}
+                      onMail={(text) => {
+                        setMailAsk(text);
+                        setView("mail");
+                      }}
                       onOpenDocuments={() => setView("documents")}
                       onOpenMod={setView}
                       onConnectCalendar={() => openSettings("connectors")}
@@ -1531,8 +1540,8 @@ export default function App() {
                       onRevealTaken={() => setCalendarReveal(null)}
                       add={eventAdd}
                       onAddTaken={() => setEventAdd(null)}
-                      move={eventMove}
-                      onMoveTaken={() => setEventMove(null)}
+                      asked={eventAsked}
+                      onAskedTaken={() => setEventAsked(null)}
                       onOpenPerson={openPerson}
                       onOpenTimeZoneSettings={() => openSettings("general", "sec-general-timezone")}
                     />
@@ -1547,6 +1556,10 @@ export default function App() {
                 ) : view === "mail" ? (
                   <main className="flex h-full min-w-0 flex-1 flex-col">
                     <MailView
+                      ask={mailAsk}
+                      onAsked={() => setMailAsk(null)}
+                      show={mailShown}
+                      onShown={() => setMailShown(null)}
                       onLinkAccount={(provider) => {
                         // Unfold its group first, or the link lands on a group folded to nothing.
                         const [group, anchor] = {
@@ -1558,6 +1571,7 @@ export default function App() {
                               : CONNECTOR_ANCHORS.appleContacts,
                           ],
                           outlook: ["Microsoft", CONNECTOR_ANCHORS.microsoftMail],
+                          server: ["Other email", CONNECTOR_ANCHORS.otherMail],
                         }[provider];
                         writeFold(connectorFoldKey(group), true);
                         openSettings("connectors", anchor);
@@ -1789,6 +1803,11 @@ export default function App() {
                       setShowSettings(false);
                       setView("teach");
                     }}
+                    onCalendar={(ask) => {
+                      setShowSettings(false);
+                      refreshSettings();
+                      toCalendar(ask);
+                    }}
                     betterFit={betterFit}
                     sheetsNudge={sheetsNudge}
                     contactsNudge={contactsAttention.signedOut.length > 0}
@@ -1892,6 +1911,10 @@ export default function App() {
               onOpenEvent={revealEvent}
               onOpenChat={openChat}
               onOpenPerson={openPerson}
+              onOpenMail={(id) => {
+                setMailShown(id);
+                setView("mail");
+              }}
               onLeaveSettings={() => {
                 if (!showSettings) return;
                 setShowSettings(false);

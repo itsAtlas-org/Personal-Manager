@@ -451,6 +451,9 @@ pub enum FocusRoute {
         #[serde(skip)]
         told: bool,
     },
+    /// A mail to somebody PM knows ("email Ann that Thursday works"): the Mail tab opens a draft, and the
+    /// assistant helps to write it there (#1498).
+    Mail { text: String },
     /// The router couldn't confidently place the input — the frontend nudges the user to rephrase.
     Unclear,
 }

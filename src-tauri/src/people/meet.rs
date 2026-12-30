@@ -238,7 +238,7 @@ pub struct MeetingAnswered {
 
 /// The addresses that are the user's own: every connected account's ([`account_addresses`]) and,
 /// when someone is "you" ([`super::me`]), theirs.
-fn my_addresses(conn: &Connection) -> Result<HashSet<String>> {
+pub(super) fn my_addresses(conn: &Connection) -> Result<HashSet<String>> {
     let mut mine = account_addresses(conn)?;
     mine.extend(super::me::my_emails(conn)?);
     Ok(mine)
@@ -264,7 +264,7 @@ pub(super) fn account_addresses(conn: &Connection) -> Result<HashSet<String>> {
 }
 
 /// A guest's address, trimmed, when it is one.
-fn address_of(a: &Attendee) -> Option<&str> {
+pub(super) fn address_of(a: &Attendee) -> Option<&str> {
     a.email
         .as_deref()
         .map(str::trim)
@@ -274,7 +274,7 @@ fn address_of(a: &Attendee) -> Option<&str> {
 /// The guest that is the user, on one copy of an event: the one Google marks `self`, or the one
 /// whose address is the calendar's own account. With both, the account's address wins (a shared
 /// calendar can mark several).
-fn the_user<'a>(list: &'a [Attendee], acct: Option<&str>) -> Option<&'a Attendee> {
+pub(super) fn the_user<'a>(list: &'a [Attendee], acct: Option<&str>) -> Option<&'a Attendee> {
     let by_acct = acct.and_then(|acct| {
         list.iter()
             .find(|a| address_of(a).is_some_and(|e| email_key(e) == acct))
@@ -283,7 +283,7 @@ fn the_user<'a>(list: &'a [Attendee], acct: Option<&str>) -> Option<&'a Attendee
 }
 
 /// Whether a guest is someone to ask about: a human other than the user, with an address.
-fn is_other_human(a: &Attendee, mine: &HashSet<String>) -> bool {
+pub(super) fn is_other_human(a: &Attendee, mine: &HashSet<String>) -> bool {
     let Some(address) = address_of(a) else {
         return false;
     };
@@ -300,7 +300,11 @@ struct Guest {
 
 /// Whether one copy of an event names the user: a guest Google marks `self`, one at an account
 /// address, or the calendar's own account.
-fn names_the_user(list: &[Attendee], acct: Option<&str>, mine: &HashSet<String>) -> bool {
+pub(super) fn names_the_user(
+    list: &[Attendee],
+    acct: Option<&str>,
+    mine: &HashSet<String>,
+) -> bool {
     the_user(list, acct).is_some()
         || list
             .iter()

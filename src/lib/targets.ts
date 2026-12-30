@@ -20,6 +20,7 @@ export type Target =
   | { kind: "document"; id: number }
   | { kind: "chat"; id: number }
   | { kind: "person"; uid: string }
+  | { kind: "mail"; id: number }
   /** A part of PM itself, as `lib/pmGuide` names it. */
   | { kind: "place"; at: string }
   /** An entry of PM's public list on GitHub: an issue or a pull request. */
@@ -59,7 +60,7 @@ export function readTarget(href: string | null | undefined): Target | null {
     return id !== null && /^[0-9a-f]{10}$/.test(second ?? "") ? { kind: "document", id } : null;
   }
   if (second !== undefined) return null;
-  if (kind === "task" || kind === "document" || kind === "chat") {
+  if (kind === "task" || kind === "document" || kind === "chat" || kind === "mail") {
     const id = rowId(first);
     return id === null ? null : { kind, id };
   }
@@ -88,6 +89,9 @@ export function useTargetOpener(open: (href: string) => void): void {
     };
   }, [open]);
 }
+
+/** The address of a mail, for a link of PM's own to it. */
+export const mailHref = (id: number) => `${TARGET_PREFIX}mail/${id}`;
 
 /** Open the thing at an address PM wrote. */
 export function openTarget(href: string): void {

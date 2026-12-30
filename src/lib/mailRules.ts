@@ -60,6 +60,7 @@ export const emptyRule = (sourceId: string): RuleForm => ({
 /** Why a rule can only run in PM, or null when its account's provider can run it. As Rust's `only_in_pm`. */
 export function onlyInPm(form: RuleForm, account: MailAccount | undefined): string | null {
   if (!account || account.provider === "icloud") return "iCloud doesn’t let PM make rules there.";
+  if (account.provider === "server") return "PM can’t make rules on this mail’s server.";
   if (form.tag !== null) return "Tags are PM’s own.";
   if (account.provider === "gmail" && form.newsletters)
     return "Gmail’s own rules don’t know newsletters.";

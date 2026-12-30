@@ -21,6 +21,7 @@ use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use super::imap::MailError;
 use super::letter::{is_address, words, Along, Letter, Quote};
 use super::store::{self, Account, Mail, Provider};
 use super::text::{Answering, Party, MAX_PEOPLE};
@@ -35,6 +36,9 @@ const MOST_SUBJECT: usize = 500;
 /// The most files a mail takes along.
 const MOST_FILES: usize = 50;
 
+/// A server a person named is only read from so far (`mail/server.rs`).
+pub const NOT_FROM_HERE: MailError = MailError::Failed("PM can't send from this account yet.");
+
 /// What the files of one mail may weigh together, by who sends it, and that in words. As letters they are over
 /// a third larger. Google takes 25 MB of files. Apple takes a mail of 20 MB. Microsoft Graph takes a request
 /// of 4 MB, in which PM's mail is written as letters a second time.
@@ -44,6 +48,7 @@ pub fn most_of_files(provider: Provider) -> (u64, &'static str) {
         Provider::Gmail => (25 * MB, "Gmail takes 25 MB of files with one mail."),
         Provider::Icloud => (14 * MB, "iCloud Mail takes 14 MB of files with one mail."),
         Provider::Outlook => (2 * MB, "PM can send 2 MB of files with one Outlook mail."),
+        Provider::Server => (0, "PM can't send from this account yet."),
     }
 }
 

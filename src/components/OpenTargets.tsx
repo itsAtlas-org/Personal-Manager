@@ -22,6 +22,7 @@ interface OpenTargetsProps {
   onOpenEvent: (event: CalendarEvent) => void;
   onOpenChat: (id: number) => void;
   onOpenPerson: (uid: string) => void;
+  onOpenMail: (id: number) => void;
   onOpenPlace: (place: Place) => void;
   /** Before anything of PM's opens: Settings, where the assistant's lines have links too, would lie over it. */
   onLeaveSettings?: () => void;
@@ -40,7 +41,8 @@ export function OpenTargets({ asked, ...to }: OpenTargetsProps) {
     async (target: Target) => {
       dismissLinkFailure();
       if (target.kind !== "place" && target.kind !== "public") toRef.current.onLeaveSettings?.();
-      const { onOpenProject, onOpenEvent, onOpenChat, onOpenPerson, onOpenPlace } = toRef.current;
+      const { onOpenProject, onOpenEvent, onOpenChat, onOpenPerson, onOpenMail, onOpenPlace } =
+        toRef.current;
       switch (target.kind) {
         case "project":
           return onOpenProject(target.name);
@@ -52,6 +54,8 @@ export function OpenTargets({ asked, ...to }: OpenTargetsProps) {
           return onOpenChat(target.id);
         case "person":
           return onOpenPerson(target.uid);
+        case "mail":
+          return onOpenMail(target.id);
         case "place": {
           const place = readPlace(target.at);
           return place ? onOpenPlace(place) : showLinkFailure("This PM has no such page.");

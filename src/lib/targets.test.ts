@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, expect, it } from "vitest";
-import { readTarget } from "./targets";
+import { mailHref, readTarget } from "./targets";
 import { navigateTarget } from "./nav";
 
 const UID = "0123456789abcdef0123456789abcdef";
@@ -24,6 +24,7 @@ describe("readTarget", () => {
     expect(readTarget("#pm-open/document/9")).toEqual({ kind: "document", id: 9 });
     expect(readTarget("#pm-open/work/9/0123456789")).toEqual({ kind: "document", id: 9 });
     expect(readTarget("#pm-open/chat/2")).toEqual({ kind: "chat", id: 2 });
+    expect(readTarget(mailHref(12))).toEqual({ kind: "mail", id: 12 });
     expect(readTarget(`#pm-open/person/${UID}`)).toEqual({ kind: "person", uid: UID });
   });
 
@@ -46,6 +47,7 @@ describe("readTarget", () => {
       "#pm-open/project/%",
       "#pm-open/person/me",
       "#pm-open/settings/1",
+      "#pm-open/mail/a%40b",
     ]) {
       expect(readTarget(bad), String(bad)).toBeNull();
     }
