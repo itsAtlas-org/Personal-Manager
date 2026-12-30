@@ -906,8 +906,8 @@ shown with who will be emailed before it goes. A calendar shared with the accoun
 
 **Apple (iCloud) calendars are read-only until the user turns editing on**, per account, too. An
 app-specific password can always change a calendar, so nothing at Apple holds PM back before then: the
-user's choice (`icloud_editing`) is checked before a file is read to be changed and again at the sender,
-and removing the account clears it. Syncing (`calendar_icloud.rs`, `commands/calendars/icloud_turn.rs`)
+user's choice (`icloud_editing`) is read by every write command when an event is opened and again when it
+is saved, and removing the account's calendars clears it. Syncing (`calendar_icloud.rs`, `commands/calendars/icloud_turn.rs`)
 asks with PROPFIND, REPORT and GET only. A change is one event file, read fresh, changed line by line
 (`calendar_write/icloud/`: what PM doesn't model goes back as it was) and sent with that version's
 `If-Match`, or `If-None-Match: *` for a new one, so nothing changed at Apple meanwhile is overwritten.
