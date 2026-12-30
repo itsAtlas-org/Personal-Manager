@@ -42,6 +42,16 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
+    version: "3.323.1-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Ask the Focus box to move an event: “move the dentist to Friday at 10”. With the assistant on, PM shows the old and the new time, and after Move it the Calendar moves it, asks what it always asks, and has Undo.",
+      "“Add an event lunch with Sam tomorrow at 12:30” opens the Calendar's own form, filled in. Nothing is saved until you press Save there.",
+      "It works for every calendar PM may change: Google, Outlook and iCloud. Deleting an event, inviting people and changing how it repeats stay in the Calendar.",
+      "“On Tuesday”, asked for on a Tuesday, now means the next one, for tasks too.",
+    ],
+  },
+  {
     version: "3.323.0-alpha",
     date: "2026-12-30",
     highlights: [
