@@ -4584,3 +4584,58 @@ describe("EventEditor, a birthday or an event Gmail added", () => {
     expect(saveEdit).toHaveBeenCalledWith("s1", { visibility: "private" }, ...UNSCOPED);
   });
 });
+
+describe("an iCloud event (#1491)", () => {
+  const icloudRow = {
+    ...row,
+    id: "icloudcal:me@x.com:/1/home/:a.ics",
+    calendar_id: "icloudcal:me@x.com:/1/home/",
+  };
+  const some: FieldPermissions = {
+    ...ALL,
+    guests: false,
+    visibility: false,
+    colour: false,
+    meet: false,
+    calendar: false,
+    reasons: ["not_on_icloud"],
+  };
+
+  it("shows only what PM can change there, and explains nothing it doesn't show", async () => {
+    openForEdit.mockResolvedValue(ready(event(), some));
+    await open(undefined, undefined, icloudRow);
+    expect(screen.queryByText(reasonText("not_on_icloud"))).toBeNull();
+    expect(screen.queryByLabelText(/Visibility/)).toBeNull();
+    expect(screen.queryByText("Guests")).toBeNull();
+    expect(screen.queryByRole("toolbar", { name: "Description formatting" })).toBeNull();
+    expect(document.body.textContent).not.toContain("Google");
+  });
+
+  it("shows an event's guests, and why PM leaves it alone", async () => {
+    const guest = {
+      email: "ann@example.com",
+      name: "Ann",
+      optional: false,
+      organizer: false,
+      is_self: false,
+      resource: false,
+      reply: "needsAction",
+    } as unknown as EventForEdit["guests"][number];
+    const none: FieldPermissions = {
+      ...some,
+      summary: false,
+      time: false,
+      repeat: false,
+      location: false,
+      description: false,
+      show_as: false,
+      reminders: false,
+      delete: false,
+      reasons: ["guests_on_icloud"],
+    };
+    openForEdit.mockResolvedValue(ready(event({ guests: [guest] }), none));
+    await open(undefined, undefined, icloudRow);
+    expect(document.body.textContent).toContain(reasonText("guests_on_icloud"));
+    expect(document.body.textContent).toContain("Ann");
+  });
+});

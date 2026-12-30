@@ -30,8 +30,9 @@
 //   7. Deny by default: only the modules on MAY_NAME_ADDRESS_BOOK name the address book at all,
 //      so a module that builds a model's context without calling a gateway can't slip past rule 4.
 //   8. Writing to iCloud Contacts has one path too: the DAV client (`dav/client.rs`) has one function
-//      that changes anything (`write_to_icloud`: PUT and DELETE, never over "whatever is there"), and
-//      only the iCloud contacts sender (`contacts_sync/icloud_io.rs`) may name it. The sender is
+//      that changes a contact (`write_to_icloud`: PUT and DELETE, never over "whatever is there"), and
+//      only the iCloud contacts sender (`contacts_sync/icloud_io.rs`) may name it. Its other function that
+//      changes anything is for calendar events, which the calendar fence holds (I-22). The sender is
 //      private to the sync, and only the outbound pass takes it. Nothing else in `dav/` names a method
 //      that changes anything. Rules 4, 5 and 7 cover it as well: the DAV client, the sender, the iCloud
 //      host, the Apple account code and the Apple commands are as off-limits to a model path, a mod and
@@ -162,7 +163,7 @@ const ICLOUD_SENDER_TAKEN_BY = [
   "src-tauri/src/contacts_sync/mod.rs",
   "src-tauri/src/contacts_sync/outbound_icloud.rs",
 ];
-/** The DAV client's one function that changes anything. */
+/** The DAV client's one function that changes a contact. */
 const ICLOUD_WRITE = /\bwrite_to_icloud\b/;
 const LIB_RS = "src-tauri/src/lib.rs";
 const IPC_TS = "src/lib/ipc.ts";
@@ -328,7 +329,7 @@ export const MAY_NAME_ADDRESS_BOOK = [
   ],
   [
     "src-tauri/src/calendar_icloud.rs",
-    "iCloud calendars, read-only: takes the account's client and rows from icloud_accounts, no contact value",
+    "iCloud calendars, read: takes the account's client and rows from icloud_accounts, no contact value",
   ],
   [
     "src-tauri/src/calendar_icloud/",

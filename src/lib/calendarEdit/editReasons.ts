@@ -59,7 +59,7 @@ export const A11_NOTE =
 export function reasonText(reason: ReadOnlyReason): string {
   switch (reason) {
     case "not_google":
-      return "This event comes from a calendar PM can only read: a subscription or an iCloud calendar.";
+      return "This event comes from a calendar subscription, which PM can only read.";
     case "editing_off":
       // The backend says this sentence too, and a Rust test looks for it here as one literal.
       return placedForThisWindow(
@@ -111,6 +111,10 @@ export function reasonText(reason: ReadOnlyReason): string {
     // What only Google Calendar has. The editor hides those fields, so it never shows this there.
     case "not_on_outlook":
       return "PM can't change an Outlook event's colour, video call or calendar.";
+    case "not_on_icloud":
+      return "PM can't change an iCloud event's colour, visibility, guests, video call or calendar.";
+    case "guests_on_icloud":
+      return "PM doesn't change iCloud events that have guests yet, because Apple may email them. Change it in Apple's Calendar.";
     case "meeting_text":
       return "Outlook keeps this online meeting's joining details in its description, so PM leaves it as it is.";
     default:
@@ -320,7 +324,7 @@ const READABLE_ROLES: readonly string[] = [
   "reader",
 ];
 
-/** Whether PM can copy `ev` (Duplicate, C18c): a Google or Outlook event of the ordinary kind on a calendar
+/** Whether PM can copy `ev` (Duplicate, C18c): an account's event of the ordinary kind on a calendar
  *  whose details the account can read, editing on or not, since the copy is read afresh and made on
  *  a calendar of the user's choosing. Birthdays and Gmail events aren't copied (C20 makes their own
  *  fields editable, not copyable). The view also needs a calendar to put the copy on. */

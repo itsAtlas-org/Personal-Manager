@@ -122,6 +122,24 @@ describe("createTargets", () => {
     expect(names(on)).toEqual([[id, ["Calendar"]]]);
   });
 
+  it("lists an Apple Account's calendars once its editing is on, but none it can only read", () => {
+    const id = "icloudcal:me@z.com";
+    const apple: CalendarAccount = { ...account(ME, "icloud"), id };
+    const on = (editing: "on" | "off") =>
+      overview({
+        accounts: [apple],
+        calendars: [
+          calendar(id, "home", { provider: "icloud", name: "Home" }),
+          calendar(id, "shared", { provider: "icloud", name: "Theirs", access_role: "reader" }),
+          // Not read since PM began to ask what it may do there.
+          calendar(id, "old", { provider: "icloud", name: "Old", access_role: null }),
+        ],
+        editing: { [id]: editing },
+      });
+    expect(names(on("on"))).toEqual([[id, ["Home"]]]);
+    expect(names(on("off"))).toEqual([]);
+  });
+
   it("names editing-off accounts by status", () => {
     expect(createTargets(overview()).off.map((o) => [o.account.id, o.status])).toEqual([
       [OFF, "off"],
@@ -178,6 +196,9 @@ describe("createReasonFor", () => {
       });
     expect(reason(only("google"))).toBe(turnOn("a Google account"));
     expect(reason(only("microsoft"))).toBe(turnOn("an Outlook account"));
+    const id = "icloudcal:me@z.com";
+    const apple = overview({ accounts: [{ ...account(ME, "icloud"), id }], editing: {} });
+    expect(reason(apple)).toBe(turnOn("an iCloud account"));
   });
 });
 

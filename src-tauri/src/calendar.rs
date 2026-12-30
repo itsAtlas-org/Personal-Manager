@@ -89,7 +89,7 @@ pub struct Attendee {
 
 /// Equality is field by field, which is how a sync tells a changed row from an unchanged one
 /// ([`replace_band`] compares the row it holds with the fetched event as it would store it).
-#[derive(Clone, Debug, PartialEq, Serialize, Default)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
 pub struct CalendarEvent {
     pub id: String,
     pub calendar_id: String,
@@ -130,7 +130,7 @@ pub struct CalendarEvent {
     // --- what editing needs (v57, Google only; Outlook and ICS rows leave them empty) ---
     /// Google's version stamp. Kept for reconciling a save with the next fetch; never sent to the
     /// webview, which hands back only PM's own ids.
-    #[serde(skip_serializing)]
+    #[serde(skip_serializing, default)]
     pub etag: Option<String>,
     /// default | birthday | fromGmail | focusTime | outOfOffice | workingLocation.
     pub event_type: Option<String>,
@@ -1282,14 +1282,43 @@ pub(crate) fn is_master(it: &serde_json::Value) -> bool {
         && it.get("recurringEventId").is_none()
 }
 
+/// Whether Google kept an event's title back: a calendar shared with you to see only when its owner
+/// is busy, or a private event on one shared without its private events' details. It comes with no
+/// title, as an event of your own that was given none does, so the listing's `accessRole` (yours on
+/// that calendar) tells them apart.
+fn title_withheld(role: Option<&str>, it: &serde_json::Value) -> bool {
+    let titled = it
+        .get("summary")
+        .and_then(|v| v.as_str())
+        .is_some_and(|s| !s.is_empty());
+    let private = matches!(
+        it.get("visibility").and_then(|v| v.as_str()),
+        Some("private" | "confidential")
+    );
+    !titled
+        && match role {
+            Some("freeBusyReader") => true,
+            Some("reader" | "writerWithoutPrivateAccess") => private,
+            _ => false,
+        }
+}
+
 fn parse_events(calendar_id: &str, value: &serde_json::Value) -> Vec<CalendarEvent> {
+    let role = value.get("accessRole").and_then(|v| v.as_str());
     value
         .get("items")
         .and_then(|v| v.as_array())
         .map(|items| {
             items
                 .iter()
-                .filter_map(|it| parse_event(calendar_id, it))
+                .filter_map(|it| {
+                    let mut row = parse_event(calendar_id, it)?;
+                    // Google's own calendar shows such an event as "busy".
+                    if title_withheld(role, it) {
+                        row.summary = "Busy".to_string();
+                    }
+                    Some(row)
+                })
                 .collect()
         })
         .unwrap_or_default()
@@ -1314,6 +1343,10 @@ pub(crate) fn parse_event(calendar_id: &str, it: &serde_json::Value) -> Option<C
     // An Outlook event the write path translated: its row is the one an Outlook sync makes.
     if let Some(own) = it.get(crate::outlook_calendar::ORIGINAL) {
         return crate::outlook_calendar::parse_translated(calendar_id, own);
+    }
+    // One read from an iCloud event file carries the row a sync makes of it.
+    if let Some(own) = it.get(crate::calendar_icloud::ORIGINAL) {
+        return crate::calendar_icloud::row_of(own);
     }
     let event_id = it
         .get("id")
@@ -1420,7 +1453,6 @@ pub(crate) fn parse_zone(node: Option<&serde_json::Value>) -> Option<String> {
     name.parse::<chrono_tz::Tz>().ok().map(|_| name.to_string())
 }
 
-/// A Google event start/end node is either `{dateTime}` (timed) or `{date}` (all-day).
 /// A Google RFC3339 timestamp as UTC `…Z`, mirroring `outlook_calendar::graph_datetime_to_iso`'s
 /// output shape. An unparseable value is kept verbatim — a weird string is still better than a
 /// dropped event, and every consumer already tolerates one.
@@ -1434,6 +1466,7 @@ fn to_utc_z(dt: &str) -> String {
         .unwrap_or_else(|_| dt.to_string())
 }
 
+/// A Google event start/end node is either `{dateTime}` (timed) or `{date}` (all-day).
 fn parse_when(node: Option<&serde_json::Value>) -> Option<(String, bool)> {
     let node = node?;
     if let Some(dt) = node.get("dateTime").and_then(|v| v.as_str()) {
@@ -2780,6 +2813,21 @@ pub fn replace_uid_rows(
     }
     let keep = events.iter().map(|e| e.id.clone()).collect();
     clear_uid_rows(conn, calendar_id, uids, &keep, Some(until))?;
+    Ok(())
+}
+
+/// Give an iCloud calendar's rows the ids [`crate::ics::parse_objects`] gives them now, where they still
+/// have the ones from when PM only read these calendars, which held the event's time: the row, and what
+/// the user said of it (work or personal), stays the same one. Nothing to do on every later call.
+pub fn name_rows_by_event(conn: &Connection, calendar_id: &str) -> Result<()> {
+    conn.execute(
+        "UPDATE OR IGNORE calendar_events SET id = calendar_id || ':' || uid || \
+             CASE WHEN recurring = 0 THEN '' ELSE ':' || original_start END \
+          WHERE calendar_id = ?1 AND uid IS NOT NULL AND series_id IS NULL \
+            AND id = calendar_id || ':' || uid || ':' || start \
+            AND (recurring = 0 OR original_start IS NOT NULL)",
+        params![calendar_id],
+    )?;
     Ok(())
 }
 
@@ -4869,6 +4917,32 @@ mod tests {
         assert_eq!(events[1].summary, "(no title)");
         assert!(events[1].all_day);
         assert_eq!(events[1].uid, None);
+    }
+
+    #[test]
+    fn an_event_whose_title_google_keeps_back_reads_as_busy() {
+        let listing = |role: &str| {
+            let at = serde_json::json!({"dateTime": "2030-06-20T10:00:00Z"});
+            let value = serde_json::json!({
+                "accessRole": role,
+                "items": [
+                    {"id": "private", "visibility": "private", "start": at, "end": at},
+                    {"id": "untitled", "start": at, "end": at},
+                    {"id": "titled", "visibility": "private", "summary": "Lunch", "start": at, "end": at}
+                ]
+            });
+            let rows = parse_events("cal1", &value);
+            rows.into_iter().map(|e| e.summary).collect::<Vec<_>>()
+        };
+        assert_eq!(listing("reader"), ["Busy", "(no title)", "Lunch"]);
+        assert_eq!(
+            listing("writerWithoutPrivateAccess"),
+            ["Busy", "(no title)", "Lunch"]
+        );
+        assert_eq!(listing("freeBusyReader"), ["Busy", "Busy", "Lunch"]);
+        // On a calendar of your own, an event with no title simply has none.
+        assert_eq!(listing("owner"), ["(no title)", "(no title)", "Lunch"]);
+        assert_eq!(listing("writer"), ["(no title)", "(no title)", "Lunch"]);
     }
 
     #[test]

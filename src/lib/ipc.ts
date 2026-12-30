@@ -92,6 +92,9 @@ import type {
   Attendee,
   CalendarEvent,
   CalendarOverlay,
+  FocusLineOpened,
+  FocusModPanel,
+  FocusStripLine,
   CalendarOverview,
   ChatEvent,
   ChunkSpan,
@@ -297,6 +300,8 @@ import type {
   MilestoneMention,
   WebChoice,
   WebSearchState,
+  WatchedEntry,
+  Watching,
   WorkLog,
   WipeReport,
   WipeSelection,
@@ -1456,6 +1461,30 @@ export const calendarOverlays = () => invoke<CalendarOverlay[]>("calendar_overla
 export const onCalendarOverlaysChanged = (handler: () => void): Promise<UnlistenFn> =>
   listen("calendar://overlays-changed", () => handler());
 
+/** The panels mods put on Focus. Read-only, and no mod runs for it. */
+export const focusPanels = () => invoke<FocusModPanel[]>("focus_panels");
+
+/** The one line along the top of Focus today, a mod's or PM's own, or null. */
+export const focusStrip = () => invoke<FocusStripLine | null>("focus_strip");
+
+/** Send the line `key` away for a week (`later`) or for good, or bring it back. Another may take its place:
+ *  {@link onFocusPanelsChanged} says so. */
+export const sendFocusLineAway = (key: string, going: "later" | "for_good" | "back") =>
+  invoke<void>("send_focus_line_away", { key, going });
+
+/** Suggest PM's line of the day as a task. Nothing is added before the person's yes. */
+export const focusPickTask = (key: string) => invoke<AssistantProposed>("focus_pick_task", { key });
+
+/** Fires in the main window when {@link focusPanels} or {@link focusStrip} may answer differently: a mod sent its lines, or was
+ *  installed, removed, paused or resumed. */
+export const onFocusPanelsChanged = (handler: () => void): Promise<UnlistenFn> =>
+  listen("focus://panels-changed", () => handler());
+
+/** Open what a line of a mod's panel stands for. `agreed` is the address of the `ask` the person said yes
+ *  to. */
+export const openFocusLine = (modId: string, lineId: string, agreed: string | null) =>
+  invoke<FocusLineOpened>("open_focus_line", { modId, lineId, agreed });
+
 /** Add a milestone to a project. A non-null `eventUid` makes it calendar-linked. */
 export const addMilestone = (
   project: string,
@@ -1894,6 +1923,11 @@ export const enableOutlookEditing = (email: string) =>
 /** {@link setCalendarEditingPaused} for an Outlook calendar account. Main window only. */
 export const setOutlookEditingPaused = (email: string, paused: boolean) =>
   invoke<EditingStatus>("set_outlook_editing_paused", { email, paused });
+
+/** Turn editing on or off for an Apple account's calendars. Apple asks for nothing more: the
+ *  app-specific password PM has can change them already. Main window only. */
+export const setIcloudCalendarEditing = (appleId: string, on: boolean) =>
+  invoke<EditingStatus>("set_icloud_calendar_editing", { appleId, on });
 
 // Google Contacts accounts. Every command is the main window's, and the ones that sign in or out are
 // the vault owner's. The sync itself runs in Rust; the user's answers and the counts of changes
@@ -3772,6 +3806,23 @@ export const chooseWorkLog = (link: string) => invoke<WorkLog | null>("choose_wo
 export const readWorkLog = () => invoke<WorkLog | null>("read_work_log");
 /** Stop reading it, and forget what was read. The document stays where it is. */
 export const stopWorkLog = () => invoke<WorkLog | null>("stop_work_log");
+
+/** The documents and folders PM watches for additions (#1513). */
+export const watchList = () => invoke<Watching>("watch_list");
+/** Watch a document: PM reads it at its source and keeps its entries, encrypted. */
+export const watchDocument = (document: number) => invoke<Watching>("watch_document", { document });
+/** Watch the documents directly in a connected folder (`source_parent_folder_id`), now and later. */
+export const watchFolder = (folder: string) => invoke<Watching>("watch_folder", { folder });
+/** Stop, and delete the entries. The document or folder stays. */
+export const stopWatching = (watch: number) => invoke<Watching>("stop_watching", { watch });
+/** Read one of them again now. */
+export const readWatched = (watch: number) => invoke<Watching>("read_watched", { watch });
+/** What is in one of them, the entries found last first. */
+export const watchedEntries = (watch: number) =>
+  invoke<WatchedEntry[]>("watched_entries", { watch });
+/** Fires after what is watched, or what was found in it, changed. */
+export const onWatchChanged = (handler: () => void): Promise<UnlistenFn> =>
+  listen("watch://changed", () => handler());
 
 /** Developer mode: suggest `task` as if it was asked for, or with null a few changes to what is in PM. */
 export const assistantTry = (task: string | null) =>
