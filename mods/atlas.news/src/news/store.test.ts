@@ -846,7 +846,113 @@ describe("briefings", () => {
     give(GOOD);
     await quiet();
     expect(store.get()).toMatchObject({ writing: null, briefings: { day: null, week: null } });
-    expect(writes("briefings")).toEqual([]);
+    expect(stored("briefings")).toEqual({ v: 1, day: null, week: null, tried: {} });
+  });
+
+  describe("when News is closed while one is being written", () => {
+    const never = () => new Promise(() => undefined);
+    /** The name the model was asked to keep the answer under. */
+    const name = () => (pm.of("ai.complete")[0].args as { keep: string }).keep;
+    /** The names PM was asked for an answer under. */
+    const names = () => pm.of("ai.kept").map((c) => (c.args as { keep: string }).keep);
+
+    /** Ask for today's briefing and leave before it is there. Gives the name it is kept under. */
+    async function leave(more: Partial<Settings> = ON): Promise<string> {
+      feeds["gov-uk"] = three();
+      await open({ settings: settings(["gov-uk"], more) }, { "ai.complete": never });
+      if (store.get().writing === null) store.writeBriefing("day");
+      await quiet();
+      return name();
+    }
+
+    it("the next page waits for it, and has it with the stories it was made from", async () => {
+      const keep = await leave();
+      clock.now += 2 * MINUTE;
+      // Other news by now: the answer's numbers still name the stories the model was given.
+      feeds["gov-uk"] = feedOf("gov-uk", "Something else", "And more", "And again");
+      let answer: Answer = { running: true };
+      await reopen({ "ai.kept": () => answer });
+      expect(store.get()).toMatchObject({ ready: true, writing: "day" });
+      expect(names()).toEqual([keep]);
+      clock.advance(3_000);
+      await quiet();
+      expect(names()).toEqual([keep, keep]);
+      expect(store.get().writing).toBe("day");
+      answer = GOOD;
+      clock.advance(3_000);
+      await quiet();
+      expect(store.get()).toMatchObject({ writing: null, briefingError: null });
+      const { day } = store.get().briefings;
+      expect(day).toMatchObject({
+        writtenAt: START,
+        read: 3,
+        points: [
+          { refs: [{ title: "A bridge opens" }, { title: "Another bridge opens" }] },
+          { refs: [{ title: "A ferry returns" }] },
+        ],
+      });
+      expect(stored("briefings")).toEqual({ v: 1, day, week: null, tried: {} });
+      // It has been picked up: nothing is asked again, now or at the next opening.
+      clock.advance(MINUTE);
+      await reopen();
+      expect(names()).toEqual([]);
+      expect(pm.of("ai.complete")).toEqual([]);
+      expect(store.get().briefings.day).toEqual(day);
+    });
+
+    it("one News began by itself is picked up first, and then the week's is written", async () => {
+      await leave(AUTO);
+      await reopen({ "ai.kept": GOOD, "ai.complete": GOOD });
+      expect(asked()).toEqual(["week"]);
+      expect(store.get().briefings).toMatchObject({ day: { read: 3 }, week: { read: 3 } });
+    });
+
+    it.each<[string, Answer, RegExp]>([
+      ["PM was closed in between", null, /^The last briefing wasn't finished\./],
+      [
+        "the model failed",
+        refuse("MOD-5006", "The AI model didn't answer."),
+        /^The AI model didn't/,
+      ],
+      ["the answer can't be used", reply("I can't help."), /^The model's answer couldn't be used/],
+    ])("the page says so, once, when %s", async (_name, answer, text) => {
+      await leave();
+      await reopen({ "ai.kept": answer });
+      expect(store.get().writing).toBeNull();
+      expect(store.get().briefingError).toMatchObject({ span: "day" });
+      expect(store.get().briefingError?.text).toMatch(text);
+      await reopen({ "ai.kept": answer });
+      expect(names()).toEqual([]);
+      expect(store.get().briefingError).toBeNull();
+    });
+
+    it("leaving again while the page waits loses nothing", async () => {
+      const keep = await leave();
+      await reopen({ "ai.kept": { running: true } });
+      await reopen({ "ai.kept": GOOD });
+      expect(names()).toEqual([keep]);
+      expect(store.get().briefings.day?.points).toHaveLength(2);
+    });
+
+    it("it is let go when briefings were turned off", async () => {
+      await leave();
+      store.setBriefings(false);
+      await reopen({ "ai.kept": GOOD });
+      expect(names()).toEqual([]);
+      expect(store.get()).toMatchObject({ writing: null, briefings: { day: null } });
+      expect(stored("briefings")).toEqual({ v: 1, day: null, week: null, tried: {} });
+    });
+
+    it("PM isn't told to keep an answer that the next page couldn't read", async () => {
+      feeds["gov-uk"] = three();
+      const full = refuse("MOD-3003", "This mod's storage is full.");
+      const seed = { settings: settings(["gov-uk"], ON) };
+      await open(seed, { "ai.complete": GOOD, "storage.set": full });
+      store.writeBriefing("day");
+      await quiet();
+      expect(pm.of("ai.complete")[0].args).not.toHaveProperty("keep");
+      expect(store.get().briefings.day?.points).toHaveLength(2);
+    });
   });
 
   it("a model is only ever given text whose licence allows it", async () => {

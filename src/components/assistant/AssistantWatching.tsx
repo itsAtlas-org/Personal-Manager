@@ -6,11 +6,12 @@
 // drawn as plain text; a link shows the site it goes to.
 
 import { useEffect, useState } from "react";
+import { siteOf, SORTINGS } from "../../lib/entryFiling";
 import { formatDate, formatDateTime } from "../../lib/format";
-import { onWatchChanged, readWatched, watchedEntries } from "../../lib/ipc";
-import type { Watch, WatchedEntry } from "../../lib/types";
+import { onWatchChanged, readWatched, setWatchSorting, watchedEntries } from "../../lib/ipc";
+import type { Watch, WatchedEntry, WatchSorting } from "../../lib/types";
 import { useWatching, type WatchAsk } from "../../lib/watching";
-import { Button, Callout, Card, Skeleton } from "../ui";
+import { Button, Callout, SectionLabel, Select, Skeleton } from "../ui";
 import { WatchDialog } from "../WatchDialog";
 
 const some = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -37,11 +38,23 @@ export function AssistantWatching() {
     }
   }
 
+  async function sort(id: number, sorting: WatchSorting) {
+    setError(null);
+    try {
+      await setWatchSorting(id, sorting);
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+
   return (
-    <section aria-labelledby="assistant-watching" data-help="assistant-watching">
-      <h2 id="assistant-watching" className="pm-h2">
-        Watching
-      </h2>
+    <section
+      id="sec-assistant-watching"
+      data-settings-section
+      aria-labelledby="assistant-watching"
+      data-help="assistant-watching"
+    >
+      <SectionLabel id="assistant-watching">Watching</SectionLabel>
       {watching.watches.length === 0 && (
         <p className="mt-2 text-sm text-ink3">
           Nothing yet. Right-click a document in Documents to be told what is added to it.
@@ -52,7 +65,7 @@ export function AssistantWatching() {
       )}
       {error && <Callout className="mt-3">{error}</Callout>}
       {watching.watches.length > 0 && (
-        <Card className="mt-3 px-4">
+        <div className="mt-3">
           <ul className="divide-y divide-rule">
             {watching.watches.map((watch) => (
               <li key={watch.id} className="py-3">
@@ -62,6 +75,23 @@ export function AssistantWatching() {
                       {watch.name}
                     </p>
                     <Standing watch={watch} />
+                    <label
+                      className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-ink3"
+                      data-help="assistant-watching-file"
+                    >
+                      New entries
+                      <Select
+                        compact
+                        value={watch.sorting}
+                        onChange={(e) => void sort(watch.id, e.target.value as WatchSorting)}
+                      >
+                        {SORTINGS.map(({ value, label }) => (
+                          <option key={value} value={value}>
+                            {label}
+                          </option>
+                        ))}
+                      </Select>
+                    </label>
                   </div>
                   <div className="flex gap-1">
                     {watch.entries > 0 && (
@@ -104,7 +134,7 @@ export function AssistantWatching() {
               </li>
             ))}
           </ul>
-        </Card>
+        </div>
       )}
       {ask && <WatchDialog ask={ask} on={watching.on} onClose={() => setAsk(null)} />}
     </section>
@@ -126,7 +156,7 @@ function Standing({ watch }: { watch: Watch }) {
       {watch.read_at && (
         <>
           {" "}
-          · Read <span className="font-num">{formatDateTime(watch.read_at)}</span>
+          · Checked <span className="font-num">{formatDateTime(watch.read_at)}</span>
         </>
       )}
     </p>
@@ -142,14 +172,6 @@ const DETAILS = [
 const FRESH_MS = 7 * 24 * 60 * 60 * 1000;
 /** Found in the last seven days, as the count above says it. */
 const isFresh = (e: WatchedEntry) => !!e.found_at && Date.now() - Date.parse(e.found_at) < FRESH_MS;
-
-function siteOf(link: string): string {
-  try {
-    return new URL(link).host;
-  } catch {
-    return link;
-  }
-}
 
 function Entries({ watch, inFolder }: { watch: number; inFolder: boolean }) {
   const [entries, setEntries] = useState<WatchedEntry[] | null>(null);

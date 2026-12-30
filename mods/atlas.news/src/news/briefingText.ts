@@ -10,7 +10,7 @@
 
 import { sourceOf } from "./sources";
 import { clip, plain } from "./text";
-import type { BriefingPoint, Story } from "./types";
+import type { BriefingPoint, BriefingRef } from "./types";
 
 const POINTS_MOST = 12;
 const REFS_MOST = 6;
@@ -137,7 +137,7 @@ function takeCitations(point: string, count: number): { text: string; places: nu
  */
 export function readBriefing(
   text: string,
-  used: readonly Story[],
+  used: readonly BriefingRef[],
   cutShort: boolean,
 ): BriefingPoint[] {
   const points: BriefingPoint[] = [];

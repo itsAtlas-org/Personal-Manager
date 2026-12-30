@@ -300,7 +300,7 @@ describe("useDetachedSync", () => {
 
   it("restores an all-targets sweep, which names no target at all", async () => {
     // THE case a targets-only mirror would miss. `SyncQueue::push(None)` clears the specific targets,
-    // and the app-scope poller fires an all-targets sync every 15 minutes — so a user's named request
+    // and PM's own schedule asks for an all-targets sync every 15 minutes — so a user's named request
     // made during a long first sync is folded into an unnamed sweep well before it runs. Reading the
     // list alone would show nothing owed and put the row back to "Sync now": the original bug.
     const { opts } = makeOpts({

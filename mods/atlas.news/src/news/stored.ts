@@ -52,13 +52,23 @@ export const NO_CACHE: FeedCache = {
   stories: [],
 };
 
+/** A briefing the model was asked for and that isn't here yet. The page can close before the answer
+ *  comes: PM keeps it, and this is what the next page needs to read it. */
+export interface Asked {
+  readonly span: Span;
+  readonly at: number;
+  /** The stories the model was given, in its order: the answer names them by number. */
+  readonly stories: readonly BriefingRef[];
+}
+
 /** What is kept of the briefings. `tried` is when News last asked for each by itself: one that was
  *  asked for, perhaps paid for, and never came leaves no other mark. */
 export type KeptBriefings = Readonly<Record<Span, Briefing | null>> & {
   readonly tried: Readonly<Partial<Record<Span, number>>>;
+  readonly asked: Asked | null;
 };
 
-export const NO_BRIEFINGS: KeptBriefings = { day: null, week: null, tried: {} };
+export const NO_BRIEFINGS: KeptBriefings = { day: null, week: null, tried: {}, asked: null };
 
 /** Before the first choice. */
 export const NO_SETTINGS: Settings = {
@@ -220,10 +230,19 @@ function readBriefing(raw: unknown): Briefing | null {
   return { writtenAt, model: clip(model, MODEL_MOST), read, cutShort, points };
 }
 
+/** Null unless it is whole: with one story gone, the answer's numbers would name the wrong ones. */
+function readAsked(raw: unknown): Asked | null {
+  if (!isFields(raw) || !Array.isArray(raw.stories)) return null;
+  const { span, at } = raw;
+  if ((span !== "day" && span !== "week") || !isTime(at)) return null;
+  const stories = readList(raw.stories, readRef);
+  return stories.length === raw.stories.length ? { span, at, stories } : null;
+}
+
 export function readBriefings(raw: unknown): Read<KeptBriefings> {
   const opened = open(raw);
   if (opened.kind !== "ok") return opened;
-  const { day, week, tried } = opened.value;
+  const { day, week, tried, asked } = opened.value;
   const at = isFields(tried) ? tried : {};
   return {
     kind: "ok",
@@ -234,12 +253,13 @@ export function readBriefings(raw: unknown): Read<KeptBriefings> {
         day: isTime(at.day) ? at.day : undefined,
         week: isTime(at.week) ? at.week : undefined,
       },
+      asked: readAsked(asked),
     },
   };
 }
 
-export function writeBriefings(b: KeptBriefings): unknown {
-  return { v: 1, ...b };
+export function writeBriefings({ asked, ...rest }: KeptBriefings): unknown {
+  return { v: 1, ...rest, ...(asked === null ? {} : { asked }) };
 }
 
 /** What a publisher's header may hold to be sent back to it. */

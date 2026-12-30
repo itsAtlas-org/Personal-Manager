@@ -237,13 +237,14 @@ fn a_failure_is_said_to_somebody_who_was_speaking() {
     assert!(gone(CloudProvider::OpenAi)
         .to_string()
         .contains("platform.openai.com"));
+    assert_eq!(gone(CloudProvider::ElevenLabs).to_string(), "404");
 }
 
 #[test]
 fn a_word_pm_does_not_know_is_this_computer() {
     assert_eq!(By::from_setting(None), By::Here);
     assert_eq!(By::from_setting(Some("elsewhere")), By::Here);
-    for by in [By::Here, By::OpenRouter, By::OpenAi] {
+    for by in [By::Here, By::OpenRouter, By::OpenAi, By::ElevenLabs] {
         assert_eq!(By::from_setting(Some(by.as_str())), by);
         assert_eq!(serde_json::to_value(by).unwrap(), by.as_str());
     }
@@ -252,51 +253,74 @@ fn a_word_pm_does_not_know_is_this_computer() {
 /// OpenAI says why before it hangs up, and PM finds the line closed only when it says something.
 #[test]
 fn a_line_that_was_closed_says_why() {
-    let (line, tell) = Line::broken();
+    let (line, tell) = Line::broken(&openai_speech::LIVE);
     let mut live = Live::on(line, Arc::new(|_| {}));
-    tell.send(News::Event(delta("a", "Call"))).unwrap();
-    tell.send(News::Over(crate::openai_direct::stream_error(
-        &json!({ "code": "invalid_api_key", "message": "Incorrect API key provided" }),
-    )))
-    .unwrap();
+    tell.send(News::Event(more("a", "Call"))).unwrap();
+    let refused = Error::provider(CloudProvider::OpenAi, FailureClass::KeyBad, "401".into());
+    tell.send(News::Over(refused)).unwrap();
     let why = live.hear(&talk(1.0)).unwrap_err().to_string();
     assert!(why.contains("doesn't accept your key"), "{why}");
 }
 
 // ---- Live -----------------------------------------------------------------------------------------
 
-const ITEM: &str = "conversation.item.input_audio_transcription";
-
-fn delta(id: &str, text: &str) -> Value {
-    json!({ "type": format!("{ITEM}.delta"), "item_id": id, "delta": text })
+fn more(id: &str, text: &str) -> Event {
+    Event::More {
+        id: id.into(),
+        text: text.into(),
+    }
 }
 
-fn completed(id: &str, text: &str, seconds: f64) -> Value {
-    json!({
-        "type": format!("{ITEM}.completed"), "item_id": id, "transcript": text,
-        "usage": { "type": "duration", "seconds": seconds },
-    })
+fn whole(id: &str, text: &str, seconds: f64) -> Event {
+    Event::Whole {
+        id: id.into(),
+        text: Some(text.into()),
+        seconds,
+        tokens: (None, None),
+    }
+}
+
+fn texts(heard: &Heard) -> Vec<&str> {
+    heard.done.iter().map(|p| p.text.as_str()).collect()
 }
 
 #[test]
 fn live_words_grow_and_are_done_in_order() {
     let mut told = Told::default();
-    told.take(&delta("a", "Call the"));
-    told.take(&delta("a", " bank"));
+    told.take(more("a", "Call the"));
+    told.take(more("a", " bank"));
     assert_eq!(told.heard(1.0), Heard::saying("Call the bank"));
     told.open = 2;
-    told.take(&json!({ "type": "input_audio_buffer.committed", "item_id": "a" }));
-    told.take(&delta("b", "Then"));
+    told.take(Event::Begun { id: "a".into() });
+    told.take(more("b", "Then"));
     assert_eq!(told.heard(1.0).text, "Call the bank Then");
     // The second is done first, and waits for the first.
-    told.take(&completed("b", "Then eat.", 2.0));
+    told.take(whole("b", "Then eat.", 2.0));
     assert!(told.heard(2.0).done.is_empty());
-    told.take(&completed("a", "Call the bank.", 3.0));
+    told.take(whole("a", "Call the bank.", 3.0));
     let heard = told.heard(3.0);
-    let done: Vec<_> = heard.done.iter().map(|p| p.text.as_str()).collect();
-    assert_eq!(done, ["Call the bank.", "Then eat."]);
+    assert_eq!(texts(&heard), ["Call the bank.", "Then eat."]);
     assert_eq!((heard.text.as_str(), told.open), ("", 0));
     assert_eq!(told.seconds, 5.0);
+}
+
+/// ElevenLabs says all the words again each time, and has no names for its passages.
+#[test]
+fn live_words_that_are_said_anew_take_the_place_of_the_old_ones() {
+    let so_far = |text: &str| Event::SoFar {
+        id: String::new(),
+        text: text.into(),
+    };
+    let mut told = Told::default();
+    told.take(so_far("Call the bang"));
+    told.take(so_far("Call the bank and"));
+    assert_eq!(told.heard(1.0), Heard::saying("Call the bank and"));
+    // The next passage has begun before anybody looked.
+    told.take(whole("", "Call the bank.", 0.0));
+    told.take(so_far("Then"));
+    let heard = told.heard(2.0);
+    assert_eq!(texts(&heard), ["Call the bank."]);
+    assert_eq!(heard.text, "Then");
 }
 
 #[test]
@@ -305,6 +329,49 @@ fn an_empty_passage_is_not_waited_for() {
         open: 1,
         ..Told::default()
     };
-    told.take(&json!({ "type": "error", "error": { "code": "input_audio_buffer_commit_empty" } }));
+    told.take(Event::Empty);
     assert_eq!(told.open, 0);
+}
+
+/// A made-up ElevenLabs hears a whole dictation: sound goes out as it comes, a pause closes a passage, the
+/// last words come after the microphone is closed, and what it cost is booked once.
+#[test]
+fn a_whole_dictation_over_a_line() {
+    let served = tauri::async_runtime::block_on(super::super::made_up::line(
+        vec![json!({ "message_type": "session_started" })],
+        |said| {
+            if said["commit"] == true {
+                vec![json!({ "message_type": "committed_transcript", "text": "Call the bank." })]
+            } else {
+                vec![]
+            }
+        },
+    ));
+    let (url, told) = served;
+    let protocol = &elevenlabs_speech::LIVE;
+    let call = reqwest::Client::new().get(url);
+    let line = tauri::async_runtime::block_on(Line::open_with(protocol, call, None)).unwrap();
+    let bills = Arc::new(Mutex::new(Vec::new()));
+    let kept = bills.clone();
+    let mut live = Live::on(
+        line,
+        Arc::new(move |bill: Bill| kept.lock().unwrap().push(bill)),
+    );
+    let mut done = Vec::new();
+    for sound in [talk(1.0), quiet(1.5), talk(1.0)] {
+        for piece in sound.chunks(SAMPLE_RATE / 10) {
+            done.append(&mut live.hear(piece).unwrap().done);
+        }
+    }
+    done.append(&mut live.finish().unwrap().done);
+    assert_eq!(done.len(), 2, "one at the pause and one at the end");
+    drop(live);
+    let bills = bills.lock().unwrap();
+    assert_eq!(bills.len(), 1);
+    assert_eq!(bills[0].model, "scribe_v3_live");
+    let cost = bills[0].usage.cost.unwrap();
+    assert!((cost - 3.5 * 0.22 / 3600.0).abs() < 1e-9, "{cost}");
+    let told: Vec<_> = told.try_iter().collect();
+    assert_eq!(told.iter().filter(|t| t["commit"] == true).count(), 2);
+    assert_eq!(told.len(), 37, "35 tenths of a second and two ends");
 }

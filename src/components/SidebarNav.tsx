@@ -20,7 +20,6 @@ import {
   type MouseEvent as ReactMouseEvent,
   type RefObject,
 } from "react";
-import { useAppSuggested } from "../lib/appSuggestions";
 import { openContextMenu, wantsAppMenu } from "../lib/contextMenu";
 import { useLookedUpElsewhere } from "../lib/focusTalk";
 import { useModRows } from "../lib/modRows";
@@ -65,7 +64,6 @@ function tabButton(nav: HTMLElement | null, id: string): HTMLElement | null {
 export function SidebarNav({ view, onNavigate, reviewCount, peopleCount, onNew, menuRef }: Props) {
   const { entries, placement, ctx, resolved } = useNav();
   const lookedUp = useLookedUpElsewhere(view === "focus");
-  const appSuggested = useAppSuggested();
   const { loaded: modsKnown, problem } = useModRows();
   const navRef = useRef<HTMLElement>(null);
   // Moving waits for the mods to be read; when the read failed, say so rather than wait in silence.
@@ -130,8 +128,6 @@ export function SidebarNav({ view, onNavigate, reviewCount, peopleCount, onNew, 
                 <CountBadge count={peopleCount} />
               ) : entry.id === "focus" && lookedUp ? (
                 <AttentionDot label="Something PM looked up is waiting in Focus" />
-              ) : entry.id === "assistant" && appSuggested ? (
-                <AttentionDot label="An app's suggestion is waiting for your yes" />
               ) : entry.source === "mod" ? (
                 // A mod chose its own tab's name, so PM marks the row: a mod can't pass its tab
                 // off as one of PM's by calling it "Settings".

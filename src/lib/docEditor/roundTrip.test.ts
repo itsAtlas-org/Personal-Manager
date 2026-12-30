@@ -146,11 +146,14 @@ describe("one change of every kind", () => {
         const what = `${name} at ${pos}`;
         const back = openRich(out)?.doc;
         expect(back && shape(back), what).toEqual(shape(after.doc));
-        after.doc.forEach((block) => {
+        after.doc.forEach((block, _offset, i) => {
           const at = source.origins.get(block);
           if (at?.parent !== source.root) return;
           // Straight after a new list, code set in by four spaces has to become a fenced block.
           if (block.type === S.nodes.code_block && block.attrs.fence === null) return;
+          // And what was set in by two would be taken in by it.
+          const before = i > 0 && after.doc.child(i - 1).type === S.nodes.list;
+          if (before && /(?:^|\n) {2,}$/.test(text.slice(0, at.start))) return;
           expect(out.includes(text.slice(at.start, at.end)), `${what}: another block`).toBe(true);
         });
       }

@@ -30,6 +30,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const aiProviderStatus = vi.hoisted(() => vi.fn());
 const cachedProposals = vi.hoisted(() => vi.fn());
 const commitReview = vi.hoisted(() => vi.fn());
+const entriesWaiting = vi.hoisted(() => vi.fn());
 const listProjects = vi.hoisted(() => vi.fn());
 const proposeMetadata = vi.hoisted(() => vi.fn());
 const reviewQueue = vi.hoisted(() => vi.fn());
@@ -41,6 +42,10 @@ vi.mock("../lib/ipc", () => ({
   listProjects,
   proposeMetadata,
   reviewQueue,
+  entriesWaiting,
+  fileEntries: vi.fn(),
+  workNameIs: vi.fn(),
+  onWatchChanged: async () => () => {},
   // `lib/reviewProposals` imports the same module; nothing here calls these, but a missing export
   // would fail at import time rather than in the test that needed it.
   getDocument: vi.fn(),
@@ -161,6 +166,7 @@ beforeEach(() => {
   reviewQueue.mockResolvedValue([]);
   listProjects.mockResolvedValue([]);
   cachedProposals.mockResolvedValue([]);
+  entriesWaiting.mockResolvedValue({ entries: [], names: [], projects: [] });
   commitReview.mockResolvedValue(undefined);
   proposeMetadata.mockResolvedValue(undefined);
   aiProviderStatus.mockResolvedValue({
@@ -525,5 +531,19 @@ describe("a Review row's right-click menu", () => {
     title.focus();
     fireEvent.keyDown(title, { key: "ContextMenu" });
     expect(screen.getByRole("menu", { name: "Review Keyed" })).toBeTruthy();
+  });
+});
+
+describe("what waits from watched documents", () => {
+  it("is there and counted when no document waits", async () => {
+    entriesWaiting.mockResolvedValue({
+      entries: [],
+      names: [{ name: "Poster", lines: ["check the proof."] }],
+      projects: ["Spring fair 2026"],
+    });
+    render(<ReviewView onChanged={() => {}} onOpenSettings={() => {}} />);
+    await screen.findByText("Which project is “Poster”?");
+    screen.getByText("1 to review");
+    expect(screen.queryByText("Every document is sorted.")).toBeNull();
   });
 });

@@ -48,8 +48,10 @@ no nearer than a town, until it shows them no more or you say otherwise), the li
 addresses up in them on your computer and sends none), the speech model you press Download for in
 Settings → Voice (from Hugging Face, `huggingface.co`, with a fixed `PM-speech/1` user agent and nothing about
 you; what you say stays on your computer unless you choose a company there, PM opens the microphone only when
-you press its button or shortcut and shows it while it is open, and doesn't save the sound), what you say into
-PM's text boxes once you have chosen OpenRouter or OpenAI in Settings → Voice (see "Speech" below), a read-only sync of the
+you press its button or shortcut and shows it while it is open, and doesn't save the sound; for a meeting you
+record it also hears what your computer plays, unless you turn that off, and keeps the sound, encrypted, until
+it is written down), what you say into
+PM's text boxes once you have chosen OpenRouter, OpenAI or ElevenLabs in Settings → Voice (see "Speech" below), a read-only sync of the
 cloud accounts you connect (Google Drive, Google Sheets, OneDrive), and encrypted backups to your
 own cloud (one to a folder or a USB drive goes over the network only if you choose a network folder; whoever
 has the drive sees a backup's name and size, and a small file with a random number that PM knows the folder by,
@@ -140,7 +142,10 @@ Voice, on each computer anew and after a question that says your voice will leav
 sends what you said as one recording when you stop (a long one in pieces of a few minutes), asks for zero data
 retention with every request, and offers only models OpenRouter lists as having it. With OpenAI, the sound
 goes to `api.openai.com` while you speak, on your own key and under OpenAI's API terms, which are not zero
-data retention. The key stays in PM's Rust side, the "Listening" sign names the company, and each request is
+data retention. With ElevenLabs it goes to `api.elevenlabs.io` while you speak, on your own key and under your
+account's terms there: ElevenLabs offers zero retention to enterprise accounts only, and may train its models on
+what you send unless you turn that off in your account, which PM says before you choose it. PM checks a new
+ElevenLabs key by opening a connection and sending no sound. The key stays in PM's Rust side, the "Listening" sign names the company, and each request is
 in your usage and counts towards your daily limit for that company. PM never moves from your computer to a
 company, or from one company to another, by itself.
 
@@ -270,7 +275,7 @@ assistant can't change a contact, and a restored backup starts with the assistan
 model may be in the cloud. When a question needs your calendar, tasks and projects, files and past chats,
 contacts, notes and mods, or what PM learned about you, PM asks first, before anything is sent. You allow it
 for that chat or for every chat, one kind at a time, and can take it back by the message box or in the
-Assistant tab. What you allowed goes to the model only when a question needs it, and the answer says where PM
+Assistant page in Settings. What you allowed goes to the model only when a question needs it, and the answer says where PM
 looked. PM's Rust side does the checking, and only its main window can change the answers. A way for a chat, a web page, a
 document or a mod to see something you didn't allow is in scope.
 
@@ -344,10 +349,10 @@ events without attendees, projects and milestones; documents are off unless you 
 changes nothing in PM unless you tick that too. Two more ticks, both off, let it talk to PM's assistant. With *Ask the
 assistant* it can put a question, and the assistant answers from what that app may read and nothing else: no
 mail, no contacts, no guests, no past chats. The question can't start a web search, it goes to the model you
-chose for the assistant, and the Assistant tab lists each one with its answer. With *Leave suggestions* it can
+chose for the assistant, and the Assistant page in Settings lists each one with its answer. With *Leave suggestions* it can
 propose a task, a day or that something is done, and nothing happens until you say yes. The last two, off as well, let it **add and change tasks, or
 milestones**, right away. It can't delete anything, make a project or touch your calendar, it makes 200 changes a
-day at most, and the Assistant tab lists each one under the app's name, where you can undo it. Tick them only
+day at most, and the Assistant page in Settings lists each one under the app's name, where you can undo it. Tick them only
 for an app you trust with that: a document it reads can talk its AI into a change you didn't want. What it reads goes to that app and
 on to whichever AI provider the app uses, **outside PM's zero-data-retention promise**, which covers
 only PM's own requests. A document, task or event can contain instructions aimed at the app's AI,

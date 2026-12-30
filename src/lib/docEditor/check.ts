@@ -36,6 +36,7 @@ function readsAs(want: PMNode, got: PMNode, rules: Rules): boolean {
   }
   if (want.isTextblock && !want.type.spec.code) {
     if (want.type === S.nodes.heading && want.attrs.level !== got.attrs.level) return false;
+    if (want.attrs.align !== got.attrs.align) return false;
     const a = glyphs(asRead(want, rules.definitions));
     const b = glyphs(got);
     const same = (g: Glyph, h: Glyph) =>

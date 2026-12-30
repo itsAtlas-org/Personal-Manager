@@ -53,6 +53,7 @@ const EARLIER_ANSWER_CHARS: usize = 1_200;
 /// What the day's plan and the files take on top of what a question takes, in tokens.
 const PLAN_TOKENS: i64 = 1_000;
 const PASSAGES_TOKENS: i64 = 4_000;
+const WATCHED_TOKENS: i64 = 1_600;
 /// A name shorter than this is too likely an ordinary word, and the most links PM adds to one line.
 const NAME_LEAST: usize = 4;
 const NAMED_MOST: usize = 3;
@@ -298,7 +299,79 @@ pub fn is_theirs(conn: &Connection, typed: &str, now: DateTime<Utc>, zone: Tz) -
     Ok(!for_chat::needs(conn, &ask)?.is_empty())
 }
 
-/// An id that stands where a name should ("Today: [E1], [E2]") behind that name.
+/// Words that a name comes behind: "only [T1] and [T2] are due" has none without its ids. English, and the
+/// plainest of four other languages.
+const BEFORE_A_NAME: &[&str] = &[
+    "only",
+    "and",
+    "or",
+    "nor",
+    "is",
+    "are",
+    "was",
+    "were",
+    "both",
+    "but",
+    "also",
+    "than",
+    "for",
+    "with",
+    "before",
+    "after",
+    "while",
+    "because",
+    "see",
+    "as",
+    "of",
+    "on",
+    "by",
+    "from",
+    "then",
+    "plus",
+    "not",
+    "including",
+    "includes",
+    "en",
+    "zijn",
+    "alleen",
+    "und",
+    "oder",
+    "sind",
+    "nur",
+    "mit",
+    "et",
+    "ou",
+    "est",
+    "sont",
+    "avec",
+    "y",
+    "es",
+    "son",
+    "solo",
+    "con",
+];
+
+/// What goes on after a name at the start of a line: "[T1] is due today", "[T1]: tomorrow".
+const BEHIND_A_NAME: &[&str] = &[
+    "is", "are", "was", "were", "has", "have", "needs", "and", "or", "falls", "starts", "ends",
+    "comes", "due", "ist", "sind", "und", "est", "sont", "et", "es", "son", "y",
+];
+
+/// Whether `text` has a word of `label` that says something.
+fn has_a_word_of(label: &str, text: &str) -> bool {
+    let (label, text) = (fold(label), fold(text));
+    let words = |of: &str| -> HashSet<String> {
+        of.split(|c: char| !c.is_alphanumeric())
+            .filter(|w| w.chars().count() > 2 && !matches!(*w, "the" | "and" | "for" | "with"))
+            .map(str::to_owned)
+            .collect()
+    };
+    !words(&label).is_disjoint(&words(&text))
+}
+
+/// An id that stands where a name should ("Today: [E1], [E2]", "only [T1] and [T2] are due", "[T1] is due
+/// today") behind that name. Without it the reader gets a sentence with holes, because ids are taken out or
+/// drawn as a small mark.
 fn named(written: &str, refs: &[Cited]) -> String {
     let mut out = String::with_capacity(written.len());
     let mut rest = written;
@@ -308,23 +381,55 @@ fn named(written: &str, refs: &[Cited]) -> String {
             rest = &rest[before.len()..];
             break;
         };
+        let ids: Option<Vec<String>> = inside.split([',', ';']).map(cite::read).collect();
+        let known: Vec<&Cited> = ids
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|id| refs.iter().find(|r| r.id == *id))
+            .collect();
         let line = out.rsplit('\n').next().unwrap_or_default().trim_end();
-        let nothing_before = line.ends_with([':', ',', ';', ']', '-', '*', '•']) || line.is_empty();
+        let starts = line.trim_matches([' ', '-', '*', '•']).is_empty();
+        let nothing_before = starts || line.ends_with([':', ',', ';', ']', '-', '*', '•']);
         let nothing_behind = behind
             .trim_start_matches(' ')
             .chars()
             .next()
             .is_none_or(|c| matches!(c, ',' | ';' | '.' | '\n' | '['));
-        let one = cite::read(inside).and_then(|id| refs.iter().find(|r| r.id == id));
-        if let Some(r) = one.filter(|_| nothing_before && nothing_behind) {
-            out.push_str(&r.label);
-            out.push(' ');
+        let last = line.rsplit(|c: char| !c.is_alphanumeric()).next();
+        let wants_one = last.is_some_and(|w| BEFORE_A_NAME.contains(&fold(w).as_str()));
+        let said = fold(line);
+        let on_the_line = behind.split(['\n', '[']).next().unwrap_or_default();
+        let next = fold(on_the_line.split_whitespace().next().unwrap_or_default());
+        let goes_on = next.starts_with(':') || BEHIND_A_NAME.contains(&next.as_str());
+        let missing = |r: &&&Cited| {
+            !is_named(&fold(&r.label), &said)
+                && !has_a_word_of(&r.label, on_the_line)
+                && (wants_one || (starts && goes_on))
+        };
+        if let [r] = known[..] {
+            if nothing_before && nothing_behind {
+                out.push_str(&r.label);
+                out.push(' ');
+            } else if missing(&&r) {
+                out.push_str(&format!("{} ", in_quotes(r)));
+            }
+        } else if known.len() > 1 && known.iter().all(|r| missing(&r)) {
+            let names: Vec<String> = known.iter().map(|r| in_quotes(r)).collect();
+            out.push_str(&format!("{} ", names.join(", ")));
         }
         out.push_str(&format!("[{inside}]"));
         rest = behind;
     }
     out.push_str(rest);
     out
+}
+
+/// A name inside a sentence: a title is a sentence of its own, and a project or a person is a word of it.
+fn in_quotes(r: &Cited) -> String {
+    match r.target {
+        Target::Project { .. } | Target::Person { .. } => r.label.clone(),
+        _ => format!("\"{}\"", r.label),
+    }
 }
 
 /// What the model wrote, with its ids where a link reads well: at the end of the line. Small models copy a
@@ -435,7 +540,10 @@ screen. With it comes what PM looked up for it, after the words \"PM can look in
 prefer it to anything said earlier.\n\
 Be short. Give the answer first, in one to three plain sentences, or as a list of at most six short points \
 when they ask for several things. No heading, no greeting, no offer to do more. Speak to them as \"you\", in \
-the language of their line. Write days and dates as the lines do.\n\
+the language of their line. Write days and dates as the lines do. Work it out before you write: they read only a \
+finished answer, never a correction of a line above it. Leave out what they didn't ask for, such as what is done \
+already or on other days, and don't say that you did. What PM looks up is picked anew for each line, so never take \
+back something you told of earlier because it isn't there now.\n\
 Every line about one thing starts with its id in brackets, like [T1]. Name such a thing in words and put its id \
 behind it, like \"the call with Sam [T1]\", exactly as written. Never make one up.\n\
 Say only what the lines say. PM picked what seemed to fit, so it is not all there is: \"3 more left out\" \
@@ -524,10 +632,21 @@ impl Turn<'_> {
 }
 
 /// What goes with the look-up, and how much room it gets on top.
-pub fn beside(plan: Option<Gathered>, files: Option<Gathered>) -> (Vec<Gathered>, i64) {
-    let tokens =
-        plan.as_ref().map_or(0, |_| PLAN_TOKENS) + files.as_ref().map_or(0, |_| PASSAGES_TOKENS);
-    (plan.into_iter().chain(files).collect(), tokens)
+pub fn beside(
+    plan: Option<Gathered>,
+    watched: Option<Gathered>,
+    files: Option<Gathered>,
+) -> (Vec<Gathered>, i64) {
+    let each = [
+        (plan, PLAN_TOKENS),
+        (watched, WATCHED_TOKENS),
+        (files, PASSAGES_TOKENS),
+    ];
+    let there = each
+        .into_iter()
+        .filter_map(|(g, tokens)| Some((g?, tokens)));
+    let (sections, tokens): (Vec<_>, Vec<i64>) = there.unzip();
+    (sections, tokens.iter().sum())
 }
 
 #[cfg(test)]

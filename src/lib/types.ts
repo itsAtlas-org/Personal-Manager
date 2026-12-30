@@ -154,6 +154,8 @@ export interface RouteStatusResult {
 
 /** A cloud provider's stored token (llm_gateway.rs CloudProvider). */
 export type CloudProviderId = "openrouter" | "openai" | "gemini" | "anthropic";
+/** Whoever PM can spend money with: ElevenLabs answers no chat, it only turns speech into words. */
+export type PaidProviderId = CloudProviderId | "elevenlabs";
 /** The two AI roles a provider is chosen for. */
 export type RoleName = "chat" | "background";
 /** The roles with an ordered list of models. The assistant's is Background's until the person gives it
@@ -375,7 +377,14 @@ export interface VoiceTrial {
 }
 
 /** This computer, or the company the user chose instead (Rust `speech::cloud::By`). */
-export type VoiceBy = "here" | "openrouter" | "openai";
+export type VoiceBy = "here" | "openrouter" | "openai" | "elevenlabs";
+
+/** Whether PM has ElevenLabs' key, never the key, and the daily limit for it (Rust
+ *  `commands::voice::VoiceKey`). */
+export interface VoiceKeyState {
+  key: "present" | "absent" | "unreadable";
+  limit: LimitView;
+}
 
 /** One of OpenRouter's speech models that keep nothing. */
 export interface VoiceCloudModel {
@@ -431,6 +440,9 @@ export interface Meeting {
   behind: number;
   /** How loud it is, from 0 to 1. */
   level: number;
+  /** How it goes with what this computer plays: not asked for, nothing played yet, heard, or why it
+   *  can't be had. */
+  computer: { is: "off" | "quiet" | "heard" } | { is: "trouble"; why: string };
   /** The last passages, and the one being said. */
   words: string[];
   saying: string;
@@ -793,7 +805,7 @@ export interface ModelSpend {
 }
 
 /** Which road a Usage row took: OpenRouter, one of the person's own keys, or this computer. */
-export type ServedRoad = "openrouter" | "openai" | "gemini" | "anthropic" | "local";
+export type ServedRoad = PaidProviderId | "local";
 
 /** Spend for one mod, all time. `name` is null once the mod is uninstalled (its history stays); the
  *  page words that as "removed mod". `cost_usd` is null when nothing it spent could be priced. */
@@ -1470,6 +1482,22 @@ export interface CalendarOverlay {
   tab: string | null;
   /** `twin`: the calendar that shows the same day of the same thing, as PM keeps it there for the mod. */
   entries: { id: string; date: string; label: string; twin?: string }[];
+  /** The repeating events of the person's own that stand for one of its items: by uid, with the mod's name
+   *  for the item (its entry on a day is `<key>:<day>`) and the item's title. Left out when there are none. */
+  events?: { uid: string; key: string; title: string }[];
+}
+
+/** Whose an event of the person's own is, when a mod has it in its list (ownEvents.ts). */
+export interface EventModMark {
+  /** The mod's calendar source. */
+  source: string;
+  /** The mod's name on the Calendar, and its tab's when one can be opened. */
+  label: string;
+  tab: string | null;
+  /** The mod's title for it. */
+  title: string;
+  /** What the mod says of the event's day ("Film box: £9.99"), null when it says nothing of it. */
+  today: string | null;
 }
 
 /** One mod's panel on Focus (#1309), from the lines it last sent; only a mod that runs has one. `label`
@@ -2603,7 +2631,7 @@ export interface DriveSyncState {
    *  the same one-owner rule as `stopping` (#725).
    *
    *  `queued_all` is not redundant: queueing an all-targets sync CLEARS the specific ones (one sweep
-   *  covers them), and the app-scope poller fires exactly that every 15 minutes. So a named request
+   *  covers them), and PM's own schedule asks for exactly that every 15 minutes. So a named request
    *  made during a long sync is folded into an unnamed sweep, and reading `queued` alone would show
    *  nothing owed at all. */
   queued: string[];
@@ -2948,7 +2976,7 @@ export interface OneDriveSyncState {
    *  the same one-owner rule as `stopping` (#725).
    *
    *  `queued_all` is not redundant: queueing an all-targets sync CLEARS the specific ones (one sweep
-   *  covers them), and the app-scope poller fires exactly that every 15 minutes. So a named request
+   *  covers them), and PM's own schedule asks for exactly that every 15 minutes. So a named request
    *  made during a long sync is folded into an unnamed sweep, and reading `queued` alone would show
    *  nothing owed at all. */
   queued: string[];
@@ -3026,7 +3054,7 @@ export interface LocalFolderSyncState {
    *  the same one-owner rule as `stopping` (#725).
    *
    *  `queued_all` is not redundant: queueing an all-targets sync CLEARS the specific ones (one sweep
-   *  covers them), and the app-scope poller fires exactly that every 15 minutes. So a named request
+   *  covers them), and PM's own schedule asks for exactly that every 15 minutes. So a named request
    *  made during a long sync is folded into an unnamed sweep, and reading `queued` alone would show
    *  nothing owed at all. */
   queued: string[];
@@ -3237,6 +3265,8 @@ export interface Attendee {
  *  plain date for all-day events. The fields below `uid` are the richer detail the popup shows; they
  *  are populated per provider and default to empty on the assistant/focus read paths. */
 export interface CalendarEvent {
+  /** Only on the copy the Calendar draws: the mod the event belongs to (ownEvents.ts). */
+  mod_mark?: EventModMark;
   id: string;
   calendar_id: string;
   summary: string;
@@ -6142,7 +6172,7 @@ export interface DayPlan extends DayPlanLists {
   cost_usd: number | null;
 }
 
-/** The "Daily plan" part of the Assistant tab. */
+/** The "Daily plan" part of the Assistant page in Settings. */
 export interface DayPlanState {
   /** The hour a day begins at. */
   hour: number;
@@ -6247,7 +6277,12 @@ export interface Watch {
   read_at: string | null;
   /** Why the last read of one of them failed. */
   error: string | null;
+  /** Whether its new entries are filed in projects. */
+  sorting: WatchSorting;
 }
+
+/** What PM does with a new entry: nothing, suggest a project and wait for the user, or file it at once. */
+export type WatchSorting = "off" | "ask" | "itself";
 
 export interface Watching {
   /** The assistant is on here, so PM reads them by itself. */
@@ -6272,6 +6307,55 @@ export interface WatchedEntry {
   found_at: string | null;
   /** The title of the document it is in. */
   document: string;
+}
+
+// ---- Entries filed in projects (#1513): `assistant/entry_filing.rs` ----
+
+/** An entry and the project it is in, or may belong to. Outside text, like {@link WatchedEntry}. */
+export interface EntryFiling extends Omit<WatchedEntry, "document"> {
+  /** The name of its document, and the document while PM has it. */
+  place: string;
+  document: number | null;
+  project: string | null;
+  /** Why the model thinks so; empty without a suggestion. */
+  reason: string;
+  /** The user filed it, or said yes. */
+  by_person: boolean;
+  /** When it was suggested or filed. */
+  at: string;
+}
+
+/** A name in the work log PM has no project for, with what the log says about it. */
+export interface WorkName {
+  name: string;
+  lines: string[];
+}
+
+/** What waits in Review out of the watched documents and the work log. */
+export interface EntriesWaiting {
+  entries: EntryFiling[];
+  names: WorkName[];
+  /** The projects to choose from. */
+  projects: string[];
+}
+
+/** Where the user says an entry belongs; null is nowhere. */
+export interface EntryDecision {
+  entry: number;
+  project: string | null;
+}
+
+/** What was filed in a project, and what the work log says about it. */
+export interface EntriesInProject {
+  entries: EntryFiling[];
+  work: {
+    app: string | null;
+    document: number;
+    updated: string | null;
+    /** `text` is what stands after the name. */
+    lines: { name: string; part: WorkLogPart; text: string; since: string | null }[];
+  } | null;
+  projects: string[];
 }
 
 // ---- What the assistant changes (#1445): `assistant/changes.rs` ----

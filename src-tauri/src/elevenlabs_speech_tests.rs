@@ -1,0 +1,210 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! What goes to ElevenLabs and what comes back, against a made-up ElevenLabs on this computer.
+
+use super::*;
+use crate::error::Billing;
+use crate::speech::line::News;
+use crate::speech::made_up::{self, http, next, next_event, once};
+
+const KEY: &str = "sk_made-up-key-for-a-test";
+
+fn ready() -> Vec<Value> {
+    vec![json!({ "message_type": "session_started", "session_id": "1", "config": {} })]
+}
+
+async fn listen_at(url: &str, language: Option<&str>) -> Result<Line> {
+    let call = call_at(&reqwest::Client::new(), url, KEY, language);
+    Line::open_with(&LIVE, call, language).await
+}
+
+fn class_and_billing(e: &Error) -> (FailureClass, Billing) {
+    let f = e.provider_failure().unwrap();
+    (f.class, f.billing)
+}
+
+#[tokio::test]
+async fn a_recording_goes_as_a_form_and_its_words_come_back_priced() {
+    let answer = r#"{"language_code":"eng","text":"Buy milk.","words":[]}"#;
+    let (url, asked) = once(http("200 OK", answer));
+    let done = transcribe_at(&url, KEY, b"RIFFsound", 3600.0, Some("en"))
+        .await
+        .unwrap();
+    assert_eq!(done.text, "Buy milk.");
+    assert!((done.usage.cost.unwrap() - 0.20).abs() < 1e-9);
+    let asked = String::from_utf8_lossy(&asked.recv().unwrap()).into_owned();
+    assert!(asked.contains(&format!("xi-api-key: {KEY}\r\n")), "{asked}");
+    for part in [
+        "name=\"model_id\"\r\n\r\nscribe_v3\r\n",
+        "name=\"language_code\"\r\n\r\nen\r\n",
+        "name=\"tag_audio_events\"\r\n\r\nfalse\r\n",
+        "filename=\"speech.wav\"\r\nContent-Type: audio/wav\r\n\r\nRIFFsound\r\n--",
+    ] {
+        assert!(asked.contains(part), "{part:?} in {asked}");
+    }
+}
+
+/// The word in the answer says more than its status, and neither it nor PM says the key.
+#[tokio::test]
+async fn a_failure_is_told_in_words_and_cost_nothing() {
+    let detail = |status: &str| {
+        format!(r#"{{"detail":{{"status":"{status}","message":"{KEY}-0123456789abcdef no"}}}}"#)
+    };
+    for (status, word, class, says) in [
+        (
+            "401 Unauthorized",
+            "invalid_api_key",
+            FailureClass::KeyBad,
+            "under Voice",
+        ),
+        (
+            "401 Unauthorized",
+            "missing_permissions",
+            FailureClass::KeyBad,
+            "Allow it",
+        ),
+        (
+            "401 Unauthorized",
+            "quota_exceeded",
+            FailureClass::NoCredit,
+            "no credits",
+        ),
+        (
+            "429 Too Many Requests",
+            "anything",
+            FailureClass::RateLimited,
+            "in a moment",
+        ),
+        (
+            "503 Service Unavailable",
+            "",
+            FailureClass::Busy,
+            "too busy",
+        ),
+        ("400 Bad Request", "odd", FailureClass::Other, "[key] no"),
+    ] {
+        let (url, _asked) = once(http(status, &detail(word)));
+        let e = transcribe_at(&url, KEY, b"RIFF", 1.0, None)
+            .await
+            .err()
+            .unwrap();
+        assert_eq!(e.provider_failure().unwrap().class, class, "{word}");
+        let text = e.to_string();
+        assert!(text.contains(says) && !text.contains(KEY), "{word}: {text}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_line_sends_sound_and_brings_words() {
+    let (url, told) = made_up::line(ready(), |said| {
+        if said["commit"] == true {
+            vec![
+                json!({ "message_type": "something_new" }),
+                json!({ "message_type": "partial_transcript", "text": "Hi" }),
+                json!({ "message_type": "committed_transcript", "text": "Hi." }),
+            ]
+        } else {
+            vec![]
+        }
+    })
+    .await;
+    let line = listen_at(&url, Some("de")).await.unwrap();
+    line.sound(&[1, -2]).unwrap();
+    line.close_passage().unwrap();
+    let hi = Event::SoFar {
+        id: String::new(),
+        text: "Hi".into(),
+    };
+    assert_eq!(next_event(&line), hi, "what doesn't matter was left out");
+    assert!(matches!(next_event(&line), Event::Whole { text: Some(t), .. } if t == "Hi."));
+    let sound = told.recv().unwrap();
+    let is = json!({
+        "message_type": "input_audio_chunk", "audio_base_64": "AQD+/w==", "commit": false,
+        "sample_rate": 16000,
+    });
+    assert_eq!(sound, is);
+    let end = told.recv().unwrap();
+    assert_eq!(
+        (&end["audio_base_64"], &end["commit"]),
+        (&json!(""), &json!(true))
+    );
+}
+
+/// The address says all that ElevenLabs needs to know, and the key isn't in it.
+#[test]
+fn the_call_says_what_pm_wants() {
+    let http = reqwest::Client::new();
+    let call = |language| {
+        let request = (LIVE.call)(&http, KEY, language).build().unwrap();
+        assert!(request.headers()["xi-api-key"].is_sensitive());
+        request.url().as_str().to_owned()
+    };
+    let url = "https://api.elevenlabs.io/v1/speech-to-text/realtime?model_id=scribe_v3_live\
+               &audio_format=pcm_16000&commit_strategy=manual";
+    assert_eq!(call(None), url);
+    assert_eq!(call(Some("de")), format!("{url}&language_code=de"));
+    assert!(FILES_ENDPOINT.starts_with("https://api.elevenlabs.io/v1/"));
+}
+
+/// ElevenLabs takes the line first and looks at the key then. Nobody has said anything yet, so it cost nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_key_that_isnt_allowed_is_told_before_any_sound() {
+    let no = json!({ "message_type": "auth_error", "error": "You must be authenticated" });
+    let (url, _told) = made_up::line(vec![no], |_| vec![]).await;
+    let e = listen_at(&url, None).await.err().unwrap();
+    assert_eq!(
+        class_and_billing(&e),
+        (FailureClass::KeyBad, Billing::Rejected)
+    );
+    // Or it doesn't take the line at all.
+    let body = r#"{"detail":{"status":"invalid_api_key","message":"Invalid API key"}}"#;
+    let (url, _asked) = once(http("403 Forbidden", body));
+    let e = listen_at(&url, None).await.err().unwrap();
+    assert_eq!(
+        class_and_billing(&e),
+        (FailureClass::KeyBad, Billing::Rejected)
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failure_on_the_line_ends_it_in_words() {
+    let (url, _told) = made_up::line(ready(), |said| {
+        let kind = if said["commit"] == true {
+            "quota_exceeded"
+        } else {
+            "commit_throttled"
+        };
+        vec![json!({ "message_type": kind, "error": "no" })]
+    })
+    .await;
+    let line = listen_at(&url, None).await.unwrap();
+    line.sound(&[0]).unwrap();
+    assert_eq!(
+        next_event(&line),
+        Event::Empty,
+        "that one is no reason to stop"
+    );
+    line.close_passage().unwrap();
+    let News::Over(e) = next(&line) else {
+        panic!("it is over")
+    };
+    assert_eq!(e.provider_failure().unwrap().class, FailureClass::NoCredit);
+}
+
+#[test]
+fn a_key_of_another_company_is_never_tried() {
+    assert!(well_formed(KEY));
+    assert!(well_formed("0123456789abcdef0123456789abcdef"));
+    for wrong in [
+        "",
+        "too short",
+        "sk-proj-0123456789abcdef",
+        "sk-ant-0123456789abcdef",
+        "AIza0123456789abcdef0123",
+        "sk_with a space in it 0123",
+        "sk_with\na line in it 0123",
+    ] {
+        assert!(!well_formed(wrong), "{wrong}");
+    }
+}

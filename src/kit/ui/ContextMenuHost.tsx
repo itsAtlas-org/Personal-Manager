@@ -400,7 +400,7 @@ function Row({ item, choose }: { item: MenuItem; choose: (f: () => void) => void
               o.active ? "ring-1 ring-ink3 ring-offset-1 ring-offset-[var(--panel)]" : ""
             }`}
             style={{
-              background: `var(--${o.color})`,
+              background: o.color.startsWith("#") ? o.color : `var(--${o.color})`,
               borderColor: "color-mix(in oklab, var(--ink) 20%, transparent)",
             }}
           />

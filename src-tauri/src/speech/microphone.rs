@@ -151,7 +151,7 @@ fn goes_quiet(kept: &Receiver<()>, pieces: &AtomicU64, gone: Duration) -> bool {
     false
 }
 
-fn stream(give: &Sender<Sound>, pieces: &Arc<AtomicU64>) -> Result<cpal::Stream, Deaf> {
+fn stream(sound: &Sender<Sound>, pieces: &Arc<AtomicU64>) -> Result<cpal::Stream, Deaf> {
     let device = cpal::default_host()
         .default_input_device()
         .ok_or(Deaf::None)?;
@@ -160,37 +160,43 @@ fn stream(give: &Sender<Sound>, pieces: &Arc<AtomicU64>) -> Result<cpal::Stream,
         _ => Deaf::None,
     })?;
     let mut config = supported.config();
+    let format = supported.sample_format();
+    let (sound, pieces) = (sound.clone(), pieces.clone());
+    let give = move |piece: Sound| {
+        pieces.fetch_add(1, Ordering::Relaxed);
+        let _ = sound.send(piece);
+    };
     // ALSA would otherwise take the longest buffer there is, and a sound server's is two seconds: the
     // words would come that much later. A device that refuses this one gets its own.
     if cfg!(target_os = "linux") {
         config.buffer_size = cpal::BufferSize::Fixed(BUFFER);
-        if let Ok(stream) = begin(&device, &config, supported.sample_format(), give, pieces) {
+        if let Ok(stream) = begin(&device, &config, format, give.clone()) {
             return Ok(stream);
         }
         config.buffer_size = cpal::BufferSize::Default;
     }
-    begin(&device, &config, supported.sample_format(), give, pieces)
+    begin(&device, &config, format, give)
 }
 
-fn begin(
+/// Listen to `device`, and hand over what comes from it.
+pub(super) fn begin(
     device: &cpal::Device,
     config: &cpal::StreamConfig,
     format: SampleFormat,
-    give: &Sender<Sound>,
-    pieces: &Arc<AtomicU64>,
+    give: impl Fn(Sound) + Clone + Send + 'static,
 ) -> Result<cpal::Stream, Deaf> {
     let stream = match format {
-        SampleFormat::I8 => listen::<i8>(device, config, give, pieces),
-        SampleFormat::I16 => listen::<i16>(device, config, give, pieces),
-        SampleFormat::I24 => listen::<cpal::I24>(device, config, give, pieces),
-        SampleFormat::I32 => listen::<i32>(device, config, give, pieces),
-        SampleFormat::I64 => listen::<i64>(device, config, give, pieces),
-        SampleFormat::U8 => listen::<u8>(device, config, give, pieces),
-        SampleFormat::U16 => listen::<u16>(device, config, give, pieces),
-        SampleFormat::U32 => listen::<u32>(device, config, give, pieces),
-        SampleFormat::U64 => listen::<u64>(device, config, give, pieces),
-        SampleFormat::F32 => listen::<f32>(device, config, give, pieces),
-        SampleFormat::F64 => listen::<f64>(device, config, give, pieces),
+        SampleFormat::I8 => listen::<i8>(device, config, give),
+        SampleFormat::I16 => listen::<i16>(device, config, give),
+        SampleFormat::I24 => listen::<cpal::I24>(device, config, give),
+        SampleFormat::I32 => listen::<i32>(device, config, give),
+        SampleFormat::I64 => listen::<i64>(device, config, give),
+        SampleFormat::U8 => listen::<u8>(device, config, give),
+        SampleFormat::U16 => listen::<u16>(device, config, give),
+        SampleFormat::U32 => listen::<u32>(device, config, give),
+        SampleFormat::U64 => listen::<u64>(device, config, give),
+        SampleFormat::F32 => listen::<f32>(device, config, give),
+        SampleFormat::F64 => listen::<f64>(device, config, give),
         other => Err(Deaf::Other(format!(
             "it speaks a format PM doesn't know ({other})"
         ))),
@@ -205,33 +211,31 @@ fn begin(
 fn listen<T>(
     device: &cpal::Device,
     config: &cpal::StreamConfig,
-    give: &Sender<Sound>,
-    pieces: &Arc<AtomicU64>,
+    give: impl Fn(Sound) + Clone + Send + 'static,
 ) -> Result<cpal::Stream, Deaf>
 where
     T: SizedSample,
     f32: FromSample<T>,
 {
     let mut to = Resampler::new(config.sample_rate.0, config.channels);
-    let (give, lost, pieces) = (give.clone(), give.clone(), pieces.clone());
+    let lost = give.clone();
     let heard = move |sound: &[T], _: &cpal::InputCallbackInfo| {
-        pieces.fetch_add(1, Ordering::Relaxed);
         let mut piece = Vec::new();
         to.take(sound.iter().map(|s| f32::from_sample(*s)), &mut piece);
         if !piece.is_empty() {
-            let _ = give.send(Sound::Piece(piece));
+            give(Sound::Piece(piece));
         }
     };
     let mut said = false;
     let trouble = move |e: cpal::StreamError| match e {
         cpal::StreamError::DeviceNotAvailable => {
-            let _ = lost.send(Sound::Lost);
+            lost(Sound::Lost);
         }
         // A gap in the sound, as when the computer was too busy for a moment, and it goes on by itself. Or
         // the microphone is gone, and this comes without an end until [`goes_quiet`] notices.
         cpal::StreamError::BackendSpecific { err } => {
             if !said {
-                eprintln!("[speech] microphone: {}", err.description);
+                eprintln!("[speech] listening: {}", err.description);
             }
             said = true;
         }
@@ -322,7 +326,14 @@ mod tests {
             .filter(|path| !path.to_string_lossy().ends_with("tests.rs"))
             .filter(|path| {
                 let text = std::fs::read_to_string(path).unwrap();
-                text.contains("Microphone::open") || text.contains("cpal::")
+                [
+                    "Microphone::open",
+                    "SystemSound::open",
+                    "cpal::",
+                    "pulseaudio::",
+                ]
+                .iter()
+                .any(|name| text.contains(name))
             })
             .map(|path| {
                 path.strip_prefix(&root)
@@ -337,7 +348,12 @@ mod tests {
             [
                 "commands/meetings.rs",
                 "commands/voice.rs",
-                "speech/microphone.rs"
+                "speech/microphone.rs",
+                // What the computer plays, for a meeting. Never the microphone.
+                "speech/system_sound.rs",
+                "speech/system_sound/linux.rs",
+                "speech/system_sound/macos.rs",
+                "speech/system_sound/windows.rs",
             ]
         );
     }

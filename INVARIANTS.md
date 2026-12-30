@@ -88,7 +88,8 @@ once and the older document's file is owed (`versions::owed`) until `carry_owed_
 `edit_policy` there decides for which: PM's own file, that nothing else writes (a document written in
 PM, an imported `.md` or `.txt`). A note's document is written from its note
 (`ingest::ingest_note_document`), an extraction (PDF, Word, HTML) is not the file, and an indexed file is
-never PM's to write; those can only be saved as a new document. The file is written first and put back if the rows can't follow, under the DB guard and the
+never PM's to write; those can only be saved as a new document. A new title goes in the same write as the
+text; the project is filed after it, as Documents files one. The file is written first and put back if the rows can't follow, under the DB guard and the
 flag a Rebuild holds.
 
 An edit also breaks an old assumption: **a vault file's name no longer says what is in it**. An
@@ -618,7 +619,8 @@ Speech goes the same way (`openrouter::transcribe`): the same two pins on every 
 models that are on OpenRouter's zero-retention list are offered (`openrouter::list_speech_models`). A list that
 can't be read, or names none, offers none.
 
-A provider key the person adds themselves (today: their own OpenAI, Google Gemini or Anthropic key) follows THAT provider's
+A provider key the person adds themselves (today: their own OpenAI, Google Gemini or Anthropic key, and an
+ElevenLabs key, which only turns speech into words: I-48) follows THAT provider's
 terms, which are not zero data retention. That carve-out is explicit and bounded: it is opt-in per
 provider and off by default; the warning is shown wherever the provider is chosen; a role's list of
 models (which can mix OpenRouter, a provider's own key and this computer, in the person's order) takes
@@ -1005,6 +1007,12 @@ or a drop, inside the library where ESLint can't see it. `RichDocEditor.tsx` tak
 elsewhere and a `beforeinput` paste over before the library does and gives it text only
 (`lib/docEditor/clipboard.ts`). A new way in (another DOM event, `pasteHTML`) is taken over the same way;
 the "takes only the words" test in `DocumentEditor.test.tsx` holds the ones there are.
+
+The formatting Markdown has no marks for is written as a few HTML tags (`<u>`, `<mark>`, `<sub>`, `<sup>`, a
+colour, a side), and those aren't parsed either. `lib/markdownTags.ts` takes a tag only when it is, letter
+for letter, on its list, and any other stays text the reader drops. A colour goes through the sanitizer as
+`data-colour`, whose value the schema pins to `#rrggbb`, and becomes a style only in React or by
+`style.setProperty`. A new tag is a new line on that list and in that schema, never a wider pattern.
 
 ### I-24 · A mod frame is `<iframe sandbox="allow-scripts" allow="">` in `ModFrame.tsx`, and no frame is anywhere else — **Enforced**
 
@@ -1669,7 +1677,7 @@ scope, so they are never in it, and the request says which kinds weren't ticked.
 combination of ticks and reads what the model was sent. The question is another program's text: it goes in
 the user message, starts no web search and no change, and no other model is shown it. An app's next question
 may go on from its own last ones, for an hour, and only from answers made while it was allowed no more than now.
-The person sees every question and answer in the Assistant tab. It asks as `Role::Assistant`, one question at a time and
+The person sees every question and answer in the Assistant page in Settings. It asks as `Role::Assistant`, one question at a time and
 60 an hour for all apps together, and the assistant's own switch turns it off.
 
 **An app's suggestion always waits** (`changes::left_by_app`, I-46): never made at once, whatever the
@@ -2105,6 +2113,11 @@ their own edit calls (`tasks`, `milestones::ops`, `flags`), in one transaction w
   suggests deleting (`assistant/drafts.rs`).
 - **The log is kept for good.** Undoing marks a row and never deletes it. The log and the undo work with the
   assistant off; suggesting and saying yes don't.
+- **Filing a new entry of a watched document is not a change of this kind.** `assistant/entry_filing.rs` notes beside
+  PM's own copy of the entry which project it belongs to, and nothing else: no task, no document, no project is
+  touched or made. The model answers with numbers from the list PM sent, so whatever an entry says (I-17), the
+  worst it can do is stand on the wrong project's page. It still waits in Review, unless the person lets
+  that watch file by itself. What would do more with an entry, such as a task made of it, goes through `changes.rs` and asks.
 - **It reaches nothing outside PM.** A line about the calendar is no change of this kind: it goes to the Calendar tab
   (I-22), and isn't in this log. No change here touches a calendar, a contact, a mail or a project's own
   status. One that is added later keeps the rule of its own surface as well (I-16, I-22, I-40).
@@ -2216,7 +2229,7 @@ yes) changes this entry on purpose, in the same pull request.
 
 ---
 
-### I-48 · PM's microphone is open only while somebody asked it to listen, and shows it — **Enforced**
+### I-48 · PM listens, to a microphone or to what the computer plays, only while somebody asked it to, and shows it — **Enforced**
 
 - **The person begins it, each time.** They press the microphone on a text box, or its shortcut, or Record in the
   Meetings tab. Nothing in PM opens it by itself: no schedule, model, chat, mod or connected app can, and there is
@@ -2226,6 +2239,12 @@ yes) changes this entry on purpose, in the same pull request.
   recorder. Rust asks before it opens the microphone (`mods::voice::require_on`), and closes an open one when the
   mod is paused or removed. The mod is a switch: it gets no sound and no words, and only an Atlas mod may be it
   (`package::permission_fault`).
+- **A mod may ask for words, never for sound, and only on the person's press.** A mod with a text box of its own and
+  `voice.words`, which only an Atlas mod may ask for, can have PM listen for that box
+  (`mods/api/voice_calls.rs`). PM's page begins it only while a press or a key in that frame is fresh
+  (`navigator.userActivation`, in `frameVoice.ts`; without it, nothing begins). The words go to that one frame, and
+  for each of them PM asks again whether it still may have them (`events::emit_with`); when it may not, or it is
+  gone, the microphone closes.
 - **It shows for as long as it is open**: "Listening" beside the box, with the loudness. When the window that
   shows it is gone or loads again, the microphone closes (`Dictation::drop_any`, and `tell`'s answer).
 - **It ends by itself** after a minute without a word, when another program has been in front for a second, and at
@@ -2250,6 +2269,12 @@ yes) changes this entry on purpose, in the same pull request.
   sound is on the disk until the document is there, encrypted under a key of its own that only the vault has
   (`speech/tape.rs`), then deleted, unless the person ticked "Keep the sound" before it began
   (`speech/recorder.rs`). The key goes first, so a file the disk won't let go of can't be read.
+- **What the computer plays is heard for a meeting, and for nothing else.** In an online call the others are in
+  there. A switch beside Record says so and can be turned off before each one; it is on, because a call without the
+  others is half a meeting. PM takes the whole of it, music and other programs too, while that recording runs, and
+  the page says whether it hears any (`speech/system_sound.rs`). It goes into the same sound as the microphone's
+  and is kept or deleted with it. `SystemSound::open` has one caller, `commands/meetings.rs`, held by the same
+  test. No text box and no mod gets it.
 - **PM says to tell the others, on the page that records, every time.** It can't check that they were told.
 - **No page of PM's can open it either.** The webview refuses microphone, camera and screen to every page and
   every mod's frame (`mods/engine.rs`).
@@ -2257,11 +2282,12 @@ yes) changes this entry on purpose, in the same pull request.
 **Why.** A microphone in a room hears everybody in it, and somebody who can't tell whether it is on can't trust
 the program that has it.
 
-**Co-signers.** `speech/microphone.rs`, `speech/dictation.rs`, `speech/cloud.rs`, `openai_speech.rs`,
+**Co-signers.** `speech/microphone.rs`, `speech/system_sound.rs`, `speech/dictation.rs`, `speech/cloud.rs`, `speech/line.rs`,
+`openai_speech.rs`, `elevenlabs_speech.rs`,
 `speech/recorder.rs`, `speech/tape.rs`, `commands/voice.rs`, `commands/meetings.rs`, `mods/voice.rs`,
-`mods/engine.rs`, `tray.rs`, `DictationHost.tsx`, `lib/dictation/`, `lib/recording.ts`, `components/meetings/`.
-Whatever comes to listen for another reason (the other side of a call), or sends sound to another service, changes
-this entry on purpose, in the same pull request.
+`mods/api/voice_calls.rs`, `mods/engine.rs`, `tray.rs`, `kit/dictation/`, `components/mods/frameVoice.ts`, `lib/dictation/`, `lib/recording.ts`, `components/meetings/`.
+Whatever comes to listen for another reason, or sends sound to another service, changes this entry on purpose, in
+the same pull request.
 
 ---
 

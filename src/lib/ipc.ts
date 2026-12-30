@@ -4,6 +4,7 @@
 import { invoke as tauriInvoke, Channel } from "@tauri-apps/api/core";
 import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { announceSettingSaved, isSettingWrite } from "./settingsSaved";
+import type { DocumentView, PageDrawn } from "./docView";
 import { pushLanding } from "./documentFeed";
 import { vaultStill, type VaultChange } from "./vaultChange";
 import type {
@@ -127,6 +128,7 @@ import type {
   DevTableCount,
   DevTablePage,
   CloudProviderId,
+  PaidProviderId,
   DirectProvidersState,
   KeyCheckResult,
   LimitView,
@@ -317,10 +319,15 @@ import type {
   WebChoice,
   VoiceBy,
   VoiceCloudModel,
+  VoiceKeyState,
   VoiceStatus,
   WebSearchState,
+  WatchSorting,
   WatchedEntry,
   Watching,
+  EntriesInProject,
+  EntriesWaiting,
+  EntryDecision,
   WorkLog,
   WipeReport,
   WipeSelection,
@@ -566,7 +573,7 @@ export const setDirectDataSharing = (provider: CloudProviderId, shares: boolean)
 
 /** Set a provider's daily spend limit in dollars (OpenRouter included), or clear it with null. Off is
  *  null, never 0: an amount that isn't above zero is refused. The write lifts a pause at once. */
-export const setDailyLimit = (provider: CloudProviderId, usd: number | null) =>
+export const setDailyLimit = (provider: PaidProviderId, usd: number | null) =>
   invoke<void>("set_daily_limit", { provider, usd });
 
 /** OpenRouter's daily limit as its key block shows it. The three direct providers' ride in
@@ -1104,9 +1111,13 @@ export const documentEditText = (docId: number) =>
   invoke<DocumentEdit>("document_edit_text", { docId });
 
 /** Save over the document's own vault file. `baseHash` is the one the text was opened with, or the one
- *  the last save answered with. */
-export const saveDocumentText = (docId: number, baseHash: string, text: string) =>
-  invoke<DocumentWrite>("save_document_text", { docId, baseHash, text });
+ *  the last save answered with. `title` renames it; null leaves the title it has. */
+export const saveDocumentText = (
+  docId: number,
+  baseHash: string,
+  text: string,
+  title: string | null = null,
+) => invoke<DocumentWrite>("save_document_text", { docId, baseHash, text, title });
 
 /** New document, or Save as when `copyOf` is the document the text was opened from (the copy takes its
  *  tags and importance). An empty `project` leaves it Unsorted, where Review proposes a filing. An empty
@@ -2703,14 +2714,7 @@ export const disconnectDrive = (email: string) =>
  *  keeps going if the user leaves Settings — progress arrives via the global `drive://sync` event
  *  (subscribe with {@link onDriveSync}). The returned promise resolves with the items-touched count
  *  when this call's sync finishes; it's fine to ignore it (the events + status drive the UI). */
-/** Sync Drive. `includeSharedWithMe` defaults to true on the backend when omitted — only the
- *  background poller's frequent passes set it false, because that corpus has no delta cursor and has
- *  to be re-walked in full (see lib/connectorPoll.ts). */
-export const syncDrive = (
-  email: string | null,
-  includeSharedWithMe?: boolean,
-  scheduled?: boolean,
-) => invoke<number>("sync_drive", { account: email, includeSharedWithMe, scheduled });
+export const syncDrive = (email: string | null) => invoke<number>("sync_drive", { account: email });
 
 /** Re-index ONE Drive account from scratch: forget its delta cursor, then sync — so the pass
  *  re-enumerates everything in scope instead of asking the provider what changed.
@@ -2835,8 +2839,8 @@ export const disconnectOneDrive = (email: string) => invoke<void>("disconnect_on
 
 /** Start syncing one account (or all when `email` is null). Detached in the backend — progress
  *  arrives via the global `onedrive://sync` event (subscribe with {@link onOneDriveSync}). */
-export const syncOneDrive = (email: string | null, scheduled?: boolean) =>
-  invoke<number>("sync_onedrive", { account: email, scheduled });
+export const syncOneDrive = (email: string | null) =>
+  invoke<number>("sync_onedrive", { account: email });
 
 /** Re-index ONE OneDrive account from scratch: forget its delta cursor, then sync — so the pass
  *  re-enumerates everything in scope instead of asking the provider what changed.
@@ -2911,8 +2915,8 @@ export const icloudDrive = () => invoke<ICloudDrive>("icloud_drive");
 
 /** Start syncing one folder (or all when `folder` is null). Detached in the backend — progress arrives
  *  via the global `local://sync` event (subscribe with {@link onLocalSync}). */
-export const syncLocalFolder = (folder: string | null, scheduled?: boolean) =>
-  invoke<number>("sync_local_folder", { folder, scheduled });
+export const syncLocalFolder = (folder: string | null) =>
+  invoke<number>("sync_local_folder", { folder });
 
 /** The current background local-sync snapshot — used to restore the progress UI on returning to Settings. */
 export const localFolderSyncStatus = () => invoke<LocalFolderSyncState>("local_folder_sync_status");
@@ -2983,6 +2987,13 @@ export const voiceCloudModels = () => invoke<VoiceCloudModel[]>("voice_cloud_mod
 export const setVoiceCloudModel = (model: string) =>
   invoke<VoiceStatus>("set_voice_cloud_model", { model });
 
+/** Whether PM has ElevenLabs' key, and the daily limit for it. */
+export const voiceKey = () => invoke<VoiceKeyState>("voice_key");
+/** Keeps the key once ElevenLabs has said that it works. Refused with the reason otherwise. */
+export const saveVoiceKey = (key: string) => invoke<void>("save_voice_key", { key });
+/** Forgets it. Whoever had chosen ElevenLabs is back on this computer. */
+export const clearVoiceKey = () => invoke<VoiceStatus>("clear_voice_key");
+
 // ---- Speaking into PM's text boxes (Rust `commands/voice.rs`, `speech/dictation.rs`). The microphone and
 // the sound stay in Rust; the page gets words. ----
 
@@ -3003,6 +3014,10 @@ export const retryDictation = (id: number, onEvent: (event: DictationEvent) => v
   channel.onmessage = onEvent;
   return invoke<DictationBegun>("retry_dictation", { id, onEvent: channel });
 };
+/** The same for a text box in the page of a mod: the words go from the backend to `session`'s frame
+ *  (`voice.heard`), and none of them comes through here. `again` is the number of one to ask for once more. */
+export const startModDictation = (session: string, again: number | null) =>
+  invoke<DictationBegun>("start_mod_dictation", { session, again });
 /** Closes the microphone. The last words still come. */
 export const stopDictation = (id: number) => invoke<void>("stop_dictation", { id });
 /** Closes the microphone, and nothing more comes. What PM still has of it goes too. */
@@ -3017,9 +3032,14 @@ export const meetingStatus = () => invoke<Meeting>("meeting_status");
 /** Fires in every window, a few times a second while PM records. */
 export const onMeeting = (handler: (meeting: Meeting) => void): Promise<UnlistenFn> =>
   listen<Meeting>("meeting://status", (e) => handler(e.payload));
-/** Opens the microphone. An empty name becomes the date and time. */
-export const startMeeting = (name: string, keepSound: boolean, summary: boolean) =>
-  invoke<Meeting>("start_meeting", { name, keepSound, summary });
+/** Opens the microphone. An empty name becomes the date and time. With `computer` what this computer plays
+ *  is recorded too. */
+export const startMeeting = (
+  name: string,
+  keepSound: boolean,
+  summary: boolean,
+  computer: boolean,
+) => invoke<Meeting>("start_meeting", { name, keepSound, summary, computer });
 /** Closes the microphone. The document comes later. */
 export const stopMeeting = () => invoke<Meeting>("stop_meeting");
 /** Tries again to write it down. */
@@ -3079,6 +3099,17 @@ export const documentLocations = (docId: number) =>
  *  saved (the reader then falls back to the OCR body). */
 export const readDocumentImage = (docId: number) =>
   invoke<ImageData | null>("read_document_image", { docId });
+
+/** A document with its formatting, read from its file: on this computer, in Google Drive or in OneDrive.
+ *  No view when it has no file, or one PM only takes the text of. */
+export const viewDocument = (docId: number) => invoke<DocumentView>("view_document", { docId });
+
+/** Pages of the PDF that `viewDocument` opened, drawn `width` pixels wide. */
+export const viewDocumentPages = (docId: number, pages: number[], width: number) =>
+  invoke<{ pages: PageDrawn[] }>("view_document_pages", { docId, pages, width });
+
+/** Let go of the file `viewDocument` opened: the reader was closed. */
+export const closeDocumentView = () => invoke<void>("close_document_view");
 
 /** Open an arbitrary http(s) URL in the system browser. Used by the app-wide external-link handler
  *  (the webview can't open `target="_blank"` itself); the backend guards the scheme to http/https. */
@@ -4053,9 +4084,11 @@ export const stopWorkLog = () => invoke<WorkLog | null>("stop_work_log");
 /** The documents and folders PM watches for additions (#1513). */
 export const watchList = () => invoke<Watching>("watch_list");
 /** Watch a document: PM reads it at its source and keeps its entries, encrypted. */
-export const watchDocument = (document: number) => invoke<Watching>("watch_document", { document });
+export const watchDocument = (document: number, sorting: WatchSorting) =>
+  invoke<Watching>("watch_document", { document, sorting });
 /** Watch the documents directly in a connected folder (`source_parent_folder_id`), now and later. */
-export const watchFolder = (folder: string) => invoke<Watching>("watch_folder", { folder });
+export const watchFolder = (folder: string, sorting: WatchSorting) =>
+  invoke<Watching>("watch_folder", { folder, sorting });
 /** Stop, and delete the entries. The document or folder stays. */
 export const stopWatching = (watch: number) => invoke<Watching>("stop_watching", { watch });
 /** Read one of them again now. */
@@ -4063,7 +4096,21 @@ export const readWatched = (watch: number) => invoke<Watching>("read_watched", {
 /** What is in one of them, the entries found last first. */
 export const watchedEntries = (watch: number) =>
   invoke<WatchedEntry[]>("watched_entries", { watch });
-/** Fires after what is watched, or what was found in it, changed. */
+/** Whether one watch's new entries are filed in projects, and whether PM asks first. */
+export const setWatchSorting = (watch: number, sorting: WatchSorting) =>
+  invoke<void>("set_watch_sorting", { watch, sorting });
+/** The new entries, and the names in the work log, that wait in Review. */
+export const entriesWaiting = () => invoke<EntriesWaiting>("entries_waiting");
+/** File entries where the user says, or nowhere. All of them, or none when a project is gone. */
+export const fileEntries = (decisions: EntryDecision[]) =>
+  invoke<void>("file_entries", { decisions });
+/** Which project a name in the work log is, or null for none of them. */
+export const workNameIs = (name: string, project: string | null) =>
+  invoke<void>("work_name_is", { name, project });
+/** What was filed in a project, and what the work log says about it. */
+export const entriesInProject = (project: string) =>
+  invoke<EntriesInProject>("entries_in_project", { project });
+/** Fires after what is watched, what was found in it, or where that is filed changed. */
 export const onWatchChanged = (handler: () => void): Promise<UnlistenFn> =>
   listen("watch://changed", () => handler());
 

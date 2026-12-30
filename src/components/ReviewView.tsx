@@ -26,6 +26,8 @@ import { Button, Callout, Card, Collapsible, Explain, Input } from "./ui";
 import { ImportancePicker } from "./ImportancePicker";
 import { TagEditor } from "./TagEditor";
 import { ChatBadge } from "./ChatBadge";
+import { EntriesToFile } from "./EntriesToFile";
+import { useEntriesWaiting } from "../lib/entryFiling";
 import { rankImportance } from "../lib/importance";
 import { useReader } from "../lib/reader";
 import { readReviewAiEnabled, writeReviewAiEnabled } from "../lib/reviewPrefs";
@@ -89,6 +91,9 @@ function folderKeyOf(d: Document): string | null {
 }
 
 export function ReviewView({ onChanged, onOpenSettings, onOpenDocuments }: Props) {
+  // The new entries of watched documents: a list of their own, which the model run below has no part in.
+  const watched = useEntriesWaiting();
+  const watchedCount = watched ? watched.entries.length + watched.names.length : 0;
   const [queue, setQueue] = useState<Document[]>([]);
   const [proposals, setProposals] = useState<Record<number, MetadataProposal>>({});
   const [edits, setEdits] = useState<Record<number, Edit>>({});
@@ -616,15 +621,19 @@ export function ReviewView({ onChanged, onOpenSettings, onOpenDocuments }: Props
               </p>
               <p>Approve files one at a time, or all of them at once.</p>
               <p>
+                New entries of documents you watch wait here too, when you let PM suggest a project
+                for them.
+              </p>
+              <p>
                 When you change a suggestion, PM learns from it. You can also teach it on the Teach
                 page.
               </p>
             </Explain>
           </div>
           <p className="mt-1 text-sm text-ink3">
-            {queue.length === 0
+            {queue.length + watchedCount === 0
               ? "Nothing to review"
-              : `${queue.length} to review${busy ? " · proposing…" : ""}`}
+              : `${queue.length + watchedCount} to review${busy ? " · proposing…" : ""}`}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -672,6 +681,8 @@ export function ReviewView({ onChanged, onOpenSettings, onOpenDocuments }: Props
             </Callout>
           )}
 
+          {watched && <EntriesToFile waiting={watched} />}
+
           {/* Suggestions off (the fresh-install default): nudge to turn them on — a big help when
               importing a lot — while manual filing stays fully available. */}
           {queue.length > 0 && !aiEnabled && (
@@ -710,15 +721,17 @@ export function ReviewView({ onChanged, onOpenSettings, onOpenDocuments }: Props
           )}
 
           {queue.length === 0 ? (
-            <div className="flex flex-col items-center gap-2 py-10 text-center">
-              <h2 className="pm-h2">Every document is sorted.</h2>
-              <p className="text-sm text-ink3">New items appear here after you ingest them.</p>
-              {onOpenDocuments && (
-                <Button variant="secondary" onClick={onOpenDocuments}>
-                  Add documents
-                </Button>
-              )}
-            </div>
+            !watched && (
+              <div className="flex flex-col items-center gap-2 py-10 text-center">
+                <h2 className="pm-h2">Every document is sorted.</h2>
+                <p className="text-sm text-ink3">New items appear here after you ingest them.</p>
+                {onOpenDocuments && (
+                  <Button variant="secondary" onClick={onOpenDocuments}>
+                    Add documents
+                  </Button>
+                )}
+              </div>
+            )
           ) : (
             <>
               <datalist id={PROJECTS_LIST_ID}>

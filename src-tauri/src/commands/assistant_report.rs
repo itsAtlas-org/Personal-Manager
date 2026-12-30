@@ -4,7 +4,7 @@
 //! Making the day's plan (#1444): PM reads everything, one request turns it into a plan, and PM keeps it
 //! only when it came back whole. A first look sends one request for each project before that one.
 //!
-//! Three things start it: the schedule ([`plan_the_day_if_due`]), "Plan again" in the Assistant tab, and
+//! Three things start it: the schedule ([`plan_the_day_if_due`]), "Plan again" in the Assistant page in Settings, and
 //! Refresh wherever today's briefing shows. All of them go through [`run`], one at a time with the
 //! ordinary briefing (`AppState::briefing_refresh`), and none holds the store across a request.
 //!
@@ -42,7 +42,7 @@ use super::spend::log_usage;
 /// The most projects a first look reads one by one. The rest are in the last request like everything else.
 const PROJECTS_MOST: usize = 30;
 
-const OFF: &str = "The assistant is off on this computer. Turn it on in the Assistant tab.";
+const OFF: &str = "The assistant is off on this computer. Turn it on in Settings, under Assistant.";
 
 // --- what the page gets ---
 
@@ -98,7 +98,7 @@ pub struct Estimate {
     pub requests: usize,
 }
 
-/// The "Daily plan" part of the Assistant tab.
+/// The "Daily plan" part of the Assistant page in Settings.
 #[derive(Clone, Serialize)]
 pub struct PlanState {
     pub hour: u32,
