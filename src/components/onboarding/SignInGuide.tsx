@@ -88,6 +88,10 @@ function Labelled({
   );
 }
 
+/** "Drive, Sheets and Docs". */
+const listed = (names: string[]): string =>
+  [names.slice(0, -1).join(", "), names.slice(-1)[0]].filter(Boolean).join(" and ");
+
 /** The Google APIs a service reads through, each turned on in the person's own project. */
 const GOOGLE_APIS: Partial<Record<Service, { name: string; url: string }[]>> = {
   "google-calendar": [{ name: "Google Calendar API", url: GOOGLE_PAGES.calendarApi }],
@@ -96,6 +100,7 @@ const GOOGLE_APIS: Partial<Record<Service, { name: string; url: string }[]>> = {
   "google-drive": [
     { name: "Google Drive API", url: GOOGLE_PAGES.driveApi },
     { name: "Google Sheets API", url: GOOGLE_PAGES.sheetsApi },
+    { name: "Google Docs API", url: GOOGLE_PAGES.docsApi },
   ],
 };
 
@@ -348,7 +353,7 @@ export function SignInGuide({
       ),
     }),
     api: () => ({
-      title: `Turn on the ${apis.map((a) => a.name.replace(/^Google /, "").replace(/ API$/, "")).join(" and ")} ${apis.length === 1 ? "API" : "APIs"}`,
+      title: `Turn on the ${listed(apis.map((a) => a.name.replace(/^Google /, "").replace(/ API$/, "")))} ${apis.length === 1 ? "API" : "APIs"}`,
       body: (
         <>
           <p>

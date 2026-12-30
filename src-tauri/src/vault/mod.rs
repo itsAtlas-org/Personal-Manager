@@ -464,16 +464,44 @@ fn replace_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     put_in_place(&write_beside(path, bytes)?, path)
 }
 
+/// [`write_atomic`] for a file outside the vault, one of the person's own that an edit goes back into
+/// (`connected_edit::disk`). The new one starts as a copy, so what the system keeps beside a file's text
+/// (who may open it, a colour in Finder, where it was downloaded from) is there afterwards.
+pub(crate) fn replace_a_persons_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+
+    let tmp = beside(path);
+    let write = std::fs::copy(path, &tmp).and_then(|_| {
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .truncate(true)
+            .open(&tmp)?;
+        file.write_all(bytes)?;
+        file.sync_all()
+    });
+    if let Err(e) = write {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
+    put_in_place(&tmp, path)?;
+    flush_the_rename(path);
+    Ok(())
+}
+
+/// The name a file is written under before it takes `path`'s place.
+fn beside(path: &Path) -> PathBuf {
+    let seq = TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(format!(".{}.{seq}.tmp", std::process::id()));
+    path.with_file_name(name)
+}
+
 /// The first half of [`replace_file`], which can take long: the new content on disk under another name.
 /// Whoever does more in between removes that file if it isn't to take `path`'s place.
 fn write_beside(path: &Path, bytes: &[u8]) -> std::io::Result<PathBuf> {
     use std::io::Write;
 
-    let seq = TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let mut name = path.file_name().unwrap_or_default().to_os_string();
-    name.push(format!(".{}.{seq}.tmp", std::process::id()));
-    let tmp = path.with_file_name(name);
-
+    let tmp = beside(path);
     let write = (|| {
         let mut file = std::fs::File::create(&tmp)?;
         file.write_all(bytes)?;
@@ -524,7 +552,7 @@ pub(crate) fn once_it_is_free<T>(
 
 /// Whether `e` says that a file is in somebody's use. Windows says "access denied" (5) for that as well, or
 /// that it is shared (32) or locked (33).
-fn is_in_use(e: &std::io::Error) -> bool {
+pub(crate) fn is_in_use(e: &std::io::Error) -> bool {
     use std::io::ErrorKind::{ExecutableFileBusy, ResourceBusy};
     matches!(e.kind(), ExecutableFileBusy | ResourceBusy)
         || (cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32 | 33)))

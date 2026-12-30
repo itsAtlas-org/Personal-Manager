@@ -134,8 +134,9 @@ function ClientSetupGuide() {
           <PageLink href={GOOGLE_PAGES.peopleApi}>Google People API</PageLink> (that is Contacts),{" "}
           <PageLink href={GOOGLE_PAGES.driveApi}>Google Drive API</PageLink>,{" "}
           <PageLink href={GOOGLE_PAGES.sheetsApi}>Google Sheets API</PageLink> (lets Drive read a
-          spreadsheet’s tabs and column headers, not just its name) and{" "}
-          <PageLink href={GOOGLE_PAGES.gmailApi}>Gmail API</PageLink>.
+          spreadsheet’s tabs and column headers, not just its name),{" "}
+          <PageLink href={GOOGLE_PAGES.docsApi}>Google Docs API</PageLink> (lets you edit a Google
+          Doc in PM) and <PageLink href={GOOGLE_PAGES.gmailApi}>Gmail API</PageLink>.
         </SetupStep>
         <SetupStep name="Say who may sign in">
           On the <PageLink href={GOOGLE_PAGES.audience}>OAuth consent screen</PageLink> choose user

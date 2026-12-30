@@ -29,7 +29,7 @@ default:
 # They only read, so they run side by side: it takes as long as the slowest (ESLint), not the sum.
 # When one fails, just names the recipe on the last line and its output is above, among the others'.
 [parallel]
-check-fast: prettier eslint tsc cargo-fmt ruff ruff-fmt version files headers mods license-subset ci-membership sync-set ipc-commands calendar-write-fence contacts-write-fence tasks-emit people-emit script-deps provider-checks-offline action-pins requirements-lock node-version tauri-versions npm-licenses sidecar-licences model-licences
+check-fast: prettier eslint tsc cargo-fmt ruff ruff-fmt version files headers mods license-subset ci-membership sync-set ipc-commands calendar-write-fence contacts-write-fence document-write-fence tasks-emit people-emit script-deps provider-checks-offline action-pins requirements-lock node-version tauri-versions npm-licenses sidecar-licences model-licences
 
 # Everything a PR is gated on (adds the compile/test/supply-chain/security checks). One after the other:
 # the tests have time limits of their own, which a compiler beside them can make them miss.
@@ -181,6 +181,7 @@ ruff-fmt:
 sidecar-test:
     python sidecar/test_pm_sidecar.py
     python sidecar/test_pm_view.py
+    python sidecar/test_pm_edit.py
     python sidecar/test_pm_voice.py
 
 # --- supply chain & secrets ----------------------------------------------
@@ -300,6 +301,11 @@ calendar-write-fence:
 # names them, the address book, or the People API.
 contacts-write-fence:
     node scripts/check-contacts-write-fence.mjs
+
+# Changing a person's own files (I-43) has one path: the document editor's three commands and the module
+# behind them. No model path, mod or sync names them, the requests that change a file, or the permissions.
+document-write-fence:
+    node scripts/check-document-write-fence.mjs
 
 # "The task list changed" (`tasks://changed`) is announced from one place, `tasks::announce_changed`:
 # the constant is named nowhere else in the Rust code, so a new writer (a mod's handler, a command)

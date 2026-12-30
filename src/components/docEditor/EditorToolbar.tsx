@@ -210,13 +210,16 @@ const CAN: Record<ToolbarMenu, FormatKey> = {
   highlight: "underline",
   side: "left",
 };
-const ORDER = GROUPS.flat().map((b) => b.key);
+/** What there is to press in a file that can't have formatting. */
+const WORDS_ONLY = GROUPS.filter(([first]) => first.key === "undo" || first.key === "find");
 
 export interface ToolbarHandle {
   focus: () => void;
 }
 
 interface Props {
+  /** A plain text file: nothing in it is formatting. */
+  onlyText: boolean;
   /** What the place the cursor is in has, and what can be done there. */
   now: FormatState;
   /** The link panel is open. */
@@ -231,7 +234,9 @@ interface Props {
   ref?: Ref<ToolbarHandle>;
 }
 
-export function EditorToolbar({ now, linking, finding, onPress, onTable, onLeave, ref }: Props) {
+export function EditorToolbar(props: Props) {
+  const { onlyText, now, linking, finding, onPress, onTable, onLeave, ref } = props;
+  const groups = onlyText ? WORDS_ONLY : GROUPS;
   const [sizing, setSizing] = useState(false);
   const [stop, setStop] = useState<ToolbarKey>("undo");
   const buttons = useRef(new Map<ToolbarKey, HTMLButtonElement>());
@@ -247,16 +252,17 @@ export function EditorToolbar({ now, linking, finding, onPress, onTable, onLeave
       onLeave();
       return;
     }
-    const at = ORDER.findIndex((k) => buttons.current.get(k) === e.target);
+    const order = groups.flat().map((b) => b.key);
+    const at = order.findIndex((k) => buttons.current.get(k) === e.target);
     if (at < 0) return;
-    const n = ORDER.length;
+    const n = order.length;
     const to = { ArrowRight: (at + 1) % n, ArrowLeft: (at + n - 1) % n, Home: 0, End: n - 1 }[
       e.key as "ArrowRight" | "ArrowLeft" | "Home" | "End"
     ];
     if (to == null) return;
     e.preventDefault();
-    setStop(ORDER[to]);
-    buttons.current.get(ORDER[to])?.focus();
+    setStop(order[to]);
+    buttons.current.get(order[to])?.focus();
   }
 
   return (
@@ -267,7 +273,7 @@ export function EditorToolbar({ now, linking, finding, onPress, onTable, onLeave
       className="flex flex-wrap items-center gap-y-1"
       onKeyDown={onKeyDown}
     >
-      {GROUPS.map((group, g) => (
+      {groups.map((group, g) => (
         <div
           key={group[0].key}
           className={

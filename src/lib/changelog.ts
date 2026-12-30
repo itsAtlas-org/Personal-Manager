@@ -24,6 +24,78 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.359.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Tidy up in Mail: PM groups a full inbox by sender and moves each group to a folder once you say yes. You can stop it, go on later, and undo a group for a week.",
+    ],
+  },
+  {
+    version: "3.358.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Mail rules can run in Gmail or Outlook itself, so they work while PM is closed. The first time, Google or Microsoft asks you to allow it.",
+      "PM shows the rules you made there yourself, and never changes them.",
+    ],
+  },
+  {
+    version: "3.357.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Tell PM in your own words what should happen with your mail, and it makes a rule of it: file it, archive it, mark it as read, or put a tag on. The AI sees only the line you type, none of your mail.",
+      "Before you make a rule, PM shows which of your mails it would have caught.",
+    ],
+  },
+  {
+    version: "3.356.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Put your own tags on mail, the same for all your accounts. A tag stays on its mail when you file it somewhere else.",
+      "Tags are PM's own, so Gmail, Outlook and iCloud don't show them.",
+    ],
+  },
+  {
+    version: "3.355.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Mail shows who waits for whom: Waiting on you and Waiting on others. PM works it out by plain rules on this computer, with no model. Not waiting takes a conversation off until something new comes.",
+      "Newsletters have a list of their own.",
+    ],
+  },
+  {
+    version: "3.354.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Save the files of a mail. PM never opens one itself, and marks it as downloaded, so your computer warns before a program in it runs.",
+      "Attach files to a mail. A forwarded mail brings its own, and you can leave one out. The last look before sending names every file.",
+    ],
+  },
+  {
+    version: "3.353.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Paste from Google Docs, Word or a web page and the formatting stays: headings, lists, checklists, tables, links and colours. Ctrl+Shift+V (⌘⇧V) pastes only the words.",
+      "Zoom in the document editor with − and +, or hold Ctrl (⌘) and scroll.",
+    ],
+  },
+  {
+    version: "3.352.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Change a Word file, a Google Doc or a text file right in PM. Press Edit, change it, and Save writes it back into the file where it lives: a watched folder, Google Drive or OneDrive.",
+      "If the file changed somewhere else in the meantime, PM writes nothing over it and offers to load it again or save yours as a new document.",
+      "Everything you didn't touch stays as it was. If something would look different in the file, PM says so before it saves.",
+      "The first time, PM asks for the permission to change files, for each account.",
+    ],
+  },
+  {
+    version: "3.351.1-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "For people who build PM themselves: one command starts it with all of PM's own mods in the Mods tab, so new ones no longer have to be loaded from a folder each time.",
+    ],
+  },
+  {
     version: "3.351.0-alpha",
     date: "2026-12-30",
     highlights: [

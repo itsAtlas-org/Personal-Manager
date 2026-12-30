@@ -1,7 +1,7 @@
 {
   "name": "pm",
   "private": true,
-  "version": "3.351.0-alpha",
+  "version": "3.359.0-alpha",
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "engines": {
@@ -12,6 +12,7 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "tauri": "tauri",
+    "dev:mods": "node scripts/dev-mods.mjs",
     "lint": "eslint .",
     "format": "prettier --check .",
     "test": "vitest run"
