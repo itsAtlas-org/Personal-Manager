@@ -60,7 +60,8 @@ pub enum From {
     Notice,
     /// Taken from an answer in a chat.
     Chat,
-    /// Another app on this computer, through PM's own server for them (`mods::mcp`). `said` is its name.
+    /// Another app on this computer, through PM's own server for them (`mods::mcp`). `said` is its name. What it
+    /// suggests waits ([`left_by_app`]); what it was allowed to change is made at once ([`record`]).
     App,
     /// "Make it a task" on the line of the day.
     Pick,
@@ -182,6 +183,17 @@ pub enum Change {
     DeleteTask {
         id: i64,
     },
+    /// Only in a project that is there: PM makes none from a name somebody else wrote.
+    AddMilestone {
+        label: String,
+        project: String,
+        #[serde(default)]
+        date: Option<String>,
+    },
+    MilestoneLabel {
+        id: i64,
+        label: String,
+    },
     MilestoneStatus {
         id: i64,
         status: String,
@@ -246,7 +258,9 @@ impl Change {
             Change::EditTask { id, .. }
             | Change::TaskStatus { id, .. }
             | Change::DeleteTask { id } => (Thing::Task, Some(*id)),
-            Change::MilestoneStatus { id, .. }
+            Change::AddMilestone { .. } => (Thing::Milestone, None),
+            Change::MilestoneLabel { id, .. }
+            | Change::MilestoneStatus { id, .. }
             | Change::MilestoneDate { id, .. }
             | Change::QuietMilestone { id } => (Thing::Milestone, Some(*id)),
             Change::ResolveFlag { id } | Change::QuietFlag { id } => (Thing::Flag, Some(*id)),
@@ -311,7 +325,7 @@ pub struct Entry {
 
 impl Entry {
     /// The task (`true`) or milestone it is about, once there is one.
-    pub(super) fn target(&self) -> Option<(bool, i64)> {
+    pub(crate) fn target(&self) -> Option<(bool, i64)> {
         match self.change.target().0 {
             Thing::Task => Some((true, self.target?)),
             Thing::Milestone => Some((false, self.target?)),
@@ -374,8 +388,9 @@ fn seen(conn: &Connection, thing: Thing, id: i64) -> Result<Option<Value>> {
 
 /// What the person is shown of a change, in this order, and what counts as the thing having moved on. The
 /// rest of a row (its place in the list, when it was finished) follows from these.
-const SHOWN: [&str; 14] = [
+const SHOWN: [&str; 15] = [
     "title",
+    "label",
     "status",
     "project",
     "milestone_id",
@@ -430,7 +445,8 @@ fn shown(conn: &Connection, from: Option<&Value>, to: Option<&Value>) -> Result<
     let mut fields = difference(from, to);
     fields.retain(|f| {
         let value = f.from.as_deref().or(f.to.as_deref()).unwrap_or_default();
-        !(whole && (f.name == "title" || PLAIN.contains(&(f.name.as_str(), value))))
+        !(whole
+            && (matches!(&*f.name, "title" | "label") || PLAIN.contains(&(f.name.as_str(), value))))
     });
     for f in fields.iter_mut().filter(|f| f.name == "milestone_id") {
         for side in [&mut f.from, &mut f.to] {
@@ -452,6 +468,22 @@ fn line(text: &str, max: usize) -> String {
     let folded = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let cut: String = tidy_user_line(&folded).chars().take(max).collect();
     cut.trim_end().to_owned()
+}
+
+/// A milestone's name as PM keeps it. Without one PM would call it "deadline", which nobody asked for.
+fn milestone_name(label: &str) -> Result<String> {
+    let label = line(label, milestones::MOD_LABEL_MAX);
+    if label.is_empty() {
+        return Err(Error::Other("A milestone needs a name.".into()));
+    }
+    Ok(label)
+}
+
+/// A milestone's date, a real day within the years the Calendar takes one in.
+fn milestone_date(date: &str) -> Result<String> {
+    tasks::validate_date("milestone date", Some(date.to_owned()))?
+        .filter(|d| crate::mods::api::real_overlay_date(d))
+        .ok_or_else(|| Error::Other("That isn't a date PM can use.".into()))
 }
 
 /// The change in the terms PM works in, its texts cleaned, or why there is none.
@@ -493,6 +525,19 @@ fn settle(conn: &Connection, change: Change) -> Result<Change> {
             do_end,
             deadline,
             clear,
+        },
+        Change::AddMilestone {
+            label,
+            project,
+            date,
+        } => Change::AddMilestone {
+            label: milestone_name(&label)?,
+            project,
+            date,
+        },
+        Change::MilestoneLabel { id, label } => Change::MilestoneLabel {
+            id,
+            label: milestone_name(&label)?,
         },
         Change::ResolveFlag { id } | Change::QuietFlag { id } => {
             let flag = flags::get(conn, id)?
@@ -686,16 +731,23 @@ fn make(tx: &Connection, change: &Change, now: &Now) -> Result<(i64, Aftermath)>
             touch(project.as_deref())?;
             TASKS
         }
+        Change::AddMilestone {
+            label,
+            project,
+            date,
+        } => {
+            let project = tasks::resolve_existing_project(tx, project)?;
+            let date = date.as_deref().map(milestone_date).transpose()?;
+            return ops::add_in(tx, &project, label, date, None);
+        }
+        Change::MilestoneLabel { label, .. } => ops::update(tx, id, label, None)?,
         Change::MilestoneStatus { status, .. } => ops::set_status(tx, id, status)?,
         Change::MilestoneDate { date, .. } => {
             let was = milestones::stored(tx, id)?.ok_or_else(|| gone(thing))?;
             if was.event_uid.is_some() {
                 return Err(Error::Other("Its date comes from a calendar event.".into()));
             }
-            let date = tasks::validate_date("milestone date", Some(date.clone()))?
-                .filter(|d| crate::mods::api::real_overlay_date(d))
-                .ok_or_else(|| Error::Other("That isn't a date PM can use.".into()))?;
-            ops::update(tx, id, &was.label, Some(Some(date)))?
+            ops::update(tx, id, &was.label, Some(Some(milestone_date(date)?)))?
         }
         Change::QuietMilestone { .. } => ops::quiet_in_progress(tx, id, &now.today)?,
         Change::ResolveFlag { .. } => {
@@ -1102,6 +1154,76 @@ pub fn propose(
     })
 }
 
+/// Make what a connected app asks, at once and in the log, for an app the person lets change things
+/// (#1276): the permission is their yes. All of it or nothing: when one of the changes can't be made, none
+/// is, and the refusal says why in PM's own words. One that would change nothing is left out. It takes the
+/// place of nothing that waits. Must be called with no transaction open.
+pub fn record(
+    conn: &Connection,
+    app: &str,
+    changes: Vec<Change>,
+    now: &Now,
+) -> Result<(Vec<Entry>, Aftermath)> {
+    if changes
+        .iter()
+        .any(|c| matches!(c, Change::DeleteTask { .. }))
+    {
+        return Err(Error::Other(
+            "A connected app can't delete anything.".into(),
+        ));
+    }
+    let origin = Origin::of(From::App);
+    let mut kept: Vec<Kept> = Vec::new();
+    for change in changes {
+        let change = settle(conn, change)?;
+        if let Some(plan) = preview(conn, &change, now)? {
+            kept.push(Kept {
+                written: serde_json::to_string(&change).map_err(unreadable)?,
+                draft: Draft {
+                    change: change.clone(),
+                    reason: String::new(),
+                    based_on: Vec::new(),
+                },
+                change,
+                plan,
+            });
+        }
+    }
+    let tx = conn.unchecked_transaction()?;
+    let ids = put_down(&tx, origin, app, &kept)?;
+    let mut all = Aftermath::default();
+    for (Kept { change, .. }, id) in kept.iter().zip(&ids) {
+        let thing = change.target().0;
+        let before = match change.target().1 {
+            Some(target) => seen(&tx, thing, target)?,
+            None => None,
+        };
+        let (target, after) = make(&tx, change, now)?;
+        applied(&tx, *id, target, &before, &seen(&tx, thing, target)?)?;
+        all = all.and(after);
+    }
+    tx.commit()?;
+    Ok((entries(conn, &ids)?, all))
+}
+
+/// Mark a row as made.
+fn applied(
+    tx: &Connection,
+    id: i64,
+    target: i64,
+    before: &Option<Value>,
+    after: &Option<Value>,
+) -> Result<()> {
+    tx.execute(
+        "UPDATE assistant_changes \
+            SET state = ?2, target_id = ?3, before = ?4, after = ?5, \
+                decided_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') \
+          WHERE id = ?1",
+        params![id, APPLIED, target, text(before), text(after)],
+    )?;
+    Ok(())
+}
+
 /// These rows, in this order.
 pub fn entries(conn: &Connection, ids: &[i64]) -> Result<Vec<Entry>> {
     let mut found = Vec::new();
@@ -1160,6 +1282,17 @@ pub fn standing(conn: &Connection) -> Result<i64> {
     Ok(conn.query_row(
         "SELECT COUNT(*) FROM assistant_changes WHERE state = ?1",
         [APPLIED],
+        |r| r.get(0),
+    )?)
+}
+
+/// How many changes the connected app `app` made in the last day, undone ones too.
+pub fn made_lately(conn: &Connection, app: &str) -> Result<i64> {
+    Ok(conn.query_row(
+        "SELECT COUNT(*) FROM assistant_changes c JOIN assistant_batches b ON b.id = c.batch_id \
+          WHERE b.came_from = ?1 AND b.said = ?2 AND c.state IN (?3, ?4) \
+            AND c.decided_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day')",
+        params![From::App.word(), line(app, REASON_MAX), APPLIED, UNDONE],
         |r| r.get(0),
     )?)
 }
@@ -1235,13 +1368,7 @@ fn approve(conn: &Connection, id: i64, anyway: bool, now: &Now) -> Result<(Outco
         Err(e) => return Ok(refused(id, e.to_string())),
     };
     let became = seen(&tx, thing, target)?;
-    tx.execute(
-        "UPDATE assistant_changes \
-            SET state = ?2, target_id = ?3, before = ?4, after = ?5, \
-                decided_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') \
-          WHERE id = ?1",
-        params![id, APPLIED, target, text(&is), text(&became)],
-    )?;
+    applied(&tx, id, target, &is, &became)?;
     tx.commit()?;
 
     // What else waits for the same thing was worked out from how it was. The person's own yes is no
@@ -1327,6 +1454,23 @@ pub fn undo(conn: &Connection, ids: &[i64], anyway: bool) -> Result<(Vec<Outcome
     Ok((outcomes, all))
 }
 
+/// The tasks that belong to a milestone by now: with it gone they lose it, so the person hears of them first.
+fn followers(conn: &Connection, thing: Thing, id: i64) -> Result<Option<Field>> {
+    if thing != Thing::Milestone {
+        return Ok(None);
+    }
+    let tasks: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM tasks WHERE milestone_id = ?1",
+        [id],
+        |r| r.get(0),
+    )?;
+    Ok((tasks > 0).then(|| Field {
+        name: "tasks".into(),
+        from: None,
+        to: Some(tasks.to_string()),
+    }))
+}
+
 /// The columns a change moved.
 fn moved(before: &Value, after: &Value) -> Vec<String> {
     let empty = Map::new();
@@ -1350,16 +1494,21 @@ fn take_back(conn: &Connection, row: &Row, anyway: bool) -> Result<(Outcome, Aft
         // It was added. If it is gone already there is nothing left to take back.
         (None, _, None) => NOTHING,
         (None, was, Some(_)) => {
-            let since = shown(conn, was.as_ref(), is.as_ref())?;
+            let mut since = shown(conn, was.as_ref(), is.as_ref())?;
+            since.extend(followers(conn, thing, target)?);
             if !since.is_empty() && !anyway {
                 return Ok((Outcome::Changed { id, since }, NOTHING));
             }
-            let project = tasks::project_of(&tx, target)?;
-            tasks::remove(&tx, target)?;
-            if let Some(project) = project {
-                projects::touch(&tx, &project)?;
+            if thing == Thing::Milestone {
+                ops::remove_in(&tx, target)?
+            } else {
+                let project = tasks::project_of(&tx, target)?;
+                tasks::remove(&tx, target)?;
+                if let Some(project) = project {
+                    projects::touch(&tx, &project)?;
+                }
+                TASKS
             }
-            TASKS
         }
         // It was deleted, and ids aren't given out twice, so nothing can be in its place.
         (Some(before), None, None) => put_back(&tx, thing, target, before)?,

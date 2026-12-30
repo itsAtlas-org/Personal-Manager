@@ -593,7 +593,7 @@ fn scan_for_url<R: std::io::Read>(reader: R, app: &AppHandle, shown: &Shown) {
 /// is stored by the OS secret store, owned by the CLI. On any failure we DISCARD the CLI's output
 /// and return a generic message: that output carries a one-time-token URL that must never land in
 /// a UI-visible error string. The URL itself reaches `app`'s window only to be copied or opened,
-/// and goes when the sign-in ends.
+/// and goes when the sign-in ends. Dismissing it there ends the CLI, which is what waits.
 pub(crate) fn connect(cli: &Path, app: &AppHandle) -> Result<()> {
     use std::process::Stdio;
     use std::sync::Arc;
@@ -610,25 +610,40 @@ pub(crate) fn connect(cli: &Path, app: &AppHandle) -> Result<()> {
 
     let shown: Arc<Shown> = Arc::default();
 
-    // The URL can surface on either stream; scan stderr on a side thread (also draining it so a
-    // full pipe can't deadlock the wait) and stdout here. Open-once is shared via `shown`, which
-    // takes the link away from PM's window once both scanners and this call have let go of it.
-    let stderr = child.stderr.take();
-    let shown_err = Arc::clone(&shown);
-    let app_err = app.clone();
-    let stderr_thread = std::thread::spawn(move || {
-        if let Some(e) = stderr {
-            scan_for_url(e, &app_err, &shown_err);
-        }
+    // The URL can surface on either stream, so each is scanned on a thread of its own, which also
+    // drains it: a full pipe would stall the CLI. Open-once is shared via `shown`, which takes the
+    // link away from PM's window once both scanners and this call have let go of it.
+    let out = child.stdout.take().map(|out| {
+        let (app, shown) = (app.clone(), Arc::clone(&shown));
+        std::thread::spawn(move || scan_for_url(out, &app, &shown))
     });
-    if let Some(out) = child.stdout.take() {
-        scan_for_url(out, app, &shown);
-    }
+    let err = child.stderr.take().map(|err| {
+        let (app, shown) = (app.clone(), Arc::clone(&shown));
+        std::thread::spawn(move || scan_for_url(err, &app, &shown))
+    });
 
-    let status = child
-        .wait()
-        .map_err(|e| Error::Other(format!("could not run the Proton Drive CLI: {e}")))?;
-    let _ = stderr_thread.join();
+    let status = loop {
+        let ended = child
+            .try_wait()
+            .map_err(|e| Error::Other(format!("could not run the Proton Drive CLI: {e}")))?;
+        if let Some(status) = ended {
+            break status;
+        }
+        let dismissed = shown
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .is_some_and(|s| s.stopped().load(std::sync::atomic::Ordering::Relaxed));
+        if dismissed {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(crate::oauth_loopback::cancelled("Proton"));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(150));
+    };
+    for scanner in [out, err].into_iter().flatten() {
+        let _ = scanner.join();
+    }
 
     if status.success() {
         Ok(())

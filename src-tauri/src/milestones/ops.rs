@@ -282,7 +282,7 @@ pub fn quiet_in_progress(conn: &Connection, id: i64, today: &str) -> Result<Afte
     })
 }
 
-/// Take back a change of a milestone's date or progress (see [`milestones::put_back`]), with the step that
+/// Take back a change of a milestone's name, date or progress (see [`milestones::put_back`]), with the step that
 /// un-ticking one has: its flag can come up again.
 pub fn put_back(
     conn: &Connection,

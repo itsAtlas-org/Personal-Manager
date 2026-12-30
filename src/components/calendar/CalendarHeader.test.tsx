@@ -348,18 +348,18 @@ describe("CalendarHeader: the keys", () => {
   const next = () => screen.getByRole("button", { name: "Next" });
   const today = () => screen.getByRole("button", { name: "Today" });
 
-  it("names the arrows and Google's letters on ‹ › and t on Today", () => {
+  it("names the arrows on ‹ › and t on Today", () => {
     header({ view: "week" });
-    expect(prev().getAttribute("aria-keyshortcuts")).toBe("ArrowLeft k p");
-    expect(next().getAttribute("aria-keyshortcuts")).toBe("ArrowRight j n");
+    expect(prev().getAttribute("aria-keyshortcuts")).toBe("ArrowLeft");
+    expect(next().getAttribute("aria-keyshortcuts")).toBe("ArrowRight");
     expect(today().getAttribute("aria-keyshortcuts")).toBe("t");
   });
 
   it("adds ↑ and ↓ in Month and Year only", () => {
     for (const view of ["month", "year"] as const) {
       header({ view });
-      expect(prev().getAttribute("aria-keyshortcuts")).toBe("ArrowLeft ArrowUp k p");
-      expect(next().getAttribute("aria-keyshortcuts")).toBe("ArrowRight ArrowDown j n");
+      expect(prev().getAttribute("aria-keyshortcuts")).toBe("ArrowLeft ArrowUp");
+      expect(next().getAttribute("aria-keyshortcuts")).toBe("ArrowRight ArrowDown");
       cleanup();
     }
     for (const view of ["week", "day", "agenda"] as const) {
@@ -390,13 +390,13 @@ describe("CalendarHeader: the keys", () => {
         fireEvent.blur(button);
         return text;
       };
-      expect(shown(prev())).toBe("Previous · ←, ↑, k or p");
-      expect(shown(next())).toBe("Next · →, ↓, j or n");
+      expect(shown(prev())).toBe("Previous · ← or ↑");
+      expect(shown(next())).toBe("Next · → or ↓");
       expect(shown(today())).toBe("Jump to today · t");
       cleanup();
       header({ view: "week" });
-      expect(shown(prev())).toBe("Previous · ←, k or p");
-      expect(shown(next())).toBe("Next · →, j or n");
+      expect(shown(prev())).toBe("Previous · ←");
+      expect(shown(next())).toBe("Next · →");
     } finally {
       vi.useRealTimers();
     }
@@ -456,7 +456,7 @@ describe("CalendarHeader: the keys with single-key shortcuts off", () => {
     try {
       header({ view: "week", createReason: null });
       tabbing();
-      expect(tip(prev())).toBe("Previous · ←, k or p");
+      expect(tip(prev())).toBe("Previous · ←");
       expect(tip(today())).toBe("Jump to today · t");
       expect(tip(newEvent())).toBe("New event · c, or Shift+C for a quick event or task");
       expect(newEvent().getAttribute("aria-keyshortcuts")).toBe("c");
@@ -468,7 +468,7 @@ describe("CalendarHeader: the keys with single-key shortcuts off", () => {
   it("follows a flip while mounted, both ways", () => {
     header({ view: "week", createReason: null });
     expect(today().getAttribute("aria-keyshortcuts")).toBe("t");
-    expect(next().getAttribute("aria-keyshortcuts")).toBe("ArrowRight j n");
+    expect(next().getAttribute("aria-keyshortcuts")).toBe("ArrowRight");
     act(() => writeCharacterShortcuts(false));
     expect(today().hasAttribute("aria-keyshortcuts")).toBe(false);
     expect(newEvent().hasAttribute("aria-keyshortcuts")).toBe(false);
@@ -476,7 +476,7 @@ describe("CalendarHeader: the keys with single-key shortcuts off", () => {
     act(() => resetKeyboardPrefs());
     expect(today().getAttribute("aria-keyshortcuts")).toBe("t");
     expect(newEvent().getAttribute("aria-keyshortcuts")).toBe("c");
-    expect(next().getAttribute("aria-keyshortcuts")).toBe("ArrowRight j n");
+    expect(next().getAttribute("aria-keyshortcuts")).toBe("ArrowRight");
   });
 
   it("follows the other window's change, which arrives as a storage event", () => {

@@ -2919,6 +2919,19 @@ export interface LocalFolder {
   twice: boolean;
   /** The key of a watched folder inside this one. */
   contains: string | null;
+  /** Whether this is iCloud Drive's own folder. */
+  icloud: boolean;
+  /** Whether PM downloads files that are only in the cloud, to read them. Null on a folder from before
+   *  PM asked: it does, as it always has. */
+  download: boolean | null;
+  /** The files the last sync left unread because they are only in the cloud. */
+  cloud_only: { files: number; bytes: number };
+}
+
+/** iCloud Drive's folder on this computer (mirrors the Rust `ICloudDrive`): `path` is null without one. */
+export interface ICloudDrive {
+  system: "macos" | "windows" | "linux";
+  path: string | null;
 }
 
 /** One immediate subfolder for the local folder picker: its root-relative path (what an exclude
@@ -3722,7 +3735,8 @@ export type SeriesScope = "this" | "following" | "all";
  *  call asked for; `call_failed`: saved, but Google didn't make it (C18). `links_left_behind`: on
  *  the other calendar it became a new event in Google, so a milestone or reminder to prepare linked
  *  to it stays with the old one (C18d). `project_link_not_carried`: a "this and following" change
- *  landed on an event in a project, and its new part couldn't be linked to that project (#1333). */
+ *  landed on an event in a project, or with people or a reminder of its own in PM, and its new part
+ *  couldn't be given them (#1333). */
 export type WriteWarning =
   | "mirror_refresh_pending"
   | "left_on_old_series"
@@ -3783,6 +3797,10 @@ export interface MilestoneMove {
   /** The new part wasn't in PM's calendar yet when the change landed. */
   pending: boolean;
 }
+
+/** How a create ended, and the new event's permanent ID once its service answered with one. Mirrors
+ *  `Created` in src-tauri/src/commands/calendar_edit.rs. */
+export type CreatedEvent = WriteOutcome & { made?: string };
 
 /** What a save came to. `saved` and `no_change` are the successes. */
 export type WriteOutcome =
@@ -3977,6 +3995,38 @@ export interface EventMilestone {
 
 /** Which occurrences a choice of project is for; on an event that doesn't repeat they mean the same. */
 export type EventProjectReach = "every" | "only_this";
+
+/** Someone the user put on an event, in PM alone. Mirrors `EventPerson` in src-tauri/src/people/on_events.rs. */
+export interface EventPerson {
+  id: number;
+  uid: string;
+  name: string;
+  /** The first name alone, for a title that calls them by it. */
+  given: string;
+  /** On this occurrence alone, not every time it repeats. */
+  only_this: boolean;
+}
+
+/** What PM keeps beside an event, for its details. Mirrors `EventKept` there. */
+export interface EventKept {
+  /** False when its calendar gives it no permanent ID, so nothing can be kept. */
+  linkable: boolean;
+  repeats: boolean;
+  people: EventPerson[];
+  /** PM's own reminder: so many days before (0: on the day), or none. */
+  remind: { days: number; only_this: boolean } | null;
+}
+
+/** A PM reminder that is due. Mirrors `DueReminder` there. */
+export interface DueEventReminder {
+  event_id: string;
+  title: string;
+  start: string;
+  all_day: boolean;
+  /** Days until it starts; 0 is today. */
+  days_left: number;
+  people: EventPerson[];
+}
 
 /** A project's next linked meeting. Mirrors `NextMeeting` in src-tauri/src/projects.rs. */
 export interface NextMeeting {
@@ -6186,6 +6236,8 @@ export type AssistantChange =
     }
   | { kind: "task_status"; id: number; status: TaskStatus }
   | { kind: "delete_task"; id: number }
+  | { kind: "add_milestone"; label: string; project: string; date: string | null }
+  | { kind: "milestone_label"; id: number; label: string }
   | { kind: "milestone_status"; id: number; status: MilestoneStatus }
   | { kind: "milestone_date"; id: number; date: string }
   | { kind: "quiet_milestone"; id: number }

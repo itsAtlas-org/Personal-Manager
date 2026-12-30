@@ -4,7 +4,7 @@
 // What the Connected apps section says and offers, apart from the component so the words and the
 // defaults are one place a test and a reviewer can read (and the component file exports only a
 // component, which Fast Refresh needs). Scope ids are API 1.0's permission ids; `calendar.details`
-// is never offered, and nothing here lets an app change anything: a suggestion waits for a yes.
+// is never offered, and an app changes something itself only with one of the last two ticks, which start off.
 
 import type { McpScope } from "../../lib/modsTypes";
 
@@ -73,6 +73,20 @@ export const DO_CHOICES: readonly Choice[] = [
       "A new task, another day for one, or that something is finished. Each waits for your yes in Settings, under Assistant.",
     on: false,
   },
+  {
+    id: "tasks.write",
+    label: "Add and change tasks",
+    detail:
+      "Right away, without asking you. Each change is listed in Settings, under Assistant, where you can undo it. It can't delete a task. To change one that is there, it needs Tasks above too.",
+    on: false,
+  },
+  {
+    id: "milestones.write",
+    label: "Add and change milestones",
+    detail:
+      "The same for milestones: right away, listed, and yours to undo. It can't delete one. It needs Projects and milestones above.",
+    on: false,
+  },
 ];
 
 const ALL_CHOICES = [...SCOPE_CHOICES, ...DO_CHOICES];
@@ -84,6 +98,8 @@ export const DEFAULT_SCOPES: readonly McpScope[] = ALL_CHOICES.filter((s) => s.o
 export const SCOPE_LABEL: Record<string, string> = Object.fromEntries(
   ALL_CHOICES.map((s) => [s.id, s.label]),
 );
+
+export const NEEDS_PROJECTS = "To change milestones, tick Projects and milestones too.";
 
 export const WARN_PROVIDER =
   "The AI provider of any app you connect is outside PM's zero-data-retention promise: what PM returns to it leaves PM.";

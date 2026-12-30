@@ -24,7 +24,7 @@ use base64::Engine;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use tauri::{AppHandle, Emitter};
 use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard};
@@ -66,11 +66,13 @@ pub fn random_token(n: usize) -> Result<String> {
 /// authorization `code`. `provider` names the service in the "waiting"/"declined" strings (e.g.
 /// "Google"); `success_label` names the connected product on the success page. Polls with a deadline
 /// so it can't hang forever (browsers also make stray requests like /favicon.ico, which we ignore).
+/// `stopped` ends the wait early: the person dismissed the sign-in ([`stop_sign_in`]).
 pub fn wait_for_redirect(
     listener: std::net::TcpListener,
     expected_state: &str,
     provider: &str,
     success_label: &str,
+    stopped: &AtomicBool,
 ) -> Result<String> {
     use std::io::Read;
 
@@ -79,6 +81,9 @@ pub fn wait_for_redirect(
         std::time::Instant::now() + std::time::Duration::from_secs(REDIRECT_TIMEOUT_SECS);
 
     loop {
+        if stopped.load(Ordering::Relaxed) {
+            return Err(cancelled(provider));
+        }
         if std::time::Instant::now() >= deadline {
             return Err(Error::Other(format!(
                 "Timed out waiting for {provider} sign-in. Please try again."
@@ -147,6 +152,11 @@ pub fn wait_for_redirect(
             }
         }
     }
+}
+
+/// What a sign-in the person dismissed ends on. Whoever started it shows it like any other ending.
+pub fn cancelled(provider: &str) -> Error {
+    Error::Other(format!("{provider} sign-in cancelled."))
 }
 
 /// The request target from the first request line: `GET /?code=… HTTP/1.1` → `/?code=…`.
@@ -257,6 +267,21 @@ pub struct SignInShown {
     /// only report a failure while this holds, and under its lock, so no `signin://open` can follow
     /// the `signin://closed` and leave a link nothing will take away.
     live: Arc<Mutex<bool>>,
+    /// Set when the person dismisses the sign-in. Whatever waits for the browser looks at it.
+    stopped: Arc<AtomicBool>,
+}
+
+/// The sign-ins waiting now, by id, each with the flag that ends its wait.
+static WAITING: LazyLock<Mutex<HashMap<u64, Arc<AtomicBool>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// The person dismissed sign-in `id` in PM's window: end its wait, so its Connect button is free again
+/// and nothing listens for the browser any more. One that has just ended is no error.
+pub fn stop_sign_in(id: u64) {
+    let waiting = WAITING.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(stopped) = waiting.get(&id) {
+        stopped.store(true, Ordering::Relaxed);
+    }
 }
 
 impl SignInShown {
@@ -272,12 +297,24 @@ impl SignInShown {
             url: url.to_string(),
             opened: true,
         };
+        let stopped = Arc::new(AtomicBool::new(false));
+        // Before the window hears of it, so a dismissal can't come too early to be found.
+        WAITING
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(page.id, Arc::clone(&stopped));
         let _ = app.emit("signin://open", &page);
         SignInShown {
             app: app.clone(),
             page,
             live: Arc::new(Mutex::new(true)),
+            stopped,
         }
+    }
+
+    /// The flag that says the person dismissed this sign-in, for whatever waits on it.
+    pub fn stopped(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.stopped)
     }
 
     /// Open the default browser on the page, on a thread of its own, so a launcher that blocks
@@ -308,6 +345,10 @@ impl SignInShown {
 
 impl Drop for SignInShown {
     fn drop(&mut self) {
+        WAITING
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&self.page.id);
         let mut live = self.live.lock().unwrap_or_else(|e| e.into_inner());
         *live = false;
         let _ = self.app.emit("signin://closed", self.page.id);
@@ -388,6 +429,30 @@ mod tests {
     fn request_target_pulls_the_path() {
         let req = "GET /?code=xyz&state=s HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n";
         assert_eq!(request_target(req).unwrap(), "/?code=xyz&state=s");
+    }
+
+    #[test]
+    fn a_dismissed_sign_in_stops_waiting() {
+        let stopped = Arc::new(AtomicBool::new(false));
+        // No real sign-in's id: those count up from 1.
+        let id = u64::MAX;
+        WAITING.lock().unwrap().insert(id, Arc::clone(&stopped));
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let wait = std::thread::spawn(move || {
+            wait_for_redirect(listener, "state", "Google", "Google Drive", &stopped)
+        });
+        stop_sign_in(id - 1); // another one's, or one that is over: nothing happens
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert!(!wait.is_finished(), "it waits until it is dismissed");
+        stop_sign_in(id);
+        let said = wait.join().unwrap().unwrap_err().to_string();
+        assert_eq!(said, "Google sign-in cancelled.");
+        assert!(
+            std::net::TcpStream::connect(address).is_err(),
+            "nothing listens for the browser any more"
+        );
+        WAITING.lock().unwrap().remove(&id);
     }
 
     #[test]

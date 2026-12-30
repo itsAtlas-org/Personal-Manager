@@ -484,9 +484,9 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
           {
             id: CONNECTOR_ANCHORS.apple,
             label: "Apple (iCloud)",
-            hint: "Calendar, Contacts and Mail",
+            hint: "Calendar, Contacts, Mail and iCloud Drive",
             keywords:
-              "apple icloud calendar contacts mail email inbox app password account link sync",
+              "apple icloud drive files calendar contacts mail email inbox app password account link sync",
           },
           {
             id: CONNECTOR_ANCHORS.device,

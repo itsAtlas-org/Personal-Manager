@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! The protocol's messages over a real store: the handshake, what gets no reply, what is refused, the
-//! tool list (five reads and the assistant's two, filtered by scope) and the way a tool's failure is told.
+//! tool list (five reads and the assistant's two, filtered by scope; `writes_tests.rs` has the rest) and the way a tool's failure is told.
 
 use std::collections::BTreeSet;
 
@@ -210,8 +210,12 @@ async fn a_line_past_the_cap_is_refused_without_being_read() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn the_tool_list_is_exactly_the_five_reads_and_the_assistants_two() {
-    let (host, app) = rig(&SCOPES);
+async fn without_a_tick_to_change_things_an_app_has_the_five_reads_and_the_assistants_two() {
+    let scopes: Vec<&str> = SCOPES
+        .into_iter()
+        .filter(|s| !s.ends_with(".write"))
+        .collect();
+    let (host, app) = rig(&scopes);
     let reply = say(
         &host,
         &app,
