@@ -9,20 +9,35 @@
 //! windows with (`org.kde.krunner1` at `/WindowsRunner`): it lists windows by title, and activating one
 //! goes to its desktop and un-minimises it.
 //!
-//! PM only ever activates its OWN window: the title only finds candidates, and the process id KWin gives
+//! Keeping a window above the others and choosing its place are the desktop's to grant there as well, and
+//! GTK can't ask for either. KWin takes a small script for that ([`ready`]), as its users write them.
+//!
+//! PM only ever touches its OWN window: the title only finds candidates, and the process id KWin gives
 //! for the window has to be this process's.
 
 use std::collections::HashMap;
+use std::io::Write;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
+use futures_util::StreamExt;
+use serde_json::json;
+
 use zbus::zvariant::{OwnedValue, Structure, Value};
-use zbus::Connection;
+use zbus::{Connection, MessageStream};
 
 use super::store::Go;
 
 const KWIN: &str = "org.kde.KWin";
 const RUNNER: &str = "/WindowsRunner";
 const RUNNER_IFACE: &str = "org.kde.krunner1";
+const SCRIPTING: &str = "/Scripting";
+const SCRIPTING_IFACE: &str = "org.kde.kwin.Scripting";
+const SCRIPT_IFACE: &str = "org.kde.kwin.Script";
+/// What the script calls on PM's own connection once a window is held. Nothing is served under it.
+const HELD: &str = "Held";
+/// How long a script stays, for a window that is only about to be shown.
+const LISTENS: Duration = Duration::from_millis(1500);
 
 /// The whole of it: KWin answers at once, and a hung one must not keep PM from showing itself.
 const WAIT: Duration = Duration::from_millis(1200);
@@ -93,6 +108,156 @@ async fn try_activate(title: &str, go: Go) -> zbus::Result<Outcome> {
     }
     Ok(Outcome::NotKwin)
 }
+
+/// Where a window goes.
+#[cfg_attr(not(test), allow(dead_code))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    /// Where it is.
+    Stay,
+    /// Its top strip under the pointer.
+    Pointer,
+    /// The middle of the top edge of the screen in use.
+    Top,
+    /// Its corner here, if a screen is still there.
+    At(i32, i32),
+}
+
+/// Have KWin keep PM's window above the others and put it in its place: one that is there, and one that is
+/// shown right after this. On Wayland each showing is a new window, which KWin would otherwise draw in a
+/// place of its own first. `None` where there is no KWin: no other desktop can be asked, and there the window
+/// stays an ordinary one.
+///
+/// Without `all_desktops` a window on another desktop comes to the one in front.
+#[cfg_attr(not(test), allow(dead_code))]
+pub async fn ready(title: &str, place: Place, all_desktops: bool) -> Option<Ready> {
+    let asked = tokio::time::timeout(WAIT, load(title, place, all_desktops)).await;
+    asked.ok()?.ok()
+}
+
+/// A script that waits for the window.
+#[cfg_attr(not(test), allow(dead_code))]
+pub struct Ready {
+    calls: MessageStream,
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+impl Ready {
+    /// Once the window is shown: whether KWin says that it is above the others.
+    pub async fn kept(mut self) -> bool {
+        let held = async {
+            while let Some(message) = self.calls.next().await {
+                let Ok(message) = message else { continue };
+                let header = message.header();
+                if header.member().is_some_and(|m| m.as_str() == HELD) {
+                    return message.body().deserialize::<bool>().unwrap_or(false);
+                }
+            }
+            false
+        };
+        tokio::time::timeout(WAIT, held).await.unwrap_or(false)
+    }
+}
+
+async fn load(title: &str, place: Place, all_desktops: bool) -> zbus::Result<Ready> {
+    static SCRIPTS: AtomicU32 = AtomicU32::new(0);
+    let conn = Connection::session().await?;
+    let me = conn
+        .unique_name()
+        .map(ToString::to_string)
+        .unwrap_or_default();
+    let calls = MessageStream::from(&conn);
+    let pid = std::process::id();
+    let name = format!("pm-{pid}-{}", SCRIPTS.fetch_add(1, Ordering::Relaxed));
+    // KWin takes a script as a file, and has read it by the time that it answers "run".
+    let mut file = tempfile::Builder::new()
+        .prefix("pm-")
+        .suffix(".js")
+        .tempfile()?;
+    file.write_all(script(title, pid, &me, place, all_desktops).as_bytes())?;
+    let path = file.path().to_string_lossy().into_owned();
+    let scripting = Some(SCRIPTING_IFACE);
+    let id: i32 = conn
+        .call_method(
+            Some(KWIN),
+            SCRIPTING,
+            scripting,
+            "loadScript",
+            &(path, &name),
+        )
+        .await?
+        .body()
+        .deserialize()?;
+    let at = format!("{SCRIPTING}/Script{id}");
+    let ran = conn
+        .call_method(Some(KWIN), at, Some(SCRIPT_IFACE), "run", &())
+        .await;
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(LISTENS).await;
+        let _ = conn
+            .call_method(Some(KWIN), SCRIPTING, scripting, "unloadScript", &(name,))
+            .await;
+    });
+    ran?;
+    Ok(Ready { calls })
+}
+
+fn script(title: &str, pid: u32, me: &str, place: Place, all_desktops: bool) -> String {
+    let place = match place {
+        Place::Stay => json!("stay"),
+        Place::Pointer => json!("pointer"),
+        Place::Top => json!("top"),
+        Place::At(x, y) => json!({ "x": x, "y": y }),
+    };
+    let ask = json!({ "title": title, "pid": pid, "me": me, "place": place, "all": all_desktops });
+    format!("const ask = {ask};\n{HOLD}")
+}
+
+/// KWin adds " <2>" to a title that two windows have, as while one is closing and the next one opens.
+const HOLD: &str = r#"
+const mine = (w) => w.pid === ask.pid && (w.caption === ask.title || w.caption.startsWith(ask.title + " <"));
+const between = (at, low, room) => Math.round(Math.max(low, Math.min(at, low + room)));
+const holds = (s, x, y) => x >= s.x && x < s.x + s.width && y >= s.y && y < s.y + s.height;
+
+function corner(g) {
+  const here = ask.place;
+  const area = (screen) => workspace.clientArea(KWin.PlacementArea, screen, workspace.currentDesktop);
+  if (here === "pointer") {
+    const at = workspace.cursorPos;
+    return { x: at.x - g.width / 2, y: at.y - 18, area: area(workspace.screenAt(at)) };
+  }
+  const x = here.x + g.width / 2, y = here.y + g.height / 2;
+  const screen = workspace.screens.find((s) => holds(s.geometry, x, y));
+  if (screen) return { x: here.x, y: here.y, area: area(screen) };
+  const top = area(workspace.activeScreen);
+  return { x: top.x + (top.width - g.width) / 2, y: top.y + 12, area: top };
+}
+
+function hold(w) {
+  if (!mine(w)) return;
+  w.keepAbove = true;
+  w.skipTaskbar = w.skipPager = true;
+  if (ask.all) {
+    w.skipSwitcher = w.onAllDesktops = true;
+  } else if (w.desktops.length && !w.desktops.includes(workspace.currentDesktop)) {
+    w.desktops = [workspace.currentDesktop];
+  }
+  if (ask.place !== "stay") {
+    const g = w.frameGeometry;
+    const to = corner(g);
+    w.frameGeometry = {
+      x: between(to.x, to.area.x, Math.max(0, to.area.width - g.width)),
+      y: between(to.y, to.area.y, Math.max(0, to.area.height - g.height)),
+      width: g.width,
+      height: g.height,
+    };
+  }
+  callDBus(ask.me, "/", "org.itsatlas.pm", "Held", w.keepAbove);
+}
+
+workspace.windowAdded.connect(hold);
+workspace.windowList().forEach(hold);
+"#;
 
 /// The id and the text of each match. Read field by field: KWin's own description of this call gives the
 /// fourth field another type (`u`) than the one it sends (`i`), and nothing here needs it.
@@ -223,6 +388,71 @@ mod tests {
         assert!(!is_ours(&info(vec![("pid", Value::I32(43))]), 42));
         assert!(!is_ours(&info(vec![("pid", Value::I32(-1))]), u32::MAX));
         assert!(!is_ours(&info(vec![]), 42));
+    }
+
+    #[test]
+    fn the_script_names_pms_window_and_nothing_a_title_says_can_leave_its_quotes() {
+        let at = |place| script("PM \"; w.close(); //", 7, ":1.9", place, false);
+        let first = |text: String| text.lines().next().unwrap_or_default().to_owned();
+        let ask = first(at(Place::At(-3, 40)));
+        let ask = ask
+            .strip_prefix("const ask = ")
+            .and_then(|a| a.strip_suffix(';'))
+            .unwrap();
+        let ask: serde_json::Value = serde_json::from_str(ask).unwrap();
+        assert_eq!(ask["title"], "PM \"; w.close(); //");
+        assert_eq!((&ask["pid"], &ask["me"]), (&json!(7), &json!(":1.9")));
+        assert_eq!(ask["place"], json!({ "x": -3, "y": 40 }));
+        assert!(first(at(Place::Pointer)).contains(r#""place":"pointer""#));
+    }
+
+    /// Needs a KWin on Wayland: `PM_KWIN=1 cargo test --lib kwin::tests::by_hand -- --ignored`.
+    #[test]
+    #[ignore = "needs a KWin session"]
+    fn by_hand_a_window_that_is_about_to_be_shown_is_kept_above() {
+        gtk::init().unwrap();
+        use gtk::prelude::*;
+        let window = gtk::Window::new(gtk::WindowType::Toplevel);
+        window.set_title("PM by hand");
+        window.set_decorated(false);
+        window.set_default_size(300, 48);
+        let (done, answers) = std::sync::mpsc::channel();
+        let (go, shown) = std::sync::mpsc::channel::<()>();
+        std::thread::spawn(move || {
+            tauri::async_runtime::block_on(async {
+                for (place, all) in [
+                    (Place::Top, true),
+                    (Place::Pointer, false),
+                    (Place::At(20, 30), false),
+                    (Place::At(9000, 30), false),
+                    (Place::Stay, false),
+                ] {
+                    let ready = ready("PM by hand", place, all).await;
+                    go.send(()).unwrap();
+                    let kept = match ready {
+                        Some(ready) => ready.kept().await,
+                        None => false,
+                    };
+                    println!("{place:?} all {all}: {kept}");
+                    done.send(kept).unwrap();
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                }
+            });
+        });
+        for _ in 0..5 {
+            shown.recv().unwrap();
+            window.show();
+            let until = std::time::Instant::now() + Duration::from_millis(1800);
+            while std::time::Instant::now() < until {
+                gtk::main_iteration_do(false);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert!(answers.try_recv().unwrap(), "KWin did not keep it above");
+            window.hide();
+            while gtk::events_pending() {
+                gtk::main_iteration();
+            }
+        }
     }
 
     #[test]
