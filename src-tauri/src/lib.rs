@@ -3287,6 +3287,8 @@ pub fn run() {
             commands::stop_focus_answer,
             commands::put_focus_answer_away,
             commands::clear_focus_talk,
+            commands::assistant_app_talk,
+            commands::clear_assistant_app_talk,
             commands::continue_focus_in_chat,
             commands::look_up,
             commands::stop_lookup,

@@ -4,8 +4,8 @@
 // The sidebar's tab list, drawn from lib/nav: the entries, their order and which ones show all come
 // from there, so this file only says how a tab LOOKS. Some tabs carry something extra: Chats has its
 // "+ New" beside it, Review its count of documents waiting, People its count of meetings
-// waiting for a "who did you meet?" answer, and Focus a dot when something its box looked up on the web
-// came back while another tab was open.
+// waiting for a "who did you meet?" answer, Focus a dot when something its box looked up on the web
+// came back while another tab was open, and Assistant one while another app's suggestion waits.
 //
 // Right-click a tab for Pin / Unpin, Move up / Move down, Hide, and every tab with a tick box, so one
 // that is hidden can come back; the sidebar's empty parts give the ticks alone. One handler on the list,
@@ -20,6 +20,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type RefObject,
 } from "react";
+import { useAppSuggested } from "../lib/appSuggestions";
 import { openContextMenu, wantsAppMenu } from "../lib/contextMenu";
 import { useLookedUpElsewhere } from "../lib/focusTalk";
 import { useModRows } from "../lib/modRows";
@@ -64,6 +65,7 @@ function tabButton(nav: HTMLElement | null, id: string): HTMLElement | null {
 export function SidebarNav({ view, onNavigate, reviewCount, peopleCount, onNew, menuRef }: Props) {
   const { entries, placement, ctx, resolved } = useNav();
   const lookedUp = useLookedUpElsewhere(view === "focus");
+  const appSuggested = useAppSuggested();
   const { loaded: modsKnown, problem } = useModRows();
   const navRef = useRef<HTMLElement>(null);
   // Moving waits for the mods to be read; when the read failed, say so rather than wait in silence.
@@ -128,6 +130,8 @@ export function SidebarNav({ view, onNavigate, reviewCount, peopleCount, onNew, 
                 <CountBadge count={peopleCount} />
               ) : entry.id === "focus" && lookedUp ? (
                 <AttentionDot label="Something PM looked up is waiting in Focus" />
+              ) : entry.id === "assistant" && appSuggested ? (
+                <AttentionDot label="An app's suggestion is waiting for your yes" />
               ) : entry.source === "mod" ? (
                 // A mod chose its own tab's name, so PM marks the row: a mod can't pass its tab
                 // off as one of PM's by calling it "Settings".

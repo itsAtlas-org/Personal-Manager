@@ -558,6 +558,8 @@ pub struct FakeModel {
     pub resolves: std::sync::atomic::AtomicUsize,
     pub class_lookups: std::sync::atomic::AtomicUsize,
     pub refreshes: std::sync::atomic::AtomicUsize,
+    /// How often the windows were told that an app asked or suggested something.
+    pub told: std::sync::atomic::AtomicUsize,
     /// Calls that reached the model.
     pub entered: std::sync::atomic::AtomicUsize,
     /// Calls a local arm handed on to the cloud arm behind it.
@@ -601,6 +603,7 @@ impl Default for FakeModel {
             resolves: Default::default(),
             class_lookups: Default::default(),
             refreshes: Default::default(),
+            told: Default::default(),
             entered: Default::default(),
             handed_over: Default::default(),
             gated: AtomicBool::new(false),
@@ -873,6 +876,31 @@ impl ModelEdge for FakeModel {
             ))),
             Answer::Hang | Answer::HangBeforeWire => std::future::pending().await,
         }
+    }
+}
+
+impl crate::mods::mcp::to_assistant::AssistantEdge for FakeModel {
+    /// The scripted answer, over the scripted plan, with no known limit to the room.
+    async fn ask_assistant(
+        &self,
+        build: impl FnOnce(Option<i64>) -> Vec<ChatMessage> + Send,
+    ) -> Result<crate::mods::mcp::to_assistant::Said, super::ModError> {
+        use crate::mods::mcp::to_assistant as edge;
+        let plan = self.resolve().ok().flatten().ok_or_else(edge::no_model)?;
+        let messages = build(None);
+        let LlmOutcome { completion, meta } = self
+            .complete(&plan, &messages, 0, &WireMark::default(), &|| true)
+            .await
+            .map_err(|_| edge::no_answer())?;
+        Ok(edge::Said {
+            text: completion.text,
+            model: completion.model.unwrap_or_else(|| "llama".into()),
+            local: meta.provider == Provider::Local,
+        })
+    }
+
+    fn assistant_changed(&self) {
+        self.told.fetch_add(1, Ordering::SeqCst);
     }
 }
 
