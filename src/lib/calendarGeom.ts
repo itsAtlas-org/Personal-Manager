@@ -83,3 +83,22 @@ export function hourRowHeight(
   if (!(bodyHeight > 0)) return minRowHeight * 2;
   return Math.max(minRowHeight, bodyHeight / hours);
 }
+
+/** The shortest a timed event's card is drawn, in px: one line of a small title. */
+const CARD_MIN_PX = 14;
+/** How much of a card has to stay clear of the next one for its title to be read. */
+const CARD_CLEAR_PX = 11;
+/** The gap a card leaves under it. */
+const CARD_GAP_PX = 3;
+
+/** The height of a timed event's card, `minutes` long, on rows `rowH` px an hour. One that runs on
+ *  to the next day (`runsOn`) reaches the bottom of its column, with no gap. */
+export function cardHeight(minutes: number, rowH: number, runsOn = false): number {
+  return Math.max((minutes / 60) * rowH - (runsOn ? 0 : CARD_GAP_PX), CARD_MIN_PX);
+}
+
+/** The minutes a card needs on such rows before another may start in the same place: nothing on
+ *  tall rows, where even a short event has the room for its title. */
+export function shortestCardMinutes(rowH: number): number {
+  return rowH > 0 ? Math.ceil((CARD_CLEAR_PX / rowH) * 60 - 1e-6) : 0;
+}

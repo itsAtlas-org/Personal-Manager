@@ -2027,10 +2027,12 @@ A mailbox a person links (iCloud Mail, Gmail or Outlook, #1450) is read into PM'
   `BODY.PEEK`, which leaves it unread. That a mail was opened in PM is remembered in PM
   (`mail_messages.opened_at`), and the mailbox isn't told until the person files it. The made-up server the
   sync's tests talk to panics on anything that isn't reading.
-- **To Gmail it only puts questions.** `mail/gmail/mod.rs` talks to one host, `gmail.googleapis.com`, and its one
-  way out is a `GET` (`google::authorized_get_text`). It signs in under a key of its own
+- **Reading Gmail only puts questions.** `mail/gmail/` talks to one host, `gmail.googleapis.com`. A sync's one way
+  out is a `GET` (`google::authorized_get_text`). It signs in under a key of its own
   (`google_oauth_token_mail::<address>`), with leave to read messages and the names of labels and nothing that
-  writes. A test reads the folder and fails on any other verb or permission.
+  writes. Only when the person turns filing on for an account is Google asked for two more: to change the labels
+  of mail and to make labels. Neither can delete or send. A test reads the folder and fails on any other verb,
+  and another names every permission.
 - **To Outlook too.** `mail/outlook/mod.rs` asks Microsoft Graph, `graph.microsoft.com`, and its one way out is a
   `GET` (`microsoft::authorized_read`, which refuses any other host, also for the addresses Graph hands back for
   the next page). It signs in under a key of its own (`microsoft_oauth_token_mail::<address>`) with leave for
@@ -2038,8 +2040,14 @@ A mailbox a person links (iCloud Mail, Gmail or Outlook, #1450) is read into PM'
 - **Only the person's press files a mail.** Three commands change a mailbox: move a mail to a folder of the same
   account, mark it read (a mail read in PM, as it is filed) or unread again (undo), and make a folder.
   `mail/filing.rs` alone says them, `commands/mail_filing.rs` alone calls it, and no sync, schedule, model, mod
-  or connected app can. PM names the folder it expects and moves nothing by itself. Only iCloud's mail can be
-  filed so far: `filed::can_file` says so in one place, and for a Gmail or an Outlook account it says no.
+  or connected app can. PM names the folder it expects and moves nothing by itself. `filed::can_file` says in one
+  place which accounts can be filed in: a Gmail account only once the person turned that on, and an
+  Outlook account not yet.
+- **In Gmail a move changes labels.** `mail/gmail/change.rs` holds the only three changes PM can ask for: the
+  labels of one mail, of several, and a new label. A move puts one label on and takes one off, the inbox's or
+  that of the label the person has open, in one step; the mail stays in All mail. PM never puts a mail in the
+  bin or among the spam, nor takes it out, and never renames or deletes a label. If Google refuses a change,
+  filing is off until the person turns it on again.
 - **PM can't lose a mail.** No command deletes, empties, copies or sends. A move is the server's own one step
   (`UID MOVE`): where a server refuses it PM says so and moves nothing, and never copies and deletes in its
   place. Tests read every command's words and which file says them.
@@ -2062,7 +2070,7 @@ instructions.
 
 **Co-signers.** `mail/`, `commands/mail.rs`, `commands/mail_filing.rs`, `commands/mail_google.rs`,
 `commands/mail_outlook.rs`, `commands/icloud.rs`, `microsoft.rs` (`authorized_read`), `backup/strip.rs`. Anything
-that comes to change a mailbox in another way (filing in Gmail or Outlook, rules, sending) or lets a model read mail (the assistant, once per account and only when the person said
+that comes to change a mailbox in another way (filing in Outlook, rules, sending) or lets a model read mail (the assistant, once per account and only when the person said
 yes) changes this entry on purpose, in the same pull request.
 
 ---

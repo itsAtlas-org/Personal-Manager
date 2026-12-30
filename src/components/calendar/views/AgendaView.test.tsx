@@ -95,6 +95,21 @@ describe("AgendaView", () => {
 
   // #884 C14b: an event the user declined (the calendar marks it, `markDeclined`) is struck
   // through, as Google draws it, and its name says so; any other is drawn as ever.
+  it("lists an event of several days on each of them, saying which day it is", () => {
+    agenda([
+      ev({ id: "t", summary: "Trip", start: "2026-10-12", end: "2026-10-14", all_day: true }),
+      ev({ id: "n", summary: "Night", start: "2026-10-12T22:00:00", end: "2026-10-13T02:00:00" }),
+    ]);
+    const rows = screen.getAllByRole("button").map((r) => r.textContent?.replace(/\s+/g, " "));
+    const at = (h: number) => clock(h).replace(/\s+/g, " ");
+    expect(rows).toEqual([
+      "all-dayTrip (Day 1/2)",
+      `${at(22)}Night (Day 1/2)`,
+      "all-dayTrip (Day 2/2)",
+      `→ ${at(2)}Night (Day 2/2)`,
+    ]);
+  });
+
   it("strikes through an event the user declined, and says so", () => {
     agenda([
       { ...ev({ id: "d", summary: "Review" }), declined: true } as CalendarEvent,
