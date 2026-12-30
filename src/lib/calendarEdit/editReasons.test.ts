@@ -1110,7 +1110,8 @@ describe("settling a change PM couldn't finish", () => {
     // A new part that isn't in the event's project has no other notice (#1333): said here, as a Finish
     // and as a save, and worth a look.
     const unlinked: WriteOutcome = { outcome: "saved", warnings: ["project_link_not_carried"] };
-    const why = "PM couldn't link the new part to its project. Open it to link it.";
+    const why =
+      "PM couldn't bring the event's project, people or reminder to its new part. Open it to add them.";
     expect(settleText(unlinked, "Gym")).toEqual({
       tone: "warn",
       text: `Finished the change to “Gym”. ${why}`,

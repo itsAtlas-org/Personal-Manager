@@ -22,6 +22,7 @@ pub(in crate::mail) const SOURCE: &str = "gmail:mia@example.org";
 pub(in crate::mail) struct TestStore {
     pub(in crate::mail) conn: Connection,
     told: Cell<u32>,
+    copied: RefCell<Vec<Progress>>,
     _dir: tempfile::TempDir,
 }
 
@@ -32,6 +33,9 @@ impl Store for TestStore {
     fn announce(&self) {
         self.told.set(self.told.get() + 1);
     }
+    fn copied(&self, now: Progress) {
+        self.copied.borrow_mut().push(now);
+    }
 }
 
 pub(in crate::mail) fn a_store() -> TestStore {
@@ -41,6 +45,7 @@ pub(in crate::mail) fn a_store() -> TestStore {
     TestStore {
         conn,
         told: Cell::new(0),
+        copied: RefCell::default(),
         _dir: dir,
     }
 }
@@ -427,7 +432,7 @@ async fn a_mailbox_is_read_once_and_each_mail_stands_once() {
     );
     assert!(subjects(&store, folder(&store, "Bin")).is_empty());
     let starred = Scope::Flagged {
-        source_id: SOURCE.into(),
+        source_id: Some(SOURCE.into()),
     };
     assert_eq!(subjects(&store, starred), ["Boiler"]);
 
@@ -564,6 +569,60 @@ async fn a_pass_that_stops_leaves_what_it_got_and_the_next_goes_on() {
     assert!(report.more && !report.changed);
     read(&store, &gmail).await.unwrap();
     assert_eq!(rows(&store, Scope::Everything).len(), 5);
+}
+
+/// Which folders of the account may still get mail that is there already.
+fn coming(store: &TestStore) -> Vec<String> {
+    let rows = &store::folder_rows(&store.conn).unwrap()[SOURCE];
+    let still = rows.iter().filter(|f| f.coming);
+    still.map(|f| f.name.clone()).collect()
+}
+
+/// There can be hours of old mail. Spam, the bin and drafts don't wait for it.
+#[tokio::test(start_paused = true)]
+async fn the_old_mail_comes_last_and_the_page_hears_how_far_it_is() {
+    let (store, gmail) = (a_store(), a_mailbox());
+    for n in 0..30 {
+        gmail.letter(&format!("o{n}"), "2025-03-01", "Long ago", &[]);
+    }
+    gmail.letter("s1", "2025-03-01", "Old spam", &["SPAM"]);
+    gmail.letter("d1", "2025-03-01", "Old draft", &["DRAFT"]);
+    // Refused in the middle of the old mail.
+    gmail.refuse_after.set(Some((50, 429)));
+    assert_eq!(read(&store, &gmail).await, Err(MailError::Busy));
+    let old = rows(&store, Scope::Everything);
+    let old = old.iter().filter(|r| r.subject == "Long ago").count();
+    assert!(old > 0 && old < 30, "{old}");
+    assert_eq!(
+        subjects(&store, folder(&store, "Spam")),
+        ["You won", "Old spam"]
+    );
+    assert_eq!(subjects(&store, folder(&store, "Drafts")).len(), 2);
+    assert_eq!(coming(&store), ["Inbox", "Sent", "Boat", "All mail"]);
+    let said = store.copied.borrow().clone();
+    // Four recent mails count three times.
+    assert_eq!(
+        said[0],
+        Progress {
+            have: 0,
+            of: 38,
+            work: 46
+        }
+    );
+    assert!(said
+        .windows(2)
+        .all(|w| w[0].have <= w[1].have && w[0].work >= w[1].work));
+
+    gmail.refuse_after.set(None);
+    read(&store, &gmail).await.unwrap();
+    assert!(coming(&store).is_empty());
+    let last = *store.copied.borrow().last().unwrap();
+    assert_eq!((last.have, last.of, last.work), (38, 38, 0));
+    // With all of it here, a look for new mail is no copying.
+    store.copied.borrow_mut().clear();
+    gmail.letter("b1", "2026-12-29", "Tickets", &["INBOX"]);
+    read(&store, &gmail).await.unwrap();
+    assert!(store.copied.borrow().is_empty());
 }
 
 #[tokio::test(start_paused = true)]

@@ -802,7 +802,9 @@ html.pm-rz-sw * {
   box-shadow: var(--glass-shadow);
 }
 :root[data-system="sky"] .pm-pin-card[data-tint] {
-  background: color-mix(in oklab, var(--pin-tint) 18%, var(--pp-bg));
+  /* From the plain hue: this look's own status colours are pushed towards the ink to be read on glass, so
+     far that in the dark every note came out the same grey. */
+  background: color-mix(in oklab, var(--pin-hue) 18%, var(--pp-bg));
 }
 
 /* Plain: only type. One ground, a line over each card, the tint as that line. */
@@ -841,35 +843,43 @@ html.pm-rz-sw * {
 }
 /* A card with no colour of its own is nearly the board's white, so it takes the pale block for its
    head and its edge. */
-:root[data-system="poster"] .pm-pin-card:not([data-tint]) {
+:root[data-system="poster"]:not([data-pin-cards="standard"]) .pm-pin-card:not([data-tint]) {
   box-shadow: 0 0 0 2px var(--block4);
 }
-:root[data-system="poster"] .pm-pin-card:not([data-tint]) .pm-pin-head {
+:root[data-system="poster"]:not([data-pin-cards="standard"])
+  .pm-pin-card:not([data-tint])
+  .pm-pin-head {
   background: var(--block4);
   border-bottom: 0;
 }
-:root[data-system="poster"]
+:root[data-system="poster"]:not([data-pin-cards="standard"])
   .pm-pin-card:not([data-tint])
   .pm-pin-head
   :is(input, .text-ink3, .text-ink4, .text-accent-text),
-:root[data-system="poster"] .pm-pin-card:not([data-tint]) .pm-pin-head input::placeholder {
+:root[data-system="poster"]:not([data-pin-cards="standard"])
+  .pm-pin-card:not([data-tint])
+  .pm-pin-head
+  input::placeholder {
   color: var(--block4-ink);
 }
-:root[data-system="poster"] .pm-pin-card[data-tint] {
+:root[data-system="poster"]:not([data-pin-cards="standard"]) .pm-pin-card[data-tint] {
   background: color-mix(in oklab, var(--pin-tint) 24%, var(--bg));
 }
-:root[data-system="poster"] .pm-pin-card[data-tint] .pm-pin-head {
+:root[data-system="poster"]:not([data-pin-cards="standard"]) .pm-pin-card[data-tint] .pm-pin-head {
   background: var(--pin-tint);
   border-bottom: 0;
 }
-:root[data-system="poster"] .pm-pin-card[data-tint] .pm-pin-head,
-:root[data-system="poster"]
+:root[data-system="poster"]:not([data-pin-cards="standard"]) .pm-pin-card[data-tint] .pm-pin-head,
+:root[data-system="poster"]:not([data-pin-cards="standard"])
   .pm-pin-card[data-tint]
   .pm-pin-head
   :is(input, button, span, svg, label) {
   color: var(--panel);
 }
-:root[data-system="poster"] .pm-pin-card[data-tint] .pm-pin-head button:hover {
+:root[data-system="poster"]:not([data-pin-cards="standard"])
+  .pm-pin-card[data-tint]
+  .pm-pin-head
+  button:hover {
   background: transparent;
   text-decoration: underline;
 }
@@ -924,11 +934,133 @@ html.pm-rz-sw * {
   font-size: 0.9375rem;
   font-weight: 700;
 }
-:root[data-system="poster"] .pm-pin-card[data-tint] .pm-pin-head input::placeholder {
+:root[data-system="poster"]:not([data-pin-cards="standard"])
+  .pm-pin-card[data-tint]
+  .pm-pin-head
+  input::placeholder {
   color: var(--panel);
 }
 
 /* The task list's status and empty line come from the kit, which sets them in the code face. */
 .pm-pin-card .font-mono {
   font-family: var(--ui);
+}
+
+/* ── The Pinboard's standard colours ─────────────────────────────────────────
+ * The cards as they were before the looks came, the same in every look: a neutral card, washed with 14%
+ * of its colour. The look keeps the card's shape, its type and the board under it. On unless the person
+ * turns "Standard colours" off in the header (lib/pinboard/prefs.ts), which PinboardView stamps on the
+ * root. The plain hues are Skylight's wash too, whichever way the switch is.
+ *
+ * A card has to hand over the whole set: Margin's sticky note and Strip Bay's pale strip are dark on
+ * light in a dark look, and their inks could not be read on these. */
+:root {
+  --pin-st-quick: oklch(0.514 0.119 158.7);
+  --pin-st-due: oklch(0.55 0.194 20);
+  --pin-st-look: oklch(0.533 0.115 70.5);
+  --pin-st-track: oklch(0.503 0.02 267.6);
+  --pin-st-part: oklch(0.529 0.128 253.1);
+  --pin-st-blocked: oklch(0.551 0.182 357.1);
+  --pin-panel: oklch(0.968 0 0);
+  --pin-surface: oklch(0.951 0 0);
+  --pin-border: oklch(0.884 0 0);
+  --pin-border2: oklch(0.82 0 0);
+  --pin-rule: oklch(0.916 0 0);
+  --pin-ink: oklch(0.2 0 0);
+  --pin-ink2: oklch(0.34 0 0);
+  --pin-ink3: oklch(0.5 0 0);
+  --pin-ink4: oklch(0.51 0 0);
+  --pin-faint: oklch(0.72 0 0);
+  --pin-accent: oklch(0.2 0 0);
+  --pin-accent-ink: oklch(1 0 0);
+}
+:root[data-contrast="high"] {
+  --pin-border: oklch(0.634 0 0);
+  --pin-border2: oklch(0.634 0 0);
+  --pin-ink3: oklch(0.38 0 0);
+  --pin-ink4: oklch(0.45 0 0);
+  --pin-faint: oklch(0.52 0 0);
+}
+:root[data-pin-cvd] {
+  --pin-st-quick: oklch(0.501 0.107 164.1);
+  --pin-st-due: oklch(0.532 0.159 42.4);
+  --pin-st-look: oklch(0.471 0.1 73.9);
+  --pin-st-part: oklch(0.515 0.133 249.9);
+  --pin-st-blocked: oklch(0.533 0.134 345.2);
+}
+:root[data-mode="dark"] {
+  --pin-st-quick: oklch(0.793 0.134 161.4);
+  --pin-st-due: oklch(0.746 0.155 17.6);
+  --pin-st-look: oklch(0.852 0.129 75.7);
+  --pin-st-track: oklch(0.705 0.02 265.9);
+  --pin-st-part: oklch(0.786 0.115 246.7);
+  --pin-st-blocked: oklch(0.786 0.134 1);
+  --pin-panel: oklch(0.138 0 0);
+  --pin-surface: oklch(0.222 0 0);
+  --pin-border: oklch(0.3 0 0);
+  --pin-border2: oklch(0.36 0 0);
+  --pin-rule: oklch(0.258 0 0);
+  --pin-ink: oklch(0.94 0 0);
+  --pin-ink2: oklch(0.86 0 0);
+  --pin-ink3: oklch(0.66 0 0);
+  --pin-ink4: oklch(0.655 0 0);
+  --pin-faint: oklch(0.44 0 0);
+  --pin-accent: oklch(0.965 0 0);
+  --pin-accent-ink: oklch(0.203 0.014 285.1);
+}
+:root[data-mode="dark"][data-contrast="high"] {
+  --pin-border: oklch(0.56 0 0);
+  --pin-border2: oklch(0.56 0 0);
+  --pin-ink3: oklch(0.78 0 0);
+  --pin-ink4: oklch(0.72 0 0);
+  --pin-faint: oklch(0.69 0 0);
+}
+:root[data-mode="dark"][data-pin-cvd] {
+  --pin-st-quick: oklch(0.751 0.136 166.5);
+  --pin-st-due: oklch(0.733 0.138 44.5);
+  --pin-st-look: oklch(0.801 0.133 80.6);
+  --pin-st-part: oklch(0.718 0.113 245);
+  --pin-st-track: oklch(0.746 0.02 263);
+  --pin-st-blocked: oklch(0.754 0.123 342.8);
+}
+/* The kind is on every card: it is here for weight, over each look's own rule for a note. */
+:root[data-pin-cards="standard"][data-system] .pm-pin-card[data-kind][data-kind] {
+  --bg: var(--pin-panel);
+  --panel: var(--pin-panel);
+  --surface: var(--pin-surface);
+  --border: var(--pin-border);
+  --border2: var(--pin-border2);
+  --rule: var(--pin-rule);
+  --ink: var(--pin-ink);
+  --ink2: var(--pin-ink2);
+  --ink3: var(--pin-ink3);
+  --ink4: var(--pin-ink4);
+  --faint: var(--pin-faint);
+  --st-due: var(--pin-st-due);
+  --st-blocked: var(--pin-st-blocked);
+  --st-quick: var(--pin-st-quick);
+  --st-look: var(--pin-st-look);
+  --st-part: var(--pin-st-part);
+  --st-track: var(--pin-st-track);
+  --accent: var(--pin-accent);
+  --accent-text: var(--pin-accent);
+  --accent-ink: var(--pin-accent-ink);
+  --accent-soft: color-mix(in oklab, var(--pin-accent) 10%, transparent);
+  color-scheme: light;
+  color: var(--ink);
+  background: var(--panel);
+}
+:root[data-pin-cards="standard"][data-mode="dark"] .pm-pin-card[data-kind][data-kind] {
+  color-scheme: dark;
+}
+:root[data-pin-cards="standard"][data-system] .pm-pin-card[data-kind][data-kind][data-tint] {
+  background: color-mix(in oklab, var(--pin-tint) 14%, var(--panel));
+}
+/* The colour dots in a card's menu, as the cards wear them. */
+:root[data-pin-cards="standard"] .pm-menu [role="group"] {
+  --st-due: var(--pin-st-due);
+  --st-quick: var(--pin-st-quick);
+  --st-look: var(--pin-st-look);
+  --st-part: var(--pin-st-part);
+  --st-track: var(--pin-st-track);
 }

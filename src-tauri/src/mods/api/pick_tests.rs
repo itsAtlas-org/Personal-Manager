@@ -95,8 +95,8 @@ async fn asking_opens_pms_list_and_says_nothing_of_the_calendar() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_mod_is_told_of_the_ticked_events_and_of_nothing_else() {
     let (host, heard, session) = world();
-    // One that doesn't repeat isn't in the list, so it can't have been ticked; nor can a later occurrence.
-    let ticked = ids(&["film-1", "once", "gym-2", "gone"]);
+    // One that doesn't repeat isn't in the list, so it can't have been ticked.
+    let ticked = ids(&["film-1", "once", "gone"]);
     assert_eq!(hand_events(&host, &session, CALENDAR, &ticked).sent, 1);
     let told = heard.all();
     assert_eq!(told.len(), 1);
@@ -119,6 +119,20 @@ async fn the_mod_is_told_of_the_ticked_events_and_of_nothing_else() {
     for never in [MARKER, "Gym", "Dentist", CALENDAR, "film-1"] {
         assert!(!text.contains(never), "{never}");
     }
+}
+
+/// "Add to" in the Calendar names the occurrence that was pressed: its whole series is handed over, once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_later_occurrence_stands_for_its_series() {
+    let (host, heard, session) = world();
+    let pressed = |rows: &[&str]| {
+        hand_events(&host, &session, CALENDAR, &ids(rows));
+        serde_json::to_value(heard.all().last().unwrap()).unwrap()["payload"]["events"].clone()
+    };
+    let next = pressed(&["film-1"]);
+    assert_eq!(next[0]["title"], json!("Film box"));
+    assert_eq!(pressed(&["film-2"]), next);
+    assert_eq!(pressed(&["film-1", "film-2"]), next);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

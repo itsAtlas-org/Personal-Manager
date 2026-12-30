@@ -55,6 +55,7 @@ let deviceZone: string | null = "Europe/London";
 // The repeat menu's two reads, answered as the test says.
 vi.mock("../../../lib/ipc", async (importOriginal) => ({
   ...(await importOriginal<object>()),
+  searchPeople: async () => [{ id: 4, display_name: "Sam Okafor", is_me: false }],
   addTask: (input: TaskInput) => addTask(input),
   recurrencePresets: (day: string) => recurrencePresets(day),
   describeRecurrence: (rule: RepeatRule, start: RepeatStart) => describeRecurrence(rule, start),
@@ -425,6 +426,26 @@ describe("QuickCreatePopover", () => {
     });
     // Back to "+ New event", which Shift+C never focused.
     expect(document.activeElement).toBe(header.current);
+  });
+
+  it("somebody picked at an @ is a plain name in the title, and goes beside the event", async () => {
+    createEvent.mockResolvedValue(saved);
+    const { onClose, onMore } = open();
+    fireEvent.change(title(), { target: { value: "Concert with @sam" } });
+    fireEvent.keyDown(title(), { key: "Enter" });
+    await waitFor(() => expect(title().value).toBe("Concert with Sam Okafor "));
+    expect(createEvent).not.toHaveBeenCalled();
+    expect(screen.getByRole("group", { name: "People on this event" }).textContent).toContain(
+      "Sam Okafor",
+    );
+    const kept = { people: [{ id: 4, name: "Sam Okafor" }], days: null };
+    fireEvent.click(screen.getByRole("button", { name: "More options" }));
+    expect(onMore.mock.calls[0][0].kept).toEqual(kept);
+    fireEvent.keyDown(title(), { key: "Enter" });
+    await waitFor(() => expect(onClose).toHaveBeenCalledWith(true));
+    // Nothing of the contact is in what goes to the calendar.
+    expect(JSON.stringify(createEvent.mock.calls)).not.toMatch(/"people"|kept/);
+    expect(noteCreateResult.mock.calls[0][0].kept).toEqual(kept);
   });
 
   it("Shift+Enter, Ctrl+Enter and Enter while composing don't save", async () => {

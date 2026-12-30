@@ -1,11 +1,17 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { SETTINGS_TABS } from "../components/settings/registry";
 import { HELP } from "./help";
 import { CORE_NAV } from "./nav";
 import { placeOfHelp, pmGuide, readPlace, wayTo } from "./pmGuide";
+
+const grouping = vi.hoisted(() => ({ by: "company" as "company" | "kind" }));
+vi.mock("./connectorGrouping", () => ({ readConnectorGrouping: () => grouping.by }));
+afterEach(() => {
+  grouping.by = "company";
+});
 
 describe("what the assistant is told about PM", () => {
   // The assistant can only send somebody to what it knows the way to. If this fails for an entry you
@@ -18,13 +24,19 @@ describe("what the assistant is told about PM", () => {
     expect(lost).toEqual([]);
   });
 
-  it("has every tab and every section of Settings, each with the way there", () => {
+  it.each(["company", "kind"] as const)("has every tab and section, sorted by %s", (by) => {
+    grouping.by = by;
     const { parts } = pmGuide("power", true);
     const places = new Set(parts.map((p) => p.place));
     for (const tab of CORE_NAV) expect(places, tab.label).toContain(`tab/${tab.id}`);
     for (const page of SETTINGS_TABS) {
       for (const s of page.sections) {
         const place = `settings/${page.id}/${s.id}`;
+        // Connectors sorted the other way has other sections: nobody is sent to one that isn't there.
+        if (s.by && s.by !== by) {
+          expect(places, s.label).not.toContain(place);
+          continue;
+        }
         expect(places, s.label).toContain(place);
         expect(wayTo(place)).toBe(`Settings → ${page.label} → ${s.label}`);
       }

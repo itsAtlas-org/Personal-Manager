@@ -17,6 +17,7 @@ const ipc = vi.hoisted(() => ({
 }));
 vi.mock("../../lib/ipc", () => ipc);
 
+import { ContextMenuHost } from "../ui/ContextMenuHost";
 import { MailReader } from "./MailReader";
 
 const PIXEL = "data:image/png;base64,AAAA";
@@ -85,16 +86,19 @@ const look = (over: Partial<MailLook> = {}): MailLook => ({
 const onWordsOnly = vi.fn();
 async function show(mail = opened(), wordsOnly = false) {
   const view = render(
-    <MailReader
-      key={mail.mail.row.id}
-      opened={mail}
-      account={undefined}
-      color="red"
-      wordsOnly={wordsOnly}
-      onWordsOnly={onWordsOnly}
-      onUnread={() => {}}
-      onRetry={() => {}}
-    />,
+    <>
+      <MailReader
+        key={mail.mail.row.id}
+        opened={mail}
+        account={undefined}
+        color="red"
+        wordsOnly={wordsOnly}
+        onWordsOnly={onWordsOnly}
+        onUnread={() => {}}
+        onRetry={() => {}}
+      />
+      <ContextMenuHost />
+    </>,
   );
   await act(async () => {});
   return view;
@@ -207,8 +211,16 @@ describe("a mail as its sender made it", () => {
     await press("Always show pictures from Pier 4");
     expect(ipc.showPicturesFrom).toHaveBeenLastCalledWith(7, true);
     expect(ipc.mailWebPicture).toHaveBeenCalledTimes(2);
-    await press("Ask before showing pictures from Pier 4");
+    // Settled, it takes no line of its own: the way back is in the menu.
+    expect(screen.queryByRole("button", { name: /pictures/i })).toBeNull();
+    await press("More for this mail");
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "Ask before showing pictures from Pier 4" }),
+    );
+    await act(async () => {});
     expect(ipc.showPicturesFrom).toHaveBeenLastCalledWith(7, false);
+    expect(screen.getByRole("button", { name: /^Always show pictures/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "More for this mail" })).toBeNull();
     cleanup();
 
     ipc.mailWebPicture.mockClear();

@@ -9,6 +9,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 import { useRememberedFold, connectorFoldKey } from "../lib/foldPrefs";
 import { formatWhen } from "../lib/format";
 import type { RowState } from "./connectorSummary";
+import { SyncIconButton } from "./connectors/SyncButton";
 import { useAlone } from "./settings/chosenSection";
 import { Button, SectionLabel } from "./ui";
 
@@ -108,6 +109,9 @@ export function ConnectorRow({
             </span>
           )}
         </div>
+        {state && state.syncs.length > 0 && (
+          <SyncIconButton items={state.syncs} label={`Sync ${title}`} className="h-9" />
+        )}
         {!alone && (
           <Button
             variant="secondary"

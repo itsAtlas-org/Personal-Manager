@@ -248,6 +248,9 @@ export interface ModInfo {
   /** Its tab can open on one of somebody's places now (`map.showPlace`): what "Show on map" on a record in
    *  People goes by (showPlace.ts). */
   showsPlaces: boolean;
+  /** Its tab can be handed a repeating event now (`calendar.picked`): what "Add to" on an event in the
+   *  Calendar goes by (addToMod.ts). */
+  takesEvents: boolean;
   /** The mod's own help (`contributions.help`), shown in PM's "About this mod" panel. The maker's
    *  words: the title is a plain line and the body goes through `markdown.tsx` only. */
   help: ModHelpEntry[];
@@ -855,7 +858,7 @@ export interface ModsChanged {
 
 // ---- Connected apps (Mods spec 1.16) ---------------------------------------------------------------
 
-/** What an app may read, and the two things it may do: permission ids, frozen by API 1.0.
+/** What an app may read, and what it may do: permission ids, frozen by API 1.0.
  *  `calendar.details` is never offered. */
 export type McpScope =
   | "tasks.read"
@@ -863,7 +866,9 @@ export type McpScope =
   | "calendar.read"
   | "documents.text"
   | "assistant.ask"
-  | "assistant.suggest";
+  | "assistant.suggest"
+  | "tasks.write"
+  | "milestones.write";
 
 /** One connected app as `mcpState` lists it. `paired` is false for a row this device holds no
  *  pairing for (made on another computer sharing the vault, or whose pairing was lost): it cannot

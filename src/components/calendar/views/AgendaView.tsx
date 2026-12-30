@@ -7,6 +7,7 @@
 
 import { useMemo } from "react";
 import type { CalendarEvent } from "../../../lib/types";
+import { drawnSource, drawnTitle } from "../../../lib/ownEvents";
 import { dayOfRun, groupEventsEachDay } from "../../../lib/agendaDays";
 import { formatClockIso, formatDateLocal } from "../../../lib/format";
 import {
@@ -80,7 +81,7 @@ export function AgendaView({
   const todayKey = dayKey(startOfDay(nowDate));
 
   return (
-    <div className="flex-1 overflow-y-auto px-4 py-2">
+    <div className="flex-1 overflow-y-auto px-4 py-2" data-key-scroll="">
       {groups.map((g) => {
         const isToday = dayKey(g.day) === todayKey;
         return (
@@ -134,7 +135,7 @@ export function AgendaView({
                         ? declinedName(
                             spokenName(
                               ghost,
-                              [time, ev.summary, run, showPower && ev.location]
+                              [time, drawnTitle(ev), run, showPower && ev.location]
                                 .filter(Boolean)
                                 .join(", "),
                             ),
@@ -143,10 +144,10 @@ export function AgendaView({
                         : undefined
                     }
                     style={{
-                      borderLeftColor: colorOf(ev.calendar_id),
+                      borderLeftColor: colorOf(drawnSource(ev)),
                       // An event given its own colour in Google is filled with it, solid, in its own
                       // text colour; the rule stays its calendar's.
-                      background: eventFill(own, colorOf(ev.calendar_id), null),
+                      background: eventFill(own, colorOf(drawnSource(ev)), null),
                     }}
                     data-piece-of={ev.id}
                     role={clickable ? "button" : undefined}
@@ -181,7 +182,7 @@ export function AgendaView({
                         )}
                         style={inkOn(own)}
                       >
-                        {ev.summary}
+                        {drawnTitle(ev)}
                       </span>
                       {run && (
                         <span className="font-num text-xs text-ink3" style={inkOn(own)}>
