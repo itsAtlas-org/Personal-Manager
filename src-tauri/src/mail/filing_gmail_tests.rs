@@ -115,6 +115,11 @@ async fn assert_alike(store: &TestStore, gmail: &Gmail) {
         for (id, here) in worn_here(store) {
             let mut there = gmail.worn(&id);
             there.retain(|l| l != "STARRED");
+            // Of a mail that lies there PM keeps no other label, and asks again when it comes out.
+            let away = |l: &String| matches!(l.as_str(), "DRAFT" | "SPAM" | "TRASH");
+            if there.iter().any(away) {
+                there.retain(|l| away(l) || l == "UNREAD");
+            }
             assert_eq!(here, there, "{id}, read again: {again}");
         }
     }
