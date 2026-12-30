@@ -24,7 +24,7 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    version: "3.324.0-alpha",
+    version: "3.314.0-alpha",
     date: "2026-12-30",
     highlights: [
       "Claude Code, or another AI app on this computer, can now ask PM's assistant a question and get its answer. In Settings › Connected apps, tick Ask the assistant when you connect it.",
