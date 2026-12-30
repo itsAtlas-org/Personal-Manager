@@ -24,6 +24,28 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.308.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Ask the Focus box to change things. With the assistant on, type “add a task to renew the insurance by Friday”, “move everything from today to tomorrow” or “the draft is done”. PM shows what would change, with Yes, Edit and No, and Undo after.",
+      "Where a line fits several tasks, PM asks which one you mean.",
+      "After your first yes to something small you can let PM do small things at once, always with Undo. Deleting, several things at once and milestones still ask every time.",
+      "The next line can go on from it: “make it Friday”, or “add that as a task” after an answer.",
+      "It can't change your calendar yet, and says so.",
+    ],
+  },
+  {
+    version: "3.307.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "The Focus box can look things up on the web. With the assistant on and a Brave key saved, type something like “trains to Ghent tomorrow” and press Search the web. A chat does the search and the answer comes back to Focus, with links to the pages. The box is free meanwhile, and three lines can be looked up at once.",
+      "The assistant sees PM and never the web. The chat that searches has the web and sees nothing in PM.",
+      "Some questions need both, such as “will it rain at my launch?”. The assistant then writes the search, and you read the exact words, and can change them, before anything is sent.",
+      "PM asks before each search until you tick the box to let it decide by itself. That is the same switch as in Settings › Search, so it holds for your chats too.",
+      "A dot on the Focus tab says that an answer came back while you were elsewhere. The chats it used are under From Focus in Chats.",
+    ],
+  },
+  {
     version: "3.306.0-alpha",
     date: "2026-12-30",
     highlights: [

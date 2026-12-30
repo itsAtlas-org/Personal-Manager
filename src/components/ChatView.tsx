@@ -22,7 +22,6 @@ import type {
   PromptMessage,
   ServedBy,
   ThoughtFold,
-  WebCitation,
 } from "../lib/types";
 import { scrollBehavior, useDepth } from "../theme";
 import { useDevMode } from "../lib/capabilities";
@@ -43,9 +42,9 @@ import {
   recordCitationClick,
   setRetrievalConfidenceThreshold,
 } from "../lib/ipc";
-import { webSourceLink } from "../lib/webSearch";
 import { Button, IconButton, VisuallyHidden } from "./ui";
 import { LiveThinkingBlock, ThinkingBlock } from "./ThinkingBlock";
+import { SOURCE_LINK, WebSource } from "./WebSource";
 
 interface Props {
   messages: Message[];
@@ -267,37 +266,6 @@ function uncitedLine(citations: Citation[]): string {
   const last = found.pop();
   const all = found.length ? `${found.join(", ")} and ${last}` : last;
   return `Looked through ${all}, ${citations.length === 1 ? "not cited" : "none cited"}.`;
-}
-
-const SOURCE_LINK =
-  "border-0 bg-transparent p-0 text-left align-baseline text-accent-text underline decoration-dotted underline-offset-2 transition hover:brightness-110 motion-reduce:transition-none";
-
-/** A web page an answer cites: its title, and in plain sight whose page it is, since the title is that
- *  page's own claim. The link goes to the system browser, like every other (`useExternalLinks`). An
- *  answer from before PM was last opened has no address: none is stored. */
-function WebSource({ source }: { source: WebCitation }) {
-  if (source.url === null) {
-    return (
-      <>
-        A web page (its link isn&apos;t kept)
-        {source.fetched_at ? `, ${formatDate(source.fetched_at)}` : ""}
-      </>
-    );
-  }
-  const link = webSourceLink(source.url);
-  // Nothing PM would link to (`webSourceLink`): the words alone.
-  if (!link) return <>{source.title}</>;
-  return (
-    <>
-      <a href={link.href} target="_blank" rel="noreferrer" className={SOURCE_LINK}>
-        {source.title}
-      </a>{" "}
-      <span>
-        {link.host}
-        {source.fetched_at ? `, ${formatDate(source.fetched_at)}` : ""}
-      </span>
-    </>
-  );
 }
 
 /** The sources an answer cited, under the assistant bubble, each with the number it had in the

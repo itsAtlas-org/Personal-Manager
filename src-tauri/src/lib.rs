@@ -900,6 +900,8 @@ pub struct AppState {
     pub briefing_refresh: tokio::sync::Mutex<()>,
     /// The question typed in the Focus box that the assistant is answering (#1446).
     pub focus_talk: commands::FocusTalk,
+    /// What chats are looking up on the web for the Focus box (#1446).
+    pub lookups: commands::Lookups,
     /// Set when something that feeds the briefing changes (a calendar sync landing events, a
     /// milestone edited, a flag resolved). The briefing scheduler consumes it on its next tick, so
     /// a burst of edits coalesces into ONE check — and that check still only spends a model call
@@ -1193,6 +1195,7 @@ impl AppState {
             fresh_start: Mutex::default(),
             briefing_refresh: tokio::sync::Mutex::new(()),
             focus_talk: commands::FocusTalk::default(),
+            lookups: commands::Lookups::default(),
             briefing_dirty: AtomicBool::new(false),
             local_ai: local_slot::LocalRuntime::default(),
             calendar_edit: commands::CalendarEditState::default(),
@@ -3269,6 +3272,12 @@ pub fn run() {
             commands::put_focus_answer_away,
             commands::clear_focus_talk,
             commands::continue_focus_in_chat,
+            commands::look_up,
+            commands::stop_lookup,
+            commands::retry_lookup,
+            commands::words_to_look_up,
+            commands::change_from_focus,
+            commands::pick_focus_change,
             commands::assistant_waiting,
             commands::assistant_log,
             commands::decide_assistant_changes,

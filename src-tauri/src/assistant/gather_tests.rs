@@ -550,6 +550,15 @@ fn an_unnamed_chat_never_shows_the_words_that_were_typed() {
     );
     assert!(!part.text.contains("first words"));
     assert!(part.text.contains("have no summary yet"));
+    // One that looked something up for Focus holds the web's words, not the person's.
+    let id = crate::assistant::lookup::start(&conn, "weather in Porto").unwrap();
+    run(
+        &conn,
+        "INSERT INTO chat_sessions(conversation_id, scope, summary, title_state, last_active_at) \
+         VALUES (?1, 'general', 'It rains', 'generated', ?2)",
+        params![id, FRESH],
+    );
+    assert!(!what_changed(&conn).text.contains("It rains"));
 }
 
 #[test]
