@@ -145,7 +145,8 @@ fn a_document_that_did_not_change_is_not_fetched_again() {
     let again = ask(&conn, 2);
     assert_eq!(again.seen.as_deref(), Some("v1"));
     keep_reading(&mut conn, &again, Err("no network".into()), at(2)).unwrap();
-    assert!(!keep_reading(&mut conn, &ask(&conn, 3), Ok(Reading::Same), at(3)).unwrap());
+    let want = ask(&conn, 3);
+    assert!(!keep_reading(&mut conn, &want, Ok(Reading::Same), at(3)).unwrap());
     let now = only(&conn);
     assert_eq!((now.entries, now.error), (2, None));
 
