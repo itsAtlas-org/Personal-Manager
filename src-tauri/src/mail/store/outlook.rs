@@ -9,7 +9,7 @@ use std::collections::HashSet;
 
 use rusqlite::{params, Connection, OptionalExtension};
 
-use super::gmail::{drop_mail, find, put_flagged, put_seen, put_words};
+use super::gmail::{drop_mail, put_flagged, put_seen, put_words};
 use super::{folders, insert, json, Folder, NewMessage, Result, Role};
 use crate::mail::outlook::parse::RawMail;
 use crate::mail::outlook::sync::Standing;
@@ -99,12 +99,13 @@ pub fn keep_only(conn: &Connection, folder: i64, there: &HashSet<String>) -> Res
 /// was opened in PM is still an opened one where it turns up.
 pub fn take_changes(
     conn: &Connection,
-    folder: i64,
+    folder: &Folder,
     changes: &[Change],
     standing: &Standing,
     opened: &mut std::collections::HashMap<String, String>,
 ) -> Result<bool> {
     let tx = conn.unchecked_transaction()?;
+    let (folder, drafts) = (folder.id, folder.role == Role::Drafts);
     let mut changed = false;
     for change in changes {
         match change {
@@ -121,6 +122,14 @@ pub fn take_changes(
                     drop_mail(&tx, had)?;
                     changed = true;
                 }
+            }
+            // A draft shows only in Drafts. It was written on: what PM had of it is old.
+            Change::Is(mail) if drafts => {
+                if let Some(had) = find(&tx, folder, &mail.id)? {
+                    drop_mail(&tx, had)?;
+                    changed = true;
+                }
+                changed |= add(&tx, folder, mail)?;
             }
             Change::Is(mail) if mail.is_draft() => {}
             Change::Is(mail) => {
@@ -156,6 +165,16 @@ pub fn take_changes(
     Ok(changed)
 }
 
+fn find(conn: &Connection, folder: i64, remote_id: &str) -> Result<Option<i64>> {
+    Ok(conn
+        .query_row(
+            "SELECT id FROM mail_messages WHERE folder_id = ?1 AND remote_id = ?2",
+            params![folder, remote_id],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
 fn next_number(conn: &Connection, folder: i64) -> Result<u32> {
     Ok(conn.query_row(
         "SELECT COALESCE(MAX(uid), 0) + 1 FROM mail_messages WHERE folder_id = ?1",
@@ -164,25 +183,31 @@ fn next_number(conn: &Connection, folder: i64) -> Result<u32> {
     )?)
 }
 
-/// The mail, if PM has it in another folder of the same account, put into this one.
+/// The mail, if PM has it in another folder of the same account, put into this one. A draft that was sent
+/// isn't the draft PM read: that one goes.
 fn move_here(conn: &Connection, folder: i64, id: &str) -> Result<Option<i64>> {
-    let had: Option<i64> = conn
+    let had: Option<(i64, String)> = conn
         .query_row(
-            "SELECT m.id FROM mail_folders here \
+            "SELECT m.id, f.role FROM mail_folders here \
                JOIN mail_folders f ON f.source_id = here.source_id \
                JOIN mail_messages m ON m.folder_id = f.id AND m.remote_id = ?2 \
               WHERE here.id = ?1 LIMIT 1",
             params![folder, id],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()?;
-    if let Some(had) = had {
-        conn.execute(
-            "UPDATE mail_messages SET folder_id = ?2, uid = ?3 WHERE id = ?1",
-            params![had, folder, next_number(conn, folder)?],
-        )?;
+    let Some((had, role)) = had else {
+        return Ok(None);
+    };
+    if Role::read(&role) == Role::Drafts {
+        drop_mail(conn, had)?;
+        return Ok(None);
     }
-    Ok(had)
+    conn.execute(
+        "UPDATE mail_messages SET folder_id = ?2, uid = ?3 WHERE id = ?1",
+        params![had, folder, next_number(conn, folder)?],
+    )?;
+    Ok(Some(had))
 }
 
 /// A mail PM hasn't got. One without the time it came isn't one PM can place.
