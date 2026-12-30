@@ -22,6 +22,7 @@ pub mod minutes;
 pub mod pauses;
 pub mod recorder;
 mod resample;
+pub mod system_sound;
 mod tape;
 pub mod trial;
 

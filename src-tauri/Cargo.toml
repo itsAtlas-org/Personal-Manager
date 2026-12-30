@@ -1,6 +1,6 @@
 [package]
 name = "pm"
-version = "3.346.0-alpha"
+version = "3.347.0-alpha"
 description = "PM — a local-first personal manager (Archivist + Personal Assistant)"
 authors = ["Bobby Yu"]
 edition = "2021"
@@ -292,6 +292,10 @@ objc2-core-foundation = { version = "0.3.2", default-features = false, features 
 # through `msg_send!`, each behind `respondsToSelector:` (src/mods/engine.rs). Already in Cargo.lock
 # through wry and tao (MIT, already allow-listed), so no new package or licence.
 objc2 = "0.6"
+# What the Mac plays, for a meeting that is an online call (src/speech/system_sound/macos.rs): the device
+# PM hears a Core Audio tap through. Already in Cargo.lock through cpal (MIT/Apache-2.0/Zlib, already
+# allow-listed), so no new package or licence.
+objc2-core-audio = { version = "0.3.2", default-features = false, features = ["std", "AudioHardware"] }
 # Mods (spec §1.4): the completion handler WebKit's content rule list store calls back with, for the
 # list that blocks every web load in PM's webviews (src/mods/engine.rs). Already in Cargo.lock through
 # wry (MIT, already allow-listed), so no new package or licence.
@@ -303,6 +307,9 @@ keyring = { version = "3", features = ["sync-secret-service"] }
 # (src/open_anywhere/portal.rs): GTK takes it as a window's startup id, and Tauri has no call for that.
 # Already in Cargo.lock through tauri, tao and wry (MIT, already allow-listed), so no new package.
 gtk = "0.19"
+# What the computer plays, for a meeting that is an online call (src/speech/system_sound/linux.rs): the
+# sound server's own protocol, which PipeWire speaks too, in Rust and without linking anything. MIT.
+pulseaudio = "0.3"
 # Sidecar OS sandbox (#286, PR2d): confine the untrusted-file worker on Linux. `landlock` builds the
 # filesystem ruleset (its value is the ABI-compat matrix across kernels); `libc` supplies the raw
 # prctl/seccomp/landlock/close_range syscalls we impose in the child's pre_exec. Both are also pulled

@@ -63,9 +63,13 @@ export function MeetingsView({ backgroundModel, onOpenVoice }: Props) {
           <h1 className="pm-h1 pm-people-title">Meetings</h1>
           <Explain title="What does PM record?">
             <p>
-              What your microphone hears, and nothing else. In an online call that is you, and the
-              others only if they come out of your speakers. It goes on when you use the rest of PM,
-              and stops when nobody has spoken for 15 minutes.
+              What your microphone hears and, if you leave that on, what this computer plays: the
+              others in an online call, but also music or a video. Wear headphones in a call if you
+              can. Your microphone then hears only you, and PM gets both sides best.
+            </p>
+            <p>
+              It goes on when you use the rest of PM, and stops when nobody has spoken for 15
+              minutes.
             </p>
             <p>
               The sound is kept encrypted on this computer until the document is there, then deleted
@@ -111,6 +115,7 @@ function Begin({ busy, run, backgroundModel, onOpenVoice }: { busy: boolean; run
   const [name, setName] = useState("");
   const [summary, setSummary] = useState(false);
   const [keep, setKeep] = useState(false);
+  const [computer, setComputer] = useState(true);
   const [voice, setVoice] = useState<VoiceStatus | null>(null);
   useEffect(() => {
     let left = false;
@@ -136,7 +141,7 @@ function Begin({ busy, run, backgroundModel, onOpenVoice }: { busy: boolean; run
       data-help="meetings-record"
       onSubmit={(e) => {
         e.preventDefault();
-        run(() => startMeeting(name, keep, summary && backgroundModel !== null));
+        run(() => startMeeting(name, keep, summary && backgroundModel !== null, computer));
       }}
     >
       {missing && (
@@ -164,6 +169,12 @@ function Begin({ busy, run, backgroundModel, onOpenVoice }: { busy: boolean; run
         )}
       </Field>
       <div>
+        <SettingRow
+          label="Record what this computer plays too"
+          description="For an online call: PM then hears the others as well as you."
+        >
+          {(a11y) => <Toggle {...a11y} checked={computer} onChange={setComputer} />}
+        </SettingRow>
         <SettingRow
           label="Write a summary too"
           description={
@@ -220,6 +231,7 @@ function Recording({ meeting, busy, run }: { meeting: Meeting; busy: boolean; ru
         </Button>
         <Delete run={run} />
       </div>
+      <Heard computer={meeting.computer} />
       {meeting.why && (
         <Callout tone="warning" size="sm" body="ink" role="status">
           {meeting.why}
@@ -235,6 +247,34 @@ function Recording({ meeting, busy, run }: { meeting: Meeting; busy: boolean; ru
     </section>
   );
 }
+
+/** What goes into the recording. Nobody should find out after an hour that the others are missing. */
+function Heard({ computer }: { computer: Meeting["computer"] }) {
+  if (computer.is === "trouble") {
+    return (
+      <Callout tone="warning" size="sm" body="ink" role="status">
+        Only your microphone is recorded, so the others in an online call are missing.{" "}
+        {computer.why}
+      </Callout>
+    );
+  }
+  return (
+    <p role="status" className="text-xs text-ink3">
+      {computer.is === "off" && "PM records your microphone."}
+      {computer.is === "heard" && "PM records your microphone and what this computer plays."}
+      {computer.is === "quiet" && (
+        <>
+          PM records your microphone. This computer hasn’t played anything yet.
+          {/mac/i.test(navigator.platform) && ` ${ALLOW_ON_MAC}`}
+        </>
+      )}
+    </p>
+  );
+}
+
+/** A Mac that was told no gives PM silence, and doesn't say so. */
+const ALLOW_ON_MAC =
+  "If you can hear the others, allow PM in System Settings, under Privacy & Security, Screen & System Audio Recording.";
 
 const DOING = {
   writing: "Writing down the rest…",
