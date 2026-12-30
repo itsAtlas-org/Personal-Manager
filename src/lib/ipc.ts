@@ -10,6 +10,7 @@ import { vaultStill, type VaultChange } from "./vaultChange";
 import type {
   AssistantAppTalk,
   AssistantChange,
+  EventChange,
   AssistantEntry,
   AssistantLog,
   AssistantMode,
@@ -3169,13 +3170,14 @@ export const meetingStatus = () => invoke<Meeting>("meeting_status");
 export const onMeeting = (handler: (meeting: Meeting) => void): Promise<UnlistenFn> =>
   listen<Meeting>("meeting://status", (e) => handler(e.payload));
 /** Opens the microphone. An empty name becomes the date and time. With `computer` what this computer plays
- *  is recorded too. */
+ *  is recorded too, and your microphone turned down meanwhile unless you wear `headphones`. */
 export const startMeeting = (
   name: string,
   keepSound: boolean,
   summary: boolean,
   computer: boolean,
-) => invoke<Meeting>("start_meeting", { name, keepSound, summary, computer });
+  headphones: boolean,
+) => invoke<Meeting>("start_meeting", { name, keepSound, summary, computer, headphones });
 /** Closes the microphone. The document comes later. */
 export const stopMeeting = () => invoke<Meeting>("stop_meeting");
 /** Tries again to write it down. */
@@ -4207,6 +4209,15 @@ export const undoAssistantChanges = (ids: number[], anyway = false) =>
 /** Undo the newest change that stands; again, the one before it. Empty when there is none. */
 export const undoLastAssistantChange = () =>
   invoke<AssistantOutcome[]>("undo_last_assistant_change");
+
+/** Write down in that list what the Calendar tab did for a line `said` in the Focus box. Changes no calendar.
+ *  Answers the row, for `setEventUndone`. */
+export const noteEventChange = (said: string, title: string, change: EventChange) =>
+  invoke<number>("note_event_change", { said, title, change });
+
+/** The Calendar tab took that change back, or put it on again. */
+export const setEventUndone = (id: number, undone: boolean) =>
+  invoke<void>("set_event_undone", { id, undone });
 
 /** The Developer tab's trial: the document that says what other AI apps are doing, as PM last read it; null
  *  while none is chosen. */

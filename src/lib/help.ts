@@ -34,7 +34,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "assistant-log": {
     title: "What the assistant changed",
-    body: "Every change it made, and those of apps you let change tasks or milestones, the newest first, kept for good. Undo last takes back the newest one, and pressed again the one before it. Or tick the ones you want and undo just those. If something has changed since, PM shows that before it undoes anything.",
+    body: "Every change it made, and those of apps you let change tasks or milestones, the newest first, kept for good. Undo last takes back the newest one, and pressed again the one before it. Or tick the ones you want and undo just those. If something has changed since, PM shows that before it undoes anything. An event you moved or added from Focus is here too. Its Undo opens the Calendar, which moves it back, or asks before it deletes a new one. An event that has another time by now stays as it is.",
   },
   "assistant-apps": {
     title: "What apps asked the assistant",
@@ -70,7 +70,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "meetings-record": {
     title: "Record a meeting",
-    body: "Press Record and go on with your work: the recording runs on every tab, with a red sign and a Stop button at the top of the window. For an online call leave the switch on that records what this computer plays, and PM hears the others too, along with any music or video. On Windows and Linux the call has to use the same loudspeakers or headphones as the rest of the computer. Headphones give the clearest words. PM stops by itself when nobody has spoken for 15 minutes, or after 8 hours. A video, or anything else with speech in it, counts as somebody speaking, and music may too, so press Stop at the end. The words are worked out by whoever you chose in Settings, Voice.",
+    body: "Press Record and go on with your work: the recording runs on every tab, with a red sign and a Stop button at the top of the window. For an online call leave the switch on that records what this computer plays, and PM hears the others too, along with any music or video. On Windows and Linux the call has to use the same loudspeakers or headphones as the rest of the computer. Headphones give the clearest words, with 'I wear headphones' turned on: PM then doesn't turn your microphone down while the others speak. PM stops by itself when nobody has spoken for 15 minutes, or after 8 hours. A video, or anything else with speech in it, counts as somebody speaking, and music may too, so press Stop at the end. The words are worked out by whoever you chose in Settings, Voice.",
   },
   "meetings-after": {
     title: "After a meeting",

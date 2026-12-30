@@ -6650,7 +6650,23 @@ export type AssistantChange =
   | { kind: "milestone_date"; id: number; date: string }
   | { kind: "quiet_milestone"; id: number }
   | { kind: "resolve_flag"; id: number }
-  | { kind: "quiet_flag"; id: number };
+  | { kind: "quiet_flag"; id: number }
+  | EventChange;
+
+/** What the Calendar tab did with an event because a line in the Focus box asked for it (#1447): only for the
+ *  list of what was changed. */
+export type EventChange =
+  | {
+      kind: "move_event";
+      /** PM's row of it. */
+      event: string;
+      from: SeenTimes;
+      to: SeenTimes;
+      /** Which of a repeating event, where that isn't only this one. */
+      scope: Exclude<SeriesScope, "this"> | null;
+    }
+  /** `uid`: its iCal UID, where the service told one. */
+  | { kind: "add_event"; uid: string | null; calendar: string; at: SeenTimes };
 
 /** One thing that is or would be different. */
 export interface AssistantField {
@@ -6706,7 +6722,9 @@ export interface AssistantEntry {
 export type AssistantOutcome =
   | { result: "done"; id: number }
   | { result: "changed"; id: number; since: AssistantField[] }
-  | { result: "refused"; id: number; why: string };
+  | { result: "refused"; id: number; why: string }
+  /** For the Calendar tab: put `event` back to that time, or ask whether to delete it (null). */
+  | { result: "in_calendar"; id: number; event: CalendarEvent; back: SeenTimes | null };
 
 export interface AssistantProposed {
   entries: AssistantEntry[];
