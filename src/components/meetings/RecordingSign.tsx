@@ -23,7 +23,7 @@ export function RecordingSign() {
     <>
       <VisuallyHidden role="status">{on ? "PM is recording a meeting" : ""}</VisuallyHidden>
       {on && (
-        <div className="pm-recording flex items-center gap-2 pl-2 text-xs text-st-due">
+        <div className="flex items-center gap-2 pl-2 text-xs text-st-due">
           <span
             aria-hidden
             className="h-2.5 w-2.5 shrink-0 rounded-full bg-current motion-safe:animate-pulse"

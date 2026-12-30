@@ -110,11 +110,12 @@ function Begin({ busy, run, backgroundModel, onOpenVoice }: { busy: boolean; run
   const [voice, setVoice] = useState<VoiceStatus | null>(null);
   useEffect(() => {
     let left = false;
-    const ask = () =>
+    const ask = () => {
       voiceStatus()
         .then((status) => !left && setVoice(status))
         .catch(() => {});
-    void ask();
+    };
+    ask();
     // Somebody comes back from Settings, which covers this page and doesn't take it away.
     window.addEventListener("focusin", ask);
     return () => {

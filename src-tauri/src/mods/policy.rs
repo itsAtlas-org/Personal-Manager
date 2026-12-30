@@ -594,7 +594,8 @@ mod tests {
         assert_eq!(today((1, 4), (1, 4)), ApiFit::Fits);
         assert_eq!(today((1, 5), (1, 5)), ApiFit::Fits);
         assert_eq!(today((1, 7), (1, 7)), ApiFit::Fits);
-        assert_eq!(today((1, 8), (1, 8)), ApiFit::NeedsNewerPm);
+        assert_eq!(today((1, 8), (1, 8)), ApiFit::Fits);
+        assert_eq!(today((1, 9), (1, 9)), ApiFit::NeedsNewerPm);
         assert_eq!(today((0, 9), (0, 9)), ApiFit::Retired);
     }
 

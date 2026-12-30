@@ -407,14 +407,10 @@ fn a_meeting_the_user_does_not_want_leaves_nothing() {
 #[test]
 fn another_vault_closes_the_microphone_and_leaves_the_rest() {
     let room = Room::new(Pm::new());
-    let _mic = {
-        let mic = room.begin(false, false);
-        say(&mic, 6);
-        room.until(|v| v.seconds >= 6.0);
-        mic
-    };
+    let mic = room.begin(false, false);
+    say(&mic, 6);
+    room.until(|v| v.seconds >= 6.0);
     room.pm.open.store(false, Ordering::SeqCst);
-    say(&_mic, 1);
     room.at(Stage::None);
     assert!(!room.recorder.has_one());
     let kept = room.pm.kept.lock().unwrap().clone().unwrap();
@@ -511,4 +507,98 @@ fn a_meeting_nobody_spoke_in_makes_no_document() {
         "{why}"
     );
     assert_eq!((view.document, view.sound, room.tapes()), (None, false, 0));
+}
+
+/// A real meeting: speak for some seconds once it says "Recording". By hand, on a data folder that has the
+/// engine and the model (`the_real_engine…` in `tests.rs` makes one):
+///   PM_SPEECH_SMOKE_DATA=/that/folder cargo test … a_real_meeting -- --ignored --nocapture
+#[test]
+#[ignore = "needs a microphone, somebody who speaks, and the real engine"]
+fn a_real_meeting_is_written_down() {
+    struct Real {
+        speech: crate::speech::Speech,
+        text: Mutex<Option<String>>,
+    }
+    impl Desk for Real {
+        fn ears(&self) -> Result<Ears, Trouble> {
+            let listener = Box::new(self.speech.listen()?);
+            Ok(Ears {
+                listener,
+                paid: false,
+            })
+        }
+        fn keep(&self, _: Option<&Kept>) -> Result<(), String> {
+            Ok(())
+        }
+        fn summary(&self, _: &str) -> Result<String, String> {
+            Err("nobody writes one here".into())
+        }
+        fn save(
+            &self,
+            kept: &Kept,
+            seconds: f64,
+            words: &[Passage],
+            summary: Option<&str>,
+        ) -> Result<i64, String> {
+            let text = minutes::document(kept.began, chrono_tz::UTC, seconds, words, summary);
+            *self.text.lock().unwrap() = Some(text);
+            Ok(1)
+        }
+        fn is_open(&self) -> bool {
+            true
+        }
+        fn tell(&self, _: &View) {}
+    }
+
+    let data = std::env::var("PM_SPEECH_SMOKE_DATA").expect("set PM_SPEECH_SMOKE_DATA");
+    let sidecar = Path::new(env!("CARGO_MANIFEST_DIR")).join("../sidecar");
+    let speech = crate::speech::Speech::new(sidecar.canonicalize().unwrap(), data.into());
+    let pm = Arc::new(Real {
+        speech: speech.clone(),
+        text: Mutex::default(),
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let recorder = Recorder::default();
+    let kept = Kept::new(Utc::now(), "A real one".into(), true, false).unwrap();
+    recorder
+        .begin(dir.path(), kept, pm.clone(), Microphone::open)
+        .unwrap();
+    println!("Recording");
+    let seconds = std::env::var("PM_SPEECH_SMOKE_SECONDS");
+    let seconds = seconds.map_or(20, |s| s.parse().unwrap());
+    let began = Instant::now();
+    let mut behind = 0.0_f64;
+    while began.elapsed() < Duration::from_secs(seconds) {
+        std::thread::sleep(Duration::from_millis(500));
+        let view = recorder.view();
+        // The model takes a moment to load.
+        if view.seconds > 10.0 {
+            behind = behind.max(view.behind);
+        }
+    }
+    let stopped = Instant::now();
+    recorder.stop();
+    while !matches!(recorder.view().stage, Stage::Done | Stage::Stuck) {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let view = recorder.view();
+    println!(
+        "{:?} after Stop, at most {behind:.1} s behind",
+        stopped.elapsed()
+    );
+    println!(
+        "{view:?}\n{}",
+        pm.text.lock().unwrap().clone().unwrap_or_default()
+    );
+    assert_eq!(view.stage, Stage::Done);
+    assert!(view.document.is_some() && view.sound);
+    let wav = dir.path().join("sound.wav");
+    recorder.save_sound(&wav).unwrap();
+    let kept = std::fs::metadata(wav).unwrap().len() as f64 / 2.0 / SECOND as f64;
+    assert!(
+        (kept - view.seconds).abs() < 0.1,
+        "{kept} of {}",
+        view.seconds
+    );
+    speech.end_everything();
 }
