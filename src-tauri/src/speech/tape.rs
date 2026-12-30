@@ -246,7 +246,12 @@ impl Tape {
 mod tests {
     use super::*;
 
-    const KEY: Key = [7; 32];
+    /// Another one each time.
+    fn a_key() -> Key {
+        let mut key = [0; 32];
+        getrandom::fill(&mut key).unwrap();
+        key
+    }
 
     fn sound(samples: usize) -> Vec<i16> {
         (0..samples).map(|n| (n % 30_011) as i16).collect()
@@ -266,7 +271,8 @@ mod tests {
     #[test]
     fn what_goes_in_comes_out_while_it_grows_and_after() {
         let dir = tempfile::tempdir().unwrap();
-        let tape = Tape::begin(dir.path(), "a", KEY).unwrap();
+        let key = a_key();
+        let tape = Tape::begin(dir.path(), "a", key).unwrap();
         let sound = sound(2 * PIECE + 1234);
         for part in sound.chunks(777) {
             tape.add(part).unwrap();
@@ -291,9 +297,10 @@ mod tests {
     #[test]
     fn what_was_written_is_there_after_a_crash() {
         let dir = tempfile::tempdir().unwrap();
+        let key = a_key();
         let sound = sound(2 * PIECE + 900);
         drop({
-            let tape = Tape::begin(dir.path(), "a", KEY).unwrap();
+            let tape = Tape::begin(dir.path(), "a", key).unwrap();
             tape.add(&sound).unwrap();
             tape
         });
@@ -305,7 +312,7 @@ mod tests {
         file.write_all(&9_000u32.to_le_bytes()).unwrap();
         file.write_all(&[1; 500]).unwrap();
         let after_a_crash = || {
-            let tape = Tape::open(dir.path(), "a", KEY).unwrap();
+            let tape = Tape::open(dir.path(), "a", key).unwrap();
             assert!(tape.ended());
             assert_eq!(all(&tape, 1600), sound[..2 * PIECE]);
         };
@@ -317,15 +324,16 @@ mod tests {
         after_a_crash();
         drop(file);
         // The wrong key opens nothing, and neither does another recording's name.
-        assert!(Tape::open(dir.path(), "a", [8; 32]).is_err());
+        assert!(Tape::open(dir.path(), "a", a_key()).is_err());
         std::fs::rename(path(dir.path(), "a"), path(dir.path(), "b")).unwrap();
-        assert!(Tape::open(dir.path(), "b", KEY).is_err());
+        assert!(Tape::open(dir.path(), "b", key).is_err());
     }
 
     #[test]
     fn a_kept_one_is_a_file_anybody_can_play() {
         let dir = tempfile::tempdir().unwrap();
-        let tape = Tape::begin(dir.path(), "a", KEY).unwrap();
+        let key = a_key();
+        let tape = Tape::begin(dir.path(), "a", key).unwrap();
         let sound = sound(PIECE + 10);
         tape.add(&sound).unwrap();
         tape.end().unwrap();
@@ -341,24 +349,26 @@ mod tests {
     #[test]
     fn a_long_end_is_written_in_pieces() {
         let dir = tempfile::tempdir().unwrap();
-        let tape = Tape::begin(dir.path(), "a", KEY).unwrap();
+        let key = a_key();
+        let tape = Tape::begin(dir.path(), "a", key).unwrap();
         let sound = sound(2 * PIECE + 70);
         tape.inner.lock().unwrap().tail.extend_from_slice(&sound);
         tape.end().unwrap();
         assert_eq!(all(&tape, 1600), sound);
-        assert_eq!(all(&Tape::open(dir.path(), "a", KEY).unwrap(), 1600), sound);
+        assert_eq!(all(&Tape::open(dir.path(), "a", key).unwrap(), 1600), sound);
     }
 
     #[test]
     fn an_empty_one_is_no_trouble() {
         let dir = tempfile::tempdir().unwrap();
-        let tape = Tape::begin(dir.path(), "a", KEY).unwrap();
+        let key = a_key();
+        let tape = Tape::begin(dir.path(), "a", key).unwrap();
         tape.end().unwrap();
         assert_eq!(tape.read(0, 100).unwrap(), Vec::<i16>::new());
         drop(tape);
-        assert_eq!(Tape::open(dir.path(), "a", KEY).unwrap().len(), 0);
+        assert_eq!(Tape::open(dir.path(), "a", key).unwrap().len(), 0);
         assert!(
-            Tape::begin(dir.path(), "a", KEY).is_err(),
+            Tape::begin(dir.path(), "a", key).is_err(),
             "never written over"
         );
     }
