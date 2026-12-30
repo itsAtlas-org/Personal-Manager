@@ -19,8 +19,10 @@ import { SyncGlyph } from "./SyncButton";
 export function SyncAllButton({ items }: { items: SyncItem[] }) {
   const { running, waiting, total, done } = useSyncQueue();
   const going = running.length + waiting.length > 0;
+  // iCloud Drive is said twice: by its own block and by the list of folders.
+  const count = new Set(items.map((i) => i.id)).size;
   // One thing being synced doesn't keep the others from being asked for.
-  const all = going && total >= items.length;
+  const all = going && total >= count;
   return (
     <Button
       variant="primary"

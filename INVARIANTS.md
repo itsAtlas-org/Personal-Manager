@@ -402,6 +402,9 @@ An event's project signs it too (`event_projects`, v70): the UID and an empty st
 series, or the occurrence's slot as flags key one (`flags::occurrence_of`), never a row id or a calendar. A
 change that makes Google give the event a new UID copies the link to it (`event_projects::carry`).
 
+Who is coming to an event and PM's reminder of it sign it in the same way (`event_people` and
+`event_reminders`, v87), and are carried beside it (`event_kept::carry`).
+
 ### I-05 · Flags anchor only on durable ids — **Held**
 
 `flags.anchor_kind` names the identity space (`calendar` → an iCal UID; `milestone` → a milestone
@@ -540,6 +543,13 @@ indexed but answers nothing.
    is stripped after the promoting transaction commits, and the DB row is left alone — it *is* the
    promoted document now.
 6. **Honest usage accounting** on every arm that calls a model (see I-11).
+7. **No download the person didn't ask for.** A watched folder can list files that a sync program
+   (iCloud Drive, OneDrive, Dropbox) keeps only in the cloud, and reading one downloads it. Code that
+   reads a file in a watched folder unasked checks `cloud_files::only_in_cloud` first, and leaves the
+   file alone unless the folder's own setting (`LocalScope::download`) allows it. Such a file is
+   present, not missing: it is counted, its document keeps what PM read last, and its stored modified
+   time stays, so the next pass asks again. A file the person opens, or that an answer reads, may be
+   downloaded.
 
 ### I-10 · What a consumer of indexed content must honour — **Held**
 
@@ -936,6 +946,15 @@ mod's page and never applied by itself, and more than a few deletes at once wait
 are the fence's `MOD_SYNC_COMMANDS`, and their wrappers belong to `useModCalendarSync.ts` alone, which may
 name none of the editor's. Rule 8 keeps every file under `src-tauri/src/mods/` from naming the sending
 half. No model is involved.
+
+**A line in the Focus box can ask for one new event or for one event at another time (#1447), and the fence
+stays shut.** The model says which event of PM's own list, which day and which time (`assistant/events.rs`), and that is
+all that comes out of `commands/assistant_orders.rs`. The box shows the event, the time it has and the time it
+would get. After the person's yes there, the Calendar tab does what a drop does (`useMoveDrops`), from its own
+row and with its own rights, questions about a series and about guests, and Undo; it moves nothing where the event
+has another time by then. A new event only opens New event's form, filled in: nothing is saved before Save. The
+line never deletes, invites, or changes a series' rule, and the briefing window doesn't offer it. Neither is ever
+"small": "Don't ask again" doesn't cover them (I-46).
 
 **Outlook calendars are read-only until the user turns editing on**, per account, as Google's are.
 Linking asks Microsoft for `Calendars.Read`; only the account's own "Turn on editing" asks for
@@ -1615,16 +1634,16 @@ runtime passes the manifest's `answersSuspend` (`InstalledMod::from_ledger` take
 argument), and a mod whose code calls `flushed()` says `"answersSuspend": true` (`check-mods.mjs`
 holds the two together for every mod in this repo).
 
-### I-39 · The MCP server changes nothing, is off by default per device, and its clients are bound to the device that minted them — **Held**
+### I-39 · The MCP server is off by default per device, an app changes something only with a tick for just that, and its clients are bound to the device that minted them — **Held**
 
 PM can answer a connected app (an AI app on this computer, speaking MCP) over a local socket, and it
 is the only standing way PM listens for another program (the loopback port of an account sign-in
 exists only while a sign-in is open; `mods::mcp`, Mods spec 1.16). Four things hold together.
-**It changes nothing**: `tools/list` is five read tools (`search`, `tasks`, `events`, `projects`,
-`milestones`) and the assistant's two (`ask_assistant`, `suggest`, below), filtered by the scopes the
+**It does only what was ticked**: `tools/list` is five read tools (`search`, `tasks`, `events`, `projects`,
+`milestones`), the assistant's two (`ask_assistant`, `suggest`, below) and the four that change something
+(`add_task`, `change_task`, `add_milestone`, `change_milestone`, below), filtered by the scopes the
 person ticked (`documents.text`, `tasks.read`, `calendar.read`, `projects.read`, `assistant.ask`,
-`assistant.suggest`), and a test holds the list to those names; the most an app can leave is a
-suggestion that waits for the person's yes. **It is off until this device says on**: the switch and the pairings live in
+`assistant.suggest`, `tasks.write`, `milestones.write`), and tests hold the list to those names. **It is off until this device says on**: the switch and the pairings live in
 `data_dir/mods-mcp.json` (keyed by vault id and the vault folder's one-way tag, as developer mode is,
 I-34), never in the store, so a restore, a copied database or a joined shared vault carries no "on"
 and no pairing with it; a file that is missing, unreadable, over a cap or not what PM writes is off
@@ -1658,6 +1677,16 @@ person chose for small things. It names a task or a milestone by an id, which ta
 it. It takes the place of the same app's own on the same point and of nothing else's, at most 20 wait, and
 a no stands.
 
+**An app adds and changes tasks and milestones only with a tick for each, and never deletes** (Atlas, 30-12-2026:
+"Use the assistant's changes and undo. Off by default for each app. No deletes, no calendar changes";
+`mods/mcp/writes.rs`, `changes::record`). The tick is the person's yes, so the change is made at once, by the
+functions PM's own screens call, all of a call or none of it. It is in "What it changed" under the app's
+name, and undone there like any other. `tasks.write` and `milestones.write` bring no reading along, and no read
+scope brings one of them: a tool that names a task, a project or a milestone also needs the scope that reads it, so
+an app can't learn what is there by trying. No tool deletes, makes a project, or takes a calendar's event, and a
+date a milestone has from the calendar can't be changed. An app makes ten changes a minute and 200 a day, counted
+from the log.
+
 **Why.** An AI app holding a token can read what its scopes cover and send it to its own AI
 provider, outside PM's zero-data-retention promise, so the only safe defaults are off, narrow, and
 bound to the machine that was asked. The store is shared by every device in a vault and can be
@@ -1666,7 +1695,8 @@ never be able to turn a listener on.
 
 **Co-signers.** A new tool names its scope in `tools::TOOLS`. One that reads goes through the same
 cores as the mod calls over a `Projection` made from the client's scopes (a field the scopes do not
-cover is absent from the answer). A new kind of data for the assistant's answer to an app needs a scope of
+cover is absent from the answer). One that changes something is in `writes::TOOLS`, goes through
+`changes::record`, and says in `writes::also_needs` what it lets an app find out. A new kind of data for the assistant's answer to an app needs a scope of
 its own first; never give `for_app.rs` anything from `for_chat.rs`, `gather.rs` or the Focus box. Nothing listens but the 0700 folder's socket (no TCP, no loopback
 port), and the folder, the socket's mode and the peer's user are checked at every start and accept.
 Another table that holds anything a client may read is added to the strip and the reset
@@ -2064,6 +2094,8 @@ their own edit calls (`tasks`, `milestones::ops`, `flags`), in one transaction w
   from the report, a chat, a document, a mail, the web or another app (`changes::left_by_app`, I-39) always ask
   (Atlas, 29-12-2026). So does "Make it a task" on the line of the day, whose words are a document's
   (`commands/focus_line.rs`).
+- **A connected app with the tick for it makes its own changes** (`changes::record`, I-39). That is another
+  program the person let change tasks or milestones, not the assistant: nothing the assistant's model writes gets there.
 - **A line in the Focus box is an order; what it may mean is data.** `assistant/orders.rs` sends the model the line and the
   tasks, milestones and projects it could be about, each with an id. A change is only ever about one of those ids.
   Where the line fits another task as well as the one the model took, the person picks. A line that goes on from an
@@ -2073,7 +2105,8 @@ their own edit calls (`tasks`, `milestones::ops`, `flags`), in one transaction w
   suggests deleting (`assistant/drafts.rs`).
 - **The log is kept for good.** Undoing marks a row and never deletes it. The log and the undo work with the
   assistant off; suggesting and saying yes don't.
-- **It reaches nothing outside PM.** No change here touches a calendar, a contact, a mail or a project's own
+- **It reaches nothing outside PM.** A line about the calendar is no change of this kind: it goes to the Calendar tab
+  (I-22), and isn't in this log. No change here touches a calendar, a contact, a mail or a project's own
   status. One that is added later keeps the rule of its own surface as well (I-16, I-22, I-40).
 
 **Why.** Whatever a document, a mail or a web page says can come out of the model again as a change (I-17). The

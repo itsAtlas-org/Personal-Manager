@@ -431,9 +431,9 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
           {
             id: CONNECTOR_ANCHORS.apple,
             label: "Apple (iCloud)",
-            hint: "Calendar, Contacts and Mail",
+            hint: "Calendar, Contacts, Mail and iCloud Drive",
             keywords:
-              "apple icloud calendar contacts mail email inbox app password account link sync",
+              "apple icloud drive files calendar contacts mail email inbox app password account link sync",
             by: "company",
           },
           {
@@ -469,9 +469,9 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
           {
             id: CONNECTOR_ANCHORS.files,
             label: "Files and cloud storage",
-            hint: "Drive, OneDrive and folders on this computer",
+            hint: "Drive, OneDrive, iCloud Drive and folders",
             keywords:
-              "files cloud storage google drive sheets docs microsoft onedrive folder folders local device import account sign in sync",
+              "files cloud storage google drive sheets docs microsoft onedrive apple icloud folder folders local device import account sign in sync",
             by: "kind",
           },
           {

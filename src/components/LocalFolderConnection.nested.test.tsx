@@ -17,6 +17,7 @@ const ipc = vi.hoisted(() => ({
   onLocalChanged: vi.fn(),
   onLocalSync: vi.fn(),
   removeLocalFolder: vi.fn(),
+  setLocalDownload: vi.fn(),
   setLocalExcludes: vi.fn(),
   stopLocalFolderSync: vi.fn(),
   syncLocalFolder: vi.fn(),
@@ -44,6 +45,9 @@ const folder = (label: string, over: Partial<LocalFolder> = {}): LocalFolder => 
   inside: null,
   twice: false,
   contains: null,
+  icloud: false,
+  download: false,
+  cloud_only: { files: 0, bytes: 0 },
   ...over,
 });
 

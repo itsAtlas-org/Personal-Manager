@@ -38,7 +38,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "assistant-log": {
     title: "What the assistant changed",
-    body: "Every change it made, the newest first, kept for good. Undo last takes back the newest one, and pressed again the one before it. Or tick the ones you want and undo just those. If something has changed since, PM shows that before it undoes anything.",
+    body: "Every change it made, and those of apps you let change tasks or milestones, the newest first, kept for good. Undo last takes back the newest one, and pressed again the one before it. Or tick the ones you want and undo just those. If something has changed since, PM shows that before it undoes anything.",
   },
   "assistant-apps": {
     title: "What apps asked the assistant",
@@ -800,7 +800,7 @@ export const HELP: Record<string, HelpEntry> = {
   // In the calendar view only: Focus › Upcoming's details pop-up keeps `focus-agenda`'s help.
   "calendar-event": {
     title: "Event details",
-    body: "The event's details. Project links it to a project, only in PM. Edit, Duplicate (on any calendar you can create events on) and Delete are also in the right-click menu (Shift+F10). On an invitation, answer Yes, No or Maybe and Google or Outlook tells the organiser. Remove takes an invitation off your calendar (a repeating one, all of it), and tells the organiser you declined. A line at the bottom says what can't be changed and why. On a calendar you can only view, you can ask the owner for edit access, when PM knows who owns it.",
+    body: "The event's details. People puts contacts on it without inviting them, and Reminder shows it on Focus ahead of time; Project links it to a project. Only PM keeps these. Edit, Duplicate (on any calendar you can create events on) and Delete are also in the right-click menu (Shift+F10). On an invitation, answer Yes, No or Maybe and Google or Outlook tells the organiser. Remove takes an invitation off your calendar (a repeating one, all of it), and tells the organiser you declined. A line at the bottom says what can't be changed and why. On a calendar you can only view, you can ask the owner for edit access, when PM knows who owns it.",
   },
   // The description's buttons have their own entry (`calendar-description-format`).
   "calendar-editor": {
@@ -810,7 +810,7 @@ export const HELP: Record<string, HelpEntry> = {
   // The full editor's create mode and the quick box both.
   "calendar-new-event": {
     title: "New event",
-    body: "Creates an event straight in Google, Outlook or iCloud, on the calendar you pick. Nobody is emailed unless you add guests and send. New event (or c) opens the full editor; Quick event or task, Shift+C or a click on empty time opens the quick box: type a title and press Enter. Clicking away closes the quick box only while it has no title. You can turn the keys off in Settings → Accessibility → Keyboard. Birthdays come from Google Calendar or Contacts.",
+    body: "Creates an event straight in Google, Outlook or iCloud, on the calendar you pick. Nobody is emailed unless you add guests and send. Type @ in the title to put a contact on it: the calendar gets the plain name, and PM keeps the link. New event (or c) opens the full editor; Quick event or task, Shift+C or a click on empty time opens the quick box: type a title and press Enter. Clicking away closes the quick box only while it has no title. You can turn the keys off in Settings → Accessibility → Keyboard. Birthdays come from Google Calendar or Contacts.",
   },
   // New task on the add button, and the Event | Task switch in the quick box. Its own entry: the
   // event's has no room left.
@@ -1041,7 +1041,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-connected-apps": {
     title: "Connected apps",
-    body: "Lets an AI app on this computer, such as Claude Code, read some of your PM data, such as tasks or events. Off until you turn it on, on this computer only. You choose what each app may read, and its key is shown only once. Two more ticks let it ask PM's assistant, which answers from what that app may read and nothing else, and leave suggestions that wait for your yes. An app can't change anything itself. To change its ticks, revoke it and connect it again. Documents search starts off because it sends your documents' text. The app's AI provider isn't covered by PM's zero data retention, and any program running as you can use the key. Revoke an app to cut it off at once.",
+    body: "Lets an AI app on this computer, such as Claude Code, read some of your PM data, such as tasks or events. Off until you turn it on, on this computer only. You choose what each app may read, and its key is shown only once. Two more ticks let it ask PM's assistant, which answers from what that app may read and nothing else, and leave suggestions that wait for your yes. The last two let it add and change tasks or milestones right away. Each change is listed in the Assistant tab with the app's name, and you can undo it there. No app can delete anything or change your calendar. To change its ticks, revoke it and connect it again. Documents search starts off because it sends your documents' text. The app's AI provider isn't covered by PM's zero data retention, and any program running as you can use the key. Revoke an app to cut it off at once.",
   },
   "settings-connectors": {
     title: "Connectors",
@@ -1127,6 +1127,10 @@ export const HELP: Record<string, HelpEntry> = {
   "settings-local-folders": {
     title: "Folders on this device",
     body: "PM indexes documents in folders you choose, so they turn up in search. It only reads them, and watches for changes. To answer a question, it reads the one or two files that fit best again, and gives the matching parts to the AI you chat with. Removing a folder stops the watching; what's indexed stays findable. You can't add a folder inside one already watched, or containing one, except a hidden or other always-skipped folder.",
+  },
+  "settings-icloud-drive": {
+    title: "iCloud Drive",
+    body: "Finds iCloud Drive's folder on this Mac or PC and adds it to the folders PM watches. Apple offers other apps no sign-in for iCloud Drive, so there is nothing to sign in to, and Linux has no such folder. Files that are only in iCloud aren't downloaded unless you choose that on the folder's row.",
   },
   "settings-local-report": {
     title: "Folder sync results",
@@ -1262,6 +1266,10 @@ export const HELP: Record<string, HelpEntry> = {
     title: "Sort your projects",
     body: "Smart, the default, puts due-soon projects first by date, then the rest by importance; ties go to one with a meeting today or tomorrow, then the one you worked on last. Or sort by Deadline, Importance, Size or Recent active. ↑/↓ reverses the order. Your choice is remembered on this computer.",
   },
+  "event-reminders": {
+    title: "Reminders of events",
+    body: "Events you asked PM to remind you of, with who is coming. Set it in an event's details in the Calendar: on the day, or up to a month before. A name opens that person. Got it puts the line away; a repeating event comes back the next time. PM doesn't send notifications outside its window, and your calendar's own notifications stay as they are.",
+  },
   "focus-strip": {
     title: "Line of the day",
     body: "One line a day. While the assistant is on it is PM's pick: an entry of a document you watch, or a story you saved in News. On a day with much in it, PM picks a quote or a reminder, or leaves the place to your own quotes. The words are the entry's own, with what it says under Check and Source; PM hasn't checked them. Later sends it away for a week. A line that was shown isn't picked again for 30 days. Switch it off under Panels.",
@@ -1280,7 +1288,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "focus-box": {
     title: "Say what you mean",
-    body: "Type in plain words. Say something's done and PM ticks it off, say how you want reminders and it saves that, or ask a question and it opens a chat. It asks before crossing anything off. With the assistant on, it answers questions about your own things right here, and adds, moves, renames, ticks off or deletes tasks when you ask: you see the change first, and can undo it. Your next line can go on from the last. One for the web is looked up by a chat that sees nothing in PM, after you press Search the web; the answer comes back here. Ask about PM itself too: how something works, where it is, or what you wish it could do.",
+    body: "Type in plain words. Say something's done and PM ticks it off, say how you want reminders and it saves that, or ask a question and it opens a chat. It asks before crossing anything off. With the assistant on, it answers questions about your own things right here, and adds, moves, renames, ticks off or deletes tasks when you ask: you see the change first, and can undo it. It moves an event or fills in a new one too, and the Calendar does the rest. Your next line can go on from the last. One for the web is looked up by a chat that sees nothing in PM, after you press Search the web; the answer comes back here. Ask about PM itself too: how something works, where it is, or what you wish it could do.",
   },
   "focus-box-input": {
     title: "Type here",

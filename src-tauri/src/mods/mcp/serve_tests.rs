@@ -140,7 +140,7 @@ async fn a_token_serves_requests() {
         .await;
     assert_eq!(init["result"]["serverInfo"]["name"], "Personal Manager");
     let listed = c.ask(2, "tools/list", json!({})).await;
-    assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 7);
+    assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 11);
     let projects = c
         .ask(
             3,

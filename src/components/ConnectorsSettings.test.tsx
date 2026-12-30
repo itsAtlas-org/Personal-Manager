@@ -57,6 +57,22 @@ const drive = (email: string, last_synced_at: string | null) => ({
   last_synced_at,
   has_sheets_scope: true,
 });
+const folder = (key: string, label: string, icloud: boolean) => ({
+  key,
+  path: `/home/ana/${label}`,
+  label,
+  state: "ok",
+  last_synced_at: THEN,
+  indexed: 3,
+  present: true,
+  exclude: [],
+  inside: null,
+  contains: null,
+  twice: false,
+  icloud,
+  download: null,
+  cloud_only: { files: 0, bytes: 0 },
+});
 const idle = { running: false, queued: [], queued_all: false, last_report: null };
 
 beforeEach(() => {
@@ -86,21 +102,8 @@ beforeEach(() => {
       { id: "ics:2", label: "Family", provider: "apple" },
     ],
     listDuplicateFeeds: [],
-    listLocalFolders: [
-      {
-        key: "k1",
-        path: "/home/ana/Notes",
-        label: "Notes",
-        state: "ok",
-        last_synced_at: THEN,
-        indexed: 3,
-        present: true,
-        exclude: [],
-        inside: null,
-        contains: null,
-        twice: false,
-      },
-    ],
+    listLocalFolders: [folder("k1", "Notes", false), folder("k2", "iCloud Drive", true)],
+    icloudDrive: { system: "macos", path: "/home/ana/iCloud Drive" },
     mailOverview: [
       {
         source_id: `gmail:${ANA}`,
@@ -163,7 +166,9 @@ describe("Sync everything", () => {
   it("asks once for each thing that can be synced as it stands, whichever way it is sorted", async () => {
     await page();
     await press(button("Sync everything"));
-    await waitFor(() => expect(ipc.syncLocalFolder).toHaveBeenCalledWith("k1"));
+    await waitFor(() =>
+      expect(vi.mocked(ipc.syncLocalFolder).mock.calls.flat().sort()).toEqual(["k1", "k2"]),
+    );
     expect(vi.mocked(ipc.syncCalendar).mock.calls).toHaveLength(1);
     expect([...vi.mocked(ipc.syncCalendar).mock.calls[0][0]!].sort()).toEqual([
       `gcal:${ANA}`,
@@ -174,14 +179,14 @@ describe("Sync everything", () => {
     expect(ipc.syncMailbox).toHaveBeenCalledWith(`gmail:${ANA}`);
     // The other Drive waits until somebody has chosen what to index.
     expect(vi.mocked(ipc.syncDrive).mock.calls).toEqual([[ANA]]);
-    expect(await screen.findByText("Everything is synced (7).")).toBeTruthy();
+    expect(await screen.findByText("Everything is synced (8).")).toBeTruthy();
 
     vi.mocked(ipc.syncCalendar).mockClear();
     await press(button("By kind"));
     await waitFor(() => expect(button("Sync everything").disabled).toBe(false));
     await waitFor(() => expect(row(CONNECTOR_ANCHORS.calendars)).toBeTruthy());
     await press(button("Sync everything"));
-    await waitFor(() => expect(screen.getByText("Everything is synced (7).")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Everything is synced (8).")).toBeTruthy());
     expect(vi.mocked(ipc.syncCalendar).mock.calls[0][0]).toHaveLength(4);
   });
 
@@ -191,11 +196,11 @@ describe("Sync everything", () => {
     await page();
     await press(button("Sync everything"));
     const line = screen.getAllByRole("status").find((s) => s.className === "conn-queue")!;
-    expect(line.textContent).toContain(`FilesGoogle Drive (${ANA})then 1 more`);
-    expect(button(/^Syncing… \d of 7$/).disabled).toBe(true);
+    expect(line.textContent).toContain(`FilesGoogle Drive (${ANA})then 2 more`);
+    expect(button(/^Syncing… \d of 8$/).disabled).toBe(true);
 
     await act(async () => fail("Google said no."));
-    expect(await screen.findByText("6 of 7 synced.")).toBeTruthy();
+    expect(await screen.findByText("7 of 8 synced.")).toBeTruthy();
     expect(line.textContent).toContain(`Google Drive (${ANA}): Google said no.`);
 
     await press(within(line).getByRole("button", { name: "Try again" }));
@@ -211,6 +216,13 @@ describe("one thing's own sync", () => {
     await press(button(`Sync Google Calendar (${ANA})`));
     expect(vi.mocked(ipc.syncCalendar).mock.calls).toEqual([[[`gcal:${ANA}`]]]);
     expect(ipc.syncMailbox).not.toHaveBeenCalled();
+  });
+
+  it("is on iCloud Drive in the Apple row, though its folder is in the list of folders", async () => {
+    await page();
+    await press(button("Sync Apple (iCloud)"));
+    await waitFor(() => expect(vi.mocked(ipc.syncLocalFolder).mock.calls).toEqual([["k2"]]));
+    expect(vi.mocked(ipc.syncCalendar).mock.calls).toEqual([[[`icloudcal:${MIA}`, "ics:2"]]]);
   });
 
   it("is on a company's row for all it has", async () => {
