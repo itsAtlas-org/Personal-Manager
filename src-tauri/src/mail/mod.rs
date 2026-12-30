@@ -2,16 +2,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Mail: PM's own encrypted copy of the mailboxes a person links, for the Mail tab (#1450): iCloud Mail,
-//! with the app-specific password PM already holds for the Apple account, and Gmail, with a Google
-//! sign-in of its own.
+//! with the app-specific password PM already holds for the Apple account, and Gmail and Outlook, each with
+//! a sign-in of its own.
 //!
 //! - [`imap`]: iCloud's client. It talks to Apple's mail server and nothing else.
-//! - [`gmail`]: Gmail's client and its pass. It can only read, and only through Gmail's API.
+//! - [`gmail`]: Gmail's client and its pass, only through Gmail's API. It reads; [`gmail::change`] is the
+//!   one part that changes a label.
+//! - [`outlook`]: Outlook's client and its pass. It can only read, and only through Microsoft Graph.
 //! - [`shape`] and [`text`]: which part of a mail is its text, and that text as plain words. Pure.
 //! - [`store`]: the tables, and the only code that touches them.
 //! - [`sync`]: one iCloud account's pass.
 //! - [`filing`]: moving a mail to a folder, on the person's press: the one place that changes a mailbox.
-//!   iCloud's only, for now ([`filed::can_file`]).
+//!   In a Gmail account only once the person turned it on ([`filed::can_file`]).
 //! - [`filed`] and [`learn`]: what was filed where, and which folder a mail most likely belongs in.
 //! - Here: when a pass runs, and what PM remembers of an account between two.
 //!
@@ -30,7 +32,10 @@ pub mod filing;
 pub mod gmail;
 pub mod imap;
 pub mod learn;
+pub mod outlook;
+pub mod page;
 pub mod shape;
+pub mod shown;
 pub mod store;
 pub mod sync;
 pub mod text;
@@ -113,6 +118,7 @@ pub async fn opens_mail(address: &str, password: &Secret) -> Result<Option<SignI
                 return Ok(Some(SignIn {
                     address: address.to_string(),
                     login: login.to_string(),
+                    files: false,
                 }));
             }
             Err(MailError::SignedOut) => {}
@@ -206,6 +212,8 @@ pub struct Runtime {
     accounts: Mutex<HashMap<String, (u64, AccountRun)>>,
     /// Filing goes one press at a time, over a connection that is kept between two.
     filing: tokio::sync::Mutex<Option<filing::Kept>>,
+    /// The pages of the mails opened last.
+    pub pages: shown::Pages,
 }
 
 /// What the Mail tab says of an account's reading.
@@ -244,6 +252,10 @@ impl Runtime {
             all.retain(|_, (e, _)| *e == epoch);
             all.insert(source_id.to_string(), (epoch, run));
         }
+    }
+
+    fn is_running(&self) -> bool {
+        self.running.load(Ordering::SeqCst)
     }
 
     /// Forget what is known of an account: it was linked again, or taken out.
@@ -348,7 +360,14 @@ pub fn may_sign_in(account: &Account) -> bool {
     match account.provider {
         Provider::Icloud => icloud_accounts::may_have_password(&account.owner),
         Provider::Gmail => gmail::may_read(&account.owner),
+        Provider::Outlook => outlook::may_read(&account.owner),
     }
+}
+
+fn outlook_client(account: &Account) -> outlook::Client<outlook::Graph> {
+    outlook::Client::new(outlook::Graph {
+        token_key: outlook::token_key(&account.owner),
+    })
 }
 
 fn gmail_client(account: &Account) -> gmail::Client<gmail::Google> {
@@ -372,6 +391,9 @@ async fn read_account(store: &AppStore<'_>) -> std::result::Result<sync::Report,
     match store.account.provider {
         Provider::Gmail => {
             gmail::sync::pass(store, &mut gmail_client(store.account), source, now).await
+        }
+        Provider::Outlook => {
+            outlook::sync::pass(store, &outlook_client(store.account), source, now).await
         }
         Provider::Icloud => {
             let mut client = signed_in(store.account).await?;
@@ -517,7 +539,16 @@ pub async fn fetch_text(
                 files: Some(shape.files),
             })
         }
-        (Provider::Gmail, None) => Err(MailError::Gone),
+        (Provider::Outlook, Some(id)) => {
+            let mail = outlook_client(&account).whole(id).await?;
+            let text = mail.text();
+            store.with(|c| store::put_outlook_whole(c, at.id, &mail, keep.then_some(&text)))?;
+            Ok(Fetched {
+                text,
+                files: Some(mail.files().to_vec()),
+            })
+        }
+        (Provider::Gmail | Provider::Outlook, None) => Err(MailError::Gone),
         (Provider::Icloud, _) => {
             let mut client = signed_in(&account).await?;
             let text = sync::one_text(&mut client, at).await?;
@@ -542,11 +573,25 @@ pub(crate) fn sources() -> Vec<(&'static str, &'static str)> {
         ("imap/mod.rs", shipped(include_str!("imap/mod.rs"))),
         ("imap/parse.rs", shipped(include_str!("imap/parse.rs"))),
         ("gmail/mod.rs", shipped(include_str!("gmail/mod.rs"))),
+        ("gmail/change.rs", shipped(include_str!("gmail/change.rs"))),
+        ("gmail/odd.rs", shipped(include_str!("gmail/odd.rs"))),
         ("gmail/parse.rs", shipped(include_str!("gmail/parse.rs"))),
         ("gmail/sync.rs", shipped(include_str!("gmail/sync.rs"))),
+        ("outlook/mod.rs", shipped(include_str!("outlook/mod.rs"))),
+        (
+            "outlook/parse.rs",
+            shipped(include_str!("outlook/parse.rs")),
+        ),
+        ("outlook/sync.rs", shipped(include_str!("outlook/sync.rs"))),
+        ("page.rs", shipped(include_str!("page.rs"))),
         ("shape.rs", shipped(include_str!("shape.rs"))),
+        ("shown.rs", shipped(include_str!("shown.rs"))),
         ("store.rs", shipped(include_str!("store.rs"))),
         ("store/gmail.rs", shipped(include_str!("store/gmail.rs"))),
+        (
+            "store/outlook.rs",
+            shipped(include_str!("store/outlook.rs")),
+        ),
         ("sync.rs", shipped(include_str!("sync.rs"))),
         ("text.rs", shipped(include_str!("text.rs"))),
     ]
@@ -640,12 +685,15 @@ mod tests {
     /// show it, link its account and take it out of a backup. A new one is a decision, not an accident.
     #[test]
     fn nothing_else_in_pm_can_reach_the_mail() {
-        const MAY: [&str; 10] = [
+        const MAY: [&str; 13] = [
             "mail/",
             "commands/calendars.rs",
             "commands/mail.rs",
             "commands/mail_filing.rs",
             "commands/mail_google.rs",
+            "commands/mail_outlook.rs",
+            "commands/connectors.rs",
+            "commands/mail_page.rs",
             "commands/icloud.rs",
             "commands/mod.rs",
             "backup/strip.rs",
@@ -667,7 +715,7 @@ mod tests {
         walk(&root, &mut files);
         assert!(files.len() > 200, "the tree was read");
         let names = regex::Regex::new(
-            r"\bmail_messages\b|\bmail_folders\b|\bmail_labels\b|\bmail_filings\b|\bmail_google\b|\bmail::|\bcommands::mail\b|\.mail\b\s*\.",
+            r"\bmail_messages\b|\bmail_folders\b|\bmail_labels\b|\bmail_filings\b|\bmail_google\b|\bmail_outlook\b|\bmail::|\bcommands::mail\b|\.mail\b\s*\.",
         )
         .unwrap();
         let mut seen = 0;

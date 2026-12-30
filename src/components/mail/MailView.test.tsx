@@ -12,6 +12,9 @@ const ipc = vi.hoisted(() => ({
   mailOverview: vi.fn(),
   listMail: vi.fn(),
   openMail: vi.fn(),
+  mailPage: vi.fn(async (): Promise<unknown> => null),
+  mailWebPicture: vi.fn(),
+  showPicturesFrom: vi.fn(),
   markMailOpened: vi.fn(),
   syncMailNow: vi.fn(),
   syncMailIfDue: vi.fn(),
@@ -256,6 +259,67 @@ describe("the folders", () => {
   });
 });
 
+describe("folders in folders", () => {
+  beforeEach(() => {
+    const sam = account(SAM, 1);
+    const more = ["Home", "Home/Roof", "Work/2026"].map((name, i) => ({
+      id: 30 + i,
+      name,
+      role: "other" as const,
+      unread: 2,
+    }));
+    const usual = [
+      { id: 40, name: "Spam", role: "junk" as const, unread: 5 },
+      { id: 41, name: "Bin", role: "trash" as const, unread: 5 },
+    ];
+    ipc.mailOverview.mockResolvedValue([{ ...sam, folders: [...sam.folders, ...more, ...usual] }]);
+  });
+  const entry = (name: string | RegExp) => boxes().queryByRole("button", { name });
+
+  it("are folded, and open with their arrow or, where only they are there, with the name", async () => {
+    const view = await show();
+    expect(entry(/^Roof/)).toBeNull();
+    // Folded, it stands for the unread in it too.
+    expect(entry(/^Home/)?.textContent).toContain("4");
+    await press("Folders in Home");
+    expect(entry(/^Home/)?.textContent).toContain("2");
+    await act(async () => fireEvent.click(entry(/^Roof/)!));
+    expect(ipc.listMail).toHaveBeenLastCalledWith(
+      expect.objectContaining({ scope: { kind: "folder", id: 31 } }),
+    );
+    // Folded again, the one that is open stays open.
+    await press("Folders in Home");
+    expect(ipc.listMail).toHaveBeenLastCalledWith(
+      expect.objectContaining({ scope: { kind: "folder", id: 31 } }),
+    );
+    // There is no folder Work: its name opens what is in it.
+    await act(async () => fireEvent.click(entry(/^Work/)!));
+    expect(entry(/^2026/)).toBeTruthy();
+    view.unmount();
+    await show();
+    expect(entry(/^2026/)).toBeTruthy();
+    expect(entry(/^Roof/)).toBeNull();
+  });
+
+  it("have starred mail, spam and the bin among them", async () => {
+    await show();
+    expect(entry(/^Spam/)?.textContent).toContain("5");
+    expect(entry("Bin")).toBeTruthy();
+    await press("Flagged");
+    expect(ipc.listMail).toHaveBeenLastCalledWith(
+      expect.objectContaining({ scope: { kind: "flagged", source_id: `mail:${SAM}` } }),
+    );
+  });
+
+  it("offer no filing for what is in spam or the bin", async () => {
+    ipc.listMail.mockResolvedValue({ rows: [row(1, { folder: "Spam" })], next: null });
+    ipc.openMail.mockResolvedValue(opened(row(1, { folder: "Spam" })));
+    await show();
+    await act(async () => fireEvent.click(list().getByRole("button", { name: /Subject 1/ })));
+    expect(screen.queryByRole("button", { name: "Move to a folder" })).toBeNull();
+  });
+});
+
 describe("mail PM can't read", () => {
   it("is said with a code, until it is put away", async () => {
     const some = account(SAM, 1);
@@ -465,6 +529,18 @@ describe("with nothing to show", () => {
     expect(onLinkAccount).toHaveBeenLastCalledWith("icloud");
     await press("Link Gmail");
     expect(onLinkAccount).toHaveBeenLastCalledWith("gmail");
+    await press("Link Outlook");
+    expect(onLinkAccount).toHaveBeenLastCalledWith("outlook");
+  });
+
+  it("names Outlook where an Outlook account is signed out", async () => {
+    ipc.mailOverview.mockResolvedValue([
+      { ...account("sam@outlook.example", 1), provider: "outlook", needs_reconnect: true },
+    ]);
+    await show();
+    expect(screen.getByText(/signed out of Outlook/).textContent).toContain("sam@outlook.example");
+    await press("Reconnect");
+    expect(onLinkAccount).toHaveBeenCalledWith("outlook");
   });
 
   it("says why it can't be opened", async () => {

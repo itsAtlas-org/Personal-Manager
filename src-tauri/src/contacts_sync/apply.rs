@@ -176,13 +176,14 @@ fn on_source(tx: &Connection, ctx: &mut Ctx<'_>, m: &Mapped, row: SourceRow) -> 
         s if s == STATE_LINKED => {
             // PM's own write coming back late (writes can take minutes to reach the feed), or a
             // contact that did not change: its etag is the one the snapshot was made from. Google's
-            // etag moves with its groups, so that is all Google needs. An Apple card's doesn't (its
+            // etag moves with its groups, and Outlook's with its categories, so that is all those
+            // two need. An Apple card's doesn't (its
             // lists are cards of their own), so there it must also be in the lists the snapshot
             // says: a person added to a list gets past this check on a card whose own etag is the
             // one stored.
             let snap = row.snapshot.as_deref().and_then(Snap::parse);
             let held = snap.as_ref().is_some_and(|s| {
-                ctx.acct.provider == crate::people::PROVIDER_GOOGLE
+                ctx.acct.provider != crate::people::PROVIDER_ICLOUD
                     || ctx.labels.off
                     || same_labels(&s.card.labels, &label_names_of(ctx, m))
             });
@@ -303,14 +304,19 @@ fn label_names_of(ctx: &Ctx<'_>, m: &Mapped) -> Vec<String> {
 /// left alone, or a group has no label in PM), keeps none, and is merged again whenever it is listed.
 /// That way no account can start reading its lists again and miss a membership that moved meanwhile,
 /// whatever made it start. An Apple card's version says nothing of its lists ([`on_source`] compares
-/// them itself), so it is always kept.
+/// them itself), so it is always kept. An Outlook contact follows Google's rule while its categories are
+/// read. While they are left alone its version is kept: PM reads one contact at a time there, so everyone
+/// in a category would be read again at every look, and what starts reading them again (the choice, a new
+/// link) lets go of every version itself.
 pub(super) fn version_to_keep(
     acct: Acct,
     labels: &LabelMap,
     m: &Mapped,
     agreed: &[String],
 ) -> Option<String> {
-    if acct.provider == crate::people::PROVIDER_GOOGLE {
+    let google = acct.provider == crate::people::PROVIDER_GOOGLE;
+    let outlook = acct.provider == crate::people::PROVIDER_MICROSOFT;
+    if google || (outlook && !labels.off) {
         let named: Option<Vec<String>> = m
             .groups
             .iter()

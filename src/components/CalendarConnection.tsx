@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import {
   calendarOverview,
   connectGoogleCalendarAccount,
@@ -9,11 +9,13 @@ import {
   disconnectGoogleCalendarAccount,
   disconnectOutlookCalendar,
   enableCalendarEditing,
+  enableOutlookEditing,
   setCalendarEditingPaused,
+  setOutlookEditingPaused,
   syncCalendar,
 } from "../lib/ipc";
 import { calendarApiDisabled } from "../lib/calendarApiDisabled";
-import { CalendarPicks, calendarsOf, useCalendarPicks } from "./CalendarPicks";
+import { CalendarPicks, calendarsOf, shownWords, useCalendarPicks } from "./CalendarPicks";
 import type {
   Calendar,
   CalendarAccount,
@@ -26,17 +28,21 @@ import { editingTurnedOff } from "../lib/calendarEditing";
 import type { GoogleGrantOutcome } from "../lib/googleGrantNote";
 import { useDevMode } from "../lib/capabilities";
 import { formatWhen } from "../lib/format";
+import { MICROSOFT_APPS } from "../lib/providerPages";
 import { useBusyRun } from "../lib/useBusyRun";
-import { Button, Callout, ConfirmDialog, Explain, Skeleton } from "./ui";
+import type { TileTone } from "./connectors/AccountCard";
+import {
+  AddByBrowser,
+  PartFoot,
+  ServiceParts,
+  SignInFirst,
+  type AccountPart,
+} from "./connectors/ServiceParts";
+import { Button, Callout, ConfirmDialog, Explain } from "./ui";
 import { newest, useConnectorSummary } from "./connectorSummary";
 import { DevPanel } from "./dev/DevPanel";
 import { GoogleGrantNote } from "./GoogleGrantNote";
 import { GoogleOwnProjectConnect } from "./GoogleOwnProjectConnect";
-
-/** Microsoft's app-access management page. Microsoft has no programmatic token revocation (unlike
- *  Google's RFC-7009 revoke), so disconnecting can only forget the local token — fully removing PM's
- *  access is done by the user here (L-3). */
-const MICROSOFT_APPS_URL = "https://account.live.com/consent/Manage";
 
 /** The two OAuth calendar providers. Apple's calendars come through the Apple account block
  *  ({@link "./AppleCalendarPart"}), or a public link ({@link "./IcsFeedSubscription"}). */
@@ -48,42 +54,58 @@ const PROVIDER_META: Record<
     /** The service title shown in the connector. */
     label: string;
     /** The provider name used in the "set up sign-in above" hint. */
-    sign_in: string;
     blurb: string;
     connect: () => Promise<CalendarAccount>;
     /** Google names the features that kept its access alive; Microsoft has nothing to report. */
     disconnect: (email: string) => Promise<GoogleDisconnect | void>;
     /** What the disconnect confirmation says happens to the sign-in. */
     disconnectNote: string;
+    /** Who asks for the permission to change events. */
+    asks: string;
+    /** The switch's own help. */
+    editingHelp: string;
+    enable: (email: string) => Promise<EditingStatus>;
+    pause: (email: string, paused: boolean) => Promise<EditingStatus>;
+    /** Said when the sign-in came back without that permission. */
+    declined: (email: string) => string;
   }
 > = {
   google: {
     label: "Google Calendar",
-    sign_in: "Google sign-in",
     blurb:
       "Shows your calendars in PM, using your own Google sign-in. They feed your agenda, schedule questions in chat, and “Due soon” when a one-off event is linked to a project or names it. PM only reads them unless you turn on editing for an account. You can connect more than one account, and each is independent.",
     connect: connectGoogleCalendarAccount,
     disconnect: disconnectGoogleCalendarAccount,
     disconnectNote:
       "If Google Drive or backups still use this account, PM keeps Google's permission for them (and the account's own sign-in client, if it has one) and tells you so; if you turned on editing, that permission still covers changing this calendar's events. Otherwise PM also asks Google to remove its access.",
+    asks: "Google",
+    editingHelp: "settings-calendar-editing",
+    enable: enableCalendarEditing,
+    pause: setCalendarEditingPaused,
+    declined: (email) =>
+      `Google didn't give PM permission to change events (that box was left unticked), so ${email} stays read-only.`,
   },
   microsoft: {
     label: "Outlook Calendar",
-    sign_in: "Microsoft sign-in",
     blurb:
-      "Shows your Microsoft 365 or Outlook calendars in PM, read-only. They feed your agenda, schedule questions in chat, and “Due soon” when a one-off event is linked to a project or names it. You can connect more than one account, and each is independent.",
+      "Shows your Microsoft 365 or Outlook calendars in PM. They feed your agenda, schedule questions in chat, and “Due soon” when a one-off event is linked to a project or names it. PM only reads them unless you turn on editing for an account. You can connect more than one account, and each is independent.",
     connect: connectOutlookCalendar,
     disconnect: disconnectOutlookCalendar,
     disconnectNote:
       "Your saved credentials are kept, so you can reconnect without re-entering them.",
+    asks: "Microsoft",
+    editingHelp: "settings-calendar-editing-microsoft",
+    enable: enableOutlookEditing,
+    pause: setOutlookEditingPaused,
+    declined: (email) =>
+      `Microsoft didn't give PM permission to change events, so ${email} stays read-only. A work or school account may need its administrator to allow it.`,
   },
 };
 
 /**
  * **Calendar connection** (OAuth) — the per-provider account + calendar manager under the
  * Connectors tab's Google / Microsoft groups. Google Calendar and Outlook are near-identical (the only
- * differences are the connect/disconnect commands, a few labels, and Google's per-account editing
- * switch), so one provider-parameterised component serves both rather than two duplicated files.
+ * differences are the commands and a few labels), so one provider-parameterised component serves both rather than two duplicated files.
  *
  * The shared, provider-level BYO OAuth client is set up once at the group level (see
  * {@link "./ConnectorsSettings"}). Once it's configured, this offers Connect → browser, a per-account
@@ -153,7 +175,7 @@ export function CalendarConnection({
     const editingBefore = overview?.editing ?? {};
     const fresh = await refresh();
     const n = await syncCalendar().catch(() => 0);
-    // Connecting again asks Google for reading only, which turns editing off on that account. Say so,
+    // Connecting again asks for reading only, which turns editing off on that account. Say so,
     // or editing would just quietly be gone.
     const turnedOff = editingTurnedOff(editingBefore, fresh?.editing ?? {})
       .map((id) => fresh?.accounts.find((a) => a.id === id)?.email)
@@ -161,7 +183,7 @@ export function CalendarConnection({
     setNote(
       `Connected. Synced ${n} event${n === 1 ? "" : "s"}.` +
         (turnedOff.length > 0
-          ? ` Editing is now off for ${turnedOff.join(", ")}, because connecting again only asks Google for reading. Turn it back on under the account.`
+          ? ` Editing is now off for ${turnedOff.join(", ")}, because connecting again only asks ${meta.asks} for reading. Turn it back on under the account.`
           : ""),
     );
     await refresh();
@@ -191,22 +213,18 @@ export function CalendarConnection({
     });
 
   // Google asks for both permissions; leaving "change events" unticked keeps the account read-only.
-  // The busy label names the account, so only its own button says "Waiting for Google…".
+  // The busy label names the account, so only its own button says it is waiting.
   const enableEditing = (email: string) =>
     run(`editing:${email}`, async () => {
-      const status = await enableCalendarEditing(email);
-      setNote(
-        status === "on"
-          ? `Editing is on for ${email}.`
-          : `Google didn't give PM permission to change events (that box was left unticked), so ${email} stays read-only.`,
-      );
+      const status = await meta.enable(email);
+      setNote(status === "on" ? `Editing is on for ${email}.` : meta.declined(email));
       await refresh();
     });
 
-  // Switching off is PM's alone: Google keeps the permission, so switching back needs no sign-in.
+  // Switching off is PM's alone: the service keeps the permission, so switching back needs no sign-in.
   const pauseEditing = (email: string, paused: boolean) =>
     run(`pause:${email}`, async () => {
-      await setCalendarEditingPaused(email, paused);
+      await meta.pause(email, paused);
       await refresh();
     });
 
@@ -234,7 +252,7 @@ export function CalendarConnection({
     accounts.some((a) => a.state === "unreachable") ? "A calendar account is unreachable" : null,
     accounts.some((a) => a.state === "error") ? "A calendar sync didn’t finish" : null,
     accounts.some((a) => overview?.editing[a.id] === "needs_consent")
-      ? "Calendar editing needs Google’s permission again"
+      ? `Calendar editing needs ${meta.asks}’s permission again`
       : null,
     error ? "Calendar has an error" : null,
   ].filter(Boolean);
@@ -251,205 +269,199 @@ export function CalendarConnection({
         },
   );
 
+  const editingOf = (a: CalendarAccount) => overview?.editing[a.id] ?? "off";
+  /** How an account stands, in the few words its tile has room for. */
+  const tile = (a: CalendarAccount): { status: string; tone: TileTone } =>
+    !configured
+      ? { status: "Can’t sync", tone: "attention" }
+      : a.state !== "ok"
+        ? {
+            status: a.state === "error" ? "Sync didn’t finish" : "Unreachable",
+            tone: "attention",
+          }
+        : editingOf(a) === "needs_consent"
+          ? { status: "Needs permission", tone: "attention" }
+          : busy === "sync" || syncing
+            ? { status: "Syncing…", tone: "busy" }
+            : { status: shownWords(calendarsFor(a.id)), tone: "ok" };
+
+  const parts: AccountPart[] | null =
+    overview === null
+      ? error
+        ? []
+        : null
+      : accounts.map((a) => ({
+          account: a.email ?? a.label,
+          ...tile(a),
+          body: (
+            <AccountBlock
+              account={a}
+              calendars={calendarsFor(a.id)}
+              configured={configured}
+              busy={busy != null}
+              syncing={busy === "sync" || syncing}
+              onToggle={toggle}
+              onToggleQuiet={toggleQuiet}
+              onSetKind={setKind}
+              onSync={sync}
+              onDisconnect={() => setConfirmEmail(a.email)}
+            >
+              {configured && a.email != null && (
+                <EditingControl
+                  email={a.email}
+                  asks={meta.asks}
+                  help={meta.editingHelp}
+                  status={editingOf(a)}
+                  busy={busy}
+                  onEnable={enableEditing}
+                  onPause={pauseEditing}
+                />
+              )}
+            </AccountBlock>
+          ),
+        }));
+
+  const company = provider === "google" ? "Google" : "Microsoft";
+
   return (
     <div data-help={`settings-calendar-${provider}`}>
-      <div className="flex items-center gap-1">
-        <h4 className="text-sm font-semibold text-ink">{meta.label}</h4>
-        <Explain title={`What does ${meta.label} do?`}>
-          <p>{meta.blurb}</p>
-        </Explain>
-      </div>
-
-      {!configured && (
-        <p className="mt-2 text-xs text-ink4">
-          Set up <span className="text-ink2">{meta.sign_in}</span> above to connect your calendar.
-        </p>
-      )}
-      {/* Accounts left from a sign-in that has since been cleared (an older PM cleared the Microsoft
-          client without removing Outlook calendars): they can't sync, and with the list hidden behind
-          `configured` there was no way to remove them. Disconnect needs no client. */}
-      {!configured && accounts.length > 0 && (
-        <>
-          <p className="mt-2 text-xs text-ink3">
-            These accounts were connected with a sign-in that has since been cleared, so they
-            can&rsquo;t sync. Disconnect them here, or set the sign-in up again above.
-          </p>
-          <ul className="mt-2 divide-y divide-rule">
-            {accounts.map((a) => (
-              <li key={a.id} className="flex items-center justify-between gap-2 py-2">
-                <span className="truncate text-xs text-ink2">{a.email ?? a.label}</span>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => setConfirmEmail(a.email)}
-                  disabled={busy != null || a.email == null}
-                >
-                  Disconnect
-                </Button>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-
-      {configured && (
-        <>
-          {overview == null ? (
-            <div className="mt-3 flex flex-col gap-1.5">
-              {Array.from({ length: 2 }).map((_, i) => (
-                <Skeleton key={i} className="h-7 w-full" />
-              ))}
-            </div>
-          ) : accounts.length === 0 ? (
-            <p className="mt-3 text-xs text-ink4">
-              Connect your <strong>main</strong> account first: it heads the list. You can add more
-              later.
-            </p>
+      <ServiceParts
+        service="calendar"
+        title={meta.label}
+        about={{
+          title: `What does ${meta.label} do?`,
+          body: (
+            <>
+              <p>{meta.blurb}</p>
+              {/* Microsoft has no revocation a program can ask for (Google has), so disconnecting can
+                  only forget the local token: the person removes PM's access on its page (L-3). */}
+              {provider === "microsoft" && (
+                <p>
+                  Disconnecting only forgets PM&rsquo;s access on this device, because Microsoft
+                  doesn&rsquo;t let an app remove its own. To remove it fully, manage app access at{" "}
+                  <a
+                    href={MICROSOFT_APPS.personal}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="underline hover:text-ink2"
+                  >
+                    account.live.com
+                  </a>
+                  .
+                </p>
+              )}
+            </>
+          ),
+        }}
+        parts={parts}
+        add={(account) =>
+          !configured ? (
+            <SignInFirst company={company} to="connect your calendar" />
           ) : (
-            <ul className="mt-2 divide-y divide-rule">
-              {accounts.map((a) => (
-                <li key={a.id} className="py-2">
-                  <AccountBlock
-                    account={a}
-                    calendars={calendarsFor(a.id)}
-                    busy={busy != null}
-                    onToggle={toggle}
-                    onToggleQuiet={toggleQuiet}
-                    onSetKind={setKind}
-                    onDisconnect={() => setConfirmEmail(a.email)}
-                  />
-                  {provider === "google" && a.email != null && (
-                    <EditingControl
-                      email={a.email}
-                      status={overview.editing[a.id] ?? "off"}
-                      busy={busy}
-                      onEnable={enableEditing}
-                      onPause={pauseEditing}
-                    />
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-
-          <div className="mt-3 flex items-center justify-between gap-2">
-            <p className="text-xs text-ink4">
-              {overview?.last_sync
-                ? `Last synced ${formatWhen(overview.last_sync)}`
-                : "Not synced yet"}
-            </p>
-            {accounts.length > 0 && (
-              <Button size="sm" onClick={sync} disabled={busy != null || syncing}>
-                {busy === "sync" || syncing ? "Syncing…" : "Sync now"}
-              </Button>
-            )}
-          </div>
-
-          <div className="mt-2">
-            <Button
-              variant={accounts.length === 0 ? "primary" : "secondary"}
-              onClick={connect}
-              disabled={busy != null}
-            >
-              {busy === "connect"
-                ? `Waiting for ${meta.sign_in.split(" ")[0]}…`
-                : accounts.length === 0
-                  ? `Connect ${meta.label}`
-                  : "Add another account"}
-            </Button>
-            {provider === "google" && (
-              <GoogleOwnProjectConnect
-                service="calendar"
+            <>
+              <AddByBrowser
+                account={account}
+                company={company}
+                label={
+                  accounts.length === 0 || account !== null
+                    ? `Connect ${meta.label}`
+                    : "Add another account"
+                }
+                waiting={busy === "connect"}
                 disabled={busy != null}
-                onConnected={afterConnect}
+                onAdd={() => void connect()}
+              >
+                <p className="text-xs text-ink3">
+                  See this account&rsquo;s calendars in PM. PM only reads them, until you turn on
+                  editing.
+                </p>
+              </AddByBrowser>
+              {provider === "google" && (
+                <GoogleOwnProjectConnect
+                  service="calendar"
+                  disabled={busy != null}
+                  onConnected={afterConnect}
+                />
+              )}
+            </>
+          )
+        }
+        notes={
+          <>
+            {note && <p className="mt-2 text-xs text-st-quick">{note}</p>}
+            {provider === "google" && (
+              <GoogleGrantNote
+                outcome={grantOutcome?.service === "calendar" ? grantOutcome : null}
               />
             )}
-          </div>
-        </>
-      )}
-
-      {note && <p className="mt-2 text-xs text-st-quick">{note}</p>}
-      {provider === "google" && (
-        <GoogleGrantNote outcome={grantOutcome?.service === "calendar" ? grantOutcome : null} />
-      )}
-      {provider === "microsoft" && (
-        <p className="mt-2 text-xs text-ink4">
-          Disconnecting only forgets PM&rsquo;s access on this device, because Microsoft
-          doesn&rsquo;t let an app remove its own. To remove it fully, manage app access at{" "}
-          <a
-            href={MICROSOFT_APPS_URL}
-            target="_blank"
-            rel="noreferrer"
-            className="underline hover:text-ink2"
-          >
-            account.live.com
-          </a>
-          .
-        </p>
-      )}
-      {error &&
-        (apiDisabled ? (
-          <Callout className="mt-2">
-            <p>
-              Your Google account is connected, but the{" "}
-              <span className="font-medium">Google Calendar API</span> isn&apos;t enabled in your
-              Google Cloud project yet.
-            </p>
-            <p className="mt-1">
-              <a
-                href={apiDisabled.enableUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="text-accent-text underline hover:brightness-110"
-              >
-                Enable the Google Calendar API
-              </a>{" "}
-              (with your project selected), give it a minute, then Sync again.
-            </p>
-          </Callout>
-        ) : (
-          <Callout as="p" className="mt-2">
-            {error}
-          </Callout>
-        ))}
-
-      {devMode && overview && (
-        <DevPanel
-          title={`Calendar sync state (${provider})`}
-          helpId="dev-calendar"
-          subtitle="Connected accounts + per-source state. No tokens or feed URLs (keychain-only) are ever shown."
-          className="mt-4"
-        >
-          <div className="grid grid-cols-1 gap-x-6 gap-y-1 font-mono text-[0.6875rem] text-ink4 sm:grid-cols-2">
-            <span>
-              accounts: <span className="text-ink3">{accounts.length}</span>
-            </span>
-            <span>
-              calendars:{" "}
-              <span className="text-ink3">
-                {accounts.reduce((n, a) => n + calendarsFor(a.id).length, 0)}
-              </span>
-            </span>
-            <span>
-              selected:{" "}
-              <span className="text-ink3">
-                {accounts.reduce(
-                  (n, a) => n + calendarsFor(a.id).filter((c) => c.selected).length,
-                  0,
-                )}
-              </span>
-            </span>
-            <span>
-              last_sync: <span className="text-ink3">{overview.last_sync ?? "never"}</span>
-            </span>
-            {accounts.map((a) => (
-              <span key={a.id}>
-                {a.email}: <span className="text-ink3">{a.state}</span>
-              </span>
-            ))}
-          </div>
-        </DevPanel>
-      )}
+            {error &&
+              (apiDisabled ? (
+                <Callout className="mt-2">
+                  <p>
+                    Your Google account is connected, but the{" "}
+                    <span className="font-medium">Google Calendar API</span> isn&apos;t enabled in
+                    your Google Cloud project yet.
+                  </p>
+                  <p className="mt-1">
+                    <a
+                      href={apiDisabled.enableUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-accent-text underline hover:brightness-110"
+                    >
+                      Enable the Google Calendar API
+                    </a>{" "}
+                    (with your project selected), give it a minute, then Sync again.
+                  </p>
+                </Callout>
+              ) : (
+                <Callout as="p" className="mt-2">
+                  {error}
+                </Callout>
+              ))}
+          </>
+        }
+        foot={
+          devMode &&
+          overview && (
+            <DevPanel
+              title={`Calendar sync state (${provider})`}
+              helpId="dev-calendar"
+              subtitle="Connected accounts + per-source state. No tokens or feed URLs (keychain-only) are ever shown."
+              className="mt-4"
+            >
+              <div className="grid grid-cols-1 gap-x-6 gap-y-1 font-mono text-[0.6875rem] text-ink4 sm:grid-cols-2">
+                <span>
+                  accounts: <span className="text-ink3">{accounts.length}</span>
+                </span>
+                <span>
+                  calendars:{" "}
+                  <span className="text-ink3">
+                    {accounts.reduce((n, a) => n + calendarsFor(a.id).length, 0)}
+                  </span>
+                </span>
+                <span>
+                  selected:{" "}
+                  <span className="text-ink3">
+                    {accounts.reduce(
+                      (n, a) => n + calendarsFor(a.id).filter((c) => c.selected).length,
+                      0,
+                    )}
+                  </span>
+                </span>
+                <span>
+                  last_sync: <span className="text-ink3">{overview.last_sync ?? "never"}</span>
+                </span>
+                {accounts.map((a) => (
+                  <span key={a.id}>
+                    {a.email}: <span className="text-ink3">{a.state}</span>
+                  </span>
+                ))}
+              </div>
+            </DevPanel>
+          )
+        }
+      />
 
       <ConfirmDialog
         open={confirmEmail != null}
@@ -469,24 +481,32 @@ export function CalendarConnection({
   );
 }
 
-/** One connected account: its email + reachability dot, a Disconnect, and the per-account calendar
- *  picker (which calendars to sync). */
+/** One connected account's calendars (which to sync), and what to do with the account. */
 function AccountBlock({
   account,
   calendars,
+  configured,
   busy,
+  syncing,
   onToggle,
   onToggleQuiet,
   onSetKind,
+  onSync,
   onDisconnect,
+  children,
 }: {
   account: CalendarAccount;
   calendars: Calendar[];
+  /** The sign-in it came through is still set up. */
+  configured: boolean;
   busy: boolean;
+  syncing: boolean;
   onToggle: (cal: Calendar, on: boolean) => void;
   onToggleQuiet: (cal: Calendar, on: boolean) => void;
   onSetKind: (cal: Calendar, kind: EventKind | null) => void;
+  onSync: () => void;
   onDisconnect: () => void;
+  children?: ReactNode;
 }) {
   // 'error' means the sync RAN but couldn't see the whole calendar (a page-capped fetch, or an ICS
   // body cut mid-event). Nothing was removed from the mirror and the account is perfectly reachable,
@@ -494,101 +514,145 @@ function AccountBlock({
   const partial = account.state === "error";
   const unreachable = account.state !== "ok";
   return (
-    <div>
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="truncate text-sm text-ink">{account.email ?? account.label}</span>
-          {unreachable ? (
-            <span className="shrink-0 text-xs text-st-due">
-              <span aria-hidden>! </span>
-              {partial ? "sync didn’t finish" : "unreachable"}
-            </span>
-          ) : (
-            <span aria-hidden className="shrink-0 text-xs text-st-quick">
-              ✓
-            </span>
+    <>
+      {/* An account left from a sign-in that has since been cleared (an older PM cleared the Microsoft
+          client without removing Outlook calendars) can't sync, and still has to be removable.
+          Disconnect needs no client. */}
+      {!configured ? (
+        <p className="mt-1 text-xs text-ink3">
+          This account was connected with a sign-in that has since been cleared, so it can&rsquo;t
+          sync. Disconnect it here, or set the sign-in up again.
+        </p>
+      ) : (
+        <>
+          {unreachable && (
+            <p className="mt-1 text-xs text-ink3">
+              <span className="text-st-due">
+                <span aria-hidden>! </span>
+                {partial ? "sync didn’t finish" : "unreachable"}
+              </span>
+              {partial &&
+                ". The last sync didn’t reach the end of this calendar. Nothing was removed, and the next sync picks up the rest."}
+            </p>
           )}
-        </div>
+          <CalendarPicks
+            calendars={calendars}
+            busy={busy}
+            onToggle={onToggle}
+            onToggleQuiet={onToggleQuiet}
+            onSetKind={onSetKind}
+          />
+          {children}
+        </>
+      )}
+      <PartFoot
+        status={
+          configured &&
+          (account.last_synced_at
+            ? `Last synced ${formatWhen(account.last_synced_at)}`
+            : "Not synced yet")
+        }
+      >
+        {configured && (
+          <Button size="sm" onClick={onSync} disabled={busy || syncing}>
+            {syncing ? "Syncing…" : "Sync now"}
+          </Button>
+        )}
         <Button
           variant="tertiary"
           size="sm"
           onClick={onDisconnect}
-          disabled={busy}
-          className="shrink-0 hover:text-st-due"
+          disabled={busy || account.email == null}
+          className="hover:text-st-due"
         >
           Disconnect
         </Button>
-      </div>
-      {partial && (
-        <p className="mt-0.5 text-xs text-ink4">
-          The last sync didn&rsquo;t reach the end of this calendar. Nothing was removed, and the
-          next sync picks up the rest.
-        </p>
-      )}
-      <CalendarPicks
-        calendars={calendars}
-        busy={busy}
-        onToggle={onToggle}
-        onToggleQuiet={onToggleQuiet}
-        onSetKind={onSetKind}
-      />
-    </div>
+      </PartFoot>
+    </>
   );
 }
 
-/** What each editing status says, and the one action it offers. */
-const EDITING_COPY: Record<
+/** What each editing status says in a line, and in full behind the ?, and the one action it offers.
+ *  `asks`: Google or Microsoft. */
+const editingCopy = (
+  asks: string,
+): Record<
   EditingStatus,
-  { text: string; action: string; enable: boolean; paused?: boolean }
-> = {
+  { short: string; text: string; action: string; enable: boolean; paused?: boolean }
+> => ({
   off: {
-    text: "Read-only. Turn on editing to create, change and delete this account’s events from PM. Google asks you to allow two things: leave both ticked.",
+    short: `PM only reads these calendars. ${
+      asks === "Google"
+        ? "Google asks you to allow two things: leave both ticked."
+        : "Microsoft asks you to allow editing, and a work or school account may need its administrator’s yes."
+    }`,
+    text: `Read-only. Turn on editing to create, change and delete this account’s events from PM. ${
+      asks === "Google"
+        ? "Google asks you to allow two things: leave both ticked."
+        : "Microsoft asks you to allow it, and a work or school account may need its administrator’s yes."
+    }`,
     action: "Turn on editing…",
     enable: true,
   },
   on: {
-    text: "Editing on: PM can create events on this account’s calendars, change, move and delete the events you can edit there, and reply to invitations or remove them.",
+    short: `PM can add, change and delete events.${
+      asks === "Google" ? "" : " Outlook emails guests about every change to a meeting."
+    }`,
+    text: `Editing on: PM can create events on this account’s calendars, change, move and delete the events you can edit there, and reply to invitations or remove them.${
+      asks === "Google" ? "" : " Outlook emails guests about every change to a meeting."
+    }`,
     action: "Turn off editing",
     enable: false,
     paused: true,
   },
   paused: {
-    text: "Editing is off in PM. Google still allows it, so turning it back on doesn’t ask you to sign in.",
+    short: "Off in PM. Turning it back on asks for no sign-in.",
+    text: `Editing is off in PM. ${asks} still allows it, so turning it back on doesn’t ask you to sign in.`,
     action: "Turn editing back on",
     enable: false,
     paused: false,
   },
   needs_consent: {
-    text: "Editing is turned on, but Google no longer gives PM permission to change this account’s events.",
-    action: "Ask Google again…",
+    short: `${asks} no longer lets PM change events.`,
+    text: `Editing is turned on, but ${asks} no longer gives PM permission to change this account’s events.`,
+    action: `Ask ${asks} again…`,
     enable: true,
   },
-};
+});
 
-/** One Google account's editing switch (#884). Off until the user turns it on through Google's
- *  consent; once on, switching it off and back is PM's alone, with no sign-in. */
+/** One account's editing switch (#884). Off until the user turns it on through Google's or
+ *  Microsoft's consent; once on, switching it off and back is PM's alone, with no sign-in. */
 function EditingControl({
   email,
+  asks,
+  help,
   status,
   busy,
   onEnable,
   onPause,
 }: {
   email: string;
+  asks: string;
+  help: string;
   status: EditingStatus;
   busy: string | null;
   onEnable: (email: string) => void;
   onPause: (email: string, paused: boolean) => void;
 }) {
-  const copy = EDITING_COPY[status];
+  const copy = editingCopy(asks)[status];
   return (
-    <div
-      className="mt-1.5 flex items-start justify-between gap-2"
-      data-help="settings-calendar-editing"
-    >
-      <p className={`min-w-0 text-xs ${status === "on" ? "text-ink3" : "text-ink4"}`}>
-        {copy.text}
-      </p>
+    <div className="conn-row" data-help={help}>
+      <div className="min-w-0 flex-1 basis-56">
+        <span className="flex items-center gap-1 text-sm text-ink2">
+          Editing
+          <Explain title="What does editing do?">
+            <p>{copy.text}</p>
+          </Explain>
+        </span>
+        <p className={`text-xs ${status === "needs_consent" ? "text-st-due" : "text-ink3"}`}>
+          {copy.short}
+        </p>
+      </div>
       <Button
         size="sm"
         variant={copy.enable ? "secondary" : "tertiary"}
@@ -596,7 +660,7 @@ function EditingControl({
         className="shrink-0"
         onClick={() => (copy.enable ? onEnable(email) : onPause(email, copy.paused ?? false))}
       >
-        {busy === `editing:${email}` ? "Waiting for Google…" : copy.action}
+        {busy === `editing:${email}` ? `Waiting for ${asks}…` : copy.action}
       </Button>
     </div>
   );

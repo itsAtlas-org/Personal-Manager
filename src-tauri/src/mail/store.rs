@@ -13,6 +13,7 @@
 //! mail looks in both.
 
 mod gmail;
+mod outlook;
 
 use std::collections::{HashMap, HashSet};
 
@@ -25,6 +26,7 @@ use super::text::{Head, Link, Party, Text};
 use crate::contacts_accounts::key_of;
 use crate::error::Result;
 pub use gmail::*;
+pub use outlook::*;
 
 /// Whose mailbox it is. The word is the row's `provider`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -32,6 +34,7 @@ pub use gmail::*;
 pub enum Provider {
     Icloud,
     Gmail,
+    Outlook,
 }
 
 /// `connector_sources.service` of a mail account.
@@ -55,14 +58,28 @@ pub fn gmail_source_id(email: &str) -> String {
     format!("{GMAIL_ID_PREFIX}{}", key_of(email))
 }
 
+/// `connector_sources.provider` of an Outlook account.
+const MICROSOFT: &str = "microsoft";
+/// The id prefix of an Outlook account's row: `outlookmail:<address>`. As one-way a door. `outlook:` is the
+/// calendar's.
+pub const OUTLOOK_ID_PREFIX: &str = "outlookmail:";
+
+pub fn outlook_source_id(email: &str) -> String {
+    format!("{OUTLOOK_ID_PREFIX}{}", key_of(email))
+}
+
 /// How PM signs in to an account's mailbox, kept in its row's `cursor`. No secret.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SignIn {
     /// The address mail comes to, which isn't always the Apple ID.
     pub address: String,
-    /// The name Apple's mail server took: the address, or the part before the `@`. Gmail's is empty: PM
-    /// signs in there with Google's own sign-in.
+    /// The name Apple's mail server took: the address, or the part before the `@`. Gmail's and
+    /// Outlook's are empty: PM signs in there with the provider's own sign-in.
     pub login: String,
+    /// The person turned filing on, and Google lets PM change this Gmail account's labels. Nothing asks
+    /// it of an iCloud account, whose password allows it from the start.
+    #[serde(default)]
+    pub files: bool,
 }
 
 /// A mail account's row.
@@ -70,7 +87,7 @@ pub struct SignIn {
 pub struct Account {
     pub source_id: String,
     pub provider: Provider,
-    /// The Apple ID or the Google address whose sign-in opens it.
+    /// The Apple ID, or the Google or Microsoft address, whose sign-in opens it.
     pub owner: String,
     pub sign_in: SignIn,
     /// The sign-in was refused: nothing is asked until it is reconnected.
@@ -105,13 +122,14 @@ pub fn accounts(conn: &Connection) -> Result<Vec<Account>> {
                     .unwrap_or_else(|| SignIn {
                         address: owner.clone(),
                         login: owner.clone(),
+                        files: false,
                     });
                 Account {
                     source_id,
-                    provider: if provider == GOOGLE {
-                        Provider::Gmail
-                    } else {
-                        Provider::Icloud
+                    provider: match provider.as_str() {
+                        GOOGLE => Provider::Gmail,
+                        MICROSOFT => Provider::Outlook,
+                        _ => Provider::Icloud,
                     },
                     owner,
                     sign_in,
@@ -139,14 +157,37 @@ pub fn link(conn: &Connection, apple_id: &str, sign_in: &SignIn) -> Result<()> {
     put_row(conn, &id, crate::icloud_accounts::PROVIDER, &email, sign_in)
 }
 
-/// The same for Gmail, whose address is the account itself. Linked again, what is here stays.
-pub fn link_gmail(conn: &Connection, email: &str) -> Result<()> {
+/// The same for Gmail, whose address is the account itself. Linked again, what is here stays. `files`:
+/// this sign-in may change labels too.
+pub fn link_gmail(conn: &Connection, email: &str, files: bool) -> Result<()> {
     let (id, email) = (gmail_source_id(email), key_of(email));
     let sign_in = SignIn {
         address: email.clone(),
         login: String::new(),
+        files,
     };
     put_row(conn, &id, GOOGLE, &email, &sign_in)
+}
+
+/// Google doesn't let PM change this account's labels any more: filing is off until it is turned on again.
+pub fn stop_filing(conn: &Connection, source_id: &str) -> Result<()> {
+    conn.execute(
+        "UPDATE connector_sources SET cursor = json_set(cursor, '$.files', json('false')) \
+          WHERE id = ?1 AND json_valid(cursor)",
+        [source_id],
+    )?;
+    Ok(())
+}
+
+/// The same for Outlook.
+pub fn link_outlook(conn: &Connection, email: &str) -> Result<()> {
+    let (id, email) = (outlook_source_id(email), key_of(email));
+    let sign_in = SignIn {
+        address: email.clone(),
+        login: String::new(),
+        files: false,
+    };
+    put_row(conn, &id, MICROSOFT, &email, &sign_in)
 }
 
 fn put_row(
@@ -184,8 +225,16 @@ pub fn unlink_gmail(conn: &Connection, email: &str) -> Result<()> {
     drop_row(conn, &gmail_source_id(email))
 }
 
+pub fn unlink_outlook(conn: &Connection, email: &str) -> Result<()> {
+    drop_row(conn, &outlook_source_id(email))
+}
+
 fn drop_row(conn: &Connection, source_id: &str) -> Result<()> {
     conn.execute("DELETE FROM connector_sources WHERE id = ?1", [source_id])?;
+    if accounts(conn)?.is_empty() {
+        // The last mailbox takes with it what PM knows of who writes to it.
+        crate::db::delete_setting(conn, super::shown::PICTURES_FROM)?;
+    }
     Ok(())
 }
 
@@ -218,15 +267,27 @@ pub enum Role {
     Other,
     /// Gmail's All mail: every mail of the account stands here, whatever else it is in.
     All,
+    Drafts,
+    /// Spam, which iCloud calls Junk.
+    Junk,
+    /// The bin.
+    Trash,
 }
 
+/// The folders whose mail is out of the way: it is in none of the lists but its folder's own, and the
+/// search leaves it out.
+const AWAY: &str = "('drafts', 'junk', 'trash')";
+
 impl Role {
-    pub const EVERY: [Role; 5] = [
+    pub const EVERY: [Role; 8] = [
         Role::Inbox,
         Role::Sent,
         Role::Archive,
         Role::Other,
         Role::All,
+        Role::Drafts,
+        Role::Junk,
+        Role::Trash,
     ];
 
     pub fn word(self) -> &'static str {
@@ -236,6 +297,9 @@ impl Role {
             Role::Archive => "archive",
             Role::Other => "other",
             Role::All => "all",
+            Role::Drafts => "drafts",
+            Role::Junk => "junk",
+            Role::Trash => "trash",
         }
     }
 
@@ -247,31 +311,30 @@ impl Role {
     }
 
     /// What a folder on the server is for, by what the server says of it, else by the names iCloud uses.
-    /// `None` for one PM leaves alone: junk, deleted mail and drafts, and what can't be opened.
+    /// `None` for one that can't be opened, or that only repeats the others.
     fn of(listed: &Listed) -> Option<Role> {
         let marked = |m: &str| listed.marks.iter().any(|x| x.eq_ignore_ascii_case(m));
-        let left = [
-            "\\Junk",
-            "\\Trash",
-            "\\Drafts",
-            "\\Noselect",
-            "\\NonExistent",
-            "\\All",
-        ];
+        let left = ["\\Noselect", "\\NonExistent", "\\All"];
         if left.iter().any(|m| marked(m)) {
             return None;
         }
         if listed.path.eq_ignore_ascii_case("INBOX") {
             return Some(Role::Inbox);
         }
-        if marked("\\Sent") {
-            return Some(Role::Sent);
-        }
-        if marked("\\Archive") {
-            return Some(Role::Archive);
+        let by_mark = [
+            ("\\Sent", Role::Sent),
+            ("\\Archive", Role::Archive),
+            ("\\Drafts", Role::Drafts),
+            ("\\Junk", Role::Junk),
+            ("\\Trash", Role::Trash),
+        ];
+        if let Some((_, role)) = by_mark.into_iter().find(|(m, _)| marked(m)) {
+            return Some(role);
         }
         match listed.path.to_ascii_lowercase().as_str() {
-            "junk" | "deleted messages" | "trash" | "drafts" => None,
+            "junk" => Some(Role::Junk),
+            "deleted messages" | "trash" => Some(Role::Trash),
+            "drafts" => Some(Role::Drafts),
             "sent messages" => Some(Role::Sent),
             "archive" => Some(Role::Archive),
             _ => Some(Role::Other),
@@ -295,6 +358,9 @@ fn shown_name(listed: &Listed, role: Role) -> String {
         Role::Inbox => "Inbox".into(),
         Role::Sent => "Sent".into(),
         Role::Archive => "Archive".into(),
+        Role::Drafts => "Drafts".into(),
+        Role::Junk => "Spam".into(),
+        Role::Trash => "Bin".into(),
         // IMAP's own folders are never this one.
         Role::Other | Role::All => {
             let name = super::imap::parse::folder_name(&listed.path);
@@ -463,7 +529,7 @@ pub fn reconcile(conn: &Connection, folder: i64, marks: &Marks) -> Result<(bool,
 /// A message as the server describes it, before its text.
 pub struct NewMessage {
     pub uid: u32,
-    /// Gmail's id of it.
+    /// Gmail's or Outlook's id of it.
     pub remote_id: Option<String>,
     pub received_at: String,
     pub seen: bool,
@@ -629,8 +695,12 @@ pub fn folder_rows(conn: &Connection) -> Result<HashMap<String, Vec<FolderRow>>>
 pub enum Scope {
     /// Every account's inbox, together.
     Inboxes,
-    /// Every folder of every account.
+    /// Every folder of every account, but for spam, the bin and drafts.
     Everything,
+    /// An account's mail with a star, or a flag as iCloud calls it.
+    Flagged {
+        source_id: String,
+    },
     Folder {
         id: i64,
     },
@@ -736,7 +806,13 @@ pub fn list(conn: &Connection, wanted: &Wanted) -> Result<Page> {
             sql.push_str(&stands_in("SELECT id FROM mail_folders WHERE role = ?"));
             with.extend((0..2).map(|_| Role::Inbox.word().to_string().into()));
         }
-        Scope::Everything => sql.push('1'),
+        Scope::Everything => sql.push_str(&format!("f.role NOT IN {AWAY}")),
+        Scope::Flagged { source_id } => {
+            sql.push_str(&format!(
+                "m.flagged = 1 AND f.source_id = ? AND f.role NOT IN {AWAY}"
+            ));
+            with.push(source_id.clone().into());
+        }
         Scope::Folder { id } => {
             sql.push_str(&stands_in("?"));
             with.extend((0..2).map(|_| rusqlite::types::Value::from(*id)));
@@ -800,7 +876,7 @@ pub struct AtServer {
     pub source_id: String,
     /// The mail's row in PM.
     pub id: i64,
-    /// Gmail's own id: then the number and the folder's life say nothing.
+    /// Gmail's or Outlook's own id: then the number and the folder's life say nothing.
     pub remote_id: Option<String>,
     pub folder_id: i64,
     pub path: String,
@@ -864,6 +940,16 @@ pub fn mail(conn: &Connection, id: i64) -> Result<Option<(Mail, Option<AtServer>
 }
 
 /// Remember that a mail was opened in PM, or (`false`) that it wasn't.
+/// Whether a mail lies in Spam.
+pub fn in_spam(conn: &Connection, id: i64) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM mail_messages m JOIN mail_folders f ON f.id = m.folder_id \
+          WHERE m.id = ?1 AND f.role = 'junk')",
+        [id],
+        |r| r.get(0),
+    )?)
+}
+
 pub fn put_opened(conn: &Connection, id: i64, opened: bool) -> Result<()> {
     conn.execute(
         "UPDATE mail_messages SET opened_at = \

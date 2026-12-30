@@ -1,18 +1,20 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Gmail, through its API. It can only read (INVARIANTS.md I-47): the one thing it sends is a `GET`, to
-//! the one address below, with a sign-in that Google limits to reading mail and label names.
+//! Gmail, through its API, at the one address below (INVARIANTS.md I-47). Everything here is a `GET`, with
+//! a sign-in that Google limits to reading mail and label names until the person turns filing on.
 //!
 //! - Here: the sign-in, the questions PM asks, and what a refusal means.
 //! - [`parse`]: Gmail's answers as mails. Pure.
 //! - [`odd`]: an answer PM can't use, and the code that says so.
 //! - [`sync`]: one account's pass.
+//! - [`change`]: the three questions that change something, for filing and nothing else.
 //!
 //! **How fast.** Google counts every question against a budget per account and minute, and a whole mail
 //! costs three times as much as its headers. [`Pace`] keeps PM under it, so a large mailbox takes its
 //! time and nothing else that reads the account is turned away.
 
+pub mod change;
 pub mod odd;
 pub mod parse;
 pub mod sync;
@@ -83,11 +85,15 @@ impl Ask for Google {
     async fn get(&self, path: &str, query: &[(&str, &str)]) -> Answer<(u16, String)> {
         google::authorized_get_text(&self.token_key, &format!("{API}{path}"), query, MOST)
             .await
-            .map_err(|e| match e {
-                Error::Reauth(_) => MailError::SignedOut,
-                Error::Http(_) => MailError::Offline,
-                _ => MailError::Failed("PM couldn't ask Gmail."),
-            })
+            .map_err(no_answer)
+    }
+}
+
+fn no_answer(e: Error) -> MailError {
+    match e {
+        Error::Reauth(_) => MailError::SignedOut,
+        Error::Http(_) => MailError::Offline,
+        _ => MailError::Failed("PM couldn't ask Gmail."),
     }
 }
 
@@ -117,6 +123,9 @@ mod cost {
     pub const HEADERS: f64 = 20.0;
     pub const WHOLE: f64 = 60.0;
     pub const ATTACHED: f64 = 20.0;
+    pub const CHANGE: f64 = 5.0;
+    pub const CHANGE_MANY: f64 = 50.0;
+    pub const NEW_LABEL: f64 = 5.0;
 }
 
 /// What may be spent at once, and what comes back each second: together under the minute's budget, with
@@ -201,6 +210,13 @@ impl<A: Ask> Client<A> {
         }
     }
 
+    async fn wait_for(&mut self, units: f64) {
+        let wait = self.pace.spend(units, Instant::now());
+        if !wait.is_zero() {
+            tokio::time::sleep(wait).await;
+        }
+    }
+
     async fn get<T: DeserializeOwned + Default>(
         &mut self,
         asked: Asked,
@@ -208,10 +224,7 @@ impl<A: Ask> Client<A> {
         path: &str,
         query: &[(&str, &str)],
     ) -> Answer<T> {
-        let wait = self.pace.spend(units, Instant::now());
-        if !wait.is_zero() {
-            tokio::time::sleep(wait).await;
-        }
+        self.wait_for(units).await;
         let (status, body) = self.ask.get(path, query).await?;
         if !(200..300).contains(&status) {
             eprintln!("{}", odd::log_line(asked, query, status, &body));
@@ -249,7 +262,7 @@ impl<A: Ask> Client<A> {
         Ok(found.labels)
     }
 
-    /// The ids of the mails asked for, newest first. Without spam and deleted mail.
+    /// The ids of the mails asked for, newest first. Without spam and deleted mail, but for a label's.
     pub async fn ids(&mut self, which: Which<'_>) -> Answer<Vec<String>> {
         let since;
         let mut query = vec![
@@ -258,7 +271,9 @@ impl<A: Ask> Client<A> {
         ];
         match which {
             Which::All => {}
-            Which::Label(id) => query.push(("labelIds", id)),
+            Which::Label(id) => {
+                query.extend([("labelIds", id), ("includeSpamTrash", "true")]);
+            }
             Which::Since(at) => {
                 since = format!("after:{at}");
                 query.push(("q", &since));
@@ -389,26 +404,30 @@ impl<A: Ask> Client<A> {
         }
         // Gmail keeps a very long text apart from its mail.
         if let Some(attached) = mail.text_apart() {
-            #[derive(Default, Deserialize)]
-            #[serde(default)]
-            struct Body {
-                data: String,
-            }
-            let path = format!(
-                "{path}/attachments/{}",
-                segment(Asked::LongText, &attached)?
-            );
-            let body: Body = self
-                .get(Asked::LongText, cost::ATTACHED, &path, &[])
+            let text = self.kept_apart(Asked::LongText, id, &attached).await?;
+            mail.put_text(text);
+        }
+        Ok(mail)
+    }
+
+    /// What Gmail keeps apart from its mail, as it writes it: a long text, a picture.
+    pub async fn kept_apart(&mut self, asked: Asked, id: &str, piece: &str) -> Answer<String> {
+        #[derive(Default, Deserialize)]
+        #[serde(default)]
+        struct Body {
+            data: String,
+        }
+        let mail = message_path(asked, id)?;
+        let path = format!("{mail}/attachments/{}", segment(asked, piece)?);
+        let body: Body =
+            self.get(asked, cost::ATTACHED, &path, &[])
                 .await
                 .map_err(|e| match e {
                     // The mail itself is there.
-                    MailError::Gone => odd(Asked::LongText, How::Status(404, None)),
+                    MailError::Gone => odd(asked, How::Status(404, None)),
                     e => e,
                 })?;
-            mail.put_text(body.data);
-        }
-        Ok(mail)
+        Ok(body.data)
     }
 }
 
@@ -539,16 +558,22 @@ mod tests {
         }
     }
 
-    /// PM reads a Gmail mailbox and does nothing else to it: one function speaks to Google here, it can
-    /// only `GET`, and only from Gmail's API.
+    /// Reading a Gmail mailbox does nothing to it: one function speaks to Google for that, and it can only
+    /// `GET`. One other, in `change.rs`, can `POST`, for filing. Both only to Gmail's API.
     #[test]
-    fn gmail_is_only_ever_asked() {
-        let mut calls = 0;
+    fn gmail_is_only_ever_asked_outside_filing() {
+        let (mut calls, mut changes) = (0, 0);
         for (name, source) in crate::mail::sources() {
             if !name.starts_with("gmail/") {
                 continue;
             }
             calls += source.matches("google::authorized_get_text(").count();
+            changes += source.matches("authorized_post").count();
+            if name != "gmail/change.rs" {
+                for other in ["authorized_post", "change::", "relabel", "make_label"] {
+                    assert!(!source.contains(other), "{name} names {other}");
+                }
+            }
             for other in [
                 "authorized_send",
                 "authorized_get(",
@@ -566,7 +591,7 @@ mod tests {
                 );
             }
         }
-        assert_eq!(calls, 1);
+        assert_eq!((calls, changes), (1, 1));
         assert!(API.starts_with("https://gmail.googleapis.com/"));
     }
 }

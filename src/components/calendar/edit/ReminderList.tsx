@@ -48,6 +48,7 @@ import {
 } from "../../../lib/calendarEdit/reminders";
 import { Button, IconButton, Select, Tooltip } from "../../ui";
 import { TimeField } from "../../TimeField";
+import { useService } from "./service";
 
 interface Props {
   value: RemindersDraft;
@@ -60,6 +61,8 @@ interface Props {
   unreadable?: boolean;
   /** Said under the list: a switch between timed and all-day put the defaults back. */
   note?: string | null;
+  /** A new event: only there can Outlook's own default be asked for. */
+  isNew?: boolean;
   onChange: (next: RemindersDraft) => void;
   /** Whether a row holds something it can't commit: the editor refuses a save while it does. */
   onInvalid: (invalid: boolean) => void;
@@ -103,9 +106,11 @@ export function ReminderList({
   disabled,
   unreadable = false,
   note = null,
+  isNew = false,
   onChange,
   onInvalid,
 }: Props) {
+  const { outlook } = useService();
   const name = calendar?.name ?? null;
   const defaults = calendar?.default_reminders ?? [];
   const fullId = useId();
@@ -121,9 +126,12 @@ export function ReminderList({
   // Rows holding something they can't commit, and whether the editor was last told any do.
   const bad = useRef(new Set<number>());
   const said = useRef(false);
+  const defaultsOffered = !outlook || isNew;
   // Where focus goes once the change it follows has rendered.
   const focusNext = useRef<string | null>(null);
-  const full = rows.length >= MAX_REMINDERS;
+  // Outlook holds one notification, shown and never emailed; its own default goes on new events only.
+  const full = rows.length >= (outlook ? 1 : MAX_REMINDERS);
+  const fullText = outlook ? "Outlook keeps one notification on an event." : FULL;
 
   useEffect(() => {
     const target = focusNext.current;
@@ -175,7 +183,7 @@ export function ReminderList({
       <legend className="text-sm text-ink2">Notifications</legend>
       {unreadable ? null : value.use_default && allDay ? (
         <div className="flex flex-wrap items-center gap-2 text-xs text-ink3">
-          <span>{allDayDefaultsText(name)}</span>
+          <span>{outlook ? "Outlook adds its usual notification." : allDayDefaultsText(name)}</span>
           <Button variant="tertiary" size="xs" data-change="" disabled={disabled} onClick={add}>
             Change
           </Button>
@@ -184,7 +192,11 @@ export function ReminderList({
         <>
           {value.use_default && (
             <p className="text-xs text-ink3">
-              {defaults.length > 0 ? defaultsText(name) : noDefaultsText(name)}
+              {outlook
+                ? "Outlook adds its usual notification."
+                : defaults.length > 0
+                  ? defaultsText(name)
+                  : noDefaultsText(name)}
             </p>
           )}
           {!value.use_default && rows.length === 0 && (
@@ -226,7 +238,9 @@ export function ReminderList({
           )}
           <div className="flex flex-wrap items-center gap-2">
             {/* Always in a tooltip, so reaching five doesn't remount the button under focus. */}
-            <Tooltip label={full ? FULL : "Add notification · up to 5"}>
+            <Tooltip
+              label={full ? fullText : outlook ? "Add notification" : "Add notification · up to 5"}
+            >
               <Button
                 variant="tertiary"
                 size="xs"
@@ -240,7 +254,7 @@ export function ReminderList({
                 Add notification
               </Button>
             </Tooltip>
-            {!value.use_default && (
+            {!value.use_default && defaultsOffered && (
               <Button variant="tertiary" size="xs" disabled={disabled} onClick={backToDefaults}>
                 {defaultsButtonLabel(name)}
               </Button>
@@ -248,14 +262,16 @@ export function ReminderList({
           </div>
           {full && (
             <p id={fullId} className="text-xs text-ink3">
-              {FULL}
+              {fullText}
             </p>
           )}
         </>
       )}
       {note && <p className="text-xs text-ink3">{note}</p>}
       {/* A consequence, not an explanation: never folded away. */}
-      <p className="text-xs text-ink3">Google Calendar sends these, not PM.</p>
+      <p className="text-xs text-ink3">
+        {outlook ? "Outlook shows this, not PM." : "Google Calendar sends these, not PM."}
+      </p>
     </fieldset>
   );
 }
@@ -286,6 +302,7 @@ function ReminderRow({
 }: RowProps) {
   const id = useId();
   const problemId = `${id}-problem`;
+  const { outlook, say } = useService();
   const [edit, setEdit] = useState<(Form & { problem: string | null }) | null>(null);
   const shown = edit ?? formOf(value, allDay);
   const words = reminderText(value, allDay);
@@ -327,7 +344,7 @@ function ReminderRow({
         disabled={disabled}
         onChange={(e) => attempt({ ...shown, method: e.target.value })}
       >
-        {METHODS.map((m) => (
+        {METHODS.filter((m) => !(outlook && m.value === "email")).map((m) => (
           <option key={m.value} value={m.value}>
             {m.label}
           </option>
@@ -394,7 +411,7 @@ function ReminderRow({
       </IconButton>
       {edit?.problem && (
         <p id={problemId} className="w-full text-xs text-st-due">
-          {edit.problem}
+          {say(edit.problem)}
         </p>
       )}
     </li>

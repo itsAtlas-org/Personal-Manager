@@ -12,6 +12,9 @@ const ipc = vi.hoisted(() => ({
   mailOverview: vi.fn(),
   listMail: vi.fn(),
   openMail: vi.fn(),
+  mailPage: vi.fn(async (): Promise<unknown> => null),
+  mailWebPicture: vi.fn(),
+  showPicturesFrom: vi.fn(),
   markMailOpened: vi.fn(),
   syncMailNow: vi.fn(),
   syncMailIfDue: vi.fn(),
@@ -21,6 +24,7 @@ const ipc = vi.hoisted(() => ({
   makeMailFolder: vi.fn(),
   expectedMailFolders: vi.fn(),
   mailReadyToFile: vi.fn(),
+  linkGoogleMail: vi.fn(),
 }));
 vi.mock("../../lib/ipc", () => ({
   ...ipc,
@@ -291,6 +295,46 @@ describe("everything that was read", () => {
     await show();
     await openRow(1);
     expect(pane().getByText("Hello.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /folder|^Move|filing/ })).toBeNull();
+  });
+});
+
+describe("Filing in Gmail", () => {
+  const gmail = { ...account(SAM, 1), provider: "gmail" as const };
+
+  it("offers to turn it on, asks Google, and says when Google didn't allow it", async () => {
+    ipc.mailOverview.mockResolvedValue([{ ...gmail, can_file: false }]);
+    ipc.expectedMailFolders.mockResolvedValue({});
+    ipc.linkGoogleMail.mockRejectedValueOnce("Google didn't give PM permission.");
+    await show();
+    await openRow(1);
     expect(screen.queryByRole("button", { name: /folder|^Move/ })).toBeNull();
+    await press("Turn on filing", pane());
+    expect(ipc.linkGoogleMail).toHaveBeenCalledWith({ reconnect: SAM, filing: true });
+    expect(pane().getByText("Google didn't give PM permission.")).toBeTruthy();
+    // Once it is on, PM's copy says so.
+    ipc.mailOverview.mockResolvedValue([gmail]);
+    ipc.linkGoogleMail.mockResolvedValueOnce(SAM);
+    await press("Turn on filing", pane());
+    expect(ipc.fileMail).not.toHaveBeenCalled();
+  });
+
+  it("takes a mail out of the label that is open", async () => {
+    ipc.mailOverview.mockResolvedValue([gmail]);
+    ipc.expectedMailFolders.mockResolvedValue({ 1: trips, 2: trips, 3: trips });
+    await show();
+    await openRow(1);
+    await press("Move to Trips", pane());
+    expect(ipc.fileMail).toHaveBeenLastCalledWith([{ id: 1, folder: TRIPS, from: undefined }]);
+    const boxes = within(screen.getByRole("complementary"));
+    await press(/Bills/, boxes);
+    await openRow(2);
+    await press("Move to Trips", pane());
+    expect(ipc.fileMail).toHaveBeenLastCalledWith([{ id: 2, folder: TRIPS, from: BILLS }]);
+    // Moved to the label that is open, it leaves the inbox.
+    await press(/Trips/, boxes);
+    await openRow(3);
+    await press("Move to Trips", pane());
+    expect(ipc.fileMail).toHaveBeenLastCalledWith([{ id: 3, folder: TRIPS, from: undefined }]);
   });
 });
