@@ -27,6 +27,7 @@ import type { PersonDetailKind } from "../../lib/types";
 import { Button, Input, Select, Textarea } from "../ui";
 import { PartialDateFields } from "./PartialDateFields";
 import { PhoneField } from "./PhoneField";
+import { RelationName } from "./RelationName";
 
 /** The labels each kind suggests, as they are stored: the predefined ones lowercase (the words vCard
  *  and Google use), drawn capitalised by `labelWords`. */
@@ -51,7 +52,6 @@ const VALUE_WORDS: Partial<Record<PersonDetailKind, string>> = {
   web: "Link or handle",
   nickname: "Nickname",
   former_name: "Former name",
-  relation: "Their name",
   custom: "Value",
   location: "Town, country or address",
 };
@@ -74,6 +74,8 @@ interface Props {
   onRemove: () => void;
   /** The person's own phone numbers, offered beside a WhatsApp box. */
   numbers?: readonly { value: string; country: string | null }[];
+  /** Whose record this is, for a relation; undefined for somebody new. */
+  self?: number;
 }
 
 export function DetailRow({
@@ -88,6 +90,7 @@ export function DetailRow({
   onMove,
   onRemove,
   numbers = [],
+  self,
 }: Props) {
   const at = (field: string) => problems[`row:${row.key}:${field}`];
   const suggestions = row.social ? SOCIAL_SUGGESTIONS : SUGGESTIONS[row.kind];
@@ -331,6 +334,7 @@ export function DetailRow({
         ) : (
           <div className="min-w-40">
             <Input
+              data-dictation="off"
               aria-label={name}
               placeholder={network ? "Username or profile link" : "Link or handle"}
               value={row.value}
@@ -384,6 +388,8 @@ export function DetailRow({
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         {row.kind === "phone" ? (
           <PhoneField row={row} name={name} onChange={onChange} />
+        ) : row.kind === "relation" ? (
+          <RelationName row={row} name={name} self={self} onChange={onChange} />
         ) : (
           <div className="min-w-40">
             <Input

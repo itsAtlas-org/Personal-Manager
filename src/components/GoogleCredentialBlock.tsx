@@ -72,6 +72,7 @@ export function GoogleCredentialBlock({
         onClear={() => setConfirmClear(true)}
       >
         <Input
+          data-dictation="off"
           type="text"
           autoComplete="off"
           aria-label="Client ID"

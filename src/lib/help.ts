@@ -34,11 +34,15 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "assistant-waiting": {
     title: "Waiting for your yes",
-    body: "Changes the assistant suggests. Nothing happens until you say yes. Edit one first if it isn't quite right. If a task or milestone has changed since, PM shows what is different and asks again.",
+    body: "Changes the assistant suggests, and those of an app you let leave suggestions, with its name. Nothing happens until you say yes. Edit one first if it isn't quite right. If a task or milestone has changed since, PM shows what is different and asks again.",
   },
   "assistant-log": {
     title: "What the assistant changed",
     body: "Every change it made, the newest first, kept for good. Undo last takes back the newest one, and pressed again the one before it. Or tick the ones you want and undo just those. If something has changed since, PM shows that before it undoes anything.",
+  },
+  "assistant-apps": {
+    title: "What apps asked the assistant",
+    body: "The last 30 questions other apps on this computer asked the assistant, such as Claude Code, with what each was told. Only an app you ticked Ask the assistant for can ask, and the answer is made from what that app may read and nothing else. It can't search the web. Clear forgets the list. Turn it on in Settings, under Connected apps.",
   },
   "assistant-watching": {
     title: "Watching",
@@ -59,6 +63,18 @@ export const HELP: Record<string, HelpEntry> = {
   "assistant-reads": {
     title: "What the assistant reads",
     body: "Each part of PM it looks at, with the lines it takes from there. What changed marks what is new since the time you pick; Everything reads each project in full. The exact text is what an AI model would get, and how much of its space that takes. Looking here sends nothing and changes nothing.",
+  },
+  "nav-meetings": {
+    title: "Meetings",
+    body: "Record a meeting with your microphone and get a document of what was said. Here while the Meetings mod is on. Right-click the tab to pin or hide it.",
+  },
+  "meetings-record": {
+    title: "Record a meeting",
+    body: "Press Record and go on with your work: the recording runs on every tab, with a red sign and a Stop button at the top of the window. Your microphone is all PM hears, so in an online call the others are in it only if they come out of your speakers. PM stops by itself when nobody has spoken for 15 minutes, or after 8 hours. The words are worked out by whoever you chose in Settings, Voice.",
+  },
+  "meetings-after": {
+    title: "After a meeting",
+    body: "What was said becomes one document, in Review like any other new one, with the summary at the top if you asked for it. It doesn't say who spoke. Then the sound is deleted, or waits here for you to save or delete it if you chose to keep it. If something was in the way, the sound stays, encrypted, until you try again.",
   },
   "nav-calendar": {
     title: "Calendar",
@@ -123,6 +139,10 @@ export const HELP: Record<string, HelpEntry> = {
   "people-relation": {
     title: "Relation to you",
     body: "What someone is to you: Mum, Friend, Colleague or your own words. You can filter and search the People list by it. It stays in PM: Google and Apple aren't told, and exported files leave it out. Their relations is different: who they are related to.",
+  },
+  "people-relations": {
+    title: "Their relations",
+    body: "Who they are related to: a word for it, and a name. As you type the name, PM searches your people. Pick someone and their name becomes a link that follows when they are renamed, and their own page says it too (Sister of …), with nothing written there. Or keep the name as you typed it. PM may ask whether a name you typed earlier is someone in your People, and links nobody by itself. Google, Apple and exported files get the name only.",
   },
   "people-social": {
     title: "Social profiles",
@@ -947,6 +967,18 @@ export const HELP: Record<string, HelpEntry> = {
     title: "Your machine",
     body: "PM reads your memory, processor and graphics card, on this computer only, to work out which models would run well. It sends nothing about your hardware by itself. Measure speed times three short answers from a model your server has, to correct the estimates. Results are saved with your PM data, so backups and shared vaults include them. Copy results puts a summary on your clipboard.",
   },
+  "settings-voice-by": {
+    title: "Who writes down what you say",
+    body: "This computer does it unless you choose a company. Then what you say into PM's text boxes leaves this computer and is charged to your key: OpenRouter gives the words when you stop, OpenAI while you speak. The Listening sign names the company for as long as it hears you. With the language left on automatic, it is worked out from what is said. Kept on this computer only: another computer starts with its own.",
+  },
+  "settings-voice-model": {
+    title: "Speech model on this computer",
+    body: "The program and the model that turn speech into words on this computer. Nothing is downloaded until you press Download, and you can remove it all again. Kept on this computer only: another computer asks again.",
+  },
+  "settings-voice-try": {
+    title: "Try it on this computer",
+    body: "PM gives the model a short recording of its own at the speed somebody speaks, twice, and measures how soon the words come, what it asks of your computer, and how many words are wrong. Your microphone stays off and you won't hear anything.",
+  },
   "settings-storage": {
     title: "Storage",
     body: "What PM keeps on this computer: Built in (what PM downloaded), Mods (what each mod keeps) and, if there are any, old vaults set aside.",
@@ -1009,7 +1041,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-connected-apps": {
     title: "Connected apps",
-    body: "Lets an AI app on this computer read some of your PM data, such as tasks or events; it can't change anything. Off until you turn it on, on this computer only. You choose what each app may read, and its key is shown only once. Documents search starts off because it sends your documents' text. The app's AI provider isn't covered by PM's zero data retention, and any program running as you can use the key. Revoke an app to cut it off at once.",
+    body: "Lets an AI app on this computer, such as Claude Code, read some of your PM data, such as tasks or events. Off until you turn it on, on this computer only. You choose what each app may read, and its key is shown only once. Two more ticks let it ask PM's assistant, which answers from what that app may read and nothing else, and leave suggestions that wait for your yes. An app can't change anything itself. To change its ticks, revoke it and connect it again. Documents search starts off because it sends your documents' text. The app's AI provider isn't covered by PM's zero data retention, and any program running as you can use the key. Revoke an app to cut it off at once.",
   },
   "settings-connectors": {
     title: "Connectors",

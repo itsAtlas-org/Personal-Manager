@@ -324,6 +324,124 @@ export interface WebSearchState {
   auto?: boolean;
 }
 
+/** A speech model PM can download (Rust `speech::ModelView`). */
+export interface VoiceModel {
+  id: string;
+  name: string;
+  maker: string;
+  about: string;
+  /** The publisher's own page. */
+  page: string;
+  licence: { name: string; url: string; open: boolean; summary: string };
+  memoryMb: number;
+  /** Whether it can tell by itself which language it hears (`"auto"`). */
+  detectsLanguage: boolean;
+  languages: { code: string; name: string; rough: boolean }[];
+  bytes: number;
+  /** How many of them are on this computer. */
+  here: number;
+  whole: boolean;
+}
+
+/** What the speech engine is busy with. One at a time. */
+export interface VoiceJob {
+  kind: "install" | "try" | "remove";
+  model: string;
+  phase: "engine" | "model" | "loading" | "listening";
+  /** How far the phase is, of how much: 0 of 0 for a phase that can't say. */
+  here: number;
+  of: number;
+  /** The words of a try so far. */
+  heard: string;
+  stopping: boolean;
+}
+
+/** What "Try it on this computer" came to (Rust `speech::trial::Trial`). */
+export interface VoiceTrial {
+  model: string;
+  /** YYYY-MM-DD. */
+  day: string;
+  verdict: "keeps_up" | "barely" | "too_slow" | "wrong_words";
+  loadMs: number;
+  firstWordMs: number | null;
+  delayMs: number;
+  longestDelayMs: number;
+  busyPercent: number;
+  coresTenths: number;
+  memoryBytes: number | null;
+  wordsWrong: number;
+  words: number;
+  rewrites: number;
+}
+
+/** This computer, or the company the user chose instead (Rust `speech::cloud::By`). */
+export type VoiceBy = "here" | "openrouter" | "openai";
+
+/** One of OpenRouter's speech models that keep nothing. */
+export interface VoiceCloudModel {
+  id: string;
+  name: string;
+}
+
+/** Settings → Voice as it stands (Rust `speech::Status`). */
+export interface VoiceStatus {
+  models: VoiceModel[];
+  /** The chosen one's id. */
+  model: string;
+  language: string;
+  /** Who turns speech into words. */
+  by: VoiceBy;
+  /** OpenRouter's id for its chosen speech model. */
+  cloudModel: string | null;
+  /** The chosen model and the engine are both on this computer. */
+  ready: boolean;
+  job: VoiceJob | null;
+  /** How the last job went wrong, until the next one begins. */
+  trouble: string | null;
+  trial: VoiceTrial | null;
+}
+
+/** Listening that has begun (Rust `commands::voice::Begun`). */
+export interface DictationBegun {
+  /** The number to end it by. */
+  id: number;
+  /** The company that hears it, or null when it stays on this computer. */
+  company: string | null;
+  /** Whether words come while the user speaks, or only after. */
+  live: boolean;
+}
+
+/** What PM hears while the user speaks into a text box (Rust `speech::dictation::Event`). */
+export type DictationEvent =
+  | { kind: "open" }
+  | { kind: "level"; level: number }
+  | { kind: "nothing"; hint: string }
+  /** The passages that are done since the last time, and the one being said. */
+  | { kind: "words"; done: string[]; text: string }
+  /** The last one. `why` when the user didn't ask for it, and `again` the number for `retryDictation`
+   *  when Rust still has sound whose words never came. */
+  | { kind: "over"; why: string | null; again: number | null };
+
+/** How a meeting's recording goes (Rust `speech::recorder::View`). */
+export interface Meeting {
+  stage: "none" | "recording" | "writing" | "summing" | "saving" | "stuck" | "done";
+  title: string;
+  /** How long it is, in seconds, and how much of that has no words yet. */
+  seconds: number;
+  behind: number;
+  /** How loud it is, from 0 to 1. */
+  level: number;
+  /** The last passages, and the one being said. */
+  words: string[];
+  saying: string;
+  /** What is in the way, or why it ended by itself. */
+  why: string | null;
+  /** Its document, once it is there. */
+  document: number | null;
+  /** The sound is still here, for the user to save or to delete. */
+  sound: boolean;
+}
+
 /** What one message asks of the web (Rust `WebChoice`): Web pressed for it, not, or PM decides, which
  *  Rust allows only while the setting says so. */
 export type WebChoice = "on" | "off" | "auto";
@@ -1350,7 +1468,8 @@ export interface CalendarOverlay {
   source: string;
   label: string;
   tab: string | null;
-  entries: { id: string; date: string; label: string }[];
+  /** `twin`: the calendar that shows the same day of the same thing, as PM keeps it there for the mod. */
+  entries: { id: string; date: string; label: string; twin?: string }[];
 }
 
 /** One mod's panel on Focus (#1309), from the lines it last sent; only a mod that runs has one. `label`
@@ -5173,6 +5292,8 @@ export interface PersonDetail {
   to_date: string | null;
   is_current: boolean;
   position: number;
+  /** The person a relation is, when the user linked one (`people::links`); `value` is their name. */
+  linked?: { id: number; in_trash: boolean } | null;
   /** Where an address or a "where they are now" row is on the map; only the record's own read fills
    *  it (a sync or an export never reads it), and it is PM's alone: Google and Apple never get it. */
   place?: PlacePin | null;
@@ -5310,6 +5431,8 @@ export interface Person {
   sources: PersonSource[];
   /** The names of the projects they are linked to. */
   projects: string[];
+  /** Whose record has them as a relation, by name (`people::links`). Read only: it is written there. */
+  related_to?: RelatedTo[];
   /** Where on the clock they are (`people::zone_hint`); null with no address or place. */
   zone_hint?: ZoneHint | null;
   /** The ids of the details a map of Atlas's own shows (`people.places`): each address that holds today,
@@ -5317,6 +5440,16 @@ export interface Person {
   on_map?: number[];
   /** Their own order of the record (`people::order`); absent or null is the usual one. */
   order?: PersonOrder | null;
+}
+
+/** Someone who has this person as a relation. `label` is what this person is to them ("Sister"), or
+ *  empty. */
+export interface RelatedTo {
+  id: number;
+  name: string;
+  label: string;
+  /** The user's own record. */
+  is_me: boolean;
 }
 
 /** A person's own order of the record's sections and of the groups inside them. Kept in PM only;
@@ -5435,6 +5568,8 @@ export interface PersonDetailDraft {
   from_date: string | null;
   to_date: string | null;
   is_current: boolean;
+  /** The person a relation is. Left out reads as nobody, so a save sends it every time. */
+  linked: number | null;
 }
 
 /** One person to create or save (`people::PersonDraft`): the whole record. Every field is
@@ -6064,16 +6199,28 @@ export interface AssistantField {
   to: string | null;
 }
 
+/** A question another app on this computer asked the assistant, and what it was told. */
+export interface AssistantAppTalk {
+  /** What the person called the app. */
+  app: string;
+  asked_at: string;
+  question: string;
+  answer: string;
+  model: string;
+  /** Answered on a server of the person's own. */
+  local: boolean;
+}
+
 /** One change, from the day it was suggested until long after it was undone. */
 export interface AssistantEntry {
   id: number;
   batch: number;
   origin: {
-    from: "focus" | "report" | "notice" | "chat" | "pick" | "elsewhere";
+    from: "focus" | "report" | "notice" | "chat" | "app" | "pick" | "elsewhere";
     conversation: number | null;
     message: number | null;
   };
-  /** What the person typed, or what the run is called. */
+  /** What the person typed, what the run is called, or the name of the app. */
   said: string;
   /** "Don't ask again for small things" covers it. */
   small: boolean;

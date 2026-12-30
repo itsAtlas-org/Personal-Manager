@@ -65,8 +65,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 | `publisher` | `tier` (`third` for you), `author`, `sourceRepo` (`owner/repo`) and `commit` (40 hex characters; zeros while you are only testing). |
 | `licence` | Always `AGPL-3.0-or-later`. |
 | `permissions` | A list of `{ "id", "why" }`. `why` is shown to the person, in your words. |
-| `contributions` | `nav.tab` (a tab in the sidebar, `{ "label" }`), `calendar.overlay` (dates on PM's Calendar, `{ "label" }`, [below](#putting-dates-on-the-calendar)), `focus.panel` (a panel on Focus, `{ "label" }`, or one line a day with `"shape": "strip"`, [below](#putting-lines-on-focus)), `help`. |
-| `data.keys` | The storage keys the mod uses, each `content` (kept and backed up) or `cache` (may be dropped). |
+| `contributions` | `nav.tab` (a tab in the sidebar, `{ "label" }`), `calendar.overlay` (dates on PM's Calendar, `{ "label" }`, [below](#putting-dates-on-the-calendar)), `focus.panel` (a panel on Focus, `{ "label" }`, or one line a day with `"shape": "strip"`, [below](#putting-lines-on-focus)), `voice.input` and `voice.meetings` (`{}`, PM's own mods only), `help`. |
+| `data.keys` | The storage keys the mod uses, each `content` (kept and backed up) or `cache` (may be dropped). PM's assistant may read what is in them, and may use a model in the cloud: begin a key with `private-` to keep it from that. |
 | `internetHosts`, `secrets` | The sites a mod may reach, and the named key slots (each tied to one site and one header). Only with the `internet` permission. |
 | `entry` | `{ "page": "app/index.html" }`, plus `workers` for scripts the page runs as Workers. |
 | `answersSuspend` | `true` if the mod wants time to save before PM takes its frame down (below). |
@@ -90,6 +90,8 @@ A mod can only do what its manifest asks for and the person allows. The ids are 
 | `documents.text` | Read document text and search it. |
 | `calendar.read` | Read calendar events' time, title and place. |
 | `calendar.details` | Reserved. No call in API 1.0 uses it. |
+| `calendar.pick` | Ask the person to pick repeating events in a list PM shows them, and get only the ones they tick. |
+| `calendar.sync` | Hand PM a list to keep in the person's Google Calendar, once they turn it on in PM's own window. For PM's own mods. |
 | `tasks.write`, `milestones.write`, `documents.write` | Change tasks, milestones, or save notes. |
 | `ai` | Ask an AI model to do things, which can cost money. |
 | `internet` | Send and fetch things from named sites. |
@@ -97,11 +99,11 @@ A mod can only do what its manifest asks for and the person allows. The ids are 
 | `map.tiles` | PM's own mods only. Show map data that PM downloads or streams once the person chooses it, and see which areas they downloaded and what those are called. |
 | `people.places` | PM's own mods only. Read the names, addresses and current places of the people in the address book. |
 
-The last two are for a mod Atlas made and signed: PM refuses anyone else's mod that asks for either,
+`map.tiles` and `people.places` are for a mod Atlas made and signed: PM refuses anyone else's mod that asks for either,
 as an installed package and as a test folder. And because people's addresses must not leave the
 computer, a mod that asks for `people.places` may ask for `storage`, `ui.tab` and `map.tiles` beside
 it and nothing else, and of the contributions it may have `nav.tab` and `help` only, so no
-`calendar.overlay` or `focus.panel`. Anything added later is refused beside it too, until it is put on those short lists.
+`calendar.overlay`, `focus.panel`, `voice.input` or `voice.meetings`. Anything added later is refused beside it too, until it is put on those short lists.
 They hold for later versions as well: an update of a mod that has had `people.places` may ask for
 nothing outside them, even once it no longer asks for that, because its storage may still hold what it
 read. The person uninstalls the mod first, which deletes its storage. Only a test folder isn't held to
@@ -175,7 +177,7 @@ its own fonts, so name a fallback after `--head` and `--ui`.
 
 ### The API version and its window
 
-This PM serves mod API 1.5.
+This PM serves mod API 1.8.
 
 - **1.1** added `reduceMotion` to the theme (`theme.get` and `theme.changed`): `true` while PM's own
   Reduced motion setting is on. An older PM sends no such field, so read a missing one as `false`, and
@@ -190,6 +192,15 @@ This PM serves mod API 1.5.
   mods. PM offers it only for a mod whose `target` is 1.4 or later.
 - **1.5** added a panel on Focus (`focus.panel` in the manifest and `focus.panel.set`, below), for any
   mod. An older PM refuses a manifest that names `focus.panel`, so such a mod says `"min": "1.5"`.
+- **1.6** added the person's own pick of repeating calendar events (`ui.pickCalendarEvents` and
+  `calendar.picked`, below), for any mod, with a permission of its own (`calendar.pick`).
+  And, for PM's own mods, a list PM keeps in Google Calendar (`calendar.sync.*`, `ui.openCalendarSync` and
+  `calendar.syncChanged`, below).
+- **1.7** added `voice.input` in the manifest, for PM's own Voice mod: while it runs, PM's text boxes have a
+  microphone. PM listens and writes the words itself. No mod is given the sound or the words, and there is
+  no call for them.
+- **1.8** added `voice.meetings` in the manifest, for PM's own Meetings mod: while it runs, PM has a Meetings
+  tab that records a meeting and writes it down. The same holds: no mod is given any of it.
 
 A mod built for an older major version that is still in the window runs, marked "built for an older
 PM"; one built only for a major before the window is parked until it is updated. Calls marked
@@ -278,7 +289,7 @@ at once.
 
 ## Experimental surfaces
 
-Seventeen surfaces are outside the API's stability promise. They may change in any minor version, and
+Twenty-four surfaces are outside the API's stability promise. They may change in any minor version, and
 their error codes may change before PM's first release that includes them, so do not build anything
 lasting on them yet:
 
@@ -301,6 +312,13 @@ lasting on them yet:
 | `people.changed` (event) | `people.places` | The address book, or a list that places an address, changed; ask `people.places` again from the start. |
 | `map.showPlace` (event) | `people.places` | The person pressed "Show on map" beside an address on somebody's record; open your map on it. |
 | `focus.panel.set` | `storage` | Put lines on your panel on Focus ([above](#putting-lines-on-focus)). |
+| `ui.pickCalendarEvents` | `calendar.pick` | Open PM's own list of a calendar's repeating events, for the person to tick some. |
+| `calendar.picked` (event) | `calendar.pick` | The events the person ticked there. |
+| `calendar.sync.set` | `calendar.sync` | Hand PM the whole list it may keep in Google Calendar. |
+| `calendar.sync.get` | `calendar.sync` | Whether it is on, and what was changed in Google. |
+| `calendar.sync.keep` | `calendar.sync` | Say that the mod's own version of one entry stands. |
+| `ui.openCalendarSync` | `calendar.sync` | Open PM's own window, where the person turns it on or off. |
+| `calendar.syncChanged` (event) | `calendar.sync` | Something of that changed; ask `calendar.sync.get` again. |
 
 A key a mod needs is never typed into the mod, and the mod never sees it. The manifest names the slot,
 the one site it goes to and the one header it goes in, and the person types the key into PM's own field (the Mods tab for an installed mod; Settings >
@@ -353,6 +371,50 @@ An event with an empty payload. PM raises it when a calendar sync or change chec
 when a calendar is ticked or unticked, at most about every quarter second. It says nothing about
 what changed: ask `calendar.agenda` again. A change the person makes by hand inside PM does not
 raise it, so also ask again when your tab is shown.
+
+### Picking repeating events
+
+`ui.pickCalendarEvents()` opens PM's own list. The person chooses a calendar there, ticks events and
+presses the button, or closes it. Ask on a click, and go on: the call answers `{ opened: true }` at once.
+While another of PM's dialogs is open it is refused with `MOD-3001`.
+
+What they ticked comes to the page that asked as `calendar.picked`, in one or more events:
+
+```
+{ events: [{ uid, title, next, repeat }] }
+```
+
+- `next` is the day of the next one (`YYYY-MM-DD`, today included). `repeat` is `{ every, unit }`, with
+  `unit` one of `week`, `month` and `year`, or `null` when PM can't tell how often from the days it knows:
+  ask the person then, and don't guess.
+- `uid` names the whole series, by the rule `calendar.agenda` has for it, and may be `null`.
+- A yearly event is in the list too. `calendar.agenda` looks 60 days ahead and would miss it.
+- You are told nothing of the calendar's name, of the events that weren't ticked, or that the person closed
+  the list. A page that is gone by then is told nothing either, and PM tells the person so.
+- Titles are cut at 200 characters and are untrusted, as above.
+
+### A list in Google Calendar
+
+For PM's own mods. The mod says what should be there and PM writes it: the mod names no calendar, sees no
+event and can't start a sync. The person turns it on in PM's window, which shows every event first.
+
+`calendar.sync.set({ items })` hands over the whole list each time, up to 300 entries; an entry that is no
+longer in it loses its event:
+
+```
+{ key, title, start, repeat: { every, unit }, lines }
+```
+
+- `key` is the mod's own name for the entry and never changes. `start` is a day (`YYYY-MM-DD`), `repeat` as
+  in `calendar.picked`, and `lines` a few short lines of text PM puts in the event's description.
+- Hand it over whether it is on or not. PM keeps it on this computer, and sends it only once it is on.
+- What the person shouldn't have in Google is left out of `lines` by the mod: PM sends what it is given.
+
+`calendar.sync.get()` answers `{ on, problem, changes }`. A change is an event that was edited or deleted in
+Google Calendar: `{ key, gone, title, start, repeat, lines }`, with `null` for what wasn't touched and
+`repeat: "ends"` when the event was given an end. Offer it to the person and never apply it by yourself. If they take
+it, change your list and hand it over; if they don't, call `calendar.sync.keep({ key })`, and PM writes your
+version again. Everything in a change is the person's text: untrusted, as above.
 
 ### The map
 

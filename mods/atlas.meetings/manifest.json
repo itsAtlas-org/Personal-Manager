@@ -1,0 +1,45 @@
+{
+  "id": "atlas.meetings",
+  "name": "Meetings",
+  "description": "Record a meeting and get a document with what was said. The words are worked out on your computer unless you choose otherwise.",
+  "version": "1.0.0",
+  "apiVersion": {
+    "min": "1.8",
+    "target": "1.8"
+  },
+  "publisher": {
+    "tier": "first",
+    "author": "Atlas",
+    "sourceRepo": "itsAtlas-org/Personal-Manager",
+    "commit": "0000000000000000000000000000000000000000"
+  },
+  "authors": ["Bobby Yu"],
+  "licence": "AGPL-3.0-or-later",
+  "permissions": [],
+  "contributions": {
+    "voice.meetings": {},
+    "help": [
+      {
+        "id": "meetings-record",
+        "title": "Record a meeting",
+        "body": "Open the Meetings tab, tell everyone that you are recording, and press Record. You can use the rest of PM meanwhile: a red Recording sign stays in view, with the time and a Stop button.\nPM hears what your microphone hears. In an online call that is you, and the others only if they come out of your speakers.\nPress Stop when the meeting is over. If nobody speaks for 15 minutes, or after 8 hours, PM stops by itself."
+      },
+      {
+        "id": "meetings-after",
+        "title": "What you get",
+        "body": "One document with what was said and the time beside it, waiting in Review like any other new document. Speech models make mistakes, so check names and figures, and it doesn't say who spoke.\nTick \"Write a summary too\" and your Background AI model puts one at the top, with what was decided and what is to be done.\nThe sound is deleted as soon as the document is there, unless you tick \"Keep the sound\"."
+      },
+      {
+        "id": "meetings-others",
+        "title": "Tell the others",
+        "body": "In many places you may only record people who know about it, or who agreed. PM can't check that for you, so say it at the start, and stop if somebody doesn't want it."
+      }
+    ]
+  },
+  "entry": {
+    "page": "app/index.html"
+  },
+  "engines": {
+    "frame": true
+  }
+}

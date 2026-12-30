@@ -23,6 +23,8 @@ import {
   scan,
   CATALOGUE_FILE,
   LEDGER_FILE,
+  SPEECH_FILE,
+  speechProblems,
 } from "./check-model-licences.mjs";
 
 const APACHE = {
@@ -81,6 +83,7 @@ function fixture({ entries, terms, models, schemaVersion = 2, hash }) {
     }),
   );
   writeFileSync(join(root, LEDGER_FILE), JSON.stringify({ version: 1, terms, models }));
+  writeFileSync(join(root, SPEECH_FILE), JSON.stringify({ models: [speechModel()] }));
   writeFileSync(
     join(root, "src-tauri", "src", "local_catalog.rs"),
     'assert_eq!(\n    cat.schema_version, 2,\n    "catalog schema version"\n);',
@@ -98,6 +101,49 @@ function filler(count) {
   }
   return { entries, models };
 }
+
+/** A speech model as `src-tauri/speech_models.json` lists one, with nothing wrong with it. */
+const speechModel = (over = {}) => ({
+  id: "small-1",
+  revision: "a".repeat(40),
+  page: "https://example.com/model",
+  licence: {
+    id: "Apache-2.0",
+    ...APACHE,
+    reviewed: '2026-12-30: the page says "released under Apache 2.0"',
+  },
+  files: [{ path: "a.onnx", bytes: 5, sha256: "b".repeat(64) }],
+  ...over,
+});
+
+describe("speechProblems", () => {
+  const of = (over) => speechProblems({ models: [speechModel(over)] }).join("\n");
+
+  it("has nothing against a model that is pinned, sized, hashed and read", () => {
+    expect(of({})).toBe("");
+  });
+
+  it("refuses a branch for a revision, and a file nobody can check", () => {
+    expect(of({ revision: "main" })).toMatch(/isn't pinned to a commit/);
+    expect(of({ files: [{ path: "a.onnx", bytes: 0, sha256: "x" }] })).toMatch(
+      /how big a\.onnx is[^]*no SHA-256 for a\.onnx/,
+    );
+    expect(of({ files: [] })).toMatch(/lists no files/);
+  });
+
+  it("wants a licence somebody read, whole enough to show", () => {
+    const { licence } = speechModel();
+    expect(of({ licence: { ...licence, reviewed: "yes" } })).toMatch(/nobody says they read/);
+    expect(of({ licence: { ...licence, summary: " " } })).toMatch(/no licence `summary`/);
+    expect(of({ licence: { ...licence, open: undefined } })).toMatch(/must say whether/);
+    expect(of({ licence: undefined })).toMatch(/https url for its licence/);
+  });
+
+  it("notices a model that is there twice, and a list with none", () => {
+    expect(speechProblems({ models: [speechModel(), speechModel()] }).join()).toMatch(/twice/);
+    expect(speechProblems({}).join()).toMatch(/lists no model/);
+  });
+});
 
 describe("rustSchemaVersion", () => {
   it("reads the pinned version out of the parse-guard assertion", () => {

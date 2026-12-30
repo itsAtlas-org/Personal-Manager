@@ -58,7 +58,7 @@
 //! the payload from the store (never PM's own event), and sends only into the outbox of a session
 //! that may hear it (`mods::outbox`), bounded by the frame's acknowledgements.
 
-mod ai;
+pub(crate) mod ai;
 #[cfg(test)]
 mod ai_prompt_tests;
 #[cfg(test)]
@@ -107,6 +107,9 @@ mod overlay_calls;
 mod overlay_tests;
 pub mod people_mark;
 pub mod permissions;
+mod pick_calls;
+#[cfg(test)]
+mod pick_tests;
 mod place_calls;
 #[cfg(test)]
 mod place_tests;
@@ -122,6 +125,9 @@ mod storage;
 mod surface;
 #[cfg(test)]
 mod surface_tests;
+mod sync_calls;
+#[cfg(test)]
+mod sync_tests;
 pub mod table;
 pub(crate) mod task_calls;
 #[cfg(test)]
@@ -142,7 +148,9 @@ use tauri::{AppHandle, Manager};
 
 pub use error::{Code, ModError};
 pub use limits::Calls;
+pub use pick_calls::hand_events;
 pub use place_calls::show_place;
+pub use sync_calls::{calendar_sync_changed, may_sync_calendar};
 
 #[cfg(test)]
 pub(crate) use ai::PromptRoute;
@@ -205,9 +213,9 @@ pub trait Host: Clone + Send + Sync + 'static {
     type MapNet: HopFetcher + 'static;
     fn map(&self) -> &MapData<Self::MapNet>;
 
-    /// The model side `ai.complete` goes through: the real one routes, prices and calls PM's AI; a
+    /// The model side `ai.complete` goes through, and the assistant's own for an app that asks it: the real one routes, prices and calls PM's AI; a
     /// test scripts it, so the call's money rules run with no model.
-    type Model: ai::ModelEdge + 'static;
+    type Model: ai::ModelEdge + super::mcp::to_assistant::AssistantEdge + 'static;
     fn model(&self) -> &Self::Model;
 
     /// Settle what a write left for after its DB guard was dropped (`calls::write`): the task views
@@ -399,11 +407,19 @@ pub enum PageAction {
     /// mod isn't told whether they are still there.
     #[serde(rename = "ui.openPerson")]
     UiOpenPerson,
+    /// PM's own list of the repeating events of a calendar, where the person ticks the ones the mod gets
+    /// (`ui.pickCalendarEvents`). The page answers at once; what was ticked comes as `calendar.picked`.
+    #[serde(rename = "ui.pickCalendarEvents")]
+    UiPickCalendarEvents,
+    /// PM's own window where the person turns the sync with Google Calendar on or off
+    /// (`ui.openCalendarSync`).
+    #[serde(rename = "ui.openCalendarSync")]
+    UiOpenCalendarSync,
 }
 
 impl PageAction {
     #[cfg_attr(not(test), allow(dead_code))]
-    pub const ALL: [PageAction; 7] = [
+    pub const ALL: [PageAction; 9] = [
         Self::ThemeGet,
         Self::UiOpenDocument,
         Self::SecretsSet,
@@ -411,6 +427,8 @@ impl PageAction {
         Self::UiOpenTaskEditor,
         Self::UiOpenMapData,
         Self::UiOpenPerson,
+        Self::UiPickCalendarEvents,
+        Self::UiOpenCalendarSync,
     ];
 
     #[cfg_attr(not(test), allow(dead_code))]
@@ -423,6 +441,8 @@ impl PageAction {
             Self::UiOpenTaskEditor => "ui.openTaskEditor",
             Self::UiOpenMapData => "ui.openMapData",
             Self::UiOpenPerson => "ui.openPerson",
+            Self::UiPickCalendarEvents => "ui.pickCalendarEvents",
+            Self::UiOpenCalendarSync => "ui.openCalendarSync",
         }
     }
 }

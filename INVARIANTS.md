@@ -570,6 +570,9 @@ model call — but a failed insert is **reported**, never silently swallowed.
 **Why.** A silent `let _ =` around a rejecting `CHECK` hid missing cost data for months. The rule
 now is: swallow the failure, print the reason.
 
+Speech sent to a company (#1268) is a model call too, `kind` `speech`: one row for each recording, and one for
+each live line, booked when the line is dropped however it ended (`speech/cloud.rs`).
+
 **Co-signers.** A new arm that calls a model routes through `log_usage` with its own `kind`. A new
 `kind` value goes in the column's `CHECK` list in the same PR.
 
@@ -600,6 +603,10 @@ in `contacts_sync/groups.rs`, and the label outbox's two operations in `people/o
 PM pins `zdr: true` and `data_collection: "deny"` on every OpenRouter request, and the catalogue is
 filtered to models with a ZDR endpoint. A model that cannot be served under ZDR is therefore not
 merely discouraged — it cannot be called at all through OpenRouter.
+
+Speech goes the same way (`openrouter::transcribe`): the same two pins on every request, and only the speech
+models that are on OpenRouter's zero-retention list are offered (`openrouter::list_speech_models`). A list that
+can't be read, or names none, offers none.
 
 A provider key the person adds themselves (today: their own OpenAI, Google Gemini or Anthropic key) follows THAT provider's
 terms, which are not zero data retention. That carve-out is explicit and bounded: it is opt-in per
@@ -897,7 +904,8 @@ Changing a Google event (#884), an Outlook one (#1490) or an iCloud one (#1491) 
 `google_io`, `outlook_io` and `icloud_events` are the only code that sends a calendar write (`outlook_io`
 alone may name `microsoft::calendar_request`, the one function that can change anything in an Outlook
 calendar, and `icloud_events` alone `dav::Client::save_to_icloud_calendar`, the one that can in an iCloud
-calendar), and the webview's wrappers are imported only by the editor's hook. No module that calls a model names any of it,
+calendar), and the webview's wrappers are imported only by the editor's hook. The one other thing that writes is a mod's list
+the user turned on (below), through that same path, with a hook of its own. No module that calls a model names any of it,
 sends an authorised Google request, or holds a Google or Outlook calendar API URL; no other module holds
 such a URL beside anything that could send more than a read; and the write path calls no model.
 `scripts/check-calendar-write-fence.mjs` (`just calendar-write-fence`) and an `eslint.config.js` import
@@ -910,10 +918,24 @@ model path that builds a Calendar URL and sends it with the stored token. None w
 PM's model calls also have no tools today, which is the other half of this guarantee.
 
 **Co-signers.** A new write (create, RSVP, a series edit) is a command in `calendar_edit.rs`, added
-to the fence's `WRITE_COMMANDS` and the ESLint rule with its wrapper (the fence fails until it is),
+to the fence's `WRITE_COMMANDS` (or `MOD_SYNC_COMMANDS`) and the ESLint rule with its wrapper (the fence fails until it is),
 and sends through `google_io`, `outlook_io` or `icloud_events`. AI editing (Stage 4) is a deliberate design of
 its own, with the user approving each change before it is sent, and it changes this entry and the
 fence on purpose rather than routing around them.
+
+**A mod's list in Google Calendar (#1405) is written by PM, never by the mod.** A mod of Atlas's own that
+holds `calendar.sync` hands PM a list (a name, a day, how often it repeats, a few short lines) and is told
+what changed in Google. It names no calendar and no event, and it can't start a sync. The user turns it on
+in PM's own window (`SyncCalendarWindow.tsx`), which picks the calendar and shows every event as it will be
+written; the yes carries a digest of what was shown, and a list that differs by then writes nothing.
+`mod_calendar_sync.rs` holds the rules and sends nothing. `calendar_edit/mod_sync.rs` sends, through the
+same `google_io` and the same checks as the editor (the account's editing choice, a fresh copy and its
+version first). PM changes and deletes only events that carry its own mark for that mod, and events the
+user ticked in that window; one the user ticked is never deleted. A change made in Google is offered to the
+mod's page and never applied by itself, and more than a few deletes at once wait for a yes. The commands
+are the fence's `MOD_SYNC_COMMANDS`, and their wrappers belong to `useModCalendarSync.ts` alone, which may
+name none of the editor's. Rule 8 keeps every file under `src-tauri/src/mods/` from naming the sending
+half. No model is involved.
 
 **A line in the Focus box can ask for one new event or for one event at another time (#1447), and the fence
 stays shut.** The model says which event of PM's own list, which day and which time (`assistant/events.rs`), and that is
@@ -1602,15 +1624,16 @@ runtime passes the manifest's `answersSuspend` (`InstalledMod::from_ledger` take
 argument), and a mod whose code calls `flushed()` says `"answersSuspend": true` (`check-mods.mjs`
 holds the two together for every mod in this repo).
 
-### I-39 · The MCP server is read-only, off by default per device, and its clients are bound to the device that minted them — **Held**
+### I-39 · The MCP server changes nothing, is off by default per device, and its clients are bound to the device that minted them — **Held**
 
 PM can answer a connected app (an AI app on this computer, speaking MCP) over a local socket, and it
 is the only standing way PM listens for another program (the loopback port of an account sign-in
 exists only while a sign-in is open; `mods::mcp`, Mods spec 1.16). Four things hold together.
-**It only reads**: `tools/list` is exactly five read tools (`search`, `tasks`, `events`, `projects`,
-`milestones`), filtered by the scopes the person ticked (`documents.text`, `tasks.read`,
-`calendar.read`, `projects.read`), and a test holds the list to those names; nothing the server
-reaches writes. **It is off until this device says on**: the switch and the pairings live in
+**It changes nothing**: `tools/list` is five read tools (`search`, `tasks`, `events`, `projects`,
+`milestones`) and the assistant's two (`ask_assistant`, `suggest`, below), filtered by the scopes the
+person ticked (`documents.text`, `tasks.read`, `calendar.read`, `projects.read`, `assistant.ask`,
+`assistant.suggest`), and a test holds the list to those names; the most an app can leave is a
+suggestion that waits for the person's yes. **It is off until this device says on**: the switch and the pairings live in
 `data_dir/mods-mcp.json` (keyed by vault id and the vault folder's one-way tag, as developer mode is,
 I-34), never in the store, so a restore, a copied database or a joined shared vault carries no "on"
 and no pairing with it; a file that is missing, unreadable, over a cap or not what PM writes is off
@@ -1626,15 +1649,34 @@ the argument caps, and the same three checks again before an answer is sent. Tho
 guarantee; the hooks that close connections early (lock, store close, vault switch, revoke, quit) are
 tidying, and a test proves each refusal with the hooks off.
 
+**An app can ask the assistant, and is told nothing it couldn't read itself** (Atlas, 30-12-2026: "only
+kinds of data ticked for the app"; `mods/mcp/to_assistant.rs`, `assistant/for_app.rs`). The assistant sees all
+of PM, but an app has the web and an AI provider of its own. So its question is not answered from the
+assistant's look-up with something held back afterwards: the request is made from the rows the app's own
+read tools give, over the same `Projection`, and `for_app.rs` names no table and no reader of the person's
+data. Mail, contacts, guests, past chats, notes, the day's plan and what PM learned about the person have no
+scope, so they are never in it, and the request says which kinds weren't ticked. A test asks with every
+combination of ticks and reads what the model was sent. The question is another program's text: it goes in
+the user message, starts no web search and no change, and no other model is shown it. An app's next question
+may go on from its own last ones, for an hour, and only from answers made while it was allowed no more than now.
+The person sees every question and answer in the Assistant tab. It asks as `Role::Assistant`, one question at a time and
+60 an hour for all apps together, and the assistant's own switch turns it off.
+
+**An app's suggestion always waits** (`changes::left_by_app`, I-46): never made at once, whatever the
+person chose for small things. It names a task or a milestone by an id, which takes the scope that reads
+it. It takes the place of the same app's own on the same point and of nothing else's, at most 20 wait, and
+a no stands.
+
 **Why.** An AI app holding a token can read what its scopes cover and send it to its own AI
 provider, outside PM's zero-data-retention promise, so the only safe defaults are off, narrow, and
 bound to the machine that was asked. The store is shared by every device in a vault and can be
 written by any member, so nothing that decides who may read can live in it alone; and a restore must
 never be able to turn a listener on.
 
-**Co-signers.** A new tool is a read, names its scope in `tools::TOOLS`, and goes through the same
+**Co-signers.** A new tool names its scope in `tools::TOOLS`. One that reads goes through the same
 cores as the mod calls over a `Projection` made from the client's scopes (a field the scopes do not
-cover is absent from the answer). Nothing listens but the 0700 folder's socket (no TCP, no loopback
+cover is absent from the answer). A new kind of data for the assistant's answer to an app needs a scope of
+its own first; never give `for_app.rs` anything from `for_chat.rs`, `gather.rs` or the Focus box. Nothing listens but the 0700 folder's socket (no TCP, no loopback
 port), and the folder, the socket's mode and the peer's user are checked at every start and accept.
 Another table that holds anything a client may read is added to the strip and the reset
 (I-32). A shipped scope id or tool name is never renamed (they are frozen by API 1.0). A
@@ -1783,6 +1825,9 @@ there are. `Billing::Rejected` is stamped in exactly the places that see a respo
 body is read (`cloud_openai::{stream, complete}`, `anthropic_direct::send_with_one_retry`);
 `NeverLeft` is read from a wire mark that is fresh for the attempt (`llm_gateway::attempt`) and still
 counts on a mod's outer mark, so a nested attempt never hides a send from a mod's booking refund.
+
+A recording of speech is a request like any other: it is sent again only after `NeverLeft` or `Rejected`, twice
+at most, and always to the company and the model it was for (`speech/cloud.rs`, `may_ask_again`).
 
 A row that is not in the person's list for the role is never used. The list is theirs: nothing adds a
 row to it but their own edit (the editor, "Use … from now on", or the first-run setup, whose every
@@ -2025,8 +2070,9 @@ their own edit calls (`tasks`, `milestones::ops`, `flags`), in one transaction w
   at once, with Undo in sight, when the person chose that on this computer (`Small::AtOnce`), it comes from a
   line they typed in the Focus box, and every word it writes is in that line. The caller says where a batch comes from,
   never the model, and the words are checked in Rust. Deleting, several at once, milestones, reminders, and anything
-  from the report, a chat, a document, a mail or the web always ask (Atlas, 29-12-2026). So does "Make it a task" on
-  the line of the day, whose words are a document's (`commands/focus_line.rs`).
+  from the report, a chat, a document, a mail, the web or another app (`changes::left_by_app`, I-39) always ask
+  (Atlas, 29-12-2026). So does "Make it a task" on the line of the day, whose words are a document's
+  (`commands/focus_line.rs`).
 - **A line in the Focus box is an order; what it may mean is data.** `assistant/orders.rs` sends the model the line and the
   tasks, milestones and projects it could be about, each with an id. A change is only ever about one of those ids.
   Where the line fits another task as well as the one the model took, the person picks. A line that goes on from an
@@ -2115,6 +2161,55 @@ instructions.
 Anything that comes to change a mailbox in another way (filing in Outlook, rules, sending) or lets a
 model read mail (the assistant, once per account and only when the person said
 yes) changes this entry on purpose, in the same pull request.
+
+---
+
+### I-48 · PM's microphone is open only while somebody asked it to listen, and shows it — **Enforced**
+
+- **The person begins it, each time.** They press the microphone on a text box, or its shortcut, or Record in the
+  Meetings tab. Nothing in PM opens it by itself: no schedule, model, chat, mod or connected app can, and there is
+  no word it waits for. `Microphone::open` has two callers, `commands/voice.rs` and `commands/meetings.rs`, and a
+  test reads the tree for another.
+- **Only while its mod runs, and PM is unlocked.** Voice is the one for text boxes and Meetings the one for the
+  recorder. Rust asks before it opens the microphone (`mods::voice::require_on`), and closes an open one when the
+  mod is paused or removed. The mod is a switch: it gets no sound and no words, and only an Atlas mod may be it
+  (`package::permission_fault`).
+- **It shows for as long as it is open**: "Listening" beside the box, with the loudness. When the window that
+  shows it is gone or loads again, the microphone closes (`Dictation::drop_any`, and `tell`'s answer).
+- **It ends by itself** after a minute without a word, when another program has been in front for a second, and at
+  once when the person types, presses somewhere else, goes to another box or the box is taken off the page.
+- **What is said into a text box is never kept as sound.** It goes from the microphone to the engine in memory, and
+  the engine is a process of its own whose sandbox keeps it off the network (`sidecar_engine.rs`). No log has a word
+  of what was said. What couldn't be sent to a company stays in memory for "Try again", until the person closes that
+  message or speaks again, or PM locks (`Dictation::again`).
+- **It leaves this computer only for a company the person chose by name**, after a question that says so.
+  Settings → Voice has "This computer" until then, on each computer anew (`voice.json` is never synced or backed
+  up), and a stored word PM doesn't know is "This computer" (`By::from_setting`). The sign names the company
+  for as long as it hears them. Whether it is still their choice is asked again before each recording goes out
+  (`cloud::Still`). A key that is missing or refused ends the listening and says so: nothing falls back from this
+  computer to a company, or from one company to another.
+- **The words are the person's to send.** They go into the box the person was in, as typing does. Nothing here
+  presses Enter, and Enter while PM listens only stops it. Boxes for keys, passwords and ids, and the ones that
+  ask to type a name before something is deleted, have no microphone (`data-dictation="off"`).
+- **A meeting's recording is the exception to the last points, and says so.** It goes on when the person leaves the
+  tab, so its sign is in the title bar of every window, on the lock screen too, with the time and Stop
+  (`RecordingSign.tsx`), and in the window's name in the taskbar; closing the window to the tray minimises it
+  instead (`tray.rs`). It ends after 15 minutes without speech, after 8 hours, and when the vault is closed. Its
+  sound is on the disk until the document is there, encrypted under a key of its own that only the vault has
+  (`speech/tape.rs`), then deleted, unless the person ticked "Keep the sound" before it began
+  (`speech/recorder.rs`). The key goes first, so a file the disk won't let go of can't be read.
+- **PM says to tell the others, on the page that records, every time.** It can't check that they were told.
+- **No page of PM's can open it either.** The webview refuses microphone, camera and screen to every page and
+  every mod's frame (`mods/engine.rs`).
+
+**Why.** A microphone in a room hears everybody in it, and somebody who can't tell whether it is on can't trust
+the program that has it.
+
+**Co-signers.** `speech/microphone.rs`, `speech/dictation.rs`, `speech/cloud.rs`, `openai_speech.rs`,
+`speech/recorder.rs`, `speech/tape.rs`, `commands/voice.rs`, `commands/meetings.rs`, `mods/voice.rs`,
+`mods/engine.rs`, `tray.rs`, `DictationHost.tsx`, `lib/dictation/`, `lib/recording.ts`, `components/meetings/`.
+Whatever comes to listen for another reason (the other side of a call), or sends sound to another service, changes
+this entry on purpose, in the same pull request.
 
 ---
 

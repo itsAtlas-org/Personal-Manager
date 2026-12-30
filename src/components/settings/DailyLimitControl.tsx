@@ -168,6 +168,7 @@ export function DailyLimitControl({ provider, name, limit, onChanged, onError }:
           >
             {(cp) => (
               <Input
+                data-dictation="off"
                 {...cp}
                 type="text"
                 inputMode="decimal"

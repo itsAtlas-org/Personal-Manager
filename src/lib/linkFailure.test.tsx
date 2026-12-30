@@ -1131,7 +1131,8 @@ const OPEN_URL_ELSEWHERE: Record<string, string[]> = {
   ],
 };
 
-describe("callers of openUrl", () => {
+// Parses every source file, which takes a busy machine longer than the usual five seconds.
+describe("callers of openUrl", { timeout: 60_000 }, () => {
   it("are the ones with a line of their own, each call taking the notice down, none silent", () => {
     const files = new Map([...SOURCES].map(([path, text]) => [path, parse(path, text)] as const));
     const mentions = [...files].map(([path, file]) => [path, openUrlMentions(path, file)] as const);

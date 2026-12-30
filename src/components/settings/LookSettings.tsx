@@ -231,6 +231,7 @@ export function LookSettings({ onOpenAccessibility }: { onOpenAccessibility?: ()
                       </span>
                       <div className="flex items-center gap-2">
                         <Input
+                          data-dictation="off"
                           value={autoLocation}
                           onChange={(e) => setAutoLocation(e.target.value)}
                           placeholder={

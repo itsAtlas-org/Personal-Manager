@@ -824,6 +824,7 @@ impl<'a, S: LedgerStore> Ledger<'a, S> {
                 return Err(LedgerError::NotInstalled);
             }
             prune_calendar_hidden(&tx, id)?;
+            forget_calendar_sync(&tx, id)?;
             disk::failpoint(Step::Commit).map_err(LedgerError::Disk)?;
             tx.commit()?;
             Ok(())
@@ -1387,6 +1388,12 @@ pub(crate) fn prune_calendar_hidden(conn: &Connection, id: &ModId) -> rusqlite::
     Ok(())
 }
 
+/// The mod's list for the person's Google Calendar and what PM remembers of that sync, which go with it.
+/// The events stay: they are in the person's own calendar. For every caller of [`prune_calendar_hidden`].
+pub(crate) fn forget_calendar_sync(conn: &Connection, id: &ModId) -> rusqlite::Result<()> {
+    crate::mod_calendar_sync::forget(conn, id.as_str())
+}
+
 /// The `calendar_ui` blob without the mod's overlay in its `hidden` list, or `None` when it has none.
 fn without_hidden(blob: &str, id: &ModId) -> Option<String> {
     let mut value: Value = serde_json::from_str(blob).ok()?;
@@ -1774,6 +1781,10 @@ fn settle_registry(runtime: &ModRuntime, writes: impl FnOnce() -> bool) -> bool 
 pub fn on_store_closed(app: &AppHandle) {
     // The MCP socket goes with the store: its connections end and the listener comes down.
     super::mcp::supervisor::on_store_closed(app);
+    // Whoever is speaking has no page to speak to any more, and the mod that let them went too.
+    if let Some(dictation) = app.try_state::<crate::speech::dictation::Dictation>() {
+        dictation.drop_any();
+    }
     if let Some(runtime) = app.try_state::<ModRuntime>() {
         {
             let _ledger = runtime.ledger_lock();

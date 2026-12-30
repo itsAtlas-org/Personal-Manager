@@ -38,13 +38,14 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-/** A throwaway tree holding the two locks and a licences file. */
-function fixture({ base, ocr = [], packages }) {
+/** A throwaway tree holding the locks and a licences file. */
+function fixture({ base, ocr = [], voice = [], packages }) {
   const root = mkdtempSync(join(tmpdir(), "pm-licences-"));
   roots.push(root);
   mkdirSync(join(root, "sidecar"));
   writeFileSync(join(root, LOCKS[0]), lock(base));
   writeFileSync(join(root, LOCKS[1]), lock(ocr));
+  writeFileSync(join(root, LOCKS[2]), lock(voice));
   writeFileSync(join(root, LICENCES_FILE), JSON.stringify({ version: 1, packages }));
   return root;
 }
@@ -119,6 +120,17 @@ describe("lockedPackages", () => {
     );
   });
 
+  it("lets the speech engine's lock differ from the base: it has a venv of its own", () => {
+    const root = fixture({
+      base: [["numpy", "2.4.6"]],
+      voice: [["numpy", "2.5.1"]],
+      packages: {},
+    });
+    const packages = lockedPackages(root);
+    expect(packages.conflicts).toEqual([]);
+    expect(packages[0].versions).toEqual(["2.4.6", "2.5.1"]); // and both need a reviewed licence
+  });
+
   it("ignores a package only an optional component has", () => {
     const root = fixture({ base: [], ocr: [["rapidocr", "3.9.2"]], packages: {} });
     expect(lockedPackages(root).conflicts).toEqual([]);
@@ -130,7 +142,7 @@ describe("scan", () => {
     const root = new URL("..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
     const { problems, count } = scan(root);
     expect(problems).toEqual([]);
-    // 61 across the two locks (the floor is 50, so one package leaving is not a failure). A collapse
+    // 63 across the three locks (the floor is 50, so one package leaving is not a failure). A collapse
     // to a handful means the parser broke.
     expect(count).toBeGreaterThan(50);
   });

@@ -35,6 +35,9 @@ const MODELS_ENDPOINT: &str = "https://openrouter.ai/api/v1/models";
 /// the catalogue. This is what lets PM filter the picker to models it can actually serve
 /// rather than only failing closed at request time.
 const ZDR_ENDPOINT: &str = "https://openrouter.ai/api/v1/endpoints/zdr";
+/// Speech to words (`speech/cloud.rs`), and the models that do it.
+const SPEECH_ENDPOINT: &str = "https://openrouter.ai/api/v1/audio/transcriptions";
+const SPEECH_MODELS_ENDPOINT: &str = "https://openrouter.ai/api/v1/audio/transcriptions/models";
 
 // The HTTP client every cloud call shares, and the rule that no request carries an app-attribution
 // header or a `User-Agent`, are in `cloud_openai.rs`; the catalogue and ZDR fetches below go through
@@ -474,6 +477,128 @@ pub async fn list_models() -> Result<Vec<ModelInfo>> {
             input_modalities: m.input_modalities,
         })
         .collect())
+}
+
+/// A speech-to-text model, as Settings lists it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SpeechModel {
+    pub id: String,
+    pub name: String,
+}
+
+/// The speech-to-text models that have an endpoint with zero data retention. Like [`list_models`], it
+/// fails rather than list one that PM's own pin would refuse.
+pub async fn list_speech_models() -> Result<Vec<SpeechModel>> {
+    let (models, zdr_ids) = tokio::try_join!(
+        fetch_speech_models(SPEECH_MODELS_ENDPOINT),
+        fetch_zdr_model_ids()
+    )?;
+    Ok(models
+        .into_iter()
+        .filter(|m| zdr_ids.contains(&m.id))
+        .collect())
+}
+
+async fn fetch_speech_models(url: &str) -> Result<Vec<SpeechModel>> {
+    #[derive(Deserialize)]
+    struct Resp {
+        data: Vec<Raw>,
+    }
+    #[derive(Deserialize)]
+    struct Raw {
+        id: String,
+        #[serde(default)]
+        name: String,
+    }
+    let response = cloud_openai::http()
+        .get(url)
+        .timeout(std::time::Duration::from_secs(30))
+        .send()
+        .await?;
+    if !response.status().is_success() {
+        let status = response.status();
+        let detail = crate::error::truncate_detail(&response.text().await.unwrap_or_default());
+        return Err(Error::Other(format!(
+            "OpenRouter's list of speech models didn't come ({status}): {detail}"
+        )));
+    }
+    let parsed: Resp = response.json().await?;
+    Ok(parsed
+        .data
+        .into_iter()
+        .map(|m| SpeechModel {
+            name: if m.name.trim().is_empty() {
+                m.id.clone()
+            } else {
+                m.name
+            },
+            id: m.id,
+        })
+        .collect())
+}
+
+/// What goes out for a recording: the sound, the model and the same pin as every other request ([`decorate`]).
+fn speech_body(model: &str, wav: &[u8], language: Option<&str>) -> serde_json::Value {
+    use base64::Engine;
+    let mut body = serde_json::json!({
+        "model": model,
+        "input_audio": {
+            "data": base64::engine::general_purpose::STANDARD.encode(wav),
+            "format": "wav",
+        },
+        "provider": { "zdr": true, "data_collection": "deny" },
+    });
+    if let Some(language) = language {
+        body["language"] = language.into();
+    }
+    body
+}
+
+/// The words in a recording. ONE request; the caller has asked the daily limit.
+pub(crate) async fn transcribe(
+    key: &str,
+    model: &str,
+    wav: &[u8],
+    language: Option<&str>,
+) -> Result<Completion> {
+    transcribe_at(SPEECH_ENDPOINT, key, model, wav, language).await
+}
+
+async fn transcribe_at(
+    url: &str,
+    key: &str,
+    model: &str,
+    wav: &[u8],
+    language: Option<&str>,
+) -> Result<Completion> {
+    let request = cloud_openai::http()
+        .post(url)
+        .timeout(std::time::Duration::from_secs(120));
+    let request = cloud_openai::bearer(request, key).json(&speech_body(model, wav, language));
+    let response = crate::wire_mark::send(request).await?;
+    if !response.status().is_success() {
+        let status = response.status();
+        let detail = cloud_openai::bounded_error_body(&response.text().await.unwrap_or_default());
+        return Err(request_error(status, &detail).with_response_status(status.as_u16()));
+    }
+    let value: serde_json::Value = response.json().await?;
+    let text = value["text"]
+        .as_str()
+        .ok_or_else(|| Error::Other("OpenRouter's answer had no words in it".into()))?;
+    let usage = &value["usage"];
+    Ok(Completion {
+        text: text.to_owned(),
+        model: Some(model.to_owned()),
+        usage: Usage {
+            prompt_tokens: usage["input_tokens"].as_i64(),
+            completion_tokens: usage["output_tokens"].as_i64(),
+            cost: usage["cost"]
+                .as_f64()
+                .filter(|c| c.is_finite() && *c >= 0.0),
+            ..Usage::default()
+        },
+        truncated: false,
+    })
 }
 
 /// Parse a price string ("0.000003") into a float, discarding anything that isn't
@@ -1236,5 +1361,91 @@ mod tests {
             serde_json::json!("the latest turn"),
             "the dynamic turn after the breakpoint stays uncached"
         );
+    }
+
+    /// One reply on a port of this computer, and all that was asked for it.
+    fn answers(
+        status: &'static str,
+        body: &'static str,
+    ) -> (String, std::sync::mpsc::Receiver<String>) {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        let (give, take) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let (mut sock, _) = listener.accept().unwrap();
+            sock.set_read_timeout(Some(std::time::Duration::from_millis(300)))
+                .unwrap();
+            let (mut seen, mut buf) = (Vec::new(), [0u8; 4096]);
+            while let Ok(n) = sock.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                seen.extend_from_slice(&buf[..n]);
+            }
+            let _ = write!(
+                sock,
+                "HTTP/1.1 {status}\r\ncontent-type: application/json\r\nconnection: close\r\ncontent-length: {}\r\n\r\n{body}",
+                body.len()
+            );
+            give.send(String::from_utf8_lossy(&seen).into_owned())
+                .unwrap();
+        });
+        (url, take)
+    }
+
+    #[tokio::test]
+    async fn speech_is_sent_with_the_same_pin_and_its_cost_is_openrouters() {
+        let (url, asked) = answers(
+            "200 OK",
+            r#"{"text":"Buy milk.","usage":{"seconds":3.2,"cost":0.0002,"input_tokens":40,"output_tokens":4}}"#,
+        );
+        let done = transcribe_at(&url, "key", "maker/ears", b"RIFF", Some("en"))
+            .await
+            .unwrap();
+        assert_eq!(done.text, "Buy milk.");
+        assert_eq!(done.usage.cost, Some(0.0002));
+        assert_eq!(done.usage.prompt_tokens, Some(40));
+        let asked = asked.recv().unwrap();
+        let body: serde_json::Value =
+            serde_json::from_str(asked.split("\r\n\r\n").nth(1).unwrap()).unwrap();
+        assert_eq!(
+            body,
+            serde_json::json!({
+                "model": "maker/ears",
+                "language": "en",
+                "input_audio": { "data": "UklGRg==", "format": "wav" },
+                "provider": { "zdr": true, "data_collection": "deny" },
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn a_refused_recording_says_why_and_that_it_cost_nothing() {
+        let (url, _asked) = answers(
+            "402 Payment Required",
+            r#"{"error":{"message":"no credit"}}"#,
+        );
+        let e = transcribe_at(&url, "key", "maker/ears", b"RIFF", None)
+            .await
+            .err()
+            .unwrap();
+        let f = e.provider_failure().unwrap();
+        assert_eq!(f.class, FailureClass::NoCredit);
+        assert_eq!(f.billing, crate::error::Billing::Rejected);
+    }
+
+    #[tokio::test]
+    async fn the_list_of_speech_models_reads_whatever_else_is_in_it() {
+        let (url, _asked) = answers(
+            "200 OK",
+            r#"{"data":[{"id":"a/one","name":"One","endpoints":[],"created":1},{"id":"a/two"}]}"#,
+        );
+        let models = fetch_speech_models(&url).await.unwrap();
+        let names: Vec<_> = models
+            .iter()
+            .map(|m| (m.id.as_str(), m.name.as_str()))
+            .collect();
+        assert_eq!(names, [("a/one", "One"), ("a/two", "a/two")]);
     }
 }

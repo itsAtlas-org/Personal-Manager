@@ -20,7 +20,8 @@ import type { Bounds } from "../lib/pm";
 import type { MapEngine, StartEngine } from "./engine";
 import { withGround } from "./ground";
 import { drawPin, readPinImage } from "./pinImage";
-import { DATA, PIN_LAYERS, SCHEME, buildStyle, dataAddress } from "./style";
+import { DATA } from "./parts";
+import { PIN_LAYERS, SCHEME, buildStyle, dataAddress } from "./style";
 import type { TileDesk } from "./tiles";
 import { CLOSEST_ZOOM, roundView, type View } from "./view";
 

@@ -176,9 +176,11 @@ ruff-fmt:
 
 # Fast sidecar unit tests (standard library only; the real-tokenizer check
 # self-skips when fastembed isn't installed, e.g. on CI). Locks the token-count
-# padding fix — see sidecar/test_pm_sidecar.py.
+# padding fix — see sidecar/test_pm_sidecar.py — and the speech worker's session logic, with a
+# pretend engine (sidecar/test_pm_voice.py).
 sidecar-test:
     python sidecar/test_pm_sidecar.py
+    python sidecar/test_pm_voice.py
 
 # --- supply chain & secrets ----------------------------------------------
 
@@ -204,6 +206,7 @@ deny:
 # Pillow.
 pip-audit:
     pip-audit --disable-pip -r sidecar/requirements.lock -r sidecar/requirements-ocr.lock \
+        -r sidecar/requirements-voice.lock \
         --ignore-vuln CVE-2026-137940
 
 # JS dependency CVE audit against the npm lockfile. `moderate` (not `high`) so a moderate-rated

@@ -45,9 +45,9 @@ stored `settings` blob, background model, refreshed ~daily; module `briefing.rs`
 **Google Tasks was dropped from v1** — no iCal-feed equivalent, and OAuth is blocked
 on the user's Advanced-Protection account, so a live connector can't work (see the
 2026-06-19 Step 7 decision-log entry). **Voice input** to the chat bar shipped in v0.8.0
-(on-device `faster-whisper`) and has since been removed, until a better speech engine and
-architecture replace it alongside text-to-speech; git history keeps the old code, and PM
-takes the old engine and its model off installs that still have them.
+(on-device `faster-whisper`) and was later removed; PM takes the old engine and its model off
+installs that still have them. It is back for every text box since #1268, with another engine (**Speech**
+below).
 
 **With that, every v1 spec feature was built** — v1 shipped its first public release as
 `v2.0.1-alpha` (2026-06-23), and PM is now well into **Stage 3**, a large body of work past
@@ -273,7 +273,8 @@ release remain the open post-v1 work.
     `calendar_write/` + `commands/calendar_edit.rs` (Google, Outlook and iCloud event writes, fenced off from
     every model path: INVARIANTS.md I-22; the rules are written once, against Google's event shape,
     and `calendar_write/outlook/` and `calendar_write/icloud/` translate each service's events to it
-    and changes back); `outlook_editing.rs` and `icloud_editing.rs` (each account's editing choice); `windows_zones.rs` (Windows' names
+    and changes back; `calendar_edit/mod_sync.rs` keeps a mod's list in Google Calendar once the user
+    turned that on); `outlook_editing.rs` and `icloud_editing.rs` (each account's editing choice); `windows_zones.rs` (Windows' names
     for time zones, as Outlook gives them); Google Contacts has its own entry above. Everything fetched is
     untrusted DATA (rule #6).
   - **Backup** — `backup/`: portable passphrase-encrypted zstd `.pmbackup`; a
@@ -321,10 +322,12 @@ release remain the open post-v1 work.
     same question cores: it does not go through the dispatcher, so the grant check lives in two
     places (a frame's grants in `api/`, an app's scopes in `mcp/`) over one `Projection` and one core
     per call (`task_calls::list_core` and the like, which the frame handlers wrap), and `Authorised`
-    is never reused for an app. `mods/mcp/` is read-only, off per device (`data_dir/mods-mcp.json`),
+    is never reused for an app. `mods/mcp/` changes nothing, is off per device (`data_dir/mods-mcp.json`),
     and reached by an app through `PM --mcp` (`mcp_shim.rs`); the Settings section is offered in a
     release build on Linux only (`mcp::commands::OFFERED_OSES`, after its live test); another OS is
-    added to that list only after its own live test.
+    added to that list only after its own live test. An app's question to the assistant is answered from
+    that app's own reads and nothing else (`mcp/to_assistant.rs`, `assistant/for_app.rs`), and what it suggests
+    waits for a yes.
     `outbox.rs` is the per-session event pipe (bounded by the frame's acknowledgements); a
     mod's readable set is the documents that aren't archived, so a writer of
     `documents.importance` calls `events::note_listing_change` around its UPDATE and a writer of a
@@ -335,7 +338,12 @@ release remain the open post-v1 work.
     the keychain; bound to one host and header, never handed to the frame, stripped from backups and
     exports); and
     `src-tauri/src/doc_vectors.rs` is the document-vector assembly
-    `embeddings.documentVectors` (the Document Map's input) reads. `map.tiles` and `people.places` are
+    `embeddings.documentVectors` (the Document Map's input) reads. `calendar.pick` lets a mod ask for
+    repeating calendar events without reading the calendar: PM lists them itself
+    (`calendar_repeats.rs`, `src/components/mods/PickEventsWindow.tsx`), and `api/pick_calls.rs` reads
+    the ticked ones again and tells the one frame that asked. `calendar.sync` lets a mod
+    hand PM a list to keep in Google Calendar: `mod_calendar_sync.rs` has the rules, `api/sync_calls.rs` the
+    calls, and only `commands/calendar_edit/mod_sync.rs` sends (I-22). It, `map.tiles` and `people.places` are
     first party's alone, and what may stand beside `people.places` (permissions and contributions) is
     an allow-list; both rules are held alike by `package.rs`, `scripts/pack-mod.mjs` and
     `scripts/check-mods.mjs` (`tests/mod-permission-rules.json`) and by the grant model
@@ -426,6 +434,31 @@ release remain the open post-v1 work.
   (`sidecar.rs` `OptionalComponent`), installed on demand. The Document Map mod works out its
   own layout, so the sidecar no longer projects vectors; `retire_tsne` removes the libraries
   the old downloadable layout left on a machine. The venv and downloaded models are runtime artifacts, never committed.
+- **Speech** — `sidecar/pm_voice.py` + `requirements-voice.txt` (#1268): a second worker beside the
+  document engine, with a venv, a sandbox and a log of its own, that turns 16 kHz sound into words with
+  sherpa-onnx. `sidecar_engine.rs` says what differs between the two; `sidecar.rs` runs both.
+  `src-tauri/src/speech/` owns it: the hand-written list of models (`speech_models.json`, checked by
+  `just model-licences`), their download from Hugging Face at a pinned revision and hash, listening
+  sessions, and "Try it on this computer". Nothing of it is on a computer until the user presses
+  Download in Settings → Voice, and nothing starts it at launch. A model joins the list only after it
+  passes the test on #1334. `cargo test … the_real_engine -- --ignored` runs it for real.
+  **Speaking into a text box:** `speech/microphone.rs` (cpal) and `speech/dictation.rs` have the microphone
+  and the words, one at a time for the app (I-48). `components/DictationHost.tsx` puts one microphone button on
+  whichever text box has the cursor, in every window, and `src/lib/dictation/` writes the words in as typing
+  does. A new text box has it without a line of code; one for a key, an id or a number, or that is typed into to
+  confirm something, says `data-dictation="off"`. The switch is the mod `mods/atlas.voice/`, which declares
+  `voice.input` and does nothing itself (`mods/voice.rs`): Settings → Voice is there only while it runs. In
+  development, load its built folder (`just build-mods`, then `mods/atlas.voice/dist`) as a test mod.
+  **On the internet, when the user chooses it:** `speech/cloud.rs`. `Pieces` records and sends a WAV when
+  they stop (OpenRouter's `/audio/transcriptions`, in `openrouter.rs`); `Live` streams to OpenAI's realtime
+  service with the user's own key (`openai_speech.rs`, a WebSocket over PM's own HTTP client). Both go through
+  `llm_gateway::speech_call`, which asks the daily limit, and book a `speech` usage row. A further service is
+  one more `By` and one more `Listener`.
+  **Recording a meeting (#1271):** `speech/recorder.rs`, one thread that writes the sound to an encrypted file
+  (`tape.rs`) and one that turns it into words at its own pace and has the document made (`minutes.rs`). What it
+  needs of PM is the `Desk` in `commands/meetings.rs`; its tests bring a made-up one. The tab
+  (`components/meetings/`) and the sign in the title bar are PM's own, switched on by `mods/atlas.meetings/`
+  (`voice.meetings`).
 
 ## Design system (V2)
 
@@ -663,7 +696,7 @@ and which tools the machine lacks (`cargo`, `ruff`, `gitleaks`).
 `just check-fast`, `just frontend-test`, `just build-frontend`, and for mod work `just build-mods`
 and `just mods --base origin/main`. For a change to Rust, install the Linux packages CI uses (the
 session runs as root):
-`apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libgtk-3-dev libssl-dev libdbus-1-dev libayatana-appindicator3-dev`,
+`apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libgtk-3-dev libssl-dev libasound2-dev libdbus-1-dev libayatana-appindicator3-dev`,
 then run `just clippy` and `just rust-test`. CI runs the whole gate on every pull
 request; name in its body each check you could not run here, and never call one green that did not
 finish.

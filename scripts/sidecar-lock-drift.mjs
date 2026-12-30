@@ -129,7 +129,7 @@ function issueBody(changes, fingerprint, date) {
   return [
     MARKER,
     fingerprint,
-    `The monthly check resolved the document engine's locks again and found that packages Dependabot does not watch would now move. Releases younger than ${MIN_AGE_DAYS} days are left out. Checked ${date} (UTC).`,
+    `The monthly check resolved the document engine's and the speech engine's locks again and found that packages Dependabot does not watch would now move. Releases younger than ${MIN_AGE_DAYS} days are left out. Checked ${date} (UTC).`,
     "",
     "### What would change",
     ...changes.map((c) => `- ${c}`),

@@ -7,6 +7,7 @@ import { announceSettingSaved, isSettingWrite } from "./settingsSaved";
 import { pushLanding } from "./documentFeed";
 import { vaultStill, type VaultChange } from "./vaultChange";
 import type {
+  AssistantAppTalk,
   AssistantChange,
   AssistantEntry,
   AssistantLog,
@@ -27,6 +28,8 @@ import type {
   TimeZoneSetting,
   VaultFault,
   ComparedPlan,
+  DictationBegun,
+  DictationEvent,
   DayPlanState,
   MailAccount,
   MailAfter,
@@ -37,6 +40,7 @@ import type {
   MailReady,
   MailScope,
   MailToFile,
+  Meeting,
   OpenedMail,
 } from "./types";
 import type {
@@ -66,8 +70,10 @@ import type {
   ModsSafetyStatus,
   NotesPlan,
   NoteSaved,
+  ModCalendarSyncView,
   Reloaded,
   Repaired,
+  RepeatingEvent,
   TestModStatus,
   UninstallPreview,
 } from "./modsTypes";
@@ -299,6 +305,9 @@ import type {
   TagSummary,
   MilestoneMention,
   WebChoice,
+  VoiceBy,
+  VoiceCloudModel,
+  VoiceStatus,
   WebSearchState,
   WatchedEntry,
   Watching,
@@ -2527,6 +2536,33 @@ export const getSeriesSummary = (eventId: string) =>
 export const settleSeriesSplit = (token: string, action: SplitAction) =>
   invoke<WriteOutcome>("settle_series_split", { token, action });
 
+/** What PM's window shows of the sync of `modId`'s list with Google Calendar (#1405). `calendarId`: the one
+ *  being looked at, for the person's own events that are in it already. */
+export const modCalendarSyncView = (modId: string, calendarId: string | null) =>
+  invoke<ModCalendarSyncView>("mod_calendar_sync_view", { modId, calendarId });
+
+/** Turn it on and write the list, which must still be the one with the `digest` that was shown; `own` are
+ *  the keys that go into the person's own events. False when the list changed since. */
+export const turnOnModCalendarSync = (
+  modId: string,
+  calendarId: string,
+  digest: string,
+  own: string[],
+) => invoke<boolean>("turn_on_mod_calendar_sync", { modId, calendarId, shown: digest, own });
+
+/** Bring the lists that are on and Google Calendar together: `modId`'s or, with null, every one's. `yes`: the
+ *  deletes that waited may go. True when something was sent. */
+export const runModCalendarSync = (modId: string | null, yes: boolean) =>
+  invoke<boolean>("run_mod_calendar_sync", { modId, yes });
+
+/** Turn it off. `remove`: take PM's events out of the calendar too. False while some are still there. */
+export const turnOffModCalendarSync = (modId: string, remove: boolean) =>
+  invoke<boolean>("turn_off_mod_calendar_sync", { modId, remove });
+
+/** Fires in the main window when a mod left another list, or answered a change made in Google. */
+export const onModCalendarSyncDue = (handler: () => void): Promise<UnlistenFn> =>
+  listen("mods://calendar-sync-due", () => handler());
+
 /** A held delete went to Google, and this is what came of it (none for an undone one). */
 export const onCalendarDeleteSettled = (
   handler: (settled: DeleteSettled) => void,
@@ -2804,6 +2840,83 @@ export const promoteIndexOnly = (docId: number) =>
 
 /** Whether the optional photo-OCR component (rapidocr + pi-heif) is installed. */
 export const optionalOcrStatus = () => invoke<OcrStatus>("optional_ocr_status");
+
+// ---- Settings → Voice: the speech engine on this computer. Each returns how things stand after it; what
+// takes long goes on by itself, and `voiceStatus` says how far it is. ----
+
+export const voiceStatus = () => invoke<VoiceStatus>("voice_status");
+
+/** Download the speech engine and this model, or what of them is missing. */
+export const installVoice = (model: string) => invoke<VoiceStatus>("install_voice", { model });
+
+/** Delete this model from this computer, and the engine with the last one. */
+export const removeVoice = (model: string) => invoke<VoiceStatus>("remove_voice", { model });
+
+/** Let the chosen model listen to its own recording and see whether this computer keeps up. */
+export const tryVoice = () => invoke<VoiceStatus>("try_voice");
+
+/** Stop the download or the try. */
+export const stopVoice = () => invoke<VoiceStatus>("stop_voice");
+
+export const setVoiceModel = (model: string) => invoke<VoiceStatus>("set_voice_model", { model });
+
+export const setVoiceLanguage = (language: string) =>
+  invoke<VoiceStatus>("set_voice_language", { language });
+
+/** Who turns speech into words. Refused for a company there is no key for. */
+export const setVoiceBy = (by: VoiceBy) => invoke<VoiceStatus>("set_voice_by", { by });
+
+/** OpenRouter's speech models that keep nothing of what they are sent. */
+export const voiceCloudModels = () => invoke<VoiceCloudModel[]>("voice_cloud_models");
+
+export const setVoiceCloudModel = (model: string) =>
+  invoke<VoiceStatus>("set_voice_cloud_model", { model });
+
+// ---- Speaking into PM's text boxes (Rust `commands/voice.rs`, `speech/dictation.rs`). The microphone and
+// the sound stay in Rust; the page gets words. ----
+
+/** Whether text boxes have a microphone: the Voice mod runs. */
+export const voiceInputOn = () => invoke<boolean>("voice_input_on");
+/** Fires in every window when {@link voiceInputOn} may answer differently. */
+export const onVoiceInputChanged = (handler: () => void): Promise<UnlistenFn> =>
+  listen("voice://changed", () => handler());
+/** Opens the microphone. `onEvent` ends with `over`. */
+export const startDictation = (onEvent: (event: DictationEvent) => void) => {
+  const channel = new Channel<DictationEvent>();
+  channel.onmessage = onEvent;
+  return invoke<DictationBegun>("start_dictation", { onEvent: channel });
+};
+/** Asks once more for the words of what `over` said PM still has. The microphone stays closed. */
+export const retryDictation = (id: number, onEvent: (event: DictationEvent) => void) => {
+  const channel = new Channel<DictationEvent>();
+  channel.onmessage = onEvent;
+  return invoke<DictationBegun>("retry_dictation", { id, onEvent: channel });
+};
+/** Closes the microphone. The last words still come. */
+export const stopDictation = (id: number) => invoke<void>("stop_dictation", { id });
+/** Closes the microphone, and nothing more comes. What PM still has of it goes too. */
+export const dropDictation = (id: number) => invoke<void>("drop_dictation", { id });
+
+// ---- Meetings (Rust `commands/meetings.rs`, `speech/recorder.rs`). The microphone and the sound stay in
+// Rust. Each returns how the recording goes after it. ----
+
+/** Whether there is a Meetings tab: the Meetings mod runs. `onVoiceInputChanged` says when to ask again. */
+export const meetingsOn = () => invoke<boolean>("meetings_on");
+export const meetingStatus = () => invoke<Meeting>("meeting_status");
+/** Fires in every window, a few times a second while PM records. */
+export const onMeeting = (handler: (meeting: Meeting) => void): Promise<UnlistenFn> =>
+  listen<Meeting>("meeting://status", (e) => handler(e.payload));
+/** Opens the microphone. An empty name becomes the date and time. */
+export const startMeeting = (name: string, keepSound: boolean, summary: boolean) =>
+  invoke<Meeting>("start_meeting", { name, keepSound, summary });
+/** Closes the microphone. The document comes later. */
+export const stopMeeting = () => invoke<Meeting>("stop_meeting");
+/** Tries again to write it down. */
+export const writeMeeting = () => invoke<Meeting>("write_meeting");
+export const deleteMeeting = () => invoke<Meeting>("delete_meeting");
+/** Saves the sound as `path`, and deletes PM's own copy. */
+export const saveMeetingSound = (path: string) => invoke<Meeting>("save_meeting_sound", { path });
+export const deleteMeetingSound = () => invoke<Meeting>("delete_meeting_sound");
 
 /** Install the optional photo-OCR component into the managed venv (a one-time download). Progress
  *  rides the `ocr://install` event (see `onOcrInstall`); removal is via `removeStorageComponent`. */
@@ -3617,6 +3730,15 @@ export const modThemeChanged = (session: string, theme: unknown) =>
 export const modShowPlace = (session: string, place: PlaceKeys) =>
   invoke<void>("mod_show_place", { session, place });
 
+/** The repeating events of a calendar PM keeps, for PM's own list to tick from (PickEventsWindow.tsx). */
+export const modRepeatingEvents = (calendarId: string) =>
+  invoke<RepeatingEvent[]>("mod_repeating_events", { calendarId });
+
+/** Hand the events of that list by those ids to `session`'s frame, which asked for it (`calendar.picked`).
+ *  False when the frame wasn't told: it is gone, or its mod is off by now. */
+export const modHandEvents = (session: string, calendarId: string, ids: string[]) =>
+  invoke<boolean>("mod_hand_events", { session, calendarId, ids });
+
 /** End a frame's session: on unmount, and when the frame navigates (its second `load`). Closing an
  *  ended session is fine. */
 export const modFrameClose = (session: string) => invoke<void>("mod_frame_close", { session });
@@ -3777,6 +3899,12 @@ export const setAssistantSmall = (atOnce: boolean) =>
 
 /** What waits for a yes. */
 export const assistantWaiting = () => invoke<AssistantEntry[]>("assistant_waiting");
+
+/** What other apps on this computer asked the assistant and were told, the newest first. */
+export const assistantAppTalk = () => invoke<AssistantAppTalk[]>("assistant_app_talk");
+
+/** Forget all of it. */
+export const clearAssistantAppTalk = () => invoke<void>("clear_assistant_app_talk");
 
 /** What the assistant changed, the newest first: `most` after the first `skip`. */
 export const assistantLog = (skip: number, most: number) =>

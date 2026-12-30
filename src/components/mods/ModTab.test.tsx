@@ -131,6 +131,8 @@ function mod(extra: Partial<ModInfo> = {}): ModInfo {
     navTab: "Acme Tool",
     calendarOverlay: null,
     focusPanel: null,
+    voiceInput: false,
+    voiceMeetings: false,
     showsPlaces: false,
     help: [],
     hasIcon: false,

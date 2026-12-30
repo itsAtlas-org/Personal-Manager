@@ -241,6 +241,10 @@ export interface ModInfo {
   calendarOverlay: string | null;
   /** Its panel on Focus, by the mod's words for it (#1309). */
   focusPanel: string | null;
+  /** It is the switch for PM's own voice input (#1268). */
+  voiceInput: boolean;
+  /** The same for PM's meeting recorder (#1271). */
+  voiceMeetings: boolean;
   /** Its tab can open on one of somebody's places now (`map.showPlace`): what "Show on map" on a record in
    *  People goes by (showPlace.ts). */
   showsPlaces: boolean;
@@ -253,6 +257,47 @@ export interface ModInfo {
   resumed: ModResumed | null;
   installedAt: string;
   updatedAt: string;
+}
+
+/** A repeating event of one calendar, in PM's own list to tick from (`mod_repeating_events`). */
+export interface RepeatingEvent {
+  id: string;
+  title: string;
+  /** The day of its next occurrence (`YYYY-MM-DD`), today included. */
+  next: string;
+  /** Null when PM can't tell from the days. */
+  repeat: { every: number; unit: "week" | "month" | "year" } | null;
+}
+
+/** One event as PM will write it in Google Calendar for a mod (#1405). */
+export interface ModCalendarSyncItem {
+  key: string;
+  title: string;
+  /** The day it is counted from (`YYYY-MM-DD`). */
+  start: string;
+  repeat: { every: number; unit: "week" | "month" | "year" };
+  /** What its description will say. */
+  text: string;
+  /** The title of the person's own event it came from, when that is in the calendar asked about. */
+  own: string | null;
+}
+
+/** What PM's window shows of a mod's sync with Google Calendar. */
+export interface ModCalendarSyncView {
+  /** The calendar it goes to, while it is on. */
+  on: string | null;
+  /** It is being taken out of the calendar, and isn't all gone yet. */
+  leaving: boolean;
+  calendars: { id: string; name: string; account: string; blocked: string | null }[];
+  items: ModCalendarSyncItem[];
+  digest: string;
+  events: number;
+  /** How many events were changed in Google and wait for an answer in the mod. */
+  changed: number;
+  /** How many deletes wait for a yes. */
+  asks: number;
+  problem: string | null;
+  last: string | null;
 }
 
 /** The kind of route a mod's AI call would take now (`mod_ai_prompt_info`). */
@@ -362,6 +407,9 @@ export interface ConsentScreen {
   navTab: string | null;
   calendarOverlay: string | null;
   focusPanel: string | null;
+  voiceInput: boolean;
+  /** The same for PM's meeting recorder (#1271). */
+  voiceMeetings: boolean;
   /** What an update asks for that the installed version didn't. */
   widening: string[];
   /** Set for an unsigned file: the stark screen's extras. `null` for a signed mod. */
@@ -595,6 +643,9 @@ export interface UninstallPreview {
     navTab: string | null;
     calendarOverlay: string | null;
     focusPanel: string | null;
+    voiceInput: boolean;
+    /** The same for PM's meeting recorder (#1271). */
+    voiceMeetings: boolean;
   };
   /** What stays: the tasks, milestones and documents the mod made. `keptDocuments` are notes that are
    *  its own by an older name (the Pinboard's, from before it was a mod): listed as kept, and never
@@ -804,8 +855,15 @@ export interface ModsChanged {
 
 // ---- Connected apps (Mods spec 1.16) ---------------------------------------------------------------
 
-/** What an app may read: permission ids, frozen by API 1.0. `calendar.details` is never offered. */
-export type McpScope = "tasks.read" | "projects.read" | "calendar.read" | "documents.text";
+/** What an app may read, and the two things it may do: permission ids, frozen by API 1.0.
+ *  `calendar.details` is never offered. */
+export type McpScope =
+  | "tasks.read"
+  | "projects.read"
+  | "calendar.read"
+  | "documents.text"
+  | "assistant.ask"
+  | "assistant.suggest";
 
 /** One connected app as `mcpState` lists it. `paired` is false for a row this device holds no
  *  pairing for (made on another computer sharing the vault, or whose pairing was lost): it cannot

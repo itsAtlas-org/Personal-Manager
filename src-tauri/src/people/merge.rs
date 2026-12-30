@@ -71,6 +71,8 @@ pub(crate) struct DetailFacts {
     pub is_current: bool,
     pub position: i64,
     pub value_key: String,
+    /// The person a relation is ([`super::links`]).
+    pub linked: Option<i64>,
     /// The pin (`person_details.place`, the column's text): read here only so a merge can carry it.
     pub place: Option<String>,
 }
@@ -165,7 +167,7 @@ fn load_where(
     let at: HashMap<i64, usize> = people.iter().enumerate().map(|(i, p)| (p.id, i)).collect();
     let mut stmt = conn.prepare(&format!(
         "SELECT d.person_id, d.id, d.kind, d.label, d.value, d.parts, d.from_date, d.to_date, \
-                d.is_current, d.position, d.value_key, d.place \
+                d.is_current, d.position, d.value_key, d.place, d.linked_person \
            FROM person_details d JOIN people p ON p.id = d.person_id WHERE {filter} \
           ORDER BY d.person_id, d.kind, d.position, d.id"
     ))?;
@@ -185,6 +187,7 @@ fn load_where(
             position: r.get(9)?,
             value_key: r.get(10)?,
             place: r.get(11)?,
+            linked: r.get(12)?,
         });
     }
     Ok(people)
@@ -273,6 +276,8 @@ pub(crate) struct Fill {
     pub parts: Option<Value>,
     /// The dropped row's pin, only when the row that stays has none (`place::carried`).
     pub place: Option<String>,
+    /// The person the dropped row was linked to, only when the row that stays has no link.
+    pub linked: Option<i64>,
 }
 
 impl Fill {
@@ -284,6 +289,7 @@ impl Fill {
             && !self.is_current
             && self.parts.is_none()
             && self.place.is_none()
+            && self.linked.is_none()
     }
 }
 
@@ -345,6 +351,11 @@ fn labels_conflict(a: &str, b: &str) -> bool {
     !a.is_empty() && !b.is_empty() && a != b
 }
 
+/// Two relations of one name that are linked to two people are two relations.
+fn links_conflict(a: Option<i64>, b: Option<i64>) -> bool {
+    matches!((a, b), (Some(x), Some(y)) if x != y)
+}
+
 /// Fill a date: the dropped row's fills a blank; two different ones mean the dropped one is lost.
 fn fill_date(kept: &Option<String>, dropped: &Option<String>, lossy: &mut bool) -> Option<String> {
     match (kept, dropped) {
@@ -380,6 +391,11 @@ fn fill_for(kept: &DetailFacts, dropped: &DetailFacts, lossy: &mut bool) -> Fill
     fill.to_date = fill_date(&kept.to_date, &dropped.to_date, lossy);
     fill.is_current = dropped.is_current && !kept.is_current;
     fill.place = super::place::carried(kept.place.as_deref(), dropped.place.as_deref());
+    // Of one name by its key, but a link holds its person's name to the letter.
+    if kept.linked.is_none() && dropped.linked.is_some() {
+        fill.linked = dropped.linked;
+        fill.value = Some(dropped.value.clone());
+    }
     if let Some(Value::Object(theirs)) = &dropped.parts {
         let mut ours = match &kept.parts {
             Some(Value::Object(o)) => o.clone(),
@@ -425,6 +441,7 @@ pub(crate) fn plan_details(into: &[DetailFacts], from: &[DetailFacts]) -> Detail
                 !taken[i]
                     && identity(kept).as_deref() == Some(id.as_str())
                     && !labels_conflict(&kept.label, &f.label)
+                    && !links_conflict(kept.linked, f.linked)
             })
         });
         match found {
@@ -632,6 +649,23 @@ impl RowImage {
         )?)
     }
 
+    /// The image as it can go back: a relation linked to somebody deleted for good since is a name.
+    fn without_a_lost_link(&self, tx: &Connection) -> Result<RowImage> {
+        let mut back = RowImage {
+            cols: self.cols.clone(),
+            vals: self.vals.clone(),
+        };
+        let at = back.cols.iter().position(|c| c == "linked_person");
+        if let Some(link) = at.and_then(|i| back.vals.get_mut(i)) {
+            if let SqlValue::Integer(id) = *link {
+                if !super::person_exists(tx, id)? {
+                    *link = SqlValue::Null;
+                }
+            }
+        }
+        Ok(back)
+    }
+
     /// Put every column except `id` back on the row with this `id`.
     fn restore_onto(&self, tx: &Connection, table: &str, id: i64) -> Result<()> {
         let sets: Vec<String> = self
@@ -684,6 +718,8 @@ pub struct UndoStep {
     pairs_created: Vec<(String, String)>,
     /// The folded person was "you", so the merge moved that to the survivor.
     moved_me: bool,
+    /// Relations on other people's records that were linked to the folded person (row ids).
+    relinked: Vec<i64>,
 }
 
 impl std::fmt::Debug for UndoStep {
@@ -959,7 +995,8 @@ fn apply(tx: &Connection, plan: Plan) -> Result<UndoStep> {
                              label = COALESCE(?2, label), from_date = COALESCE(?3, from_date), \
                              to_date = COALESCE(?4, to_date), is_current = (is_current OR ?5), \
                              parts = COALESCE(?6, parts), updated_at = ?7, \
-                             place = COALESCE(place, ?8), value = COALESCE(?9, value) \
+                             place = COALESCE(place, ?8), value = COALESCE(?9, value), \
+                             linked_person = COALESCE(linked_person, ?10) \
                           WHERE id = ?1",
                         params![
                             kept.id,
@@ -970,7 +1007,8 @@ fn apply(tx: &Connection, plan: Plan) -> Result<UndoStep> {
                             fill.parts.as_ref().map(Value::to_string),
                             stamp,
                             fill.place,
-                            fill.value
+                            fill.value,
+                            fill.linked
                         ],
                     )?;
                 }
@@ -993,6 +1031,8 @@ fn apply(tx: &Connection, plan: Plan) -> Result<UndoStep> {
             )?;
         }
     }
+
+    let relinked = super::links::follow_merge(tx, from, into)?;
 
     // Labels, timeline entries and project links: the union.
     let added_labels = ids_of(
@@ -1144,6 +1184,7 @@ fn apply(tx: &Connection, plan: Plan) -> Result<UndoStep> {
         folded_projects,
         added_projects,
         moved_me,
+        relinked,
         moved_sources,
         dropped_creates,
         pairs_before,
@@ -1363,8 +1404,10 @@ fn undo_step(tx: &Connection, s: &UndoStep) -> Result<()> {
         params![s.survivor, s.folded],
     )?;
     for d in &s.details {
-        d.insert(tx, "person_details", false)?;
+        d.without_a_lost_link(tx)?
+            .insert(tx, "person_details", false)?;
     }
+    super::links::unfollow_merge(tx, s.folded, s.survivor, &s.relinked)?;
     for label in &s.added_labels {
         tx.execute(
             "DELETE FROM person_labels WHERE person_id = ?1 AND label_id = ?2",

@@ -481,8 +481,8 @@ mod tests {
     fn a_close_that_only_hides_the_window_asks_nothing() {
         let tray = include_str!("tray.rs");
         let close = part(tray, "if close_hides(", "\n        }\n    }\n");
-        let (hides, quits) = close.split_once("} else {").unwrap();
-        assert!(hides.contains("window.hide()"));
+        let (hides, quits) = close.split_once("\n        } else {").unwrap();
+        assert!(hides.contains("window.hide()") && hides.contains("window.minimize()"));
         assert!(!hides.contains("quit") && !hides.contains("unsaved"));
         assert!(quits.contains("suspend::quit(app)"));
     }

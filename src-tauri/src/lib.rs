@@ -28,6 +28,7 @@ mod calendar_flights;
 mod calendar_fresh;
 mod calendar_history;
 mod calendar_recur;
+mod calendar_repeats;
 mod calendar_write;
 mod chat;
 mod chat_index;
@@ -156,6 +157,7 @@ mod microsoft;
 mod milestones;
 mod model_gateway;
 // Mods (spec docs/mods-spec-2026-11-04.md): so far the sealed webview engine every window is built with.
+mod mod_calendar_sync;
 mod mods;
 // The public-internet screen: calendar feeds now, a mod's `net.fetch` later.
 mod net_screen;
@@ -169,6 +171,7 @@ mod open_anywhere;
 mod openai_compat;
 // Your own OpenAI key: the one module that knows OpenAI's wire (a flavour of the shared dialect).
 mod openai_direct;
+mod openai_speech;
 mod openrouter;
 mod outlook_calendar;
 mod outlook_editing;
@@ -215,6 +218,7 @@ mod sidecar;
 // else in `sidecar_sandbox_linux` compiles. Only the Linux sandbox consumes it, so it's dead code
 // elsewhere; same arrangement as `sidecar_seccomp` below.
 mod sidecar_allowset;
+mod sidecar_engine;
 #[cfg(windows)]
 mod sidecar_sandbox;
 #[cfg(all(
@@ -224,6 +228,7 @@ mod sidecar_sandbox;
 mod sidecar_sandbox_linux;
 #[cfg(target_os = "macos")]
 mod sidecar_sandbox_macos;
+mod speech;
 // The seccomp filter builder is pure and platform-agnostic (its cBPF-interpreter tests run on every
 // platform); only the Linux sandbox installs what it produces, so it's dead code off Linux.
 mod sidecar_seccomp;
@@ -2375,6 +2380,10 @@ pub fn run() {
                     .map(|r| r.join("sidecar"))
                     .unwrap_or_else(|_| PathBuf::from("sidecar"))
             });
+            // Only a place to ask: nothing of the speech engine is started, or even looked at, here.
+            app.manage(speech::Speech::new(source_dir.clone(), data_dir.clone()));
+            app.manage(speech::dictation::Dictation::default());
+            app.manage(speech::recorder::Recorder::default());
             let venv_dir = paths::venv_dir(handle)?;
             let sidecar = SidecarManager::new(SidecarPaths {
                 source_dir,
@@ -2619,6 +2628,29 @@ pub fn run() {
             commands::clear_direct_key,
             commands::set_direct_data_sharing,
             // Web search from chat (#593): the Brave key and the switch. The search is `send_message`'s.
+            commands::voice_status,
+            commands::install_voice,
+            commands::remove_voice,
+            commands::try_voice,
+            commands::stop_voice,
+            commands::set_voice_model,
+            commands::set_voice_language,
+            commands::set_voice_by,
+            commands::voice_cloud_models,
+            commands::set_voice_cloud_model,
+            commands::voice_input_on,
+            commands::meetings_on,
+            commands::meeting_status,
+            commands::start_meeting,
+            commands::stop_meeting,
+            commands::write_meeting,
+            commands::delete_meeting,
+            commands::save_meeting_sound,
+            commands::delete_meeting_sound,
+            commands::start_dictation,
+            commands::retry_dictation,
+            commands::stop_dictation,
+            commands::drop_dictation,
             commands::web_search_state,
             commands::set_web_search_enabled,
             commands::set_web_search_auto,
@@ -2970,6 +3002,10 @@ pub fn run() {
             commands::series_choices,
             commands::get_series_summary,
             commands::settle_series_split,
+            commands::mod_calendar_sync_view,
+            commands::turn_on_mod_calendar_sync,
+            commands::run_mod_calendar_sync,
+            commands::turn_off_mod_calendar_sync,
             commands::recurrence_presets,
             commands::describe_recurrence,
             #[cfg(debug_assertions)]
@@ -3161,6 +3197,8 @@ pub fn run() {
             mods::mod_events_ack,
             mods::mod_theme_changed,
             mods::mod_show_place,
+            mods::mod_repeating_events,
+            mods::mod_hand_events,
             // The suspend handshake (K5): the page asks PM to tell frames they are about to retire,
             // and relays a frame's `flushed`.
             mods::suspend::mod_frames_suspend,
@@ -3271,6 +3309,8 @@ pub fn run() {
             commands::stop_focus_answer,
             commands::put_focus_answer_away,
             commands::clear_focus_talk,
+            commands::assistant_app_talk,
+            commands::clear_assistant_app_talk,
             commands::continue_focus_in_chat,
             commands::look_up,
             commands::stop_lookup,
@@ -3326,6 +3366,12 @@ pub fn run() {
                 // shutdown work below (it can take seconds), since quitting is meant to cancel it.
                 if let Some(state) = app.try_state::<AppState>() {
                     state.calendar_edit.abandon_held_deletes();
+                }
+                // A meeting's last seconds, which are only in memory.
+                if let Some(recorder) = app.try_state::<speech::recorder::Recorder>() {
+                    recorder.leave_for_good();
+                }
+                if let Some(state) = app.try_state::<AppState>() {
                     // A backup or an export stops at its next read, and takes what it was writing with it
                     // while the rest here goes on (`lock_session::on_exit` gives it the moment it needs).
                     state

@@ -6,8 +6,9 @@
 //! opening either up later is an edit to a table, never to the code that reads it.
 //!
 //! `package::PERMISSIONS` (what a manifest may declare) is pinned to the ids here by a test in both
-//! directions. The first sixteen are API 1.0's. The last two, `map.tiles` and `people.places`, are
-//! first party's alone ([`When::Never`] for everyone else); no call or event uses them yet.
+//! directions. The first sixteen are API 1.0's. Then two, `map.tiles` and `people.places`, are
+//! first party's alone ([`When::Never`] for everyone else). `calendar.pick` came with 1.6, for every tier, and
+//! `calendar.sync` with it, first party's alone.
 
 use crate::mods::ids::{self, ModId, Tier};
 use crate::mods::{keys, store};
@@ -205,6 +206,13 @@ use When::{Ask as AskEach, Auto, FirstUse, Install, InstallThenFirstUse, Never};
 /// PM fetches what the mod looks at, though the mod never names a site. `people.places` is where the
 /// people in the address book live, so a manifest that asks for it may ask for little else
 /// (`package::BESIDE_PEOPLE_PLACES`).
+///
+/// **`calendar.pick` is asked for once, at install.** It gives nothing by itself: each time the mod asks,
+/// PM shows its own list and the person ticks what the mod gets, or closes it (#1405).
+///
+/// **`calendar.sync` is first party's alone.** It lets a mod leave a list with PM; the person turns the sync
+/// on in PM's window, and PM writes (I-22). What stands in the list then leaves the computer, for the
+/// person's own Google Calendar.
 pub const POLICIES: &[Policy] = &[
     row("storage", Local, Auto, Auto, Auto),
     row("ui.tab", Local, Auto, Auto, Auto),
@@ -230,6 +238,8 @@ pub const POLICIES: &[Policy] = &[
     row("links", Egress, Install, Install, AskEach),
     row("map.tiles", Egress, Install, Never, Never),
     row("people.places", Read, Install, Never, Never),
+    row("calendar.pick", Read, Install, Install, AskEach),
+    row("calendar.sync", Write, Install, Never, Never),
 ];
 
 pub fn policy(id: &str) -> Option<&'static Policy> {
@@ -398,6 +408,8 @@ mod tests {
         assert_eq!(cell("links"), (Egress, Install, Install, AskEach));
         assert_eq!(cell("map.tiles"), (Egress, Install, Never, Never));
         assert_eq!(cell("people.places"), (Read, Install, Never, Never));
+        assert_eq!(cell("calendar.pick"), (Read, Install, Install, AskEach));
+        assert_eq!(cell("calendar.sync"), (Write, Install, Never, Never));
         assert_eq!(policy("nope"), None);
         // Every unsigned cell asks, but for what is only the mod's own and what is first party's alone.
         for p in POLICIES {

@@ -16,11 +16,15 @@ use super::package::{self, ApiRange, Manifest, Publisher};
 use super::store;
 
 /// The mod API this PM serves, `(major, minor)` (spec §1.5, "API versioning"). Separate from PM's
-/// own version; its public name is 1.4. An additive change bumps the minor, a breaking one the major.
+/// own version; its public name is 1.8. An additive change bumps the minor, a breaking one the major.
 /// 1.1 added `reduceMotion` to the theme, 1.2 the map (`map.status`, `map.tile`, `ui.openMapData` and
 /// `map.changed`), 1.3 the people on it (`people.places`, `people.done`, `ui.openPerson` and
-/// `people.changed`), 1.4 the way from somebody's record to their pin (`map.showPlace`).
-pub const MOD_API_VERSION: (u16, u16) = (1, 5);
+/// `people.changed`), 1.4 the way from somebody's record to their pin (`map.showPlace`), 1.5 the panel on
+/// Focus (`focus.panel.set`), 1.6 the person's own pick of repeating events (`ui.pickCalendarEvents` and
+/// `calendar.picked`) and a list kept in their Google Calendar (`calendar.sync.*`, `ui.openCalendarSync` and
+/// `calendar.syncChanged`), 1.7 the switch for PM's voice input (`voice.input`), 1.8 the one for
+/// its meeting recorder (`voice.meetings`).
+pub const MOD_API_VERSION: (u16, u16) = (1, 8);
 /// The API that brought `map.showPlace`: a mod built for an older one doesn't know it, so nothing is
 /// offered to show in it.
 pub const SHOW_PLACE_API: (u16, u16) = (1, 4);
@@ -582,7 +586,7 @@ mod tests {
         assert_eq!(api_fit(range((1, 0), (1, 9)), host, 2), ApiFit::Retired);
         assert!(ApiFit::Fits.runs() && ApiFit::OlderMajor.runs());
         assert!(!ApiFit::NeedsNewerPm.runs() && !ApiFit::Retired.runs());
-        // Today's PM: 1.5 serves 1.0 to 1.5, and refuses 1.6.
+        // Today's PM: 1.8 serves 1.0 to 1.8, and refuses 1.9.
         let today =
             |min, target| api_fit(range(min, target), MOD_API_VERSION, MOD_API_OLDEST_MAJOR);
         assert_eq!(today((1, 0), (1, 0)), ApiFit::Fits);
@@ -591,7 +595,10 @@ mod tests {
         assert_eq!(today((1, 3), (1, 3)), ApiFit::Fits);
         assert_eq!(today((1, 4), (1, 4)), ApiFit::Fits);
         assert_eq!(today((1, 5), (1, 5)), ApiFit::Fits);
-        assert_eq!(today((1, 6), (1, 6)), ApiFit::NeedsNewerPm);
+        assert_eq!(today((1, 6), (1, 6)), ApiFit::Fits);
+        assert_eq!(today((1, 7), (1, 7)), ApiFit::Fits);
+        assert_eq!(today((1, 8), (1, 8)), ApiFit::Fits);
+        assert_eq!(today((1, 9), (1, 9)), ApiFit::NeedsNewerPm);
         assert_eq!(today((0, 9), (0, 9)), ApiFit::Retired);
     }
 
@@ -738,6 +745,8 @@ mod tests {
                 nav_tab: Some("Map".into()),
                 calendar_overlay: None,
                 focus_panel: None,
+                voice_input: false,
+                voice_meetings: false,
                 help: vec![HelpEntry {
                     id: "map".into(),
                     title: String::new(),
@@ -820,6 +829,16 @@ mod tests {
         assert_eq!(
             widening(OLD, &panel, &none),
             vec![Widening::Contribution("focus.panel".into())]
+        );
+        let voice = manifest(|m| m.contributions.voice_input = true);
+        assert_eq!(
+            widening(OLD, &voice, &none),
+            vec![Widening::Contribution("voice.input".into())]
+        );
+        let meetings = manifest(|m| m.contributions.voice_meetings = true);
+        assert_eq!(
+            widening(OLD, &meetings, &none),
+            vec![Widening::Contribution("voice.meetings".into())]
         );
         let help = manifest(|m| {
             m.contributions.help.push(HelpEntry {

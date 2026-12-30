@@ -33,6 +33,7 @@ import { HELP } from "../../lib/help";
 import { ConnectedApps } from "./ConnectedApps";
 import {
   DEFAULT_SCOPES,
+  DO_CHOICES,
   NAME_MAX,
   NOTE_UNTRUSTED,
   SCOPE_CHOICES,
@@ -113,7 +114,7 @@ describe("whether it is shown", () => {
 
   it("leaves the rail's page out exactly when it is not offered", () => {
     const rail = (apps: boolean) =>
-      visibleGroups(SETTINGS_GROUPS, { localAi: false, apps }).flatMap((g) =>
+      visibleGroups(SETTINGS_GROUPS, { localAi: false, apps, voice: false }).flatMap((g) =>
         g.tabs.map((t) => t.id),
       );
     expect(rail(true)).toContain("apps");
@@ -185,9 +186,9 @@ describe("the warnings", () => {
     );
   });
 
-  it("tell the person apps can read and not change", async () => {
+  it("tell the person that apps change nothing themselves", async () => {
     render(<ConnectedApps />);
-    await screen.findByText(/Apps can read, not change/);
+    await screen.findByText(/Apps can't change anything themselves/);
   });
 });
 
@@ -223,6 +224,34 @@ describe("connecting an app", () => {
     expect(events).toContain("Quiet calendars and events you declined are left out.");
     // And nothing offers to change anything.
     expect(screen.queryByText(/write/i)).toBeNull();
+  });
+
+  it("starts with neither of the things it may do, and says what each means", async () => {
+    await renderOn();
+    const group = screen.getByRole("group", { name: "What it may do" });
+    const boxes = within(group).getAllByRole("checkbox") as HTMLInputElement[];
+    expect(boxes.map((b) => b.checked)).toEqual([false, false]);
+    const [ask, suggest] = DO_CHOICES.map((c) => c.detail);
+    expect(ask).toMatch(/from what you ticked above and nothing else/);
+    expect(suggest).toMatch(/waits for your yes/);
+
+    mcpConnectApp.mockResolvedValue({ clientId: 3, token: TOKEN, snippet: SNIPPET });
+    fireEvent.change(screen.getByLabelText("App name"), { target: { value: "Desk" } });
+    for (const box of boxes) fireEvent.click(box);
+    // They come on top of something to read, never instead of it.
+    const reads = within(screen.getByRole("group", { name: "What it may read" }));
+    const ticked = (reads.getAllByRole("checkbox") as HTMLInputElement[]).filter((b) => b.checked);
+    for (const box of ticked) fireEvent.click(box);
+    const connect = screen.getByRole("button", { name: "Connect" });
+    expect(connect.hasAttribute("disabled")).toBe(true);
+    fireEvent.click(ticked[0]);
+    fireEvent.click(connect);
+    await screen.findByLabelText("Configuration to paste into the app");
+    expect(mcpConnectApp).toHaveBeenCalledWith("Desk", [
+      "assistant.ask",
+      "assistant.suggest",
+      "tasks.read",
+    ]);
   });
 
   it("sends the trimmed name and exactly the ticked scopes", async () => {

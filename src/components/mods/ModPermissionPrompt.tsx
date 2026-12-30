@@ -188,6 +188,7 @@ export function ModPermissionPrompt({
                           $
                         </span>
                         <Input
+                          data-dictation="off"
                           {...controlProps}
                           inputMode="decimal"
                           autoComplete="off"

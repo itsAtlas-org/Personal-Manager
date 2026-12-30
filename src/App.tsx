@@ -32,6 +32,7 @@ import { CommandPalette } from "./components/CommandPalette";
 import { TaskEditor } from "./components/tasks/TaskEditor";
 import { newTaskDefaults } from "./components/calendar/views/runwayLogic";
 import { AssistantView } from "./components/assistant/AssistantView";
+import { MeetingsView } from "./components/meetings/MeetingsView";
 import { MailView } from "./components/mail/MailView";
 import { PeopleView } from "./components/people/PeopleView";
 import { MeetingDialog } from "./components/people/MeetingDialog";
@@ -76,6 +77,7 @@ import { ListNotice } from "./components/ListNotice";
 import { HelpContext } from "./lib/help";
 import type { Target } from "./lib/targets";
 import { ReaderProvider } from "./lib/reader";
+import { useModCalendarSyncRuns } from "./components/mods/useModCalendarSync";
 import { ModPageHooksHost } from "./components/mods/ModPageHooksHost";
 import { ModTabHost } from "./components/mods/ModTabHost";
 import { BriefingProvider } from "./lib/briefing";
@@ -94,6 +96,8 @@ import { useProjectChat } from "./lib/useProjectChat";
 import { useLocalLlmStatus } from "./lib/useLocalLlmStatus";
 import { aiReady as deriveAiReady } from "./lib/aiGate";
 import { answering, whileAnswering } from "./lib/chatAnswering";
+import { offerVoiceSettings } from "./lib/dictation/controller";
+import { offerMeetingsTab } from "./lib/recording";
 import { isNewChatTrigger } from "./lib/chatSession";
 import { useUpdater } from "./lib/useUpdater";
 import { useSettingsOnRouteChange } from "./lib/useSettingsOnRouteChange";
@@ -253,11 +257,15 @@ export default function App() {
     setShowSettings(true);
   };
   useEffect(() => readPreviewFontsWhenQuiet(), []);
+  // Voice input in a text box, without a speech model yet: the way to where one is downloaded.
+  useEffect(() => offerVoiceSettings(() => openSettings("voice")), []);
   const closeSetupAgain = () => {
     setRunningSetup(false);
     refreshSettings();
   };
   const [view, setView] = useState<View>("focus");
+  // The recording sign in the title bar, on any screen: the way to its tab.
+  useEffect(() => offerMeetingsTab(() => setView("meetings")), []);
   const [selectedProject, setSelectedProject] = useState<string | null>(null);
   /** A file to highlight when the project opens (set by the command palette). */
   const [selectedDocId, setSelectedDocId] = useState<number | null>(null);
@@ -948,6 +956,8 @@ export default function App() {
   // coming back into view or into focus checks at once. The views re-read on `calendar://synced`.
   // (A hook of its own now: the pop-out Calendar runs the same check.)
   useCalendarChangeCheck(aiReady, onTeardown);
+  // A mod's list the person keeps in Google Calendar (#1405): this window asks PM to send what changed.
+  useModCalendarSyncRuns(aiReady, onTeardown);
 
   // Load the boot-primed conversation's messages the first time the user opens chat (F-09): cold
   // start primes the selection but defers this fetch off the first-paint path. Fires at most once.
@@ -1594,6 +1604,13 @@ export default function App() {
                   <main className="flex h-full min-w-0 flex-1 flex-col">
                     <AssistantView
                       onOpenModels={() => openSettings("ai", "sec-ai-route-assistant")}
+                    />
+                  </main>
+                ) : view === "meetings" ? (
+                  <main className="flex h-full min-w-0 flex-1 flex-col">
+                    <MeetingsView
+                      backgroundModel={footerRow(settings, "background").id}
+                      onOpenVoice={() => openSettings("voice")}
                     />
                   </main>
                 ) : view === "mail" ? (

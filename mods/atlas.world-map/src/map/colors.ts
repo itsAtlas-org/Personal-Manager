@@ -3,7 +3,7 @@
 
 // The map's colours, made from PM's theme. The drawing library reads `rgb()` and hex but not `oklch()`,
 // which is how PM writes most of its colours, so every colour is read here, mixed in OKLab (where equal
-// steps look equal) and written back as `rgb()`.
+// steps look equal) and written back as `rgb()`. The fuller street map's are in streetColors.ts.
 
 /** A colour in OKLab: lightness 0 to 1, and two axes of hue. */
 export interface Lab {
@@ -142,7 +142,7 @@ const contrast = (one: Lab, other: Lab): number => {
 };
 
 /** `color`, moved no further towards `toward` than it takes to reach `min` against all of `grounds`. */
-function standingOut(color: Lab, toward: Lab, grounds: readonly Lab[], min: number): Lab {
+export function standingOut(color: Lab, toward: Lab, grounds: readonly Lab[], min: number): Lab {
   for (let t = 0; t < 1; t += 0.02) {
     const next = mix(color, toward, t);
     if (grounds.every((ground) => contrast(next, ground) >= min)) return next;
@@ -150,21 +150,30 @@ function standingOut(color: Lab, toward: Lab, grounds: readonly Lab[], min: numb
   return toward;
 }
 
-/** The map's colours in PM's theme. `vars` is what PM set on its own page (theme.get). */
-export function palette(vars: Readonly<Record<string, string>>): Palette {
+/** The parts of PM's theme the map's colours are made from. */
+export function readTheme(vars: Readonly<Record<string, string>>) {
   const token = (name: string): Lab =>
     parseColor(vars[name] ?? "") ?? (parseColor(FALLBACK[name]) as Lab);
   const bg = token("--bg");
-  const surface = token("--surface");
   const ink = token("--ink");
+  // Light on dark, or dark on light.
+  const dark = ink.L > bg.L;
+  /** The far end of the scale: what a name or a line is pushed towards when a look's own falls short. */
+  const far: Lab = { L: dark ? 1 : 0, a: 0, b: 0 };
+  return { token, bg, ink, dark, far };
+}
+
+/** The map's colours in PM's theme. `vars` is what PM set on its own page (theme.get). */
+export function palette(vars: Readonly<Record<string, string>>): Palette {
+  const { token, bg, ink, dark, far } = readTheme(vars);
+  const surface = token("--surface");
   const ink2 = token("--ink2");
   const ink4 = token("--ink4");
   const water = token("--st-part");
   const plant = token("--st-quick");
   const earth = token("--st-look");
   const accent = token("--accent-text");
-  // Light on dark, or dark on light: the land is the lighter of the two either way.
-  const dark = ink.L > bg.L;
+  // The land is lighter than the page behind it in the dark, and as light as it in the light.
   const land = dark ? mix(surface, ink, 0.05) : bg;
   // What a look has beyond the usual tokens gives its map its own water and green: a sky's blue,
   // ruled paper's lines, a poster's colour blocks. A theme without them has none of these.
@@ -189,8 +198,6 @@ export function palette(vars: Readonly<Record<string, string>>): Palette {
     if (Math.abs(land.L - eased.L) < 0.055) break;
     sea = eased;
   }
-  // The far end of the scale: what a name or a line is pushed towards when a look's own falls short.
-  const far: Lab = { L: dark ? 1 : 0, a: 0, b: 0 };
   const grounds = [land, sea];
   const [label, quietLabel, seaLabel] = names.map((name) => standingOut(name, far, grounds, 4.5));
   const border = standingOut(ink4, far, grounds, 3);

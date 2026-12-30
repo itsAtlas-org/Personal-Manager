@@ -24,13 +24,95 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    version: "3.309.1-alpha",
+    version: "3.323.1-alpha",
     date: "2026-12-30",
     highlights: [
       "Ask the Focus box to move an event: “move the dentist to Friday at 10”. With the assistant on, PM shows the old and the new time, and after Move it the Calendar moves it, asks what it always asks, and has Undo.",
       "“Add an event lunch with Sam tomorrow at 12:30” opens the Calendar's own form, filled in. Nothing is saved until you press Save there.",
       "It works for every calendar PM may change: Google, Outlook and iCloud. Deleting an event, inviting people and changing how it repeats stay in the Calendar.",
       "“On Tuesday”, asked for on a Tuesday, now means the next one, for tasks too.",
+    ],
+  },
+  {
+    version: "3.323.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Record a meeting and get a document of what was said, with the time beside each paragraph. Turn on the Meetings mod, open its tab, tell everyone, and press Record. For now PM hears your microphone only, so in an online call the others are in it when they come out of your speakers.",
+      "You can go on working: the recording runs on every tab, and a red sign with the time and a Stop button stays at the top of the window. PM stops by itself when nobody has spoken for 15 minutes.",
+      "The sound is encrypted while PM needs it and deleted once the document is there, unless you ask to keep it. A summary at the top is up to you. If PM closes halfway, the next start offers to write down what there is.",
+    ],
+  },
+  {
+    version: "3.322.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "If your computer is too slow for the speech model, a company can turn speech into words instead: OpenRouter or OpenAI, with your own key. Choose it in Settings › Voice. It is off until you do, on each computer, and PM asks first, because then your voice leaves this computer.",
+      "With OpenRouter the words come when you stop, and PM asks for zero data retention every time. With OpenAI they come while you speak, under OpenAI's own terms.",
+      "The “Listening” sign names the company for as long as it hears you. What it costs is in Usage, and your daily limit counts it.",
+      "If a recording can't be sent, what you said isn't lost: PM keeps it until you press Try again or close the message.",
+    ],
+  },
+  {
+    version: "3.321.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Speak instead of typing. Turn on the Voice mod, click into a text box, and press the small microphone at its end or Ctrl+Shift+D (⌘⇧D on a Mac). The words go in where the cursor is, while you speak. Hold the shortcut instead and it stops when you let go.",
+      "PM shows “Listening” beside the box for as long as the microphone is open. Typing, or going to another box, ends it. Nothing is ever sent for you.",
+      "There is no microphone on boxes for passwords, keys and addresses, and mods can't use it. The sound stays on this computer and isn't saved.",
+    ],
+  },
+  {
+    version: "3.320.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "The first part of voice input: a speech model that runs on this computer. Settings › Voice downloads it (651 MB) and says who made it and under which licence. Nothing is downloaded before you ask.",
+      "Try it on this computer lets the model listen to its own recording and says plainly whether this computer keeps up, with the figures.",
+      "The speech engine runs in a locked-down process of its own that can't reach the internet. It uses about 1 GB of memory while it listens and gives it back a few minutes later.",
+    ],
+  },
+  {
+    version: "3.314.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Claude Code, or another AI app on this computer, can now ask PM's assistant a question and get its answer. In Settings › Connected apps, tick Ask the assistant when you connect it.",
+      "The assistant answers an app only from what you ticked for that app. It never tells one about your mail, contacts or chats, and an app's question can't start a web search.",
+      "An app can also leave a suggestion, such as a new task or “this is finished”. It waits in the Assistant tab for your yes, and a dot on the tab says so.",
+      "The Assistant tab lists what apps asked and what they were told.",
+      "Both ticks are off until you choose them. To give them to an app you connected before, revoke it and connect it again.",
+    ],
+  },
+  {
+    version: "3.313.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "In Contacts, a relation can be one of your people. Type a name under Their relations and pick who it is: the name opens them and follows when they are renamed.",
+      "Their page says it too, as in Sister of Ben, with nothing written there. A name you only type stays as it is.",
+    ],
+  },
+  {
+    version: "3.312.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "The Finances mod reads bank statements: add a CSV file from your bank, say once which column is what, and see what went out and came in each month. Files can overlap, because no payment is counted twice.",
+      "Payments that look like a subscription are suggested, and none is added without you.",
+      "A mod can keep some of what it stores from PM's assistant. Finances does that with your bank payments.",
+    ],
+  },
+  {
+    version: "3.311.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "The Finances mod can put your subscriptions in Google Calendar, as one repeating event each. It is off until you turn it on: you pick the calendar, PM shows every event it will write, and it writes nothing until you press the button. The mod itself never reaches your calendar, and no AI model is involved.",
+      "The amounts can stay out of Google. A payment that is in a calendar you can see shows once on PM's Calendar.",
+      "Change or delete one of those events in Google Calendar and Finances offers you the change. It is never applied by itself. PM changes and deletes only the events it made, or one of your own that you let it use.",
+    ],
+  },
+  {
+    version: "3.310.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "A mod can ask you for repeating events from your calendar. PM shows its own list: you pick the calendar and tick the events, yearly ones too, and the mod gets only those: the title, the day of the next one and how often it repeats. It never sees the rest of your calendar.",
+      "The new Finances mod uses it to bring in the subscriptions you already have in a calendar.",
     ],
   },
   {

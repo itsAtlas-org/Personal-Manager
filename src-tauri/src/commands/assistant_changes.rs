@@ -22,7 +22,7 @@ use crate::{clock, flags, milestones, tasks, AppState};
 use super::shared::{main_window_ok, resolve_zone};
 
 /// Emitted (with `()`) after anything here changed what waits or what the log says.
-pub(super) const ASSISTANT_CHANGED: &str = "assistant://changed";
+pub(crate) const ASSISTANT_CHANGED: &str = "assistant://changed";
 
 /// The most rows of the log one read gives.
 const LOG_MOST: i64 = 100;

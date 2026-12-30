@@ -751,10 +751,20 @@ mod tests {
     #[test]
     fn no_grant_of_a_first_party_permission_is_written_or_honoured_for_anyone_else() {
         let (_dir, conn) = store();
-        let both = ["storage", "map.tiles", "people.places"];
+        let both = ["storage", "map.tiles", "people.places", "calendar.sync"];
         insert_mod(&conn, &ModRow::signed("acme.second", "second", &both));
         insert_mod(&conn, &ModRow::unsigned("acme.free", &both));
-        insert_mod(&conn, &ModRow::signed("atlas.world-map", "first", &both));
+        // `people.places` stands beside a short list only, so no one mod may hold all of them.
+        let map_asks = ["storage", "map.tiles", "people.places"];
+        let list_asks = ["storage", "calendar.sync"];
+        insert_mod(
+            &conn,
+            &ModRow::signed("atlas.world-map", "first", &map_asks),
+        );
+        insert_mod(
+            &conn,
+            &ModRow::signed("atlas.finances", "first", &list_asks),
+        );
         for (m, tier) in [("acme.second", Second), ("acme.free", Unsigned)] {
             let m = id(m);
             for p in FIRST_PARTY_PERMISSIONS.iter().copied() {
@@ -787,17 +797,27 @@ mod tests {
                 Some("denied")
             );
         }
-        // The first-party mod: asked at install, held once consented to.
-        let map = id("atlas.world-map");
-        let facts = read_mod(&conn, &map).unwrap().unwrap();
-        assert!(check(&conn, &facts, "people.places", true).is_err());
-        assert_eq!(
-            record_install_consent(&conn, &map, &both, true).unwrap(),
-            ["map.tiles", "people.places"]
-        );
-        for p in FIRST_PARTY_PERMISSIONS.iter().copied() {
-            assert!(check(&conn, &facts, p, true).is_ok(), "{p}");
+        // The first-party mods: asked at install, held once consented to.
+        let mut held = BTreeSet::new();
+        for (m, asks) in [
+            ("atlas.world-map", &map_asks[..]),
+            ("atlas.finances", &list_asks[..]),
+        ] {
+            let m = id(m);
+            let facts = read_mod(&conn, &m).unwrap().unwrap();
+            for p in &asks[1..] {
+                assert!(check(&conn, &facts, p, true).is_err(), "{p}");
+            }
+            assert_eq!(
+                record_install_consent(&conn, &m, asks, true).unwrap(),
+                asks[1..]
+            );
+            for p in &asks[1..] {
+                assert!(check(&conn, &facts, p, true).is_ok(), "{p}");
+                held.insert(*p);
+            }
         }
+        assert_eq!(held, FIRST_PARTY_PERMISSIONS.iter().copied().collect());
     }
 
     /// `people.places` beside anything but its short list, in a row that got in some other way than an
@@ -896,7 +916,7 @@ mod tests {
             assert!(!read("atlas.world-map").signed, "never read as signed");
             assert_eq!(read("atlas.world-map").tier == First, on);
             assert_eq!(read("acme.folder").tier, Unsigned);
-            for p in FIRST_PARTY_PERMISSIONS.iter().copied() {
+            for p in ["map.tiles", "people.places"] {
                 assert_eq!(may("atlas.world-map", p), on, "{p}, {on}");
                 assert!(!may("acme.folder", p), "{p}, {on}");
             }

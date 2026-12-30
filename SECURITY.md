@@ -45,7 +45,11 @@ nothing about you; the site and its network provider, Cloudflare, see your inter
 does, and so which area you asked for; once one of those mods has asked where your people are, PM streams it
 no nearer than a town, until it shows them no more or you say otherwise), the lists of postcodes and towns you tick and press Download for (from GeoNames,
 `download.geonames.org`, which sees your internet address and which countries' lists you asked for; PM looks
-addresses up in them on your computer and sends none), a read-only sync of the
+addresses up in them on your computer and sends none), the speech model you press Download for in
+Settings → Voice (from Hugging Face, `huggingface.co`, with a fixed `PM-speech/1` user agent and nothing about
+you; what you say stays on your computer unless you choose a company there, PM opens the microphone only when
+you press its button or shortcut and shows it while it is open, and doesn't save the sound), what you say into
+PM's text boxes once you have chosen OpenRouter or OpenAI in Settings → Voice (see "Speech" below), a read-only sync of the
 cloud accounts you connect (Google Drive, Google Sheets, OneDrive), and encrypted backups to your
 own cloud (one to a folder or a USB drive goes over the network only if you choose a network folder; whoever
 has the drive sees a backup's name and size, and a small file with a random number that PM knows the folder by,
@@ -130,6 +134,20 @@ which are not zero data retention, so PM asks you by name, once for each mod and
 mod's first request to it. That yes is kept for the computer you gave it on. The limit and the spend
 are kept in PM's database with the mod's record, so two edges are accepted: uninstalling and
 reinstalling a mod starts its month's spend at zero again, and restoring an older backup puts the spend back to what it was then.
+
+**Speech.** The model on your computer turns speech into words unless you choose a company in Settings →
+Voice, on each computer anew and after a question that says your voice will leave it. With OpenRouter, PM
+sends what you said as one recording when you stop (a long one in pieces of a few minutes), asks for zero data
+retention with every request, and offers only models OpenRouter lists as having it. With OpenAI, the sound
+goes to `api.openai.com` while you speak, on your own key and under OpenAI's API terms, which are not zero
+data retention. The key stays in PM's Rust side, the "Listening" sign names the company, and each request is
+in your usage and counts towards your daily limit for that company. PM never moves from your computer to a
+company, or from one company to another, by itself.
+
+A recorded meeting goes the same way, by the same choice, in pieces while it is recorded. Its sound is kept on
+your computer, encrypted, until its document is there, and then deleted unless you chose to keep it. If you ask
+for a summary, your Background AI model is sent all of the words, like any other background task. Saving the
+sound makes an ordinary file where you say, which isn't encrypted.
 
 **Web search.** With a key for Brave's Search API saved, a chat message can be searched for on the
 web, one message at a time: you switch it on beside the message box, and it is off again once the
@@ -308,8 +326,12 @@ its live test; it stays hidden on macOS and Windows until PM has been tested the
 checked at every start; the socket itself is 0600 and a connection from another user is dropped),
 and an app is let in only with a token you generated for it in PM, shown once and kept only as a
 hash (on this device, and in the vault's list of connected apps). Each app is limited to the scopes you ticked (documents, tasks, calendar
-events without attendees, projects and milestones; documents are off unless you tick them) and can
-only **read**: in this version there is no way for it to change anything in PM. What it reads goes to that app and
+events without attendees, projects and milestones; documents are off unless you tick them) and
+**changes nothing in PM itself**. Two more ticks, both off, let it talk to PM's assistant. With *Ask the
+assistant* it can put a question, and the assistant answers from what that app may read and nothing else: no
+mail, no contacts, no guests, no past chats. The question can't start a web search, it goes to the model you
+chose for the assistant, and the Assistant tab lists each one with its answer. With *Leave suggestions* it can
+propose a task, a day or that something is done, and nothing happens until you say yes. What it reads goes to that app and
 on to whichever AI provider the app uses, **outside PM's zero-data-retention promise**, which covers
 only PM's own requests. A document, task or event can contain instructions aimed at the app's AI,
 and PM can't stop an app acting on them; every tool says so in its description. The attacker this
@@ -369,7 +391,7 @@ What to expect:
 **In scope:**
 
 - The **PM desktop app** (Tauri/Rust backend + the web frontend).
-- The **Python sidecar** (document conversion, embeddings, on-device photo OCR).
+- The **Python sidecars** (document conversion, embeddings and on-device photo OCR; speech to words).
 - The **build / release / signing pipeline** (CI, the signed update feed, the updater).
 
 **Out of scope:**

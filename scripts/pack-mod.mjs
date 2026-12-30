@@ -103,9 +103,11 @@ export const PERMISSIONS = [
   "links",
   "map.tiles",
   "people.places",
+  "calendar.pick",
+  "calendar.sync",
 ];
 /** The permissions only a first-party manifest may declare. */
-export const FIRST_PARTY_PERMISSIONS = ["map.tiles", "people.places"];
+export const FIRST_PARTY_PERMISSIONS = ["map.tiles", "people.places", "calendar.sync"];
 /** Where the people in the address book live, and all a manifest that asks for it may ask for beside
  *  it: a list of what may, so a permission added later is shut out until it is added here too. */
 export const PEOPLE_PLACES = "people.places";
@@ -462,6 +464,9 @@ export function permissionFault(tier, asked, contributions) {
   if (tier !== "first") {
     const reserved = FIRST_PARTY_PERMISSIONS.find((p) => asked.has(p));
     if (reserved !== undefined) return `only an Atlas mod may ask for ${quote(reserved)}`;
+    // What it turns on is PM's own microphone.
+    const voice = ["voice.input", "voice.meetings"].find((c) => contributions.includes(c));
+    if (voice) return `only an Atlas mod may have a ${voice}`;
   }
   if (!asked.has(PEOPLE_PLACES)) return null;
   const other = [...asked]
@@ -644,7 +649,7 @@ export function checkManifest(raw, files) {
       raw.contributions,
       "contributions",
       [],
-      ["nav.tab", "calendar.overlay", "focus.panel", "help"],
+      ["nav.tab", "calendar.overlay", "focus.panel", "voice.input", "voice.meetings", "help"],
     );
     if ("nav.tab" in c) {
       fields(c["nav.tab"], "nav.tab", ["label"]);
@@ -662,6 +667,8 @@ export function checkManifest(raw, files) {
       }
       plainText("focus.panel's label", c["focus.panel"].label, 40, false, false);
     }
+    for (const voice of ["voice.input", "voice.meetings"])
+      if (voice in c) fields(c[voice], voice, []);
     const help = "help" in c ? list(c.help, "help") : [];
     if (help.length > 64) manifestError("too many help entries");
     const helpIds = new Set();

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-/* What the four mods add to PM's looks (src/kit/looks.css), loaded after it and before each mod's own
+/* What the mods add to PM's looks (src/kit/looks.css), loaded after it and before each mod's own
  * sheet. Plain CSS: no Tailwind here.
  *
  * The :root blocks are the first paint only: a page asks PM for its theme (theme.get) before it draws

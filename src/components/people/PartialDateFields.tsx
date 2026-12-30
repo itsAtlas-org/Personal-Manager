@@ -31,6 +31,7 @@ export function PartialDateFields({ name, fields, onChange, error }: Props) {
         {FIELD.map((f) => (
           <div key={f.key} className={f.width}>
             <Input
+              data-dictation="off"
               inputMode="numeric"
               autoComplete="off"
               aria-label={`${name} ${f.word}`}
