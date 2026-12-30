@@ -182,7 +182,8 @@ release remain the open post-v1 work.
     What needs the web a chat looks up (I-17): `assistant/lookup.rs` (what passes between the two) and
     `commands/assistant_lookup.rs` (up to three at once, in the background, through `conversations::send`).
     A line that asks for a change goes through `assistant/orders.rs` and `commands/assistant_orders.rs` to
-    `changes::propose` (I-46).
+    `changes::propose` (I-46). One about the calendar is read by `assistant/events.rs`, shown by
+    `src/components/FocusEvent.tsx` and made by the Calendar tab itself (I-22).
     Such a chat is marked by a setting (`chat_from_focus:<id>`) and stands under "From Focus" in the sidebar.
     A line about PM itself (#1478) is answered by `assistant/about_pm.rs` and
     `commands/assistant_about_pm.rs`, whether the assistant is on or not, from the help texts and the settings

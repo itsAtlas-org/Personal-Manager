@@ -417,7 +417,7 @@ fn finished(all: &[tasks::Task], question: &Question) -> Vec<Item> {
 }
 
 /// The days by name: a small model can't work out which date Friday is.
-fn days(today: NaiveDate) -> String {
+pub(super) fn days(today: NaiveDate) -> String {
     let each: Vec<String> = (0..DAYS_NAMED)
         .filter_map(|n| Some((n, today.checked_add_days(Days::new(n))?)))
         .map(|(n, day)| {
@@ -432,6 +432,31 @@ fn days(today: NaiveDate) -> String {
         })
         .collect();
     format!("The days: {}.", each.join("; "))
+}
+
+/// The day a line means, where the reply wrote `written`. Where the line names one day, the line is right.
+///
+/// "On Tuesday", typed on a Tuesday, asks about today in a question, but a person who puts something on it
+/// means the next one, or they would say "today". So there today counts only where the reply took it too.
+pub(super) fn day_meant(
+    question: &Question,
+    typed: &str,
+    written: NaiveDate,
+    today: NaiveDate,
+) -> NaiveDate {
+    let named = question.span.filter(|s| s.days() == 1).map(|s| s.from);
+    let Some(named) = named else {
+        return written;
+    };
+    let name = fold(&today.format("%A").to_string());
+    let by_name = named == today
+        && fold(typed)
+            .split(|c: char| !c.is_alphanumeric())
+            .any(|w| w.len() >= 3 && name.starts_with(w));
+    match today.checked_add_days(Days::new(7)) {
+        Some(next) if by_name && written != today => next,
+        _ => named,
+    }
 }
 
 /// The reply [`HOW`] asks for.
@@ -600,7 +625,6 @@ impl Asked {
             "no", "not", "t", "without", "remove", "clear", "drop", "off", "delete", "cancel",
             "anymore", "any more", "never", "forget", "unplan",
         ]);
-        let named = self.question.span.filter(|s| s.days() == 1).map(|s| s.from);
         let read = |written: &Value| {
             let written = said(written);
             if written == "none" {
@@ -610,7 +634,7 @@ impl Asked {
             let Ok(day) = NaiveDate::parse_from_str(&written, "%Y-%m-%d") else {
                 return When::Same;
             };
-            let day = named.unwrap_or(day);
+            let day = day_meant(&self.question, &self.typed, day, self.today);
             if day < self.today {
                 return When::Same;
             }
@@ -730,7 +754,7 @@ fn asked_for(change: Change) -> Draft {
 }
 
 /// A title starts with a capital, except one that has its own ("iPhone case").
-fn capital(text: &str) -> String {
+pub(super) fn capital(text: &str) -> String {
     let word = text.split_whitespace().next().unwrap_or_default();
     if word.chars().any(char::is_uppercase) {
         return text.to_owned();
@@ -740,7 +764,7 @@ fn capital(text: &str) -> String {
     first.unwrap_or_default() + chars.as_str()
 }
 
-fn said(written: &Value) -> String {
+pub(super) fn said(written: &Value) -> String {
     written.as_str().unwrap_or_default().trim().to_lowercase()
 }
 

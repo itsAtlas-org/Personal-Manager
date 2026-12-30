@@ -29,6 +29,7 @@ pub mod cite;
 pub mod daily;
 pub mod drafts;
 mod entries;
+pub mod events;
 pub mod focus;
 pub mod for_chat;
 pub mod gather;
