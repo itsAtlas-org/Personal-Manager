@@ -7,10 +7,12 @@ import { palette } from "./colors";
 import { readPinImage } from "./pinImage";
 import type { Pin } from "./pins";
 import { GROUND_LAYER } from "./ground";
+import { streetPalette } from "./streetColors";
 import { PIN_LAYERS, areaLabel, buildStyle, dataAddress, type Scene } from "./style";
 
 const scene = (over: Partial<Scene> = {}): Scene => ({
   colors: palette({}),
+  streets: null,
   textScale: 1,
   hasData: true,
   areas: [],
@@ -32,9 +34,14 @@ describe("the map before anything is chosen", () => {
   });
 });
 
-describe("the map with data", () => {
+const LOOKS: [string, Partial<Scene>, string[]][] = [
+  ["the plain look", {}, []],
+  ["the fuller street map", streetPalette({}), ["mountain_peak", "poi"]],
+];
+
+describe.each(LOOKS)("the map with data, in %s", (_, look, more) => {
   it("takes its data from PM and nothing at all from the web", () => {
-    const style = buildStyle(scene());
+    const style = buildStyle(scene(look));
     expect(style.sources.map).toMatchObject({
       type: "vector",
       tiles: ["pmtile://0/{z}/{x}/{y}"],
@@ -48,15 +55,15 @@ describe("the map with data", () => {
   });
 
   it("asks for its data under a new address each round, and changes nothing else", () => {
-    const style = buildStyle(scene(), 3);
+    const style = buildStyle(scene(look), 3);
     expect(style.sources.map).toMatchObject({ tiles: [dataAddress(3)] });
     expect(dataAddress(3)).not.toBe(dataAddress(4));
-    expect(style.layers).toEqual(buildStyle(scene()).layers);
+    expect(style.layers).toEqual(buildStyle(scene(look)).layers);
   });
 
   it("draws the ground first of all the data, over the outline and under the names", () => {
-    const ids = layerIds();
-    const { layers } = buildStyle(scene());
+    const ids = layerIds(look);
+    const { layers } = buildStyle(scene(look));
     expect(ids.slice(0, 4)).toEqual(["sea", "outline", "shores", "ground"]);
     expect(layers[3]).toMatchObject({ "source-layer": GROUND_LAYER });
     const names = layers.slice(
@@ -69,7 +76,7 @@ describe("the map with data", () => {
   });
 
   it("names every kind of thing by the data's own schema", () => {
-    const { layers } = buildStyle(scene());
+    const { layers } = buildStyle(scene(look));
     const used = new Set(
       layers.flatMap((layer) => ("source-layer" in layer ? [layer["source-layer"]] : [])),
     );
@@ -78,7 +85,7 @@ describe("the map with data", () => {
         GROUND_LAYER,
         ...["aerodrome_label", "aeroway", "boundary", "building", "housenumber", "landcover"],
         ...["landuse", "park", "place", "transportation", "transportation_name", "water"],
-        ...["water_name", "waterway"],
+        ...["water_name", "waterway", ...more],
       ].sort(),
     );
   });
@@ -86,7 +93,7 @@ describe("the map with data", () => {
   it("names a city before the region it is in, and a country before both", () => {
     // The library places the last layer's names first, and leaves out what no longer fits: the other way
     // round, "Île-de-France" takes the place of Paris.
-    const ids = buildStyle(scene()).layers.map(({ id }) => id);
+    const ids = buildStyle(scene(look)).layers.map(({ id }) => id);
     const order = ["state-name", "city-name", "country-name"].map((id) => ids.indexOf(id));
     expect(order).not.toContain(-1);
     expect(order).toEqual([...order].sort((a, b) => a - b));
@@ -96,7 +103,7 @@ describe("the map with data", () => {
     /** Each kind of way in a layer of the data, and the zoom it first shows at. */
     const firstSeen = (sourceLayer: string) => {
       const seen = new Map<string, number>();
-      for (const layer of buildStyle(scene()).layers) {
+      for (const layer of buildStyle(scene(look)).layers) {
         if (!("source-layer" in layer) || layer["source-layer"] !== sourceLayer) continue;
         const kinds = /\["get","class"\],\["literal",\["([^\]]*)"\]/.exec(
           JSON.stringify(layer.filter),
@@ -118,7 +125,7 @@ describe("the map with data", () => {
 
   it("grows its names with PM's text size", () => {
     const sizes = (textScale: number) =>
-      buildStyle(scene({ textScale }))
+      buildStyle(scene({ ...look, textScale }))
         .layers.flatMap((layer) =>
           layer.type === "symbol" && layer.layout?.["text-field"]
             ? [layer.layout["text-size"] as unknown[] | number]
@@ -127,6 +134,53 @@ describe("the map with data", () => {
         .map((size) => (typeof size === "number" ? size : Number(size[4])));
     expect(sizes(1.3)).toEqual(sizes(1).map((px) => px * 1.3));
     expect(Math.min(...sizes(1))).toBeGreaterThanOrEqual(9.5);
+  });
+});
+
+describe("the fuller street map", () => {
+  const STREETS = streetPalette({});
+  const layerOf = (id: string, over: Partial<Scene> = STREETS) =>
+    buildStyle(scene(over)).layers.find((layer) => layer.id === id);
+
+  it("is drawn from the very same data, so changing the look asks for nothing", () => {
+    expect(buildStyle(scene(STREETS)).sources).toEqual(buildStyle(scene()).sources);
+  });
+
+  it("has everything the plain look has, and more of the ground and of the names", () => {
+    const [plain, fuller] = [layerIds(), layerIds(STREETS)];
+    expect(fuller).toEqual(expect.arrayContaining(plain));
+    for (const id of ["wood", "farm", "hospital", "ferry", "spot-name", "road-number"]) {
+      expect(plain).not.toContain(id);
+      expect(fuller).toContain(id);
+    }
+  });
+
+  it("colours a road by its kind", () => {
+    const { streets } = STREETS;
+    const drawn = JSON.stringify(layerOf("main-road")?.paint);
+    for (const color of [streets.motorway, streets.trunk, streets.primary]) {
+      expect(drawn).toContain(color);
+    }
+    expect(JSON.stringify(layerOf("main-road", {})?.paint)).not.toContain(streets.motorway);
+  });
+
+  it("says towns before parks and stations, and those before shops and streets", () => {
+    // The last layer's names are placed first.
+    const ids = layerIds(STREETS);
+    const order = ["spot-name", "street-name", "road-number", "park-name", "town-name"];
+    const at = order.map((id) => ids.indexOf(id));
+    expect(at).not.toContain(-1);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+  });
+
+  it("draws no dot for a place without a name", () => {
+    for (const id of ["spot-name", "station-name", "peak-name"]) {
+      expect(JSON.stringify(layerOf(id)?.["filter" as never])).toContain('["has","name"]');
+    }
+  });
+
+  it("is the outline alone too while there is no data", () => {
+    expect(layerIds({ ...STREETS, hasData: false })).toEqual(layerIds({ hasData: false }));
   });
 });
 

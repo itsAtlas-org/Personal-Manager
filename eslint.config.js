@@ -37,7 +37,7 @@ const IPC_DYNAMIC = [
 ];
 
 // Calendar editing (#884) changes the user's Google Calendar with their own sign-in, so its
-// wrappers have exactly one importer: the editor's hook. Any screen that changes an event goes
+// wrappers have exactly one importer: the editor's hook (and those of a mod's list, #1405, theirs). Any screen that changes an event goes
 // through that hook, and nothing else can hold a write. ESLint also refuses `import * as … from
 // ipc` outside it (a namespace could reach them), and `scripts/check-calendar-write-fence.mjs`
 // backs all this with a text check that dynamic imports can't slip past.
@@ -56,8 +56,13 @@ const CALENDAR_WRITES = {
     "seriesChoices",
     "getSeriesSummary",
     "settleSeriesSplit",
+    "modCalendarSyncView",
+    "turnOnModCalendarSync",
+    "runModCalendarSync",
+    "turnOffModCalendarSync",
   ],
-  message: "Calendar edits go only through src/components/calendar/edit/useEventWrites.ts (#884).",
+  message:
+    "Calendar edits go only through src/components/calendar/edit/useEventWrites.ts (#884), and a mod's list in Google Calendar only through src/components/mods/useModCalendarSync.ts (#1405).",
 };
 
 // What PM sends to Google and iCloud Contacts (I-40) is the same shape: its wrappers have one importer,
@@ -594,7 +599,11 @@ export default tseslint.config(
   // replace rather than merge, so the IPC boundary is restated here, not lost. Tests are exempt:
   // they mock and drive the wrappers, and ship nowhere.
   {
-    files: ["src/components/calendar/edit/useEventWrites.ts", "src/**/*.test.{ts,tsx}"],
+    files: [
+      "src/components/calendar/edit/useEventWrites.ts",
+      "src/components/mods/useModCalendarSync.ts",
+      "src/**/*.test.{ts,tsx}",
+    ],
     rules: {
       "no-restricted-imports": ["error", { paths: IPC_BOUNDARY }],
     },

@@ -19,8 +19,11 @@ use super::store;
 /// own version; its public name is 1.4. An additive change bumps the minor, a breaking one the major.
 /// 1.1 added `reduceMotion` to the theme, 1.2 the map (`map.status`, `map.tile`, `ui.openMapData` and
 /// `map.changed`), 1.3 the people on it (`people.places`, `people.done`, `ui.openPerson` and
-/// `people.changed`), 1.4 the way from somebody's record to their pin (`map.showPlace`).
-pub const MOD_API_VERSION: (u16, u16) = (1, 5);
+/// `people.changed`), 1.4 the way from somebody's record to their pin (`map.showPlace`), 1.5 the panel on
+/// Focus (`focus.panel.set`), 1.6 the person's own pick of repeating events (`ui.pickCalendarEvents` and
+/// `calendar.picked`) and a list kept in their Google Calendar (`calendar.sync.*`, `ui.openCalendarSync` and
+/// `calendar.syncChanged`).
+pub const MOD_API_VERSION: (u16, u16) = (1, 6);
 /// The API that brought `map.showPlace`: a mod built for an older one doesn't know it, so nothing is
 /// offered to show in it.
 pub const SHOW_PLACE_API: (u16, u16) = (1, 4);
@@ -582,7 +585,7 @@ mod tests {
         assert_eq!(api_fit(range((1, 0), (1, 9)), host, 2), ApiFit::Retired);
         assert!(ApiFit::Fits.runs() && ApiFit::OlderMajor.runs());
         assert!(!ApiFit::NeedsNewerPm.runs() && !ApiFit::Retired.runs());
-        // Today's PM: 1.5 serves 1.0 to 1.5, and refuses 1.6.
+        // Today's PM: 1.6 serves 1.0 to 1.6, and refuses 1.7.
         let today =
             |min, target| api_fit(range(min, target), MOD_API_VERSION, MOD_API_OLDEST_MAJOR);
         assert_eq!(today((1, 0), (1, 0)), ApiFit::Fits);
@@ -591,7 +594,8 @@ mod tests {
         assert_eq!(today((1, 3), (1, 3)), ApiFit::Fits);
         assert_eq!(today((1, 4), (1, 4)), ApiFit::Fits);
         assert_eq!(today((1, 5), (1, 5)), ApiFit::Fits);
-        assert_eq!(today((1, 6), (1, 6)), ApiFit::NeedsNewerPm);
+        assert_eq!(today((1, 6), (1, 6)), ApiFit::Fits);
+        assert_eq!(today((1, 7), (1, 7)), ApiFit::NeedsNewerPm);
         assert_eq!(today((0, 9), (0, 9)), ApiFit::Retired);
     }
 

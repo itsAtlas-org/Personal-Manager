@@ -28,6 +28,7 @@ mod calendar_flights;
 mod calendar_fresh;
 mod calendar_history;
 mod calendar_recur;
+mod calendar_repeats;
 mod calendar_write;
 mod chat;
 mod chat_index;
@@ -156,6 +157,7 @@ mod microsoft;
 mod milestones;
 mod model_gateway;
 // Mods (spec docs/mods-spec-2026-11-04.md): so far the sealed webview engine every window is built with.
+mod mod_calendar_sync;
 mod mods;
 // The public-internet screen: calendar feeds now, a mod's `net.fetch` later.
 mod net_screen;
@@ -2970,6 +2972,10 @@ pub fn run() {
             commands::series_choices,
             commands::get_series_summary,
             commands::settle_series_split,
+            commands::mod_calendar_sync_view,
+            commands::turn_on_mod_calendar_sync,
+            commands::run_mod_calendar_sync,
+            commands::turn_off_mod_calendar_sync,
             commands::recurrence_presets,
             commands::describe_recurrence,
             #[cfg(debug_assertions)]
@@ -3161,6 +3167,8 @@ pub fn run() {
             mods::mod_events_ack,
             mods::mod_theme_changed,
             mods::mod_show_place,
+            mods::mod_repeating_events,
+            mods::mod_hand_events,
             // The suspend handshake (K5): the page asks PM to tell frames they are about to retire,
             // and relays a frame's `flushed`.
             mods::suspend::mod_frames_suspend,

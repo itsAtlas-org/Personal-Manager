@@ -15,6 +15,7 @@ fn entry(id: &str, date: &str, label: &str) -> Entry {
         id: id.into(),
         date: date.into(),
         label: label.into(),
+        twin: None,
     }
 }
 
@@ -329,4 +330,63 @@ fn no_more_than_a_bounded_number_of_mods_is_read() {
     let got = sources(&conn);
     assert_eq!(got.len(), MAX_MODS);
     assert_eq!(got[0], "mod:acme.first");
+}
+
+/// A day PM keeps in the person's Google Calendar for the mod is marked with that calendar, so it is drawn
+/// once (#1405). Another day, another item and the last day to cancel aren't.
+#[test]
+fn a_day_the_synced_calendar_shows_is_marked_with_it() {
+    use crate::mod_calendar_sync::{set_state as set_sync, Link, State};
+    const CAL: &str = "gcal:me@example.com:bills";
+    let (_dir, conn) = store();
+    install(&conn, "atlas.finances", drawing("Finances"));
+    for (id, date) in [
+        ("a1:2027-01-15", "2027-01-15"),
+        ("a1:2027-02-15", "2027-02-15"),
+        ("a1:cancel:2027-01-15", "2027-01-15"),
+        ("b2:2027-01-15", "2027-01-15"),
+    ] {
+        publish(&conn, "atlas.finances", id, date, "Example");
+    }
+    crate::calendar::upsert_source(&conn, "gcal:me", "google", Some("me"), "me").unwrap();
+    conn.execute(
+        "INSERT INTO calendars(id, source_id, provider, remote_id, name) \
+         VALUES (?1, 'gcal:me', 'google', 'bills', 'Bills')",
+        [CAL],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO calendar_events(id, calendar_id, summary, start, series_id, recurring) \
+         VALUES ('e1_1', ?1, 'Example', '2027-01-15', 'e1', 1)",
+        [CAL],
+    )
+    .unwrap();
+    let twins = |conn: &Connection| -> Vec<bool> {
+        let all = overlays(conn).unwrap();
+        let mine = all
+            .iter()
+            .find(|o| o.source == "mod:atlas.finances")
+            .unwrap();
+        mine.entries
+            .iter()
+            .map(|e| e.twin.as_deref() == Some(CAL))
+            .collect()
+    };
+    assert_eq!(twins(&conn), [false; 4]);
+    let link = Link {
+        event: "e1".into(),
+        made: true,
+        sending: false,
+        item: None,
+        seen: None,
+        edit: None,
+        keep: false,
+    };
+    let state = State {
+        calendar: CAL.into(),
+        links: [("a1".to_string(), link)].into(),
+        ..State::default()
+    };
+    set_sync(&conn, "atlas.finances", &state).unwrap();
+    assert_eq!(twins(&conn), [true, false, false, false]);
 }

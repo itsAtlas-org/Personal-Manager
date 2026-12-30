@@ -3,7 +3,7 @@
 
 // What every first-party mod needs, beyond the kit, to wear PM's look: the faces (fonts.ts), the
 // choices PM sends as variables, and a stand-in for the variables an older PM doesn't send. Shared, so
-// the four mods can't drift apart.
+// the mods can't drift apart.
 
 import { FACES } from "./fonts";
 
