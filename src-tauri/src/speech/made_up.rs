@@ -59,10 +59,12 @@ pub(crate) async fn line(
         while let Some(Ok(message)) = socket.next().await {
             let Message::Text(text) = message else { break };
             let told: Value = serde_json::from_str(&text).unwrap();
-            for reply in answer(&told) {
+            let replies = answer(&told);
+            // Before the answer: a test may read what was told as soon as it has that.
+            let _ = give.send(told);
+            for reply in replies {
                 socket.send(Message::text(reply.to_string())).await.unwrap();
             }
-            let _ = give.send(told);
         }
     });
     (url, take)
