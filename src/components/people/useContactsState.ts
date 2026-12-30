@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// What the People tab, the record and the dialogs know about Google and iCloud Contacts: the linked
+// What the People tab, the record and the dialogs know about Google, iCloud and Outlook Contacts: the linked
 // accounts (and whether each is sending), each account's sync state and the "Changes to check" list. All
 // three reads are the store's and the sync's own memory: no network. The People tab can unmount, so
 // this reads on mount and again on `people://changed` (every answer, every sync pass and every write
@@ -14,6 +14,7 @@ import {
   listContactsChangesToCheck,
   onPeopleChanged,
 } from "../../lib/ipc";
+import { canSendTo } from "../../lib/contactsProvider";
 import { isSending, sendGate } from "../../lib/contactsWords";
 import { subscribeUntilCleanup } from "../../lib/subscribe";
 import type { ContactChange, ContactsAccount, ContactsSyncStatus, Person } from "../../lib/types";
@@ -54,12 +55,14 @@ export const keptInSync = (contacts: Pick<ContactsState, "accounts">) =>
   contacts.accounts.filter((a) => a.mode === "live");
 
 /** Whether a record has anything to put under Sources: a link of any kind, or an account the person
- *  could be in (nobody in Trash is added to one). */
+ *  could be added to (nobody in Trash is added to one, and nobody to one PM only reads). */
 export const sourcesWorthShowing = (
   person: Pick<Person, "sources">,
   contacts: ContactsState,
   trashed: boolean,
-) => person.sources.length > 0 || (!trashed && keptInSync(contacts).length > 0);
+) =>
+  person.sources.length > 0 ||
+  (!trashed && keptInSync(contacts).some((a) => canSendTo(a.provider)));
 
 /** The addresses of one provider's accounts that PM is sending for, for a screen that offers one
  *  provider's accounts. */

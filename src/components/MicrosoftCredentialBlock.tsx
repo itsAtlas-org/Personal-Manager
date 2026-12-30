@@ -9,8 +9,8 @@ import { Button, Callout, ConfirmDialog, Explain, Input } from "./ui";
 
 /**
  * The shared **BYO Microsoft OAuth client** credential block — one Microsoft Entra "Mobile & desktop"
- * app registration the user pastes once and that OneDrive and Outlook Calendar (and any future
- * Microsoft service) reuse.
+ * app registration the user pastes once and that OneDrive, Outlook Calendar, Outlook Contacts and
+ * Outlook Mail reuse.
  * Unlike Google's block this is a **public client**: there is no secret to copy — just the
  * Application (client) ID. It is **provider-level**: `microsoft::has_client()` is a single global
  * flag, so clearing it signs every Microsoft service out.
@@ -59,7 +59,7 @@ export function MicrosoftCredentialBlock({
           <Explain title="What is the Microsoft sign-in?">
             <p>
               An app registration that you make in your own Microsoft Entra account. You paste it
-              once and OneDrive and Outlook Calendar both use it.
+              once and OneDrive, Outlook Calendar, Outlook Contacts and Outlook Mail all use it.
             </p>
             <p>
               It is a desktop app, so there is no secret, only the client ID, which stays in your
@@ -130,10 +130,11 @@ export function MicrosoftCredentialBlock({
         }}
         onClose={() => setConfirmClear(false)}
       >
-        This forgets your Microsoft client ID and signs out every connected OneDrive and Outlook
-        Calendar account — they all sign in through it. OneDrive&rsquo;s indexed items are kept and
-        stay findable; Outlook&rsquo;s mirrored events are cleared. You can re-enter the client ID
-        anytime and reconnect.
+        This forgets your Microsoft client ID and signs out every connected OneDrive, Outlook
+        Calendar, Outlook Contacts and Outlook Mail account, because they all sign in through it.
+        OneDrive&rsquo;s indexed items stay findable, and people from Outlook stay in PM. PM&rsquo;s
+        copies of your Outlook events and mail are deleted; your calendar and mailbox stay as they
+        are. You can enter the client ID again anytime and reconnect.
       </ConfirmDialog>
     </div>
   );
@@ -167,8 +168,8 @@ function ClientSetupGuide() {
           <span className="text-ink2">
             Accounts in any organizational directory and personal Microsoft accounts
           </span>
-          . That is what lets both work/school and personal Microsoft accounts sign in to OneDrive
-          and Outlook Calendar.
+          . That is what lets both work/school and personal Microsoft accounts sign in to OneDrive,
+          Outlook Calendar and Outlook Mail.
         </li>
         <li>
           Under <span className="text-ink2">Redirect URI</span>, pick platform{" "}
@@ -196,11 +197,13 @@ function ClientSetupGuide() {
         If a sign-in fails: <span className="text-ink2">“need admin approval / AADSTS65001”</span>{" "}
         means a work/school tenant requires an admin to approve the permission:{" "}
         <span className="text-ink2">Files.Read</span> for OneDrive,{" "}
-        <span className="text-ink2">Calendars.Read</span> for Outlook Calendar. Ask your admin, or
-        use a personal Microsoft account instead. The “unverified app” notice is expected: continue
-        past it. If the browser can’t reach the sign-in page, double-check the redirect URI is
-        exactly <span className="font-mono text-[0.6875rem] text-ink2">http://127.0.0.1</span> under
-        Mobile &amp; desktop.
+        <span className="text-ink2">Calendars.Read</span> for Outlook Calendar,{" "}
+        <span className="text-ink2">Contacts.Read</span> for Outlook Contacts,{" "}
+        <span className="text-ink2">Mail.Read</span> for Outlook Mail. Ask your admin, or use a
+        personal Microsoft account instead. The “unverified app” notice is expected: continue past
+        it. If the browser can’t reach the sign-in page, double-check the redirect URI is exactly{" "}
+        <span className="font-mono text-[0.6875rem] text-ink2">http://127.0.0.1</span> under Mobile
+        &amp; desktop.
       </p>
     </div>
   );

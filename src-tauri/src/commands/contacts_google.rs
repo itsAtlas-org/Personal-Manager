@@ -725,6 +725,11 @@ fn sending_gate(conn: &rusqlite::Connection, acct: Acct<'_>, scope: Option<&str>
     if contacts_sync::outbound::sending_on(conn, acct, scope)? {
         return Ok(());
     }
+    if !contacts_accounts::can_send(acct.provider) {
+        return Err(Error::Other(
+            "PM only reads Outlook, so nothing can be sent to that account.".into(),
+        ));
+    }
     let place = match acct.provider {
         people::PROVIDER_ICLOUD => "iCloud",
         _ => "Google",

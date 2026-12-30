@@ -240,6 +240,20 @@ const ICLOUD_KEYS: ProviderKeys = ProviderKeys {
     lists: crate::icloud_accounts::LISTS_KEY,
 };
 
+/// Microsoft (Outlook, Microsoft 365). One-way doors like the others: a stored id or key that no longer
+/// matches is an account PM can't find. `writing` and `write_granted` stay empty while PM only reads
+/// Outlook ([`can_send`]).
+const MICROSOFT_KEYS: ProviderKeys = ProviderKeys {
+    provider: crate::people::PROVIDER_MICROSOFT,
+    source_prefix: "mscontacts:",
+    sync: "microsoft_contacts_sync",
+    writing: "microsoft_contacts_writing",
+    write_granted: "microsoft_contacts_write_granted",
+    copied: "microsoft_contacts_copied",
+    paused: "microsoft_contacts_sync_paused",
+    lists: "microsoft_contacts_lists",
+};
+
 /// A second provider, in tests only. It proves that nothing in the sync reads Google's keys or
 /// Google's row for a provider that isn't Google.
 #[cfg(test)]
@@ -260,6 +274,7 @@ const SECOND_KEYS: ProviderKeys = ProviderKeys {
 const KNOWN: &[ProviderKeys] = &[
     GOOGLE_KEYS,
     ICLOUD_KEYS,
+    MICROSOFT_KEYS,
     #[cfg(test)]
     SECOND_KEYS,
 ];
@@ -267,6 +282,13 @@ const KNOWN: &[ProviderKeys] = &[
 /// The providers that have Contacts accounts.
 pub fn providers() -> impl Iterator<Item = &'static str> {
     KNOWN.iter().map(|k| k.provider)
+}
+
+/// Whether PM has a way to change this provider's contacts at all. Outlook is read and nothing more: its
+/// sign-in doesn't allow a change, and no code in PM asks for one, so sending is never on for it,
+/// whatever its settings hold (a hand-made or newer store's could say otherwise).
+pub fn can_send(provider: &str) -> bool {
+    provider != crate::people::PROVIDER_MICROSOFT
 }
 
 fn keys_of(provider: &str) -> Result<&'static ProviderKeys> {
@@ -298,6 +320,12 @@ pub fn source_id(email: &str) -> String {
 pub fn token_key(email: &str) -> String {
     secrets::token_key_for(crate::people::PROVIDER_GOOGLE, SERVICE, &key_of(email))
         .expect("google/contacts is a token-bearing pair")
+}
+
+/// The keychain key of one Microsoft account's Contacts token.
+pub fn microsoft_token_key(email: &str) -> String {
+    secrets::token_key_for(crate::people::PROVIDER_MICROSOFT, SERVICE, &key_of(email))
+        .expect("microsoft/contacts is a token-bearing pair")
 }
 
 /// Register (or refresh) the Contacts row of an account of any provider; resets its state to `ok`.
@@ -375,6 +403,9 @@ pub fn stored_token_scope_for(acct: Acct) -> Option<Option<String>> {
         crate::people::PROVIDER_GOOGLE => stored_token_scope(acct.email),
         crate::people::PROVIDER_ICLOUD => {
             crate::icloud_accounts::may_have_password(acct.email).then_some(None)
+        }
+        crate::people::PROVIDER_MICROSOFT => {
+            crate::microsoft::stored_scope(&microsoft_token_key(acct.email))
         }
         _ => None,
     }
@@ -553,28 +584,38 @@ pub fn reads_lists_for(conn: &Connection, acct: Acct) -> Result<bool> {
     })
 }
 
-/// Whether PM may change the account's lists and a contact's memberships of them: Keep only.
+/// Whether PM may change the account's lists and a contact's memberships of them: Keep only, and only
+/// where PM can send at all.
 pub fn sends_lists_for(conn: &Connection, acct: Acct) -> Result<bool> {
-    Ok(lists_for(conn, acct)?.mode == ListsMode::Keep)
+    Ok(can_send(acct.provider) && lists_for(conn, acct)?.mode == ListsMode::Keep)
 }
 
-/// The settings that follow a Google account's sign-in being forgotten: its mode becomes `leave_mode`
+/// The settings that follow an account's sign-in being forgotten: its mode becomes `leave_mode`
 /// (Copy once keeps `Once`, Stop syncing passes `None`) and its sending choice is removed, so sending
 /// reads Off. A pause goes with the sign-in; the Lists choice goes only on Stop syncing, because Copy
 /// again still applies it to a Copy once account. The grant stays recorded in [`WRITE_GRANTED_KEY`]:
 /// Google's side is unchanged until a revoke. People changed meanwhile keep their `dirty_at`, so
 /// turning sending on later asks before sending.
+pub fn settle_after_sign_out_for(
+    conn: &Connection,
+    acct: Acct,
+    leave_mode: Option<SyncMode>,
+) -> Result<()> {
+    set_sync_mode_for(conn, acct, leave_mode)?;
+    set_paused_for(conn, acct, None)?;
+    if leave_mode.is_none() {
+        set_lists_for(conn, acct, None)?;
+    }
+    set_writing_choice_for(conn, acct, None)
+}
+
+/// [`settle_after_sign_out_for`] a Google account.
 pub fn settle_after_sign_out(
     conn: &Connection,
     email: &str,
     leave_mode: Option<SyncMode>,
 ) -> Result<()> {
-    set_sync_mode(conn, email, leave_mode)?;
-    set_paused_for(conn, Acct::google(email), None)?;
-    if leave_mode.is_none() {
-        set_lists_for(conn, Acct::google(email), None)?;
-    }
-    set_writing_choice(conn, email, None)
+    settle_after_sign_out_for(conn, Acct::google(email), leave_mode)
 }
 
 /// Forget every account's choices of one provider, the grant record with them.
@@ -624,6 +665,9 @@ pub fn sending_status_for(
 ) -> SendingStatus {
     if provider == crate::people::PROVIDER_GOOGLE {
         return sending_status(mode, choice, token_scope);
+    }
+    if !can_send(provider) {
+        return SendingStatus::Off;
     }
     match (mode, choice) {
         (Some(SyncMode::Live), Some(Choice::On)) => SendingStatus::On,
@@ -1735,7 +1779,7 @@ mod tests {
         assert!(!unknown.starts_with("gcontacts:"));
         assert_eq!(
             providers().collect::<Vec<_>>(),
-            ["google", "icloud", SECOND_PROVIDER]
+            ["google", "icloud", "microsoft", SECOND_PROVIDER]
         );
         // Apple's id and keys are its own, and never Google's.
         let apple = source_id_for(Acct::new("icloud", "Me@Example.com"));
@@ -1752,6 +1796,52 @@ mod tests {
                 "icloud_contacts_copied"
             ))
         );
+        // Nor are Microsoft's.
+        let outlook = source_id_for(Acct::new("microsoft", "Me@Example.com"));
+        assert_eq!(outlook, "mscontacts:me@example.com");
+        assert_eq!(
+            keys_of("microsoft")
+                .map(|k| [
+                    k.sync,
+                    k.writing,
+                    k.write_granted,
+                    k.copied,
+                    k.paused,
+                    k.lists
+                ])
+                .ok(),
+            Some([
+                "microsoft_contacts_sync",
+                "microsoft_contacts_writing",
+                "microsoft_contacts_write_granted",
+                "microsoft_contacts_copied",
+                "microsoft_contacts_sync_paused",
+                "microsoft_contacts_lists",
+            ])
+        );
+    }
+
+    /// PM only reads Outlook: nothing a store holds turns sending on, for its contacts or its categories.
+    #[test]
+    fn an_outlook_account_never_sends() {
+        let (_dir, conn) = store();
+        let outlook = Acct::new("microsoft", "me@example.com");
+        upsert_source_for(&conn, outlook).unwrap();
+        set_sync_mode_for(&conn, outlook, Some(SyncMode::Live)).unwrap();
+        set_writing_choice_for(&conn, outlook, Some(Choice::On)).unwrap();
+        for scope in [None, Some("Contacts.Read"), Some("Contacts.ReadWrite")] {
+            let status = sending_status_for(
+                "microsoft",
+                Some(SyncMode::Live),
+                writing_choice_for(&conn, outlook).unwrap(),
+                scope,
+            );
+            assert_eq!(status, SendingStatus::Off);
+        }
+        // Its categories are read, and never sent.
+        assert!(reads_lists_for(&conn, outlook).unwrap());
+        assert!(!sends_lists_for(&conn, outlook).unwrap());
+        assert!(can_send("google") && can_send("icloud"));
     }
 
     /// What Connectors shows keeps a provider's accounts apart: two accounts at one address are two

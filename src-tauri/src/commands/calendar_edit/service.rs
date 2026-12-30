@@ -1,0 +1,214 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! Which service an account's calendars are at, and what differs by it for the write commands: whose
+//! switch says editing is on, where a request goes, the zones an event may be saved in, and the name
+//! the user reads. Everything else about a change is the same code for every service.
+
+use std::time::Duration;
+
+use chrono_tz::Tz;
+use rusqlite::Connection;
+
+use super::outlook_io::{Account, OutlookWire};
+use super::{GoogleWire, Sent, Wire};
+use crate::calendar_editing::{self, Choice, EditingStatus};
+use crate::calendar_write::dto::{
+    DeleteStart, EditLoad, EventPatchDraft, NewEventDraft, Notify, ScopeRow, SeriesChoices,
+    TimeDraft, WriteOutcome,
+};
+use crate::calendar_write::outlook::event::{settled_zone, Reader};
+use crate::calendar_write::plan::RequestPlan;
+use crate::error::Result;
+use crate::{google, outlook_editing};
+
+/// An account's service, with what reading it takes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Service {
+    Google,
+    /// `here`: this computer's zone, which one of the many a Windows zone name covers is meant.
+    Outlook {
+        here: Tz,
+    },
+}
+
+impl Service {
+    /// The user's stored choice for the account, from its own service's switches.
+    pub fn choice(self, conn: &Connection, email: &str) -> Result<Option<Choice>> {
+        match self {
+            Service::Google => calendar_editing::choice(conn, email),
+            Service::Outlook { .. } => outlook_editing::choice(conn, email),
+        }
+    }
+
+    /// The account's editing status: its stored choice and its calendar token's scope (a keychain
+    /// read, so called with no DB lock held).
+    pub fn editing(self, choice: Option<Choice>, token_key: &str) -> EditingStatus {
+        match self {
+            Service::Google => {
+                let scope = choice
+                    .and_then(|_| google::token_scope(token_key).ok())
+                    .flatten();
+                calendar_editing::status(choice, scope.as_deref())
+            }
+            Service::Outlook { .. } => outlook_editing::status_of(choice, token_key),
+        }
+    }
+
+    pub fn wire(self, email: &str, token_key: &str) -> AccountWire {
+        match self {
+            Service::Google => AccountWire::Google(token_key.to_string()),
+            Service::Outlook { here } => AccountWire::Outlook(OutlookWire::new(
+                Account(token_key.to_string()),
+                Reader {
+                    me: email.to_string(),
+                    here,
+                },
+            )),
+        }
+    }
+
+    /// The user's Send or Don't send, where the service leaves it to them. Outlook emails the guests
+    /// whatever PM asks, so "don't" is no answer there: the user is asked again, and may cancel.
+    pub fn answer(self, notify: Option<Notify>) -> Option<Notify> {
+        match self {
+            Service::Google => notify,
+            Service::Outlook { .. } => notify.filter(|n| *n != Notify::None),
+        }
+    }
+
+    /// `zone` as the service will hand it back. Outlook keeps only Windows' zones, of which there are
+    /// far fewer: saved under one it keeps, a time reads the same afterwards.
+    pub fn zone(self, zone: &str) -> String {
+        match self {
+            Service::Google => zone.to_string(),
+            Service::Outlook { here } => settled_zone(zone, here),
+        }
+    }
+
+    fn settle(self, time: &mut TimeDraft) {
+        if let TimeDraft::Timed {
+            start_zone,
+            end_zone,
+            ..
+        } = time
+        {
+            *start_zone = self.zone(start_zone);
+            *end_zone = self.zone(end_zone);
+        }
+    }
+
+    pub fn settle_patch(self, draft: &mut EventPatchDraft) {
+        if let Some(time) = &mut draft.time {
+            self.settle(time);
+        }
+    }
+
+    pub fn settle_new(self, draft: &mut NewEventDraft) {
+        self.settle(&mut draft.time);
+    }
+
+    /// What a command answers, in words that name the service it's about. The rules every service
+    /// shares are worded for Google Calendar.
+    pub fn say<T: Worded>(self, mut answer: T) -> T {
+        if self != Service::Google {
+            answer.words(&mut |text| *text = in_outlook(text));
+        }
+        answer
+    }
+}
+
+/// `text` with Google's name as Outlook's.
+pub(super) fn in_outlook(text: &str) -> String {
+    text.replace(
+        "Connectors › Google Calendar",
+        "Connectors › Outlook Calendar",
+    )
+    .replace("Google Calendar's Trash", "Outlook's Deleted Items")
+    // What a guest may change on their own copy: PM has no Outlook colours.
+    .replace(
+        "Your notifications, colour and busy or free",
+        "Your notifications and busy or free",
+    )
+    .replace("Google Calendar", "Outlook")
+    .replace("Google", "Outlook")
+}
+
+/// An answer that carries text for the user. Never anything an event says.
+pub(super) trait Worded {
+    fn words(&mut self, each: &mut dyn FnMut(&mut String));
+}
+
+impl Worded for WriteOutcome {
+    fn words(&mut self, each: &mut dyn FnMut(&mut String)) {
+        match self {
+            WriteOutcome::Failed { message } | WriteOutcome::NotMoved { message, .. } => {
+                each(message)
+            }
+            WriteOutcome::PartialSplit {
+                note: Some(note), ..
+            } => each(note),
+            _ => {}
+        }
+    }
+}
+
+impl Worded for EditLoad {
+    fn words(&mut self, each: &mut dyn FnMut(&mut String)) {
+        if let EditLoad::Failed { message } = self {
+            each(message);
+        }
+    }
+}
+
+impl Worded for DeleteStart {
+    fn words(&mut self, each: &mut dyn FnMut(&mut String)) {
+        if let DeleteStart::Refused { result } = self {
+            result.words(each);
+        }
+    }
+}
+
+impl Worded for SeriesChoices {
+    fn words(&mut self, each: &mut dyn FnMut(&mut String)) {
+        match self {
+            SeriesChoices::NotRepeating => {}
+            SeriesChoices::Refused { result } => result.words(each),
+            SeriesChoices::Ready {
+                this,
+                following,
+                all,
+                notice,
+            } => {
+                for row in [this, following, all] {
+                    if let ScopeRow::Refused { message } = row {
+                        each(message);
+                    }
+                }
+                if let Some(notice) = notice {
+                    each(notice);
+                }
+            }
+        }
+    }
+}
+
+/// Where an account's requests go.
+pub(super) enum AccountWire {
+    /// The keychain key of its calendar token.
+    Google(String),
+    Outlook(OutlookWire<Account>),
+}
+
+impl Wire for AccountWire {
+    async fn send(&self, plan: &RequestPlan) -> Sent {
+        match self {
+            AccountWire::Google(token_key) => GoogleWire(token_key).send(plan).await,
+            AccountWire::Outlook(wire) => wire.send(plan).await,
+        }
+    }
+
+    fn wait(&self, pause: Duration) -> impl std::future::Future<Output = ()> + Send {
+        tokio::time::sleep(pause)
+    }
+}

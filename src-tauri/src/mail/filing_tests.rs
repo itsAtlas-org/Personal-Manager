@@ -456,6 +456,9 @@ async fn an_account_pm_cannot_file_in_offers_nothing() {
     assert!(filed::groups(conn, &wanted).is_err());
     let refused = filed::must_file(conn, "other:sam").unwrap_err().to_string();
     assert!(refused.contains("Turn on filing"), "{refused}");
+    // Outlook is one: PM may only read it (I-47).
+    store::link_outlook(conn, "sam@example.org").unwrap();
+    assert!(filed::must_file(conn, &store::outlook_source_id("sam@example.org")).is_err());
 }
 
 /// What was filed goes with the account, and says nothing in a folder's next life.

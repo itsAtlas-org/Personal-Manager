@@ -1883,6 +1883,15 @@ export const enableCalendarEditing = (email: string) =>
 export const setCalendarEditingPaused = (email: string, paused: boolean) =>
   invoke<EditingStatus>("set_calendar_editing_paused", { email, paused });
 
+/** {@link enableCalendarEditing} for a connected Outlook calendar account: Microsoft's sign-in.
+ *  Resolves to `"off"` when Microsoft held the permission to change events back. Main window only. */
+export const enableOutlookEditing = (email: string) =>
+  invoke<EditingStatus>("enable_outlook_editing", { email });
+
+/** {@link setCalendarEditingPaused} for an Outlook calendar account. Main window only. */
+export const setOutlookEditingPaused = (email: string, paused: boolean) =>
+  invoke<EditingStatus>("set_outlook_editing_paused", { email, paused });
+
 // Google Contacts accounts. Every command is the main window's, and the ones that sign in or out are
 // the vault owner's. The sync itself runs in Rust; the user's answers and the counts of changes
 // waiting come through the wrappers further down.
@@ -1926,7 +1935,7 @@ export const stopContactsSyncing = (email: string) =>
 export const forgetContactsLinks = (email: string) =>
   invoke<ForgotContactsLinks>("forget_contacts_links", { email });
 
-/** Turn an account's Sync to Paused or back On, for either provider. Paused: nothing is read or
+/** Turn an account's Sync to Paused or back On, for any provider. Paused: nothing is read or
  *  sent, and everything stays. On: read at once. `holdSending` leaves sending Paused on the way back
  *  (changes waited and the user said "Not now"). */
 export const pauseContactsSyncing = (
@@ -1936,7 +1945,7 @@ export const pauseContactsSyncing = (
   holdSending = false,
 ) => invoke<ContactsAccount>("pause_contacts_syncing", { provider, email, paused, holdSending });
 
-/** What an account does with its lists, for either provider. Choosing `"once"` again copies them
+/** What an account does with its lists, for any provider. Choosing `"once"` again copies them
  *  again. A Copy once contacts account takes `"keep"` (copy the lists too) or `"off"`. `holdSending`
  *  leaves sending Paused (`"keep"` would send label changes, and the user said "Not now"). */
 export const chooseContactsLists = (
@@ -2002,6 +2011,14 @@ export const linkGoogleMail = (o: {
 /** Take PM's copy of a Google account's mail away, and its sign-in. Nothing in the mailbox changes. */
 export const unlinkGoogleMail = (email: string) =>
   invoke<GoogleDisconnect>("unlink_google_mail", { email });
+
+/** Read a Microsoft account's mail, after its sign-in in the browser. `reconnect` names an account PM
+ *  knows, so signing in as another is refused. Answers with the address. */
+export const linkOutlookMail = (reconnect: string | null) =>
+  invoke<string>("link_outlook_mail", { reconnect });
+
+/** Take PM's copy of a Microsoft account's mail away, and its sign-in. Nothing in the mailbox changes. */
+export const unlinkOutlookMail = (email: string) => invoke<void>("unlink_outlook_mail", { email });
 
 // Mail. The main window's and the vault owner's. Only the three under "Filing" change a mailbox.
 
@@ -2085,6 +2102,33 @@ export const switchIcloudContactsSending = (appleId: string, on: boolean) =>
 /** Read one Apple account's contacts now, and answer with the sync state it left. */
 export const syncIcloudContactsNow = (appleId: string) =>
   invoke<ContactsSyncStatus[]>("sync_icloud_contacts_now", { appleId });
+
+// Outlook contacts (Microsoft 365 and personal Microsoft accounts). PM only reads them, so there is
+// nothing here that sends. Pausing and the categories choice are the shared `pauseContactsSyncing` and
+// `chooseContactsLists`. Microsoft has no call that takes a permission back: letting go deletes PM's copy
+// of the sign-in, and the page says where to remove PM at Microsoft.
+
+/** Link a Microsoft account for Contacts, in the chosen mode: opens the browser for Microsoft's sign-in
+ *  (reading only). `email` is the account being reconnected, so signing in as another is refused. */
+export const linkOutlookContacts = (mode: ContactsMode, email?: string) =>
+  invoke<ContactsAccount>("link_outlook_contacts", { email, mode });
+
+/** Switch an Outlook account from Keep in sync to Copy once: the sign-in goes, every link stays. */
+export const switchOutlookContactsToCopyOnce = (email: string) =>
+  invoke<void>("switch_outlook_contacts_to_copy_once", { email });
+
+/** Stop syncing an Outlook account: the sign-in goes and every link stays ("Not syncing"). */
+export const stopOutlookContacts = (email: string) =>
+  invoke<void>("stop_outlook_contacts", { email });
+
+/** Forget an Outlook account's links: it stops syncing first, then the links go. Nobody is deleted.
+ *  Resolves to how many links went. */
+export const forgetOutlookContactsLinks = (email: string) =>
+  invoke<{ people: number; labels: number }>("forget_outlook_contacts_links", { email });
+
+/** Read one Outlook account's contacts now, and answer with the sync state it left. */
+export const syncOutlookContactsNow = (email: string) =>
+  invoke<ContactsSyncStatus[]>("sync_outlook_contacts_now", { email });
 
 /** Every account's sync state: mode, last synced, signed out, changes to check, offline or backing
  *  off. Reads the store and what the sync remembers; no network. Main window only. */

@@ -871,16 +871,17 @@ own message, it redacts through `error::redact_url` first and never interpolates
 
 ### I-22 · Calendar writes have one path, and nothing on a model path reaches it — **Enforced**
 
-Changing a Google event (#884) goes through `commands/calendar_edit.rs` and nowhere else: its three
-commands refuse every window but the main one and the pop-out Calendar (`shared::caller_may_write`;
-the briefing window and any window added later are refused), its private `google_io` is the only
-code that sends a calendar write, and the webview's wrappers are imported only by the editor's
-hook. No module that calls a model names any of it, sends an authorised Google request, or holds a
-Calendar API URL; no other module holds that URL beside anything that could send more than a read;
-and the write path calls no model. `scripts/check-calendar-write-fence.mjs`
-(`just calendar-write-fence`) and an `eslint.config.js` import rule fail the build when any of that
-slips, and the fence checks its own lists of commands and wrappers against calendar_edit.rs, ipc.ts
-and the ESLint rule.
+Changing a Google event (#884) or an Outlook one (#1490) goes through `commands/calendar_edit.rs` and
+nowhere else: its commands refuse every window but the main one and the pop-out Calendar
+(`shared::caller_may_write`; the briefing window and any window added later are refused), its private
+`google_io` and `outlook_io` are the only code that sends a calendar write (`outlook_io` alone may name
+`microsoft::calendar_request`, the one function that can change anything in an Outlook calendar), and the
+webview's wrappers are imported only by the editor's hook. No module that calls a model names any of it,
+sends an authorised Google request, or holds a Google or Outlook calendar API URL; no other module holds
+such a URL beside anything that could send more than a read; and the write path calls no model.
+`scripts/check-calendar-write-fence.mjs` (`just calendar-write-fence`) and an `eslint.config.js` import
+rule fail the build when any of that slips, and the fence checks its own lists of commands and wrappers
+against calendar_edit.rs, ipc.ts and the ESLint rule.
 
 **Why.** Each step that would let model output edit someone's calendar is small and plausible on its
 own: a chat helper that imports the wrapper "to fix a time", a briefing that calls the command, a
@@ -889,9 +890,18 @@ PM's model calls also have no tools today, which is the other half of this guara
 
 **Co-signers.** A new write (create, RSVP, a series edit) is a command in `calendar_edit.rs`, added
 to the fence's `WRITE_COMMANDS` and the ESLint rule with its wrapper (the fence fails until it is),
-and sends through `google_io`. AI editing (Stage 4) is a deliberate design of
+and sends through `google_io` or `outlook_io`. AI editing (Stage 4) is a deliberate design of
 its own, with the user approving each change before it is sent, and it changes this entry and the
 fence on purpose rather than routing around them.
+
+**Outlook calendars are read-only until the user turns editing on**, per account, as Google's are.
+Linking asks Microsoft for `Calendars.Read`; only the account's own "Turn on editing" asks for
+`Calendars.ReadWrite`, and PM writes only while the user's choice is on *and* the stored sign-in holds
+that permission. The rules a write follows (a fresh copy first, a version compared before it is sent,
+who is emailed, what Undo may put back) are written once, against Google's event shape;
+`calendar_write/outlook/` translates, and what Outlook can't hold is refused there with nothing sent.
+Outlook emails an event's guests whatever PM asks, so a change to an event with guests is always
+shown with who will be emailed before it goes. A calendar shared with the account stays read-only.
 
 **Apple (iCloud) calendars are read-only.** `calendar_icloud.rs` asks through `dav::Client` with
 PROPFIND, REPORT and GET only: the client's one function that writes is for the contacts sender, and
@@ -1636,11 +1646,20 @@ check both passes make), and a contact PM can no longer read as anybody is never
 what protects it. The iCloud list of a label deleted in PM goes by the same rule
 (`people::outbox::ListCheck`).
 
+**Outlook contacts are only read.** The sign-in asks Microsoft for `Contacts.Read` and nothing that
+changes a contact, `contacts_accounts::can_send` says no for the provider whatever a store's settings
+hold, and what reads them (`people_microsoft/`, `contacts_sync/pass_microsoft.rs`,
+`commands/contacts_microsoft.rs`) names no other HTTP method, no network library and no function of
+`microsoft.rs` but `authorized_read` to reach Graph with: the fence's rule 11. The same files are as
+off-limits to a model path, a mod and the MCP server as Google's and Apple's. Sending to Outlook, if it
+is ever built, gets one path of its own here first.
+
 The webview's wrappers (answers, the switch, what waits) only queue work in the store, are imported
 only by `useContactsWrites.ts`, and nothing is sent until the outbound pass finds the account's sending
 On. No module that calls a model, no mod's Rust and not the MCP server names any of it, sends an
 authorised Google request, holds the People API URL or the `icloud.com` host, names the DAV client, the
-Apple account code (`icloud_accounts`, `people_icloud`) or the Apple commands, or names the address book
+Apple account code (`icloud_accounts`, `people_icloud`) or the Apple commands, the Outlook contacts
+code (`people_microsoft`) or its commands, or names the address book
 (`people::`, `commands::people`: E13); and no other module holds Google's URL beside anything that could
 send more than a read. `scripts/check-contacts-write-fence.mjs`
 (`just contacts-write-fence`) and an `eslint.config.js` import rule fail the build when any of that
@@ -1984,7 +2003,7 @@ a case in every one of those tests, and an answer to whether it is small; the an
 
 ### I-47 · PM changes a mailbox only on the person's press, and nobody but the person gets to read it — **Enforced**
 
-A mailbox a person links (iCloud Mail or Gmail, #1450) is read into PM's own encrypted copy, and:
+A mailbox a person links (iCloud Mail, Gmail or Outlook, #1450) is read into PM's own encrypted copy, and:
 
 - **Reading changes nothing.** Everything PM can say to Apple's mail server is a `Command` in `mail/imap/mod.rs`. A
   sync opens a folder with `EXAMINE`, which the server itself keeps read-only, and reads a mail with
@@ -1997,11 +2016,16 @@ A mailbox a person links (iCloud Mail or Gmail, #1450) is read into PM's own enc
   writes. Only when the person turns filing on for an account is Google asked for two more: to change the labels
   of mail and to make labels. Neither can delete or send. A test reads the folder and fails on any other verb,
   and another names every permission.
+- **To Outlook too.** `mail/outlook/mod.rs` asks Microsoft Graph, `graph.microsoft.com`, and its one way out is a
+  `GET` (`microsoft::authorized_read`, which refuses any other host, also for the addresses Graph hands back for
+  the next page). It signs in under a key of its own (`microsoft_oauth_token_mail::<address>`) with leave for
+  `Mail.Read`, which writes nothing. A test reads the folder and fails on any other verb or permission.
 - **Only the person's press files a mail.** Three commands change a mailbox: move a mail to a folder of the same
   account, mark it read (a mail read in PM, as it is filed) or unread again (undo), and make a folder.
   `mail/filing.rs` alone says them, `commands/mail_filing.rs` alone calls it, and no sync, schedule, model, mod
   or connected app can. PM names the folder it expects and moves nothing by itself. `filed::can_file` says in one
-  place which accounts can be filed in: a Gmail account only once the person turned that on.
+  place which accounts can be filed in: a Gmail account only once the person turned that on, and an
+  Outlook account not yet.
 - **In Gmail a move changes labels.** `mail/gmail/change.rs` holds the only three changes PM can ask for: the
   labels of one mail, of several, and a new label. A move puts one label on and takes one off, the inbox's or
   that of the label the person has open, in one step; the mail stays in All mail. PM never puts a mail in the
@@ -2028,8 +2052,8 @@ It is also the one thing in PM that anybody in the world can write into, so it i
 instructions.
 
 **Co-signers.** `mail/`, `commands/mail.rs`, `commands/mail_filing.rs`, `commands/mail_google.rs`,
-`commands/icloud.rs`, `backup/strip.rs`. Anything that comes to change a mailbox in another way (rules,
-sending) or lets a model read mail (the assistant, once per account and only when the person said
+`commands/mail_outlook.rs`, `commands/icloud.rs`, `microsoft.rs` (`authorized_read`), `backup/strip.rs`. Anything
+that comes to change a mailbox in another way (filing in Outlook, rules, sending) or lets a model read mail (the assistant, once per account and only when the person said
 yes) changes this entry on purpose, in the same pull request.
 
 ---

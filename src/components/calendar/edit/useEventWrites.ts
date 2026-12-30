@@ -108,6 +108,7 @@ import {
   type Tone,
 } from "../../../lib/calendarEdit/editReasons";
 import type { Picked } from "../../../lib/calendarEdit/saveChoices";
+import { sayFor, type Say } from "../../../lib/calendarEdit/serviceWords";
 import { milestoneOverlayId, occurrenceKey } from "../../../lib/calendar-layout";
 import { formatDateOnly } from "../../../lib/format";
 import {
@@ -288,6 +289,11 @@ function subscribe(onChange: () => void) {
 
 const quoted = (summary: string) => `“${summary.trim() || "(no title)"}”`;
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+/** What was said of the row or calendar `id`, naming its own service. */
+const saidOf = <T extends { text: string }>(id: string, said: T): T => ({
+  ...said,
+  text: sayFor(id)(said.text),
+});
 
 /** Show `notice` (replacing the one with its id, if any). One that is done and fine goes by itself,
  *  once a view has shown it; the timer only removes the notice it was set for, never a later one
@@ -399,7 +405,7 @@ function settle(settled: DeleteSettled) {
     holdPartial(
       held.summary,
       result,
-      deleteText(result, held.summary, held.removal).text,
+      saidOf(held.eventId, deleteText(result, held.summary, held.removal)).text,
       held.noticeId,
     );
     return;
@@ -417,7 +423,8 @@ function settle(settled: DeleteSettled) {
     dismissNotice(held.noticeId);
     return;
   }
-  put({ id: held.noticeId, ...deleteText(result, held.summary, held.removal, held.place) });
+  const said = deleteText(result, held.summary, held.removal, held.place);
+  put({ id: held.noticeId, ...saidOf(held.eventId, said) });
 }
 
 /** Hear how held deletes end, and pick up any still waiting (a reload emptied this store; the backend
@@ -494,7 +501,8 @@ export async function startDelete(
       }
       if (result.outcome === "needs_choice" && result.scope) return { ask: null, again: false };
       if (result.outcome === "partial_split") {
-        holdPartial(event.summary, result, deleteText(result, event.summary, removal).text);
+        const said = saidOf(event.id, deleteText(result, event.summary, removal));
+        holdPartial(event.summary, result, said.text);
         return "refused";
       }
       // Busy before anything was held is PM's own write to the event, not Google.
@@ -505,7 +513,7 @@ export async function startDelete(
               tone: "warn",
               text: `PM is already changing ${title}. Wait a moment, then try again.`,
             }
-          : { id: nextNotice++, ...deleteText(result, event.summary, removal) },
+          : { id: nextNotice++, ...saidOf(event.id, deleteText(result, event.summary, removal)) },
       );
       return "refused";
     }
@@ -644,7 +652,7 @@ const undoable = new Map<string, { drop: Drop; sent: Notify | null }>();
 
 /** Editor saves the backend offered an Undo for, by its token: the event's title, for the words
  *  (C16d). Nothing is drawn while one is put back: the read its landing starts redraws the row. */
-const undoableSaves = new Map<string, string>();
+const undoableSaves = new Map<string, { title: string; rowId: string }>();
 
 /** `moves` with `eventId`'s entry set to `entry`, or taken out (null). */
 function withMove(eventId: string, entry: PendingMove | null): Map<string, PendingMove> {
@@ -865,18 +873,19 @@ function settleMove(
     update(undrop(id, LEFT_AS_IT_WAS.has(outcome.outcome)));
     if (outcome.outcome === "partial_split") notePartial(title, outcome);
     else if (outcome.outcome !== "no_change") {
-      put({ id: nextNotice++, ...moveText(outcome, title, "", notify) });
+      put({ id: nextNotice++, ...saidOf(id, moveText(outcome, title, "", notify)) });
     }
     return;
   }
   landMove(drop, outcome);
   const scope = picked?.scope ?? null;
   if (scope === "following" || scope === "all") {
-    noteSaved(title, outcome, scope, dayOf(drop.from), false, picked?.asAll ?? false);
+    const asAll = picked?.asAll ?? false;
+    noteSaved(title, outcome, scope, dayOf(drop.from), false, asAll, undefined, null, id);
     return;
   }
   const when = whenText(ghostEvent(drop.event, drop.to));
-  const said = moveText(outcome, title, when, notify);
+  const said = saidOf(id, moveText(outcome, title, when, notify));
   if (!outcome.undo) {
     put({ id: nextNotice++, ...said });
     return;
@@ -887,7 +896,7 @@ function settleMove(
     id: nextNotice++,
     ...said,
     undoToken: offer.undo_token,
-    undoLabel: undoMoveLabel(title, notify),
+    undoLabel: sayFor(id)(undoMoveLabel(title, notify)),
     undoKind: "change",
     undoRow: id,
   };
@@ -897,7 +906,7 @@ function settleMove(
   setTimeout(() => {
     undoable.delete(offer.undo_token);
     if (state.notices.includes(notice)) {
-      put({ id: notice.id, ...moveText(outcome, title, when, null) });
+      put({ id: notice.id, ...saidOf(id, moveText(outcome, title, when, null)) });
     }
   }, offer.undo_seconds * 1000);
 }
@@ -942,7 +951,7 @@ export async function undoChange(token: string): Promise<void> {
   if (!shown || undoingChanges.has(token)) return;
   undoingChanges.add(token);
   const kept = undoable.get(token);
-  const savedTitle = undoableSaves.get(token);
+  const saved = undoableSaves.get(token);
   put({ id: shown.id, tone: shown.tone, text: shown.text });
   const id = kept?.drop.event.id;
   // The move's own entry, while no read has it yet: drawn again if nothing is sent.
@@ -976,10 +985,10 @@ export async function undoChange(token: string): Promise<void> {
   }
   undoable.delete(token);
   undoableSaves.delete(token);
-  if (savedTitle !== undefined) {
+  if (saved !== undefined) {
     // A save put back: read the calendar again, as for any write that settled.
     if (outcome.outcome === "saved") update({ settles: state.settles + 1 });
-    put({ id: shown.id, ...saveBackText(outcome, savedTitle) });
+    put({ id: shown.id, ...saidOf(saved.rowId, saveBackText(outcome, saved.title)) });
     return;
   }
   const title = kept?.drop.event.summary ?? "";
@@ -993,7 +1002,7 @@ export async function undoChange(token: string): Promise<void> {
       update({ moves: withMove(id, null) });
     }
   }
-  put({ id: shown.id, ...moveBackText(outcome, title) });
+  put({ id: shown.id, ...saidOf(id ?? "", moveBackText(outcome, title)) });
 }
 
 /** Open an event for editing: Google's fresh copy, what may change, and the session a save names.
@@ -1048,8 +1057,10 @@ export function noteReply(
   outcome: WriteOutcome,
   reply: Rsvp,
   scope: RsvpScope | null,
+  say: Say = (sentence) => sentence,
 ) {
-  put({ id: nextNotice++, ...replyNoticeText(outcome, reply, scope, title) });
+  const said = replyNoticeText(outcome, reply, scope, title);
+  put({ id: nextNotice++, ...said, text: say(said.text) });
 }
 
 /** A save's outcome. `newPartial`, on a `partial_split` only: whether its notice is new. False
@@ -1160,7 +1171,8 @@ export function noteSeriesNotice(text: string) {
  *  with, so a save the backend offers an Undo for shows it for its seconds (C16d), the words
  *  saying when an Undo would email the guests again. `moved`: the names of the calendar the save
  *  put the event on (`to`, from the backend's answer) and the one it was on (C18d): the notice says
- *  where it is now and how to put it back, as there's no Undo for that (Q3). */
+ *  where it is now and how to put it back, as there's no Undo for that (Q3). `about`: the row, whose
+ *  service the words name. */
 export function noteSaved(
   summary: string,
   outcome: WriteOutcome,
@@ -1170,24 +1182,30 @@ export function noteSaved(
   asAll = false,
   more?: { rowId: string; sent: Notify | null },
   moved: { to: string; from: string } | null = null,
+  about = more?.rowId,
 ) {
   if (outcome.outcome !== "saved") return;
   const offer = outcome.undo;
+  const say = sayFor(about);
+  const savedText = (...sent: Parameters<typeof savedNotice>) => {
+    const said = savedNotice(...sent);
+    return { ...said, text: say(said.text) };
+  };
   // Only an editor's save, which names its row, shows an offer.
   if (!more || !offer) {
     put({
       id: nextNotice++,
-      ...savedNotice(summary, outcome, scope, from, stops, asAll, null, moved),
+      ...savedText(summary, outcome, scope, from, stops, asAll, null, moved),
     });
     offerMoves(outcome);
     return;
   }
-  undoableSaves.set(offer.undo_token, summary);
+  undoableSaves.set(offer.undo_token, { title: summary, rowId: more.rowId });
   const notice: WriteNotice = {
     id: nextNotice++,
-    ...savedNotice(summary, outcome, scope, from, stops, asAll, { sent: more.sent }),
+    ...savedText(summary, outcome, scope, from, stops, asAll, { sent: more.sent }),
     undoToken: offer.undo_token,
-    undoLabel: undoSaveLabel(summary, more.sent),
+    undoLabel: say(undoSaveLabel(summary, more.sent)),
     undoKind: "change",
     undoRow: more.rowId,
   };
@@ -1198,7 +1216,7 @@ export function noteSaved(
   setTimeout(() => {
     undoableSaves.delete(offer.undo_token);
     if (state.notices.includes(notice)) {
-      put({ id: notice.id, ...savedNotice(summary, outcome, scope, from, stops, asAll) });
+      put({ id: notice.id, ...savedText(summary, outcome, scope, from, stops, asAll) });
     }
   }, offer.undo_seconds * 1000);
 }
@@ -1600,12 +1618,12 @@ export function noteCreateResult(
   if (shown && id !== undefined && shown.id !== id) dismissNotice(shown.id);
   if (outcome.outcome === "saved") {
     writeLastCreate(sent.calendarId);
-    put({ id: noticeId, ...createdText(title, outcome, where) });
+    put({ id: noticeId, ...saidOf(sent.calendarId, createdText(title, outcome, where)) });
     return;
   }
   put({
     id: noticeId,
-    ...createText(outcome, title, token !== null),
+    ...saidOf(sent.calendarId, createText(outcome, title, token !== null)),
     ...(token !== null ? { create: { token, sent } } : {}),
   });
 }
@@ -1615,7 +1633,7 @@ export function noteCreateResult(
 export function noteHeldCreate(sent: CreateSent, token: string) {
   put({
     id: createNotice(token)?.id ?? nextNotice++,
-    ...heldCreateText(sent.draft.summary),
+    ...saidOf(sent.calendarId, heldCreateText(sent.draft.summary)),
     create: { token, sent },
   });
 }
@@ -1635,6 +1653,7 @@ export async function checkCreate(
   if (!notice || !held || checking.has(held.token)) return;
   checking.add(held.token);
   put({ ...notice, checking: true });
+  const { text } = saidOf(held.sent.calendarId, heldCreateText(held.sent.draft.summary));
   let outcome: WriteOutcome;
   try {
     outcome = await createEvent(
@@ -1647,7 +1666,7 @@ export async function checkCreate(
     put({
       id,
       tone: "warn",
-      text: `${heldCreateText(held.sent.draft.summary).text} ${message(e)}`,
+      text: `${text} ${message(e)}`,
       create: held,
     });
     return;
@@ -1805,15 +1824,18 @@ export function useDeleteDialog(openElsewhere: () => boolean) {
         if (reasked || !free()) {
           const removal = removesCopy(event);
           noteSeriesNotice(
-            picked
-              ? deleteChangedText(event.summary, removal).text
-              : r.ask
-                ? deleteText(
-                    { outcome: "needs_choice", scope: false, guests: r.ask, again: r.again },
-                    event.summary,
-                    removal,
-                  ).text
-                : deleteText({ outcome: "needs_choice", scope: true }, event.summary, removal).text,
+            sayFor(event.id)(
+              picked
+                ? deleteChangedText(event.summary, removal).text
+                : r.ask
+                  ? deleteText(
+                      { outcome: "needs_choice", scope: false, guests: r.ask, again: r.again },
+                      event.summary,
+                      removal,
+                    ).text
+                  : deleteText({ outcome: "needs_choice", scope: true }, event.summary, removal)
+                      .text,
+            ),
           );
           return;
         }

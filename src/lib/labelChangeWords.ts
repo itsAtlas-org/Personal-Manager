@@ -5,7 +5,7 @@
 // the labels and the lists that are renamed with it, and the name that is already taken. Said in the
 // dialogs before anything changes. Pure.
 
-import { contactsBookName } from "./contactsProvider";
+import { canSendTo, contactsBookName } from "./contactsProvider";
 import type { ContactsAccount, LabelChangePreview, LabelRenamedLists } from "./types";
 
 const count = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
@@ -36,12 +36,26 @@ function places(rows: readonly LabelRenamedLists[], linked: Linked): string {
 
 const total = (rows: readonly LabelRenamedLists[]) => rows.reduce((n, a) => n + a.lists, 0);
 
-/** "2 lists in iCloud Contacts keep their old names until PM sends changes there." */
+/** "2 lists in iCloud Contacts keep their old names until PM sends changes there." A provider PM only reads
+ *  keeps them for good. */
 function laterWords(rows: readonly LabelRenamedLists[], linked: Linked): string[] {
-  if (rows.length === 0) return [];
-  const n = total(rows);
-  const keep = n === 1 ? "keeps its old name" : "keep their old names";
-  return [`${count(n, "list")} in ${places(rows, linked)} ${keep} until PM sends changes there.`];
+  const say = (some: readonly LabelRenamedLists[], until: string) => {
+    if (some.length === 0) return [];
+    const n = total(some);
+    const keep = n === 1 ? "keeps its old name" : "keep their old names";
+    const lists = until ? count(n, "list") : `${n} ${n === 1 ? "category" : "categories"}`;
+    return [`${lists} in ${places(some, linked)} ${keep}${until}.`];
+  };
+  return [
+    ...say(
+      rows.filter((a) => canSendTo(a.provider)),
+      " until PM sends changes there",
+    ),
+    ...say(
+      rows.filter((a) => !canSendTo(a.provider)),
+      "",
+    ),
+  ];
 }
 
 /** What renaming or moving a label renames besides the label itself: the labels below it, and the lists on
