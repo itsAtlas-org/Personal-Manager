@@ -28,6 +28,7 @@ import type {
   TimeZoneSetting,
   VaultFault,
   ComparedPlan,
+  DictationBegun,
   DictationEvent,
   DayPlanState,
   MailAccount,
@@ -303,6 +304,8 @@ import type {
   TagSummary,
   MilestoneMention,
   WebChoice,
+  VoiceBy,
+  VoiceCloudModel,
   VoiceStatus,
   WebSearchState,
   WatchedEntry,
@@ -2859,6 +2862,15 @@ export const setVoiceModel = (model: string) => invoke<VoiceStatus>("set_voice_m
 export const setVoiceLanguage = (language: string) =>
   invoke<VoiceStatus>("set_voice_language", { language });
 
+/** Who turns speech into words. Refused for a company there is no key for. */
+export const setVoiceBy = (by: VoiceBy) => invoke<VoiceStatus>("set_voice_by", { by });
+
+/** OpenRouter's speech models that keep nothing of what they are sent. */
+export const voiceCloudModels = () => invoke<VoiceCloudModel[]>("voice_cloud_models");
+
+export const setVoiceCloudModel = (model: string) =>
+  invoke<VoiceStatus>("set_voice_cloud_model", { model });
+
 // ---- Speaking into PM's text boxes (Rust `commands/voice.rs`, `speech/dictation.rs`). The microphone and
 // the sound stay in Rust; the page gets words. ----
 
@@ -2867,15 +2879,21 @@ export const voiceInputOn = () => invoke<boolean>("voice_input_on");
 /** Fires in every window when {@link voiceInputOn} may answer differently. */
 export const onVoiceInputChanged = (handler: () => void): Promise<UnlistenFn> =>
   listen("voice://changed", () => handler());
-/** Opens the microphone. Resolves with the number to end it by; `onEvent` ends with `over`. */
+/** Opens the microphone. `onEvent` ends with `over`. */
 export const startDictation = (onEvent: (event: DictationEvent) => void) => {
   const channel = new Channel<DictationEvent>();
   channel.onmessage = onEvent;
-  return invoke<number>("start_dictation", { onEvent: channel });
+  return invoke<DictationBegun>("start_dictation", { onEvent: channel });
+};
+/** Asks once more for the words of what `over` said PM still has. The microphone stays closed. */
+export const retryDictation = (id: number, onEvent: (event: DictationEvent) => void) => {
+  const channel = new Channel<DictationEvent>();
+  channel.onmessage = onEvent;
+  return invoke<DictationBegun>("retry_dictation", { id, onEvent: channel });
 };
 /** Closes the microphone. The last words still come. */
 export const stopDictation = (id: number) => invoke<void>("stop_dictation", { id });
-/** Closes the microphone, and nothing more comes. */
+/** Closes the microphone, and nothing more comes. What PM still has of it goes too. */
 export const dropDictation = (id: number) => invoke<void>("drop_dictation", { id });
 
 /** Install the optional photo-OCR component into the managed venv (a one-time download). Progress

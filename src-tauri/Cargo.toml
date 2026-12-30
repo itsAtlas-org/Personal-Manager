@@ -1,6 +1,6 @@
 [package]
 name = "pm"
-version = "3.321.0-alpha"
+version = "3.322.0-alpha"
 description = "PM — a local-first personal manager (Archivist + Personal Assistant)"
 authors = ["Bobby Yu"]
 edition = "2021"
@@ -177,6 +177,9 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "str
 # mio and socket2 are already in the lock through tauri and reqwest, so no package is added.
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "sync", "net", "io-util"] }
 futures-util = "0.3"
+# The frames of a WebSocket, for live words from OpenAI's own service (`openai_speech.rs`). reqwest makes the
+# connection, so the certificates and the proxy are the same as every other request's. MIT.
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 # The DAV client's namespace-aware multistatus parser (`dav/xml.rs`, Apple iCloud's CardDAV). plist
 # (tauri-utils) still brings 0.42, so there are two copies until it moves: 0.43 is worth that, since it
 # turns away malformed namespace declarations that 0.42 let through. MIT, which both deny.toml and

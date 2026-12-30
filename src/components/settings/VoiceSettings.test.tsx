@@ -16,6 +16,9 @@ const ipc = vi.hoisted(() => ({
   stopVoice: vi.fn(),
   setVoiceModel: vi.fn(),
   setVoiceLanguage: vi.fn(),
+  setVoiceBy: vi.fn(),
+  setVoiceCloudModel: vi.fn(),
+  voiceCloudModels: vi.fn(),
 }));
 vi.mock("../../lib/ipc", () => ipc);
 vi.mock("../../kit/theme", async (importOriginal) => ({
@@ -48,6 +51,8 @@ const nothing: VoiceStatus = {
   models: [model],
   model: "m-1",
   language: "auto",
+  by: "here",
+  cloudModel: null,
   ready: false,
   job: null,
   trouble: null,
@@ -238,5 +243,62 @@ describe("Settings → Voice", () => {
     ipc.installVoice.mockRejectedValue("The speech engine is already busy.");
     await press("Download");
     expect(screen.getByRole("alert").textContent).toBe("The speech engine is already busy.");
+  });
+
+  it("takes no other choice until PM has the last one", async () => {
+    await open({ ...nothing, by: "openai" });
+    let done: (s: VoiceStatus) => void = () => {};
+    ipc.setVoiceBy.mockReturnValue(new Promise((r) => (done = r)));
+    const here = () => screen.getByLabelText<HTMLInputElement>(/^This computer/);
+    await act(async () => void fireEvent.click(here()));
+    expect(ipc.setVoiceBy).toHaveBeenCalledWith("here");
+    expect(here().disabled).toBe(true);
+    await act(async () => done(nothing));
+    expect([here().disabled, here().checked]).toEqual([false, true]);
+  });
+
+  it("sends speech to a company only after a yes that says so", async () => {
+    await open(nothing);
+    expect(screen.getByLabelText<HTMLInputElement>(/^This computer/).checked).toBe(true);
+    await act(async () => void fireEvent.click(screen.getByLabelText(/^OpenAI/)));
+    expect(ipc.setVoiceBy).not.toHaveBeenCalled();
+    expect(words()).toContain("leaves this computer: it goes to OpenAI while you speak");
+    ipc.setVoiceBy.mockResolvedValue({ ...nothing, by: "openai" });
+    await press("Send it there");
+    expect(ipc.setVoiceBy).toHaveBeenCalledWith("openai");
+    expect(screen.getByLabelText<HTMLInputElement>(/^OpenAI/).checked).toBe(true);
+    // Back again needs no question.
+    ipc.setVoiceBy.mockResolvedValue(nothing);
+    await act(async () => void fireEvent.click(screen.getByLabelText(/^This computer/)));
+    expect(ipc.setVoiceBy).toHaveBeenLastCalledWith("here");
+  });
+
+  it("stays on this computer when there is no key", async () => {
+    await open(nothing);
+    await act(async () => void fireEvent.click(screen.getByLabelText(/^OpenRouter/)));
+    ipc.setVoiceBy.mockRejectedValue("PM has no key for OpenRouter.");
+    await press("Send it there");
+    expect(screen.getByRole("alert").textContent).toBe("PM has no key for OpenRouter.");
+    expect(screen.getByLabelText<HTMLInputElement>(/^This computer/).checked).toBe(true);
+  });
+
+  it("lists OpenRouter's models once it is chosen, and tries again after a failure", async () => {
+    ipc.voiceCloudModels.mockRejectedValueOnce("The list didn't come.");
+    await open({ ...nothing, by: "openrouter", cloudModel: "a/one" });
+    expect(screen.getByRole("alert").textContent).toContain("The list didn't come.");
+    ipc.voiceCloudModels.mockResolvedValue([
+      { id: "a/one", name: "One" },
+      { id: "a/two", name: "Two" },
+    ]);
+    await press("Try again");
+    const select = screen.getByLabelText<HTMLSelectElement>("OpenRouter's model");
+    expect([select.value, ...[...select.options].map((o) => o.text)]).toEqual([
+      "a/one",
+      "One",
+      "Two",
+    ]);
+    ipc.setVoiceCloudModel.mockResolvedValue(nothing);
+    await act(async () => void fireEvent.change(select, { target: { value: "a/two" } }));
+    expect(ipc.setVoiceCloudModel).toHaveBeenCalledWith("a/two");
   });
 });

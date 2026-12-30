@@ -570,6 +570,9 @@ model call — but a failed insert is **reported**, never silently swallowed.
 **Why.** A silent `let _ =` around a rejecting `CHECK` hid missing cost data for months. The rule
 now is: swallow the failure, print the reason.
 
+Speech sent to a company (#1268) is a model call too, `kind` `speech`: one row for each recording, and one for
+each live line, booked when the line is dropped however it ended (`speech/cloud.rs`).
+
 **Co-signers.** A new arm that calls a model routes through `log_usage` with its own `kind`. A new
 `kind` value goes in the column's `CHECK` list in the same PR.
 
@@ -600,6 +603,10 @@ in `contacts_sync/groups.rs`, and the label outbox's two operations in `people/o
 PM pins `zdr: true` and `data_collection: "deny"` on every OpenRouter request, and the catalogue is
 filtered to models with a ZDR endpoint. A model that cannot be served under ZDR is therefore not
 merely discouraged — it cannot be called at all through OpenRouter.
+
+Speech goes the same way (`openrouter::transcribe`): the same two pins on every request, and only the speech
+models that are on OpenRouter's zero-retention list are offered (`openrouter::list_speech_models`). A list that
+can't be read, or names none, offers none.
 
 A provider key the person adds themselves (today: their own OpenAI, Google Gemini or Anthropic key) follows THAT provider's
 terms, which are not zero data retention. That carve-out is explicit and bounded: it is opt-in per
@@ -1810,6 +1817,9 @@ body is read (`cloud_openai::{stream, complete}`, `anthropic_direct::send_with_o
 `NeverLeft` is read from a wire mark that is fresh for the attempt (`llm_gateway::attempt`) and still
 counts on a mod's outer mark, so a nested attempt never hides a send from a mod's booking refund.
 
+A recording of speech is a request like any other: it is sent again only after `NeverLeft` or `Rejected`, twice
+at most, and always to the company and the model it was for (`speech/cloud.rs`, `may_ask_again`).
+
 A row that is not in the person's list for the role is never used. The list is theirs: nothing adds a
 row to it but their own edit (the editor, "Use … from now on", or the first-run setup, whose every
 step is one of those same list commands: the provider whose key was just saved, the Local AI cards' choice of where this computer
@@ -2158,6 +2168,14 @@ yes) changes this entry on purpose, in the same pull request.
   once when the person types, presses somewhere else, goes to another box or the box is taken off the page.
 - **The sound is never written down.** It goes from the microphone to the engine in memory, and the engine is a
   process of its own whose sandbox keeps it off the network (`sidecar_engine.rs`). No log has a word of what was said.
+  What couldn't be sent to a company stays in memory for "Try again", until the person closes that message or
+  speaks again, or PM locks (`Dictation::again`).
+- **It leaves this computer only for a company the person chose by name**, after a question that says so.
+  Settings → Voice has "This computer" until then, on each computer anew (`voice.json` is never synced or backed
+  up), and a stored word PM doesn't know is "This computer" (`By::from_setting`). The sign names the company
+  for as long as it hears them. Whether it is still their choice is asked again before each recording goes out
+  (`cloud::Still`). A key that is missing or refused ends the listening and says so: nothing falls back from this
+  computer to a company, or from one company to another.
 - **The words are the person's to send.** They go into the box the person was in, as typing does. Nothing here
   presses Enter, and Enter while PM listens only stops it. Boxes for keys, passwords and ids, and the ones that
   ask to type a name before something is deleted, have no microphone (`data-dictation="off"`).
@@ -2167,9 +2185,10 @@ yes) changes this entry on purpose, in the same pull request.
 **Why.** A microphone in a room hears everybody in it, and somebody who can't tell whether it is on can't trust
 the program that has it.
 
-**Co-signers.** `speech/microphone.rs`, `speech/dictation.rs`, `commands/voice.rs`, `mods/voice.rs`,
-`mods/engine.rs`, `DictationHost.tsx`, `lib/dictation/`. Whatever comes to listen for another reason (a meeting
-recorder), or sends sound to a service, changes this entry on purpose, in the same pull request.
+**Co-signers.** `speech/microphone.rs`, `speech/dictation.rs`, `speech/cloud.rs`, `openai_speech.rs`,
+`commands/voice.rs`, `mods/voice.rs`, `mods/engine.rs`, `DictationHost.tsx`, `lib/dictation/`. Whatever comes to
+listen for another reason (a meeting recorder), or sends sound to another service, changes this entry on purpose,
+in the same pull request.
 
 ---
 

@@ -36,6 +36,13 @@ export function fieldOf(target: EventTarget | null): Field | null {
   return el;
 }
 
+/** Puts the cursor at the end of what is selected in `field`, so that nothing there is written over. */
+export function toSelectionEnd(field: Field): void {
+  if (!isTyped(field)) return field.ownerDocument.getSelection()?.collapseToEnd();
+  const end = field.selectionEnd ?? field.value.length;
+  field.setSelectionRange(end, end);
+}
+
 /** Whether `before`, what stands left of the cursor, asks for a space before a word. */
 const asksForSpace = (before: string): boolean =>
   before !== "" && !/[\s([{"'“‘«/\-—–@#]$/.test(before);
@@ -52,7 +59,8 @@ export class Writer {
   /** What goes before the next word: a space, and a full stop held back. */
   private lead: string;
   private readonly isLine: boolean;
-  private wrote = false;
+  /** Whether any word went in. */
+  wrote = false;
 
   constructor(readonly field: Field) {
     this.isLine = isInput(field);

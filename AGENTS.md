@@ -448,6 +448,11 @@ release remain the open post-v1 work.
   confirm something, says `data-dictation="off"`. The switch is the mod `mods/atlas.voice/`, which declares
   `voice.input` and does nothing itself (`mods/voice.rs`): Settings → Voice is there only while it runs. In
   development, load its built folder (`just build-mods`, then `mods/atlas.voice/dist`) as a test mod.
+  **On the internet, when the user chooses it:** `speech/cloud.rs`. `Pieces` records and sends a WAV when
+  they stop (OpenRouter's `/audio/transcriptions`, in `openrouter.rs`); `Live` streams to OpenAI's realtime
+  service with the user's own key (`openai_speech.rs`, a WebSocket over PM's own HTTP client). Both go through
+  `llm_gateway::speech_call`, which asks the daily limit, and book a `speech` usage row. A further service is
+  one more `By` and one more `Listener`.
 
 ## Design system (V2)
 

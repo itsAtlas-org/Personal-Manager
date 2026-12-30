@@ -348,7 +348,7 @@ fn by_hand_spoken_into_a_microphone_becomes_words() {
         }
         match event {
             Event::Words { done, .. } => words.extend(done),
-            Event::Over { why } => {
+            Event::Over { why, .. } => {
                 assert_eq!(why, None);
                 break;
             }

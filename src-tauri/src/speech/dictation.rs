@@ -44,14 +44,55 @@ pub enum Event {
     Nothing { hint: &'static str },
     /// The passages that are done since the last time, and the one being said.
     Words { done: Vec<String>, text: String },
-    /// It is over, with why when the user didn't ask for it. Nothing comes after this.
-    Over { why: Option<String> },
+    /// It is over, with why when the user didn't ask for it. Nothing comes after this. `again` is the
+    /// number for [`Dictation::again`], when PM still has sound whose words never came.
+    Over {
+        why: Option<String>,
+        again: Option<u64>,
+    },
 }
 
 /// Something that turns sound into words: a [`super::Session`], and in a test a made-up one.
 pub trait Listener: Send {
     fn hear(&mut self, sound: &[i16]) -> Result<Heard, Trouble>;
     fn finish(&mut self) -> Result<Heard, Trouble>;
+
+    /// Whether somebody spoke a moment ago, for a listener whose words come only at the end.
+    fn speaking(&self) -> bool {
+        false
+    }
+
+    /// Why it can't go on, when it had words to tell as well.
+    fn trouble(&mut self) -> Option<Trouble> {
+        None
+    }
+
+    /// The sound that never became words, for a listener that can be given it again.
+    fn unsent(&mut self) -> Vec<i16> {
+        Vec::new()
+    }
+}
+
+impl Listener for Box<dyn Listener> {
+    fn hear(&mut self, sound: &[i16]) -> Result<Heard, Trouble> {
+        (**self).hear(sound)
+    }
+
+    fn finish(&mut self) -> Result<Heard, Trouble> {
+        (**self).finish()
+    }
+
+    fn speaking(&self) -> bool {
+        (**self).speaking()
+    }
+
+    fn trouble(&mut self) -> Option<Trouble> {
+        (**self).trouble()
+    }
+
+    fn unsent(&mut self) -> Vec<i16> {
+        (**self).unsent()
+    }
 }
 
 impl Listener for super::Session {
@@ -74,6 +115,9 @@ const DROP: u8 = 2;
 struct Running {
     last: u64,
     now: Option<(u64, Arc<AtomicU8>)>,
+    /// The sound whose words never came, and whose it was. In memory only, until the user has the words or
+    /// doesn't want them, speaks again, or PM locks.
+    unsent: Option<(u64, Vec<i16>)>,
 }
 
 /// Managed state, one for the app.
@@ -91,26 +135,70 @@ impl Dictation {
         listen: impl FnOnce() -> Result<L, Trouble> + Send + 'static,
         tell: impl Fn(Event) -> bool + Send + 'static,
     ) -> u64 {
+        let mut running = self.0.lock().unwrap();
+        running.unsent = None;
+        self.go(&mut running, tell, move |tell, asked| {
+            run(open, listen, tell, asked)
+        })
+    }
+
+    /// Try once more to get the words of what the one with this number couldn't send. `None` when that
+    /// sound is gone.
+    pub fn again<L: Listener + 'static>(
+        &self,
+        id: u64,
+        listen: impl FnOnce() -> Result<L, Trouble> + Send + 'static,
+        tell: impl Fn(Event) -> bool + Send + 'static,
+    ) -> Option<u64> {
+        let mut running = self.0.lock().unwrap();
+        let (_, sound) = running.unsent.take_if(|(whose, _)| *whose == id)?;
+        Some(self.go(&mut running, tell, move |tell, asked| {
+            let listener = match ready(&beside(listen), asked) {
+                Ok(Some(listener)) => listener,
+                Ok(None) => return Ok(()),
+                Err(end) => {
+                    return Err(End {
+                        unsent: sound,
+                        ..end
+                    })
+                }
+            };
+            last_words(listener, &sound, String::new(), tell, asked)
+        }))
+    }
+
+    /// Do `work` on a thread of its own, in place of whatever is going on.
+    fn go<T: Fn(Event) -> bool + Send + 'static>(
+        &self,
+        running: &mut Running,
+        tell: T,
+        work: impl FnOnce(&T, &AtomicU8) -> Result<(), End> + Send + 'static,
+    ) -> u64 {
         let asked = Arc::new(AtomicU8::new(GO_ON));
-        let id = {
-            let mut running = self.0.lock().unwrap();
-            if let Some((_, other)) = &running.now {
-                other.store(DROP, Ordering::SeqCst);
-            }
-            running.last += 1;
-            running.now = Some((running.last, asked.clone()));
-            running.last
-        };
+        if let Some((_, other)) = &running.now {
+            other.store(DROP, Ordering::SeqCst);
+        }
+        running.last += 1;
+        let id = running.last;
+        running.now = Some((id, asked.clone()));
         let this = self.clone();
         std::thread::spawn(move || {
-            let why = run(open, listen, &tell, &asked).err();
+            let end = work(&tell, &asked).err();
+            let (why, unsent) = end.map_or((None, Vec::new()), |end| (Some(end.why), end.unsent));
+            let mut again = None;
             {
                 let mut running = this.0.lock().unwrap();
                 if running.now.as_ref().is_some_and(|(now, _)| *now == id) {
                     running.now = None;
+                    if !unsent.is_empty() && asked.load(Ordering::SeqCst) != DROP {
+                        running.unsent = Some((id, unsent));
+                        again = Some(id);
+                    }
                 }
             }
-            tell(Event::Over { why });
+            if !tell(Event::Over { why, again }) {
+                this.drop_it(id);
+            }
         });
         id
     }
@@ -123,11 +211,18 @@ impl Dictation {
     /// Close the microphone, and forget what wasn't told yet.
     pub fn drop_it(&self, id: u64) {
         self.ask(Some(id), DROP);
+        let _ = self
+            .0
+            .lock()
+            .unwrap()
+            .unsent
+            .take_if(|(whose, _)| *whose == id);
     }
 
     /// The same, whichever it is.
     pub fn drop_any(&self) {
         self.ask(None, DROP);
+        self.0.lock().unwrap().unsent = None;
     }
 
     pub fn is_on(&self) -> bool {
@@ -144,14 +239,57 @@ impl Dictation {
     }
 }
 
-/// Listen until the user stops. `Err` is why it ended otherwise, for the user.
+/// Why it ended, when the user didn't ask for it.
+#[derive(Debug, Default)]
+struct End {
+    why: String,
+    /// What was said and never became words, when it may be tried again.
+    unsent: Vec<i16>,
+}
+
+impl<T: ToString> From<T> for End {
+    fn from(why: T) -> Self {
+        Self {
+            why: why.to_string(),
+            unsent: Vec::new(),
+        }
+    }
+}
+
+/// Tell what `listener` made of the sound it was given: whether that was news, or `None` when nobody is
+/// there any more. What it heard is told before why it can't go on.
+fn told(
+    listener: &mut impl Listener,
+    heard: Result<Heard, Trouble>,
+    before: &mut String,
+    tell: &impl Fn(Event) -> bool,
+) -> Result<Option<bool>, End> {
+    let (heard, trouble) = match heard {
+        Ok(heard) => (Some(heard), listener.trouble()),
+        Err(trouble) => (None, Some(trouble)),
+    };
+    let news = heard.and_then(|heard| news(heard, before));
+    let new = news.is_some();
+    if !news.is_none_or(tell) {
+        return Ok(None);
+    }
+    match trouble {
+        None => Ok(Some(new)),
+        Some(trouble) => Err(End {
+            unsent: listener.unsent(),
+            ..trouble.into()
+        }),
+    }
+}
+
+/// Listen until the user stops. `Err` is why it ended otherwise.
 fn run<L: Listener + 'static>(
     open: impl FnOnce() -> Result<Microphone, Deaf>,
     listen: impl FnOnce() -> Result<L, Trouble> + Send + 'static,
     tell: &impl Fn(Event) -> bool,
     asked: &AtomicU8,
-) -> Result<(), String> {
-    let mic = open().map_err(|deaf| deaf.to_string())?;
+) -> Result<(), End> {
+    let mic = open()?;
     if !tell(Event::Open) {
         return Ok(());
     }
@@ -186,15 +324,15 @@ fn run<L: Listener + 'static>(
                 }
             }
             None => {
-                why = Some("The microphone is gone.".to_string());
+                why = Some("The microphone is gone.");
                 break;
             }
         }
         if listener.is_none() {
             match engine.try_recv() {
-                Ok(ready) => listener = Some(ready.map_err(|t| t.to_string())?),
+                Ok(ready) => listener = Some(ready?),
                 Err(TryRecvError::Empty) => {}
-                Err(TryRecvError::Disconnected) => return Err(Trouble::Died.to_string()),
+                Err(TryRecvError::Disconnected) => return Err(Trouble::Died.into()),
             }
         }
         let Some(listener) = listener.as_mut() else {
@@ -202,16 +340,18 @@ fn run<L: Listener + 'static>(
         };
         if waiting.len() >= LEAST {
             let piece: Vec<i16> = waiting.drain(..waiting.len().min(MOST)).collect();
-            let heard = listener.hear(&piece).map_err(|t| t.to_string())?;
-            if let Some(news) = news(heard, &mut before) {
+            let heard = listener.hear(&piece);
+            if listener.speaking() {
                 quiet = 0;
-                if !tell(news) {
-                    return Ok(());
-                }
+            }
+            match told(listener, heard, &mut before, tell).map_err(|end| with(end, &waiting))? {
+                Some(true) => quiet = 0,
+                Some(false) => {}
+                None => return Ok(()),
             }
         }
         if quiet >= QUIET {
-            why = Some("PM stopped listening: nothing was said for a minute.".to_string());
+            why = Some("PM stopped listening: nothing was said for a minute.");
             break;
         }
     }
@@ -224,32 +364,65 @@ fn run<L: Listener + 'static>(
             waiting.extend(piece);
         }
     }
-    let dropped = || asked.load(Ordering::SeqCst) == DROP;
-    if dropped() {
-        return Ok(());
-    }
-    let mut listener = match listener {
+    let listener = match listener {
         Some(listener) => listener,
-        None => loop {
-            match engine.recv_timeout(LOOK) {
-                Ok(ready) => break ready.map_err(|t| t.to_string())?,
-                Err(RecvTimeoutError::Timeout) if dropped() => return Ok(()),
-                Err(RecvTimeoutError::Timeout) => {}
-                Err(RecvTimeoutError::Disconnected) => return Err(Trouble::Died.to_string()),
-            }
+        None => match ready(&engine, asked)? {
+            Some(listener) => listener,
+            None => return Ok(()),
         },
     };
-    for piece in waiting.chunks(MOST) {
-        let heard = listener.hear(piece).map_err(|t| t.to_string())?;
-        if dropped() || !news(heard, &mut before).is_none_or(tell) {
+    last_words(listener, &waiting, before, tell, asked)?;
+    why.map_or(Ok(()), |why| Err(why.into()))
+}
+
+/// `end`, with the sound that came after what it couldn't send.
+fn with(mut end: End, more: &[i16]) -> End {
+    if !end.unsent.is_empty() {
+        end.unsent.extend_from_slice(more);
+    }
+    end
+}
+
+/// Wait for the engine, or for the user to want nothing more.
+fn ready<L>(engine: &Receiver<Result<L, Trouble>>, asked: &AtomicU8) -> Result<Option<L>, End> {
+    loop {
+        match engine.recv_timeout(LOOK) {
+            Ok(ready) => return Ok(Some(ready?)),
+            Err(RecvTimeoutError::Timeout) if asked.load(Ordering::SeqCst) == DROP => {
+                return Ok(None)
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return Err(Trouble::Died.into()),
+        }
+    }
+}
+
+/// The words of `sound`, which ends there.
+fn last_words(
+    mut listener: impl Listener,
+    sound: &[i16],
+    mut before: String,
+    tell: &impl Fn(Event) -> bool,
+    asked: &AtomicU8,
+) -> Result<(), End> {
+    let still = |event| asked.load(Ordering::SeqCst) != DROP && tell(event);
+    let mut done = 0;
+    for piece in sound.chunks(MOST) {
+        if asked.load(Ordering::SeqCst) == DROP {
+            return Ok(());
+        }
+        done += piece.len();
+        let heard = listener.hear(piece);
+        let told = told(&mut listener, heard, &mut before, &still);
+        if told.map_err(|end| with(end, &sound[done..]))?.is_none() {
             return Ok(());
         }
     }
-    let heard = listener.finish().map_err(|t| t.to_string())?;
-    if !dropped() {
-        news(heard, &mut before).map(tell);
+    if asked.load(Ordering::SeqCst) != DROP {
+        let heard = listener.finish();
+        told(&mut listener, heard, &mut before, &still)?;
     }
-    why.map_or(Ok(()), Err)
+    Ok(())
 }
 
 /// Do `work` on a thread of its own, and give what it comes to. What nobody waits for any more is dropped,
@@ -369,6 +542,7 @@ mod tests {
     fn over(why: Option<&str>) -> Event {
         Event::Over {
             why: why.map(Into::into),
+            again: None,
         }
     }
 
@@ -484,6 +658,82 @@ mod tests {
         assert_eq!(next(&told), over(Some(&Trouble::Died.to_string())));
     }
 
+    /// Can't send anything, but keeps it.
+    struct Cut(Vec<i16>);
+
+    impl Listener for Cut {
+        fn hear(&mut self, sound: &[i16]) -> Result<Heard, Trouble> {
+            self.0.extend_from_slice(sound);
+            Ok(Heard::default())
+        }
+
+        fn finish(&mut self) -> Result<Heard, Trouble> {
+            Err(Trouble::Other("no way out".into()))
+        }
+
+        fn unsent(&mut self) -> Vec<i16> {
+            std::mem::take(&mut self.0)
+        }
+    }
+
+    /// Nothing that was said is lost with a request that failed.
+    #[test]
+    fn what_could_not_be_sent_can_be_tried_again() {
+        let (speak, mic) = Microphone::scripted();
+        let (tell, told) = telling();
+        let dictation = Dictation::default();
+        let id = dictation.begin(|| Ok(mic), || Ok(Cut(Vec::new())), tell);
+        assert_eq!(next(&told), Event::Open);
+        say(&speak, 3);
+        dictation.stop(id);
+        let failed = |id| Event::Over {
+            why: Some("no way out".into()),
+            again: Some(id),
+        };
+        assert_eq!(next(&told), failed(id));
+
+        // Still no way out, and then there is one.
+        let (tell, told) = telling();
+        assert!(dictation.again(id + 1, echo, |_| true).is_none());
+        let second = dictation.again(id, || Ok(Cut(Vec::new())), tell).unwrap();
+        assert_eq!(next(&told), failed(second));
+        let (tell, told) = telling();
+        let third = dictation
+            .again(second, || Err::<Echo, _>(Trouble::NotHere), tell)
+            .unwrap();
+        assert!(matches!(next(&told), Event::Over { again: Some(id), .. } if id == third));
+        let (tell, told) = telling();
+        dictation.again(third, echo, tell).unwrap();
+        assert_eq!(next(&told), said("word word word"));
+        assert!(matches!(next(&told), Event::Words { .. }));
+        assert_eq!(next(&told), over(None));
+        assert!(dictation.again(third, echo, |_| true).is_none());
+    }
+
+    #[test]
+    fn what_could_not_be_sent_goes_when_nobody_wants_it() {
+        let fail = |dictation: &Dictation| {
+            let (speak, mic) = Microphone::scripted();
+            let (tell, told) = telling();
+            let id = dictation.begin(|| Ok(mic), || Ok(Cut(Vec::new())), tell);
+            assert_eq!(next(&told), Event::Open);
+            say(&speak, 3);
+            dictation.stop(id);
+            assert!(matches!(next(&told), Event::Over { again: Some(_), .. }));
+            id
+        };
+        let dictation = Dictation::default();
+        let id = fail(&dictation);
+        dictation.drop_it(id);
+        assert!(dictation.again(id, echo, |_| true).is_none());
+        let id = fail(&dictation);
+        dictation.drop_any();
+        assert!(dictation.again(id, echo, |_| true).is_none());
+        let id = fail(&dictation);
+        fail(&dictation);
+        assert!(dictation.again(id, echo, |_| true).is_none());
+    }
+
     /// Unplugged in the middle: what was said before it is still told.
     #[test]
     fn a_microphone_that_goes_away_leaves_the_words() {
@@ -506,7 +756,9 @@ mod tests {
         assert_eq!(next(&told), Event::Open);
         speak.send(Sound::Piece(vec![3; QUIET])).unwrap();
         assert!(matches!(next(&told), Event::Words { .. }));
-        assert!(matches!(next(&told), Event::Over { why: Some(why) } if why.contains("minute")));
+        assert!(
+            matches!(next(&told), Event::Over { why: Some(why), .. } if why.contains("minute"))
+        );
 
         let (_speak, mic) = Microphone::scripted();
         let dictation = Dictation::default();

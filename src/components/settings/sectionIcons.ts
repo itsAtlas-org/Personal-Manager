@@ -90,6 +90,7 @@ const ICONS: Record<string, keyof typeof D> = {
   "sec-localai-machine": "screen",
   "sec-search-files": "file",
   "sec-search-web": "globe",
+  "sec-voice-by": "people",
   "sec-voice-model": "mic",
   "sec-voice-try": "gauge",
   "sec-connectors-device": "folder",

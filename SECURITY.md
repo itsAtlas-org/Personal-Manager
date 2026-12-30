@@ -47,8 +47,9 @@ no nearer than a town, until it shows them no more or you say otherwise), the li
 `download.geonames.org`, which sees your internet address and which countries' lists you asked for; PM looks
 addresses up in them on your computer and sends none), the speech model you press Download for in
 Settings → Voice (from Hugging Face, `huggingface.co`, with a fixed `PM-speech/1` user agent and nothing about
-you; what you say stays on your computer, PM opens the microphone only when you press its button or shortcut
-and shows it while it is open, and doesn't save the sound), a read-only sync of the
+you; what you say stays on your computer unless you choose a company there, PM opens the microphone only when
+you press its button or shortcut and shows it while it is open, and doesn't save the sound), what you say into
+PM's text boxes once you have chosen OpenRouter or OpenAI in Settings → Voice (see "Speech" below), a read-only sync of the
 cloud accounts you connect (Google Drive, Google Sheets, OneDrive), and encrypted backups to your
 own cloud (one to a folder or a USB drive goes over the network only if you choose a network folder; whoever
 has the drive sees a backup's name and size, and a small file with a random number that PM knows the folder by,
@@ -133,6 +134,15 @@ which are not zero data retention, so PM asks you by name, once for each mod and
 mod's first request to it. That yes is kept for the computer you gave it on. The limit and the spend
 are kept in PM's database with the mod's record, so two edges are accepted: uninstalling and
 reinstalling a mod starts its month's spend at zero again, and restoring an older backup puts the spend back to what it was then.
+
+**Speech.** The model on your computer turns speech into words unless you choose a company in Settings →
+Voice, on each computer anew and after a question that says your voice will leave it. With OpenRouter, PM
+sends what you said as one recording when you stop (a long one in pieces of a few minutes), asks for zero data
+retention with every request, and offers only models OpenRouter lists as having it. With OpenAI, the sound
+goes to `api.openai.com` while you speak, on your own key and under OpenAI's API terms, which are not zero
+data retention. The key stays in PM's Rust side, the "Listening" sign names the company, and each request is
+in your usage and counts towards your daily limit for that company. PM never moves from your computer to a
+company, or from one company to another, by itself.
 
 **Web search.** With a key for Brave's Search API saved, a chat message can be searched for on the
 web, one message at a time: you switch it on beside the message box, and it is off again once the

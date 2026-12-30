@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Speech to words on this computer (#1268): the speech engine, the models it can use, and the sessions
-//! that listen with it.
+//! Speech to words (#1268): the speech engine on this computer, the models it can use, and the sessions
+//! that listen with it. A company on the internet can do it instead, once the user chooses one ([`cloud`]).
 //!
 //! The engine is a second Python worker ([`crate::sidecar_engine::SPEECH`]) in a virtual environment and
 //! a sandbox of its own. **Nothing of it is here until the user asks for it**, and nothing starts it by
@@ -13,9 +13,11 @@
 //! and whether it has the model, is about the computer.
 
 pub mod catalogue;
+pub mod cloud;
 pub mod dictation;
 pub mod download;
 pub mod microphone;
+pub mod pauses;
 mod resample;
 pub mod trial;
 
@@ -30,6 +32,7 @@ use serde_json::{json, Value};
 use tokio::sync::watch;
 
 use self::catalogue::{Model, OnDisk, AUTO};
+use self::cloud::By;
 use self::trial::Trial;
 use crate::error::Error;
 use crate::sidecar::{SidecarManager, SidecarPaths, SidecarStatus};
@@ -117,6 +120,9 @@ struct Settings {
     language: Option<String>,
     /// What the last try came to. Only that of the model that is chosen is shown.
     trial: Option<Trial>,
+    /// Who does the work ([`By`]), and OpenRouter's model for it.
+    by: Option<String>,
+    cloud_model: Option<String>,
 }
 
 /// What the engine is busy with that isn't listening. One at a time.
@@ -202,6 +208,9 @@ pub struct Status {
     /// The chosen one's id.
     model: String,
     language: String,
+    by: By,
+    /// OpenRouter's id for the chosen one, whether or not OpenRouter does the work now.
+    cloud_model: Option<String>,
     /// The chosen model and the engine are both here. An engine that an update of PM left behind counts: it
     /// is brought up to date the next time it is used.
     ready: bool,
@@ -329,6 +338,39 @@ impl Speech {
         self.change_settings(|s| s.language = Some(language.into()))
     }
 
+    /// Who turns speech into words: this computer, unless the user chose a company.
+    pub fn by(&self) -> By {
+        By::from_setting(self.settings().by.as_deref())
+    }
+
+    pub fn choose_by(&self, by: By) -> Result<(), Trouble> {
+        self.change_settings(|s| s.by = Some(by.as_str().into()))
+    }
+
+    pub fn cloud_model(&self) -> Option<String> {
+        self.settings().cloud_model
+    }
+
+    pub fn choose_cloud_model(&self, id: &str) -> Result<(), Trouble> {
+        self.change_settings(|s| s.cloud_model = Some(id.into()))
+    }
+
+    /// The chosen language as companies name it, in two or three letters, or `None` for whichever they hear.
+    /// Norwegian is `no` to them: not each of them knows its two written forms apart.
+    pub fn cloud_language(&self) -> Option<String> {
+        let language = self.language(self.model());
+        (language != AUTO)
+            .then(|| {
+                language
+                    .split('-')
+                    .next()
+                    .unwrap_or_default()
+                    .to_lowercase()
+            })
+            .filter(|l| !l.is_empty())
+            .map(|l| if l == "nb" { "no".into() } else { l })
+    }
+
     pub fn status(&self) -> Status {
         let models = self.models_dir();
         let model = self.model();
@@ -340,6 +382,8 @@ impl Speech {
                 .collect(),
             model: model.id.clone(),
             language: self.language(model),
+            by: self.by(),
+            cloud_model: self.cloud_model(),
             ready: self.is_here(model),
             job: job.map(|job| JobView {
                 kind: job.kind,

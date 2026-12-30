@@ -171,6 +171,7 @@ mod open_anywhere;
 mod openai_compat;
 // Your own OpenAI key: the one module that knows OpenAI's wire (a flavour of the shared dialect).
 mod openai_direct;
+mod openai_speech;
 mod openrouter;
 mod outlook_calendar;
 mod outlook_editing;
@@ -2633,8 +2634,12 @@ pub fn run() {
             commands::stop_voice,
             commands::set_voice_model,
             commands::set_voice_language,
+            commands::set_voice_by,
+            commands::voice_cloud_models,
+            commands::set_voice_cloud_model,
             commands::voice_input_on,
             commands::start_dictation,
+            commands::retry_dictation,
             commands::stop_dictation,
             commands::drop_dictation,
             commands::web_search_state,

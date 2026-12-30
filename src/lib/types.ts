@@ -374,18 +374,41 @@ export interface VoiceTrial {
   rewrites: number;
 }
 
+/** This computer, or the company the user chose instead (Rust `speech::cloud::By`). */
+export type VoiceBy = "here" | "openrouter" | "openai";
+
+/** One of OpenRouter's speech models that keep nothing. */
+export interface VoiceCloudModel {
+  id: string;
+  name: string;
+}
+
 /** Settings → Voice as it stands (Rust `speech::Status`). */
 export interface VoiceStatus {
   models: VoiceModel[];
   /** The chosen one's id. */
   model: string;
   language: string;
+  /** Who turns speech into words. */
+  by: VoiceBy;
+  /** OpenRouter's id for its chosen speech model. */
+  cloudModel: string | null;
   /** The chosen model and the engine are both on this computer. */
   ready: boolean;
   job: VoiceJob | null;
   /** How the last job went wrong, until the next one begins. */
   trouble: string | null;
   trial: VoiceTrial | null;
+}
+
+/** Listening that has begun (Rust `commands::voice::Begun`). */
+export interface DictationBegun {
+  /** The number to end it by. */
+  id: number;
+  /** The company that hears it, or null when it stays on this computer. */
+  company: string | null;
+  /** Whether words come while the user speaks, or only after. */
+  live: boolean;
 }
 
 /** What PM hears while the user speaks into a text box (Rust `speech::dictation::Event`). */
@@ -395,8 +418,9 @@ export type DictationEvent =
   | { kind: "nothing"; hint: string }
   /** The passages that are done since the last time, and the one being said. */
   | { kind: "words"; done: string[]; text: string }
-  /** The last one. `why` when the user didn't ask for it. */
-  | { kind: "over"; why: string | null };
+  /** The last one. `why` when the user didn't ask for it, and `again` the number for `retryDictation`
+   *  when Rust still has sound whose words never came. */
+  | { kind: "over"; why: string | null; again: number | null };
 
 /** What one message asks of the web (Rust `WebChoice`): Web pressed for it, not, or PM decides, which
  *  Rust allows only while the setting says so. */

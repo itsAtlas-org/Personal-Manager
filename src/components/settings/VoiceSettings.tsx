@@ -7,13 +7,23 @@ import { formatBytes, formatDateOnly } from "../../lib/format";
 import {
   setVoiceLanguage,
   setVoiceModel,
+  setVoiceBy,
+  setVoiceCloudModel,
   installVoice,
   removeVoice,
   stopVoice,
   tryVoice,
+  voiceCloudModels,
   voiceStatus,
 } from "../../lib/ipc";
-import type { VoiceJob, VoiceModel, VoiceStatus, VoiceTrial } from "../../lib/types";
+import type {
+  VoiceBy,
+  VoiceCloudModel,
+  VoiceJob,
+  VoiceModel,
+  VoiceStatus,
+  VoiceTrial,
+} from "../../lib/types";
 import { useDepth } from "../../theme";
 import { IngestProgress } from "../IngestProgress";
 import {
@@ -21,6 +31,7 @@ import {
   Callout,
   ConfirmDialog,
   Explain,
+  RadioChoice,
   SectionInfo,
   SectionLabel,
   Select,
@@ -37,6 +48,34 @@ const PHASES: Record<VoiceJob["phase"], string> = {
   listening: "Listening to the recording",
 };
 
+type Company = Exclude<VoiceBy, "here">;
+
+const CHOICES: { value: VoiceBy; label: string; detail: string }[] = [
+  { value: "here", label: "This computer", detail: "What you say stays here." },
+  {
+    value: "openrouter",
+    label: "OpenRouter",
+    detail: "Your voice leaves this computer. The words come when you stop.",
+  },
+  {
+    value: "openai",
+    label: "OpenAI",
+    detail: "Your voice leaves this computer. The words come as you speak.",
+  },
+];
+
+/** What saying yes to each means. */
+const COMPANIES: Record<Company, { name: string; asks: string }> = {
+  openrouter: {
+    name: "OpenRouter",
+    asks: "From now on, what you say into PM’s text boxes leaves this computer: it goes to OpenRouter and a company behind it, and is charged to your key. You can change this at any time.",
+  },
+  openai: {
+    name: "OpenAI",
+    asks: "From now on, what you say into PM’s text boxes leaves this computer: it goes to OpenAI while you speak, and is charged to your key, about $1 for an hour. You can change this at any time.",
+  },
+};
+
 /** What a try came to, in a sentence. */
 const VERDICTS: Record<VoiceTrial["verdict"], string> = {
   keeps_up: "This computer keeps up. Words come as they are said.",
@@ -45,19 +84,32 @@ const VERDICTS: Record<VoiceTrial["verdict"], string> = {
   wrong_words: "The words came out wrong, so this model doesn't work well on this computer.",
 };
 
-/** Settings → Voice (#1268): the speech model on this computer, and whether the computer keeps up with it.
+/** Settings → Voice (#1268): who turns speech into words, the speech model on this computer, and whether the
+ *  computer keeps up with it.
  *  The jobs are the backend's and go on when this page is left; this asks how far they are. */
 export function VoiceSettings() {
   const [status, setStatus] = useState<VoiceStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [removing, setRemoving] = useState<VoiceModel | null>(null);
+  /** The company that was pressed, until the user has said yes to it. */
+  const [asking, setAsking] = useState<Company | null>(null);
+  /** Until PM has the choice: OpenRouter's list may take a while. */
+  const [choosing, setChoosing] = useState(false);
 
-  const run = useCallback((what: () => Promise<VoiceStatus>) => {
+  const run = useCallback((what: () => Promise<VoiceStatus>, then?: () => void) => {
     setError(null);
     what()
       .then(setStatus)
-      .catch((e) => setError(String(e)));
+      .catch((e) => setError(String(e)))
+      .finally(then);
   }, []);
+  const choose = (by: VoiceBy) => {
+    setChoosing(true);
+    run(
+      () => setVoiceBy(by),
+      () => setChoosing(false),
+    );
+  };
 
   useEffect(() => run(voiceStatus), [run]);
 
@@ -87,34 +139,39 @@ export function VoiceSettings() {
       )}
 
       <div
-        id="sec-voice-model"
+        id="sec-voice-by"
         data-settings-section
         className="pm-set-section pm-set-rows"
-        data-help="settings-voice-model"
+        data-help="settings-voice-by"
       >
-        <SectionLabel>Speech model</SectionLabel>
-        {models.map((m) => (
-          <ModelRow
-            key={m.id}
-            model={m}
-            // The engine can be missing with the model here: Download then fetches only that.
-            ready={m.whole && (m.id !== chosen.id || status.ready)}
-            choice={models.length > 1 ? m.id === chosen.id : null}
-            job={job?.model === m.id && job.kind !== "try" ? job : null}
-            busy={job !== null}
-            onChoose={() => run(() => setVoiceModel(m.id))}
-            onDownload={() => run(() => installVoice(m.id))}
-            onStop={() => run(stopVoice)}
-            onRemove={() => setRemoving(m)}
+        <SectionLabel>Who writes down what you say</SectionLabel>
+        <div role="radiogroup" aria-label="Who writes down what you say">
+          {CHOICES.map(({ value, label, detail }) => (
+            <RadioChoice
+              key={value}
+              name="voice-by"
+              value={value}
+              current={status.by}
+              onSelect={(by) => (by === "here" ? choose(by) : setAsking(by))}
+              label={label}
+              detail={detail}
+              disabled={choosing}
+            />
+          ))}
+        </div>
+        {status.by === "openrouter" && (
+          <CloudModel
+            chosen={status.cloudModel}
+            onChoose={(id) => run(() => setVoiceCloudModel(id))}
           />
-        ))}
+        )}
         <SettingRow
           label="Language"
           explain={
             <Explain title="Which language should I choose?">
               <p>
-                Leave it on automatic if you speak more than one. If the model mistakes your
-                language for another, name it here.
+                Leave it on automatic if you speak more than one. If your language is mistaken for
+                another, name it here.
               </p>
               <p>
                 {chosen.maker} lists the languages under &ldquo;Less accurate&rdquo; as working less
@@ -139,15 +196,54 @@ export function VoiceSettings() {
             </Select>
           )}
         </SettingRow>
-        <SectionInfo title="Where does my voice go?" helpId="settings-voice-model">
+        <SectionInfo title="Where does my voice go?" helpId="settings-voice-by">
           <p>
-            Nowhere: the model runs on this computer, in a process of its own that PM keeps off the
-            internet. PM fetches the engine from PyPI and the model from Hugging Face once, when you
-            press Download, and tells them nothing about you.
+            <b>This computer:</b> nowhere. The model below does the work.
+          </p>
+          <p>
+            <b>OpenRouter:</b> what you say goes out as a recording when you stop. Of anything
+            longer than about two minutes, pieces go out while you speak. PM asks for zero data
+            retention every time, as in chat, and lists only models that offer it.
+          </p>
+          <p>
+            <b>OpenAI:</b> what you say goes out while you speak, with your own key. OpenAI says it
+            doesn&rsquo;t train on it, and may keep it for up to 30 days to look for misuse.
           </p>
           <p>
             PM opens the microphone only when you press it in a text box, shows
             &ldquo;Listening&rdquo; for as long as it is open, and doesn&rsquo;t save the sound.
+            What a company charges is in Usage, and your daily limit for it counts here too.
+          </p>
+        </SectionInfo>
+      </div>
+
+      <div
+        id="sec-voice-model"
+        data-settings-section
+        className="pm-set-section pm-set-rows"
+        data-help="settings-voice-model"
+      >
+        <SectionLabel>Speech model on this computer</SectionLabel>
+        {models.map((m) => (
+          <ModelRow
+            key={m.id}
+            model={m}
+            // The engine can be missing with the model here: Download then fetches only that.
+            ready={m.whole && (m.id !== chosen.id || status.ready)}
+            choice={models.length > 1 ? m.id === chosen.id : null}
+            job={job?.model === m.id && job.kind !== "try" ? job : null}
+            busy={job !== null}
+            onChoose={() => run(() => setVoiceModel(m.id))}
+            onDownload={() => run(() => installVoice(m.id))}
+            onStop={() => run(stopVoice)}
+            onRemove={() => setRemoving(m)}
+          />
+        ))}
+        <SectionInfo title="What does Download fetch?" helpId="settings-voice-model">
+          <p>
+            The speech engine from PyPI and the model from Hugging Face, once, when you press it. PM
+            tells them nothing about you. The model then runs in a process of its own that PM keeps
+            off the internet.
           </p>
         </SectionInfo>
       </div>
@@ -170,6 +266,20 @@ export function VoiceSettings() {
       </div>
 
       <ConfirmDialog
+        open={asking !== null}
+        title={`Send your voice to ${asking ? COMPANIES[asking].name : ""}?`}
+        confirmLabel="Send it there"
+        onConfirm={() => {
+          const by = asking!;
+          setAsking(null);
+          choose(by);
+        }}
+        onClose={() => setAsking(null)}
+      >
+        {asking && COMPANIES[asking].asks}
+      </ConfirmDialog>
+
+      <ConfirmDialog
         open={removing !== null}
         title={`Remove ${removing?.name ?? ""}?`}
         confirmLabel="Remove"
@@ -183,6 +293,75 @@ export function VoiceSettings() {
       >
         It frees {formatBytes(removing?.here ?? 0)}. You can download it again at any time.
       </ConfirmDialog>
+    </>
+  );
+}
+
+/** OpenRouter's speech models, for whoever wants another than the one PM took. */
+function CloudModel({
+  chosen,
+  onChoose,
+}: {
+  chosen: string | null;
+  onChoose: (id: string) => void;
+}) {
+  const [models, setModels] = useState<VoiceCloudModel[] | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const load = useCallback(() => {
+    setFailed(null);
+    voiceCloudModels()
+      .then(setModels)
+      .catch((e) => setFailed(String(e)));
+  }, []);
+  useEffect(load, [load]);
+  const known = models?.some((m) => m.id === chosen);
+  return (
+    <>
+      <SettingRow
+        label="OpenRouter's model"
+        explain={
+          <Explain title="Which models are listed?">
+            <p>
+              Those OpenRouter offers for speech with zero data retention. They differ in price and
+              in the languages they know: OpenRouter&rsquo;s own pages say how.
+            </p>
+          </Explain>
+        }
+      >
+        {(a11y) => (
+          <Select
+            {...a11y}
+            compact
+            value={chosen ?? ""}
+            disabled={!models}
+            onChange={(e) => onChoose(e.target.value)}
+          >
+            {!known && (
+              <option value={chosen ?? ""}>
+                {chosen ?? (models || failed ? "None yet" : "Loading…")}
+              </option>
+            )}
+            {models?.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}
+              </option>
+            ))}
+          </Select>
+        )}
+      </SettingRow>
+      {failed && (
+        <Callout tone="warning" size="sm" role="alert">
+          {failed}{" "}
+          <Button variant="tertiary" size="xs" onClick={load}>
+            Try again
+          </Button>
+        </Callout>
+      )}
+      {models?.length === 0 && (
+        <p className="text-xs text-ink3">
+          OpenRouter offers no speech model with zero data retention right now.
+        </p>
+      )}
     </>
   );
 }
