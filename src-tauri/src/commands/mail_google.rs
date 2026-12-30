@@ -243,7 +243,7 @@ mod tests {
         .is_ok());
         for less in [google::GMAIL_READ_SCOPE, google::GMAIL_LABELS_SCOPE, ""] {
             let said = check(less, false, None, None).unwrap_err().to_string();
-            assert!(said.contains("both boxes"), "{said}");
+            assert!(said.contains("both boxes"));
         }
         // Filing takes all of its own.
         let all = google::mail_filing_scopes();
@@ -251,7 +251,7 @@ mod tests {
         for one in all.split(' ').filter(|s| s.contains("/gmail.")) {
             let less = all.replace(one, "");
             let said = check(&less, true, None, None).unwrap_err().to_string();
-            assert!(said.contains("all boxes"), "{one}: {said}");
+            assert!(said.contains("all boxes"));
         }
         let said = check(
             &both,
@@ -261,7 +261,7 @@ mod tests {
         )
         .unwrap_err()
         .to_string();
-        assert!(said.contains("You chose mia@example.org"), "{said}");
+        assert!(said.contains("You chose mia@example.org"));
     }
 
     /// The sign-in may read, and nothing else, until filing is turned on: then it may change labels and

@@ -777,18 +777,18 @@ async fn what_is_out_of_the_way_is_in_its_own_folder_alone() {
     };
     assert_eq!(labels(&store), 2);
     // Gmail leaves a deleted mail its labels. Here nothing that reads a label may meet it.
-    gmail.change("a2", &["TRASH"], &[]);
+    gmail.happen("a2", &["TRASH"], &[]);
     read(&store, &gmail).await.unwrap();
     assert_eq!(labels(&store), 0);
     assert_eq!(subjects(&store, folder(&store, "Bin")), ["Winter storage"]);
     assert_eq!(subjects(&store, folder(&store, "Boat")), ["Old plans"]);
     // A star put on it there is seen, and a label is not.
-    gmail.change("a2", &["STARRED", "SENT"], &[]);
+    gmail.happen("a2", &["STARRED", "SENT"], &[]);
     read(&store, &gmail).await.unwrap();
     assert!(rows(&store, folder(&store, "Bin"))[0].flagged);
     assert_eq!(labels(&store), 0);
     // Out again, with the labels it has at Gmail.
-    gmail.change("a2", &[], &["TRASH", "SENT"]);
+    gmail.happen("a2", &[], &["TRASH", "SENT"]);
     read(&store, &gmail).await.unwrap();
     assert_eq!(labels(&store), 2);
     assert_eq!(
@@ -796,7 +796,7 @@ async fn what_is_out_of_the_way_is_in_its_own_folder_alone() {
         ["Boiler", "Winter storage"]
     );
     // For good: gone from the bin too.
-    gmail.change("a2", &["TRASH"], &["INBOX"]);
+    gmail.happen("a2", &["TRASH"], &["INBOX"]);
     gmail.delete("a2");
     read(&store, &gmail).await.unwrap();
     assert!(subjects(&store, folder(&store, "Bin")).is_empty());
@@ -806,9 +806,9 @@ async fn what_is_out_of_the_way_is_in_its_own_folder_alone() {
 async fn the_lists_say_what_is_in_the_bin_where_the_history_was_forgotten() {
     let (store, gmail) = (a_store(), a_mailbox());
     read(&store, &gmail).await.unwrap();
-    gmail.change("a2", &["TRASH"], &["INBOX"]);
-    gmail.change("a6", &["INBOX"], &["SPAM"]);
-    gmail.change("a4", &["SPAM"], &["UNREAD"]);
+    gmail.happen("a2", &["TRASH"], &["INBOX"]);
+    gmail.happen("a6", &["INBOX"], &["SPAM"]);
+    gmail.happen("a4", &["SPAM"], &["UNREAD"]);
     gmail.forgotten.set(gmail.history.borrow().len());
     read(&store, &gmail).await.unwrap();
     assert_eq!(subjects(&store, folder(&store, "Bin")), ["Winter storage"]);
