@@ -387,8 +387,9 @@ mod in_a_chat {
         m.conn
             .execute_batch(
                 "INSERT INTO conversations(id, title) VALUES (1, 'Violin strings'), (2, 'Violin bow');
-                 INSERT INTO messages(conversation_id, role, content) VALUES
-                   (1, 'user', 'q'), (1, 'assistant', 'a'), (2, 'user', 'q'), (2, 'assistant', 'a');",
+                 INSERT INTO chat_sessions(conversation_id, scope, summary, title_state, last_active_at)
+                 VALUES (1, 'general', 'Which strings to buy.', 'custom', '2026-12-28T10:00:00Z'),
+                        (2, 'general', 'Which bow to buy.', 'custom', '2026-12-28T11:00:00Z');",
             )
             .unwrap();
         access::note_told_of_mail(&m.conn, 1).unwrap();
