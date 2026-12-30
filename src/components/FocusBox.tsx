@@ -6,7 +6,7 @@
 // app, so this file may only bring along what the window has already (PM's own commands and the shared
 // controls). It opens nothing itself. Where a question or a project goes is its host's to say.
 
-import { useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useState, useSyncExternalStore } from "react";
 import {
   addPreference,
   askAboutPm,
@@ -27,6 +27,8 @@ import { useTheme } from "../theme";
 import { AssistantAsk } from "./assistant/AssistantAsk";
 import { ConfirmRow } from "./ConfirmRow";
 import { FocusAnswer } from "./FocusAnswer";
+import type { AskedOfCalendar } from "./FocusEvent";
+import type { CalendarAsk } from "../lib/calendarAsk";
 import { Button, Input, Textarea } from "./ui";
 
 /** A line that fits several things, to pick from. */
@@ -37,11 +39,22 @@ type Which = {
 };
 /** Changes that wait for a yes, or were made and can be undone here. */
 type Changes = { kind: "changes"; proposed: AssistantProposed };
+/** What a line asks of the calendar, shown before the Calendar tab does it. */
+type OfCalendar = { kind: "calendar"; asked: AskedOfCalendar };
+
+/** Loaded when a line is about the calendar: the small briefing window does without it. */
+const FocusEvent = lazy(() => import("./FocusEvent").then((m) => ({ default: m.FocusEvent })));
 
 interface Draft {
   text: string;
   /** What PM asks before it goes on. "words": what the assistant would search for, to be read first. */
-  pending: FocusRoute | { kind: "words"; text: string; words: string } | Which | Changes | null;
+  pending:
+    | FocusRoute
+    | { kind: "words"; text: string; words: string }
+    | Which
+    | Changes
+    | OfCalendar
+    | null;
   note: string | null;
   /** PM is placing the line, or doing what was confirmed. */
   busy: boolean;
@@ -100,12 +113,15 @@ export function FocusBox({
   onAsk,
   onOpenProject,
   onResolved,
+  onCalendar,
   className = "",
   compact = false,
 }: {
   onAsk: (text: string) => void | Promise<void>;
   onOpenProject: (project: string) => void | Promise<void>;
   onResolved: () => void;
+  /** Take a line about the calendar to the Calendar tab. Absent where there is none (I-22). */
+  onCalendar?: (ask: CalendarAsk) => void;
   className?: string;
   /** For a narrow window: a shorter hint, and a question's buttons under it, not beside it. */
   compact?: boolean;
@@ -208,6 +224,14 @@ export function FocusBox({
       case "which":
         set({ pending: { kind: "which", text: line, options: ordered.options } });
         break;
+      case "new_event":
+      case "move_event":
+        if (onCalendar) set({ pending: { kind: "calendar", asked: ordered } });
+        else
+          set({
+            note: "PM's own window can change your calendar, this small one can't. Ask it there.",
+          });
+        break;
       case "nothing":
         set({ pending: null, note: ordered.why });
         break;
@@ -246,7 +270,7 @@ export function FocusBox({
     });
 
   // In the small window what PM asks takes the room of what it said before.
-  const asks = ["choose", "words", "which", "changes"].includes(pending?.kind ?? "");
+  const asks = ["choose", "words", "which", "changes", "calendar"].includes(pending?.kind ?? "");
   const answers = !(compact && asks) && (
     <FocusAnswer talk={talk} compact={compact} texting={texting} />
   );
@@ -358,6 +382,19 @@ export function FocusBox({
           onNow={(proposed) => set({ pending: { kind: "changes", proposed } })}
           onDone={() => set({ pending: null, note: null })}
         />
+      )}
+      {pending?.kind === "calendar" && (
+        <Suspense fallback={null}>
+          <FocusEvent
+            asked={pending.asked}
+            onGo={(ask) => {
+              set(EMPTY);
+              onCalendar?.(ask);
+            }}
+            onNo={() => set({ pending: null })}
+            compact={compact}
+          />
+        </Suspense>
       )}
       {pending?.kind === "choose" && pending.web !== "no" && (
         <SearchFirst

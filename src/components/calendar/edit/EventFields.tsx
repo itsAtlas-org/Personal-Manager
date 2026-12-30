@@ -8,7 +8,7 @@
 // Time fields never use `<input type="time">` (WebKitGTK has no widget): TimeField and DateField.
 
 import type { ReactNode } from "react";
-import type { EventVisibility, ShowAs, TimeDraft } from "../../../lib/types";
+import type { EventVisibility, PersonRow, ShowAs, TimeDraft } from "../../../lib/types";
 import {
   dateFieldId,
   type BadDates,
@@ -26,6 +26,7 @@ import { Button, Input, SegmentedControl, Select, Textarea, Toggle, useFieldA11y
 import { DateField } from "../../DateField";
 import { TimeField } from "../../TimeField";
 import { ZoneSearchList } from "../ZoneSearchList";
+import { MentionInput } from "./MentionInput";
 import { RecurrenceSelect, type Standing } from "./RecurrenceSelect";
 import type { RepeatState } from "./useRepeat";
 
@@ -137,12 +138,15 @@ export function TextRow({
   onChange,
   disabled,
   multiline,
+  onPerson,
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
   disabled: boolean;
   multiline?: boolean;
+  /** A one-line field that finds a contact at "@": who was picked, their name in the text already. */
+  onPerson?: (person: PersonRow) => void;
 }) {
   const a11y = useFieldA11y();
   return (
@@ -157,6 +161,14 @@ export function TextRow({
           value={value}
           disabled={disabled}
           onChange={(e) => onChange(e.target.value)}
+        />
+      ) : onPerson ? (
+        <MentionInput
+          {...a11y.controlProps}
+          value={value}
+          disabled={disabled}
+          onChange={onChange}
+          onPick={onPerson}
         />
       ) : (
         <Input
