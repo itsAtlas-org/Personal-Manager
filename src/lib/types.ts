@@ -2008,9 +2008,12 @@ export interface MailFolder {
 /** A linked mailbox, in the Mail tab's list. */
 export interface MailAccount {
   source_id: string;
-  provider: "icloud" | "gmail" | "outlook";
-  /** The Apple ID, or the Google or Microsoft address, whose sign-in opens it. */
+  /** `server`: one at any other provider, on a server the person named. */
+  provider: "icloud" | "gmail" | "outlook" | "server";
+  /** The Apple ID, or the address of any other account, whose sign-in opens it. */
   owner: string;
+  /** Where a mailbox at any other provider is, and the user name it is opened with. */
+  server?: { place: string; name: string };
   /** The address its mail comes to. */
   address: string;
   /** The inbox first; none until PM has read the mailbox once. */
@@ -2037,6 +2040,15 @@ export interface MailAccount {
     /** Mails PM couldn't make sense of and went past, and what was wrong as a code to pass on. */
     left_out?: { mails: number; code: string };
   };
+}
+
+/** What PM found out about an address before any password (`find_mail_server`). */
+export interface MailServerFound {
+  address: string;
+  /** Null when PM found none: the person has to name it. */
+  server: string | null;
+  /** A provider with something to say about its passwords. */
+  known: "yahoo" | "aol" | "fastmail" | "gmx" | "web_de" | "zoho" | "virgin" | null;
 }
 
 /** Something PM looked up for a mail the assistant wrote. `used`: it says it took something from it. */

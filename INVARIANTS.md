@@ -1970,7 +1970,8 @@ reconnect commands, and no command returns it. The rule that decides where it ma
 `dav::href::credentials_allowed`, checked on every request and every redirect hop: a host outside it is
 refused, not followed without credentials. HTTP Basic is built in one place, the real transport in
 `dav/client.rs`; a source test in that file fails if any other Rust file names it. The mail sign-in is
-written in two places, `mail/imap/mod.rs` to read and `mail/smtp.rs` to send, which also make mail's only
+written in two places, `mail/imap/mod.rs` to read (which also signs in to a server a person names, with that
+server's own password, I-49) and `mail/smtp.rs` to send, which also make mail's only
 connections, and a source test fails if anything else in `mail/` does. A reply's body
 never reaches an error or a log: the DAV client's errors are fixed words, and an `Answer` keeps a body
 only for a 2xx, a 207 or a 404 and has no `Debug`. Linking asks Apple first, with no lock held, and
@@ -2170,9 +2171,9 @@ a case in every one of those tests, and an answer to whether it is small; the an
 
 ### I-47 · PM changes a mailbox only on the person's press or by a rule they made, sends mail only on their press, and nobody but the person gets to read it, nor the assistant or a chat without a yes for that account — **Enforced**
 
-A mailbox a person links (iCloud Mail, Gmail or Outlook, #1450) is read into PM's own encrypted copy, and:
+A mailbox a person links (iCloud Mail, Gmail, Outlook, or one on a server they name, I-49; #1450) is read into PM's own encrypted copy, and:
 
-- **Reading changes nothing.** Everything PM can say to Apple's mail server is a `Command` in `mail/imap/mod.rs`. A
+- **Reading changes nothing.** Everything PM can say to Apple's mail server, or to one a person named, is a `Command` in `mail/imap/mod.rs`. A
   sync opens a folder with `EXAMINE`, which the server itself keeps read-only, and reads a mail with
   `BODY.PEEK`, which leaves it unread. That a mail was opened in PM is remembered in PM
   (`mail_messages.opened_at`), and the mailbox isn't told until the person files it. The made-up server the
@@ -2196,7 +2197,7 @@ A mailbox a person links (iCloud Mail, Gmail or Outlook, #1450) is read into PM'
   `mail/filing.rs` alone says them. `commands/mail_filing.rs` calls it for a press, `mail/rules.rs` for a rule and
   `mail/tidy.rs` for a pile the person said yes to, and no model, mod or connected app can. PM names the folder it expects and moves nothing to it by itself. `filed::can_file` says in one
   place which accounts can be filed in: a Gmail account only once the person turned that on, and an
-  Outlook account not yet.
+  Outlook account or one on a server the person named not yet. Nothing is sent from the last kind either.
 - **A rule is the person's own, and does little** (`mail/rules.rs`, `mail/store/rules.rs`). It is kept only by
   their press (`commands/mail_rules.rs`), after PM showed which of their mails it would have caught. It can move a
   mail that came to the inbox to a folder of its account, mark it read and put a tag of PM's own on it, where
@@ -2313,10 +2314,10 @@ instructions.
 
 **Co-signers.** `mail/`, `commands/mail.rs`, `commands/mail_page.rs`, `commands/mail_filing.rs`,
 `commands/mail_send.rs`, `commands/mail_files.rs`, `commands/mail_rules.rs`, `commands/mail_tidy.rs`, `commands/mail_writing.rs`,
-`assistant/letters.rs`, `assistant/mail_found.rs`, `assistant/for_chat.rs`, `commands/mail_google.rs`, `commands/mail_outlook.rs`, `web_picture.rs`, `src/lib/mailPage.ts`,
+`assistant/letters.rs`, `assistant/mail_found.rs`, `assistant/for_chat.rs`, `commands/mail_google.rs`, `commands/mail_outlook.rs`, `commands/mail_server.rs`, `web_picture.rs`, `src/lib/mailPage.ts`,
 `src/components/mail/MailPage.tsx`, `src/components/mail/Composer.tsx`, `commands/icloud.rs`, `microsoft.rs`
 (`authorized_read`, `authorized_read_file`, `authorized_send_mail`), `backup/strip.rs`.
-Anything that comes to change a mailbox in another way (filing in Outlook, sending later) or lets a
+Anything that comes to change a mailbox in another way (filing in Outlook or on a named server, sending later) or lets a
 model read mail for anything else (the daily plan) changes this entry on purpose, in the same pull request.
 
 ---
@@ -2391,6 +2392,41 @@ the program that has it.
 `mods/api/voice_calls.rs`, `mods/engine.rs`, `tray.rs`, `kit/dictation/`, `components/mods/frameVoice.ts`, `lib/dictation/`, `lib/recording.ts`, `components/meetings/`.
 Whatever comes to listen for another reason, or sends sound to another service, changes this entry on purpose, in
 the same pull request.
+
+---
+
+### I-49 · A mail password goes only to the server it was given for, on a line that server has proved is its own — **Enforced**
+
+A person can link a mailbox on any mail server, by its name, a user name and a password (#1500). Everywhere else
+PM talks to a host that is written in the code. Here it is typed, so:
+
+- **Encrypted from the first byte, or not at all.** `imap::reach` opens a TLS line and hands nothing back before
+  the server showed a certificate for that very name, checked as everywhere in PM. There is no plain line, no
+  "upgrade later" and no way to go on past a certificate that doesn't fit: PM says what was wrong and stops, before
+  the password. A server is a name, never an address in numbers or `localhost`, since no certificate speaks for
+  those. Proton's Bridge makes its own certificate on this computer, so it can't be linked.
+- **The password belongs to one server.** The keychain item (`mail_server_password::<address>`) holds the server's
+  name and port beside the password, and `server::read_password` gives it out only for the same ones. The
+  database says which server a mailbox is on, so a row that was changed, restored or came with a shared vault can
+  name another server and gets no password for it: PM shows Reconnect.
+- **PM looks for a server without it.** `server::find` takes an address. A provider PM knows is looked up in a list
+  in the code. Otherwise PM knocks at `imap.`, `mail.` and the bare name of the address's own domain, with nothing
+  but a hello, and asks no directory. Linking asks the server the person sees on the screen, with no lock held,
+  and saves nothing unless it takes the password and shows an inbox.
+- **It never comes back.** It crosses into Rust once, as `app_secret` of `link_server_mail`, is a `Secret` from
+  there on, and is in no answer, error or log. An error names the server the person just typed and nothing a
+  server said; what a sync says names no server either. Removing the mailbox, or all of PM's data, deletes it.
+- **Who has a sign-in of their own is sent there.** An address or a server of Google, Microsoft or Apple is refused
+  here, so that nobody types that password into this form.
+
+**Why.** For many people this is the password of the whole mailbox and not one made for an app, and with it the
+way to reset every other password they have. A name typed wrong, a hotel's network or a changed row must not be
+enough to hand it to somebody.
+
+**Co-signers.** `mail/server.rs`, `mail/imap/mod.rs` (`reach`, `secured`), `commands/mail_server.rs`, `secrets.rs`,
+`wipe.rs`, `src/components/ServerMailConnection.tsx`. The tests in `mail/server_tests.rs` hold a server with a
+certificate of its own making against it, and one nobody vouches for. Sending through a named server is another
+door for the same password and changes this entry on purpose, in the same pull request.
 
 ---
 

@@ -87,8 +87,38 @@ pub enum Says {
     No(&'static str),
 }
 
+/// How a server of another make goes about it. By default it is much like iCloud's.
+#[derive(Clone, Copy)]
+pub struct Manner {
+    /// What it says it can do before anybody signed in, and after.
+    pub can: [&'static str; 2],
+    /// What stands between a folder and the one inside it.
+    pub separator: &'static str,
+    /// It says what a folder is for only to who asks for that. Otherwise each mark is shown.
+    pub uses_when_asked: bool,
+    /// It writes folder names as literals, and the names of headers in quotes.
+    pub wordy: bool,
+    /// It says nothing at all to a search that finds nothing.
+    pub quiet: bool,
+}
+
+impl Default for Manner {
+    fn default() -> Self {
+        Manner {
+            can: ["IMAP4rev1"; 2],
+            separator: "/",
+            uses_when_asked: false,
+            wordy: false,
+            quiet: false,
+        }
+    }
+}
+
 #[derive(Clone, Default)]
 pub struct Mailbox {
+    pub manner: Manner,
+    /// The one password it takes, when it matters. In letters outside ASCII it comes after the line.
+    pub password: Option<&'static str>,
     pub drawers: Vec<Drawer>,
     /// What the server says to a sign-in it refuses.
     pub refuses: Option<&'static str>,
@@ -111,9 +141,14 @@ impl Mailbox {
 
     /// Connect to it.
     pub async fn open(&self) -> Client<DuplexStream> {
+        Client::greeted(self.line()).await.expect("it says hello")
+    }
+
+    /// A line to it, on which it is about to say hello.
+    pub fn line(&self) -> DuplexStream {
         let (near, far) = tokio::io::duplex(4096);
         tokio::spawn(self.clone().serve(far));
-        Client::greeted(near).await.expect("it says hello")
+        near
     }
 
     pub fn heard(&self) -> Vec<String> {
@@ -208,6 +243,7 @@ impl Mailbox {
         let mut stream = BufReader::new(stream);
         let _ = stream.get_mut().write_all(b"* OK ready\r\n").await;
         let mut open: Option<Drawer> = None;
+        let mut inside = false;
         loop {
             let mut line = String::new();
             if !matches!(stream.read_line(&mut line).await, Ok(n) if n > 0) {
@@ -239,13 +275,39 @@ impl Mailbox {
             }
             let mut out = Vec::new();
             let mut verdict = "OK done".to_string();
-            if said.starts_with("LOGIN") {
+            if let Some(rest) = said.strip_prefix("LOGIN") {
+                let given = match rest.strip_suffix('}').and_then(|r| r.rsplit_once(" {")) {
+                    Some((_, size)) => {
+                        stream.get_mut().write_all(b"+ go on\r\n").await.unwrap();
+                        let mut secret = vec![0; size.parse::<usize>().unwrap() + 2];
+                        stream.read_exact(&mut secret).await.unwrap();
+                        String::from_utf8(secret).unwrap()
+                    }
+                    None => rest.rsplit(' ').next().unwrap().replace('"', ""),
+                };
+                if self.password.is_some_and(|p| given.trim_end() != p) {
+                    verdict = "NO [AUTHENTICATIONFAILED] no".into();
+                }
                 if let Some(says) = self.refuses {
                     verdict = format!("NO {says}");
                 }
+                inside = true;
+            } else if said == "CAPABILITY" {
+                let can = self.manner.can[usize::from(inside)];
+                out.extend(format!("* CAPABILITY {can}\r\n").bytes());
             } else if said.starts_with("LIST") {
+                let asked = said.ends_with(" RETURN (SPECIAL-USE)");
+                let sep = self.manner.separator;
                 for d in &now {
-                    out.extend(format!("* LIST ({}) \"/\" \"{}\"\r\n", d.marks, d.path).bytes());
+                    let marks = match self.manner.uses_when_asked && !asked {
+                        true => "",
+                        false => d.marks,
+                    };
+                    let path = match self.manner.wordy {
+                        true => format!("{{{}}}\r\n{}", d.path.len(), d.path),
+                        false => format!("\"{}\"", d.path),
+                    };
+                    out.extend(format!("* LIST ({marks}) \"{sep}\" {path}\r\n").bytes());
                 }
             } else if let Some(rest) = said.strip_prefix("STATUS ") {
                 match find(&now, rest) {
@@ -339,12 +401,26 @@ impl Mailbox {
                     })
                     .map(|l| l.uid.to_string())
                     .collect();
-                out.extend(format!("* SEARCH {}\r\n", found.join(" ")).bytes());
+                if !(self.manner.quiet && found.is_empty()) {
+                    out.extend(format!("* SEARCH {}\r\n", found.join(" ")).bytes());
+                }
             } else if let Some(rest) = said.strip_prefix("UID FETCH ") {
                 let set = rest.split(' ').next().unwrap();
                 for l in &open.as_ref().expect("a folder is open").letters {
                     if in_set(set, l.uid) {
-                        answer(&mut out, l, rest);
+                        let mut one = Vec::new();
+                        answer(&mut one, l, rest);
+                        if self.manner.wordy {
+                            let text = String::from_utf8(one).unwrap();
+                            one = text
+                                .replacen(
+                                    "HEADER.FIELDS (FROM TO)",
+                                    "HEADER.FIELDS (\"FROM\" \"TO\")",
+                                    1,
+                                )
+                                .into_bytes();
+                        }
+                        out.extend(one);
                     }
                 }
             } else if said != "LOGOUT" {

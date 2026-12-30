@@ -4,10 +4,10 @@
 //! The Focus box over an invented vault. The clock is pinned: it is Tuesday 29-12-2026, 12:00 UTC.
 
 use super::*;
-use crate::assistant::Switches;
 use crate::assistant::daily::{At, Stored};
 use crate::assistant::report::{About, Lists, Row};
 use crate::assistant::Small;
+use crate::assistant::Switches;
 use crate::retrieval::SOURCE_FENCE;
 
 const EVERYTHING: Switches = Switches {

@@ -68,7 +68,7 @@ pub async fn answering(app: &AppHandle, at: &AtServer) -> Step<Answering> {
         (Provider::Gmail, Some(id)) => gmail_client(&account).answering(id).await,
         (Provider::Outlook, Some(id)) => outlook_client(&account).answering(id).await,
         (Provider::Gmail | Provider::Outlook, None) => Err(MailError::Gone),
-        (Provider::Icloud, _) => {
+        (Provider::Icloud | Provider::Server, _) => {
             let mut client = signed_in(&account).await?;
             let found = from_folder(&mut client, at).await?;
             client.logout().await;
@@ -170,6 +170,7 @@ async fn hand_over(claimed: &Claimed) -> (Fate, bool) {
             let mail = letter.written(true);
             (outlook_client(account).send(&mail).await, true)
         }
+        Provider::Server => (Fate::No(outbox::NOT_FROM_HERE), false),
         Provider::Icloud => {
             let password = match password_of(account) {
                 Ok(password) => password,

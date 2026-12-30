@@ -61,6 +61,7 @@ import type {
   MailWritten,
   MailSendOutcome,
   MailToFile,
+  MailServerFound,
   Meeting,
   OpenedMail,
 } from "./types";
@@ -2128,6 +2129,20 @@ export const linkOutlookMail = (reconnect: string | null, sending = false, rules
 
 /** Take PM's copy of a Microsoft account's mail away, and its sign-in. Nothing in the mailbox changes. */
 export const unlinkOutlookMail = (email: string) => invoke<void>("unlink_outlook_mail", { email });
+
+/** The mail server behind an address at any other provider. It asks the address's own domain only, and takes
+ *  no password. Rejects with what to do instead for a provider that has a sign-in of its own, or none. */
+export const findMailServer = (address: string) =>
+  invoke<MailServerFound>("find_mail_server", { address });
+
+/** Read a mailbox on a server the person named: asked first, and kept only if it lets PM in. Again with a
+ *  new password for one PM has. `name` empty is the address. Answers with the address. */
+export const linkServerMail = (address: string, server: string, name: string, appSecret: string) =>
+  invoke<string>("link_server_mail", { address, server, name, appSecret });
+
+/** Take PM's copy of such a mailbox away, and its password. Nothing in the mailbox changes. */
+export const unlinkServerMail = (address: string) =>
+  invoke<void>("unlink_server_mail", { address });
 
 // Mail. The main window's and the vault owner's. Only the three under "Filing" change a mailbox, and only
 // `sendMailDraft` sends a mail.

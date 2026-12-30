@@ -59,6 +59,7 @@ export const MAIL_PROVIDER: Record<MailAccount["provider"], string> = {
   icloud: "iCloud Mail",
   gmail: "Gmail",
   outlook: "Outlook",
+  server: "your mailbox",
 };
 
 /** Whether a read failed because the user's Google project hasn't the Gmail API on (`gmail::API_OFF`). */
