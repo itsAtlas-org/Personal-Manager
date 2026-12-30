@@ -141,6 +141,11 @@ data retention. The key stays in PM's Rust side, the "Listening" sign names the 
 in your usage and counts towards your daily limit for that company. PM never moves from your computer to a
 company, or from one company to another, by itself.
 
+A recorded meeting goes the same way, by the same choice, in pieces while it is recorded. Its sound is kept on
+your computer, encrypted, until its document is there, and then deleted unless you chose to keep it. If you ask
+for a summary, your Background AI model is sent all of the words, like any other background task. Saving the
+sound makes an ordinary file where you say, which isn't encrypted.
+
 **Web search.** With a key for Brave's Search API saved, a chat message can be searched for on the
 web, one message at a time: you switch it on beside the message box, and it is off again once the
 message is sent. PM then makes one request to `api.search.brave.com` holding what you typed in that

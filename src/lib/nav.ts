@@ -32,7 +32,6 @@ import { useMemo, useSyncExternalStore } from "react";
 import { useTheme, type Depth } from "../theme";
 import { useDevMode } from "./capabilities";
 import type { MenuItem } from "./contextMenu";
-import { useMeetingsOn } from "./dictation/on";
 import { useModRows } from "./modRows";
 import { cleanModChars, quoteName } from "./modTextClean";
 import type { ModInfo } from "./modsTypes";
@@ -1116,7 +1115,7 @@ export function useNav(entries?: readonly NavEntryDef[]) {
   const placement = useNavPlacement();
   const { rows } = useModRows();
   const all = useMemo(() => entries ?? [...CORE_NAV, ...modNavEntries(rows)], [entries, rows]);
-  const meetings = useMeetingsOn();
+  const meetings = rows.some((mod) => mod.voiceMeetings && mod.state.running);
   const ctx = useMemo<NavContext>(() => ({ depth, devMode, meetings }), [depth, devMode, meetings]);
   const resolved = useMemo(() => resolveNav(all, placement, ctx), [all, placement, ctx]);
   return { entries: all, placement, ctx, resolved };

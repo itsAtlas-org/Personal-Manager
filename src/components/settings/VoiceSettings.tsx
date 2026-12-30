@@ -68,11 +68,11 @@ const CHOICES: { value: VoiceBy; label: string; detail: string }[] = [
 const COMPANIES: Record<Company, { name: string; asks: string }> = {
   openrouter: {
     name: "OpenRouter",
-    asks: "From now on, what you say into PM’s text boxes leaves this computer: it goes to OpenRouter and a company behind it, and is charged to your key. You can change this at any time.",
+    asks: "From now on, what you say into PM’s text boxes and meetings you record leave this computer: it goes to OpenRouter and a company behind it, and is charged to your key. You can change this at any time.",
   },
   openai: {
     name: "OpenAI",
-    asks: "From now on, what you say into PM’s text boxes leaves this computer: it goes to OpenAI while you speak, and is charged to your key, about $1 for an hour. You can change this at any time.",
+    asks: "From now on, what you say into PM’s text boxes and meetings you record leave this computer: it goes to OpenAI while you speak, and is charged to your key, about $1 for an hour. You can change this at any time.",
   },
 };
 

@@ -2087,18 +2087,21 @@ yes) changes this entry on purpose, in the same pull request.
 
 ### I-48 · PM's microphone is open only while somebody asked it to listen, and shows it — **Enforced**
 
-- **The person begins it, each time.** They press the microphone on a text box, or its shortcut. Nothing in PM
-  opens it by itself: no schedule, model, chat, mod or connected app can, and there is no word it waits for.
-  `Microphone::open` has one caller, `commands/voice.rs`, and a test reads the tree for another.
-- **Only while the Voice mod runs, and PM is unlocked.** Rust asks before it opens the microphone
-  (`mods::voice::require_on`), and closes an open one when the mod is paused or removed. The mod is a switch: it
-  gets no sound and no words, and only an Atlas mod may be it (`package::permission_fault`).
+- **The person begins it, each time.** They press the microphone on a text box, or its shortcut, or Record in the
+  Meetings tab. Nothing in PM opens it by itself: no schedule, model, chat, mod or connected app can, and there is
+  no word it waits for. `Microphone::open` has two callers, `commands/voice.rs` and `commands/meetings.rs`, and a
+  test reads the tree for another.
+- **Only while its mod runs, and PM is unlocked.** Voice is the one for text boxes and Meetings the one for the
+  recorder. Rust asks before it opens the microphone (`mods::voice::require_on`), and closes an open one when the
+  mod is paused or removed. The mod is a switch: it gets no sound and no words, and only an Atlas mod may be it
+  (`package::permission_fault`).
 - **It shows for as long as it is open**: "Listening" beside the box, with the loudness. When the window that
   shows it is gone or loads again, the microphone closes (`Dictation::drop_any`, and `tell`'s answer).
 - **It ends by itself** after a minute without a word, and at once when the person types, presses somewhere else
   or goes to another box.
-- **The sound is never written down.** It goes from the microphone to the engine in memory, and the engine is a
-  process of its own whose sandbox keeps it off the network (`sidecar_engine.rs`). No log has a word of what was said.
+- **What is said into a text box is never kept as sound.** It goes from the microphone to the engine in memory, and
+  the engine is a process of its own whose sandbox keeps it off the network (`sidecar_engine.rs`). No log has a word
+  of what was said.
 - **It leaves this computer only for a company the person chose by name**, after a question that says so.
   Settings → Voice has "This computer" until then, on each computer anew (`voice.json` is never synced or backed
   up), and a stored word PM doesn't know is "This computer" (`By::from_setting`). The sign names the company
@@ -2107,6 +2110,14 @@ yes) changes this entry on purpose, in the same pull request.
 - **The words are the person's to send.** They go into the box the person was in, as typing does. Nothing here
   presses Enter, and Enter while PM listens only stops it. Boxes for keys, passwords and ids, and the ones that
   ask to type a name before something is deleted, have no microphone (`data-dictation="off"`).
+- **A meeting's recording is the exception to the last points, and says so.** It goes on when the person leaves the
+  tab, so its sign is in the title bar of every window, on the lock screen too, with the time and Stop
+  (`RecordingSign.tsx`), and in the window's name in the taskbar; closing the window to the tray minimises it
+  instead (`tray.rs`). It ends after 15 minutes without speech, after 8 hours, and when the vault is closed. Its
+  sound is on the disk until the document is there, encrypted under a key of its own that only the vault has
+  (`speech/tape.rs`), then deleted, unless the person ticked "Keep the sound" before it began
+  (`speech/recorder.rs`). The key goes first, so a file the disk won't let go of can't be read.
+- **PM says to tell the others, on the page that records, every time.** It can't check that they were told.
 - **No page of PM's can open it either.** The webview refuses microphone, camera and screen to every page and
   every mod's frame (`mods/engine.rs`).
 
@@ -2114,9 +2125,10 @@ yes) changes this entry on purpose, in the same pull request.
 the program that has it.
 
 **Co-signers.** `speech/microphone.rs`, `speech/dictation.rs`, `speech/cloud.rs`, `openai_speech.rs`,
-`commands/voice.rs`, `mods/voice.rs`, `mods/engine.rs`, `DictationHost.tsx`, `lib/dictation/`. Whatever comes to
-listen for another reason (a meeting recorder), or sends sound to another service, changes this entry on purpose,
-in the same pull request.
+`speech/recorder.rs`, `speech/tape.rs`, `commands/voice.rs`, `commands/meetings.rs`, `mods/voice.rs`,
+`mods/engine.rs`, `tray.rs`, `DictationHost.tsx`, `lib/dictation/`, `lib/recording.ts`, `components/meetings/`.
+Whatever comes to listen for another reason (the other side of a call), or sends sound to another service, changes
+this entry on purpose, in the same pull request.
 
 ---
 

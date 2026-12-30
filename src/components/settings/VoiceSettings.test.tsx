@@ -250,7 +250,7 @@ describe("Settings → Voice", () => {
     expect(screen.getByLabelText<HTMLInputElement>(/^This computer/).checked).toBe(true);
     await act(async () => void fireEvent.click(screen.getByLabelText(/^OpenAI/)));
     expect(ipc.setVoiceBy).not.toHaveBeenCalled();
-    expect(words()).toContain("leaves this computer: it goes to OpenAI while you speak");
+    expect(words()).toContain("leave this computer: it goes to OpenAI while you speak");
     ipc.setVoiceBy.mockResolvedValue({ ...nothing, by: "openai" });
     await press("Send it there");
     expect(ipc.setVoiceBy).toHaveBeenCalledWith("openai");

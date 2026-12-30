@@ -24,6 +24,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.323.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Record a meeting and get a document of what was said, with the time beside each paragraph. Turn on the Meetings mod, open its tab, tell everyone, and press Record. For now PM hears your microphone only, so in an online call the others are in it when they come out of your speakers.",
+      "You can go on working: the recording runs on every tab, and a red sign with the time and a Stop button stays at the top of the window. PM stops by itself when nobody has spoken for 15 minutes.",
+      "The sound is encrypted while PM needs it and deleted once the document is there, unless you ask to keep it. A summary at the top is up to you. If PM closes halfway, the next start offers to write down what there is.",
+    ],
+  },
+  {
     version: "3.322.0-alpha",
     date: "2026-12-30",
     highlights: [

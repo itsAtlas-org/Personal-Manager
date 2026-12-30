@@ -67,10 +67,10 @@ const SPARE_TAB: NavEntryDef = {
   hideable: true,
   defaultShown: (depth) => depth !== "min",
 };
-// The Assistant's and Mail's tabs are left out of it: they bring no rule of their own, and the slots
-// below are counted against the tabs as they were before them.
+// The Assistant's, Mail's and Meetings' tabs are left out of it: they bring no rule of their own, and the
+// slots below are counted against the tabs as they were before them.
 const WITH_SPARE: readonly NavEntryDef[] = CORE_NAV.filter(
-  (e) => e.id !== "assistant" && e.id !== "mail",
+  (e) => e.id !== "assistant" && e.id !== "mail" && e.id !== "meetings",
 ).flatMap((e) => (e.id === "mods" ? [SPARE_TAB, e] : [e]));
 
 const NONE: NavPlacement = { hidden: [], pinned: [] };
@@ -110,6 +110,19 @@ describe("resolveNav: the default", () => {
   it("adds Dev last, and only in developer mode", () => {
     expect(shown(NONE, { depth: "standard", devMode: true })).toEqual([...BEFORE, "dev"]);
     expect(shown(NONE)).not.toContain("dev");
+  });
+});
+
+describe("Meetings' tab", () => {
+  it("is there only while its mod runs, and no pin brings it back", () => {
+    const pinned = { hidden: [], pinned: ["meetings"] };
+    for (const p of [NONE, pinned]) {
+      expect(ids(resolveNav(CORE_NAV, p, STANDARD).shown)).not.toContain("meetings");
+      expect(ids(resolveNav(CORE_NAV, p, STANDARD).hidden)).not.toContain("meetings");
+      expect(ids(resolveNav(CORE_NAV, p, { ...MINIMAL, meetings: true }).shown)).toContain(
+        "meetings",
+      );
+    }
   });
 });
 
