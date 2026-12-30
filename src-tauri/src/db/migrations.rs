@@ -2304,6 +2304,23 @@ const MIGRATIONS: &[&str] = &[
     CREATE INDEX idx_assistant_changes_batch ON assistant_changes(batch_id);
     CREATE INDEX idx_assistant_changes_state ON assistant_changes(state, decided_at);
     "#,
+    // v77: what was asked in the Focus box and what the assistant answered (#1446). A table of its own and
+    // not a conversation: nothing that titles, sums up, learns from or indexes conversations may find it.
+    // `open` is 0 once the person has folded an answer away, so that the next line doesn't go on from it.
+    // `extra` is JSON for what an answer offers besides its words, and is empty so far.
+    // Owner: `assistant/focus.rs`, which keeps the newest 50. Purely additive.
+    r#"
+    CREATE TABLE assistant_exchanges (
+        id       INTEGER PRIMARY KEY AUTOINCREMENT,
+        asked_at TEXT NOT NULL,
+        question TEXT NOT NULL,
+        answer   TEXT NOT NULL,
+        model    TEXT,
+        local    INTEGER NOT NULL DEFAULT 0,
+        open     INTEGER NOT NULL DEFAULT 1,
+        extra    TEXT
+    );
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -2438,6 +2455,7 @@ mod tests {
              DROP TABLE tasks;
              DROP TABLE task_stacks;
              DROP TABLE document_locations;              DROP TABLE document_shapes;
+             DROP TABLE assistant_exchanges;
              DROP TABLE assistant_changes;
              DROP TABLE assistant_batches;
              ALTER TABLE documents DROP COLUMN source_folder_path;
@@ -2718,7 +2736,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 76,
+            version, 77,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -2764,7 +2782,8 @@ mod tests {
              a document marked as replaced by another is v73; \
              when a milestone's progress last changed is v74; \
              what a document looked like before is v75; \
-             what the assistant suggested and changed is v76)"
+             what the assistant suggested and changed is v76; \
+             what was asked in the Focus box is v77)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).

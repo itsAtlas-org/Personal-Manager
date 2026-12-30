@@ -30,7 +30,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "assistant-switches": {
     title: "What the assistant may do",
-    body: "The assistant reads everything in PM: calendar, tasks, projects, summaries of chats and documents, contacts, mods and the Pinboard. The second switch leaves your contacts out. The third choice is about one small change you ask for in your own words: PM asks first, or does it at once and shows Undo. Everything else always asks. All three are for this computer only, and a restored backup starts with the assistant off.",
+    body: "The assistant reads everything in PM: calendar, tasks, projects, summaries of chats and documents, contacts, mods and the Pinboard. The second switch leaves your contacts out. The third choice is about one small change you ask for in your own words: PM asks first, or does it at once and shows Undo. Everything else always asks. The fourth is how its answers show in Focus: one at a time under the box, or all of them above it, like messages. All are for this computer only, and a restored backup starts with the assistant off.",
   },
   "assistant-waiting": {
     title: "Waiting for your yes",
@@ -1180,7 +1180,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "focus-box": {
     title: "Say what you mean",
-    body: "Type in plain words. Say something's done and PM ticks it off, say how you want reminders and it saves that, or ask a question and it opens a chat. It asks before crossing anything off.",
+    body: "Type in plain words. Say something's done and PM ticks it off, say how you want reminders and it saves that, or ask a question and it opens a chat. It asks before crossing anything off. With the assistant on, it answers questions about your own things right here, and your next line can go on from the answer. A question for a chat, which can search the web, goes there only when you press Ask in Chat.",
   },
   "focus-box-input": {
     title: "Type here",

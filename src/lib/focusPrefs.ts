@@ -14,6 +14,7 @@
 // over a still-mounted Focus tab, so both sides have to be able to follow the other's writes rather
 // than trusting a read taken at mount.
 
+import { useSyncExternalStore } from "react";
 import { parseRangeBounds, type CalendarRange, type RangeBounds } from "./calendarPrefs";
 
 export type FocusLayout = "split" | "vertical";
@@ -48,6 +49,44 @@ export function writeFocusLayout(layout: FocusLayout): void {
   }
   announce();
 }
+
+// --- how the assistant's answers show at the Focus box (#1446) -------------------------------------
+// Chosen in the Assistant tab, and it holds for the small briefing window too, which is a window of its
+// own: that one hears of a change through the browser's `storage` event.
+
+/** "one": the last answer, under the box. "texting": all of them above it, like messages. */
+export type FocusReplies = "one" | "texting";
+
+const REPLIES_KEY = "pm.focus.replies";
+
+export function readFocusReplies(): FocusReplies {
+  try {
+    return localStorage.getItem(REPLIES_KEY) === "texting" ? "texting" : "one";
+  } catch {
+    return "one";
+  }
+}
+
+export function writeFocusReplies(replies: FocusReplies): void {
+  try {
+    localStorage.setItem(REPLIES_KEY, replies);
+  } catch {
+    /* best-effort */
+  }
+  announce();
+}
+
+const followReplies = (changed: () => void) => {
+  window.addEventListener(CHANGED_EVENT, changed);
+  window.addEventListener("storage", changed);
+  return () => {
+    window.removeEventListener(CHANGED_EVENT, changed);
+    window.removeEventListener("storage", changed);
+  };
+};
+
+export const useFocusReplies = (): FocusReplies =>
+  useSyncExternalStore(followReplies, readFocusReplies);
 
 // --- the split layout's column balance ------------------------------------------------------------
 // How the split layout divides its width between the left column (briefing / focus box / Upcoming)
@@ -411,6 +450,7 @@ export function focusViewPrefsAreDefault(): boolean {
   return (
     readFocusLayout() === "split" &&
     readFocusSplit() === FOCUS_SPLIT_DEFAULT &&
+    readFocusReplies() === "one" &&
     readFocusUpcomingMode() === "list" &&
     readFocusUpcomingRange() === "day" &&
     readFocusUpcomingDays() === FOCUS_UPCOMING_DEFAULT_DAYS &&
@@ -424,6 +464,7 @@ export function focusViewPrefsAreDefault(): boolean {
 export function resetFocusViewPrefs(): void {
   writeFocusLayout("split");
   writeFocusSplit(FOCUS_SPLIT_DEFAULT);
+  writeFocusReplies("one");
   writeFocusUpcomingMode("list");
   writeFocusUpcomingRange("day");
   writeFocusUpcomingDays(FOCUS_UPCOMING_DEFAULT_DAYS);
