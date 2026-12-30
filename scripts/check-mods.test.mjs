@@ -358,6 +358,7 @@ describe("the manifest", () => {
   const CONTRIBUTIONS = {
     "nav.tab": { label: "Dates" },
     "calendar.overlay": { label: "Dates" },
+    "focus.panel": { label: "Dates" },
     help: [{ id: "dates", title: "Dates", body: "What it shows." }],
   };
   const treeAsking = ({ tier, permissions, contributions = [] }) => {

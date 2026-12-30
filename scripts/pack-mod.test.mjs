@@ -416,6 +416,7 @@ describe("checkManifest mirrors package.rs's parse_manifest", () => {
       contributions: {
         "nav.tab": { label: "Toy" },
         "calendar.overlay": { label: "Toy events" },
+        "focus.panel": { label: "Toy lines", shape: "strip" },
         help: [{ id: "intro", title: "Intro", body: "Line one.\nLine two." }],
       },
       data: {
@@ -476,6 +477,7 @@ describe("checkManifest mirrors package.rs's parse_manifest", () => {
   const CONTRIBUTIONS = {
     "nav.tab": { label: "Dates" },
     "calendar.overlay": { label: "Dates" },
+    "focus.panel": { label: "Dates" },
     help: [{ id: "dates", title: "Dates", body: "What it shows." }],
   };
   const askingFor = ({ tier, permissions, contributions = [] }) => {
@@ -711,6 +713,18 @@ describe("checkManifest mirrors package.rs's parse_manifest", () => {
       "longer than 24",
     ],
     ["a null nav.tab", { contributions: { "nav.tab": null } }, [], "must be an object"],
+    [
+      "a focus.panel with a shape PM doesn't draw",
+      { contributions: { "focus.panel": { label: "Lines", shape: "banner" } } },
+      [],
+      "shape must be",
+    ],
+    [
+      "a null focus.panel shape",
+      { contributions: { "focus.panel": { label: "Lines", shape: null } } },
+      [],
+      "shape must be",
+    ],
     [
       "a help id with capitals",
       { contributions: { help: [{ id: "Intro", title: "t", body: "b" }] } },

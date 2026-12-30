@@ -240,6 +240,11 @@ impl Room {
         Self(tokens.clamp(0, MOST_TOKENS))
     }
 
+    /// What is left beside another `tokens` of data, or nothing when that is more than a quarter of it.
+    pub fn beside(self, tokens: i64) -> Option<Self> {
+        (tokens <= self.0 / 4).then_some(Self(self.0 - tokens))
+    }
+
     #[cfg(test)]
     pub fn tokens(self) -> i64 {
         self.0

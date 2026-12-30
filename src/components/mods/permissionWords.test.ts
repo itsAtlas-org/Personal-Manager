@@ -129,6 +129,7 @@ describe("wideningWords", () => {
     expect(wideningWords("contribution:calendar overlay")).toBe(
       "Add something of its own to PM: calendar overlay",
     );
+    expect(wideningWords("contribution:focus.panel")).toBe("Have a panel of its own on Focus");
   });
 
   it("shows one it doesn't know as it is, never hidden", () => {

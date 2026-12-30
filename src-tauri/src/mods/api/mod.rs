@@ -79,6 +79,9 @@ pub mod error;
 pub mod events;
 #[cfg(test)]
 mod fixture_tests;
+mod focus_calls;
+#[cfg(test)]
+mod focus_tests;
 mod gifts;
 pub mod grants;
 mod handlers;
@@ -177,6 +180,7 @@ pub enum Caller {
 /// The events PM posts to frames, each with its row in the table (`events.rs`).
 #[cfg_attr(not(test), allow(unused_imports))]
 pub use events::EVENTS;
+pub(crate) use link_calls::{check_link, question as link_question};
 /// The overlay's day rule, shared with the legacy reader (`pinboard_legacy::clamp_overlay`).
 #[cfg(test)]
 pub(crate) use overlay_calls::writer_accepts as overlay_writer_accepts;
