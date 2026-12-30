@@ -1628,6 +1628,9 @@ mod tests {
              ALTER TABLE documents DROP COLUMN replaced_by; \
              ALTER TABLE preferences DROP COLUMN ends_on; \
              DROP TABLE event_projects; \
+             DROP TABLE mail_ruled; \
+             DROP TABLE mail_rules; \
+             ALTER TABLE mail_filings DROP COLUMN by_rule; \
              DROP TABLE mail_tagged; \
              DROP TABLE mail_tags; \
              DROP TABLE mail_not_waiting; \
@@ -1896,6 +1899,9 @@ mod tests {
              ALTER TABLE documents DROP COLUMN replaced_by; \
              ALTER TABLE preferences DROP COLUMN ends_on; \
              DROP TABLE event_projects; \
+             DROP TABLE mail_ruled; \
+             DROP TABLE mail_rules; \
+             ALTER TABLE mail_filings DROP COLUMN by_rule; \
              DROP TABLE mail_tagged; \
              DROP TABLE mail_tags; \
              DROP TABLE mail_not_waiting; \

@@ -80,6 +80,7 @@ import { MailBoxes } from "./MailBoxes";
 import { MailList } from "./MailList";
 import { MailReader } from "./MailReader";
 import { NotSent } from "./NotSent";
+import { MailRules } from "./MailRules";
 import { SortRead } from "./SortRead";
 import { TagPick } from "./TagPick";
 import { TurnOnFiling } from "./TurnOnFiling";
@@ -133,6 +134,7 @@ export function MailView({
   /** The mail that was just taken off a waiting list, for its Undo. */
   const [settled, setSettled] = useState<number | null>(null);
   const [deleting, setDeleting] = useState<MailTag | null>(null);
+  const [ruling, setRuling] = useState(false);
   const asked = useRef(0);
   const reader = useRef<HTMLElement>(null);
   const checkedId = useId();
@@ -468,8 +470,8 @@ export function MailView({
             <p>
               PM copies your mail to this computer, encrypted, and never deletes any. A mail you
               open here stays unread there. A press on a folder moves the mail there, in your
-              mailbox too, and marks it read if you read it here. For Gmail you turn that on first;
-              Outlook mail can&rsquo;t be moved from here yet.
+              mailbox too, and marks it read if you read it here. So does a rule you made. For Gmail
+              you turn that on first; Outlook mail can&rsquo;t be moved from here yet.
             </p>
             <p>
               PM sends only what you write, once you have seen all of it and everybody who gets it,
@@ -496,6 +498,14 @@ export function MailView({
               </Button>
             )}
             <NotSent drafts={writing.drafts} onOpen={goOn} />
+            <Button
+              size="sm"
+              variant="tertiary"
+              data-help="mail-rules"
+              onClick={() => setRuling(true)}
+            >
+              Rules
+            </Button>
             <Button
               size="sm"
               variant="primary"
@@ -866,6 +876,18 @@ export function MailView({
           )}
         </section>
       </div>
+      {ruling && (
+        <MailRules
+          accounts={accounts}
+          tags={data.lists?.tags ?? []}
+          onClose={() => setRuling(false)}
+          onChanged={() => void data.reload()}
+          onDid={(done, folder, archived) => {
+            close();
+            void filing.did(done, folder, archived);
+          }}
+        />
+      )}
       <ConfirmDialog
         open={deleting !== null}
         title={`Delete the tag ${deleting?.name ?? ""}?`}

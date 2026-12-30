@@ -29,11 +29,11 @@ calendars of an Apple (iCloud) account you link (PM talks only to Apple's own iC
 app-specific password you made for PM, and, only if you turn on sending changes for that account's
 contacts, or editing for its calendars, also writes the changes you make in PM there; and, only if
 you turn on Mail for it, its mail from Apple's mail server, `imap.mail.me.com`, where PM changes nothing but
-what you press: a mail moved to a folder, a folder made),
+what you press or a rule you made says: a mail moved to a folder or marked read, a folder made),
 a read of the contacts of a Microsoft account you link for People (from Microsoft Graph,
 `graph.microsoft.com`; PM asks for no permission to change them),
 the mail of a Google account you link under Gmail (from Google's Gmail API, `gmail.googleapis.com`, only read unless
-you turn on filing for that account; then PM also changes what you press: a mail moved to a label, a label made),
+you turn on filing for that account; then PM also changes what you press or a rule you made says: a mail moved to a label or marked read, a label made),
 the mail of a Microsoft account you link under Outlook Mail (from Microsoft Graph, `graph.microsoft.com`, only ever read),
 the web pictures of a mail when you press Show pictures, or of every mail from a sender you said so for (from
 wherever the sender keeps them, over https, with no cookie and nothing about you or PM; that site sees your

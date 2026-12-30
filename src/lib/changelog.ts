@@ -24,6 +24,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.357.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Tell PM in your own words what should happen with your mail, and it makes a rule of it: file it, archive it, mark it as read, or put a tag on. The AI sees only the line you type, none of your mail.",
+      "Before you make a rule, PM shows which of your mails it would have caught.",
+    ],
+  },
+  {
     version: "3.356.0-alpha",
     date: "2026-12-30",
     highlights: [

@@ -32,9 +32,10 @@ pub struct TagRow {
     pub unread: i64,
 }
 
-/// What a mail `m` is known by in `mail_tagged`: its own id, or for the few without one when it came and from
+/// What a mail `m` is known by in `mail_tagged` and `mail_ruled`: its own id, or for the few without one when it came and from
 /// whom.
-const KEY: &str = "COALESCE(m.message_id, 'at:' || m.received_at || ' ' || m.from_address)";
+pub(super) const KEY: &str =
+    "COALESCE(m.message_id, 'at:' || m.received_at || ' ' || m.from_address)";
 
 /// Every tag (`tag`) on every mail (`mail`, its row): [`KEY`] the other way round, so that the indexes help.
 pub(super) const TAGGED: &str = "SELECT g.tag_id AS tag, m.id AS mail FROM mail_tagged g \
