@@ -28,6 +28,8 @@ describe("the Meetings mod", () => {
   it("says when PM stops by itself, as PM does it", () => {
     const [record] = manifest.contributions.help;
     expect(record!.body).toContain("nobody speaks for 15 minutes, or after 8 hours");
+    // It hears the computer too, and can't tell a video from a call.
+    expect(record!.body).toContain("anything else with speech in it, counts as somebody speaking");
     expect(recorderRs).toContain("const QUIET: f64 = 15.0 * 60.0;");
     expect(recorderRs).toContain("const LONGEST: usize = 8 * 60 * 60 * SAMPLE_RATE;");
   });

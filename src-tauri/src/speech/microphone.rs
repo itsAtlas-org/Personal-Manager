@@ -238,6 +238,10 @@ where
                 eprintln!("[speech] listening: {}", err.description);
             }
             said = true;
+            // On Windows nothing goes on: cpal has stopped listening by the time it says this.
+            if cfg!(windows) {
+                lost(Sound::Lost);
+            }
         }
     };
     device
