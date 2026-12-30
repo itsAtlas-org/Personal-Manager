@@ -431,6 +431,9 @@ export interface Meeting {
   behind: number;
   /** How loud it is, from 0 to 1. */
   level: number;
+  /** How it goes with what this computer plays: not asked for, nothing played yet, heard, or why it
+   *  can't be had. */
+  computer: { is: "off" | "quiet" | "heard" } | { is: "trouble"; why: string };
   /** The last passages, and the one being said. */
   words: string[];
   saying: string;

@@ -2154,7 +2154,7 @@ yes) changes this entry on purpose, in the same pull request.
 
 ---
 
-### I-48 · PM's microphone is open only while somebody asked it to listen, and shows it — **Enforced**
+### I-48 · PM listens, to a microphone or to what the computer plays, only while somebody asked it to, and shows it — **Enforced**
 
 - **The person begins it, each time.** They press the microphone on a text box, or its shortcut, or Record in the
   Meetings tab. Nothing in PM opens it by itself: no schedule, model, chat, mod or connected app can, and there is
@@ -2194,6 +2194,12 @@ yes) changes this entry on purpose, in the same pull request.
   sound is on the disk until the document is there, encrypted under a key of its own that only the vault has
   (`speech/tape.rs`), then deleted, unless the person ticked "Keep the sound" before it began
   (`speech/recorder.rs`). The key goes first, so a file the disk won't let go of can't be read.
+- **What the computer plays is heard for a meeting, and for nothing else.** In an online call the others are in
+  there. A switch beside Record says so and can be turned off before each one; it is on, because a call without the
+  others is half a meeting. PM takes the whole of it, music and other programs too, while that recording runs, and
+  the page says whether it hears any (`speech/system_sound.rs`). It goes into the same sound as the microphone's
+  and is kept or deleted with it. `SystemSound::open` has one caller, `commands/meetings.rs`, held by the same
+  test. No text box and no mod gets it.
 - **PM says to tell the others, on the page that records, every time.** It can't check that they were told.
 - **No page of PM's can open it either.** The webview refuses microphone, camera and screen to every page and
   every mod's frame (`mods/engine.rs`).
@@ -2201,11 +2207,11 @@ yes) changes this entry on purpose, in the same pull request.
 **Why.** A microphone in a room hears everybody in it, and somebody who can't tell whether it is on can't trust
 the program that has it.
 
-**Co-signers.** `speech/microphone.rs`, `speech/dictation.rs`, `speech/cloud.rs`, `openai_speech.rs`,
+**Co-signers.** `speech/microphone.rs`, `speech/system_sound.rs`, `speech/dictation.rs`, `speech/cloud.rs`, `openai_speech.rs`,
 `speech/recorder.rs`, `speech/tape.rs`, `commands/voice.rs`, `commands/meetings.rs`, `mods/voice.rs`,
 `mods/api/voice_calls.rs`, `mods/engine.rs`, `tray.rs`, `kit/dictation/`, `components/mods/frameVoice.ts`, `lib/dictation/`, `lib/recording.ts`, `components/meetings/`.
-Whatever comes to listen for another reason (the other side of a call), or sends sound to another service, changes
-this entry on purpose, in the same pull request.
+Whatever comes to listen for another reason, or sends sound to another service, changes this entry on purpose, in
+the same pull request.
 
 ---
 

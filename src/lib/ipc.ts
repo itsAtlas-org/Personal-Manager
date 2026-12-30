@@ -2910,9 +2910,14 @@ export const meetingStatus = () => invoke<Meeting>("meeting_status");
 /** Fires in every window, a few times a second while PM records. */
 export const onMeeting = (handler: (meeting: Meeting) => void): Promise<UnlistenFn> =>
   listen<Meeting>("meeting://status", (e) => handler(e.payload));
-/** Opens the microphone. An empty name becomes the date and time. */
-export const startMeeting = (name: string, keepSound: boolean, summary: boolean) =>
-  invoke<Meeting>("start_meeting", { name, keepSound, summary });
+/** Opens the microphone. An empty name becomes the date and time. With `computer` what this computer plays
+ *  is recorded too. */
+export const startMeeting = (
+  name: string,
+  keepSound: boolean,
+  summary: boolean,
+  computer: boolean,
+) => invoke<Meeting>("start_meeting", { name, keepSound, summary, computer });
 /** Closes the microphone. The document comes later. */
 export const stopMeeting = () => invoke<Meeting>("stop_meeting");
 /** Tries again to write it down. */

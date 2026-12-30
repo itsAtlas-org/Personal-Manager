@@ -48,7 +48,9 @@ no nearer than a town, until it shows them no more or you say otherwise), the li
 addresses up in them on your computer and sends none), the speech model you press Download for in
 Settings → Voice (from Hugging Face, `huggingface.co`, with a fixed `PM-speech/1` user agent and nothing about
 you; what you say stays on your computer unless you choose a company there, PM opens the microphone only when
-you press its button or shortcut and shows it while it is open, and doesn't save the sound), what you say into
+you press its button or shortcut and shows it while it is open, and doesn't save the sound; for a meeting you
+record it also hears what your computer plays, unless you turn that off, and keeps the sound, encrypted, until
+it is written down), what you say into
 PM's text boxes once you have chosen OpenRouter or OpenAI in Settings → Voice (see "Speech" below), a read-only sync of the
 cloud accounts you connect (Google Drive, Google Sheets, OneDrive), and encrypted backups to your
 own cloud (one to a folder or a USB drive goes over the network only if you choose a network folder; whoever

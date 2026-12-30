@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The meeting recorder (#1271): the microphone for as long as a meeting lasts, and a document with what
-//! was said at the end.
+//! The meeting recorder (#1271): the microphone for as long as a meeting lasts, with what the computer
+//! plays when the user wants that too, and a document with what was said at the end.
 //!
 //! Two threads, with the [`Tape`] between them. One has the microphone and does nothing but write down the
 //! sound, so nothing that goes wrong with the words costs any of it. The other turns the tape into words at
@@ -27,6 +27,7 @@ use serde::{Deserialize, Serialize};
 use super::dictation::{loudness, Listener};
 use super::microphone::{Deaf, Microphone, Sound, ALLOW};
 use super::pauses::Pauses;
+use super::system_sound::{Computer, SystemSound};
 use super::tape::{Key, Tape};
 use super::{minutes, Heard, Passage, Trouble, SAMPLE_RATE};
 
@@ -162,6 +163,8 @@ pub struct View {
     pub behind: f64,
     /// How loud it is, from 0 to 1.
     pub level: f32,
+    /// How it goes with what the computer plays, while PM records.
+    pub computer: Computer,
     /// The last passages, and the one being said.
     pub words: Vec<String>,
     pub saying: String,
@@ -180,6 +183,7 @@ impl View {
             seconds: 0.0,
             behind: 0.0,
             level: 0.0,
+            computer: Computer::Off,
             words: Vec::new(),
             saying: String::new(),
             why: None,
@@ -200,6 +204,7 @@ const DROP: u8 = 3;
 struct State {
     stage: Stage,
     level: f32,
+    computer: Computer,
     words: Vec<Passage>,
     saying: String,
     /// The words are all there.
@@ -233,13 +238,15 @@ enum Halt {
 pub struct Recorder(Arc<Mutex<Option<Arc<Meeting>>>>);
 
 impl Recorder {
-    /// Open the microphone and begin. **Blocking**, until it is open. `dir` is where the tapes are.
+    /// Open the microphone and begin. **Blocking**, until it is open. `dir` is where the tapes are, and
+    /// `computer` what the computer plays, when the user wants it in the recording.
     pub fn begin(
         &self,
         dir: &Path,
         kept: Kept,
         desk: Arc<dyn Desk>,
         open: impl Fn() -> Result<Microphone, Deaf> + Send + 'static,
+        computer: Option<impl FnOnce() -> SystemSound>,
     ) -> Result<(), String> {
         let mut now = self.0.lock().unwrap();
         if let Some(meeting) = &*now {
@@ -264,7 +271,8 @@ impl Recorder {
         drop(now);
         meeting.tell();
         let recording = meeting.clone();
-        std::thread::spawn(move || recording.record(mic, &open));
+        let computer = computer.map(|listen| listen());
+        std::thread::spawn(move || recording.record(mic, &open, computer));
         let this = self.clone();
         std::thread::spawn(move || this.write_down(&meeting));
         Ok(())
@@ -461,6 +469,7 @@ impl Meeting {
             state: Mutex::new(State {
                 stage,
                 level: 0.0,
+                computer: Computer::Off,
                 words: Vec::new(),
                 saying: String::new(),
                 whole: false,
@@ -498,6 +507,7 @@ impl Meeting {
                 seconds(samples.saturating_sub(state.here))
             },
             level: state.level,
+            computer: state.computer.clone(),
             words: state.words[from..].iter().map(|p| p.text.clone()).collect(),
             saying: state.saying.clone(),
             why: state.why.clone().or_else(|| state.ended.clone()),
@@ -526,15 +536,22 @@ impl Meeting {
 
     // ---- The microphone ---------------------------------------------------------------------------
 
-    fn record(&self, mic: Microphone, open: &impl Fn() -> Result<Microphone, Deaf>) {
+    fn record(
+        &self,
+        mic: Microphone,
+        open: &impl Fn() -> Result<Microphone, Deaf>,
+        computer: Option<SystemSound>,
+    ) {
         let awake = super::awake::keep();
-        let ended = self.hear(mic, open);
+        let ended = self.hear(mic, open, computer.as_ref());
+        drop(computer);
         drop(awake);
         // Before the tape ends: from then on it is the other thread that says how it goes.
         {
             let mut state = self.state.lock().unwrap();
             state.stage = Stage::Writing;
             state.level = 0.0;
+            state.computer = Computer::Off;
             state.ended = ended;
         }
         if let Err(e) = self.tape.end() {
@@ -548,7 +565,13 @@ impl Meeting {
         &self,
         mut mic: Microphone,
         open: &impl Fn() -> Result<Microphone, Deaf>,
+        computer: Option<&SystemSound>,
     ) -> Option<String> {
+        // The microphone has the clock: as much of the other goes in as there is of it.
+        let whole = |mic: Vec<i16>| match computer {
+            Some(computer) => computer.with(&mic),
+            None => mic,
+        };
         let mut pauses = Pauses::default();
         let mut nothing = Some(0);
         // Whether this microphone gave any sound. One that is there and gives none isn't opened again and
@@ -578,6 +601,8 @@ impl Meeting {
                 }
             };
             gave = true;
+            let silent = sound.iter().all(|s| *s == 0);
+            let sound = whole(sound);
             if let Err(e) = self.tape.add(&sound) {
                 return Some(format!(
                     "PM stopped recording, because it couldn't write to the disk: {e}"
@@ -587,8 +612,9 @@ impl Meeting {
             {
                 let mut state = self.state.lock().unwrap();
                 state.level = loudness(&sound);
+                state.computer = computer.map_or(Computer::Off, SystemSound::how);
                 if let Some(so_far) = nothing.as_mut() {
-                    if sound.iter().any(|s| *s != 0) {
+                    if !silent {
                         nothing = None;
                         state.why = None;
                     } else {
@@ -610,7 +636,7 @@ impl Meeting {
         // What was said before the user pressed Stop, and hasn't been taken yet.
         for sound in mic.sound.try_iter() {
             if let Sound::Piece(piece) = sound {
-                let _ = self.tape.add(&piece);
+                let _ = self.tape.add(&whole(piece));
             }
         }
         None

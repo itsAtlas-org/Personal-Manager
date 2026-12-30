@@ -457,7 +457,10 @@ release remain the open post-v1 work.
   one more `By` and one more `Listener`.
   **Recording a meeting (#1271):** `speech/recorder.rs`, one thread that writes the sound to an encrypted file
   (`tape.rs`) and one that turns it into words at its own pace and has the document made (`minutes.rs`). What it
-  needs of PM is the `Desk` in `commands/meetings.rs`; its tests bring a made-up one. The tab
+  needs of PM is the `Desk` in `commands/meetings.rs`; its tests bring a made-up one. What the computer plays,
+  so the others in an online call, goes in with the microphone's sound (`system_sound.rs`, with the way each
+  system gives it in `system_sound/`: the sound server's monitor on Linux, loopback on Windows, a Core Audio tap
+  on a Mac from 14.2 on). The tab
   (`components/meetings/`) and the sign in the title bar are PM's own, switched on by `mods/atlas.meetings/`
   (`voice.meetings`).
 

@@ -66,11 +66,11 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "nav-meetings": {
     title: "Meetings",
-    body: "Record a meeting with your microphone and get a document of what was said. Here while the Meetings mod is on. Right-click the tab to pin or hide it.",
+    body: "Record a meeting or an online call and get a document of what was said. Here while the Meetings mod is on. Right-click the tab to pin or hide it.",
   },
   "meetings-record": {
     title: "Record a meeting",
-    body: "Press Record and go on with your work: the recording runs on every tab, with a red sign and a Stop button at the top of the window. Your microphone is all PM hears, so in an online call the others are in it only if they come out of your speakers. PM stops by itself when nobody has spoken for 15 minutes, or after 8 hours. The words are worked out by whoever you chose in Settings, Voice.",
+    body: "Press Record and go on with your work: the recording runs on every tab, with a red sign and a Stop button at the top of the window. For an online call leave the switch on that records what this computer plays, and PM hears the others too, along with any music or video. Headphones give the clearest words. PM stops by itself when nobody has spoken for 15 minutes, or after 8 hours. The words are worked out by whoever you chose in Settings, Voice.",
   },
   "meetings-after": {
     title: "After a meeting",
