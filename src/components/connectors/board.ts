@@ -6,6 +6,7 @@
 // says which accounts it has and how they stand, and draws into the card that is open.
 
 import { createContext, useContext } from "react";
+import type { SyncItem } from "../../lib/syncQueue";
 import type { TileTone } from "./AccountCard";
 
 /** What the page knows of one service of one account. */
@@ -13,6 +14,8 @@ export interface PartState {
   account: string;
   status: string;
   tone: TileTone;
+  /** Its "Sync now", where it can be synced as it stands. */
+  sync?: SyncItem;
 }
 
 export interface Board {

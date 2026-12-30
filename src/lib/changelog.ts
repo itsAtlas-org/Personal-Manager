@@ -24,6 +24,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.336.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "“Sync everything” at the top right of Settings › Connectors asks every calendar, address book, mailbox, drive and folder you connected. A line under it shows what runs, what waits and what didn't work, with “Try again”.",
+      "Every connected thing has its own “Sync now” too. Calendars, contacts, email and files sync side by side, and it goes on when you leave Settings.",
+      "Sort Connectors by company (Google, Microsoft, Apple) or by kind: Calendar, Contacts, Cloud storage and Email. By kind, the folders on this computer are under Cloud storage and calendar links under Calendar.",
+      "Every connector is laid out the same way over the full width, so Google Calendar no longer leaves half of it empty.",
+    ],
+  },
+  {
     version: "3.335.0-alpha",
     date: "2026-12-30",
     highlights: [
