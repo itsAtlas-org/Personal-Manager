@@ -317,7 +317,7 @@ pub fn due(
             wanted.push(Wanted {
                 document: row.id,
                 stored: row.stored,
-                seen: pointer.filter(|_| at_source && of.is_none()),
+                seen: pointer.filter(|p| at_source && of.is_none() && !p.is_empty()),
                 at_source,
                 watched,
                 key,
@@ -377,11 +377,11 @@ pub fn keep_reading(
             return Ok(false);
         }
     };
-    // A source with no word for it is read each time.
+    // Empty when the source has no word for it: then it has been read, and is read each time.
     let pointer = if of.at_source {
-        version
+        version.unwrap_or_default()
     } else {
-        Some(of.pointer.clone())
+        of.pointer.clone()
     };
     let (now_layout, found) = entries::read(&text, source::is_google(&of.key));
     let same_layout = layout.as_deref() == Some(now_layout.as_str());
