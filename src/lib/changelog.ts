@@ -24,6 +24,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.352.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Change a Word file, a Google Doc or a text file right in PM. Press Edit, change it, and Save writes it back into the file where it lives: a watched folder, Google Drive or OneDrive.",
+      "If the file changed somewhere else in the meantime, PM writes nothing over it and offers to load it again or save yours as a new document.",
+      "Everything you didn't touch stays as it was. If something would look different in the file, PM says so before it saves.",
+      "The first time, PM asks for the permission to change files, for each account.",
+    ],
+  },
+  {
     version: "3.351.1-alpha",
     date: "2026-12-30",
     highlights: [

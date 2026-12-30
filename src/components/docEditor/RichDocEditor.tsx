@@ -11,7 +11,7 @@
 
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, type Ref } from "react";
 import type { Node as PMNode } from "prosemirror-model";
-import { type Command, Selection, TextSelection } from "prosemirror-state";
+import { type Command, type EditorState, Selection, TextSelection } from "prosemirror-state";
 import { CellSelection, isInTable } from "prosemirror-tables";
 import { EditorView, type NodeView } from "prosemirror-view";
 
@@ -19,6 +19,7 @@ import { openContextMenu, type MenuItem } from "../../lib/contextMenu";
 import {
   copiedText,
   copySerializer,
+  type PasteInto,
   pastedSlice,
   rememberCopy,
 } from "../../lib/docEditor/clipboard";
@@ -171,6 +172,20 @@ function catchPaste(view: EditorView, done: (text: string) => void): void {
   });
 }
 
+/** The session's new state, on the page. While a button has focus, ProseMirror leaves the browser's own
+ *  selection alone, and one that was in a block drawn again falls out of the text. WebKit types where that
+ *  selection is, whatever has focus. */
+function update(view: EditorView, state: EditorState): void {
+  const chosen = document.getSelection();
+  const held = !view.hasFocus() && !!chosen && view.dom.contains(chosen.anchorNode);
+  view.updateState(state);
+  if (!held) return;
+  const { selection } = state;
+  if (!(selection instanceof TextSelection)) return chosen.removeAllRanges();
+  const [from, to] = [view.domAtPos(selection.anchor), view.domAtPos(selection.head)];
+  chosen.setBaseAndExtent(from.node, from.offset, to.node, to.offset);
+}
+
 export interface RichDocHandle {
   focus: () => void;
   run: (command: Command) => void;
@@ -243,11 +258,16 @@ export function RichDocEditor(props: Props) {
         view.dispatch(view.state.tr.insertText(text.replace(/\r\n?/g, "\n")).scrollIntoView());
         return;
       }
-      pasting = { plain, cell: isInTable(view.state), among: $from.parent.content.size > 0 };
+      pasting = {
+        plain,
+        cell: isInTable(view.state),
+        among: $from.parent.content.size > 0,
+        to: session,
+      };
       // With text and nothing else, ProseMirror asks `clipboardTextParser` below and never its parser.
       view.pasteText(text, e as ClipboardEvent);
     };
-    let pasting = { plain: false, cell: false, among: false };
+    let pasting: PasteInto = { plain: false, cell: false, among: false };
 
     const view = new EditorView(host.current!, {
       state: session.rich.state,
@@ -300,11 +320,11 @@ export function RichDocEditor(props: Props) {
         keydown: (_view, e) => e.key === "Escape",
         contextmenu: tableMenu,
         copy: (v) => {
-          rememberCopy(v.state.selection.content());
+          rememberCopy(v.state.selection.content(), session);
           return false;
         },
         cut: (v) => {
-          rememberCopy(v.state.selection.content());
+          rememberCopy(v.state.selection.content(), session);
           return false;
         },
         paste: (v, e) => {
@@ -359,7 +379,7 @@ export function RichDocEditor(props: Props) {
     // A document taken again from the vault, or given a new text some other way.
     const stop = session.subscribe(() => {
       const now = session.rich?.state;
-      if (now && now !== view.state) view.updateState(now);
+      if (now && now !== view.state) update(view, now);
     });
     return () => {
       stop();

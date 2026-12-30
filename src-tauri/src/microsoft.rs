@@ -48,6 +48,11 @@ const GRAPH_HOSTS: &[&str] = &["graph.microsoft.com"];
 /// expects. `Files.Read` covers reading file metadata AND content (index-only needs each body to
 /// embed it).
 pub const ONEDRIVE_SCOPE: &str = "Files.Read offline_access User.Read";
+/// What the first Edit of a file in a OneDrive account asks for instead of [`ONEDRIVE_SCOPE`]: reading and
+/// changing the account's own files (`crate::connected_edit`).
+pub const ONEDRIVE_EDIT_SCOPE: &str = "Files.ReadWrite offline_access User.Read";
+/// The write permission's own name, as a token's granted scopes list it.
+pub const ONEDRIVE_WRITE_PERMISSION: &str = "Files.ReadWrite";
 /// Read-only Outlook/Microsoft 365 calendar scope (card 6A) + `offline_access` (refresh token) +
 /// `User.Read` (to learn which account the token grants, via `/me`). `Calendars.Read` reads events
 /// from every calendar the account owns or is shared on. A connect asks for nothing more.
@@ -431,16 +436,45 @@ async fn authorized_send(token_key: &str, url: &str) -> Result<reqwest::Response
     Ok(resp)
 }
 
-/// Send one request of a calendar edit, built by `build`: the Graph counterpart of
-/// `google::authorized_send_with`, with its promise about errors. Every error but an [`Error::Http`]
-/// comes from getting or renewing the token, before the request was built or after Graph answered it
-/// 401 or 429, so none of them went with a request Graph applied.
-///
-/// The one function here that can send anything but a GET. Only the calendar write commands may name
-/// it (`scripts/check-calendar-write-fence.mjs`, I-22). `url` is what `build` will ask for: an address
-/// that isn't Graph's own is refused rather than sent without the sign-in, since `url` may be a page
-/// link out of an answer.
+/// Send one request of a calendar edit, built by `build` ([`changing_request`]). Only the calendar write
+/// commands may name it (`scripts/check-calendar-write-fence.mjs`, I-22).
 pub(crate) async fn calendar_request<F>(
+    client: &reqwest::Client,
+    token_key: &str,
+    policy: crate::google::SendPolicy,
+    url: &str,
+    build: F,
+) -> Result<reqwest::Response>
+where
+    F: Fn(&reqwest::Client, &str) -> reqwest::RequestBuilder,
+{
+    changing_request(client, token_key, policy, url, build).await
+}
+
+/// Send one request of an edit of a file in OneDrive, built by `build` ([`changing_request`]). Only
+/// `connected_edit::onedrive_io` may name it (`scripts/check-document-write-fence.mjs`, I-43).
+pub(crate) async fn file_request<F>(
+    client: &reqwest::Client,
+    token_key: &str,
+    policy: crate::google::SendPolicy,
+    url: &str,
+    build: F,
+) -> Result<reqwest::Response>
+where
+    F: Fn(&reqwest::Client, &str) -> reqwest::RequestBuilder,
+{
+    changing_request(client, token_key, policy, url, build).await
+}
+
+/// The Graph counterpart of `google::authorized_send_with`, with its promise about errors. Every error but
+/// an [`Error::Http`] comes from getting or renewing the token, before the request was built or after Graph
+/// answered it 401 or 429, so none of them went with a request Graph applied.
+///
+/// The one function here that can send anything but a GET, and private for that: each use of it has a name
+/// of its own above, which a fence script holds to one caller. `url` is what `build` will ask for: an
+/// address that isn't Graph's own is refused rather than sent without the sign-in, since `url` may be a page
+/// link out of an answer.
+async fn changing_request<F>(
     client: &reqwest::Client,
     token_key: &str,
     policy: crate::google::SendPolicy,
@@ -452,7 +486,7 @@ where
 {
     if !is_graph_url(url) {
         return Err(Error::Other(
-            "Outlook sent PM to an address that isn't Microsoft's, so PM stopped.".into(),
+            "Microsoft sent PM to an address that isn't its own, so PM stopped.".into(),
         ));
     }
     let client_id = client_id()?;

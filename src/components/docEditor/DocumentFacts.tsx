@@ -61,8 +61,8 @@ export function DocumentTitle({
         type="text"
         value={session.typedTitle}
         placeholder={NEW_TITLE}
-        title={session.elsewhere ? undefined : "Click to change the title"}
-        readOnly={session.saving != null || session.elsewhere}
+        title={session.namedElsewhere ? undefined : "Click to change the title"}
+        readOnly={session.saving != null || session.namedElsewhere}
         onChange={(e) => session.setTitle(e.target.value)}
         onBlur={() => {
           // A document that has a title can't be left without one.

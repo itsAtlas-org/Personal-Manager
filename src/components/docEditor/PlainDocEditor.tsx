@@ -229,8 +229,10 @@ export function PlainDocEditor(props: Props) {
       // Not the command palette's: the key is the link's while the cursor is in the text.
       e.preventDefault();
       e.stopPropagation();
-      onLink();
+      if (!session.onlyText) onLink();
     } else if (
+      // In a plain text file the keys type nothing: a star there is a star.
+      !session.onlyText &&
       // The same names as the page's keys (lib/docEditor/editing.ts), read the same way.
       keydownHandler({
         "Mod-b": key("bold"),
