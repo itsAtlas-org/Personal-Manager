@@ -35,6 +35,7 @@ import {
   deleteLabel,
   deletePeopleNow,
   driveStatus,
+  oneDriveStatus,
   getPerson,
   labelPeople,
   mergeIdenticalPairs,
@@ -151,7 +152,19 @@ const accountKey = (s: PersonSource) => `${s.provider}:${s.account}`;
 
 /** The help beside a "signed out" notice. */
 const signedOutHelp = (provider: string) =>
-  provider === "icloud" ? "settings-apple-contacts" : "connectors-google-multiaccount";
+  provider === "icloud"
+    ? "settings-apple-contacts"
+    : provider === "microsoft"
+      ? "settings-outlook-contacts"
+      : "connectors-google-multiaccount";
+
+/** Where in Settings a provider's contacts are linked. */
+const contactsAnchor = (provider: string) =>
+  provider === "icloud"
+    ? CONNECTOR_ANCHORS.appleContacts
+    : provider === "microsoft"
+      ? CONNECTOR_ANCHORS.outlookContacts
+      : CONNECTOR_ANCHORS.googleContacts;
 
 interface Props {
   /** A person to show, once: the `uid` and a nonce so the same person can be asked for again. */
@@ -279,8 +292,8 @@ export function PeopleView({
   const [importing, setImporting] = useState(false);
   const importButton = useRef<HTMLButtonElement>(null);
   const [exporting, setExporting] = useState<ExportChoice[] | null>(null);
-  // Whether Google sign-in is set up: the read started as Import… opens (see `readGoogleSetUp`).
-  const googleSetUp = useRef<Promise<boolean> | null>(null);
+  // Whether Google and Microsoft sign-in are set up: the reads started as Import… opens (`readSetUp`).
+  const setUp = useRef<Record<"google" | "microsoft", Promise<boolean>> | null>(null);
   // The entry dialog (a new one, or an edit of `entry`) and the question before one is deleted.
   const [logging, setLogging] = useState<{ person: PersonRow; entry: TimelineEntry | null } | null>(
     null,
@@ -343,15 +356,17 @@ export function PeopleView({
   }
 
   // --- Import…: a vCard file, or Google Contacts in Settings --------------------------------------------
-  /** Read as the menu opens, so the answer is there by the click: the Google choice lands on the
-   *  Contacts block when sign-in is set up (its Link button is there) and on the Google group when it
-   *  isn't (the block has no Link button until then). Unread or unreadable counts as not set up. */
-  function readGoogleSetUp() {
+  /** Read as the menu opens, so the answer is there by the click: the Google and Outlook choices land on
+   *  the provider's Contacts block when its sign-in is set up (its Link button is there) and on its group
+   *  when it isn't (the block has no Link button until then). Unread or unreadable counts as not set up. */
+  function readSetUp() {
     if (!onOpenContactsSettings) return;
-    googleSetUp.current = driveStatus().then(
-      (s) => s?.oauth_client_configured === true,
-      () => false,
-    );
+    const ready = (read: Promise<{ oauth_client_configured: boolean }>) =>
+      read.then(
+        (s) => s?.oauth_client_configured === true,
+        () => false,
+      );
+    setUp.current = { google: ready(driveStatus()), microsoft: ready(oneDriveStatus()) };
   }
 
   function importFrom(source: ImportSource) {
@@ -367,10 +382,11 @@ export function PeopleView({
       onOpenContactsSettings?.(CONNECTOR_ANCHORS.appleContacts);
       return;
     }
+    const provider = source.key === "microsoft" ? "microsoft" : "google";
     // The read this menu-open started, so a click that beats it waits for that answer rather than
     // guessing from an earlier one.
-    void (googleSetUp.current ?? Promise.resolve(false)).then((setUp) =>
-      onOpenContactsSettings?.(setUp ? CONNECTOR_ANCHORS.googleContacts : CONNECTOR_ANCHORS.google),
+    void (setUp.current?.[provider] ?? Promise.resolve(false)).then((ready) =>
+      onOpenContactsSettings?.(ready ? contactsAnchor(provider) : CONNECTOR_ANCHORS[provider]),
     );
   }
 
@@ -1028,6 +1044,7 @@ export function PeopleView({
   const sources = importSources({
     googleLinked: contacts.accounts.some((a) => a.provider === "google"),
     appleLinked: contacts.accounts.some((a) => a.provider === "icloud"),
+    outlookLinked: contacts.accounts.some((a) => a.provider === "microsoft"),
     canOpenSettings: onOpenContactsSettings !== undefined,
   });
   // The "or link an account" clause follows the Import… menu: only where Settings can be opened, and
@@ -1040,7 +1057,7 @@ export function PeopleView({
     ? `Nobody matches “${query.trim()}”.`
     : filter === "All"
       ? offersLink
-        ? "Nobody here yet. Add someone, import a vCard file from your phone or iCloud, or link Google or Apple Contacts in Settings."
+        ? "Nobody here yet. Add someone, import a vCard file from your phone or iCloud, or link Google, Apple or Outlook Contacts in Settings."
         : "Nobody here yet. Add someone, or import a vCard file from your phone or iCloud."
       : relationFilter
         ? "Nobody is that to you now."
@@ -1114,7 +1131,7 @@ export function PeopleView({
             ariaLabel="Import people"
             rootClassName="shrink-0"
             onOpenChange={(open) => {
-              if (open) readGoogleSetUp();
+              if (open) readSetUp();
             }}
             trigger={({ open, toggle }) => (
               <Button
@@ -1339,13 +1356,7 @@ export function PeopleView({
                   <Button
                     variant="tertiary"
                     size="xs"
-                    onClick={() =>
-                      onOpenContactsSettings(
-                        s.provider === "icloud"
-                          ? CONNECTOR_ANCHORS.appleContacts
-                          : CONNECTOR_ANCHORS.googleContacts,
-                      )
-                    }
+                    onClick={() => onOpenContactsSettings(contactsAnchor(s.provider))}
                   >
                     Open Contacts in Settings
                   </Button>

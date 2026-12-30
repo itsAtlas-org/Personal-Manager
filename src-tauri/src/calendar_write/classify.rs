@@ -59,6 +59,9 @@ pub enum Verdict {
     ServerError,
     /// Any other status, with Google's message.
     Other(u16, String),
+    /// Not sent, and why in PM's own words: the calendar can't hold the change as asked, or sending it
+    /// would do more than the user was told (`calendar_write::outlook`). Never Google's.
+    HeldBack(String),
 }
 
 /// Read Google's verdict on a write from its status and body.

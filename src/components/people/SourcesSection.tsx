@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // The record's Sources section (spec 7.2, 7.3, 7.5, 9.1): where the person's details came from, and
-// for each Google or iCloud account one row with its "In Google Contacts" (or iCloud Contacts)
+// for each linked account one row with its "In Google Contacts" (or iCloud Contacts)
 // switch. The row says what is true of that link now: in sync (with a switch), copied once (no
 // switch), not syncing, waiting to send, waiting to delete, checking whether the provider has a
 // contact PM created (with Retry once a complete listing missed it), or deleted there (with its
@@ -16,6 +16,8 @@
 //
 // An account kept in sync that the person isn't in has a row too, whether or not PM is sending to it:
 // with sending off the switch waits, and the row says for what.
+//
+// PM only reads Outlook, so an Outlook row has no switch, and an account the person isn't in no row.
 
 import { useId, useRef, useState } from "react";
 import {
@@ -31,7 +33,7 @@ import {
   type SendGate,
   type SourceRowKind,
 } from "../../lib/contactsWords";
-import { contactsBookName } from "../../lib/contactsProvider";
+import { canSendTo, contactsBookName } from "../../lib/contactsProvider";
 import { sourceLine } from "../../lib/personRecord";
 import type { Person, PersonSource } from "../../lib/types";
 import { Button, ConfirmDialog, Toggle } from "../ui";
@@ -85,7 +87,9 @@ export function SourcesSection({ person, contacts, trashed, run }: Props) {
   const linked = new Set(rows.map((s) => `${s.provider}:${s.account}`));
   const offers = trashed
     ? []
-    : keptInSync(contacts).filter((a) => !linked.has(`${a.provider}:${a.email}`));
+    : keptInSync(contacts).filter(
+        (a) => canSendTo(a.provider) && !linked.has(`${a.provider}:${a.email}`),
+      );
   /** The person's contacts on one account whose switch is on. */
   const onAt = (s: PersonSource) =>
     rows.filter(
@@ -328,7 +332,7 @@ function AccountRow({
   const cantGoOn = off && gate !== "open";
   const checking = kind === "checking";
   const canGiveUp = checking && (source.retry === true || source.provider === "icloud");
-  const hasSwitch = staysOn || off || checking;
+  const hasSwitch = canSendTo(source.provider) && (staysOn || off || checking);
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
       <span className="min-w-0 break-words">

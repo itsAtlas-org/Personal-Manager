@@ -62,6 +62,7 @@ import {
 } from "../../ui";
 import { RichDescription } from "../parts/RichDescription";
 import { LinkPanel } from "./LinkPanel";
+import { useService } from "./service";
 
 export interface DescriptionEditorProps {
   /** The description as the draft holds it. */
@@ -621,6 +622,7 @@ export function ReplaceQuestion({
   onReplace: () => void;
   onKeep: () => void;
 }) {
+  const { say } = useService();
   return (
     <ConfirmDialog
       open={open}
@@ -633,7 +635,9 @@ export function ReplaceQuestion({
       PM keeps the words, line breaks and lists, and writes each link's address after its words.{" "}
       {copy
         ? "The original keeps its formatting; this copy won't have it."
-        : "The formatting goes from Google Calendar when you save; until then, Cancel or close the editor to keep it."}
+        : say(
+            "The formatting goes from Google Calendar when you save; until then, Cancel or close the editor to keep it.",
+          )}
     </ConfirmDialog>
   );
 }

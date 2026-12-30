@@ -400,7 +400,11 @@ impl Reach {
         if emails_nobody(before) {
             return Reach::nobody();
         }
-        Reach::patch(before.get("attendees"), omitted(before), body, own)
+        // Which changes Outlook emails about is not documented, and it can't be told not to, so each one
+        // to an event with guests is asked about.
+        let always =
+            super::is_outlook(before) && before.get("organizer").is_some_and(|o| flag(o, "self"));
+        Reach::patch(before.get("attendees"), omitted(before), body, own, always)
     }
 
     /// A PATCH of `body` onto an occurrence of a new event whose body was `new_event` (a carry onto a
@@ -408,17 +412,24 @@ impl Reach {
     pub fn of_carry(new_event: &Map<String, Value>, body: &Map<String, Value>, own: &Own) -> Reach {
         Reach {
             was: BTreeSet::new(),
-            ..Reach::patch(new_event.get("attendees"), false, body, own)
+            ..Reach::patch(new_event.get("attendees"), false, body, own, false)
         }
     }
 
-    fn patch(list: Option<&Value>, cut_short: bool, body: &Map<String, Value>, own: &Own) -> Reach {
+    /// `always`: every change is one the guests hear of, whatever it touches.
+    fn patch(
+        list: Option<&Value>,
+        cut_short: bool,
+        body: &Map<String, Value>,
+        own: &Own,
+        always: bool,
+    ) -> Reach {
         let before = recipients(list, own);
         let after = match body.get("attendees") {
             Some(list) => recipients(Some(list), own),
             None => before.clone(),
         };
-        let shared = body.keys().any(|k| !PERSONAL.contains(&k.as_str()));
+        let shared = always || body.keys().any(|k| !PERSONAL.contains(&k.as_str()));
         let removed: BTreeSet<String> = before.difference(&after).cloned().collect();
         let mut reached: BTreeSet<String> = after.difference(&before).cloned().collect();
         reached.extend(removed.iter().cloned());

@@ -7,8 +7,14 @@
 
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { markMailOpened, openMail, syncMailNow } from "../../lib/ipc";
-import { filingFolders, gmailApiOff, guessWords, statusLine } from "../../lib/mail";
-import { folderEntry, inboxEntry, useMailPrefs } from "../../lib/mailPrefs";
+import { filingFolders, gmailApiOff, guessWords, leftOutWords, statusLine } from "../../lib/mail";
+import {
+  folderEntry,
+  foldersEntry,
+  inboxEntry,
+  leftOutEntry,
+  useMailPrefs,
+} from "../../lib/mailPrefs";
 import { GOOGLE_PAGES } from "../../lib/providerPages";
 import type { MailAccount, MailFolder, MailRow, MailScope, OpenedMail } from "../../lib/types";
 import { useTheme } from "../../theme";
@@ -30,6 +36,7 @@ const SEARCH_DELAY_MS = 200;
 const STUCK: { provider: MailAccount["provider"]; why: string }[] = [
   { provider: "icloud", why: "Apple needs a new app-specific password for" },
   { provider: "gmail", why: "PM is signed out of Gmail for" },
+  { provider: "outlook", why: "PM is signed out of Outlook for" },
 ];
 
 export function MailView({
@@ -39,6 +46,8 @@ export function MailView({
 }) {
   const prefs = useMailPrefs();
   const [scope, setScope] = useState<MailScope>(INBOXES);
+  /** The one inbox being looked at: the column shows its folders alone. Null for all of them. */
+  const [only, setOnly] = useState<string | null>(null);
   const [typed, setTyped] = useState("");
   const [words, setWords] = useState("");
   const [unreadOnly, setUnreadOnly] = useState(false);
@@ -78,22 +87,30 @@ export function MailView({
     [accounts, system, accent, colorblind],
   );
 
-  // The entry being read can go: hidden, folded away, or its account removed. All inboxes stays.
+  // The entry being read can go: hidden, an inbox folded away, or its account removed. All inboxes
+  // stays. Folders folded away under their address are still there.
   const gone =
     scope.kind === "folder" &&
     accounts !== null &&
-    (prefs.accountsClosed ||
-      !accounts.some((a) =>
-        a.folders.some(
-          (f) =>
-            f.id === scope.id &&
-            !prefs.hidden.has(inboxEntry(a)) &&
-            (f.role === "inbox" || !prefs.hidden.has(folderEntry(a, f))),
-        ),
-      ));
+    !accounts.some((a) =>
+      a.folders.some(
+        (f) =>
+          f.id === scope.id &&
+          (f.role === "inbox"
+            ? !prefs.accountsClosed && !prefs.hidden.has(inboxEntry(a))
+            : !prefs.hidden.has(foldersEntry(a)) && !prefs.hidden.has(folderEntry(a, f))),
+      ),
+    );
+  // One inbox is looked at only while it is in the column.
+  const one = accounts?.find((a) => a.source_id === only);
+  const oneGone =
+    only !== null &&
+    accounts !== null &&
+    (!one || gone || prefs.accountsClosed || prefs.hidden.has(inboxEntry(one)));
   useEffect(() => {
     if (gone) setScope(INBOXES);
-  }, [gone]);
+    if (oneGone) setOnly(null);
+  }, [gone, oneGone]);
 
   const close = () => {
     asked.current++;
@@ -107,6 +124,13 @@ export function MailView({
     setTyped("");
     setWords("");
     setScope(next);
+    if (next.kind === "inboxes") setOnly(null);
+    // Picking a folder leaves the column as it is; picking an inbox shows that one's folders.
+    if (next.kind === "folder") {
+      const isInbox = (f: MailFolder) => f.id === next.id && f.role === "inbox";
+      const account = accounts?.find((a) => a.folders.some(isInbox));
+      if (account) setOnly(account.source_id);
+    }
     filing.setNote(null);
     close();
   }
@@ -169,6 +193,8 @@ export function MailView({
   const reading = accounts?.some((a) => a.live.reading) === true;
   const stuck = accounts?.filter((a) => a.needs_reconnect) ?? [];
   const failed = accounts?.find((a) => !a.needs_reconnect && !a.live.reading && a.live.error);
+  const leftOut =
+    accounts?.filter((a) => a.live.left_out && !prefs.hidden.has(leftOutEntry(a))) ?? [];
   // The first copy of a big mailbox takes a while: an empty list then isn't an empty mailbox.
   const copying = accounts?.some((a) => a.live.more || a.last_synced_at === null) === true;
   const { leaving } = filing;
@@ -220,7 +246,7 @@ export function MailView({
           <p>
             PM copies your mail to this computer, encrypted, and never deletes or sends anything. A
             mail you open here stays unread there. In iCloud, a press on a folder moves the mail
-            there and marks it read if you read it here. Gmail is only read for now.
+            there and marks it read if you read it here. Gmail and Outlook are only read for now.
           </p>
         </Explain>
       </div>
@@ -284,8 +310,8 @@ export function MailView({
               <h2 className="pm-h2">Read your mail here</h2>
               <p className="text-sm text-ink2">
                 Every inbox in one list, copied to this computer and encrypted. For iCloud Mail, PM
-                learns which folder your mail goes to and moves it there when you say so. Gmail is
-                only read for now, and Outlook comes later.
+                learns which folder your mail goes to and moves it there when you say so. Gmail and
+                Outlook are only read for now.
               </p>
               <div className="flex flex-wrap gap-2">
                 <Button variant="primary" onClick={() => onLinkAccount("gmail")}>
@@ -293,6 +319,9 @@ export function MailView({
                 </Button>
                 <Button variant="primary" onClick={() => onLinkAccount("icloud")}>
                   Link iCloud Mail
+                </Button>
+                <Button variant="primary" onClick={() => onLinkAccount("outlook")}>
+                  Link Outlook
                 </Button>
               </div>
             </>
@@ -304,7 +333,7 @@ export function MailView({
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col">
       {head}
-      {(stuck.length > 0 || failed || syncError || data.accountsError) && (
+      {(stuck.length > 0 || leftOut.length > 0 || failed || syncError || data.accountsError) && (
         <div className="flex flex-col gap-2 border-b border-border px-6 py-2">
           {STUCK.map(({ provider, why }) => {
             const these = stuck.filter((a) => a.provider === provider);
@@ -341,6 +370,20 @@ export function MailView({
               )}
             </p>
           )}
+          {leftOut.map((a) => (
+            <p key={a.source_id} className="flex flex-wrap items-center gap-2 text-xs text-ink3">
+              <span>
+                {a.address}: {leftOutWords(a)}
+              </span>
+              <Button
+                size="xs"
+                variant="tertiary"
+                onClick={() => prefs.setShown(leftOutEntry(a), false)}
+              >
+                Got it
+              </Button>
+            </p>
+          ))}
           {(syncError ?? data.accountsError) && (
             <Callout>{syncError ?? data.accountsError}</Callout>
           )}
@@ -352,9 +395,11 @@ export function MailView({
             accounts={accounts}
             colors={colors}
             scope={searching ? null : scope}
+            only={oneGone ? null : only}
             prefs={prefs}
             onPick={pick}
             onFold={prefs.setAccountsClosed}
+            onFoldFolders={prefs.setFoldersClosed}
             onShow={prefs.setShown}
           />
         </aside>

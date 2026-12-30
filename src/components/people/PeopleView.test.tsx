@@ -37,6 +37,7 @@ const ipc = vi.hoisted(() => ({
   getPerson: vi.fn(),
   contactsGoogleStatus: vi.fn(),
   driveStatus: vi.fn(),
+  oneDriveStatus: vi.fn(),
   pickVcardAndPreview: vi.fn(),
   changed: null as null | (() => void),
   // The tab has two readers of the change notice (the list and the duplicate snapshot): a test's
@@ -199,6 +200,7 @@ beforeEach(() => {
   // No Google Contacts account, and Google sign-in not set up, unless a test says otherwise.
   ipc.contactsGoogleStatus.mockResolvedValue([]);
   ipc.driveStatus.mockResolvedValue({ oauth_client_configured: false, accounts: [] });
+  ipc.oneDriveStatus.mockResolvedValue({ oauth_client_configured: false, accounts: [] });
   // A stored person for whichever row is asked about: the record reads this, not the list's row.
   ipc.getPerson.mockImplementation(async (id: number) => {
     const r = (store.rows as PersonRow[]).find((x) => x.id === id)!;
@@ -240,7 +242,7 @@ describe("the list", () => {
     await view({ onOpenContactsSettings: vi.fn() });
     expect(
       screen.getByText(
-        "Nobody here yet. Add someone, import a vCard file from your phone or iCloud, or link Google or Apple Contacts in Settings.",
+        "Nobody here yet. Add someone, import a vCard file from your phone or iCloud, or link Google, Apple or Outlook Contacts in Settings.",
       ),
     ).toBeTruthy();
     // Nobody to tick: no box that ticks everyone.
@@ -1212,6 +1214,7 @@ describe("Import…", () => {
       "From a vCard file…",
       "Link Google Contacts… Opens Settings",
       "Link Apple Contacts… Opens Settings",
+      "Link Outlook Contacts… Opens Settings",
     ]);
     fireEvent.click(within(menu()!).getByRole("button", { name: /^Link Google Contacts…/ }));
     await act(async () => {});
@@ -1227,6 +1230,23 @@ describe("Import…", () => {
     fireEvent.click(within(menu()!).getByRole("button", { name: /^Link Apple Contacts…/ }));
     expect(open).toHaveBeenCalledWith("sec-connectors-apple-contacts");
     expect(menu()).toBeNull();
+  });
+
+  it("lands on the Microsoft group, and on Outlook Contacts once its own sign-in is set up", async () => {
+    // Google's being set up says nothing about Microsoft's.
+    ipc.driveStatus.mockResolvedValue({ oauth_client_configured: true, accounts: [] });
+    const open = vi.fn();
+    await view({ onOpenContactsSettings: open });
+    const pick = async () => {
+      await openMenu();
+      fireEvent.click(within(menu()!).getByRole("button", { name: /^Link Outlook Contacts…/ }));
+      await act(async () => {});
+    };
+    await pick();
+    expect(open).toHaveBeenLastCalledWith("sec-connectors-microsoft");
+    ipc.oneDriveStatus.mockResolvedValue({ oauth_client_configured: true, accounts: [] });
+    await pick();
+    expect(open).toHaveBeenLastCalledWith("sec-connectors-outlook-contacts");
   });
 
   it("lands on the Contacts block once Google sign-in is set up", async () => {
@@ -1262,6 +1282,7 @@ describe("Import…", () => {
       "From a vCard file…",
       "Google Contacts settings… Opens Settings",
       "Link Apple Contacts… Opens Settings",
+      "Link Outlook Contacts… Opens Settings",
     ]);
     fireEvent.click(within(menu()!).getByRole("button", { name: /^Google Contacts settings…/ }));
     await act(async () => {});

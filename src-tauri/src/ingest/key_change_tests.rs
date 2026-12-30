@@ -681,6 +681,18 @@ fn what_was_begun_in_one_vault_does_not_end_in_another() {
         ),
         (
             include_str!("../commands/calendars.rs"),
+            "pub async fn enable_outlook_editing(",
+            "microsoft::run_consent(",
+            "store_unchanged(&state, epoch",
+        ),
+        (
+            include_str!("../commands/calendars.rs"),
+            "pub async fn disconnect_outlook_calendar(",
+            "refresh_lock(",
+            "check_same_vault(epoch)",
+        ),
+        (
+            include_str!("../commands/calendars.rs"),
             "pub async fn add_ics_feed(",
             "calendar::sync_feed(",
             "check_same_vault(epoch)",

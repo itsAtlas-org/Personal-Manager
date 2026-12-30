@@ -50,6 +50,7 @@ import { formatDateLocal } from "../../../lib/format";
 import { Callout, ConfirmDialog } from "../../ui";
 import { NotifyChoice } from "./NotifyChoice";
 import { SaveChoicesDialog, type ChoicesView } from "./SaveChoicesDialog";
+import { ServiceContext, serviceOf, useService } from "./service";
 import { choicesForDelete, noteSeriesNotice, settleSplit } from "./useEventWrites";
 
 interface Props {
@@ -82,7 +83,16 @@ interface Props {
   onClose: () => void;
 }
 
-export function DeleteEventDialog({
+/** The delete's own dialog, in the words of the event's service. */
+export function DeleteEventDialog(props: Props) {
+  return (
+    <ServiceContext.Provider value={serviceOf(props.event?.id)}>
+      <DeleteDialog {...props} />
+    </ServiceContext.Provider>
+  );
+}
+
+function DeleteDialog({
   event,
   calendarName,
   when,
@@ -148,6 +158,7 @@ function PlainDelete({
   from: string | null;
   guests: { notice: GuestNotice; again: boolean } | null;
 }) {
+  const { outlook, say } = useService();
   const title = event ? event.summary.trim() || "(no title)" : "";
   const note = event ? deleteNoteOf(event) : null;
   // The backend's numbers when it asked again, else the row's own (null: nobody to tell).
@@ -180,8 +191,8 @@ function PlainDelete({
     >
       <p>
         <span className="text-ink">“{title}”</span> ({when}) will be deleted from{" "}
-        {calendarName ? <span className="text-ink">{calendarName}</span> : "its calendar"} in Google
-        Calendar.
+        {calendarName ? <span className="text-ink">{calendarName}</span> : "its calendar"} in{" "}
+        {say("Google Calendar")}.
       </p>
       <p className="mt-2">
         You can undo it for a few seconds. If you quit PM in that time, nothing is deleted.
@@ -195,8 +206,12 @@ function PlainDelete({
       {guests && (
         <Callout tone="warning" size="md" className="mt-3">
           {guests.again
-            ? "It wasn't deleted. PM checked with Google before deleting, and these are the numbers it found."
-            : "It wasn't deleted. PM found guests who would be told. Choose whether Google emails them."}
+            ? say(
+                "It wasn't deleted. PM checked with Google before deleting, and these are the numbers it found.",
+              )
+            : outlook
+              ? "It wasn't deleted. PM found guests who would be told."
+              : "It wasn't deleted. PM found guests who would be told. Choose whether Google emails them."}
         </Callout>
       )}
       {notice && (
@@ -381,6 +396,7 @@ function RemoveConfirm({
   onRemove: (token: string | null) => void;
   onClose: () => void;
 }) {
+  const { say } = useService();
   const title = event.summary.trim() || "(no title)";
   return (
     <ConfirmDialog
@@ -394,7 +410,7 @@ function RemoveConfirm({
       onConfirm={() => onRemove(token)}
       onClose={onClose}
     >
-      <p>{removeText(repeating, calendar, split)}</p>
+      <p>{say(removeText(repeating, calendar, split))}</p>
       {view?.state === "ready" && view.again && (
         <Callout tone="warning" size="md" live className="mt-3">
           {REMOVE_CHANGED} Nothing was removed.
@@ -402,29 +418,29 @@ function RemoveConfirm({
       )}
       {view?.state === "ready" && view.notice && (
         <Callout tone="warning" size="md" body="ink" className="mt-3">
-          {view.notice}
+          {say(view.notice)}
         </Callout>
       )}
       {view?.state === "refused" && (
         <Callout as="p" tone={CALLOUT_TONE[view.tone]} size="md" className="mt-3" live>
-          {view.text}
+          {say(view.text)}
         </Callout>
       )}
       {refused && (
         <Callout as="p" tone="warning" size="md" className="mt-3" live>
-          {refused}
+          {say(refused)}
         </Callout>
       )}
       {/* Always mounted, so a screen reader hears when the check ends: it was there from the first
           render, so "Checking" isn't announced, and its going says nothing. Remove turning on does. */}
       <div role="status">
         {view?.state === "loading" && (
-          <p className="mt-3 text-xs text-ink3">Checking “{title}” in Google…</p>
+          <p className="mt-3 text-xs text-ink3">{say(`Checking “${title}” in Google…`)}</p>
         )}
         {token !== null && <p className="sr-only">You can remove it now.</p>}
         {lines.length > 0 && (
           <Callout tone="info" size="md" body="ink" live={false} className="mt-3">
-            {lines.map((line) => (
+            {lines.map(say).map((line) => (
               <p key={line}>{line}</p>
             ))}
           </Callout>

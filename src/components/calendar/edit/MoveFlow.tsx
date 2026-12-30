@@ -36,6 +36,7 @@ import { isRepeating, type Picked } from "../../../lib/calendarEdit/saveChoices"
 import { PUT_BACK } from "../../../lib/calendarGesture";
 import { NotifyPrompt } from "./NotifyPrompt";
 import { SaveChoicesDialog, type ChoicesView } from "./SaveChoicesDialog";
+import { ServiceContext, serviceOf, useService } from "./service";
 import {
   cancelMove,
   choicesForMove,
@@ -77,7 +78,16 @@ function firstStep(ask: MoveAsk, account: string | null): Step {
 }
 
 /** Rendered while a drop is being asked about; keyed by its flow, so each drop starts afresh. */
-export function MoveFlow({ ask, account, announce, onDone }: Props) {
+export function MoveFlow(props: Props) {
+  return (
+    <ServiceContext.Provider value={serviceOf(props.ask.drop.event.id)}>
+      <Flow {...props} />
+    </ServiceContext.Provider>
+  );
+}
+
+function Flow({ ask, account, announce, onDone }: Props) {
+  const { say } = useService();
   const { drop } = ask;
   const event = drop.event;
   const title = event.summary.trim() || "(no title)";
@@ -127,7 +137,7 @@ export function MoveFlow({ ask, account, announce, onDone }: Props) {
   const giveUp = (text: string) => {
     ended.current = true;
     cancelMove(event.id);
-    noteSeriesNotice(text);
+    noteSeriesNotice(say(text));
     if (mounted.current) props.current.onDone();
   };
 
