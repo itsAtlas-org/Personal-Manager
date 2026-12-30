@@ -145,7 +145,8 @@ fn a_document_that_did_not_change_is_not_fetched_again() {
     let again = ask(&conn, 2);
     assert_eq!(again.seen.as_deref(), Some("v1"));
     keep_reading(&mut conn, &again, Err("no network".into()), at(2)).unwrap();
-    assert!(!keep_reading(&mut conn, &ask(&conn, 3), Ok(Reading::Same), at(3)).unwrap());
+    let want = ask(&conn, 3);
+    assert!(!keep_reading(&mut conn, &want, Ok(Reading::Same), at(3)).unwrap());
     let now = only(&conn);
     assert_eq!((now.entries, now.error), (2, None));
 
@@ -155,6 +156,9 @@ fn a_document_that_did_not_change_is_not_fetched_again() {
     let more = format!("ENTRY 2026-12-30: Three\n\n{TWO}");
     assert!(keep_reading(&mut conn, &pressed, Ok(said(&more, Some("v2"))), at(3)).unwrap());
     assert_eq!(ask(&conn, 4).seen.as_deref(), Some("v2"));
+    // A source with no word for it is read each time.
+    keep_reading(&mut conn, &pressed, Ok(said(&more, None)), at(3)).unwrap();
+    assert_eq!((ask(&conn, 4).seen, only(&conn).unread), (None, 0));
     // One that comes back to PM is read from the beginning.
     conn.execute("UPDATE documents SET source_id = 'gdrive:me:other'", [])
         .unwrap();
