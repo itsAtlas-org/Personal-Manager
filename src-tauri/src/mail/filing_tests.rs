@@ -458,6 +458,9 @@ async fn an_account_pm_cannot_file_in_offers_nothing() {
     assert!(filed::must_file("other:sam").is_err());
     // Gmail is one: PM may only read it (I-47).
     assert!(!filed::can_file(&store::gmail_source_id("sam@example.org")));
+    assert!(!filed::can_file(&store::outlook_source_id(
+        "sam@example.org"
+    )));
     assert!(filed::can_file(&store::icloud_source_id("sam@example.org")));
 }
 

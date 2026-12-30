@@ -50,6 +50,7 @@ export const CONNECTOR_ANCHORS = {
   googleContacts: "sec-connectors-contacts",
   googleMail: "sec-connectors-gmail",
   microsoft: "sec-connectors-microsoft",
+  microsoftMail: "sec-connectors-outlook-mail",
   apple: "sec-connectors-apple",
   appleContacts: "sec-connectors-apple-contacts",
   links: "sec-connectors-links",
@@ -380,8 +381,9 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
           {
             id: CONNECTOR_ANCHORS.microsoft,
             label: "Microsoft",
-            hint: "OneDrive and Outlook Calendar",
-            keywords: "microsoft outlook onedrive office calendar account sign in link sync",
+            hint: "OneDrive, Outlook Calendar and Outlook Mail",
+            keywords:
+              "microsoft outlook hotmail live office 365 mail email inbox onedrive calendar account sign in link sync",
           },
           {
             id: CONNECTOR_ANCHORS.apple,

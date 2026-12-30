@@ -36,6 +36,7 @@ const SEARCH_DELAY_MS = 200;
 const STUCK: { provider: MailAccount["provider"]; why: string }[] = [
   { provider: "icloud", why: "Apple needs a new app-specific password for" },
   { provider: "gmail", why: "PM is signed out of Gmail for" },
+  { provider: "outlook", why: "PM is signed out of Outlook for" },
 ];
 
 export function MailView({
@@ -245,7 +246,7 @@ export function MailView({
           <p>
             PM copies your mail to this computer, encrypted, and never deletes or sends anything. A
             mail you open here stays unread there. In iCloud, a press on a folder moves the mail
-            there and marks it read if you read it here. Gmail is only read for now.
+            there and marks it read if you read it here. Gmail and Outlook are only read for now.
           </p>
         </Explain>
       </div>
@@ -309,8 +310,8 @@ export function MailView({
               <h2 className="pm-h2">Read your mail here</h2>
               <p className="text-sm text-ink2">
                 Every inbox in one list, copied to this computer and encrypted. For iCloud Mail, PM
-                learns which folder your mail goes to and moves it there when you say so. Gmail is
-                only read for now, and Outlook comes later.
+                learns which folder your mail goes to and moves it there when you say so. Gmail and
+                Outlook are only read for now.
               </p>
               <div className="flex flex-wrap gap-2">
                 <Button variant="primary" onClick={() => onLinkAccount("gmail")}>
@@ -318,6 +319,9 @@ export function MailView({
                 </Button>
                 <Button variant="primary" onClick={() => onLinkAccount("icloud")}>
                   Link iCloud Mail
+                </Button>
+                <Button variant="primary" onClick={() => onLinkAccount("outlook")}>
+                  Link Outlook
                 </Button>
               </div>
             </>

@@ -219,15 +219,15 @@ release remain the open post-v1 work.
     (INVARIANTS.md I-40, I-42; the same fence). The merge, the matching and the answers are Google's
     code, by provider. A dev build changes only people in the iCloud list `PM_CONTACTS_WRITE_ALLOW` names.
   - **Mail** — `mail/`: `imap/` (PM's own client: a list of commands, none of which deletes or sends),
-    `gmail/` (Google's side: a client that can only ask, and its own pass, by history), `shape.rs` and
-    `text.rs` (which part is the text, and that as plain words; pure), `store.rs` with `store/gmail.rs` (the
-    mail, its folders and labels), `sync.rs` (one iCloud account's pass) and the scheduler in `mod.rs`. Filing,
+    `gmail/` (Google's side: a client that can only ask, and its own pass, by history),
+    `outlook/` (the same for Microsoft Graph, by each folder's list of changes), `shape.rs` and `text.rs` (which part is the text, and that as plain words; pure), `store.rs` with
+    `store/gmail.rs` and `store/outlook.rs` (the mail, its folders and labels), `sync.rs` (one iCloud account's pass) and the scheduler in `mod.rs`. Filing,
     iCloud only for now (`filed::can_file`): `filing.rs` (the only code that changes a mailbox, called by
     `commands/mail_filing.rs` alone), `filed.rs` (what was filed where) and `learn.rs` (which folder a mail
-    belongs in, by counting; pure). Its account is an Apple account's (`commands/icloud.rs`) or a Google
-    one's (`commands/mail_google.rs`). Nothing of it may reach a model, a
+    belongs in, by counting; pure). Its account is an Apple account's (`commands/icloud.rs`), a Google one's
+    (`commands/mail_google.rs`) or a Microsoft one's (`commands/mail_outlook.rs`). Nothing of it may reach a model, a
     mod, the index, a backup or a log (INVARIANTS.md I-47; a test in `mail/mod.rs` reads the tree). Its tests
-    run against made-up servers, `imap/fake.rs` and `gmail/sync_tests.rs`.
+    run against made-up servers, `imap/fake.rs`, `gmail/sync_tests.rs` and `outlook/sync_tests.rs`.
   - **Chat pipeline** — `chat.rs` (turn model, vault-as-truth), `chat_index.rs` (append-only
     indexing), `chat_summary.rs` (rolling summary), `chat_title.rs`, `chat_prefs.rs`,
     `context_budget.rs`, and `websearch.rs`, the one Brave client: a message sent with the composer's

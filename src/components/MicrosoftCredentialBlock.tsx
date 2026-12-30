@@ -10,8 +10,8 @@ import { Button, ConfirmDialog, Input, SectionInfo } from "./ui";
 
 /**
  * The shared **BYO Microsoft OAuth client** credential block — one Microsoft Entra "Mobile & desktop"
- * app registration the user pastes once and that OneDrive and Outlook Calendar (and any future
- * Microsoft service) reuse.
+ * app registration the user pastes once and that OneDrive, Outlook Calendar and Outlook
+ * Mail reuse.
  * Unlike Google's block this is a **public client**: there is no secret to copy — just the
  * Application (client) ID. It is **provider-level**: `microsoft::has_client()` is a single global
  * flag, so clearing it signs every Microsoft service out.
@@ -59,7 +59,7 @@ export function MicrosoftCredentialBlock({
           <>
             <p>
               An app registration that you make in your own Microsoft Entra account. You paste it
-              once and OneDrive and Outlook Calendar both use it.
+              once and OneDrive, Outlook Calendar and Outlook Mail all use it.
             </p>
             <p>
               It is a desktop app, so there is no secret, only the client ID, which stays in your
@@ -99,9 +99,10 @@ export function MicrosoftCredentialBlock({
         }}
         onClose={() => setConfirmClear(false)}
       >
-        This forgets your Microsoft client ID and signs out every connected OneDrive and Outlook
-        Calendar account — they all sign in through it. OneDrive&rsquo;s indexed items are kept and
-        stay findable; Outlook&rsquo;s mirrored events are cleared. You can re-enter the client ID
+        This forgets your Microsoft client ID and signs out every connected OneDrive, Outlook
+        Calendar and Outlook Mail account, because they all sign in through it. OneDrive&rsquo;s
+        indexed items are kept and stay findable. PM&rsquo;s copies of your Outlook events and mail
+        are deleted; your calendar and mailbox stay as they are. You can re-enter the client ID
         anytime and reconnect.
       </ConfirmDialog>
     </div>
@@ -162,8 +163,9 @@ function ClientSetupGuide() {
           <span className={said}>“need admin approval / AADSTS65001”</span>: a work or school
           account whose admin has to approve the permission:{" "}
           <span className={said}>Files.Read</span> for OneDrive,{" "}
-          <span className={said}>Calendars.Read</span> for Outlook Calendar. Ask your admin, or use
-          a personal Microsoft account instead.
+          <span className={said}>Calendars.Read</span> for Outlook Calendar,{" "}
+          <span className={said}>Mail.Read</span> for Outlook Mail. Ask your admin, or use a
+          personal Microsoft account instead.
         </p>
         <p>
           <span className={said}>“Unverified app”</span>: expected with your own app. Continue past

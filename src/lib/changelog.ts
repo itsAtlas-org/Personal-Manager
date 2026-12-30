@@ -24,6 +24,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.294.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "The Mail tab reads Outlook. Link outlook.com, Hotmail and Live accounts, or work and school ones (Microsoft 365), in Settings › Connectors › Microsoft. They join your other mail in All inboxes, with their folders.",
+      "It uses the Microsoft sign-in OneDrive and Outlook Calendar already use, with one more sign-in per account. PM only reads: a mail you open here stays unread in Outlook.",
+      "Many organisations let only an admin allow an app that reads mail. If Microsoft says “Need admin approval”, ask yours to allow your app Mail.Read.",
+    ],
+  },
+  {
     version: "3.293.4-alpha",
     date: "2026-12-30",
     highlights: [

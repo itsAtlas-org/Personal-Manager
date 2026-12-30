@@ -22,5 +22,11 @@ export const MICROSOFT_REGISTER_URL =
 /** Where a personal account gets the directory Microsoft asks for before it lets anyone register an app. */
 export const AZURE_FREE_URL = "https://azure.microsoft.com/free";
 
+/** Where a person takes back what they let an app do. PM can't: Microsoft has no call for it. */
+export const MICROSOFT_APPS = {
+  personal: "https://account.live.com/consent/Manage",
+  work: "https://myapps.microsoft.com",
+} as const;
+
 /** Where an Apple ID's app-specific passwords are made. */
 export const APPLE_ACCOUNT_URL = "https://account.apple.com";

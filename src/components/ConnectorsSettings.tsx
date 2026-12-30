@@ -15,6 +15,7 @@ import { LocalFolderConnection } from "./LocalFolderConnection";
 import { GoogleCredentialBlock } from "./GoogleCredentialBlock";
 import { GoogleMailConnection } from "./GoogleMailConnection";
 import { MicrosoftCredentialBlock } from "./MicrosoftCredentialBlock";
+import { OutlookMailConnection } from "./OutlookMailConnection";
 import { IcsFeedSubscription } from "./IcsFeedSubscription";
 import { ConnectorRow } from "./ConnectorRow";
 import { AccountBoard, type BoardService } from "./connectors/AccountBoard";
@@ -82,7 +83,7 @@ export function ConnectorsSettings({
 /** The blocks each row waits to hear from before the list is put in order. */
 const PARTS = {
   google: ["google-calendar", "google-contacts", "google-drive", "google-mail"],
-  microsoft: ["microsoft-drive", "microsoft-calendar"],
+  microsoft: ["microsoft-drive", "microsoft-calendar", "microsoft-mail"],
   apple: ["apple-accounts", "apple-links"],
   device: ["folders"],
   links: ["links"],
@@ -222,6 +223,13 @@ const MICROSOFT_SERVICES: BoardService[] = [
     icon: <CalendarGlyph />,
     helpId: "settings-calendar-microsoft",
   },
+  {
+    key: "mail",
+    name: "Mail",
+    icon: <MailGlyph />,
+    helpId: "settings-outlook-mail",
+    anchor: CONNECTOR_ANCHORS.microsoftMail,
+  },
 ];
 
 /**
@@ -309,7 +317,7 @@ function GoogleProvider({ state }: { state: RowState }) {
 /**
  * The **Microsoft** row — mirrors {@link GoogleProvider}. The shared Microsoft client is a public
  * client (just a client ID, no secret); reads the provider-level `configured` flag from
- * `onedrive_status` and lifts {@link MicrosoftCredentialBlock} above OneDrive.
+ * `onedrive_status` and lifts {@link MicrosoftCredentialBlock} above its services.
  */
 function MicrosoftProvider({ state }: { state: RowState }) {
   const [configured, setConfigured] = useState(false);
@@ -337,7 +345,7 @@ function MicrosoftProvider({ state }: { state: RowState }) {
     <ConnectorRow
       title="Microsoft"
       id={CONNECTOR_ANCHORS.microsoft}
-      brings="OneDrive and Outlook Calendar"
+      brings="OneDrive, Outlook Calendar and Outlook Mail"
       icon={<CloudGlyph />}
       state={state}
     >
@@ -345,11 +353,13 @@ function MicrosoftProvider({ state }: { state: RowState }) {
       <AccountBoard company="Microsoft" services={MICROSOFT_SERVICES}>
         <CloudDriveConnection provider="microsoft" refreshSignal={signal} />
         <CalendarConnection provider="microsoft" refreshSignal={signal} />
+        <OutlookMailConnection configured={configured} refreshSignal={signal} />
       </AccountBoard>
-      <div className="conn-below">
-        <ComingSoonRow name="Outlook Mail" />
-        {configured && <MicrosoftCredentialBlock configured onChange={onClientChange} />}
-      </div>
+      {configured && (
+        <div className="conn-below">
+          <MicrosoftCredentialBlock configured onChange={onClientChange} />
+        </div>
+      )}
     </ConnectorRow>
   );
 }
