@@ -439,8 +439,11 @@ async fn create(server: &Server, host: &TestHost, draft: NewEventDraft) -> Write
         new_id: plan::client_event_id,
         new_ref: new_create_ref,
         new_request: new_meet_request,
+        made: Default::default(),
     };
-    create_event(&ctx, draft, None, &GuestAnswer::default()).await
+    let outcome = create_event(&ctx, draft, None, &GuestAnswer::default()).await;
+    names_its_row(host, &outcome, ctx.made.get());
+    outcome
 }
 
 /// The one file the server was sent, less its ending.

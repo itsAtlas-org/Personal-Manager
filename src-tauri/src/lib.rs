@@ -69,6 +69,8 @@ mod drive;
 mod duplicates;
 mod entities;
 mod error;
+// Who is coming to a calendar event and when PM reminds of it: the user's own, kept in PM alone.
+mod event_kept;
 // Which project a calendar event belongs to: the user's own links, kept in PM by the event's iCal
 // UID, and the guess from its title (#1333).
 mod event_projects;
@@ -2886,6 +2888,12 @@ pub fn run() {
             commands::owed_meetings,
             commands::event_guests,
             commands::answer_meeting,
+            commands::event_kept,
+            commands::put_person_on_event,
+            commands::remind_of_event,
+            commands::keep_for_new_event,
+            commands::due_event_reminders,
+            commands::dismiss_event_reminder,
             commands::contacts_google_status,
             commands::link_google_contacts,
             commands::ask_contacts_sending_consent,

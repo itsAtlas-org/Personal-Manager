@@ -46,6 +46,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import {
   cancelCalendarDelete,
   createCalendarEvent,
+  keepForNewEvent,
   deleteCalendarEvent,
   getCalendarEventForEdit,
   getSeriesSummary,
@@ -62,6 +63,7 @@ import {
   updateCalendarEvent,
 } from "../../../lib/ipc";
 import type {
+  CreatedEvent,
   CalendarEvent,
   DeleteSettled,
   EditLoad,
@@ -83,6 +85,7 @@ import type {
   WriteOutcome,
 } from "../../../lib/types";
 import {
+  notKeptText,
   createdText,
   createText,
   deleteChangedText,
@@ -111,6 +114,7 @@ import type { Picked } from "../../../lib/calendarEdit/saveChoices";
 import { sayFor, type Say } from "../../../lib/calendarEdit/serviceWords";
 import { milestoneOverlayId, occurrenceKey } from "../../../lib/calendar-layout";
 import { formatDateOnly } from "../../../lib/format";
+import { isKept, type NewEventKept } from "../../../lib/eventPeople";
 import { keepSame } from "../../../lib/keepSame";
 import {
   ghostEvent,
@@ -168,6 +172,8 @@ export interface CreateSent {
   calendarId: string;
   draft: NewEventDraft;
   answer?: CreateAnswer;
+  /** Who is coming and PM's reminder: never sent, kept beside the event once it is there. */
+  kept?: NewEventKept;
 }
 
 /** Send or Don't send for a new event's guests, and the numbers the question showed. */
@@ -1588,7 +1594,7 @@ export function createEvent(
   draft: NewEventDraft,
   retryToken: string | null,
   answer: CreateAnswer | null = null,
-): Promise<WriteOutcome> {
+): Promise<CreatedEvent> {
   return createCalendarEvent(
     calendarId,
     draft,
@@ -1596,6 +1602,26 @@ export function createEvent(
     answer?.notify ?? null,
     answer?.asked ?? null,
   );
+}
+
+/** Keep what a new event was made with beside it, now that it has an id of its own. The event is there
+ *  whatever comes of this, so a failure is a notice of its own. */
+async function keepBeside(kept: NewEventKept, made: string | undefined, title: string) {
+  try {
+    if (!made) throw new Error("no id");
+    await keepForNewEvent(
+      made,
+      kept.people.map((p) => p.id),
+      kept.days,
+    );
+  } catch {
+    noteNotKept(title);
+  }
+}
+
+/** Who was put on an event, or its reminder, couldn't be kept in PM; the event itself is as it was saved. */
+export function noteNotKept(title: string) {
+  put({ id: nextNotice++, tone: "warn", text: notKeptText(title) });
 }
 
 /** The notice up for a held create's token, if one is. */
@@ -1610,7 +1636,7 @@ const createNotice = (token: string) => state.notices.find((n) => n.create?.toke
 export function noteCreateResult(
   sent: CreateSent,
   sentToken: string | null,
-  outcome: WriteOutcome,
+  outcome: CreatedEvent,
   where: CreatedWhere,
   id?: number,
 ) {
@@ -1624,6 +1650,7 @@ export function noteCreateResult(
   if (outcome.outcome === "saved") {
     writeLastCreate(sent.calendarId);
     put({ id: noticeId, ...saidOf(sent.calendarId, createdText(title, outcome, where)) });
+    if (sent.kept && isKept(sent.kept)) void keepBeside(sent.kept, outcome.made, title);
     return;
   }
   put({

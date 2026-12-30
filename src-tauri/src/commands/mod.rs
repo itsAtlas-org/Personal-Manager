@@ -30,6 +30,7 @@ mod connectors;
 mod contacts_google;
 mod contacts_microsoft;
 mod conversations;
+mod event_people;
 // `pub(crate)`: the entry gate (`gate_entry`, `gate_entry_now`) is the one rule for putting a provider
 // in front of a reply, and the not-working card (`crate::offers`) asks it too.
 pub(crate) mod direct_keys;
@@ -84,6 +85,7 @@ pub use contacts_google::*;
 pub use contacts_microsoft::*;
 pub use conversations::*;
 pub use direct_keys::*;
+pub use event_people::*;
 pub use export::*;
 pub use focus_line::*;
 pub use icloud::*;

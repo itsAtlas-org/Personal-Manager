@@ -77,6 +77,7 @@ const PLACES: readonly (readonly [begins: string, place: PlaceId])[] = [
   ["mail-", "tab/mail"],
   ["zone-travel", "tab/calendar"],
   ["focus-", "tab/focus"],
+  ["event-reminders", "tab/focus"],
   ["project-", "tab/focus"],
   ["dev-", "tab/dev"],
   ["sidebar-", ""],

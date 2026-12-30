@@ -402,6 +402,9 @@ An event's project signs it too (`event_projects`, v70): the UID and an empty st
 series, or the occurrence's slot as flags key one (`flags::occurrence_of`), never a row id or a calendar. A
 change that makes Google give the event a new UID copies the link to it (`event_projects::carry`).
 
+Who is coming to an event and PM's reminder of it sign it in the same way (`event_people` and
+`event_reminders`, v86), and are carried beside it (`event_kept::carry`).
+
 ### I-05 · Flags anchor only on durable ids — **Held**
 
 `flags.anchor_kind` names the identity space (`calendar` → an iCal UID; `milestone` → a milestone

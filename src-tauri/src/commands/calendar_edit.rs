@@ -29,7 +29,7 @@
 //! [`google_io`] out of the chat and briefing paths.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use rusqlite::Connection;
@@ -81,7 +81,7 @@ use crate::calendar_write::series::{
 };
 use crate::calendar_write::{is_outlook, plan, provider_of, time, Provider};
 use crate::error::{Error, Result};
-use crate::{briefing, event_projects, milestones, secrets, AppState};
+use crate::{briefing, event_kept, event_projects, milestones, secrets, AppState};
 
 use super::shared::{require_calendar_window, resolve_zone};
 use super::vaults::require_vault_owner;
@@ -2685,7 +2685,12 @@ fn carry_project(host: &impl Host, old: &str, series: Option<&str>, new: &str) -
     if old == new {
         return true;
     }
-    match host.with_conn(|conn| event_projects::carry(conn, old, series, new)) {
+    let carried = host.with_conn(|conn| {
+        // Who is coming and the reminder go the same way (`event_kept`).
+        let kept = event_kept::carry(conn, old, series, new)?;
+        Ok(event_projects::carry(conn, old, series, new)? || kept)
+    });
+    match carried {
         Ok(copied) => {
             if copied {
                 host.projects_changed();
@@ -3038,7 +3043,7 @@ pub async fn create_calendar_event(
     retry_token: Option<String>,
     notify: Option<Notify>,
     asked: Option<GuestNotice>,
-) -> Result<WriteOutcome> {
+) -> Result<Created> {
     require_calendar_window(&window)?;
     require_owner(&app)?;
     let state = app.state::<AppState>();
@@ -3048,7 +3053,7 @@ pub async fn create_calendar_event(
         "That calendar is no longer connected.",
     )? {
         Ok(target) => target,
-        Err(reason) => return Ok(WriteOutcome::ReadOnly { reason }),
+        Err(reason) => return Ok(WriteOutcome::ReadOnly { reason }.into()),
     };
     #[cfg(debug_assertions)]
     {
@@ -3059,7 +3064,8 @@ pub async fn create_calendar_event(
         if let Err(message) = allowed {
             return Ok(WriteOutcome::Failed {
                 message: message.into(),
-            });
+            }
+            .into());
         }
     }
     let editing_choice = target.service.choice(&*state.conn()?, &target.email)?;
@@ -3076,10 +3082,33 @@ pub async fn create_calendar_event(
         new_id: plan::client_event_id,
         new_ref: new_create_ref,
         new_request: new_meet_request,
+        made: OnceLock::new(),
     };
     let answer = GuestAnswer { notify, asked };
-    let made = create_event(&ctx, draft, retry_token.as_deref(), &answer).await;
-    Ok(service.say(made))
+    let outcome = create_event(&ctx, draft, retry_token.as_deref(), &answer).await;
+    Ok(Created {
+        outcome: service.say(outcome),
+        made: ctx.made.into_inner(),
+    })
+}
+
+/// How a create ended, and the iCal UID of the event it made, once the service has answered with one:
+/// what the page then keeps beside the event in PM (`event_kept`) goes by it.
+#[derive(Serialize)]
+pub struct Created {
+    #[serde(flatten)]
+    outcome: WriteOutcome,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    made: Option<String>,
+}
+
+impl From<WriteOutcome> for Created {
+    fn from(outcome: WriteOutcome) -> Self {
+        Created {
+            outcome,
+            made: None,
+        }
+    }
 }
 
 /// What one create works with: Google through `wire`, the mirror and the held creates through
@@ -3094,6 +3123,27 @@ struct CreateWrite<'a, W, H> {
     new_id: fn() -> String,
     new_ref: fn() -> String,
     new_request: fn() -> String,
+    /// The new event's iCal UID, once the service shows it ([`Created`]).
+    made: OnceLock<String>,
+}
+
+impl<W, H> CreateWrite<'_, W, H> {
+    /// `copy` is the new event as the service holds it.
+    fn note_made(&self, copy: &Value) {
+        if let Some(uid) = ical_of(copy) {
+            let _ = self.made.set(uid);
+        }
+    }
+
+    /// [`Self::note_made`] of the copy a finished run proved it by.
+    fn note_ends(&self, ends: &[End]) {
+        if let Some(End::Done {
+            reply: Some(copy), ..
+        }) = ends.first()
+        {
+            self.note_made(copy);
+        }
+    }
 }
 
 /// A retry token: PM's own random id, a separate one from the event's, so the webview never holds
@@ -3252,7 +3302,10 @@ async fn create_event<W: Wire, H: Host>(
     let wire = Posts::new(ctx.wire);
     let call = call_of_create(&body, &id);
     match drive(&wire, &mut run).await {
-        Ran::Done { ends } => landed_create(ctx.wire, ctx.host, ctx.target, &ends, call).await,
+        Ran::Done { ends } => {
+            ctx.note_ends(&ends);
+            landed_create(ctx.wire, ctx.host, ctx.target, &ends, call).await
+        }
         // Gone: made, then deleted in Google before PM could look.
         Ran::NotDone { why, .. } => not_done_outcome(why, ctx.editing, false),
         Ran::Unknown { .. } => {
@@ -3405,6 +3458,7 @@ async fn retry_create<W: Wire, H: Host>(
         match retry_next(RetryLook::of(get(ctx.wire, calendar, id).await), first) {
             RetryStep::Land(copy) => {
                 taken.consume();
+                ctx.note_made(&copy);
                 return land_copy(ctx.wire, ctx.host, &held.target, &copy, call).await;
             }
             RetryStep::Gone => {
@@ -3445,6 +3499,7 @@ async fn retry_create<W: Wire, H: Host>(
     match ran {
         Ran::Done { ends } => {
             taken.consume();
+            ctx.note_ends(&ends);
             landed_create(ctx.wire, ctx.host, &held.target, &ends, call).await
         }
         Ran::NotDone { why: Why::Gone, .. } => {
@@ -7592,7 +7647,10 @@ async fn with_project<W: Wire, H: Host>(
     let series = Some(facts.master.as_str());
     let linked = ctx
         .host
-        .with_conn(|conn| event_projects::any_linked_to(conn, &facts.ical, series))
+        .with_conn(|conn| {
+            Ok(event_projects::any_linked_to(conn, &facts.ical, series)?
+                || event_kept::any_on(conn, &facts.ical, series)?)
+        })
         .unwrap_or(false);
     if linked {
         part.named(ctx, facts).await;
@@ -9857,7 +9915,7 @@ trait Host: Sync {
     /// The mirror changed: nudge the briefing and tell every window, so each open Calendar re-reads
     /// (the main window and the pop-out both show events). Called with no lock held.
     fn landed(&self, calendar_id: &str);
-    /// An event's project followed it to a new iCal UID: every view that shows one re-reads. The views
+    /// An event's project, or who is coming to it, followed it to a new iCal UID: every view that shows one re-reads. The views
     /// may have answered [`Host::landed`] before the link was there. Called with no lock held.
     fn projects_changed(&self);
     /// The mirror's part in a series write. Its window follows the clock, so the tests fix it here.
@@ -9918,6 +9976,7 @@ impl Host for AppHandle {
 
     fn projects_changed(&self) {
         event_projects::announce_changed(self);
+        event_kept::announce_changed(self);
     }
 }
 
@@ -23144,6 +23203,7 @@ mod tests {
             new_id: || NEW.to_string(),
             new_ref: || "ref-1".to_string(),
             new_request: || REQUEST.to_string(),
+            made: OnceLock::new(),
         }
     }
 
@@ -23172,6 +23232,28 @@ mod tests {
 
     /// Create `draft` (or retry `token`) on `target` through `steps`, which must all be asked for,
     /// with nobody's Send or Don't send.
+    /// A create that put a row in the mirror says the iCal UID of that row, for what the page keeps beside
+    /// it in PM ([`Created`]); one that didn't save says none.
+    fn names_its_row(host: &TestHost, outcome: &WriteOutcome, made: Option<&String>) {
+        let WriteOutcome::Saved { warnings, .. } = outcome else {
+            return assert!(made.is_none(), "nothing was made");
+        };
+        if warnings.contains(&WriteWarning::MirrorRefreshPending) {
+            return;
+        }
+        let uid = made.expect("a new event has an iCal UID");
+        let rows: i64 = host
+            .with_conn(|conn| {
+                Ok(conn.query_row(
+                    "SELECT COUNT(*) FROM calendar_events WHERE uid = ?1",
+                    [uid],
+                    |r| r.get(0),
+                )?)
+            })
+            .unwrap();
+        assert!(rows > 0, "its row has that UID");
+    }
+
     async fn create_on(
         host: &TestHost,
         target: &CalendarTarget,
@@ -23205,6 +23287,7 @@ mod tests {
         let script = Script::new(steps);
         let ctx = creator(&script, host, target, editing);
         let outcome = create_event(&ctx, draft, token, answer).await;
+        names_its_row(host, &outcome, ctx.made.get());
         script.asked_all();
         (outcome, script)
     }
@@ -26326,6 +26409,45 @@ mod tests {
         assert!(outcome == saved(), "saved, nothing said");
         assert_eq!(project_of(&host, TAIL_ICAL), "Atlas", "the new part");
         assert_eq!(project_of(&host, SERIES_ICAL), "Atlas", "the earlier part");
+        assert_eq!(projects_told(&host), 1);
+    }
+
+    /// So are the people on it and its reminder, with no project at all.
+    #[tokio::test]
+    async fn a_split_takes_the_events_people_and_reminder_along() {
+        let host = TestHost::holding(&linked_october());
+        host.with_conn(|conn| {
+            conn.execute(
+                "INSERT INTO people(uid, display_name) VALUES ('sam', 'Sam Okafor')",
+                [],
+            )?;
+            event_kept::keep_new(conn, SERIES_ICAL, &[conn.last_insert_rowid()], Some(7))
+        })
+        .unwrap();
+        let plan = split_plan(Vec::new());
+        let mut steps = landed_split(&plan, quiet_insert(&plan));
+        // At stake, so the new part is looked up when nothing else names it.
+        steps.push(event_read(
+            TAIL,
+            Scripted::Json(tail_copy(&plan, "\"t1\"", SAVED_AT)),
+        ));
+        let (outcome, _, _) = split_save(&host, steps).await;
+        assert!(outcome == saved(), "saved, nothing said");
+        for ical in [SERIES_ICAL, TAIL_ICAL] {
+            let event = CalendarEvent {
+                uid: Some(ical.into()),
+                ..Default::default()
+            };
+            let (people, remind) = host
+                .with_conn(|conn| {
+                    Ok((
+                        event_kept::people_on(conn, &event)?.len(),
+                        event_kept::remind_of(conn, &event)?.map(|r| r.days),
+                    ))
+                })
+                .unwrap();
+            assert_eq!((people, remind), (1, Some(7)), "{ical}");
+        }
         assert_eq!(projects_told(&host), 1);
     }
 

@@ -1100,8 +1100,11 @@ async fn create(
         new_id: plan::client_event_id,
         new_ref: new_create_ref,
         new_request: new_meet_request,
+        made: Default::default(),
     };
-    create_event(&ctx, draft, retry, answer).await
+    let outcome = create_event(&ctx, draft, retry, answer).await;
+    names_its_row(host, &outcome, ctx.made.get());
+    outcome
 }
 
 #[tokio::test]
