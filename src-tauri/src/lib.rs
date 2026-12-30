@@ -94,6 +94,7 @@ mod hardware;
 // Apple (iCloud) accounts: the app-specific password's keychain item, the Contacts connector row and the
 // settings keys around it, link validation, status and unlink.
 mod icloud_accounts;
+mod icloud_editing;
 // iCloud calendars, read-only: the calendar list, PM's copy of each calendar's event files and the
 // listing the calendar mirror is written from.
 mod calendar_icloud;
@@ -2929,6 +2930,7 @@ pub fn run() {
             commands::disconnect_outlook_calendar,
             commands::enable_outlook_editing,
             commands::set_outlook_editing_paused,
+            commands::set_icloud_calendar_editing,
             commands::list_ics_feeds,
             commands::list_duplicate_feeds,
             commands::add_ics_feed,

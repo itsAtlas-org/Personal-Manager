@@ -108,7 +108,7 @@ fn parse_within_capped(
 
 /// Undo RFC 5545 line folding: a line starting with a space or tab continues the
 /// previous one. Also strips trailing CR from CRLF feeds.
-fn unfold(text: &str) -> Vec<String> {
+pub(crate) fn unfold(text: &str) -> Vec<String> {
     let mut lines: Vec<String> = Vec::new();
     for raw in text.split('\n') {
         let line = raw.strip_suffix('\r').unwrap_or(raw);
@@ -217,12 +217,15 @@ pub fn read_object(text: &str, tz: ChronoTz) -> Option<ObjectFacts> {
 }
 
 /// The events of many calendar objects (each a whole `VCALENDAR` of one event and its changed
-/// occurrences), between `win_start` and `win_end`, as one calendar's listing: what a CalDAV
-/// calendar mirrors. The same caps as a feed's apply **across** the objects, and `false` says
+/// occurrences) with its version, between `win_start` and `win_end`, as one calendar's listing: what a
+/// CalDAV calendar mirrors. The same caps as a feed's apply **across** the objects, and `false` says
 /// something was left out. Your own entry on a guest list is marked `is_self` when its address is one
 /// of `own_addresses` (lowercased, without `mailto:`), which a feed never knows.
+///
+/// Unlike a feed's, these events can be changed, so each row keeps one id for as long as the event is
+/// the same one, wherever it is moved to ([`settle_identity`]).
 pub fn parse_objects<'a>(
-    objects: impl IntoIterator<Item = &'a str>,
+    objects: impl IntoIterator<Item = (&'a str, &'a str)>,
     calendar_id: &str,
     win_start: DateTime<Utc>,
     win_end: DateTime<Utc>,
@@ -232,7 +235,7 @@ pub fn parse_objects<'a>(
     let mut out: Vec<CalendarEvent> = Vec::new();
     let mut blocks_seen = 0usize;
     let mut complete = true;
-    for text in objects {
+    for (text, etag) in objects {
         let (blocks, terminated) = vevents(&unfold(text));
         complete &= terminated;
         blocks_seen += blocks.len();
@@ -243,14 +246,13 @@ pub fn parse_objects<'a>(
         let blocks: Vec<Vec<String>> = blocks.into_iter().map(mailto_attendees).collect();
         let overrides = overridden(&blocks, tz);
         for block in &blocks {
-            out.extend(expand_vevent(
-                block,
-                calendar_id,
-                win_start,
-                win_end,
-                tz,
-                &overrides,
-            ));
+            let mut events = expand_vevent(block, calendar_id, win_start, win_end, tz, &overrides);
+            let mine = organised_by(block, own_addresses);
+            for event in &mut events {
+                settle_identity(event, etag);
+                event.organizer_self = mine;
+            }
+            out.extend(events);
             if out.len() >= MAX_EVENTS {
                 break;
             }
@@ -271,9 +273,57 @@ pub fn parse_objects<'a>(
     (out, complete)
 }
 
+/// A calendar object's event as a row of its own: an id that stays when the event moves (its UID, and
+/// for an occurrence the start it has in its series), the series it is of, its version, and its times
+/// of change in the form every provider's are in.
+fn settle_identity(event: &mut CalendarEvent, etag: &str) {
+    event.etag = (!etag.is_empty()).then(|| etag.to_string());
+    for time in [&mut event.created, &mut event.updated] {
+        *time = time.take().map(|t| stamp_of(&t).unwrap_or(t));
+    }
+    let Some(uid) = event.uid.clone() else {
+        return;
+    };
+    event.id = if event.recurring {
+        let place = event
+            .original_start
+            .get_or_insert_with(|| event.start.clone());
+        format!("{}:{uid}:{place}", event.calendar_id)
+    } else {
+        format!("{}:{uid}", event.calendar_id)
+    };
+    event.series_id = event.recurring.then_some(uid);
+}
+
+/// An iCalendar UTC time (`20261012T090000Z`) as `2026-10-12T09:00:00Z`.
+pub(crate) fn stamp_of(value: &str) -> Option<String> {
+    let at = NaiveDateTime::parse_from_str(value.trim(), "%Y%m%dT%H%M%SZ").ok()?;
+    Some(at.format("%Y-%m-%dT%H:%M:%SZ").to_string())
+}
+
+/// Whether one of `own` organises the event: its `ORGANIZER` is one of those addresses, or it names
+/// none, as an event with no guests does.
+pub(crate) fn organised_by(block: &[String], own: &[String]) -> bool {
+    find_prop(block, "ORGANIZER").is_none_or(|(params, value)| {
+        [Some(value), param(params, "EMAIL")]
+            .into_iter()
+            .flatten()
+            .any(|address| own.contains(&bare_address(address)))
+    })
+}
+
+/// An address without its `mailto:`, in lower case.
+pub(crate) fn bare_address(value: &str) -> String {
+    let address = value.trim().to_lowercase();
+    address
+        .strip_prefix("mailto:")
+        .map(str::to_string)
+        .unwrap_or(address)
+}
+
 /// An `ATTENDEE` whose value is a server's own address for the person (`urn:uuid:…`, a principal
 /// path), with the email in `EMAIL=`, written as a `mailto:` one so the guest has an address.
-fn mailto_attendees(block: Vec<String>) -> Vec<String> {
+pub(crate) fn mailto_attendees(block: Vec<String>) -> Vec<String> {
     block
         .into_iter()
         .map(|line| {
@@ -425,16 +475,7 @@ fn expand_vevent(
     // series' own starts are stored in: the flag layer knows a moved occurrence by it (#884, F6).
     let recurrence_id = find_prop(block, "RECURRENCE-ID");
     let recurring = has_rrule || recurrence_id.is_some();
-    let original_start = recurrence_id.and_then(|(params, value)| {
-        let date_only = param(params, "VALUE") == Some("DATE")
-            || (!value.contains('T') && value.trim().len() == 8);
-        let at = parse_any(value, param(params, "TZID"), date_only, tz)?;
-        Some(if date_only {
-            at.with_timezone(&tz).format("%Y-%m-%d").to_string()
-        } else {
-            at.format("%Y-%m-%dT%H:%M:%SZ").to_string()
-        })
-    });
+    let original_start = recurrence_id.and_then(|(params, value)| place_of(params, value, tz));
     let recurrence_summary = if has_rrule {
         series_start(start_params, start_val, all_day, tz).map(|start| {
             let lines: Vec<&String> = block
@@ -487,6 +528,23 @@ fn expand_vevent(
             ev
         })
         .collect()
+}
+
+/// A date or time as a row's `start` and `original_start` are written: `2026-10-12`, or the instant in
+/// UTC.
+pub(crate) fn place_of(params: &str, value: &str, tz: ChronoTz) -> Option<String> {
+    let all_day = is_day(params, value);
+    let at = parse_any(value, param(params, "TZID"), all_day, tz)?;
+    Some(if all_day {
+        at.with_timezone(&tz).format("%Y-%m-%d").to_string()
+    } else {
+        at.format("%Y-%m-%dT%H:%M:%SZ").to_string()
+    })
+}
+
+/// Whether a date property's value is a day rather than a time.
+pub(crate) fn is_day(params: &str, value: &str) -> bool {
+    param(params, "VALUE") == Some("DATE") || (!value.contains('T') && value.trim().len() == 8)
 }
 
 /// A repeating block's rule as `rrule` takes it, or `None` for one PM can't follow (the caller then
@@ -722,6 +780,25 @@ fn rule_dates(block: &[String], name: &str, all_day: bool, zone: ChronoTz) -> Ve
         .collect()
 }
 
+/// The occurrences a series' `EXDATE`s leave out, each as its place ([`place_of`]).
+pub(crate) fn left_out(block: &[String], tz: ChronoTz) -> Vec<String> {
+    let Some((params, value)) = find_prop(block, "DTSTART") else {
+        return Vec::new();
+    };
+    let all_day = is_day(params, value);
+    let zone = series_zone(params, value, all_day, tz);
+    rule_dates(block, "EXDATE", all_day, zone)
+        .into_iter()
+        .map(|at| {
+            if all_day {
+                at.with_timezone(&zone).format("%Y-%m-%d").to_string()
+            } else {
+                at.format("%Y-%m-%dT%H:%M:%SZ").to_string()
+            }
+        })
+        .collect()
+}
+
 /// The end an `UNTIL=…` part of a rule names (`None` for another part, or one PM can't read). RFC
 /// 5545 has it in UTC for a timed series; a file that gives a bare date means the whole of that day.
 fn until_of(part: &str, all_day: bool, zone: ChronoTz) -> Option<DateTime<Utc>> {
@@ -755,7 +832,7 @@ fn first_is_out(block: &[String], start: DateTime<Utc>, tz: ChronoTz, all_day: b
 /// Every unit is folded in with checked arithmetic and the total is bounded, so an extreme or
 /// malformed value is treated as malformed (`None`) rather than pushing the accumulation — or the
 /// later instant math — out of range.
-fn parse_duration(value: &str) -> Option<Duration> {
+pub(crate) fn parse_duration(value: &str) -> Option<Duration> {
     // No real calendar event runs a century; a larger (or overflowing) value is treated as malformed.
     const MAX_DURATION_SECS: i64 = 100 * 366 * 86_400;
 
@@ -873,7 +950,7 @@ fn make_event(
 /// user's zone midnight; floating times (no TZID, no `Z`) resolve in the user's zone
 /// too (an explicit `TZID`, or a trailing `Z`, always wins and keeps its exact
 /// instant). See `make_event` for how all-day dates are formatted back from `tz`.
-fn parse_any(
+pub(crate) fn parse_any(
     value: &str,
     tzid: Option<&str>,
     all_day: bool,
@@ -943,7 +1020,7 @@ fn resolve_local(zone: ChronoTz, naive: NaiveDateTime) -> Option<DateTime<Utc>> 
 }
 
 /// The value of property `name`, ignoring its parameters.
-fn find<'a>(block: &'a [String], name: &str) -> Option<&'a str> {
+pub(crate) fn find<'a>(block: &'a [String], name: &str) -> Option<&'a str> {
     find_prop(block, name).map(|(_, v)| v)
 }
 
@@ -952,7 +1029,7 @@ fn find<'a>(block: &'a [String], name: &str) -> Option<&'a str> {
 /// [`find_prop`] stops at the first match, which is right for the single-valued properties but wrong
 /// for `ATTENDEE`: RFC 5545 allows one line per attendee, so taking only the first would report a
 /// twelve-person meeting as having one guest.
-fn find_props<'a>(block: &'a [String], name: &str) -> Vec<(&'a str, &'a str)> {
+pub(crate) fn find_props<'a>(block: &'a [String], name: &str) -> Vec<(&'a str, &'a str)> {
     block
         .iter()
         .filter_map(|line| {
@@ -983,12 +1060,12 @@ fn unquoted(s: &str, wanted: char) -> Option<usize> {
 
 /// Where a property's value starts: the first `:` outside a quoted parameter (`CN="Me: home"`), or
 /// the first of all when every one is inside quotes.
-fn value_colon(line: &str) -> Option<usize> {
+pub(crate) fn value_colon(line: &str) -> Option<usize> {
     unquoted(line, ':').or_else(|| line.find(':'))
 }
 
 /// The (parameters, value) of property `name`: `NAME;p=v:value` → `("p=v", "value")`.
-fn find_prop<'a>(block: &'a [String], name: &str) -> Option<(&'a str, &'a str)> {
+pub(crate) fn find_prop<'a>(block: &'a [String], name: &str) -> Option<(&'a str, &'a str)> {
     block.iter().find_map(|line| {
         let colon = value_colon(line)?;
         let (head, value) = (&line[..colon], &line[colon + 1..]);
@@ -1006,7 +1083,7 @@ fn find_prop<'a>(block: &'a [String], name: &str) -> Option<(&'a str, &'a str)> 
 
 /// Does `line` carry the named property? Case-insensitive per RFC 5545, and the name must end at a
 /// `;` (parameters) or `:` (value), so `RDATE` can never match an unrelated `RDATEX`.
-fn is_prop(line: &str, name: &str) -> bool {
+pub(crate) fn is_prop(line: &str, name: &str) -> bool {
     match line.as_bytes().get(name.len()) {
         Some(b';') | Some(b':') => line
             .get(..name.len())
@@ -1017,7 +1094,7 @@ fn is_prop(line: &str, name: &str) -> bool {
 
 /// A named parameter from a property's parameter string (`TZID=Europe/London`), without the quotes a
 /// value with a `;`, `:` or `,` in it is wrapped in (and any other value may be).
-fn param<'a>(params: &'a str, key: &str) -> Option<&'a str> {
+pub(crate) fn param<'a>(params: &'a str, key: &str) -> Option<&'a str> {
     let mut rest = params;
     loop {
         let end = unquoted(rest, ';');
@@ -1073,7 +1150,7 @@ fn ics_attendees(block: &[String]) -> Vec<Attendee> {
 /// ICS `PARTSTAT` → the response vocabulary Google/Graph are normalised onto, so one set of terms
 /// reaches the UI. An unrecognised value is passed through lowercased rather than dropped: a feed
 /// using an `X-` extension still says something, and inventing "needsAction" for it would not.
-fn partstat(v: &str) -> String {
+pub(crate) fn partstat(v: &str) -> String {
     match v.to_ascii_uppercase().as_str() {
         "ACCEPTED" => "accepted".to_string(),
         "DECLINED" => "declined".to_string(),
@@ -1084,7 +1161,7 @@ fn partstat(v: &str) -> String {
 }
 
 /// Unescape ICS text (`\n`, `\,`, `\;`, `\\`).
-fn unescape(s: &str) -> String {
+pub(crate) fn unescape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut chars = s.chars();
     while let Some(c) = chars.next() {
@@ -2205,7 +2282,14 @@ mod tests {
         );
         let (s, e) = window();
         let own = ["me@example.org".to_string()];
-        let (events, complete) = parse_objects([a.as_str(), &b], "c", s, e, ChronoTz::UTC, &own);
+        let (events, complete) = parse_objects(
+            [(a.as_str(), "\"1\""), (&b, "\"2\"")],
+            "c",
+            s,
+            e,
+            ChronoTz::UTC,
+            &own,
+        );
         assert!(complete);
         let guests: Vec<(Option<&str>, bool)> = events
             .iter()
@@ -2221,9 +2305,10 @@ mod tests {
             ]
         );
         assert_eq!(events[0].calendar_id, "c");
+        assert_eq!(events[0].etag.as_deref(), Some("\"1\""));
         // A file cut short says the listing isn't the whole.
         let (_, complete) = parse_objects(
-            ["BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:z\r\n"],
+            [("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:z\r\n", "")],
             "c",
             s,
             e,
@@ -2231,6 +2316,42 @@ mod tests {
             &[],
         );
         assert!(!complete);
+    }
+
+    /// An event in an account's own calendar keeps its row wherever it is moved to, and so does one
+    /// occurrence of a series; a feed's rows keep the names they always had.
+    #[test]
+    fn an_objects_rows_are_named_by_the_event_and_not_by_its_time() {
+        let file = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:one\r\nDTSTART:20260615T090000Z\r\n\
+                    LAST-MODIFIED:20260601T080000Z\r\nORGANIZER:mailto:Me@example.org\r\n\
+                    END:VEVENT\r\nEND:VCALENDAR\r\n";
+        let series = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:s\r\nDTSTART:20260601T090000Z\r\n\
+                      RRULE:FREQ=WEEKLY;COUNT=3\r\nEXDATE:20260608T090000Z\r\nEND:VEVENT\r\n\
+                      BEGIN:VEVENT\r\nUID:s\r\nRECURRENCE-ID:20260615T090000Z\r\n\
+                      ORGANIZER:mailto:other@example.org\r\n\
+                      DTSTART:20260616T100000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+        let (s, e) = window();
+        let own = ["me@example.org".to_string()];
+        let objects = [(file, "\"1\""), (series, "\"2\"")];
+        let (events, _) = parse_objects(objects, "c", s, e, ChronoTz::UTC, &own);
+        let ids: Vec<&str> = events.iter().map(|ev| ev.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            [
+                "c:one",
+                "c:s:2026-06-01T09:00:00Z",
+                "c:s:2026-06-15T09:00:00Z"
+            ]
+        );
+        assert_eq!(events[0].updated.as_deref(), Some("2026-06-01T08:00:00Z"));
+        assert_eq!(events[0].series_id, None);
+        assert_eq!(events[2].series_id.as_deref(), Some("s"));
+        assert_eq!(events[2].start, "2026-06-16T10:00:00Z");
+        let mine: Vec<bool> = events.iter().map(|ev| ev.organizer_self).collect();
+        assert_eq!(mine, [true, true, false]);
+        let feed = parse_feed_within(file, "f", s, e, ChronoTz::UTC);
+        assert_eq!(feed[0].id, "f:one:2026-06-15T09:00:00Z");
+        assert_eq!(feed[0].series_id, None);
     }
 
     /// The occurrence cap is one for the whole calendar, not one per file.
@@ -2246,7 +2367,7 @@ mod tests {
         let from = Utc.with_ymd_and_hms(1900, 1, 1, 0, 0, 0).unwrap();
         let to = Utc.with_ymd_and_hms(2030, 1, 1, 0, 0, 0).unwrap();
         let (events, complete) = parse_objects(
-            files.iter().map(String::as_str),
+            files.iter().map(|file| (file.as_str(), "")),
             "c",
             from,
             to,

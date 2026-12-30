@@ -1,9 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Apple (iCloud) calendars, **read-only**: which calendars an account has, keeping PM's copy of each
-//! one's event files up to date, and reading that copy as a listing for the calendar mirror. PM sends
-//! nothing to iCloud: the only requests here are PROPFIND, REPORT and GET ([`crate::dav`]).
+//! Reading Apple (iCloud) calendars: which calendars an account has, keeping PM's copy of each one's
+//! event files up to date, and reading that copy as a listing for the calendar mirror. Nothing here
+//! changes anything at iCloud: the only requests are PROPFIND, REPORT and GET ([`crate::dav`]). An event
+//! the user changes goes out from `commands/calendar_edit/icloud_events.rs`, which hands back what it saved
+//! ([`keep_saved`]).
 //!
 //! **Why PM keeps a copy.** iCloud answers "what changed since this token" (RFC 6578), but the mirror
 //! ([`crate::calendar::replace_band`]) needs a whole listing: a change list fed to it would delete
@@ -50,7 +52,10 @@ use crate::dav::{discover, href, items, xml};
 use crate::error::{Error, Result};
 /// What the calendar sync (and its tests) take from the account, so that they name the address book's
 /// modules nowhere themselves (the contacts write fence, INVARIANTS.md I-40).
-pub use crate::icloud_accounts::{client_for, has_calendar, register_calendar_list, PROVIDER};
+pub use crate::icloud_accounts::{
+    calendar_source_id, client_for, has_calendar, register_calendar_list, CALENDAR_ID_PREFIX,
+    PROVIDER,
+};
 #[cfg(test)]
 pub(crate) use crate::icloud_accounts::{
     record_calendar_link, record_reconnect, settle_calendar_removed,
@@ -269,6 +274,14 @@ pub async fn list_calendars<T: Transport>(
                 token.as_deref().unwrap_or_default()
             ),
         };
+        // In Google's words for it, which the editing gate reads. A shared calendar may be there to
+        // read only. One that says nothing is the account's to try, and iCloud refuses what it won't
+        // have.
+        let role = match r.props.may_write {
+            Some(true) => "owner",
+            Some(false) => "reader",
+            None => "writer",
+        };
         calendars.push(Listed {
             input: RawCalendarInput {
                 remote_id: remote_id.to_string(),
@@ -279,7 +292,10 @@ pub async fn list_calendars<T: Transport>(
                     .unwrap_or_else(|| "Calendar".to_string()),
                 color: r.props.color.as_deref().and_then(colour),
                 is_primary: false,
-                facts: CalendarFacts::default(),
+                facts: CalendarFacts {
+                    access_role: Some(role.to_string()),
+                    ..CalendarFacts::default()
+                },
             },
             version,
         });
@@ -635,12 +651,13 @@ impl Mark {
     }
 
     /// Run `write` in one transaction, if the calendar is still ticked and its copy is as this mark
-    /// has it, and take the mark again. `false`: it isn't, and nothing was written.
+    /// has it, and take the mark again. `false`: it isn't, or `write` found the copy moved on by a
+    /// `false` of its own, and nothing was written.
     fn write<D: Db>(
         &mut self,
         db: &D,
         calendar_id: &str,
-        write: impl FnOnce(&Connection) -> Result<()>,
+        write: impl FnOnce(&Connection) -> Result<bool>,
     ) -> Result<bool> {
         db.with(|conn| {
             let ticked: bool = conn
@@ -655,7 +672,9 @@ impl Mark {
                 return Ok(false);
             }
             let tx = conn.unchecked_transaction()?;
-            write(&tx)?;
+            if !write(&tx)? {
+                return Ok(false);
+            }
             *self = Mark::read(&tx, calendar_id)?;
             tx.commit()?;
             Ok(true)
@@ -702,6 +721,90 @@ fn uid_at(conn: &Connection, calendar_id: &str, path: &str) -> Result<Option<Str
         )
         .optional()?
         .flatten())
+}
+
+/// The version of the object stored at `path`, `None` when there is none.
+fn etag_at(conn: &Connection, calendar_id: &str, path: &str) -> Result<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT etag FROM icloud_calendar_objects WHERE calendar_id = ?1 AND href = ?2",
+            params![calendar_id, path],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
+/// The path of the one object that holds the event `uid`, as PM's copy has it. `Err` with the words for
+/// the user when no object does, or more than one: a change to one of them would leave the others.
+pub fn path_of(
+    conn: &Connection,
+    calendar_id: &str,
+    uid: &str,
+) -> Result<std::result::Result<String, &'static str>> {
+    let mut stmt = conn.prepare(
+        "SELECT href FROM icloud_calendar_objects \
+          WHERE calendar_id = ?1 AND uid = ?2 AND data IS NOT NULL LIMIT 2",
+    )?;
+    let paths = stmt
+        .query_map(params![calendar_id, uid], |r| r.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(match paths.as_slice() {
+        [path] => Ok(path.clone()),
+        [] => Err("PM doesn't have this event's file from iCloud yet. Try again in a moment."),
+        _ => Err(
+            "iCloud keeps this event in more than one file, so PM leaves it alone. Change it in \
+                  Apple's Calendar.",
+        ),
+    })
+}
+
+/// What a change PM just made left at `path`: the object as iCloud holds it now, or `None` for one PM
+/// deleted. Into the copy at once, with the event's rows at every date, so that nothing written from
+/// the copy before the next pass puts the old version back. Nothing for a calendar with no copy.
+pub fn keep_saved(
+    conn: &Connection,
+    calendar_id: &str,
+    path: &str,
+    saved: Option<(&str, &str)>,
+    mirror: &Mirror<'_>,
+) -> Result<()> {
+    let ticked: bool = conn
+        .query_row(
+            "SELECT selected FROM calendars WHERE id = ?1",
+            params![calendar_id],
+            |r| r.get(0),
+        )
+        .optional()?
+        .unwrap_or(false);
+    let Some(state) = read_state(conn, calendar_id)?.filter(|_| ticked) else {
+        return Ok(());
+    };
+    let tx = conn.unchecked_transaction()?;
+    let mut touched = BTreeSet::new();
+    match saved {
+        Some((etag, text)) => {
+            let facts = (text.len() <= MAX_OBJECT_BYTES)
+                .then(|| ics::read_object(text, mirror.tz))
+                .flatten();
+            let object = Fetched {
+                path: path.to_string(),
+                etag: etag.to_string(),
+                usable: facts.map(|f| (calendar_history::pack(text), f.uid)),
+            };
+            store_object(&tx, calendar_id, path, &object, &mut touched)?;
+        }
+        None => {
+            touched.extend(uid_at(&tx, calendar_id, path)?);
+            tx.execute(
+                "DELETE FROM icloud_calendar_objects WHERE calendar_id = ?1 AND href = ?2",
+                params![calendar_id, path],
+            )?;
+        }
+    }
+    settle_touched(&tx, calendar_id, &touched, mirror)?;
+    write_state(&tx, calendar_id, &state)?;
+    tx.commit()?;
+    Ok(())
 }
 
 /// Store one object at `path`, noting in `touched` the UIDs whose events may have changed by it.
@@ -777,8 +880,10 @@ pub async fn sync<D: Db, T: Transport>(
     collection: &Url,
     mirror: &Mirror<'_>,
 ) -> std::result::Result<Passed, Fail> {
-    let (mut mark, held) =
-        db.with(|c| Ok((Mark::read(c, calendar_id)?, read_held(c, calendar_id)?)))?;
+    let (mut mark, held) = db.with(|c| {
+        calendar::name_rows_by_event(c, calendar_id)?;
+        Ok((Mark::read(c, calendar_id)?, read_held(c, calendar_id)?))
+    })?;
     let before = mark.state.clone().unwrap_or_default();
     let now = Utc::now();
     // A token without its objects would leave the mirror empty for good.
@@ -853,10 +958,18 @@ pub async fn sync<D: Db, T: Transport>(
             let mut touched = BTreeSet::new();
             for object in &fetched {
                 let path = stored_path(&object.path);
+                // Saved by PM while iCloud answered ([`keep_saved`]): what was read may be from
+                // before that, so the calendar is listed again rather than put back.
+                let began_at = held.get(&href::comparable(&path)).map(|h| h.etag.as_str());
+                let now = etag_at(tx, calendar_id, &path)?;
+                if now.as_deref() != began_at && now.as_deref() != Some(object.etag.as_str()) {
+                    return Ok(false);
+                }
                 store_object(tx, calendar_id, &path, object, &mut touched)?;
             }
             settle_touched(tx, calendar_id, &touched, mirror)?;
-            write_state(tx, calendar_id, &part_way)
+            write_state(tx, calendar_id, &part_way)?;
+            Ok(true)
         })?;
         if !stored {
             return Ok(Passed::Superseded);
@@ -957,7 +1070,8 @@ pub async fn sync<D: Db, T: Transport>(
             unread: unread.clone(),
             ..state
         };
-        write_state(tx, calendar_id, &state)
+        write_state(tx, calendar_id, &state)?;
+        Ok(true)
     })?;
     Ok(match (stored, whole) {
         (false, _) => Passed::Superseded,
@@ -984,11 +1098,11 @@ fn settle_touched(
     if mirrored.is_empty() {
         return Ok(());
     }
-    let mut texts: Vec<String> = Vec::new();
+    let mut texts: Vec<Stored> = Vec::new();
     let mut left: HashSet<String> = HashSet::new();
     let mut unreadable: HashSet<String> = HashSet::new();
     let mut stmt = conn.prepare(
-        "SELECT uid, data FROM icloud_calendar_objects \
+        "SELECT uid, data, etag FROM icloud_calendar_objects \
           WHERE calendar_id = ?1 AND uid IS NOT NULL AND data IS NOT NULL",
     )?;
     let mut rows = stmt.query(params![calendar_id])?;
@@ -999,7 +1113,10 @@ fn settle_touched(
         }
         match calendar_history::unpack(&row.get::<_, Vec<u8>>(1)?) {
             Some(text) => {
-                texts.push(text);
+                texts.push(Stored {
+                    text,
+                    etag: row.get(2)?,
+                });
                 left.insert(uid);
             }
             None => {
@@ -1014,7 +1131,7 @@ fn settle_touched(
     // What went needs nothing expanded to be known gone, however much the rest expands to.
     calendar::clear_uid_rows(conn, calendar_id, &gone, &HashSet::new(), None)?;
     let (events, parsed) = ics::parse_objects(
-        texts.iter().map(String::as_str),
+        texts.iter().map(Stored::parts),
         calendar_id,
         earliest()?,
         mirror.until,
@@ -1042,10 +1159,22 @@ fn earliest() -> Result<DateTime<Utc>> {
         .ok_or_else(|| Error::Other("bad earliest calendar date".into()))
 }
 
-/// The stored objects' texts, and whether every one could be read back.
-fn texts_of(conn: &Connection, calendar_id: &str) -> Result<(Vec<String>, bool)> {
+/// One stored object: its text and its version.
+struct Stored {
+    text: String,
+    etag: String,
+}
+
+impl Stored {
+    fn parts(&self) -> (&str, &str) {
+        (&self.text, &self.etag)
+    }
+}
+
+/// The stored objects, and whether every one could be read back.
+fn texts_of(conn: &Connection, calendar_id: &str) -> Result<(Vec<Stored>, bool)> {
     let mut stmt = conn.prepare(
-        "SELECT data FROM icloud_calendar_objects \
+        "SELECT data, etag FROM icloud_calendar_objects \
           WHERE calendar_id = ?1 AND data IS NOT NULL ORDER BY href",
     )?;
     let mut rows = stmt.query(params![calendar_id])?;
@@ -1053,11 +1182,29 @@ fn texts_of(conn: &Connection, calendar_id: &str) -> Result<(Vec<String>, bool)>
     let mut all = true;
     while let Some(row) = rows.next()? {
         match calendar_history::unpack(&row.get::<_, Vec<u8>>(0)?) {
-            Some(text) => texts.push(text),
+            Some(text) => texts.push(Stored {
+                text,
+                etag: row.get(1)?,
+            }),
             None => all = false,
         }
     }
     Ok((texts, all))
+}
+
+/// The key an event read from a file by the write path carries its mirror row under, made as a sync
+/// makes one ([`row_of`]).
+pub const ORIGINAL: &str = "pmIcloudOriginal";
+
+/// The mirror row an event carries under [`ORIGINAL`].
+pub fn row_of(own: &serde_json::Value) -> Option<CalendarEvent> {
+    let mut row: CalendarEvent = serde_json::from_value(own.get("row")?.clone()).ok()?;
+    row.etag = own
+        .get("etag")
+        .and_then(serde_json::Value::as_str)
+        .filter(|e| !e.is_empty())
+        .map(str::to_string);
+    Some(row)
 }
 
 /// The copy of `calendar_id` as a listing of its events between `from` and `to`, and whether that
@@ -1083,7 +1230,7 @@ pub fn events(
     };
     let (texts, read) = texts_of(conn, calendar_id)?;
     let (events, parsed) = ics::parse_objects(
-        texts.iter().map(String::as_str),
+        texts.iter().map(Stored::parts),
         calendar_id,
         from,
         to,
