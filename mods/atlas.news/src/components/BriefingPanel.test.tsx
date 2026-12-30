@@ -57,7 +57,7 @@ describe("the briefing panel", () => {
     fireEvent.click(write);
     expect(store.asked).toEqual([["writeBriefing", "week"]]);
     act(() => store.set({ writing: "week" }));
-    expect(said()).toMatch(/^Writing this week's briefing\. .* Stay in News until it is ready/);
+    expect(said()).toMatch(/^Writing this week's briefing\. .* goes on if you leave this tab\.$/);
     fireEvent.click(button("Writing…"));
     expect(store.asked).toHaveLength(1);
     act(() => store.set({ writing: null, briefings: { day: null, week: written() } }));

@@ -69,7 +69,7 @@ const namedEvents = named(eventRows.keys());
 // ---- what the page does ---------------------------------------------------------------------------
 
 /** Every call of a run through the whole page: every topic followed, a briefing written, a story saved
- *  and another opened. */
+ *  and another opened, and News left while a second briefing was being written and opened again. */
 let run: MemoryPm;
 
 beforeAll(async () => {
@@ -79,14 +79,18 @@ beforeAll(async () => {
       "theme.get": { vars: {}, mode: "dark" },
       "net.fetch": feedsOfThree,
       "ai.complete": { text: "- Something happened. [1]" },
+      "ai.kept": { text: "- Something happened. [1]" },
       "focus.panel.set": { count: 6 },
       "shell.openLink": { opened: true },
     },
   });
-  await act(async () => {
-    await boot({ doc: document, win: window, connect: async () => run.host });
-    await run.quiet();
-  });
+  const open = () =>
+    act(async () => {
+      await boot({ doc: document, win: window, connect: async () => run.host });
+      await run.quiet();
+    });
+  const leave = () => act(() => void window.dispatchEvent(new Event("pagehide")));
+  await open();
   const press = (element: HTMLElement) =>
     act(async () => {
       fireEvent.click(element);
@@ -98,7 +102,11 @@ beforeAll(async () => {
   await press(button(`Save: ${title}`));
   await press(screen.getByRole("link", { name: title }));
   await press(button("Write today's briefing"));
-  act(() => void window.dispatchEvent(new Event("pagehide")));
+  run.answer("ai.complete", () => new Promise(() => undefined));
+  await press(button("Write again"));
+  leave();
+  await open();
+  leave();
   connectPm(null);
 });
 
@@ -111,9 +119,10 @@ const given = (method: string, name: string): string[] =>
 describe("what the page does is covered by what the manifest asks for", () => {
   const declared = manifest.permissions.map((p) => p.id);
 
-  it("the calls the source names are the calls a run makes, and these seven", () => {
+  it("the calls the source names are the calls a run makes, and these eight", () => {
     expect(namedCalls).toEqual([
       "ai.complete",
+      "ai.kept",
       "focus.panel.set",
       "net.fetch",
       "shell.openLink",
