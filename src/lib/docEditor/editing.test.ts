@@ -19,6 +19,7 @@ import {
   linkTarget,
   openLinkPanel,
   removeLink,
+  setColour,
   setLink,
 } from "./editing";
 import { Page } from "./fuzz";
@@ -76,10 +77,63 @@ describe("formatting", () => {
     expect(run("one ‸two‸ three", COMMANDS.bold, COMMANDS.bold)).toBe("one two three");
   });
 
+  it("puts on the rest of what Google Docs and Word have, each a tag in the Markdown", () => {
+    const two = "one ‸two‸ three";
+    expect(run(two, COMMANDS.underline)).toBe("one <u>two</u> three");
+    expect(run(two, COMMANDS.sub)).toBe("one <sub>two</sub> three");
+    expect(run(two, COMMANDS.sup)).toBe("one <sup>two</sup> three");
+    expect(run(two, setColour("highlight", null))).toBe("one <mark>two</mark> three");
+    expect(run(two, setColour("highlight", "#a8dab5"))).toBe(
+      'one <mark style="background-color:#a8dab5">two</mark> three',
+    );
+    const red = 'one <span style="color:#c5221f">two</span> three';
+    expect(run(two, setColour("colour", "#1967d2"), setColour("colour", "#c5221f"))).toBe(red);
+    expect(run(two, setColour("colour", "#c5221f"), setColour("colour", "none"))).toBe(
+      "one two three",
+    );
+  });
+
+  it("says which colours are there, also for what is typed next", () => {
+    const { state } = open('a <span style="color:#c5221f"><mark>‸b‸</mark></span> c');
+    expect(formatState(state)).toMatchObject({ colour: "#c5221f", highlight: null });
+    let now = open("a‸").state;
+    expect(formatState(now)).toMatchObject({ colour: "none", highlight: "none" });
+    setColour("colour", "#1967d2")(now, (tr) => (now = now.apply(tr)));
+    expect(formatState(now).colour).toBe("#1967d2");
+    expect(run("a‸", setColour("colour", "#1967d2"), type("b"))).toBe(
+      'a<span style="color:#1967d2">b</span>',
+    );
+  });
+
+  it("takes all of it off again, and leaves the link", () => {
+    expect(run("‸**a** <u>b</u> <mark>c</mark> [*d*](https://x.org)‸", COMMANDS.clear)).toBe(
+      "a b c [d](https://x.org)",
+    );
+    expect(COMMANDS.clear(open("‸a‸").state)).toBe(false);
+  });
+
+  it("sets a paragraph, a heading or a table's column to a side, and nothing in a list", () => {
+    const middle = '<div align="center">\n\nwords\n\n</div>';
+    expect(run("wo‸rds", COMMANDS.center)).toBe(middle);
+    expect(run("wo‸rds", COMMANDS.center, COMMANDS.left)).toBe("words");
+    expect(run("wo‸rds", COMMANDS.center, COMMANDS.h4)).toBe(middle.replace("words", "#### words"));
+    expect(run("| a‸ | b |\n| --- | --- |\n| 1 | 2 |", COMMANDS.right)).toMatch(/\| -+: \| -+ \|/);
+    expect(COMMANDS.justify(open("| a‸ |\n| --- |").state)).toBe(false);
+    expect(COMMANDS.center(open("- a‸").state)).toBe(false);
+  });
+
+  it("holds more on a page that isn't saved as Markdown", () => {
+    let state = editorState(open("- one").state.doc, { markdown: false });
+    expect(COMMANDS.center(state, (tr) => (state = state.apply(tr)))).toBe(true);
+    expect(state.doc.firstChild!.firstChild!.firstChild!.attrs.align).toBe("center");
+  });
+
   it("makes a heading of a paragraph, and back", () => {
     expect(run("Ti‸tle\n\nText", COMMANDS.h2)).toBe("## Title\n\nText");
     expect(run("## Ti‸tle\n\nText", COMMANDS.h2)).toBe("Title\n\nText");
     expect(run("## Ti‸tle\n\nText", COMMANDS.h1)).toBe("# Title\n\nText");
+    expect(run("Ti‸tle", COMMANDS.h6)).toBe("###### Title");
+    expect(run("### Ti‸tle", COMMANDS.paragraph)).toBe("Title");
   });
 
   it("makes a quote, a code block and a line across", () => {

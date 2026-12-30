@@ -10,6 +10,7 @@
 import ReactMarkdown from "react-markdown";
 
 import { REMARK_PLUGINS } from "../markdown";
+import type { TextTagName } from "../markdownTags";
 
 /** The parts of an mdast node the editor reads. Every node the parser makes has a position. */
 export interface MdNode {
@@ -21,10 +22,15 @@ export interface MdNode {
   ordered?: boolean | null;
   start?: number | null;
   checked?: boolean | null;
-  align?: (string | null)[] | null;
+  align?: (string | null)[] | string | null;
   url?: string;
   title?: string | null;
   identifier?: string;
+  /** A pair of tags with what is between them (`textTag`), and a side (`sidedBlock`): markdownTags.ts. */
+  tag?: TextTagName;
+  colour?: string | null;
+  open?: string;
+  close?: string;
 }
 
 export const startOf = (n: MdNode): number => n.position?.start.offset ?? 0;
@@ -46,6 +52,8 @@ function contentSpan(n: MdNode, text: string): [number, number] {
       return [start + 1, end - 1];
     case "delete":
       return raw.startsWith("~~") ? [start + 2, end - 2] : [start + 1, end - 1];
+    case "textTag":
+      return [start + n.open!.length, end - n.close!.length];
     case "tableCell":
       return between(/^\|?[ \t]*/, /[ \t]*\|?$/);
     case "heading":

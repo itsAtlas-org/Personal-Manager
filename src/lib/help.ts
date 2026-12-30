@@ -555,7 +555,11 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "document-editor-format": {
     title: "Formatting",
-    body: "Each button formats your selection or what you type next; point at one for its name and shortcut. Table opens a grid to choose its size, or lists row and column actions inside one. In the Markdown view the same buttons write the Markdown marks for you. Arrow keys move along the buttons; Escape returns to the text.",
+    body: "Each button formats your selection or what you type next; point at one for its name and shortcut. Colours are drawn so you can read them in every look PM has. Table opens a grid to choose its size, or lists row and column actions inside one. In the Markdown view the same buttons write the Markdown marks for you. Arrow keys move along the buttons; Escape returns to the text.",
+  },
+  "document-editor-find": {
+    title: "Find and replace",
+    body: "Shows every place the words are in this document. Enter goes to the next, Shift+Enter to the one before. Replace changes the one you are on, Replace all every one; Undo takes it back. Ctrl+F (⌘F) opens this, Escape closes it.",
   },
   "document-editor-markdown": {
     title: "Markdown",

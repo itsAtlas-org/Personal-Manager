@@ -6,6 +6,8 @@
 
 import type { ReactNode } from "react";
 
+import type { Side } from "../../lib/markdownTags";
+
 function Icon({ children }: { children: ReactNode }) {
   return (
     <svg
@@ -34,6 +36,68 @@ export const RedoIcon = () => (
   <Icon>
     <path d="m16 5 4 4-4 4" />
     <path d="M20 9H10a6 6 0 0 0 0 12h3" />
+  </Icon>
+);
+
+/** An A over a bar in the colour words are given. */
+export const TextColourIcon = ({ colour }: { colour: string }) => (
+  <Icon>
+    <path d="m7 15 5-11 5 11" />
+    <path d="M9 11h6" />
+    <path d="M4 20.5h16" stroke={colour} strokeWidth={4} strokeLinecap="butt" />
+  </Icon>
+);
+
+/** A marker pen over a bar in its colour. */
+export const HighlightIcon = ({ colour }: { colour: string }) => (
+  <Icon>
+    <path d="m9 11 6-7 5 4-6 7z" />
+    <path d="m9 11-2 4 3 2 4-2" />
+    <path d="M4 20.5h16" stroke={colour} strokeWidth={4} strokeLinecap="butt" />
+  </Icon>
+);
+
+/** Four lines of text, set to a side. */
+export const SideIcon = ({ side }: { side: "left" | Side }) => {
+  const short = {
+    left: "M4 {y}h9",
+    center: "M7.5 {y}h9",
+    right: "M11 {y}h9",
+    justify: "M4 {y}h16",
+  };
+  const line = (y: number) => short[side].replace("{y}", String(y));
+  return (
+    <Icon>
+      <path d="M4 5h16" />
+      <path d={line(9.7)} />
+      <path d="M4 14.3h16" />
+      <path d={line(19)} />
+    </Icon>
+  );
+};
+
+/** Lines with an arrow: an item further in, or back out. */
+export const IndentIcon = () => (
+  <Icon>
+    <path d="M4 5h16" />
+    <path d="M12 12h8" />
+    <path d="M4 19h16" />
+    <path d="m4 9 3 3-3 3" />
+  </Icon>
+);
+export const OutdentIcon = () => (
+  <Icon>
+    <path d="M4 5h16" />
+    <path d="M12 12h8" />
+    <path d="M4 19h16" />
+    <path d="m7 9-3 3 3 3" />
+  </Icon>
+);
+
+export const FindIcon = () => (
+  <Icon>
+    <circle cx="11" cy="11" r="6" />
+    <path d="m16 16 4 4" />
   </Icon>
 );
 

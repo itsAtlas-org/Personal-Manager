@@ -24,6 +24,17 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.345.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Documents have the formatting you know from Google Docs and Word: underline, highlight, text colour, sub and superscript, alignment, and headings from 1 to 6. The buttons are at the bottom of the document, and Clear formatting takes it all off again.",
+      "Colours can be read in every look PM has. Copy the text to another app and it takes the exact colours along.",
+      "Find and replace: press Ctrl+F (⌘F) in a document. Undo takes a replace back.",
+      "The top of a document says how many words it has, and how many you selected.",
+      "All of it works in the Markdown view too.",
+    ],
+  },
+  {
     version: "3.344.0-alpha",
     date: "2026-12-30",
     highlights: [

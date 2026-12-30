@@ -10,6 +10,7 @@ import type { FormatKey } from "./editing";
 import { openRich } from "./open";
 import {
   type PlainEdit,
+  plainColour,
   plainEnter,
   plainFormat,
   plainIndent,
@@ -53,8 +54,10 @@ const indent = (marked: string, dir: 1 | -1): string => {
 const pressed = (marked: string): string[] => {
   const { text, from, to } = read(marked);
   const { pressed: on } = plainState(text, from, to);
-  return (Object.keys(on) as FormatKey[]).filter((k) => on[k]);
+  return (Object.keys(on) as FormatKey[]).filter((k) => on[k] && said(k));
 };
+/** What nothing has been done to is plain text on the left, which isn't worth saying. */
+const said = (key: string) => key !== "paragraph" && key !== "left";
 /** The page's blocks, by type, with the marks in them. */
 function page(text: string): string[] {
   const out: string[] = [];
@@ -296,5 +299,121 @@ describe("keys", () => {
     expect(tick("a\n- [ ] b|")).toBe("a\n- [x] b|");
     expect(tick("> 1. [x] b|")).toBe("> 1. [ ] b|");
     expect(tick("- b|")).toBe("nothing");
+  });
+});
+
+describe("tags", () => {
+  it.each([
+    ["underline", "u", "underline"],
+    ["sub", "sub", "sub"],
+    ["sup", "sup", "sup"],
+  ] as const)("%s goes round the words, and off again", (key, tag, mark) => {
+    const after = `a <${tag}>|b|</${tag}> c`;
+    expect(press(key, "a |b| c")).toBe(after);
+    expect(page(read(after).text)).toContain(`b:${mark}`);
+    expect(pressed(after)).toEqual([key]);
+    expect(press(key, after)).toBe("a |b| c");
+    expect(press(key, "a | c")).toBe(`a <${tag}>|</${tag}> c`);
+    expect(press(key, `a <${tag}>|</${tag}> c`)).toBe("a | c");
+  });
+
+  it("goes with bold, and either comes off alone", () => {
+    expect(press("bold", "<u>|b|</u>")).toBe("<u>**|b|**</u>");
+    expect(press("underline", "<u>**|b|**</u>")).toBe("**|b|**");
+    expect(press("bold", "<u>**|b|**</u>")).toBe("<u>|b|</u>");
+    expect(press("underline", "<u>one |two| three</u>")).toBe("<u>one</u> |two| <u>three</u>");
+  });
+
+  it("is above the line or under it", () => {
+    expect(press("sup", "H<sub>|2|</sub>O")).toBe("H<sup>|2|</sup>O");
+  });
+
+  const colour = (marked: string, which: "colour" | "highlight", to: string | null) => {
+    const { text, from, to: end } = read(marked);
+    return write(text, plainColour(text, from, end, which, to));
+  };
+  const state = (marked: string) => {
+    const { text, from, to } = read(marked);
+    const { colour, highlight } = plainState(text, from, to);
+    return [colour, highlight];
+  };
+  const RED = '<span style="color:#c5221f">';
+
+  it("colours words, gives them another colour, and takes it off", () => {
+    expect(colour("a |b| c", "colour", "#c5221f")).toBe(`a ${RED}|b|</span> c`);
+    expect(state(`a ${RED}|b|</span> c`)).toEqual(["#c5221f", "none"]);
+    expect(colour(`${RED}one |two|</span> x`, "colour", "#188038")).toBe(
+      `${RED}one</span> <span style="color:#188038">|two|</span> x`,
+    );
+    expect(colour(`${RED}one |two|</span> x`, "colour", "none")).toBe(`${RED}one</span> |two| x`);
+    expect(colour(`a ${RED}b|</span>`, "colour", "none")).toBe("a b|");
+    expect(colour(`a ${RED}b|</span>`, "colour", "#188038")).toBe(
+      'a <span style="color:#188038">b|</span>',
+    );
+  });
+
+  it("highlights words over several lines, and over what is highlighted already", () => {
+    expect(colour("|a\n- b|", "highlight", null)).toBe("<mark>|a</mark>\n- <mark>b|</mark>");
+    expect(colour("|a <mark>b</mark> c|", "highlight", "#aecbfa")).toBe(
+      '<mark style="background-color:#aecbfa">|a b c|</mark>',
+    );
+    expect(state("<mark>|b|</mark>")).toEqual(["none", null]);
+  });
+
+  it("takes everything off with Clear formatting", () => {
+    expect(press("clear", `**a** |*b* <u>c</u> \`d\` ${RED}e|</span> [f](g)`)).toBe(
+      "**a** |b c d e| [f](g)",
+    );
+    expect(press("clear", "a|b")).toBe("nothing");
+    expect(press("clear", "# <u>a|b</u>")).toBe("# a|b");
+  });
+});
+
+describe("levels and sides", () => {
+  it("makes a line any level of heading, or plain", () => {
+    expect(press("h5", "## a|")).toBe("##### a|");
+    expect(pressed("##### a|")).toEqual(["h5"]);
+    expect(press("paragraph", "##### a|")).toBe("a|");
+  });
+
+  it("sets a paragraph to a side, to another, and back", () => {
+    const right = 'x\n\n<div align="right">\n\none|\ntwo\n\n</div>\n\ny';
+    expect(press("right", "x\n\none|\ntwo\n\ny")).toBe(right);
+    expect(pressed(right)).toEqual(["right"]);
+    expect(openRich(read(right).text)!.doc.child(1).attrs.align).toBe("right");
+    expect(press("center", right)).toBe(right.replace("right", "center"));
+    expect(press("left", right)).toBe("x\n\none|\ntwo\n\ny");
+  });
+
+  it("sets each paragraph and heading chosen, and leaves lists, quotes and code", () => {
+    const after = press("center", "# a|b\nc\n\n- item\n\n> q\n\n```\nx\n```\nd|");
+    const { doc } = openRich(read(after).text)!;
+    expect(doc.children.map((n) => [n.type.name, n.attrs.align ?? null])).toEqual([
+      ["heading", "center"],
+      ["paragraph", "center"],
+      ["list", null],
+      ["blockquote", null],
+      ["code_block", null],
+      ["paragraph", "center"],
+    ]);
+    expect(press("center", "- a|")).toBe("nothing");
+  });
+
+  it("sets a table's column", () => {
+    const table = "| A | B |\n| --- | --- |\n| 1 | 2 |";
+    const at = table.indexOf("2");
+    const side = (text: string, key: FormatKey, at: number) => plainFormat(text, at, at, key);
+    const edit = side(table, "right", at)!;
+    const after = table.replace("| --- |\n", "| ---: |\n");
+    expect(table.slice(0, edit.from) + edit.insert + table.slice(edit.to)).toBe(after);
+    expect(edit.select).toEqual([at + 1, at + 1]);
+    expect(plainState(after, at, at).pressed.right).toBe(true);
+    expect(plainState(after, 2, 2).pressed.right).toBe(false);
+    expect(side(table, "justify", at)).toBeNull();
+  });
+
+  it("moves an item in and out with the buttons", () => {
+    expect(press("indent", "- a\n- b|")).toBe("- a\n  - b|");
+    expect(press("outdent", "- a\n  - b|")).toBe("- a\n- b|");
   });
 });

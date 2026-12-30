@@ -29,6 +29,10 @@
 //!
 //! No text, title or path from a document is ever put in an error or a log here.
 
+use std::sync::LazyLock;
+
+use regex::Regex;
+
 use super::*;
 use crate::commands::vault_writes::finish_vault_transaction;
 use crate::{IndexClaim, IndexHolder};
@@ -950,7 +954,7 @@ pub fn create_document(
 }
 
 /// The title a new document is given: the one typed, else its first line of text without the heading
-/// marks, else "Untitled document".
+/// marks and the tags of the editor's formatting, else "Untitled document".
 fn title_for(typed: &str, text: &str) -> String {
     let typed = one_line(typed);
     if !typed.is_empty() {
@@ -958,12 +962,22 @@ fn title_for(typed: &str, text: &str) -> String {
     }
     let first = text
         .lines()
-        .map(|line| one_line(line.trim_start_matches(['#', ' '])))
+        .map(|line| one_line(without_tags(line).trim_start_matches(['#', ' '])))
         .find(|line| !line.is_empty());
     match first {
         Some(line) => crate::commands::derive_title(&line),
         None => "Untitled document".into(),
     }
+}
+
+/// A line without the tags the editor writes for what Markdown has no marks for
+/// (`src/lib/markdownTags.ts`): the words are the title, not their colour.
+fn without_tags(line: &str) -> std::borrow::Cow<'_, str> {
+    static TAG: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#"(?i)</?(?:u|mark|sub|sup|span|div)(?: (?:style|align)="[^"<>]*")?>"#)
+            .expect("a valid pattern")
+    });
+    TAG.replace_all(line, "")
 }
 
 /// The filing a copy takes from its original.
