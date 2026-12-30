@@ -382,7 +382,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
           {
             id: CONNECTOR_ANCHORS.microsoft,
             label: "Microsoft",
-            hint: "OneDrive, Outlook Calendar, Contacts and Mail",
+            hint: "Calendar, Contacts, OneDrive and Mail",
             keywords:
               "microsoft outlook hotmail live office 365 mail email inbox onedrive calendar contacts people account sign in link sync",
           },

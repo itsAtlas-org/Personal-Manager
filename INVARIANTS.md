@@ -873,12 +873,13 @@ own message, it redacts through `error::redact_url` first and never interpolates
 
 ### I-22 · Calendar writes have one path, and nothing on a model path reaches it — **Enforced**
 
-Changing a Google event (#884) or an Outlook one (#1490) goes through `commands/calendar_edit.rs` and
-nowhere else: its commands refuse every window but the main one and the pop-out Calendar
+Changing a Google event (#884), an Outlook one (#1490) or an iCloud one (#1491) goes through
+`commands/calendar_edit.rs` and nowhere else: its commands refuse every window but the main one and the pop-out Calendar
 (`shared::caller_may_write`; the briefing window and any window added later are refused), its private
-`google_io` and `outlook_io` are the only code that sends a calendar write (`outlook_io` alone may name
-`microsoft::calendar_request`, the one function that can change anything in an Outlook calendar), and the
-webview's wrappers are imported only by the editor's hook. No module that calls a model names any of it,
+`google_io`, `outlook_io` and `icloud_events` are the only code that sends a calendar write (`outlook_io`
+alone may name `microsoft::calendar_request`, the one function that can change anything in an Outlook
+calendar, and `icloud_events` alone `dav::Client::save_to_icloud_calendar`, the one that can in an iCloud
+calendar), and the webview's wrappers are imported only by the editor's hook. No module that calls a model names any of it,
 sends an authorised Google request, or holds a Google or Outlook calendar API URL; no other module holds
 such a URL beside anything that could send more than a read; and the write path calls no model.
 `scripts/check-calendar-write-fence.mjs` (`just calendar-write-fence`) and an `eslint.config.js` import
@@ -892,7 +893,7 @@ PM's model calls also have no tools today, which is the other half of this guara
 
 **Co-signers.** A new write (create, RSVP, a series edit) is a command in `calendar_edit.rs`, added
 to the fence's `WRITE_COMMANDS` and the ESLint rule with its wrapper (the fence fails until it is),
-and sends through `google_io` or `outlook_io`. AI editing (Stage 4) is a deliberate design of
+and sends through `google_io`, `outlook_io` or `icloud_events`. AI editing (Stage 4) is a deliberate design of
 its own, with the user approving each change before it is sent, and it changes this entry and the
 fence on purpose rather than routing around them.
 
@@ -905,12 +906,15 @@ who is emailed, what Undo may put back) are written once, against Google's event
 Outlook emails an event's guests whatever PM asks, so a change to an event with guests is always
 shown with who will be emailed before it goes. A calendar shared with the account stays read-only.
 
-**Apple (iCloud) calendars are read-only.** `calendar_icloud.rs` asks through `dav::Client` with
-PROPFIND, REPORT and GET only: the client's one function that writes is for the contacts sender, and
-the contacts write fence lets no other file name it (I-40). An iCloud calendar row's `edit_block` is
-the read-only one, and the change-check command writes only PM's mirror and its own copy of the event
-files. Writing to an iCloud calendar would be a new write path that changes this entry and the fence
-on purpose.
+**Apple (iCloud) calendars are read-only until the user turns editing on**, per account, too. An
+app-specific password can always change a calendar, so nothing at Apple holds PM back before then: the
+user's choice (`icloud_editing`) is read by every write command when an event is opened and again when it
+is saved, and removing the account's calendars clears it. Syncing (`calendar_icloud.rs`, `commands/calendars/icloud_turn.rs`)
+asks with PROPFIND, REPORT and GET only. A change is one event file, read fresh, changed line by line
+(`calendar_write/icloud/`: what PM doesn't model goes back as it was) and sent with that version's
+`If-Match`, or `If-None-Match: *` for a new one, so nothing changed at Apple meanwhile is overwritten.
+An event with guests is never changed, since it isn't known whether Apple emails them, and a calendar
+shared to read stays read-only.
 
 ### I-23 · Nothing in the page parses HTML or writes an HTML string into it — **Enforced**
 
@@ -1633,7 +1637,8 @@ written only from Google's reply (R3).
 
 PM changes the user's real iCloud Contacts (updates, creates and deletes, and its lists while the
 account keeps them in sync) by writing whole cards, so the path is narrower still. The DAV client has one function that changes
-anything, `dav::Client::write_to_icloud` (PUT and DELETE; there is no other verb), and only
+a contact, `dav::Client::write_to_icloud` (PUT and DELETE; there is no other verb; the one for events is
+I-22's), and only
 `contacts_sync/icloud_io.rs`, private to the sync, may name it; only `contacts_sync/outbound_icloud.rs`
 takes that sender. Every write is conditional: a new card only where nothing is, a change or a delete
 only of the version just read, and never `If-Match: *`. A card is changed on the text Apple has just

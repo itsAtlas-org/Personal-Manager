@@ -55,7 +55,7 @@ pub fn write(text: &str) -> Value {
 }
 
 /// Plain lines, unless they'd read as formatting ("<b>" typed as words): those are escaped.
-fn as_lines(text: String) -> String {
+pub(crate) fn as_lines(text: String) -> String {
     let text = text.trim_end().to_string();
     if description::is_html(&text) {
         escape(&text).replace('\n', "<br>")
@@ -122,7 +122,7 @@ const NAMED: &[(&str, &str)] = &[
 ];
 
 /// `s` with its character references read, and whether PM knew every one.
-fn decode(s: &str) -> (String, bool) {
+pub(crate) fn decode(s: &str) -> (String, bool) {
     let mut out = String::with_capacity(s.len());
     let mut known = true;
     let mut rest = s;
