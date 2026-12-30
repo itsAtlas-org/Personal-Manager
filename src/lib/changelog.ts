@@ -33,6 +33,51 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
+    version: "3.296.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "PM can change Outlook calendars too, not only Google's. It stays off until you turn it on for each account, in Settings › Connectors, and Microsoft asks for your permission. Then create, change, drag, repeat and delete events, and answer invitations, with the same Undo as before.",
+      "Outlook emails a meeting's guests by itself when you change it, and PM can't turn that off. So before you save, PM says who will be emailed.",
+      "What Outlook has no place for isn't offered on its events: colours, Google Meet calls and what guests may do. Changing this and the following events, and moving an event to another calendar, aren't there for Outlook yet. Calendars somebody shared with you stay read-only.",
+      "Fixed: an all-day event in an Outlook calendar could show on the day before or after, depending on your time zone. And the events of one repeating Outlook meeting now count as one series. If you had linked a single one of them to a project, link it again.",
+    ],
+  },
+  {
+    version: "3.295.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "People can read your Outlook contacts, from a personal Microsoft account or a work or school one. Link an account in Settings › Connectors › Microsoft, to copy them once or keep them in sync.",
+      "PM only reads Outlook: what you change in PM stays in PM. If you and Outlook change the same detail, PM asks which to keep.",
+      "Outlook's categories come in as labels, if you want them. Contacts in folders of your own come in too, without the folders.",
+    ],
+  },
+  {
+    version: "3.294.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "The Mail tab reads Outlook. Link outlook.com, Hotmail and Live accounts, or work and school ones (Microsoft 365), in Settings › Connectors › Microsoft. They join your other mail in All inboxes, with their folders.",
+      "It uses the Microsoft sign-in OneDrive and Outlook Calendar already use, with one more sign-in per account. PM only reads: a mail you open here stays unread in Outlook.",
+      "Many organisations let only an admin allow an app that reads mail. If Microsoft says “Need admin approval”, ask yours to allow your app Mail.Read.",
+    ],
+  },
+  {
+    version: "3.293.2-alpha",
+    date: "2026-12-30",
+    highlights: [
+      'Ask the Focus box about a day with nothing on it, like "and on Thursday?", and it now says that nothing is on then, with the date. It used to say that it didn\'t find that in PM.',
+      "Tasks and milestones in an answer about a day or a week are now told apart from the events in your calendar, and a milestone due on that day is no longer left out. Chats that may see your calendar and your work do the same.",
+    ],
+  },
+  {
+    version: "3.293.1-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Gmail accounts without a single draft can be read. PM took Gmail's empty answer for a refusal and stopped with \"Gmail answered in a way PM didn't understand\" before copying any mail.",
+      "One mail PM can't make sense of no longer holds back the others. PM goes on, says how many it left out with a short code you can pass on, and tries them again after an update. A Google account without a Gmail mailbox says so, and PM stops asking.",
+      "In the Mail tab, the arrow beside All inboxes folds only the inboxes. Folders and labels have their own part below: pick one inbox to see just its folders, or All inboxes for everyone's, each with its own arrow.",
+    ],
+  },
+  {
     version: "3.293.0-alpha",
     date: "2026-12-29",
     highlights: [
