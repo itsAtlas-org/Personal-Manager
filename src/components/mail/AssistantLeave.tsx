@@ -19,7 +19,8 @@ export function AssistantLeave({ account }: { account: MailAccount }) {
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <p className="min-w-0 flex-1 basis-72 text-sm text-ink2">
           May the assistant read the mail of {account.address}? It does when you ask it to write a
-          mail, and what it reads then goes to the model you chose for it.
+          mail or ask something your mail may answer. What it reads then goes to the model you chose
+          for it. Chats still ask you first.
         </p>
         <div className="flex gap-2">
           <Button size="sm" variant="primary" disabled={busy !== null} onClick={() => say(true)}>

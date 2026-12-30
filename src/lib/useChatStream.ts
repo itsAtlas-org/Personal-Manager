@@ -15,6 +15,7 @@ import type {
   GroundingConfidence,
   LiveThought,
   LocalAiSwitch,
+  LookedIn,
   Message,
   NotWorkingInfo,
   PromptMessage,
@@ -113,7 +114,7 @@ export function useChatStream(currentConvId: () => number | null) {
   // backend's, keyed and kept like `providers`, for ChatView to show under that answer.
   const [webNotes, setWebNotes] = useState<Record<number, string>>({});
   // The parts of PM looked in for an answer (#1442), keyed and kept the same way.
-  const [lookedIn, setLookedIn] = useState<Record<number, string[]>>({});
+  const [lookedIn, setLookedIn] = useState<Record<number, LookedIn>>({});
   // PM is asking what a chat may see, by its chat. The send waits for the answer and goes on with it, but
   // only while that chat is on screen: waiting any longer, it would hold up the next chat's messages. The
   // question itself stays, and its message is sent anew when it is answered later.
@@ -264,7 +265,7 @@ export function useChatStream(currentConvId: () => number | null) {
       let capturedConfidence: GroundingConfidence | null = null;
       // Likewise: it comes before the reply, and belongs under it.
       let webNote: string | null = null;
-      let parts: string[] = [];
+      const looked: { in: LookedIn | null } = { in: null };
       // Set by the event, read once the send that carried it is refused.
       const asking: { now: AccessAsk | null } = { now: null };
       // This turn's thinking, accumulated the same way as `acc` and committed to `thoughts` on `done`.
@@ -317,7 +318,7 @@ export function useChatStream(currentConvId: () => number | null) {
             } else if (event.type === "web_note") {
               webNote = event.note;
             } else if (event.type === "looked_in") {
-              parts = event.parts;
+              looked.in = { parts: event.parts, mails: event.mails };
             } else if (event.type === "ask_access") {
               asking.now = { areas: event.areas, project: event.project };
             } else if (event.type === "done") {
@@ -325,8 +326,8 @@ export function useChatStream(currentConvId: () => number | null) {
               // answer, and nothing else will say that the web wasn't searched for it.
               const note = webNote;
               if (note) setWebNotes((prev) => ({ ...prev, [event.message_id]: note }));
-              const looked = parts;
-              if (looked.length) setLookedIn((prev) => ({ ...prev, [event.message_id]: looked }));
+              const found = looked.in;
+              if (found) setLookedIn((prev) => ({ ...prev, [event.message_id]: found }));
               const p = captured;
               if (p && isCurrent()) setPrompts((prev) => ({ ...prev, [event.message_id]: p }));
               const c = capturedConfidence;

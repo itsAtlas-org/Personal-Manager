@@ -2168,7 +2168,7 @@ their own.
 `commands/assistant_orders.rs`. A new kind of change needs its undo,
 a case in every one of those tests, and an answer to whether it is small; the answer is no unless Atlas said so.
 
-### I-47 · PM changes a mailbox only on the person's press or by a rule they made, sends mail only on their press, and nobody but the person gets to read it, nor the assistant without a yes for that account — **Enforced**
+### I-47 · PM changes a mailbox only on the person's press or by a rule they made, sends mail only on their press, and nobody but the person gets to read it, nor the assistant or a chat without a yes for that account — **Enforced**
 
 A mailbox a person links (iCloud Mail, Gmail or Outlook, #1450) is read into PM's own encrypted copy, and:
 
@@ -2262,8 +2262,17 @@ A mailbox a person links (iCloud Mail, Gmail or Outlook, #1450) is read into PM'
   address, a subject or a word a server said. Of an answer from Gmail that PM can't use, the log and the screen get
   the kind of question, the status and Google's reason codes (`mail/gmail/odd.rs`), so that it can be reported. A test reads the whole tree and fails when a file outside a short
   list names the mail.
-- **A model reads mail in one place, of an account the person said yes for, when they ask** (#1498,
-  `commands/mail_writing.rs`). The yes is per account (`SignIn::assistant`): PM asks once, nothing means no, and
+- **A question may be answered from mail, of an account the person said yes for** (#1499). `mail/store/found.rs` reads
+  those accounts and no other, `assistant/mail_found.rs` works out on this computer which mails fit, and
+  `assistant/for_chat.rs` alone asks it, once it knows that mail may be seen. For a question typed in Focus the yes
+  of the account is enough. A chat needs one of its own besides (`Area::Mail`), asked for where a question needs it.
+  A project's own chat gets none, since PM can't tell whose a mail is. The model gets who wrote, when, the subject and the start of
+  the sender's own words, between the fences like everything else (I-17), and the answer has a link to each. Nothing
+  of a mail gets into a web search: what decides on one sees only what the person typed, and the words the assistant
+  writes for one are made without mail. A chat that was told of mail is marked (`access::note_told_of_mail`), and what it
+  wrote is found for another chat, or for those words, only where mail may be seen. A chat can't write, move or send a mail.
+- **A model reads a conversation in one place, when the person asks for a mail** (#1498,
+  `commands/mail_writing.rs`). The yes is the same one, per account (`SignIn::assistant`): PM asks once, nothing means no, and
   Settings takes it back. An answer needs the yes of the account the mail lies in and of the one it leaves from.
   The model gets the conversation up to that mail, without what each mail quotes, and what the person typed; a
   list or a sync never asks it anything. What more goes along is decided by the person's own words and never by a
@@ -2304,11 +2313,11 @@ instructions.
 
 **Co-signers.** `mail/`, `commands/mail.rs`, `commands/mail_page.rs`, `commands/mail_filing.rs`,
 `commands/mail_send.rs`, `commands/mail_files.rs`, `commands/mail_rules.rs`, `commands/mail_tidy.rs`, `commands/mail_writing.rs`,
-`assistant/letters.rs`, `commands/mail_google.rs`, `commands/mail_outlook.rs`, `web_picture.rs`, `src/lib/mailPage.ts`,
+`assistant/letters.rs`, `assistant/mail_found.rs`, `assistant/for_chat.rs`, `commands/mail_google.rs`, `commands/mail_outlook.rs`, `web_picture.rs`, `src/lib/mailPage.ts`,
 `src/components/mail/MailPage.tsx`, `src/components/mail/Composer.tsx`, `commands/icloud.rs`, `microsoft.rs`
 (`authorized_read`, `authorized_read_file`, `authorized_send_mail`), `backup/strip.rs`.
 Anything that comes to change a mailbox in another way (filing in Outlook, sending later) or lets a
-model read mail for anything else (a chat, the daily plan) changes this entry on purpose, in the same pull request.
+model read mail for anything else (the daily plan) changes this entry on purpose, in the same pull request.
 
 ---
 

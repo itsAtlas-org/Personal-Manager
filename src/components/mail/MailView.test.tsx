@@ -119,10 +119,17 @@ const opened = (r: MailRow, over: Partial<OpenedMail["mail"]> = {}): OpenedMail 
 
 const onLinkAccount = vi.fn();
 const onAsked = vi.fn();
-async function show(ask: string | null = null) {
+const onShown = vi.fn();
+async function show(ask: string | null = null, mailId: number | null = null) {
   const view = render(
     <ThemeProvider>
-      <MailView ask={ask} onAsked={onAsked} onLinkAccount={onLinkAccount} />
+      <MailView
+        ask={ask}
+        onAsked={onAsked}
+        show={mailId}
+        onShown={onShown}
+        onLinkAccount={onLinkAccount}
+      />
       <ContextMenuHost />
     </ThemeProvider>,
   );
@@ -1095,6 +1102,13 @@ describe("the assistant's help", () => {
     expect(ipc.helpWriteMail).toHaveBeenCalledTimes(1);
     expect(ipc.helpWriteMail).toHaveBeenCalledWith(5, "reply to Tom that Thursday works");
     expect(onAsked).toHaveBeenCalled();
+  });
+
+  it("opens the mail a link leads to, once", async () => {
+    await show(null, 2);
+    expect(ipc.openMail).toHaveBeenCalledTimes(1);
+    expect(ipc.openMail).toHaveBeenCalledWith(2);
+    expect(onShown).toHaveBeenCalledTimes(1);
   });
 
   it("begins a mail to whom the line means, or asks which of them", async () => {

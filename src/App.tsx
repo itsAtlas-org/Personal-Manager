@@ -1039,6 +1039,8 @@ export default function App() {
 
   /** The mail a line in the Focus box asks for, until the Mail tab has it. */
   const [mailAsk, setMailAsk] = useState<string | null>(null);
+  /** The mail a link leads to, until the Mail tab has opened it. */
+  const [mailShown, setMailShown] = useState<number | null>(null);
 
   /** What a line in the Focus box asks of the calendar, after the person's yes there. */
   function toCalendar(ask: CalendarAsk) {
@@ -1556,6 +1558,8 @@ export default function App() {
                     <MailView
                       ask={mailAsk}
                       onAsked={() => setMailAsk(null)}
+                      show={mailShown}
+                      onShown={() => setMailShown(null)}
                       onLinkAccount={(provider) => {
                         // Unfold its group first, or the link lands on a group folded to nothing.
                         const [group, anchor] = {
@@ -1901,6 +1905,10 @@ export default function App() {
               onOpenEvent={revealEvent}
               onOpenChat={openChat}
               onOpenPerson={openPerson}
+              onOpenMail={(id) => {
+                setMailShown(id);
+                setView("mail");
+              }}
               onLeaveSettings={() => {
                 if (!showSettings) return;
                 setShowSettings(false);

@@ -11,7 +11,7 @@
 //! The answers are settings: one for all chats, and one for each chat that has been given one, which goes
 //! when the chat does. Conversation ids are never used twice.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
@@ -40,20 +40,22 @@ pub enum Area {
     Notes,
     /// What PM has learned about how the person likes things.
     Learned,
+    /// Mail of the accounts the person lets the assistant read, and of no other (#1499).
+    Mail,
 }
 
 impl Area {
-    pub const ALL: [Area; 6] = [
+    pub const ALL: [Area; 7] = [
         Area::Calendar,
         Area::Work,
         Area::Files,
         Area::People,
         Area::Notes,
         Area::Learned,
+        Area::Mail,
     ];
 
-    /// The area a part of the bundle belongs to. Mail has none yet: PM doesn't read it. Nor
-    /// have the assistant's own notes and plan, which are drawn from everything, what other AI apps say of
+    /// The area a part of the bundle belongs to. None for the assistant's own notes and plan, which are drawn from everything, what other AI apps say of
     /// their work, and the entries of watched documents: no chat sees them.
     pub fn of(kind: Kind) -> Option<Area> {
         Some(match kind {
@@ -63,7 +65,8 @@ impl Area {
             Kind::People => Area::People,
             Kind::Pinboard | Kind::Mods => Area::Notes,
             Kind::Preferences => Area::Learned,
-            Kind::Mail | Kind::Notes | Kind::Plan | Kind::Work | Kind::Watched => return None,
+            Kind::Mail => Area::Mail,
+            Kind::Notes | Kind::Plan | Kind::Work | Kind::Watched => return None,
             Kind::Guide | Kind::Here | Kind::Public | Kind::Maker => return None,
         })
     }
@@ -77,6 +80,7 @@ impl Area {
             Area::People => "contacts",
             Area::Notes => "notes and mods",
             Area::Learned => "what PM learned about the user",
+            Area::Mail => "mail",
         }
     }
 }
@@ -223,8 +227,32 @@ pub fn set_rule(conn: &Connection, areas: &[Area], rule: Rule) -> Result<()> {
     store(conn, EVERY_CHAT, &rules)
 }
 
+const TOLD_OF_MAIL: &str = "chat_told_of_mail:";
+
+/// This chat was given mail for an answer. What it wrote may hold words of it, so from then on its own text is
+/// found for another chat, and for the assistant, only where mail may be seen ([`told_of_mail`]).
+pub fn note_told_of_mail(conn: &Connection, conversation: i64) -> Result<()> {
+    db::set_setting(conn, &format!("{TOLD_OF_MAIL}{conversation}"), "1")
+}
+
+pub fn told_of_mail(conn: &Connection) -> Result<HashSet<i64>> {
+    let mut stmt = conn.prepare("SELECT key FROM settings WHERE key >= ?1 AND key < ?2")?;
+    let past = TOLD_OF_MAIL.replace(':', ";");
+    let keys = stmt.query_map([TOLD_OF_MAIL, &past], |r| r.get::<_, String>(0))?;
+    let mut chats = HashSet::new();
+    for key in keys {
+        let id = key?;
+        chats.extend(
+            id.strip_prefix(TOLD_OF_MAIL)
+                .and_then(|id| id.parse::<i64>().ok()),
+        );
+    }
+    Ok(chats)
+}
+
 /// Forget what a chat was allowed, with the chat.
 pub fn forget(conn: &Connection, conversation: i64) -> Result<()> {
+    db::delete_setting(conn, &format!("{TOLD_OF_MAIL}{conversation}"))?;
     db::delete_setting(conn, &one_chat(conversation))
 }
 
