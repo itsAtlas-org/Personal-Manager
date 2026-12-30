@@ -32,6 +32,9 @@ impl Files for OnDisk {
 
     async fn read(&self) -> Result<Held> {
         let stored = self.0.clone();
+        let path = spawn_blocking_result("find file", move || pathguard::sanitize_source(&stored));
+        crate::cloud_files::bring(&path.await?).await?;
+        let stored = self.0.clone();
         spawn_blocking_result("read file", move || read(&stored)).await
     }
 

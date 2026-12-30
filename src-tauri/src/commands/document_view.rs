@@ -249,9 +249,12 @@ async fn original_of(
             return nothing();
         };
         let found = spawn_blocking_result("find document", move || Ok(on_disk(&stored))).await?;
-        return Ok(found
-            .map(|path| as_it_is(Original::OnDisk(path)))
-            .ok_or_else(DocumentView::default));
+        let Some(path) = found else {
+            return nothing();
+        };
+        // Before the document engine has it, which one slow download would hold up for every other file.
+        crate::cloud_files::bring(&path).await?;
+        return Ok(Ok(as_it_is(Original::OnDisk(path))));
     }
     let Some((_, item_id)) = source_id.rsplit_once(':') else {
         return nothing();
