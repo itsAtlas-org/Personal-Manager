@@ -24,6 +24,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.343.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "You can leave News while a briefing is being written. PM keeps the answer, and the briefing is there when you open News again, unless PM was closed or locked in between.",
+      "News is version 1.4.0.",
+    ],
+  },
+  {
     version: "3.342.0-alpha",
     date: "2026-12-30",
     highlights: [
