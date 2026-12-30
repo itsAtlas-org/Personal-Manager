@@ -146,8 +146,8 @@ export function VoiceSettings() {
             press Download, and tells them nothing about you.
           </p>
           <p>
-            PM opens the microphone only when you press it in a text box, shows &ldquo;Listening&rdquo;
-            for as long as it is open, and doesn&rsquo;t save the sound.
+            PM opens the microphone only when you press it in a text box, shows
+            &ldquo;Listening&rdquo; for as long as it is open, and doesn&rsquo;t save the sound.
           </p>
         </SectionInfo>
       </div>
