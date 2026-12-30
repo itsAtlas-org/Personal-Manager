@@ -23,6 +23,7 @@ use sha2::{Digest, Sha256};
 use super::bundle::{self, Gathered, Item, Kind, Part, Room};
 use super::cite::{self, Target};
 use super::mod_data;
+use super::work_log;
 use crate::briefing::{self, SnapshotFacts};
 use crate::calendar::{self, CalendarEvent};
 use crate::clock;
@@ -137,6 +138,15 @@ pub fn read(conn: &Connection, ask: &Ask) -> Result<Gathering> {
     let names: Vec<String> = projects.iter().map(|p| p.name.clone()).collect();
     let all_tasks = tasks::list(conn, None, &reading.today)?;
     let events = reading.events(conn)?;
+    let mut documents = reading.documents(conn)?;
+    let work = work_log::section(conn, reading.now)?;
+    if let Some((id, _)) = &work {
+        // Its lines have a section of their own.
+        let log = Target::Document { id: *id };
+        documents
+            .items
+            .retain(|i| i.about.as_ref().is_none_or(|a| a.target != log));
+    }
     let mut sections = vec![
         reading.flags(conn, &projects, true)?,
         reading.calendar(&events),
@@ -144,7 +154,7 @@ pub fn read(conn: &Connection, ask: &Ask) -> Result<Gathering> {
         reading.milestones(conn, &projects)?,
         reading.projects(conn, &projects)?,
         reading.chats(conn)?,
-        reading.documents(conn)?,
+        documents,
         reading.people(conn, &events, &names)?,
         pinboard(conn)?,
         reading.mods(conn, mod_data::LINES_MOST)?,
@@ -154,6 +164,10 @@ pub fn read(conn: &Connection, ask: &Ask) -> Result<Gathering> {
             ..Gathered::new(Kind::Mail, Vec::new())
         },
     ];
+    if let Some((_, work)) = work {
+        let after = sections.iter().position(|s| s.kind == Kind::Documents);
+        sections.insert(after.map_or(sections.len(), |at| at + 1), work);
+    }
     cite::number(&mut sections);
     Ok(Gathering {
         opening: reading.opening(),

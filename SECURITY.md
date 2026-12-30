@@ -195,7 +195,9 @@ each day by itself, until you switch it off. With the assistant on, a question t
 model, with what PM holds that fits it, passages of your files and past chats included. It never goes to the web: a line that
 looks like one for a chat, which can search the web, waits for your press. The answers are kept in the encrypted store until
 you clear them. The tab shows the text it collects, and the last plan is kept in
-the encrypted store. You can give the assistant models of its own, apart from Chat's and Background's: with only a local
+the encrypted store. If you choose, in the Developer tab, a Google document in which another AI app logs your
+work, the assistant reads that as well, and PM remembers its lines in the encrypted store until you press "Stop
+and forget". You can give the assistant models of its own, apart from Chat's and Background's: with only a local
 model in its list, nothing it reads goes to a cloud model. Contacts have a switch of their own, which keeps them out. Only the people who matter now are read, the
 assistant can't change a contact, and a restored backup starts with the assistant off.
 

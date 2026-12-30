@@ -1152,6 +1152,10 @@ export const HELP: Record<string, HelpEntry> = {
     title: "Raw table browser",
     body: "Browse the database, newest first, without changing it. Only some columns show, and personal or long content is cut short or hidden.",
   },
+  "dev-work-log": {
+    title: "Work in other AI apps",
+    body: "A trial. Choose a Google document that Claude or another AI app writes its status into, and the assistant reads it with the rest of PM: what waits on you, what is being worked on and what is finished. PM remembers the lines until you press Stop and forget. It keeps reading when developer mode is off.",
+  },
   "dev-flights": {
     title: "Travel check: flights in your calendar",
     body: "Counts what your Google events say about flights, a year back and ahead, and lists flights found from 30 days ago to 30 days ahead. No titles, places or guests are shown. Older events only gain time zones when Google changes them, so trust recent counts.",
