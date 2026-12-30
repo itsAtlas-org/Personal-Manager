@@ -13,6 +13,7 @@ const ipc = vi.hoisted(() => ({
   mailOverview: vi.fn(),
   linkOutlookMail: vi.fn(),
   unlinkOutlookMail: vi.fn(),
+  letMailSend: vi.fn(async () => {}),
 }));
 vi.mock("../lib/ipc", () => ({ ...ipc, onMailChanged: vi.fn(async () => () => {}) }));
 
@@ -28,6 +29,7 @@ const account = (over: Partial<MailAccount> = {}): MailAccount => ({
   last_synced_at: "2026-12-29T09:00:00Z",
   needs_reconnect: false,
   can_file: false,
+  can_send: false,
   live: { reading: false, more: false, offline: false, error: null },
   ...over,
 });
@@ -103,5 +105,14 @@ describe("Outlook Mail in Settings", () => {
     expect(ipc.unlinkOutlookMail).toHaveBeenCalledWith(SAM);
     expect(screen.getByRole("status").textContent).toContain(`Removed the mail of ${SAM}`);
     expect(screen.getByRole("link", { name: "account.live.com" })).toBeTruthy();
+  });
+
+  it("takes back that PM may send, only where that was turned on", async () => {
+    await show([account()]);
+    expect(screen.queryByRole("button", { name: /Turn off sending/ })).toBeNull();
+    cleanup();
+    await show([account({ can_send: true })]);
+    await press(`Turn off sending from ${SAM}`);
+    expect(ipc.letMailSend).toHaveBeenCalledWith(`outlookmail:${SAM}`, false);
   });
 });

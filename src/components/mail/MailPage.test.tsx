@@ -92,6 +92,7 @@ async function show(mail = opened(), wordsOnly = false) {
         opened={mail}
         account={undefined}
         color="red"
+        others={false}
         wordsOnly={wordsOnly}
         onWordsOnly={onWordsOnly}
         onUnread={() => {}}

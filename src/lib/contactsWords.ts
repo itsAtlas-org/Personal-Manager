@@ -227,7 +227,7 @@ export const appleRemoveCalendarsWords = (appleId: string, others: string) =>
 
 /** What Remove mail asks. */
 export const appleRemoveMailWords = (appleId: string, others: string) =>
-  `PM removes its copy of ${appleId}’s mail. Nothing changes in your mailbox. ${passwordAfter(others)}`;
+  `PM removes its copy of ${appleId}’s mail, and what you wrote and haven’t sent from it. Nothing changes in your mailbox. ${passwordAfter(others)}`;
 
 /** An Apple ID that is an iCloud Mail address itself; any other needs one asked for. The backend
  *  decides (`mail::address_or_ask`), this only says whether to show the field. */

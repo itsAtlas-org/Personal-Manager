@@ -3,13 +3,13 @@
 
 //! A mail server for the tests, over a pipe in memory: enough IMAP to answer what PM says, with made-up
 //! mail. It panics on anything that would change a mailbox, so every test that syncs is also a test that
-//! a sync only reads. The tests of filing ask for one that can be changed ([`Mailbox::files`]), which
-//! still panics on anything that deletes or sends.
+//! a sync only reads. The tests of filing and of the copy in Sent ask for one that can be changed
+//! ([`Mailbox::files`]), which still panics on anything that deletes.
 
 use std::sync::{Arc, Mutex};
 
 use base64::Engine;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, DuplexStream};
 
 use super::Client;
 
@@ -211,10 +211,10 @@ impl Mailbox {
                 return;
             }
             let (tag, said) = line.trim_end().split_once(' ').expect("a tag");
-            for word in ["COPY", "EXPUNGE", "APPEND", "DELETE", "RENAME", "BODY["] {
+            for word in ["COPY", "EXPUNGE", "DELETE", "RENAME", "BODY["] {
                 assert!(!said.contains(word), "PM never says this: {said}");
             }
-            for word in ["STORE", "MOVE", "CREATE", "SELECT"] {
+            for word in ["STORE", "MOVE", "CREATE", "SELECT", "APPEND"] {
                 assert!(
                     self.files.is_some() || !said.contains(word),
                     "PM tried to change a mailbox: {said}"
@@ -277,6 +277,38 @@ impl Mailbox {
                     ),
                     None => verdict = "NO no such folder".into(),
                 }
+            } else if let Some(rest) = said.strip_prefix("APPEND ") {
+                let (path, size) = rest.split_once(" (\\Seen) {").expect("a folder and a size");
+                let size: usize = size.trim_end_matches('}').parse().unwrap();
+                stream.get_mut().write_all(b"+ go on\r\n").await.unwrap();
+                let mut mail = vec![0; size + 2];
+                stream.read_exact(&mut mail).await.unwrap();
+                assert_eq!(&mail[size..], b"\r\n", "the mail is as long as it said");
+                let (headers, text) = std::str::from_utf8(&mail[..size])
+                    .unwrap()
+                    .split_once("\r\n\r\n")
+                    .unwrap();
+                let mut all = self.now();
+                let drawer = named(&mut all, path.trim_matches('"'));
+                drawer.letters.push(Letter {
+                    uid: drawer.next(),
+                    flags: "\\Seen",
+                    received: "29-Dec-2026 12:00:00 +0000".into(),
+                    headers: format!("{headers}\r\n\r\n"),
+                    text: text.into(),
+                    html: None,
+                    pictures: Vec::new(),
+                });
+                *self.changed.lock().unwrap() = Some(all);
+            } else if let Some(id) = said.strip_prefix("UID SEARCH HEADER MESSAGE-ID ") {
+                let line = format!("Message-ID: {}\r\n", id.trim_matches('"'));
+                let found: String = open
+                    .iter()
+                    .flat_map(|d| &d.letters)
+                    .filter(|l| l.headers.contains(&line))
+                    .map(|l| format!(" {}", l.uid))
+                    .collect();
+                out.extend(format!("* SEARCH{found}\r\n").bytes());
             } else if let Some(set) = said.strip_prefix("UID SEARCH UID ") {
                 let found: String = open
                     .iter()
@@ -365,7 +397,23 @@ fn answer(out: &mut Vec<u8>, l: &Letter, asked: &str) {
             format!("{a}\r\n{b}\r\n")
         })
         .collect();
-    let (item, literal) = if asked.contains("HEADER.FIELDS") {
+    let of_answers: String = l
+        .headers
+        .lines()
+        .filter(|line| {
+            ["Reply-To:", "References:", "In-Reply-To:"]
+                .iter()
+                .any(|name| line.starts_with(name))
+        })
+        .map(|line| format!("{line}\r\n"))
+        .chain(["\r\n".to_string()])
+        .collect();
+    let (item, literal) = if asked.contains("(REPLY-TO REFERENCES IN-REPLY-TO)") {
+        (
+            "BODY[HEADER.FIELDS (REPLY-TO REFERENCES IN-REPLY-TO)]".to_string(),
+            of_answers.as_str(),
+        )
+    } else if asked.contains("HEADER.FIELDS") {
         let pictures: String = l
             .pictures
             .iter()

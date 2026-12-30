@@ -15,9 +15,11 @@
 //!
 //! Every connect asks for **read-only** scopes (`Files.Read`, `Calendars.Read`, `Contacts.Read`,
 //! `Mail.Read`); PM never writes to OneDrive (spec non-goal #4). Each service signs in for itself and keeps
-//! its own token, so allowing one never allows another. The one write scope, [`CALENDAR_EDIT_SCOPE`], is
-//! asked for only when the user turns on editing for an Outlook calendar account, and [`calendar_request`]
-//! is the one function that can send Graph anything but a GET (INVARIANTS.md I-22).
+//! its own token, so allowing one never allows another. The two scopes that do more,
+//! [`CALENDAR_EDIT_SCOPE`] and [`MAIL_SEND_SCOPE`], are asked for only when the user turns on editing for an
+//! Outlook calendar account, or sending for an Outlook mailbox. [`calendar_request`] and
+//! [`authorized_send_mail`] are the only functions that can send Graph anything but a GET (INVARIANTS.md
+//! I-22, I-47).
 
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
@@ -58,6 +60,10 @@ pub const CALENDAR_WRITE_PERMISSION: &str = "Calendars.ReadWrite";
 /// Reading mail, for the Mail tab, and nothing that changes, sends or deletes one, + `offline_access`
 /// (refresh token) + `User.Read` (which account the token grants).
 pub const MAIL_SCOPE: &str = "Mail.Read offline_access User.Read";
+
+/// What "Turn on sending" asks for instead of [`MAIL_SCOPE`]: `Mail.Send` sends a mail and does nothing
+/// else. Asked for only then, per account.
+pub const MAIL_SEND_SCOPE: &str = "Mail.Read Mail.Send offline_access User.Read";
 
 /// Read-only Outlook/Microsoft 365 contacts scope + `offline_access` (refresh token) + `User.Read`
 /// (to learn which account the token grants, via `/me`). It works for personal and for work or school
@@ -242,6 +248,40 @@ pub async fn read_with_token(token: &Token, url: &str, prefer: &[&str]) -> Resul
         body: String::from_utf8_lossy(&body).into_owned(),
         retry_after,
     })
+}
+
+/// Send a whole mail, in base64, with the token under `token_key`: the one thing PM ever asks Graph's
+/// `sendMail`. Said again only after a 401, when Microsoft did nothing with it. A [`Error::Http`] whose
+/// connection was made may have been sent.
+pub async fn authorized_send_mail(token_key: &str, mail: String) -> Result<GraphReply> {
+    let client_id = client_id()?;
+    let mut token = load_token(token_key)?;
+    if token.expiry <= oauth_loopback::now_unix() + 60 {
+        token = do_refresh(&client_id, token_key, false).await?;
+    }
+    let say = |token: Token, mail: String| async move {
+        let resp = http()?
+            .post(format!("{GRAPH_API}/me/sendMail"))
+            .bearer_auth(token.access_token.expose())
+            .header(reqwest::header::CONTENT_TYPE, "text/plain")
+            .body(mail)
+            .send()
+            .await?;
+        let status = resp.status().as_u16();
+        // The status says it all; words that don't come through change nothing about it.
+        let body = read_capped_bytes(resp, MOST_READ).await.unwrap_or_default();
+        Ok::<_, Error>(GraphReply {
+            status,
+            body: String::from_utf8_lossy(&body).into_owned(),
+            retry_after: None,
+        })
+    };
+    let reply = say(token, mail.clone()).await?;
+    if reply.status != 401 {
+        return Ok(reply);
+    }
+    token = do_refresh(&client_id, token_key, true).await?;
+    say(token, mail).await
 }
 
 /// `<Graph>/me/<steps>?<query>`. Every id is one step, whatever is in it. `None` for a step that would be
