@@ -1608,15 +1608,16 @@ runtime passes the manifest's `answersSuspend` (`InstalledMod::from_ledger` take
 argument), and a mod whose code calls `flushed()` says `"answersSuspend": true` (`check-mods.mjs`
 holds the two together for every mod in this repo).
 
-### I-39 · The MCP server is read-only, off by default per device, and its clients are bound to the device that minted them — **Held**
+### I-39 · The MCP server changes nothing, is off by default per device, and its clients are bound to the device that minted them — **Held**
 
 PM can answer a connected app (an AI app on this computer, speaking MCP) over a local socket, and it
 is the only standing way PM listens for another program (the loopback port of an account sign-in
 exists only while a sign-in is open; `mods::mcp`, Mods spec 1.16). Four things hold together.
-**It only reads**: `tools/list` is exactly five read tools (`search`, `tasks`, `events`, `projects`,
-`milestones`), filtered by the scopes the person ticked (`documents.text`, `tasks.read`,
-`calendar.read`, `projects.read`), and a test holds the list to those names; nothing the server
-reaches writes. **It is off until this device says on**: the switch and the pairings live in
+**It changes nothing**: `tools/list` is five read tools (`search`, `tasks`, `events`, `projects`,
+`milestones`) and the assistant's two (`ask_assistant`, `suggest`, below), filtered by the scopes the
+person ticked (`documents.text`, `tasks.read`, `calendar.read`, `projects.read`, `assistant.ask`,
+`assistant.suggest`), and a test holds the list to those names; the most an app can leave is a
+suggestion that waits for the person's yes. **It is off until this device says on**: the switch and the pairings live in
 `data_dir/mods-mcp.json` (keyed by vault id and the vault folder's one-way tag, as developer mode is,
 I-34), never in the store, so a restore, a copied database or a joined shared vault carries no "on"
 and no pairing with it; a file that is missing, unreadable, over a cap or not what PM writes is off
@@ -1632,15 +1633,34 @@ the argument caps, and the same three checks again before an answer is sent. Tho
 guarantee; the hooks that close connections early (lock, store close, vault switch, revoke, quit) are
 tidying, and a test proves each refusal with the hooks off.
 
+**An app can ask the assistant, and is told nothing it couldn't read itself** (Atlas, 30-12-2026: "only
+kinds of data ticked for the app"; `mods/mcp/to_assistant.rs`, `assistant/for_app.rs`). The assistant sees all
+of PM, but an app has the web and an AI provider of its own. So its question is not answered from the
+assistant's look-up with something held back afterwards: the request is made from the rows the app's own
+read tools give, over the same `Projection`, and `for_app.rs` names no table and no reader of the person's
+data. Mail, contacts, guests, past chats, notes, the day's plan and what PM learned about the person have no
+scope, so they are never in it, and the request says which kinds weren't ticked. A test asks with every
+combination of ticks and reads what the model was sent. The question is another program's text: it goes in
+the user message, starts no web search and no change, and no other model is shown it. An app's next question
+may go on from its own last ones, for an hour, and only from answers made while it was allowed no more than now.
+The person sees every question and answer in the Assistant tab. It asks as `Role::Assistant`, one question at a time and
+60 an hour for all apps together, and the assistant's own switch turns it off.
+
+**An app's suggestion always waits** (`changes::left_by_app`, I-46): never made at once, whatever the
+person chose for small things. It names a task or a milestone by an id, which takes the scope that reads
+it. It takes the place of the same app's own on the same point and of nothing else's, at most 20 wait, and
+a no stands.
+
 **Why.** An AI app holding a token can read what its scopes cover and send it to its own AI
 provider, outside PM's zero-data-retention promise, so the only safe defaults are off, narrow, and
 bound to the machine that was asked. The store is shared by every device in a vault and can be
 written by any member, so nothing that decides who may read can live in it alone; and a restore must
 never be able to turn a listener on.
 
-**Co-signers.** A new tool is a read, names its scope in `tools::TOOLS`, and goes through the same
+**Co-signers.** A new tool names its scope in `tools::TOOLS`. One that reads goes through the same
 cores as the mod calls over a `Projection` made from the client's scopes (a field the scopes do not
-cover is absent from the answer). Nothing listens but the 0700 folder's socket (no TCP, no loopback
+cover is absent from the answer). A new kind of data for the assistant's answer to an app needs a scope of
+its own first; never give `for_app.rs` anything from `for_chat.rs`, `gather.rs` or the Focus box. Nothing listens but the 0700 folder's socket (no TCP, no loopback
 port), and the folder, the socket's mode and the peer's user are checked at every start and accept.
 Another table that holds anything a client may read is added to the strip and the reset
 (I-32). A shipped scope id or tool name is never renamed (they are frozen by API 1.0). A
@@ -2031,8 +2051,9 @@ their own edit calls (`tasks`, `milestones::ops`, `flags`), in one transaction w
   at once, with Undo in sight, when the person chose that on this computer (`Small::AtOnce`), it comes from a
   line they typed in the Focus box, and every word it writes is in that line. The caller says where a batch comes from,
   never the model, and the words are checked in Rust. Deleting, several at once, milestones, reminders, and anything
-  from the report, a chat, a document, a mail or the web always ask (Atlas, 29-12-2026). So does "Make it a task" on
-  the line of the day, whose words are a document's (`commands/focus_line.rs`).
+  from the report, a chat, a document, a mail, the web or another app (`changes::left_by_app`, I-39) always ask
+  (Atlas, 29-12-2026). So does "Make it a task" on the line of the day, whose words are a document's
+  (`commands/focus_line.rs`).
 - **A line in the Focus box is an order; what it may mean is data.** `assistant/orders.rs` sends the model the line and the
   tasks, milestones and projects it could be about, each with an id. A change is only ever about one of those ids.
   Where the line fits another task as well as the one the model took, the person picks. A line that goes on from an

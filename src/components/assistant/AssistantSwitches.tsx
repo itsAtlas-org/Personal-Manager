@@ -50,7 +50,7 @@ export function AssistantSwitches({
           <span className="text-sm text-ink2">
             Reads everything in PM, your contacts too, to give to the AI model you chose, which may
             be in the cloud. Nothing is sent until you press Plan my day, which it then does every
-            day by itself, or type a question in Focus.
+            day by itself, or type a question in Focus, or an app you allowed to asks it.
           </span>
         }
         explain={

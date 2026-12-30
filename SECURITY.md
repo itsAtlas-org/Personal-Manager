@@ -310,8 +310,12 @@ its live test; it stays hidden on macOS and Windows until PM has been tested the
 checked at every start; the socket itself is 0600 and a connection from another user is dropped),
 and an app is let in only with a token you generated for it in PM, shown once and kept only as a
 hash (on this device, and in the vault's list of connected apps). Each app is limited to the scopes you ticked (documents, tasks, calendar
-events without attendees, projects and milestones; documents are off unless you tick them) and can
-only **read**: in this version there is no way for it to change anything in PM. What it reads goes to that app and
+events without attendees, projects and milestones; documents are off unless you tick them) and
+**changes nothing in PM itself**. Two more ticks, both off, let it talk to PM's assistant. With *Ask the
+assistant* it can put a question, and the assistant answers from what that app may read and nothing else: no
+mail, no contacts, no guests, no past chats. The question can't start a web search, it goes to the model you
+chose for the assistant, and the Assistant tab lists each one with its answer. With *Leave suggestions* it can
+propose a task, a day or that something is done, and nothing happens until you say yes. What it reads goes to that app and
 on to whichever AI provider the app uses, **outside PM's zero-data-retention promise**, which covers
 only PM's own requests. A document, task or event can contain instructions aimed at the app's AI,
 and PM can't stop an app acting on them; every tool says so in its description. The attacker this

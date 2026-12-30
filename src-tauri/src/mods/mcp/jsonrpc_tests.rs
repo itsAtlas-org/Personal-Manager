@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! The protocol's messages over a real store: the handshake, what gets no reply, what is refused, the
-//! tool list (exactly five reads, filtered by scope) and the way a tool's failure is told.
+//! tool list (five reads and the assistant's two, filtered by scope) and the way a tool's failure is told.
 
 use std::collections::BTreeSet;
 
@@ -210,7 +210,7 @@ async fn a_line_past_the_cap_is_refused_without_being_read() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn the_tool_list_is_exactly_the_five_reads_and_nothing_that_writes() {
+async fn the_tool_list_is_exactly_the_five_reads_and_the_assistants_two() {
     let (host, app) = rig(&SCOPES);
     let reply = say(
         &host,
@@ -218,10 +218,16 @@ async fn the_tool_list_is_exactly_the_five_reads_and_nothing_that_writes() {
         json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}),
     )
     .await;
-    assert_eq!(
-        names(&reply),
-        set(&["search", "tasks", "events", "projects", "milestones"])
-    );
+    let known = [
+        "search",
+        "tasks",
+        "events",
+        "projects",
+        "milestones",
+        "ask_assistant",
+        "suggest",
+    ];
+    assert_eq!(names(&reply), set(&known));
     let write_words = [
         "add", "create", "update", "delete", "remove", "set", "write", "save", "send", "edit",
         "complete", "import", "reorder", "move", "put", "post", "patch", "insert", "open",
@@ -235,6 +241,13 @@ async fn the_tool_list_is_exactly_the_five_reads_and_nothing_that_writes() {
             );
         }
         let schema = &tool["inputSchema"];
+        // `suggest` says in its own words that nothing changes, and gives back nothing of the person's.
+        if name == "suggest" {
+            assert_eq!(schema["additionalProperties"], false);
+            let says = tool["description"].as_str().unwrap();
+            assert!(says.contains("Nothing changes until the user says yes"));
+            continue;
+        }
         assert_eq!(schema["type"], "object", "{name}");
         assert_eq!(schema["additionalProperties"], false, "{name}");
         for (field, _) in schema["properties"].as_object().unwrap() {
@@ -248,20 +261,23 @@ async fn the_tool_list_is_exactly_the_five_reads_and_nothing_that_writes() {
             "{name}"
         );
     }
-    // The registry itself holds the same five, so a sixth cannot be added without this test knowing.
+    // The registry itself holds the same ones, so another cannot be added without this test knowing.
     assert_eq!(
         TOOLS.iter().map(|t| t.name).collect::<BTreeSet<_>>(),
-        ["search", "tasks", "events", "projects", "milestones"]
-            .into_iter()
-            .collect()
+        known.into_iter().collect()
     );
-    // And every tool needs one of the four offered scopes.
+    // And every tool needs one of the offered scopes.
     assert!(TOOLS.iter().all(|t| SCOPES.contains(&t.scope)));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_tool_list_is_filtered_by_the_clients_scopes() {
-    let cases: [(&[&str], &[&str]); 5] = [
+    let cases: [(&[&str], &[&str]); 7] = [
+        (
+            &["tasks.read", "assistant.ask"],
+            &["tasks", "ask_assistant"],
+        ),
+        (&["assistant.suggest"], &["suggest"]),
         (&["tasks.read"], &["tasks"]),
         (&["projects.read"], &["projects", "milestones"]),
         (&["calendar.read"], &["events"]),

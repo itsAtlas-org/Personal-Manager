@@ -7,6 +7,7 @@ import { announceSettingSaved, isSettingWrite } from "./settingsSaved";
 import { pushLanding } from "./documentFeed";
 import { vaultStill, type VaultChange } from "./vaultChange";
 import type {
+  AssistantAppTalk,
   AssistantChange,
   AssistantEntry,
   AssistantLog,
@@ -3838,6 +3839,12 @@ export const setAssistantSmall = (atOnce: boolean) =>
 
 /** What waits for a yes. */
 export const assistantWaiting = () => invoke<AssistantEntry[]>("assistant_waiting");
+
+/** What other apps on this computer asked the assistant and were told, the newest first. */
+export const assistantAppTalk = () => invoke<AssistantAppTalk[]>("assistant_app_talk");
+
+/** Forget all of it. */
+export const clearAssistantAppTalk = () => invoke<void>("clear_assistant_app_talk");
 
 /** What the assistant changed, the newest first: `most` after the first `skip`. */
 export const assistantLog = (skip: number, most: number) =>

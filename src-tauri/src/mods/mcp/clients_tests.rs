@@ -152,10 +152,28 @@ fn a_name_and_the_scopes_are_checked_and_a_refusal_leaves_nothing() {
         .unwrap();
     assert_eq!(host.sql(|c| list(c, &here))[0].name, "Desk");
     // Every scope that is offered can be given, and nothing else is offered.
-    assert_eq!(SCOPES.len(), 4);
+    assert_eq!(SCOPES.len(), 6);
     assert!(!SCOPES.contains(&"calendar.details"));
     host.sql(|c| mint(c, &here, "All", &scopes(&SCOPES)))
         .unwrap();
+}
+
+/// The assistant answers an app from what the app may read, so asking it alone would be a tick that does
+/// nothing. Suggesting a new task needs nothing read.
+#[test]
+fn asking_the_assistant_takes_something_to_read() {
+    let (host, here) = rig();
+    let refused = host.sql(|c| {
+        let alone = ["assistant.ask", "assistant.suggest"];
+        mint(c, &here, "Desk", &scopes(&alone)).unwrap_err()
+    });
+    assert!(matches!(refused, Fault::Refused(why) if why.contains("may read")));
+    for fine in [
+        &["assistant.ask", "tasks.read"][..],
+        &["assistant.suggest"][..],
+    ] {
+        host.sql(|c| mint(c, &here, "Desk", &scopes(fine))).unwrap();
+    }
 }
 
 #[test]
