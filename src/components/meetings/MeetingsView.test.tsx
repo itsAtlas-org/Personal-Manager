@@ -111,9 +111,10 @@ describe("the Meetings tab", () => {
   it("says whether the others in a call are heard", () => {
     showMeeting(RECORDING);
     view();
-    expect(
-      screen.getByText("PM records your microphone and what this computer plays."),
-    ).toBeTruthy();
+    // One short sound there says nothing about a call on other headphones.
+    expect(screen.getByText(/^PM records your microphone and what plays/).textContent).toContain(
+      "A call on other ones is missing.",
+    );
     act(() => showMeeting({ ...RECORDING, computer: { is: "quiet" } }));
     const quiet = screen.getByText(/This computer hasn’t played anything yet\./);
     expect(quiet.textContent).toContain("choose the same in the call and in your sound settings.");
@@ -131,6 +132,10 @@ describe("the Meetings tab", () => {
     const quiet = screen.getByText(/Screen & System Audio Recording\./);
     // There PM hears every output.
     expect(quiet.textContent).not.toContain("sound settings");
+    act(() => showMeeting({ ...RECORDING, computer: { is: "heard" } }));
+    expect(
+      screen.getByText("PM records your microphone and what this computer plays."),
+    ).toBeTruthy();
     platform.mockRestore();
   });
 

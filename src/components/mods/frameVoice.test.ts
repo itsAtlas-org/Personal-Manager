@@ -109,8 +109,14 @@ describe("listening for a mod's text box", () => {
     expect(ipc.startModDictation).toHaveBeenCalledTimes(1);
   });
 
+  it("doesn't take the press that opened the frame's tab for one in it", async () => {
+    around.focus();
+    expect((await refused(new FrameVoice("session-1", () => frame), {})).code).toBe("declined");
+  });
+
   it("believes a press in a frame that never took the keyboard", async () => {
     around.focus();
+    vi.spyOn(performance, "now").mockReturnValue(performance.now() + 6000);
     await voice.start({});
     expect(ipc.startModDictation).toHaveBeenCalledTimes(1);
   });
@@ -154,14 +160,19 @@ describe("when the frame goes", () => {
     hears = { company: "OpenRouter", live: false };
     await voice.start({});
     voice.leftFrame();
-    voice.close();
-    expect(ipc.leaveDictation).toHaveBeenCalledWith(1);
+    // Still there, and hidden: whatever comes from here on would be seen by nobody.
+    voice.goes();
+    expect(ipc.leaveDictation.mock.calls).toEqual([[1]]);
     await after();
     expect(dictation.state().now).toMatchObject({ phase: "ending", company: "OpenRouter" });
     late({ kind: "words", done: ["Buy milk."], text: "" });
     late({ kind: "words", done: ["And eggs."], text: "" });
     late({ kind: "over", why: null, again: null });
     expect(dictation.state()).toMatchObject({ now: null, words: "Buy milk. And eggs." });
+    voice.close();
+    await after();
+    expect(ipc.leaveDictation).toHaveBeenCalledTimes(1);
+    expect(ipc.dropDictation).not.toHaveBeenCalled();
   });
 
   it("lets it be tried again from there when it couldn't be sent", async () => {
@@ -181,8 +192,20 @@ describe("when the frame goes", () => {
     ipc.leaveDictation.mockResolvedValue(false);
     hears = { company: "OpenRouter", live: false };
     await voice.start({});
+    voice.goes();
+    await after();
+    // The user may still come back to it, and try again what couldn't be sent.
+    expect(ipc.dropDictation).not.toHaveBeenCalled();
     voice.close();
     await after();
     expect(dictation.state().now).toBeNull();
+    expect(ipc.dropDictation.mock.calls).toEqual([[1]]);
+  });
+
+  it("closes the microphone of live words before it is gone", async () => {
+    await voice.start({});
+    voice.goes();
+    expect(ipc.leaveDictation).not.toHaveBeenCalled();
+    expect(ipc.dropDictation.mock.calls).toEqual([[1]]);
   });
 });

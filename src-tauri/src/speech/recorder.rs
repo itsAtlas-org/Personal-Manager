@@ -232,6 +232,24 @@ impl State {
     }
 }
 
+/// Whether nobody has spoken for so long that the meeting is over.
+#[derive(Default)]
+struct Silence {
+    /// In the microphone's own sound: a steady noise from the computer turns that down in the whole, and would
+    /// hide there that somebody speaks.
+    own: Pauses,
+    /// And with what the computer plays, where there may be the others in a call.
+    whole: Pauses,
+}
+
+impl Silence {
+    /// Music from the computer isn't quiet. Then the words have to agree that nobody speaks: somebody who only
+    /// listens to the others isn't cut off.
+    fn is_over(&self, no_words: impl FnOnce() -> bool) -> bool {
+        self.own.quiet_for() >= QUIET && (self.whole.quiet_for() >= QUIET || no_words())
+    }
+}
+
 struct Meeting {
     kept: Mutex<Kept>,
     tape: Tape,
@@ -588,9 +606,7 @@ impl Meeting {
             Some(computer) => computer.with(&mic),
             None => mic,
         };
-        let mut pauses = Pauses::default();
-        // The same for the microphone alone.
-        let mut own = Pauses::default();
+        let mut silence = Silence::default();
         let mut nothing = Some(0);
         // Whether this microphone gave any sound. One that is there and gives none isn't opened again and
         // again.
@@ -625,14 +641,14 @@ impl Meeting {
             let silent = sound.iter().all(|s| *s == 0);
             // The page shows with it that the microphone hears something, which the others mustn't hide.
             let level = loudness(&sound);
-            own.take(&sound);
+            silence.own.take(&sound);
             let sound = whole(sound);
             if let Err(e) = self.tape.add(&sound) {
                 return Some(format!(
                     "PM stopped recording, because it couldn't write to the disk: {e}"
                 ));
             }
-            pauses.take(&sound);
+            silence.whole.take(&sound);
             {
                 let mut state = self.state.lock().unwrap();
                 state.level = level;
@@ -650,10 +666,7 @@ impl Meeting {
                 }
             }
             self.tell_sometimes();
-            // Music from the computer isn't quiet. Then the microphone and the words have to agree that nobody
-            // speaks: somebody who only listens to the others isn't cut off.
-            let no_words = || self.state.lock().unwrap().no_words(self.tape.len());
-            if pauses.quiet_for() >= QUIET || (own.quiet_for() >= QUIET && no_words()) {
+            if silence.is_over(|| self.state.lock().unwrap().no_words(self.tape.len())) {
                 return Some("PM stopped recording: nobody spoke for 15 minutes.".into());
             }
             if self.tape.len() >= LONGEST {

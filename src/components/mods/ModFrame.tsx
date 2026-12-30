@@ -695,6 +695,7 @@ function SealedFrame({
         // A question about a call of a session that is over has nothing left to decide.
         dropQuestions();
       }
+      if (name === "lifecycle.suspend") mine.voice.goes();
       if (name === "session.closed") onClosedRef.current?.(closeReason(event?.payload));
     }).then(
       (opened) => {

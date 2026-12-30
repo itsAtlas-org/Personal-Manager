@@ -620,6 +620,30 @@ fn words_that_say_nothing_about_now_end_no_meeting() {
     assert!(!over(40), "a company gives them minutes later");
 }
 
+/// Rain, or a call in which somebody's fan runs. In the whole that hides somebody at the microphone.
+#[test]
+fn a_steady_noise_from_the_computer_ends_no_meeting_in_which_somebody_speaks() {
+    let wave = |loud: f64| -> Vec<i16> {
+        let at = |i| (loud * f64::sin(f64::from(i) * 0.2)) as i16;
+        (0..SECOND as i32 / 10).map(at).collect()
+    };
+    let (noise, talk, nobody) = (wave(700.0), wave(2_200.0), wave(5.0));
+    let (play, computer) = SystemSound::scripted();
+    let over_after = |mic: [&Vec<i16>; 2]| {
+        let mut silence = Silence::default();
+        (0..16 * 60 * 10).position(|tenth| {
+            let mic = mic[usize::from(tenth % 10 < 5)];
+            play(Ok(&noise));
+            silence.own.take(mic);
+            silence.whole.take(&computer.with(mic));
+            silence.is_over(|| false)
+        })
+    };
+    assert_eq!(over_after([&nobody, &talk]), None);
+    // Nobody there, and it is the noise that isn't taken for somebody.
+    assert!(over_after([&nobody, &nobody]).is_some_and(|tenth| tenth >= 15 * 60 * 10 - 1));
+}
+
 /// It is there to show a microphone that hears nothing.
 #[test]
 fn the_loudness_is_that_of_the_microphone_alone() {
