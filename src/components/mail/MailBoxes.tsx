@@ -3,15 +3,23 @@
 
 // The Mail tab's first column, in two parts. The inboxes: all of them together, and under that each
 // one, which the arrow folds away. Then the folders and labels: those of the one inbox being looked at,
-// or of every account, each under its address with an arrow of its own. A folder in a folder stands under
+// or of every account, each under its address with an arrow of its own, after the ones they all have, for
+// all of them together. A folder in a folder stands under
 // it, folded until its arrow is pressed. Entries hide and come back as
 // PM's own sidebar's do: right-click one to hide it, right-click the empty space (or All inboxes) for
 // the list of all of them.
 
 import { useRef, type MouseEvent, type ReactNode } from "react";
 import { openContextMenu, wantsAppMenu, type MenuItem } from "../../lib/contextMenu";
-import { flat, folderNodes, sameScope, unreadIn, type FolderNode } from "../../lib/mailFolders";
-import { foldersEntry, inboxEntry, type MailPrefs } from "../../lib/mailPrefs";
+import {
+  allNodes,
+  flat,
+  folderNodes,
+  sameScope,
+  unreadIn,
+  type FolderNode,
+} from "../../lib/mailFolders";
+import { ALL_FOLDERS, foldersEntry, inboxEntry, type MailPrefs } from "../../lib/mailPrefs";
 import type { MailAccount, MailScope } from "../../lib/types";
 import { cn } from "../ui";
 
@@ -27,6 +35,14 @@ export const AccountDot = ({ color }: { color: string }) => (
 interface Entry {
   id: string;
   label: string;
+}
+
+/** Folders that fold away together: an account's, or the ones all of them have. */
+interface Group {
+  entry: string;
+  label: string;
+  dot: string | null;
+  nodes: FolderNode[];
 }
 
 /** The arrow that folds what is under it away. */
@@ -79,6 +95,11 @@ export function MailBoxes(props: Props) {
   // offered until that is back.
   const entries = (hidden: ReadonlySet<string>): Entry[] => [
     ...accounts.map((a) => ({ id: inboxEntry(a), label: a.address })),
+    ...(accounts.length > 1 ? [{ id: ALL_FOLDERS, label: "All emails" }] : []),
+    ...(hidden.has(ALL_FOLDERS) ? [] : allNodes(accounts)).map((n) => ({
+      id: n.entry,
+      label: `${n.name} (all emails)`,
+    })),
     ...accounts.flatMap((a) => {
       const nodes = folderNodes(a);
       if (nodes.length === 0) return [];
@@ -172,10 +193,18 @@ export function MailBoxes(props: Props) {
   const inboxes = accounts.flatMap((a) => a.folders.filter((f) => f.role === "inbox"));
   const open = !prefs.accountsClosed;
   const isOn = (one: MailScope | null) => sameScope(scope, one);
-  const groups = accounts
+  const groups: Group[] = accounts
     .filter((a) => (only === null || a.source_id === only) && shown(foldersEntry(a)))
-    .map((a) => ({ account: a, nodes: folderNodes(a, prefs.hidden) }))
+    .map((a) => ({
+      entry: foldersEntry(a),
+      label: a.address,
+      dot: colors.get(a.source_id) ?? "currentColor",
+      nodes: folderNodes(a, prefs.hidden),
+    }))
     .filter((g) => g.nodes.length > 0);
+  const together = only === null && shown(ALL_FOLDERS) ? allNodes(accounts, prefs.hidden) : [];
+  if (together.length > 0)
+    groups.unshift({ entry: ALL_FOLDERS, label: "All emails", dot: null, nodes: together });
 
   /** A folder, with its arrow and what is in it. Where none has any, no room is kept for arrows. */
   const folder = (n: FolderNode, depth: number, nested: boolean): ReactNode => {
@@ -272,29 +301,28 @@ export function MailBoxes(props: Props) {
           Folders and labels
         </h2>
       )}
-      {groups.map(({ account: a, nodes }) => {
-        const entry = foldersEntry(a);
+      {groups.map(({ entry, label, dot, nodes }) => {
         const unfolded = !named || !prefs.foldersClosed.has(entry);
         const nested = flat(nodes).some((n) => n.inside.length > 0);
         return (
-          <div key={a.source_id} className="flex flex-col gap-0.5">
+          <div key={entry} className="flex flex-col gap-0.5">
             {named && (
               <div className="flex min-w-0 items-center gap-1" data-mail-entry={entry}>
                 <Fold
                   open={unfolded}
-                  label={`Folders of ${a.address}`}
-                  what={`the folders of ${a.address}`}
+                  label={`Folders of ${label}`}
+                  what={`the folders of ${label}`}
                   onFold={(closed) => props.onFoldFolders(entry, closed)}
                 />
-                <AccountDot color={colors.get(a.source_id) ?? "currentColor"} />
-                <span className="min-w-0 flex-1 truncate text-xs text-ink3" title={a.address}>
-                  {a.address}
+                {dot && <AccountDot color={dot} />}
+                <span className="min-w-0 flex-1 truncate text-xs text-ink3" title={label}>
+                  {label}
                 </span>
               </div>
             )}
             {unfolded && (
               <ul
-                aria-label={`Folders of ${a.address}`}
+                aria-label={`Folders of ${label}`}
                 className="m-0 flex list-none flex-col gap-0.5 p-0"
               >
                 {nodes.map((n) => folder(n, 0, nested))}

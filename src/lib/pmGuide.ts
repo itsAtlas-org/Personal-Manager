@@ -18,6 +18,7 @@ import {
   type SettingsTab,
 } from "../components/settings/registry";
 import type { Depth } from "../theme";
+import { readConnectorGrouping, type ConnectorGrouping } from "./connectorGrouping";
 import { HELP } from "./help";
 import { CORE_NAV, readNavPlacement, resolveNav, type CoreView } from "./nav";
 import type { PmGuide, PmGuidePart } from "./types";
@@ -55,6 +56,28 @@ export function wayTo(id: PlaceId): string | null {
 }
 
 const connector = (anchor: string) => `settings/connectors/${anchor}`;
+
+/** Settings › Connectors sorts its rows by company or by kind, and each way has its own sections. The help
+ *  entries are placed by company in `PLACES`; this is where they are when it is sorted by kind. */
+const BY_KIND: readonly (readonly [begins: string, place: PlaceId])[] = [
+  ["settings-contacts", connector(CONNECTOR_ANCHORS.people)],
+  ["settings-apple-", connector(CONNECTOR_ANCHORS.people)],
+  ["settings-apple-calendar", connector(CONNECTOR_ANCHORS.calendars)],
+  ["settings-apple-mail", connector(CONNECTOR_ANCHORS.mail)],
+  ["settings-gmail", connector(CONNECTOR_ANCHORS.mail)],
+  ["settings-calendar-google", connector(CONNECTOR_ANCHORS.calendars)],
+  ["settings-calendar-editing", connector(CONNECTOR_ANCHORS.calendars)],
+  ["settings-calendar-microsoft", connector(CONNECTOR_ANCHORS.calendars)],
+  ["settings-outlook-contacts", connector(CONNECTOR_ANCHORS.people)],
+  ["settings-outlook-mail", connector(CONNECTOR_ANCHORS.mail)],
+  ["settings-drive", connector(CONNECTOR_ANCHORS.files)],
+  ["settings-onedrive", connector(CONNECTOR_ANCHORS.files)],
+  ["settings-icloud-drive", connector(CONNECTOR_ANCHORS.files)],
+  ["settings-local-", connector(CONNECTOR_ANCHORS.files)],
+  ["connectors-google-", connector(CONNECTOR_ANCHORS.signIns)],
+  ["connectors-microsoft-", connector(CONNECTOR_ANCHORS.signIns)],
+  ["connectors-ics", connector(CONNECTOR_ANCHORS.calendars)],
+];
 
 /** Where each help entry's subject is, by the beginning of its id: the longest that fits counts. An empty
  *  place is something with no address of its own, such as the sidebar. */
@@ -182,31 +205,34 @@ const PLACES: readonly (readonly [begins: string, place: PlaceId])[] = [
 ];
 
 /** Where a help entry's subject is: a place, "" for one without an address, null when nobody has said. */
-export function placeOfHelp(id: string): PlaceId | null {
+export function placeOfHelp(id: string, by: ConnectorGrouping = "company"): PlaceId | null {
   const tab = id.startsWith("nav-") ? `tab/${id.slice("nav-".length)}` : null;
   if (tab && readPlace(tab)) return tab;
-  const fits = PLACES.filter(([begins]) => id.startsWith(begins));
-  fits.sort((a, b) => b[0].length - a[0].length);
-  return fits[0]?.[1] ?? null;
+  const longest = (places: typeof PLACES) =>
+    places
+      .filter(([begins]) => id.startsWith(begins))
+      .sort((a, b) => b[0].length - a[0].length)[0]?.[1];
+  return (by === "kind" ? longest(BY_KIND) : undefined) ?? longest(PLACES) ?? null;
 }
 
 /** What only helps somebody who is testing PM. */
 const FOR_DEVELOPERS = /^(dev-|nav-dev$|assistant-try$)/;
 
-function fromHelp(devMode: boolean): PmGuidePart[] {
+function fromHelp(devMode: boolean, by: ConnectorGrouping): PmGuidePart[] {
   return Object.entries(HELP)
     .filter(([id]) => devMode || !FOR_DEVELOPERS.test(id))
     .map(([id, { title, body }]) => {
-      const place = placeOfHelp(id) || null;
+      const place = placeOfHelp(id, by) || null;
       return { name: title, text: body, words: "", place, way: place && wayTo(place) };
     });
 }
 
-function fromSettings(): PmGuidePart[] {
+function fromSettings(by: ConnectorGrouping): PmGuidePart[] {
   return SETTINGS_TABS.flatMap((tab) => {
     const page = `settings/${tab.id}`;
     // Its only section would be the page itself.
-    const parts = tab.id === "apps" ? [{ ...tab, id: "" }] : tab.sections;
+    const parts =
+      tab.id === "apps" ? [{ ...tab, id: "" }] : tab.sections.filter((s) => !s.by || s.by === by);
     return parts.map(({ id, label, hint, keywords }) => {
       const place = id && id !== MCP_SECTION_ID ? `${page}/${id}` : page;
       return { name: label, text: hint, words: keywords, place, way: wayTo(place) };
@@ -217,8 +243,9 @@ function fromSettings(): PmGuidePart[] {
 /** Everything PM can say about itself, for one question. */
 export function pmGuide(depth: Depth, devMode = false): PmGuide {
   const nav = resolveNav(CORE_NAV, readNavPlacement(depth), { depth, devMode });
+  const by = readConnectorGrouping();
   return {
-    parts: [...fromSettings(), ...fromHelp(devMode)],
+    parts: [...fromSettings(by), ...fromHelp(devMode, by)],
     tabs: nav.shown.map((e) => e.label),
     hidden_tabs: [...nav.hidden, ...nav.dormant].map((e) => e.label),
     settings: SETTINGS_TABS.map((t) => t.label),

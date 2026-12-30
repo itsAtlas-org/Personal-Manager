@@ -42,6 +42,7 @@ import {
 } from "./settings/registry";
 import { useSettingsPending } from "../lib/settingsPending";
 import { ChosenSection } from "./settings/chosenSection";
+import { useConnectorGrouping } from "../lib/connectorGrouping";
 import { SectionList, useSectionsHere } from "./settings/SectionList";
 import { sectionIconStyles } from "./settings/sectionIcons";
 import { SavedTick } from "./settings/SavedTick";
@@ -99,6 +100,7 @@ export function SettingsView({
     localAi: localAiShown(localAi),
     apps: useMcpOffered(),
     voice: [useVoiceInputOn(), useMeetingsOn()].includes(true),
+    connectorsBy: useConnectorGrouping(),
   };
   const appSuggested = useAppSuggested();
   const [error, setError] = useState<string | null>(null);

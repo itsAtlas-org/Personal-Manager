@@ -2,6 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useConnectorGrouping,
+  writeConnectorGrouping,
+  type ConnectorGrouping,
+} from "../lib/connectorGrouping";
 import { driveStatus, oneDriveStatus } from "../lib/ipc";
 import type { GoogleGrantOutcome } from "../lib/googleGrantNote";
 import { Button, Card, Explain, SectionInfo, SegmentedControl, SettingRow } from "./ui";
@@ -21,6 +26,9 @@ import { OutlookMailConnection } from "./OutlookMailConnection";
 import { IcsFeedSubscription } from "./IcsFeedSubscription";
 import { ConnectorRow } from "./ConnectorRow";
 import { AccountBoard, type BoardService } from "./connectors/AccountBoard";
+import { KindBoard } from "./connectors/KindBoard";
+import { SignInContext } from "./connectors/ServiceParts";
+import { SyncAllButton, SyncProgressLine } from "./connectors/SyncAll";
 import {
   CalendarGlyph,
   CloudGlyph,
@@ -29,6 +37,7 @@ import {
   LinkGlyph,
   MailGlyph,
   PeopleGlyph,
+  KeyGlyph,
   PersonGlyph,
 } from "./connectors/serviceIcons";
 import {
@@ -43,7 +52,8 @@ import {
  * can index them, and where the read-only calendar lives.
  *
  * One short list, a row each for Google, Microsoft, Apple, folders on this computer and calendar
- * links; a row opens in place to its details, and connected rows come first. A provider's
+ * links, or, at the switch over it, for calendars, contacts, files and email; a row opens in place to its
+ * details, and connected rows come first. The button beside the switch syncs everything. A provider's
  * BYO-OAuth client is provider-level (one client powers all of that provider's services), so it is
  * set up once at the top of that provider's row, with the multi-account guidance beside it. Every
  * connection is **made and removed on its own** — nothing cascades.
@@ -55,91 +65,406 @@ export function ConnectorsSettings({
   indexingSpeed: "fast" | "gentle";
   onChangeIndexingSpeed: (speed: "fast" | "gentle") => void;
 }) {
+  const by = useConnectorGrouping();
+  // What the blocks say of themselves. Sorted another way they are other blocks, and speak again.
+  const [said, setSaid] = useState<{ by: ConnectorGrouping; parts: Said }>({ by, parts: {} });
+  const report = useCallback(
+    (key: string, summary: ConnectorSummary) => {
+      setSaid((was) => ({ by, parts: { ...(was.by === by ? was.parts : {}), [key]: summary } }));
+    },
+    [by],
+  );
+  const parts = said.by === by ? said.parts : {};
+
   return (
     <div data-help="settings-connectors">
       {/* The page's heading is Settings' own. */}
-      <div className="flex items-center gap-1">
-        <p className="text-sm text-ink3">What PM can find and use.</p>
-        <Explain title="What are connectors?">
-          <p>
-            Connect your accounts and folders so PM can find and use what’s in them. You set up a
-            provider’s sign-in once and all its services share it.
-          </p>
-          <p>
-            Each connection is made and removed on its own. A calendar account starts with all its
-            calendars ticked; untick any you don’t want.
-          </p>
-          <p>Passwords and sign-in tokens are kept only in your keychain.</p>
-        </Explain>
+      <div className="conn-top">
+        <div className="flex items-center gap-1">
+          <p className="text-sm text-ink3">What PM can find and use.</p>
+          <Explain title="What are connectors?">
+            <p>
+              Connect your accounts and folders so PM can find and use what’s in them. You set up a
+              provider’s sign-in once and all its services share it.
+            </p>
+            <p>
+              Each connection is made and removed on its own. A calendar account starts with all its
+              calendars ticked; untick any you don’t want.
+            </p>
+            <p>
+              PM keeps everything up to date by itself. Sync everything does it now: calendars,
+              contacts, email and files at the same time, and one account after another in each.
+            </p>
+            <p>Passwords and sign-in tokens are kept only in your keychain.</p>
+          </Explain>
+        </div>
+        <div className="conn-top-actions">
+          <SegmentedControl
+            ariaLabel="Sort connectors"
+            value={by}
+            onChange={writeConnectorGrouping}
+            options={[
+              { value: "company", label: "By company" },
+              { value: "kind", label: "By kind" },
+            ]}
+          />
+          <SyncAllButton items={Object.values(parts).flatMap((p) => p.syncs ?? [])} />
+        </div>
       </div>
+      <SyncProgressLine />
 
       <JoinedVaultBanner />
 
-      <ConnectorList />
+      <ConnectorSummaryContext value={report}>
+        {by === "company" ? <ByCompany said={parts} /> : <ByKind said={parts} />}
+      </ConnectorSummaryContext>
 
       <IndexingSpeedControl value={indexingSpeed} onChange={onChangeIndexingSpeed} />
     </div>
   );
 }
 
-/** The blocks each row waits to hear from before the list is put in order. */
-const PARTS = {
-  google: ["google-calendar", "google-contacts", "google-drive", "google-mail"],
-  microsoft: ["microsoft-drive", "microsoft-calendar", "microsoft-contacts", "microsoft-mail"],
-  apple: ["apple-accounts", "apple-links", "apple-drive"],
-  device: ["folders"],
-  links: ["links"],
-} as const;
+type Said = Record<string, ConnectorSummary>;
 
-type RowKey = keyof typeof PARTS;
-const ROWS = Object.keys(PARTS) as RowKey[];
+interface Row {
+  key: string;
+  /** The blocks it waits to hear from before the list is put in order. */
+  parts: readonly string[];
+  draw: (state: RowState) => ReactNode;
+}
 
-function ConnectorList() {
-  const [said, setSaid] = useState<Record<string, ConnectorSummary>>({});
-  const report = useCallback((key: string, summary: ConnectorSummary) => {
-    setSaid((all) => ({ ...all, [key]: summary }));
-  }, []);
+function ByCompany({ said }: { said: Said }) {
+  return (
+    <ConnectorList
+      said={said}
+      rows={[
+        {
+          key: "google",
+          parts: ["google-calendar", "google-contacts", "google-drive", "google-mail"],
+          draw: (state) => <GoogleProvider state={state} />,
+        },
+        {
+          key: "microsoft",
+          parts: ["microsoft-drive", "microsoft-calendar", "microsoft-contacts", "microsoft-mail"],
+          draw: (state) => <MicrosoftProvider state={state} />,
+        },
+        {
+          key: "apple",
+          parts: ["apple-accounts", "apple-links", "apple-drive"],
+          draw: (state) => <AppleProvider state={state} />,
+        },
+        { key: "device", parts: ["folders"], draw: (state) => <ThisDevice state={state} /> },
+        {
+          key: "links",
+          parts: ["links"],
+          draw: (state) => <CalendarSubscriptions state={state} />,
+        },
+      ]}
+    />
+  );
+}
 
-  const state = (row: RowKey): RowState => rowState(PARTS[row].map((k) => said[k]));
+/** The same blocks sorted by what they bring. The two sign-ins that need setting up serve several kinds,
+ *  so they have a row of their own, and stand in for "Connect" wherever one is still missing. */
+function ByKind({ said }: { said: Said }) {
+  const google = useGoogleClient();
+  const microsoft = useMicrosoftClient();
+  const grants = { grantOutcome: google.grantOutcome, onGrantOutcome: google.setGrantOutcome };
+  const signIns = [google.configured && "Google", microsoft.configured && "Microsoft"].filter(
+    (n): n is string => n !== false,
+  );
+
+  return (
+    <SignInContext
+      value={{
+        Google: <GoogleCredentialBlock configured={false} onChange={google.onClientChange} />,
+        Microsoft: (
+          <MicrosoftCredentialBlock configured={false} onChange={microsoft.onClientChange} />
+        ),
+      }}
+    >
+      <ConnectorList
+        said={said}
+        rows={[
+          {
+            key: "calendars",
+            parts: ["google-calendar", "microsoft-calendar", "apple-calendar", "links"],
+            draw: (state) => (
+              <ConnectorRow
+                title="Calendar"
+                foldName="Kind: calendar"
+                id={CONNECTOR_ANCHORS.calendars}
+                brings="Google, Outlook, iCloud and calendar links"
+                icon={<CalendarGlyph />}
+                state={state}
+              >
+                <KindBoard
+                  service="calendar"
+                  icon={<CalendarGlyph />}
+                  sources={[
+                    {
+                      company: "Google",
+                      name: "Google Calendar",
+                      helpId: "settings-calendar-google",
+                      block: (
+                        <CalendarConnection
+                          provider="google"
+                          refreshSignal={google.signal}
+                          {...grants}
+                        />
+                      ),
+                    },
+                    {
+                      company: "Microsoft",
+                      name: "Outlook Calendar",
+                      helpId: "settings-calendar-microsoft",
+                      block: (
+                        <CalendarConnection provider="microsoft" refreshSignal={microsoft.signal} />
+                      ),
+                    },
+                    {
+                      company: "Apple",
+                      name: "iCloud Calendar",
+                      helpId: "settings-apple-calendar",
+                      block: <AppleAccountConnection only="calendar" />,
+                    },
+                  ]}
+                />
+                <Divider />
+                <div id={CONNECTOR_ANCHORS.links}>
+                  <IcsFeedSubscription every />
+                </div>
+              </ConnectorRow>
+            ),
+          },
+          {
+            key: "people",
+            parts: ["google-contacts", "microsoft-contacts", "apple-contacts"],
+            draw: (state) => (
+              <ConnectorRow
+                title="Contacts"
+                foldName="Kind: contacts"
+                id={CONNECTOR_ANCHORS.people}
+                brings="Google, Outlook and iCloud"
+                icon={<PeopleGlyph />}
+                state={state}
+              >
+                <KindBoard
+                  service="contacts"
+                  icon={<PeopleGlyph />}
+                  sources={[
+                    {
+                      company: "Google",
+                      name: "Google Contacts",
+                      helpId: "settings-contacts",
+                      anchor: CONNECTOR_ANCHORS.googleContacts,
+                      block: (
+                        <ContactsConnection
+                          configured={google.configured}
+                          refreshSignal={google.signal}
+                          {...grants}
+                        />
+                      ),
+                    },
+                    {
+                      company: "Microsoft",
+                      name: "Outlook Contacts",
+                      helpId: "settings-outlook-contacts",
+                      anchor: CONNECTOR_ANCHORS.outlookContacts,
+                      block: (
+                        <OutlookContactsConnection
+                          configured={microsoft.configured}
+                          refreshSignal={microsoft.signal}
+                        />
+                      ),
+                    },
+                    {
+                      company: "Apple",
+                      name: "iCloud Contacts",
+                      helpId: "settings-apple-contacts",
+                      anchor: CONNECTOR_ANCHORS.appleContacts,
+                      block: <AppleAccountConnection only="contacts" />,
+                    },
+                  ]}
+                />
+              </ConnectorRow>
+            ),
+          },
+          {
+            key: "files",
+            // iCloud Drive is one of the folders.
+            parts: ["google-drive", "microsoft-drive", "folders"],
+            draw: (state) => (
+              <ConnectorRow
+                title="Files and cloud storage"
+                foldName="Kind: files"
+                id={CONNECTOR_ANCHORS.files}
+                brings="Drive, OneDrive, iCloud Drive and folders"
+                icon={<FilesGlyph />}
+                state={state}
+              >
+                <KindBoard
+                  service="drive"
+                  icon={<FilesGlyph />}
+                  sources={[
+                    {
+                      company: "Google",
+                      name: "Google Drive",
+                      helpId: "settings-drive",
+                      block: (
+                        <CloudDriveConnection
+                          provider="google"
+                          refreshSignal={google.signal}
+                          {...grants}
+                        />
+                      ),
+                    },
+                    {
+                      company: "Microsoft",
+                      name: "OneDrive",
+                      helpId: "settings-onedrive",
+                      block: (
+                        <CloudDriveConnection
+                          provider="microsoft"
+                          refreshSignal={microsoft.signal}
+                        />
+                      ),
+                    },
+                  ]}
+                />
+                <Divider />
+                <div id={CONNECTOR_ANCHORS.device}>
+                  <LocalFolderConnection />
+                </div>
+                <Divider />
+                <ICloudDriveConnection listedAbove />
+              </ConnectorRow>
+            ),
+          },
+          {
+            key: "mail",
+            parts: ["google-mail", "microsoft-mail", "apple-mail"],
+            draw: (state) => (
+              <ConnectorRow
+                title="Email"
+                foldName="Kind: email"
+                id={CONNECTOR_ANCHORS.mail}
+                brings="Gmail, Outlook and iCloud Mail"
+                icon={<MailGlyph />}
+                state={state}
+              >
+                <KindBoard
+                  service="mail"
+                  icon={<MailGlyph />}
+                  sources={[
+                    {
+                      company: "Google",
+                      name: "Gmail",
+                      helpId: "settings-gmail",
+                      anchor: CONNECTOR_ANCHORS.googleMail,
+                      block: (
+                        <GoogleMailConnection
+                          configured={google.configured}
+                          refreshSignal={google.signal}
+                          {...grants}
+                        />
+                      ),
+                    },
+                    {
+                      company: "Microsoft",
+                      name: "Outlook Mail",
+                      helpId: "settings-outlook-mail",
+                      anchor: CONNECTOR_ANCHORS.microsoftMail,
+                      block: (
+                        <OutlookMailConnection
+                          configured={microsoft.configured}
+                          refreshSignal={microsoft.signal}
+                        />
+                      ),
+                    },
+                    {
+                      company: "Apple",
+                      name: "iCloud Mail",
+                      helpId: "settings-apple-mail",
+                      anchor: CONNECTOR_ANCHORS.appleMail,
+                      block: <AppleAccountConnection only="mail" />,
+                    },
+                  ]}
+                />
+              </ConnectorRow>
+            ),
+          },
+          {
+            key: "signIns",
+            parts: [],
+            draw: () => (
+              <ConnectorRow
+                title="Google and Microsoft sign-in"
+                foldName="Kind: sign-ins"
+                id={CONNECTOR_ANCHORS.signIns}
+                brings="The app each one lets PM in through"
+                icon={<KeyGlyph />}
+                state={{ names: signIns, attention: "", syncing: false, syncs: [], lastSync: null }}
+              >
+                <div id={CONNECTOR_ANCHORS.google}>
+                  <GoogleCredentialBlock
+                    configured={google.configured}
+                    onChange={google.onClientChange}
+                  />
+                  {google.configured && <GoogleMultiAccountHelp />}
+                </div>
+                <Divider />
+                <div id={CONNECTOR_ANCHORS.microsoft}>
+                  <MicrosoftCredentialBlock
+                    configured={microsoft.configured}
+                    onChange={microsoft.onClientChange}
+                  />
+                </div>
+                <Divider />
+                <p id={CONNECTOR_ANCHORS.apple} className="text-xs text-ink3">
+                  Apple needs nothing set up here: each account signs in with a password you make
+                  for PM, when you add its calendar, contacts or mail above.
+                </p>
+              </ConnectorRow>
+            ),
+          },
+        ]}
+      />
+    </SignInContext>
+  );
+}
+
+function ConnectorList({ rows, said }: { rows: Row[]; said: Said }) {
+  const state = (row: Row): RowState => rowState(row.parts.map((k) => said[k]));
   // Connected rows go first, once, when everything has been read: a row that jumps while someone is
   // using it (they have just connected it) would take the keyboard with it.
-  const [order, setOrder] = useState<RowKey[]>(ROWS);
-  const [sorted, setSorted] = useState(false);
-  const allRead = ROWS.every((r) => PARTS[r].every((k) => k in said));
-  if (allRead && !sorted) {
-    setSorted(true);
-    setOrder(
-      [...ROWS].sort(
-        (a, b) =>
-          Number((state(b)?.names.length ?? 0) > 0) - Number((state(a)?.names.length ?? 0) > 0),
-      ),
-    );
+  const [order, setOrder] = useState<string[] | null>(null);
+  if (order === null && rows.every((r) => r.parts.every((k) => k in said))) {
+    const connected = (r: Row) => Number((state(r)?.names.length ?? 0) > 0);
+    // One that waits for no block isn't a connection: it keeps its place at the end.
+    const sorted = rows
+      .filter((r) => r.parts.length > 0)
+      .sort((a, b) => connected(b) - connected(a));
+    setOrder([...sorted, ...rows.filter((r) => r.parts.length === 0)].map((r) => r.key));
   }
+  const inOrder = order
+    ? [...rows].sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key))
+    : rows;
 
   // Putting the rows in order can move what a deep link has just scrolled to.
   const list = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    if (sorted) list.current?.querySelector(".pm-locate")?.scrollIntoView?.({ block: "start" });
-  }, [sorted]);
-
-  const rows: Record<RowKey, ReactNode> = {
-    google: <GoogleProvider state={state("google")} />,
-    microsoft: <MicrosoftProvider state={state("microsoft")} />,
-    apple: <AppleProvider state={state("apple")} />,
-    device: <ThisDevice state={state("device")} />,
-    links: <CalendarSubscriptions state={state("links")} />,
-  };
+    if (order) list.current?.querySelector(".pm-locate")?.scrollIntoView?.({ block: "start" });
+  }, [order]);
 
   return (
-    <ConnectorSummaryContext value={report}>
-      <div ref={list}>
-        <Card className="pm-set-rowlist mt-4 divide-y divide-rule px-4">
-          {order.map((row) => (
-            <div key={row}>{rows[row]}</div>
-          ))}
-        </Card>
-      </div>
-    </ConnectorSummaryContext>
+    <div ref={list}>
+      <Card className="pm-set-rowlist mt-4 divide-y divide-rule px-4">
+        {inOrder.map((row) => (
+          <div key={row.key}>{row.draw(state(row))}</div>
+        ))}
+      </Card>
+    </div>
   );
 }
 
@@ -241,17 +566,9 @@ const MICROSOFT_SERVICES: BoardService[] = [
   },
 ];
 
-/**
- * The **Google** row: the one BYO Google client (shared by Calendar, Contacts, Drive and Gmail)
- * set up once at the top, the "more than one account?" guidance beside it, then each Google service.
- *
- * The shared client is **provider-level** (`google::has_client()` — a single global flag), so this
- * row owns the `configured` flag (read from `drive_status`, which carries that flag) and renders
- * {@link GoogleCredentialBlock} once. Saving/clearing it bumps `signal`, which the child services
- * watch (via their `refreshSignal` prop) to refetch — so their connect buttons / account lists track
- * the new client state without each embedding its own copy of the setup block.
- */
-function GoogleProvider({ state }: { state: RowState }) {
+/** The one Google sign-in every Google service shares: whether it is set up, and what its services have to
+ *  be told (`signal` goes up when it is saved or cleared). */
+function useGoogleClient() {
   const [configured, setConfigured] = useState(false);
   const [signal, setSignal] = useState(0);
   // The last Google disconnect's "PM kept its access because…" note. Held here, not in either section,
@@ -277,6 +594,48 @@ function GoogleProvider({ state }: { state: RowState }) {
     await refreshConfigured();
     setSignal((n) => n + 1);
   }, [refreshConfigured]);
+
+  return { configured, signal, onClientChange, grantOutcome, setGrantOutcome };
+}
+
+/** The same for Microsoft, whose client is public: an ID, no secret. */
+function useMicrosoftClient() {
+  const [configured, setConfigured] = useState(false);
+  const [signal, setSignal] = useState(0);
+
+  const refreshConfigured = useCallback(async () => {
+    try {
+      const s = await oneDriveStatus();
+      setConfigured(s.oauth_client_configured);
+    } catch {
+      // OneDrive surfaces its own errors; a failed flag read just leaves setup showing.
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshConfigured();
+  }, [refreshConfigured]);
+
+  const onClientChange = useCallback(async () => {
+    await refreshConfigured();
+    setSignal((n) => n + 1);
+  }, [refreshConfigured]);
+
+  return { configured, signal, onClientChange };
+}
+
+/**
+ * The **Google** row: the one BYO Google client (shared by Calendar, Contacts, Drive and Gmail)
+ * set up once at the top, the "more than one account?" guidance beside it, then each Google service.
+ *
+ * The shared client is **provider-level** (`google::has_client()` — a single global flag), so this
+ * row owns the `configured` flag (read from `drive_status`, which carries that flag) and renders
+ * {@link GoogleCredentialBlock} once. Saving/clearing it bumps `signal`, which the child services
+ * watch (via their `refreshSignal` prop) to refetch — so their connect buttons / account lists track
+ * the new client state without each embedding its own copy of the setup block.
+ */
+function GoogleProvider({ state }: { state: RowState }) {
+  const { configured, signal, onClientChange, grantOutcome, setGrantOutcome } = useGoogleClient();
 
   return (
     <ConnectorRow
@@ -329,26 +688,7 @@ function GoogleProvider({ state }: { state: RowState }) {
  * `onedrive_status` and lifts {@link MicrosoftCredentialBlock} above its services.
  */
 function MicrosoftProvider({ state }: { state: RowState }) {
-  const [configured, setConfigured] = useState(false);
-  const [signal, setSignal] = useState(0);
-
-  const refreshConfigured = useCallback(async () => {
-    try {
-      const s = await oneDriveStatus();
-      setConfigured(s.oauth_client_configured);
-    } catch {
-      // OneDrive surfaces its own errors; a failed flag read just leaves setup showing.
-    }
-  }, []);
-
-  useEffect(() => {
-    void refreshConfigured();
-  }, [refreshConfigured]);
-
-  const onClientChange = useCallback(async () => {
-    await refreshConfigured();
-    setSignal((n) => n + 1);
-  }, [refreshConfigured]);
+  const { configured, signal, onClientChange } = useMicrosoftClient();
 
   return (
     <ConnectorRow
@@ -492,7 +832,7 @@ function IndexingSpeedControl({
           <Explain title="What do Fast and Gentle do?">
             <p>
               This sets how hard PM works your computer while it indexes Drive files and imports.
-              Calendars are tiny and always sync at full speed.
+              Calendars and mail don&rsquo;t wait for it: mail comes as fast as its provider allows.
             </p>
             <p>
               <span className="font-medium text-ink">Fast</span> uses as much processor and memory

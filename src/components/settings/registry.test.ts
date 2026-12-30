@@ -97,6 +97,15 @@ describe("Settings search", () => {
     expect(found("dictation")).toEqual(["voice"]);
   });
 
+  it("offers the Connectors sections of the grouping in force, not the other's", () => {
+    const byKind = { ...all, connectorsBy: "kind" as const };
+    expect(found("google")).not.toContain("sec-connectors-mail");
+    expect(found("gmail", byKind)).toContain("sec-connectors-mail");
+    expect(found("google", byKind)).not.toContain("sec-connectors-google");
+    expect(found("folder", byKind)).toContain("sec-connectors-files");
+    expect(found("indexing", byKind)).toContain("sec-connectors-speed");
+  });
+
   it("offers nothing for words no setting answers to, or for nothing typed", () => {
     expect(found("aardvark")).toEqual([]);
     expect(found("   ")).toEqual([]);

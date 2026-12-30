@@ -112,6 +112,32 @@ afterEach(() => {
 });
 
 describe("a synced event's menu", () => {
+  it("offers a repeating event to the mods that take one, and the tab of the mod that has it", () => {
+    const add = vi.fn();
+    const addToMod = { mods: [{ id: "atlas.finances", name: "Finances" }], add };
+    const e = ev({ recurring: true });
+    const d = deps({ addToMod });
+    pick(menu(e, d), "Add to Finances");
+    expect(add).toHaveBeenCalledWith("atlas.finances", e);
+    expect(labels(menu(ev(), d))).not.toContain("Add to Finances");
+    expect(labels(menu(e, deps()))).not.toContain("Add to Finances");
+    const mark = {
+      source: "mod:atlas.finances",
+      label: "Finances",
+      tab: "Finances",
+      title: "Film box",
+      today: "Film box: £9.99",
+    };
+    const m = menu({ ...e, mod_mark: mark }, d);
+    expect(m.label).toBe("Event Film box: £9.99 · Finances");
+    expect(labels(m)).not.toContain("Add to Finances");
+    pick(m, "Open in Finances");
+    expect(d.onOpenMod).toHaveBeenCalledWith("mod:atlas.finances");
+    // Its tab can't be opened now.
+    const off = menu({ ...e, mod_mark: { ...mark, tab: null } }, d);
+    expect(labels(off).filter((l) => /Finances/.test(l))).toEqual([]);
+  });
+
   it("offers what the popover offers, in its order, the delete last and ending in …", () => {
     const e = ev({ html_link: "https://cal/e1", conference_url: "https://meet/x" });
     const m = menu(e, deps({ milestones: [milestone] }));

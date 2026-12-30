@@ -70,6 +70,8 @@ import {
   useCalendarOverlays,
 } from "../../lib/calendarOverlays";
 import type { ModView } from "../../lib/nav";
+import { takersOf, type AddToMod } from "../../lib/addToMod";
+import { markOwnEvents, modMarks } from "../../lib/ownEvents";
 import { milestoneOverlayEvents, taskOverlayEvents } from "../../lib/runway";
 import {
   hideFinished,
@@ -384,6 +386,9 @@ interface CalendarViewProps {
   onOpenProject?: (project: string) => void;
   /** Open a mod's tab — wired to the entries mods put on the calendar, the Pinboard's among them. */
   onOpenMod?: (view: ModView) => void;
+  /** The mods a repeating event can be added to (addToMod.ts). Absent in the pop-out, which has no mod's
+   *  tab to hand it to. */
+  addToMod?: AddToMod;
   /** Open the Calendar in a window of its own (#1039). Absent in that window itself. */
   onPopOut?: () => void;
   /** Hold the calendar list in the header, as a "Calendars n/m" popover. Set by the pop-out, which has
@@ -429,6 +434,7 @@ const CURSOR_SETTLE_MS = 250;
 export function CalendarView({
   onOpenProject,
   onOpenMod,
+  addToMod,
   onPopOut,
   rosterInHeader = false,
   reveal,
@@ -1373,6 +1379,8 @@ export function CalendarView({
     () => modOverlayEvents(overlays, opensMods, hidden),
     [overlays, opensMods, hidden],
   );
+  // The person's own events that a mod has in its list are drawn as the mod's (ownEvents.ts).
+  const markOf = useMemo(() => modMarks(overlays, hidden), [overlays, hidden]);
 
   // Open tasks as synthetic all-day events — the third first-party overlay (PA-1): one chip on the
   // plan's first day (today once that has passed, so unfinished work moves on daily), else on the
@@ -1442,9 +1450,12 @@ export function CalendarView({
     // A move being asked about, saved, or landed and not yet read back is drawn where it was
     // dropped. After the dedup: before it, the moved copy's key would change, and the other
     // account's copy would come back at the old time.
-    const shown = applyPending(
-      markDeclined(out, copies, (id) => address.get(id) ?? null),
-      writes.moves,
+    const shown = markOwnEvents(
+      applyPending(
+        markDeclined(out, copies, (id) => address.get(id) ?? null),
+        writes.moves,
+      ),
+      markOf,
     );
     // PM's own overlays and the mods' ride on top, each toggleable like a calendar via the same `hidden` set.
     // Their events carry a null uid + a unique calendar_id, so they skip the dedup and hide filter
@@ -1458,6 +1469,7 @@ export function CalendarView({
     hidden,
     milestoneEvents,
     modEvents,
+    markOf,
     taskEvents,
     writes.hiddenIds,
     writes.removalIds,
@@ -1655,6 +1667,8 @@ export function CalendarView({
     ? (events.find((e) => e.id === eventPopup.ev.id) ?? eventPopup.ev)
     : null;
 
+  const popupMark = popupEvent ? markOf(popupEvent) : undefined;
+
   // Clicking an event: a PM overlay keeps its jump (a milestone opens its project, a mod's entry the
   // mod's tab), while a real synced event opens the in-place detail popup anchored at the click. Every
   // event is clickable but a mod's with no tab to open (`inert`, which the views draw as such). While
@@ -1702,6 +1716,7 @@ export function CalendarView({
     onOpenProject,
     overlays,
     onOpenMod,
+    addToMod,
     quickOpen,
     announce,
   });
@@ -2483,6 +2498,22 @@ export function CalendarView({
                 }
               : undefined
           }
+          mark={popupMark}
+          onOpenMod={
+            onOpenMod && popupMark && popupMark.tab !== null
+              ? () => {
+                  setEventPopup(null);
+                  onOpenMod(popupMark.source as ModView);
+                }
+              : undefined
+          }
+          addTo={takersOf(popupEvent, addToMod, popupMark?.source).map(({ id, name }) => ({
+            name,
+            onAdd: () => {
+              setEventPopup(null);
+              addToMod?.add(id, popupEvent);
+            },
+          }))}
           editing={popoverEditing(popupEvent)}
           describeSeries={writes.describeSeries}
           onLogMeeting={() => {
