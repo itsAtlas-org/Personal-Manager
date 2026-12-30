@@ -9,6 +9,7 @@
 //! from the web: nothing here can search. The person waits for it, so on a local model it goes before
 //! background work, as a chat does.
 
+use std::future::Future;
 use std::sync::{Arc, Mutex};
 
 use chrono::Utc;
@@ -134,14 +135,23 @@ pub async fn ask_in_focus(
     require_changes_window(&window)?;
     let app = window.app_handle().clone();
     let typed = focus::typed(&text)?;
+    in_turn(&app, &typed, answer(&app, &typed, &on_words)).await
+}
+
+/// Take the turn for one line and let `work` answer it. `None` when the person stopped it.
+pub(super) async fn in_turn(
+    app: &AppHandle,
+    typed: &str,
+    work: impl Future<Output = Result<Exchange>> + Send,
+) -> Result<Option<Exchange>> {
     let state = app.state::<AppState>();
     // Background work that waits for a quiet moment waits for this too.
     state.mark_user_activity();
-    let stop = state.focus_talk.begin(&typed, state.store_epoch())?;
+    let stop = state.focus_talk.begin(typed, state.store_epoch())?;
     let _turn = InTurn(app.clone());
     let _ = app.emit(CHANGED, ());
     tokio::select! {
-        answered = state.in_one_vault(Box::pin(answer(&app, &typed, &on_words))) => answered.map(Some),
+        answered = state.in_one_vault(Box::pin(work)) => answered.map(Some),
         // Dropping the answer drops its request.
         () = stop.notified() => Ok(None),
     }
@@ -242,6 +252,7 @@ async fn answer(app: &AppHandle, typed: &str, on_words: &Channel<String>) -> Res
             model: &model,
             local: meta.provider == Provider::Local,
             asked_at,
+            about_pm: None,
         },
         Utc::now(),
     )
@@ -354,9 +365,9 @@ fn into_a_chat(state: &AppState, exchange: i64, now: chrono::DateTime<Utc>) -> R
     Ok(chat_id)
 }
 
-/// The question the router is shown beside a new line: the last one, while a line may go on from it.
-pub(super) fn line_before(conn: &rusqlite::Connection) -> Result<Option<String>> {
-    Ok(focus::earlier(conn, Utc::now())?.pop().map(|e| e.question))
+/// The exchange a new line may go on from, for the router.
+pub(super) fn before_it(conn: &rusqlite::Connection) -> Result<Option<Exchange>> {
+    Ok(focus::earlier(conn, Utc::now())?.pop())
 }
 
 #[cfg(test)]
@@ -415,6 +426,7 @@ mod tests {
                     model: "m",
                     local: true,
                     asked_at: now,
+                    about_pm: None,
                 };
                 last = focus::keep(&conn, &new, now).unwrap().id;
             }

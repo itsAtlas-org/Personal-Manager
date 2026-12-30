@@ -1204,7 +1204,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "focus-box": {
     title: "Say what you mean",
-    body: "Type in plain words. Say something's done and PM ticks it off, say how you want reminders and it saves that, or ask a question and it opens a chat. It asks before crossing anything off. With the assistant on, it answers questions about your own things right here, and your next line can go on from the answer. A question for a chat, which can search the web, goes there only when you press Ask in Chat.",
+    body: "Type in plain words. Say something's done and PM ticks it off, say how you want reminders and it saves that, or ask a question and it opens a chat. It asks before crossing anything off. With the assistant on, it answers questions about your own things right here, and your next line can go on from the answer. A question for a chat, which can search the web, goes there only when you press Ask in Chat. Ask about PM itself too: how something works, where it is, or what you wish it could do.",
   },
   "focus-box-input": {
     title: "Type here",

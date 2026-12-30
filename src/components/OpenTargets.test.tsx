@@ -23,6 +23,7 @@ const to = {
   onOpenEvent: vi.fn(),
   onOpenChat: vi.fn(),
   onOpenPerson: vi.fn(),
+  onOpenPlace: vi.fn(),
 };
 const Failure = () => <p data-testid="failure">{useLinkFailure()}</p>;
 
@@ -57,6 +58,12 @@ describe("OpenTargets", () => {
       ["#pm-open/document/9", openReaderById, 9],
       ["#pm-open/chat/2", to.onOpenChat, 2],
       [`#pm-open/person/${uid}`, to.onOpenPerson, uid],
+      ["#pm-open/place/tab%2Fcalendar", to.onOpenPlace, { kind: "tab", view: "calendar" }],
+      [
+        "#pm-open/place/settings%2Fsearch%2Fsec%2Dsearch%2Dweb",
+        to.onOpenPlace,
+        { kind: "settings", tab: "search", section: "sec-search-web" },
+      ],
     ] as const) {
       show(address);
       expect(opened).toHaveBeenLastCalledWith(by);

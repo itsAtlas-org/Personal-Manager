@@ -3797,6 +3797,8 @@ export type FocusRoute =
   /** `world`: it is about something outside PM. Otherwise PM couldn't place it. */
   | { kind: "choose"; text: string; world: boolean }
   | { kind: "edit"; project: string | null }
+  /** About PM itself. `idea`: something the person wants of it. */
+  | { kind: "about_pm"; text: string; idea: boolean }
   /** Something is to be added, moved or deleted, which the box can't do yet. */
   | { kind: "change"; text: string }
   | { kind: "unclear" };
@@ -3814,6 +3816,18 @@ export interface FocusExchange {
   local: boolean;
   /** The next line may go on from it. */
   open: boolean;
+  /** What an answer about PM itself offers besides its words; null for any other answer. */
+  about_pm: PmOffer | null;
+}
+
+/** Mirrors `Offer` in src-tauri/src/assistant/about_pm.rs. */
+export interface PmOffer {
+  /** A prompt to copy, for somebody who makes PM. */
+  prompt: string | null;
+  /** It is something PM doesn't have, which somebody could make. */
+  wish: boolean;
+  a_mod: boolean;
+  looked_online: boolean;
 }
 
 /** Mirrors `Talk` in src-tauri/src/commands/assistant_focus.rs. */
@@ -5883,4 +5897,24 @@ export interface AssistantLog {
   entries: AssistantEntry[];
   /** How many changes in the whole log can be undone. */
   standing: number;
+}
+
+/** One part of PM as its own help and settings list describe it. Mirrors `Part` in
+ *  src-tauri/src/assistant/about_pm.rs. */
+export interface PmGuidePart {
+  name: string;
+  text: string;
+  /** More words somebody might use for it. */
+  words: string;
+  /** What a link to it opens (`lib/pmGuide.ts`), and the way there in words. */
+  place: string | null;
+  way: string | null;
+}
+
+/** What PM says about itself, sent along with a question about it. Mirrors `Guide`, there too. */
+export interface PmGuide {
+  parts: PmGuidePart[];
+  tabs: string[];
+  hidden_tabs: string[];
+  settings: string[];
 }

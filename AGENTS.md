@@ -172,6 +172,10 @@ release remain the open post-v1 work.
     `assistant/focus.rs` (what is asked, and the table `assistant_exchanges`, which is not a conversation) and
     `commands/assistant_focus.rs` (the run: one at a time, for both windows). On screen it is
     `src/components/FocusAnswer.tsx` over the store `src/lib/focusTalk.ts`.
+    A line about PM itself (#1478) is answered by `assistant/about_pm.rs` and
+    `commands/assistant_about_pm.rs`, whether the assistant is on or not, from the help texts and the settings
+    list, which the page sends along (`src/lib/pmGuide.ts`: a new help entry needs its place there, and a
+    test says so). For a wish it also reads PM's public list on GitHub (`pm_public.rs`, two fixed requests).
   - **What a chat may see of PM** (#1442) — nothing, until the person allows it: `assistant/access.rs`
     (the answers, one per kind of data, for a chat or for every chat), `assistant/question.rs` (what a
     question needs, by its words, with no model), `assistant/for_chat.rs` (looks that up, of the allowed

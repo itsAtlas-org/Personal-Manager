@@ -12,6 +12,7 @@
 
 mod archivist;
 mod assistant;
+mod assistant_about_pm;
 mod assistant_bundle;
 mod assistant_changes;
 mod assistant_focus;
@@ -54,6 +55,7 @@ mod work_log;
 
 pub use archivist::*;
 pub use assistant::*;
+pub use assistant_about_pm::*;
 pub use assistant_bundle::*;
 pub use assistant_changes::*;
 pub use assistant_focus::*;

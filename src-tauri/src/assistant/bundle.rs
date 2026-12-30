@@ -49,6 +49,15 @@ pub enum Kind {
     Mods,
     Preferences,
     Mail,
+    /// What PM says about itself, for a question about PM (#1478). None of the next four is in the daily
+    /// bundle, and no chat sees them.
+    Guide,
+    /// What is on, installed and connected on this computer.
+    Here,
+    /// PM's public list on GitHub.
+    Public,
+    /// What says that the person makes PM themselves.
+    Maker,
 }
 
 impl Kind {
@@ -87,6 +96,10 @@ impl Kind {
             Kind::Mods => "Other mods",
             Kind::Preferences => "How the user likes things",
             Kind::Mail => "Mail",
+            Kind::Guide => "How PM works",
+            Kind::Here => "On this computer",
+            Kind::Public => "PM's public list",
+            Kind::Maker => "Whether the user makes PM",
         }
     }
 
@@ -100,6 +113,10 @@ impl Kind {
             Kind::Flags | Kind::Milestones | Kind::Chats | Kind::Documents | Kind::Work => 8,
             Kind::Pinboard | Kind::Mail => 4,
             Kind::Mods | Kind::Preferences => 3,
+            Kind::Guide => 40,
+            Kind::Public => 22,
+            Kind::Here => 18,
+            Kind::Maker => 10,
         }
     }
 
@@ -109,6 +126,7 @@ impl Kind {
             Kind::Passages => 2_400,
             Kind::People => 1_200,
             Kind::Chats | Kind::Documents => 600,
+            Kind::Guide => 1_000,
             Kind::Pinboard => 400,
             Kind::Mods => 200,
             _ => 320,

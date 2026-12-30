@@ -242,6 +242,7 @@ import type {
   PersonOrder,
   PersonLabel,
   PersonRow,
+  PmGuide,
   PersonSaved,
   Task,
   TaskInput,
@@ -2958,6 +2959,11 @@ export function askInFocus(
   channel.onmessage = onWords;
   return invoke<FocusExchange | null>("ask_in_focus", { text, onWords: channel });
 }
+
+/** Have one line about PM itself answered (#1478). `guide` is what PM says about itself (`lib/pmGuide`), `idea`
+ *  whether the line asks for something new. Null when it was stopped. */
+export const askAboutPm = (text: string, guide: PmGuide, idea: boolean) =>
+  invoke<FocusExchange | null>("ask_about_pm", { text, guide, idea });
 
 /** Stop the answer that is being written, whichever window asked for it. */
 export const stopFocusAnswer = () => invoke<void>("stop_focus_answer");

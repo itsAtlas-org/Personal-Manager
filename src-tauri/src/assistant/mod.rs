@@ -9,14 +9,16 @@
 //! user's other AI apps say they are doing. Chat
 //! asks a narrower thing of the same reads: [`for_chat`] works out what one question is about and looks up
 //! only that (#1442), and only what the person lets that chat see ([`access`]). [`focus`] is a question typed
-//! in the Focus box, which the assistant answers from the same look-up (#1446). Nothing here calls a model or
-//! sends anything; `commands/assistant_report.rs` and `commands/assistant_focus.rs` do.
+//! in the Focus box, which the assistant answers from the same look-up (#1446), and [`about_pm`] one about PM
+//! itself, which has none of the person's things in it (#1478). Nothing here calls a model or sends
+//! anything; `commands/assistant_report.rs`, `assistant_focus.rs` and `assistant_about_pm.rs` do.
 //!
 //! **Two switches, per computer** (`location::opt_in`): the assistant, off until it is turned on in
 //! its tab, and its reading of the address book, on with it until it is turned off.
 //! Turning the assistant on is where the screen says that contacts are read and may go to a cloud model
 //! (Atlas, 29-12-2026), so a later step that calls a model must ask [`Switches::read`] first.
 
+pub mod about_pm;
 pub mod access;
 pub mod bundle;
 pub mod changes;
