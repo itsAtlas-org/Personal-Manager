@@ -3,27 +3,29 @@
 
 //! Settings → Voice (#1268): what of the speech engine is on this computer, its download, and "Try it on
 //! this computer". A command that begins something returns at once with how things stand, and the page
-//! asks [`voice_status`] again until it has ended. Then speaking into a text box: [`start_dictation`] is
-//! the one command that opens the microphone, and only while the Voice mod runs.
+//! asks [`voice_status`] again until it has ended. Then speaking into a text box: [`start_dictation`],
+//! and [`start_mod_dictation`] for one in a mod's page, open the microphone, and only while the Voice mod runs.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use serde::Serialize;
 use tauri::ipc::Channel;
-use tauri::{AppHandle, Manager, Window};
+use tauri::{AppHandle, Manager, Webview, Window};
 
+use crate::daily_limit::{self, LimitView};
 use crate::error::{Error, Result};
-use crate::llm_gateway::{self, CloudProvider};
+use crate::llm_gateway::{self, CloudProvider, KeyPresence};
+use crate::mods;
 use crate::mods::voice::{self, Switch};
-use crate::openai_speech::FILES_MODEL;
 use crate::openrouter::{self, SpeechModel};
 use crate::secret::Secret;
-use crate::speech::cloud::{Bill, Book, By, Live, Pieces, Way};
+use crate::speech::cloud::{said, Bill, Book, By, Live, Pieces, Way};
 use crate::speech::dictation::{Dictation, Event, Listener};
 use crate::speech::microphone::Microphone;
 use crate::speech::recorder::{self, Recorder};
 use crate::speech::{Speech, Status, Trouble};
 use crate::AppState;
+use crate::{elevenlabs_speech, openai_speech, secrets};
 
 /// Do `what` off the async runtime, and say how things stand after it.
 async fn then_status(
@@ -165,6 +167,77 @@ pub async fn set_voice_cloud_model(app: AppHandle, model: String) -> Result<Stat
     then_status(app, move |speech| speech.choose_cloud_model(&model)).await
 }
 
+/// What Settings shows of a key that only speech uses: whether there is one, never the key itself (AGENTS
+/// rule 5), and the daily limit for its company.
+#[derive(Serialize)]
+pub struct VoiceKey {
+    key: KeyPresence,
+    limit: LimitView,
+}
+
+/// ElevenLabs' key. The other companies answer chats too, so theirs are under AI & Models.
+#[tauri::command]
+pub async fn voice_key(app: AppHandle) -> Result<VoiceKey> {
+    crate::blocking::spawn_blocking_result("voice", move || {
+        // The keychain before the database guard. One that can't be read never fails the command.
+        let key = match secrets::get_elevenlabs_key() {
+            Ok(Some(_)) => KeyPresence::Present,
+            Ok(None) => KeyPresence::Absent,
+            Err(_) => KeyPresence::Unreadable,
+        };
+        let state = app.state::<AppState>();
+        let conn = state.conn()?;
+        let limit = daily_limit::view_now(&conn, CloudProvider::ElevenLabs, false);
+        Ok(VoiceKey { key, limit })
+    })
+    .await
+}
+
+/// Keep ElevenLabs' key, once ElevenLabs has said that it may turn speech into words. No sound is sent for
+/// that and nothing is charged.
+#[tauri::command]
+pub async fn save_voice_key(key: String) -> Result<()> {
+    let key = Secret::from(key.trim().to_owned());
+    let tried = key.clone();
+    crate::blocking::spawn_blocking_result("voice", move || {
+        let held = |k: &str| {
+            llm_gateway::is_a_stored_key_of_another_provider(CloudProvider::ElevenLabs, k)
+        };
+        // Before anything is sent: another company's key must not go to this one.
+        if !elevenlabs_speech::well_formed(tried.expose()) || held(tried.expose()) {
+            return Err(Error::Other(
+                "Not saved. That doesn't look like an ElevenLabs key. Copy it again from \
+                 elevenlabs.io, under API keys."
+                    .into(),
+            ));
+        }
+        Ok(())
+    })
+    .await?;
+    elevenlabs_speech::check(key.expose()).await.map_err(|e| {
+        Error::Other(format!(
+            "Not saved. {}",
+            said(CloudProvider::ElevenLabs, &e)
+        ))
+    })?;
+    crate::blocking::spawn_blocking_result("voice", move || {
+        secrets::set_elevenlabs_key(key.expose())
+    })
+    .await
+}
+
+/// Forget ElevenLabs' key. Whoever had chosen it is back on this computer's own model: without a key nothing
+/// would be written down at all.
+#[tauri::command]
+pub async fn clear_voice_key(app: AppHandle) -> Result<Status> {
+    crate::blocking::spawn_blocking_result("voice", secrets::clear_elevenlabs_key).await?;
+    then_status(app, |speech| match speech.by() {
+        By::ElevenLabs => speech.choose_by(By::Here),
+        _ => Ok(()),
+    })
+    .await
+}
+
 /// Puts what speech cost in the log of the vault that is open now, and in no other.
 fn book(app: &AppHandle) -> Book {
     let app = app.clone();
@@ -195,9 +268,9 @@ fn ears(app: &AppHandle) -> Result<Listen> {
     let key = llm_gateway::speech_key(app, company)?;
     let book = book(app);
     let language = speech.cloud_language();
-    if by == By::OpenAi {
+    if let Some(protocol) = by.live() {
         return Ok(Box::new(move || {
-            Ok(Box::new(Live::open(&key, language.as_deref(), book)?) as Ears)
+            Ok(Box::new(Live::open(protocol, &key, language.as_deref(), book)?) as Ears)
         }));
     }
     let way = way(app, company, key)?;
@@ -210,7 +283,8 @@ fn ears(app: &AppHandle) -> Result<Listen> {
 fn way(app: &AppHandle, company: CloudProvider, key: Secret) -> Result<Way> {
     let speech = app.state::<Speech>().inner().clone();
     let model = match company {
-        CloudProvider::OpenAi => FILES_MODEL.to_owned(),
+        CloudProvider::OpenAi => openai_speech::FILES_MODEL.to_owned(),
+        CloudProvider::ElevenLabs => elevenlabs_speech::FILES_MODEL.to_owned(),
         _ => speech.cloud_model().ok_or_else(|| {
             Error::Other(
                 "Choose one of OpenRouter's speech models in Settings, under Voice.".into(),
@@ -288,49 +362,79 @@ fn for_a_text_box(app: &AppHandle) -> Result<()> {
     Ok(())
 }
 
+/// Open the microphone, or with the number of one whose words couldn't be fetched ask for those again, by
+/// whatever the user has chosen now and with the microphone closed.
+fn listen(
+    app: &AppHandle,
+    again: Option<u64>,
+    tell: impl Fn(Event) -> bool + Send + 'static,
+) -> Result<Begun> {
+    for_a_text_box(app)?;
+    let by = app.state::<Speech>().by();
+    let dictation = app.state::<Dictation>();
+    let id = match again {
+        None => dictation.begin(Microphone::open, ears(app)?, tell),
+        Some(id) => dictation
+            .again(id, late_ears(app)?, tell)
+            .ok_or_else(|| Error::Other("PM no longer has what you said.".into()))?,
+    };
+    Ok(Begun {
+        id,
+        company: by.company().map(CloudProvider::display_name),
+        live: again.is_none() && (by == By::Here || by.live().is_some()),
+    })
+}
+
 /// Open the microphone and send the words to the window that asked, until [`stop_dictation`] or
 /// [`drop_dictation`] with the number this returns.
 #[tauri::command]
 pub async fn start_dictation(window: Window, on_event: Channel<Event>) -> Result<Begun> {
     let app = window.app_handle().clone();
     let tell = teller(&window, on_event);
-    crate::blocking::spawn_blocking_result("voice", move || {
-        for_a_text_box(&app)?;
-        let by = app.state::<Speech>().by();
-        let listen = ears(&app)?;
-        let id = app
-            .state::<Dictation>()
-            .begin(Microphone::open, listen, tell);
-        Ok(Begun {
-            id,
-            company: by.company().map(CloudProvider::display_name),
-            live: by != By::OpenRouter,
-        })
-    })
-    .await
+    crate::blocking::spawn_blocking_result("voice", move || listen(&app, None, tell)).await
 }
 
-/// Ask again for the words of what the one with number `id` couldn't send, by whatever the user has chosen
-/// now. The microphone stays closed.
+/// Ask again for the words of what the one with number `id` couldn't send. The microphone stays closed.
 #[tauri::command]
 pub async fn retry_dictation(window: Window, id: u64, on_event: Channel<Event>) -> Result<Begun> {
     let app = window.app_handle().clone();
     let tell = teller(&window, on_event);
+    crate::blocking::spawn_blocking_result("voice", move || listen(&app, Some(id), tell)).await
+}
+
+/// Listen for a text box in a mod's page (`voice.start`): the same, but the words go to the frame of
+/// `session` as `voice.heard`. PM's page calls it once the dispatcher has allowed the call and the user has
+/// just pressed something; `again` is a number that frame was given.
+#[tauri::command]
+pub async fn start_mod_dictation(
+    webview: Webview,
+    session: String,
+    again: Option<u64>,
+) -> Result<Begun> {
+    mods::main_only(&webview)?;
+    let app = webview.app_handle().clone();
     crate::blocking::spawn_blocking_result("voice", move || {
-        for_a_text_box(&app)?;
-        let by = app.state::<Speech>().by();
-        let listen = late_ears(&app)?;
-        let id = app
-            .state::<Dictation>()
-            .again(id, listen, tell)
-            .ok_or_else(|| Error::Other("PM no longer has what you said.".into()))?;
-        Ok(Begun {
-            id,
-            company: by.company().map(CloudProvider::display_name),
-            live: false,
-        })
+        // What is told says whose it is, and nothing is told before that is known.
+        let number = Arc::new(OnceLock::new());
+        let tell = {
+            let (app, number) = (app.clone(), number.clone());
+            move |event| {
+                at_work(&app, &event);
+                mods::api::tell_heard(&app, &session, *number.wait(), &event)
+            }
+        };
+        let begun = listen(&app, again, tell)?;
+        let _ = number.set(begun.id);
+        Ok(begun)
     })
     .await
+}
+
+/// Somebody who speaks is at work, as somebody who types is.
+fn at_work(app: &AppHandle, event: &Event) {
+    if matches!(event, Event::Words { .. }) {
+        app.state::<AppState>().mark_user_activity();
+    }
 }
 
 /// Tells the window that asked, for as long as it is there.
@@ -338,10 +442,7 @@ fn teller(window: &Window, on_event: Channel<Event>) -> impl Fn(Event) -> bool +
     let app = window.app_handle().clone();
     let label = window.label().to_owned();
     move |event| {
-        if matches!(event, Event::Words { .. }) {
-            // Somebody who speaks is at work, as somebody who types is.
-            app.state::<AppState>().mark_user_activity();
-        }
+        at_work(&app, &event);
         app.get_webview_window(&label).is_some() && on_event.send(event).is_ok()
     }
 }

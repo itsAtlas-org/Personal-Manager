@@ -16,7 +16,7 @@
 //! needs another PM) is not off by anyone's choice, and what is drawn is the person's own dates, so
 //! those stay, as its tab does.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
@@ -28,7 +28,10 @@ use super::ledger::overlay_source;
 use super::package::{tidy_user_line, MANIFEST_CAP};
 use super::refs::is_wrong_type;
 use super::store;
+use crate::calendar_repeats::whole_series;
+use crate::clock::zone_date_of;
 use crate::error::Result;
+use crate::mod_calendar_sync::ITEMS_MAX;
 use crate::pinboard_legacy::{self, clamp_overlay, Entry, PINBOARD_MOD_ID};
 
 /// Sent to every window when what [`overlays`] answers may have changed: a mod published, or was
@@ -62,6 +65,20 @@ pub struct Overlay {
     /// pop-out Calendar holds no list of mods to work this out from.
     pub tab: Option<String>,
     pub entries: Vec<Entry>,
+    /// The person's own events that stand for one of its items, so that the page can draw them as the mod's.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub events: Vec<OwnEvent>,
+}
+
+/// A repeating event that a calendar holds and an item of a mod's list goes with (`calendar.sync.set`): PM
+/// keeps it there for the mod, or the item was brought in from it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OwnEvent {
+    pub uid: String,
+    /// The mod's name for the item. Its entry on a day is `<key>:<day>`.
+    pub key: String,
+    /// The item's title: the mod's text.
+    pub title: String,
 }
 
 /// Tell every window to read [`overlays`] again. Call it with no DB guard held.
@@ -123,9 +140,12 @@ pub fn overlays(conn: &Connection) -> Result<Vec<Overlay>> {
             but: PINBOARD_MOD_ID,
         },
     )? {
+        let mut entries = rows_of(conn, m.id.as_str())?;
+        let events = own_events(conn, m.id.as_str(), &mut entries)?;
         out.push(Overlay {
             source: overlay_source(&m.id),
-            entries: with_twins(conn, m.id.as_str(), rows_of(conn, m.id.as_str())?)?,
+            entries,
+            events,
             label: m.label,
             tab: m.tab,
         });
@@ -133,32 +153,120 @@ pub fn overlays(conn: &Connection) -> Result<Vec<Overlay>> {
     Ok(out)
 }
 
-/// `entries` of `mod_id`, each that its own Google Calendar event shows on the same day marked with that
-/// event's calendar (#1405). An entry stands for the item it is named after: `<key>:<day>`.
-fn with_twins(conn: &Connection, mod_id: &str, mut entries: Vec<Entry>) -> Result<Vec<Entry>> {
-    let Some(state) = crate::mod_calendar_sync::state(conn, mod_id)? else {
-        return Ok(entries);
-    };
-    let mut stmt = conn.prepare(
-        "SELECT series_id, substr(start, 1, 10) FROM calendar_events \
-         WHERE calendar_id = ?1 AND series_id IS NOT NULL",
-    )?;
-    let shown: HashSet<(String, String)> = stmt
-        .query_map([&state.calendar], |r| Ok((r.get(0)?, r.get(1)?)))?
-        .filter_map(std::result::Result::ok)
-        .collect();
-    for entry in &mut entries {
-        let Some((key, _)) = entry.id.rsplit_once(':') else {
-            continue;
-        };
-        let Some(link) = state.links.get(key) else {
-            continue;
-        };
-        if shown.contains(&(link.event.clone(), entry.date.clone())) {
-            entry.twin = Some(state.calendar.clone());
+/// One occurrence of a [`OwnEvent`].
+struct Shown {
+    uid: String,
+    calendar: String,
+    day: String,
+}
+
+/// The events of the person's calendars that `mod_id`'s items go with (#1405), each of `entries` that one of
+/// them shows on the same day marked with that event's calendar. An entry stands for the item it is named
+/// after: `<key>:<day>`.
+fn own_events(conn: &Connection, mod_id: &str, entries: &mut [Entry]) -> Result<Vec<OwnEvent>> {
+    let items = crate::mod_calendar_sync::items(conn, mod_id)?.unwrap_or_default();
+    let state = crate::mod_calendar_sync::state(conn, mod_id)?;
+    if items.is_empty() && state.is_none() {
+        return Ok(Vec::new());
+    }
+    let zone = crate::commands::resolve_zone(conn);
+    let mut shown: BTreeMap<String, Vec<Shown>> = BTreeMap::new();
+    // The ones PM keeps in Google come first: where a day has two, that calendar is the entry's twin.
+    if let Some(state) = &state {
+        let keys: HashMap<&str, &str> = state
+            .links
+            .iter()
+            .map(|(key, link)| (link.event.as_str(), key.as_str()))
+            .collect();
+        let mut stmt = conn.prepare(
+            "SELECT series_id, start, uid FROM calendar_events \
+             WHERE calendar_id = ?1 AND series_id IS NOT NULL",
+        )?;
+        let rows = stmt.query_map([&state.calendar], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, Option<String>>(2)?,
+            ))
+        })?;
+        for (series, start, uid) in rows.filter_map(std::result::Result::ok) {
+            if let Some(key) = keys.get(whole_series(&series)) {
+                shown.entry((*key).to_owned()).or_default().push(Shown {
+                    uid: uid.unwrap_or_default(),
+                    calendar: state.calendar.clone(),
+                    day: zone_date_of(&start, zone),
+                });
+            }
         }
     }
-    Ok(entries)
+    let mut stmt = conn.prepare(
+        "SELECT uid, calendar_id, start FROM calendar_events \
+         WHERE recurring = 1 AND (uid = ?1 OR uid = ?2 OR (uid > ?3 AND uid < ?4)) \
+         ORDER BY calendar_id, start",
+    )?;
+    for item in items.iter().take(ITEMS_MAX) {
+        let Some(uid) = item.uid.as_deref().filter(|u| !u.is_empty()) else {
+            continue;
+        };
+        let [whole, from, to] = google_parts(uid);
+        let rows = stmt.query_map(params![uid, whole, from, to], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })?;
+        for (uid, calendar, start) in rows.filter_map(std::result::Result::ok) {
+            shown.entry(item.key.clone()).or_default().push(Shown {
+                uid,
+                calendar,
+                day: zone_date_of(&start, zone),
+            });
+        }
+    }
+    for entry in entries {
+        let on_the_day = entry
+            .id
+            .rsplit_once(':')
+            .and_then(|(key, _)| shown.get(key))
+            .and_then(|all| all.iter().find(|s| s.day == entry.date));
+        entry.twin = on_the_day.map(|s| s.calendar.clone());
+    }
+    let titles: HashMap<&str, &str> = items
+        .iter()
+        .map(|i| (i.key.as_str(), i.title.as_str()))
+        .collect();
+    Ok(shown
+        .into_iter()
+        .flat_map(|(key, all)| {
+            let title = tidy_user_line(titles.get(key.as_str()).copied().unwrap_or_default());
+            let uids: BTreeSet<String> = all.into_iter().map(|s| s.uid).collect();
+            uids.into_iter()
+                .filter(|uid| !uid.is_empty())
+                .map(move |uid| OwnEvent {
+                    uid,
+                    key: key.clone(),
+                    title: title.clone(),
+                })
+        })
+        .collect())
+}
+
+/// The uid of the whole series that Google's `uid` is of, and what the uids of the parts split off it by "this
+/// and following" lie between (`<id>_R<day>@google.com`). Three empty ones for any other provider's: no uid
+/// lies between those.
+fn google_parts(uid: &str) -> [String; 3] {
+    match uid.strip_suffix("@google.com") {
+        Some(id) if !id.is_empty() => {
+            let id = whole_series(id);
+            [
+                format!("{id}@google.com"),
+                format!("{id}_R"),
+                format!("{id}_S"),
+            ]
+        }
+        _ => Default::default(),
+    }
 }
 
 /// The Pinboard's group: while the mod is installed and not paused, or while its board is still in
@@ -186,6 +294,7 @@ fn pinboard(conn: &Connection) -> Result<Option<Overlay>> {
         label: PINBOARD_NAME.to_owned(),
         tab: Some(PINBOARD_NAME.to_owned()),
         entries,
+        events: Vec::new(),
     }))
 }
 

@@ -3157,6 +3157,51 @@ pub async fn fetch_body(
     }
 }
 
+/// A file's own bytes for the document reader, with the extension that says what they are, or `None`
+/// when PM has no formatted view of its kind. A Google document has no bytes, so Google writes it out:
+/// a Doc as a Word file, a Sheet as an Excel one, and Slides as a PDF, which keeps them as they look.
+/// Google does that up to about 10 MB; past it, this is its refusal. The sync's own [`fetch_plan`] is
+/// for the text PM indexes and stays as it is: another export there would index every Doc again.
+pub async fn fetch_to_show(token_key: &str, file: &DriveFile) -> Result<Option<(Vec<u8>, String)>> {
+    let Some((export, ext)) = show_plan(&file.name, &file.mime_type) else {
+        return Ok(None);
+    };
+    let mut url = format!("{DRIVE_API}/files/{}", file.id);
+    if export.is_some() {
+        url.push_str("/export");
+    }
+    let mut url = reqwest::Url::parse(&url).map_err(|e| Error::Other(e.to_string()))?;
+    let (key, value) = match export {
+        Some(mime) => ("mimeType", mime),
+        None => ("alt", "media"),
+    };
+    url.query_pairs_mut()
+        .append_pair(key, value)
+        .append_pair("supportsAllDrives", "true");
+    let bytes = google::authorized_get_bytes_with_keys(
+        token_key,
+        url.as_str(),
+        MAX_FILE_BYTES,
+        resource_key_header(file).as_deref(),
+    )
+    .await?;
+    Ok(Some((bytes, ext)))
+}
+
+/// How a file is got for [`fetch_to_show`]: the type Google writes it out as (`None`: it is downloaded
+/// as it is), and the extension it then has.
+fn show_plan(name: &str, mime: &str) -> Option<(Option<&'static str>, String)> {
+    const WORD: &str = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    let export = match mime {
+        "application/vnd.google-apps.document" => (WORD, "docx"),
+        SHEET_MIME => (SHEET_EXPORT_XLSX_MIME, "xlsx"),
+        "application/vnd.google-apps.presentation" => ("application/pdf", "pdf"),
+        m if m.starts_with("application/vnd.google-apps.") => return None,
+        _ => return Some((None, crate::commands::shown_ext(name, mime)?)),
+    };
+    Some((Some(export.0), export.1.to_string()))
+}
+
 /// One tab of a Google Sheet, from the Sheets API `sheets.properties` (grid dimensions are the
 /// allocated grid, not the populated-row count — labelled as such in the body).
 struct SheetTab {
@@ -3408,6 +3453,24 @@ mod tests {
             created_time: None,
             size_bytes: None,
         }
+    }
+
+    #[test]
+    fn google_documents_are_shown_from_a_file_google_makes() {
+        let plan = |mime| show_plan("Plan", mime).map(|(export, ext)| (export.is_some(), ext));
+        assert_eq!(
+            plan("application/vnd.google-apps.document"),
+            Some((true, "docx".into()))
+        );
+        assert_eq!(plan(SHEET_MIME), Some((true, "xlsx".into())));
+        assert_eq!(
+            plan("application/vnd.google-apps.presentation"),
+            Some((true, "pdf".into()))
+        );
+        assert_eq!(plan("application/vnd.google-apps.form"), None);
+        // Everything else is the file itself, when it is of a kind PM shows.
+        assert_eq!(plan("application/pdf"), Some((false, "pdf".into())));
+        assert_eq!(plan("text/plain"), None);
     }
 
     #[test]

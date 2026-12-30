@@ -31,7 +31,7 @@ use sha2::{Digest, Sha256};
 use super::bundle::{data_line, Gathered, Item, Kind};
 use super::cite::Target;
 use super::daily::At;
-use super::source::{self, row};
+use super::source::{self, row, Reading};
 use crate::db;
 use crate::error::{Error, Result};
 use crate::locations;
@@ -64,6 +64,9 @@ struct Kept {
     log: Option<Log>,
     #[serde(default)]
     read_at: Option<At>,
+    /// The source's word for the text that was read last ([`Reading`]).
+    #[serde(default)]
+    version: Option<String>,
     #[serde(default)]
     tried_at: Option<At>,
     /// Why the last try failed.
@@ -191,6 +194,7 @@ pub fn choose(conn: &Connection, link: &str) -> Result<()> {
             file,
             log: None,
             read_at: None,
+            version: None,
             tried_at: None,
             error: None,
             seen: Vec::new(),
@@ -206,10 +210,12 @@ pub fn stop(conn: &Connection) -> Result<()> {
 /// A document to read at its source.
 pub struct Wanted {
     pub document: i64,
+    /// The version read last: the text isn't fetched while the source still has that one.
+    pub seen: Option<String>,
     file: String,
 }
 
-/// The chosen document, to be read now.
+/// The chosen document, to be read now whether or not it changed.
 pub fn to_read(conn: &Connection) -> Result<Option<Wanted>> {
     let Some(log) = kept(conn)? else {
         return Ok(None);
@@ -217,11 +223,12 @@ pub fn to_read(conn: &Connection) -> Result<Option<Wanted>> {
     let row = row(conn, &log.file)?;
     Ok(row.map(|row| Wanted {
         document: row.id,
+        seen: None,
         file: log.file,
     }))
 }
 
-/// The same for the schedule: only when the last try was a while ago. When the document has left PM, its
+/// The same for the schedule: only when the last try was a while ago, and only if it changed. When the document has left PM, its
 /// text goes too.
 pub fn due(conn: &Connection, now: DateTime<Utc>) -> Result<Option<Wanted>> {
     let Some(mut log) = kept(conn)? else {
@@ -230,10 +237,14 @@ pub fn due(conn: &Connection, now: DateTime<Utc>) -> Result<Option<Wanted>> {
     let wanted = to_read(conn)?;
     if wanted.is_none() && log.log.take().is_some() {
         log.read_at = None;
+        log.version = None;
         keep(conn, &log)?;
     }
     let waited = source::waited(log.tried_at.map(|at| at.0), now);
-    Ok(wanted.filter(|_| waited))
+    Ok(wanted.filter(|_| waited).map(|wanted| Wanted {
+        seen: log.version,
+        ..wanted
+    }))
 }
 
 /// Keep what reading `of` came to. Nothing is kept when another document was chosen meanwhile, or none; a
@@ -241,7 +252,7 @@ pub fn due(conn: &Connection, now: DateTime<Utc>) -> Result<Option<Wanted>> {
 pub fn keep_reading(
     conn: &Connection,
     of: &Wanted,
-    read: std::result::Result<String, String>,
+    read: std::result::Result<Reading, String>,
     now: DateTime<Utc>,
 ) -> Result<()> {
     let Some(mut log) = kept(conn)?.filter(|l| l.file == of.file) else {
@@ -249,11 +260,16 @@ pub fn keep_reading(
     };
     log.tried_at = Some(At(now));
     match read {
-        Ok(text) => {
+        Ok(Reading::Same) => {
+            log.read_at = Some(At(now));
+            log.error = None;
+        }
+        Ok(Reading::Text { text, version }) => {
             let entries = read_text(&text);
             remember(&mut log.seen, &entries, now);
             log.log = newest(entries, now);
             log.read_at = Some(At(now));
+            log.version = version;
             log.error = None;
         }
         Err(why) => log.error = Some(why),

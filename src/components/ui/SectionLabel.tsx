@@ -45,6 +45,8 @@ interface SectionLabelBaseProps {
   /** Cross-axis alignment of `action`. "center" (default), or "baseline" so a count sits on the
    *  head's own baseline (LocalAiSettings' two model counts). Only meaningful with `action`. */
   align?: "center" | "baseline";
+  /** For a section that names itself after its head (`aria-labelledby`). On the headings only. */
+  id?: string;
 }
 
 export type SectionLabelProps = SectionLabelBaseProps &
@@ -61,6 +63,7 @@ export function SectionLabel({
   align = "center",
   as = "h2",
   htmlFor,
+  id,
 }: SectionLabelProps) {
   // A `<span>` head sits inline inside a button; every other form is a block in its own right.
   const className = cn(as !== "span" && "block", HEAD);
@@ -75,9 +78,17 @@ export function SectionLabel({
   } else if (as === "span") {
     head = <span className={className}>{children}</span>;
   } else if (as === "h3") {
-    head = <h3 className={className}>{children}</h3>;
+    head = (
+      <h3 id={id} className={className}>
+        {children}
+      </h3>
+    );
   } else {
-    head = <h2 className={className}>{children}</h2>;
+    head = (
+      <h2 id={id} className={className}>
+        {children}
+      </h2>
+    );
   }
 
   if (explain != null) {

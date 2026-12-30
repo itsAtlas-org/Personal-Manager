@@ -92,12 +92,15 @@ release remain the open post-v1 work.
     `RetrievalExplainPanel`), `DocumentsView` + `DocumentReader`, `ReviewView`,
     `calendar/` (the unified calendar view, incl. the text table, `terminal/`), `people/` (the People tab: list,
     record, editor, duplicates and merge, import and export, the timeline and the meeting prompt),
-    `assistant/` (the Assistant tab: its switches, what waits for a yes, what it changed, what chats can see
+    `assistant/` (the Assistant page in Settings: its switches, what waits for a yes, what it changed, what chats can see
     and what it reads),
     `ChatAccessCard` (PM asking what a chat may see) and `ChatAccessButton` ("PM data", by the message box),
     `mail/` (the Mail tab: the inboxes, the list, one mail, and filing it: `useFiling`, `FolderPick`, `SortRead`),
     `docEditor/` (the document editor, over `src/lib/docEditor/`: the Markdown codec, the commands and
     the session that holds unsaved text; ProseMirror, loaded when a document is opened),
+    `docView/` (a document with its formatting, in the reader: `useDocumentView` asks for it, one view per
+    kind of file draws it, and `src/lib/docView.ts` has the shapes and checks every colour, link and picture
+    a file names before it is used),
     `TeachView` / `TeachPreferences` (entities + preferences), `DevView`
     (read-only inspectors), `ConnectorsSettings` + per-provider connection components,
     `SettingsView` (tabbed: keys/model, appearance, storage, backup, security, developer…),
@@ -163,9 +166,11 @@ release remain the open post-v1 work.
     document and finds what was added, in code and by comparing entries, never positions, and only `watch.rs`
     touches the three tables. Stopping deletes the entries. `assistant/pick.rs` makes the short list for the line
     of the day on top of Focus (#1514) and keeps which one it is, never its words; the plan's one request picks,
-    or PM does. `focus_shown.rs` knows, by a hash, what was shown and what was sent away.
-    Both are read at the source by one schedule, `commands/read_at_source.rs`, about once an hour while the
-    assistant is on and before a plan is made. Another document to read again and again joins it there, named by
+    or PM does. `focus_shown.rs` knows, by a hash, what was shown and what was sent away. `assistant/watch_lines.rs`
+    gives a question in the Focus box the entries that fit it, in the request it makes anyway; no chat gets them.
+    Both are looked at by one schedule, `commands/read_at_source.rs`, about once an hour while the assistant is
+    on and before a plan is made: it asks the source for its word for the text (a checksum or a time), and
+    fetches the text only when that changed. No model is asked. Another document to read again and again joins it there, named by
     `assistant/source.rs`'s key; don't write a second reader.
     `assistant/changes.rs` is the only way it changes anything (I-46): `propose` keeps suggestions as rows,
     `decide` makes them on the person's yes, `record` makes what a connected app was allowed to
@@ -350,7 +355,7 @@ release remain the open post-v1 work.
     (`calendar_repeats.rs`, `src/components/mods/PickEventsWindow.tsx`), and `api/pick_calls.rs` reads
     the ticked ones again and tells the one frame that asked. `calendar.sync` lets a mod
     hand PM a list to keep in Google Calendar: `mod_calendar_sync.rs` has the rules, `api/sync_calls.rs` the
-    calls, and only `commands/calendar_edit/mod_sync.rs` sends (I-22). It, `map.tiles` and `people.places` are
+    calls, and only `commands/calendar_edit/mod_sync.rs` sends (I-22). It, `map.tiles`, `people.places` and `voice.words` are
     first party's alone, and what may stand beside `people.places` (permissions and contributions) is
     an allow-list; both rules are held alike by `package.rs`, `scripts/pack-mod.mjs` and
     `scripts/check-mods.mjs` (`tests/mod-permission-rules.json`) and by the grant model
@@ -441,6 +446,11 @@ release remain the open post-v1 work.
   (`sidecar.rs` `OptionalComponent`), installed on demand. The Document Map mod works out its
   own layout, so the sidecar no longer projects vectors; `retire_tsne` removes the libraries
   the old downloadable layout left on a machine. The venv and downloaded models are runtime artifacts, never committed.
+  `sidecar/pm_view.py` (`view`, `view_pages`) reads a file once more with its formatting, for the reader
+  only: a Word file's paragraphs, a PDF's pages, a deck's slides, a workbook's cells or a photo, as text,
+  numbers and pictures and never as HTML. `commands/document_view.rs` finds the file (on disk, or fetched
+  from Drive or OneDrive; a Google Doc comes as Word, a Sheet as Excel, Slides as a PDF) and stores nothing.
+  What PM indexes stays the text of `convert`: changing that would index every document again.
 - **Speech** — `sidecar/pm_voice.py` + `requirements-voice.txt` (#1268): a second worker beside the
   document engine, with a venv, a sandbox and a log of its own, that turns 16 kHz sound into words with
   sherpa-onnx. `sidecar_engine.rs` says what differs between the two; `sidecar.rs` runs both.
@@ -450,20 +460,27 @@ release remain the open post-v1 work.
   Download in Settings → Voice, and nothing starts it at launch. A model joins the list only after it
   passes the test on #1334. `cargo test … the_real_engine -- --ignored` runs it for real.
   **Speaking into a text box:** `speech/microphone.rs` (cpal) and `speech/dictation.rs` have the microphone
-  and the words, one at a time for the app (I-48). `components/DictationHost.tsx` puts one microphone button on
-  whichever text box has the cursor, in every window, and `src/lib/dictation/` writes the words in as typing
-  does. A new text box has it without a line of code; one for a key, an id or a number, or that is typed into to
+  and the words, one at a time for the app (I-48). `src/kit/dictation/` puts one microphone button on
+  whichever text box has the cursor and writes the words in as typing does: `components/DictationHost.tsx`
+  mounts it in every window of PM's (`src/lib/dictation/`), and `ModDictation` in a page of a mod that may ask for
+  `voice.words` (first party only; `mods/api/voice_calls.rs`, and `components/mods/frameVoice.ts`, which starts
+  nothing without the person's own press). A mod gets the words, never the sound. A new text box has it without a line of code; one for a key, an id or a number, or that is typed into to
   confirm something, says `data-dictation="off"`. The switch is the mod `mods/atlas.voice/`, which declares
   `voice.input` and does nothing itself (`mods/voice.rs`): Settings → Voice is there only while it runs. In
   development, load its built folder (`just build-mods`, then `mods/atlas.voice/dist`) as a test mod.
   **On the internet, when the user chooses it:** `speech/cloud.rs`. `Pieces` records and sends a WAV when
-  they stop (OpenRouter's `/audio/transcriptions`, in `openrouter.rs`); `Live` streams to OpenAI's realtime
-  service with the user's own key (`openai_speech.rs`, a WebSocket over PM's own HTTP client). Both go through
-  `llm_gateway::speech_call`, which asks the daily limit, and book a `speech` usage row. A further service is
-  one more `By` and one more `Listener`.
+  they stop (OpenRouter's `/audio/transcriptions`, in `openrouter.rs`); `Live` streams over one
+  WebSocket on PM's own HTTP client (`speech/line.rs`), with the user's own key, to OpenAI (`openai_speech.rs`) or
+  ElevenLabs (`elevenlabs_speech.rs`). Both go through `llm_gateway::speech_call`, which asks the daily limit, and
+  book a `speech` usage row. A further service is one more `By` and, for live words, one more `Protocol`: what
+  its messages look like, and nothing about when they are sent. ElevenLabs answers no chat, so its key is kept
+  from Settings → Voice (`commands/voice.rs`) and `CloudProvider::ElevenLabs` is in no list of models.
   **Recording a meeting (#1271):** `speech/recorder.rs`, one thread that writes the sound to an encrypted file
   (`tape.rs`) and one that turns it into words at its own pace and has the document made (`minutes.rs`). What it
-  needs of PM is the `Desk` in `commands/meetings.rs`; its tests bring a made-up one. The tab
+  needs of PM is the `Desk` in `commands/meetings.rs`; its tests bring a made-up one. What the computer plays,
+  so the others in an online call, goes in with the microphone's sound (`system_sound.rs`, with the way each
+  system gives it in `system_sound/`: the sound server's monitor on Linux, loopback on Windows, a Core Audio tap
+  on a Mac from 14.2 on). The tab
   (`components/meetings/`) and the sign in the title bar are PM's own, switched on by `mods/atlas.meetings/`
   (`voice.meetings`).
 
@@ -517,7 +534,8 @@ code, keys, paths and ids. The only documented hex exceptions are the
 Document Map mod's categorical node palette (`mods/atlas.map/src/palette.ts`; categorical hues the token
 system can't express), the calendar's per-calendar
 colours (`src/theme/sourcePalette.ts`), the colours Google lets you give one event
-and the text colour each carries (`src/theme/eventPalette.ts`), and the fixed modal scrim tint.
+and the text colour each carries (`src/theme/eventPalette.ts`), the white paper a file is shown on in the
+reader (`src/styles/doc-view.css`; its own colours were chosen for that), and the fixed modal scrim tint.
 
 **Fonts are self-hosted** (`src/theme/fonts.ts` has the list) — bundled, never a font CDN (privacy + offline + CSP `default-src 'self'`).
 

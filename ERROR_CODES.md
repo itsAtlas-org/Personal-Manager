@@ -56,15 +56,16 @@ itself: quote it, with the mod's name, when you report a problem with a mod.
 Ranges: `1xxx` the call itself · `2xxx` permission · `3xxx` limits · `4xxx` the data · `5xxx` the
 state of PM or the mod · `6xxx` the network · `9xxx` PM's own failure.
 
-Twenty-four surfaces are experimental: the AI, network and key calls (`ai.complete`, `net.fetch`,
-`secrets.set`, `notify`), the document search (`documents.search`), the calendar's agenda
+Twenty-five surfaces are experimental: the AI, network and key calls (`ai.complete`, `ai.kept`,
+`net.fetch`, `secrets.set`, `notify`), the document search (`documents.search`), the calendar's agenda
 (`calendar.agenda`) and its sync event (`calendar.synced`), the map's calls (`map.status`,
 `map.tile`, `ui.openMapData`) and its event (`map.changed`), and the calls for the people on it
 (`people.places`, `people.done`, `ui.openPerson`) and their events (`people.changed`, `map.showPlace`),
 the lines on Focus (`focus.panel.set`),
-the pick of repeating calendar events (`ui.pickCalendarEvents`) and its event (`calendar.picked`), and a
+the pick of repeating calendar events (`ui.pickCalendarEvents`) and its event (`calendar.picked`), a
 mod's list in Google Calendar (`calendar.sync.set`, `calendar.sync.get`, `calendar.sync.keep`,
-`ui.openCalendarSync`) and its event (`calendar.syncChanged`). They are outside the mod API's stability
+`ui.openCalendarSync`) and its event (`calendar.syncChanged`), and words spoken into a mod's text box
+(`voice.status`, `voice.start`, `voice.stop`) and their events (`voice.heard`, `voice.changed`). They are outside the mod API's stability
 promise, and their codes below, `MOD-3004`, `MOD-3005`, `MOD-5004` to `MOD-5006` and the `6xxx`
 range, may still change before PM's first release that includes them. A message never carries what a
 website or an AI provider said, or the address asked for: only PM's own sentence.
@@ -87,7 +88,7 @@ document engine isn't set up.
 | `MOD-2001` | The mod doesn't have the permission the call needs: it never asked for it, you turned it off, it wasn't granted at install, only PM's own mods may have it, or a safety rule refuses it (unsigned mods may read your data or reach the internet, never both; and they can't read your data while PM's web engine isn't sealed). |
 | `MOD-2002` | The call needs a permission PM asks you for the first time it's used, and you haven't been asked yet. An AI request that would cost money asks again when the mod has no monthly AI limit yet (a mod moved from a free model to a paid one is asked at that moment). A request that only your own key could answer asks too, until you have answered for that mod and company. So does one your local model failed to answer, if your key could have been given it. It is not, and the mod gets `MOD-5006`, when a chat got in the model's way and you keep such jobs off the cloud, when Local AI was switched off, when today's limit for that company is reached, when what is left of the mod's monthly AI limit would not cover the call, when PM may not use the key where you are, or when PM has no price for its model. A request stopped for taking too long gets `MOD-3005` and asks nothing. |
 | `MOD-2003` | The call needs your OK first. PM asks you itself, in its own words, and the mod is only told your answer. |
-| `MOD-2004` | You said no when PM asked, or the question was no longer open (already answered, run out, or closed with the window), so nothing was done. |
+| `MOD-2004` | You said no when PM asked, or the question was no longer open (already answered, run out, or closed with the window), so nothing was done. PM also answers this when a mod asks it to listen without a press or a key of yours. |
 | `MOD-3001` | The mod is calling PM too fast, or has too many calls running at once (for an AI request or a web request, the limits are tighter than for other calls). It also answers `notify` once the mod has shown its five notices for today (counted by your local date), and `secrets.set` once a window of the mod has asked to show a key field three times. It also answers a call that needs your OK while PM is already asking you about another one for the same window (PM never queues a second question), and one made after you said no to three of its questions within two minutes (PM then stops asking for that window for two minutes). And it answers `ui.openMapData` while another of PM's dialogs is open. |
 | `MOD-3002` | The call's arguments, or its answer, are larger than PM allows. |
 | `MOD-3003` | The mod's private storage is full, or it has already made as many tasks and milestones as PM lets one mod make (10,000). |

@@ -33,6 +33,7 @@ import {
   type TaskPlan,
 } from "../../../lib/runway";
 import type { CalendarEvent, Milestone, Task, TaskLane, TaskStack } from "../../../lib/types";
+import { drawnTitle } from "../../../lib/ownEvents";
 import { useDepth } from "../../../theme";
 import {
   DeadlineChip,
@@ -596,8 +597,8 @@ function TaskCardView({
             <button
               type="button"
               className="shrink-0 truncate font-num text-[0.6875rem] text-ink3 hover:text-ink"
-              title={ev.summary}
-              aria-label={`Open the event ${ev.summary}`}
+              title={drawnTitle(ev)}
+              aria-label={`Open the event ${drawnTitle(ev)}`}
               onClick={(e) => ctx.onEventClick?.(ev, e.currentTarget.getBoundingClientRect())}
             >
               📅 {eventWhen(ev)}

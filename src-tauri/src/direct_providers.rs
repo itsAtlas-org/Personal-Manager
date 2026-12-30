@@ -315,7 +315,8 @@ pub(crate) async fn check_key(p: CloudProvider, key: &str) -> KeyCheck {
         CloudProvider::OpenAi => openai_direct::check_key(key).await,
         CloudProvider::Gemini => gemini_direct::check_key(key).await,
         CloudProvider::Anthropic => anthropic_direct::check_key(key).await,
-        CloudProvider::OpenRouter => KeyCheck::unsupported(),
+        // ElevenLabs' is checked where it is kept (`commands/voice.rs`): it has no row here.
+        CloudProvider::OpenRouter | CloudProvider::ElevenLabs => KeyCheck::unsupported(),
     }
 }
 
@@ -345,7 +346,10 @@ pub(crate) fn apply_region_rule(p: CloudProvider, check: KeyCheck, region: &Regi
                 _ => check,
             }
         }
-        CloudProvider::OpenAi | CloudProvider::OpenRouter | CloudProvider::Anthropic => check,
+        CloudProvider::OpenAi
+        | CloudProvider::OpenRouter
+        | CloudProvider::Anthropic
+        | CloudProvider::ElevenLabs => check,
     }
 }
 
@@ -373,7 +377,10 @@ pub(crate) fn refuses(
                 None
             }
         }
-        CloudProvider::OpenAi | CloudProvider::OpenRouter | CloudProvider::Anthropic => None,
+        CloudProvider::OpenAi
+        | CloudProvider::OpenRouter
+        | CloudProvider::Anthropic
+        | CloudProvider::ElevenLabs => None,
     }
 }
 
@@ -407,6 +414,8 @@ pub(crate) fn looks_like_another_providers_key(p: CloudProvider, key: &str) -> b
     let key = key.trim();
     match p {
         CloudProvider::Gemini => key.starts_with("sk-"),
+        // Its own begin with `sk_`.
+        CloudProvider::ElevenLabs => key.starts_with("sk-") || key.starts_with("AIza"),
         CloudProvider::OpenAi => {
             key.starts_with("AIza") || key.starts_with("sk-ant-") || key.starts_with("sk-or-")
         }

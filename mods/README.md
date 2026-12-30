@@ -98,8 +98,9 @@ A mod can only do what its manifest asks for and the person allows. The ids are 
 | `links` | Open web links in the person's browser. |
 | `map.tiles` | PM's own mods only. Show map data that PM downloads or streams once the person chooses it, and see which areas they downloaded and what those are called. |
 | `people.places` | PM's own mods only. Read the names, addresses and current places of the people in the address book. |
+| `voice.words` | PM's own mods only. Have PM write what the person says into a text box of the mod's page, while the Voice mod runs. |
 
-`map.tiles` and `people.places` are for a mod Atlas made and signed: PM refuses anyone else's mod that asks for either,
+`map.tiles`, `people.places` and `voice.words` are for a mod Atlas made and signed: PM refuses anyone else's mod that asks for one,
 as an installed package and as a test folder. And because people's addresses must not leave the
 computer, a mod that asks for `people.places` may ask for `storage`, `ui.tab` and `map.tiles` beside
 it and nothing else, and of the contributions it may have `nav.tab` and `help` only, so no
@@ -177,7 +178,7 @@ its own fonts, so name a fallback after `--head` and `--ui`.
 
 ### The API version and its window
 
-This PM serves mod API 1.8.
+This PM serves mod API 1.10.
 
 - **1.1** added `reduceMotion` to the theme (`theme.get` and `theme.changed`): `true` while PM's own
   Reduced motion setting is on. An older PM sends no such field, so read a missing one as `false`, and
@@ -201,6 +202,10 @@ This PM serves mod API 1.8.
   no call for them.
 - **1.8** added `voice.meetings` in the manifest, for PM's own Meetings mod: while it runs, PM has a Meetings
   tab that records a meeting and writes it down. The same holds: no mod is given any of it.
+- **1.9** added words spoken into a mod's own text boxes (`voice.*`, [below](#speaking-into-a-text-box)), for
+  PM's own mods. The mod is given the words, never the sound. Nothing changed for any other mod.
+- **1.10** added an answer that waits for your mod (`keep` on `ai.complete`, and `ai.kept`,
+  [below](#an-answer-that-waits-for-your-mod)), for any mod that may use AI.
 
 A mod built for an older major version that is still in the window runs, marked "built for an older
 PM"; one built only for a major before the window is parked until it is updated. Calls marked
@@ -280,6 +285,32 @@ up to 500 of them, all at once:
 
 `"shape": "panel"` is the same as leaving it out. A mod has one or the other.
 
+### Speaking into a text box
+
+For PM's own mods, with the `voice.words` permission. While the Voice mod runs, a text box of the page can have the
+same small microphone that PM's own boxes have. Mount one component from the kit, once, inside the page's
+providers:
+
+```tsx
+import { ModDictation } from "../../../src/kit";
+
+<ModDictation host={host} />;
+```
+
+Every box the cursor goes to has it from then on, a CodeMirror editor included, and the words go in as typing
+does, so your own change handlers see them. A box that nobody should speak into (an id, a number, one that asks
+to type a name before something is deleted) says `data-dictation="off"`, on itself or on something around it.
+
+What PM holds to, whatever the page does:
+
+- **PM has the microphone.** Your page gets the words and how loud it is, never the sound. By what the person chose
+  in Settings, the words are worked out on their computer or by a company, and the sign beside the box names it.
+- **The person begins it.** PM listens only while the press or the key that asked for it is fresh. A `voice.start`
+  out of a timer is answered with `declined`.
+- **It ends** when the person stops, types, presses somewhere else or leaves your tab, after a minute without a
+  word, and with your frame.
+- **`voice.words` is new to a person who has your mod already,** so an update that adds it waits for their yes.
+
 ### Saving before PM takes the page down
 
 PM can tell a frame it is about to be taken down (the `lifecycle.suspend` event). A mod that holds
@@ -287,15 +318,32 @@ something unsaved sets `"answersSuspend": true` in its manifest and calls `host.
 has saved; PM waits for that, up to a deadline of its own. A mod that does not say so is taken down
 at once.
 
+### An answer that waits for your mod
+
+Your page ends when the person goes to another tab, and an answer still being written ends with it,
+though it may have cost them something. To get it anyway, name it:
+
+1. Store what you will need to read the answer, then call
+   `ai.complete({ messages, maxTokens, keep: "day.42" })`. The name is yours: 1 to 64 letters, digits,
+   dots, dashes or underscores. If your page is still open, the call answers as always.
+2. When your page opens again, call `ai.kept({ keep: "day.42" })`. It answers `{ running: true }` while
+   the model is still writing (ask again every few seconds), then what `ai.complete` would have given,
+   or refuses the way that call was refused. `null` means that PM holds nothing under that name.
+
+PM keeps one answer for each mod, the latest one asked for, in memory only. It is gone when PM closes or
+locks, and when your mod is paused, updated or removed. The first-use question and the monthly limit are
+the same as for any `ai.complete`; when PM still has to ask the person something, nothing is kept.
+
 ## Experimental surfaces
 
-Twenty-four surfaces are outside the API's stability promise. They may change in any minor version, and
+Thirty surfaces are outside the API's stability promise. They may change in any minor version, and
 their error codes may change before PM's first release that includes them, so do not build anything
 lasting on them yet:
 
 | Surface | Permission | What it does |
 |---------|------------|--------------|
 | `ai.complete` | `ai` | Ask an AI model. May cost money; PM asks the person first, and by name before it uses their own OpenAI, Google Gemini or Anthropic key (not zero data retention). After a no, a local model above that key still answers; without one, or on battery when PM sends work to the cloud instead, the call is refused with `MOD-5004`. |
+| `ai.kept` | `ai` | Fetch the answer of an `ai.complete` that finished after your page had closed ([above](#an-answer-that-waits-for-your-mod)). Asks no model and costs nothing. |
 | `net.fetch` | `internet` | Fetch from a site the manifest names (`internetHosts`). |
 | `secrets.set` | `internet` | Ask PM to show its own field where the person types a key for one of the manifest's named slots. |
 | `notify` | `notify` | Show a short notice inside PM. |
@@ -319,6 +367,11 @@ lasting on them yet:
 | `calendar.sync.keep` | `calendar.sync` | Say that the mod's own version of one entry stands. |
 | `ui.openCalendarSync` | `calendar.sync` | Open PM's own window, where the person turns it on or off. |
 | `calendar.syncChanged` (event) | `calendar.sync` | Something of that changed; ask `calendar.sync.get` again. |
+| `voice.status` | `voice.words` | Whether the Voice mod runs, so whether a box may have a microphone ([above](#speaking-into-a-text-box)). |
+| `voice.start` | `voice.words` | Have PM listen, on the person's own press only. |
+| `voice.stop` | `voice.words` | Stop it; the last words still come, unless they are to be dropped. |
+| `voice.heard` (event) | `voice.words` | What came of it: that PM listens, how loud it is, the words so far, a finished passage, or why it ended. |
+| `voice.changed` (event) | `voice.words` | Voice was turned on, off or paused; ask `voice.status` again. |
 
 A key a mod needs is never typed into the mod, and the mod never sees it. The manifest names the slot,
 the one site it goes to and the one header it goes in, and the person types the key into PM's own field (the Mods tab for an installed mod; Settings >
@@ -383,6 +436,9 @@ What they ticked comes to the page that asked as `calendar.picked`, in one or mo
 ```
 { events: [{ uid, title, next, repeat }] }
 ```
+
+The same event comes when the person presses "Add to <your mod>" on a repeating event in PM's Calendar: PM
+opens your tab and hands it that one. So listen for it from the start, not only after asking.
 
 - `next` is the day of the next one (`YYYY-MM-DD`, today included). `repeat` is `{ every, unit }`, with
   `unit` one of `week`, `month` and `year`, or `null` when PM can't tell how often from the days it knows:

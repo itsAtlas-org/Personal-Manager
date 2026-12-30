@@ -24,13 +24,9 @@ export const HELP: Record<string, HelpEntry> = {
     title: "Chats",
     body: "Ask questions in plain words. A chat sees nothing of what you keep in PM until you allow it: PM asks when a question needs your files, calendar, projects or contacts. Open a project to chat about that project only.",
   },
-  "nav-assistant": {
-    title: "Assistant",
-    body: "The assistant's own tab: turn it on or off, choose whether it may read your contacts and whether it asks before a small change, have it plan your day, set what chats can see, see what it reads, and see and undo what it changed. Nothing is sent to an AI model before you ask for the first plan. Off by default, and set for each computer. Right-click the tab to pin or hide it.",
-  },
   "assistant-switches": {
     title: "What the assistant may do",
-    body: "The assistant reads everything in PM: calendar, tasks, projects, summaries of chats and documents, contacts, mods and the Pinboard. The second switch leaves your contacts out. The third choice is about one small change you ask for in your own words: PM asks first, or does it at once and shows Undo. Everything else always asks. The fourth is how its answers show in Focus: one at a time under the box, or all of them above it, like messages. All are for this computer only, and a restored backup starts with the assistant off.",
+    body: "Turn the assistant on or off here; you talk to it in the box on Focus. It is off by default, and nothing is sent to an AI model before you ask for something. It reads everything in PM: calendar, tasks, projects, summaries of chats and documents, contacts, mods and the Pinboard. The second switch leaves your contacts out. The third choice is about one small change you ask for in your own words: PM asks first, or does it at once and shows Undo. Everything else always asks. The fourth is how its answers show in Focus: one at a time under the box, or all of them above it, like messages. All are for this computer only, and a restored backup starts with the assistant off.",
   },
   "assistant-waiting": {
     title: "Waiting for your yes",
@@ -46,7 +42,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "assistant-watching": {
     title: "Watching",
-    body: "Documents and folders you asked PM to watch. While the assistant is on, PM reads them about once an hour and lists what was added since you began. Right-click a document in Documents to watch it, or open a folder there and press Watch folder. PM keeps the entries encrypted on this computer, in no backup, until you press Stop, which deletes them. The document itself stays where it is. Up to eight entries a day go to the assistant's model with the daily plan, to pick the line on top of Focus.",
+    body: "Documents and folders you asked PM to watch. While the assistant is on, PM asks about once an hour whether they changed, reads the ones that did, and lists what was added since you began. No AI model is used for that. Read now reads them in any case. Right-click a document in Documents to watch it, or open a folder there and press Watch folder. PM keeps the entries encrypted on this computer, in no backup, until you press Stop, which deletes them. The document itself stays where it is. Up to eight entries go to the assistant's model with the daily plan, to pick the line on top of Focus, and up to eight that fit go with a question you type there.",
   },
   "assistant-try": {
     title: "Try the changes",
@@ -66,11 +62,11 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "nav-meetings": {
     title: "Meetings",
-    body: "Record a meeting with your microphone and get a document of what was said. Here while the Meetings mod is on. Right-click the tab to pin or hide it.",
+    body: "Record a meeting or an online call and get a document of what was said. Here while the Meetings mod is on. Right-click the tab to pin or hide it.",
   },
   "meetings-record": {
     title: "Record a meeting",
-    body: "Press Record and go on with your work: the recording runs on every tab, with a red sign and a Stop button at the top of the window. Your microphone is all PM hears, so in an online call the others are in it only if they come out of your speakers. PM stops by itself when nobody has spoken for 15 minutes, or after 8 hours. The words are worked out by whoever you chose in Settings, Voice.",
+    body: "Press Record and go on with your work: the recording runs on every tab, with a red sign and a Stop button at the top of the window. For an online call leave the switch on that records what this computer plays, and PM hears the others too, along with any music or video. Headphones give the clearest words. PM stops by itself when nobody has spoken for 15 minutes, or after 8 hours. The words are worked out by whoever you chose in Settings, Voice.",
   },
   "meetings-after": {
     title: "After a meeting",
@@ -557,21 +553,37 @@ export const HELP: Record<string, HelpEntry> = {
     title: "Edit",
     body: "Edit changes PM's copy of a file you added; the file on your computer isn't changed. Edit a copy appears for PDFs, chats and notes, and saves your changes as a new document. Files in Google Drive, OneDrive or watched folders are edited there.",
   },
+  "document-view": {
+    title: "How the document is shown",
+    body: "Formatted shows Word, PDF, PowerPoint and spreadsheet files, photos and Google files much as their own app does. Text is what PM searches and chats with. Zoom with − and +, or with Ctrl (⌘) and the wheel, + or -; the percentage goes back to 100%. A file you added is shown from where it was on your computer; if it has moved or changed, you see its text.",
+  },
+  "document-info": {
+    title: "Information about this document",
+    body: "Shows who wrote it, its dates, where the file is and why PM can or can't edit it. Press again to hide it. The button beside it opens the document in a large window; press it again, or Escape, to put it back at the side.",
+  },
   "document-editor": {
     title: "The document",
-    body: "Write as in any document. Shortcuts: # space for a heading, - for a list, [ ] for a checkbox, > for a quote. Tab indents a list item or moves to the next table cell. Ctrl+Enter (⌘Enter) ticks a box. F10 goes to the buttons, Escape comes back. Ctrl-click (⌘-click) opens a link. Right-click a table for rows and columns. What you don't touch is saved exactly as it was.",
+    body: "Write as in any document. Shortcuts: # space for a heading, - for a list, [ ] for a checkbox, > for a quote. Tab indents a list item or moves to the next table cell. Ctrl+Enter (⌘Enter) ticks a box. F10 goes to the buttons under the text, Escape comes back. Ctrl-click (⌘-click) opens a link. Right-click a table for rows and columns. What you don't touch is saved exactly as it was.",
+  },
+  "document-editor-title": {
+    title: "Title, project and dates",
+    body: "Click the title to change it. Pick a project, or type a new one; empty means Unsorted. Both are saved with the text. A new document without a title takes its first line. Author and dates are what PM or the file's own source knows; what you write in PM is by You.",
   },
   "document-editor-format": {
     title: "Formatting",
-    body: "Each button formats your selection or what you type next; point at one for its name and shortcut. Table adds a three by three table, or lists row and column actions inside one. Arrow keys move along the buttons; Escape returns to the text.",
+    body: "Each button formats your selection or what you type next; point at one for its name and shortcut. Colours are drawn so you can read them in every look PM has. Table opens a grid to choose its size, or lists row and column actions inside one. In the Markdown view the same buttons write the Markdown marks for you. Arrow keys move along the buttons; Escape returns to the text.",
+  },
+  "document-editor-find": {
+    title: "Find and replace",
+    body: "Shows every place the words are in this document. Enter goes to the next, Shift+Enter to the one before. Replace changes the one you are on, Replace all every one; Undo takes it back. Ctrl+F (⌘F) opens this, Escape closes it.",
   },
   "document-editor-markdown": {
     title: "Markdown",
-    body: "Shows the document as plain text with Markdown marks, such as # for a heading. You can edit here and switch back. Very long documents, or ones PM can't format without changing them, only show this way.",
+    body: "Shows the document as plain text with Markdown marks, such as # for a heading. You can edit here with the same buttons and shortcuts, and switch back. Very long documents, or ones PM can't format without changing them, only show this way.",
   },
   "document-editor-save": {
     title: "Save and Save as",
-    body: "Save (Ctrl+S, ⌘S) writes over the document. Save as (Ctrl+Shift+S, ⌘⇧S) makes a new one; with no project it goes to Review as Unsorted. PM doesn't autosave, but asks before closing with unsaved changes. If the document changed since you opened it, PM won't overwrite it: Save as keeps yours, Reload drops yours and shows the newer one.",
+    body: "Save (Ctrl+S, ⌘S) writes the text, the title and the project at once. Save as (Ctrl+Shift+S, ⌘⇧S) makes a new document. One with no project goes to Review as Unsorted. PM doesn't autosave, but asks before closing with unsaved changes. If the document changed since you opened it, PM won't overwrite it: Save as keeps yours, Reload drops yours and shows the newer one.",
   },
   "documents-review-banner": {
     title: "Documents to review",
@@ -716,7 +728,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "chat-access": {
     title: "PM data",
-    body: "What this chat can see of what you keep in PM. Click it to allow something or take it back, for this chat only. For every chat at once, use the Assistant tab.",
+    body: "What this chat can see of what you keep in PM. Click it to allow something or take it back, for this chat only. For every chat at once, use Settings, under Assistant.",
   },
   "chat-access-ask": {
     title: "Let this chat see it?",
@@ -820,7 +832,7 @@ export const HELP: Record<string, HelpEntry> = {
   // In the calendar view only: Focus › Upcoming's details pop-up keeps `focus-agenda`'s help.
   "calendar-event": {
     title: "Event details",
-    body: "The event's details. People puts contacts on it without inviting them, and Reminder shows it on Focus ahead of time; Project links it to a project. Only PM keeps these. Edit, Duplicate (on any calendar you can create events on) and Delete are also in the right-click menu (Shift+F10). On an invitation, answer Yes, No or Maybe and Google or Outlook tells the organiser. Remove takes an invitation off your calendar (a repeating one, all of it), and tells the organiser you declined. A line at the bottom says what can't be changed and why. On a calendar you can only view, you can ask the owner for edit access, when PM knows who owns it.",
+    body: "The event's details. People puts contacts on it without inviting them, and Reminder shows it on Focus ahead of time; Project links it to a project. Only PM keeps these. Edit, Duplicate (on any calendar you can create events on) and Delete are also in the right-click menu (Shift+F10). With the Finances mod, Add to Finances turns a repeating event into a subscription there. On an invitation, answer Yes, No or Maybe and Google or Outlook tells the organiser. Remove takes an invitation off your calendar (a repeating one, all of it), and tells the organiser you declined. A line at the bottom says what can't be changed and why. On a calendar you can only view, you can ask the owner for edit access, when PM knows who owns it.",
   },
   // The description's buttons have their own entry (`calendar-description-format`).
   "calendar-editor": {
@@ -989,7 +1001,11 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-voice-by": {
     title: "Who writes down what you say",
-    body: "This computer does it unless you choose a company. Then what you say into PM's text boxes leaves this computer and is charged to your key: OpenRouter gives the words when you stop, OpenAI while you speak. The Listening sign names the company for as long as it hears you. With the language left on automatic, it is worked out from what is said. Kept on this computer only: another computer starts with its own.",
+    body: "This computer does it unless you choose a company. Then what you say into PM's text boxes leaves this computer and is charged to your key: OpenRouter gives the words when you stop, OpenAI and ElevenLabs while you speak. The Listening sign names the company for as long as it hears you. With the language left on automatic, it is worked out from what is said. Kept on this computer only: another computer starts with its own.",
+  },
+  "settings-voice-key": {
+    title: "ElevenLabs API key",
+    body: "ElevenLabs turns speech into words and answers no chats, so its key is here and not under AI & Models. PM keeps it in your computer's keychain and tries it before it does, without sending any sound. ElevenLabs may train its models on what you send unless you turn that off in your account there, under Data use. Removing the key puts you back on this computer's own model.",
   },
   "settings-voice-model": {
     title: "Speech model on this computer",
@@ -1061,7 +1077,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-connected-apps": {
     title: "Connected apps",
-    body: "Lets an AI app on this computer, such as Claude Code, read some of your PM data, such as tasks or events. Off until you turn it on, on this computer only. You choose what each app may read, and its key is shown only once. Two more ticks let it ask PM's assistant, which answers from what that app may read and nothing else, and leave suggestions that wait for your yes. The last two let it add and change tasks or milestones right away. Each change is listed in the Assistant tab with the app's name, and you can undo it there. No app can delete anything or change your calendar. To change its ticks, revoke it and connect it again. Documents search starts off because it sends your documents' text. The app's AI provider isn't covered by PM's zero data retention, and any program running as you can use the key. Revoke an app to cut it off at once.",
+    body: "Lets an AI app on this computer, such as Claude Code, read some of your PM data, such as tasks or events. Off until you turn it on, on this computer only. You choose what each app may read, and its key is shown only once. Two more ticks let it ask PM's assistant, which answers from what that app may read and nothing else, and leave suggestions that wait for your yes. The last two let it add and change tasks or milestones right away. Each change is listed in Settings, under Assistant with the app's name, and you can undo it there. No app can delete anything or change your calendar. To change its ticks, revoke it and connect it again. Documents search starts off because it sends your documents' text. The app's AI provider isn't covered by PM's zero data retention, and any program running as you can use the key. Revoke an app to cut it off at once.",
   },
   "settings-connectors": {
     title: "Connectors",

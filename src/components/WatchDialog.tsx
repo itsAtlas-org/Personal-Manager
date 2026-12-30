@@ -69,12 +69,12 @@ export function WatchDialog({
           <p className="mt-2">
             {folder
               ? "PM reads the documents in this folder, not in the folders inside it, and tells you about new documents and new entries."
-              : "PM reads it about once an hour while the assistant is on, and tells you what was added."}
+              : "While the assistant is on, PM asks about once an hour whether it changed. When it did, PM reads it and tells you what was added."}
           </p>
           <p className="mt-2">
             To compare, PM keeps the entries on this computer, encrypted. Stop at any time and they
-            are deleted. A few entries a day go to the assistant&apos;s model with the daily plan,
-            to pick the line on top of Focus.
+            are deleted. A few entries go to the assistant&apos;s model with the daily plan, to pick
+            the line on top of Focus, and with a question in Focus that they fit.
           </p>
           {!on && (
             <Callout tone="info" className="mt-3">

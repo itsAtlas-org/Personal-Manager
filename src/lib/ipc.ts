@@ -4,6 +4,7 @@
 import { invoke as tauriInvoke, Channel } from "@tauri-apps/api/core";
 import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { announceSettingSaved, isSettingWrite } from "./settingsSaved";
+import type { DocumentView, PageDrawn } from "./docView";
 import { pushLanding } from "./documentFeed";
 import { vaultStill, type VaultChange } from "./vaultChange";
 import type {
@@ -127,6 +128,7 @@ import type {
   DevTableCount,
   DevTablePage,
   CloudProviderId,
+  PaidProviderId,
   DirectProvidersState,
   KeyCheckResult,
   LimitView,
@@ -317,6 +319,7 @@ import type {
   WebChoice,
   VoiceBy,
   VoiceCloudModel,
+  VoiceKeyState,
   VoiceStatus,
   WebSearchState,
   WatchedEntry,
@@ -566,7 +569,7 @@ export const setDirectDataSharing = (provider: CloudProviderId, shares: boolean)
 
 /** Set a provider's daily spend limit in dollars (OpenRouter included), or clear it with null. Off is
  *  null, never 0: an amount that isn't above zero is refused. The write lifts a pause at once. */
-export const setDailyLimit = (provider: CloudProviderId, usd: number | null) =>
+export const setDailyLimit = (provider: PaidProviderId, usd: number | null) =>
   invoke<void>("set_daily_limit", { provider, usd });
 
 /** OpenRouter's daily limit as its key block shows it. The three direct providers' ride in
@@ -1104,9 +1107,13 @@ export const documentEditText = (docId: number) =>
   invoke<DocumentEdit>("document_edit_text", { docId });
 
 /** Save over the document's own vault file. `baseHash` is the one the text was opened with, or the one
- *  the last save answered with. */
-export const saveDocumentText = (docId: number, baseHash: string, text: string) =>
-  invoke<DocumentWrite>("save_document_text", { docId, baseHash, text });
+ *  the last save answered with. `title` renames it; null leaves the title it has. */
+export const saveDocumentText = (
+  docId: number,
+  baseHash: string,
+  text: string,
+  title: string | null = null,
+) => invoke<DocumentWrite>("save_document_text", { docId, baseHash, text, title });
 
 /** New document, or Save as when `copyOf` is the document the text was opened from (the copy takes its
  *  tags and importance). An empty `project` leaves it Unsorted, where Review proposes a filing. An empty
@@ -2967,6 +2974,13 @@ export const voiceCloudModels = () => invoke<VoiceCloudModel[]>("voice_cloud_mod
 export const setVoiceCloudModel = (model: string) =>
   invoke<VoiceStatus>("set_voice_cloud_model", { model });
 
+/** Whether PM has ElevenLabs' key, and the daily limit for it. */
+export const voiceKey = () => invoke<VoiceKeyState>("voice_key");
+/** Keeps the key once ElevenLabs has said that it works. Refused with the reason otherwise. */
+export const saveVoiceKey = (key: string) => invoke<void>("save_voice_key", { key });
+/** Forgets it. Whoever had chosen ElevenLabs is back on this computer. */
+export const clearVoiceKey = () => invoke<VoiceStatus>("clear_voice_key");
+
 // ---- Speaking into PM's text boxes (Rust `commands/voice.rs`, `speech/dictation.rs`). The microphone and
 // the sound stay in Rust; the page gets words. ----
 
@@ -2987,6 +3001,10 @@ export const retryDictation = (id: number, onEvent: (event: DictationEvent) => v
   channel.onmessage = onEvent;
   return invoke<DictationBegun>("retry_dictation", { id, onEvent: channel });
 };
+/** The same for a text box in the page of a mod: the words go from the backend to `session`'s frame
+ *  (`voice.heard`), and none of them comes through here. `again` is the number of one to ask for once more. */
+export const startModDictation = (session: string, again: number | null) =>
+  invoke<DictationBegun>("start_mod_dictation", { session, again });
 /** Closes the microphone. The last words still come. */
 export const stopDictation = (id: number) => invoke<void>("stop_dictation", { id });
 /** Closes the microphone, and nothing more comes. What PM still has of it goes too. */
@@ -3001,9 +3019,14 @@ export const meetingStatus = () => invoke<Meeting>("meeting_status");
 /** Fires in every window, a few times a second while PM records. */
 export const onMeeting = (handler: (meeting: Meeting) => void): Promise<UnlistenFn> =>
   listen<Meeting>("meeting://status", (e) => handler(e.payload));
-/** Opens the microphone. An empty name becomes the date and time. */
-export const startMeeting = (name: string, keepSound: boolean, summary: boolean) =>
-  invoke<Meeting>("start_meeting", { name, keepSound, summary });
+/** Opens the microphone. An empty name becomes the date and time. With `computer` what this computer plays
+ *  is recorded too. */
+export const startMeeting = (
+  name: string,
+  keepSound: boolean,
+  summary: boolean,
+  computer: boolean,
+) => invoke<Meeting>("start_meeting", { name, keepSound, summary, computer });
 /** Closes the microphone. The document comes later. */
 export const stopMeeting = () => invoke<Meeting>("stop_meeting");
 /** Tries again to write it down. */
@@ -3063,6 +3086,17 @@ export const documentLocations = (docId: number) =>
  *  saved (the reader then falls back to the OCR body). */
 export const readDocumentImage = (docId: number) =>
   invoke<ImageData | null>("read_document_image", { docId });
+
+/** A document with its formatting, read from its file: on this computer, in Google Drive or in OneDrive.
+ *  No view when it has no file, or one PM only takes the text of. */
+export const viewDocument = (docId: number) => invoke<DocumentView>("view_document", { docId });
+
+/** Pages of the PDF that `viewDocument` opened, drawn `width` pixels wide. */
+export const viewDocumentPages = (docId: number, pages: number[], width: number) =>
+  invoke<{ pages: PageDrawn[] }>("view_document_pages", { docId, pages, width });
+
+/** Let go of the file `viewDocument` opened: the reader was closed. */
+export const closeDocumentView = () => invoke<void>("close_document_view");
 
 /** Open an arbitrary http(s) URL in the system browser. Used by the app-wide external-link handler
  *  (the webview can't open `target="_blank"` itself); the backend guards the scheme to http/https. */

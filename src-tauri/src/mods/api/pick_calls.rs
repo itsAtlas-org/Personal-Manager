@@ -10,6 +10,10 @@
 //! asked, and the mod is told of nothing else: no other event, not which calendar it was or how many there
 //! are.
 //!
+//! **Or from the event itself**: "Add to Finances" on a repeating event in PM's Calendar opens the mod's tab
+//! and hands that frame the one event, in the same words. The person's press is the pick there too, and
+//! nothing a mod does brings it about.
+//!
 //! **What an event tells**, field by field: `{uid, title, next, repeat}`. `next` is a day, `repeat` is
 //! `{every, unit}` or `null` when PM can't tell from the days ([`crate::calendar_repeats`]). `uid` is the
 //! series' iCal UID by `calendar.agenda`'s rule, never PM's row id. No time, place, description, guest or
@@ -61,7 +65,8 @@ fn picked(event: &RepeatingEvent) -> Value {
 }
 
 /// The person pressed the button in PM's list: tell the frame of `session` the events of `calendar` whose
-/// rows are `ids`, if its mod may still hear it. A row that is gone since is left out.
+/// rows are `ids`, if its mod may still hear it. Or they pressed "Add to" on one in the Calendar, where the
+/// row may be any occurrence of it. A row that is gone since is left out, as is a series that has ended.
 pub fn hand_events<H: Host>(host: &H, session: &str, calendar: &str, ids: &[String]) -> Emitted {
     if ids.is_empty() || ids.len() > PICK_MAX {
         return Emitted::default();
@@ -77,7 +82,7 @@ pub fn hand_events<H: Host>(host: &H, session: &str, calendar: &str, ids: &[Stri
             let events: Vec<Value> = repeating(conn, calendar, zone, today)
                 .map_err(ModError::internal)?
                 .iter()
-                .filter(|e| ticked.contains(e.id.as_str()))
+                .filter(|e| e.rows.iter().any(|row| ticked.contains(row.as_str())))
                 .map(picked)
                 .collect();
             Ok(events

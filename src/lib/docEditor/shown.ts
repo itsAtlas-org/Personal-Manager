@@ -12,7 +12,7 @@ import { useSyncExternalStore } from "react";
 
 import { answerQuit, documentEditText } from "../ipc";
 import type { Document } from "../types";
-import type { DocumentSession } from "./session";
+import type { DocumentSession, ElsewhereFile } from "./session";
 
 export type EditorShown =
   | { state: "closed" }
@@ -62,7 +62,7 @@ async function open(title: string, make: () => Promise<EditorShown>): Promise<vo
 
 const place = (project: string) => (project === "Unsorted" ? "" : project);
 
-export function editDocument(doc: Pick<Document, "id" | "title" | "project">): Promise<void> {
+export function editDocument(doc: Document): Promise<void> {
   return open(doc.title, async () => {
     const [edit, { DocumentSession }] = await Promise.all([
       documentEditText(doc.id),
@@ -70,7 +70,15 @@ export function editDocument(doc: Pick<Document, "id" | "title" | "project">): P
     ]);
     return edit.body == null
       ? { state: "failed", title: edit.title, message: edit.policy.reason }
-      : { state: "open", session: DocumentSession.of(edit, place(doc.project)) };
+      : { state: "open", session: DocumentSession.of(edit, place(doc.project), doc) };
+  });
+}
+
+/** A file that lives elsewhere, once its reader has made a page of it. */
+export function editElsewhere(title: string, read: () => Promise<ElsewhereFile>): Promise<void> {
+  return open(title, async () => {
+    const [file, { DocumentSession }] = await Promise.all([read(), import("./session")]);
+    return { state: "open", session: DocumentSession.elsewhere(file) };
   });
 }
 

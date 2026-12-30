@@ -22,7 +22,7 @@ use rusqlite::{params, Connection, OptionalExtension, Row as SqlRow};
 use serde::Serialize;
 
 use super::entries::{self, plain, Entry, Known, Layout};
-use super::source::{self, waited};
+use super::source::{self, waited, Reading};
 use crate::error::{Error, Result};
 
 const DOCUMENT: &str = "document";
@@ -268,15 +268,21 @@ pub struct Wanted {
     pub document: i64,
     /// PM has its text itself.
     pub stored: bool,
+    /// The version read last, of one that is asked about at its source: its text isn't fetched while the
+    /// source still has that one.
+    pub seen: Option<String>,
+    /// It is asked about at its source, so what was read is known by the source's word for it.
+    at_source: bool,
     watched: i64,
     key: String,
     title: String,
     pointer: String,
 }
 
-/// What to read now, the one tried longest ago first. A document that was chosen itself is read at its source
-/// once an hour; one in a folder, and one PM has the text of, once PM knows that it changed. `of`: only what
-/// belongs to this one, and without waiting.
+/// What to read now, the one tried longest ago first. A document that was chosen itself is asked about at its
+/// source once an hour, and read when it changed; one in a folder, and one PM has the text of, is read once PM
+/// knows that it changed. `of`: only what belongs to this one, without waiting, and a chosen document in any
+/// case.
 pub fn due(
     conn: &Connection,
     now: DateTime<Utc>,
@@ -311,6 +317,8 @@ pub fn due(
             wanted.push(Wanted {
                 document: row.id,
                 stored: row.stored,
+                seen: pointer.filter(|p| at_source && of.is_none() && !p.is_empty()),
+                at_source,
                 watched,
                 key,
                 title: row.title,
@@ -335,7 +343,7 @@ pub fn trying(conn: &Connection, of: &Wanted, now: DateTime<Utc>) -> Result<()> 
 pub fn keep_reading(
     conn: &mut Connection,
     of: &Wanted,
-    read: std::result::Result<String, String>,
+    read: std::result::Result<Reading, String>,
     now: DateTime<Utc>,
 ) -> Result<bool> {
     let tx = conn.transaction()?;
@@ -350,8 +358,16 @@ pub fn keep_reading(
     let Some((was_read, layout, came_later)) = before else {
         return Ok(false);
     };
-    let text = match read {
-        Ok(text) => text,
+    let (text, version) = match read {
+        Ok(Reading::Text { text, version }) => (text, version),
+        Ok(Reading::Same) => {
+            tx.execute(
+                "UPDATE watched_documents SET read_at = ?2, error = NULL WHERE id = ?1",
+                params![of.watched, stamp(now)],
+            )?;
+            tx.commit()?;
+            return Ok(false);
+        }
         Err(why) => {
             tx.execute(
                 "UPDATE watched_documents SET error = ?2 WHERE id = ?1",
@@ -360,6 +376,12 @@ pub fn keep_reading(
             tx.commit()?;
             return Ok(false);
         }
+    };
+    // Empty when the source has no word for it: then it has been read, and is read each time.
+    let pointer = if of.at_source {
+        version.unwrap_or_default()
+    } else {
+        of.pointer.clone()
     };
     let (now_layout, found) = entries::read(&text, source::is_google(&of.key));
     let same_layout = layout.as_deref() == Some(now_layout.as_str());
@@ -408,7 +430,7 @@ pub fn keep_reading(
             of.watched,
             plain(&of.title, NAME_CHARS),
             now_layout.as_str(),
-            of.pointer,
+            pointer,
             stamp(now)
         ],
     )?;
@@ -652,6 +674,47 @@ pub fn entry(conn: &Connection, id: i64, now: DateTime<Utc>) -> Result<Option<Fo
     let mut stmt = conn.prepare(&format!("{FOUND} WHERE e.id = ?2"))?;
     let mut rows = stmt.query(params![fresh_since(now), id])?;
     rows.next()?.map(|r| found(conn, r)).transpose()
+}
+
+/// An entry as a question in the Focus box looks through it ([`super::watch_lines`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Held {
+    pub entry: Entry,
+    pub fresh: bool,
+    /// When it was found new; `None` for one that was there from the beginning.
+    pub found_at: Option<DateTime<Utc>>,
+    /// The name of its document, and of the watched folder that one is in.
+    pub place: String,
+    pub folder: Option<String>,
+    /// What [`document_of`] finds the document by.
+    pub document: String,
+}
+
+/// At most `most` entries of everything that is watched, the last found first, then by the day they give.
+pub fn last_found(conn: &Connection, now: DateTime<Utc>, most: usize) -> Result<Vec<Held>> {
+    let mut stmt = conn.prepare(
+        "SELECT e.*, d.name AS stands_in, d.key AS document_key, coalesce(e.found_at >= ?1, 0) AS fresh, \
+                CASE w.kind WHEN 'folder' THEN w.name END AS folder \
+           FROM watched_entries e JOIN watched_documents d ON d.id = e.document_id \
+                                  JOIN watches w ON w.id = d.watch_id \
+          ORDER BY e.found_at IS NULL, e.found_at DESC, e.day IS NULL, e.day DESC, d.id, e.place LIMIT ?2",
+    )?;
+    let rows = stmt.query_map(params![fresh_since(now), most as i64], |r| {
+        Ok(Held {
+            entry: entry_of(r)?,
+            fresh: r.get("fresh")?,
+            found_at: instant(r.get("found_at")?),
+            place: r.get("stands_in")?,
+            folder: r.get("folder")?,
+            document: r.get("document_key")?,
+        })
+    })?;
+    Ok(rows.collect::<std::result::Result<_, _>>()?)
+}
+
+/// The row of a watched document, while PM has it.
+pub fn document_of(conn: &Connection, key: &str) -> Result<Option<i64>> {
+    Ok(source::row(conn, key)?.map(|row| row.id))
 }
 
 /// Entries that `wanted` takes: at most `new` of those found in the last days, the last found first, and then

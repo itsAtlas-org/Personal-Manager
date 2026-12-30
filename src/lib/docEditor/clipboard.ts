@@ -8,6 +8,7 @@
 
 import { DOMSerializer, Fragment, type Node as PMNode, Slice } from "prosemirror-model";
 
+import { HIGHLIGHT } from "../textColour";
 import { canOpenLink } from "./links";
 import { hasLongTables, parseMarkdown } from "./parse";
 import { docSchema as S } from "./schema";
@@ -41,6 +42,17 @@ export const copySerializer = new DOMSerializer(DOMSerializer.nodesFromSchema(S)
     canOpenLink(m.attrs.href as string)
       ? ["a", { href: m.attrs.href as string }, 0]
       : (["span", 0] as const),
+  // The colours themselves: other apps know nothing of the page's own classes.
+  colour: (m) => {
+    const dom = document.createElement("span");
+    dom.style.color = m.attrs.colour as string;
+    return { dom, contentDOM: dom };
+  },
+  highlight: (m) => {
+    const dom = document.createElement("span");
+    dom.style.backgroundColor = (m.attrs.colour as string | null) ?? HIGHLIGHT;
+    return { dom, contentDOM: dom };
+  },
 });
 
 let last: { text: string; slice: Slice } | null = null;
