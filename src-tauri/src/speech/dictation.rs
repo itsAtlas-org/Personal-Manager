@@ -118,6 +118,8 @@ struct Running {
     /// The sound whose words never came, and whose it was. In memory only, until the user has the words or
     /// doesn't want them, speaks again, or PM locks.
     unsent: Option<(u64, Vec<i16>)>,
+    /// The one whose page went away while its last words were being worked out.
+    left: Option<u64>,
 }
 
 /// Managed state, one for the app.
@@ -219,7 +221,24 @@ impl Dictation {
             .take_if(|(whose, _)| *whose == id);
     }
 
-    /// The same, whichever it is.
+    /// Its page is gone, and the user wants the last words all the same: they come to whoever asks
+    /// [`Self::was_left`]. Sound that waited there to be tried again goes. Whether there is anything to come.
+    pub fn leave(&self, id: u64) -> bool {
+        self.ask(Some(id), STOP);
+        let mut running = self.0.lock().unwrap();
+        let _ = running.unsent.take_if(|(whose, _)| *whose == id);
+        let at_work = running.now.as_ref().is_some_and(|(now, _)| *now == id);
+        if at_work {
+            running.left = Some(id);
+        }
+        at_work
+    }
+
+    pub fn was_left(&self, id: u64) -> bool {
+        self.0.lock().unwrap().left == Some(id)
+    }
+
+    /// Close the microphone and forget what wasn't told yet, whichever it is.
     pub fn drop_any(&self) {
         self.ask(None, DROP);
         self.0.lock().unwrap().unsent = None;
@@ -770,6 +789,37 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
         }
         panic!("it goes on for nobody");
+    }
+
+    /// Its page is gone, but not the wish: the last words are told, and what waited to be tried again goes.
+    #[test]
+    fn the_last_words_of_one_whose_page_is_gone_still_come() {
+        let (speak, mic) = Microphone::scripted();
+        let (tell, told) = telling();
+        let dictation = Dictation::default();
+        let id = dictation.begin(|| Ok(mic), echo, tell);
+        assert_eq!(next(&told), Event::Open);
+        say(&speak, 2);
+        assert_eq!(next(&told), said("word word"));
+        assert!(!dictation.was_left(id));
+        assert!(dictation.leave(id));
+        assert!(dictation.was_left(id));
+        assert!(matches!(next(&told), Event::Words { .. }));
+        assert_eq!(next(&told), over(None));
+        // Nothing is at work any more.
+        assert!(!dictation.leave(id));
+
+        let (speak, mic) = Microphone::scripted();
+        let (tell, told) = telling();
+        let id = dictation.begin(|| Ok(mic), || Ok(Cut(Vec::new())), tell);
+        assert!(!dictation.was_left(id));
+        assert_eq!(next(&told), Event::Open);
+        say(&speak, 3);
+        dictation.stop(id);
+        assert!(matches!(next(&told), Event::Over { again: Some(_), .. }));
+        assert!(!dictation.leave(id));
+        assert!(!dictation.was_left(id));
+        assert!(dictation.again(id, echo, |_| true).is_none());
     }
 
     #[test]

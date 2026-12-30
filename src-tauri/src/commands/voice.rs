@@ -404,12 +404,14 @@ pub async fn retry_dictation(window: Window, id: u64, on_event: Channel<Event>) 
 
 /// Listen for a text box in a mod's page (`voice.start`): the same, but the words go to the frame of
 /// `session` as `voice.heard`. PM's page calls it once the dispatcher has allowed the call and the user has
-/// just pressed something; `again` is a number that frame was given.
+/// just pressed something; `again` is a number that frame was given. `on_left` hears what is still to come
+/// when the user has left that frame ([`leave_dictation`]).
 #[tauri::command]
 pub async fn start_mod_dictation(
     webview: Webview,
     session: String,
     again: Option<u64>,
+    on_left: Channel<Event>,
 ) -> Result<Begun> {
     mods::main_only(&webview)?;
     let app = webview.app_handle().clone();
@@ -420,7 +422,11 @@ pub async fn start_mod_dictation(
             let (app, number) = (app.clone(), number.clone());
             move |event| {
                 at_work(&app, &event);
-                mods::api::tell_heard(&app, &session, *number.wait(), &event)
+                let id = *number.wait();
+                if app.state::<Dictation>().was_left(id) {
+                    return on_left.send(event).is_ok();
+                }
+                mods::api::tell_heard(&app, &session, id, &event)
             }
         };
         let begun = listen(&app, again, tell)?;
@@ -457,6 +463,13 @@ pub fn stop_dictation(app: AppHandle, id: u64) {
 #[tauri::command]
 pub fn drop_dictation(app: AppHandle, id: u64) {
     app.state::<Dictation>().drop_it(id);
+}
+
+/// The user left the tab of the mod it was for. The microphone closes, and the last words go to PM's own page,
+/// which shows them to copy. What waited to be tried again goes. Whether anything is still to come.
+#[tauri::command]
+pub fn leave_dictation(app: AppHandle, id: u64) -> bool {
+    app.state::<Dictation>().leave(id)
 }
 
 #[cfg(test)]

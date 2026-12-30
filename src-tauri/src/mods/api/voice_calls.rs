@@ -10,9 +10,10 @@
 //!
 //! **Only the person begins it.** PM's page starts it for a frame only while the press or key that asked for
 //! it is fresh ([`PageAction::VoiceStart`] in `ModFrame.tsx`), and only while the Voice mod runs, PM isn't
-//! locked and no meeting is recorded (`commands::voice`). It ends by itself after a minute without a word, and
-//! with the frame it is for: every event asks [`emit_with`]'s questions again, and one that nobody may hear
-//! closes the microphone.
+//! locked and no meeting is recorded (`commands::voice`). It ends when they press something in PM around the
+//! frame, by itself after a minute without a word, and with the frame it is for: every event asks
+//! [`emit_with`]'s questions again, and one that nobody may hear closes the microphone. Words that were still
+//! being worked out when the person left the tab go to PM's own page then, and never to another frame.
 //!
 //! First party only for now, like the map: `voice.words` is `Never` for every other tier.
 

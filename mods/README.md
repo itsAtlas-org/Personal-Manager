@@ -307,8 +307,11 @@ What PM holds to, whatever the page does:
   in Settings, the words are worked out on their computer or by a company, and the sign beside the box names it.
 - **The person begins it.** PM listens only while the press or the key that asked for it is fresh. A `voice.start`
   out of a timer is answered with `declined`.
-- **It ends** when the person stops, types, presses somewhere else or leaves your tab, after a minute without a
-  word, and with your frame.
+- **It ends** when the person stops, types, presses somewhere else, in your page or in PM around it, or leaves your
+  tab, after a minute without a word, and with your frame. Words a company was still writing down when your frame
+  went are shown in PM, to copy.
+- **A box that saves when it is left** hears `focusout` once more when words came into it after that, so nothing
+  that was said is missing from what you saved.
 - **`voice.words` is new to a person who has your mod already,** so an update that adds it waits for their yes.
 
 ### Saving before PM takes the page down
