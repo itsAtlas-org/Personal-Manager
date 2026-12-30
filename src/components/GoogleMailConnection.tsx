@@ -16,11 +16,12 @@ import { newest, useConnectorSummary } from "./connectorSummary";
 import { GoogleGrantNote } from "./GoogleGrantNote";
 import { GoogleOwnProjectConnect } from "./GoogleOwnProjectConnect";
 import { CONNECTOR_ANCHORS } from "./settings/registry";
-import { mailTile } from "./connectors/tiles";
+import { mailSync, mailTile } from "./connectors/tiles";
+import { MailSync } from "./connectors/SyncButton";
 import { useOnBoard } from "./connectors/board";
 import {
   AddByBrowser,
-  PartFoot,
+  PartBar,
   ServiceParts,
   SignInFirst,
   type AccountPart,
@@ -113,6 +114,7 @@ export function GoogleMailConnection({
               : null,
           lastSync: newest(list.map((a) => a.last_synced_at)),
           syncing: list.some((a) => a.live.reading),
+          syncs: list.flatMap((a) => mailSync(a) ?? []),
         },
   );
 
@@ -124,27 +126,10 @@ export function GoogleMailConnection({
       : accounts.map((a) => ({
           account: a.address,
           ...mailTile(a),
+          sync: mailSync(a),
           body: (
             <>
-              {!a.needs_reconnect && !a.can_file && (
-                <div className="conn-row">
-                  <div className="min-w-0 flex-1 basis-56">
-                    <span className="text-sm text-ink2">Filing</span>
-                    <p className="text-xs text-ink3">
-                      PM only reads this mail. Google asks you to let it change labels.
-                    </p>
-                  </div>
-                  <Button
-                    size="sm"
-                    disabled={busy !== null}
-                    aria-label={`Turn on filing for ${a.address}`}
-                    onClick={() => void turnOnFiling(a.owner)}
-                  >
-                    {busy === `filing:${a.owner}` ? "Waiting for Google…" : "Turn on filing"}
-                  </Button>
-                </div>
-              )}
-              <PartFoot
+              <PartBar
                 status={
                   <span className={a.needs_reconnect ? "text-st-due" : undefined}>
                     {a.needs_reconnect
@@ -169,6 +154,7 @@ export function GoogleMailConnection({
                     {busy === a.owner ? "Waiting for Google…" : "Reconnect"}
                   </Button>
                 )}
+                <MailSync account={a} disabled={busy !== null} />
                 <StopSending account={a} />
                 <Button
                   variant="tertiary"
@@ -179,7 +165,25 @@ export function GoogleMailConnection({
                 >
                   Remove
                 </Button>
-              </PartFoot>
+              </PartBar>
+              {!a.needs_reconnect && !a.can_file && (
+                <div className="conn-row">
+                  <div className="min-w-0 flex-1 basis-56">
+                    <span className="text-sm text-ink2">Filing</span>
+                    <p className="text-xs text-ink3">
+                      PM only reads this mail. Google asks you to let it change labels.
+                    </p>
+                  </div>
+                  <Button
+                    size="sm"
+                    disabled={busy !== null}
+                    aria-label={`Turn on filing for ${a.address}`}
+                    onClick={() => void turnOnFiling(a.owner)}
+                  >
+                    {busy === `filing:${a.owner}` ? "Waiting for Google…" : "Turn on filing"}
+                  </Button>
+                </div>
+              )}
             </>
           ),
         }));

@@ -5,7 +5,7 @@
 // say. On a connector's page (`AccountBoard`) that goes into the open account's card; anywhere else it is
 // one plain list. The block stays mounted either way, so its syncs and listeners run on.
 
-import { useContext, useEffect, type ReactNode } from "react";
+import { createContext, useContext, useEffect, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Button, Explain } from "../ui";
 import { BoardContext, sameAccount, type PartState } from "./board";
@@ -42,7 +42,10 @@ export function ServiceParts({
   const report = board?.report;
   // Compared as text: a fresh object each render would report each render.
   const said =
-    parts && JSON.stringify(parts.map(({ account, status, tone }) => ({ account, status, tone })));
+    parts &&
+    JSON.stringify(
+      parts.map(({ account, status, tone, sync }) => ({ account, status, tone, sync })),
+    );
   useEffect(() => {
     report?.(service, said === null ? null : (JSON.parse(said) as PartState[]));
   }, [report, service, said]);
@@ -124,17 +127,27 @@ export function AddByBrowser({
   );
 }
 
-/** In place of the way in, while the provider's own sign-in isn't set up. */
-export const SignInFirst = ({ company, to }: { company: string; to: string }) => (
-  <p className="mt-2 text-xs text-ink3">
-    Set up <span className="text-ink2">{company} sign-in</span> first to {to}.
-  </p>
-);
+/** Where a provider's sign-in is set up, for a page that has no place for it above its cards. */
+export const SignInContext = createContext<Record<string, ReactNode>>({});
 
-/** The foot of an account's settings for one service: when it was last read, and what to do about it. */
-export function PartFoot({ status, children }: { status?: ReactNode; children: ReactNode }) {
+/** In place of the way in, while the provider's own sign-in isn't set up. */
+export function SignInFirst({ company, to }: { company: string; to: string }) {
+  const here = useContext(SignInContext)[company];
   return (
-    <div className="conn-foot">
+    <>
+      <p className="mt-2 text-xs text-ink3">
+        Set up <span className="text-ink2">{company} sign-in</span> first to {to}.
+      </p>
+      {here && <div className="mt-3">{here}</div>}
+    </>
+  );
+}
+
+/** The first line of an account's settings for one service, the same for all of them: how it stands and
+ *  when it was last read on the left, what to do about it on the right. */
+export function PartBar({ status, children }: { status?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="conn-bar">
       <p className="min-w-0 flex-1 basis-40 text-xs text-ink3">{status}</p>
       <div className="flex shrink-0 items-center gap-1">{children}</div>
     </div>

@@ -5,7 +5,9 @@
 // them the settings of the tile that is open.
 
 import { useId, type ReactNode, type Ref } from "react";
+import { syncPhase, useSyncQueue, type SyncItem } from "../../lib/syncQueue";
 import { cn } from "../ui";
+import { SyncIconButton } from "./SyncButton";
 
 /** How one service of an account stands. `none`: PM doesn't get it from this account. */
 export type TileTone = "ok" | "busy" | "attention" | "quiet" | "none";
@@ -21,6 +23,8 @@ export interface ServiceTile {
   helpId?: string;
   /** What a link to this service lands on. */
   id?: string;
+  /** Its own sync button, where there is something to sync. */
+  sync?: SyncItem;
 }
 
 const MARK: Record<TileTone, string> = { ok: "✓", busy: "↻", attention: "!", quiet: "", none: "+" };
@@ -50,6 +54,7 @@ export function AccountCard({
   children?: ReactNode;
 }) {
   const id = useId();
+  const queue = useSyncQueue();
   const shown = tiles.find((t) => t.key === open);
   return (
     <div
@@ -63,34 +68,52 @@ export function AccountCard({
         {name}
       </p>
       <div className="conn-tiles">
-        {tiles.map((t) => (
-          <button
-            key={t.key}
-            id={t.id}
-            type="button"
-            className="conn-tile"
-            data-tone={t.tone}
-            data-help={t.helpId}
-            aria-expanded={t.key === open}
-            aria-controls={`${id}-panel`}
-            onClick={() => onOpen(t.key === open ? null : t.key)}
-          >
-            <span aria-hidden className="conn-tile-icon">
-              {t.icon}
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-medium text-ink">{t.name}</span>
-              <span className={cn("conn-tile-status", t.tone === "attention" && "text-st-due")}>
-                {t.status}
-              </span>
-            </span>
-            {MARK[t.tone] && (
-              <span aria-hidden className="conn-tile-mark">
-                {MARK[t.tone]}
-              </span>
-            )}
-          </button>
-        ))}
+        {tiles.map((t) => {
+          const phase = t.sync ? syncPhase(queue, t.sync.id) : null;
+          // What the queue does with it is newer than what its block last said.
+          const tone = phase === "running" ? "busy" : phase === "waiting" ? "quiet" : t.tone;
+          const status =
+            phase === "running" ? "Syncing…" : phase === "waiting" ? "Queued" : t.status;
+          return (
+            <div
+              key={t.key}
+              id={t.id}
+              className="conn-tile"
+              data-tone={tone}
+              data-open={t.key === open || undefined}
+              data-help={t.helpId}
+            >
+              <button
+                type="button"
+                className="conn-tile-open"
+                aria-expanded={t.key === open}
+                aria-controls={`${id}-panel`}
+                onClick={() => onOpen(t.key === open ? null : t.key)}
+              >
+                <span aria-hidden className="conn-tile-icon">
+                  {t.icon}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-medium text-ink">{t.name}</span>
+                  <span className={cn("conn-tile-status", tone === "attention" && "text-st-due")}>
+                    {MARK[tone] && tone !== "none" && (
+                      <span aria-hidden className="conn-tile-mark">
+                        {MARK[tone]}{" "}
+                      </span>
+                    )}
+                    {status}
+                  </span>
+                </span>
+                {tone === "none" && (
+                  <span aria-hidden className="conn-tile-mark">
+                    {MARK.none}
+                  </span>
+                )}
+              </button>
+              {t.sync && <SyncIconButton items={[t.sync]} label={`Sync ${t.sync.name}`} />}
+            </div>
+          );
+        })}
       </div>
       {/* Always here, so the button always names something, and what is drawn into it has a place. */}
       <div
