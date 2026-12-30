@@ -36,8 +36,10 @@ import { FocusUpcoming } from "./FocusUpcoming";
 import { FocusToday } from "./FocusToday";
 import { Briefing } from "./Briefing";
 import { FocusBox } from "./FocusBox";
+import type { CalendarAsk } from "../lib/calendarAsk";
 import { FocusLead } from "./FocusLead";
 import { FocusModPanel } from "./FocusModPanel";
+import { EventReminders } from "./EventReminders";
 import { FocusStrip } from "./FocusStrip";
 import { FocusSection } from "./FocusSection";
 import { useFocusDrag } from "./useFocusDrag";
@@ -119,6 +121,8 @@ interface Props {
   onOpenProject: (project: string) => void;
   /** Route a question typed in the focus box to a fresh, flag-grounded general chat (board card 9). */
   onAsk: (text: string) => void;
+  /** Take what a line in the Focus box asks of the calendar to the Calendar tab. */
+  onCalendar?: (ask: CalendarAsk) => void;
   /** Open Settings at the time zone, from the notice that this tab's "today" follows another zone
    *  than the Upcoming grid (#1172). */
   onOpenTimeZoneSettings?: () => void;
@@ -177,6 +181,7 @@ const readArrangements = () => ({
 export function FocusView({
   onOpenProject,
   onAsk,
+  onCalendar,
   onOpenTimeZoneSettings,
   owed = NO_MEETINGS,
   zone,
@@ -610,6 +615,7 @@ export function FocusView({
         onAsk(text);
       }}
       onOpenProject={onOpenProject}
+      onCalendar={onCalendar}
       onResolved={onFlagResolved}
     />
   );
@@ -1054,6 +1060,7 @@ export function FocusView({
                 {error}
               </Callout>
             )}
+            <EventReminders onOpenPerson={onOpenPerson} />
             {stripOn && !glance && <FocusStrip shown={strip} onOpenMod={onOpenMod} />}
             {minimal && (
               <div className={glance ? "pm-glance my-auto" : "pm-glance"}>

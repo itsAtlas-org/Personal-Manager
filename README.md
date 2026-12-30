@@ -42,10 +42,11 @@ not an exhaustive list; the in-app **What's New** is the complete, current recor
   on-device OCR) or spreadsheets (indexed row-by-row, not mangled into one blob) — each is
   converted to Markdown, chunked, embedded and indexed locally in a managed Python sidecar,
   set up automatically on first use. The Markdown vault is the rebuildable source of truth.
-- **Index your cloud and your computer without copying a thing.** Connect Google Drive,
-  OneDrive, or a folder on your own machine and PM indexes what's inside so it turns up in
-  search — reading each file only to index it, never importing the bytes. Local folders stay
-  live: edit a file and it re-indexes within seconds.
+- **Index your cloud and your computer without copying a thing.** Connect Google Drive or
+  OneDrive, or point PM at a folder on your own machine (iCloud Drive's too, on a Mac or a PC
+  with iCloud for Windows), and it indexes what's inside so it turns up in search — reading
+  each file only to index it, never importing the bytes. Folders stay live: edit a file and it
+  re-indexes within seconds.
 - **Grounded answers, with citations.** Ask a question and get an answer drawn from your own
   material, each source cited. Retrieval blends meaning and keywords — and works in
   non-space-separated scripts like Chinese and Japanese — so the right passage surfaces even

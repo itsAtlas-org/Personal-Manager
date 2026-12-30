@@ -84,6 +84,7 @@ function fixture(extra = {}) {
     "src-tauri/src/contacts_accounts.rs": `const ME_URL: &str = "https://people.googleapis.com/v1/people/me";`,
     "src-tauri/src/people/outbox.rs": `pub fn mark_dirty() {}`,
     "src-tauri/src/commands/people.rs": `use crate::people::list_people;`,
+    "src-tauri/src/commands/event_people.rs": `use crate::people::on_events;`,
     "src-tauri/src/commands/mod.rs": `pub mod people;\npub use contacts_google::*;`,
     "src-tauri/src/db/migrations.rs": `// people::PROVIDERS`,
     "src-tauri/src/mods/host.rs": `fn host() {}`,
