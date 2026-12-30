@@ -24,6 +24,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.346.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "The assistant uses the documents you watch when you ask it something in Focus. Ask what is new in them, or name one of them and a day, and it answers from its entries. Before, it only saw them once a day, with your plan.",
+      "This takes no extra calls to the AI model. Chats don't get these entries.",
+    ],
+  },
+  {
     version: "3.343.0-alpha",
     date: "2026-12-30",
     highlights: [
