@@ -47,6 +47,7 @@ use crate::calendar_icloud;
 use crate::contacts_accounts::{self, Acct, SyncMode, SERVICE as CONTACTS};
 use crate::dav::{self, DavError};
 use crate::error::{Error, Result};
+use crate::icloud_editing;
 use crate::secret::Secret;
 use crate::secrets;
 
@@ -352,8 +353,9 @@ pub fn has_calendar(conn: &Connection, apple_id: &str) -> Result<bool> {
 }
 
 /// The store half of removing the Apple ID's calendars: the calendars, their events, PM's copy of
-/// their files and the row. Nothing changes in iCloud.
+/// their files and the row, and the choice to edit them. Nothing changes in iCloud.
 pub fn settle_calendar_removed(conn: &Connection, apple_id: &str) -> Result<()> {
+    icloud_editing::set_choice(conn, apple_id, None)?;
     calendar::remove_source(conn, &calendar_source_id(apple_id))
 }
 

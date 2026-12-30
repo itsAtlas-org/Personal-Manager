@@ -207,13 +207,13 @@ export interface GuestSuggestion {
   detail?: string | null;
 }
 
-/** Calendars PM reads through an account the user signed in to (Google, Outlook): never a
+/** Calendars PM reads through an account the user signed in to (Google, Outlook, iCloud): never a
  *  subscription, whose feed can carry strangers' addresses, whatever it calls itself (C12 critique
  *  C1-H3: an Outlook-published feed's provider is "outlook" too). */
 const fromAnAccount = (c: Calendar) =>
-  c.source_id.startsWith("gcal:") || c.source_id.startsWith("outlook:");
+  ["gcal:", "outlook:", "icloudcal:"].some((account) => c.source_id.startsWith(account));
 
-/** The account a calendar is read with: the address after `gcal:` or `outlook:`. */
+/** The account a calendar is read with: the address after `gcal:`, `outlook:` or `icloudcal:`. */
 const accountOf = (c: Calendar) => c.source_id.slice(c.source_id.indexOf(":") + 1);
 
 /** The domain Google gives a calendar that isn't a person's (one the user made, "Work" say). */

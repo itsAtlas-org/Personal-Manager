@@ -29,7 +29,7 @@
     {
       "tier": "third",
       "permissions": ["storage", "documents.text"],
-      "contributions": ["calendar.overlay"]
+      "contributions": ["calendar.overlay", "focus.panel"]
     }
   ],
   "refused": [
@@ -83,6 +83,12 @@
       "permissions": ["storage", "people.places"],
       "contributions": ["calendar.overlay"],
       "says": "a mod that asks for \"people.places\" may not have a calendar.overlay"
+    },
+    {
+      "tier": "first",
+      "permissions": ["storage", "people.places"],
+      "contributions": ["focus.panel"],
+      "says": "a mod that asks for \"people.places\" may not have a focus.panel"
     }
   ]
 }

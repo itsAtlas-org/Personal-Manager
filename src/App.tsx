@@ -1527,6 +1527,7 @@ export default function App() {
                       onOpenProject={openProject}
                       onAsk={askInChat}
                       onOpenDocuments={() => setView("documents")}
+                      onOpenMod={setView}
                       onConnectCalendar={() => openSettings("connectors")}
                       onOpenTimeZoneSettings={() => openSettings("general", "sec-general-timezone")}
                       owed={owedMeetings.meetings}

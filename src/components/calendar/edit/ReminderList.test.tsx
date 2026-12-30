@@ -20,6 +20,7 @@ vi.mock("../../../kit/theme", async (importOriginal) => ({
 }));
 
 import { ReminderList } from "./ReminderList";
+import { ServiceContext, serviceOf } from "./service";
 
 const own = (...list: [string, number][]): RemindersDraft => ({
   use_default: false,
@@ -30,7 +31,13 @@ const DEFAULTS: RemindersDraft = { use_default: true, overrides: [] };
 /** The list as the editor holds it: every change kept, every one and every refusal recorded. */
 function harness(
   start: RemindersDraft,
-  opts: { allDay?: boolean; defaults?: Reminder[]; disabled?: boolean; unreadable?: boolean } = {},
+  opts: {
+    allDay?: boolean;
+    defaults?: Reminder[];
+    disabled?: boolean;
+    unreadable?: boolean;
+    on?: string;
+  } = {},
 ) {
   const changes: RemindersDraft[] = [];
   const invalid: boolean[] = [];
@@ -51,7 +58,11 @@ function harness(
       />
     );
   }
-  const view = render(<Host />);
+  const view = render(
+    <ServiceContext.Provider value={serviceOf(opts.on)}>
+      <Host />
+    </ServiceContext.Provider>,
+  );
   return { changes, invalid, unmount: view.unmount };
 }
 
@@ -253,5 +264,20 @@ describe("ReminderList", () => {
     expect(screen.queryByText(/default notifications/)).toBeNull();
     expect(screen.queryByRole("button", { name: "Add notification" })).toBeNull();
     expect(screen.getByText("Google Calendar sends these, not PM.")).toBeTruthy();
+  });
+});
+
+describe("an iCloud event's notifications", () => {
+  const on = "icloudcal:me@example.com:/1/home/";
+
+  it("starts with none, offers no email and no way back to defaults it doesn't have", () => {
+    const { changes } = harness(DEFAULTS, { on });
+    expect(screen.getByText("No notifications.")).toBeTruthy();
+    fireEvent.click(add());
+    expect(changes[changes.length - 1].use_default).toBe(false);
+    expect(changes[changes.length - 1].overrides.map((r) => r.method)).toEqual(["popup"]);
+    expect(screen.queryByText("Email")).toBeNull();
+    expect(screen.queryByRole("button", { name: /default/i })).toBeNull();
+    expect(screen.getByText("Your Apple devices show these, not PM.")).toBeTruthy();
   });
 });

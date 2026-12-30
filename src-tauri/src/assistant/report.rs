@@ -27,6 +27,7 @@ use super::bundle::{data_line, Gathered, Item, Kind};
 use super::changes::Draft;
 use super::cite::{self, Cited, Target};
 use super::drafts;
+use crate::context_budget::est_tokens_upper;
 use crate::error::{Error, Result};
 use crate::openrouter::{background_user_message, ChatMessage};
 use crate::reply_shape::{list_of, object, ReplyShape, DAY_NOTES, DAY_PLAN};
@@ -137,7 +138,15 @@ Reply with only JSON in this form, with as many entries in each list as there ar
 \"kind\":\"clash\"|\"quiet\"|\"gap\"|\"overload\"|\"resolved\",\"text\":\"<what you found>\",\
 \"check\":\"no\"|\"yes\"}],\"changes\":[";
 
-const FORM_AFTER: &str = "],\"questions\":[{\"about\":[\"P1\"],\"text\":\"<the question>\"}]}.";
+const FORM_AFTER: &str = "],\"questions\":[{\"about\":[\"P1\"],\"text\":\"<the question>\"}]";
+
+/// Asked only when there are lines to pick from ([`super::pick`]).
+const HOW_PICK: &str = "\n\
+Besides the lists, \"pick\" is the id of the one line under \"Lines for the top of their screen\" that suits today \
+best. On a full day that is a quote or a reminder, on a quiet day an idea they could start. When none does, \
+it is \"\". Those lines are for this only: they are no part of the plan.";
+
+const FORM_PICK: &str = ",\"pick\":\"L1\"";
 
 const HOW_ONE: &str = "\
 You are the user's assistant, getting to know one of their projects before you plan their day. Every line \
@@ -158,11 +167,21 @@ fn ask(how: &str, bundle: &str, form: &str) -> Vec<ChatMessage> {
     ]
 }
 
-/// The one request of a day: the plan, from the text of a bundle.
-pub fn ask_for_the_day(bundle: &str) -> Vec<ChatMessage> {
-    let how = format!("{HOW_BEFORE}{}{HOW_AFTER}", drafts::HOW);
-    let form = format!("{FORM_BEFORE}{}{FORM_AFTER}", drafts::FORM);
-    ask(&how, bundle, &form)
+/// The one request of a day: the plan, from the text of a bundle, and with `lines` ([`super::pick::written`])
+/// also which one of them is the line of the day.
+pub fn ask_for_the_day(bundle: &str, lines: Option<&str>) -> Vec<ChatMessage> {
+    let (how_pick, form_pick) = lines.map_or(("", ""), |_| (HOW_PICK, FORM_PICK));
+    let how = format!("{HOW_BEFORE}{}{HOW_AFTER}{how_pick}", drafts::HOW);
+    let form = format!("{FORM_BEFORE}{}{FORM_AFTER}{form_pick}}}.", drafts::FORM);
+    match lines {
+        Some(lines) => ask(&how, &format!("{bundle}\n{lines}"), &form),
+        None => ask(&how, bundle, &form),
+    }
+}
+
+/// What [`ask_for_the_day`] says more with `lines` than without, in tokens.
+pub fn pick_tokens(lines: &str) -> i64 {
+    est_tokens_upper(&format!("{HOW_PICK}{FORM_PICK}{lines}\n"))
 }
 
 /// The request of a first look: one project.
@@ -174,35 +193,40 @@ fn ids() -> serde_json::Value {
     list_of(json!({ "type": "string" }))
 }
 
-pub fn day_shape() -> ReplyShape {
+/// The shape of a day's reply; `with_pick` as [`ask_for_the_day`] was given lines.
+pub fn day_shape(with_pick: bool) -> ReplyShape {
     let words = || json!({ "type": "string" });
     let kinds: Vec<&str> = Finding::ALL.iter().map(|(word, _)| *word).collect();
+    let mut parts = vec![
+        (
+            "focus",
+            list_of(object(&[
+                ("about", ids()),
+                ("action", words()),
+                ("why", words()),
+            ])),
+        ),
+        (
+            "findings",
+            list_of(object(&[
+                ("about", ids()),
+                ("kind", json!({ "enum": kinds })),
+                ("text", words()),
+                ("check", json!({ "enum": ["no", "yes"] })),
+            ])),
+        ),
+        ("changes", list_of(drafts::shape(ids()))),
+        (
+            "questions",
+            list_of(object(&[("about", ids()), ("text", words())])),
+        ),
+    ];
+    if with_pick {
+        parts.push(("pick", words()));
+    }
     ReplyShape {
         name: DAY_PLAN,
-        schema: object(&[
-            (
-                "focus",
-                list_of(object(&[
-                    ("about", ids()),
-                    ("action", words()),
-                    ("why", words()),
-                ])),
-            ),
-            (
-                "findings",
-                list_of(object(&[
-                    ("about", ids()),
-                    ("kind", json!({ "enum": kinds })),
-                    ("text", words()),
-                    ("check", json!({ "enum": ["no", "yes"] })),
-                ])),
-            ),
-            ("changes", list_of(drafts::shape(ids()))),
-            (
-                "questions",
-                list_of(object(&[("about", ids()), ("text", words())])),
-            ),
-        ]),
+        schema: object(&parts),
     }
 }
 
@@ -427,6 +451,12 @@ pub fn read(reply: &str, refs: &[Cited], today: NaiveDate) -> Result<(Lists, Vec
         .filter_map(|c| serde_json::from_value(c).ok())
         .collect();
     Ok((lists, drafts::drafts(&changes, refs, today)))
+}
+
+/// The line of the day that a reply names, in its own word for it.
+pub fn read_pick(reply: &str) -> Option<String> {
+    let all: serde_json::Value = json_in(reply)?;
+    Some(all.get("pick")?.as_str()?.to_owned())
 }
 
 /// The notes of a first look at one project, as lines of the bundle that follows. A reply that can't be read
