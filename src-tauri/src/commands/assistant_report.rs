@@ -12,7 +12,7 @@
 //! way. What it asks is the assistant's own model ([`Role::Assistant`]) and never another one's: a person who keeps the
 //! assistant on this computer must not have their day sent to a cloud model because the local one failed.
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use rusqlite::Connection;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
@@ -21,6 +21,7 @@ use crate::assistant::bundle::{self, Part, Room};
 use crate::assistant::changes::{self, Draft, From, Now, Origin, Proposed};
 use crate::assistant::daily::{self, At, Choices, Stored};
 use crate::assistant::gather::{self, Ask, Gathering, Mode};
+use crate::assistant::pick;
 use crate::assistant::report::{self, Finding, Lists, Row};
 use crate::assistant::{Small, Switches};
 use crate::briefing::BRIEFING_UPDATED_EVENT;
@@ -170,10 +171,23 @@ fn shown(conn: &Connection, plan: &Stored, today: &str, now: DateTime<Utc>) -> R
     })
 }
 
-/// The day a plan made now is for.
-fn today(conn: &Connection, now: DateTime<Utc>) -> Result<String> {
+/// The day a plan made now is for, and the line on top of Focus with it.
+pub(super) fn plan_date(conn: &Connection, now: DateTime<Utc>) -> Result<NaiveDate> {
     let hour = daily::choices(conn)?.hour;
-    Ok(daily::plan_day(now, resolve_zone(conn), hour).to_string())
+    Ok(daily::plan_day(now, resolve_zone(conn), hour))
+}
+
+fn today(conn: &Connection, now: DateTime<Utc>) -> Result<String> {
+    Ok(plan_date(conn, now)?.to_string())
+}
+
+/// Whether PM picks the line of the day by itself: no plan was ever asked for, today's is there without having
+/// picked, or it couldn't be made.
+pub(super) fn picks_by_itself(conn: &Connection, now: DateTime<Utc>) -> Result<bool> {
+    let today = today(conn, now)?;
+    let runs = daily::runs(conn)?;
+    let failed = runs.day == today && runs.error.is_some();
+    Ok(failed || daily::last_plan(conn)?.is_none_or(|last| last.day == today))
 }
 
 // --- beside the ordinary briefing ---
@@ -233,6 +247,8 @@ struct Prepared {
     choices: Choices,
     fingerprint: String,
     gathering: Gathering,
+    /// What the line of the day can be picked from; empty when it was picked already.
+    lines: Vec<pick::Line>,
 }
 
 fn prepare(conn: &Connection, device: &str, models: &[String], room: Room) -> Result<Prepared> {
@@ -254,14 +270,21 @@ fn prepare(conn: &Connection, device: &str, models: &[String], room: Room) -> Re
         contacts: switches.contacts,
         room,
     };
+    let day = plan_date(conn, now)?;
+    let lines = if pick::is_made(conn, now, day)? {
+        Vec::new()
+    } else {
+        pick::shortlist(conn, now, day)?
+    };
     Ok(Prepared {
-        today: today(conn, now)?,
+        today: day.to_string(),
         month: current_month(conn, now),
         now,
         choices: daily::choices(conn)?,
         fingerprint: gather::fingerprint(conn, &ask, models)?,
         gathering: gather::read(conn, &ask)?,
         last,
+        lines,
     })
 }
 
@@ -282,6 +305,27 @@ impl Prepared {
     fn day(&self, room: Room) -> Part {
         bundle::what_changed(&self.gathering.opening, &self.gathering.sections, room)
     }
+
+    /// The last request, with the lines to pick from where there are some and room for them.
+    fn last_ask(&self, room: Room) -> LastAsk {
+        let written = (!self.lines.is_empty()).then(|| pick::written(&self.lines));
+        let beside = written
+            .as_ref()
+            .and_then(|lines| room.beside(report::pick_tokens(lines)));
+        let part = self.day(beside.unwrap_or(room));
+        let lines = written.filter(|_| beside.is_some());
+        LastAsk {
+            messages: report::ask_for_the_day(&part.text, lines.as_deref()),
+            with_pick: lines.is_some(),
+            part,
+        }
+    }
+}
+
+struct LastAsk {
+    messages: Vec<ChatMessage>,
+    with_pick: bool,
+    part: Part,
 }
 
 /// The size of a request, as a price is worked out from it.
@@ -296,8 +340,10 @@ fn size(messages: &[ChatMessage]) -> i64 {
 fn sizes(p: &Prepared, room: Room) -> Vec<i64> {
     let projects = p.projects(room);
     let first = projects.iter().map(|p| report::ask_for_a_project(&p.text));
-    let day = report::ask_for_the_day(&p.day(room).text);
-    first.chain([day]).map(|m| size(&m)).collect()
+    first
+        .chain([p.last_ask(room).messages])
+        .map(|m| size(&m))
+        .collect()
 }
 
 /// A request that was answered.
@@ -409,9 +455,13 @@ async fn run_now(app: &AppHandle) -> Result<()> {
         p.gathering.sections.insert(0, report::notes_section(notes));
     }
 
-    let part = p.day(room);
-    let ask = report::ask_for_the_day(&part.text);
-    let answer = send(app, &plan, &ask, &report::day_shape(), &p.month).await?;
+    let LastAsk {
+        messages,
+        with_pick,
+        part,
+    } = p.last_ask(room);
+    let shape = report::day_shape(with_pick);
+    let answer = send(app, &plan, &messages, &shape, &p.month).await?;
     add(answer.cost);
     let text = answer.text.map_err(Error::Other)?;
     // Nothing waits from here on, so the store is held to the end.
@@ -436,9 +486,17 @@ async fn run_now(app: &AppHandle) -> Result<()> {
         today: date.to_string(),
         zone,
     };
-    // The plan is good without them.
+    // The plan is good without them, and without a line for the top of Focus.
     if let Err(e) = suggest(&conn, drafts, &now) {
         eprintln!("the plan's suggested changes were not kept: {e}");
+    }
+    if with_pick {
+        let named = report::read_pick(&text);
+        let day = plan_date(&conn, p.now)?;
+        let picked = pick::from_the_plan(&conn, p.now, zone, day, &p.lines, named.as_deref());
+        if let Err(e) = picked {
+            eprintln!("the line of the day was not kept: {e}");
+        }
     }
     Ok(())
 }
@@ -489,6 +547,7 @@ pub(super) async fn run(app: &AppHandle) -> Result<()> {
         .await?;
     let _ = app.emit(BRIEFING_UPDATED_EVENT, ());
     let _ = app.emit(ASSISTANT_CHANGED, ());
+    crate::mods::focus::announce_changed(app);
     Ok(())
 }
 
@@ -624,7 +683,7 @@ async fn compare(app: &AppHandle, entry: &EntryRef) -> Result<Vec<Compared>> {
         let conn = state.conn()?;
         let p = prepare(&conn, &device, mine.models(), room)?;
         let part = p.day(room);
-        let prompt = [size(&report::ask_for_the_day(&part.text))];
+        let prompt = [size(&report::ask_for_the_day(&part.text, None))];
         let each = [&mine, &other]
             .map(|plan| daily::estimate(daily::rate(&conn, plan, prompt[0]), &prompt));
         let both = each.into_iter().sum::<Option<f64>>();
@@ -634,11 +693,11 @@ async fn compare(app: &AppHandle, entry: &EntryRef) -> Result<Vec<Compared>> {
         }
         (part, p.month)
     };
-    let ask = report::ask_for_the_day(&part.text);
+    let ask = report::ask_for_the_day(&part.text, None);
     let mut out = Vec::new();
     for plan in [&mine, &other] {
         let start = std::time::Instant::now();
-        let sent = send(app, plan, &ask, &report::day_shape(), &month).await;
+        let sent = send(app, plan, &ask, &report::day_shape(false), &month).await;
         let seconds = start.elapsed().as_secs_f64();
         let conn = state.conn()?;
         out.push(match sent {

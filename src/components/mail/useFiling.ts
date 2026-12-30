@@ -14,7 +14,7 @@ import {
   undoMailFiling,
 } from "../../lib/ipc";
 import { filedWords } from "../../lib/mail";
-import type { MailAccount, MailExpected, MailReady, MailRow } from "../../lib/types";
+import type { MailAccount, MailExpected, MailReady, MailRow, MailToFile } from "../../lib/types";
 
 export interface FilingNote {
   text: string;
@@ -67,7 +67,7 @@ export function useFiling({ accounts, rows, openId, reload }: Wanted) {
     });
 
   /** Move mails, and say what came of it. `folder` names where to, when it is one folder. */
-  async function file(mails: { id: number; folder: number }[], folder: string | null) {
+  async function file(mails: MailToFile[], folder: string | null) {
     const ids = mails.map((m) => m.id);
     leave(ids, true);
     setNote(null);

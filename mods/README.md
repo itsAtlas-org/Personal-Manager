@@ -65,7 +65,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 | `publisher` | `tier` (`third` for you), `author`, `sourceRepo` (`owner/repo`) and `commit` (40 hex characters; zeros while you are only testing). |
 | `licence` | Always `AGPL-3.0-or-later`. |
 | `permissions` | A list of `{ "id", "why" }`. `why` is shown to the person, in your words. |
-| `contributions` | `nav.tab` (a tab in the sidebar, `{ "label" }`), `calendar.overlay` (dates on PM's Calendar, `{ "label" }`, [below](#putting-dates-on-the-calendar)), `focus.panel` (a panel on Focus, `{ "label" }`, [below](#putting-lines-on-focus)), `voice.input` (`{}`, PM's own mods only), `help`. |
+| `contributions` | `nav.tab` (a tab in the sidebar, `{ "label" }`), `calendar.overlay` (dates on PM's Calendar, `{ "label" }`, [below](#putting-dates-on-the-calendar)), `focus.panel` (a panel on Focus, `{ "label" }`, or one line a day with `"shape": "strip"`, [below](#putting-lines-on-focus)), `voice.input` (`{}`, PM's own mods only), `help`. |
 | `data.keys` | The storage keys the mod uses, each `content` (kept and backed up) or `cache` (may be dropped). |
 | `internetHosts`, `secrets` | The sites a mod may reach, and the named key slots (each tied to one site and one header). Only with the `internet` permission. |
 | `entry` | `{ "page": "app/index.html" }`, plus `workers` for scripts the page runs as Workers. |
@@ -256,6 +256,21 @@ What you get:
   asks first. PM doesn't tell you what was pressed.
 - **A pause hides it.** The panel is gone while your mod is paused and back afterwards, with the lines it
   had. An uninstall deletes them.
+
+#### One line a day instead
+
+With `"shape": "strip"` beside the `label`, your lines are not a panel but a list that PM takes one line a
+day from, for the strip along the top of Focus. You send them with the same call and by the same rules, but
+up to 500 of them, all at once:
+
+- PM picks the line and keeps it all day. It goes through your list in the order you sent and starts again
+  after the last, and it carries on without your mod running. Keep a line's `id` when you change its words
+  or send the list again: PM finds its place by it.
+- With several such mods, they take turns by the day. PM can put a line of its own there, which comes first
+  on its day; your list then goes on the day after.
+- The person can switch the strip off, for all mods at once. You are not told which line was shown.
+
+`"shape": "panel"` is the same as leaving it out. A mod has one or the other.
 
 ### Saving before PM takes the page down
 

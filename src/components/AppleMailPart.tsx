@@ -49,7 +49,7 @@ export function AppleMailPart({
       {!on ? (
         <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
           <p className="min-w-0 text-xs text-ink3">
-            PM can show this account&rsquo;s iCloud Mail, to read only.
+            PM can show this account&rsquo;s iCloud Mail, and file it when you press a folder.
           </p>
           <Button size="sm" variant="secondary" disabled={busy} onClick={onTurnOn}>
             Turn on Mail

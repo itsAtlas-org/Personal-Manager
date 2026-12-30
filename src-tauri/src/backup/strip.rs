@@ -12,7 +12,8 @@
 //! - **Always out:** `mod_secrets` (the user's typed credentials; they re-enter them after a
 //!   restore, as they do their keychain ones), `mcp_clients` (connected apps' token hashes: a
 //!   device's, never a vault's), the mail (`mail_folders`, `mail_messages`, `mail_filings`: other people's letters, and
-//!   the mailbox still has them), the key of the map squares kept on this computer
+//!   the mailbox still has them), the entries of watched documents (`watched_documents`,
+//!   `watched_entries`: the documents still have them, and `watches` stays), the key of the map squares kept on this computer
 //!   (`map_data::cache`; the squares are in no backup), `mod_doc_data` and cache-class `mod_kv`
 //!   (rebuildable), and every
 //!   mod installed from a developer's test folder (`installed_from = 'folder'`: nothing a restore
@@ -27,7 +28,8 @@
 //!   (`usage_log.mod_id`, I-29), so the history still says what spent the money. That includes a
 //!   test mod's id once it has been uninstalled: nothing left says how it was installed.
 //! - **Out unless the user keeps it** (`BACKUP_MOD_DATA_KEY`, default on): content-class `mod_kv`,
-//!   the mods' own saved data. Off, a restore brings those mods back empty. One exception, made by
+//!   the mods' own saved data, and `mod_focus_lines`, which can be that data's own words (a list the
+//!   person typed). Off, a restore brings those mods back empty. One exception, made by
 //!   the restore and not here: a Pinboard that moved into its mod still has its legacy snapshot in
 //!   `settings` (never stripped), and the restore copies that back into the mod, so a backup then
 //!   holds the board as it was when the Pinboard moved, and not the edits made since
@@ -593,6 +595,7 @@ fn leftover(conn: &Connection, keep_content: bool, blanked: &Blanked) -> Result<
         "SELECT (SELECT count(*) FROM mod_secrets) + (SELECT count(*) FROM mcp_clients) \
          + (SELECT count(*) FROM mail_messages) + (SELECT count(*) FROM mail_folders) \
          + (SELECT count(*) FROM mail_filings) + (SELECT count(*) FROM mail_labels) \
+         + (SELECT count(*) FROM watched_entries) + (SELECT count(*) FROM watched_documents) \
          + (SELECT count(*) FROM mod_doc_data) \
          + (SELECT count(*) FROM settings WHERE key = '{}') \
          + (SELECT count(*) FROM mods WHERE installed_from = '{}') \
@@ -602,7 +605,7 @@ fn leftover(conn: &Connection, keep_content: bool, blanked: &Blanked) -> Result<
         store::KV_CACHE
     );
     if !keep_content {
-        sql.push_str(" + (SELECT count(*) FROM mod_kv)");
+        sql.push_str(" + (SELECT count(*) FROM mod_kv) + (SELECT count(*) FROM mod_focus_lines)");
     }
     let mut left: i64 = conn.query_row(&sql, [], |r| r.get(0))?;
     // An unsigned, uninstalled mod's rows are all its ledger rows with no signature to keep; a
@@ -741,6 +744,11 @@ fn strip(conn: &Connection, keep_content: bool) -> Result<Blanked> {
     tx.execute("DELETE FROM mail_labels", [])?;
     tx.execute("DELETE FROM mail_messages", [])?;
     tx.execute("DELETE FROM mail_folders", [])?;
+    // The entries of watched documents: the documents have them, and stopping has to be the end of them. What
+    // is watched stays, and a restored PM begins it again.
+    tx.execute("DELETE FROM watched_entries", [])?;
+    tx.execute("DELETE FROM watched_documents", [])?;
+    tx.execute("UPDATE watches SET began_at = NULL", [])?;
     // What this computer's automatic backups didn't reach, which is nothing to say on another one.
     for key in super::missed::LOCAL_KEYS {
         tx.execute("DELETE FROM settings WHERE key = ?1", [key])?;
@@ -757,6 +765,7 @@ fn strip(conn: &Connection, keep_content: bool) -> Result<Blanked> {
     )?;
     if !keep_content {
         tx.execute("DELETE FROM mod_kv", [])?;
+        tx.execute("DELETE FROM mod_focus_lines", [])?;
     }
     tx.commit()?;
 
@@ -1076,6 +1085,7 @@ mod tests {
         content: String,
         overlay: String,
         map_key: String,
+        watched: String,
     }
 
     const SHA: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -1114,6 +1124,7 @@ mod tests {
             content: fresh_marker("mod-content"),
             overlay: fresh_marker("overlay"),
             map_key: fresh_marker("map-key"),
+            watched: fresh_marker("watched"),
         };
         add_mod(conn, "atlas.board", "catalogue", true, "active");
         add_mod(conn, "friend.tool", "file", false, "paused");
@@ -1164,6 +1175,17 @@ mod tests {
             &[&p.overlay],
         );
         db::set_setting(conn, crate::map_data::cache::KEY, &bulky(&p.map_key)).unwrap();
+        conn.execute_batch(
+            "INSERT INTO watches(id, kind, key, name, began_at, created_at) \
+                 VALUES (1, 'folder', 'f', 'Ideas', 'x', 'x'); \
+             INSERT INTO watched_documents(id, watch_id, key, name) VALUES (1, 1, 'd', 'List');",
+        )
+        .unwrap();
+        put(
+            "INSERT INTO watched_entries(document_id, key, place, title, kind, says, why, checks, source) \
+             VALUES (1, 'k', 0, 'An entry', '', ?1, '', '', '')",
+            &[&bulky(&p.watched)],
+        );
         p
     }
 
@@ -1306,6 +1328,7 @@ mod tests {
             ("a folder mod's secret", &p.folder_secret),
             ("a connected app's token", &p.mcp),
             ("the key of the kept map", &p.map_key),
+            ("an entry of a watched document", &p.watched),
         ] {
             assert!(!contains(&bytes, v), "{what} reached the file");
         }
@@ -1425,6 +1448,16 @@ mod tests {
         let key = fresh_key();
         let dir = tempfile::tempdir().unwrap();
         let (state, p) = live_state(dir.path(), &key);
+        const FOCUS_LINE: &str = "a line of the person's own on Focus";
+        state
+            .conn()
+            .unwrap()
+            .execute(
+                "INSERT INTO mod_focus_lines(mod_id, id, text, updated_at) \
+                 VALUES ('atlas.board', 'l1', ?1, '2026-12-01T09:00:00Z')",
+                [FOCUS_LINE],
+            )
+            .unwrap();
         for keep in [true, false] {
             let (_d, dest) = snapshot_dir();
             leave(&state, &dest, keep).unwrap();
@@ -1440,6 +1473,7 @@ mod tests {
                 .query_row("SELECT count(*) FROM mod_kv", [], |r| r.get(0))
                 .unwrap();
             assert_eq!(kv, if keep { 1 } else { 0 });
+            assert_eq!(contains(&bytes, FOCUS_LINE), keep);
         }
     }
 
