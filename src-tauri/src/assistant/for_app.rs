@@ -24,7 +24,7 @@ use serde_json::{json, Value};
 use super::bundle::{self, data_line, Gathered, Item, Kind, Part, Room};
 use super::cite::{self, Cited, Target};
 use super::focus;
-use super::question::{Question, Span};
+use super::question::{fold, Question, Span};
 use crate::context_budget::est_messages_tokens_upper;
 use crate::error::{Error, Result};
 use crate::openrouter::ChatMessage;
@@ -177,6 +177,13 @@ fn with_weekday(day: NaiveDate) -> String {
     day.format("%a %Y-%m-%d").to_string()
 }
 
+/// The question is about what is due, and work that is only planned then is no answer to it.
+fn is_of_due(question: &str) -> bool {
+    fold(question)
+        .split(|c: char| !c.is_alphanumeric())
+        .any(|w| matches!(w, "due" | "deadline" | "deadlines" | "overdue"))
+}
+
 struct Reader<'a> {
     question: Question,
     today: NaiveDate,
@@ -186,8 +193,9 @@ struct Reader<'a> {
 
 impl Reader<'_> {
     /// Give each of `items` its place: what holds the question's words first, then what is in the days it
-    /// names. The rest keeps the rank it came with, behind those.
-    fn ranked(&self, kind: Kind, items: Vec<(Item, Option<Span>)>) -> Gathered {
+    /// names. The rest keeps the rank it came with, behind those. With an item go the days it is on, and what
+    /// it is on them ("Due"), the first that fits.
+    fn ranked(&self, kind: Kind, items: Vec<(Item, Vec<(&str, Span)>)>) -> Gathered {
         let texts: Vec<&str> = items.iter().map(|(i, _)| i.text.as_str()).collect();
         let scores = self.question.scores(&texts);
         let asked = self.question.span;
@@ -195,13 +203,12 @@ impl Reader<'_> {
             .into_iter()
             .zip(scores)
             .map(|((mut item, on), score)| {
-                let then = asked
-                    .zip(on)
-                    .is_some_and(|(asked, on)| on.from <= asked.to && on.to >= asked.from);
+                let then = asked.and_then(|asked| on.into_iter().find(|(_, on)| on.meets(asked)));
                 // A small model finds what is due this week by this and not by the dates.
-                if then {
-                    item.text.insert_str(0, "On those days: ");
+                if let Some((what, _)) = then {
+                    item.text.insert_str(0, &format!("{what} on those days: "));
                 }
+                let then = then.is_some();
                 item.rank = match (score > 0.0, then) {
                     (true, true) => 0,
                     (true, false) | (false, true) => 1,
@@ -209,13 +216,25 @@ impl Reader<'_> {
                 };
                 item
             });
-        Gathered::new(kind, each.collect())
+        Gathered {
+            asked: self.question.asks(kind),
+            ..Gathered::new(kind, each.collect())
+        }
     }
 
-    /// The days an open task is due and planned on.
-    fn days_of(task: &Value) -> (Option<NaiveDate>, Option<NaiveDate>) {
+    /// The day an open task is due, and the days it is planned on.
+    fn days_of(task: &Value) -> (Option<NaiveDate>, Option<Span>) {
         let due = day_of(text(task, "effective_deadline"));
-        (due, day_of(text(task, "do_start")))
+        let planned = day_of(text(task, "do_start")).map(|from| Span {
+            from,
+            to: day_of(text(task, "do_end")).unwrap_or(from).max(from),
+        });
+        (due, planned)
+    }
+
+    /// Whether what is done already may be meant, with `title`: the question asks what is done, or names it.
+    fn tells_of_done(&self, title: &str) -> bool {
+        self.question.finished || self.question.past || self.question.scores(&[title])[0] > 0.0
     }
 
     fn is_open(task: &Value) -> bool {
@@ -228,7 +247,7 @@ impl Reader<'_> {
         let items = all.iter().filter_map(|t| {
             let title = text(t, "title")?;
             let done = text(t, "status") == Some(tasks::STATUS_DONE);
-            if !done && !Self::is_open(t) {
+            if (!done && !Self::is_open(t)) || (done && !self.tells_of_done(title)) {
                 return None;
             }
             let (due, planned) = Self::days_of(t);
@@ -256,7 +275,15 @@ impl Reader<'_> {
                     notes.push(format!("{late}due {}", with_weekday(due)));
                 }
                 if let Some(planned) = planned {
-                    notes.push(format!("planned for {}", with_weekday(planned)));
+                    // With its last day, or work that is going on reads as overdue.
+                    notes.push(match planned.days() {
+                        1 => format!("planned for {}", with_weekday(planned.from)),
+                        _ => format!(
+                            "planned for {} to {}",
+                            with_weekday(planned.from),
+                            with_weekday(planned.to)
+                        ),
+                    });
                 }
                 if let Some(milestone) = text(t, "milestone_label") {
                     notes.push(format!("part of milestone {milestone}"));
@@ -268,7 +295,7 @@ impl Reader<'_> {
             if let Some(why) = text(t, "why") {
                 line.push_str(&format!(". Note: {why}"));
             }
-            let first = due.into_iter().chain(planned).min();
+            let first = due.into_iter().chain(planned.map(|p| p.from)).min();
             let rank = match (done, first) {
                 (true, _) if self.question.finished => 2,
                 (true, _) => 9,
@@ -277,14 +304,26 @@ impl Reader<'_> {
                 (false, Some(_)) => 3,
                 (false, None) => 4,
             };
-            let on = if done { finished } else { first };
+            let on = match done {
+                true => finished
+                    .map(|day| ("Done", Span::day(day)))
+                    .into_iter()
+                    .collect(),
+                false => {
+                    let due = due.map(|day| ("Due", Span::day(day)));
+                    let planned = planned.filter(|_| !is_of_due(&self.question.typed));
+                    due.into_iter()
+                        .chain(planned.map(|p| ("Planned", p)))
+                        .collect()
+                }
+            };
             let item = Item::new(rank, line);
             Some((
                 match t.get("id").and_then(Value::as_i64) {
                     Some(id) => item.about(Target::Task { id }, title),
                     None => item,
                 },
-                on.map(Span::day),
+                on,
             ))
         });
         self.ranked(Kind::Tasks, items.collect())
@@ -331,7 +370,7 @@ impl Reader<'_> {
                     ),
                     None => item,
                 },
-                due.map(Span::day),
+                due.map(|day| ("Due", Span::day(day))).into_iter().collect(),
             ))
         });
         self.ranked(Kind::Milestones, items.collect())
@@ -341,7 +380,7 @@ impl Reader<'_> {
         let items = all
             .iter()
             .filter_map(Value::as_str)
-            .map(|name| (Item::new(3, name), None));
+            .map(|name| (Item::new(3, name), Vec::new()));
         self.ranked(Kind::Projects, items.collect())
     }
 
@@ -394,7 +433,7 @@ impl Reader<'_> {
             let id = format!("{}|{title}", text(e, "start")?);
             Some((
                 Item::new(rank, line).about(Target::Event { id }, title),
-                Some(on),
+                vec![("Is", on)],
             ))
         });
         let mut found = self.ranked(Kind::Calendar, items.collect());
@@ -457,7 +496,7 @@ impl Reader<'_> {
             let days = all.iter().filter(|t| Self::is_open(t)).map(Self::days_of);
             let (due, planned): (Vec<_>, Vec<_>) = days.unzip();
             told.push(said(due.iter().filter(|d| on(d)).count(), "task", " due"));
-            let planned = planned.iter().filter(|d| on(d)).count();
+            let planned = planned.iter().flatten().filter(|p| p.meets(span)).count();
             told.push(said(planned, "task", " planned"));
         }
         if let Some(all) = &self.rows.milestones {
@@ -523,7 +562,9 @@ You are the user's own assistant in PM, their personal manager. Another app on t
 works for them, asks you something about them. With its question comes what PM looked up for it. That is \
 current, so prefer it to anything said earlier.\n\
 Answer the app, and speak of the user as \"the user\". Be short and exact: the answer first, in a few plain \
-sentences or a list of short points. Give names, days and dates as the lines have them. No greeting and no offer \
+sentences or a list of short points. Work it out before you write: the app reads only a finished answer, never a \
+correction of a line above it. Answer what it asks and nothing beside it: what is done already, or on other days \
+than it asks for, stays out, and you don't say so. Give names, days and dates as the lines have them. No greeting and no offer \
 to do more. Use the language of the question.\n\
 Most lines start with an id in brackets, like [T1]. Name such a thing in words and put its id behind it, exactly \
 as written. Never make one up.\n\
@@ -625,13 +666,19 @@ impl Ask<'_> {
                  or if the user is free: if it asks that, answer with exactly this."
             }
         };
+        let counts = if is_of_due(self.question) {
+            "Where it asks what is due on some days, every line marked \"Due on those days\" is an answer, tasks and \
+             milestones alike, and one without that mark is not."
+        } else {
+            "Where it asks what is on, every line marked for those days is an answer, whatever stands in the mark."
+        };
         vec![
             message("system", HOW.to_owned()),
             message(
                 "user",
                 format!(
                     "{found}\n\n{before}The app \"{name}\" asks:\n{question}\n\n\
-                     PM adds: answer from the lines above alone, and leave out none that answer it. If it asks you \
+                     PM adds: answer from the lines above alone, and leave out none that answer it. {counts} If it asks you \
                      to change, finish or search anything, say that you can't: nothing was changed.{blind}"
                 ),
             ),

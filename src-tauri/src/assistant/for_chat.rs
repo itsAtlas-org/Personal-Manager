@@ -238,6 +238,7 @@ pub fn look_up(conn: &Connection, ask: &Ask<'_>) -> Result<Found> {
         named,
         looked: Vec::new(),
         events_then: Vec::new(),
+        over_then: 0,
     };
     picker.pick()
 }
@@ -255,6 +256,8 @@ struct Picker<'a> {
     looked: Vec<Kind>,
     /// The first and the last day of each event in the days asked for.
     events_then: Vec<Span>,
+    /// How many more there were in those days, which are over and not meant.
+    over_then: usize,
 }
 
 impl Picker<'_> {
@@ -368,9 +371,11 @@ impl Picker<'_> {
         };
         let mut kinds: Vec<(&str, &str, Vec<Span>)> = Vec::new();
         if self.may(Area::Calendar) {
-            let of = match self.ask.scope {
-                Some(_) => " in the calendar, linked to this project",
-                None => " in the calendar",
+            let of = match (self.ask.scope, self.drops_what_is_over()) {
+                (Some(_), true) => " still to come in the calendar, linked to this project",
+                (Some(_), false) => " in the calendar, linked to this project",
+                (None, true) => " still to come in the calendar",
+                (None, false) => " in the calendar",
             };
             kinds.push(("event", of, self.events_then.clone()));
         }
@@ -385,7 +390,10 @@ impl Picker<'_> {
                 let deadline = on(t.effective_deadline.as_deref());
                 due.extend(deadline.map(Span::day));
                 let start = on(t.do_start.as_deref()).filter(|day| Some(*day) != deadline);
-                planned.extend(start.map(Span::day));
+                planned.extend(start.map(|from| Span {
+                    from,
+                    to: on(t.do_end.as_deref()).unwrap_or(from).max(from),
+                }));
             }
             let milestones = self
                 .overviews
@@ -401,10 +409,15 @@ impl Picker<'_> {
         if kinds.is_empty() {
             return None;
         }
-        let within = |of: &[Span], days: Span| {
-            of.iter()
-                .filter(|s| s.from <= days.to && s.to >= days.from)
-                .count()
+        let within = |of: &[Span], days: Span| of.iter().filter(|s| s.meets(days)).count();
+        let over = match self.over_then {
+            0 => String::new(),
+            n => format!(
+                " {} of those days {} over already and left out here: speak of that only if the user asks what \
+                 was.",
+                count(i64::try_from(n).unwrap_or(i64::MAX), "event"),
+                if n == 1 { "is" } else { "are" }
+            ),
         };
         // With "none" too, "3 tasks due, no events"; without, only what there is.
         let told = |days: Span, none: bool| -> Vec<String> {
@@ -422,7 +435,7 @@ impl Picker<'_> {
         let name = |day: NaiveDate| day.format("%A %Y-%m-%d").to_string();
         let all = told(span, true).join(", ");
         if span.days() == 1 {
-            return Some(format!("On {} there are: {all}.", name(span.from)));
+            return Some(format!("On {} there are: {all}.{over}", name(span.from)));
         }
         let mut text = format!(
             "From {} to {} there are: {all}.",
@@ -446,6 +459,7 @@ impl Picker<'_> {
                 ));
             }
         }
+        text.push_str(&over);
         Some(text)
     }
 
@@ -578,6 +592,7 @@ impl Picker<'_> {
         (asked || !items.is_empty()).then_some(Gathered {
             items,
             unread,
+            asked,
             ..all
         })
     }
@@ -597,6 +612,17 @@ impl Picker<'_> {
         }
         let asked = self.asks(Kind::Flags);
         Ok(self.keep(flags, asked, |_| true))
+    }
+
+    /// Whether the days asked for go on from now: who asks on a Wednesday what is on this week doesn't mean
+    /// Monday's meeting. Days that are gone altogether are asked after for themselves.
+    fn drops_what_is_over(&self) -> bool {
+        !self.question.past
+            && !self.question.finished
+            && self
+                .question
+                .span
+                .is_none_or(|s| s.to >= self.reading.date && s.from <= self.reading.date)
     }
 
     /// The days asked after, what the message's words find on any day, and the next days besides. With it
@@ -676,6 +702,16 @@ impl Picker<'_> {
 
         let mut told = HashSet::new();
         rows.retain(|(a, _, _)| !a.declined && told.insert(a.event.id.clone()));
+        if self.drops_what_is_over() {
+            // One the message names stays.
+            rows.retain(|(a, rank, _)| {
+                let goes = *rank > 0 && self.reading.is_over(&a.event);
+                if goes && then.contains(&a.event.id) {
+                    self.over_then += 1;
+                }
+                !goes
+            });
+        }
         let day = |day: &str| NaiveDate::parse_from_str(day, "%Y-%m-%d").ok();
         self.events_then = rows
             .iter()
@@ -726,8 +762,10 @@ impl Picker<'_> {
         if looked {
             self.looked.push(Kind::Calendar);
         }
-        let section = (looked || !items.is_empty() || self.ask.scope.is_none())
-            .then(|| Gathered::new(Kind::Calendar, items));
+        let section = (looked || !items.is_empty() || self.ask.scope.is_none()).then(|| Gathered {
+            asked,
+            ..Gathered::new(Kind::Calendar, items)
+        });
         Ok((section, guests))
     }
 
@@ -793,9 +831,9 @@ impl Picker<'_> {
         gathered.items.extend(self.done(&open));
         let asked =
             self.asks(Kind::Tasks) || (self.question.finished && !self.question.words.is_empty());
-        // Due or planned by today is the standing picture.
+        // Due or planned by today or in the next seven days is the standing picture, and what is going on.
         let scoped = self.ask.scope.is_some();
-        self.keep(gathered, asked, |i| i.rank == 0 || (scoped && !is_done(i)))
+        self.keep(gathered, asked, |i| i.rank <= 2 || (scoped && !is_done(i)))
     }
 
     /// What is ticked off, each with its day: the days asked for or the last weeks, and further back only
@@ -1074,6 +1112,9 @@ current, so prefer it to anything said earlier in this conversation, and use it 
 user's days, work and people even when the numbered sources, if there are any, don't fit. Say in words where \
 something comes from (\"from your tasks\"); [1] is only for a numbered source. Don't bring up what the \
 question isn't about.\n\
+Work it out before you write: the user reads only a finished answer, never a correction of a line above it. What \
+PM looked up is picked anew for each message, so something you told of earlier that isn't in it now was not wrong: \
+don't take it back and don't mention it.\n\
 PM picked what seemed to fit, so it is not all there is. \"3 more left out\" means that there are three \
 more. If what the user wants isn't there but its kind is on the \"PM can look in\" line, say that you \
 didn't find it, and ask them to name the project, person or day. If the user hasn't let this chat see its \
