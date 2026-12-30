@@ -17,6 +17,7 @@ use crate::llm_gateway::{self, CloudProvider};
 use crate::mods::voice::{self, Switch};
 use crate::openai_speech::FILES_MODEL;
 use crate::openrouter::{self, SpeechModel};
+use crate::secret::Secret;
 use crate::speech::cloud::{Bill, Book, By, Live, Pieces, Way};
 use crate::speech::dictation::{Dictation, Event, Listener};
 use crate::speech::microphone::Microphone;
