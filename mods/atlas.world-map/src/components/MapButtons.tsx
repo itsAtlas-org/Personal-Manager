@@ -5,8 +5,8 @@
 // everything they are the first to give way, and scroll.
 
 import type { ReactNode } from "react";
-import { Button } from "../../../../src/kit";
-import type { MapState, MapStore } from "../lib/store";
+import { Button, Select } from "../../../../src/kit";
+import type { Look, MapState, MapStore } from "../lib/store";
 import type { MapEngine } from "../map/engine";
 import { CLOSEST_ZOOM } from "../map/view";
 import { MinusIcon, NorthIcon, PlusIcon } from "./icons";
@@ -26,7 +26,7 @@ function OnMap({ children }: { children: ReactNode }) {
 }
 
 export function MapButtons({
-  state: { isReady, view, showAreas, showPeople },
+  state: { isReady, view, look, showAreas, showPeople },
   store,
   engine,
   hasMap,
@@ -68,6 +68,22 @@ export function MapButtons({
               <Button size="sm" data-help="world-map-data" onClick={onOpenHere}>
                 Download this area
               </Button>
+            </OnMap>
+          </Passing>
+        )}
+        {hasMap && (
+          <Passing engine={engine}>
+            <OnMap>
+              <Select
+                compact
+                aria-label="How the map looks"
+                data-help="world-map-look"
+                value={look}
+                onChange={(event) => store.setLook(event.target.value as Look)}
+              >
+                <option value="plain">PM's colours</option>
+                <option value="streets">Street map</option>
+              </Select>
             </OnMap>
           </Passing>
         )}

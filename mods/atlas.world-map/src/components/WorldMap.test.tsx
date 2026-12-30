@@ -260,6 +260,27 @@ describe("the map", () => {
     });
   });
 
+  it("is drawn as a fuller street map once that is chosen, and remembers it", async () => {
+    const page = await open(STREAMING);
+    expect(page.drawing.now()?.streets).toBeNull();
+    const plain = page.drawing.now()?.colors;
+    const choice = screen.getByRole("combobox", { name: "How the map looks" });
+    await act(async () => {
+      fireEvent.change(choice, { target: { value: "streets" } });
+      await page.pm.quiet();
+    });
+    expect(page.drawing.now()?.streets).not.toBeNull();
+    expect(page.drawing.now()?.colors).not.toEqual(plain);
+    // The same map data, so nothing is asked for again.
+    expect(page.drawing.told).toEqual(["start"]);
+    expect(page.pm.storage.get("settings")?.value).toEqual({ ...FIRST_SHOWN, look: "streets" });
+  });
+
+  it("offers no look before there is a map to draw", async () => {
+    await openFirst();
+    expect(screen.queryByRole("combobox")).toBeNull();
+  });
+
   it("has no such switch while nothing is downloaded", async () => {
     await open(STREAMING);
     expect(screen.queryByRole("switch", { name: "Show downloaded areas" })).toBeNull();
