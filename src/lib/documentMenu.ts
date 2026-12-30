@@ -28,6 +28,8 @@ export interface DocumentMenuHandlers {
   edit?: () => void;
   /** Import a Google Sheet fully. Absent while an import runs, as the row's button is disabled. */
   importFully?: () => void;
+  /** Watch it for additions, or stop (`watchItem`). Absent where it can't be watched. */
+  watch?: MenuItem | null;
   /** Ask "Delete this file?"; the dialog does the delete. */
   askDelete: () => void;
 }
@@ -91,6 +93,7 @@ export function documentMenuItems(doc: Document, h: DocumentMenuHandlers): MenuI
     ...(canImportFully(doc) && h.importFully
       ? [{ label: "Import fully", onSelect: h.importFully } satisfies MenuItem]
       : []),
+    ...(h.watch ? [h.watch] : []),
     { kind: "separator" },
     { label: "Copy title", onSelect: () => copyViaHost(doc.title, "Title copied") },
     ...(link

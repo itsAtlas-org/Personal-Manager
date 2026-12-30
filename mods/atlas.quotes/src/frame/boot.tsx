@@ -1,0 +1,66 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// Starting the page: connect to PM, wait for its theme so the first draw is in the right colours, then
+// draw the list and let the store read what is kept. main.tsx passes the real connection; a test passes
+// stand-ins. What the frame can say before there is a page is said here.
+
+import { createRoot, type Root } from "react-dom/client";
+import { HostError, type ModHost } from "../../../../src/kit/host";
+import { connectPm } from "../lib/pm";
+import { createQuotesStore } from "../quotes/store";
+import { App } from "./App";
+import { frameThemeStore } from "./theme";
+
+export const STARTING = "Starting Daily quote…";
+export const NOT_FRAMED =
+  "Daily quote runs inside PM. Open it from PM's Mods tab; it doesn't open on its own.";
+export const NO_ANSWER = "PM didn't answer. Close this tab and open Daily quote again.";
+
+export interface BootEnv {
+  doc: Document;
+  win: Window & typeof globalThis;
+  /** PM's end of the bridge (the SDK's `connectHost`). */
+  connect(): Promise<ModHost>;
+}
+
+export interface Running {
+  root: Root;
+  host: ModHost;
+}
+
+/** Make the connection and draw the list, or say why it can't be drawn (null). */
+export async function boot(env: BootEnv): Promise<Running | null> {
+  const { doc, win } = env;
+  const mount = doc.getElementById("root") ?? doc.body;
+  const say = (text: string) => {
+    const p = doc.createElement("p");
+    p.className = "p-4 text-ink3";
+    p.textContent = text;
+    mount.replaceChildren(p);
+  };
+
+  say(STARTING);
+  let host: ModHost;
+  try {
+    host = await env.connect();
+  } catch (error) {
+    say(error instanceof HostError && error.kind === "not-framed" ? NOT_FRAMED : NO_ANSWER);
+    return null;
+  }
+  connectPm(host);
+  const theme = frameThemeStore(host);
+  const store = createQuotesStore();
+  // PM is about to take the frame down: it waits for `flushed`, so what is being stored gets there.
+  host.onEvent((event) => {
+    if (event.name === "lifecycle.suspend") void store.idle().then(() => host.flushed());
+  });
+  await theme.ready;
+  mount.replaceChildren();
+  const root = createRoot(mount);
+  root.render(<App theme={theme} store={store} />);
+  // A tab switch removes the frame.
+  win.addEventListener("pagehide", () => root.unmount(), { once: true });
+  void store.start();
+  return { root, host };
+}

@@ -279,6 +279,11 @@ function SignedConsentDialog({
           )}
         </div>
 
+        {screen.focusPanel !== null && (
+          <p className="break-words text-xs text-ink3">
+            Its panel on Focus: &ldquo;{modText(screen.focusPanel)}&rdquo;
+          </p>
+        )}
         {screen.internetHosts.length > 0 && (
           <p className="break-words text-xs text-ink3">
             Sites it may reach: {screen.internetHosts.map(modText).join(", ")}

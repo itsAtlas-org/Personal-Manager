@@ -11,6 +11,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { CalendarEvent } from "../../../lib/types";
 import { DRAFT_EVENT_ID } from "../../../lib/calendar-layout";
+import { formatClock } from "../../../lib/format";
 import type { DragCapability } from "../../../lib/calendarDrag";
 
 // The Depth the mocked theme reports; a test sets it. Hoisted because the mock factory reads it.
@@ -85,6 +86,48 @@ describe("TimeGridView", () => {
     );
     // Its accessible name carries both dates, so either piece says when it is.
     expect(pieces[0].getAttribute("aria-label")).toMatch(/Night shift, .+ – .+/);
+  });
+
+  // Before it is measured the grid draws 40px hours: 15 minutes is 10px, less than a title needs.
+  it("puts short events that follow each other side by side, not one over the end of the other", () => {
+    const at = (from: string, to: string) => ({
+      start: `2026-10-12T${from}:00`,
+      end: `2026-10-12T${to}:00`,
+    });
+    grid([
+      ev({ id: "a", summary: "Stand-up", ...at("09:00", "09:15") }),
+      ev({ id: "b", summary: "Triage", ...at("09:15", "09:30") }),
+      ev({ id: "c", summary: "Review", ...at("11:00", "11:30") }),
+      ev({ id: "d", summary: "Planning", ...at("11:30", "12:00") }),
+    ]);
+    const card = (name: RegExp) => screen.getByRole("button", { name }).style;
+    expect(card(/Stand-up/).left).not.toBe(card(/Triage/).left);
+    // Half an hour has the room for its title, so those two keep the whole column.
+    expect(card(/Review/).left).toBe(card(/Planning/).left);
+  });
+
+  it("writes the start after the title where the card has no room for a time line", () => {
+    const at = (from: string, to: string) => ({
+      start: `2026-10-12T${from}:00`,
+      end: `2026-10-12T${to}:00`,
+    });
+    grid([
+      ev({ id: "a", summary: "Gym", ...at("09:00", "09:30") }),
+      ev({ id: "b", summary: "Workshop", ...at("11:00", "13:00") }),
+    ]);
+    const nine = formatClock(new Date(2026, 9, 12, 9));
+    expect(screen.getByRole("button", { name: /Gym/ }).textContent).toBe(`Gym, ${nine}`);
+    expect(screen.getByRole("button", { name: /Workshop/ }).textContent).toMatch(/^Workshop\S+/);
+    expect(screen.getByRole("button", { name: /Workshop/ }).textContent).not.toContain(", ");
+  });
+
+  it("fits the title of a short event inside its card", () => {
+    grid([ev({ summary: "Stand-up", start: "2026-10-12T09:00:00", end: "2026-10-12T09:15:00" })]);
+    const card = screen.getByRole("button", { name: /Stand-up/ });
+    const title = within(card).getByText(/^Stand-up/);
+    expect(card.style.height).toBe("14px");
+    expect(title.style.lineHeight).toBe("12px");
+    expect(card.className).not.toContain("py-0.5");
   });
 
   it("still puts an all-day event in the strip", () => {

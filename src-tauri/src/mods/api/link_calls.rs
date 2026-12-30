@@ -44,7 +44,7 @@ fn refused() -> ModError {
 }
 
 /// The address a mod may open, parsed, or the refusal (see the module doc for the rules).
-pub(super) fn check_link(raw: &str) -> Result<Url, ModError> {
+pub(crate) fn check_link(raw: &str) -> Result<Url, ModError> {
     if raw.len() > limits::LINK_MAX_BYTES || raw.trim() != raw || raw.chars().any(char::is_control)
     {
         return Err(refused());
@@ -67,7 +67,7 @@ pub(super) fn check_link(raw: &str) -> Result<Url, ModError> {
 
 /// What PM asks about an address: its question, then the whole address as the page draws it (in a
 /// monospace line of its own), clamped, and how much more there is.
-fn question(address: &str) -> String {
+pub(crate) fn question(address: &str) -> String {
     let total = address.chars().count();
     let shown: String = address.chars().take(limits::LINK_SHOWN_CHARS).collect();
     if total > limits::LINK_SHOWN_CHARS {

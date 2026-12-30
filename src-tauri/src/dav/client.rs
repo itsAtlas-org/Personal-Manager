@@ -2,14 +2,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! PM's own DAV client, for Apple (iCloud). It reads with PROPFIND, REPORT and GET ([`Client::read`])
-//! and changes one card with PUT or DELETE ([`Client::write_to_icloud`]). There is no PROPPATCH, MKCOL,
-//! MOVE or POST.
+//! and changes one card ([`Client::write_to_icloud`]) or one event file
+//! ([`Client::save_to_icloud_calendar`]) with PUT or DELETE. There is no PROPPATCH, MKCOL, MOVE or POST.
 //!
-//! - **One write function, with one caller.** [`Client::write_to_icloud`] is named apart from the reads so
-//!   the contacts write fence can hold it to the iCloud contacts sender (`contacts_sync/icloud_io.rs`,
-//!   INVARIANTS.md I-40). Every write carries a condition, and there are three ([`Write`]): a new
-//!   card only where nothing is, and a change or a delete only of the version PM has just read. No
-//!   write can say "whatever is there" ([`Version`] can't hold `*`, which iCloud has backwards).
+//! - **A write function for each kind, with one caller each.** They are named apart from the reads so
+//!   the write fences can hold the first to the iCloud contacts sender (`contacts_sync/icloud_io.rs`,
+//!   INVARIANTS.md I-40) and the second to the iCloud event sender
+//!   (`commands/calendar_edit/icloud_events.rs`, I-22). Every write carries a condition, and there are
+//!   three ([`Write`]): a new item only where nothing is, and a change or a delete only of the version
+//!   PM has just read. No write can say "whatever is there" ([`Version`] can't hold `*`, which iCloud
+//!   has backwards).
 //! - **One transport, one hop loop.** Each account has its own `reqwest::Client` with redirects
 //!   switched off, and [`Client::read`] follows at most [`MAX_REDIRECTS`] itself. reqwest's own
 //!   redirect handling strips the credentials on a change of host, which is wrong for iCloud (it
@@ -140,7 +142,8 @@ impl Version {
     }
 }
 
-/// The three changes PM makes to an address book, each with the condition it goes out under.
+/// The three changes PM makes to an address book or a calendar, each with the condition it goes out
+/// under. A calendar's `card` is an event file.
 #[derive(Clone, Copy)]
 pub enum Write<'a> {
     /// A new card, only where nothing is (`If-None-Match: *`). iCloud answers 403 when a card is there.
@@ -148,7 +151,8 @@ pub enum Write<'a> {
     /// One card's text, only over this version (`If-Match`; 412 when it has moved).
     Change { over: &'a Version, card: &'a str },
     /// One card, only of this version. **iCloud ignores the condition on a contact** and deletes
-    /// whatever is there, so the caller has just read the card and found it to be this version.
+    /// whatever is there, so the caller has just read the card and found it to be this version. On an
+    /// event file it holds to it (412).
     Delete { version: &'a Version },
 }
 
@@ -482,16 +486,39 @@ impl<T: Transport> Client<T> {
     }
 
     /// Change the one card at `url` (INVARIANTS.md I-40: only the iCloud contacts sender calls this).
+    /// Answered as [`Self::put_or_delete`] says.
+    pub async fn write_to_icloud(&self, write: Write<'_>, url: &Url) -> Result<Written, DavError> {
+        self.put_or_delete(write, url, "text/vcard; charset=utf-8")
+            .await
+    }
+
+    /// Change the one event file at `url` (INVARIANTS.md I-22: only the iCloud event sender,
+    /// `commands/calendar_edit/icloud_events.rs`, calls this). Answered as [`Self::put_or_delete`]
+    /// says.
+    pub async fn save_to_icloud_calendar(
+        &self,
+        write: Write<'_>,
+        url: &Url,
+    ) -> Result<Written, DavError> {
+        self.put_or_delete(write, url, "text/calendar; charset=utf-8")
+            .await
+    }
+
     /// Every status but a refused password and a 429 comes back as the answer, for the caller to judge
     /// by what it asked. [`DavError::Offline`] says no answer came, **not that nothing changed**: the
-    /// caller reads the card again before it believes either. Only a redirect that says to repeat the
+    /// caller reads the item again before it believes either. Only a redirect that says to repeat the
     /// request as it is (307, 308) is followed.
-    pub async fn write_to_icloud(&self, write: Write<'_>, url: &Url) -> Result<Written, DavError> {
+    async fn put_or_delete(
+        &self,
+        write: Write<'_>,
+        url: &Url,
+        content_type: &str,
+    ) -> Result<Written, DavError> {
         let (name, value) = write.condition();
         let mut headers = vec![(name, value)];
         let card = write.card();
         if card.is_some() {
-            headers.push(("content-type", "text/vcard; charset=utf-8".to_string()));
+            headers.push(("content-type", content_type.to_string()));
         }
         let (reply, _) = self
             .go(
@@ -928,6 +955,34 @@ mod tests {
         assert!(seen
             .iter()
             .all(|s| s.credentials && s.header("depth").is_none()));
+    }
+
+    /// An event's file goes out as a card does, named as what it is.
+    #[tokio::test]
+    async fn an_event_file_goes_out_as_a_calendar_under_the_same_conditions() {
+        let c = client(ScriptedHops::new(|_| Ok(reply(204, &[], ""))));
+        let file = url("https://p12-caldav.icloud.com/1/calendars/home/a.ics");
+        let v1 = version("\"v1\"");
+        let over = Write::Change {
+            over: &v1,
+            card: "EVENT",
+        };
+        for write in [over, Write::Delete { version: &v1 }] {
+            let done = c.save_to_icloud_calendar(write, &file).await.unwrap();
+            assert!(done.accepted() && done.version.is_none());
+        }
+        let seen = c.transport.seen();
+        assert!(seen.iter().all(|s| s.header("if-match") == Some("\"v1\"")));
+        assert_eq!(
+            seen[0].header("content-type"),
+            Some("text/calendar; charset=utf-8")
+        );
+        assert_eq!((seen[1].method, seen[1].body.as_deref()), ("DELETE", None));
+        // And, as a card, never to a host that isn't Apple's.
+        let elsewhere = url("https://caldav.example.com/a.ics");
+        let sent = c.save_to_icloud_calendar(Write::Delete { version: &v1 }, &elsewhere);
+        assert!(matches!(sent.await, Err(DavError::HostRefused)));
+        assert_eq!(c.transport.seen().len(), 2);
     }
 
     #[tokio::test]
