@@ -1,17 +1,19 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The Agenda view: synced events from the anchor day onward, grouped by local day. Each event reads
+// The Agenda view: synced events from the anchor day onward, grouped by local day, an event of several
+// days on each of them ("Day 2/5"), as Google Calendar's Schedule has it. Each event reads
 // its calendar's source colour as a left rule (the same move as the active nav item).
 
 import { useMemo } from "react";
 import type { CalendarEvent } from "../../../lib/types";
+import { dayOfRun, groupEventsEachDay } from "../../../lib/agendaDays";
 import { formatClockIso, formatDateLocal } from "../../../lib/format";
 import {
   dayKey,
+  eventDaySpan,
   DRAFT_EVENT_CLASS,
   draftNote,
-  groupEventsFromDay,
   isEventPast,
   PAST_EVENT_CLASS,
   spokenName,
@@ -28,6 +30,8 @@ interface Props {
   events: CalendarEvent[];
   /** Show events on/after this day — including a multi-day event still running through it. */
   fromDay: Date;
+  /** Where an event of many days stops being listed again on each day (exclusive). */
+  until?: Date;
   colorOf: (calendarId: string) => string;
   /** The ticking "now" (device-local) so an earlier-today event greys back. Defaults to the render clock. */
   now?: Date;
@@ -38,16 +42,32 @@ interface Props {
   emptyText?: string;
 }
 
-/** An event's clock time for the agenda row: the local start time, or "all-day". */
-function eventTime(ev: CalendarEvent): string {
-  return ev.all_day ? "all-day" : formatClockIso(ev.start);
+/** An event's clock time for its row on `day`: the local start time, or "all-day". A timed event
+ *  across days says when it ends on its last one ("→ 02:00", as the table of text does), and is
+ *  all-day on those between. */
+function eventTime(ev: CalendarEvent, day: Date): string {
+  if (ev.all_day) return "all-day";
+  const span = eventDaySpan(ev);
+  if (!span || dayKey(day) === dayKey(span.startDay)) return formatClockIso(ev.start);
+  return ev.end && dayKey(day) === dayKey(span.endDay) ? `→ ${formatClockIso(ev.end)}` : "all-day";
 }
 
-export function AgendaView({ events, fromDay, colorOf, now, onEventClick, emptyText }: Props) {
+export function AgendaView({
+  events,
+  fromDay,
+  until,
+  colorOf,
+  now,
+  onEventClick,
+  emptyText,
+}: Props) {
   const { showMeta, showPower } = useDepth();
   const nowDate = now ?? new Date();
 
-  const groups = useMemo(() => groupEventsFromDay(events, fromDay), [events, fromDay]);
+  const groups = useMemo(
+    () => groupEventsEachDay(events, fromDay, until),
+    [events, fromDay, until],
+  );
 
   if (groups.length === 0) {
     return (
@@ -91,6 +111,8 @@ export function AgendaView({ events, fromDay, colorOf, now, onEventClick, emptyT
                 const own = eventColour(ev.color_id);
                 const ghost = draftNote(ev);
                 const declined = isDeclined(ev);
+                const time = eventTime(ev, g.day);
+                const run = dayOfRun(ev, g.day);
                 return (
                   <li
                     key={ev.id}
@@ -112,7 +134,7 @@ export function AgendaView({ events, fromDay, colorOf, now, onEventClick, emptyT
                         ? declinedName(
                             spokenName(
                               ghost,
-                              [eventTime(ev), ev.summary, showPower && ev.location]
+                              [time, ev.summary, run, showPower && ev.location]
                                 .filter(Boolean)
                                 .join(", "),
                             ),
@@ -146,7 +168,7 @@ export function AgendaView({ events, fromDay, colorOf, now, onEventClick, emptyT
                     }
                   >
                     <span className="w-14 shrink-0 font-num text-xs text-ink3" style={inkOn(own)}>
-                      {eventTime(ev)}
+                      {time}
                     </span>
                     {/* Agenda rows have free height, so the name wraps instead of truncating — an
                         ellipsis swallowed most real meeting titles, and the title is what the row
@@ -161,6 +183,12 @@ export function AgendaView({ events, fromDay, colorOf, now, onEventClick, emptyT
                       >
                         {ev.summary}
                       </span>
+                      {run && (
+                        <span className="font-num text-xs text-ink3" style={inkOn(own)}>
+                          {" "}
+                          ({run})
+                        </span>
+                      )}
                       {showPower && ev.location && (
                         <div className="break-words text-xs text-ink3" style={inkOn(own)}>
                           {ev.location}

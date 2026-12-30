@@ -1768,7 +1768,7 @@ export interface MailAccount {
   folders: MailFolder[];
   last_synced_at: string | null;
   needs_reconnect: boolean;
-  /** Mail in it can be moved to a folder from PM. */
+  /** Mail in it can be moved to a folder from PM. A Gmail account's only once that was turned on. */
   can_file: boolean;
   live: {
     /** PM is reading it right now. */
@@ -1867,6 +1867,13 @@ export interface MailReady {
   subject: string;
   received_at: string;
   guess: MailGuess;
+}
+/** One mail to one folder. `from` is the Gmail label it leaves, when one is open; else it leaves the
+ *  inbox. */
+export interface MailToFile {
+  id: number;
+  folder: number;
+  from?: number;
 }
 /** What a press on a folder came to. */
 export interface MailFiled {
