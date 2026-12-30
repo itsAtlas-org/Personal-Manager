@@ -163,7 +163,8 @@ release remain the open post-v1 work.
     document and finds what was added, in code and by comparing entries, never positions, and only `watch.rs`
     touches the three tables. Stopping deletes the entries. `assistant/pick.rs` makes the short list for the line
     of the day on top of Focus (#1514) and keeps which one it is, never its words; the plan's one request picks,
-    or PM does. `focus_shown.rs` knows, by a hash, what was shown and what was sent away.
+    or PM does. `focus_shown.rs` knows, by a hash, what was shown and what was sent away. `assistant/watch_lines.rs`
+    gives a question in the Focus box the entries that fit it, in the request it makes anyway; no chat gets them.
     Both are looked at by one schedule, `commands/read_at_source.rs`, about once an hour while the assistant is
     on and before a plan is made: it asks the source for its word for the text (a checksum or a time), and
     fetches the text only when that changed. No model is asked. Another document to read again and again joins it there, named by

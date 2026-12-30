@@ -46,7 +46,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "assistant-watching": {
     title: "Watching",
-    body: "Documents and folders you asked PM to watch. While the assistant is on, PM asks about once an hour whether they changed, reads the ones that did, and lists what was added since you began. No AI model is used for that. Read now reads them in any case. Right-click a document in Documents to watch it, or open a folder there and press Watch folder. PM keeps the entries encrypted on this computer, in no backup, until you press Stop, which deletes them. The document itself stays where it is. Up to eight entries a day go to the assistant's model with the daily plan, to pick the line on top of Focus.",
+    body: "Documents and folders you asked PM to watch. While the assistant is on, PM asks about once an hour whether they changed, reads the ones that did, and lists what was added since you began. No AI model is used for that. Read now reads them in any case. Right-click a document in Documents to watch it, or open a folder there and press Watch folder. PM keeps the entries encrypted on this computer, in no backup, until you press Stop, which deletes them. The document itself stays where it is. Up to eight entries go to the assistant's model with the daily plan, to pick the line on top of Focus, and up to eight that fit go with a question you type there.",
   },
   "assistant-try": {
     title: "Try the changes",
