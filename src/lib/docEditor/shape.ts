@@ -8,7 +8,7 @@
 import type { Mark, Node as PMNode } from "prosemirror-model";
 
 import { LINK, linkedWords } from "./parse";
-import { docSchema as S } from "./schema";
+import { docSchema as S, markName } from "./schema";
 
 /** One character and the formatting on it. A run of space is one plain space, as it is drawn. */
 export interface Glyph {
@@ -92,7 +92,7 @@ export function glyphs(node: PMNode): Glyph[] {
     const marks: string[] = [];
     for (const m of child.marks) {
       if (m.type === S.marks.raw || m.type === S.marks.src) continue;
-      if (m.type !== S.marks.link) marks.push(m.type.name);
+      if (m.type !== S.marks.link) marks.push(markName(m));
       else if (m.attrs.kind === "literal") continue;
       else if (isOwnAddress(all, i, m)) own = m.attrs.href as string;
       else marks.push(`link ${JSON.stringify([m.attrs.href, m.attrs.title])}`);
@@ -158,10 +158,12 @@ export function shape(node: PMNode): unknown {
       const marks = [...(g.marks ? [g.marks] : []), ...own].join();
       return marks ? `${g.ch}{${marks}}` : g.ch;
     });
+  const side = node.attrs.align ? [`to the ${node.attrs.align as string}`] : [];
   switch (node.type.name) {
     case "heading":
-      return ["heading", node.attrs.level, ...text()];
+      return ["heading", node.attrs.level, ...side, ...text()];
     case "paragraph":
+      return ["paragraph", ...side, ...text()];
     case "table_cell":
     case "table_header":
       return [node.type.name, ...text()];

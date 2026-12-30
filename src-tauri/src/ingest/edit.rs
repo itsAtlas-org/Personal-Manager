@@ -29,6 +29,10 @@
 //!
 //! No text, title or path from a document is ever put in an error or a log here.
 
+use std::sync::LazyLock;
+
+use regex::Regex;
+
 use super::*;
 use crate::commands::vault_writes::finish_vault_transaction;
 use crate::{IndexClaim, IndexHolder};
@@ -44,7 +48,7 @@ pub const MAX_TITLE_CHARS: usize = 200;
 pub const MAX_PROJECT_CHARS: usize = 200;
 
 /// What the documents written in PM are called: `documents.source_id`, and the vault file.
-const WRITTEN_PREFIX: &str = "doc:";
+pub(super) const WRITTEN_PREFIX: &str = "doc:";
 
 /// Where a document waits until it is filed. An inbox, never a project somebody works on.
 const UNSORTED: &str = "Unsorted";
@@ -649,18 +653,20 @@ fn chunk_and_embed(
 // --- save ---------------------------------------------------------------------------------------
 
 /// Save `text` over the document `id`, whose text hashed to `base_hash` when the editor opened it.
+/// `title` is a new title for it, or `None` to leave it the one it has; an empty one is none.
 /// Blocking, and called with no DB guard held.
 pub fn save_document_text(
     state: &AppState,
     id: i64,
     base_hash: &str,
     text: &str,
+    title: Option<&str>,
 ) -> Result<DocumentWrite> {
     answer((|| {
         // Before the engine is asked for: "someone else has the vault" is the truer answer of the two,
         // and the store is shut then.
         check_vault_is_ours(state)?;
-        save_with(state, &engine(state)?, id, base_hash, text)
+        save_with(state, &engine(state)?, id, base_hash, text, title)
     })())
 }
 
@@ -673,15 +679,17 @@ pub(super) fn save_with_engine(
     base_hash: &str,
     text: &str,
 ) -> Result<DocumentWrite> {
-    answer(save_with(state, engine, id, base_hash, text))
+    answer(save_with(state, engine, id, base_hash, text, None))
 }
 
 /// What a save would do, worked out from the document as it is at that moment.
 struct SavePlan {
     /// The hash the document's row and header are given with the new text.
     content_hash: String,
-    /// The title its chunks carry.
+    /// The title its chunks carry: the new one, when it is given one.
     title: String,
+    /// It is given another title than the one it has.
+    renamed: bool,
     /// The project it is filed in.
     project: String,
     found: VaultText,
@@ -699,6 +707,7 @@ fn plan_save(
     id: i64,
     base_hash: &str,
     text: &str,
+    title: Option<&str>,
 ) -> Step<SavePlan> {
     let (row, policy, found) = read_document(state, conn, id)?;
     let found = match (policy.mode, found) {
@@ -712,12 +721,17 @@ fn plan_save(
         return Err(RefusedBecause::Stale.into());
     }
     let content_hash = content_hash_for(conn, id, &row, text)?;
+    let title = title.unwrap_or(&found.header_title).to_string();
+    // The row and the header say the same title, but for a file changed by hand.
+    let renamed = title != found.header_title;
     let nothing_to_do = same_text
+        && !renamed
         && found.header_hash.as_deref() == Some(row.content_hash.as_str())
         && [&content_hash, &found.import_hash].contains(&&row.content_hash);
     Ok(SavePlan {
         content_hash,
-        title: found.header_title.clone(),
+        title,
+        renamed,
         project: row.project,
         found,
         same_text,
@@ -757,10 +771,18 @@ fn save_with(
     id: i64,
     base_hash: &str,
     text: &str,
+    title: Option<&str>,
 ) -> Step<DocumentWrite> {
     let text = canonical_text(text);
     if text.len() > MAX_TEXT_BYTES {
         return Err(RefusedBecause::TooLong.into());
+    }
+    let title = title.map(one_line).filter(|t| !t.is_empty());
+    if title
+        .as_ref()
+        .is_some_and(|t| t.chars().count() > MAX_TITLE_CHARS)
+    {
+        return Err(RefusedBecause::TitleTooLong.into());
     }
     // Saving is active use: hold the idle chat-indexer off, as an ingest does.
     state.mark_user_activity();
@@ -774,7 +796,7 @@ fn save_with(
 
     let (epoch, plan) = {
         let conn = state.conn()?;
-        let plan = plan_save(state, &conn, id, base_hash, &text)?;
+        let plan = plan_save(state, &conn, id, base_hash, &text, title.as_deref())?;
         if plan.nothing_to_do {
             return Ok(unchanged(load_document(&conn, id)?));
         }
@@ -786,7 +808,7 @@ fn save_with(
     let _index = claim_index(state)?;
     let mut conn = state.conn()?;
     check_still_the_same_vault(state, &conn, engine, epoch)?;
-    let now = plan_save(state, &conn, id, base_hash, &text)?;
+    let now = plan_save(state, &conn, id, base_hash, &text, title.as_deref())?;
     if now.nothing_to_do {
         return Ok(unchanged(load_document(&conn, id)?));
     }
@@ -823,14 +845,18 @@ fn write_save(
 ) -> Result<Document> {
     let (_, cipher) = state.markdown_io(conn)?;
     let now = iso_now(conn)?;
-    // New text is activity now. The same text again only puts right an index an earlier save (or a hand
-    // edit) left behind, so the row takes the date the file already gives.
-    let activity = if plan.same_text {
+    // New text, or a new title, is activity now. The same text again only puts right an index an earlier
+    // save (or a hand edit) left behind, so the row takes the date the file already gives.
+    let activity = if plan.same_text && !plan.renamed {
         plan.found.header_activity.as_deref()
     } else {
         Some(now.as_str())
     };
+    let title = crate::ingest::yaml_quote(&plan.title);
     let mut lines = vec![("content_hash", plan.content_hash.as_str())];
+    if plan.renamed {
+        lines.push(("title", title.as_str()));
+    }
     lines.extend(activity.map(|at| ("last_activity", at)));
     let new_file = with_new_text(&plan.found.raw, &lines, text)
         .ok_or_else(|| Error::Other("vault file missing front-matter".into()))?;
@@ -847,15 +873,26 @@ fn write_save(
         replace_chunks(&tx, id, chunks, embeddings, false, None)?;
         // `pm_refreshed_at` is when PM last had something new to write down about the document. When it
         // was created and added are not a save's to say.
+        let title = plan.renamed.then_some(plan.title.as_str());
+        // Only of a document written here: an import's size is the file's it came from.
         tx.execute(
             "UPDATE documents SET content_hash = ?2, pm_refreshed_at = ?3, \
-                    last_activity = COALESCE(?4, last_activity) WHERE id = ?1",
-            params![id, plan.content_hash, now, activity],
+                    last_activity = COALESCE(?4, last_activity), title = COALESCE(?5, title), \
+                    byte_size = CASE WHEN source_id IS NULL THEN byte_size ELSE ?6 END \
+             WHERE id = ?1",
+            params![
+                id,
+                plan.content_hash,
+                now,
+                activity,
+                title,
+                text.len() as i64
+            ],
         )?;
         // The home project only, as every other touch. Unsorted is the inbox, not a project. The activity
         // LOG gets no row: its kinds are a chat, a filing and a milestone, and an edit is none of them
         // (a task edit, which touches and doesn't log, is the precedent).
-        if !plan.same_text && plan.project != UNSORTED {
+        if (!plan.same_text || plan.renamed) && plan.project != UNSORTED {
             crate::projects::touch(&tx, &plan.project)?;
         }
         // A filing suggested from the old text. The document is still in the queue, so Review asks again.
@@ -917,7 +954,7 @@ pub fn create_document(
 }
 
 /// The title a new document is given: the one typed, else its first line of text without the heading
-/// marks, else "Untitled document".
+/// marks and the tags of the editor's formatting, else "Untitled document".
 fn title_for(typed: &str, text: &str) -> String {
     let typed = one_line(typed);
     if !typed.is_empty() {
@@ -925,12 +962,22 @@ fn title_for(typed: &str, text: &str) -> String {
     }
     let first = text
         .lines()
-        .map(|line| one_line(line.trim_start_matches(['#', ' '])))
+        .map(|line| one_line(without_tags(line).trim_start_matches(['#', ' '])))
         .find(|line| !line.is_empty());
     match first {
         Some(line) => crate::commands::derive_title(&line),
         None => "Untitled document".into(),
     }
+}
+
+/// A line without the tags the editor writes for what Markdown has no marks for
+/// (`src/lib/markdownTags.ts`): the words are the title, not their colour.
+fn without_tags(line: &str) -> std::borrow::Cow<'_, str> {
+    static TAG: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#"(?i)</?(?:u|mark|sub|sup|span|div)(?: (?:style|align)="[^"<>]*")?>"#)
+            .expect("a valid pattern")
+    });
+    TAG.replace_all(line, "")
 }
 
 /// The filing a copy takes from its original.
@@ -1100,7 +1147,7 @@ fn write_new(
                 title: new.title.clone(),
                 content_hash: new.content_hash.clone(),
                 ext: Some("md".into()),
-                byte_size: None,
+                byte_size: Some(text.len() as i64),
                 created_at: Some(now.clone()),
                 ingested_at: now.clone(),
                 project: project.clone(),

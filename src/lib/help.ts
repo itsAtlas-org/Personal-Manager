@@ -547,19 +547,27 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "document-editor": {
     title: "The document",
-    body: "Write as in any document. Shortcuts: # space for a heading, - for a list, [ ] for a checkbox, > for a quote. Tab indents a list item or moves to the next table cell. Ctrl+Enter (⌘Enter) ticks a box. F10 goes to the buttons, Escape comes back. Ctrl-click (⌘-click) opens a link. Right-click a table for rows and columns. What you don't touch is saved exactly as it was.",
+    body: "Write as in any document. Shortcuts: # space for a heading, - for a list, [ ] for a checkbox, > for a quote. Tab indents a list item or moves to the next table cell. Ctrl+Enter (⌘Enter) ticks a box. F10 goes to the buttons under the text, Escape comes back. Ctrl-click (⌘-click) opens a link. Right-click a table for rows and columns. What you don't touch is saved exactly as it was.",
+  },
+  "document-editor-title": {
+    title: "Title, project and dates",
+    body: "Click the title to change it. Pick a project, or type a new one; empty means Unsorted. Both are saved with the text. A new document without a title takes its first line. Author and dates are what PM or the file's own source knows; what you write in PM is by You.",
   },
   "document-editor-format": {
     title: "Formatting",
-    body: "Each button formats your selection or what you type next; point at one for its name and shortcut. Table adds a three by three table, or lists row and column actions inside one. Arrow keys move along the buttons; Escape returns to the text.",
+    body: "Each button formats your selection or what you type next; point at one for its name and shortcut. Colours are drawn so you can read them in every look PM has. Table opens a grid to choose its size, or lists row and column actions inside one. In the Markdown view the same buttons write the Markdown marks for you. Arrow keys move along the buttons; Escape returns to the text.",
+  },
+  "document-editor-find": {
+    title: "Find and replace",
+    body: "Shows every place the words are in this document. Enter goes to the next, Shift+Enter to the one before. Replace changes the one you are on, Replace all every one; Undo takes it back. Ctrl+F (⌘F) opens this, Escape closes it.",
   },
   "document-editor-markdown": {
     title: "Markdown",
-    body: "Shows the document as plain text with Markdown marks, such as # for a heading. You can edit here and switch back. Very long documents, or ones PM can't format without changing them, only show this way.",
+    body: "Shows the document as plain text with Markdown marks, such as # for a heading. You can edit here with the same buttons and shortcuts, and switch back. Very long documents, or ones PM can't format without changing them, only show this way.",
   },
   "document-editor-save": {
     title: "Save and Save as",
-    body: "Save (Ctrl+S, ⌘S) writes over the document. Save as (Ctrl+Shift+S, ⌘⇧S) makes a new one; with no project it goes to Review as Unsorted. PM doesn't autosave, but asks before closing with unsaved changes. If the document changed since you opened it, PM won't overwrite it: Save as keeps yours, Reload drops yours and shows the newer one.",
+    body: "Save (Ctrl+S, ⌘S) writes the text, the title and the project at once. Save as (Ctrl+Shift+S, ⌘⇧S) makes a new document. One with no project goes to Review as Unsorted. PM doesn't autosave, but asks before closing with unsaved changes. If the document changed since you opened it, PM won't overwrite it: Save as keeps yours, Reload drops yours and shows the newer one.",
   },
   "documents-review-banner": {
     title: "Documents to review",
