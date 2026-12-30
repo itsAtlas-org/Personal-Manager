@@ -845,7 +845,8 @@ export function QuickCreatePopover({
           visibility: pos ? "visible" : "hidden",
         }}
       >
-        <div className="flex items-center gap-2">
+        {/* From the top: the names an "@" finds open under the title, inside its half of the row. */}
+        <div className="flex items-start gap-2">
           <MentionInput
             boxRef={titleRef}
             // A task has nobody on it.
@@ -873,7 +874,7 @@ export function QuickCreatePopover({
             label={held ? "Close" : "Discard"}
             onClick={discard}
             disabled={saving}
-            className="shrink-0"
+            className="mt-1.5 shrink-0"
           >
             ×
           </IconButton>

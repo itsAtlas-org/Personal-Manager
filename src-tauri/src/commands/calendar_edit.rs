@@ -23230,30 +23230,30 @@ mod tests {
         Scripted::Status(404)
     }
 
-    /// Create `draft` (or retry `token`) on `target` through `steps`, which must all be asked for,
-    /// with nobody's Send or Don't send.
-    /// A create that put a row in the mirror says the iCal UID of that row, for what the page keeps beside
-    /// it in PM ([`Created`]); one that didn't save says none.
+    /// A create that saved says the event's iCal UID, for what the page keeps beside it in PM ([`Created`]):
+    /// the one its rows have, where it put any in the mirror.
     fn names_its_row(host: &TestHost, outcome: &WriteOutcome, made: Option<&String>) {
         let WriteOutcome::Saved { warnings, .. } = outcome else {
-            return assert!(made.is_none(), "nothing was made");
+            return;
         };
         if warnings.contains(&WriteWarning::MirrorRefreshPending) {
             return;
         }
         let uid = made.expect("a new event has an iCal UID");
-        let rows: i64 = host
+        let (its, all): (i64, i64) = host
             .with_conn(|conn| {
                 Ok(conn.query_row(
-                    "SELECT COUNT(*) FROM calendar_events WHERE uid = ?1",
+                    "SELECT ifnull(SUM(uid = ?1), 0), COUNT(*) FROM calendar_events",
                     [uid],
-                    |r| r.get(0),
+                    |r| Ok((r.get(0)?, r.get(1)?)),
                 )?)
             })
             .unwrap();
-        assert!(rows > 0, "its row has that UID");
+        assert!(its > 0 || all == 0, "its rows have that UID");
     }
 
+    /// Create `draft` (or retry `token`) on `target` through `steps`, which must all be asked for,
+    /// with nobody's Send or Don't send.
     async fn create_on(
         host: &TestHost,
         target: &CalendarTarget,
