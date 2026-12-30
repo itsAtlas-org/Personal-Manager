@@ -76,7 +76,7 @@ export function WatchDialog({
             are deleted.
           </p>
           {!on && (
-            <Callout className="mt-3">
+            <Callout tone="info" className="mt-3">
               The assistant is off on this computer. PM starts reading once you turn it on.
             </Callout>
           )}
