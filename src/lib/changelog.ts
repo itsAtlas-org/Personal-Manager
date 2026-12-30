@@ -34,6 +34,13 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
+    version: "3.351.1-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "For people who build PM themselves: one command starts it with all of PM's own mods in the Mods tab, so new ones no longer have to be loaded from a folder each time.",
+    ],
+  },
+  {
     version: "3.351.0-alpha",
     date: "2026-12-30",
     highlights: [
