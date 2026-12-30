@@ -292,6 +292,10 @@ fn an_engine_that_dies_costs_no_words() {
     let room = Room::new(Pm::failing(&[(5 * SECOND, Trouble::Died)], false));
     let mic = room.begin(false, false);
     say(&mic, 9);
+    room.until(|v| v.why.is_some());
+    // It is no longer said once the words come again.
+    let view = room.until(|v| v.why.is_none() && v.words.len() > 2);
+    assert_eq!(view.stage, Stage::Recording);
     room.recorder.stop();
     room.at(Stage::Done);
     let saved = room.pm.saved.lock().unwrap();
@@ -412,6 +416,34 @@ fn a_meeting_the_user_does_not_want_leaves_nothing() {
     assert!(room.pm.saved.lock().unwrap().is_empty());
 }
 
+/// Otherwise there would be a document of a meeting that the page says is deleted.
+#[test]
+fn a_document_that_is_being_made_is_not_deleted_half_way() {
+    let room = Room::new(Pm::new());
+    let mic = room.begin(false, false);
+    say(&mic, 3);
+    let slow = room.pm.saved.lock().unwrap();
+    room.recorder.stop();
+    room.at(Stage::Saving);
+    let why = room.recorder.delete().unwrap_err();
+    assert!(why.starts_with("PM is making the document."), "{why}");
+    drop(slow);
+    assert_eq!(room.at(Stage::Done).document, Some(42));
+}
+
+/// The process ends right after it.
+#[test]
+fn when_pm_ends_the_last_seconds_are_on_the_disk() {
+    let room = Room::new(Pm::new());
+    let mic = room.begin(false, false);
+    say(&mic, 3);
+    room.until(|v| v.seconds == 3.0);
+    room.recorder.leave_for_good();
+    let kept = room.pm.kept.lock().unwrap().clone().unwrap();
+    let tape = Tape::open(room.dir.path(), &kept.id, kept.key().unwrap()).unwrap();
+    assert_eq!(tape.len(), 3 * SECOND);
+}
+
 #[test]
 fn another_vault_closes_the_microphone_and_leaves_the_rest() {
     let room = Room::new(Pm::new());
@@ -427,6 +459,8 @@ fn another_vault_closes_the_microphone_and_leaves_the_rest() {
     while Arc::strong_count(&room.pm) > 1 && Instant::now() < end {
         std::thread::sleep(Duration::from_millis(5));
     }
+    let last = room.pm.told.lock().unwrap().last().map(|v| v.stage);
+    assert_eq!(last, Some(Stage::None), "the last that the page hears");
     assert!(room
         .recorder
         .take_up(room.dir.path(), kept, room.pm.clone())
@@ -459,6 +493,37 @@ fn a_microphone_that_is_unplugged_is_looked_for_again() {
     assert!(room.recorder.is_on());
     room.recorder.stop();
     room.at(Stage::Done);
+}
+
+/// It is there and opens, and no sound ever comes from it.
+#[test]
+fn a_microphone_that_gives_nothing_is_not_opened_again_and_again() {
+    let room = Room::new(Pm::new());
+    let (first, one) = Microphone::scripted();
+    let (second, two) = Microphone::scripted();
+    let mics = Mutex::new(vec![two, one]);
+    let opened = Arc::new(Mutex::new(0));
+    let count = opened.clone();
+    room.recorder
+        .begin(
+            room.dir.path(),
+            room.kept(false, false),
+            room.pm.clone(),
+            move || {
+                *count.lock().unwrap() += 1;
+                mics.lock().unwrap().pop().ok_or(Deaf::None)
+            },
+        )
+        .unwrap();
+    say(&first, 2);
+    first.send(Sound::Lost).unwrap();
+    second.send(Sound::Lost).unwrap();
+    let view = room.at(Stage::Done);
+    assert_eq!(
+        view.why.as_deref(),
+        Some("PM stopped recording: the microphone is gone.")
+    );
+    assert_eq!(*opened.lock().unwrap(), 2);
 }
 
 #[test]
@@ -515,7 +580,10 @@ fn a_meeting_nobody_spoke_in_makes_no_document() {
         why.contains("nobody spoke for 15 minutes") && why.ends_with("no document."),
         "{why}"
     );
-    assert_eq!((view.document, view.sound, room.tapes()), (None, false, 0));
+    // PM may be wrong about that, and the user asked for the sound.
+    assert_eq!((view.document, view.sound, room.tapes()), (None, true, 1));
+    room.recorder.delete_sound().unwrap();
+    assert_eq!((room.recorder.view().sound, room.tapes()), (false, 0));
 }
 
 /// A real meeting: speak for some seconds once it says "Recording". By hand, on a data folder that has the

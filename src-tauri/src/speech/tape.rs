@@ -140,9 +140,10 @@ impl Tape {
     pub fn end(&self) -> io::Result<()> {
         let mut inner = self.inner.lock().unwrap();
         inner.ended = true;
-        let rest = inner.tail.len();
-        if rest > 0 {
-            self.write(&mut inner, rest)?;
+        // More than one piece is left where the disk was full for a while.
+        while !inner.tail.is_empty() {
+            let samples = inner.tail.len().min(PIECE);
+            self.write(&mut inner, samples)?;
         }
         inner.file.sync_all()
     }
@@ -334,6 +335,18 @@ mod tests {
             std::fs::read(&to).unwrap(),
             super::super::cloud::wav(&sound)
         );
+    }
+
+    /// What waits because the disk was full can be read all the same once it is written.
+    #[test]
+    fn a_long_end_is_written_in_pieces() {
+        let dir = tempfile::tempdir().unwrap();
+        let tape = Tape::begin(dir.path(), "a", KEY).unwrap();
+        let sound = sound(2 * PIECE + 70);
+        tape.inner.lock().unwrap().tail.extend_from_slice(&sound);
+        tape.end().unwrap();
+        assert_eq!(all(&tape, 1600), sound);
+        assert_eq!(all(&Tape::open(dir.path(), "a", KEY).unwrap(), 1600), sound);
     }
 
     #[test]

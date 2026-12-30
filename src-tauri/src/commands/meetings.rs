@@ -16,6 +16,7 @@ use crate::error::{Error, Result};
 use crate::ingest::{Document, DOCUMENT_LANDED};
 use crate::llm_gateway::{self, LlmOutcome, Plan, Role};
 use crate::mods::ids::ModId;
+use crate::mods::tab::device;
 use crate::mods::voice::{self, Switch};
 use crate::notes::{self, Namespace};
 use crate::openrouter::ChatMessage;
@@ -27,16 +28,29 @@ use crate::{db, paths, AppState};
 
 /// Sent to every window with a [`View`], a few times a second while PM records.
 const MEETING_STATUS: &str = "meeting://status";
-/// Where a recording that isn't a document yet is remembered ([`Kept`]).
-const KEPT_KEY: &str = "meeting_recording";
+/// Whose recording a line of the settings is about: a vault can be open on another computer too, and the
+/// sound is only on this one.
+const DEVICE_DOMAIN: &str = "pm-meeting-recording-v1";
 /// Whose documents they are: the mod's, so that uninstalling it asks about them.
 const MOD_ID: &str = "atlas.meetings";
 /// The longest name, in characters.
 const NAME_LENGTH: usize = 120;
 
+/// Where this computer's recording that isn't a document yet is remembered ([`Kept`]).
+fn kept_key(app: &AppHandle) -> Result<String> {
+    let device = device::device_id(&paths::data_dir(app)?)?;
+    Ok(kept_key_of(&device))
+}
+
+fn kept_key_of(device: &str) -> String {
+    let whose = device::credential(DEVICE_DOMAIN, device);
+    format!("meeting_recording:{whose}")
+}
+
 /// PM, as a recording of the vault that was open when it began sees it.
 struct PmDesk {
     app: AppHandle,
+    kept_key: String,
     epoch: u64,
     zone: Tz,
 }
@@ -47,6 +61,7 @@ impl PmDesk {
         let conn = state.conn()?;
         Ok(Self {
             app: app.clone(),
+            kept_key: kept_key(app)?,
             epoch: state.store_epoch(),
             zone: super::try_resolve_zone(&conn)?,
         })
@@ -59,8 +74,8 @@ impl PmDesk {
         let conn = state.conn()?;
         state.check_same_vault(self.epoch)?;
         match line {
-            Some(line) => db::set_setting(&conn, KEPT_KEY, &line),
-            None => db::delete_setting(&conn, KEPT_KEY),
+            Some(line) => db::set_setting(&conn, &self.kept_key, &line),
+            None => db::delete_setting(&conn, &self.kept_key),
         }
     }
 
@@ -205,7 +220,7 @@ pub async fn meeting_status(app: AppHandle) -> Result<View> {
             return Ok(());
         }
         let desk = PmDesk::new(app)?;
-        let kept = db::get_setting(&*app.state::<AppState>().conn()?, KEPT_KEY)?;
+        let kept = db::get_setting(&*app.state::<AppState>().conn()?, &desk.kept_key)?;
         // A line that can't be read has no key to give.
         let kept = kept.and_then(|line| serde_json::from_str::<Kept>(&line).ok());
         if let Some(kept) = kept {
@@ -257,10 +272,19 @@ pub async fn stop_meeting(app: AppHandle) -> Result<View> {
     .await
 }
 
+/// Do `what` with the recording the page shows. After another vault was open it has to be taken up first.
+async fn with_the_one(
+    app: AppHandle,
+    what: impl FnOnce(&Recorder) -> std::result::Result<(), String> + Send + 'static,
+) -> Result<View> {
+    meeting_status(app.clone()).await?;
+    with_recorder(app, |_, recorder| what(recorder).map_err(other)).await
+}
+
 /// Try again to write it down.
 #[tauri::command]
 pub async fn write_meeting(app: AppHandle) -> Result<View> {
-    with_recorder(app, |_, recorder| {
+    with_the_one(app, |recorder| {
         recorder.go_on();
         Ok(())
     })
@@ -270,19 +294,29 @@ pub async fn write_meeting(app: AppHandle) -> Result<View> {
 /// Forget it all: the sound, and the words unless they are a document already.
 #[tauri::command]
 pub async fn delete_meeting(app: AppHandle) -> Result<View> {
-    with_recorder(app, |_, recorder| recorder.delete().map_err(other)).await
+    with_the_one(app, Recorder::delete).await
 }
 
 /// Save the sound as `path`, which the user chose, and let go of PM's own copy.
 #[tauri::command]
 pub async fn save_meeting_sound(app: AppHandle, path: String) -> Result<View> {
-    with_recorder(app, move |_, recorder| {
-        recorder.save_sound(Path::new(&path)).map_err(other)
-    })
-    .await
+    with_the_one(app, move |recorder| recorder.save_sound(Path::new(&path))).await
 }
 
 #[tauri::command]
 pub async fn delete_meeting_sound(app: AppHandle) -> Result<View> {
-    with_recorder(app, |_, recorder| recorder.delete_sound().map_err(other)).await
+    with_the_one(app, Recorder::delete_sound).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Two computers with one vault each have a line of their own, and neither says which computer it is.
+    #[test]
+    fn a_recording_is_remembered_for_one_computer() {
+        let key = kept_key_of("a-device");
+        assert_ne!(key, kept_key_of("another"));
+        assert!(key.starts_with("meeting_recording:") && !key.contains("a-device"));
+    }
 }

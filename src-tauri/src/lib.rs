@@ -3363,6 +3363,12 @@ pub fn run() {
                 // shutdown work below (it can take seconds), since quitting is meant to cancel it.
                 if let Some(state) = app.try_state::<AppState>() {
                     state.calendar_edit.abandon_held_deletes();
+                }
+                // A meeting's last seconds, which are only in memory.
+                if let Some(recorder) = app.try_state::<speech::recorder::Recorder>() {
+                    recorder.leave_for_good();
+                }
+                if let Some(state) = app.try_state::<AppState>() {
                     // A backup or an export stops at its next read, and takes what it was writing with it
                     // while the rest here goes on (`lock_session::on_exit` gives it the moment it needs).
                     state

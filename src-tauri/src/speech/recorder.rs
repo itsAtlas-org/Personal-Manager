@@ -331,12 +331,28 @@ impl Recorder {
         }
     }
 
+    /// PM ends: write the last seconds to the disk, and leave the rest for the next time. Only for a moment,
+    /// and for nobody else's sake: the process ends right after this.
+    pub fn leave_for_good(&self) {
+        // Whoever has this now may wait for the thread that calls.
+        let Some(meeting) = self.0.try_lock().ok().and_then(|now| now.clone()) else {
+            return;
+        };
+        meeting.asked.fetch_max(LEAVE, Ordering::SeqCst);
+        let until = Instant::now() + Duration::from_secs(1);
+        while !meeting.tape.ended() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     /// Make room, unless another has begun already.
     fn let_go(&self, meeting: &Arc<Meeting>) {
         let mut now = self.0.lock().unwrap();
         if now.as_ref().is_some_and(|m| Arc::ptr_eq(m, meeting)) {
             *now = None;
             drop(now);
+            // After whatever is being told at this moment.
+            let _last = meeting.told.lock().unwrap();
             meeting.desk.tell(&View::none());
         }
     }
@@ -377,7 +393,17 @@ impl Recorder {
         let Some(meeting) = self.now() else {
             return Ok(());
         };
-        meeting.asked.fetch_max(DROP, Ordering::SeqCst);
+        {
+            // Under this lock the stage changes too, so no document is begun after this.
+            let state = meeting.state.lock().unwrap();
+            if state.stage == Stage::Saving {
+                return Err(
+                    "PM is making the document. In a moment you can delete it like any other."
+                        .into(),
+                );
+            }
+            meeting.asked.fetch_max(DROP, Ordering::SeqCst);
+        }
         meeting.forget_sound()?;
         self.let_go(&meeting);
         Ok(())
@@ -413,9 +439,8 @@ impl Recorder {
             state.stage = Stage::Stuck;
             state.why = Some(why);
         }
-        if meeting.asked() < LEAVE {
-            meeting.tell();
-        } else if meeting.asked() == LEAVE {
+        meeting.tell();
+        if meeting.asked() == LEAVE {
             self.let_go(meeting);
         }
     }
@@ -481,14 +506,20 @@ impl Meeting {
         }
     }
 
+    /// Tell the page how it goes. One at a time, and nothing once it was left or deleted: the last the page
+    /// hears of it is then that there is none ([`Recorder::let_go`]).
     fn tell(&self) {
-        *self.told.lock().unwrap() = Instant::now();
-        self.desk.tell(&self.view());
+        let mut told = self.told.lock().unwrap();
+        if self.asked() < LEAVE {
+            *told = Instant::now();
+            self.desk.tell(&self.view());
+        }
     }
 
     /// The same, a few times a second at most.
     fn tell_sometimes(&self) {
-        if self.told.lock().unwrap().elapsed() >= TELL {
+        let long_ago = self.told.lock().unwrap().elapsed() >= TELL;
+        if long_ago {
             self.tell();
         }
     }
@@ -509,9 +540,7 @@ impl Meeting {
         if let Err(e) = self.tape.end() {
             eprintln!("[speech] the end of a recording wasn't written to the disk: {e}");
         }
-        if self.asked() < LEAVE {
-            self.tell();
-        }
+        self.tell();
     }
 
     /// Write the sound down until the user stops, or until PM does: then it returns why.
@@ -522,6 +551,9 @@ impl Meeting {
     ) -> Option<String> {
         let mut pauses = Pauses::default();
         let mut nothing = Some(0);
+        // Whether this microphone gave any sound. One that is there and gives none isn't opened again and
+        // again.
+        let mut gave = false;
         while self.asked() == GO_ON {
             if !self.desk.is_open() {
                 self.asked.fetch_max(LEAVE, Ordering::SeqCst);
@@ -530,17 +562,22 @@ impl Meeting {
             let sound = match mic.sound.recv_timeout(LOOK) {
                 Ok(Sound::Piece(piece)) => piece,
                 Err(RecvTimeoutError::Timeout) => continue,
-                Ok(Sound::Lost) | Err(RecvTimeoutError::Disconnected) => match self.another(open) {
-                    Some(other) => {
-                        mic = other;
-                        continue;
+                Ok(Sound::Lost) | Err(RecvTimeoutError::Disconnected) => {
+                    let other = if gave { self.another(open) } else { None };
+                    match other {
+                        Some(other) => {
+                            mic = other;
+                            gave = false;
+                            continue;
+                        }
+                        None if self.asked() == GO_ON => {
+                            return Some("PM stopped recording: the microphone is gone.".into());
+                        }
+                        None => break,
                     }
-                    None if self.asked() == GO_ON => {
-                        return Some("PM stopped recording: the microphone is gone.".into());
-                    }
-                    None => break,
-                },
+                }
             };
+            gave = true;
             if let Err(e) = self.tape.add(&sound) {
                 return Some(format!(
                     "PM stopped recording, because it couldn't write to the disk: {e}"
@@ -694,9 +731,7 @@ impl Meeting {
         let mut state = self.state.lock().unwrap();
         if !heard.done.is_empty() || !heard.text.is_empty() {
             // They come again.
-            if state.stage == Stage::Writing {
-                state.why = None;
-            }
+            state.why = None;
         }
         state.words.extend(heard.done.into_iter().map(|p| Passage {
             text: p.text,
@@ -710,10 +745,13 @@ impl Meeting {
     // ---- The document -----------------------------------------------------------------------------
 
     fn stage(&self, stage: Stage) -> Result<(), Halt> {
-        if self.asked() >= LEAVE {
-            return Err(Halt::Asked);
+        {
+            let mut state = self.state.lock().unwrap();
+            if self.asked() >= LEAVE {
+                return Err(Halt::Asked);
+            }
+            state.stage = stage;
         }
-        self.state.lock().unwrap().stage = stage;
         self.tell();
         Ok(())
     }
@@ -727,8 +765,11 @@ impl Meeting {
         };
         let kept = self.kept.lock().unwrap().clone();
         if words.is_empty() {
-            self.forget_sound().map_err(Halt::Stuck)?;
+            if !kept.keep_sound {
+                self.forget_sound().map_err(Halt::Stuck)?;
+            }
             let mut state = self.state.lock().unwrap();
+            state.sound = kept.keep_sound;
             let ended = state.ended.take();
             let nothing = "Nothing was said, so there is no document.";
             state.why = Some(ended.map_or(nothing.into(), |e| format!("{e} {nothing}")));

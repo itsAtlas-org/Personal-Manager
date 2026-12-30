@@ -47,11 +47,11 @@ export function MeetingsView({ backgroundModel, onOpenVoice }: Props) {
   const meeting = useMeeting();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const run = (what: () => Promise<Meeting>) => {
+  const run: Run = (what, show = showMeeting) => {
     setError(null);
     setBusy(true);
     what()
-      .then(showMeeting)
+      .then(show)
       .catch((e) => setError(String(e)))
       .finally(() => setBusy(false));
   };
@@ -101,7 +101,11 @@ export function MeetingsView({ backgroundModel, onOpenVoice }: Props) {
   );
 }
 
-type Run = (what: () => Promise<Meeting>) => void;
+/** Does it, and shows what comes of it unless `show` says otherwise. */
+type Run = (what: () => Promise<Meeting>, show?: (meeting: Meeting) => void) => void;
+
+/** What it answers may be older than what PM has told since: the words can be there by then. */
+const toldAnyway = () => {};
 
 function Begin({ busy, run, backgroundModel, onOpenVoice }: { busy: boolean; run: Run } & Props) {
   const [name, setName] = useState("");
@@ -247,7 +251,7 @@ function Writing({ meeting, run }: { meeting: Meeting; run: Run }) {
         <h2 className="min-w-0 flex-1 font-head text-lg text-ink [overflow-wrap:anywhere]">
           {meeting.title}
         </h2>
-        <Delete run={run} />
+        {stage !== "saving" && <Delete run={run} />}
       </div>
       <p role="status" className="text-sm text-ink2">
         {DOING[stage]} You can go on with something else.
@@ -276,7 +280,7 @@ function Stuck({ meeting, busy, run }: { meeting: Meeting; busy: boolean; run: R
         <span className="font-num">{clock(meeting.seconds)}</span> of it.
       </Callout>
       <div className="flex gap-2">
-        <Button variant="primary" disabled={busy} onClick={() => run(writeMeeting)}>
+        <Button variant="primary" disabled={busy} onClick={() => run(writeMeeting, toldAnyway)}>
           Write it down
         </Button>
         <Delete run={run} />

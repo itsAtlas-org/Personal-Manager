@@ -7,7 +7,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 
 import { useMeetingsOn } from "./dictation/on";
-import { meetingStatus, onMeeting } from "./ipc";
+import { meetingStatus, onMeeting, onVoiceInputChanged } from "./ipc";
 import { subscribeUntilCleanup } from "./subscribe";
 import type { Meeting } from "./types";
 
@@ -41,12 +41,17 @@ export function useFollowMeeting(): void {
   useEffect(() => {
     if (!on) return;
     let left = false;
-    // It also takes up what PM's end cut short.
-    meetingStatus()
-      .then((meeting) => !left && showMeeting(meeting))
-      .catch(() => {});
+    // It also takes up what PM's end cut short, or what waits in a vault that has just been opened.
+    const ask = () => {
+      meetingStatus()
+        .then((meeting) => !left && showMeeting(meeting))
+        .catch(() => {});
+    };
+    ask();
+    const off = subscribeUntilCleanup(() => onVoiceInputChanged(ask));
     return () => {
       left = true;
+      off();
     };
   }, [on]);
 }

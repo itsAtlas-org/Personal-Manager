@@ -163,13 +163,23 @@ describe("the Meetings tab", () => {
   });
 
   it("offers to go on with one that was cut short", async () => {
-    ipc.writeMeeting.mockResolvedValue({ ...RECORDING, stage: "writing", behind: 754 });
-    showMeeting({ ...RECORDING, stage: "stuck", why: "PM closed." });
+    const stuck: Meeting = { ...RECORDING, stage: "stuck", why: "PM closed." };
+    ipc.writeMeeting.mockImplementation(() => {
+      // Rust tells how it goes, and that can be ahead of the answer.
+      act(() => showMeeting({ ...RECORDING, stage: "writing", behind: 754 }));
+      return Promise.resolve(stuck);
+    });
+    showMeeting(stuck);
     view();
-    fireEvent.click(button("Write it down"));
-    expect((await screen.findByRole("progressbar")).getAttribute("aria-valuetext")).toBe(
-      "0:00 of 12:34",
-    );
+    await act(async () => fireEvent.click(button("Write it down")));
+    expect(screen.getByRole("progressbar").getAttribute("aria-valuetext")).toBe("0:00 of 12:34");
+    expect(button("Delete")).toBeTruthy();
+  });
+
+  it("can't delete what is becoming a document", () => {
+    showMeeting({ ...RECORDING, stage: "saving" });
+    view();
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
   });
 });
 
@@ -196,6 +206,19 @@ describe("the recording sign", () => {
     await waitFor(() => expect(screen.queryByRole("button")).toBeNull());
     expect(ipc.stopMeeting).toHaveBeenCalledTimes(1);
     takeBack();
+  });
+
+  it("asks again when another vault may be open", async () => {
+    let changed: () => void = () => {};
+    ipc.onVoiceInputChanged.mockImplementation((handler: () => void) => {
+      changed = handler;
+      return Promise.resolve(() => {});
+    });
+    render(<RecordingSign />);
+    await waitFor(() => expect(ipc.meetingStatus).toHaveBeenCalledTimes(1));
+    ipc.meetingStatus.mockResolvedValue(RECORDING);
+    act(() => changed());
+    await waitFor(() => expect(button("Stop")).toBeTruthy());
   });
 
   it("counts in minutes, then in hours", () => {
