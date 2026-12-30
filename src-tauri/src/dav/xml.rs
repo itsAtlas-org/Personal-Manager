@@ -131,7 +131,8 @@ pub fn calendars_request() -> String {
     format!(
         "{PROLOG}<D:propfind xmlns:D=\"DAV:\" xmlns:C=\"{CALDAV}\" xmlns:CS=\"{CALSERVER}\" \
          xmlns:A=\"{APPLE_ICAL}\"><D:prop><D:resourcetype/><D:displayname/><D:sync-token/>\
-         <CS:getctag/><C:supported-calendar-component-set/><A:calendar-color/></D:prop></D:propfind>"
+         <D:current-user-privilege-set/><CS:getctag/><C:supported-calendar-component-set/>\
+         <A:calendar-color/></D:prop></D:propfind>"
     )
 }
 
@@ -172,6 +173,8 @@ pub struct Props {
     pub calendar_home_set: Option<String>,
     /// The addresses that are you (`mailto:…` among other forms).
     pub user_addresses: Vec<String>,
+    /// Whether the account may change what the entry holds; `None` when the server didn't say.
+    pub may_write: Option<bool>,
     pub ctag: Option<String>,
     pub color: Option<String>,
     /// The calendar object, as the server sent it.
@@ -216,6 +219,10 @@ enum El {
     Calendar,
     CalendarHomeSet,
     UserAddressSet,
+    PrivilegeSet,
+    Privilege,
+    /// A privilege that lets an entry's items be changed: `write` itself, or `all`.
+    MayWrite,
     ComponentSet,
     Component,
     Ctag,
@@ -240,6 +247,9 @@ fn classify(ns: &ResolveResult<'_>, local: &str) -> El {
         (DAV, "displayname") => El::DisplayName,
         (DAV, "resourcetype") => El::ResourceType,
         (DAV, "current-user-principal") => El::Principal,
+        (DAV, "current-user-privilege-set") => El::PrivilegeSet,
+        (DAV, "privilege") => El::Privilege,
+        (DAV, "write" | "all") => El::MayWrite,
         (CARDDAV, "addressbook") => El::AddressBook,
         (CARDDAV, "addressbook-home-set") => El::HomeSet,
         (CARDDAV, "address-data") => El::AddressData,
@@ -333,6 +343,12 @@ pub fn parse_multistatus(body: &[u8]) -> Result<Multistatus, XmlError> {
                 }
                 if el == El::ResourceType {
                     propstat_props.has_resource_type = true;
+                }
+                if el == El::PrivilegeSet {
+                    propstat_props.may_write = Some(false);
+                }
+                if el == El::MayWrite && stack.ends_with(&[El::PrivilegeSet, El::Privilege]) {
+                    propstat_props.may_write = Some(true);
                 }
                 // `<C:comp name="VEVENT"/>`: the component is in an attribute, not in text.
                 if el == El::Component && stack.last() == Some(&El::ComponentSet) {
@@ -489,6 +505,7 @@ fn merge(into: &mut Props, from: Props) {
     if into.user_addresses.is_empty() {
         into.user_addresses = from.user_addresses;
     }
+    into.may_write = into.may_write.or(from.may_write);
     into.ctag = into.ctag.take().or(from.ctag);
     into.color = into.color.take().or(from.color);
     into.calendar_data = into.calendar_data.take().or(from.calendar_data);
@@ -536,6 +553,35 @@ pub fn names_precondition(body: &[u8], name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_calendar_says_whether_it_may_be_changed() {
+        let read = |set: &str| {
+            let body = format!(
+                "<D:multistatus xmlns:D=\"DAV:\"><D:response><D:href>/1/calendars/a/</D:href>\
+                 <D:propstat><D:prop>{set}</D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat>\
+                 </D:response></D:multistatus>"
+            );
+            parse_multistatus(body.as_bytes()).unwrap().responses[0]
+                .props
+                .may_write
+        };
+        let set = |names: &[&str]| {
+            let held: String = names
+                .iter()
+                .map(|n| format!("<D:privilege><D:{n}/></D:privilege>"))
+                .collect();
+            format!("<D:current-user-privilege-set>{held}</D:current-user-privilege-set>")
+        };
+        assert!(calendars_request().contains("<D:current-user-privilege-set/>"));
+        assert_eq!(read(&set(&["read", "write"])), Some(true));
+        assert_eq!(read(&set(&["all"])), Some(true));
+        assert_eq!(read(&set(&["read"])), Some(false));
+        assert_eq!(read(&set(&[])), Some(false));
+        assert_eq!(read(""), None);
+        // Only inside the calendar's own list of privileges.
+        assert_eq!(read("<D:write/>"), None);
+    }
 
     fn parse(body: &str) -> Multistatus {
         parse_multistatus(body.as_bytes()).unwrap_or_else(|_| panic!("a multistatus"))

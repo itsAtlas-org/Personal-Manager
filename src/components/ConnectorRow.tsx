@@ -65,7 +65,8 @@ export function ConnectorRow({
 
   const connected = (state?.names.length ?? 0) > 0;
   const names = state?.names.join(", ") ?? "";
-  const line = !connected ? brings : namesAreEnough ? names : `${names} · ${brings}`;
+  // Open, the accounts are named below, each with what it needs.
+  const line = !connected || open ? brings : namesAreEnough ? names : `${names} · ${brings}`;
   const mark = !state
     ? null
     : state.attention
@@ -92,7 +93,7 @@ export function ConnectorRow({
             {line}
           </p>
           {/* A problem is never left inside a shut row. */}
-          {state?.attention && <p className="text-xs text-st-due">{state.attention}</p>}
+          {!open && state?.attention && <p className="text-xs text-st-due">{state.attention}</p>}
         </div>
         <div className="flex shrink-0 flex-col items-end">
           {mark && (

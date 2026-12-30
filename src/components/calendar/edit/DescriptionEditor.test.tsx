@@ -910,3 +910,26 @@ describe("formatKey", () => {
     }
   });
 });
+
+it("a plain description has no formatting buttons, and its keys format nothing", () => {
+  render(
+    <div>
+      <span id="desc-label">Description</span>
+      <DescriptionEditor
+        value="Bring the form"
+        onChange={vi.fn()}
+        disabled={false}
+        plain
+        labelledBy="desc-label"
+        onMail={vi.fn()}
+      />
+    </div>,
+  );
+  expect(screen.queryByRole("toolbar")).toBeNull();
+  const box = screen.getByRole("textbox", { name: "Description" });
+  box.focus();
+  exec.mockClear();
+  // Taken all the same, so the engine's own bold can't get in.
+  expect(fireEvent.keyDown(box, { key: "b", code: "KeyB", ctrlKey: true })).toBe(false);
+  expect(exec).not.toHaveBeenCalled();
+});
