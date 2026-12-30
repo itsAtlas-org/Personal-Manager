@@ -3104,6 +3104,7 @@ pub fn run() {
             commands::document_locations,
             commands::read_document_image,
             commands::open_url,
+            commands::cancel_sign_in,
             commands::get_tray_enabled,
             commands::set_tray_enabled,
             commands::set_briefing_window_visible,

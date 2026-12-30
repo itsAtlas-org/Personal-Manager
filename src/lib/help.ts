@@ -507,7 +507,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-a11y-keys": {
     title: "Single-key shortcuts",
-    body: "The Calendar's t (today), c (new event), Shift+C (quick create), j or n (forward) and k or p (back). Turn them off if speech input or stray key presses set them off. Arrow keys, buttons and Ctrl or Cmd shortcuts still work. Set per device, including the pop-out Calendar.",
+    body: "The Calendar's t (today), c (new event) and Shift+C (quick create). Turn them off if speech input or stray key presses set them off. Arrow keys, buttons and Ctrl or Cmd shortcuts still work. Set per device, including the pop-out Calendar.",
   },
 
   // Command palette (Step 5b)
@@ -783,7 +783,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "calendar-header": {
     title: "Move around & choose a view",
-    body: "‹ Today › steps through time (← or k/p back, → or j/n forward, t today; ↑ and ↓ too in Month and Year). Click the label to pick a date. The rest of the bar is the same in every view: Day, Week, Month, Year and Agenda, then Options, then + New event (+ New task in Agenda, or with no account PM can edit), with more behind its arrow. The circular arrows re-read your calendars; hover them for the last sync. In the Agenda's Runway, From today replaces the stepping buttons. Single-key shortcuts can be turned off in Settings → Accessibility → Keyboard.",
+    body: "‹ Today › steps through time (← back, → forward, t today; ↑ and ↓ page Month and Year and scroll the hours in Day and Week). Click the label to pick a date. The rest of the bar is the same in every view: Day, Week, Month, Year and Agenda, then Options, then + New event (+ New task in Agenda, or with no account PM can edit), with more behind its arrow. The circular arrows re-read your calendars; hover them for the last sync. In the Agenda's Runway, From today replaces the stepping buttons. Single-key shortcuts can be turned off in Settings → Accessibility → Keyboard.",
   },
   "calendar-zones": {
     title: "Time zones",
@@ -1296,7 +1296,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "focus-agenda": {
     title: "Upcoming",
-    body: "Your next events from connected calendars; PM can't change them here. A project with no milestones shows 'Due soon' if a one-off event in the next week is linked to it or names it. Open an event to choose its project. Connect or sync in Settings → Connectors.",
+    body: "What is next: events from your calendars, open tasks, milestones and dates your mods add, as on the Calendar. What you switch off in the Calendar's list (tasks, milestones, a mod) is off here too. Click a task to edit it or a milestone to open its project; PM can't change events here. A project with no milestones shows 'Due soon' if a one-off event in the next week is linked to it or names it. Open an event to choose its project. Connect or sync in Settings → Connectors.",
   },
   "focus-card": {
     title: "Project",
