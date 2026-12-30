@@ -261,7 +261,9 @@ release remain the open post-v1 work.
     join the answer's sources after their own files, behind the same fences (`send_message` is its only
     caller, and a test in `websearch_tests.rs` reads the tree for another).
   - **Connectors & calendar** — `google.rs` / `microsoft.rs` (OAuth loopback-PKCE, BYO creds
-    in the keychain), `drive.rs`, `onedrive.rs`, `outlook_calendar.rs`, `localfolder.rs`,
+    in the keychain), `drive.rs`, `onedrive.rs`, `outlook_calendar.rs`, `localfolder.rs` (iCloud Drive
+    too: a watched folder, which the Apple row finds), `cloud_files.rs` (is a listed file on this
+    computer or only in the cloud: ask it before reading a file nobody opened),
     `calendar.rs` + `ics.rs` (the multi-provider mirror + RFC 5545 parsing);
     `calendar_fresh.rs` (the ~30 s change check's bookkeeping for Google calendars, pure, kept by
     Google's clock, never this computer's);

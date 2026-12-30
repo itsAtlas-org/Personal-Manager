@@ -543,6 +543,13 @@ indexed but answers nothing.
    is stripped after the promoting transaction commits, and the DB row is left alone — it *is* the
    promoted document now.
 6. **Honest usage accounting** on every arm that calls a model (see I-11).
+7. **No download the person didn't ask for.** A watched folder can list files that a sync program
+   (iCloud Drive, OneDrive, Dropbox) keeps only in the cloud, and reading one downloads it. Code that
+   reads a file in a watched folder unasked checks `cloud_files::only_in_cloud` first, and leaves the
+   file alone unless the folder's own setting (`LocalScope::download`) allows it. Such a file is
+   present, not missing: it is counted, its document keeps what PM read last, and its stored modified
+   time stays, so the next pass asks again. A file the person opens, or that an answer reads, may be
+   downloaded.
 
 ### I-10 · What a consumer of indexed content must honour — **Held**
 

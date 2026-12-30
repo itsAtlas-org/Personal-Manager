@@ -1128,6 +1128,10 @@ export const HELP: Record<string, HelpEntry> = {
     title: "Folders on this device",
     body: "PM indexes documents in folders you choose, so they turn up in search. It only reads them, and watches for changes. To answer a question, it reads the one or two files that fit best again, and gives the matching parts to the AI you chat with. Removing a folder stops the watching; what's indexed stays findable. You can't add a folder inside one already watched, or containing one, except a hidden or other always-skipped folder.",
   },
+  "settings-icloud-drive": {
+    title: "iCloud Drive",
+    body: "Finds iCloud Drive's folder on this Mac or PC and adds it to the folders PM watches. Apple offers other apps no sign-in for iCloud Drive, so there is nothing to sign in to, and Linux has no such folder. Files that are only in iCloud aren't downloaded unless you choose that on the folder's row.",
+  },
   "settings-local-report": {
     title: "Folder sync results",
     body: "How many files the last scan indexed, updated or dropped, and any it couldn't read. Sync again to retry. Files deleted from disk stay findable, marked 'source missing'.",
