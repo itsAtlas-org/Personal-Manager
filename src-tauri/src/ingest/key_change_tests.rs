@@ -2692,7 +2692,13 @@ fn stop_a_move(world: &World, to: &Path) {
     vault::EACH_MOMENT.set(Some(Box::new(move || {
         let moved = vault::pointer::load(&pointer).unwrap().is_some();
         if there.exists() && !moved && !copy.exists() {
-            migrate::copy_tree_verified(&from, &copy).unwrap();
+            // PM renews its lock meanwhile, through a file that can be gone between the listing and the copy.
+            let mut tries = 0;
+            while let Err(e) = migrate::copy_tree_verified(&from, &copy) {
+                tries += 1;
+                assert!(tries < 20, "{e}");
+                std::fs::remove_dir_all(&copy).unwrap();
+            }
         }
     })));
     move_to(world, to).unwrap();
