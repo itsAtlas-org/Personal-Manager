@@ -89,7 +89,7 @@ pub struct Attendee {
 
 /// Equality is field by field, which is how a sync tells a changed row from an unchanged one
 /// ([`replace_band`] compares the row it holds with the fetched event as it would store it).
-#[derive(Clone, Debug, PartialEq, Serialize, Default)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
 pub struct CalendarEvent {
     pub id: String,
     pub calendar_id: String,
@@ -130,7 +130,7 @@ pub struct CalendarEvent {
     // --- what editing needs (v57, Google only; Outlook and ICS rows leave them empty) ---
     /// Google's version stamp. Kept for reconciling a save with the next fetch; never sent to the
     /// webview, which hands back only PM's own ids.
-    #[serde(skip_serializing)]
+    #[serde(skip_serializing, default)]
     pub etag: Option<String>,
     /// default | birthday | fromGmail | focusTime | outOfOffice | workingLocation.
     pub event_type: Option<String>,
@@ -1314,6 +1314,10 @@ pub(crate) fn parse_event(calendar_id: &str, it: &serde_json::Value) -> Option<C
     // An Outlook event the write path translated: its row is the one an Outlook sync makes.
     if let Some(own) = it.get(crate::outlook_calendar::ORIGINAL) {
         return crate::outlook_calendar::parse_translated(calendar_id, own);
+    }
+    // One read from an iCloud event file carries the row a sync makes of it.
+    if let Some(own) = it.get(crate::calendar_icloud::ORIGINAL) {
+        return crate::calendar_icloud::row_of(own);
     }
     let event_id = it
         .get("id")
@@ -2780,6 +2784,21 @@ pub fn replace_uid_rows(
     }
     let keep = events.iter().map(|e| e.id.clone()).collect();
     clear_uid_rows(conn, calendar_id, uids, &keep, Some(until))?;
+    Ok(())
+}
+
+/// Give an iCloud calendar's rows the ids [`crate::ics::parse_objects`] gives them now, where they still
+/// have the ones from when PM only read these calendars, which held the event's time: the row, and what
+/// the user said of it (work or personal), stays the same one. Nothing to do on every later call.
+pub fn name_rows_by_event(conn: &Connection, calendar_id: &str) -> Result<()> {
+    conn.execute(
+        "UPDATE OR IGNORE calendar_events SET id = calendar_id || ':' || uid || \
+             CASE WHEN recurring = 0 THEN '' ELSE ':' || original_start END \
+          WHERE calendar_id = ?1 AND uid IS NOT NULL AND series_id IS NULL \
+            AND id = calendar_id || ':' || uid || ':' || start \
+            AND (recurring = 0 OR original_start IS NOT NULL)",
+        params![calendar_id],
+    )?;
     Ok(())
 }
 

@@ -2168,8 +2168,8 @@ export interface CalendarOverview {
    *  `mirror_start` shows everything there is. While false, the view says older events are still
    *  on their way. */
   history_ready: boolean;
-  /** Whether PM may edit each Google and Outlook account's calendars, keyed by account id
-   *  (`gcal:<email>`, `outlook:<email>`). */
+  /** Whether PM may edit each account's calendars, keyed by account id (`gcal:<email>`,
+   *  `outlook:<email>`, `icloudcal:<apple id>`). */
   editing: Record<string, EditingStatus>;
   /** Google's default length for a new event, in minutes, keyed by account id like `editing`. An
    *  account missing here has none stored yet: a new event then lasts an hour. */
@@ -2199,7 +2199,7 @@ export type AccessAsk =
   | { outcome: "no_mail_app"; owner: string }
   | { outcome: "no_owner" };
 
-/** Calendar editing for one Google or Outlook account (`calendar_editing::EditingStatus`). `paused` is
+/** Calendar editing for one Google, Outlook or Apple account (`calendar_editing::EditingStatus`). `paused` is
  *  the user's own "Turn off editing" in PM (the service still allows it); `needs_consent` means editing was
  *  turned on but the account's sign-in no longer carries the permission to change events. */
 export type EditingStatus = "off" | "on" | "paused" | "needs_consent";
@@ -3091,7 +3091,11 @@ export type ReadOnlyReason =
   /** What only Google Calendar has: a colour of its own, a Meet call, moving to another calendar. */
   | "not_on_outlook"
   /** An Outlook meeting's joining details live in its description, which PM leaves alone. */
-  | "meeting_text";
+  | "meeting_text"
+  /** What PM leaves alone on an iCloud event: its colour, visibility, guests, call and calendar. */
+  | "not_on_icloud"
+  /** An iCloud event with guests, whom Apple may email about a change. */
+  | "guests_on_icloud";
 
 export type ShowAs = "busy" | "free";
 

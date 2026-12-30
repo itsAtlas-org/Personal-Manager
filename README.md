@@ -86,7 +86,7 @@ not an exhaustive list; the in-app **What's New** is the complete, current recor
   agenda — Month, Week, Day, Year and Agenda views, extra timezones down the side, and your
   own working hours — with schedule-aware chat answers and an automatic "Due soon" when a
   one-off event is linked to a project or names it. Your milestones and pinboard timelines show
-  alongside as markers you can toggle off. PM only reads your calendars unless you turn on editing for a Google or Outlook account;
+  alongside as markers you can toggle off. PM only reads your calendars unless you turn on editing for a Google, Outlook or iCloud account;
   then you can create events on its calendars (+ New event, or press c; Shift+C or a click on the
   calendar opens a quick box, and the new event shows as you type), change, drag and delete the
   events you can edit (repeating ones and ones with guests included, asking before anyone is
@@ -97,7 +97,7 @@ not an exhaustive list; the in-app **What's New** is the complete, current recor
   shared with you to view only, PM can open an email asking its owner for edit access. Outlook
   events have no colours, Meet calls, moves between calendars or "this and following" in PM yet, and
   Outlook always emails guests about a change, which PM says first. Every
-  change goes straight to Google or Outlook, a save never overwrites a field someone changed there in the
+  change goes straight to Google, Outlook or iCloud, a save never overwrites a field someone changed there in the
   meantime, and a new event whose save loses the connection is looked for there before it's
   ever sent again.
 - **An address book of your own.** People are records with a permanent id, so two Sams never

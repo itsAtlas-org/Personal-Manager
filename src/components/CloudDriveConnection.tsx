@@ -34,7 +34,14 @@ import type {
 } from "../lib/types";
 import { useDetachedSync } from "../lib/useDetachedSync";
 import { formatWhen } from "../lib/format";
-import { Button, Callout, Collapsible, ConfirmDialog, Explain } from "./ui";
+import type { TileTone } from "./connectors/AccountCard";
+import {
+  AddByBrowser,
+  ServiceParts,
+  SignInFirst,
+  type AccountPart,
+} from "./connectors/ServiceParts";
+import { Button, Callout, Collapsible, ConfirmDialog } from "./ui";
 import { newest, useConnectorSummary } from "./connectorSummary";
 import { SyncProgress } from "./SyncProgress";
 import { SyncReport } from "./SyncReport";
@@ -62,8 +69,6 @@ interface CloudDriveMeta {
   help: string;
   /** The provider name in the connect button's "Waiting for …" state. */
   signInName: string;
-  /** The provider name used in the "set up … above" hint. */
-  signInHint: string;
   /** The noun in the not-configured hint ("connect a **Drive** account"). */
   accountNoun: string;
   connectLabel: string;
@@ -75,7 +80,8 @@ interface CloudDriveMeta {
   /** The "first sync indexes your **entire Drive**" noun phrase. */
   firstSyncWhole: string;
   blurb: ReactNode;
-  emptyHint: ReactNode;
+  /** The line over the connect button. */
+  addHint: string;
   needsFirstSync: ReactNode;
   status: () => Promise<DriveStatus | OneDriveStatus>;
   connect: () => Promise<unknown>;
@@ -100,7 +106,6 @@ const CLOUD_DRIVE_META: Record<CloudProvider, CloudDriveMeta> = {
     title: "Google Drive",
     help: "settings-drive",
     signInName: "Google",
-    signInHint: "Google sign-in",
     accountNoun: "Drive",
     connectLabel: "Connect Google Drive",
     disconnectTitle: "Disconnect this Google Drive account?",
@@ -116,12 +121,7 @@ const CLOUD_DRIVE_META: Record<CloudProvider, CloudDriveMeta> = {
         (by folder, unless you choose otherwise).
       </>
     ),
-    emptyHint: (
-      <>
-        Connect your <strong>main</strong> account first: it heads the list. You can add more later,
-        and each is indexed on its own.
-      </>
-    ),
+    addHint: "Search your Drive files from PM. It only reads them, and the files stay in Drive.",
     needsFirstSync: (
       <>
         <span className="text-ink2">Choose what to index first.</span> By default that is your whole{" "}
@@ -147,7 +147,6 @@ const CLOUD_DRIVE_META: Record<CloudProvider, CloudDriveMeta> = {
     title: "OneDrive",
     help: "settings-onedrive",
     signInName: "Microsoft",
-    signInHint: "Microsoft sign-in",
     accountNoun: "OneDrive",
     connectLabel: "Connect OneDrive",
     disconnectTitle: "Disconnect this OneDrive account?",
@@ -162,12 +161,8 @@ const CLOUD_DRIVE_META: Record<CloudProvider, CloudDriveMeta> = {
         by default. Open its scope to index only the <strong>folders you choose</strong>.
       </>
     ),
-    emptyHint: (
-      <>
-        Connect your <strong>main</strong> account first: it heads the list. You can add more later,
-        and each is indexed on its own.
-      </>
-    ),
+    addHint:
+      "Search your OneDrive files from PM. It only reads them, and the files stay in OneDrive.",
     needsFirstSync: (
       <>
         <span className="text-ink2">Choose what to index first.</span> By default that is your whole{" "}
@@ -334,216 +329,220 @@ export function CloudDriveConnection({
         },
   );
 
+  /** How an account stands, in the few words its tile has room for. */
+  const tile = (a: DriveAccount | OneDriveAccount): { status: string; tone: TileTone } =>
+    syncTarget === a.email || (syncing && syncTarget === null)
+      ? { status: "Indexing…", tone: "busy" }
+      : a.state !== "ok"
+        ? { status: a.state === "error" ? "Sync failed" : "Unreachable", tone: "attention" }
+        : !a.last_synced_at
+          ? { status: "Choose what to index", tone: "attention" }
+          : meta.sheets && "has_sheets_scope" in a && !a.has_sheets_scope
+            ? { status: "Reconnect for Sheets", tone: "attention" }
+            : {
+                status: `${a.indexed.toLocaleString()} ${a.indexed === 1 ? "file" : "files"}`,
+                tone: "ok",
+              };
+
+  const parts: AccountPart[] | null =
+    status === null
+      ? error
+        ? []
+        : null
+      : accounts.map((a) => ({
+          account: a.email,
+          ...tile(a),
+          body: (
+            <>
+              {a.state === "ok" && !a.last_synced_at && !syncing && (
+                <div className="conn-hint" data-help={`${meta.help}-firstsync`}>
+                  {meta.needsFirstSync}
+                </div>
+              )}
+              <ConnectorItemRow
+                reachable={a.state === "ok"}
+                // The only non-'ok' state the Drive connector ever writes is 'error', which means
+                // "a sync didn't finish, cursor held, retry next pass" — NOT that the account is
+                // gone. The default badge called that "unreachable", so one failed file out of
+                // ten thousand painted the whole account dead.
+                badgeLabel={a.state === "error" ? "sync failed" : "unreachable"}
+                detail={
+                  a.state === "error" ? (
+                    <p className="mt-0.5 text-xs text-ink4">
+                      The last sync didn&rsquo;t finish. Press Sync now to retry, or narrow what it
+                      covers below.
+                    </p>
+                  ) : undefined
+                }
+                meta={
+                  <>
+                    {a.indexed} indexed
+                    {a.last_synced_at
+                      ? ` · synced ${formatWhen(a.last_synced_at)}`
+                      : " · not synced yet"}
+                  </>
+                }
+                syncingThis={syncTarget === a.email}
+                queued={syncing && queued.has(a.email)}
+                // Sync stays clickable for accounts *not* currently syncing, so you can queue one
+                // mid-index; only the syncing row and in-flight connect/disconnect block it.
+                syncDisabled={syncTarget === a.email || busy != null}
+                onSync={() => syncAction(a.email)}
+                onReindex={() => setConfirmReindex(a.email)}
+                // Any sync in flight, not just this row's: the backend refuses a re-index while
+                // one is running, because that pass ends by writing a fresh cursor and would
+                // undo the clear. The control must say the same thing the command would.
+                reindexDisabled={syncing || busy != null}
+                reindexBlockedReason={
+                  syncing
+                    ? "Available once the current sync finishes."
+                    : "Available once the current action finishes."
+                }
+                actionLabel="Disconnect"
+                actionDisabled={anyBusy}
+                onAction={() => setConfirmEmail(a.email)}
+              >
+                {meta.sheets && "has_sheets_scope" in a && !a.has_sheets_scope && (
+                  // A tinted callout, not a grey line with a tertiary button after it. This
+                  // appears once the first index has finished, on a settings page nobody has a
+                  // reason to revisit — so on the one visit where it IS on screen it has to read
+                  // as something to act on. The same condition puts a dot on the Connectors tab
+                  // and the sidebar's Settings row, so it can be found at all.
+                  <Callout
+                    tone="info"
+                    body="ink"
+                    className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-2"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-medium text-ink2">
+                        Spreadsheets are indexed by name only
+                      </p>
+                      <p className="mt-0.5 text-xs text-ink3">
+                        This account was connected before PM could read Sheets, and Google
+                        can&rsquo;t add a permission to an old sign-in, so it needs one reconnect.
+                        Nothing is re-indexed or lost.
+                      </p>
+                    </div>
+                    {/* Reconnect re-runs consent, which requests the Sheets scope and unions it onto
+                        the existing Drive grant (prompt=select_account → pick this email). */}
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={connect}
+                      disabled={anyBusy}
+                      className="shrink-0"
+                    >
+                      Reconnect for Sheets
+                    </Button>
+                  </Callout>
+                )}
+              </ConnectorItemRow>
+              {/* Not gated on `state === "ok"`. Hiding the scope picker the moment a sync
+                  half-failed took away the one control that narrows scope away from whatever is
+                  failing, and only a fully clean sync or a disconnect/reconnect brought it back.
+                  CalendarConnection keeps its picker visible when not ok; Drive was the outlier. */}
+              <Collapsible
+                className="mt-2"
+                defaultOpen={!a.last_synced_at}
+                title={<span className="text-xs text-ink3">{meta.scopeTitle}</span>}
+              >
+                {meta.scopePicker(a.email, () => void refresh())}
+              </Collapsible>
+            </>
+          ),
+        }));
+
   return (
     <div data-help={meta.help}>
-      <div className="flex items-center gap-1">
-        <h4 className="text-sm font-semibold text-ink">{meta.title}</h4>
-        {/* The wrapper's `data-help={meta.help}` is already the help-mode anchor for this. */}
-        <Explain title={`How ${meta.title} works`}>
-          <p>{meta.blurb}</p>
-        </Explain>
-      </div>
-
-      {!configured ? (
-        <p className="mt-2 text-xs text-ink4">
-          Set up <span className="text-ink2">{meta.signInHint}</span> above to connect a{" "}
-          {meta.accountNoun} account.
-        </p>
-      ) : (
-        <>
-          {accounts.length > 0 && (
-            <ul className="mt-2 divide-y divide-rule">
-              {accounts.map((a) => (
-                <li key={a.id} className="py-2">
-                  <ConnectorItemRow
-                    title={a.email}
-                    reachable={a.state === "ok"}
-                    // The only non-'ok' state the Drive connector ever writes is 'error', which means
-                    // "a sync didn't finish, cursor held, retry next pass" — NOT that the account is
-                    // gone. The default badge called that "unreachable", so one failed file out of
-                    // ten thousand painted the whole account dead.
-                    badgeLabel={a.state === "error" ? "sync failed" : "unreachable"}
-                    detail={
-                      a.state === "error" ? (
-                        <p className="mt-0.5 text-xs text-ink4">
-                          The last sync didn&rsquo;t finish. Press Sync now to retry, or narrow what
-                          it covers below.
-                        </p>
-                      ) : undefined
-                    }
-                    meta={
-                      <>
-                        {a.indexed} indexed
-                        {a.last_synced_at
-                          ? ` · synced ${formatWhen(a.last_synced_at)}`
-                          : " · not synced yet"}
-                      </>
-                    }
-                    syncingThis={syncTarget === a.email}
-                    queued={syncing && queued.has(a.email)}
-                    // Sync stays clickable for accounts *not* currently syncing, so you can queue one
-                    // mid-index; only the syncing row and in-flight connect/disconnect block it.
-                    syncDisabled={syncTarget === a.email || busy != null}
-                    onSync={() => syncAction(a.email)}
-                    onReindex={() => setConfirmReindex(a.email)}
-                    // Any sync in flight, not just this row's: the backend refuses a re-index while
-                    // one is running, because that pass ends by writing a fresh cursor and would
-                    // undo the clear. The control must say the same thing the command would.
-                    reindexDisabled={syncing || busy != null}
-                    reindexBlockedReason={
-                      syncing
-                        ? "Available once the current sync finishes."
-                        : "Available once the current action finishes."
-                    }
-                    actionLabel="Disconnect"
-                    actionDisabled={anyBusy}
-                    onAction={() => setConfirmEmail(a.email)}
-                  >
-                    {meta.sheets && "has_sheets_scope" in a && !a.has_sheets_scope && (
-                      // A tinted callout, not a grey line with a tertiary button after it. This
-                      // appears once the first index has finished, on a settings page nobody has a
-                      // reason to revisit — so on the one visit where it IS on screen it has to read
-                      // as something to act on. The same condition puts a dot on the Connectors tab
-                      // and the sidebar's Settings row, so it can be found at all.
-                      <Callout
-                        tone="info"
-                        body="ink"
-                        className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-2"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <p className="text-xs font-medium text-ink2">
-                            Spreadsheets are indexed by name only
-                          </p>
-                          <p className="mt-0.5 text-xs text-ink3">
-                            This account was connected before PM could read Sheets, and Google
-                            can&rsquo;t add a permission to an old sign-in, so it needs one
-                            reconnect. Nothing is re-indexed or lost.
-                          </p>
-                        </div>
-                        {/* Reconnect re-runs consent, which requests the Sheets scope and unions it onto
-                            the existing Drive grant (prompt=select_account → pick this email). */}
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={connect}
-                          disabled={anyBusy}
-                          className="shrink-0"
-                        >
-                          Reconnect for Sheets
-                        </Button>
-                      </Callout>
-                    )}
-                  </ConnectorItemRow>
-                  {/* Not gated on `state === "ok"`. Hiding the scope picker the moment a sync
-                      half-failed took away the one control that narrows scope away from whatever is
-                      failing, and only a fully clean sync or a disconnect/reconnect brought it back.
-                      CalendarConnection keeps its picker visible when not ok; Drive was the outlier. */}
-                  <Collapsible
-                    className="mt-2"
-                    defaultOpen={!a.last_synced_at}
-                    title={<span className="text-xs text-ink3">{meta.scopeTitle}</span>}
-                  >
-                    {meta.scopePicker(a.email, () => void refresh())}
-                  </Collapsible>
-                </li>
-              ))}
-            </ul>
-          )}
-
-          {accounts.length === 0 && <p className="mt-3 text-xs text-ink4">{meta.emptyHint}</p>}
-
-          {needsFirstSync && (
-            <div
-              className="mt-3 rounded-[var(--radius)] px-3 py-2 text-xs text-ink3"
-              style={{ background: "color-mix(in oklab, var(--st-look) 14%, transparent)" }}
-              data-help={`${meta.help}-firstsync`}
-            >
-              {meta.needsFirstSync}
-            </div>
-          )}
-
-          {/* An all-accounts sweep is owed after this pass. It belongs to no single row — and the
-              backend CLEARS the specific accounts when an all-request subsumes them, which the
-              15-minute poller does routinely — so it reads as one line rather than a badge on every
-              row. Without it, a user who queued one account mid-sync and came back would see nothing
-              at all, since the account they named is no longer what the queue holds. */}
-          {syncing && ds.queuedAll && (
-            <p className="mt-3 text-xs text-ink4">
-              Every account is queued for another pass once this one finishes.
-            </p>
-          )}
-
-          {syncing && progress && (
-            <SyncProgress
-              startedAt={ds.startedAt}
-              processed={progress.processed}
-              total={progress.total}
-              label={syncTarget ? `Indexing ${syncTarget}` : meta.indexingAll}
-              stopping={ds.stopping}
-              confirmStop={ds.confirmStop}
-              setConfirmStop={ds.setConfirmStop}
-              onStop={ds.requestStop}
-            />
-          )}
-
-          {/* The "first sync is slow" expectation-setter — contextual: between the progress bar and the
-              add-account button only while a first sync runs; clears when indexing finishes. */}
-          {firstSync && (
-            <div
-              className="mt-3 rounded-[var(--radius)] px-3 py-2 text-xs text-ink3"
-              style={{ background: "color-mix(in oklab, var(--st-look) 14%, transparent)" }}
-              data-help={`${meta.help}-firstsync`}
-            >
-              The <span className="text-ink2">first sync indexes your {meta.firstSyncWhole}</span> —
-              it can take a while and use bandwidth. Later syncs only fetch what changed.
-            </div>
-          )}
-
-          <div className="mt-3">
-            {/* Gated on `busy` only, not `anyBusy` — adding another account stays available while a
-                sync runs, so you can connect one you forgot mid-index. */}
-            <Button
-              variant={accounts.length === 0 ? "primary" : "secondary"}
-              onClick={connect}
-              disabled={busy != null}
-            >
-              {busy === "connect"
-                ? `Waiting for ${meta.signInName}…`
-                : accounts.length === 0
-                  ? meta.connectLabel
-                  : "Add another account"}
-            </Button>
-            {meta.ownProject && (
-              <GoogleOwnProjectConnect
-                service="drive"
+      <ServiceParts
+        service="drive"
+        title={meta.title}
+        about={{ title: `How ${meta.title} works`, body: <p>{meta.blurb}</p> }}
+        parts={parts}
+        add={(account) =>
+          !configured ? (
+            <SignInFirst company={meta.signInName} to={`connect a ${meta.accountNoun} account`} />
+          ) : (
+            <>
+              {/* Gated on `busy` only, not `anyBusy`: adding another account stays available while a
+                  sync runs, so you can connect one you forgot mid-index. */}
+              <AddByBrowser
+                account={account}
+                company={meta.signInName}
+                label={
+                  accounts.length === 0 || account !== null
+                    ? meta.connectLabel
+                    : "Add another account"
+                }
+                waiting={busy === "connect"}
                 disabled={busy != null}
-                onConnected={() => {
-                  onGrantOutcome?.(null);
-                  return refresh();
-                }}
+                onAdd={() => void connect()}
+              >
+                <p className="text-xs text-ink3">{meta.addHint}</p>
+              </AddByBrowser>
+              {meta.ownProject && (
+                <GoogleOwnProjectConnect
+                  service="drive"
+                  disabled={busy != null}
+                  onConnected={() => {
+                    onGrantOutcome?.(null);
+                    return refresh();
+                  }}
+                />
+              )}
+            </>
+          )
+        }
+        notes={
+          <>
+            {/* An all-accounts sweep is owed after this pass. It belongs to no single row, and the
+                backend CLEARS the specific accounts when an all-request subsumes them, which the
+                15-minute poller does routinely, so it reads as one line rather than a badge on every
+                row. Without it, a user who queued one account mid-sync and came back would see nothing
+                at all, since the account they named is no longer what the queue holds. */}
+            {syncing && ds.queuedAll && (
+              <p className="mt-3 text-xs text-ink4">
+                Every account is queued for another pass once this one finishes.
+              </p>
+            )}
+            {syncing && progress && (
+              <SyncProgress
+                startedAt={ds.startedAt}
+                processed={progress.processed}
+                total={progress.total}
+                label={syncTarget ? `Indexing ${syncTarget}` : meta.indexingAll}
+                stopping={ds.stopping}
+                confirmStop={ds.confirmStop}
+                setConfirmStop={ds.setConfirmStop}
+                onStop={ds.requestStop}
               />
             )}
-          </div>
-
-          {/* The report goes with the last account, as a local folder's does with the last folder. */}
-          {!syncing && report && status?.accounts.length !== 0 && (
-            <SyncReport
-              report={report}
-              helpId={`${meta.help}-report`}
-              onDismiss={ds.dismissReport}
-            />
-          )}
-        </>
-      )}
-
-      {error && (
-        <Callout as="p" className="mt-2">
-          {error}
-        </Callout>
-      )}
-      {provider === "google" && (
-        <GoogleGrantNote outcome={grantOutcome?.service === "drive" ? grantOutcome : null} />
-      )}
+            {/* Only while a first sync runs. */}
+            {firstSync && (
+              <div className="conn-hint" data-help={`${meta.help}-firstsync`}>
+                The <span className="text-ink2">first sync indexes your {meta.firstSyncWhole}</span>
+                . It can take a while and use bandwidth. Later syncs only fetch what changed.
+              </div>
+            )}
+            {/* The report goes with the last account, as a local folder's does with the last folder. */}
+            {!syncing && report && status?.accounts.length !== 0 && (
+              <SyncReport
+                report={report}
+                helpId={`${meta.help}-report`}
+                onDismiss={ds.dismissReport}
+              />
+            )}
+            {error && (
+              <Callout as="p" className="mt-2">
+                {error}
+              </Callout>
+            )}
+            {provider === "google" && (
+              <GoogleGrantNote outcome={grantOutcome?.service === "drive" ? grantOutcome : null} />
+            )}
+          </>
+        }
+      />
 
       <ConfirmDialog
         open={confirmReindex != null}

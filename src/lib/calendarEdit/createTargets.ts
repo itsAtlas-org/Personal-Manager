@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Where a new event can go (#884, C10), as pure functions over the calendar overview. A calendar
-// takes one when it's a Google or Outlook calendar PM syncs, its account has editing on, and its role lets you
+// takes one when it's a Google, Outlook or iCloud calendar PM syncs, its account has editing on, and its role lets you
 // add events: the same rule the backend's gate applies before anything is sent, and the one the
 // calendar uses for Edit and Delete. Hidden calendars stay on offer (hiding is only what the
 // calendar shows); the editor says so before and after the save.
@@ -69,10 +69,18 @@ export function createReasonFor(overview: CalendarOverview, t: CreateTargets): s
   const editingOn = overview.accounts.some(
     (a) => isEditableProvider(a.provider) && overview.editing[a.id] === "on",
   );
-  const google = overview.accounts.some((a) => a.provider === "google");
-  const outlook = overview.accounts.some((a) => a.provider === "microsoft");
+  const providers = new Set(
+    overview.accounts.map((a) => a.provider).filter((p) => isEditableProvider(p)),
+  );
+  const [only] = providers;
   const account =
-    google && outlook ? "an account" : outlook ? "an Outlook account" : "a Google account";
+    providers.size > 1
+      ? "an account"
+      : only === "microsoft"
+        ? "an Outlook account"
+        : only === "icloud"
+          ? "an iCloud account"
+          : "a Google account";
   return editingOn
     ? "None of your calendars can take new events."
     : `Turn on editing for ${account} in ${settingsPlace("Connectors")} to create events.`;

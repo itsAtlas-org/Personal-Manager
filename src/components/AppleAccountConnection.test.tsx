@@ -15,6 +15,7 @@ import type {
   ContactsAccount,
   ContactsSyncStatus,
   ContactsWaitingChanges,
+  EditingStatus,
 } from "../lib/types";
 
 const ipc = vi.hoisted(() => ({
@@ -41,6 +42,7 @@ const ipc = vi.hoisted(() => ({
   addIcloudContacts: vi.fn(),
   onCalendarSynced: vi.fn(),
   removeIcloudCalendars: vi.fn(),
+  setIcloudCalendarEditing: vi.fn(),
   syncCalendar: vi.fn(),
   setCalendarSelected: vi.fn(),
   setCalendarQuiet: vi.fn(),
@@ -75,11 +77,12 @@ import {
   APPLE_UNLINK_CONFIRM,
   applePasswordDeletedFor,
   appleUnlinkConfirm,
-  consentNote,
+  consentShort,
   modeWords,
   turnOnSendingWords,
 } from "../lib/contactsWords";
 import { HELP } from "../lib/help";
+import { CONNECTOR_ANCHORS } from "./settings/registry";
 import { ThemeProvider } from "../theme";
 import { AppleAccountConnection } from "./AppleAccountConnection";
 import { ConnectorSummaryContext, type ConnectorSummary } from "./connectorSummary";
@@ -179,7 +182,7 @@ beforeEach(() => {
   ipc.chooseContactsLists.mockResolvedValue(account());
   ipc.contactsWaitingChanges.mockResolvedValue(waiting());
   ipc.switchIcloudContactsSending.mockResolvedValue(account({ sending: "on" }));
-  ipc.calendarOverview.mockResolvedValue({ accounts: [], calendars: [] });
+  ipc.calendarOverview.mockResolvedValue({ accounts: [], calendars: [], editing: {} });
   ipc.turnOnIcloudCalendar.mockResolvedValue({ outcome: "on", apple: apple({ calendar: true }) });
   ipc.addIcloudContacts.mockResolvedValue({
     outcome: "on",
@@ -273,7 +276,7 @@ describe("a linked Apple account", () => {
     await show([apple()], [account()], [status()]);
     const sending = screen.getByRole("switch", { name: "Send my PM changes to iCloud" });
     expect(sending.getAttribute("aria-checked")).toBe("false");
-    expect(screen.getByText(consentNote("icloud"))).toBeTruthy();
+    expect(screen.getByText(consentShort("icloud"))).toBeTruthy();
     expect((screen.getByRole("radio", { name: /Keep in sync/ }) as HTMLInputElement).checked).toBe(
       true,
     );
@@ -515,7 +518,7 @@ describe("an Apple account's Sync switch and Lists choice", () => {
   });
 
   it("says labels go to iCloud while PM is sending, as Google's do", async () => {
-    await show([apple()], [account()], [status()]);
+    await show([apple()], [account({ sending: "on" })], [status()]);
     const group = screen.getByRole("group", { name: "Lists" });
     expect(group.textContent).toContain("While PM is sending, your labels go to iCloud too.");
     fireEvent.click(within(group).getByRole("radio", { name: /Copy the lists once/ }));
@@ -704,13 +707,18 @@ const source = (over: Partial<CalendarAccount> = {}): CalendarAccount => ({
   ...over,
 });
 
-function calendars(sources: CalendarAccount[], list: Calendar[] = [calendar()]) {
+function calendars(
+  sources: CalendarAccount[],
+  list: Calendar[] = [calendar()],
+  editing: Record<string, EditingStatus> = {},
+) {
   ipc.calendarOverview.mockResolvedValue({
     accounts: [source({ id: `gcal:${ID}`, provider: "google" }), ...sources],
     calendars: [
       calendar({ id: `gcal:${ID}:work`, source_id: `gcal:${ID}`, name: "Google work" }),
       ...list,
     ],
+    editing,
   });
 }
 
@@ -725,7 +733,7 @@ describe("an Apple account's calendars", () => {
     // No contacts: no account menu, an offer instead.
     expect(screen.queryByRole("button", { name: `Actions for ${ID}` })).toBeNull();
     expect(screen.getByRole("button", { name: "Add contacts" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("checkbox", { name: "Quiet" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /^Quiet / }));
     await act(async () => {});
     expect(ipc.setCalendarQuiet).toHaveBeenCalledWith(`icloudcal:${ID}:home`, true);
     fireEvent.change(screen.getByRole("combobox", { name: /work or personal/ }), {
@@ -813,6 +821,34 @@ describe("an Apple account's calendars", () => {
     await press("Sync calendars");
     expect(screen.getByText("PM couldn't read the app-specific password.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Reconnect" })).toBeNull();
+  });
+
+  it("turns editing on and off for this Apple Account alone, asking Apple for nothing", async () => {
+    // The Google account at the same address has editing on: that says nothing about this one.
+    const google = { [`gcal:${ID}`]: "on" as const };
+    calendars([source()], undefined, google);
+    await show([calendarOnly()], []);
+    expect(screen.getByText(/^Off\. PM only reads this account/)).toBeTruthy();
+    calendars([source()], undefined, { ...google, [`icloudcal:${ID}`]: "on" });
+    await press("Turn on editing");
+    expect(ipc.setIcloudCalendarEditing).toHaveBeenLastCalledWith(ID, true);
+    expect(screen.queryByLabelText("App-specific password")).toBeNull();
+    expect(
+      screen.getByText(/^PM can change this account.*Events with guests stay read-only/),
+    ).toBeTruthy();
+    calendars([source()], undefined, google);
+    await press("Turn off editing");
+    expect(ipc.setIcloudCalendarEditing).toHaveBeenLastCalledWith(ID, false);
+    expect(screen.getByRole("button", { name: "Turn on editing" })).toBeTruthy();
+  });
+
+  it("says why editing couldn't be turned on, and leaves it off", async () => {
+    calendars([source()]);
+    ipc.setIcloudCalendarEditing.mockRejectedValueOnce("The database is busy.");
+    await show([calendarOnly()], []);
+    await press("Turn on editing");
+    expect(screen.getByText("The database is busy.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Turn on editing" })).toBeTruthy();
   });
 
   it("removes calendars after a question, saying whether the password stays", async () => {
@@ -1027,7 +1063,7 @@ describe("an Apple account's calendars", () => {
     let answer: (v: unknown) => void = () => {};
     ipc.calendarOverview.mockReturnValueOnce(new Promise((r) => (answer = r)));
     act(() => landed());
-    const quiet = screen.getByRole("checkbox", { name: "Quiet" }) as HTMLInputElement;
+    const quiet = screen.getByRole("checkbox", { name: /^Quiet / }) as HTMLInputElement;
     fireEvent.click(quiet);
     await act(async () => answer(stale));
     expect(quiet.checked).toBe(true);
@@ -1069,7 +1105,7 @@ describe("contacts beside calendars that keep the password", () => {
     const step = screen.getByRole("form", { name: `Add contacts for ${ID}` });
     expect(document.activeElement).toBe(step);
     expect(step.textContent).toContain(
-      "PM only reads your calendars, and changes your contacts only after you turn on sending.",
+      "PM changes your calendars only after you turn on editing, and changes your contacts only after you turn on sending.",
     );
     ipc.icloudAccountsStatus.mockResolvedValue([apple({ calendar: true })]);
     ipc.contactsGoogleStatus.mockResolvedValue([account({ mode: "once" })]);
@@ -1326,5 +1362,42 @@ describe("iCloud Mail on an Apple account", () => {
   it("offers one Reconnect", async () => {
     await show([apple({ contacts: false, mail: true, needs_reconnect: true })], []);
     expect(screen.getAllByRole("button", { name: "Reconnect" })).toHaveLength(1);
+  });
+});
+
+describe("an Apple account on Settings' page", () => {
+  const onPage = async (rows: AppleAccount[], accounts: ContactsAccount[]) => {
+    ipc.icloudAccountsStatus.mockResolvedValue(rows);
+    ipc.contactsGoogleStatus.mockResolvedValue(accounts);
+    ipc.contactsSyncStatus.mockResolvedValue([status()]);
+    render(
+      <ThemeProvider>
+        <ConnectorSummaryContext.Provider value={() => {}}>
+          <AppleAccountConnection />
+        </ConnectorSummaryContext.Provider>
+      </ThemeProvider>,
+    );
+    await act(async () => {});
+  };
+  const tile = (name: RegExp) =>
+    within(screen.getByRole("group", { name: ID })).getByRole("button", { name });
+
+  it("shows its parts as tiles, and one part's settings at a time", async () => {
+    await onPage([apple()], [account()]);
+    const sending = { name: "Send my PM changes to iCloud" };
+    expect(screen.queryByRole("switch", sending)).toBeNull();
+    expect(tile(/^Mail/).textContent).toContain("Add");
+    fireEvent.click(tile(/^Contacts/));
+    expect(screen.getByRole("switch", sending)).toBeTruthy();
+    fireEvent.click(tile(/^Mail/));
+    expect(screen.queryByRole("switch", sending)).toBeNull();
+    expect(screen.getByRole("button", { name: "Unlink this Apple account" })).toBeTruthy();
+  });
+
+  it("opens Contacts for a link that lands there", async () => {
+    await onPage([apple()], [account()]);
+    const block = document.getElementById(CONNECTOR_ANCHORS.appleContacts)!;
+    await act(async () => block.classList.add("pm-locate"));
+    expect(tile(/^Contacts/).getAttribute("aria-expanded")).toBe("true");
   });
 });

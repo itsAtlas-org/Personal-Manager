@@ -79,6 +79,7 @@ import {
   endTimeChoices,
   endsAfterStart,
   firstEndOnItsDate,
+  fitToIcloud,
   fitToOutlook,
   followStart,
   guestNotice,
@@ -245,9 +246,17 @@ const PRIVATE_OFF = "This calendar's sharing doesn't let you make private events
 const organiserLeftText = (address: string) =>
   `${address} organises this event now, so it came off the guest list.`;
 
-/** Said under the calendar when the new event goes to Outlook without some of what it had. */
-const outlookLeftText = (left: readonly string[]) =>
-  `Left out, since Outlook doesn't have it: ${left.join(", ")}.`;
+/** Said under the calendar when the new event goes to Outlook or iCloud without some of what it had. */
+const leftText = (icloud: boolean, left: readonly string[]) =>
+  icloud
+    ? `Left out, since PM can't put it on an iCloud event: ${left.join(", ")}.`
+    : `Left out, since Outlook doesn't have it: ${left.join(", ")}.`;
+
+/** `draft` as the calendar `id` can take it, and what went. */
+function fitTo(id: string, draft: EditorFields): { draft: EditorFields; left: string[] } {
+  const { outlook, icloud } = serviceOf(id);
+  return outlook ? fitToOutlook(draft) : icloud ? fitToIcloud(draft) : { draft, left: [] };
+}
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -269,17 +278,15 @@ export function NewEventEditor({
 }: Props) {
   const deviceZone = useMemo(() => deviceTimeZoneOrNull(), []);
   const startCalendar = handover?.calendarId ?? firstCalendar;
-  // On an Outlook calendar a copy opens without what Outlook doesn't have (`fitToOutlook`); a held
-  // one shows what was sent.
+  // On an Outlook or iCloud calendar a copy opens without what that doesn't have (`fitTo`); a held one
+  // shows what was sent.
   const [start] = useState(() => {
     const draft = handover?.draft ?? seed;
-    return serviceOf(startCalendar).outlook && !handover?.held
-      ? fitToOutlook(draft)
-      : { draft, left: [] };
+    return handover?.held ? { draft, left: [] } : fitTo(startCalendar, draft);
   });
   const startDraft = start.draft;
-  // What going to Outlook left out: said under the calendar until another is picked.
-  const [outlookLeft, setOutlookLeft] = useState<readonly string[]>(start.left);
+  // What going to that calendar left out: said under the calendar until another is picked.
+  const [leftOut, setLeftOut] = useState<readonly string[]>(start.left);
   const [draft, setDraftState] = useState<EditorFields>(startDraft);
   // The latest draft and calendar, readable synchronously: Save blurs the focused field first, and a
   // date typed but not yet committed commits in that blur, before React re-renders.
@@ -343,6 +350,10 @@ export function NewEventEditor({
   );
   const [askReplace, setAskReplace] = useState(false);
   const [replaced, setReplaced] = useState(false);
+  // An iCloud calendar took its formatting away (`fitToIcloud`): words to edit, from here on.
+  const [words, setWords] = useState(
+    startDraft.description !== (handover?.draft ?? seed).description,
+  );
   const descriptionId = useId();
   const descriptionBoxId = useId();
   const formattingReasonId = useId();
@@ -583,7 +594,7 @@ export function NewEventEditor({
       switched,
       true,
       kindResetRef.current,
-      serviceOf(calendarRef.current).outlook,
+      serviceOf(calendarRef.current).outlook || serviceOf(calendarRef.current).icloud,
     );
     kindResetRef.current = r.reset;
     changeTime(r.draft);
@@ -618,9 +629,11 @@ export function NewEventEditor({
     }
     const call = meetOnCalendar(overviewRef.current, target, next, meetTouched.current);
     if (call.meet !== next.meet) next = { ...next, meet: call.meet };
-    const fitted = serviceOf(id).outlook ? fitToOutlook(next) : { draft: next, left: [] };
+    const fitted = fitTo(id, next);
     next = fitted.draft;
-    setOutlookLeft(fitted.left);
+    setLeftOut(fitted.left);
+    // Its description is words from here on, whichever calendar is picked next.
+    if (fitted.draft.description !== was.description) setWords(true);
     setMeetNote(call.off && target ? meetOffText(target.calendar.name) : null);
     if (next !== was) setDraft(next);
   }
@@ -806,7 +819,7 @@ export function NewEventEditor({
   }, []);
 
   const service = serviceOf(calendarId);
-  const { outlook, say } = service;
+  const { outlook, icloud, say } = service;
   const locked = saving || held !== null;
   const timeOff = deviceZone === null;
   const timeEditable = !locked && !timeOff;
@@ -893,9 +906,7 @@ export function NewEventEditor({
               shapeOf={shapeOf}
               disabled={locked}
             />
-            {outlookLeft.length > 0 && (
-              <p className="text-xs text-ink3">{outlookLeftText(outlookLeft)}</p>
-            )}
+            {leftOut.length > 0 && <p className="text-xs text-ink3">{leftText(icloud, leftOut)}</p>}
           </div>
 
           <div
@@ -980,24 +991,28 @@ export function NewEventEditor({
           ))}
 
           {/* The organiser of a new event is the calendar it goes to: never added as a guest. */}
-          <GuestField
-            guests={draft.guests}
-            base={NEW_EVENT_BASE.guests}
-            perms={draft.guest_perms}
-            suggestions={suggestions}
-            fromPeople={guestsFromPeople}
-            me={account}
-            organizer={target?.calendar.remote_id ?? null}
-            disabled={locked}
-            omitted={false}
-            notice={guestNote}
-            onChange={(guests) => {
-              setGuestNote(null);
-              changeGuests(guests);
-            }}
-            onPerms={(guest_perms) => setDraft({ ...draftRef.current, guest_perms })}
-            onReject={setBadGuest}
-          />
+          {icloud ? (
+            <p className="text-xs text-ink3">PM can&rsquo;t add guests to iCloud events yet.</p>
+          ) : (
+            <GuestField
+              guests={draft.guests}
+              base={NEW_EVENT_BASE.guests}
+              perms={draft.guest_perms}
+              suggestions={suggestions}
+              fromPeople={guestsFromPeople}
+              me={account}
+              organizer={target?.calendar.remote_id ?? null}
+              disabled={locked}
+              omitted={false}
+              notice={guestNote}
+              onChange={(guests) => {
+                setGuestNote(null);
+                changeGuests(guests);
+              }}
+              onPerms={(guest_perms) => setDraft({ ...draftRef.current, guest_perms })}
+              onReject={setBadGuest}
+            />
+          )}
 
           {/* A new event has no call yet: the row only asks for one (C18b). */}
           <MeetField
@@ -1048,7 +1063,7 @@ export function NewEventEditor({
             }}
           />
 
-          {!outlook && (
+          {!outlook && !icloud && (
             <div className="flex flex-col items-start gap-1">
               <span className="text-sm text-ink2">Colour</span>
               <EventColorPicker
@@ -1071,7 +1086,7 @@ export function NewEventEditor({
             >
               Description
             </span>
-            {copiedDescription && !copiedDescription.supported && !replaced ? (
+            {copiedDescription && !copiedDescription.supported && !replaced && !words ? (
               // A copy's description PM can't write back goes as Google holds it, formatting kept
               // (C18 critique C2-L12), showing what PM can of it until the user replaces it.
               <>
@@ -1093,6 +1108,7 @@ export function NewEventEditor({
                 onChange={(description) => setDraft({ ...draftRef.current, description })}
                 disabled={locked}
                 labelledBy={descriptionId}
+                plain={icloud}
                 autoFocus={replaced}
                 onMail={mail.open}
               />
@@ -1111,17 +1127,19 @@ export function NewEventEditor({
                 setDraft({ ...draft, show_as });
               }}
             />
-            <VisibilitySelect
-              value={draft.visibility}
-              disabled={locked}
-              onChange={(visibility) => setDraft({ ...draft, visibility })}
-              privateOff={noPrivate}
-              publicOff={outlook}
-              // Only a copy of an event that has Google's older choice holds it (C18c).
-              confidential={
-                seed.visibility === "confidential" || draft.visibility === "confidential"
-              }
-            />
+            {!icloud && (
+              <VisibilitySelect
+                value={draft.visibility}
+                disabled={locked}
+                onChange={(visibility) => setDraft({ ...draft, visibility })}
+                privateOff={noPrivate}
+                publicOff={outlook}
+                // Only a copy of an event that has Google's older choice holds it (C18c).
+                confidential={
+                  seed.visibility === "confidential" || draft.visibility === "confidential"
+                }
+              />
+            )}
           </div>
 
           {notes.map((n) => (
