@@ -281,6 +281,9 @@ export function changedFields(base: EditorFields, draft: EditorFields): EditorFi
   return EDITOR_FIELDS.filter((f) => !sameField(f, base, draft));
 }
 
+/** A line as it is sent: without the space a name picked at an "@" leaves the caret after. */
+const oneLine = (text: string) => text.trimEnd();
+
 /** What a save sends: the changed fields only, everything else left out (untouched). */
 export function toChanges(base: EditorFields, draft: EditorFields): EventPatchDraft {
   const changes: EventPatchDraft = {};
@@ -288,6 +291,8 @@ export function toChanges(base: EditorFields, draft: EditorFields): EventPatchDr
     switch (f) {
       case "summary":
       case "location":
+        changes[f] = oneLine(draft[f]);
+        break;
       case "description":
         changes[f] = draft[f];
         break;
@@ -1050,9 +1055,9 @@ export function followStart(was: EditorFields, next: EditorFields): EditorFields
  *  call (C18b): the backend mints the request. */
 export function toNewEvent(draft: EditorFields): NewEventDraft {
   const sent: NewEventDraft = {
-    summary: draft.summary,
+    summary: oneLine(draft.summary),
     time: { ...draft.time },
-    location: draft.location,
+    location: oneLine(draft.location),
     description: draft.description,
     show_as: draft.show_as,
     visibility: draft.visibility,

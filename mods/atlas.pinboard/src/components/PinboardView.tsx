@@ -101,9 +101,11 @@ import {
   readConfirmDelete,
   readShowCompletedTimelineItems,
   readShowPastTimelineItems,
+  readStandardColours,
   writeConfirmDelete,
   writeShowCompletedTimelineItems,
   writeShowPastTimelineItems,
+  writeStandardColours,
 } from "../lib/pinboard/prefs";
 import { todayIso } from "../../../../src/kit/lib/dateField";
 import { isDialogOpenOutside } from "../../../../src/kit/lib/useDialogLayer";
@@ -126,7 +128,7 @@ import type { CellPoint, Rect, TimelineItem, Widget } from "../lib/pinboard/type
  *  a folder remembers WHICH game it plays, never that you happened to be looking at it. */
 type FolderFace = "cards" | "play";
 import type { Milestone, MilestoneStatus } from "../lib/types";
-import { scrollBehavior, useDepth } from "../../../../src/kit";
+import { scrollBehavior, useDepth, useTheme } from "../../../../src/kit";
 import { DateField } from "../../../../src/kit/ui/DateField";
 // The status vocabulary + the "what does a pre-status row read as" fallback live with the project
 // milestone list, so the two surfaces can never drift into offering different options.
@@ -221,7 +223,9 @@ function rectToPxStyle(r: Rect): CSSProperties {
 /** The tint of a widget tile (and its folder-panel card): which colour token it wears. What a tint
  *  looks like (a wash, a block, a coloured end) is each look's, in style.css. */
 function tintStyle(color?: string): CSSProperties {
-  return color ? ({ "--pin-tint": `var(--${color})` } as CSSProperties) : {};
+  return color
+    ? ({ "--pin-tint": `var(--${color})`, "--pin-hue": `var(--pin-${color})` } as CSSProperties)
+    : {};
 }
 
 /** The inline (expand-in-place) folder panel's fixed size, in cells → px. */
@@ -389,6 +393,15 @@ function WidgetTile({
  */
 export function PinboardView() {
   const { showMeta, showPower } = useDepth();
+  // Which colours the cards wear: the Pinboard's own, the same in every look, or the look's. On the
+  // root, so a folder opened over the board (a dialog) and a card's menu follow it too (style.css).
+  const { colorblind } = useTheme();
+  const [standardColours, setStandardColours] = useState(readStandardColours);
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    root.dataset.pinCards = standardColours ? "standard" : "look";
+    root.toggleAttribute("data-pin-cvd", colorblind);
+  }, [standardColours, colorblind]);
   const scrollRef = useRef<HTMLDivElement>(null);
   // The board is sized to the WINDOW, not the whole device screen. It used to be a fixed canvas the
   // size of `screen.avail*`; on a window that isn't maximised (common on macOS/Linux) that overflowed
@@ -1083,6 +1096,15 @@ export function PinboardView() {
               {board.widgets.length} item{board.widgets.length === 1 ? "" : "s"}
             </span>
           )}
+          <TimelineFilterToggle
+            label="Standard colours"
+            title="On, the cards have the Pinboard's own colours, the same in every look. Off, they take the colours of the look you have PM in."
+            checked={standardColours}
+            onChange={(v) => {
+              writeStandardColours(v);
+              setStandardColours(v);
+            }}
+          />
           <TimelineFilterToggle
             label="Ask before deleting"
             title="Ask before a note or timeline is deleted from the Pinboard, so an important one can't go with a stray click. It doesn't apply to a folder's ✕, which only ungroups it. Ctrl+Z (⌘Z on a Mac) undoes a deletion either way."

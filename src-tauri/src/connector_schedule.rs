@@ -108,7 +108,7 @@ pub fn spawn_scheduler(app: AppHandle) {
     }));
     tauri::async_runtime::spawn(keep_doing(app, |app, _| async move {
         // A calendar that can't be reached is said in the calendar's header.
-        let _ = commands::sync_calendar(app).await;
+        let _ = commands::sync_calendar(app, None).await;
         true
     }));
 }

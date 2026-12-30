@@ -9,5 +9,8 @@
        ends the app instead of asking. -->
   <key>NSMicrophoneUsageDescription</key>
   <string>PM listens only while you speak into a text box or record a meeting, and shows it while it does.</string>
+  <!-- What macOS shows when it asks whether PM may read iCloud Drive, or another cloud folder. -->
+  <key>NSFileProviderDomainUsageDescription</key>
+  <string>PM reads the files in the folders you add, so you can search them and ask about them.</string>
 </dict>
 </plist>

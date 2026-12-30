@@ -440,6 +440,7 @@ export function TimeGridView({
         className={cn("min-h-0 flex-1 overflow-y-auto", interaction && "select-none")}
         data-time-body={interaction ? "" : undefined}
         data-row-h={interaction ? rowH : undefined}
+        data-key-scroll={rowH}
         onScroll={(e) => {
           const top = e.currentTarget.scrollTop;
           if (top === ownTopRef.current) return; // the grid's own write, reported

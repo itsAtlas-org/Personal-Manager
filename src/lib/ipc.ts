@@ -201,6 +201,7 @@ import type {
   PullProgress,
   PullSnapshot,
   LanguageOptions,
+  ICloudDrive,
   LocalFolder,
   LocalFolderSyncState,
   LocalSubfolder,
@@ -230,6 +231,9 @@ import type {
   ImportResult,
   DupesReport,
   EventGuests,
+  CreatedEvent,
+  DueEventReminder,
+  EventKept,
   EventProject,
   EventProjectReach,
   InteractionDraft,
@@ -2120,6 +2124,9 @@ export const mailReadyToFile = () => invoke<MailReady[]>("mail_ready_to_file");
 /** Look for new mail now, in the background. */
 export const syncMailNow = () => invoke<void>("sync_mail_now");
 
+/** Look for new mail in one mailbox, and answer when that is done. How it went is in `mailOverview`. */
+export const syncMailbox = (sourceId: string) => invoke<void>("sync_mailbox", { sourceId });
+
 /** The Mail tab opened or the window came back: look for new mail, at most once a minute. */
 export const syncMailIfDue = () => invoke<void>("sync_mail_if_due");
 
@@ -2192,8 +2199,8 @@ export const syncOutlookContactsNow = (email: string) =>
  *  off. Reads the store and what the sync remembers; no network. Main window only. */
 export const contactsSyncStatus = () => invoke<ContactsSyncStatus[]>("contacts_sync_status");
 
-/** Read from Google now (one account, or every one), and answer with the state it left. A pass
- *  already running isn't started twice. Main window only. */
+/** Read from Google now (one account, or every one), and answer with the state it left, after a
+ *  pass that is already running. Main window only. */
 export const syncContactsNow = (email?: string) =>
   invoke<ContactsSyncStatus[]>("sync_contacts_now", { email });
 
@@ -2342,8 +2349,10 @@ export const clearGoogleClient = () => invoke<void>("clear_google_client");
  *  Google service can connect them without the project being pasted again. Emails only. */
 export const googleSavedProjects = () => invoke<string[]>("google_saved_projects");
 
-/** Pull events from every selected calendar (all providers) into the local mirror; returns the count. */
-export const syncCalendar = () => invoke<number>("sync_calendar");
+/** Pull events from every selected calendar (all providers) into the local mirror; returns the count.
+ *  With `sources` (accounts and calendar links, by source id), only from those. */
+export const syncCalendar = (sources?: string[]) =>
+  invoke<number>("sync_calendar", { sources: sources ?? null });
 
 /** Ask Google which of PM's Google calendars changed since the last look, and fetch only those
  *  again: the cheap check run every ~30 s while PM is on screen. Skips (returns at once) while a
@@ -2422,6 +2431,39 @@ export const projectMeetings = (project: string) =>
 export const onEventProjectsChanged = (handler: () => void): Promise<UnlistenFn> =>
   listen("calendar://projects-changed", () => handler());
 
+// Who is coming to an event, and when PM reminds of it. Kept in PM: nobody is invited, and nothing is
+// read from or written to the calendar's provider. Main window or the pop-out Calendar.
+
+/** Who is on the event, and its reminder. `eventId` is PM's own id for the row. */
+export const eventKept = (eventId: string) => invoke<EventKept>("event_kept", { eventId });
+
+/** Put someone on an event, or take them off (`coming` false). Resolves to how it reads now. */
+export const putPersonOnEvent = (
+  eventId: string,
+  person: number,
+  coming: boolean,
+  reach: EventProjectReach,
+) => invoke<EventKept>("put_person_on_event", { eventId, person, coming, reach });
+
+/** Remind of an event so many days before it (0: on the day), or not (null). */
+export const remindOfEvent = (eventId: string, days: number | null, reach: EventProjectReach) =>
+  invoke<EventKept>("remind_of_event", { eventId, days, reach });
+
+/** Keep what a new event was made with: `made` is the permanent ID its create answered with. */
+export const keepForNewEvent = (made: string, people: number[], days: number | null) =>
+  invoke<void>("keep_for_new_event", { made, people, days });
+
+/** The reminders due today, soonest first. */
+export const dueEventReminders = () => invoke<DueEventReminder[]>("due_event_reminders");
+
+/** "Got it": quiet until the event's next time, if it has one. */
+export const dismissEventReminder = (eventId: string) =>
+  invoke<void>("dismiss_event_reminder", { eventId });
+
+/** Fire when who is on an event, or its reminder, may read differently, in any window. */
+export const onEventKeptChanged = (handler: () => void): Promise<UnlistenFn> =>
+  listen("calendar://kept-changed", () => handler());
+
 // Repeat rules (#884, C11): pure reads for the editor's Repeat row. They change nothing.
 
 /** The repeat menu's ready-made rules for an event starting on `day` (YYYY-MM-DD); none when the day
@@ -2499,7 +2541,7 @@ export const createCalendarEvent = (
   notify: Notify | null = null,
   asked: GuestNotice | null = null,
 ) =>
-  invoke<WriteOutcome>("create_calendar_event", { calendarId, draft, retryToken, notify, asked });
+  invoke<CreatedEvent>("create_calendar_event", { calendarId, draft, retryToken, notify, asked });
 
 /** Delete a mirrored event after an Undo window held by the backend. It goes to Google when the
  *  window ends, only if Google still holds what the user saw (`seen`); `onCalendarDeleteSettled`
@@ -2791,6 +2833,14 @@ export const listLocalSubfolders = (key: string, rel: string | null) =>
 export const setLocalExcludes = (key: string, exclude: string[]) =>
   invoke<void>("set_local_excludes", { key, exclude });
 
+/** Whether PM downloads a folder's files that are only in the cloud. Apply a yes with a
+ *  {@link syncLocalFolder}. */
+export const setLocalDownload = (key: string, download: boolean) =>
+  invoke<void>("set_local_download", { key, download });
+
+/** iCloud Drive's folder on this computer. Added with {@link addLocalFolder}, like any other. */
+export const icloudDrive = () => invoke<ICloudDrive>("icloud_drive");
+
 /** Start syncing one folder (or all when `folder` is null). Detached in the backend — progress arrives
  *  via the global `local://sync` event (subscribe with {@link onLocalSync}). */
 export const syncLocalFolder = (folder: string | null) =>
@@ -2965,6 +3015,10 @@ export const readDocumentImage = (docId: number) =>
 /** Open an arbitrary http(s) URL in the system browser. Used by the app-wide external-link handler
  *  (the webview can't open `target="_blank"` itself); the backend guards the scheme to http/https. */
 export const openUrl = (url: string) => invoke<void>("open_url", { url });
+
+/** Stop waiting for a browser sign-in (`SignInPage.id`): the page's link no longer works, and whatever
+ *  started it ends as cancelled. */
+export const cancelSignIn = (id: number) => invoke<void>("cancel_sign_in", { id });
 
 /** A browser sign-in started (Google, Microsoft or Proton): PM opened, or couldn't open, the default
  *  browser on its page, and offers the link while it waits. */

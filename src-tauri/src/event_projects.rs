@@ -49,8 +49,9 @@ use crate::{milestones, projects, tags, tasks};
 /// Told to every window when an event's project may read differently: re-read what shows one.
 const CHANGED: &str = "calendar://projects-changed";
 
-const NO_UID: &str = "This event can't be linked, because its calendar gives it no permanent ID.";
-const EVENT_GONE: &str = "That event isn't in PM's calendar any more.";
+pub(crate) const NO_UID: &str =
+    "This event can't be linked, because its calendar gives it no permanent ID.";
+pub(crate) const EVENT_GONE: &str = "That event isn't in PM's calendar any more.";
 
 /// What the user said an event belongs to.
 #[derive(Debug, PartialEq, Eq)]
@@ -126,7 +127,7 @@ impl Links {
 }
 
 /// The event's iCal UID, when it has one.
-fn uid_of(ev: &CalendarEvent) -> Option<&str> {
+pub(crate) fn uid_of(ev: &CalendarEvent) -> Option<&str> {
     ev.uid.as_deref().filter(|uid| !uid.trim().is_empty())
 }
 
@@ -135,7 +136,7 @@ fn uid_of(ev: &CalendarEvent) -> Option<&str> {
 /// series of its own the UID `<id>@google.com`. Whether the part shares that UID isn't documented; when
 /// it does the direct lookup has found the link already, and when the series' UID is another (an
 /// invitation from elsewhere) this finds nothing.
-fn split_from(series_id: &str) -> Option<String> {
+pub(crate) fn split_from(series_id: &str) -> Option<String> {
     let (series, _) = series_id.split_once("_R")?;
     (!series.is_empty()).then(|| format!("{series}@google.com"))
 }

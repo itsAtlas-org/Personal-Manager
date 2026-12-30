@@ -60,7 +60,8 @@ import {
   type RefObject,
 } from "react";
 import { flushSync } from "react-dom";
-import type { CalendarOverview, TaskInput, TimeDraft, WriteOutcome } from "../../../lib/types";
+import type { CalendarOverview, CreatedEvent, TaskInput, TimeDraft } from "../../../lib/types";
+import { keptPart, NOTHING_KEPT, withPerson, type NewEventKept } from "../../../lib/eventPeople";
 import { TASK_CALENDAR_ID, dayKey, type DraftState } from "../../../lib/calendar-layout";
 import {
   NEW_EVENT_BASE,
@@ -108,11 +109,13 @@ import { addTask } from "../../../lib/ipc";
 import { runMutation } from "../../../lib/runMutation";
 import { useDialogLayer } from "../../../lib/useDialogLayer";
 import { deviceTimeZoneOrNull } from "../../../theme";
-import { Button, Callout, IconButton, Input, SegmentedControl, Toggle } from "../../ui";
+import { Button, Callout, IconButton, SegmentedControl, Toggle } from "../../ui";
 import { DateField } from "../../DateField";
 import { TimeField } from "../../TimeField";
 import { CalendarPicker } from "./CalendarPicker";
+import { KeptChips } from "../parts/PeopleOnEvent";
 import { MeetField } from "./MeetField";
+import { MentionInput } from "./MentionInput";
 import { NO_ZONE_CREATE, RepeatRow, type Timed } from "./EventFields";
 import type { CreateHandover, Unproven } from "./NewEventEditor";
 import { ServiceContext, serviceOf } from "./service";
@@ -183,6 +186,8 @@ export interface LeftDraft {
   meetTouched: boolean;
   /** Text the date field couldn't read, still refusing a save. */
   badDate: string | null;
+  /** Who was picked at an "@" in the title. */
+  kept?: NewEventKept;
 }
 
 /** An answer that never arrived: its retry token, exactly what was sent, and the fields that were. */
@@ -278,6 +283,13 @@ export function QuickCreatePopover({
   // Another calendar turned the call off, offering no Meet: said with the notes until it next
   // changes.
   const [meetNote, setMeetNote] = useState<string | null>(null);
+  // Who was picked at an "@" in the title: PM's own, so beside the draft (which goes to the calendar).
+  const [kept, setKeptState] = useState<NewEventKept>(resume?.kept ?? NOTHING_KEPT);
+  const keptRef = useRef(kept);
+  const setKept = (next: NewEventKept) => {
+    keptRef.current = next;
+    setKeptState(next);
+  };
   const [banner, setBanner] = useState<{ tone: Tone; text: string } | null>(null);
   // Event or Task. Every new box opens on Event (never remembered, Bobby: "default event all the
   // time"); only a task draft the tab handed back opens on Task. The ref is for what the box says as
@@ -455,6 +467,7 @@ export function QuickCreatePopover({
       length: ownLength.current ? lengthRef.current : null,
       meetTouched: meetTouched.current,
       badDate: badDateRef.current,
+      ...keptPart(keptRef.current),
     }),
     [],
   );
@@ -630,6 +643,7 @@ export function QuickCreatePopover({
       // Read after the blur above, so a date typed and not yet read is refused there too: the field
       // put back the date it had, which the full editor must not save in its place.
       badDate: badDateRef.current,
+      ...keptPart(keptRef.current),
       openCustom,
     });
   }
@@ -723,14 +737,18 @@ export function QuickCreatePopover({
         refocus(focused);
         return;
       }
-      sent = { calendarId: calendarRef.current, draft: toNewEvent(current) };
+      sent = {
+        calendarId: calendarRef.current,
+        draft: toNewEvent(current),
+        ...keptPart(keptRef.current),
+      };
       fields = current;
     }
     const token = h?.token ?? null;
     savingRef.current = true;
     setSaving(true);
     setBanner(null);
-    let outcome: WriteOutcome;
+    let outcome: CreatedEvent;
     try {
       outcome = await createEvent(sent.calendarId, sent.draft, token);
     } catch (e) {
@@ -771,6 +789,7 @@ export function QuickCreatePopover({
       // It may be in Google: show exactly what was sent, locked, for Check again.
       setHeld({ token: next, sent, fields });
       setDraft(fields);
+      setKept(sent.kept ?? NOTHING_KEPT);
       setCalendarId(sent.calendarId);
     } else {
       setHeld(null);
@@ -826,14 +845,20 @@ export function QuickCreatePopover({
           visibility: pos ? "visible" : "hidden",
         }}
       >
-        <div className="flex items-center gap-2">
-          <Input
-            ref={titleRef}
+        {/* From the top: the names an "@" finds open under the title, inside its half of the row. */}
+        <div className="flex items-start gap-2">
+          <MentionInput
+            boxRef={titleRef}
+            // A task has nobody on it.
+            finds={kind === "event"}
+            onPick={(person) =>
+              setKept({ ...keptRef.current, people: withPerson(keptRef.current.people, person) })
+            }
             aria-label="Title"
             placeholder="Add title"
             value={draft.summary}
             disabled={locked}
-            onChange={(e) => setDraft({ ...draftRef.current, summary: e.target.value })}
+            onChange={(summary) => setDraft({ ...draftRef.current, summary })}
             onKeyDown={(e) => {
               // Enter saves, as in Google's quick box; not with a modifier, nor while composing text
               // (WebKit sends the Enter that ends a composition after it, as key code 229), nor again
@@ -849,11 +874,18 @@ export function QuickCreatePopover({
             label={held ? "Close" : "Discard"}
             onClick={discard}
             disabled={saving}
-            className="shrink-0"
+            className="mt-1.5 shrink-0"
           >
             ×
           </IconButton>
         </div>
+        {!isTask && (
+          <KeptChips
+            people={kept.people}
+            disabled={locked}
+            onChange={(people) => setKept({ ...keptRef.current, people })}
+          />
+        )}
 
         {/* Event | Task. A pointer press hands focus back to the title, so typing and Enter carry on
           (MeetField's rule, critique C2-M3); a key press leaves it on the segment. Its own help id,

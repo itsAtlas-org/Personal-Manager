@@ -18,7 +18,7 @@ import type { MailAccount, MailExpected, MailReady, MailRow, MailToFile } from "
 
 export interface FilingNote {
   text: string;
-  /** The press to take back, while there is one. */
+  /** The press it tells of, while that can be taken back. */
   press: number | null;
 }
 
@@ -36,6 +36,12 @@ export function useFiling({ accounts, rows, openId, reload }: Wanted) {
   const [leaving, setLeaving] = useState<ReadonlySet<number>>(new Set());
   const [note, setNote] = useState<FilingNote | null>(null);
   const asked = useRef({ expected: 0, ready: 0 });
+  /** The presses that can be taken back, the newest last. */
+  const presses = useRef<number[]>([]);
+  /** One after the other: an undo waits for the press before it to be through. */
+  const turn = useRef<Promise<void>>(Promise.resolve());
+  const inTurn = (step: () => Promise<void>) =>
+    (turn.current = turn.current.catch(() => {}).then(step));
 
   useEffect(() => {
     const ids = [...new Set([...(rows ?? []).map((r) => r.id), ...(openId ? [openId] : [])])];
@@ -67,13 +73,21 @@ export function useFiling({ accounts, rows, openId, reload }: Wanted) {
     });
 
   /** Move mails, and say what came of it. `folder` names where to, when it is one folder. */
-  async function file(mails: MailToFile[], folder: string | null) {
-    const ids = mails.map((m) => m.id);
-    leave(ids, true);
+  function file(mails: MailToFile[], folder: string | null, archived = false) {
+    leave(
+      mails.map((m) => m.id),
+      true,
+    );
     setNote(null);
+    return inTurn(() => move(mails, folder, archived));
+  }
+
+  async function move(mails: MailToFile[], folder: string | null, archived: boolean) {
+    const ids = mails.map((m) => m.id);
     try {
       const done = await fileMail(mails);
-      setNote({ text: filedWords(done, folder), press: done.press });
+      if (done.press !== null) presses.current.push(done.press);
+      setNote({ text: filedWords(done, folder, archived), press: done.press });
     } catch (e) {
       setNote({ text: String(e), press: null });
     }
@@ -82,20 +96,30 @@ export function useFiling({ accounts, rows, openId, reload }: Wanted) {
     leave(ids, false);
   }
 
-  async function undo(press: number) {
+  /** Take back the newest press that wasn't yet. Pressed again, the one before it. */
+  const undo = () =>
+    inTurn(async () => {
+      const press = presses.current.pop();
+      if (press !== undefined) await putBack(press);
+    });
+
+  async function putBack(press: number) {
     setNote({ text: "Putting it back…", press: null });
     try {
       const done = await undoMailFiling(press);
+      // What the server didn't take back can be tried again.
+      if (done.stopped) presses.current.push(press);
       setNote({
         text:
           done.stopped ??
           (done.moved.length === 0 && done.missing > 0
             ? "It isn’t in that folder any more."
             : "Put back."),
-        press: null,
+        press: done.stopped ? press : null,
       });
     } catch (e) {
-      setNote({ text: String(e), press: null });
+      presses.current.push(press);
+      setNote({ text: String(e), press });
     }
     await reload();
   }

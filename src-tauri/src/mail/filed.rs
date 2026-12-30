@@ -10,7 +10,8 @@
 //! began before it can't bring the mail back.
 //!
 //! In Gmail a folder is a label, and a mail stays where it is ("All mail"). To move it is to put the new
-//! label on and take one off: the inbox's, or that of the label the person was looking at.
+//! label on and take one off: the inbox's, or that of the label the person was looking at. To archive it is
+//! only to take the inbox's off.
 
 use std::collections::{HashMap, HashSet};
 
@@ -191,7 +192,9 @@ pub fn groups(conn: &Connection, wanted: &[Wanted]) -> Result<Vec<Group>> {
             ));
         }
         must_be(can_file.contains(&source_id))?;
-        if !matches!(role, Role::Inbox | Role::Archive | Role::Other) {
+        // A Gmail mail is archived by leaving the inbox: it stays in All mail.
+        let archives = role == Role::All && remote_id.is_some();
+        if !archives && !matches!(role, Role::Inbox | Role::Archive | Role::Other) {
             return Err(Error::Other("PM doesn't file mail in that folder.".into()));
         }
         let mut had_it = false;
@@ -201,7 +204,8 @@ pub fn groups(conn: &Connection, wanted: &[Wanted]) -> Result<Vec<Group>> {
                 continue;
             }
             had_it = wears(conn, w.id, to.id)?;
-            match taken_from(conn, w.id, w.from)? {
+            // Archived, it leaves the inbox and keeps the label that is open.
+            match taken_from(conn, w.id, w.from.filter(|_| !archives))? {
                 Some(label) => from = label,
                 // In no folder it could leave, and in this one already.
                 None if had_it => continue,
@@ -298,14 +302,16 @@ pub fn groups_back(conn: &Connection, press: i64) -> Result<Back> {
     let mut out = Back::default();
     for row in rows {
         let there = row.there;
-        // A Gmail mail is found by its own id, and is in the folder if it wears the label.
+        // A Gmail mail is found by its own id, and is in the folder if it wears the label. All mail is
+        // none: there an archived mail is as long as it stands in it.
         let (mail, uid) = match &row.remote_id {
             Some(remote_id) => {
                 let found: Option<(i64, u32)> = conn
                     .query_row(
                         "SELECT m.id, m.uid FROM mail_messages m \
-                           JOIN mail_labels l ON l.message_id = m.id AND l.folder_id = ?1 \
-                          WHERE m.remote_id = ?2",
+                          WHERE m.remote_id = ?2 \
+                            AND (m.folder_id = ?1 OR EXISTS (SELECT 1 FROM mail_labels l \
+                                  WHERE l.message_id = m.id AND l.folder_id = ?1))",
                         params![there, remote_id],
                         |r| Ok((r.get(0)?, r.get(1)?)),
                     )

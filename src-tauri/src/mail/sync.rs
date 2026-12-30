@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 use chrono::{DateTime, SecondsFormat, Utc};
 use rusqlite::Connection;
 
+use super::copying::Progress;
 use super::imap::parse::{Fetched, Value};
 use super::imap::{Client, MailError, Status, Which, Wire};
 use super::store::{self, Folder, Marks, NewMessage, Role};
@@ -34,6 +35,8 @@ pub trait Store {
     fn with<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Step<T>;
     /// Something new is there to show.
     fn announce(&self) {}
+    /// How far the first copy of the mailbox is.
+    fn copied(&self, _: Progress) {}
 }
 
 /// What a pass came to.
@@ -82,7 +85,9 @@ async fn pass_until<S: Store, W: Wire>(
         since,
         until,
         report: Report::default(),
+        copying: None,
     };
+    run.count(source_id, &folders).await?;
     for folder in &folders {
         match run.folder(folder).await {
             // One that went away while PM was reading is dropped at the next list.
@@ -102,9 +107,41 @@ struct Run<'a, S, W> {
     since: String,
     until: Instant,
     report: Report,
+    /// The mails PM has and all there are, while it hasn't had every folder once.
+    copying: Option<(usize, usize)>,
 }
 
 impl<S: Store, W: Wire> Run<'_, S, W> {
+    /// Before the first copy of a mailbox, or to go on with it: how much there is.
+    async fn count(&mut self, source_id: &str, folders: &[Folder]) -> Step<()> {
+        if folders.iter().all(|f| f.seen_status.is_some()) {
+            return Ok(());
+        }
+        let mut of = 0;
+        for folder in folders {
+            match self.client.status(&folder.path).await {
+                Ok(status) => of += status.messages as usize,
+                Err(MailError::Gone) => {}
+                Err(e) => return Err(e),
+            }
+        }
+        let have = self.store.with(|c| store::how_many(c, source_id))?;
+        self.copying = Some((have, of));
+        self.copied(0);
+        Ok(())
+    }
+
+    fn copied(&mut self, more: usize) {
+        if let Some((have, of)) = &mut self.copying {
+            *have += more;
+            self.store.copied(Progress {
+                have: *have,
+                of: *of,
+                work: of.saturating_sub(*have),
+            });
+        }
+    }
+
     fn time_is_up(&mut self) -> bool {
         self.report.more |= Instant::now() >= self.until;
         self.report.more
@@ -185,8 +222,10 @@ impl<S: Store, W: Wire> Run<'_, S, W> {
                 .filter(|m| batch.contains(&m.uid))
                 .collect();
             if !found.is_empty() {
+                let more = found.len();
                 self.store
                     .with(|c| store::put_messages(c, folder.id, found))?;
+                self.copied(more);
                 self.changed();
             }
         }

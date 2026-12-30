@@ -38,6 +38,7 @@ import type {
   AccessAsk,
   Calendar,
   CalendarEvent,
+  EventPerson,
   Flag,
   OwedKnownGuest,
   OwedMeeting,
@@ -56,6 +57,7 @@ import { responseLabel, type Reply } from "../../../lib/calendarEdit/guests";
 import { linkTarget, parseDescription } from "../../../lib/calendarEdit/descriptionHtml";
 import { eventFlags, eventGuests, getPerson, openUrl, owedMeetings } from "../../../lib/ipc";
 import { dismissLinkFailure } from "../../../lib/linkFailure";
+import { titleParts } from "../../../lib/eventPeople";
 import { eventIsPast, isOwedEvent } from "../../../lib/meetings";
 import { useRestoreFocus } from "../../../lib/useRestoreFocus";
 import { useDepth } from "../../../theme";
@@ -66,6 +68,8 @@ import { Markdown } from "../../../lib/markdown";
 import { RsvpControl } from "../edit/RsvpControl";
 import { ServiceContext, serviceOf } from "../edit/service";
 import { EventProject } from "./EventProject";
+import { NamedTitle } from "./NamedTitle";
+import { PeopleOnEvent } from "./PeopleOnEvent";
 import { Field } from "./PopoverField";
 import { RichDescription } from "./RichDescription";
 import { stopLinkAuxClick, useMailLink } from "./useMailLink";
@@ -387,6 +391,14 @@ export function CalendarEventPopover({
     };
   }, [event.id, event.recurring, event.series_id, describeSeries]);
 
+  // Who is on it in PM, for their names in the title: this event's alone, as the project's is.
+  const [onIt, setOnIt] = useState<{ id: string; people: EventPerson[] } | null>(null);
+  const onPeople = useCallback(
+    (people: EventPerson[]) => setOnIt({ id: event.id, people }),
+    [event.id],
+  );
+  const inPm = onIt?.id === event.id ? onIt.people : [];
+
   // The project there is to open (the linked one, else a milestone's), as the Project line reports
   // it, kept with the event it's of.
   const [linked, setLinked] = useState<{ id: string; project: string | null } | null>(null);
@@ -554,7 +566,9 @@ export function CalendarEventPopover({
       {/* Header */}
       <div className="flex items-start justify-between gap-2 border-b border-border px-3 py-2.5">
         <div className="min-w-0">
-          <h2 className="break-words font-head text-sm font-semibold text-ink">{title}</h2>
+          <h2 className="break-words font-head text-sm font-semibold text-ink">
+            <NamedTitle parts={titleParts(title, inPm)} onOpenPerson={onOpenPerson} />
+          </h2>
           <div className="mt-0.5 flex items-center gap-1.5 text-xs text-ink3">
             <span
               className="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
@@ -679,6 +693,14 @@ export function CalendarEventPopover({
             </p>
           </Field>
         )}
+
+        <PeopleOnEvent
+          key={`people-${event.id}`}
+          eventId={event.id}
+          past={eventIsPast(event, new Date())}
+          onOpenPerson={onOpenPerson}
+          onPeople={onPeople}
+        />
 
         <EventProject
           key={event.id}
