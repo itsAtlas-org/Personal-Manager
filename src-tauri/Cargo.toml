@@ -1,6 +1,6 @@
 [package]
 name = "pm"
-version = "3.323.0-alpha"
+version = "3.325.0-alpha"
 description = "PM — a local-first personal manager (Archivist + Personal Assistant)"
 authors = ["Bobby Yu"]
 edition = "2021"
