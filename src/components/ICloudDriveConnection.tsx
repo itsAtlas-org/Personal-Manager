@@ -31,7 +31,12 @@ const WITHOUT: Record<ICloudDrive["system"], string> = {
  * adds it, and the row it then has (sync, subfolders, downloading, remove) is in "Folders on this
  * computer" with the others ({@link LocalFolderConnection}).
  */
-export function ICloudDriveConnection() {
+export function ICloudDriveConnection({
+  listedAbove = false,
+}: {
+  /** The list of folders is right above, as when the page is sorted by kind. */
+  listedAbove?: boolean;
+}) {
   const [drive, setDrive] = useState<ICloudDrive | null>(null);
   const [folder, setFolder] = useState<LocalFolder | null>(null);
   const [adding, setAdding] = useState(false);
@@ -122,7 +127,9 @@ export function ICloudDriveConnection() {
               {folder.state === "ok"
                 ? `✓ Added, ${folder.indexed} file${folder.indexed === 1 ? "" : "s"} indexed.`
                 : "PM couldn’t read all of it at the last sync."}{" "}
-              It is in the list under “Folders on this computer”.
+              {listedAbove
+                ? "It is in the list of folders above."
+                : "It is in the list under “Folders on this computer”."}
             </>
           }
         >

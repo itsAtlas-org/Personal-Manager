@@ -337,7 +337,7 @@ function ByKind({ said }: { said: Said }) {
                   <LocalFolderConnection />
                 </div>
                 <Divider />
-                <ICloudDriveConnection />
+                <ICloudDriveConnection listedAbove />
               </ConnectorRow>
             ),
           },
