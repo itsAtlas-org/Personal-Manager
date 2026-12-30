@@ -13,12 +13,15 @@ import { closeContextMenu } from "../lib/contextMenu";
 const gates = vi.hoisted(() => ({ depth: "standard", devMode: false }));
 
 const lookedUp = vi.hoisted(() => new Set<() => void>());
+const waiting = vi.hoisted(() => vi.fn(async (): Promise<unknown[]> => []));
 vi.mock("../lib/ipc", () => ({
   openUrl: vi.fn(() => Promise.resolve()),
   onLookedUp: async (heard: () => void) => {
     lookedUp.add(heard);
     return () => lookedUp.delete(heard);
   },
+  assistantWaiting: () => waiting(),
+  onAssistantChanged: async () => () => {},
 }));
 vi.mock("../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -112,6 +115,13 @@ describe("SidebarNav", () => {
     expect(dot()).toBeNull();
     await back();
     expect(screen.getByRole("button", { name: /^Focus/ }).contains(dot())).toBe(true);
+  });
+
+  it("marks Assistant while another app's suggestion waits", async () => {
+    waiting.mockResolvedValueOnce([{ origin: { from: "app" } }]);
+    renderNav({ view: "chat" });
+    const dot = await screen.findByLabelText(/suggestion is waiting/);
+    expect(screen.getByRole("button", { name: /^Assistant/ }).contains(dot)).toBe(true);
   });
 
   it("counts the meetings waiting for an answer on the People row, and only there", () => {

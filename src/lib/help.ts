@@ -34,11 +34,15 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "assistant-waiting": {
     title: "Waiting for your yes",
-    body: "Changes the assistant suggests. Nothing happens until you say yes. Edit one first if it isn't quite right. If a task or milestone has changed since, PM shows what is different and asks again.",
+    body: "Changes the assistant suggests, and those of an app you let leave suggestions, with its name. Nothing happens until you say yes. Edit one first if it isn't quite right. If a task or milestone has changed since, PM shows what is different and asks again.",
   },
   "assistant-log": {
     title: "What the assistant changed",
     body: "Every change it made, the newest first, kept for good. Undo last takes back the newest one, and pressed again the one before it. Or tick the ones you want and undo just those. If something has changed since, PM shows that before it undoes anything.",
+  },
+  "assistant-apps": {
+    title: "What apps asked the assistant",
+    body: "The last 30 questions other apps on this computer asked the assistant, such as Claude Code, with what each was told. Only an app you ticked Ask the assistant for can ask, and the answer is made from what that app may read and nothing else. It can't search the web. Clear forgets the list. Turn it on in Settings, under Connected apps.",
   },
   "assistant-watching": {
     title: "Watching",
@@ -1013,7 +1017,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-connected-apps": {
     title: "Connected apps",
-    body: "Lets an AI app on this computer read some of your PM data, such as tasks or events; it can't change anything. Off until you turn it on, on this computer only. You choose what each app may read, and its key is shown only once. Documents search starts off because it sends your documents' text. The app's AI provider isn't covered by PM's zero data retention, and any program running as you can use the key. Revoke an app to cut it off at once.",
+    body: "Lets an AI app on this computer, such as Claude Code, read some of your PM data, such as tasks or events. Off until you turn it on, on this computer only. You choose what each app may read, and its key is shown only once. Two more ticks let it ask PM's assistant, which answers from what that app may read and nothing else, and leave suggestions that wait for your yes. An app can't change anything itself. To change its ticks, revoke it and connect it again. Documents search starts off because it sends your documents' text. The app's AI provider isn't covered by PM's zero data retention, and any program running as you can use the key. Revoke an app to cut it off at once.",
   },
   "settings-connectors": {
     title: "Connectors",

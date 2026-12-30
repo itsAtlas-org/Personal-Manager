@@ -8,6 +8,7 @@ import { formatDateOnly } from "../../lib/format";
 import { MILESTONE_STATUSES } from "../../kit/lib/milestoneStatus";
 import { TASK_STATUS_LABEL } from "../../lib/tasks";
 import type { AssistantEntry, AssistantField } from "../../lib/types";
+import { quoteName } from "../mods/modText";
 
 /** The words before the thing's name: [while it waits, once it is done]. */
 function verbs(entry: AssistantEntry): [string, string] {
@@ -105,6 +106,8 @@ export function origin(entry: AssistantEntry): string {
       return "From a chat";
     case "notice":
       return "PM noticed it";
+    case "app":
+      return entry.said ? `Suggested by the app ${quoteName(entry.said)}` : "Suggested by an app";
     default:
       return entry.said || "The assistant's idea";
   }

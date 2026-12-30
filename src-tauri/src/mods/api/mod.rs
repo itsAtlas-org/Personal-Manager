@@ -58,7 +58,7 @@
 //! the payload from the store (never PM's own event), and sends only into the outbox of a session
 //! that may hear it (`mods::outbox`), bounded by the frame's acknowledgements.
 
-mod ai;
+pub(crate) mod ai;
 #[cfg(test)]
 mod ai_prompt_tests;
 #[cfg(test)]
@@ -213,9 +213,9 @@ pub trait Host: Clone + Send + Sync + 'static {
     type MapNet: HopFetcher + 'static;
     fn map(&self) -> &MapData<Self::MapNet>;
 
-    /// The model side `ai.complete` goes through: the real one routes, prices and calls PM's AI; a
+    /// The model side `ai.complete` goes through, and the assistant's own for an app that asks it: the real one routes, prices and calls PM's AI; a
     /// test scripts it, so the call's money rules run with no model.
-    type Model: ai::ModelEdge + 'static;
+    type Model: ai::ModelEdge + super::mcp::to_assistant::AssistantEdge + 'static;
     fn model(&self) -> &Self::Model;
 
     /// Settle what a write left for after its DB guard was dropped (`calls::write`): the task views

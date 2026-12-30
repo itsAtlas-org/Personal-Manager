@@ -198,6 +198,18 @@ pub fn defuse(text: &str) -> String {
     each.collect()
 }
 
+/// Those of `refs` that `text` cites, each once, in the order it does.
+pub fn cited_in<'a>(text: &str, refs: &'a [Cited]) -> Vec<&'a Cited> {
+    let mut said: HashSet<&str> = HashSet::new();
+    let ids = pieces(text).into_iter().flat_map(|p| match p {
+        Piece::Words(_) => Vec::new(),
+        Piece::Ids(_, ids) => ids,
+    });
+    ids.filter_map(|id| refs.iter().find(|r| r.id == id))
+        .filter(|r| said.insert(&r.id))
+        .collect()
+}
+
 /// `text` without its ids, and without the space each one took.
 pub fn strip(text: &str) -> String {
     linked(text, |_| None)

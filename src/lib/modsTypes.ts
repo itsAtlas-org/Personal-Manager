@@ -845,8 +845,15 @@ export interface ModsChanged {
 
 // ---- Connected apps (Mods spec 1.16) ---------------------------------------------------------------
 
-/** What an app may read: permission ids, frozen by API 1.0. `calendar.details` is never offered. */
-export type McpScope = "tasks.read" | "projects.read" | "calendar.read" | "documents.text";
+/** What an app may read, and the two things it may do: permission ids, frozen by API 1.0.
+ *  `calendar.details` is never offered. */
+export type McpScope =
+  | "tasks.read"
+  | "projects.read"
+  | "calendar.read"
+  | "documents.text"
+  | "assistant.ask"
+  | "assistant.suggest";
 
 /** One connected app as `mcpState` lists it. `paired` is false for a row this device holds no
  *  pairing for (made on another computer sharing the vault, or whose pairing was lost): it cannot

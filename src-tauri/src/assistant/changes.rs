@@ -17,6 +17,8 @@
 //! **Things move on.** A row keeps how its thing was `before` and `after`. If the thing isn't as it was,
 //! [`decide`] and [`undo`] say what is different and do nothing, until the person says to go ahead.
 //!
+//! **Another app's suggestion** comes in by [`left_by_app`] and always waits.
+//!
 //! **Who may skip the question.** A lone small change ([`Change::is_small`]) from a line typed in the Focus
 //! box, whose texts are the person's own words, once they said so ([`super::Small`]). The caller says where a
 //! batch comes from, never the model, and whether the words are theirs is worked out here from the line
@@ -42,6 +44,8 @@ const MOST: usize = 50;
 const REASON_MAX: usize = 300;
 const SOURCE_MAX: usize = 160;
 const SOURCES_MAX: usize = 6;
+/// The most suggestions of other apps that wait at once.
+const FROM_APPS_MOST: usize = 20;
 
 /// Where a batch comes from: `assistant_batches.came_from`. No CHECK holds these, so another kind needs no
 /// migration; a word this build doesn't know reads as [`From::Elsewhere`], which always asks.
@@ -56,17 +60,20 @@ pub enum From {
     Notice,
     /// Taken from an answer in a chat.
     Chat,
+    /// Another app on this computer, through PM's own server for them (`mods::mcp`). `said` is its name.
+    App,
     /// "Make it a task" on the line of the day.
     Pick,
     Elsewhere,
 }
 
 impl From {
-    const KNOWN: [From; 5] = [
+    const KNOWN: [From; 6] = [
         From::Focus,
         From::Report,
         From::Notice,
         From::Chat,
+        From::App,
         From::Pick,
     ];
 
@@ -76,6 +83,7 @@ impl From {
             From::Report => "report",
             From::Notice => "notice",
             From::Chat => "chat",
+            From::App => "app",
             From::Pick => "pick",
             From::Elsewhere => "elsewhere",
         }
@@ -86,9 +94,9 @@ impl From {
         known.unwrap_or(From::Elsewhere)
     }
 
-    /// The assistant thought of it by itself, with nobody asking.
+    /// Nobody asked for it: the assistant thought of it by itself, or another app did.
     fn unasked(self) -> bool {
-        matches!(self, From::Report | From::Notice)
+        matches!(self, From::Report | From::Notice | From::App)
     }
 }
 
@@ -929,6 +937,120 @@ fn same_point(a: &Change, b: &Change) -> bool {
     }
 }
 
+/// A draft that can be put before the person.
+struct Kept {
+    change: Change,
+    /// The change as its row has it.
+    written: String,
+    plan: Planned,
+    draft: Draft,
+}
+
+/// `draft` in PM's terms with what it would do, or `None` where it names something that isn't there, can't be
+/// done, or would change nothing.
+fn checked(conn: &Connection, draft: Draft, now: &Now) -> Result<Option<Kept>> {
+    let Ok(change) = settle(conn, draft.change.clone()) else {
+        return Ok(None);
+    };
+    let Ok(Some(plan)) = preview(conn, &change, now) else {
+        return Ok(None);
+    };
+    Ok(Some(Kept {
+        written: serde_json::to_string(&change).map_err(unreadable)?,
+        change,
+        plan,
+        draft,
+    }))
+}
+
+/// Write `kept` as one batch that waits, in the caller's transaction. Answers the ids of its rows.
+fn put_down(tx: &Connection, origin: Origin, said: &str, kept: &[Kept]) -> Result<Vec<i64>> {
+    if kept.is_empty() {
+        return Ok(Vec::new());
+    }
+    tx.execute(
+        "INSERT INTO assistant_batches(came_from, conversation_id, message_id, said) \
+         VALUES (?1, ?2, ?3, ?4)",
+        params![
+            origin.from.word(),
+            origin.conversation,
+            origin.message,
+            line(said, REASON_MAX)
+        ],
+    )?;
+    let batch = tx.last_insert_rowid();
+    let mut ids = Vec::new();
+    for k in kept {
+        let based_on: Vec<String> = k
+            .draft
+            .based_on
+            .iter()
+            .map(|s| line(s, SOURCE_MAX))
+            .filter(|s| !s.is_empty())
+            .take(SOURCES_MAX)
+            .collect();
+        tx.execute(
+            "INSERT INTO assistant_changes(batch_id, change, target_id, about, before, after, \
+                                           reason, based_on) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                batch,
+                k.written,
+                k.change.target().1,
+                k.plan.about,
+                text(&k.plan.before),
+                text(&k.plan.after),
+                line(&k.draft.reason, REASON_MAX),
+                serde_json::to_string(&based_on).map_err(unreadable)?
+            ],
+        )?;
+        ids.push(tx.last_insert_rowid());
+    }
+    Ok(ids)
+}
+
+/// What became of an app's suggestion.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Left {
+    Waits,
+    /// It names something that isn't there, can't be done, or is like that already.
+    Nothing,
+    /// The person said no to it before.
+    SaidNo,
+    TooMany,
+}
+
+/// Put one change of another app before the person, called `app` in PM. It always waits, whatever they chose
+/// for small things, and it adds to what waits: only this app's own suggestion on the same point goes.
+pub fn left_by_app(conn: &Connection, app: &str, draft: Draft, now: &Now) -> Result<Left> {
+    let Some(new) = checked(conn, draft, now)? else {
+        return Ok(Left::Nothing);
+    };
+    if said_no(conn, &new.change, new.plan.before.as_ref())? {
+        return Ok(Left::SaidNo);
+    }
+    let app = line(app, REASON_MAX);
+    let waiting = rows(
+        conn,
+        "WHERE c.state = ?1 AND b.came_from = ?2",
+        params![PROPOSED, From::App.word()],
+    )?;
+    let (same, others): (Vec<_>, Vec<_>) = waiting.iter().partition(|w| {
+        w.said == app && w.target == new.change.target().1 && same_point(&w.change, &new.change)
+    });
+    if others.len() >= FROM_APPS_MOST {
+        return Ok(Left::TooMany);
+    }
+    let tx = conn.unchecked_transaction()?;
+    for old in same {
+        tx.execute("DELETE FROM assistant_changes WHERE id = ?1", [old.id])?;
+    }
+    tidy(&tx)?;
+    put_down(&tx, Origin::of(From::App), &app, &[new])?;
+    tx.commit()?;
+    Ok(Left::Waits)
+}
+
 /// Put changes before the person: a new batch, which takes the place of what still waited from the same
 /// place (with no drafts it only clears that). `said` is what the person typed, or the run's name. A
 /// draft that names something that isn't there is dropped, never matched to something like it, and so is one
@@ -944,26 +1066,20 @@ pub fn propose(
     now: &Now,
 ) -> Result<Proposed> {
     let given = drafts.len();
-    let mut kept: Vec<(Change, String, Planned, Draft)> = Vec::new();
+    let mut kept: Vec<Kept> = Vec::new();
     for draft in drafts.into_iter().take(MOST) {
-        let Ok(change) = settle(conn, draft.change.clone()) else {
+        let Some(new) = checked(conn, draft, now)? else {
             continue;
         };
-        let Ok(Some(plan)) = preview(conn, &change, now) else {
-            continue;
-        };
-        let written = serde_json::to_string(&change).map_err(unreadable)?;
-        let again = kept.iter().any(|(_, other, ..)| *other == written);
-        let refused = origin.from.unasked() && said_no(conn, &change, plan.before.as_ref())?;
+        let again = kept.iter().any(|k| k.written == new.written);
+        let refused =
+            origin.from.unasked() && said_no(conn, &new.change, new.plan.before.as_ref())?;
         if !again && !refused {
-            kept.push((change, written, plan, draft));
+            kept.push(new);
         }
     }
 
-    let small = given == 1
-        && kept
-            .first()
-            .is_some_and(|(change, ..)| skips(change, origin, said));
+    let small = given == 1 && kept.first().is_some_and(|k| skips(&k.change, origin, said));
     let tx = conn.unchecked_transaction()?;
     tx.execute(
         "DELETE FROM assistant_changes WHERE state = ?1 \
@@ -971,45 +1087,7 @@ pub fn propose(
         params![PROPOSED, origin.from.word()],
     )?;
     tidy(&tx)?;
-    let mut ids = Vec::new();
-    if !kept.is_empty() {
-        tx.execute(
-            "INSERT INTO assistant_batches(came_from, conversation_id, message_id, said) \
-             VALUES (?1, ?2, ?3, ?4)",
-            params![
-                origin.from.word(),
-                origin.conversation,
-                origin.message,
-                line(said, REASON_MAX)
-            ],
-        )?;
-        let batch = tx.last_insert_rowid();
-        for (change, written, plan, draft) in &kept {
-            let based_on: Vec<String> = draft
-                .based_on
-                .iter()
-                .map(|s| line(s, SOURCE_MAX))
-                .filter(|s| !s.is_empty())
-                .take(SOURCES_MAX)
-                .collect();
-            tx.execute(
-                "INSERT INTO assistant_changes(batch_id, change, target_id, about, before, after, \
-                                               reason, based_on) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                params![
-                    batch,
-                    written,
-                    change.target().1,
-                    plan.about,
-                    text(&plan.before),
-                    text(&plan.after),
-                    line(&draft.reason, REASON_MAX),
-                    serde_json::to_string(&based_on).map_err(unreadable)?
-                ],
-            )?;
-            ids.push(tx.last_insert_rowid());
-        }
-    }
+    let ids = put_down(&tx, origin, said, &kept)?;
     tx.commit()?;
 
     let mut after = Aftermath::default();
