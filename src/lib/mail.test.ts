@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, expect, it } from "vitest";
-import { dayHeading, statusLine, textPieces, whereWords } from "./mail";
-import type { MailAccount } from "./types";
+import { dayHeading, filedWords, foldersFor, statusLine, textPieces, whereWords } from "./mail";
+import type { MailAccount, MailFolder } from "./types";
 
 const account = (over: Partial<MailAccount> = {}): MailAccount => ({
   source_id: "mail:a",
@@ -13,6 +13,7 @@ const account = (over: Partial<MailAccount> = {}): MailAccount => ({
   folders: [],
   last_synced_at: "2026-12-29T09:00:00Z",
   needs_reconnect: false,
+  can_file: true,
   live: { reading: false, more: false, offline: false, error: null },
   ...over,
 });
@@ -91,5 +92,34 @@ describe("which inbox a mail came to", () => {
     expect(whereWords(row, two, true)).toBe("b@me.com, Travel");
     expect(whereWords(row, [two[1]], false)).toBe("");
     expect(whereWords(row, [two[1]], true)).toBe("Travel");
+  });
+});
+
+describe("finding a folder", () => {
+  const names = ["Travel", "Work/Travel", "Bills 10", "Bills 9", "Unravel"];
+  const folders = names.map((name, i): MailFolder => ({ id: i, name, role: "other", unread: 0 }));
+  const found = (typed: string, likely: number[] = []) =>
+    foldersFor(folders, typed, likely).map((f) => f.name);
+
+  it("starts with where mail like it went, then goes by name", () => {
+    expect(found("", [1])).toEqual(["Work/Travel", "Bills 9", "Bills 10", "Travel", "Unravel"]);
+  });
+
+  it("puts a name that begins that way before one that only has it", () => {
+    expect(found(" TRAV")).toEqual(["Travel", "Work/Travel"]);
+    expect(found("ravel", [4])).toEqual(["Unravel", "Travel", "Work/Travel"]);
+    expect(found("nothing")).toEqual([]);
+  });
+});
+
+describe("what a press on a folder did", () => {
+  const done = { press: 1, moved: [1], missing: 0, stopped: null };
+  it("says how many went where, and what didn't", () => {
+    expect(filedWords(done, "Trips")).toBe("Moved to Trips.");
+    expect(filedWords({ ...done, moved: [1, 2] }, "Trips")).toBe("Moved 2 mails to Trips.");
+    expect(filedWords({ ...done, moved: [1, 2], missing: 1 }, null)).toBe(
+      "Moved 2 mails. 1 mail had already left the inbox somewhere else.",
+    );
+    expect(filedWords({ ...done, moved: [], stopped: "Offline." }, "Trips")).toBe("Offline.");
   });
 });

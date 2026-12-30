@@ -73,11 +73,11 @@ pub enum Verdict {
 
 /// One response.
 pub enum Response {
-    /// The end of the command with this tag. `code` is the first word in its brackets, uppercased.
+    /// The end of the command with this tag, with the values in its brackets.
     Done {
         tag: String,
         verdict: Verdict,
-        code: Option<String>,
+        code: Vec<Value>,
     },
     /// `* OK [...]`, `* BYE`: the server's own word on itself, with the code's values.
     Status { verdict: Verdict, code: Vec<Value> },
@@ -116,11 +116,7 @@ pub fn response(buffer: &[u8]) -> Option<Response> {
         }
         (_, Some(verdict)) => Some(Response::Done {
             verdict,
-            code: at
-                .code()
-                .first()
-                .and_then(Value::text)
-                .map(|c| c.to_ascii_uppercase()),
+            code: at.code(),
             tag,
         }),
         (_, None) => None,
@@ -322,6 +318,39 @@ pub fn folder_name(raw: &str) -> String {
     out
 }
 
+/// [`folder_name`] the other way: a name the person typed as the server wants it written.
+pub fn folder_path(name: &str) -> String {
+    use base64::Engine as _;
+    let engine = base64::engine::general_purpose::STANDARD_NO_PAD;
+    let plain = |c: char| (' '..='~').contains(&c);
+    let mut out = String::new();
+    let mut run: Vec<u8> = Vec::new();
+    let end_run = |run: &mut Vec<u8>, out: &mut String| {
+        if !run.is_empty() {
+            out.push('&');
+            out.push_str(&engine.encode(&run).replace('/', ","));
+            out.push('-');
+            run.clear();
+        }
+    };
+    for c in name.chars() {
+        if plain(c) {
+            end_run(&mut run, &mut out);
+            out.push(c);
+            if c == '&' {
+                out.push('-');
+            }
+        } else {
+            let mut units = [0u16; 2];
+            for unit in c.encode_utf16(&mut units) {
+                run.extend(unit.to_be_bytes());
+            }
+        }
+    }
+    end_run(&mut run, &mut out);
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -360,7 +389,7 @@ mod tests {
             panic!("not the end of a command")
         };
         assert_eq!((tag.as_str(), verdict), ("p3", Verdict::No));
-        assert_eq!(code.as_deref(), Some("AUTHENTICATIONFAILED"));
+        assert!(code.len() == 1 && code[0].is("AUTHENTICATIONFAILED"));
         let Some(Response::Status { verdict, code }) =
             response(b"* OK [UIDVALIDITY 1700000000] UIDs valid\r\n")
         else {
@@ -408,6 +437,24 @@ mod tests {
             b"}\r\n",
         ] {
             assert_eq!(literal_at_end(none), None);
+        }
+    }
+
+    #[test]
+    fn a_typed_folder_name_is_written_as_the_server_reads_it() {
+        assert_eq!(folder_path("Trips/Rome"), "Trips/Rome");
+        assert_eq!(folder_path("R&D"), "R&-D");
+        assert_eq!(folder_path("Entw\u{fc}rfe"), "Entw&APw-rfe");
+        for name in [
+            "R&D",
+            "&",
+            "\u{65e5}\u{672c}\u{8a9e} 2",
+            "\u{1f4ec} post",
+            "\u{e9}\u{e9} & \u{e9}",
+        ] {
+            let path = folder_path(name);
+            assert!(path.is_ascii());
+            assert_eq!(folder_name(&path), name);
         }
     }
 

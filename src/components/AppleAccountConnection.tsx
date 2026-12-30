@@ -3,7 +3,7 @@
 
 // Settings > Connectors > Apple (iCloud): one block per Apple ID, with its Calendar part
 // (AppleCalendarPart: the calendars, ticked, quiet and kind, read-only), its Mail part (AppleMailPart:
-// on or off, read-only; the mail itself is in the Mail tab) and its Contacts part (the
+// on or off; the mail itself is in the Mail tab) and its Contacts part (the
 // same account block Google's contacts use, its sending switch included), and "Link an Apple account"
 // with the app-specific password step. The calendars have no editing switch: PM only reads them.
 //
@@ -120,13 +120,16 @@ const stepKey = (s: Step) =>
           ? `mail:${s.appleId}:${s.ask === true}`
           : `${s.kind}:${s.appleId}`;
 
-/** What PM will do with them: calendars and mail it only reads; contacts it changes only once sending
- *  is on. */
+/** What PM will do with them: calendars it only reads; mail it moves only on a press; contacts it
+ *  changes only once sending is on. */
 const usesWords = (parts: Parts) => {
-  const reads = applePartsWords({ calendar: parts.calendar, mail: parts.mail });
-  const contacts = "changes your contacts only after you turn on sending.";
-  if (!parts.contacts) return `PM only reads your ${reads}.`;
-  return reads ? `PM only reads your ${reads}, and ${contacts}` : `PM ${contacts}`;
+  const does = [
+    parts.calendar && "only reads your calendars",
+    parts.mail && "moves mail only when you file it",
+    parts.contacts && "changes your contacts only after you turn on sending",
+  ].filter(Boolean);
+  const last = does.pop();
+  return `PM ${does.length ? `${does.join(", ")}, and ` : ""}${last}.`;
 };
 
 export function AppleAccountConnection() {

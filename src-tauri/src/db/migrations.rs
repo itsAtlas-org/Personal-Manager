@@ -2383,6 +2383,39 @@ const MIGRATIONS: &[&str] = &[
     ) WITHOUT ROWID;
     CREATE INDEX idx_mail_labels_folder ON mail_labels(folder_id);
     "#,
+    // v80: what the person filed where (`mail/filed.rs`): one row for each mail a press moved. It is what PM
+    // learns from, how a press is taken back, and what keeps a sync that began before a move from bringing
+    // the mail back. It goes with its folder, and so with its account. The indexes find the earlier mail of
+    // a sender or a list, and the two on the mail hold all that is read of it, so a large
+    // mailbox stays quick. One new table, no backfill.
+    //
+    // To renumber: this heading and the count pin in `connector_sources_lands_with_defaults`. Its own test
+    // finds it by the table's name.
+    r#"
+    CREATE TABLE mail_filings (
+        id             INTEGER PRIMARY KEY AUTOINCREMENT,
+        press          INTEGER NOT NULL,         -- what one press moved is taken back together
+        folder_id      INTEGER NOT NULL REFERENCES mail_folders(id) ON DELETE CASCADE,
+        uid            INTEGER,                  -- its number there, NULL = the server didn't say
+        from_folder_id INTEGER REFERENCES mail_folders(id) ON DELETE SET NULL,
+        from_uid       INTEGER,                  -- the number it had where it was
+        message_id     TEXT,
+        sender         TEXT NOT NULL,            -- mail_messages.from_address
+        list_id        TEXT,
+        subject_key    TEXT NOT NULL,            -- mail::learn::subject_key
+        marked_seen    INTEGER NOT NULL,         -- filing marked it read at the server
+        undone         INTEGER NOT NULL DEFAULT 0,
+        filed_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    );
+    CREATE INDEX idx_mail_filings_press ON mail_filings(press);
+    CREATE INDEX idx_mail_filings_folder ON mail_filings(folder_id);
+    CREATE INDEX idx_mail_filings_from ON mail_filings(from_folder_id, from_uid);
+    CREATE INDEX idx_mail_filings_sender ON mail_filings(sender, filed_at DESC);
+    CREATE INDEX idx_mail_filings_list ON mail_filings(list_id, filed_at DESC) WHERE list_id IS NOT NULL;
+    CREATE INDEX idx_mail_messages_sender ON mail_messages(from_address, received_at DESC, folder_id, subject);
+    CREATE INDEX idx_mail_messages_list ON mail_messages(list_id, received_at DESC, folder_id, subject)
+        WHERE list_id IS NOT NULL;
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -2518,6 +2551,7 @@ mod tests {
              DROP TABLE task_stacks;
              DROP TABLE document_locations;
              DROP TABLE document_shapes;
+             DROP TABLE mail_filings;
              DROP TABLE mail_labels;
              DROP TABLE mail_messages;
              DROP TABLE mail_folders;
@@ -2802,7 +2836,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 79,
+            version, 80,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -2849,7 +2883,8 @@ mod tests {
              when a milestone's progress last changed is v74; \
              what a document looked like before is v75; \
              what the assistant suggested and changed is v76; \
-             what was asked in the Focus box is v77; mail is v78; Gmail is v79)"
+             what was asked in the Focus box is v77; mail is v78; Gmail is v79; \
+             which mail was filed where is v80)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).
@@ -6029,6 +6064,48 @@ mod tests {
             "its links go with it, none left behind as a \"no project\""
         );
         assert_eq!(count(&conn, "SELECT COUNT(*) FROM event_projects"), 1);
+    }
+
+    /// The step for what was filed only adds a table and indexes, over a store that has mail already.
+    #[test]
+    fn the_filing_step_only_adds_and_keeps_the_mail() {
+        const DB_KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+        let step = super::MIGRATIONS
+            .iter()
+            .position(|sql| sql.contains("CREATE TABLE mail_filings"))
+            .expect("the step is there");
+        let sql = super::MIGRATIONS[step].to_uppercase();
+        for forbidden in [
+            "UPDATE ",
+            "ALTER ",
+            "DELETE FROM",
+            "DROP ",
+            "RENAME ",
+            "INSERT ",
+            "GUARD:ALLOW",
+        ] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("pm.sqlite");
+        {
+            let conn = crate::db::open_keyed(&path, DB_KEY).unwrap();
+            apply_through(&conn, step);
+            conn.execute_batch(
+                "INSERT INTO connector_sources(id, provider, service, label, account_email) \
+                     VALUES ('m', 'icloud', 'mail', 'a', 'mia@example.org'); \
+                 INSERT INTO mail_folders(id, source_id, path, name, role) \
+                     VALUES (1, 'm', 'INBOX', 'Inbox', 'inbox'); \
+                 INSERT INTO mail_messages(folder_id, uid, from_name, from_address, recipients, subject, \
+                     received_at, seen, flagged, answered, files) \
+                     VALUES (1, 5, 'Tom', 'tom@example.org', '{}', 'Hi', '2026-12-29T09:00:00Z', 0, 0, 0, '[]');",
+            )
+            .unwrap();
+        }
+        let conn = crate::db::open(&path, DB_KEY).unwrap();
+        assert_eq!(user_version(&conn), super::MIGRATIONS.len() as i64);
+        assert_eq!(count(&conn, "SELECT COUNT(*) FROM mail_messages"), 1);
+        assert_eq!(count(&conn, "SELECT COUNT(*) FROM mail_filings"), 0);
     }
 
     /// Mail's step only creates its two tables and their indexes, on a store from before it too, and what is

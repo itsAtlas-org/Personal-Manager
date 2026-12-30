@@ -28,7 +28,8 @@ calendars of an Apple (iCloud) account you link (PM talks only to Apple's own iC
 `contacts.icloud.com`, `caldav.icloud.com` and the `*.icloud.com` servers they send PM on to, with an
 app-specific password you made for PM, and, only if you turn on sending changes for that account's
 contacts, also writes the contact changes you make in PM there; its calendars are only ever read; and, only if
-you turn on Mail for it, its mail from Apple's mail server, `imap.mail.me.com`, which is only ever read too),
+you turn on Mail for it, its mail from Apple's mail server, `imap.mail.me.com`, where PM changes nothing but
+what you press: a mail moved to a folder, a folder made),
 the mail of a Google account you link under Gmail (from Google's Gmail API, `gmail.googleapis.com`, only ever read),
 the parts of a map you look at, if you turn on streaming it for one of PM's own mods, and the parts of an
 area of it you press Download for (each fetched by its
@@ -223,8 +224,8 @@ with your Apple Account email and an **app-specific password** you make at accou
 (Sign-In and Security, App-Specific Passwords). **That password can't be narrowed:** per Apple, an app
 holding one can access the mail, contacts and calendars you keep in iCloud (see
 support.apple.com/en-us/102654), so a stolen copy opens all of that, iCloud Mail included. PM reads your
-contacts, your calendars and your mail with it, each only once you turn it on, never changes your calendars or
-your mail, and changes nothing in iCloud unless you
+contacts, your calendars and your mail with it, each only once you turn it on, never changes your calendars, moves
+a mail to a folder only when you press it, and changes nothing else in iCloud unless you
 turn on sending contacts for that account: a switch in
 PM, off until you do, because the password itself could change your contacts all along. With it on, PM
 changes a contact on a fresh copy of it, touching only the lines your change is about, so photos and
@@ -251,8 +252,12 @@ restored or joined vault shows Reconnect. Contacts are third parties' personal d
 above (INVARIANTS.md I-40, I-42): no code on a model path, in a mod or on the connected-apps socket may name the
 DAV client, the Apple host or the Apple account code, and `just contacts-write-fence` fails the build if it does.
 
-**Mail.** PM reads a mailbox you link into its encrypted store and can't change it: it has no command that marks,
-moves, deletes or sends, opens folders read-only, and leaves a mail you read in PM unread at Apple. It keeps who
+**Mail.** PM reads a mailbox you link into its encrypted store. Reading changes nothing: PM opens folders read-only
+and leaves a mail you read in PM unread at Apple. A Gmail mailbox PM can't
+change at all. An iCloud one changes only when you press it in the Mail tab: PM
+can move a mail to another folder of the same account (and marks it read there if you read it in PM), undo that,
+and make a folder. It has no command that deletes, empties or sends. Which folder it offers is worked out on your
+computer by counting where mail like it went before, and nothing moves until you press. It keeps who
 wrote, the subject and the date of all of it, and the text for about 90 days; older text is fetched when you open
 the mail. Junk, deleted mail and drafts are left alone. A mail is shown as plain text: no picture or page is loaded,
 so a sender can't tell that you read it, what a page hides from its reader is dropped, each link shows the address
