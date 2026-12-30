@@ -520,7 +520,9 @@ fn build_window_with(
             if payload.event() == PageLoadEvent::Started {
                 crate::unsaved::page_started(&reload_app);
                 // Nobody is left to show that PM listens, or to take the words.
-                if let Some(dictation) = reload_app.try_state::<crate::speech::dictation::Dictation>() {
+                if let Some(dictation) =
+                    reload_app.try_state::<crate::speech::dictation::Dictation>()
+                {
                     dictation.drop_any();
                 }
                 if let Some(runtime) = reload_app.try_state::<ModRuntime>() {

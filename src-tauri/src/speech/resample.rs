@@ -130,7 +130,9 @@ mod tests {
 
     fn tone(hertz: f64, rate: u32, seconds: f64) -> Vec<f32> {
         (0..(f64::from(rate) * seconds) as usize)
-            .map(|i| (0.5 * (std::f64::consts::TAU * hertz * i as f64 / f64::from(rate)).sin()) as f32)
+            .map(|i| {
+                (0.5 * (std::f64::consts::TAU * hertz * i as f64 / f64::from(rate)).sin()) as f32
+            })
             .collect()
     }
 
@@ -145,9 +147,15 @@ mod tests {
 
     #[test]
     fn speech_comes_through_as_it_was() {
-        for rate in [8_000, 16_000, 22_050, 32_000, 44_100, 48_000, 96_000, 192_000] {
+        for rate in [
+            8_000, 16_000, 22_050, 32_000, 44_100, 48_000, 96_000, 192_000,
+        ] {
             let got = converted(&tone(700.0, rate, 1.0), rate, 1, 480);
-            assert!((15_900..=16_000).contains(&got.len()), "{rate}: {}", got.len());
+            assert!(
+                (15_900..=16_000).contains(&got.len()),
+                "{rate}: {}",
+                got.len()
+            );
             let want = tone(700.0, 16_000, 1.0);
             // The very beginning has silence before it, so it isn't the tone yet.
             for (i, (got, want)) in got.iter().zip(&want).enumerate().skip(400) {
@@ -179,7 +187,10 @@ mod tests {
     fn channels_become_one() {
         let one = tone(300.0, 48_000, 0.1);
         let two: Vec<f32> = one.iter().flat_map(|s| [*s, *s]).collect();
-        assert_eq!(converted(&two, 48_000, 2, 960), converted(&one, 48_000, 1, 480));
+        assert_eq!(
+            converted(&two, 48_000, 2, 960),
+            converted(&one, 48_000, 1, 480)
+        );
     }
 
     #[test]

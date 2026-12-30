@@ -569,7 +569,9 @@ impl Speech {
     /// Refuses while the chosen model, or the engine, isn't on this computer: asked before the microphone
     /// is opened, so that the system doesn't ask the user about it for nothing.
     pub fn require_here(&self) -> Result<(), Trouble> {
-        self.is_here(self.model()).then_some(()).ok_or(Trouble::NotHere)
+        self.is_here(self.model())
+            .then_some(())
+            .ok_or(Trouble::NotHere)
     }
 
     /// Begin listening with the chosen model, in the chosen language. **Blocking**, for a few seconds when

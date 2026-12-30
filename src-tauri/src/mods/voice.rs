@@ -83,17 +83,30 @@ mod tests {
         let (_dir, conn) = open_store();
         assert!(!is_on(&conn).unwrap());
         let voice = json!({ VOICE_INPUT: {} }).to_string();
-        put(&conn, "atlas.news", "first", r#"{"nav.tab":{"label":"News"}}"#);
+        put(
+            &conn,
+            "atlas.news",
+            "first",
+            r#"{"nav.tab":{"label":"News"}}"#,
+        );
         put(&conn, "acme.voice", "second", &voice);
         assert!(!is_on(&conn).unwrap());
         put(&conn, "atlas.voice", "first", &voice);
         assert!(is_on(&conn).unwrap());
 
-        let set = |sql: &str| conn.execute(&format!("UPDATE mods SET {sql} WHERE id = 'atlas.voice'"), []);
+        let set = |sql: &str| {
+            conn.execute(
+                &format!("UPDATE mods SET {sql} WHERE id = 'atlas.voice'"),
+                [],
+            )
+        };
         for (off, on) in [
             ("state = 'paused'", "state = 'active'"),
             ("state = 'parked'", "state = 'active'"),
-            ("consented_at = NULL", "consented_at = '2026-12-01T09:00:00Z'"),
+            (
+                "consented_at = NULL",
+                "consented_at = '2026-12-01T09:00:00Z'",
+            ),
         ] {
             set(off).unwrap();
             assert!(!is_on(&conn).unwrap(), "{off}");

@@ -107,13 +107,17 @@ pub async fn start_dictation(window: Window, on_event: Channel<Event>) -> Result
             .require_here()
             .map_err(|trouble| Error::Other(trouble.to_string()))?;
         let dictation = app.state::<Dictation>().inner().clone();
-        Ok(dictation.begin(Microphone::open, move || speech.listen(), move |event| {
-            if matches!(event, Event::Words { .. }) {
-                // Somebody who speaks is at work, as somebody who types is.
-                app.state::<AppState>().mark_user_activity();
-            }
-            app.get_webview_window(&label).is_some() && on_event.send(event).is_ok()
-        }))
+        Ok(dictation.begin(
+            Microphone::open,
+            move || speech.listen(),
+            move |event| {
+                if matches!(event, Event::Words { .. }) {
+                    // Somebody who speaks is at work, as somebody who types is.
+                    app.state::<AppState>().mark_user_activity();
+                }
+                app.get_webview_window(&label).is_some() && on_event.send(event).is_ok()
+            },
+        ))
     })
     .await
 }

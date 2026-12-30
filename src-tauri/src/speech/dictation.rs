@@ -166,7 +166,9 @@ fn run<L: Listener + 'static>(
             Some([]) => {}
             Some(new) => {
                 quiet += new.len();
-                if !tell(Event::Level { level: loudness(new) }) {
+                if !tell(Event::Level {
+                    level: loudness(new),
+                }) {
                     return Ok(());
                 }
                 if let Some(so_far) = nothing.as_mut() {
@@ -334,7 +336,10 @@ mod tests {
     }
 
     fn echo() -> Result<Echo, Trouble> {
-        Ok(Echo { heard: 0, fail: false })
+        Ok(Echo {
+            heard: 0,
+            fail: false,
+        })
     }
 
     /// What is told, without how loud it was.
@@ -353,11 +358,16 @@ mod tests {
     }
 
     fn said(text: &str) -> Event {
-        Event::Words { done: vec![], text: text.into() }
+        Event::Words {
+            done: vec![],
+            text: text.into(),
+        }
     }
 
     fn over(why: Option<&str>) -> Event {
-        Event::Over { why: why.map(Into::into) }
+        Event::Over {
+            why: why.map(Into::into),
+        }
     }
 
     #[test]
@@ -375,7 +385,10 @@ mod tests {
         dictation.stop(id + 1);
         assert!(told.recv_timeout(Duration::from_millis(200)).is_err());
         dictation.stop(id);
-        let last = Event::Words { done: vec!["word word.".into()], text: String::new() };
+        let last = Event::Words {
+            done: vec!["word word.".into()],
+            text: String::new(),
+        };
         assert_eq!(next(&told), last);
         assert_eq!(next(&told), over(None));
         assert!(told.recv().is_err());
@@ -454,7 +467,16 @@ mod tests {
 
         let (speak, mic) = Microphone::scripted();
         let (tell, told) = telling();
-        Dictation::default().begin(|| Ok(mic), || Ok(Echo { heard: 0, fail: true }), tell);
+        Dictation::default().begin(
+            || Ok(mic),
+            || {
+                Ok(Echo {
+                    heard: 0,
+                    fail: true,
+                })
+            },
+            tell,
+        );
         assert_eq!(next(&told), Event::Open);
         say(&speak, 1);
         assert_eq!(next(&told), over(Some(&Trouble::Died.to_string())));

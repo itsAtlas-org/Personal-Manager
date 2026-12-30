@@ -1418,9 +1418,9 @@ pub fn seal_builder<'a>(
         // No page has a use for them, and a mod's frame asks from this same window. PM's own voice input
         // records in Rust (`speech/microphone.rs`, I-48). Everything else stays as each engine has it.
         .on_permission_request(|_, kind| match kind {
-            PermissionKind::Microphone | PermissionKind::Camera | PermissionKind::DisplayCapture => {
-                PermissionResponse::Deny
-            }
+            PermissionKind::Microphone
+            | PermissionKind::Camera
+            | PermissionKind::DisplayCapture => PermissionResponse::Deny,
             _ => PermissionResponse::Default,
         })
         .initialization_script(top_frame_script(Platform::current(), is_dev))

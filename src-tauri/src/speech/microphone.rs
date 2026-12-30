@@ -42,7 +42,10 @@ impl std::fmt::Display for Deaf {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::None => f.write_str("PM can't find a microphone on this computer."),
-            Self::NotAllowed => write!(f, "This computer doesn't let PM use the microphone. {ALLOW}"),
+            Self::NotAllowed => write!(
+                f,
+                "This computer doesn't let PM use the microphone. {ALLOW}"
+            ),
             Self::Other(why) => write!(f, "PM couldn't open the microphone: {why}"),
         }
     }
@@ -158,7 +161,9 @@ fn begin(
         SampleFormat::U64 => listen::<u64>(device, config, give),
         SampleFormat::F32 => listen::<f32>(device, config, give),
         SampleFormat::F64 => listen::<f64>(device, config, give),
-        other => Err(Deaf::Other(format!("it speaks a format PM doesn't know ({other})"))),
+        other => Err(Deaf::Other(format!(
+            "it speaks a format PM doesn't know ({other})"
+        ))),
     }?;
     stream.play().map_err(|e| match e {
         cpal::PlayStreamError::DeviceNotAvailable => Deaf::None,
@@ -222,6 +227,41 @@ mod tests {
         assert_eq!(deaf, Deaf::NotAllowed);
         assert!(deaf.to_string().ends_with(ALLOW));
         assert_eq!(refused("busy".into()), Deaf::Other("busy".into()));
+    }
+
+    /// The person opens the microphone, each time (I-48): one command does it for them, and nothing else in PM
+    /// does. A new caller is a decision, not an accident.
+    #[test]
+    fn one_command_opens_it_and_nothing_else_does() {
+        fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    walk(&path, out);
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    out.push(path);
+                }
+            }
+        }
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut files = Vec::new();
+        walk(&root, &mut files);
+        assert!(files.len() > 200, "the tree was read");
+        let mut names: Vec<String> = files
+            .iter()
+            .filter(|path| {
+                let text = std::fs::read_to_string(path).unwrap();
+                text.contains("Microphone::open") || text.contains("cpal::")
+            })
+            .map(|path| {
+                path.strip_prefix(&root)
+                    .unwrap()
+                    .to_string_lossy()
+                    .replace('\\', "/")
+            })
+            .collect();
+        names.sort();
+        assert_eq!(names, ["commands/voice.rs", "speech/microphone.rs"]);
     }
 
     /// The real way in, with a file in the place of a microphone. By hand, on Linux:
