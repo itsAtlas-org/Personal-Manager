@@ -30,6 +30,7 @@
 
 use chrono::{DateTime, NaiveDate, TimeDelta, Utc};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 /// How far each request reaches past its band on both sides. Google and Outlook list an event when
 /// it overlaps the request, and read an all-day date in the calendar's own zone, which PM doesn't
@@ -212,6 +213,17 @@ pub fn start_instant(s: &str) -> Option<DateTime<Utc>> {
         .and_then(|d| d.and_hms_opt(0, 0, 0))
         .map(|t| t.and_utc())
 }
+
+/// Which version of an event a row of the mirror holds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RowVersion {
+    pub start: String,
+    pub etag: Option<String>,
+    pub updated: Option<String>,
+}
+
+/// A calendar's rows by id, each at the version held ([`crate::calendar::row_versions`]).
+pub type RowVersions = HashMap<String, RowVersion>;
 
 /// One entry of Google's change listing ([`crate::calendar::check_for_changes`]): an event (a
 /// series by its own id, a changed occurrence by its own) and when it changed.
