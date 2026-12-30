@@ -37,7 +37,9 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use super::device::{self, PairedClient, MAX_CLIENTS_PER_VAULT};
-use super::{Fault, SCOPES};
+use super::writes::MILESTONES;
+use super::{Fault, ASK, READS, SCOPES};
+use crate::mods::api::ModError;
 use crate::mods::devmode::Here;
 use crate::mods::package::tidy_user_line;
 use crate::oauth_loopback::ct_eq;
@@ -157,6 +159,18 @@ pub fn mint(
     if scopes.is_empty() || !scopes.iter().all(|s| SCOPES.contains(&s.as_str())) {
         return Err(Fault::Refused("Choose what the app may read."));
     }
+    // An answer is made of what the app may read, so with nothing ticked there is none to give.
+    if scopes.iter().any(|s| s == ASK) && !scopes.iter().any(|s| READS.contains(&s.as_str())) {
+        return Err(Fault::Refused(
+            "Choose what the app may read too. The assistant answers it from that alone.",
+        ));
+    }
+    // A milestone is named by its project, so without that tick there is none to add or change.
+    if scopes.iter().any(|s| s == MILESTONES) && !scopes.iter().any(|s| s == "projects.read") {
+        return Err(Fault::Refused(
+            "Choose Projects and milestones too. Without it the app can't tell which one it changes.",
+        ));
+    }
     // A pairing whose row is gone (the app was revoked from another computer sharing the vault, or a
     // failed mint's cleanup failed) is nobody's to revoke, and would count against this device's cap
     // for good while the list shows nothing to remove.
@@ -223,7 +237,7 @@ fn forget_orphan_pairs(conn: &Connection, here: &Here) -> Result<(), Fault> {
     Ok(())
 }
 
-/// The longest scopes text the list reads (characters): the four ids as a JSON array are under a
+/// The longest scopes text the list reads (characters): all the ids as a JSON array are under two
 /// hundred, so anything longer is not one this module wrote.
 const LIST_SCOPES_MAX_CHARS: i64 = 500;
 
@@ -239,6 +253,18 @@ fn shown_name(raw: &str) -> String {
     let mut name: String = raw.chars().take(NAME_MAX_CHARS).collect();
     name.push('…');
     name
+}
+
+/// What the person called app `id`, cut like any name of the list.
+pub(super) fn name_of(conn: &Connection, id: i64) -> Result<String, ModError> {
+    let raw: String = conn
+        .query_row(
+            "SELECT substr(name, 1, ?2) FROM mcp_clients WHERE id = ?1",
+            params![id, NAME_MAX_CHARS as i64 + 1],
+            |r| r.get(0),
+        )
+        .map_err(ModError::internal)?;
+    Ok(shown_name(&tidy_user_line(&raw)))
 }
 
 /// The apps of the store, newest last, as the list shows them.

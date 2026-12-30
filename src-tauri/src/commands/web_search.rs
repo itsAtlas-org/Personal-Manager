@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Settings > Search's half of web search (#593): the Brave key and the switch. The search itself is made
-//! in one place, `send_message`, and none of these commands sends anything anywhere.
+//! in one place, `conversations::send`, and none of these commands sends anything anywhere.
 //!
 //! The page learns whether there is a key, never the key (AGENTS rule 5). Only the switch is a `set_*`,
 //! so a refused key never claims "Saved".
 
+use rusqlite::Connection;
 use serde::Serialize;
 use tauri::{AppHandle, State};
 
@@ -36,11 +37,29 @@ pub fn web_search_state(app: AppHandle, state: State<'_, AppState>) -> Result<We
     };
     let device = this_device(&app).ok();
     let conn = state.conn()?;
-    Ok(WebSearchState {
-        key,
-        enabled: db::get_bool(&conn, websearch::ENABLED_KEY, true)?,
-        auto: websearch::decides_on_its_own(&conn, device.as_deref())?,
-    })
+    let (enabled, auto) = web_switches(&conn, device.as_deref())?;
+    Ok(WebSearchState { key, enabled, auto })
+}
+
+/// Whether web search is on, and whether PM decides when to search. Also what the Focus box says about
+/// them (`assistant_about_pm`), which can't name the search's own module.
+pub(super) fn web_switches(conn: &Connection, device: Option<&str>) -> Result<(bool, bool)> {
+    Ok((
+        db::get_bool(conn, websearch::ENABLED_KEY, true)?,
+        websearch::decides_on_its_own(conn, device)?,
+    ))
+}
+
+/// Whether a search can be made here at all: it is on, and there is a key. Reads the keychain, so never under
+/// the database guard.
+pub(super) fn has_a_key() -> bool {
+    matches!(secrets::get_brave_search_key(), Ok(Some(_)))
+}
+
+/// Words the assistant wrote for a search, as they are shown before they leave: one line, nothing invisible in
+/// it, and no more than a search takes, so what the person reads is what is sent.
+pub(super) fn plain_words(words: &str) -> String {
+    websearch::Query::typed(&websearch::plain(words)).into_words()
 }
 
 /// Let PM decide, before each answer, whether to search the web, or don't, on this computer.
@@ -97,6 +116,23 @@ pub fn clear_web_search_key() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What the person reads is what is sent: the words come back the same from a second cleaning, which is
+    /// what a search does to them.
+    #[test]
+    fn words_shown_are_the_words_searched_for() {
+        let long = "word ".repeat(200);
+        for (written, shown) in [
+            ("weather\n in  Porto\u{202e}", "weather in Porto"),
+            ("  \u{200b} ", ""),
+            (long.as_str(), long.trim()),
+        ] {
+            let words = plain_words(written);
+            assert!(shown.starts_with(&words), "{words}");
+            assert_eq!(websearch::Query::typed(&words).into_words(), words);
+        }
+        assert!(plain_words(&long).chars().count() <= 400);
+    }
 
     #[test]
     fn a_wrong_key_is_refused_and_never_repeated() {

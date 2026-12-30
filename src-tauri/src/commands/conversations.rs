@@ -10,7 +10,7 @@ use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
 
 use crate::assistant::access::{Access, Answers, Area};
-use crate::assistant::for_chat;
+use crate::assistant::{for_chat, lookup};
 use crate::error::{Error, Result};
 use crate::ingest;
 use crate::llm_gateway::{self, Role};
@@ -46,6 +46,8 @@ pub struct Conversation {
     /// The project this chat is scoped to (Step 5), or `None` for a global chat.
     /// A scoped chat's retrieval is confined to this project's documents.
     pub project: Option<String>,
+    /// The Focus box started it, to look something up on the web (`assistant/lookup.rs`).
+    pub from_focus: bool,
 }
 
 #[derive(Serialize)]
@@ -562,13 +564,17 @@ fn book_an_empty_reply(
 #[tauri::command]
 pub fn list_conversations(state: State<'_, AppState>) -> Result<Vec<Conversation>> {
     let conn = state.conn()?;
+    let from_focus = lookup::all(&conn)?;
     let mut stmt = conn.prepare(
         "SELECT id, title, created_at, updated_at, project FROM conversations \
          ORDER BY updated_at DESC, id DESC",
     )?;
-    let rows = stmt
+    let mut rows = stmt
         .query_map([], row_to_conversation)?
         .collect::<std::result::Result<Vec<_>, _>>()?;
+    for chat in &mut rows {
+        chat.from_focus = from_focus.contains(&chat.id);
+    }
     Ok(rows)
 }
 
@@ -709,8 +715,16 @@ fn set_conversation_project_inner(
 #[tauri::command]
 pub fn delete_conversation(state: State<'_, AppState>, conversation_id: i64) -> Result<()> {
     let conn = state.conn()?;
-    let (vault_dir, _cipher) = state.markdown_io(&conn)?;
-    chat::delete_conversation_inner(&conn, &vault_dir, conversation_id)?;
+    forget_conversation(&state, &conn, conversation_id)
+}
+
+pub(super) fn forget_conversation(
+    state: &AppState,
+    conn: &Connection,
+    conversation_id: i64,
+) -> Result<()> {
+    let (vault_dir, _cipher) = state.markdown_io(conn)?;
+    chat::delete_conversation_inner(conn, &vault_dir, conversation_id)?;
     // And what PM still held in memory: of a message there that got no reply, and the links under its
     // answers.
     state.web_unanswered.forget(conversation_id);
@@ -1155,6 +1169,7 @@ fn gather_turn(conn: &Connection, conversation_id: i64, typed: String) -> Result
         .map(|t| t.name.clone())
         .collect();
     let ask = for_chat::Ask {
+        reader: for_chat::Reader::Chat,
         typed: &typed,
         before: earlier("user"),
         answer: earlier("assistant"),
@@ -1264,11 +1279,14 @@ enum WebAsk<'a> {
     Pressed(std::result::Result<websearch::Search, websearch::Trouble>),
     /// PM decides: a search for what the model says, if it says one (`web_decide::decide`). Not run
     /// where a search is already kept for this message.
-    Decides(
-        websearch::Search,
-        std::pin::Pin<Box<dyn std::future::Future<Output = Option<Decision>> + Send + 'a>>,
-    ),
+    Decides(websearch::Search, Deciding<'a>),
+    /// A line from Focus that is to be looked up: a search for what the model says, or else for the line
+    /// itself, because there is no question whether to search.
+    Words(websearch::Search, Deciding<'a>),
 }
+
+type Deciding<'a> =
+    std::pin::Pin<Box<dyn std::future::Future<Output = Option<Decision>> + Send + 'a>>;
 
 /// Put an answer's sources together: the person's files (`files`, the retrieval) and, when they asked
 /// for it with this message or PM decided to, the web, side by side so that neither waits for the other.
@@ -1294,17 +1312,23 @@ async fn ground_turn(
     };
     let decides = matches!(ask, Some(WebAsk::Decides(..)));
     let web = async {
-        let (search, decision) = match ask? {
-            WebAsk::Pressed(Ok(search)) => (search, None),
+        let (search, decision, surely) = match ask? {
+            WebAsk::Pressed(Ok(search)) => (search, None, true),
             WebAsk::Pressed(Err(trouble)) => return Some(searched(Err(trouble), None)),
-            WebAsk::Decides(search, decision) => (search, Some(decision)),
+            WebAsk::Decides(search, decision) => (search, Some(decision), false),
+            WebAsk::Words(search, decision) => (search, Some(decision), true),
         };
         if let Some(earlier) = unanswered.find(chat, &turn.typed) {
             return Some(earlier);
         }
-        let query = match decision {
-            None => Query::typed(&turn.typed),
-            Some(decision) => Query::decided(&decision.await?),
+        let decided = match decision {
+            Some(decision) => decision.await,
+            None => None,
+        };
+        let query = match decided {
+            Some(decision) => Query::decided(&decision),
+            None if surely => Query::typed(&turn.typed),
+            None => return None,
         };
         let words = query.pm_words().map(str::to_string);
         // Boxed, so that a request's future isn't carried in every chat reply's (`future_size_tests`).
@@ -1478,7 +1502,6 @@ fn judge_files(
 #[tauri::command]
 pub async fn send_message(
     app: AppHandle,
-    state: State<'_, AppState>,
     conversation_id: i64,
     content: String,
     // Developer mode only (card #395): when true, emit the assembled request as a `Prompt` event
@@ -1500,7 +1523,73 @@ pub async fn send_message(
     web_search: Option<websearch::WebChoice>,
     on_event: Channel<ChatEvent>,
 ) -> Result<()> {
-    let show_thinking = show_thinking.unwrap_or(false);
+    let sending = Sending {
+        capture_prompt,
+        show_thinking: show_thinking.unwrap_or(false),
+        route_override,
+        tried,
+        web: web_search.unwrap_or_default(),
+        lookup: None,
+    };
+    Box::pin(send(app, conversation_id, content, sending, on_event)).await?;
+    Ok(())
+}
+
+/// How one message is to be sent.
+#[derive(Default)]
+pub(super) struct Sending {
+    capture_prompt: bool,
+    show_thinking: bool,
+    route_override: Option<crate::offers::EntryRef>,
+    tried: Option<Vec<crate::offers::EntryRef>>,
+    web: websearch::WebChoice,
+    lookup: Option<Lookup>,
+}
+
+/// A message the Focus box sends to a chat of its own, for the web (#1446, `assistant_lookup.rs`). No screen
+/// can ask for one: `send_message` has no word for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Lookup {
+    /// The person's own line. The chat's model writes the search from what they typed in this chat, as where
+    /// PM decides.
+    Typed,
+    /// Words the person was shown and pressed Search for: exactly those are searched for.
+    Shown,
+}
+
+impl Sending {
+    pub(super) fn lookup(kind: Lookup) -> Self {
+        Self {
+            lookup: Some(kind),
+            ..Self::default()
+        }
+    }
+}
+
+/// The reply to one message, as it was kept.
+pub(super) struct Sent {
+    pub message_id: i64,
+    pub content: String,
+    pub model: String,
+    pub local: bool,
+}
+
+pub(super) async fn send(
+    app: AppHandle,
+    conversation_id: i64,
+    content: String,
+    sending: Sending,
+    on_event: Channel<ChatEvent>,
+) -> Result<Sent> {
+    let state = app.state::<AppState>();
+    let Sending {
+        capture_prompt,
+        show_thinking,
+        route_override,
+        tried,
+        web: choice,
+        lookup: looks_up,
+    } = sending;
     let content = content.trim().to_string();
     if content.is_empty() {
         return Err(Error::Other("message is empty".into()));
@@ -1583,10 +1672,10 @@ pub async fn send_message(
 
     // Web search (#593): when the person switched it on for this message, or left it to PM and lets PM
     // decide. The key is read here, with no database guard held (AGENTS rule #4).
-    let choice = web_search.unwrap_or_default();
+    // A line to look up was allowed by its own press or by the same setting, which Focus reads.
     let may_decide = choice == websearch::WebChoice::Auto && web_on && web_auto;
     let search = websearch::for_message(
-        choice == websearch::WebChoice::On || may_decide,
+        choice == websearch::WebChoice::On || may_decide || looks_up.is_some(),
         web_on,
         secrets::get_brave_search_key,
     );
@@ -1601,26 +1690,32 @@ pub async fn send_message(
     // resting, there is no reply to search for. The send below says so in its own words. A search already
     // paid for costs nothing more. Where PM decides, the model isn't asked either, and nothing is said:
     // the person asked for no search, and no key is no search.
+    let goes_on = turn.history.iter().filter(|m| m.role == "user").count() > 1;
     let search = match search {
         Some(Ok(search)) => {
             let paid_for = state.web_unanswered.find(chat, &turn.typed).is_some();
             let refused = !paid_for
                 && Box::pin(llm_gateway::no_model_would_be_asked(&plan, &state.local_ai)).await;
-            Some(if may_decide {
+            Some(if refused && looks_up.is_some() {
+                WebAsk::Pressed(Err(websearch::Trouble::NoReplyToGive))
+            } else if may_decide || looks_up == Some(Lookup::Typed) {
                 let question = web_decide::Question::of(
                     &turn.history,
                     &turn.typed,
                     last_search.as_deref(),
                     &turn.today,
                 );
-                WebAsk::Decides(
-                    search,
-                    if refused {
-                        Box::pin(std::future::ready(None))
-                    } else {
-                        Box::pin(web_decide::decide(&app, &plan, question, epoch))
-                    },
-                )
+                let decision: Deciding<'_> = if refused {
+                    Box::pin(std::future::ready(None))
+                } else {
+                    Box::pin(web_decide::decide(&app, &plan, question, epoch))
+                };
+                // "and on Friday?" is no search by itself.
+                if looks_up.is_some() && !goes_on {
+                    WebAsk::Words(search, decision)
+                } else {
+                    WebAsk::Decides(search, decision)
+                }
             } else if refused {
                 WebAsk::Pressed(Err(websearch::Trouble::NoReplyToGive))
             } else {
@@ -1658,6 +1753,11 @@ pub async fn send_message(
         own_search,
     } = ground_turn(&turn, search, &state.web_unanswered, chat, files).await;
     if let Some(note) = web_note {
+        // Focus says that the answer is from the web, so without a page there is none. The line waits in the
+        // chat as after any reply that failed, and so does a search that was paid for.
+        if looks_up.is_some() && !retrieved.iter().any(RetrievedChunk::is_web) {
+            return Err(Error::Other(note));
+        }
         let _ = on_event.send(ChatEvent::WebNote { note });
     }
 
@@ -1698,7 +1798,7 @@ pub async fn send_message(
     // rolling summary, what was looked up in PM, and the retrieved sources — rides in ONE `user`-role
     // context message, so untrusted text no longer sits in instruction position. The context sits
     // AFTER the cache breakpoint (it varies every turn), exactly where those blocks used to.
-    let (messages, cache_through) = assemble_chat_messages(
+    let (mut messages, mut cache_through) = assemble_chat_messages(
         turn.profile.as_deref(),
         turn.summary.as_deref(),
         looked_up.as_ref(),
@@ -1707,6 +1807,16 @@ pub async fn send_message(
         file_match,
         turn.history,
     );
+    if looks_up.is_some() {
+        messages.insert(
+            0,
+            openrouter::ChatMessage {
+                role: "system".into(),
+                content: lookup::FORM.into(),
+            },
+        );
+        cache_through = cache_through.map(|at| at + 1);
+    }
 
     // Developer mode only (card #395): surface the exact assembled request — system instructions and
     // the single bundled user/context message — so the user can see verbatim what PM sent to the API.
@@ -1960,16 +2070,53 @@ pub async fn send_message(
 
     // Notice any preference the user just STATED in this turn (board card 7F) and suggest it in Teach.
     // Fire-and-forget + single-flight, off the background model; explicit-only, deduped, best-effort.
-    chat_prefs::spawn_extract_after_reply(app.clone(), conversation_id);
+    // Not of a line from Focus, whose words may be the assistant's.
+    if looks_up.is_none() {
+        chat_prefs::spawn_extract_after_reply(app.clone(), conversation_id);
+    }
 
     let _ = on_event.send(ChatEvent::Done {
         message_id,
-        content: reply,
+        content: reply.clone(),
         citations,
         served_by: meta.provider.as_str().to_string(),
         on_battery: meta.power_routed(),
     });
-    Ok(())
+    Ok(Sent {
+        message_id,
+        content: reply,
+        model: used_model,
+        local: meta.provider == llm_gateway::Provider::Local,
+    })
+}
+
+/// The web pages an answer cites, with their addresses while PM still holds them, and the line about what PM
+/// searched for. For Focus, which shows a chat's answer.
+pub(super) fn web_sources(
+    state: &AppState,
+    conn: &Connection,
+    message_id: i64,
+) -> Result<(Vec<Citation>, Option<String>)> {
+    let row: Option<(String, Option<String>)> = conn
+        .query_row(
+            "SELECT content, citations FROM messages WHERE id = ?1",
+            [message_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    let Some((content, Some(stored))) = row else {
+        return Ok((Vec::new(), None));
+    };
+    let epoch = state.store_epoch();
+    let mut citations: Vec<Citation> = serde_json::from_str(&stored).unwrap_or_default();
+    state.web_links.restore(epoch, message_id, &mut citations);
+    let cited = lookup::numbers_in(&content);
+    let pages = (1..)
+        .zip(citations)
+        .filter(|(n, c)| cited.contains(n) && matches!(c, Citation::Web { url: Some(_), .. }))
+        .map(|(_, c)| c)
+        .collect();
+    Ok((pages, state.web_links.searched(epoch, message_id)))
 }
 
 /// The chat context-usage meter + alert state (card 7D). `percent`/`context_window`/`used_tokens` are
@@ -2437,6 +2584,22 @@ pub(crate) struct FilesFound {
     searched: bool,
 }
 
+impl FilesFound {
+    /// What the assistant is shown of it: a good match, or whatever there is where the question asked after
+    /// the files themselves.
+    pub(super) fn worth_showing(
+        self,
+        threshold: Option<f32>,
+        asked_for: bool,
+    ) -> Vec<RetrievedChunk> {
+        if asked_for || worth_asking(&self, threshold) {
+            self.chunks
+        } else {
+            Vec::new()
+        }
+    }
+}
+
 /// Retrieve grounding chunks for a chat query — best-effort. Returns an empty
 /// list (so chat falls back to ungrounded answering) if there are no documents
 /// or the document engine isn't ready yet, and says which; never errors out the chat. Runs the
@@ -2640,6 +2803,7 @@ fn row_to_conversation(row: &rusqlite::Row) -> rusqlite::Result<Conversation> {
         created_at: row.get(2)?,
         updated_at: row.get(3)?,
         project: row.get(4)?,
+        from_focus: false,
     })
 }
 
@@ -2679,6 +2843,7 @@ mod tests {
             base_url: "http://127.0.0.1:1".into(),
             model: "llama3".into(),
             token: None,
+            waited_for: false,
         }
     }
 
@@ -2855,7 +3020,7 @@ mod tests {
             .next()
             .unwrap();
         let send = live
-            .split("pub async fn send_message(")
+            .split("pub(super) async fn send(")
             .nth(1)
             .and_then(|r| r.split("\n/// The chat context-usage meter").next())
             .expect("send_message");
@@ -4114,7 +4279,7 @@ mod tests {
     #[test]
     fn the_files_are_judged_before_they_are_cited() {
         let src = include_str!("conversations.rs");
-        let send = src.split("pub async fn send_message(").nth(1).unwrap();
+        let send = src.split("pub(super) async fn send(").nth(1).unwrap();
         let at = |what: &str| send.find(what).unwrap_or_else(|| panic!("{what}"));
         assert!(at("judge_files(") < at("retrieval::citations_from(&retrieved)"));
     }
@@ -4381,7 +4546,7 @@ mod tests {
     #[test]
     fn pm_asks_before_it_searches_the_web_or_asks_a_model() {
         let src = include_str!("conversations.rs");
-        let send = src.split("pub async fn send_message(").nth(1).unwrap();
+        let send = src.split("pub(super) async fn send(").nth(1).unwrap();
         let at = |what: &str| send.find(what).unwrap_or_else(|| panic!("{what}"));
         let asked = at("return Err(Error::Other(ASKS_FIRST.into()))");
         for later in [
@@ -4719,7 +4884,7 @@ mod tests {
     #[test]
     fn the_limit_is_asked_before_a_search_is_paid_for() {
         let src = include_str!("conversations.rs");
-        let send = src.split("pub async fn send_message(").nth(1).unwrap();
+        let send = src.split("pub(super) async fn send(").nth(1).unwrap();
         let at = |what: &str| send.find(what).unwrap_or_else(|| panic!("{what}"));
         let kept = at("web_unanswered.find(chat, &turn.typed)");
         let asked = at("llm_gateway::no_model_would_be_asked(&plan, &state.local_ai)");
@@ -4987,7 +5152,7 @@ mod tests {
 
         // `send_message` needs a running app, so that it stores the bare list is read.
         let src = include_str!("conversations.rs");
-        let send = src.split("pub async fn send_message(").nth(1).unwrap();
+        let send = src.split("pub(super) async fn send(").nth(1).unwrap();
         let send = send.split("\n}\n").next().unwrap();
         assert!(send.contains("to_string(&stored)"));
         assert!(!send.contains("to_string(&citations)"));

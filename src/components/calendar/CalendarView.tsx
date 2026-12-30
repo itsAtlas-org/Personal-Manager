@@ -43,7 +43,15 @@ import {
   requestCalendarAccess,
   syncCalendar,
 } from "../../lib/ipc";
-import type { CalendarEvent, CalendarOverview, Task, TaskInput, TaskStack } from "../../lib/types";
+import type {
+  CalendarEvent,
+  CalendarOverview,
+  EventAt,
+  Task,
+  TaskInput,
+  TaskStack,
+} from "../../lib/types";
+import { movedTo, newAt } from "../../lib/calendarAsk";
 import {
   laterToLoad,
   nextWindow,
@@ -53,6 +61,7 @@ import {
   type LaterLoad,
   type MonthWindow,
 } from "../../lib/calendarWindow";
+import { keepSame, sameData } from "../../lib/keepSame";
 import { subscribeUntilCleanup } from "../../lib/subscribe";
 import {
   modOverlayEvents,
@@ -71,7 +80,7 @@ import {
 } from "../../lib/calendarFilters";
 import { askOwnerFor, copyRank, duplicable, eventRights } from "../../lib/calendarEdit/editReasons";
 import { guestSuggestions, type GuestSuggestion } from "../../lib/calendarEdit/guests";
-import { applyPending, DEFAULT_LENGTH_MIN, dragCapability } from "../../lib/calendarDrag";
+import { applyPending, DEFAULT_LENGTH_MIN, dragCapability, timingOf } from "../../lib/calendarDrag";
 import {
   markDeclined,
   myReply,
@@ -80,6 +89,7 @@ import {
   replyingAs,
 } from "../../lib/calendarEdit/rsvp";
 import { isRepeating } from "../../lib/calendarEdit/saveChoices";
+import { isEditableProvider } from "../../lib/calendarEdit/serviceWords";
 import { settingsPlace } from "../../lib/calendarEdit/settingsPlace";
 import {
   accountLength,
@@ -240,9 +250,7 @@ import { TimeGridView } from "./views/TimeGridView";
 import { MonthView } from "./views/MonthView";
 import { YearView } from "./views/YearView";
 import { TerminalChrome } from "./terminal/TerminalChrome";
-import { TerminalAgenda } from "./terminal/TerminalAgenda";
-import { TerminalMonthTable } from "./terminal/TerminalMonthTable";
-import { TerminalYearTable } from "./terminal/TerminalYearTable";
+import { TerminalAgenda, TerminalDays } from "./terminal/TerminalAgenda";
 
 // The view switcher's order + the default for a fresh install. readView() clamps a persisted value to
 // this set, so a value from a newer/older build never lands on a missing view.
@@ -271,6 +279,9 @@ const laterLoaded = new Set<string>();
 const laterPending = new Set<string>();
 // How far past the visible months the view loads ahead, so scrolling on doesn't wait at each month.
 const LATER_LEAD_MONTHS = 2;
+// Nothing, as one list each, for what isn't on show: a new list each time would be news to its memos.
+const NO_EVENTS: CalendarEvent[] = [];
+const NO_SUGGESTIONS: GuestSuggestion[] = [];
 // A quick-create draft whose box went with the tab, titled and with nothing sent (a click in the
 // sidebar switches tabs, and a titled box stays through a click): it opens again on return. A task
 // draft that can't open the box reopens in the task editor; an event draft with no calendar to go
@@ -385,8 +396,12 @@ interface CalendarViewProps {
   onRevealTaken?: () => void;
   /** A new event to open in the full editor under this title, from the palette's Add an event: as
    *  `reveal`, taken once and a new `nonce` asks again. */
-  add?: { title: string; nonce: number } | null;
+  add?: { title: string; at?: EventAt; nonce: number } | null;
   onAddTaken?: () => void;
+  /** An event to put at another time, after the person's yes in the Focus box (#1447): done here as a drop
+   *  is, with what a drop asks. Taken once, as `add`. */
+  move?: { event: CalendarEvent; at: EventAt; nonce: number } | null;
+  onMoveTaken?: () => void;
   /** Open a person in the People tab, from a name on the "Log who you met" card: the main window
    *  opens it itself, the pop-out asks the main window to (`showInMainWindow`). Without it the names
    *  are plain text. */
@@ -399,6 +414,9 @@ interface CalendarViewProps {
 /** How long a revealed event may take to be drawn before its details open over the grid instead
  *  (its months still loading, or a view that draws no piece of it, like the Year view). */
 const REVEAL_WAIT_MS = 1500;
+
+/** How long an event the Focus box asked to move may take to be read. */
+const ASKED_MOVE_WAIT_MS = 8000;
 
 /** How long the cursor holds still before what's keyed on where it has got to (the months read, the
  *  later months loaded, the range hint) follows it: a fling or a held key makes one load, not one per
@@ -414,6 +432,8 @@ export function CalendarView({
   onRevealTaken,
   add,
   onAddTaken,
+  move,
+  onMoveTaken,
   onOpenPerson,
   onOpenTimeZoneSettings,
 }: CalendarViewProps) {
@@ -555,8 +575,10 @@ export function CalendarView({
     return listAllCalendarEvents(windowRead(windowRef.current));
   }, []);
   const applyEvents = useCallback((evts: CalendarEvent[]) => {
-    setEvents(evts);
-    cachedEvents = evts;
+    // A read that brought the same rows keeps the list there was, so nothing is worked out again
+    // (`keepSame`; so do the reads below).
+    cachedEvents = keepSame(cachedEvents, evts);
+    setEvents(cachedEvents);
     setEventsFailed(false);
     // Only the newest read started is applied, so this is it.
     const started = readsStarted.current;
@@ -642,17 +664,16 @@ export function CalendarView({
     ]);
     if (!aliveRef.current || n !== tasksRead.current) return;
     if (ts) {
-      setTasks(ts);
-      cachedTasks = ts;
+      cachedTasks = keepSame(cachedTasks, ts);
+      setTasks(cachedTasks);
     }
     if (ss) {
-      setStacks(ss);
-      cachedStacks = ss;
+      cachedStacks = keepSame(cachedStacks, ss);
+      setStacks(cachedStacks);
     }
     if (names) {
-      const set = new Set(names);
-      setArchived(set);
-      cachedArchived = set;
+      if (!sameData([...cachedArchived], [...new Set(names)])) cachedArchived = new Set(names);
+      setArchived(cachedArchived);
     }
     // A read that started after the save brings the saved task's chip, so its ghost goes with this
     // same update; a failed tasks read brings nothing, so the ghost must not wait on it for good.
@@ -663,8 +684,8 @@ export function CalendarView({
     try {
       const ov = await calendarOverview();
       if (!aliveRef.current) return;
-      setOverview(ov);
-      cachedOverview = ov;
+      cachedOverview = keepSame(cachedOverview, ov);
+      setOverview(cachedOverview);
     } catch {
       // Keep the last-good overview.
     } finally {
@@ -737,7 +758,7 @@ export function CalendarView({
       void loadOverview();
       void loadMilestones();
       void loadTasks();
-      setWindows(readRunwayWindows());
+      setWindows((was) => keepSame(was, readRunwayWindows()));
     };
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
@@ -1020,10 +1041,10 @@ export function CalendarView({
     quickDraftRef.current = { draft, calendarId, state };
     setQuickDraft(quickDraftRef.current);
   }, []);
-  // Where a new event can go. With no Google account nothing offers one (the add button makes a task);
+  // Where a new event can go. With no account PM can edit nothing offers one (the add button makes a task);
   // with one but no calendar to take an event, what offers it says why.
   const targets = useMemo(() => (overview ? createTargets(overview) : null), [overview]);
-  const hasGoogle = overview?.accounts.some((a) => a.provider === "google") ?? false;
+  const canTakeEvents = overview?.accounts.some((a) => isEditableProvider(a.provider)) ?? false;
   // What the zone strip needs to offer a column (keep home): the saved zones, this computer's, and
   // "home" from the first Google account's primary calendar. The tab draws only a skeleton until
   // the first read of the calendar list lands, so the offer never names the zone left and then the
@@ -1065,7 +1086,7 @@ export function CalendarView({
   // default length. Times are this computer's; without its zone, the calendar's (and then nothing can
   // be saved, which they say).
   const startCreate = useCallback(
-    (mode: "quick" | "full", title = "") => {
+    (mode: "quick" | "full", title = "", at?: EventAt) => {
       // Says whether an editor is open now, for the palette's request below.
       if (creating) {
         focusCreateRef.current?.();
@@ -1084,7 +1105,13 @@ export function CalendarView({
       setLandedTask(null);
       setCreating({
         seed: {
-          ...newEventSeed(dayKey(startOfDay(day)), now, zone, lengthFor(overview, target)),
+          ...(at && zone
+            ? slotSeed(
+                newAt(at, dayKey(startOfDay(now)), lengthFor(overview, target) / 60_000),
+                now,
+                zone,
+              )
+            : newEventSeed(dayKey(startOfDay(day)), now, zone, lengthFor(overview, target))),
           summary: title,
         },
         calendarId: target.calendar.id,
@@ -1106,7 +1133,7 @@ export function CalendarView({
   useEffect(() => {
     const { add: asked, onAddTaken: taken } = addRef.current;
     if (!asked || addDone.current === asked.nonce) return;
-    if (!startCreate("full", asked.title)) {
+    if (!startCreate("full", asked.title, asked.at)) {
       if (!overviewRead) return;
       const why = overview && targets ? createReasonFor(overview, targets) : null;
       if (why) noteSeriesNotice(why);
@@ -1498,9 +1525,11 @@ export function CalendarView({
   // People already in the user's Google and Outlook calendars, for the editors' guest box (an event's
   // and a new one's): worked out here, over the rows this view holds, so no contacts are read (C12;
   // never a subscription's).
+  // Only while an editor is open: it goes over every guest of every row.
+  const editorOpen = editing !== null || creating?.mode === "full";
   const suggestions = useMemo(
-    () => guestSuggestions(events, overview?.calendars ?? [], null),
-    [events, overview],
+    () => (editorOpen ? guestSuggestions(events, overview?.calendars ?? [], null) : NO_SUGGESTIONS),
+    [editorOpen, events, overview],
   );
   // The address of the account a synced event's calendar belongs to.
   const accountOf = (ev: CalendarEvent): string | null => {
@@ -1666,9 +1695,14 @@ export function CalendarView({
   // task and milestone overlays, which are the board's own cards. So its columns' events strips
   // hold the synced events and the pinboard's timeline entries (R1), and a task's link finds its
   // event there. The milestones come unless the Milestones overlay is hidden.
+  // Only while the Runway shows: no other view reads its strips, and filling them goes over every
+  // event of the months read.
   const runwayEvents = useMemo(
-    () => visibleEvents.filter((e) => !isTaskEvent(e) && !isMilestoneEvent(e)),
-    [visibleEvents],
+    () =>
+      runwayShown
+        ? visibleEvents.filter((e) => !isTaskEvent(e) && !isMilestoneEvent(e))
+        : NO_EVENTS,
+    [runwayShown, visibleEvents],
   );
   const showAgendaList = useCallback(() => onAgendaModeChange("list"), [onAgendaModeChange]);
   const runwayMilestones = useMemo(
@@ -1676,7 +1710,8 @@ export function CalendarView({
     [hidden, milestones],
   );
   // The Runway's model lives here, not in either board: the top bar and the Agenda's filters read it
-  // where the Runway is not mounted. It is cheap (memoised on the lists), so it is always built.
+  // where the Runway is not mounted. Without its events it is cheap (memoised on the lists), so it
+  // is always built.
   // The events a milestone links to (All-day keeps them: the milestone has no overlay of its own)
   // and the met milestones' overlay ids (Hide done takes their overlays off the List).
   const milestoneUids = useMemo(() => milestoneEventUids(milestones), [milestones]);
@@ -1755,16 +1790,18 @@ export function CalendarView({
       ]),
     [writes.moves, movingMilestones],
   );
+  // Known once for the view: asking the system for every event drawn is slow.
+  const zoneKnown = useMemo(() => deviceTimeZoneOrNull() !== null, []);
   const capability = useCallback(
     (ev: CalendarEvent) =>
       // `dragCapability` says a birthday's own line by the pointer (C20, `dragReason`).
       dragCapability(ev, {
         rights: rights(ev),
         pending: movingIds.has(ev.id),
-        zoneKnown: deviceTimeZoneOrNull() !== null,
+        zoneKnown,
         milestoneLinked: isMilestoneEvent(ev) && !!milestoneOf(ev)?.event_uid,
       }),
-    [rights, movingIds, milestoneOf],
+    [rights, movingIds, zoneKnown, milestoneOf],
   );
   const shownById = useMemo(() => new Map(shownEvents.map((e) => [e.id, e])), [shownEvents]);
 
@@ -1853,6 +1890,55 @@ export function CalendarView({
     focus: focusEvent,
   });
   const moveAsk = drops.ask;
+
+  // An event the Focus box asked to move (#1447), after the yes there. It is moved as a drop moves it, from
+  // the row the Calendar holds, so the same rights, questions and Undo apply. The yes was for a move from the
+  // time the box showed: where the event has another by now, nothing is moved.
+  const [askedMove, setAskedMove] = useState<{ event: CalendarEvent; at: EventAt } | null>(null);
+  const moveNonce = move?.nonce;
+  const moveTakenRef = useRef(onMoveTaken);
+  moveTakenRef.current = onMoveTaken;
+  useEffect(() => {
+    if (!move) return;
+    const day = parseLocal(move.event.start, move.event.all_day);
+    if (day) setCursor(view === "week" ? startOfWeek(day) : day);
+    setAskedMove({ event: move.event, at: move.at });
+    moveTakenRef.current?.();
+    // Only a new ask moves anything, as `reveal`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [moveNonce]);
+  useEffect(() => {
+    if (!askedMove) return;
+    const { event, at } = askedMove;
+    const say = (text: string) => {
+      setAskedMove(null);
+      noteSeriesNotice(text);
+    };
+    const row = events.find((e) => e.id === event.id);
+    if (!row || !overviewRead) {
+      const wait = window.setTimeout(
+        () => say("PM couldn't find that event in your calendar, so nothing was moved."),
+        ASKED_MOVE_WAIT_MS,
+      );
+      return () => window.clearTimeout(wait);
+    }
+    if (row.start !== event.start || row.end !== event.end) {
+      say(`"${row.summary}" has another time by now, so nothing was moved. Ask again on Focus.`);
+      return;
+    }
+    const can = capability(row);
+    const from = timingOf(row);
+    const to = movedTo(row, at);
+    if (!can.move || !from || !to) {
+      say(can.reason ?? "PM can't move this event.");
+      return;
+    }
+    setAskedMove(null);
+    drops.drop({ effect: "commit", row, from, to, resize: false });
+    const day = parseLocal(to.kind === "all_day" ? to.first : to.start.day, true);
+    if (day) setCursor(view === "week" ? startOfWeek(day) : day);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [askedMove, events, overviewRead, capability]);
 
   // Where a click or drag on empty space creates (C17): the calendar New event would start on,
   // and only with this computer's zone, since the slot is its wall time (C16 critique C1-L17).
@@ -1989,6 +2075,8 @@ export function CalendarView({
   // for the open-ended agenda it's everything from the anchor day forward. What a filter is hiding
   // isn't counted: the strip says what the view shows.
   const chromeCount = useMemo(() => {
+    // Nothing else says it, and counting goes over every event at each step.
+    if (!isTerminal) return 0;
     // The Runway counts the open tasks it can show (not parked, not an archived project's).
     if (runwayShown) {
       return tasks.filter(
@@ -2015,7 +2103,7 @@ export function CalendarView({
       const span = eventDaySpan(e);
       return span && span.startDay.getTime() < endMs && span.endDay.getTime() >= startMs;
     }).length;
-  }, [list, kindsVisible, view, cursor, dayCount, runwayShown, tasks, archived]);
+  }, [isTerminal, list, kindsVisible, view, cursor, dayCount, runwayShown, tasks, archived]);
 
   if (loading && !overview) {
     return (
@@ -2064,10 +2152,12 @@ export function CalendarView({
       switch (view) {
         case "month":
           return (
-            <TerminalMonthTable
+            <MonthView
+              text
               cursor={cursor}
               events={kindsVisible}
               colorOf={colorOf}
+              onFocusDate={onFocusDate}
               now={now}
               onEventClick={onEventClick}
               onSelectDay={onSelectYearDay}
@@ -2075,19 +2165,23 @@ export function CalendarView({
           );
         case "year":
           return (
-            <TerminalYearTable
+            <YearView
+              text
               cursor={cursor}
               events={kindsVisible}
               onSelectDay={onSelectYearDay}
+              onFocusDate={onFocusDate}
             />
           );
         case "day":
         case "week":
           return (
-            <TerminalAgenda
+            <TerminalDays
+              cursor={cursor}
+              days={gridDays.length}
               events={visibleEvents}
               colorOf={colorOf}
-              days={gridDays}
+              onFocusDate={onFocusDate}
               now={now}
               onEventClick={onEventClick}
             />
@@ -2101,6 +2195,7 @@ export function CalendarView({
               events={list.shown}
               colorOf={colorOf}
               fromDay={cursor}
+              until={loadWindow.end}
               now={now}
               onEventClick={onEventClick}
               emptyText={listEmptyText}
@@ -2118,6 +2213,7 @@ export function CalendarView({
           <AgendaView
             events={list.shown}
             fromDay={cursor}
+            until={loadWindow.end}
             colorOf={colorOf}
             now={now}
             onEventClick={onEventClick}
@@ -2234,7 +2330,7 @@ export function CalendarView({
           onEventKindsChange,
         }}
         add={{
-          google: hasGoogle,
+          google: canTakeEvents,
           createReason,
           onCreate: () => startCreate("full"),
           onQuickCreate: () => startCreate("quick"),

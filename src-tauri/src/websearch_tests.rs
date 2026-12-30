@@ -190,8 +190,10 @@ fn nothing_but_a_sent_message_can_search() {
     let chat = chat.split("#[cfg(test)]\nmod tests").next().unwrap();
     let squeezed: String = chat.split_whitespace().collect();
     assert_eq!(squeezed.matches("websearch::for_message(").count(), 1);
-    assert!(squeezed
-        .contains("websearch::for_message(choice==websearch::WebChoice::On||may_decide,web_on,"));
+    // Or by a line from Focus, which no screen can ask for and `may_go` decides (`only_focus_starts_a_lookup`).
+    assert!(squeezed.contains(
+        "websearch::for_message(choice==websearch::WebChoice::On||may_decide||looks_up.is_some(),web_on,"
+    ));
     assert!(
         squeezed.contains("letmay_decide=choice==websearch::WebChoice::Auto&&web_on&&web_auto;")
     );

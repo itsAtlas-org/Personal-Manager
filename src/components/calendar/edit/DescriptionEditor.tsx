@@ -62,6 +62,7 @@ import {
 } from "../../ui";
 import { RichDescription } from "../parts/RichDescription";
 import { LinkPanel } from "./LinkPanel";
+import { useService } from "./service";
 
 export interface DescriptionEditorProps {
   /** The description as the draft holds it. */
@@ -76,6 +77,8 @@ export interface DescriptionEditorProps {
   id?: string;
   /** Focus the box, the caret at the end (after "Replace with plain text…"). */
   autoFocus?: boolean;
+  /** Words only: iCloud keeps no formatting, so there are no buttons and no keys for any. */
+  plain?: boolean;
   /** Opens a mail link's address in the mail app (`useMailLink`'s `open`), for Ctrl+click. */
   onMail: (target: string) => void;
 }
@@ -246,6 +249,7 @@ export function DescriptionEditor({
   labelledBy,
   id,
   autoFocus,
+  plain = false,
   onMail,
 }: DescriptionEditorProps) {
   const host = useRef<HTMLDivElement>(null);
@@ -336,7 +340,7 @@ export function DescriptionEditor({
    *  `aria-expanded` says; its shortcut, pressed in the box, opens it again on the selection there. */
   function run(key: FormatKeyName, button = false) {
     const box = host.current;
-    if (!box || disabled) return;
+    if (!box || disabled || plain) return;
     if (key === "link" && button && panel !== null) {
       closePanel(box);
       return;
@@ -455,41 +459,43 @@ export function DescriptionEditor({
 
   return (
     <div className="flex flex-col gap-1.5">
-      <div
-        role="toolbar"
-        aria-label="Description formatting"
-        data-help="calendar-description-format"
-        className="flex flex-wrap items-center gap-0.5"
-        onKeyDown={onToolbarKey}
-      >
-        {FORMAT_BUTTONS.map((b, k) => {
-          const on = b.key === "link" ? pressed.link || panel !== null : pressed[b.key];
-          return (
-            <Tooltip key={b.key} label={`${b.label} · ${b.hint}`}>
-              <IconButton
-                ref={(el) => {
-                  buttons.current[k] = el;
-                }}
-                label={b.label}
-                // The tooltip says it; a native one would show beside it.
-                title=""
-                variant={on ? "pressed" : "ghost"}
-                aria-pressed={b.toggle ? on : undefined}
-                aria-expanded={b.key === "link" ? panel !== null : undefined}
-                aria-keyshortcuts={b.keys}
-                tabIndex={k === stop ? 0 : -1}
-                disabled={disabled}
-                // The selection stays in the box, so the command lands where the caret is.
-                onMouseDown={(e) => e.preventDefault()}
-                onFocus={() => setStop(k)}
-                onClick={() => run(b.key, true)}
-              >
-                {ICONS[b.key]}
-              </IconButton>
-            </Tooltip>
-          );
-        })}
-      </div>
+      {!plain && (
+        <div
+          role="toolbar"
+          aria-label="Description formatting"
+          data-help="calendar-description-format"
+          className="flex flex-wrap items-center gap-0.5"
+          onKeyDown={onToolbarKey}
+        >
+          {FORMAT_BUTTONS.map((b, k) => {
+            const on = b.key === "link" ? pressed.link || panel !== null : pressed[b.key];
+            return (
+              <Tooltip key={b.key} label={`${b.label} · ${b.hint}`}>
+                <IconButton
+                  ref={(el) => {
+                    buttons.current[k] = el;
+                  }}
+                  label={b.label}
+                  // The tooltip says it; a native one would show beside it.
+                  title=""
+                  variant={on ? "pressed" : "ghost"}
+                  aria-pressed={b.toggle ? on : undefined}
+                  aria-expanded={b.key === "link" ? panel !== null : undefined}
+                  aria-keyshortcuts={b.keys}
+                  tabIndex={k === stop ? 0 : -1}
+                  disabled={disabled}
+                  // The selection stays in the box, so the command lands where the caret is.
+                  onMouseDown={(e) => e.preventDefault()}
+                  onFocus={() => setStop(k)}
+                  onClick={() => run(b.key, true)}
+                >
+                  {ICONS[b.key]}
+                </IconButton>
+              </Tooltip>
+            );
+          })}
+        </div>
+      )}
       {panel && (
         <LinkPanel
           key={panel.key}
@@ -621,6 +627,7 @@ export function ReplaceQuestion({
   onReplace: () => void;
   onKeep: () => void;
 }) {
+  const { say } = useService();
   return (
     <ConfirmDialog
       open={open}
@@ -633,7 +640,9 @@ export function ReplaceQuestion({
       PM keeps the words, line breaks and lists, and writes each link's address after its words.{" "}
       {copy
         ? "The original keeps its formatting; this copy won't have it."
-        : "The formatting goes from Google Calendar when you save; until then, Cancel or close the editor to keep it."}
+        : say(
+            "The formatting goes from Google Calendar when you save; until then, Cancel or close the editor to keep it.",
+          )}
     </ConfirmDialog>
   );
 }

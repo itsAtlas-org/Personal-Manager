@@ -551,7 +551,8 @@ async fn a_street_on_its_way_when_the_page_asks_for_people_is_dropped() {
     let (host, session) = world();
     host.map().set_streaming(true).unwrap();
     tile(&host, &session, (0, 0, 0)).await;
-    host.map().net().send_takes(Duration::from_millis(700));
+    // Long enough that a busy machine is still far from it when the streets are dropped.
+    host.map().net().send_takes(Duration::from_secs(3));
     let ask = |z: u32, x: u32| {
         let (host, session) = (host.clone(), session.clone());
         tokio::spawn(async move { tile(&host, &session, (z, x, 0)).await })
@@ -568,7 +569,7 @@ async fn a_street_on_its_way_when_the_page_asks_for_people_is_dropped() {
         assert!(is_held(street.await.unwrap()));
     }
     assert!(
-        began.elapsed() < Duration::from_millis(350),
+        began.elapsed() < Duration::from_millis(1500),
         "not waited out"
     );
     assert!(matches!(town.await.unwrap(), Reply::Binary { .. }));

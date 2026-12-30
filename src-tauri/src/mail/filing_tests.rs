@@ -1,0 +1,479 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! Filing against the made-up server, with PM's copy beside it: after every press the two say the same.
+
+use super::*;
+use crate::mail::imap::fake::{Drawer, Letter, Mailbox, Says};
+use crate::mail::learn::Like;
+use crate::mail::store::{Marks, Scope};
+use crate::mail::sync::tests::{a_store, count, inbox, read, subjects, wanted, TestStore, SOURCE};
+use crate::secret::Secret;
+
+const TOM: &str = "Tom Reed <tom@pier4.example>";
+const BOT: &str = "GitHub <notifications@github.example>";
+
+fn letter(uid: u32, from: &str, subject: &str) -> Letter {
+    let day = 1 + uid % 28;
+    Letter::new(
+        uid,
+        from,
+        subject,
+        &format!("{day:02}-Dec-2026 09:00:00 +0000"),
+        "Hello",
+    )
+}
+
+fn mailbox(says: Says) -> Mailbox {
+    Mailbox {
+        files: Some(says),
+        ..Mailbox::with(vec![
+            Drawer::new(
+                "INBOX",
+                vec![
+                    letter(4, TOM, "The room"),
+                    letter(5, BOT, "[atlas/pm] Run failed"),
+                    letter(9, BOT, "[atlas/pm] Run passed"),
+                ],
+            ),
+            Drawer::new(
+                "Trips",
+                vec![letter(3, TOM, "The boat"), letter(6, TOM, "The train")],
+            ),
+            Drawer::new("Empty", Vec::new()),
+        ])
+    }
+}
+
+fn folder(store: &TestStore, name: &str) -> i64 {
+    let all = store::folder_rows(&store.conn)
+        .unwrap()
+        .remove(SOURCE)
+        .unwrap();
+    all.iter().find(|f| f.name == name).expect(name).id
+}
+
+fn in_folder(store: &TestStore, name: &str) -> Vec<String> {
+    let id = folder(store, name);
+    subjects(store, &wanted(Scope::Folder { id }))
+}
+
+fn id_of(store: &TestStore, subject: &str) -> i64 {
+    let all = store::list(&store.conn, &wanted(Scope::Everything)).unwrap();
+    all.rows
+        .iter()
+        .find(|r| r.subject == subject)
+        .expect(subject)
+        .id
+}
+
+async fn client(mailbox: &Mailbox) -> Client<tokio::io::DuplexStream> {
+    let mut client = mailbox.open().await;
+    client.login("sam", &Secret::from("abcd")).await.unwrap();
+    client
+}
+
+async fn run(
+    store: &TestStore,
+    mailbox: &Mailbox,
+    groups: &[Group],
+    press: i64,
+) -> (Filed, Step<()>) {
+    let mut done = Filed::default();
+    let mut client = client(mailbox).await;
+    for group in groups {
+        if let Err(e) = move_group(store, &mut client, group, press, &mut done).await {
+            return (done, Err(e));
+        }
+    }
+    (done, Ok(()))
+}
+
+async fn file(
+    store: &TestStore,
+    mailbox: &Mailbox,
+    press: i64,
+    what: &[(&str, &str)],
+) -> (Filed, Step<()>) {
+    let mails: Vec<Wanted> = what
+        .iter()
+        .map(|(subject, to)| to_folder(id_of(store, subject), folder(store, to)))
+        .collect();
+    let groups = filed::groups(&store.conn, &mails).unwrap();
+    run(store, mailbox, &groups, press).await
+}
+
+async fn undo(store: &TestStore, mailbox: &Mailbox, press: i64) -> Filed {
+    let filed::Back { groups, stuck, .. } = filed::groups_back(&store.conn, press).unwrap();
+    assert_eq!(stuck, 0);
+    let (done, end) = run(store, mailbox, &groups, press + 1).await;
+    end.unwrap();
+    done
+}
+
+fn to_folder(id: i64, folder: i64) -> Wanted {
+    Wanted {
+        id,
+        folder,
+        from: None,
+    }
+}
+
+/// PM's copy and the mailbox have the same mail in the same folders.
+fn assert_alike(store: &TestStore, mailbox: &Mailbox) {
+    for (name, path) in [("Inbox", "INBOX"), ("Trips", "Trips"), ("Empty", "Empty")] {
+        let (mut here, mut there) = (in_folder(store, name), mailbox.holds(path));
+        here.sort();
+        there.sort();
+        assert_eq!(here, there, "{name}");
+    }
+}
+
+#[tokio::test]
+async fn a_press_moves_mail_at_the_server_and_here_and_undo_puts_it_back() {
+    for says in [Says::NewNumbers, Says::NewNumbersAtTheEnd] {
+        let (store, mailbox) = (a_store(), mailbox(says));
+        read(&store, &mailbox).await.unwrap();
+        let failed = id_of(&store, "[atlas/pm] Run failed");
+        store::put_opened(&store.conn, failed, true).unwrap();
+        let what = [
+            ("[atlas/pm] Run failed", "Empty"),
+            ("[atlas/pm] Run passed", "Empty"),
+            ("The room", "Trips"),
+        ];
+        let (done, end) = file(&store, &mailbox, 7, &what).await;
+        assert_eq!(
+            (end, done.press, done.moved.len(), done.missing),
+            (Ok(()), Some(7), 3, 0)
+        );
+        assert!(mailbox.holds("INBOX").is_empty() && inbox(&store).is_empty());
+        assert_alike(&store, &mailbox);
+        // The same row, so the page still knows it, and its text is still here.
+        let (mail, _) = store::mail(&store.conn, failed).unwrap().unwrap();
+        assert_eq!(
+            (mail.row.folder.as_str(), mail.text.as_deref()),
+            ("Empty", Some("Hello"))
+        );
+        // Read in PM is read at the server once it is filed; the unread one stays unread.
+        let flags: Vec<_> = mailbox.now()[2].letters.iter().map(|l| l.flags).collect();
+        assert_eq!(flags, ["\\Seen", ""]);
+        assert!(mail.row.read_there);
+
+        // The next pass has nothing to say about it, and brings nothing back.
+        read(&store, &mailbox).await.unwrap();
+        assert_alike(&store, &mailbox);
+        assert_eq!(id_of(&store, "[atlas/pm] Run failed"), failed);
+
+        assert_eq!(undo(&store, &mailbox, 7).await.moved.len(), 3);
+        assert_eq!(mailbox.holds("INBOX").len(), 3);
+        assert_alike(&store, &mailbox);
+        assert!(mailbox.now()[0].letters.iter().all(|l| l.flags.is_empty()));
+        read(&store, &mailbox).await.unwrap();
+        assert_alike(&store, &mailbox);
+        // Taken back once, it isn't taken back again.
+        assert!(filed::groups_back(&store.conn, 7)
+            .unwrap()
+            .groups
+            .is_empty());
+    }
+}
+
+#[tokio::test]
+async fn a_server_that_doesnt_say_the_new_numbers_is_asked_by_the_next_pass() {
+    let (store, mailbox) = (a_store(), mailbox(Says::Nothing));
+    read(&store, &mailbox).await.unwrap();
+    let (done, end) = file(&store, &mailbox, 7, &[("The room", "Trips")]).await;
+    assert_eq!((end, done.moved.len()), (Ok(()), 1));
+    assert_eq!(mailbox.holds("Trips").len(), 3);
+    assert_eq!(in_folder(&store, "Trips").len(), 2);
+    // Until then PM can't take it back, and says so.
+    assert_eq!(filed::groups_back(&store.conn, 7).unwrap().stuck, 1);
+    read(&store, &mailbox).await.unwrap();
+    assert_alike(&store, &mailbox);
+    undo(&store, &mailbox, 7).await;
+    assert_eq!(mailbox.holds("INBOX").len(), 3);
+}
+
+#[tokio::test]
+async fn what_the_server_refuses_stays_where_it_is_in_both() {
+    for says in ["[OVERQUOTA] full", "[CANNOT] no"] {
+        let (store, mailbox) = (a_store(), mailbox(Says::No(says)));
+        read(&store, &mailbox).await.unwrap();
+        let (done, end) = file(&store, &mailbox, 7, &[("The room", "Trips")]).await;
+        assert!(end.is_err() && done.press.is_none() && done.moved.is_empty());
+        assert_alike(&store, &mailbox);
+        assert_eq!(count(&store, "SELECT COUNT(*) FROM mail_filings"), 0);
+    }
+}
+
+/// A line that goes dead halfway leaves every mail in one of the two folders, says that the press stopped,
+/// and the next pass shows where each one is.
+#[tokio::test]
+async fn a_line_that_goes_dead_halfway_loses_no_mail() {
+    let what = [
+        ("The room", "Trips"),
+        ("[atlas/pm] Run failed", "Empty"),
+        ("[atlas/pm] Run passed", "Empty"),
+    ];
+    // Before the second folder's move reached the server: the first is done and can be taken back.
+    let (store, mut there) = (a_store(), mailbox(Says::NewNumbers));
+    read(&store, &there).await.unwrap();
+    there.hangs_up_at = Some("\"Empty\"");
+    let (done, end) = file(&store, &there, 7, &what).await;
+    assert!(end.is_err());
+    assert_eq!((done.press, done.moved.len()), (Some(7), 1));
+    assert_eq!(there.holds("Empty").len(), 0);
+    assert_alike(&store, &there);
+    there.hangs_up_at = None;
+    undo(&store, &there, 7).await;
+    assert_alike(&store, &there);
+
+    // After it: the server moved the mail and nobody heard. PM claims nothing and reads it again.
+    let (store, there) = (a_store(), mailbox(Says::HangsUp));
+    read(&store, &there).await.unwrap();
+    let (done, end) = file(&store, &there, 7, &what[..1]).await;
+    assert!(end.is_err() && done.press.is_none() && done.moved.is_empty());
+    assert_eq!(there.holds("Trips").len(), 3);
+    assert_eq!(in_folder(&store, "Inbox").len(), 3);
+    read(&store, &there).await.unwrap();
+    assert_alike(&store, &there);
+}
+
+#[tokio::test]
+async fn a_folder_or_a_mail_that_went_away_meanwhile_moves_nothing_else() {
+    let (store, mut there) = (a_store(), mailbox(Says::NewNumbers));
+    read(&store, &there).await.unwrap();
+    // The mail was deleted on a phone, and the folder it was to go to renamed.
+    there.drawers[0].letters.remove(0);
+    let (done, end) = file(&store, &there, 7, &[("The room", "Trips")]).await;
+    assert_eq!((end, done.missing, done.moved.len()), (Ok(()), 1, 0));
+    assert_eq!(inbox(&store).len(), 2);
+    there.drawers.remove(2);
+    let (_, end) = file(&store, &there, 8, &[("[atlas/pm] Run passed", "Empty")]).await;
+    assert_eq!(end, Err(crate::mail::imap::NO_FOLDER));
+    // The inbox in a new life: its numbers may be other mails' now.
+    there.drawers[0].validity = 2;
+    let (_, end) = file(&store, &there, 9, &[("[atlas/pm] Run passed", "Trips")]).await;
+    assert!(matches!(end, Err(MailError::Failed(_))));
+    assert_eq!(
+        (there.holds("INBOX").len(), there.holds("Trips").len()),
+        (2, 2)
+    );
+}
+
+#[tokio::test]
+async fn a_pass_that_began_before_a_press_neither_drops_the_mail_nor_brings_it_back() {
+    let (store, mailbox) = (a_store(), mailbox(Says::NewNumbers));
+    read(&store, &mailbox).await.unwrap();
+    let (from, to) = (folder(&store, "Inbox"), folder(&store, "Trips"));
+    // What the pass was told of both folders, before the press.
+    let before = |uids: &[u32], next| Marks {
+        all: uids.iter().copied().collect(),
+        next: Some(next),
+        ..Marks::default()
+    };
+    let (of_inbox, of_trips) = (before(&[4, 5, 9], 10), before(&[3, 6], 7));
+    file(&store, &mailbox, 7, &[("The room", "Trips")])
+        .await
+        .1
+        .unwrap();
+    store::reconcile(&store.conn, to, &of_trips).unwrap();
+    let (_, missing) = store::reconcile(&store.conn, from, &of_inbox).unwrap();
+    assert_eq!(missing, [4]);
+    let brought = store::NewMessage {
+        uid: 4,
+        received_at: "2026-12-05T09:00:00Z".into(),
+        seen: false,
+        flagged: false,
+        answered: false,
+        head: Default::default(),
+        shape: Default::default(),
+        remote_id: None,
+    };
+    store::put_messages(&store.conn, from, vec![brought]).unwrap();
+    assert_alike(&store, &mailbox);
+    // A mail that is gone when a later pass asks does go.
+    store::reconcile(&store.conn, to, &before(&[3, 6], 8)).unwrap();
+    assert_eq!(in_folder(&store, "Trips").len(), 2);
+}
+
+#[tokio::test]
+async fn a_new_folder_is_made_once_and_can_be_filed_in() {
+    let (store, mailbox) = (a_store(), mailbox(Says::NewNumbers));
+    read(&store, &mailbox).await.unwrap();
+    let mut line = client(&mailbox).await;
+    for name in ["Caf\u{e9} & bills", "Caf\u{e9} & bills"] {
+        let id = make(&store, &mut line, SOURCE, name).await.unwrap();
+        assert_eq!(folder(&store, "Caf\u{e9} & bills"), id);
+    }
+    assert_eq!(mailbox.now().len(), 4);
+    assert_eq!(
+        filed::folder_called(&store.conn, SOURCE, "trips").unwrap(),
+        Some(folder(&store, "Trips"))
+    );
+    // PM leaves deleted mail alone, so it doesn't file there either.
+    assert!(make(&store, &mut line, SOURCE, "Trash").await.is_err());
+    // Never read before, it starts the life the server names, and undo works from it.
+    file(&store, &mailbox, 7, &[("The room", "Caf\u{e9} & bills")])
+        .await
+        .1
+        .unwrap();
+    assert_eq!(in_folder(&store, "Caf\u{e9} & bills"), ["The room"]);
+    undo(&store, &mailbox, 7).await;
+    assert_eq!(inbox(&store).len(), 3);
+}
+
+#[test]
+fn a_folders_name_is_one_the_server_can_keep() {
+    assert_eq!(folder_name("  Work /  Clients ").unwrap(), "Work / Clients");
+    for bad in [
+        "", "  ", "/", "a//b", "/a", "a/", "In*", "50%", "a\"b", "a\\b", "InBox",
+    ] {
+        assert!(folder_name(bad).is_err(), "{bad}");
+    }
+    assert!(folder_name(&"a".repeat(81)).is_err());
+}
+
+#[tokio::test]
+async fn pm_expects_a_mail_where_mail_like_it_lies_and_learns_from_each_press() {
+    let (store, mailbox) = (a_store(), mailbox(Says::NewNumbers));
+    read(&store, &mailbox).await.unwrap();
+    let (room, passed) = (
+        id_of(&store, "The room"),
+        id_of(&store, "[atlas/pm] Run passed"),
+    );
+    let expects = |id: i64| {
+        filed::expected(&store.conn, &[id])
+            .unwrap()
+            .remove(&id)
+            .unwrap()
+    };
+    // Two of Tom's lie in Trips, sorted there long before PM.
+    let guess = expects(room).guess.unwrap();
+    assert_eq!(
+        (guess.folder, guess.like, guess.own),
+        (folder(&store, "Trips"), Like::Sender, false)
+    );
+    assert_eq!(expects(passed).guess, None);
+    // Only what was read is ready, and only what has a folder.
+    assert!(filed::ready(&store.conn).unwrap().is_empty());
+    for id in [room, passed] {
+        store::put_opened(&store.conn, id, true).unwrap();
+    }
+    let ready: Vec<i64> = filed::ready(&store.conn)
+        .unwrap()
+        .iter()
+        .map(|r| r.id)
+        .collect();
+    assert_eq!(ready, [room]);
+
+    // One press teaches the rest of its kind.
+    file(&store, &mailbox, 7, &[("[atlas/pm] Run failed", "Empty")])
+        .await
+        .1
+        .unwrap();
+    let guess = expects(passed).guess.unwrap();
+    assert_eq!(
+        (guess.folder, guess.like, guess.own),
+        (folder(&store, "Empty"), Like::Subject, true)
+    );
+    assert_eq!(filed::ready(&store.conn).unwrap().len(), 2);
+    // Taken back, it was never said.
+    undo(&store, &mailbox, 7).await;
+    assert_eq!(
+        expects(passed),
+        filed::Expected {
+            guess: None,
+            likely: vec![]
+        }
+    );
+
+    // A new address of a company PM knows.
+    let conn = &store.conn;
+    conn.execute(
+        "UPDATE mail_messages SET from_address = 'crew@mail.pier4.example' WHERE id = ?1",
+        [room],
+    )
+    .unwrap();
+    assert_eq!(expects(room).guess, None, "two of a company are too few");
+    assert_eq!(expects(room).likely, [folder(&store, "Trips")]);
+}
+
+#[tokio::test]
+async fn a_mail_goes_only_to_a_folder_of_its_own_account_and_not_to_sent() {
+    let (store, mut there) = (a_store(), mailbox(Says::NewNumbers));
+    there.drawers.push(Drawer::new("Sent Messages", Vec::new()));
+    read(&store, &there).await.unwrap();
+    let id = id_of(&store, "The room");
+    let conn = &store.conn;
+    conn.execute_batch(
+        "INSERT INTO connector_sources(id, provider, service, label, account_email) \
+             VALUES ('icloudmail:b', 'icloud', 'mail', 'b', 'b@me.com'); \
+         INSERT INTO mail_folders(id, source_id, path, name, role) \
+             VALUES (900, 'icloudmail:b', 'Trips', 'Trips', 'other');",
+    )
+    .unwrap();
+    for to in [900, folder(&store, "Sent"), 901] {
+        assert!(filed::groups(conn, &[to_folder(id, to)]).is_err(), "{to}");
+    }
+    // Already there, not in PM, or named twice: nothing to ask the server.
+    let here = folder(&store, "Inbox");
+    let trips = folder(&store, "Trips");
+    assert!(filed::groups(conn, &[to_folder(id, here)])
+        .unwrap()
+        .is_empty());
+    assert!(filed::groups(conn, &[to_folder(12_345, trips)])
+        .unwrap()
+        .is_empty());
+    let twice = [to_folder(id, trips), to_folder(id, trips)];
+    assert_eq!(filed::groups(conn, &twice).unwrap()[0].items.len(), 1);
+}
+
+/// An account PM only reads (Gmail, until filing is turned on): no folder is expected and a press is
+/// refused before anything is asked of a server.
+#[tokio::test]
+async fn an_account_pm_cannot_file_in_offers_nothing() {
+    let store = a_store();
+    read(&store, &mailbox(Says::NewNumbers)).await.unwrap();
+    let conn = &store.conn;
+    let id = id_of(&store, "The room");
+    store::put_opened(conn, id, true).unwrap();
+    let wanted = [to_folder(id, folder(&store, "Trips"))];
+    assert_eq!(filed::expected(conn, &[id]).unwrap().len(), 1);
+    assert_eq!(filed::ready(conn).unwrap().len(), 1);
+    assert_eq!(filed::groups(conn, &wanted).unwrap().len(), 1);
+
+    conn.execute_batch("PRAGMA foreign_keys = OFF;").unwrap();
+    conn.execute(
+        "UPDATE connector_sources SET id = 'other:sam', provider = 'google'",
+        [],
+    )
+    .unwrap();
+    conn.execute("UPDATE mail_folders SET source_id = 'other:sam'", [])
+        .unwrap();
+    assert!(filed::expected(conn, &[id]).unwrap().is_empty());
+    assert!(filed::ready(conn).unwrap().is_empty());
+    assert!(filed::groups(conn, &wanted).is_err());
+    let refused = filed::must_file(conn, "other:sam").unwrap_err().to_string();
+    assert!(refused.contains("Turn on filing"), "{refused}");
+    // Outlook is one: PM may only read it (I-47).
+    store::link_outlook(conn, "sam@example.org").unwrap();
+    assert!(filed::must_file(conn, &store::outlook_source_id("sam@example.org")).is_err());
+}
+
+/// What was filed goes with the account, and says nothing in a folder's next life.
+#[tokio::test]
+async fn what_was_filed_goes_with_the_account() {
+    let (store, mailbox) = (a_store(), mailbox(Says::NewNumbers));
+    read(&store, &mailbox).await.unwrap();
+    file(&store, &mailbox, 7, &[("The room", "Trips")])
+        .await
+        .1
+        .unwrap();
+    store::put_validity(&store.conn, folder(&store, "Trips"), 2).unwrap();
+    let back = filed::groups_back(&store.conn, 7).unwrap();
+    assert_eq!((back.groups.len(), back.stuck), (0, 1));
+    assert_eq!(count(&store, "SELECT COUNT(*) FROM mail_filings"), 1);
+    store::unlink(&store.conn, "sam@icloud.com").unwrap();
+    assert_eq!(count(&store, "SELECT COUNT(*) FROM mail_filings"), 0);
+}

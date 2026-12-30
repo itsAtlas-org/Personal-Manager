@@ -51,6 +51,10 @@ pub struct Entry {
     pub id: String,
     pub date: String,
     pub label: String,
+    /// The calendar that shows the same day of the same thing, because PM keeps it there for the mod
+    /// (`mod_calendar_sync`): this entry is drawn only while that calendar is hidden.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub twin: Option<String>,
 }
 
 /// JavaScript's `String.prototype.trim` set: Rust's `White_Space` minus U+0085 plus U+FEFF. The one
@@ -137,6 +141,7 @@ fn visit(w: &Value, out: &mut Vec<Entry>) {
                     id: format!("{widget_id}:{item_id}"),
                     date,
                     label: if label.is_empty() { UNTITLED } else { label }.to_owned(),
+                    twin: None,
                 });
             }
         }
@@ -191,6 +196,7 @@ pub fn clamp_overlay(entries: Vec<Entry>) -> Vec<Entry> {
             id: e.id,
             date,
             label,
+            twin: None,
         });
     }
     out

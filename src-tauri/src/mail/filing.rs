@@ -1,0 +1,442 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! Filing: the one place where PM changes a mailbox (INVARIANTS.md I-47). A mail goes to another folder
+//! of its account, a folder is made, and a press is taken back. Each of them is a press of the person's:
+//! only `commands/mail_filing.rs` calls this, and no pass, schedule, model, mod or connected app does.
+//!
+//! **In what order.** The server first, then PM's copy, so PM never shows a mail where it isn't. The
+//! server's move is one step, so a line that goes dead halfway leaves every mail in one of the two
+//! folders; PM doesn't try again by itself, it reads the account again and shows where things are.
+//! Gmail's folders are labels: there a move is one question that puts one on and takes one off.
+//!
+//! One press at a time. The connection is kept for a short while, so filing a whole inbox mail by mail
+//! doesn't sign in for each.
+
+use std::time::Duration;
+
+use chrono::{DateTime, Utc};
+use tauri::{AppHandle, Manager};
+
+use super::filed::{self, Group, Item, Wanted};
+use super::gmail;
+use super::gmail::change::{self, Change, NOT_ALLOWED, NO_LABEL};
+use super::imap::{parse, Client, Line, MailError, Wire, MOVE_AT_ONCE};
+use super::store::Provider;
+use super::sync::Store;
+use super::{announce, gmail_client, signed_in, store, AppStore};
+use crate::error::{Error, Result};
+use crate::AppState;
+
+/// How long a connection waits for the next press.
+const KEEP_FOR: i64 = 45;
+/// How long one that waited gets to show that it still works.
+const STILL_THERE: Duration = Duration::from_secs(5);
+/// The longest name a folder can be given here.
+const LONGEST_NAME: usize = 80;
+
+type Step<T> = std::result::Result<T, MailError>;
+
+/// A signed-in connection between two presses.
+pub struct Kept {
+    source_id: String,
+    epoch: u64,
+    line: Line,
+    used: DateTime<Utc>,
+}
+
+/// What a press came to.
+#[derive(Debug, Default, serde::Serialize)]
+pub struct Filed {
+    /// What to take back with [`undo`], when anything moved.
+    pub press: Option<i64>,
+    /// The mails that are in their new folder, by the ids the page asked with.
+    pub moved: Vec<i64>,
+    /// How many weren't in their folder any more: moved or deleted somewhere else.
+    pub missing: usize,
+    /// Why the rest stayed where it is.
+    pub stopped: Option<String>,
+}
+
+/// Move the mails of one group. What is moved is saved as it happens, in `done`.
+pub(super) async fn move_group<S: Store, W: Wire>(
+    store: &S,
+    client: &mut Client<W>,
+    group: &Group,
+    press: i64,
+    done: &mut Filed,
+) -> Step<()> {
+    // In another life of the folder the numbers are other mails'.
+    if Some(client.select(&group.from.path).await?) != group.from.validity {
+        return Err(MailError::Failed(
+            "iCloud renumbered this folder, so PM is reading it again. Try again in a minute.",
+        ));
+    }
+    for items in group.items.chunks(MOVE_AT_ONCE) {
+        let uids: Vec<u32> = items.iter().map(|i| i.uid).collect();
+        let there = client.present(&uids).await?;
+        let (here, gone): (Vec<&Item>, Vec<&Item>) =
+            items.iter().partition(|i| there.contains(&i.uid));
+        if !gone.is_empty() {
+            done.missing += gone.len();
+            store.with(|c| filed::forget(c, &gone))?;
+        }
+        if here.is_empty() {
+            continue;
+        }
+        for seen in [true, false] {
+            let marked: Vec<u32> = here
+                .iter()
+                .filter(|i| i.mark == Some(seen))
+                .map(|i| i.uid)
+                .collect();
+            if !marked.is_empty() {
+                client.mark_seen(&marked, seen).await?;
+            }
+        }
+        let uids: Vec<u32> = here.iter().map(|i| i.uid).collect();
+        let told = client.move_to(&uids, &group.to.path).await?;
+        let here: Vec<Item> = here.into_iter().cloned().collect();
+        done.press = Some(press);
+        done.moved.extend(here.iter().filter_map(|i| i.mail));
+        store.with(|c| filed::settle(c, press, group, &here, told.as_ref()))?;
+    }
+    Ok(())
+}
+
+/// The same in a Gmail account, by changing labels.
+pub(super) async fn relabel_group<S: Store, A: Change>(
+    store: &S,
+    client: &mut gmail::Client<A>,
+    group: &Group,
+    press: i64,
+    done: &mut Filed,
+) -> Step<()> {
+    // What is asked of all mails of one question has to be the same.
+    for mark in [None, Some(true), Some(false)] {
+        for leaves in [true, false] {
+            let same: Vec<Item> = group
+                .items
+                .iter()
+                .filter(|i| i.mark == mark && i.leaves(group) == leaves)
+                .cloned()
+                .collect();
+            let mut labels = change::Labels::default();
+            if !group.to.path.is_empty() {
+                labels.on.push(&group.to.path);
+            }
+            if leaves {
+                labels.off.push(&group.from.path);
+            }
+            match mark {
+                Some(true) => labels.off.push("UNREAD"),
+                Some(false) => labels.on.push("UNREAD"),
+                None => {}
+            }
+            for items in same.chunks(change::MANY) {
+                relabel(store, client, group, items, &labels, press, done).await?;
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn relabel<S: Store, A: Change>(
+    store: &S,
+    client: &mut gmail::Client<A>,
+    group: &Group,
+    items: &[Item],
+    labels: &change::Labels<'_>,
+    press: i64,
+    done: &mut Filed,
+) -> Step<()> {
+    if items.len() > 1 {
+        let ids: Vec<&str> = items
+            .iter()
+            .filter_map(|i| i.remote_id.as_deref())
+            .collect();
+        match client.relabel_many(&ids, labels).await {
+            Ok(()) => return note_moved(store, group, items, press, done),
+            // One of them may be gone, which mustn't keep the others here.
+            Err(MailError::Gone | MailError::Odd(_) | NO_LABEL) => {}
+            Err(e) => return Err(e),
+        }
+    }
+    for item in items {
+        let Some(id) = &item.remote_id else { continue };
+        match client.relabel(id, labels).await {
+            Ok(()) => note_moved(store, group, std::slice::from_ref(item), press, done)?,
+            Err(MailError::Gone) => {
+                done.missing += 1;
+                store.with(|c| filed::forget(c, &[item]))?;
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
+}
+
+fn note_moved<S: Store>(
+    store: &S,
+    group: &Group,
+    items: &[Item],
+    press: i64,
+    done: &mut Filed,
+) -> Step<()> {
+    done.press = Some(press);
+    done.moved.extend(items.iter().filter_map(|i| i.mail));
+    store.with(|c| filed::relabelled(c, press, group, items))
+}
+
+/// Make a label, and give back its row.
+pub(super) async fn make_label<S: Store, A: Change>(
+    store: &S,
+    client: &mut gmail::Client<A>,
+    source_id: &str,
+    name: &str,
+) -> Step<i64> {
+    client.make_label(name).await?;
+    let listed = client.labels().await?;
+    store
+        .with(|c| {
+            store::put_labels(c, source_id, &listed)?;
+            filed::folder_called(c, source_id, name)
+        })?
+        .ok_or(change::NOT_A_NAME)
+}
+
+/// Make a folder, and give back its row.
+pub(super) async fn make<S: Store, W: Wire>(
+    store: &S,
+    client: &mut Client<W>,
+    source_id: &str,
+    name: &str,
+) -> Step<i64> {
+    let path = parse::folder_path(name);
+    client.make_folder(&path).await?;
+    let listed = client.folders().await?;
+    store
+        .with(|c| {
+            store::put_folders(c, source_id, &listed)?;
+            filed::folder_at(c, source_id, &path)
+        })?
+        .ok_or(MailError::Failed(
+            "PM can't put mail in a folder with this name. Choose another one.",
+        ))
+}
+
+// --- in the app -----------------------------------------------------------------------------------------
+
+/// The connection for an account: the one that is kept, if it still answers, or a new one.
+async fn line_for(kept: &mut Option<Kept>, account: &store::Account, epoch: u64) -> Step<Line> {
+    if let Some(mut k) = kept.take() {
+        if k.source_id == account.source_id && k.epoch == epoch && !waited_long(&k) {
+            let answers = tokio::time::timeout(STILL_THERE, k.line.present(&[1])).await;
+            if matches!(answers, Ok(Ok(_))) {
+                return Ok(k.line);
+            }
+        }
+    }
+    signed_in(account).await
+}
+
+fn waited_long(kept: &Kept) -> bool {
+    // Either way: a clock can be set back.
+    (Utc::now() - kept.used).num_seconds().abs() > KEEP_FOR
+}
+
+/// Hang up when no press came for a while.
+pub async fn let_go(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let Ok(mut kept) = state.mail.filing.try_lock() else {
+        return;
+    };
+    let over = kept.take_if(|k| waited_long(k) || k.epoch != state.store_epoch());
+    drop(kept);
+    if let Some(k) = over {
+        k.line.logout().await;
+    }
+}
+
+fn account_of(app: &AppHandle, source_id: &str) -> Step<(u64, store::Account)> {
+    let state = app.state::<AppState>();
+    let conn = state.conn().map_err(|_| MailError::StoreChanged)?;
+    let account = store::account(&conn, source_id)
+        .ok()
+        .flatten()
+        .ok_or(MailError::Gone)?;
+    if account.refused {
+        return Err(MailError::SignedOut);
+    }
+    Ok((state.store_epoch(), account))
+}
+
+/// File mails, each in its folder.
+pub async fn file(app: &AppHandle, wanted: &[Wanted]) -> Result<Filed> {
+    let state = app.state::<AppState>();
+    let mut kept = state.mail.filing.lock().await;
+    let groups = {
+        let conn = state.conn()?;
+        filed::groups(&conn, wanted)?
+    };
+    let mut done = move_all(app, &mut kept, &groups).await;
+    let known: usize = groups.iter().map(|g| g.items.len()).sum();
+    done.missing += wanted.len().saturating_sub(known);
+    Ok(done)
+}
+
+/// Take a press back: what it moved goes where it was.
+pub async fn undo(app: &AppHandle, press: i64) -> Result<Filed> {
+    let state = app.state::<AppState>();
+    let mut kept = state.mail.filing.lock().await;
+    let back = {
+        let conn = state.conn()?;
+        filed::groups_back(&conn, press)?
+    };
+    let mut done = move_all(app, &mut kept, &back.groups).await;
+    done.press = None;
+    done.missing += back.gone;
+    if back.stuck > 0 && done.stopped.is_none() {
+        done.stopped = Some(
+            "PM couldn't find all of them again. They are in the folder you moved them to.".into(),
+        );
+    }
+    Ok(done)
+}
+
+async fn move_all(app: &AppHandle, kept: &mut Option<Kept>, groups: &[Group]) -> Filed {
+    let press = Utc::now().timestamp_millis();
+    let mut done = Filed::default();
+    let mut accounts: Vec<&str> = groups.iter().map(|g| g.source_id.as_str()).collect();
+    accounts.sort_unstable();
+    accounts.dedup();
+    for source_id in accounts {
+        let of_it = || groups.iter().filter(|g| g.source_id == source_id);
+        match move_in(app, kept, source_id, of_it(), press, &mut done).await {
+            Ok(()) => {}
+            Err(e) => {
+                // Fixed words, no address.
+                eprintln!("mail: filing stopped: {}", e.words());
+                done.stopped = Some(e.words().to_string());
+                // The server has the last word on what is where.
+                if !matches!(e, MailError::SignedOut | MailError::StoreChanged) {
+                    super::start(app, Some(source_id.to_string()));
+                }
+            }
+        }
+    }
+    announce(app);
+    done
+}
+
+async fn move_in<'g>(
+    app: &AppHandle,
+    kept: &mut Option<Kept>,
+    source_id: &str,
+    groups: impl Iterator<Item = &'g Group>,
+    press: i64,
+    done: &mut Filed,
+) -> Step<()> {
+    let (epoch, account) = account_of(app, source_id)?;
+    let store = AppStore {
+        app,
+        epoch,
+        account: &account,
+    };
+    if account.provider == Provider::Gmail {
+        let mut client = gmail_client(&account);
+        let mut end = Ok(());
+        for group in groups {
+            end = relabel_group(&store, &mut client, group, press, done).await;
+            if end.is_err() {
+                break;
+            }
+        }
+        // A pass that is running may have asked before this press and still save after it.
+        if app.state::<AppState>().mail.is_running() {
+            super::start(app, Some(source_id.to_string()));
+        }
+        return refused_there(&store, end);
+    }
+    let mut line = line_for(kept, &account, epoch).await?;
+    for group in groups {
+        move_group(&store, &mut line, group, press, done).await?;
+    }
+    keep(kept, source_id, epoch, line);
+    Ok(())
+}
+
+/// When Google doesn't let PM change labels any more, filing is off, and the page offers to turn it on.
+fn refused_there<T>(store: &AppStore<'_>, end: Step<T>) -> Step<T> {
+    if matches!(end, Err(NOT_ALLOWED)) {
+        store.with(|c| store::stop_filing(c, &store.account.source_id))?;
+    }
+    end
+}
+
+fn keep(kept: &mut Option<Kept>, source_id: &str, epoch: u64, line: Line) {
+    *kept = Some(Kept {
+        source_id: source_id.to_string(),
+        epoch,
+        line,
+        used: Utc::now(),
+    });
+}
+
+/// The name of a new folder as the person means it, or why it can't be one.
+fn folder_name(typed: &str) -> Result<String> {
+    let refuse = |why: &str| Err(Error::Other(why.into()));
+    let name = super::text::clean_line(typed);
+    if name.is_empty() {
+        return refuse("Give the folder a name.");
+    }
+    if name.chars().count() > LONGEST_NAME {
+        return refuse("That name is too long for a folder.");
+    }
+    if name.split('/').any(|part| part.trim().is_empty()) || name.contains(['*', '%', '"', '\\']) {
+        return refuse("A folder's name can't have * % \" or \\ in it, or begin or end with /.");
+    }
+    if name.to_lowercase() == "inbox" {
+        return refuse("The inbox already has this name.");
+    }
+    Ok(name)
+}
+
+/// Make a folder in an account, or find the one that is called that already.
+pub async fn make_folder(app: &AppHandle, source_id: &str, typed: &str) -> Result<i64> {
+    let name = folder_name(typed)?;
+    let state = app.state::<AppState>();
+    let mut kept = state.mail.filing.lock().await;
+    {
+        let conn = state.conn()?;
+        filed::must_file(&conn, source_id)?;
+        if let Some(id) = filed::folder_called(&conn, source_id, &name)? {
+            return Ok(id);
+        }
+    }
+    let (epoch, account) = account_of(app, source_id)?;
+    let store = AppStore {
+        app,
+        epoch,
+        account: &account,
+    };
+    if account.provider == Provider::Gmail {
+        let made = make_label(&store, &mut gmail_client(&account), source_id, &name).await;
+        let id = refused_there(&store, made)?;
+        announce(app);
+        return Ok(id);
+    }
+    let mut line = line_for(&mut kept, &account, epoch).await?;
+    let id = make(&store, &mut line, source_id, &name).await?;
+    keep(&mut kept, source_id, epoch, line);
+    announce(app);
+    Ok(id)
+}
+
+#[cfg(test)]
+#[path = "filing_tests.rs"]
+mod tests;
+
+#[cfg(test)]
+#[path = "filing_gmail_tests.rs"]
+mod gmail_tests;

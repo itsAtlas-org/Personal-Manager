@@ -33,7 +33,7 @@ the §4.1 taxonomy), project triage (a `projects` table: deadline / size / block
 files beside a chat whose retrieval is confined to that project); **5b**: the
 **command palette** (global quick-jump to any project, file, or conversation, plus
 nav destinations — frontend-only, reusing the existing list commands; Ctrl/Cmd+K).
-**Step 6** is done — **read-only calendar** (spec §8.6; editing for Google accounts is epic #884): two ways to connect — a
+**Step 6** is done — **read-only calendar** (spec §8.6; editing for Google, Outlook and iCloud accounts is epic #884): two ways to connect — a
 private **iCal feed URL** (the default; no sign-in, works under Google Advanced
 Protection) and **Google OAuth** (advanced; BYO "Desktop app" creds, loopback PKCE,
 tokens in the keychain). Both mirror upcoming events, show an Upcoming agenda on the
@@ -45,9 +45,9 @@ stored `settings` blob, background model, refreshed ~daily; module `briefing.rs`
 **Google Tasks was dropped from v1** — no iCal-feed equivalent, and OAuth is blocked
 on the user's Advanced-Protection account, so a live connector can't work (see the
 2026-06-19 Step 7 decision-log entry). **Voice input** to the chat bar shipped in v0.8.0
-(on-device `faster-whisper`) and has since been removed, until a better speech engine and
-architecture replace it alongside text-to-speech; git history keeps the old code, and PM
-takes the old engine and its model off installs that still have them.
+(on-device `faster-whisper`) and was later removed; PM takes the old engine and its model off
+installs that still have them. It is back for every text box since #1268, with another engine (**Speech**
+below).
 
 **With that, every v1 spec feature was built** — v1 shipped its first public release as
 `v2.0.1-alpha` (2026-06-23), and PM is now well into **Stage 3**, a large body of work past
@@ -82,7 +82,7 @@ release remain the open post-v1 work.
     everywhere but this file, and the `frontend` CI job (pr.yml) runs it.
   - `src/lib/types.ts` — shared types mirroring the Rust structs.
   - `src/components/` — the nav surfaces (`Sidebar` → Focus / Chats / Assistant / Documents / Review /
-    Calendar / People, any installed mod's tab (the Document Map and the Pinboard are two), plus
+    Calendar / Mail / People, any installed mod's tab (the Document Map and the Pinboard are two), plus
     the capability-gated Teach + Dev; the list itself, its gating
     and the user's pin and hide live in `src/lib/nav.ts`, which the sidebar, the command palette
     and App's fallback all read): `FocusView` (status
@@ -95,6 +95,7 @@ release remain the open post-v1 work.
     `assistant/` (the Assistant tab: its switches, what waits for a yes, what it changed, what chats can see
     and what it reads),
     `ChatAccessCard` (PM asking what a chat may see) and `ChatAccessButton` ("PM data", by the message box),
+    `mail/` (the Mail tab: the inboxes, the list, one mail, and filing it: `useFiling`, `FolderPick`, `SortRead`),
     `docEditor/` (the document editor, over `src/lib/docEditor/`: the Markdown codec, the commands and
     the session that holds unsaved text; ProseMirror, loaded when a document is opened),
     `TeachView` / `TeachPreferences` (entities + preferences), `DevView`
@@ -149,22 +150,50 @@ release remain the open post-v1 work.
     `src/lib/targets.ts` opens) and `commands/assistant_bundle.rs` (its switches and the look at the bundle).
     `document_shapes.rs` keeps what a document looked like before its text changed, for the comparison.
     The day's plan (#1444) is `assistant/report.rs` (what is asked, and the reply read into rows whose ids PM
-    looked up), `assistant/daily.rs` (when it is due, what it may cost, the last good plan, all in `settings`)
-    and `commands/assistant_report.rs` (the run). It asks as `Role::Assistant`, starts by itself only after
+    looked up), `assistant/daily.rs` (when it is due, what it may cost, the last good plan, all in `settings`),
+    `assistant/drafts.rs` (the changes a model wrote, made into drafts for `changes::propose`) and
+    `commands/assistant_report.rs` (the run). It asks as `Role::Assistant`, starts by itself only after
     the user's first "Plan my day", shows in place of the briefing (`src/components/DayPlan.tsx`), and a
     reply that is cut off or can't be read never replaces it. A model's words there are plain text, never
     Markdown.
+    `assistant/work_log.rs` is a trial from the Developer tab: a Google document in which another AI app keeps
+    the user's work there, a day at a time. PM remembers its lines by their words. Nothing in it is one app's
+    own, and each line is a source of its own (`W1`).
+    `assistant/watch.rs` holds the documents and folders the user asked PM to watch (#1513): `entries.rs` splits a
+    document and finds what was added, in code and by comparing entries, never positions, and only `watch.rs`
+    touches the three tables. Stopping deletes the entries. `assistant/pick.rs` makes the short list for the line
+    of the day on top of Focus (#1514) and keeps which one it is, never its words; the plan's one request picks,
+    or PM does. `focus_shown.rs` knows, by a hash, what was shown and what was sent away.
+    Both are read at the source by one schedule, `commands/read_at_source.rs`, about once an hour while the
+    assistant is on and before a plan is made. Another document to read again and again joins it there, named by
+    `assistant/source.rs`'s key; don't write a second reader.
     `assistant/changes.rs` is the only way it changes anything (I-46): `propose` keeps suggestions as rows,
-    `decide` makes them on the person's yes, `undo` takes them back however much later, and the table is the
+    `decide` makes them on the person's yes, `record` makes what a connected app was allowed to
+    change (I-39), `undo` takes them back however much later, and the table is the
     log; `commands/assistant_changes.rs` is its thin command surface.
     Its screen is a tab of its own, `src/components/assistant/`: the switches with the notice of where
     things may go, its plan of the day, what waits for a yes, what it changed, and what it reads. `AssistantAsk` there is the
     small yes, edit, no and undo for under the Focus box. Anything new to see or choose about the assistant
     goes there, not in Settings; it is talked to in the Focus box.
+    A question typed there (#1446) is sorted by `flags.rs`'s router (`FocusRoute::with_assistant`: the user's
+    own things are answered under the box, the world or an unclear one asks first) and answered by
+    `assistant/focus.rs` (what is asked, and the table `assistant_exchanges`, which is not a conversation) and
+    `commands/assistant_focus.rs` (the run: one at a time, for both windows). On screen it is
+    `src/components/FocusAnswer.tsx` over the store `src/lib/focusTalk.ts`.
+    What needs the web a chat looks up (I-17): `assistant/lookup.rs` (what passes between the two) and
+    `commands/assistant_lookup.rs` (up to three at once, in the background, through `conversations::send`).
+    A line that asks for a change goes through `assistant/orders.rs` and `commands/assistant_orders.rs` to
+    `changes::propose` (I-46). One about the calendar is read by `assistant/events.rs`, shown by
+    `src/components/FocusEvent.tsx` and made by the Calendar tab itself (I-22).
+    Such a chat is marked by a setting (`chat_from_focus:<id>`) and stands under "From Focus" in the sidebar.
+    A line about PM itself (#1478) is answered by `assistant/about_pm.rs` and
+    `commands/assistant_about_pm.rs`, whether the assistant is on or not, from the help texts and the settings
+    list, which the page sends along (`src/lib/pmGuide.ts`: a new help entry needs its place there, and a
+    test says so). For a wish it also reads PM's public list on GitHub (`pm_public.rs`, two fixed requests).
   - **What a chat may see of PM** (#1442) — nothing, until the person allows it: `assistant/access.rs`
     (the answers, one per kind of data, for a chat or for every chat), `assistant/question.rs` (what a
     question needs, by its words, with no model), `assistant/for_chat.rs` (looks that up, of the allowed
-    kinds only) and `commands/chat_access.rs`. `send_message` asks with an `ask_access` event before any
+    kinds only) and `commands/chat_access.rs`. A send asks with an `ask_access` event before any
     model call or web search, and the screen sends the message again once it is answered
     (`useChatStream`). A lookup that isn't a person's own chat passes an `Access` of its own.
   - **People** — `people/` (the address book: tables of v63, one owner per vocabulary const
@@ -203,6 +232,27 @@ release remain the open post-v1 work.
     `outbound_icloud.rs` (sending) and `icloud_io.rs`, the only code that changes a card
     (INVARIANTS.md I-40, I-42; the same fence). The merge, the matching and the answers are Google's
     code, by provider. A dev build changes only people in the iCloud list `PM_CONTACTS_WRITE_ALLOW` names.
+  - **Outlook contacts** (Microsoft 365 and personal accounts), **read only** —
+    `commands/contacts_microsoft.rs` (link, Copy once, stop, forget the links, read now; the sign-in is
+    `microsoft_oauth_token_contacts::<email>` in the keychain, `Contacts.Read` alone),
+    `people_microsoft/` (pure: a contact as Microsoft Graph gives it, read as a person) and
+    `contacts_sync/pass_microsoft.rs` (reading, through `microsoft::authorized_read`). The merge, the
+    matching and the answers are Google's code, by provider. Every contact folder is read, not only the
+    first. A category is a label, by its name. `contacts_accounts::can_send` is false for it, so no
+    switch, tick or answer in the UI offers to send (`canSendTo` in `lib/contactsProvider.ts`): sending
+    needs its own consent, its own path in the fence and a new decision (INVARIANTS.md I-40).
+  - **Mail** — `mail/`: `imap/` (PM's own client: a list of commands, none of which deletes or sends),
+    `gmail/` (Google's side: a client that only asks, its own pass, by history, and `change.rs`, the three
+    changes filing can make), `outlook/` (Microsoft Graph's side, by each folder's list of changes; it only
+    asks), `shape.rs` and `text.rs` (which part is the text, and that as plain words; pure), `store.rs` with
+    `store/gmail.rs` and `store/outlook.rs` (the mail, its folders and labels), `sync.rs` (one iCloud
+    account's pass) and the scheduler in `mod.rs`. Filing, in iCloud, and in a Gmail account once the person
+    turned it on, not in Outlook yet (`filed::can_file`): `filing.rs` (the only code that changes a mailbox, called by
+    `commands/mail_filing.rs` alone), `filed.rs` (what was filed where) and `learn.rs` (which folder a mail
+    belongs in, by counting; pure). Its account is an Apple account's (`commands/icloud.rs`), a Google one's
+    (`commands/mail_google.rs`) or a Microsoft one's (`commands/mail_outlook.rs`). Nothing of it may reach a model, a
+    mod, the index, a backup or a log (INVARIANTS.md I-47; a test in `mail/mod.rs` reads the tree). Its tests
+    run against made-up servers, `imap/fake.rs`, `gmail/sync_tests.rs` and `outlook/sync_tests.rs`.
   - **Chat pipeline** — `chat.rs` (turn model, vault-as-truth), `chat_index.rs` (append-only
     indexing), `chat_summary.rs` (rolling summary), `chat_title.rs`, `chat_prefs.rs`,
     `context_budget.rs`, and `websearch.rs`, the one Brave client: a message sent with the composer's
@@ -223,8 +273,15 @@ release remain the open post-v1 work.
     email PM opens for the user to send, pure: Google has no API for it);
     `event_projects.rs` (which project an event belongs to: the user's own links, kept in PM by iCal
     UID and never written to a calendar, the guess from a title, and the one order between them);
-    `calendar_write/` + `commands/calendar_edit.rs` (Google event writes, fenced off from every
-    model path: INVARIANTS.md I-22); Google Contacts has its own entry above. Everything fetched is
+    `event_kept.rs` (who is coming to an event, who isn't invited by it, and PM's own reminder: kept the
+    same way, by person id alone; `people/on_events.rs` joins the names on for the user's own screens,
+    `commands/event_people.rs` is the commands, and no model path reads either);
+    `calendar_write/` + `commands/calendar_edit.rs` (Google, Outlook and iCloud event writes, fenced off from
+    every model path: INVARIANTS.md I-22; the rules are written once, against Google's event shape,
+    and `calendar_write/outlook/` and `calendar_write/icloud/` translate each service's events to it
+    and changes back; `calendar_edit/mod_sync.rs` keeps a mod's list in Google Calendar once the user
+    turned that on); `outlook_editing.rs` and `icloud_editing.rs` (each account's editing choice); `windows_zones.rs` (Windows' names
+    for time zones, as Outlook gives them); Google Contacts has its own entry above. Everything fetched is
     untrusted DATA (rule #6).
   - **Backup** — `backup/`: portable passphrase-encrypted zstd `.pmbackup`; a
     `destination.rs` enum fans out to the Proton Drive CLI (`proton.rs`) + Google Drive REST
@@ -271,10 +328,13 @@ release remain the open post-v1 work.
     same question cores: it does not go through the dispatcher, so the grant check lives in two
     places (a frame's grants in `api/`, an app's scopes in `mcp/`) over one `Projection` and one core
     per call (`task_calls::list_core` and the like, which the frame handlers wrap), and `Authorised`
-    is never reused for an app. `mods/mcp/` is read-only, off per device (`data_dir/mods-mcp.json`),
+    is never reused for an app. `mods/mcp/` is off per device (`data_dir/mods-mcp.json`),
     and reached by an app through `PM --mcp` (`mcp_shim.rs`); the Settings section is offered in a
     release build on Linux only (`mcp::commands::OFFERED_OSES`, after its live test); another OS is
-    added to that list only after its own live test.
+    added to that list only after its own live test. An app's question to the assistant is answered from
+    that app's own reads and nothing else (`mcp/to_assistant.rs`, `assistant/for_app.rs`), and what it suggests
+    waits for a yes. With a tick of its own an app adds and changes tasks or milestones (`mcp/writes.rs`), through
+    `assistant/changes.rs`'s `record`, and never deletes one.
     `outbox.rs` is the per-session event pipe (bounded by the frame's acknowledgements); a
     mod's readable set is the documents that aren't archived, so a writer of
     `documents.importance` calls `events::note_listing_change` around its UPDATE and a writer of a
@@ -285,7 +345,12 @@ release remain the open post-v1 work.
     the keychain; bound to one host and header, never handed to the frame, stripped from backups and
     exports); and
     `src-tauri/src/doc_vectors.rs` is the document-vector assembly
-    `embeddings.documentVectors` (the Document Map's input) reads. `map.tiles` and `people.places` are
+    `embeddings.documentVectors` (the Document Map's input) reads. `calendar.pick` lets a mod ask for
+    repeating calendar events without reading the calendar: PM lists them itself
+    (`calendar_repeats.rs`, `src/components/mods/PickEventsWindow.tsx`), and `api/pick_calls.rs` reads
+    the ticked ones again and tells the one frame that asked. `calendar.sync` lets a mod
+    hand PM a list to keep in Google Calendar: `mod_calendar_sync.rs` has the rules, `api/sync_calls.rs` the
+    calls, and only `commands/calendar_edit/mod_sync.rs` sends (I-22). It, `map.tiles` and `people.places` are
     first party's alone, and what may stand beside `people.places` (permissions and contributions) is
     an allow-list; both rules are held alike by `package.rs`, `scripts/pack-mod.mjs` and
     `scripts/check-mods.mjs` (`tests/mod-permission-rules.json`) and by the grant model
@@ -350,7 +415,11 @@ release remain the open post-v1 work.
     (migration v62 asks for it, the restore's `autoinstall::rearm_pinboard` asks again; I-36), and
     `overlay.rs` is what the Calendar draws for every mod that declares `calendar.overlay`, read from
     its stored rows without running it, a paused mod left out (the page's half is
-    `src/lib/calendarOverlays.ts`);
+    `src/lib/calendarOverlays.ts`); `focus.rs` is the same for the panel of every mod that declares
+    `focus.panel` (`src/lib/focusModPanels.ts`, `FocusModPanel.tsx`), and opens the address of a pressed
+    line itself; `focus/strip.rs` picks the line a day of a mod whose panel has the shape `strip` (the
+    quotes in `mods/atlas.quotes/` are the first), which is on top of Focus (`FocusStrip.tsx`,
+    `commands/focus_line.rs`) when PM has no pick of its own;
     `pinboard_legacy.rs` is what core still reads of the old board (the Calendar's dots before the
     move, the frozen snapshot after it). `mods/atlas.pinboard/` is the Pinboard, built on `src/kit`;
     core has no Pinboard of its own (the swap, #1044), and the old `settings['pinboard']` row is never
@@ -372,6 +441,31 @@ release remain the open post-v1 work.
   (`sidecar.rs` `OptionalComponent`), installed on demand. The Document Map mod works out its
   own layout, so the sidecar no longer projects vectors; `retire_tsne` removes the libraries
   the old downloadable layout left on a machine. The venv and downloaded models are runtime artifacts, never committed.
+- **Speech** — `sidecar/pm_voice.py` + `requirements-voice.txt` (#1268): a second worker beside the
+  document engine, with a venv, a sandbox and a log of its own, that turns 16 kHz sound into words with
+  sherpa-onnx. `sidecar_engine.rs` says what differs between the two; `sidecar.rs` runs both.
+  `src-tauri/src/speech/` owns it: the hand-written list of models (`speech_models.json`, checked by
+  `just model-licences`), their download from Hugging Face at a pinned revision and hash, listening
+  sessions, and "Try it on this computer". Nothing of it is on a computer until the user presses
+  Download in Settings → Voice, and nothing starts it at launch. A model joins the list only after it
+  passes the test on #1334. `cargo test … the_real_engine -- --ignored` runs it for real.
+  **Speaking into a text box:** `speech/microphone.rs` (cpal) and `speech/dictation.rs` have the microphone
+  and the words, one at a time for the app (I-48). `components/DictationHost.tsx` puts one microphone button on
+  whichever text box has the cursor, in every window, and `src/lib/dictation/` writes the words in as typing
+  does. A new text box has it without a line of code; one for a key, an id or a number, or that is typed into to
+  confirm something, says `data-dictation="off"`. The switch is the mod `mods/atlas.voice/`, which declares
+  `voice.input` and does nothing itself (`mods/voice.rs`): Settings → Voice is there only while it runs. In
+  development, load its built folder (`just build-mods`, then `mods/atlas.voice/dist`) as a test mod.
+  **On the internet, when the user chooses it:** `speech/cloud.rs`. `Pieces` records and sends a WAV when
+  they stop (OpenRouter's `/audio/transcriptions`, in `openrouter.rs`); `Live` streams to OpenAI's realtime
+  service with the user's own key (`openai_speech.rs`, a WebSocket over PM's own HTTP client). Both go through
+  `llm_gateway::speech_call`, which asks the daily limit, and book a `speech` usage row. A further service is
+  one more `By` and one more `Listener`.
+  **Recording a meeting (#1271):** `speech/recorder.rs`, one thread that writes the sound to an encrypted file
+  (`tape.rs`) and one that turns it into words at its own pace and has the document made (`minutes.rs`). What it
+  needs of PM is the `Desk` in `commands/meetings.rs`; its tests bring a made-up one. The tab
+  (`components/meetings/`) and the sign in the title bar are PM's own, switched on by `mods/atlas.meetings/`
+  (`voice.meetings`).
 
 ## Design system (V2)
 
@@ -609,7 +703,7 @@ and which tools the machine lacks (`cargo`, `ruff`, `gitleaks`).
 `just check-fast`, `just frontend-test`, `just build-frontend`, and for mod work `just build-mods`
 and `just mods --base origin/main`. For a change to Rust, install the Linux packages CI uses (the
 session runs as root):
-`apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libgtk-3-dev libssl-dev libdbus-1-dev libayatana-appindicator3-dev`,
+`apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libgtk-3-dev libssl-dev libasound2-dev libdbus-1-dev libayatana-appindicator3-dev`,
 then run `just clippy` and `just rust-test`. CI runs the whole gate on every pull
 request; name in its body each check you could not run here, and never call one green that did not
 finish.

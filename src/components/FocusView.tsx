@@ -36,7 +36,11 @@ import { FocusUpcoming } from "./FocusUpcoming";
 import { FocusToday } from "./FocusToday";
 import { Briefing } from "./Briefing";
 import { FocusBox } from "./FocusBox";
+import type { CalendarAsk } from "../lib/calendarAsk";
 import { FocusLead } from "./FocusLead";
+import { FocusModPanel } from "./FocusModPanel";
+import { EventReminders } from "./EventReminders";
+import { FocusStrip } from "./FocusStrip";
 import { FocusSection } from "./FocusSection";
 import { useFocusDrag } from "./useFocusDrag";
 import { MeetPanel } from "./people/MeetPanel";
@@ -51,6 +55,8 @@ import type {
   ProjectSize,
 } from "../lib/types";
 import { formatDate, formatDateOnly, formatEventWhen } from "../lib/format";
+import { useFocusModPanels, useFocusStrip } from "../lib/focusModPanels";
+import type { ModView } from "../lib/nav";
 import { runMutation } from "../lib/runMutation";
 import {
   DEFAULT_DIR,
@@ -84,16 +90,21 @@ import {
   FOCUS_ARRANGEMENTS,
   clampFocusSplit,
   focusColumnOf,
+  isModPanel,
   placeFocusPanel,
   readFocusArrangement,
   readFocusHiddenPanels,
+  readFocusStripOn,
   readFocusLayout,
   readFocusSplit,
   stepFocusPanel,
+  withModPanels,
   writeFocusArrangement,
   writeFocusHiddenPanels,
+  writeFocusStripOn,
   writeFocusLayout,
   writeFocusSplit,
+  type CoreFocusPanel,
   type FocusArrangement,
   type FocusColumn,
   type FocusLayout,
@@ -109,6 +120,8 @@ interface Props {
   onOpenProject: (project: string) => void;
   /** Route a question typed in the focus box to a fresh, flag-grounded general chat (board card 9). */
   onAsk: (text: string) => void;
+  /** Take what a line in the Focus box asks of the calendar to the Calendar tab. */
+  onCalendar?: (ask: CalendarAsk) => void;
   /** Open Settings at the time zone, from the notice that this tab's "today" follows another zone
    *  than the Upcoming grid (#1172). */
   onOpenTimeZoneSettings?: () => void;
@@ -125,6 +138,8 @@ interface Props {
   onOpenDocuments?: () => void;
   /** Settings at the calendar connections, for the empty state with none connected. */
   onConnectCalendar?: () => void;
+  /** Open a mod's tab from its panel. */
+  onOpenMod?: (view: ModView) => void;
 }
 
 // Switching tabs unmounts this view, so without a cache every return refetches and
@@ -138,9 +153,10 @@ const NO_MEETINGS: readonly OwedMeeting[] = [];
 
 const SIDES: readonly FocusColumn[] = ["left", "right"];
 const PANEL_LABEL = Object.fromEntries(FOCUS_PANELS.map((p) => [p.id, p.label])) as Record<
-  FocusPanel,
+  CoreFocusPanel,
   string
 >;
+const modView = (panel: { mod_id: string }): ModView => `mod:${panel.mod_id}`;
 /** Moving a panel, as the Pinboard moves a card: Alt with an arrow, and the same steps in a menu. */
 const ALT = IS_MAC ? "⌥" : "Alt+";
 const ALT_NAME = IS_MAC ? "Option" : "Alt";
@@ -164,6 +180,7 @@ const readArrangements = () => ({
 export function FocusView({
   onOpenProject,
   onAsk,
+  onCalendar,
   onOpenTimeZoneSettings,
   owed = NO_MEETINGS,
   zone,
@@ -171,6 +188,7 @@ export function FocusView({
   onOpenPerson,
   onOpenDocuments,
   onConnectCalendar,
+  onOpenMod,
 }: Props) {
   const { depth, setDepth, hasLevels, system } = useTheme();
   const { minimal, showPower } = useDepth();
@@ -324,16 +342,33 @@ export function FocusView({
   // reset looking like it had done nothing until the tab remounted.
   const [hiddenPanels, setHiddenPanels] = useState<Set<FocusPanel>>(readFocusHiddenPanels);
   useEffect(() => {
-    const onChanged = () => setHiddenPanels(readFocusHiddenPanels());
+    const onChanged = () => {
+      setHiddenPanels(readFocusHiddenPanels());
+      setStripOn(readFocusStripOn());
+    };
     window.addEventListener("pm:settings-changed", onChanged);
     return () => window.removeEventListener("pm:settings-changed", onChanged);
   }, []);
-  const shown = (id: FocusPanel) => !hiddenPanels.has(id);
+  // The panels there are now: PM's own, and one for each mod that runs and has one (#1309).
+  const { value: modPanels, loaded: modPanelsRead } = useFocusModPanels();
+  const strip = useFocusStrip(zone);
+  const [stripOn, setStripOn] = useState(readFocusStripOn);
+  const modIds = useMemo(() => modPanels.map(modView), [modPanels]);
+  const panelIds: FocusPanel[] = [...FOCUS_PANELS.map((p) => p.id), ...modIds];
+  const exists = (id: FocusPanel) => !isModPanel(id) || modIds.includes(id);
+  const labelOf = (id: FocusPanel) =>
+    isModPanel(id) ? (modPanels.find((p) => modView(p) === id)?.label ?? id) : PANEL_LABEL[id];
   // The body must never be able to go completely blank, so the last visible panel can't be switched
-  // off — its checkbox is disabled rather than silently ignoring the click.
-  const visibleCount = FOCUS_PANELS.length - hiddenPanels.size;
+  // off — its checkbox is disabled rather than silently ignoring the click. A mod's panel can also go
+  // by itself (a pause), and if it was the last one, the projects are shown in its place.
+  const allOff = modPanelsRead && panelIds.every((id) => hiddenPanels.has(id));
+  const shown = (id: FocusPanel) =>
+    exists(id) && (!hiddenPanels.has(id) || (allOff && id === "projects"));
+  const visibleCount = panelIds.filter(shown).length;
   function togglePanel(id: FocusPanel) {
     const next = new Set(hiddenPanels);
+    // What stood in stays once there is something beside it.
+    if (allOff) next.delete("projects");
     if (next.has(id)) next.delete(id);
     else if (visibleCount > 1) next.add(id);
     else return;
@@ -417,7 +452,10 @@ export function FocusView({
     window.addEventListener("pm:settings-changed", onChanged);
     return () => window.removeEventListener("pm:settings-changed", onChanged);
   }, []);
-  const arrangement = arrangements[page] ?? FOCUS_ARRANGEMENTS[page];
+  const arrangement = useMemo(
+    () => withModPanels(page, arrangements[page] ?? FOCUS_ARRANGEMENTS[page], modIds),
+    [page, arrangements, modIds],
+  );
   // One column on screen, whether chosen or because the window is narrow.
   const oneColumn = layout !== "split" || !wideScreen;
   // At Everything the column holding the table is the wide one, so the right one is weighted. The
@@ -428,7 +466,7 @@ export function FocusView({
   const [said, setSaid] = useState("");
 
   function arrange(id: FocusPanel, next: FocusArrangement | null) {
-    const name = PANEL_LABEL[id];
+    const name = labelOf(id);
     if (!next) return setSaid(`${name} can\u2019t go further that way.`);
     if (next === arrangement) return setSaid(`${name} put back.`);
     writeFocusArrangement(page, next);
@@ -441,7 +479,7 @@ export function FocusView({
     setSaid(`${name} moved to place ${list.indexOf(id) + 1} of ${list.length}${where}.`);
   }
   const drag = useFocusDrag(pageRef, {
-    name: (id) => PANEL_LABEL[id],
+    name: labelOf,
     onDrop: (id, at) => arrange(id, placeFocusPanel(arrangement, id, at.column, at.before)),
     say: setSaid,
   });
@@ -548,18 +586,14 @@ export function FocusView({
     }
   }
 
-  const lead = (
-    <>
-      {!loading && (
-        <FocusLead
-          projects={projects}
-          events={events}
-          calendars={calendars}
-          onOpenProject={onOpenProject}
-          onOpenDocuments={onOpenDocuments}
-        />
-      )}
-    </>
+  const lead = !loading && (
+    <FocusLead
+      projects={projects}
+      events={events}
+      calendars={calendars}
+      onOpenProject={onOpenProject}
+      onOpenDocuments={onOpenDocuments}
+    />
   );
   // Not gated on having projects. The focus box routes four ways and only one of them (edit)
   // needs a project: asking a flag-grounded question, capturing a preference and marking a
@@ -574,6 +608,7 @@ export function FocusView({
         onAsk(text);
       }}
       onOpenProject={onOpenProject}
+      onCalendar={onCalendar}
       onResolved={onFlagResolved}
     />
   );
@@ -645,16 +680,7 @@ export function FocusView({
       ) : (
         <>
           {sorted.length === 0 && <p className="text-sm text-ink3">Every project is archived.</p>}
-          {showPower && sorted.length > 0 && (
-            <div className="pm-tbl pm-tbl-head" aria-hidden="true">
-              <span className="pm-tbl-name">Project</span>
-              <span className="pm-tbl-status">Status</span>
-              <span className="pm-tbl-next">Next</span>
-              <span className="pm-tbl-date">Date</span>
-              <span className="pm-tbl-files">Files</span>
-              <span className="pm-tbl-active">Active</span>
-            </div>
-          )}
+          {showPower && sorted.length > 0 && <ProjectTableHead />}
           <ul
             className={`pm-proj-list ${showPower ? "pm-proj-table" : ""}`}
             data-help="focus-cards"
@@ -757,7 +783,9 @@ export function FocusView({
   const plain = system === "plain";
   const share = split / (split + (1 - split) * rightWeight);
 
-  const content: Record<FocusPanel, ReactNode> = {
+  const content: Partial<Record<FocusPanel, ReactNode>> = {
+    // At Glance the lead and the box are up above the rest.
+    lead: !minimal && lead,
     briefing: <Briefing />,
     // Not gated on `loading`: it reads tasks, not projects.
     today: <FocusToday onOpenProject={onOpenProject} />,
@@ -769,7 +797,6 @@ export function FocusView({
         onOpenPerson={onOpenPerson}
       />
     ),
-    // At Glance the box is up with the lead.
     actions: !minimal && focusBox,
     upcoming:
       events.length > 0 ? (
@@ -790,6 +817,9 @@ export function FocusView({
       ),
     projects: projectList,
   };
+  for (const p of modPanels) {
+    content[modView(p)] = <FocusModPanel panel={p} onOpenMod={onOpenMod} />;
+  }
   // A panel can be on with nothing to say. It neither holds a column open nor counts as a step.
   const onPage = (id: FocusPanel) =>
     shown(id) && Boolean(content[id]) && (id !== "meetings" || owed.length > 0);
@@ -801,7 +831,7 @@ export function FocusView({
           key={id}
           id={id}
           column={column}
-          label={PANEL_LABEL[id]}
+          label={labelOf(id)}
           lifted={drag.dragging === id}
           onPointerDown={drag.onPointerDown}
           menu={() => [
@@ -820,8 +850,6 @@ export function FocusView({
   // Only with BOTH columns present is there anything to divide — otherwise the one that's left takes
   // the full width and the divider would be a handle onto nothing.
   const bothColumns = columnShown.left && columnShown.right;
-  // The lead heads the left column, or the whole page when that has a table in it or isn't there.
-  const leadAbove = page === "table" || (layout === "split" && !columnShown.left);
   const column = (side: FocusColumn) =>
     columnShown[side] && (
       <div
@@ -830,14 +858,13 @@ export function FocusView({
         hidden={glance}
         data-focus-drop={oneColumn ? undefined : side}
       >
-        {side === "left" && !minimal && !leadAbove && lead}
         {sections(side)}
       </div>
     );
   // With everything in one column, a drag offers the other side as somewhere to go.
   const emptySide: FocusColumn | null =
     oneColumn || bothColumns ? null : columnShown.left ? "right" : "left";
-  const panelRows = SIDES.map((side) => ({ side, ids: arrangement[side] }));
+  const panelRows = SIDES.map((side) => ({ side, ids: arrangement[side].filter(exists) }));
 
   return (
     <div className="pm-focus flex h-full flex-col">
@@ -897,7 +924,7 @@ export function FocusView({
                 >
                   {plain ? "View" : "Panels"}
                   <span className="font-num text-xs text-ink3">
-                    {visibleCount}/{FOCUS_PANELS.length}
+                    {visibleCount}/{panelIds.length}
                   </span>
                 </Button>
               )}
@@ -921,11 +948,7 @@ export function FocusView({
                           onContextMenu={(e) => {
                             // Not `wantsAppMenu`: the checkbox is an input, but not one to type in.
                             if (e.defaultPrevented || e.shiftKey) return;
-                            openContextMenu(
-                              e,
-                              PANEL_LABEL[id],
-                              moveItems(id, () => true, true),
-                            );
+                            openContextMenu(e, labelOf(id), moveItems(id, exists, true));
                           }}
                         >
                           <label
@@ -954,7 +977,7 @@ export function FocusView({
                                   arrangement,
                                   id,
                                   step,
-                                  () => true,
+                                  exists,
                                   oneColumn,
                                 );
                                 if (next) refocusRef.current = id;
@@ -962,7 +985,7 @@ export function FocusView({
                               }}
                               className="accent-[var(--accent)]"
                             />
-                            <span className={on ? "" : "text-ink3"}>{PANEL_LABEL[id]}</span>
+                            <span className={on ? "" : "text-ink3"}>{labelOf(id)}</span>
                           </label>
                         </li>
                       );
@@ -970,6 +993,17 @@ export function FocusView({
                   </Fragment>
                 ))}
               </ul>
+              {strip && (
+                <label className="mt-1 flex cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] border-t border-border px-2 py-1 pt-2 text-sm text-ink hover:bg-surface">
+                  <input
+                    type="checkbox"
+                    checked={stripOn}
+                    onChange={() => writeFocusStripOn(!stripOn)}
+                    className="accent-[var(--accent)]"
+                  />
+                  <span className={stripOn ? "" : "text-ink3"}>Line of the day</span>
+                </label>
+              )}
               <p className="max-w-52 px-2 pt-2 text-xs text-ink3">
                 Drag a heading to move its panel, or press {ALT_NAME} with an arrow key here.
               </p>
@@ -1013,6 +1047,8 @@ export function FocusView({
                 {error}
               </Callout>
             )}
+            <EventReminders onOpenPerson={onOpenPerson} />
+            {stripOn && !glance && <FocusStrip shown={strip} onOpenMod={onOpenMod} />}
             {minimal && (
               <div className={glance ? "pm-glance my-auto" : "pm-glance"}>
                 {lead}
@@ -1022,7 +1058,6 @@ export function FocusView({
                 </Button>
               </div>
             )}
-            {!minimal && leadAbove && lead}
             {layout === "split" && !glance ? (
               // Two columns on a wide screen (briefing/actions/agenda | project list) with a draggable
               // divider between them; the grid falls back to ONE column below lg, where the divider is
@@ -1089,7 +1124,6 @@ export function FocusView({
               </div>
             ) : (
               <div hidden={glance} data-focus-drop="both">
-                {!minimal && !leadAbove && lead}
                 {sections("left")}
                 {sections("right")}
               </div>
@@ -1129,6 +1163,20 @@ function meetingBeside(p: ProjectOverview) {
   const m = p.next_meeting;
   const same = m?.summary === p.calendar_event?.summary && m?.start === p.calendar_event?.start;
   return same ? null : m;
+}
+
+/** The names over the columns, where the projects are laid out as a table (`pm-proj-table`). */
+export function ProjectTableHead() {
+  return (
+    <div className="pm-tbl pm-tbl-head" aria-hidden="true">
+      <span className="pm-tbl-name">Project</span>
+      <span className="pm-tbl-status">Status</span>
+      <span className="pm-tbl-next">Next</span>
+      <span className="pm-tbl-date">Date</span>
+      <span className="pm-tbl-files">Files</span>
+      <span className="pm-tbl-active">Active</span>
+    </div>
+  );
 }
 
 export function ProjectCard({

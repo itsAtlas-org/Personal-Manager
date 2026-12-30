@@ -21,8 +21,8 @@
 // `Qwen2.5-72B`: Qwen 2.5 is Apache-2.0 at 7B and 14B, but the 72B ships under Alibaba's own terms.
 // Any per-family rule marks it open, and it isn't.
 //
-// OFFLINE AND ZERO-DEPENDENCY (INVARIANTS.md I-18). It reads two committed JSON files and one Rust
-// file and reaches nothing. It deliberately does NOT import the generator, which would be the
+// OFFLINE AND ZERO-DEPENDENCY (INVARIANTS.md I-18). It reads three committed JSON files (the third is
+// the speech models', #1268) and one Rust file and reaches nothing. It deliberately does NOT import the generator, which would be the
 // obvious way to reach the seed list: `scripts/generate-local-catalog.mjs` imports
 // `@huggingface/gguf` at module load, and pr.yml's `hygiene` job has no `npm ci` — so that gate
 // would pass on a dev box and die only in CI. The seed lives in the ledger for exactly this reason.
@@ -36,6 +36,7 @@ const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 export const CATALOGUE_FILE = "src-tauri/local_models.json";
 export const LEDGER_FILE = "src-tauri/model_licences.json";
+export const SPEECH_FILE = "src-tauri/speech_models.json";
 const CATALOG_RS = "src-tauri/src/local_catalog.rs";
 
 /** Fewest models the catalogue can plausibly hold; below this something has truncated it. */
@@ -67,11 +68,51 @@ export function contentHash(entries) {
   return "sha256:" + createHash("sha256").update(JSON.stringify(entries)).digest("hex");
 }
 
+/**
+ * What is wrong with the list of speech models (`src-tauri/speech_models.json`), which is written by
+ * hand and has no ledger beside it: the licence is read once, and the row says where and when.
+ */
+export function speechProblems(list) {
+  const problems = [];
+  const models = list.models ?? [];
+  if (models.length === 0) problems.push(`${SPEECH_FILE}: lists no model`);
+  const seen = new Set();
+  for (const m of models) {
+    const say = (what) =>
+      problems.push(`${SPEECH_FILE}: ${m.id ?? "a model without an id"} ${what}`);
+    if (seen.has(m.id)) say("is listed twice");
+    seen.add(m.id);
+    if (!/^[0-9a-f]{40}$/.test(m.revision ?? "")) {
+      say("isn't pinned to a commit: `revision` must be 40 hex digits, never a branch");
+    }
+    if (!m.page?.startsWith("https://")) say("needs the publisher's own `page`, https");
+    const licence = m.licence ?? {};
+    for (const field of ["id", "name", "summary"]) {
+      if (!licence[field]?.trim()) say(`has no licence \`${field}\``);
+    }
+    if (!licence.url?.startsWith("https://")) say("needs an https url for its licence");
+    if (typeof licence.open !== "boolean")
+      say("must say whether its licence is `open` (true/false)");
+    if (!/^\d{4}-\d{2}-\d{2}: .{20,}/.test(licence.reviewed ?? "")) {
+      say(
+        "has a licence nobody says they read: `reviewed` is a date, and what the publisher's page says",
+      );
+    }
+    for (const f of m.files ?? []) {
+      if (!(Number.isInteger(f.bytes) && f.bytes > 0)) say(`doesn't say how big ${f.path} is`);
+      if (!/^[0-9a-f]{64}$/.test(f.sha256 ?? "")) say(`has no SHA-256 for ${f.path}`);
+    }
+    if (!m.files?.length) say("lists no files");
+  }
+  return problems;
+}
+
 export function scan(root) {
   const read = (rel) => JSON.parse(readFileSync(join(root, rel), "utf8"));
   const catalogue = read(CATALOGUE_FILE);
   const ledger = read(LEDGER_FILE);
-  const problems = [];
+  const speech = read(SPEECH_FILE);
+  const problems = speechProblems(speech);
 
   const terms = ledger.terms ?? {};
   const models = ledger.models ?? {};
@@ -231,11 +272,12 @@ export function scan(root) {
     restricted,
     tagged,
     ledgerCount: Object.keys(models).length,
+    speechCount: speech.models?.length ?? 0,
   };
 }
 
 function main() {
-  const { problems, count, restricted, tagged, ledgerCount } = scan(repoRoot);
+  const { problems, count, restricted, tagged, ledgerCount, speechCount } = scan(repoRoot);
   if (problems.length > 0) {
     console.error("✗ model-licences:\n");
     for (const p of problems) console.error(`  • ${p}`);
@@ -244,7 +286,7 @@ function main() {
   console.log(
     `✓ model-licences: all ${count} catalogued models (${restricted} under restricted terms) carry ` +
       `a reviewed licence matching ${LEDGER_FILE}'s ${ledgerCount} rows; ${tagged} carry an Ollama ` +
-      `pull tag`,
+      `pull tag; ${speechCount} speech model(s) carry one too, and are pinned`,
   );
 }
 

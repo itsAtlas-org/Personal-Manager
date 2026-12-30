@@ -1,0 +1,142 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Bobby Yu
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+/* The look of Daily quote: the pieces of core's own stylesheet (src/index.css) that the page and the kit
+ * components it draws use, copied here so it looks as PM does: the tokens, the Tailwind mapping of
+ * them, the base rules, the reduced motion rule and the scrollbars. A frame's stylesheet is the only
+ * style it may load, so the file says everything. Tailwind scans only src/kit and this mod's src
+ * (mods/vite.config.ts writes the @source lines itself, so this file may not).
+ *
+ * PM's looks (src/kit/looks.css) and what the mods add to them (mods/look.css) are loaded before this
+ * file by main.tsx: a mod's stylesheet may import Tailwind alone. The first paint's tokens are there. */
+
+@import "tailwindcss";
+
+/* Map each token role to a Tailwind utility. `inline` makes the generated utilities compile to var()
+ * references, so bg-surface, text-ink or font-head change at once when the provider rewrites the
+ * custom properties on <html>. */
+@theme inline {
+  --color-bg: var(--bg);
+  --color-panel: var(--panel);
+  --color-surface: var(--surface);
+  --color-border: var(--border);
+  --color-border2: var(--border2);
+  --color-rule: var(--rule);
+  --color-ink: var(--ink);
+  --color-ink2: var(--ink2);
+  --color-ink3: var(--ink3);
+  --color-ink4: var(--ink4);
+  --color-faint: var(--faint);
+
+  --color-accent: var(--accent);
+  --color-accent-text: var(--accent-text);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+
+  --color-st-due: var(--st-due);
+  --color-st-blocked: var(--st-blocked);
+  --color-st-quick: var(--st-quick);
+  --color-st-look: var(--st-look);
+  --color-st-part: var(--st-part);
+  --color-st-track: var(--st-track);
+
+  --font-head: var(--head);
+  --font-ui: var(--ui);
+  --font-mono: var(--mono);
+  --font-num: var(--num);
+
+  --color-hot: var(--hot);
+  --color-hot-ink: var(--hot-ink);
+  --color-hot-text: var(--hot-text);
+  --color-hot-soft: var(--hot-soft);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+/* The page is a fixed height and its one pane scrolls (QuotesView), so nothing scrolls the document: an
+ * element that is briefly a pixel too tall can't push the header out of the window. */
+html,
+body {
+  overflow: hidden;
+}
+
+/* PM's text size. --font-scale (1 is 100%) scales the root font size, so every rem size, type and
+ * spacing alike, grows together, as the browser's own zoom does. */
+html {
+  font-size: calc(100% * var(--font-scale, 1) * var(--look-scale, 1));
+}
+
+body {
+  margin: 0;
+  background-color: var(--bg);
+  color: var(--ink);
+  font-family: var(--ui);
+}
+
+/* The keyboard's focus ring (WCAG 2.4.7 and 1.4.11). Unlayered, so it beats Tailwind's own utilities,
+ * and `:focus-visible`, so a mouse click draws none. `--accent-text` is the accent made legible on
+ * every theme. */
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+
+/* Not round the whole pane, which only holds the focus for a button that has gone, or after a click in
+ * it: it is no control. PM's own stylesheet leaves the ring off such a section too. */
+main:focus-visible {
+  outline: none;
+}
+
+/* PM's own Reduced motion setting: the provider stamps data-reduced-motion="on", and every animation
+ * and transition all but stops whatever the system's setting says. */
+:root[data-reduced-motion="on"] *,
+:root[data-reduced-motion="on"] *::before,
+:root[data-reduced-motion="on"] *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+  scroll-behavior: auto !important;
+}
+
+/* A scrollbar that is always there and can be dragged, for a person with no wheel. No standard
+ * `scrollbar-width` or `scrollbar-color` here: Chromium then ignores the ::-webkit-scrollbar rules and
+ * goes back to its thin, hiding bar. The thumb's inset is a transparent border. */
+.pm-scrollbars::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+.pm-scrollbars::-webkit-scrollbar-track {
+  background: transparent;
+}
+.pm-scrollbars::-webkit-scrollbar-thumb {
+  background: var(--border2);
+  background-clip: padding-box;
+  border: 3px solid transparent;
+  border-radius: 999px;
+}
+.pm-scrollbars::-webkit-scrollbar-thumb:hover {
+  background: var(--ink4);
+  background-clip: padding-box;
+}
+.pm-scrollbars::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* ── The list in each look ─────────────────────────────────────────────────── */
+.pm-quote-text {
+  font-size: 1rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+/* Front Page sets a quote as a newspaper does. */
+:root[data-system="front"] .pm-quote-text {
+  font-family: var(--head);
+  font-size: 1.125rem;
+  font-style: italic;
+}

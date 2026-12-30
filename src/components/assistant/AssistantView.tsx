@@ -4,8 +4,9 @@
 // The Assistant tab (#1440): the assistant's one home. You talk to it in the Focus box, not here; this is
 // where you see what it is allowed to do and what it knows. Its switches are first, with the notice of
 // where things may go and the model it uses, and below them one section for each thing there is to look at:
-// its plan of the day (#1444), what waits for a yes and what it changed (#1445), what chats may see, which is
-// not the assistant's (#1442), and what it reads (#1441). Another section goes above "What the assistant
+// its plan of the day (#1444), what waits for a yes and what it changed (#1445), the documents it watches
+// (#1513), what other apps asked it, what chats may see, which is not the assistant's (#1442), and what it
+// reads (#1441). Another section goes above "What the assistant
 // reads", another choice in the card with the switches.
 //
 // PM keeps the answers to the switches, for this computer only; what shows here is what PM said back.
@@ -21,12 +22,14 @@ import {
 import { useDevMode } from "../../lib/capabilities";
 import type { AssistantSwitches as Switches } from "../../lib/types";
 import { Callout, Explain } from "../ui";
+import { AssistantApps } from "./AssistantApps";
 import { AssistantLog } from "./AssistantLog";
 import { AssistantModel } from "./AssistantModel";
 import { AssistantReads } from "./AssistantReads";
 import { AssistantSwitches } from "./AssistantSwitches";
 import { AssistantTry } from "./AssistantTry";
 import { AssistantWaiting } from "./AssistantWaiting";
+import { AssistantWatching } from "./AssistantWatching";
 import { ChatsMaySee } from "./ChatsMaySee";
 import { DailyPlan } from "./DailyPlan";
 import { SOURCES, SourceIcon } from "./sources";
@@ -102,7 +105,9 @@ export function AssistantView({ onOpenModels }: { onOpenModels?: () => void }) {
           {switches?.on && <DailyPlan onOpenModels={onOpenModels} />}
           {switches?.on && devMode && <AssistantTry />}
           {switches?.on && <AssistantWaiting />}
+          <AssistantWatching />
           <AssistantLog />
+          <AssistantApps />
           <ChatsMaySee />
           {switches?.on && <AssistantReads contacts={switches.contacts} />}
           {switches && !switches.on && <WouldRead />}

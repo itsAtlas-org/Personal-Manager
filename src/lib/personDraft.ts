@@ -107,6 +107,8 @@ export interface EditorRow {
   /** A phone's country (an ISO code) once one is shown or picked, else null: a number saved before
    *  countries existed carries none, and a null leaves its text exactly as it is on Save. */
   country: string | null;
+  /** The person a relation is, or null for a name that is only typed. */
+  linked: number | null;
 }
 
 export interface EditorModel {
@@ -161,6 +163,7 @@ export function blankRow(kind: PersonDetailKind): EditorRow {
     storedFrom: null,
     storedTo: null,
     country: null,
+    linked: null,
   };
 }
 
@@ -226,6 +229,7 @@ export function modelFromPerson(person: Person | null): EditorModel {
         storedFrom: d.from_date,
         storedTo: d.to_date,
         country: null,
+        linked: d.linked?.id ?? null,
       };
     }),
   };
@@ -392,6 +396,7 @@ function draftOf(r: EditorRow): PersonDetailDraft {
     from_date: from,
     to_date: to,
     is_current: r.isCurrent,
+    linked: r.linked,
   };
 }
 

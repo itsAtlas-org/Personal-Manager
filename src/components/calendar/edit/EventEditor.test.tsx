@@ -96,9 +96,12 @@ vi.mock("./useEventWrites", () => ({
 
 // The repeat menu's two reads, answered as each test says, and the mail app a description's mail
 // link opens.
+const putPersonOnEvent = vi.fn();
 const openUrl = vi.fn<(url: string) => Promise<void>>();
 vi.mock("../../../lib/ipc", async (importOriginal) => ({
   ...(await importOriginal<object>()),
+  searchPeople: async () => [{ id: 4, display_name: "Sam Okafor", is_me: false }],
+  putPersonOnEvent: (...a: unknown[]) => putPersonOnEvent(...a),
   recurrencePresets: (day: string) => recurrencePresets(day),
   describeRecurrence: (rule: RepeatRule, start: RepeatStart) => describeRecurrence(rule, start),
   openUrl: (url: string) => openUrl(url),
@@ -1578,10 +1581,11 @@ describe("EventEditor, a repeating event", () => {
   const UNSCOPED_GYM = [null, "Gym", null, null] as const;
 
   /** Open the occurrence, retitle it, press Save: the choices dialog, and the editor's Save. */
-  async function retitle(title = "Gym") {
+  async function retitle(title = "Gym", then?: (box: HTMLInputElement) => Promise<void>) {
     const onClose = await open(vi.fn(), undefined, occurrence);
     const editorSave = screen.getByRole("button", { name: "Save" });
     fireEvent.change(screen.getByLabelText("Title"), { target: { value: title } });
+    await then?.(screen.getByLabelText<HTMLInputElement>("Title"));
     fireEvent.click(editorSave);
     const dialog = await screen.findByRole("dialog", { name: "Edit repeating event" });
     return { onClose, editorSave, dialog };
@@ -1767,6 +1771,23 @@ describe("EventEditor, a repeating event", () => {
     expect(saveEdit.mock.calls[0][1]).toBe(choicesForEdit.mock.calls[1][1]);
     expect(saveEdit.mock.calls[0][1]).toEqual({ summary: "Gym (moved)" });
     expect(saveEdit.mock.calls[0][2]).toEqual({ scope: "this", token: "t-this", asAll: false });
+  });
+
+  it("puts who was picked at an @ on the event for the occurrences the save is for", async () => {
+    openForEdit.mockResolvedValue(ready(event()));
+    choicesForEdit.mockResolvedValue(choices());
+    saveEdit.mockResolvedValue({ outcome: "saved", warnings: [] });
+    putPersonOnEvent.mockResolvedValue(null);
+    const { onClose, dialog } = await retitle("Dinner with @sam", async (box) => {
+      await screen.findByRole("option", { name: "Sam Okafor" });
+      fireEvent.keyDown(box, { key: "Enter" });
+      expect(box.value).toBe("Dinner with Sam Okafor ");
+    });
+    expect(putPersonOnEvent).not.toHaveBeenCalled();
+    fireEvent.click(inDialog(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(putPersonOnEvent.mock.calls).toEqual([[occurrence.id, 4, true, "only_this"]]);
+    expect(JSON.stringify(saveEdit.mock.calls[0][1])).toBe('{"summary":"Dinner with Sam Okafor"}');
   });
 
   it("opens the choices when a save without one is answered that it repeats (R9)", async () => {
@@ -4582,5 +4603,60 @@ describe("EventEditor, a birthday or an event Gmail added", () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(screen.queryByRole("dialog", { name: "Send update emails to guests?" })).toBeNull();
     expect(saveEdit).toHaveBeenCalledWith("s1", { visibility: "private" }, ...UNSCOPED);
+  });
+});
+
+describe("an iCloud event (#1491)", () => {
+  const icloudRow = {
+    ...row,
+    id: "icloudcal:me@x.com:/1/home/:a.ics",
+    calendar_id: "icloudcal:me@x.com:/1/home/",
+  };
+  const some: FieldPermissions = {
+    ...ALL,
+    guests: false,
+    visibility: false,
+    colour: false,
+    meet: false,
+    calendar: false,
+    reasons: ["not_on_icloud"],
+  };
+
+  it("shows only what PM can change there, and explains nothing it doesn't show", async () => {
+    openForEdit.mockResolvedValue(ready(event(), some));
+    await open(undefined, undefined, icloudRow);
+    expect(screen.queryByText(reasonText("not_on_icloud"))).toBeNull();
+    expect(screen.queryByLabelText(/Visibility/)).toBeNull();
+    expect(screen.queryByText("Guests")).toBeNull();
+    expect(screen.queryByRole("toolbar", { name: "Description formatting" })).toBeNull();
+    expect(document.body.textContent).not.toContain("Google");
+  });
+
+  it("shows an event's guests, and why PM leaves it alone", async () => {
+    const guest = {
+      email: "ann@example.com",
+      name: "Ann",
+      optional: false,
+      organizer: false,
+      is_self: false,
+      resource: false,
+      reply: "needsAction",
+    } as unknown as EventForEdit["guests"][number];
+    const none: FieldPermissions = {
+      ...some,
+      summary: false,
+      time: false,
+      repeat: false,
+      location: false,
+      description: false,
+      show_as: false,
+      reminders: false,
+      delete: false,
+      reasons: ["guests_on_icloud"],
+    };
+    openForEdit.mockResolvedValue(ready(event({ guests: [guest] }), none));
+    await open(undefined, undefined, icloudRow);
+    expect(document.body.textContent).toContain(reasonText("guests_on_icloud"));
+    expect(document.body.textContent).toContain("Ann");
   });
 });

@@ -21,6 +21,7 @@ import {
   readFocusUpcomingRange,
   resetFocusViewPrefs,
   stepFocusPanel,
+  withModPanels,
   writeFocusArrangement,
   writeFocusLayout,
   writeFocusUpcomingBounds,
@@ -131,9 +132,9 @@ describe("where the Focus panels sit", () => {
       "pm.focus.arrangement",
       JSON.stringify({ left: ["projects", "gone", "projects"], right: ["projects", "today"] }),
     );
-    // Panels the stored one never heard of go to the end of their usual column.
+    // Panels the stored one never heard of go to the end of their usual column, but for the lead.
     expect(readFocusArrangement("day")).toEqual({
-      left: ["projects", "briefing", "meetings", "actions"],
+      left: ["lead", "projects", "briefing", "meetings", "actions"],
       right: ["today", "upcoming"],
     });
     localStorage.setItem("pm.focus.arrangement", "{nonsense");
@@ -155,14 +156,32 @@ describe("where the Focus panels sit", () => {
 
   it("steps past a panel that isn't on the page", () => {
     const next = stepFocusPanel(day, "actions", "up", (id) => id !== "meetings", false);
-    expect(next?.left).toEqual(["briefing", "actions", "today", "meetings"]);
-    expect(stepFocusPanel(day, "briefing", "up", all, false)).toBeNull();
+    expect(next?.left).toEqual(["lead", "briefing", "actions", "today", "meetings"]);
+    expect(stepFocusPanel(day, "lead", "up", all, false)).toBeNull();
+  });
+
+  it("gives a mod's panel a place, and keeps the one it was given", () => {
+    const news = "mod:atlas.news";
+    expect(withModPanels("day", day, [news]).left.slice(-1)).toEqual([news]);
+    expect(withModPanels("table", FOCUS_ARRANGEMENTS.table, [news]).right.slice(-1)).toEqual([
+      news,
+    ]);
+    expect(withModPanels("day", day, [])).toBe(day);
+    // Kept while its mod is away; an id no mod can have is not.
+    localStorage.setItem(
+      "pm.focus.arrangement",
+      JSON.stringify({ left: [news, "mod:Nope", "mod:"], right: ["projects", news] }),
+    );
+    const kept = readFocusArrangement("day")!;
+    expect(kept.left).toEqual(["lead", news, "briefing", "today", "meetings", "actions"]);
+    expect(kept.right).toEqual(["projects", "upcoming"]);
+    expect(withModPanels("day", kept, [news])).toBe(kept);
   });
 
   it("runs through both columns when they are stacked", () => {
     const down = stepFocusPanel(day, "actions", "down", all, true);
     expect(down).toEqual({
-      left: ["briefing", "today", "meetings"],
+      left: ["lead", "briefing", "today", "meetings"],
       right: ["upcoming", "actions", "projects"],
     });
     expect(stepFocusPanel(day, "actions", "right", all, true)).toBeNull();

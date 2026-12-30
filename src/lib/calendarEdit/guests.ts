@@ -207,13 +207,13 @@ export interface GuestSuggestion {
   detail?: string | null;
 }
 
-/** Calendars PM reads through an account the user signed in to (Google, Outlook): never a
+/** Calendars PM reads through an account the user signed in to (Google, Outlook, iCloud): never a
  *  subscription, whose feed can carry strangers' addresses, whatever it calls itself (C12 critique
  *  C1-H3: an Outlook-published feed's provider is "outlook" too). */
 const fromAnAccount = (c: Calendar) =>
-  c.source_id.startsWith("gcal:") || c.source_id.startsWith("outlook:");
+  ["gcal:", "outlook:", "icloudcal:"].some((account) => c.source_id.startsWith(account));
 
-/** The account a calendar is read with: the address after `gcal:` or `outlook:`. */
+/** The account a calendar is read with: the address after `gcal:`, `outlook:` or `icloudcal:`. */
 const accountOf = (c: Calendar) => c.source_id.slice(c.source_id.indexOf(":") + 1);
 
 /** The domain Google gives a calendar that isn't a person's (one the user made, "Work" say). */
@@ -524,6 +524,20 @@ export function guestLines(n: GuestNotice, scope: SeriesScope | null, kind: Noti
 /** Send's line: who Google sends the emails as. */
 export function sendDetail(from: string | null): string {
   return from ? `Google sends the emails from ${from}.` : "Google sends the emails.";
+}
+
+/** Outlook's side of the question: it emails the guests about every change, so PM says so before it
+ *  is made rather than asking whether (#1490). */
+export function outlookTells(n: GuestNotice, kind: NotifyKind): string {
+  if (cancels(n, kind)) return "Outlook will email guests a cancellation";
+  if (n.invited > 0 && n.updated === 0 && n.removed === 0 && n.told_cancelled === 0) {
+    return "Outlook will email guests an invitation";
+  }
+  return "Outlook will email guests an update";
+}
+
+export function outlookEmailsDetail(from: string | null): string {
+  return `Outlook always emails guests${from ? `, from ${from}` : ""}. PM can't turn that off.`;
 }
 
 /** Don't send's line, with Google's own warning about it ("can stop events from syncing to external

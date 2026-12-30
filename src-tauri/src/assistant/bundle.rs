@@ -29,6 +29,10 @@ use crate::retrieval::{sanitize_source_field, SOURCE_FENCE};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
+    /// The plan the assistant made for today, for a question in the Focus box about it (#1446).
+    Plan,
+    /// What the files hold on a question typed there.
+    Passages,
     /// What a first look noted of each project, for the plan that follows it (#1444).
     Notes,
     Flags,
@@ -38,11 +42,22 @@ pub enum Kind {
     Projects,
     Chats,
     Documents,
+    /// What the user's other AI apps say they are doing ([`super::work_log`]); only once one is chosen.
+    Work,
     People,
     Pinboard,
     Mods,
     Preferences,
     Mail,
+    /// What PM says about itself, for a question about PM (#1478). None of the next four is in the daily
+    /// bundle, and no chat sees them.
+    Guide,
+    /// What is on, installed and connected on this computer.
+    Here,
+    /// PM's public list on GitHub.
+    Public,
+    /// What says that the person makes PM themselves.
+    Maker,
 }
 
 impl Kind {
@@ -65,6 +80,8 @@ impl Kind {
     /// Its heading, for the model and for the inspector.
     pub fn title(self) -> &'static str {
         match self {
+            Kind::Plan => "The plan you made for today",
+            Kind::Passages => "Found in their files and past chats",
             Kind::Notes => "Your notes on each project",
             Kind::Flags => "Needs attention",
             Kind::Calendar => "Calendar",
@@ -73,11 +90,16 @@ impl Kind {
             Kind::Projects => "Projects",
             Kind::Chats => "Recent chats",
             Kind::Documents => "Documents",
+            Kind::Work => "Work in other AI apps",
             Kind::People => "People",
             Kind::Pinboard => "Pinboard notes",
             Kind::Mods => "Other mods",
             Kind::Preferences => "How the user likes things",
             Kind::Mail => "Mail",
+            Kind::Guide => "How PM works",
+            Kind::Here => "On this computer",
+            Kind::Public => "PM's public list",
+            Kind::Maker => "Whether the user makes PM",
         }
     }
 
@@ -85,20 +107,26 @@ impl Kind {
     /// the others ([`share_out`]).
     fn weight(self) -> i64 {
         match self {
-            Kind::Calendar | Kind::Tasks | Kind::Notes => 18,
+            Kind::Calendar | Kind::Tasks | Kind::Notes | Kind::Passages => 18,
             Kind::People => 12,
-            Kind::Projects => 10,
-            Kind::Flags | Kind::Milestones | Kind::Chats | Kind::Documents => 8,
+            Kind::Projects | Kind::Plan => 10,
+            Kind::Flags | Kind::Milestones | Kind::Chats | Kind::Documents | Kind::Work => 8,
             Kind::Pinboard | Kind::Mail => 4,
             Kind::Mods | Kind::Preferences => 3,
+            Kind::Guide => 40,
+            Kind::Public => 22,
+            Kind::Here => 18,
+            Kind::Maker => 10,
         }
     }
 
     /// The most characters one line of it may have.
     fn line_max(self) -> usize {
         match self {
+            Kind::Passages => 2_400,
             Kind::People => 1_200,
             Kind::Chats | Kind::Documents => 600,
+            Kind::Guide => 1_000,
             Kind::Pinboard => 400,
             Kind::Mods => 200,
             _ => 320,
@@ -188,7 +216,7 @@ impl Gathered {
 pub struct Room(i64);
 
 /// Kept free of a model's window for PM's own instructions, which go with the bundle.
-const INSTRUCTIONS_TOKENS: i64 = 700;
+const INSTRUCTIONS_TOKENS: i64 = 900;
 /// The most a bundle takes however large the window is: past this a cheap model stops using what it reads.
 const MOST_TOKENS: i64 = 12_000;
 
@@ -210,6 +238,11 @@ impl Room {
     /// Room for `tokens` and no more.
     pub fn of(tokens: i64) -> Self {
         Self(tokens.clamp(0, MOST_TOKENS))
+    }
+
+    /// What is left beside another `tokens` of data, or nothing when that is more than a quarter of it.
+    pub fn beside(self, tokens: i64) -> Option<Self> {
+        (tokens <= self.0 / 4).then_some(Self(self.0 - tokens))
     }
 
     #[cfg(test)]

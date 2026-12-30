@@ -15,7 +15,7 @@
 //   with it the answer, but not the cost.
 
 import { AI_OFF, isNotAllowed } from "../lib/permissions";
-import { CODE, PmError, complete, getStored, setStored } from "../lib/pm";
+import { CODE, PmError, complete, getStored, setStored, showOnFocus } from "../lib/pm";
 import {
   BRIEFING_LEAST,
   briefingRequest,
@@ -24,6 +24,7 @@ import {
   makeBriefing,
 } from "./briefing";
 import { readBriefing } from "./briefingText";
+import { focusLines } from "./focus";
 import { RETRY_LEAST, RETRY_MOST, failedText, fetchFeed, waitText } from "./fetchFeed";
 import { SOURCES } from "./sources";
 import {
@@ -220,6 +221,9 @@ export function createNewsStore(env: Partial<StoreEnv> = {}): NewsStore {
   let timer: unknown = null;
   /** The feeds that were due when News opened are not all in yet. */
   let arriving = true;
+  /** What PM's Focus was last given, and whether a feed was read since: PM shows when it got them. */
+  let onFocus = "";
+  let readSince = false;
 
   /** Every write, one after the other. */
   let writes: Promise<unknown> = Promise.resolve();
@@ -417,6 +421,20 @@ export function createNewsStore(env: Partial<StoreEnv> = {}): NewsStore {
       set({ stories: storiesNow(state.settings), sources: sourcesNow(state.settings) });
     }
     readThose(isDue);
+    tellFocus();
+  }
+
+  /** Give PM's Focus the latest headlines, once every feed being read is in. */
+  function tellFocus() {
+    if (life !== "open" || !state.settings.started) return;
+    if (desks.some((desk) => desk.busy !== null)) return;
+    const lines = focusLines(state.stories, now());
+    const text = JSON.stringify(lines);
+    if (text === onFocus && !readSince) return;
+    onFocus = text;
+    readSince = false;
+    // Beside the writes, so that PM waits for it too. A refusal costs Focus some lines, not the page.
+    void queue(() => showOnFocus(lines));
   }
 
   /** Read the feeds of the sources that are on and that `wanted` picks. */
@@ -468,9 +486,11 @@ export function createNewsStore(env: Partial<StoreEnv> = {}): NewsStore {
       desk.error = null;
       desk.retryAt = 0;
       keep(got.cache);
+      readSince = true;
       set({ stories: storiesNow(state.settings) });
     }
     readNext();
+    tellFocus();
     await writeDue();
   }
 

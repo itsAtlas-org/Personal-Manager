@@ -28,6 +28,7 @@ import {
 import { badDateText } from "../../../lib/calendarEdit/editReasons";
 import { Button, Dialog, Select, cn } from "../../ui";
 import { DateField } from "../../DateField";
+import { useService } from "./service";
 
 interface Props {
   /** The rule to start from (the Repeat row's), or null for Google's defaults. */
@@ -57,6 +58,7 @@ const NUMBER =
 
 /** Rendered only while open (the parent mounts it), so its fields start afresh each time. */
 export function CustomRecurrenceDialog({ rule, startDate, earliestEnd, onDone, onClose }: Props) {
+  const { say } = useService();
   const [first] = useState(() => formFromRule(rule, startDate));
   const [form, setForm] = useState<RepeatForm>(first);
   // Text the end date field couldn't read: it shows its date again, so Done waits until it's given
@@ -75,7 +77,7 @@ export function CustomRecurrenceDialog({ rule, startDate, earliestEnd, onDone, o
       ? badDateText("End date", badEnd)
       : made.ok
         ? null
-        : repeatProblemText(made.problem);
+        : say(repeatProblemText(made.problem));
   const one = form.interval.trim() === "1";
   // The rule's own monthly choice stays on offer when the start date's are others (a rule from
   // another app, or Google's own "last" on a day outside the month's last week).

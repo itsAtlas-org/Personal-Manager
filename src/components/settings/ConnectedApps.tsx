@@ -11,8 +11,10 @@
 //   info-vs-controls doctrine: a loss or exposure warning folded away is met as a consequence).
 // - Connecting an app asks for a name and what it may read. Three ticks start on (tasks, projects and
 //   milestones, calendar events without attendees); documents search starts OFF with its own plain line,
-//   because it sends text from the person's documents. Nothing here offers to let an app change
-//   anything: apps read, they cannot add, edit or delete.
+//   because it sends text from the person's documents. What an app may DO is a group of its own under
+//   it, all off: ask the assistant, which answers from what is ticked above; leave suggestions, which
+//   wait for a yes; and add and change tasks or milestones, which it then does right away, in the
+//   assistant's log and with its undo. Nothing here offers to let an app delete anything.
 // - The token is shown ONCE, inside the config text an app's client pastes. It is held in this
 //   component's state only until the person says they have copied it, and is in no list, no state read
 //   and no message. A failed copy never prints it anywhere else.
@@ -20,7 +22,7 @@
 //   re-pairing on this device; revoking it asks first, because it may also disconnect the app on the
 //   other computer.
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 
 import { mcpConnectApp, mcpRevoke, mcpSetOn, mcpState } from "../../lib/ipc";
 import { useMcpOffered } from "../../lib/mcpOffered";
@@ -41,7 +43,9 @@ import {
 import {
   COPY_FAILED,
   DEFAULT_SCOPES,
+  DO_CHOICES,
   NAME_MAX,
+  NEEDS_PROJECTS,
   NOTE_UNTRUSTED,
   SCOPE_CHOICES,
   SCOPE_LABEL,
@@ -175,12 +179,35 @@ function Section() {
   }
 
   const trimmed = name.trim();
-  const canCreate = trimmed.length > 0 && trimmed.length <= NAME_MAX && scopes.size > 0 && !busy;
+  const readsNothing = !SCOPE_CHOICES.some((s) => scopes.has(s.id));
+  const needsProjects = scopes.has("milestones.write") && !scopes.has("projects.read");
+  const canCreate =
+    trimmed.length > 0 && trimmed.length <= NAME_MAX && !readsNothing && !needsProjects && !busy;
+  const ticks = (legend: string, choices: typeof SCOPE_CHOICES, below?: ReactNode) => (
+    <fieldset className="space-y-1.5" disabled={busy}>
+      <legend className="text-sm text-ink2">{legend}</legend>
+      {choices.map((s) => (
+        <label key={s.id} className="flex cursor-pointer items-start gap-2 text-sm text-ink2">
+          <input
+            type="checkbox"
+            checked={scopes.has(s.id)}
+            onChange={(e) => toggleScope(s.id, e.target.checked)}
+            className="mt-0.5 accent-[var(--accent)]"
+          />
+          <span>
+            {s.label}
+            <span className="block text-xs text-ink3">{s.detail}</span>
+          </span>
+        </label>
+      ))}
+      {below}
+    </fieldset>
+  );
 
   return (
     <div id={MCP_SECTION_ID} data-settings-section data-help="settings-connected-apps">
       <SettingRow
-        label="Let apps on this computer read PM"
+        label="Let apps on this computer use PM"
         spacing="none"
         explain={
           <Explain title="How does connecting an app work?">
@@ -191,7 +218,18 @@ function Section() {
             </p>
             <p>
               The key is shown once. PM keeps only a fingerprint of it, so if you lose it, revoke
-              the app and connect it again. PM gives apps no way to add, edit or delete anything.
+              the app and connect it again. That is also how you give an app more or less.
+            </p>
+            <p>
+              An app only reads, unless you tick more. It can ask PM&apos;s assistant, which then
+              sees only what that app may read, and leave a suggestion that waits for your yes. The
+              assistant has to be on for both.
+            </p>
+            <p>
+              It can also add and change tasks or milestones itself. PM makes such a change right
+              away, lists it in the Assistant tab with the app&apos;s name, and can undo it there.
+              An app can&apos;t delete anything or change your calendar, and it can make 200 changes
+              a day at most.
             </p>
             <p>
               The switch and the pairing belong to this computer. A restored backup or a shared
@@ -199,7 +237,7 @@ function Section() {
             </p>
           </Explain>
         }
-        description="Off until you turn it on, and on this computer only. Apps can read, not change."
+        description="Off until you turn it on, and on this computer only. An app changes something only if you tick that for it."
       >
         {(a11y) => <Toggle {...a11y} checked={on} disabled={busy || !loaded} onChange={change} />}
       </SettingRow>
@@ -316,25 +354,17 @@ function Section() {
               />
             )}
           </Field>
-          <fieldset className="space-y-1.5" disabled={busy}>
-            <legend className="text-sm text-ink2">What it may read</legend>
-            {SCOPE_CHOICES.map((s) => (
-              <label key={s.id} className="flex cursor-pointer items-start gap-2 text-sm text-ink2">
-                <input
-                  type="checkbox"
-                  checked={scopes.has(s.id)}
-                  onChange={(e) => toggleScope(s.id, e.target.checked)}
-                  className="mt-0.5 accent-[var(--accent)]"
-                />
-                <span>
-                  {s.label}
-                  <span className="block text-xs text-ink3">{s.detail}</span>
-                </span>
-              </label>
-            ))}
-          </fieldset>
-          {scopes.size === 0 && (
-            <p className="text-xs text-ink3">Choose at least one thing the app may read.</p>
+          {ticks(
+            "What it may read",
+            SCOPE_CHOICES,
+            readsNothing && (
+              <p className="text-xs text-ink3">Choose at least one thing the app may read.</p>
+            ),
+          )}
+          {ticks(
+            "What it may do",
+            DO_CHOICES,
+            needsProjects && <p className="text-xs text-ink3">{NEEDS_PROJECTS}</p>,
           )}
           <Button type="submit" variant="primary" disabled={!canCreate}>
             {busy ? "Connecting…" : "Connect"}

@@ -33,7 +33,9 @@ import { HELP } from "../../lib/help";
 import { ConnectedApps } from "./ConnectedApps";
 import {
   DEFAULT_SCOPES,
+  DO_CHOICES,
   NAME_MAX,
+  NEEDS_PROJECTS,
   NOTE_UNTRUSTED,
   SCOPE_CHOICES,
   WARN_CONFIG,
@@ -82,6 +84,10 @@ beforeEach(() => {
 afterEach(cleanup);
 
 /** Render with the server on, ready to connect an app. */
+/** The tick called `label`, whose own words come after it. */
+const box = (label: string) =>
+  screen.getByLabelText((text: string) => text.startsWith(label), { selector: "input" });
+
 async function renderOn(over: Partial<McpState> = {}) {
   mcpState.mockResolvedValue(state({ on: true, listening: true, ...over }));
   render(<ConnectedApps />);
@@ -113,7 +119,7 @@ describe("whether it is shown", () => {
 
   it("leaves the rail's page out exactly when it is not offered", () => {
     const rail = (apps: boolean) =>
-      visibleGroups(SETTINGS_GROUPS, { localAi: false, apps }).flatMap((g) =>
+      visibleGroups(SETTINGS_GROUPS, { localAi: false, apps, voice: false }).flatMap((g) =>
         g.tabs.map((t) => t.id),
       );
     expect(rail(true)).toContain("apps");
@@ -185,9 +191,9 @@ describe("the warnings", () => {
     );
   });
 
-  it("tell the person apps can read and not change", async () => {
+  it("tell the person that an app changes only what they tick", async () => {
     render(<ConnectedApps />);
-    await screen.findByText(/Apps can read, not change/);
+    await screen.findByText(/An app changes something only if you tick that for it/);
   });
 });
 
@@ -196,10 +202,7 @@ describe("connecting an app", () => {
     await renderOn();
     expect(DEFAULT_SCOPES).toEqual(["tasks.read", "projects.read", "calendar.read"]);
     const boxes = Object.fromEntries(
-      SCOPE_CHOICES.map((s) => [
-        s.id,
-        (screen.getByLabelText(s.label, { exact: false }) as HTMLInputElement).checked,
-      ]),
+      SCOPE_CHOICES.map((s) => [s.id, (box(s.label) as HTMLInputElement).checked]),
     );
     expect(boxes).toEqual({
       "tasks.read": true,
@@ -223,6 +226,44 @@ describe("connecting an app", () => {
     expect(events).toContain("Quiet calendars and events you declined are left out.");
     // And nothing offers to change anything.
     expect(screen.queryByText(/write/i)).toBeNull();
+  });
+
+  it("starts with none of the things it may do, and says what each means", async () => {
+    await renderOn();
+    const group = screen.getByRole("group", { name: "What it may do" });
+    const boxes = within(group).getAllByRole("checkbox") as HTMLInputElement[];
+    expect(boxes.map((b) => b.checked)).toEqual([false, false, false, false]);
+    const [ask, suggest, tasks, milestones] = DO_CHOICES.map((c) => c.detail);
+    expect(ask).toMatch(/from what you ticked above and nothing else/);
+    expect(suggest).toMatch(/waits for your yes/);
+    for (const change of [tasks, milestones])
+      expect(change).toMatch(/right away.*undo.*can't delete/i);
+
+    mcpConnectApp.mockResolvedValue({ clientId: 3, token: TOKEN, snippet: SNIPPET });
+    fireEvent.change(screen.getByLabelText("App name"), { target: { value: "Desk" } });
+    for (const box of boxes) fireEvent.click(box);
+    // They come on top of something to read, never instead of it.
+    const reads = within(screen.getByRole("group", { name: "What it may read" }));
+    const ticked = (reads.getAllByRole("checkbox") as HTMLInputElement[]).filter((b) => b.checked);
+    for (const box of ticked) fireEvent.click(box);
+    const connect = screen.getByRole("button", { name: "Connect" });
+    expect(connect.hasAttribute("disabled")).toBe(true);
+    fireEvent.click(ticked[0]);
+    // A milestone is named by its project.
+    expect(screen.getByText(NEEDS_PROJECTS)).toBeTruthy();
+    expect(connect.hasAttribute("disabled")).toBe(true);
+    fireEvent.click(ticked[1]);
+    expect(screen.queryByText(NEEDS_PROJECTS)).toBeNull();
+    fireEvent.click(connect);
+    await screen.findByLabelText("Configuration to paste into the app");
+    expect(mcpConnectApp).toHaveBeenCalledWith("Desk", [
+      "assistant.ask",
+      "assistant.suggest",
+      "tasks.write",
+      "milestones.write",
+      "tasks.read",
+      "projects.read",
+    ]);
   });
 
   it("sends the trimmed name and exactly the ticked scopes", async () => {
@@ -251,9 +292,7 @@ describe("connecting an app", () => {
     fireEvent.change(name, { target: { value: "Desk" } });
     expect(connect.hasAttribute("disabled")).toBe(false);
     for (const s of DEFAULT_SCOPES) {
-      fireEvent.click(
-        screen.getByLabelText(SCOPE_CHOICES.find((c) => c.id === s)!.label, { exact: false }),
-      );
+      fireEvent.click(box(SCOPE_CHOICES.find((c) => c.id === s)!.label));
     }
     expect(connect.hasAttribute("disabled")).toBe(true);
     screen.getByText("Choose at least one thing the app may read.");

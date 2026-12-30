@@ -80,6 +80,8 @@ interface Props {
   onOpenProject?: (project: string) => void;
   /** Open the map on one of their places (showPlace.ts). Without it there is no "Show on map". */
   onShowPlace?: (place: PlaceKeys) => void;
+  /** Open somebody they are related to. Without it their names are plain words. */
+  onOpenPerson?: (id: number) => void;
   /** The Timeline section, under Projects, drawn from the full record. When it is given it carries
    *  the "Last met" line, so the header leaves it out rather than say it twice. */
   timeline?: (person: Person, today: Date) => ReactNode;
@@ -123,6 +125,7 @@ export function PersonRecord({
   onNewLabel,
   onOpenProject,
   onShowPlace,
+  onOpenPerson,
   timeline,
   onLogMeeting,
   onSetMe,
@@ -313,6 +316,7 @@ export function PersonRecord({
             onEdit={onEdit}
             onOpenProject={onOpenProject}
             onShowPlace={onShowPlace}
+            onOpenPerson={onOpenPerson}
           />
           {timeline?.(person, today)}
           {sourcesWorthShowing(person, contacts, trashed) && (
@@ -433,6 +437,7 @@ function Sections({
   onEdit,
   onOpenProject,
   onShowPlace,
+  onOpenPerson,
 }: {
   person: Person;
   today: Date;
@@ -441,7 +446,21 @@ function Sections({
   onEdit: Props["onEdit"];
   onOpenProject?: (project: string) => void;
   onShowPlace?: Props["onShowPlace"];
+  onOpenPerson?: Props["onOpenPerson"];
 }) {
+  // Somebody in Trash is a name until they are restored.
+  const personLink = (id: number | undefined, name: string) =>
+    id !== undefined && onOpenPerson ? (
+      <button
+        type="button"
+        className="break-words text-left text-accent-text underline underline-offset-2"
+        onClick={() => onOpenPerson(id)}
+      >
+        {name}
+      </button>
+    ) : (
+      name
+    );
   const has = (id: SectionId) => sectionHasContent(person, id);
   // Beside each row that is on the map, and no other: one that ended, or a place they moved on from, has
   // no pin to open (`Person.on_map`).
@@ -607,13 +626,21 @@ function Sections({
     ),
     relations: has("relations") && (
       <RecordSection id="relations" isMe={person.is_me}>
-        <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+        <ul data-help="people-relations" className="m-0 flex list-none flex-col gap-1.5 p-0">
           {detailsOfKinds(person, SECTION_KINDS.relations).map((d) => (
             <Pair
               key={d.id}
               name={d.label || "Relation"}
-              value={d.value}
+              value={personLink(d.linked && !d.linked.in_trash ? d.linked.id : undefined, d.value)}
               note={<StoredNote field="detail" id={d.id} />}
+            />
+          ))}
+          {/* Written on the other person's record, and only read here. */}
+          {person.related_to?.map((r) => (
+            <Pair
+              key={`${r.id}:${r.label}`}
+              name={r.label ? `${r.label[0].toUpperCase()}${r.label.slice(1)} of` : "Related to"}
+              value={personLink(r.id, r.is_me ? "You" : r.name)}
             />
           ))}
         </ul>

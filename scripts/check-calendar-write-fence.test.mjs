@@ -12,7 +12,14 @@ import { dirname, join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { DEV_COMMANDS, scan, WRITE_COMMANDS } from "./check-calendar-write-fence.mjs";
+import {
+  DEV_COMMANDS,
+  MOD_SYNC_COMMANDS,
+  scan,
+  WRITE_COMMANDS,
+} from "./check-calendar-write-fence.mjs";
+
+const ALL = [...WRITE_COMMANDS, ...MOD_SYNC_COMMANDS];
 
 const roots = [];
 afterEach(() => {
@@ -22,11 +29,11 @@ afterEach(() => {
 /** A tree that passes: the write module, its registration, the wrappers, the hook, and enough
  *  model-path modules for the floor. `extra` adds or replaces files. */
 function fixture(extra = {}) {
-  const commands = WRITE_COMMANDS.map(([c]) => `#[tauri::command]\npub async fn ${c}() {}\n`);
+  const commands = ALL.map(([c]) => `#[tauri::command]\npub async fn ${c}() {}\n`);
   const devCommands = DEV_COMMANDS.map(
     (c) => `#[cfg(debug_assertions)]\n#[tauri::command]\npub async fn ${c}() {}\n`,
   );
-  const wrappers = WRITE_COMMANDS.map(
+  const wrappers = ALL.map(
     ([c, w]) => `export const ${w} = (id: string) =>\n  invoke<WriteOutcome>("${c}", { id });\n`,
   );
   const files = {
@@ -38,14 +45,19 @@ function fixture(extra = {}) {
     "src-tauri/src/commands/calendar_edit.rs":
       `use crate::calendar_write::plan;\n${commands.join("")}${devCommands.join("")}` +
       `pub(super) fn edit_blocks() {}\n` +
-      `mod google_io { fn send() { crate::google::authorized_send_with(); } }`,
+      `mod google_io { fn send() { crate::google::authorized_send_with(); } }\nmod outlook_io;\nmod icloud_events;`,
+    "src-tauri/src/commands/calendar_edit/outlook_io.rs": `use crate::calendar_write::plan;\nfn send() { crate::microsoft::calendar_request("https://graph.microsoft.com/v1.0/me/events"); }`,
+    "src-tauri/src/microsoft.rs": `pub(crate) async fn calendar_request() { client.delete(url); }`,
+    "src-tauri/src/commands/calendar_edit/icloud_events.rs": `fn send(c: Client) { c.save_to_icloud_calendar(w, at); }`,
+    "src-tauri/src/dav/client.rs": `pub async fn save_to_icloud_calendar() {}`,
+    "src-tauri/src/outlook_calendar.rs": `fn list() { microsoft::authorized_get("https://graph.microsoft.com/v1.0/me/calendars"); }`,
     "src-tauri/src/calendar_write/plan.rs": `const CALENDAR_API: &str = "https://www.googleapis.com/calendar/v3";`,
     "src-tauri/src/commands/calendars.rs": `use crate::calendar_write::dto::ReadOnlyReason;\nuse crate::calendar_write::reconcile::Stamp;`,
     "src-tauri/src/calendar.rs": `const CALENDAR_API: &str = "https://www.googleapis.com/calendar/v3";\nfn list() { google::authorized_get(); }`,
     "src/lib/ipc.ts": `export const syncCalendar = () => invoke<number>("sync_calendar");\n${wrappers.join("")}export const last = 1;\n`,
     "src/components/calendar/edit/useEventWrites.ts": `import { updateCalendarEvent } from "../../../lib/ipc";`,
     "src/components/calendar/CalendarView.tsx": `import { listAllCalendarEvents } from "../../lib/ipc";`,
-    "eslint.config.js": `const CALENDAR_WRITES = {\n  regex: "(^|/)ipc$",\n  importNames: [${WRITE_COMMANDS.map(([, w]) => `"${w}"`).join(", ")}],\n};`,
+    "eslint.config.js": `const CALENDAR_WRITES = {\n  regex: "(^|/)ipc$",\n  importNames: [${ALL.map(([, w]) => `"${w}"`).join(", ")}],\n};`,
   };
   for (let i = 0; i < 10; i++) {
     files[`src-tauri/src/model_${i}.rs`] =
@@ -91,6 +103,31 @@ describe("calendar write fence", () => {
     ).toMatch(/ChatView\.tsx:2 names the calendar write wrapper `updateCalendarEvent`/);
   });
 
+  it("keeps a mod's list in Google Calendar to its own hook, and the editor's writes out of that hook", () => {
+    const hook = "src/components/mods/useModCalendarSync.ts";
+    const both = MOD_SYNC_COMMANDS.map(([, wrapper]) => `${wrapper}();`).join("\n");
+    expect(problems({ [hook]: both })).toBe("");
+    expect(problems({ [hook]: `updateCalendarEvent();` })).toMatch(
+      /useModCalendarSync\.ts:1 names the calendar write wrapper `updateCalendarEvent`/,
+    );
+    for (const path of [
+      "src/components/calendar/edit/useEventWrites.ts",
+      "src/components/mods/ModFrame.tsx",
+    ]) {
+      expect(problems({ [path]: `runModCalendarSync(null, true);` })).toMatch(
+        /names the calendar write wrapper `runModCalendarSync`.*useModCalendarSync\.ts/,
+      );
+    }
+  });
+
+  it("refuses a mod's call that names the write commands or the sending half of a sync", () => {
+    const from = (body) => problems({ "src-tauri/src/mods/api/sync_calls.rs": body });
+    expect(from(`use crate::mod_calendar_sync::set_items;`)).toBe("");
+    expect(from(`crate::commands::calendar_edit::run();`)).toMatch(/a mod's side of PM/);
+    expect(from(`mod_sync::run(&ctx, true).await;`)).toMatch(/a mod's side of PM/);
+    expect(from(`run_mod_calendar_sync(app);`)).toMatch(/names the calendar write command/);
+  });
+
   it("lets tests name the wrappers and commands", () => {
     expect(
       problems({
@@ -102,6 +139,41 @@ describe("calendar write fence", () => {
   it("keeps the sender private to its module", () => {
     expect(problems({ "src-tauri/src/drive.rs": `use super::google_io;` })).toMatch(
       /drive\.rs:1 names `google_io`/,
+    );
+  });
+
+  it("keeps Outlook's sender and its one write request to the write commands", () => {
+    expect(problems({ "src-tauri/src/drive.rs": `use super::outlook_io;` })).toMatch(
+      /drive\.rs:1 names `outlook_io`/,
+    );
+    expect(
+      problems({ "src-tauri/src/onedrive.rs": `fn f() { microsoft::calendar_request(); }` }),
+    ).toMatch(/onedrive\.rs:1 names `calendar_request`/);
+    // Even the write commands go through the sender, so there is one place to read.
+    expect(
+      problems({
+        "src-tauri/src/commands/calendar_edit/service.rs": `fn f() { microsoft::calendar_request(); }`,
+      }),
+    ).toMatch(/service\.rs:1 names `calendar_request`/);
+  });
+
+  it("keeps iCloud's sender and its one write request to the write commands", () => {
+    expect(problems({ "src-tauri/src/drive.rs": `use super::icloud_events;` })).toMatch(
+      /drive\.rs:1 names `icloud_events`/,
+    );
+    const send = `fn f(c: Client) { c.save_to_icloud_calendar(w, at); }`;
+    for (const path of ["calendar_icloud.rs", "commands/calendar_edit/service.rs"]) {
+      expect(problems({ [`src-tauri/src/${path}`]: send })).toMatch(
+        /names `save_to_icloud_calendar`, the one request that can change an iCloud calendar/,
+      );
+    }
+    // Where it is may be said in a comment.
+    expect(
+      problems({ "src-tauri/src/dav/mod.rs": `//! Only icloud_events.rs may.\nmod client;` }),
+    ).toBe("");
+    // Renamed, the rule would look for nothing.
+    expect(problems({ "src-tauri/src/dav/client.rs": `pub async fn put_event() {}` })).toMatch(
+      /dav\/client\.rs no longer names `save_to_icloud_calendar`/,
     );
   });
 
@@ -128,6 +200,15 @@ describe("calendar write fence", () => {
     expect(briefing(`let u = "https://www.googleapis.com/calendar/v3/calendars";`)).toMatch(
       /names the Google Calendar API/,
     );
+    expect(briefing(`microsoft::calendar_request(&c, k, b);`)).toMatch(
+      /names Outlook's calendar write request/,
+    );
+    expect(briefing(`client.save_to_icloud_calendar(w, at);`)).toMatch(
+      /names iCloud's calendar write request/,
+    );
+    expect(briefing(`let u = "https://graph.microsoft.com/v1.0/me/events/1";`)).toMatch(
+      /names the Outlook calendar API/,
+    );
     expect(briefing(`delete_calendar_event(app)`)).toMatch(/names the `delete_calendar_event`/);
   });
 
@@ -143,6 +224,11 @@ describe("calendar write fence", () => {
         "src-tauri/src/calendar_write/gate.rs": `use crate::llm_gateway::complete;`,
       }),
     ).toMatch(/gate\.rs:1 is on the calendar write path and calls a model/);
+    expect(
+      problems({
+        "src-tauri/src/commands/calendar_edit/service.rs": `use crate::llm_gateway::complete;`,
+      }),
+    ).toMatch(/service\.rs:1 is on the calendar write path and calls a model/);
   });
 
   it("refuses to pass when it can no longer see the model paths or the sender", () => {
@@ -153,7 +239,9 @@ describe("calendar write fence", () => {
       problems({
         "src-tauri/src/commands/calendar_edit.rs": `pub async fn update_calendar_event() {}`,
       }),
-    ).toMatch(/no longer declares `mod google_io`/);
+    ).toMatch(
+      /no longer declares `mod google_io`[\s\S]*no longer declares `mod outlook_io`[\s\S]*no longer declares `mod icloud_events`/,
+    );
   });
 
   it("refuses a second Calendar writer outside the write commands", () => {
@@ -162,17 +250,21 @@ describe("calendar write fence", () => {
       problems({
         "src-tauri/src/calendar.rs": `const CALENDAR_API: &str = "x";\nfn rename() { client.patch(url); }`,
       }),
-    ).toMatch(/calendar\.rs:2 holds a Google Calendar API URL and can send more than a read/);
+    ).toMatch(/calendar\.rs:2 holds a calendar API URL and can send more than a read/);
+    expect(
+      problems({
+        "src-tauri/src/outlook_calendar.rs": `const URL: &str = "/me/events";\nfn rename() { client.patch(url); }`,
+      }),
+    ).toMatch(/outlook_calendar\.rs:2 holds a calendar API URL and can send more than a read/);
   });
 
   it("refuses a second wrapper around a write command in ipc.ts", () => {
     expect(
       problems({
         "src/lib/ipc.ts":
-          WRITE_COMMANDS.map(
-            ([c, w]) => `export const ${w} = () => invoke<WriteOutcome>("${c}");\n`,
-          ).join("") +
-          `export const dismissEvent = () => invoke<WriteOutcome>("delete_calendar_event");\n`,
+          ALL.map(([c, w]) => `export const ${w} = () => invoke<WriteOutcome>("${c}");\n`).join(
+            "",
+          ) + `export const dismissEvent = () => invoke<WriteOutcome>("delete_calendar_event");\n`,
       }),
     ).toMatch(/invokes "delete_calendar_event" 2 times/);
   });
@@ -180,7 +272,7 @@ describe("calendar write fence", () => {
   it("keeps a dev command to dev builds, with no wrapper", () => {
     const module = (dev) =>
       `use crate::calendar_write::plan;\n` +
-      WRITE_COMMANDS.map(([c]) => `#[tauri::command]\npub async fn ${c}() {}\n`).join("") +
+      ALL.map(([c]) => `#[tauri::command]\npub async fn ${c}() {}\n`).join("") +
       dev +
       `mod google_io {}`;
     // Built into release builds too.
@@ -201,9 +293,9 @@ describe("calendar write fence", () => {
     expect(
       problems({
         "src/lib/ipc.ts":
-          WRITE_COMMANDS.map(
-            ([c, w]) => `export const ${w} = () => invoke<WriteOutcome>("${c}");\n`,
-          ).join("") + `export const devSeriesReport = () => invoke("dev_series_report");\n`,
+          ALL.map(([c, w]) => `export const ${w} = () => invoke<WriteOutcome>("${c}");\n`).join(
+            "",
+          ) + `export const devSeriesReport = () => invoke("dev_series_report");\n`,
       }),
     ).toMatch(/ipc\.ts:\d+ names the dev-build calendar command `dev_series_report`/);
     expect(
@@ -219,7 +311,7 @@ describe("calendar write fence", () => {
     expect(
       problems({
         "src-tauri/src/commands/calendar_edit.rs":
-          WRITE_COMMANDS.map(([c]) => `#[tauri::command]\npub async fn ${c}() {}\n`).join("") +
+          ALL.map(([c]) => `#[tauri::command]\npub async fn ${c}() {}\n`).join("") +
           `#[tauri::command]\npub async fn send_raw_calendar_write() {}\nmod google_io {}`,
       }),
     ).toMatch(/defines the commands .*send_raw_calendar_write.* but this fence lists/);
@@ -228,15 +320,15 @@ describe("calendar write fence", () => {
     expect(
       problems({
         "src-tauri/src/commands/calendar_edit.rs":
-          WRITE_COMMANDS.map(([c]) => `#[tauri::command]\npub async fn ${c}() {}\n`).join("") +
-          `#[tauri::command]\npub async fn ${WRITE_COMMANDS[0][0]}() {}\nmod google_io {}`,
+          ALL.map(([c]) => `#[tauri::command]\npub async fn ${c}() {}\n`).join("") +
+          `#[tauri::command]\npub async fn ${ALL[0][0]}() {}\nmod google_io {}`,
       }),
     ).toMatch(/defines the commands .* but this fence lists .*dev_series_report/);
     // A plain `pub fn` the commands glob would re-export.
     expect(
       problems({
         "src-tauri/src/commands/calendar_edit.rs":
-          WRITE_COMMANDS.map(([c]) => `#[tauri::command]\npub async fn ${c}() {}\n`).join("") +
+          ALL.map(([c]) => `#[tauri::command]\npub async fn ${c}() {}\n`).join("") +
           `pub fn send_raw() {}\nmod google_io {}`,
       }),
     ).toMatch(/has a plain `pub fn send_raw`/);

@@ -76,6 +76,8 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type {
+  SeriesScope,
+  PersonRow,
   Calendar,
   CalendarEvent,
   CalendarOverview,
@@ -160,6 +162,8 @@ import {
   replacementDescription,
   sameDescription,
 } from "../../../lib/calendarEdit/descriptionHtml";
+import { withPerson, type KeptPerson } from "../../../lib/eventPeople";
+import { putPersonOnEvent } from "../../../lib/ipc";
 import { replyOf, type GuestSuggestion } from "../../../lib/calendarEdit/guests";
 import {
   guestsWithReply,
@@ -169,6 +173,7 @@ import {
   withReply,
   type ReplyStanding,
 } from "../../../lib/calendarEdit/rsvp";
+import { sayFor } from "../../../lib/calendarEdit/serviceWords";
 import { deviceTimeZoneOrNull, useDepth } from "../../../theme";
 import { Button, Callout, ConfirmDialog, Dialog, Skeleton } from "../../ui";
 import { CustomRecurrenceDialog } from "./CustomRecurrenceDialog";
@@ -190,10 +195,13 @@ import {
   ZonePanel,
   type Timed,
 } from "./EventFields";
+import { PeopleOnEvent } from "../parts/PeopleOnEvent";
 import { useMailLink } from "../parts/useMailLink";
+import { ServiceContext, serviceOf } from "./service";
 import { SaveChoicesDialog, type ChoicesView } from "./SaveChoicesDialog";
 import { useRepeatView, type RepeatState } from "./useRepeat";
 import {
+  noteNotKept,
   choicesForEdit,
   noteSaved,
   noteSeriesNotice,
@@ -319,6 +327,8 @@ export function EventEditor({
   onClose,
 }: Props) {
   const { showPower } = useDepth();
+  const service = serviceOf(opened.id);
+  const { outlook, icloud, say } = service;
   const deviceZone = useMemo(() => deviceTimeZoneOrNull(), []);
   // Where a calendar change that landed earlier put it (`moved_earlier`): the editor goes on there,
   // on the row it has now, with the user's changes.
@@ -335,6 +345,10 @@ export function EventEditor({
   // The latest draft, readable synchronously: Save and Close blur the focused field first, and a
   // date typed but not yet committed commits in that blur, before React re-renders.
   const draftRef = useRef<EditorFields | null>(null);
+  // Who was picked at an "@": on the event once the user saves, for the occurrences the save is for. The
+  // People field itself keeps what is chosen there at once, as the event's details do.
+  const [atSave, setAtSave] = useState<readonly KeptPerson[]>([]);
+  const pickPerson = (person: PersonRow) => setAtSave((was) => withPerson(was, person));
   // Text a date field couldn't read, by the half it sets: no save until that field is given a date.
   const badDatesRef = useRef<BadDates>(NO_BAD_DATES);
   const [badDates, setBadDatesState] = useState<BadDates>(NO_BAD_DATES);
@@ -346,7 +360,9 @@ export function EventEditor({
   const whenId = useId();
   // The event's length, kept while its start moves (and across a start that can't be read).
   const lengthRef = useRef<number | null>(null);
-  const [banner, setBanner] = useState<{ tone: Tone; text: string } | null>(null);
+  const [banner, setBannerState] = useState<{ tone: Tone; text: string } | null>(null);
+  const setBanner = (next: { tone: Tone; text: string } | null) =>
+    setBannerState(next && { ...next, text: say(next.text) });
   const [saving, setSaving] = useState(false);
   // An earlier save's answer never came: it may be in Google already.
   const [uncertain, setUncertain] = useState(false);
@@ -465,7 +481,7 @@ export function EventEditor({
       .then((load) => {
         if (!alive) return;
         if (load.outcome !== "ready") {
-          setLoadError(loadText(load));
+          setLoadError(sayFor(opened.id)(loadText(load)));
           return;
         }
         const base = seedDraft(load.event, repeatSeed(load.series, rowRepeats || !!load.series));
@@ -666,6 +682,7 @@ export function EventEditor({
         next,
         canEdit(fresh.permissions, "reminders"),
         kindResetRef.current,
+        outlook || icloud,
       );
       next = k.draft;
       kindResetRef.current = k.reset;
@@ -739,6 +756,7 @@ export function EventEditor({
       switched,
       may("reminders"),
       kindResetRef.current,
+      outlook || icloud,
     );
     kindResetRef.current = r.reset;
     changeTime(r.draft);
@@ -796,6 +814,7 @@ export function EventEditor({
       ...(elsewhere ? { calendar: calendarRef.current } : {}),
     };
     if (Object.keys(changes).length === 0) {
+      if (atSave.length > 0) await putOn(current.summary, repeating ? "this" : null);
       onClose();
       return;
     }
@@ -980,6 +999,18 @@ export function EventEditor({
         }
       : null;
 
+  /** Put who was picked at an "@" on the event, once: on this occurrence for a save of it alone. */
+  async function putOn(title: string, scope: SeriesScope | null) {
+    setAtSave([]);
+    try {
+      for (const person of atSave) {
+        await putPersonOnEvent(row.id, person.id, true, scope === "this" ? "only_this" : "every");
+      }
+    } catch {
+      noteNotKept(title);
+    }
+  }
+
   async function send(
     what: Omit<Asking, "view">,
     picked: Picked | null,
@@ -991,6 +1022,8 @@ export function EventEditor({
     // The choices or the email question opened again from here: focus is theirs.
     let reasked = false;
     try {
+      // Before the save, while the event has the ids PM knows it by: a new part it makes gets them too.
+      if (atSave.length > 0) await putOn(what.title, picked?.scope ?? null);
       const outcome = await saveEdit(
         what.session,
         what.changes,
@@ -1146,6 +1179,7 @@ export function EventEditor({
     !formattingBlocked && (!!perms?.description || (replaced && formattingHeld));
   // Only the webview refused it: the backend left the description open, so its words come from here.
   const formattingSaid = formattingBlocked && !formattingHeld && !!perms?.description;
+  const formattingReason = say(FORMATTING_REASON);
   const descriptionId = useId();
   const descriptionBoxId = useId();
   const formattingReasonId = useId();
@@ -1154,11 +1188,13 @@ export function EventEditor({
   // critique C2-L1). The formatting reason goes once the user replaced the description.
   const reasons = [
     ...(perms?.reasons
+      // What Outlook or iCloud has no such thing as isn't shown, so there is nothing to explain.
+      .filter((r) => r !== "not_on_outlook" && r !== "not_on_icloud")
       .filter((r) => !(replaced && r === "unsupported_formatting"))
       .map((r) =>
-        r === "not_organizer" ? notOrganizerText(perms.respond, true) : reasonText(r),
+        say(r === "not_organizer" ? notOrganizerText(perms.respond, true) : reasonText(r)),
       ) ?? []),
-    ...(formattingSaid ? [FORMATTING_REASON] : []),
+    ...(formattingSaid ? [formattingReason] : []),
     ...(timeOff && perms?.time ? [NO_ZONE] : []),
   ];
   // Someone else's event: its reply on top, and how it repeats always theirs (C14c). Not a Gmail
@@ -1237,7 +1273,7 @@ export function EventEditor({
   }
 
   return (
-    <>
+    <ServiceContext.Provider value={service}>
       <Dialog
         open
         onClose={requestClose}
@@ -1295,7 +1331,7 @@ export function EventEditor({
           </Callout>
         ) : !loaded || !draft ? (
           <div className="space-y-3" aria-busy="true">
-            <p className="text-sm text-ink3">Opening “{title}” from Google…</p>
+            <p className="text-sm text-ink3">{say(`Opening “${title}” from Google…`)}</p>
             <Skeleton className="h-8 w-full" />
             <Skeleton className="h-20 w-full" />
           </div>
@@ -1356,6 +1392,7 @@ export function EventEditor({
               value={draft.summary}
               disabled={!may("summary")}
               onChange={(summary) => setDraft({ ...draft, summary })}
+              onPerson={pickPerson}
             />
 
             <WhenFields
@@ -1445,21 +1482,32 @@ export function EventEditor({
               </p>
             ))}
 
-            <GuestField
-              guests={draft.guests}
-              base={loaded.base.guests}
-              perms={draft.guest_perms}
-              suggestions={suggestions}
-              fromPeople={guestsFromPeople}
-              me={account}
-              organizer={loaded.event.organizer_email}
-              disabled={!may("guests")}
-              omitted={loaded.event.guests_omitted}
-              onChange={(guests) => draftRef.current && setDraft({ ...draftRef.current, guests })}
-              onPerms={(guest_perms) =>
-                draftRef.current && setDraft({ ...draftRef.current, guest_perms })
-              }
-              onReject={setBadGuest}
+            {/* An iCloud event's guests show, and only then: PM can't change who they are. */}
+            {(!icloud || draft.guests.length > 0) && (
+              <GuestField
+                guests={draft.guests}
+                base={loaded.base.guests}
+                perms={draft.guest_perms}
+                suggestions={suggestions}
+                fromPeople={guestsFromPeople}
+                me={account}
+                organizer={loaded.event.organizer_email}
+                disabled={!may("guests")}
+                omitted={loaded.event.guests_omitted}
+                onChange={(guests) => draftRef.current && setDraft({ ...draftRef.current, guests })}
+                onPerms={(guest_perms) =>
+                  draftRef.current && setDraft({ ...draftRef.current, guest_perms })
+                }
+                onReject={setBadGuest}
+              />
+            )}
+
+            <PeopleOnEvent
+              key={row.id}
+              eventId={row.id}
+              waiting={atSave}
+              onDropWaiting={(id) => setAtSave((was) => was.filter((p) => p.id !== id))}
+              editor
             />
 
             <MeetField
@@ -1475,6 +1523,7 @@ export function EventEditor({
               value={draft.location}
               disabled={!may("location")}
               onChange={(location) => setDraft({ ...draft, location })}
+              onPerson={pickPerson}
             />
 
             <ReminderList
@@ -1494,16 +1543,20 @@ export function EventEditor({
               }}
             />
 
-            <div className="flex flex-col items-start gap-1">
-              <span className="text-sm text-ink2">Colour</span>
-              <EventColorPicker
-                value={draft.colour}
-                calendarColour={colorOf(row.calendar_id)}
-                labelled={!!loaded.event.label_id}
-                disabled={!may("colour")}
-                onChange={(colour) => draftRef.current && setDraft({ ...draftRef.current, colour })}
-              />
-            </div>
+            {!outlook && !icloud && (
+              <div className="flex flex-col items-start gap-1">
+                <span className="text-sm text-ink2">Colour</span>
+                <EventColorPicker
+                  value={draft.colour}
+                  calendarColour={colorOf(row.calendar_id)}
+                  labelled={!!loaded.event.label_id}
+                  disabled={!may("colour")}
+                  onChange={(colour) =>
+                    draftRef.current && setDraft({ ...draftRef.current, colour })
+                  }
+                />
+              </div>
+            )}
 
             <div className="flex flex-col gap-1">
               {/* Text, not a label element: the box is a div, which a label can't name. Clicking
@@ -1525,6 +1578,7 @@ export function EventEditor({
                   }
                   disabled={saving}
                   labelledBy={descriptionId}
+                  plain={icloud}
                   autoFocus={justReplaced}
                   onMail={mail.open}
                 />
@@ -1532,7 +1586,7 @@ export function EventEditor({
                 <DescriptionView
                   doc={shownDescription}
                   labelledBy={descriptionId}
-                  describedBy={reasons.includes(FORMATTING_REASON) ? formattingReasonId : undefined}
+                  describedBy={reasons.includes(formattingReason) ? formattingReasonId : undefined}
                   // Not on a description locked or kept by the organiser: its reason says why.
                   onReplace={
                     formattingBlocked && !saving && (formattingHeld || perms?.description)
@@ -1553,14 +1607,17 @@ export function EventEditor({
                 disabled={!may("show_as")}
                 onChange={(show_as) => setDraft({ ...draft, show_as })}
               />
-              <VisibilitySelect
-                value={draft.visibility}
-                disabled={!may("visibility")}
-                onChange={(visibility) => setDraft({ ...draft, visibility })}
-                confidential={
-                  loaded.base.visibility === "confidential" || draft.visibility === "confidential"
-                }
-              />
+              {!icloud && (
+                <VisibilitySelect
+                  value={draft.visibility}
+                  disabled={!may("visibility")}
+                  onChange={(visibility) => setDraft({ ...draft, visibility })}
+                  publicOff={outlook}
+                  confidential={
+                    loaded.base.visibility === "confidential" || draft.visibility === "confidential"
+                  }
+                />
+              )}
             </div>
 
             {loaded.event.attachments.length > 0 && (
@@ -1583,7 +1640,7 @@ export function EventEditor({
             {reasons.map((r) => (
               <p
                 key={r}
-                id={r === FORMATTING_REASON ? formattingReasonId : undefined}
+                id={r === formattingReason ? formattingReasonId : undefined}
                 className="text-xs leading-relaxed text-ink3"
               >
                 {r}
@@ -1687,18 +1744,20 @@ export function EventEditor({
           else onClose();
         }}
       >
-        {uncertain
-          ? "PM couldn't confirm whether your last save reached Google. Refresh the calendar to check."
-          : replied === "unconfirmed"
-            ? "PM couldn't confirm whether your reply reached Google. Refresh the calendar to check."
-            : movedTo
-              ? `The event is on ${calendar?.name ?? "the calendar you chose"} already. Only what you’ve changed since is discarded.`
-              : partlySaved
-                ? "Your other changes are already saved to Google. Only the calendar change, and anything you’ve changed since, is discarded."
-                : replied === "sent"
-                  ? "Your reply is already with Google. Only your other changes are discarded."
-                  : "Nothing has been saved to Google yet."}
+        {say(
+          uncertain
+            ? "PM couldn't confirm whether your last save reached Google. Refresh the calendar to check."
+            : replied === "unconfirmed"
+              ? "PM couldn't confirm whether your reply reached Google. Refresh the calendar to check."
+              : movedTo
+                ? `The event is on ${calendar?.name ?? "the calendar you chose"} already. Only what you’ve changed since is discarded.`
+                : partlySaved
+                  ? "Your other changes are already saved to Google. Only the calendar change, and anything you’ve changed since, is discarded."
+                  : replied === "sent"
+                    ? "Your reply is already with Google. Only your other changes are discarded."
+                    : "Nothing has been saved to Google yet.",
+        )}
       </ConfirmDialog>
-    </>
+    </ServiceContext.Provider>
   );
 }

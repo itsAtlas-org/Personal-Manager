@@ -113,6 +113,11 @@ pub struct Leaves {
     /// Its tab, by label.
     pub nav_tab: Option<String>,
     pub calendar_overlay: Option<String>,
+    pub focus_panel: Option<String>,
+    /// PM's voice input goes off with it.
+    pub voice_input: bool,
+    /// PM's meeting recorder goes off with it.
+    pub voice_meetings: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -220,6 +225,9 @@ fn read(conn: &Connection, id: &ModId) -> rusqlite::Result<Option<Stored>> {
         files_bytes: 0,
         nav_tab: view.nav_tab,
         calendar_overlay: view.calendar_overlay,
+        focus_panel: view.focus_panel,
+        voice_input: view.voice_input,
+        voice_meetings: view.voice_meetings,
     };
     // The same selection the deletion makes, so the dialog's count is what "also delete" removes.
     let gifts = match read_current(conn, id)? {

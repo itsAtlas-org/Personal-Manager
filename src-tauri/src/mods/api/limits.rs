@@ -177,6 +177,16 @@ pub const MAP_TILES_PER_SECOND: u64 = 40;
 /// `map.tile` calls a mod may make at once after a quiet spell.
 pub const MAP_TILE_BURST: u64 = 80;
 
+// A connected app's changes (#1276). A person asks for them one or a few at a time; the day's cap is
+// `mods::mcp::writes::CHANGES_PER_DAY`.
+
+/// Changing calls of one app running at once.
+pub const CHANGES_MAX_IN_FLIGHT: usize = 1;
+/// Changing calls an app may make per minute, sustained.
+pub const CHANGES_PER_MINUTE: u64 = 10;
+/// Changing calls an app may make at once after a quiet spell.
+pub const CHANGE_BURST: u64 = 10;
+
 // The caps of PR C's calls (K2), each held by its handler as a refusal, never a trim.
 
 /// Tasks (or milestones) one page of a list returns at most, and ids one `tasks.reorder` names.
@@ -208,6 +218,16 @@ pub const OVERLAY_MAX_ENTRIES: usize = 2000;
 pub const OVERLAY_ID_MAX_CHARS: usize = 200;
 /// An overlay entry's label, in characters.
 pub const OVERLAY_LABEL_MAX_CHARS: usize = 140;
+/// Lines one `focus.panel.set` publishes: the whole panel of the mod.
+pub const FOCUS_MAX_LINES: usize = 10;
+/// The same for a mod whose lines are the strip along the top, where PM shows one of them a day.
+pub const FOCUS_STRIP_MAX_LINES: usize = 500;
+/// A line's id, in characters.
+pub const FOCUS_ID_MAX_CHARS: usize = 200;
+/// A line's text, in characters.
+pub const FOCUS_TEXT_MAX_CHARS: usize = 200;
+/// The small words beside it (a source, a time), in characters.
+pub const FOCUS_DETAIL_MAX_CHARS: usize = 80;
 /// The first and last year an overlay entry may fall in.
 pub const OVERLAY_YEARS: std::ops::RangeInclusive<i32> = 1900..=2200;
 
@@ -234,6 +254,8 @@ pub enum Family {
     Links,
     /// `map.tile`: it may wait on the map's website.
     Map,
+    /// A connected app's changes of tasks and milestones (`mods::mcp::writes`).
+    Changes,
 }
 
 /// One family's concurrency cap and bucket, `rate` calls every `per_seconds` seconds.
@@ -298,6 +320,14 @@ impl Family {
                 burst: MAP_TILE_BURST,
                 busy: "This mod is asking for too many parts of the map at once.",
                 fast: "This mod is asking for the map too fast.",
+            }),
+            Self::Changes => Some(FamilyLimit {
+                max_in_flight: CHANGES_MAX_IN_FLIGHT,
+                rate: CHANGES_PER_MINUTE,
+                per_seconds: 60,
+                burst: CHANGE_BURST,
+                busy: "This app is already changing something.",
+                fast: "This app is changing things too often.",
             }),
         }
     }
@@ -415,6 +445,7 @@ struct PerMod {
     embed: FamilyState,
     links: FamilyState,
     map: FamilyState,
+    changes: FamilyState,
 }
 
 /// One family's bucket and in-flight count for one mod.
@@ -451,6 +482,7 @@ impl PerMod {
             embed: FamilyState::new(Family::Embed, now),
             links: FamilyState::new(Family::Links, now),
             map: FamilyState::new(Family::Map, now),
+            changes: FamilyState::new(Family::Changes, now),
         }
     }
 
@@ -464,6 +496,7 @@ impl PerMod {
             Family::Embed => Some(&mut self.embed),
             Family::Links => Some(&mut self.links),
             Family::Map => Some(&mut self.map),
+            Family::Changes => Some(&mut self.changes),
         }
     }
 }
@@ -1110,6 +1143,7 @@ mod tests {
             Family::Embed,
             Family::Links,
             Family::Map,
+            Family::Changes,
         ] {
             let limit = family.limit().expect("a family has limits");
             assert!(limit.max_in_flight >= 1 && limit.rate >= 1 && limit.burst >= 1);

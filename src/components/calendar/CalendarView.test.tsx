@@ -12,7 +12,7 @@
 // calendar comes back. Each test loads the view afresh: its caches and that draft live in the module.
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type {
   Calendar,
   CalendarAccount,
@@ -65,12 +65,17 @@ const ipc = vi.hoisted(() => ({
   seriesChoices: vi.fn(),
   settleSeriesSplit: vi.fn(),
   updateCalendarEvent: vi.fn(),
+  rescheduleCalendarEvent: vi.fn(),
   respondToCalendarEvent: vi.fn(),
   getSeriesSummary: vi.fn(),
   eventFlags: vi.fn(),
   eventProject: vi.fn(),
   setEventProject: vi.fn(),
   onEventProjectsChanged: vi.fn(),
+  // Who is on it in PM (PeopleOnEvent.test.tsx): no answer, so nothing shows.
+  eventKept: () => new Promise(() => {}),
+  onEventKeptChanged: async () => () => {},
+  onPeopleChanged: async () => () => {},
   eventGuests: vi.fn(),
   owedMeetings: vi.fn(),
   answerMeeting: vi.fn(),
@@ -709,6 +714,25 @@ describe("CalendarView: dragging in Week", () => {
     expect(document.querySelector("[data-surface]")).toBeNull();
   });
 });
+
+/** Month draws its weeks only in a pane with a height, which jsdom has not got. For this test alone. */
+const layOutMonth = () => {
+  const stub = (key: string, value: PropertyDescriptor) => {
+    const was = Object.getOwnPropertyDescriptor(Element.prototype, key);
+    Object.defineProperty(Element.prototype, key, { configurable: true, ...value });
+    onTestFinished(() => {
+      if (was) Object.defineProperty(Element.prototype, key, was);
+      else delete (Element.prototype as unknown as Record<string, unknown>)[key];
+    });
+  };
+  stub("clientHeight", { get: () => 600 });
+  stub("scrollHeight", { get: () => 1_000_000 });
+  stub("scrollTo", {
+    value(this: Element, o?: ScrollToOptions) {
+      if (o?.top !== undefined) this.scrollTop = o.top;
+    },
+  });
+};
 
 // #1362: a milestone's overlay drags to another day, which changes its due date in PM. Its own narrow
 // write, never Google's; drawn at once, put back when refused, with the calendar's own Undo.
@@ -1874,6 +1898,7 @@ describe("CalendarView: invitations", () => {
 
   // C14 critiques C1-L7, C2-L7: the text table's agenda (also its Day and Week) and month table.
   it("the Terminal look strikes it through too, and says so", async () => {
+    layOutMonth();
     localStorage.setItem("pm.calendar.textTable", "true");
     rows = [invite("declined")];
     await mount();
@@ -2512,6 +2537,7 @@ describe("CalendarView: tasks", () => {
   ])("%s %s: an entry with nowhere to go is not a button, beside one that is", async (sys, v) => {
     env.system = sys;
     // "strip" here stands for the text table, which any look may now draw.
+    if (v === "month") layOutMonth();
     if (sys === "strip") localStorage.setItem("pm.calendar.textTable", "true");
     localStorage.setItem("pm.calendar.view", v);
     localStorage.setItem("pm.calendar.agendaMode", "list");
@@ -2785,7 +2811,7 @@ describe("CalendarView: the paging keys", () => {
     expect(label()).toBe(next);
   });
 
-  it("leaves ↑ and ↓ alone in the Agenda list, and in the Terminal's single-month table", async () => {
+  it("leaves ↑ and ↓ alone in the Agenda list, and pages the table of text's Month", async () => {
     await mountIn("agenda");
     const was = label();
     press("ArrowDown");
@@ -2793,7 +2819,6 @@ describe("CalendarView: the paging keys", () => {
     press("j");
     expect(label()).toContain(monthName(1));
     cleanup();
-    // The text table's Month is one table driven by the same cursor, so ↑ ↓ page it too.
     localStorage.setItem("pm.calendar.textTable", "true");
     await mountIn("month");
     press("ArrowDown");
@@ -3437,6 +3462,7 @@ describe("CalendarView: the filters", () => {
     });
 
     it("the Terminal's month table honours it, and its strip echoes it", async () => {
+      layOutMonth();
       localStorage.setItem("pm.calendar.textTable", "true");
       localStorage.setItem(KINDS, "all-day");
       await open();
@@ -4414,6 +4440,64 @@ describe("Add an event, asked for from the palette", () => {
     const editor = await screen.findByRole("dialog", { name: "New event" });
     expect(within(editor).getByDisplayValue("Dentist")).toBeTruthy();
     expect(taken).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("An event the Focus box asks for (#1447)", () => {
+  const at = { day: today, start: "10:00", end: null };
+  const movable = row({ can_retime: true });
+  beforeEach(() => {
+    rows = [movable];
+  });
+  const mount = async (props: object) => {
+    const { CalendarView } = await import("./CalendarView");
+    render(<CalendarView {...props} />);
+    await act(async () => {});
+    await act(async () => {});
+  };
+
+  it("moves it as a drop would, once, from the row the Calendar holds", async () => {
+    ipc.rescheduleCalendarEvent.mockResolvedValue(saved);
+    const taken = vi.fn();
+    await mount({ move: { event: movable, at, nonce: 1 }, onMoveTaken: taken });
+    await waitFor(() => expect(ipc.rescheduleCalendarEvent).toHaveBeenCalledTimes(1));
+    expect(ipc.rescheduleCalendarEvent.mock.calls[0][0]).toMatchObject({
+      event_id: "e1",
+      seen: { start: movable.start, end: movable.end },
+      to: { kind: "timed", start_date: today, start_time: "10:00", end_time: "10:30" },
+    });
+    expect(taken).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks which ones first when the event repeats", async () => {
+    rows = [row({ can_retime: true, recurring: true, series_id: "s1" })];
+    ipc.seriesChoices.mockReturnValue(new Promise(() => {}));
+    await mount({ move: { event: rows[0], at, nonce: 1 } });
+    await screen.findByRole("dialog");
+    expect(ipc.rescheduleCalendarEvent).not.toHaveBeenCalled();
+  });
+
+  it("moves nothing where the event has another time by now, or may not be moved", async () => {
+    await mount({ move: { event: { ...movable, start: `${today}T06:00:00` }, at, nonce: 1 } });
+    expect(await screen.findByText(/has another time by now/)).toBeTruthy();
+    cleanup();
+    rows = [row({ can_retime: false, edit_block: "not_google" })];
+    await mount({ move: { event: rows[0], at, nonce: 2 } });
+    await act(async () => {});
+    expect(ipc.rescheduleCalendarEvent).not.toHaveBeenCalled();
+  });
+
+  it("opens a new one in the editor at the time asked for", async () => {
+    await mount({
+      add: { title: "Lunch", at: { ...at, day: "2031-01-03", end: "11:30" }, nonce: 1 },
+    });
+    const editor = await screen.findByRole("dialog", { name: "New event" });
+    expect(within(editor).getByDisplayValue("Lunch")).toBeTruthy();
+    expect(within(editor).getAllByDisplayValue(/03-01-2031|2031-01-03/).length).toBeGreaterThan(0);
+    expect(within(editor).getByDisplayValue("10:00")).toBeTruthy();
+    const ends = within(editor).getByLabelText("End time") as HTMLSelectElement;
+    expect(ends.selectedOptions[0].textContent).toMatch(/^11:30/);
+    expect(ipc.createCalendarEvent).not.toHaveBeenCalled();
   });
 });
 

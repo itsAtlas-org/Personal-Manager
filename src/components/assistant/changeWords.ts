@@ -8,6 +8,7 @@ import { formatDateOnly } from "../../lib/format";
 import { MILESTONE_STATUSES } from "../../kit/lib/milestoneStatus";
 import { TASK_STATUS_LABEL } from "../../lib/tasks";
 import type { AssistantEntry, AssistantField } from "../../lib/types";
+import { quoteName } from "../mods/modText";
 
 /** The words before the thing's name: [while it waits, once it is done]. */
 function verbs(entry: AssistantEntry): [string, string] {
@@ -24,6 +25,9 @@ function verbs(entry: AssistantEntry): [string, string] {
       return change.status === "doing" ? ["Start", "Started"] : ["Open again", "Opened again"];
     case "delete_task":
       return ["Delete the task", "Deleted the task"];
+    case "add_milestone":
+      return ["Add the milestone", "Added the milestone"];
+    case "milestone_label":
     case "milestone_status":
     case "milestone_date":
       return ["Change the milestone", "Changed the milestone"];
@@ -35,11 +39,13 @@ function verbs(entry: AssistantEntry): [string, string] {
   }
 }
 
-export const verb = (entry: AssistantEntry) =>
-  verbs(entry)[entry.state === "applied" || entry.state === "undone" ? 1 : 0];
+const wasMade = (entry: AssistantEntry) => entry.state === "applied" || entry.state === "undone";
+
+export const verb = (entry: AssistantEntry) => verbs(entry)[wasMade(entry) ? 1 : 0];
 
 const LABEL: Record<string, string> = {
   title: "Title",
+  label: "Name",
   status: "Progress",
   project: "Project",
   milestone_id: "Milestone",
@@ -52,6 +58,7 @@ const LABEL: Record<string, string> = {
   parked: "Set aside",
   quiet_until: "Quiet until",
   why: "Why",
+  tasks: "Tasks that belong to it",
 };
 
 const FOLLOWS: Record<string, string> = {
@@ -94,7 +101,7 @@ export function facts(fields: AssistantField[], whole: boolean): Fact[] {
 }
 
 export const isWhole = (entry: AssistantEntry) =>
-  entry.change.kind === "add_task" || entry.change.kind === "delete_task";
+  ["add_task", "add_milestone", "delete_task"].includes(entry.change.kind);
 
 /** Where it came from, for the log. */
 export function origin(entry: AssistantEntry): string {
@@ -105,6 +112,9 @@ export function origin(entry: AssistantEntry): string {
       return "From a chat";
     case "notice":
       return "PM noticed it";
+    case "app":
+      // One it made itself, or one it suggested that the person said yes to: the log can't tell them apart.
+      return `${wasMade(entry) ? "From" : "Suggested by"} ${entry.said ? `the app ${quoteName(entry.said)}` : "an app"}`;
     default:
       return entry.said || "The assistant's idea";
   }

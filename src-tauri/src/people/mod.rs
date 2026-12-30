@@ -46,10 +46,12 @@ pub mod for_mods;
 pub mod guest_matches;
 pub mod import;
 pub mod labels;
+pub mod links;
 pub mod me;
 pub mod meet;
 pub mod merge;
 pub mod name_check;
+pub mod on_events;
 pub mod order;
 pub mod outbox;
 pub mod pairs;
@@ -125,7 +127,12 @@ pub const DETAIL_KINDS: [&str; 13] = [
 ];
 /// `person_sources.provider` (and `label_sources.provider`).
 #[allow(dead_code)] // the sync names the members; a test pins the list's width (I-12)
-pub const PROVIDERS: [&str; 3] = [PROVIDER_VCARD, PROVIDER_GOOGLE, PROVIDER_ICLOUD];
+pub const PROVIDERS: [&str; 4] = [
+    PROVIDER_VCARD,
+    PROVIDER_GOOGLE,
+    PROVIDER_ICLOUD,
+    PROVIDER_MICROSOFT,
+];
 /// `person_sources.state`.
 #[allow(dead_code)] // the sync names the members; a test pins the list's width (I-12)
 pub const SOURCE_STATES: [&str; 6] = [
@@ -177,6 +184,9 @@ pub const PROVIDER_GOOGLE: &str = "google";
 /// An Apple (iCloud) contact, read over CardDAV. Not `apple`, which already means a public-link
 /// calendar subscription.
 pub const PROVIDER_ICLOUD: &str = "icloud";
+/// An Outlook or Microsoft 365 contact, read over Microsoft Graph. PM only reads these: nothing it
+/// does changes one ([`crate::contacts_accounts::can_send`]).
+pub const PROVIDER_MICROSOFT: &str = "microsoft";
 pub const STATE_LINKED: &str = "linked";
 pub const STATE_PENDING_CREATE: &str = "pending_create";
 /// The user ticked "Also delete them from Google" and Google's delete is not confirmed yet.
@@ -197,6 +207,7 @@ const KIND_FORMER_NAME: &str = "former_name";
 const KIND_SCHOOL: &str = "school";
 const KIND_DATE: &str = "date";
 const KIND_TO_YOU: &str = "to_you";
+const KIND_RELATION: &str = "relation";
 
 // --- the caps, matching Google's so a sync can never fail on size -------------------------------
 
@@ -349,6 +360,8 @@ pub struct DetailDraft {
     pub from_date: Option<String>,
     pub to_date: Option<String>,
     pub is_current: bool,
+    /// The person a relation is ([`links`]): the row then takes their name, whatever `value` says.
+    pub linked: Option<i64>,
 }
 
 impl std::fmt::Debug for DetailDraft {
@@ -371,6 +384,8 @@ pub struct Detail {
     pub to_date: Option<String>,
     pub is_current: bool,
     pub position: i64,
+    /// The person a relation is, when the user linked one ([`links`]).
+    pub linked: Option<links::Linked>,
     /// Where it is on the map, for an address or a "where they are now" row. Only [`get_person`]
     /// fills it (the record's pin line): [`get_person_core`], which every sync and export reads
     /// through, leaves it `None`, so a pin never rides toward Google or Apple.
@@ -464,6 +479,8 @@ pub struct Person {
     pub timeline: timeline::TimelinePage,
     pub sources: Vec<SourceInfo>,
     pub projects: Vec<String>,
+    /// Whose record has them as a relation ([`links`]). Only [`get_person`] fills it.
+    pub related_to: Vec<links::RelatedTo>,
     /// Where on the clock they are, for the record. Only [`get_person`] fills it, like the pins.
     pub zone_hint: Option<zone_hint::ZoneHint>,
     /// The ids of the details a map of Atlas's own shows (`people.places`), for "Show on map" beside each.
@@ -721,6 +738,7 @@ struct CleanDetail {
     from_date: Option<String>,
     to_date: Option<String>,
     is_current: bool,
+    linked: Option<i64>,
 }
 
 struct CleanDraft {
@@ -892,6 +910,7 @@ fn clean_draft(draft: &PersonDraft) -> Result<CleanDraft> {
             from_date: clean_date("from date", &d.from_date, partial_date::normalise_dated)?,
             to_date: clean_date("to date", &d.to_date, partial_date::normalise_dated)?,
             is_current: d.is_current,
+            linked: d.linked,
         });
     }
     Ok(CleanDraft {
@@ -940,6 +959,7 @@ pub(crate) fn rekey_person(tx: &Connection, person_id: i64) -> Result<()> {
     let Some((display, given, middle, family)) = row else {
         return Ok(());
     };
+    links::settle(tx, person_id)?;
     struct Row {
         id: i64,
         kind: String,
@@ -1155,8 +1175,9 @@ fn insert_detail(
     let key = value_key(&d.kind, &d.value, d.parts.as_ref());
     tx.execute(
         "INSERT INTO person_details(person_id, kind, label, value, parts, from_date, to_date, \
-                                    is_current, position, value_key, created_at, updated_at) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11)",
+                                    is_current, position, value_key, created_at, updated_at, \
+                                    linked_person) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11, ?12)",
         params![
             person_id,
             d.kind,
@@ -1168,7 +1189,8 @@ fn insert_detail(
             d.is_current,
             position,
             key,
-            stamp
+            stamp,
+            d.linked
         ],
     )?;
     Ok(())
@@ -1205,6 +1227,7 @@ pub fn create_person_in(tx: &Connection, draft: &PersonDraft) -> Result<i64> {
     }
     let mut clean = clean;
     clean.details.iter_mut().for_each(recompose);
+    links::check(tx, None, &mut clean.details)?;
     let display = if clean.display_name.is_empty() {
         compose_display_name(&clean.name, &ordered_pairs(&clean.details))
     } else {
@@ -1317,6 +1340,7 @@ pub fn update_person_in(
         return Err(refuse("That person is in Trash. Restore them to edit."));
     }
     let mut clean = clean_draft(draft)?;
+    links::check(tx, Some(id), &mut clean.details)?;
     // A save that changes a field Google holds marks the person's Google link for sending; one that
     // changes only PM's own fields (where you met) does not.
     let watch = outbox::Watch::begin(tx, &[id])?;
@@ -1443,7 +1467,7 @@ pub fn update_person_in(
                 tx.execute(
                     "UPDATE person_details SET kind = ?2, label = ?3, value = ?4, parts = ?5, \
                             from_date = ?6, to_date = ?7, is_current = ?8, position = ?9, \
-                            updated_at = ?10, place = ?12 \
+                            updated_at = ?10, place = ?12, linked_person = ?13 \
                       WHERE id = ?1 AND person_id = ?11",
                     params![
                         detail_id,
@@ -1457,7 +1481,8 @@ pub fn update_person_in(
                         position,
                         stamp,
                         id,
-                        pin
+                        pin,
+                        d.linked
                     ],
                 )?;
             }
@@ -1535,6 +1560,7 @@ pub fn get_person(conn: &Connection, id: i64) -> Result<Person> {
         person.on_map = on_map;
     }
     person.is_me = me::me(conn)? == Some(id);
+    person.related_to = links::related_to(conn, id)?;
     person.order = order::of(conn, &person.ident)?;
     Ok(person)
 }
@@ -1613,8 +1639,10 @@ pub(crate) fn get_person_core(conn: &Connection, id: i64) -> Result<Person> {
         return Err(no_such_person());
     };
     let mut stmt = conn.prepare(
-        "SELECT id, kind, label, value, parts, from_date, to_date, is_current, position \
-           FROM person_details WHERE person_id = ?1 ORDER BY kind, position, id",
+        "SELECT d.id, d.kind, d.label, d.value, d.parts, d.from_date, d.to_date, d.is_current, \
+                d.position, p.id, p.trashed_at IS NOT NULL \
+           FROM person_details d LEFT JOIN people p ON p.id = d.linked_person \
+          WHERE d.person_id = ?1 ORDER BY d.kind, d.position, d.id",
     )?;
     let details = stmt
         .query_map(params![id], |r| {
@@ -1629,6 +1657,10 @@ pub(crate) fn get_person_core(conn: &Connection, id: i64) -> Result<Person> {
                 to_date: r.get(6)?,
                 is_current: r.get(7)?,
                 position: r.get(8)?,
+                linked: r
+                    .get::<_, Option<i64>>(9)?
+                    .map(|id| r.get(10).map(|in_trash| links::Linked { id, in_trash }))
+                    .transpose()?,
                 place: None,
             })
         })?
@@ -1669,6 +1701,7 @@ pub(crate) fn get_person_core(conn: &Connection, id: i64) -> Result<Person> {
         },
         sources: sources::sources_of(conn, id)?,
         projects,
+        related_to: Vec::new(),
         zone_hint: None,
         on_map: Vec::new(),
         is_me: false,

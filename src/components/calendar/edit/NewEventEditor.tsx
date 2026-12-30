@@ -67,7 +67,21 @@ import {
   type MutableRefObject,
 } from "react";
 import { flushSync } from "react-dom";
-import type { CalendarOverview, GuestNotice, Notify, WriteOutcome } from "../../../lib/types";
+import type {
+  CalendarOverview,
+  CreatedEvent,
+  GuestNotice,
+  Notify,
+  PersonRow,
+  WriteOutcome,
+} from "../../../lib/types";
+import {
+  keptPart,
+  NOTHING_KEPT,
+  isKept,
+  withPerson,
+  type NewEventKept,
+} from "../../../lib/eventPeople";
 import {
   COPY_CALL_OFF_NOTE,
   NEW_EVENT_BASE,
@@ -79,6 +93,8 @@ import {
   endTimeChoices,
   endsAfterStart,
   firstEndOnItsDate,
+  fitToIcloud,
+  fitToOutlook,
   followStart,
   guestNotice,
   halfInstant,
@@ -141,8 +157,10 @@ import {
   ZonePanel,
   type Timed,
 } from "./EventFields";
+import { ServiceContext, serviceOf } from "./service";
 import { createEvent, noteCreateResult, noteHeldCreate, type CreateSent } from "./useEventWrites";
 import { useRepeatView } from "./useRepeat";
+import { NewEventPeople } from "../parts/PeopleOnEvent";
 import { useMailLink } from "../parts/useMailLink";
 
 interface Props {
@@ -204,6 +222,8 @@ export interface CreateHandover {
   /** Text quick create's date field couldn't read: it stands here as the start's (Start date or
    *  First day), refusing a save until that field is given a date, as it did there. */
   badDate: string | null;
+  /** Who was picked there at an "@". */
+  kept?: NewEventKept;
   /** Quick create's Repeat row picked Custom…: the dialog opens here, over the full editor, since a
    *  modal dialog over quick create's box would fight its click-outside rule. */
   openCustom: boolean;
@@ -243,6 +263,18 @@ const PRIVATE_OFF = "This calendar's sharing doesn't let you make private events
 const organiserLeftText = (address: string) =>
   `${address} organises this event now, so it came off the guest list.`;
 
+/** Said under the calendar when the new event goes to Outlook or iCloud without some of what it had. */
+const leftText = (icloud: boolean, left: readonly string[]) =>
+  icloud
+    ? `Left out, since PM can't put it on an iCloud event: ${left.join(", ")}.`
+    : `Left out, since Outlook doesn't have it: ${left.join(", ")}.`;
+
+/** `draft` as the calendar `id` can take it, and what went. */
+function fitTo(id: string, draft: EditorFields): { draft: EditorFields; left: string[] } {
+  const { outlook, icloud } = serviceOf(id);
+  return outlook ? fitToOutlook(draft) : icloud ? fitToIcloud(draft) : { draft, left: [] };
+}
+
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export function NewEventEditor({
@@ -262,8 +294,16 @@ export function NewEventEditor({
   onClose,
 }: Props) {
   const deviceZone = useMemo(() => deviceTimeZoneOrNull(), []);
-  const startDraft = handover?.draft ?? seed;
   const startCalendar = handover?.calendarId ?? firstCalendar;
+  // On an Outlook or iCloud calendar a copy opens without what that doesn't have (`fitTo`); a held one
+  // shows what was sent.
+  const [start] = useState(() => {
+    const draft = handover?.draft ?? seed;
+    return handover?.held ? { draft, left: [] } : fitTo(startCalendar, draft);
+  });
+  const startDraft = start.draft;
+  // What going to that calendar left out: said under the calendar until another is picked.
+  const [leftOut, setLeftOut] = useState<readonly string[]>(start.left);
   const [draft, setDraftState] = useState<EditorFields>(startDraft);
   // The latest draft and calendar, readable synchronously: Save blurs the focused field first, and a
   // date typed but not yet committed commits in that blur, before React re-renders.
@@ -327,6 +367,10 @@ export function NewEventEditor({
   );
   const [askReplace, setAskReplace] = useState(false);
   const [replaced, setReplaced] = useState(false);
+  // An iCloud calendar took its formatting away (`fitToIcloud`): words to edit, from here on.
+  const [words, setWords] = useState(
+    startDraft.description !== (handover?.draft ?? seed).description,
+  );
   const descriptionId = useId();
   const descriptionBoxId = useId();
   const formattingReasonId = useId();
@@ -383,6 +427,18 @@ export function NewEventEditor({
     overviewRef.current = overview;
     hiddenRef.current = hidden;
   });
+  // Who is coming and PM's reminder: PM's own, so beside the draft (which goes to the calendar), and
+  // locked with it on what was sent.
+  const [kept, setKeptState] = useState<NewEventKept>(
+    handover?.held?.sent.kept ?? handover?.kept ?? NOTHING_KEPT,
+  );
+  const keptRef = useRef(kept);
+  const setKept = (next: NewEventKept) => {
+    keptRef.current = next;
+    setKeptState(next);
+  };
+  const addPerson = (person: PersonRow) =>
+    setKept({ ...keptRef.current, people: withPerson(keptRef.current.people, person) });
   // Whether this editor is still showing: an answer after it has gone is said as a notice instead.
   const alive = useRef(true);
   // What the backend says of the repeat at this start; until it says it can be saved, nothing saves.
@@ -486,7 +542,9 @@ export function NewEventEditor({
   }
 
   const isDirty = () =>
-    changedFields(seed, draftRef.current).length > 0 || calendarRef.current !== firstCalendar;
+    changedFields(seed, draftRef.current).length > 0 ||
+    calendarRef.current !== firstCalendar ||
+    isKept(keptRef.current);
 
   const requestClose = () => {
     if (savingRef.current || promptRef.current) return;
@@ -562,7 +620,13 @@ export function NewEventEditor({
     const switched = switchNewKind(was, seed, zone, lengthRef.current, showAsTouched.current);
     // A new event's seed is on the calendar's defaults (`newEventSeed`); a copy's has the original's
     // list, which switching back puts back, as the event editor does.
-    const r = remindersAfterKindSwitch(seed, switched, true, kindResetRef.current);
+    const r = remindersAfterKindSwitch(
+      seed,
+      switched,
+      true,
+      kindResetRef.current,
+      serviceOf(calendarRef.current).outlook || serviceOf(calendarRef.current).icloud,
+    );
     kindResetRef.current = r.reset;
     changeTime(r.draft);
     setRemindersNote(r.note);
@@ -596,6 +660,11 @@ export function NewEventEditor({
     }
     const call = meetOnCalendar(overviewRef.current, target, next, meetTouched.current);
     if (call.meet !== next.meet) next = { ...next, meet: call.meet };
+    const fitted = fitTo(id, next);
+    next = fitted.draft;
+    setLeftOut(fitted.left);
+    // Its description is words from here on, whichever calendar is picked next.
+    if (fitted.draft.description !== was.description) setWords(true);
     setMeetNote(call.off && target ? meetOffText(target.calendar.name) : null);
     if (next !== was) setDraft(next);
   }
@@ -655,7 +724,11 @@ export function NewEventEditor({
       refocus(focused);
       return;
     }
-    const sent: CreateSent = { calendarId: calendarRef.current, draft: toNewEvent(current) };
+    const sent: CreateSent = {
+      calendarId: calendarRef.current,
+      draft: toNewEvent(current),
+      ...keptPart(keptRef.current),
+    };
     // Who it would invite, counted as the backend counts: asked before anything is sent, as
     // Google's own question is. Nobody, and it goes (the backend has the last word either way).
     const notice = guestNotice(NEW_EVENT_BASE, current, false, accountOf(sent.calendarId));
@@ -690,7 +763,7 @@ export function NewEventEditor({
     setSaving(true);
     setZonePick(null);
     setBanner(null);
-    let outcome: WriteOutcome;
+    let outcome: CreatedEvent;
     try {
       outcome = await createEvent(sent.calendarId, sent.draft, token, sent.answer ?? null);
     } catch (e) {
@@ -739,7 +812,7 @@ export function NewEventEditor({
       ++guestAskRef.current <= 1
     ) {
       setPrompt({
-        sent: { calendarId: sent.calendarId, draft: sent.draft },
+        sent: { calendarId: sent.calendarId, draft: sent.draft, ...keptPart(sent.kept) },
         fields,
         notice: outcome.guests,
         // "Again" only when an answer was given: the numbers differ from the ones answered.
@@ -752,6 +825,7 @@ export function NewEventEditor({
       // It may be in Google: show exactly what was sent, locked, for Check again.
       setHeld({ token: next, sent, fields });
       setDraft(fields);
+      setKept(sent.kept ?? NOTHING_KEPT);
       setCalendarId(sent.calendarId);
     } else {
       setHeld(null);
@@ -780,6 +854,8 @@ export function NewEventEditor({
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  const service = serviceOf(calendarId);
+  const { outlook, icloud, say } = service;
   const locked = saving || held !== null;
   const timeOff = deviceZone === null;
   const timeEditable = !locked && !timeOff;
@@ -807,7 +883,7 @@ export function NewEventEditor({
   ];
 
   return (
-    <>
+    <ServiceContext.Provider value={service}>
       <Dialog
         open
         onClose={requestClose}
@@ -843,7 +919,7 @@ export function NewEventEditor({
         <div className="flex flex-col gap-4">
           {banner && (
             <Callout tone={CALLOUT_TONE[banner.tone]} live>
-              {banner.text}
+              {say(banner.text)}
             </Callout>
           )}
 
@@ -866,6 +942,7 @@ export function NewEventEditor({
               shapeOf={shapeOf}
               disabled={locked}
             />
+            {leftOut.length > 0 && <p className="text-xs text-ink3">{leftText(icloud, leftOut)}</p>}
           </div>
 
           <div
@@ -887,6 +964,7 @@ export function NewEventEditor({
               value={draft.summary}
               disabled={locked}
               onChange={(summary) => setDraft({ ...draft, summary })}
+              onPerson={addPerson}
             />
           </div>
 
@@ -950,24 +1028,30 @@ export function NewEventEditor({
           ))}
 
           {/* The organiser of a new event is the calendar it goes to: never added as a guest. */}
-          <GuestField
-            guests={draft.guests}
-            base={NEW_EVENT_BASE.guests}
-            perms={draft.guest_perms}
-            suggestions={suggestions}
-            fromPeople={guestsFromPeople}
-            me={account}
-            organizer={target?.calendar.remote_id ?? null}
-            disabled={locked}
-            omitted={false}
-            notice={guestNote}
-            onChange={(guests) => {
-              setGuestNote(null);
-              changeGuests(guests);
-            }}
-            onPerms={(guest_perms) => setDraft({ ...draftRef.current, guest_perms })}
-            onReject={setBadGuest}
-          />
+          {icloud ? (
+            <p className="text-xs text-ink3">PM can&rsquo;t add guests to iCloud events yet.</p>
+          ) : (
+            <GuestField
+              guests={draft.guests}
+              base={NEW_EVENT_BASE.guests}
+              perms={draft.guest_perms}
+              suggestions={suggestions}
+              fromPeople={guestsFromPeople}
+              me={account}
+              organizer={target?.calendar.remote_id ?? null}
+              disabled={locked}
+              omitted={false}
+              notice={guestNote}
+              onChange={(guests) => {
+                setGuestNote(null);
+                changeGuests(guests);
+              }}
+              onPerms={(guest_perms) => setDraft({ ...draftRef.current, guest_perms })}
+              onReject={setBadGuest}
+            />
+          )}
+
+          <NewEventPeople value={kept} disabled={locked} onChange={setKept} />
 
           {/* A new event has no call yet: the row only asks for one (C18b). */}
           <MeetField
@@ -992,12 +1076,14 @@ export function NewEventEditor({
             value={draft.location}
             disabled={locked}
             onChange={(location) => setDraft({ ...draft, location })}
+            onPerson={addPerson}
           />
 
           <ReminderList
             value={draft.reminders}
             allDay={draft.time.kind === "all_day"}
             calendar={target?.calendar ?? null}
+            isNew
             disabled={locked}
             note={
               remindersNote &&
@@ -1017,16 +1103,18 @@ export function NewEventEditor({
             }}
           />
 
-          <div className="flex flex-col items-start gap-1">
-            <span className="text-sm text-ink2">Colour</span>
-            <EventColorPicker
-              value={draft.colour}
-              calendarColour={colorOf(calendarId)}
-              labelled={false}
-              disabled={locked}
-              onChange={(colour) => setDraft({ ...draftRef.current, colour })}
-            />
-          </div>
+          {!outlook && !icloud && (
+            <div className="flex flex-col items-start gap-1">
+              <span className="text-sm text-ink2">Colour</span>
+              <EventColorPicker
+                value={draft.colour}
+                calendarColour={colorOf(calendarId)}
+                labelled={false}
+                disabled={locked}
+                onChange={(colour) => setDraft({ ...draftRef.current, colour })}
+              />
+            </div>
+          )}
 
           <div className="flex flex-col gap-1">
             {/* Text, not a label element: the box is a div, which a label can't name. Clicking it
@@ -1038,7 +1126,7 @@ export function NewEventEditor({
             >
               Description
             </span>
-            {copiedDescription && !copiedDescription.supported && !replaced ? (
+            {copiedDescription && !copiedDescription.supported && !replaced && !words ? (
               // A copy's description PM can't write back goes as Google holds it, formatting kept
               // (C18 critique C2-L12), showing what PM can of it until the user replaces it.
               <>
@@ -1050,7 +1138,7 @@ export function NewEventEditor({
                   onMail={mail.open}
                 />
                 <p id={formattingReasonId} className="text-xs leading-relaxed text-ink3">
-                  {reasonText("unsupported_formatting")}
+                  {say(reasonText("unsupported_formatting"))}
                 </p>
               </>
             ) : (
@@ -1060,6 +1148,7 @@ export function NewEventEditor({
                 onChange={(description) => setDraft({ ...draftRef.current, description })}
                 disabled={locked}
                 labelledBy={descriptionId}
+                plain={icloud}
                 autoFocus={replaced}
                 onMail={mail.open}
               />
@@ -1078,16 +1167,19 @@ export function NewEventEditor({
                 setDraft({ ...draft, show_as });
               }}
             />
-            <VisibilitySelect
-              value={draft.visibility}
-              disabled={locked}
-              onChange={(visibility) => setDraft({ ...draft, visibility })}
-              privateOff={noPrivate}
-              // Only a copy of an event that has Google's older choice holds it (C18c).
-              confidential={
-                seed.visibility === "confidential" || draft.visibility === "confidential"
-              }
-            />
+            {!icloud && (
+              <VisibilitySelect
+                value={draft.visibility}
+                disabled={locked}
+                onChange={(visibility) => setDraft({ ...draft, visibility })}
+                privateOff={noPrivate}
+                publicOff={outlook}
+                // Only a copy of an event that has Google's older choice holds it (C18c).
+                confidential={
+                  seed.visibility === "confidential" || draft.visibility === "confidential"
+                }
+              />
+            )}
           </div>
 
           {notes.map((n) => (
@@ -1149,10 +1241,12 @@ export function NewEventEditor({
           onClose();
         }}
       >
-        {unproven
-          ? createText(unproven.outcome, unproven.sent.draft.summary, false).text
-          : "Nothing has been saved to Google yet."}
+        {say(
+          unproven
+            ? createText(unproven.outcome, unproven.sent.draft.summary, false).text
+            : "Nothing has been saved to Google yet.",
+        )}
       </ConfirmDialog>
-    </>
+    </ServiceContext.Provider>
   );
 }

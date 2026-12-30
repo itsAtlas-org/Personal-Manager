@@ -40,6 +40,12 @@ pub struct Aftermath {
     /// A mod published its calendar entries (never a milestone's doing):
     /// [`mods::overlay::announce_changed`].
     pub overlays: bool,
+    /// A mod left another list for the person's Google Calendar, or answered a change made there:
+    /// [`mods::announce_calendar_sync_due`].
+    pub calendar_sync: bool,
+    /// A mod published its lines for Focus (never a milestone's doing either):
+    /// [`mods::focus::announce_changed`].
+    pub focus: bool,
 }
 
 impl Aftermath {
@@ -49,6 +55,8 @@ impl Aftermath {
             briefing: self.briefing || other.briefing,
             tasks: self.tasks || other.tasks,
             overlays: self.overlays || other.overlays,
+            calendar_sync: self.calendar_sync || other.calendar_sync,
+            focus: self.focus || other.focus,
         }
     }
 
@@ -63,6 +71,12 @@ impl Aftermath {
         if self.overlays {
             mods::overlay::announce_changed(app);
         }
+        if self.calendar_sync {
+            mods::announce_calendar_sync_due(app);
+        }
+        if self.focus {
+            mods::focus::announce_changed(app);
+        }
     }
 }
 
@@ -71,6 +85,8 @@ const CHANGED: Aftermath = Aftermath {
     briefing: true,
     tasks: true,
     overlays: false,
+    calendar_sync: false,
+    focus: false,
 };
 
 /// Bump the activity date of the project owning milestone `id` and log the observation: editing a
@@ -89,6 +105,8 @@ const ADDED: Aftermath = Aftermath {
     briefing: true,
     tasks: false,
     overlays: false,
+    calendar_sync: false,
+    focus: false,
 };
 
 /// Add a milestone to a project (creating the project's metadata row if needed). A non-empty
@@ -264,7 +282,7 @@ pub fn quiet_in_progress(conn: &Connection, id: i64, today: &str) -> Result<Afte
     })
 }
 
-/// Take back a change of a milestone's date or progress (see [`milestones::put_back`]), with the step that
+/// Take back a change of a milestone's name, date or progress (see [`milestones::put_back`]), with the step that
 /// un-ticking one has: its flag can come up again.
 pub fn put_back(
     conn: &Connection,
@@ -428,6 +446,8 @@ mod tests {
             briefing: true,
             tasks: true,
             overlays: false,
+            calendar_sync: false,
+            focus: false,
         };
         let (id, added) = add(&conn, "Atlas", "Launch", None, None).unwrap();
         assert_eq!(
@@ -435,7 +455,9 @@ mod tests {
             Aftermath {
                 briefing: true,
                 tasks: false,
-                overlays: false
+                overlays: false,
+                calendar_sync: false,
+                focus: false
             },
             "a new milestone moves the briefing, but no task follows it yet"
         );

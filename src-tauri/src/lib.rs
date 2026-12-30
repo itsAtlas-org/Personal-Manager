@@ -28,6 +28,7 @@ mod calendar_flights;
 mod calendar_fresh;
 mod calendar_history;
 mod calendar_recur;
+mod calendar_repeats;
 mod calendar_write;
 mod chat;
 mod chat_index;
@@ -70,6 +71,8 @@ mod drive;
 mod duplicates;
 mod entities;
 mod error;
+// Who is coming to a calendar event and when PM reminds of it: the user's own, kept in PM alone.
+mod event_kept;
 // Which project a calendar event belongs to: the user's own links, kept in PM by the event's iCal
 // UID, and the guess from its title (#1333).
 mod event_projects;
@@ -80,6 +83,7 @@ mod fit;
 // populates first-class flag records, the briefing renders the active set, and a backstop
 // scheduler keeps them current. Assertion/resolution and chat grounding arrive in the following PRs.
 mod flags;
+mod focus_shown;
 mod fts_segment;
 // Upper bounds on the futures of PM's heaviest async paths, so a thread's stack holds them
 // (test-only).
@@ -96,7 +100,11 @@ mod hardware;
 // Apple (iCloud) accounts: the app-specific password's keychain item, the Contacts connector row and the
 // settings keys around it, link validation, status and unlink.
 mod icloud_accounts;
-// iCloud calendars, read-only: the calendar list, PM's copy of each calendar's event files and the
+// Whether PM may change an Apple account's calendars: the user's own switch, off until they turn it on.
+mod icloud_editing;
+// Mail (#1450): the read-only mail client, PM's encrypted copy of the linked mailboxes and when it is read.
+mod mail;
+// iCloud calendars, as they are read: the calendar list, PM's copy of each calendar's event files and the
 // listing the calendar mirror is written from.
 mod calendar_icloud;
 mod ics;
@@ -153,6 +161,7 @@ mod microsoft;
 mod milestones;
 mod model_gateway;
 // Mods (spec docs/mods-spec-2026-11-04.md): so far the sealed webview engine every window is built with.
+mod mod_calendar_sync;
 mod mods;
 // The public-internet screen: calendar feeds now, a mod's `net.fetch` later.
 mod net_screen;
@@ -166,17 +175,21 @@ mod open_anywhere;
 mod openai_compat;
 // Your own OpenAI key: the one module that knows OpenAI's wire (a flavour of the shared dialect).
 mod openai_direct;
+mod openai_speech;
 mod openrouter;
 mod outlook_calendar;
+mod outlook_editing;
 mod pathguard;
 mod paths;
 mod people;
 mod people_google;
 // Apple (iCloud) Contacts, the pure core: a card from iCloud's address book as a person or a list.
 mod people_icloud;
+mod people_microsoft;
 mod photos;
 mod pinboard_legacy;
 /// The Calendar in a window of its own (#1039).
+mod pm_public;
 mod popout;
 // The On battery policy (#432): the pure latch and settings parsers in `power`, the per-OS reading of
 // the machine's power source in `power_source`. The watcher that joins them lives in `local_ai`.
@@ -209,6 +222,7 @@ mod sidecar;
 // else in `sidecar_sandbox_linux` compiles. Only the Linux sandbox consumes it, so it's dead code
 // elsewhere; same arrangement as `sidecar_seccomp` below.
 mod sidecar_allowset;
+mod sidecar_engine;
 #[cfg(windows)]
 mod sidecar_sandbox;
 #[cfg(all(
@@ -218,6 +232,7 @@ mod sidecar_sandbox;
 mod sidecar_sandbox_linux;
 #[cfg(target_os = "macos")]
 mod sidecar_sandbox_macos;
+mod speech;
 // The seccomp filter builder is pure and platform-agnostic (its cBPF-interpreter tests run on every
 // platform); only the Linux sandbox installs what it produces, so it's dead code off Linux.
 mod sidecar_seccomp;
@@ -234,7 +249,9 @@ mod usage_keys;
 mod vault;
 mod versions;
 mod web_decide;
+mod web_picture;
 mod websearch;
+mod windows_zones;
 mod wipe;
 mod wire_mark;
 
@@ -785,6 +802,9 @@ pub struct AppState {
     /// What the Google Contacts sync remembers between passes (backoff, which pass is running, a
     /// vCard import committing). In memory only, bound to the store epoch it was learned in.
     pub contacts_sync: contacts_sync::Runtime,
+    /// What the mail sync remembers between passes (which one is running, what an account waits for).
+    /// In memory only, bound to the store epoch it was learned in.
+    pub mail: mail::Runtime,
     /// Snapshot of the currently-running index rebuild, so the Documents tab (and the Settings
     /// rebuild modal) can resume showing progress after the user navigates away and back — the
     /// ingest sibling of `drive_sync`.
@@ -887,6 +907,10 @@ pub struct AppState {
     /// "collapse concurrent refreshes" has to be enforced here. Without it, two overlapping model
     /// calls race on the stored trio and can pair an OLDER body with a NEWER timestamp.
     pub briefing_refresh: tokio::sync::Mutex<()>,
+    /// The question typed in the Focus box that the assistant is answering (#1446).
+    pub focus_talk: commands::FocusTalk,
+    /// What chats are looking up on the web for the Focus box (#1446).
+    pub lookups: commands::Lookups,
     /// Set when something that feeds the briefing changes (a calendar sync landing events, a
     /// milestone edited, a flag resolved). The briefing scheduler consumes it on its next tick, so
     /// a burst of edits coalesces into ONE check — and that check still only spends a model call
@@ -1159,6 +1183,7 @@ impl AppState {
             web_links: websearch::Links::default(),
             seed_refusals: review::SeedRefusals::default(),
             contacts_sync: contacts_sync::Runtime::default(),
+            mail: mail::Runtime::default(),
             ingest_job: Mutex::new(IngestJobState::default()),
             retag_job: Mutex::new(RetagJobState::default()),
             retag_busy: AtomicBool::new(false),
@@ -1178,6 +1203,8 @@ impl AppState {
             vault_notice: Mutex::default(),
             fresh_start: Mutex::default(),
             briefing_refresh: tokio::sync::Mutex::new(()),
+            focus_talk: commands::FocusTalk::default(),
+            lookups: commands::Lookups::default(),
             briefing_dirty: AtomicBool::new(false),
             local_ai: local_slot::LocalRuntime::default(),
             calendar_edit: commands::CalendarEditState::default(),
@@ -1667,6 +1694,8 @@ impl AppState {
         // So is a search kept for a message in one of its chats, and the links under its answers.
         self.web_unanswered.vault_changed(self.store_epoch());
         self.web_links.vault_changed(self.store_epoch());
+        // And the mails that were on screen.
+        self.mail.pages.forget();
     }
 
     /// Which store is open: changes with every [`AppState::open_session`] and
@@ -2355,6 +2384,10 @@ pub fn run() {
                     .map(|r| r.join("sidecar"))
                     .unwrap_or_else(|_| PathBuf::from("sidecar"))
             });
+            // Only a place to ask: nothing of the speech engine is started, or even looked at, here.
+            app.manage(speech::Speech::new(source_dir.clone(), data_dir.clone()));
+            app.manage(speech::dictation::Dictation::default());
+            app.manage(speech::recorder::Recorder::default());
             let venv_dir = paths::venv_dir(handle)?;
             let sidecar = SidecarManager::new(SidecarPaths {
                 source_dir,
@@ -2546,6 +2579,10 @@ pub fn run() {
             // await and writes nothing after a vault switch.
             contacts_sync::spawn_scheduler(handle.clone());
 
+            // Read the linked mailboxes every five minutes while PM is open. It only reads (I-47), holds no
+            // store guard while a server answers, and does nothing while no mail account is linked.
+            mail::spawn_scheduler(handle.clone());
+
             // Give each conversation a real 5-7 word title (board card 7E) once it has a few turns: a launch
             // pass titles any session that crossed the threshold while the app was closed (the eager
             // per-conversation nudge fires from `send_message`). Background, best-effort, single model call.
@@ -2595,6 +2632,29 @@ pub fn run() {
             commands::clear_direct_key,
             commands::set_direct_data_sharing,
             // Web search from chat (#593): the Brave key and the switch. The search is `send_message`'s.
+            commands::voice_status,
+            commands::install_voice,
+            commands::remove_voice,
+            commands::try_voice,
+            commands::stop_voice,
+            commands::set_voice_model,
+            commands::set_voice_language,
+            commands::set_voice_by,
+            commands::voice_cloud_models,
+            commands::set_voice_cloud_model,
+            commands::voice_input_on,
+            commands::meetings_on,
+            commands::meeting_status,
+            commands::start_meeting,
+            commands::stop_meeting,
+            commands::write_meeting,
+            commands::delete_meeting,
+            commands::save_meeting_sound,
+            commands::delete_meeting_sound,
+            commands::start_dictation,
+            commands::retry_dictation,
+            commands::stop_dictation,
+            commands::drop_dictation,
             commands::web_search_state,
             commands::set_web_search_enabled,
             commands::set_web_search_auto,
@@ -2860,6 +2920,12 @@ pub fn run() {
             commands::owed_meetings,
             commands::event_guests,
             commands::answer_meeting,
+            commands::event_kept,
+            commands::put_person_on_event,
+            commands::remind_of_event,
+            commands::keep_for_new_event,
+            commands::due_event_reminders,
+            commands::dismiss_event_reminder,
             commands::contacts_google_status,
             commands::link_google_contacts,
             commands::ask_contacts_sending_consent,
@@ -2894,12 +2960,37 @@ pub fn run() {
             commands::turn_on_icloud_calendar,
             commands::add_icloud_contacts,
             commands::remove_icloud_calendars,
+            commands::turn_on_icloud_mail,
+            commands::remove_icloud_mail,
+            commands::mail_overview,
+            commands::file_mail,
+            commands::undo_mail_filing,
+            commands::make_mail_folder,
+            commands::expected_mail_folders,
+            commands::mail_ready_to_file,
+            commands::link_google_mail,
+            commands::unlink_google_mail,
+            commands::link_outlook_mail,
+            commands::unlink_outlook_mail,
+            commands::list_mail,
+            commands::open_mail,
+            commands::mail_page,
+            commands::mail_web_picture,
+            commands::show_pictures_from,
+            commands::mark_mail_opened,
+            commands::sync_mail_now,
+            commands::sync_mail_if_due,
             commands::stop_icloud_contacts,
             commands::unlink_icloud_account,
             commands::forget_icloud_contacts_links,
             commands::switch_icloud_contacts_to_copy_once,
             commands::switch_icloud_contacts_sending,
             commands::sync_icloud_contacts_now,
+            commands::link_outlook_contacts,
+            commands::switch_outlook_contacts_to_copy_once,
+            commands::stop_outlook_contacts,
+            commands::forget_outlook_contacts_links,
+            commands::sync_outlook_contacts_now,
             commands::calendar_overview,
             commands::request_calendar_access,
             commands::set_calendar_selected,
@@ -2921,12 +3012,19 @@ pub fn run() {
             commands::series_choices,
             commands::get_series_summary,
             commands::settle_series_split,
+            commands::mod_calendar_sync_view,
+            commands::turn_on_mod_calendar_sync,
+            commands::run_mod_calendar_sync,
+            commands::turn_off_mod_calendar_sync,
             commands::recurrence_presets,
             commands::describe_recurrence,
             #[cfg(debug_assertions)]
             commands::dev_series_report,
             commands::connect_outlook_calendar,
             commands::disconnect_outlook_calendar,
+            commands::enable_outlook_editing,
+            commands::set_outlook_editing_paused,
+            commands::set_icloud_calendar_editing,
             commands::list_ics_feeds,
             commands::list_duplicate_feeds,
             commands::add_ics_feed,
@@ -3111,6 +3209,8 @@ pub fn run() {
             mods::mod_events_ack,
             mods::mod_theme_changed,
             mods::mod_show_place,
+            mods::mod_repeating_events,
+            mods::mod_hand_events,
             // The suspend handshake (K5): the page asks PM to tell frames they are about to retire,
             // and relays a frame's `flushed`.
             mods::suspend::mod_frames_suspend,
@@ -3121,6 +3221,11 @@ pub fn run() {
             // The Mods tab (spec §1.13): what is installed, installing from a file or the catalogue
             // with the user's consent, uninstalling, pausing, permissions, the disclaimer and the
             // safety list's status. Main window only.
+            mods::focus::focus_panels,
+            commands::focus_strip,
+            commands::send_focus_line_away,
+            commands::focus_pick_task,
+            mods::focus::open_focus_line,
             mods::tab::commands::list_mods,
             mods::tab::commands::mod_icon,
             mods::tab::commands::list_catalogue,
@@ -3199,7 +3304,32 @@ pub fn run() {
             commands::set_assistant_plan,
             commands::plan_the_day,
             commands::compare_day_plans,
+            commands::work_log_state,
+            commands::choose_work_log,
+            commands::read_work_log,
+            commands::stop_work_log,
+            commands::watch_list,
+            commands::watch_document,
+            commands::watch_folder,
+            commands::stop_watching,
+            commands::read_watched,
+            commands::watched_entries,
             commands::set_assistant_small,
+            commands::focus_talk,
+            commands::ask_in_focus,
+            commands::ask_about_pm,
+            commands::stop_focus_answer,
+            commands::put_focus_answer_away,
+            commands::clear_focus_talk,
+            commands::assistant_app_talk,
+            commands::clear_assistant_app_talk,
+            commands::continue_focus_in_chat,
+            commands::look_up,
+            commands::stop_lookup,
+            commands::retry_lookup,
+            commands::words_to_look_up,
+            commands::change_from_focus,
+            commands::pick_focus_change,
             commands::assistant_waiting,
             commands::assistant_log,
             commands::decide_assistant_changes,
@@ -3248,6 +3378,12 @@ pub fn run() {
                 // shutdown work below (it can take seconds), since quitting is meant to cancel it.
                 if let Some(state) = app.try_state::<AppState>() {
                     state.calendar_edit.abandon_held_deletes();
+                }
+                // A meeting's last seconds, which are only in memory.
+                if let Some(recorder) = app.try_state::<speech::recorder::Recorder>() {
+                    recorder.leave_for_good();
+                }
+                if let Some(state) = app.try_state::<AppState>() {
                     // A backup or an export stops at its next read, and takes what it was writing with it
                     // while the rest here goes on (`lock_session::on_exit` gives it the moment it needs).
                     state

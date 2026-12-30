@@ -17,6 +17,8 @@ import {
   endTimeChoices,
   endsAfterStart,
   firstEndOnItsDate,
+  fitToIcloud,
+  fitToOutlook,
   followStart,
   guestNotice,
   halfInstant,
@@ -1328,6 +1330,92 @@ describe("notifications and colour in the draft", () => {
 });
 
 // C18: the video call is a field: whether the event has a Meet call after Save.
+describe("a draft moved to an Outlook calendar", () => {
+  it("loses only what Outlook has no place for, and says what", () => {
+    const plain: EditorFields = {
+      ...base(),
+      colour: { kind: "calendar" },
+      visibility: "default",
+      reminders: { use_default: true, overrides: [] },
+    };
+    // Nothing to drop: the same draft, not a copy.
+    expect(fitToOutlook(plain)).toEqual({ draft: plain, left: [] });
+    expect(fitToOutlook(plain).draft).toBe(plain);
+    const full: EditorFields = {
+      ...plain,
+      visibility: "public",
+      guest_perms: { ...plain.guest_perms, modify: true },
+      reminders: {
+        use_default: false,
+        overrides: [
+          { method: "email", minutes: 60 },
+          { method: "popup", minutes: 10 },
+          { method: "popup", minutes: 5 },
+        ],
+      },
+    };
+    const { draft, left } = fitToOutlook(full);
+    expect(left).toEqual(["“Public”", "guest permissions", "notifications past the first"]);
+    expect(draft.visibility).toBe("default");
+    expect(draft.guest_perms.modify).toBe(false);
+    expect(draft.reminders.overrides).toEqual([{ method: "popup", minutes: 10 }]);
+    expect(draft.summary).toBe(full.summary);
+  });
+
+  it("keeps Private, which Outlook has", () => {
+    const draft: EditorFields = { ...base(), visibility: "private" };
+    expect(fitToOutlook(draft).draft.visibility).toBe("private");
+  });
+});
+
+describe("a draft moved to an iCloud calendar", () => {
+  const plain: EditorFields = {
+    ...base(),
+    guests: [],
+    colour: { kind: "calendar" },
+    visibility: "default",
+    description: "Bring the form",
+    reminders: { use_default: true, overrides: [] },
+  };
+
+  it("keeps a draft iCloud can hold, defaults and all", () => {
+    expect(fitToIcloud(plain)).toEqual({ draft: plain, left: [] });
+  });
+
+  it("loses guests, visibility, formatting and emails, and says what", () => {
+    const { draft, left } = fitToIcloud({
+      ...plain,
+      guests: [{ email: "ann@example.com", name: null, optional: false }] as GuestDraft[],
+      guest_perms: { ...plain.guest_perms, modify: true },
+      visibility: "private",
+      description: "Bring <b>the form</b><br>and a pen",
+      reminders: {
+        use_default: false,
+        overrides: [
+          { method: "email", minutes: 60 },
+          { method: "popup", minutes: 10 },
+          { method: "popup", minutes: 5 },
+        ],
+      },
+    });
+    expect(left).toEqual([
+      "guests",
+      "visibility",
+      "the description's formatting",
+      "emailed notifications",
+    ]);
+    expect(draft.guests).toEqual([]);
+    expect(draft.guest_perms.modify).toBe(false);
+    expect(draft.visibility).toBe("default");
+    expect(draft.description).not.toMatch(/<b>/);
+    expect(draft.description).toContain("the form");
+    expect(draft.reminders.overrides).toEqual([
+      { method: "popup", minutes: 10 },
+      { method: "popup", minutes: 5 },
+    ]);
+  });
+});
+
 describe("the video call in the draft", () => {
   const meet = (state: "ready" | "pending" | "failed") => ({
     kind: "meet" as const,

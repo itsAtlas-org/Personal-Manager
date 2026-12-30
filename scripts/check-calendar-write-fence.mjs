@@ -3,7 +3,8 @@
 
 // The calendar write path stays where it was put, and nothing that talks to a model can reach it.
 //
-// WHY. Calendar editing (#884) changes the user's Google Calendar under their own sign-in. Its
+// WHY. Calendar editing (#884) changes the user's Google Calendar, or their Outlook calendar
+// (#1490) or iCloud calendar (#1491), under their own sign-in. Its
 // commands refuse any window but the main one and the pop-out Calendar, and no model call in PM has
 // tools, but neither of those says anything about the NEXT change: a helper that imports the write
 // wrapper into the chat view, a briefing tweak that "just fixes the time" through the Rust command,
@@ -15,15 +16,22 @@
 // So the write path has a fixed shape, checked here as text:
 //   1. The Rust command names appear only where they are defined and registered, and in ipc.ts,
 //      where each is invoked exactly once, by its own wrapper.
-//   2. The frontend write wrappers are named only in ipc.ts, the editor's hook and tests (ESLint
-//      enforces the imports; this also sees namespace access and dynamic imports).
-//   3. `google_io`, the only code that sends a calendar write, is named only in its own module.
+//   2. The frontend write wrappers are named only in ipc.ts, the one hook each belongs to (the editor's,
+//      or for a mod's list in Google Calendar (#1405) that window's) and tests (ESLint enforces the
+//      imports; this also sees namespace access and dynamic imports).
+//   3. `google_io`, `outlook_io` and `icloud_events`, the only code that sends a calendar write, are
+//      named only in the write commands; `microsoft::calendar_request`, the one function that can change
+//      anything at Microsoft, only in `outlook_io`; and `save_to_icloud_calendar`, the DAV client's one
+//      function that changes an event, only in `icloud_events` (the contacts fence holds every other
+//      way that client could change something).
 //   4. The write core (`calendar_write::`) is used only by the write commands, plus its data types
 //      and sync reconcile by the calendar sync.
 //   5. No module on a model path names any of it, sends an authorised Google request, or holds a
-//      Calendar API URL.
+//      Google or Outlook calendar API URL.
 //   6. The write path calls no model.
-//   7. No other module both holds a Calendar API URL and can send something other than a read.
+//   7. No other module both holds such a URL and can send something other than a read.
+//   8. A mod's own calls (`mods/`) name neither the write commands' module nor the sending half of a sync:
+//      a mod leaves a list with PM, and only the person's window and PM's main window have it sent.
 // And the gate checks its own lists against the code, so a new or renamed write command can't
 // quietly fall outside it: the commands calendar_edit.rs defines, the wrappers ipc.ts declares, and
 // the names eslint.config.js restricts must all be the ones listed here.
@@ -55,8 +63,17 @@ export const WRITE_COMMANDS = [
   ["get_series_summary", "getSeriesSummary"],
   ["settle_series_split", "settleSeriesSplit"],
 ];
-export const COMMANDS = WRITE_COMMANDS.map(([command]) => command);
-export const WRAPPERS = WRITE_COMMANDS.map(([, wrapper]) => wrapper);
+/** The four that keep a mod's list in Google Calendar (#1405). They are write commands like the others, on
+ *  the same path; what differs is who may ask in the page: PM's own window for it, through its own hook. */
+export const MOD_SYNC_COMMANDS = [
+  ["mod_calendar_sync_view", "modCalendarSyncView"],
+  ["turn_on_mod_calendar_sync", "turnOnModCalendarSync"],
+  ["run_mod_calendar_sync", "runModCalendarSync"],
+  ["turn_off_mod_calendar_sync", "turnOffModCalendarSync"],
+];
+const ALL_COMMANDS = [...WRITE_COMMANDS, ...MOD_SYNC_COMMANDS];
+export const COMMANDS = ALL_COMMANDS.map(([command]) => command);
+export const WRAPPERS = ALL_COMMANDS.map(([, wrapper]) => wrapper);
 
 /** Dev-build commands in the write module, run from the devtools console for live tests (#884's C9a
  *  probes). They exist only under `#[cfg(debug_assertions)]`, in the module and in their lib.rs
@@ -65,10 +82,30 @@ export const WRAPPERS = WRITE_COMMANDS.map(([, wrapper]) => wrapper);
 export const DEV_COMMANDS = ["dev_series_report"];
 
 const EDIT_COMMANDS_RS = "src-tauri/src/commands/calendar_edit.rs";
+/** The write commands' own modules: what differs for each service, and their tests. */
+const EDIT_COMMANDS_DIR = "src-tauri/src/commands/calendar_edit/";
+const OUTLOOK_IO_RS = `${EDIT_COMMANDS_DIR}outlook_io.rs`;
+const ICLOUD_EVENTS_RS = `${EDIT_COMMANDS_DIR}icloud_events.rs`;
+const DAV_CLIENT_RS = "src-tauri/src/dav/client.rs";
+/** The modules that send a calendar write, one for each service. */
+const SENDERS = ["google_io", "outlook_io", "icloud_events"];
+/** The one request at a service that changes a calendar: who may name it (its sender, and where it is
+ *  defined), and whose calendar it is. */
+const WRITE_REQUESTS = [
+  ["calendar_request", OUTLOOK_IO_RS, "src-tauri/src/microsoft.rs", "an Outlook calendar"],
+  ["save_to_icloud_calendar", ICLOUD_EVENTS_RS, DAV_CLIENT_RS, "an iCloud calendar"],
+];
 const LIB_RS = "src-tauri/src/lib.rs";
 const IPC_TS = "src/lib/ipc.ts";
 const ESLINT_CONFIG = "eslint.config.js";
 const WRITES_HOOK = "src/components/calendar/edit/useEventWrites.ts";
+const MOD_SYNC_HOOK = "src/components/mods/useModCalendarSync.ts";
+/** The one file that may name each wrapper beside ipc.ts and the tests. */
+const HOOK_OF = new Map([
+  ...WRITE_COMMANDS.map(([, wrapper]) => [wrapper, WRITES_HOOK]),
+  ...MOD_SYNC_COMMANDS.map(([, wrapper]) => [wrapper, MOD_SYNC_HOOK]),
+]);
+const MODS_DIR = "src-tauri/src/mods/";
 const WRITE_CORE_DIR = "src-tauri/src/calendar_write/";
 const CALENDAR_SYNC_RS = "src-tauri/src/commands/calendars.rs";
 
@@ -94,16 +131,21 @@ const FORBIDDEN_ON_MODEL_PATH = [
   [/\bcalendar_edit\b/, "the calendar write commands' module"],
   [/\bCalendarEditState\b/, "the calendar editing state"],
   [/\bcalendar_write::/, "the calendar write core"],
-  [/\bgoogle_io\b/, "the calendar write sender"],
+  [/\b(google_io|outlook_io|icloud_events)\b/, "a calendar write sender"],
+  [/\bcalendar_request\b/, "Outlook's calendar write request"],
+  [/\bsave_to_icloud_calendar\b/, "iCloud's calendar write request"],
+  [/\bCALENDAR_EDIT_SCOPE\b/, "the permission to change an Outlook calendar"],
   [/\bauthorized_send(_with)?\b/, "an authorised Google request"],
   [/googleapis\.com\/calendar|\bCALENDAR_API\b/, "the Google Calendar API"],
+  [/\/me\/(calendars?|calendarView|events)\b/, "the Outlook calendar API"],
   ...[...COMMANDS, ...DEV_COMMANDS].map((c) => [new RegExp(`\\b${c}\\b`), `the \`${c}\` command`]),
 ];
 
 /** A Calendar API URL, and what could send something other than a read with it. */
-const CALENDAR_API = /googleapis\.com\/calendar|\bCALENDAR_API\b/;
+const CALENDAR_API =
+  /googleapis\.com\/calendar|\bCALENDAR_API\b|\/me\/(calendars?|calendarView|events)\b/;
 const CAN_WRITE =
-  /\b(authorized_send(_with)?|valid_access_token|refresh_now)\b|\.(patch|delete|post|put)\(/;
+  /\b(calendar_request|authorized_send(_with)?|valid_access_token|refresh_now)\b|\.(patch|delete|post|put)\(/;
 
 /** Every file under `dir` (repo-relative, `/`-separated) whose name passes `keep`. */
 function walk(root, dir, keep) {
@@ -123,7 +165,12 @@ function walk(root, dir, keep) {
 }
 
 const isTest = (path) => /\.test\.(ts|tsx|mjs)$/.test(path);
+/** The write commands and their own modules. */
+const onEditPath = (path) => path === EDIT_COMMANDS_RS || path.startsWith(EDIT_COMMANDS_DIR);
 const lineOf = (text, index) => text.slice(0, index).split("\n").length;
+
+/** `text` with its whole-line comments blanked: a doc comment may say where the sender is. */
+const uncommented = (text) => text.replace(/^[ \t]*\/\/.*$/gm, "");
 
 /** The first match of `re` in `text`, as `path:line`, or null. */
 function where(path, text, re) {
@@ -169,28 +216,43 @@ export function scan(root) {
   // 2. Wrapper names: ipc.ts defines them, the editor's hook calls them, tests drive them.
   for (const wrapper of WRAPPERS) {
     const re = new RegExp(`\\b${wrapper}\\b`);
+    const hook = HOOK_OF.get(wrapper);
     for (const [path, text] of web) {
-      if (path === IPC_TS || path === WRITES_HOOK || isTest(path)) continue;
+      if (path === IPC_TS || path === hook || isTest(path)) continue;
       const at = where(path, text, re);
       if (at) {
         problems.push(
           `${at} names the calendar write wrapper \`${wrapper}\`; calendar edits go only through ` +
-            `${WRITES_HOOK}`,
+            `${hook}`,
         );
       }
     }
   }
 
-  // 3. The sender is private to its module.
-  for (const [path, text] of rust) {
-    if (path === EDIT_COMMANDS_RS) continue;
-    const at = where(path, text, /\bgoogle_io\b/);
-    if (at) problems.push(`${at} names \`google_io\`, the calendar write sender`);
+  // 3. The senders are private to the write commands, and each service's one write request to its sender.
+  for (const [path, raw] of rust) {
+    const text = uncommented(raw);
+    if (!onEditPath(path)) {
+      for (const sender of SENDERS) {
+        const at = where(path, text, new RegExp(`\\b${sender}\\b`));
+        if (at) problems.push(`${at} names \`${sender}\`, a calendar write sender`);
+      }
+    }
+    for (const [request, sender, home, whose] of WRITE_REQUESTS) {
+      if (path === sender || path === home) continue;
+      const at = where(path, text, new RegExp(`\\b${request}\\b`));
+      if (at) {
+        problems.push(
+          `${at} names \`${request}\`, the one request that can change ${whose}, which only ` +
+            `${sender} may`,
+        );
+      }
+    }
   }
 
   // 4. The write core belongs to the write commands; the sync takes only its types and reconcile.
   for (const [path, text] of rust) {
-    if (path.startsWith(WRITE_CORE_DIR) || path === EDIT_COMMANDS_RS) continue;
+    if (path.startsWith(WRITE_CORE_DIR) || onEditPath(path)) continue;
     const scrubbed = path === CALENDAR_SYNC_RS ? text.replace(SYNC_MAY_USE, "") : text;
     const at = where(path, scrubbed, /\bcalendar_write::/);
     if (at) {
@@ -226,21 +288,37 @@ export function scan(root) {
 
   // 6. The write path calls no model.
   for (const [path, text] of rust) {
-    if (!(path.startsWith(WRITE_CORE_DIR) || path === EDIT_COMMANDS_RS)) continue;
+    if (!(path.startsWith(WRITE_CORE_DIR) || onEditPath(path))) continue;
     const at = where(path, text, MODEL_PATH);
     if (at) problems.push(`${at} is on the calendar write path and calls a model`);
   }
 
   // 7. No second writer: a module holding a Calendar API URL can't also send anything but a read.
   for (const [path, text] of rust) {
-    if (path === EDIT_COMMANDS_RS || !CALENDAR_API.test(text)) continue;
+    if (onEditPath(path) || !CALENDAR_API.test(text)) continue;
     const at = where(path, text, CAN_WRITE);
     if (at) {
       problems.push(
-        `${at} holds a Google Calendar API URL and can send more than a read; calendar writes ` +
+        `${at} holds a calendar API URL and can send more than a read; calendar writes ` +
           `go only through ${EDIT_COMMANDS_RS}`,
       );
     }
+  }
+
+  // A renamed request would leave its rule looking for nothing.
+  for (const [request, sender, home] of WRITE_REQUESTS) {
+    const named = new RegExp(`\\b${request}\\b`);
+    for (const path of [sender, home]) {
+      const text = rust.find(([p]) => p === path)?.[1] ?? "";
+      if (!named.test(uncommented(text))) problems.push(`${path} no longer names \`${request}\``);
+    }
+  }
+
+  // 8. A mod's calls leave a list and never send it.
+  for (const [path, text] of rust) {
+    if (!path.startsWith(MODS_DIR)) continue;
+    const at = where(path, text, /\bcalendar_edit\b|\bmod_sync\b/);
+    if (at) problems.push(`${at} is a mod's side of PM and names the calendar write commands`);
   }
 
   // The gate's own lists are the code's: what calendar_edit.rs defines, ipc.ts declares and ESLint
@@ -250,8 +328,10 @@ export function scan(root) {
   if (editModule === undefined) {
     problems.push(`${EDIT_COMMANDS_RS} is missing`);
   } else {
-    if (!/\bmod google_io\b/.test(editModule)) {
-      problems.push(`${EDIT_COMMANDS_RS} no longer declares \`mod google_io\``);
+    for (const sender of SENDERS) {
+      if (!new RegExp(`\\bmod ${sender}\\b`).test(editModule)) {
+        problems.push(`${EDIT_COMMANDS_RS} no longer declares \`mod ${sender}\``);
+      }
     }
     const defined = [
       ...editModule.matchAll(/#\[tauri::command\]\s*pub\s+(?:async\s+)?fn\s+(\w+)/g),
@@ -296,7 +376,7 @@ export function scan(root) {
     }
   }
   const ipc = sources.get(IPC_TS) ?? "";
-  for (const [command, wrapper] of WRITE_COMMANDS) {
+  for (const [command, wrapper] of ALL_COMMANDS) {
     const literal = `"${command}"`;
     const uses = ipc.split(literal).length - 1;
     const declared = ipc.indexOf(`export const ${wrapper} =`);

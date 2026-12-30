@@ -2304,6 +2304,254 @@ const MIGRATIONS: &[&str] = &[
     CREATE INDEX idx_assistant_changes_batch ON assistant_changes(batch_id);
     CREATE INDEX idx_assistant_changes_state ON assistant_changes(state, decided_at);
     "#,
+    // v77: what was asked in the Focus box and what the assistant answered (#1446). A table of its own and
+    // not a conversation: nothing that titles, sums up, learns from or indexes conversations may find it.
+    // `open` is 0 once the person has folded an answer away, so that the next line doesn't go on from it.
+    // `extra` is JSON for what an answer offers besides its words, and is empty so far.
+    // Owner: `assistant/focus.rs`, which keeps the newest 50. Purely additive.
+    r#"
+    CREATE TABLE assistant_exchanges (
+        id       INTEGER PRIMARY KEY AUTOINCREMENT,
+        asked_at TEXT NOT NULL,
+        question TEXT NOT NULL,
+        answer   TEXT NOT NULL,
+        model    TEXT,
+        local    INTEGER NOT NULL DEFAULT 0,
+        open     INTEGER NOT NULL DEFAULT 1,
+        extra    TEXT
+    );
+    "#,
+    // v78: mail (`mail/store.rs`, INVARIANTS.md I-47): the folders of each mail account and PM's copy of
+    // what is in them. An account is a `connector_sources` row (`service = 'mail'`), and both tables go
+    // with it. Who, what and when is kept for every message; the text only for the newest
+    // (`mail::KEEP_TEXT_DAYS`), so `body` NULL means "not here", and '' means there is none. All of it is
+    // read again from the server, but for `opened_at`: PM can't tell the server a mail was read here.
+    // Two new tables only, so no backfill.
+    //
+    // To renumber: this heading and the count pin in `connector_sources_lands_with_defaults`. Its own
+    // tests find it by the table's name.
+    r#"
+    CREATE TABLE mail_folders (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        source_id    TEXT NOT NULL REFERENCES connector_sources(id) ON DELETE CASCADE,
+        path         TEXT NOT NULL,              -- its name as the server writes it
+        name         TEXT NOT NULL,              -- the same to read
+        role         TEXT NOT NULL,              -- mail::store::Role
+        uid_validity INTEGER,                    -- which life of the folder the uids belong to
+        seen_status  TEXT,                       -- the folder's numbers when PM last had all of it
+        UNIQUE (source_id, path)
+    );
+    CREATE TABLE mail_messages (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        folder_id    INTEGER NOT NULL REFERENCES mail_folders(id) ON DELETE CASCADE,
+        uid          INTEGER NOT NULL,           -- the server's number for it in this folder
+        message_id   TEXT,                       -- the mail's own id, the same in every folder
+        list_id      TEXT,                       -- the mailing list it came through
+        from_name    TEXT NOT NULL,
+        from_address TEXT NOT NULL,
+        recipients   TEXT NOT NULL,              -- JSON {"to": [], "cc": []}
+        subject      TEXT NOT NULL,
+        received_at  TEXT NOT NULL,              -- when the server got it, UTC
+        seen         INTEGER NOT NULL,           -- the server's three marks
+        flagged      INTEGER NOT NULL,
+        answered     INTEGER NOT NULL,
+        opened_at    TEXT,                       -- opened in PM, which the server doesn't know
+        text_part    TEXT,                       -- JSON mail::shape::TextPart, NULL = it has no text
+        files        TEXT NOT NULL,              -- JSON [mail::shape::MailFile]
+        body         TEXT,
+        links        TEXT,                       -- JSON [mail::text::Link]
+        snippet      TEXT,
+        UNIQUE (folder_id, uid)
+    );
+    CREATE INDEX idx_mail_messages_received ON mail_messages(folder_id, received_at DESC, id DESC);
+    CREATE INDEX idx_mail_messages_message_id ON mail_messages(message_id) WHERE message_id IS NOT NULL;
+    "#,
+    // v79: Gmail (`mail/store/gmail.rs`, I-47). Gmail keeps a mail once and puts labels on it, so its mail
+    // stands in one folder of its account (`mail_folders.role = 'all'`) and `mail_labels` says which others
+    // it is in. `remote_id` is Gmail's own id of a mail; iCloud's has none, and is found by its number.
+    // An empty table and an empty column: no backfill.
+    //
+    // To renumber: this heading and the count pin in `connector_sources_lands_with_defaults`. Its own
+    // tests find it by the table's name.
+    r#"
+    ALTER TABLE mail_messages ADD COLUMN remote_id TEXT;
+    CREATE UNIQUE INDEX idx_mail_messages_remote ON mail_messages(folder_id, remote_id) WHERE remote_id IS NOT NULL;
+    CREATE TABLE mail_labels (
+        message_id INTEGER NOT NULL REFERENCES mail_messages(id) ON DELETE CASCADE,
+        folder_id  INTEGER NOT NULL REFERENCES mail_folders(id) ON DELETE CASCADE,
+        PRIMARY KEY (message_id, folder_id)
+    ) WITHOUT ROWID;
+    CREATE INDEX idx_mail_labels_folder ON mail_labels(folder_id);
+    "#,
+    // v80: what the person filed where (`mail/filed.rs`): one row for each mail a press moved. It is what PM
+    // learns from, how a press is taken back, and what keeps a sync that began before a move from bringing
+    // the mail back. It goes with its folder, and so with its account. The indexes find the earlier mail of
+    // a sender or a list, and the two on the mail hold all that is read of it, so a large
+    // mailbox stays quick. One new table, no backfill.
+    //
+    // To renumber: this heading and the count pin in `connector_sources_lands_with_defaults`. Its own test
+    // finds it by the table's name.
+    r#"
+    CREATE TABLE mail_filings (
+        id             INTEGER PRIMARY KEY AUTOINCREMENT,
+        press          INTEGER NOT NULL,         -- what one press moved is taken back together
+        folder_id      INTEGER NOT NULL REFERENCES mail_folders(id) ON DELETE CASCADE,
+        uid            INTEGER,                  -- its number there, NULL = the server didn't say
+        from_folder_id INTEGER REFERENCES mail_folders(id) ON DELETE SET NULL,
+        from_uid       INTEGER,                  -- the number it had where it was
+        message_id     TEXT,
+        sender         TEXT NOT NULL,            -- mail_messages.from_address
+        list_id        TEXT,
+        subject_key    TEXT NOT NULL,            -- mail::learn::subject_key
+        marked_seen    INTEGER NOT NULL,         -- filing marked it read at the server
+        undone         INTEGER NOT NULL DEFAULT 0,
+        filed_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    );
+    CREATE INDEX idx_mail_filings_press ON mail_filings(press);
+    CREATE INDEX idx_mail_filings_folder ON mail_filings(folder_id);
+    CREATE INDEX idx_mail_filings_from ON mail_filings(from_folder_id, from_uid);
+    CREATE INDEX idx_mail_filings_sender ON mail_filings(sender, filed_at DESC);
+    CREATE INDEX idx_mail_filings_list ON mail_filings(list_id, filed_at DESC) WHERE list_id IS NOT NULL;
+    CREATE INDEX idx_mail_messages_sender ON mail_messages(from_address, received_at DESC, folder_id, subject);
+    CREATE INDEX idx_mail_messages_list ON mail_messages(list_id, received_at DESC, folder_id, subject)
+        WHERE list_id IS NOT NULL;
+    "#,
+    // v81: filing in Gmail (`mail/filed.rs`), where a press puts a label on a mail that stays where it is.
+    // `remote_id` finds the mail again to take the press back, and `had_it` says that it wore that label
+    // before, so taking it back leaves the label on. Two new columns, no backfill: every row there is is
+    // iCloud's.
+    //
+    // To renumber: this heading and the count pin in `connector_sources_lands_with_defaults`.
+    r#"
+    ALTER TABLE mail_filings ADD COLUMN remote_id TEXT;
+    ALTER TABLE mail_filings ADD COLUMN had_it INTEGER NOT NULL DEFAULT 0;
+    "#,
+    // v82: the lines a mod puts on Focus (#1309), which PM draws without running the mod
+    // (`mods::focus`). The mod sends them all at once (`focus.panel.set`), so `updated_at` is the same on
+    // every row of one mod. One new table only, so no backfill.
+    //
+    // To renumber: this heading and the count pin in `connector_sources_lands_with_defaults`. Its own
+    // tests find it by the table's name.
+    r#"
+    CREATE TABLE mod_focus_lines (
+        mod_id     TEXT NOT NULL REFERENCES mods(id) ON DELETE CASCADE,
+        id         TEXT NOT NULL,                -- the mod's own, one use each
+        text       TEXT NOT NULL,
+        detail     TEXT,                         -- the small words beside it
+        url        TEXT,                         -- opened by PM, never handed to the page
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (mod_id, id)
+    );
+    "#,
+    // v83: the documents and folders the person asked PM to watch, and the entries of them it keeps
+    // (#1513, `assistant::watch`, the only code that touches these). Keeping them is what the person said yes
+    // to; they go when the watching stops. The names of what is watched (`key`) outlive the row a document has
+    // in PM, so nothing here refers to `documents`. Three new tables, so no backfill.
+    //
+    // To renumber: this heading and the count pin in `connector_sources_lands_with_defaults`. Its own test
+    // finds it by the table's name.
+    r#"
+    CREATE TABLE watches (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        kind       TEXT NOT NULL CHECK (kind IN ('document', 'folder')),
+        key        TEXT NOT NULL,                -- source::key_of, or the folder's id at its source
+        name       TEXT NOT NULL,
+        began_at   TEXT,                         -- a folder: when what it held was noted, NULL = not yet
+        created_at TEXT NOT NULL,
+        UNIQUE (kind, key)
+    );
+    CREATE TABLE watched_documents (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        watch_id   INTEGER NOT NULL REFERENCES watches(id) ON DELETE CASCADE,
+        key        TEXT NOT NULL UNIQUE,         -- source::key_of
+        name       TEXT NOT NULL,
+        came_later INTEGER NOT NULL DEFAULT 0,   -- it came into a folder that was watched already
+        layout     TEXT,                         -- how its entries were told apart at the last read
+        pointer    TEXT,                         -- what PM knew of its text then, NULL = never read
+        read_at    TEXT,
+        tried_at   TEXT,
+        error      TEXT                          -- why the last try failed
+    );
+    CREATE INDEX idx_watched_documents_watch ON watched_documents(watch_id);
+    CREATE TABLE watched_entries (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        document_id INTEGER NOT NULL REFERENCES watched_documents(id) ON DELETE CASCADE,
+        key         TEXT NOT NULL,               -- the same for the same entry (entries::compare)
+        place       INTEGER NOT NULL,            -- in the document, from the top
+        title       TEXT NOT NULL,
+        day         TEXT,
+        link        TEXT,
+        kind        TEXT NOT NULL,
+        says        TEXT NOT NULL,
+        why         TEXT NOT NULL,
+        checks      TEXT NOT NULL,               -- its "Check:" line
+        source      TEXT NOT NULL,
+        found_at    TEXT,                        -- when it was new, NULL = there from the beginning
+        UNIQUE (document_id, key)
+    );
+    CREATE INDEX idx_watched_entries_found ON watched_entries(found_at DESC) WHERE found_at IS NOT NULL;
+    "#,
+    // v84: which lines were on top of Focus, and which the person sent away (#1514, `focus_shown`, the only
+    // code that touches this). By a hash, so it says of no line what it said. One new table, so no backfill.
+    //
+    // To renumber: this heading and the count pin in `connector_sources_lands_with_defaults`. Its own test
+    // finds it by the table's name.
+    r#"
+    CREATE TABLE focus_shown (
+        key      TEXT PRIMARY KEY,               -- focus_shown::key_of
+        shown_on TEXT,                           -- the last day it was PM's line of the day
+        again_on TEXT,                           -- "Later": the day it may be back, NULL = not sent away
+        never    INTEGER NOT NULL DEFAULT 0      -- "Don't show again"
+    );
+    "#,
+    // v85: the person a relation is (#1406, `people/links.rs`, the only code that decides it). `value` stays
+    // the name, so whatever reads relations reads them as before. A name typed before this is linked to
+    // nobody and nothing guesses who it was, so no backfill. Deleting the person for good empties the link.
+    //
+    // To renumber: this heading and the count pin in `connector_sources_lands_with_defaults`. Its own test
+    // finds it by the column's name.
+    r#"
+    ALTER TABLE person_details ADD COLUMN linked_person INTEGER REFERENCES people(id) ON DELETE SET NULL;
+    CREATE INDEX idx_person_details_linked ON person_details(linked_person) WHERE linked_person IS NOT NULL;
+    "#,
+    // v86: `usage_log.kind` admits 'speech', what turning speech into words cost where a company does it
+    // (`speech/cloud.rs`, #1268). The same text patch as v36 and v72.
+    //
+    // To renumber: this heading and the count pin in `connector_sources_lands_with_defaults`. Its own
+    // test finds it by the kind's name.
+    r#"
+    PRAGMA writable_schema = ON;
+    UPDATE sqlite_master
+       SET sql = replace(sql, '''web_decide''', '''web_decide'',''speech''')
+     WHERE type = 'table' AND name = 'usage_log';
+    PRAGMA writable_schema = OFF;
+    "#,
+    // v87: what the user keeps beside a calendar event, in PM alone (`event_kept.rs`): who is coming, which
+    // invites nobody, and how long before it PM reminds. Keyed as `event_projects` (v70) is, by the event's
+    // iCal UID and `''` or one occurrence's slot, and off the mirror for the same reason. `coming` 0 and no
+    // `days_before` are answers too: not this once, though the whole series says so. New tables only, so no
+    // backfill.
+    //
+    // To renumber: this heading and the count pin in `connector_sources_lands_with_defaults`. Its own test
+    // finds it by the first table's name.
+    r#"
+    CREATE TABLE event_people (
+        event_uid   TEXT NOT NULL,             -- soft link (I-04): the iCal UID, no FK
+        event_start TEXT NOT NULL DEFAULT '',  -- '' = the whole event or series; else one occurrence's slot
+        person_id   INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+        coming      INTEGER NOT NULL DEFAULT 1,
+        created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+        PRIMARY KEY (event_uid, event_start, person_id)
+    );
+    CREATE INDEX idx_event_people_person ON event_people(person_id);
+    CREATE TABLE event_reminders (
+        event_uid   TEXT NOT NULL,
+        event_start TEXT NOT NULL DEFAULT '',
+        days_before INTEGER,                   -- NULL = no reminder for this one
+        seen_day    TEXT,                      -- the day of the last one "Got it" was said of
+        PRIMARY KEY (event_uid, event_start)
+    );
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -2407,6 +2655,8 @@ mod tests {
              ALTER TABLE documents DROP COLUMN replaced_by;
              ALTER TABLE preferences DROP COLUMN ends_on;
              DROP TABLE event_projects;
+             DROP TABLE event_people;
+             DROP TABLE event_reminders;
              DROP TABLE person_distinct_pairs;
              DROP TABLE person_projects;
              DROP TABLE meet_prompt_answers;
@@ -2424,6 +2674,11 @@ mod tests {
              DROP TABLE mod_doc_data;
              DROP TABLE mod_secrets;
              DROP TABLE mod_overlay;
+             DROP TABLE mod_focus_lines;
+             DROP TABLE focus_shown;
+             DROP TABLE watched_entries;
+             DROP TABLE watched_documents;
+             DROP TABLE watches;
              DROP TABLE ai_reservations;
              DROP TABLE mods;
              DROP TABLE mcp_clients;
@@ -2437,7 +2692,13 @@ mod tests {
              ALTER TABLE usage_log DROP COLUMN mod_id;
              DROP TABLE tasks;
              DROP TABLE task_stacks;
-             DROP TABLE document_locations;              DROP TABLE document_shapes;
+             DROP TABLE document_locations;
+             DROP TABLE document_shapes;
+             DROP TABLE mail_filings;
+             DROP TABLE mail_labels;
+             DROP TABLE mail_messages;
+             DROP TABLE mail_folders;
+             DROP TABLE assistant_exchanges;
              DROP TABLE assistant_changes;
              DROP TABLE assistant_batches;
              ALTER TABLE documents DROP COLUMN source_folder_path;
@@ -2718,7 +2979,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 76,
+            version, 87,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -2764,7 +3025,12 @@ mod tests {
              a document marked as replaced by another is v73; \
              when a milestone's progress last changed is v74; \
              what a document looked like before is v75; \
-             what the assistant suggested and changed is v76)"
+             what the assistant suggested and changed is v76; \
+             what was asked in the Focus box is v77; mail is v78; Gmail is v79; \
+             which mail was filed where is v80, the lines a mod puts on Focus are v82, \
+             what the person watches is v83, which lines Focus showed is v84, \
+             who a relation is is v85, usage_log's speech kind is v86, \
+             who is coming to an event is v87)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).
@@ -3961,6 +4227,8 @@ mod tests {
             "chat_prefs",
             // v72's.
             "web_decide",
+            // v86's.
+            "speech",
         ] {
             conn.execute(
                 "INSERT INTO usage_log(model, kind) VALUES ('m', ?1)",
@@ -3971,7 +4239,7 @@ mod tests {
         let count: i64 = conn
             .query_row("SELECT COUNT(*) FROM usage_log", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(count, 7, "all seven kinds persisted");
+        assert_eq!(count, 8, "all eight kinds persisted");
 
         // An unknown kind must still violate the relaxed CHECK — the constraint is narrowed, not dropped.
         assert!(
@@ -4554,6 +4822,8 @@ mod tests {
              INSERT INTO mod_secrets(mod_id, name, host, header, value)
                  VALUES ('atlas.pinboard', 'token', 'api.example.com', 'Authorization', 's');
              INSERT INTO mod_overlay(mod_id, id, date, label) VALUES ('atlas.pinboard', 'w1:i1', '2026-12-01', 'ship');
+             INSERT INTO mod_focus_lines(mod_id, id, text, updated_at)
+                 VALUES ('atlas.pinboard', 'l1', 'ship it', '2026-12-01T09:00:00Z');
              INSERT INTO ai_reservations(mod_id, reserved_usd) VALUES ('atlas.pinboard', 0.02);
              INSERT INTO mod_ledger(mod_id, mod_name, tier, author, source_repo, signed, install_id, task_id) VALUES ('atlas.pinboard', 'Pinboard', 'first', 'Atlas', 'r', 1, '0123456789abcdef', (SELECT id FROM tasks));
              INSERT INTO mod_ledger(mod_id, mod_name, tier, author, source_repo, signed, install_id, milestone_id)
@@ -4570,6 +4840,7 @@ mod tests {
             "mod_doc_data",
             "mod_secrets",
             "mod_overlay",
+            "mod_focus_lines",
             "ai_reservations",
         ] {
             assert_eq!(
@@ -5944,6 +6215,199 @@ mod tests {
             "its links go with it, none left behind as a \"no project\""
         );
         assert_eq!(count(&conn, "SELECT COUNT(*) FROM event_projects"), 1);
+    }
+
+    /// The step for what was filed only adds a table and indexes, over a store that has mail already.
+    #[test]
+    fn the_filing_step_only_adds_and_keeps_the_mail() {
+        const DB_KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+        let step = super::MIGRATIONS
+            .iter()
+            .position(|sql| sql.contains("CREATE TABLE mail_filings"))
+            .expect("the step is there");
+        let sql = super::MIGRATIONS[step].to_uppercase();
+        for forbidden in [
+            "UPDATE ",
+            "ALTER ",
+            "DELETE FROM",
+            "DROP ",
+            "RENAME ",
+            "INSERT ",
+            "GUARD:ALLOW",
+        ] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("pm.sqlite");
+        {
+            let conn = crate::db::open_keyed(&path, DB_KEY).unwrap();
+            apply_through(&conn, step);
+            conn.execute_batch(
+                "INSERT INTO connector_sources(id, provider, service, label, account_email) \
+                     VALUES ('m', 'icloud', 'mail', 'a', 'mia@example.org'); \
+                 INSERT INTO mail_folders(id, source_id, path, name, role) \
+                     VALUES (1, 'm', 'INBOX', 'Inbox', 'inbox'); \
+                 INSERT INTO mail_messages(folder_id, uid, from_name, from_address, recipients, subject, \
+                     received_at, seen, flagged, answered, files) \
+                     VALUES (1, 5, 'Tom', 'tom@example.org', '{}', 'Hi', '2026-12-29T09:00:00Z', 0, 0, 0, '[]');",
+            )
+            .unwrap();
+        }
+        let conn = crate::db::open(&path, DB_KEY).unwrap();
+        assert_eq!(user_version(&conn), super::MIGRATIONS.len() as i64);
+        assert_eq!(count(&conn, "SELECT COUNT(*) FROM mail_messages"), 1);
+        assert_eq!(count(&conn, "SELECT COUNT(*) FROM mail_filings"), 0);
+    }
+
+    /// Mail's step only creates its two tables and their indexes, on a store from before it too, and what is
+    /// in them goes with the account.
+    #[test]
+    fn the_mail_step_only_adds_and_a_mailbox_goes_with_its_account() {
+        const DB_KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+        let step = super::MIGRATIONS
+            .iter()
+            .position(|sql| sql.contains("CREATE TABLE mail_messages"))
+            .expect("the step is there");
+        let sql = super::MIGRATIONS[step].to_uppercase();
+        for forbidden in [
+            "UPDATE ",
+            "ALTER ",
+            "DELETE FROM",
+            "DROP ",
+            "RENAME ",
+            "INSERT ",
+            "GUARD:ALLOW",
+        ] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("pm.sqlite");
+        {
+            let conn = crate::db::open_keyed(&path, DB_KEY).unwrap();
+            apply_through(&conn, step);
+            conn.execute_batch(
+                "INSERT INTO connector_sources(id, provider, service, label, account_email) \
+                     VALUES ('m', 'icloud', 'mail', 'a', 'mia@example.org');",
+            )
+            .unwrap();
+        }
+        let conn = crate::db::open(&path, DB_KEY).unwrap();
+        assert_eq!(user_version(&conn), super::MIGRATIONS.len() as i64);
+        conn.execute_batch(
+            "INSERT INTO mail_folders(id, source_id, path, name, role) \
+                 VALUES (1, 'm', 'INBOX', 'Inbox', 'inbox'); \
+             INSERT INTO mail_messages(folder_id, uid, from_name, from_address, recipients, subject, \
+                 received_at, seen, flagged, answered, files) \
+                 VALUES (1, 5, 'Tom', 'tom@example.org', '{}', 'Hi', '2026-12-29T09:00:00Z', 0, 0, 0, '[]');",
+        )
+        .unwrap();
+        conn.execute("DELETE FROM connector_sources WHERE id = 'm'", [])
+            .unwrap();
+        for table in ["mail_folders", "mail_messages"] {
+            assert_eq!(count(&conn, &format!("SELECT COUNT(*) FROM {table}")), 0);
+        }
+    }
+
+    /// The mods' lines for Focus: one new table, and nothing else is touched.
+    #[test]
+    fn the_focus_lines_step_only_creates_its_table() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("CREATE TABLE mod_focus_lines"))
+            .expect("the step is there")
+            .to_uppercase();
+        assert_eq!(sql.matches("CREATE ").count(), 1);
+        for forbidden in [
+            "UPDATE ",
+            "ALTER ",
+            "DELETE FROM",
+            "DROP ",
+            "RENAME ",
+            "INSERT ",
+            "GUARD:ALLOW",
+        ] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
+    }
+
+    /// What is watched: three new tables with their indexes, and nothing else is touched.
+    #[test]
+    fn the_watch_step_only_creates_its_tables() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("CREATE TABLE watches"))
+            .expect("the step is there")
+            .to_uppercase();
+        assert_eq!(sql.matches("CREATE TABLE").count(), 3);
+        for forbidden in [
+            "UPDATE ",
+            "ALTER ",
+            "DELETE FROM",
+            "DROP ",
+            "RENAME ",
+            "INSERT ",
+            "GUARD:ALLOW",
+        ] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
+    }
+
+    /// What Focus showed is one new table.
+    #[test]
+    fn the_focus_shown_step_only_creates_its_table() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("CREATE TABLE focus_shown"))
+            .expect("the step is there")
+            .to_uppercase();
+        assert_eq!(sql.matches(" TABLE ").count(), 1);
+        for forbidden in ["UPDATE ", "ALTER ", "DELETE ", "DROP ", "INSERT "] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
+    }
+
+    /// Who a relation is: one column with nothing in it, and its index.
+    #[test]
+    fn the_linked_relation_step_only_adds_its_column() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("ADD COLUMN linked_person"))
+            .expect("the step is there")
+            .to_uppercase();
+        assert_eq!(sql.matches("ADD COLUMN").count(), 1);
+        assert_eq!(sql.matches("CREATE ").count(), 1);
+        for forbidden in [
+            "UPDATE ",
+            "DELETE FROM",
+            "DROP ",
+            "INSERT ",
+            "NOT NULL DEFAULT",
+        ] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
+    }
+
+    /// What is kept beside an event: two new tables and an index, and nothing else is touched.
+    #[test]
+    fn the_event_people_step_only_creates_its_tables() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("CREATE TABLE event_people"))
+            .expect("the step is there")
+            .to_uppercase();
+        assert_eq!(sql.matches("CREATE TABLE").count(), 2);
+        assert_eq!(sql.matches("CREATE ").count(), 3);
+        for forbidden in [
+            "UPDATE ",
+            "ALTER ",
+            "DELETE FROM",
+            "DROP ",
+            "RENAME ",
+            "INSERT ",
+            "GUARD:ALLOW",
+        ] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
     }
 
     /// The step only creates its table and its two indexes: nothing existing is changed.

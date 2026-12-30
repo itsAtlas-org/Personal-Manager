@@ -171,11 +171,13 @@ function FullscreenIcon({ active }: { active: boolean }) {
  *   every screen the window can show (the calendar, the checking blank, the locked and curtain
  *   screens, a crash fallback), so one control is there on all of them; and at the left, away from the
  *   caption buttons and the top-right corner, where a hand goes for Refresh.
+ * @param children   what has to be seen on every screen, after those two: that PM is recording.
  */
 export function TitleBar({
   subtitle,
   onOpenMain,
-}: { subtitle?: string; onOpenMain?: () => void } = {}) {
+  children,
+}: { subtitle?: string; onOpenMain?: () => void; children?: ReactNode } = {}) {
   const [maximized, setMaximized] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   // Mounted here because TitleBar sits above <App/> in main.tsx, so it is present on every screen
@@ -277,6 +279,7 @@ export function TitleBar({
             </Button>
           </Tooltip>
         )}
+        {children}
       </div>
 
       <div data-tauri-drag-region className="flex-1" />

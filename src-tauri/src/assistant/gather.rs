@@ -7,7 +7,7 @@
 //! read as the last check left them, and no lock outlives the call.
 //!
 //! **What stays out:** archived projects with all that is in them, quiet calendars, what the user
-//! declined, the raw turns of a chat, paused mods, and mail until PM reads it (#1450).
+//! declined, the raw turns of a chat, paused mods, and mail (#1450), which waits for a yes per account.
 //!
 //! This file cuts text for a model (`openrouter::`), so the contacts fence counts it as a model path. It
 //! may name one function of People and nothing else of it (`who_matters` in `people/for_assistant.rs`, I-40).
@@ -23,6 +23,7 @@ use sha2::{Digest, Sha256};
 use super::bundle::{self, Gathered, Item, Kind, Part, Room};
 use super::cite::{self, Target};
 use super::mod_data;
+use super::work_log;
 use crate::briefing::{self, SnapshotFacts};
 use crate::calendar::{self, CalendarEvent};
 use crate::clock;
@@ -137,6 +138,15 @@ pub fn read(conn: &Connection, ask: &Ask) -> Result<Gathering> {
     let names: Vec<String> = projects.iter().map(|p| p.name.clone()).collect();
     let all_tasks = tasks::list(conn, None, &reading.today)?;
     let events = reading.events(conn)?;
+    let mut documents = reading.documents(conn)?;
+    let work = work_log::section(conn, reading.now)?;
+    if let Some((id, _)) = &work {
+        // Its lines have a section of their own.
+        let log = Target::Document { id: *id };
+        documents
+            .items
+            .retain(|i| i.about.as_ref().is_none_or(|a| a.target != log));
+    }
     let mut sections = vec![
         reading.flags(conn, &projects, true)?,
         reading.calendar(&events),
@@ -144,16 +154,20 @@ pub fn read(conn: &Connection, ask: &Ask) -> Result<Gathering> {
         reading.milestones(conn, &projects)?,
         reading.projects(conn, &projects)?,
         reading.chats(conn)?,
-        reading.documents(conn)?,
+        documents,
         reading.people(conn, &events, &names)?,
         pinboard(conn)?,
         reading.mods(conn, mod_data::LINES_MOST)?,
         preferences(conn)?,
         Gathered {
-            note: Some("PM doesn't read mail yet"),
+            note: Some("The assistant can't see mail yet"),
             ..Gathered::new(Kind::Mail, Vec::new())
         },
     ];
+    if let Some((_, work)) = work {
+        let after = sections.iter().position(|s| s.kind == Kind::Documents);
+        sections.insert(after.map_or(sections.len(), |at| at + 1), work);
+    }
     cite::number(&mut sections);
     Ok(Gathering {
         opening: reading.opening(),
@@ -410,15 +424,20 @@ impl Reading {
         Ok(out)
     }
 
-    /// The last day `e` is on. An all-day event ends on the day before its end, as calendars store it.
-    fn last_day(&self, e: &CalendarEvent, began: &str) -> String {
+    /// The last day `e` is on. An all-day event ends on the day before its end, as calendars store it, and one
+    /// until midnight has none of the next day.
+    pub(super) fn last_day(&self, e: &CalendarEvent, began: &str) -> String {
         let Some(end) = e.end.as_deref() else {
             return began.to_owned();
         };
-        let end = clock::zone_date_of(end, self.zone);
         if !e.all_day {
-            return end;
+            let just_before = DateTime::parse_from_rfc3339(end)
+                .ok()
+                .and_then(|at| at.checked_sub_signed(chrono::Duration::seconds(1)))
+                .map_or(end.to_owned(), |at| at.to_rfc3339());
+            return clock::zone_date_of(&just_before, self.zone).max(began.to_owned());
         }
+        let end = clock::zone_date_of(end, self.zone);
         NaiveDate::parse_from_str(&end, "%Y-%m-%d")
             .ok()
             .and_then(|d| d.pred_opt())
@@ -684,7 +703,8 @@ impl Reading {
     }
 
     /// The rolling summaries, newest first. A chat with none is only counted, and so is its name: until PM
-    /// has named a chat it is called by the first words the person typed, which are a raw turn.
+    /// has named a chat it is called by the first words the person typed, which are a raw turn. A chat that
+    /// looked something up for Focus is left out: its words are the web's (`lookup.rs`).
     pub(super) fn chats(&self, conn: &Connection) -> Result<Gathered> {
         let since = self
             .since_text
@@ -699,10 +719,14 @@ impl Reading {
                                  WHERE p.name = c.project AND p.archived_at IS NOT NULL) \
               ORDER BY s.last_active_at DESC, s.conversation_id DESC",
         )?;
+        let for_focus = super::lookup::all(conn)?;
         let mut rows = stmt.query([since])?;
         let mut items: Vec<Item> = Vec::new();
         let (mut unread, mut without) = (0, false);
         while let Some(row) = rows.next()? {
+            if for_focus.contains(&row.get(4)?) {
+                continue;
+            }
             let summary: Option<String> = row.get(2)?;
             let Some(summary) = summary.filter(|s| !s.trim().is_empty()) else {
                 without = true;

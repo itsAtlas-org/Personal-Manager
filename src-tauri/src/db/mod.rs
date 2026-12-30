@@ -1628,6 +1628,8 @@ mod tests {
              ALTER TABLE documents DROP COLUMN replaced_by; \
              ALTER TABLE preferences DROP COLUMN ends_on; \
              DROP TABLE event_projects; \
+             DROP TABLE event_people; \
+             DROP TABLE event_reminders; \
              DROP TABLE person_distinct_pairs; \
              DROP TABLE person_projects; \
              DROP TABLE meet_prompt_answers; \
@@ -1645,6 +1647,11 @@ mod tests {
              DROP TABLE mod_doc_data; \
              DROP TABLE mod_secrets; \
              DROP TABLE mod_overlay; \
+             DROP TABLE mod_focus_lines; \
+             DROP TABLE focus_shown; \
+             DROP TABLE watched_entries; \
+             DROP TABLE watched_documents; \
+             DROP TABLE watches; \
              DROP TABLE ai_reservations; \
              DROP TABLE mods; \
              DROP TABLE mcp_clients; \
@@ -1714,7 +1721,12 @@ mod tests {
              DROP TABLE icloud_calendar_state; \
              DROP TABLE document_locations; \
              DROP TABLE document_shapes; \
+             DROP TABLE assistant_exchanges; \
              DROP TABLE assistant_changes; \
+             DROP TABLE mail_filings; \
+             DROP TABLE mail_labels; \
+             DROP TABLE mail_messages; \
+             DROP TABLE mail_folders; \
              DROP TABLE assistant_batches; \
              DROP TABLE document_proposals; \
              DROP TABLE shared_drive_access; \
@@ -1875,6 +1887,8 @@ mod tests {
              ALTER TABLE documents DROP COLUMN replaced_by; \
              ALTER TABLE preferences DROP COLUMN ends_on; \
              DROP TABLE event_projects; \
+             DROP TABLE event_people; \
+             DROP TABLE event_reminders; \
              DROP TABLE person_distinct_pairs; \
              DROP TABLE person_projects; \
              DROP TABLE meet_prompt_answers; \
@@ -1892,6 +1906,11 @@ mod tests {
              DROP TABLE mod_doc_data; \
              DROP TABLE mod_secrets; \
              DROP TABLE mod_overlay; \
+             DROP TABLE mod_focus_lines; \
+             DROP TABLE focus_shown; \
+             DROP TABLE watched_entries; \
+             DROP TABLE watched_documents; \
+             DROP TABLE watches; \
              DROP TABLE ai_reservations; \
              DROP TABLE mods; \
              DROP TABLE mcp_clients; \
@@ -1961,7 +1980,12 @@ mod tests {
              DROP TABLE icloud_calendar_state; \
              DROP TABLE document_locations; \
              DROP TABLE document_shapes; \
+             DROP TABLE assistant_exchanges; \
              DROP TABLE assistant_changes; \
+             DROP TABLE mail_filings; \
+             DROP TABLE mail_labels; \
+             DROP TABLE mail_messages; \
+             DROP TABLE mail_folders; \
              DROP TABLE assistant_batches; \
              DROP TABLE document_proposals; \
              DROP TABLE shared_drive_access; \

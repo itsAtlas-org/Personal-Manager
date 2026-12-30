@@ -125,6 +125,29 @@ impl Plan {
         }
     }
 
+    /// The same plan for an answer somebody is waiting for on the screen: this computer's model takes it
+    /// before background work, as it does a chat's.
+    pub fn while_somebody_waits(mut self) -> Self {
+        let arms: Vec<&mut LocalArm> = match &mut self {
+            Plan::Route(RoutePlan::LocalOnly(local) | RoutePlan::LocalThenCloud { local, .. }) => {
+                vec![local]
+            }
+            Plan::Route(RoutePlan::Cloud(_) | RoutePlan::CloudForPower { .. }) => Vec::new(),
+            Plan::Ladder(ladder) => ladder
+                .rungs
+                .iter_mut()
+                .filter_map(|rung| match rung {
+                    Rung::Local(local) => Some(local),
+                    Rung::Cloud(_) | Rung::Unusable { .. } => None,
+                })
+                .collect(),
+        };
+        for local in arms {
+            local.waited_for = true;
+        }
+        self
+    }
+
     /// Every model the plan may use, in order, for the cost logger.
     pub fn models(&self) -> &[String] {
         match self {
@@ -652,7 +675,19 @@ mod tests {
             base_url: "http://127.0.0.1:1".into(),
             model: "llama3".into(),
             token: None,
+            waited_for: false,
         }
+    }
+
+    #[test]
+    fn a_plan_somebody_waits_for_says_so_on_its_local_row() {
+        let plan = Plan::Route(RoutePlan::LocalOnly(local_arm())).while_somebody_waits();
+        assert!(matches!(plan, Plan::Route(RoutePlan::LocalOnly(l)) if l.waited_for));
+        let ladder =
+            Plan::Ladder(Ladder::new(vec![Rung::Local(local_arm())])).while_somebody_waits();
+        assert!(
+            matches!(ladder, Plan::Ladder(l) if matches!(&l.rungs[0], Rung::Local(l) if l.waited_for))
+        );
     }
 
     fn arm_text(a: &CloudArm) -> String {

@@ -24,13 +24,381 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    version: "3.299.0-alpha",
-    date: "2026-12-29",
+    version: "3.332.0-alpha",
+    date: "2026-12-30",
     highlights: [
       "PM can read iCloud Drive on a Mac, and on a PC with iCloud for Windows. Press Add iCloud Drive in Settings › Connectors, under Apple (iCloud), or in setup. There is no sign-in: Apple offers other apps none for iCloud Drive, so PM reads the folder it keeps on your computer. Apple makes none for Linux, and PM says so there.",
       "Files that are only in iCloud, and not on your computer, aren't downloaded behind your back. The folder's row in Settings says how many there are and how big they are, and a button downloads them so PM can read them.",
       "The same goes for any folder you add from now on that OneDrive, Dropbox or another service keeps in step. Folders you already added work as before.",
       "When macOS doesn't let PM into a folder, PM says so and where to change it, in place of a message that some files couldn't be listed.",
+    ],
+  },
+  {
+    version: "3.331.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Put people on a calendar event without inviting them. Nobody is emailed, and only PM knows: they are in the event's details, and each name opens that contact.",
+      "Type @ in an event's title or location to pick a contact. The calendar gets the plain name, and in PM it is a link.",
+      "Choose Reminder in an event's details and Focus tells you ahead of time, as in Concert with Sam, in a week. It can be on the day or up to a month before, and stays until the event is over or you press Got it.",
+    ],
+  },
+  {
+    version: "3.325.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "An app you connect to PM, such as Claude Code, can add and change tasks and milestones, if you tick that for it in Settings › Connected apps. Both ticks are off until you choose them.",
+      "PM makes the change right away. The Assistant tab lists each one with the app's name, and you can undo it there however much later.",
+      "An app can't delete anything or change your calendar, and it can make 200 changes a day at most.",
+    ],
+  },
+  {
+    version: "3.323.1-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Ask the Focus box to move an event: “move the dentist to Friday at 10”. With the assistant on, PM shows the old and the new time, and after Move it the Calendar moves it, asks what it always asks, and has Undo.",
+      "“Add an event lunch with Sam tomorrow at 12:30” opens the Calendar's own form, filled in. Nothing is saved until you press Save there.",
+      "It works for every calendar PM may change: Google, Outlook and iCloud. Deleting an event, inviting people and changing how it repeats stay in the Calendar.",
+      "“On Tuesday”, asked for on a Tuesday, now means the next one, for tasks too.",
+    ],
+  },
+  {
+    version: "3.323.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Record a meeting and get a document of what was said, with the time beside each paragraph. Turn on the Meetings mod, open its tab, tell everyone, and press Record. For now PM hears your microphone only, so in an online call the others are in it when they come out of your speakers.",
+      "You can go on working: the recording runs on every tab, and a red sign with the time and a Stop button stays at the top of the window. PM stops by itself when nobody has spoken for 15 minutes.",
+      "The sound is encrypted while PM needs it and deleted once the document is there, unless you ask to keep it. A summary at the top is up to you. If PM closes halfway, the next start offers to write down what there is.",
+    ],
+  },
+  {
+    version: "3.322.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "If your computer is too slow for the speech model, a company can turn speech into words instead: OpenRouter or OpenAI, with your own key. Choose it in Settings › Voice. It is off until you do, on each computer, and PM asks first, because then your voice leaves this computer.",
+      "With OpenRouter the words come when you stop, and PM asks for zero data retention every time. With OpenAI they come while you speak, under OpenAI's own terms.",
+      "The “Listening” sign names the company for as long as it hears you. What it costs is in Usage, and your daily limit counts it.",
+      "If a recording can't be sent, what you said isn't lost: PM keeps it until you press Try again or close the message.",
+    ],
+  },
+  {
+    version: "3.321.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Speak instead of typing. Turn on the Voice mod, click into a text box, and press the small microphone at its end or Ctrl+Shift+D (⌘⇧D on a Mac). The words go in where the cursor is, while you speak. Hold the shortcut instead and it stops when you let go.",
+      "PM shows “Listening” beside the box for as long as the microphone is open. Typing, or going to another box, ends it. Nothing is ever sent for you.",
+      "There is no microphone on boxes for passwords, keys and addresses, and mods can't use it. The sound stays on this computer and isn't saved.",
+    ],
+  },
+  {
+    version: "3.320.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "The first part of voice input: a speech model that runs on this computer. Settings › Voice downloads it (651 MB) and says who made it and under which licence. Nothing is downloaded before you ask.",
+      "Try it on this computer lets the model listen to its own recording and says plainly whether this computer keeps up, with the figures.",
+      "The speech engine runs in a locked-down process of its own that can't reach the internet. It uses about 1 GB of memory while it listens and gives it back a few minutes later.",
+    ],
+  },
+  {
+    version: "3.314.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Claude Code, or another AI app on this computer, can now ask PM's assistant a question and get its answer. In Settings › Connected apps, tick Ask the assistant when you connect it.",
+      "The assistant answers an app only from what you ticked for that app. It never tells one about your mail, contacts or chats, and an app's question can't start a web search.",
+      "An app can also leave a suggestion, such as a new task or “this is finished”. It waits in the Assistant tab for your yes, and a dot on the tab says so.",
+      "The Assistant tab lists what apps asked and what they were told.",
+      "Both ticks are off until you choose them. To give them to an app you connected before, revoke it and connect it again.",
+    ],
+  },
+  {
+    version: "3.313.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "In Contacts, a relation can be one of your people. Type a name under Their relations and pick who it is: the name opens them and follows when they are renamed.",
+      "Their page says it too, as in Sister of Ben, with nothing written there. A name you only type stays as it is.",
+    ],
+  },
+  {
+    version: "3.312.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "The Finances mod reads bank statements: add a CSV file from your bank, say once which column is what, and see what went out and came in each month. Files can overlap, because no payment is counted twice.",
+      "Payments that look like a subscription are suggested, and none is added without you.",
+      "A mod can keep some of what it stores from PM's assistant. Finances does that with your bank payments.",
+    ],
+  },
+  {
+    version: "3.311.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "The Finances mod can put your subscriptions in Google Calendar, as one repeating event each. It is off until you turn it on: you pick the calendar, PM shows every event it will write, and it writes nothing until you press the button. The mod itself never reaches your calendar, and no AI model is involved.",
+      "The amounts can stay out of Google. A payment that is in a calendar you can see shows once on PM's Calendar.",
+      "Change or delete one of those events in Google Calendar and Finances offers you the change. It is never applied by itself. PM changes and deletes only the events it made, or one of your own that you let it use.",
+    ],
+  },
+  {
+    version: "3.310.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "A mod can ask you for repeating events from your calendar. PM shows its own list: you pick the calendar and tick the events, yearly ones too, and the mod gets only those: the title, the day of the next one and how often it repeats. It never sees the rest of your calendar.",
+      "The new Finances mod uses it to bring in the subscriptions you already have in a calendar.",
+    ],
+  },
+  {
+    version: "3.309.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Changes you make in Google Calendar keep showing in PM within half a minute while PM downloads a calendar's old events, which can take minutes for a big calendar. Before, they waited until the download was done, and so did Refresh and the months further ahead.",
+    ],
+  },
+  {
+    version: "3.308.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Ask the Focus box to change things. With the assistant on, type “add a task to renew the insurance by Friday”, “move everything from today to tomorrow” or “the draft is done”. PM shows what would change, with Yes, Edit and No, and Undo after.",
+      "Where a line fits several tasks, PM asks which one you mean.",
+      "After your first yes to something small you can let PM do small things at once, always with Undo. Deleting, several things at once and milestones still ask every time.",
+      "The next line can go on from it: “make it Friday”, or “add that as a task” after an answer.",
+      "It can't change your calendar yet, and says so.",
+    ],
+  },
+  {
+    version: "3.307.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "The Focus box can look things up on the web. With the assistant on and a Brave key saved, type something like “trains to Ghent tomorrow” and press Search the web. A chat does the search and the answer comes back to Focus, with links to the pages. The box is free meanwhile, and three lines can be looked up at once.",
+      "The assistant sees PM and never the web. The chat that searches has the web and sees nothing in PM.",
+      "Some questions need both, such as “will it rain at my launch?”. The assistant then writes the search, and you read the exact words, and can change them, before anything is sent.",
+      "PM asks before each search until you tick the box to let it decide by itself. That is the same switch as in Settings › Search, so it holds for your chats too.",
+      "A dot on the Focus tab says that an answer came back while you were elsewhere. The chats it used are under From Focus in Chats.",
+    ],
+  },
+  {
+    version: "3.306.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Mails look the way their sender made them: headings, colours, tables and buttons. PM draws them itself from a safe list, so nothing in a mail can run. Words only goes back to plain text, and PM remembers it.",
+      "Pictures sent inside a mail show at once. Pictures from the web wait for Show pictures, because fetching them can tell the sender you opened the mail. You can always show them for a sender you trust; in Spam they stay off.",
+      "Point at a link in a mail to see where it goes. PM says so when the words name another website.",
+    ],
+  },
+  {
+    version: "3.305.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "The Mail tab has Spam, Bin and Drafts, and Starred for Gmail (Flagged for iCloud and Outlook), beside Sent and All mail. What lies in Spam, Bin or Drafts shows only there: not in All inboxes, not in the search. PM copies them the next time it looks for mail.",
+      "Labels sit under each other as in Gmail: one with others inside has an arrow that opens them, and PM remembers which you left open. iCloud's and Outlook's folders do the same.",
+    ],
+  },
+  {
+    version: "3.303.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "The line along the top of Focus can be PM's pick of the day: something from the documents you watch, or a story you saved in News. On a full day it is a quote or a reminder instead, or nothing. It shows the entry's own Check and Source, and PM looks nothing up on the web for it.",
+      "Open it, make it a task (PM asks first), send it away for a week with Later, or press Don't show again. The last two have Undo, and work for the quotes too.",
+      "The daily plan's one request does the picking, so it costs no extra request. Without a plan, PM picks by itself, without AI.",
+    ],
+  },
+  {
+    version: "3.302.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "PM can watch a document and tell you what was added to it. Right-click it in Documents and choose Watch for additions. While the assistant is on, PM reads it about once an hour, and the Assistant tab lists what is new. Entries that moved or were corrected don't count.",
+      "Watch a whole folder of a connected drive too: open it in Documents and press Watch folder. A new document in it counts.",
+      "To compare, PM keeps the entries on this computer, encrypted, and leaves them out of backups. Stop watching and they are deleted.",
+    ],
+  },
+  {
+    version: "3.301.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Focus can show one line a day along the top. A new mod, Daily quote, fills it from your own list: add quotes by hand or paste many at once, and PM shows each of them before one comes back.",
+      "Switch the line off, or on again, under Panels at the top of Focus.",
+    ],
+  },
+  {
+    version: "3.300.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "A mod can have a panel on Focus, with a few lines it keeps up to date. PM draws it, so it is there before you open the mod, and it says when the lines came. Move it or hide it like any other panel; a paused mod's panel is gone until you turn the mod on again.",
+      "Press a line to open its web page, or the mod's tab if it has none. For a mod Atlas didn't make, PM shows you the address first.",
+      "The News mod is the first to use it, in its next version.",
+    ],
+  },
+  {
+    version: "3.299.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "PM can change iCloud calendars too. It stays off until you turn it on for each Apple account, in Settings › Connectors › Apple (iCloud), and it needs no new password. Then create, change, drag, repeat and delete events, with the same Undo as before.",
+      "An iCloud event with guests stays read-only, because Apple may email them. Its colour, visibility and video call can't be changed from PM either, and its description is plain text.",
+      "Changing this and the following events isn't there for iCloud yet: change one event, or all of them. Calendars somebody shared with you to view stay read-only.",
+    ],
+  },
+  {
+    version: "3.298.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "The Calendar is quicker. Moving from day to day in Day and Week takes about half the work it did, coming back to PM's window no longer builds the whole Calendar again when nothing has changed, and reading your events no longer holds the window up.",
+      "Short events can be read: in Day and Week the title of a 10, 15 or 20 minute event was cut off at the bottom. When the hours are drawn small, short events one after another now sit side by side, instead of each covering the end of the one before.",
+      "On a Google calendar that hides the details of its private events from you, those events now say Busy, as in Google Calendar, instead of (no title). They change the next time the calendar syncs.",
+      "Closer to Google Calendar: a short event shows its start after its title, the hours down the side of Day and Week follow your computer's 12 or 24-hour clock, Month shows as many events as a day has room for before it says how many more there are, and the Agenda's List shows an event of several days on each of them (Day 2/5).",
+    ],
+  },
+  {
+    version: "3.297.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "File your Gmail with one press too. Open a mail and press Turn on filing: Google asks once for each account to let PM change your mail's labels. After that, Move to puts the label PM expects on a mail and takes it out of the inbox.",
+      "PM learns from the labels your mail already has, so it often knows the folder from the first day. Sort what you've read now covers all your inboxes at once.",
+      "Other folder finds a label or makes a new one, and Undo puts everything back as it was, a label the mail already had included.",
+      "PM changes a mailbox only when you press, and never deletes or sends anything. A Gmail account you don't turn this on for is only read, as before, and so is Outlook.",
+    ],
+  },
+  {
+    version: "3.296.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "PM can change Outlook calendars too, not only Google's. It stays off until you turn it on for each account, in Settings › Connectors, and Microsoft asks for your permission. Then create, change, drag, repeat and delete events, and answer invitations, with the same Undo as before.",
+      "Outlook emails a meeting's guests by itself when you change it, and PM can't turn that off. So before you save, PM says who will be emailed.",
+      "What Outlook has no place for isn't offered on its events: colours, Google Meet calls and what guests may do. Changing this and the following events, and moving an event to another calendar, aren't there for Outlook yet. Calendars somebody shared with you stay read-only.",
+      "Fixed: an all-day event in an Outlook calendar could show on the day before or after, depending on your time zone. And the events of one repeating Outlook meeting now count as one series. If you had linked a single one of them to a project, link it again.",
+    ],
+  },
+  {
+    version: "3.295.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "People can read your Outlook contacts, from a personal Microsoft account or a work or school one. Link an account in Settings › Connectors › Microsoft, to copy them once or keep them in sync.",
+      "PM only reads Outlook: what you change in PM stays in PM. If you and Outlook change the same detail, PM asks which to keep.",
+      "Outlook's categories come in as labels, if you want them. Contacts in folders of your own come in too, without the folders.",
+    ],
+  },
+  {
+    version: "3.294.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "The Mail tab reads Outlook. Link outlook.com, Hotmail and Live accounts, or work and school ones (Microsoft 365), in Settings › Connectors › Microsoft. They join your other mail in All inboxes, with their folders.",
+      "It uses the Microsoft sign-in OneDrive and Outlook Calendar already use, with one more sign-in per account. PM only reads: a mail you open here stays unread in Outlook.",
+      "Many organisations let only an admin allow an app that reads mail. If Microsoft says “Need admin approval”, ask yours to allow your app Mail.Read.",
+    ],
+  },
+  {
+    version: "3.293.4-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Under-the-hood tidying: some example names in PM's own tests and in older What's New entries are now invented ones. Nothing changes in how PM works.",
+    ],
+  },
+  {
+    version: "3.293.3-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Settings › Connectors is easier to read. Google, Microsoft and Apple show one card for each account, with a tile for each service: Calendar, Contacts, Drive or Mail. The tile says how it stands, and a press opens just its settings.",
+      "A service an account doesn't have yet is a dashed Add tile on its card, so you connect it for that account. To connect a new account, press Add a Google account or Add a Microsoft account.",
+      "Shorter words throughout. The full explanations are still there, behind the ? beside each heading, and the steps for setting up a sign-in are numbered and named.",
+    ],
+  },
+  {
+    version: "3.293.2-alpha",
+    date: "2026-12-30",
+    highlights: [
+      'Ask the Focus box about a day with nothing on it, like "and on Thursday?", and it now says that nothing is on then, with the date. It used to say that it didn\'t find that in PM.',
+      "Tasks and milestones in an answer about a day or a week are now told apart from the events in your calendar, and a milestone due on that day is no longer left out. Chats that may see your calendar and your work do the same.",
+    ],
+  },
+  {
+    version: "3.293.1-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Gmail accounts without a single draft can be read. PM took Gmail's empty answer for a refusal and stopped with \"Gmail answered in a way PM didn't understand\" before copying any mail.",
+      "One mail PM can't make sense of no longer holds back the others. PM goes on, says how many it left out with a short code you can pass on, and tries them again after an update. A Google account without a Gmail mailbox says so, and PM stops asking.",
+      "In the Mail tab, the arrow beside All inboxes folds only the inboxes. Folders and labels have their own part below: pick one inbox to see just its folders, or All inboxes for everyone's, each with its own arrow.",
+    ],
+  },
+  {
+    version: "3.293.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "File your iCloud Mail with one press. Read a mail, then press Move to and the folder PM expects: the mail goes there in iCloud too, and the next one opens. Mail you've read has the same button in the list.",
+      "PM learns the folder from where mail from that sender with a similar subject went before: what you file in PM, and what is already in your folders. It only counts, on this computer, and asks no AI model. One press for another folder is enough to change its mind.",
+      "Sort what you've read files the whole lot at once. It shows each mail under the folder PM expects, you untick or change what is wrong, and one press moves the rest.",
+      "Other folder finds a folder by a few letters, or makes a new one. Every move has an Undo.",
+      "PM changes your mailbox only when you press a folder, and never deletes or sends anything. Gmail is only read for now: filing there comes next.",
+    ],
+  },
+  {
+    version: "3.292.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "The Mail tab reads Gmail. Link as many accounts as you have in Settings › Connectors › Google, and they join your iCloud Mail in All inboxes. Labels show as folders, and each mail says which labels it has.",
+      "It uses the Google sign-in you already made: turn on the Gmail API in your project, then sign in once per account. PM only reads: a mail you open here stays unread in Gmail.",
+      "Setup can link mail too, Gmail and iCloud. It first asks how many Google accounts you have. For one, Google now has a much shorter way; for more, one project of yours covers all of them.",
+    ],
+  },
+  {
+    version: "3.291.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "Ask PM about PM. Type in the Focus box where something is, how it works, or what is on or installed here, and the answer comes with a link that opens the right tab or settings page. It works with the assistant off too.",
+      "Tell the Focus box what you wish PM could do. It says whether PM has it, looks at PM's public list on GitHub to see if it is planned, being built or in a newer version, and shows how to make a mod or how to contribute. Nothing you type goes to GitHub.",
+      "If you make PM yourself, it writes your idea out as a prompt to copy instead. It knows from what you told PM about yourself, and with the assistant on also from things like a project or folder about PM.",
+      "You can tell the Focus box something about yourself to remember for good, not only until a day.",
+    ],
+  },
+  {
+    version: "3.290.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "A trial for developer mode: the assistant can know what goes on in Claude, or another AI app. Have a scheduled task there write a few lines a day into a Google document in a Drive you connected, and paste the document's link in the Developer tab, under Work in other AI apps.",
+      "PM reads it about once an hour and before it plans your day. It remembers since when something waits on you and what was finished lately, until you press Stop and forget. Chats don't see it.",
+    ],
+  },
+  {
+    version: "3.289.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "PM has a Mail tab. It shows your iCloud Mail, every inbox in one list, and each mail says which inbox it came to. Turn it on for an Apple account in Settings › Connectors. Gmail and Outlook come later.",
+      "The arrow beside All inboxes folds the separate inboxes away, and PM remembers that. Right-click an inbox or a folder to hide it, and right-click the empty space to bring it back.",
+      "Search looks through all your mail, in every folder, on this computer.",
+      "For now PM only reads: it changes, moves, deletes and sends nothing, and a mail you open here stays unread on your iPhone. Your mail is encrypted on this computer, isn't in backups, and no AI model sees it. Pictures aren't loaded, so a sender can't see that you read their mail.",
+    ],
+  },
+  {
+    version: "3.288.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "With the assistant on, you can ask it things in the Focus box: what is on this week, what is due, who someone is, what a document says, or why something is first in today's plan. The short answer comes right there, with a small arrow that opens what it names. It works in the small briefing window too.",
+      "Your next line can go on from the answer, such as “and on Thursday?”. Earlier questions fold away behind one button, and you can clear them. Continue in Chat takes an answer to a new chat.",
+      "Choose in the Assistant tab how its answers show: one at a time under the box, or all of them above it, like texting.",
+      "The assistant never looks on the web. When a question looks like one for the web, or PM can't tell, it asks where to look, and nothing goes to a chat until you press Ask in Chat.",
+    ],
+  },
+  {
+    version: "3.287.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "The assistant's daily plan can suggest changes: another day for a task that is late, a task to tick off because something else shows it is done, a next step nobody wrote down, a new deadline. They stand with the plan on the Focus tab and in the small briefing window, and in the Assistant tab under Waiting for your yes.",
+      "Nothing changes until you say yes, and Undo stays in sight. Say no, and the plan doesn't ask about that again until the task changes. A plan never suggests deleting anything.",
+      "The plan itself says more: with a small model it often stopped after one line for each part.",
+    ],
+  },
+  {
+    version: "3.286.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "Shown as text, the Calendar scrolls on to the next day, week, month or year, as the grid does.",
+      "On Focus, what needs you first is now a panel like the others: Upcoming starts beside it, and you can drag anything to its left or right. In Skylight its sky stands beside the words where there is room.",
+      "Today's plan is drawn in each look's own style, and writes its dates like the rest of PM.",
+      "Today's tasks can hide what is done. It is the same choice as Show done in the Calendar's Agenda, and there is a button for it under the list.",
+      "Right-click the sidebar for a list of every tab with a tick box, and tick one to bring it back. The menu stays open while you choose.",
+      "In Settings, every look shows its example page at any window size, right under the looks where there is no room beside them, and nothing in it is squashed.",
+      "Click ripples show in Skylight's light mode, and in Daybook and Poster on their own bright cards.",
+    ],
+  },
+  {
+    version: "3.285.1-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "Fixed: the steps for making a Microsoft sign-in were out of date. With a personal account, Microsoft now asks for a free Azure account before you can register an app, and PM's steps say so. They also say how to add an Outlook calendar or your OneDrive files without one. If your Microsoft sign-in works already, nothing changes.",
     ],
   },
   {
@@ -3099,7 +3467,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     highlights: [
       "PM 3.114.9 rolls up everything since the last release into one update. Here's the tour at a glance — every line below has its full story in the entries that follow. Unlike the last few releases, this one does a little work when you first open it: PM spends about a minute reinstalling its document engine so every component in it is checked against a known fingerprint before it runs, and your conversations move into their own chats folder inside the vault — a plain rename, nothing re-encrypted, nothing re-indexed. If older versions left deleted photos or spreadsheets behind, PM offers once to clear them out and deletes nothing until you say so. Your files, vault and settings are untouched by all of it. If you use photo text recognition or the memory map's detailed layout, one may show as not installed afterwards — re-adding it from Settings → Storage is quick.",
       "A document can belong to more than one project. The Project field is a list you build like the To: line of an email. The first is the primary project — the one that owns the document, counts it as activity and places it on the Map — and the rest are links. You can see which is which wherever a document appears, and change it on the spot. A project's chat can now answer from documents linked into it, not just the ones filed there. Existing vaults carry over untouched.",
-      "Your tags are yours to edit, and PM stops inventing them. Teach → Tags lists every label with how many documents carry it: rename one everywhere, fold near-duplicates together (tax and taxes, chair and chairs), or take one off every document. You can also re-tag your whole library from a single vocabulary chosen with everything in view. That last part fixes something quietly broken — tags proposed a few documents at a time produced labels like 'ammun' and 'placement', fair descriptions of one file and useless as tags, because a tag that lands on one document groups nothing. Nothing is written until you approve both the vocabulary and the per-document before-and-after. You can also point a chat at a tag: type @ in the message box, pick one, and that single message searches it.",
+      "Your tags are yours to edit, and PM stops inventing them. Teach → Tags lists every label with how many documents carry it: rename one everywhere, fold near-duplicates together (tax and taxes, chair and chairs), or take one off every document. You can also re-tag your whole library from a single vocabulary chosen with everything in view. That last part fixes something quietly broken — tags proposed a few documents at a time produced labels like 'lantern' and 'raffle', fair descriptions of one file and useless as tags, because a tag that lands on one document groups nothing. Nothing is written until you approve both the vocabulary and the per-document before-and-after. You can also point a chat at a tag: type @ in the message box, pick one, and that single message searches it.",
       "Projects you can merge, delete, and re-file into. Merge one project into another and everything it holds moves across before the old one is deleted. Delete a project and choose separately what becomes of its files, its chats and its name. Delete a single document from wherever you found it. Each one counts up exactly what it holds and asks you to type the name first, because none of it can be undone from inside PM. \"Part of\" has been removed — it hid a project's own status behind a parent's name, and merging does honestly what it was really being used for.",
       "Sorting a new import happens as the files land. Each file appears in Documents and in Review the moment it's stored, already carrying a proposed project, importance and tags — so you can approve the first handful while the rest are still arriving, instead of waiting for the whole sync. Every file gets a suggestion however it reached PM, and PM never asks twice about one it has already suggested for. PM can also look through your library for documents you have twice, comparing both the opening text and what each document is about, so the same report saved as a Word file and a PDF still matches.",
       "Every repeating calendar event now shows every time it happens. PM was treating a whole repeating series as a single event, so a weekly meeting appeared exactly once — your Month, Week and Year views and Upcoming on Focus will suddenly look a lot fuller, which is the honest picture. Editing a single occurrence no longer makes it vanish, and a calendar sync that doesn't finish now adds what it found and removes nothing.",
@@ -3645,7 +4013,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     date: "2026-07-27",
     highlights: [
       "You can re-tag your whole library in one go. Teach \u2192 Tags reads everything you have, picks one set of tags that actually suits it, and re-labels every document from that set.",
-      "This fixes something that was quietly broken. Tags were proposed a few documents at a time, so PM kept coining labels for whatever was in front of it \u2014 'ammun', 'chair-application', 'placement'. Each is a fair description of one file and useless as a tag, because a tag that lands on one document groups nothing.",
+      "This fixes something that was quietly broken. Tags were proposed a few documents at a time, so PM kept coining labels for whatever was in front of it \u2014 'lantern', 'boiler-quote', 'raffle'. Each is a fair description of one file and useless as a tag, because a tag that lands on one document groups nothing.",
       "The difference is that the vocabulary is chosen FIRST, with your whole library in view, and then everything is labelled from that one set. Choosing tags a few documents at a time cannot do better than the few documents it saw \u2014 which is how you ended up here.",
       "Nothing is written until you say so. You get a before-and-after per document, you can untick any you disagree with, and PM only touches tags \u2014 your projects and importance levels are left exactly as they are.",
       "It tells you what it will cost before it starts, because it does cost: it re-reads your library through the model, roughly one call per twelve documents.",

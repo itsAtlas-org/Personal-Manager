@@ -151,6 +151,7 @@ export function OnboardingLocalConnect({
       </p>
       <div className="flex items-center gap-2">
         <Input
+          data-dictation="off"
           value={url}
           onChange={(e) => {
             setUrl(e.target.value);

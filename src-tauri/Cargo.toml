@@ -1,6 +1,6 @@
 [package]
 name = "pm"
-version = "3.299.0-alpha"
+version = "3.332.0-alpha"
 description = "PM — a local-first personal manager (Archivist + Personal Assistant)"
 authors = ["Bobby Yu"]
 edition = "2021"
@@ -70,6 +70,10 @@ thiserror = "2"
 
 # Content hashing for document dedupe + stable vault filenames.
 sha2 = "0.11"
+# PM's microphone for voice input (src/speech/microphone.rs, #1268): WASAPI, CoreAudio and ALSA behind
+# one interface. Held on 0.16: from 0.18 on it needs macOS 14.2, and PM runs on 14.0. On Linux it links
+# the system's libasound.so.2 (LGPL, which every desktop has and the deb and rpm ask for). Apache-2.0.
+cpal = "0.16"
 # Best-effort wipe of raw key material (the DB key) from memory after use. The OS
 # keychain stays the real secret boundary; this just shrinks the in-memory window.
 zeroize = "1"
@@ -173,11 +177,22 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "str
 # mio and socket2 are already in the lock through tauri and reqwest, so no package is added.
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "sync", "net", "io-util"] }
 futures-util = "0.3"
+# The frames of a WebSocket, for live words from OpenAI's own service (`openai_speech.rs`). reqwest makes the
+# connection, so the certificates and the proxy are the same as every other request's. MIT.
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 # The DAV client's namespace-aware multistatus parser (`dav/xml.rs`, Apple iCloud's CardDAV). plist
 # (tauri-utils) still brings 0.42, so there are two copies until it moves: 0.43 is worth that, since it
 # turns away malformed namespace declarations that 0.42 let through. MIT, which both deny.toml and
 # about.toml allow. Default features only: no serde, no encoding, no DTD or entity expansion.
 quick-xml = "0.43"
+# Mail (`mail/`, INVARIANTS.md I-47). `mail-parser` decodes what a mail server sends: names and subjects in
+# any alphabet, a text's own encoding, a page as text. `full_encoding` brings `encoding_rs`, for the Chinese,
+# Japanese and Korean alphabets older mail is written in. Both MIT or Apache-2.0 (encoding_rs's tables
+# BSD-3-Clause), which deny.toml and about.toml allow. The two below are already in Cargo.lock at these versions, through
+# reqwest: the TLS under PM's own IMAP client, on the same roots and the same crypto as every other request.
+mail-parser = { version = "1.1", features = ["full_encoding"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+webpki-roots = "1"
 tauri-plugin-single-instance = "2"
 
 # Mods (spec §1.2): the `.pmmod` verifier checks a package's minisign signature (prehashed only) and

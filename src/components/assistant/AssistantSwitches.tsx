@@ -5,12 +5,18 @@
 // assistant reads and where that may go, contacts included, so the words beside the switches are the
 // notice Atlas asked for (29-12-2026) and stay on screen, on or off.
 
+import { useFocusReplies, writeFocusReplies, type FocusReplies } from "../../lib/focusPrefs";
 import type { AssistantSwitches as Switches } from "../../lib/types";
 import { Card, Explain, SegmentedControl, SettingRow, Toggle } from "../ui";
 
 const SMALL: { value: "ask" | "at_once"; label: string }[] = [
   { value: "ask", label: "Ask first" },
   { value: "at_once", label: "Just do it" },
+];
+
+const REPLIES: { value: FocusReplies; label: string }[] = [
+  { value: "one", label: "One at a time" },
+  { value: "texting", label: "Like texting" },
 ];
 
 interface AssistantSwitchesProps {
@@ -29,6 +35,7 @@ export function AssistantSwitches({
   onContacts,
   onSmall,
 }: AssistantSwitchesProps) {
+  const replies = useFocusReplies();
   const waiting = busy || switches === null;
   return (
     <Card
@@ -42,8 +49,8 @@ export function AssistantSwitches({
         description={
           <span className="text-sm text-ink2">
             Reads everything in PM, your contacts too, to give to the AI model you chose, which may
-            be in the cloud. Nothing is sent until you press Plan my day; after that it plans every
-            day by itself.
+            be in the cloud. Nothing is sent until you press Plan my day, which it then does every
+            day by itself, or type a question in Focus, or an app you allowed to asks it.
           </span>
         }
         explain={
@@ -51,11 +58,13 @@ export function AssistantSwitches({
             <p>
               Your calendar, tasks, projects, milestones, summaries of recent chats, summaries of
               documents, contacts, Pinboard notes, what other mods have saved, and what PM has
-              learned about how you like things. Never the chats themselves.
+              learned about how you like things. For a question in Focus it also searches your files
+              and past chats, and takes the parts that fit.
             </p>
             <p>
-              It plans your day from this, and shows you here exactly what it reads. It changes
-              nothing by itself. The switch is for this computer only.
+              It plans your day and answers you from this, and shows you here exactly what it reads
+              for the plan. It never looks on the web, and it changes nothing by itself. The switch
+              is for this computer only.
             </p>
           </Explain>
         }
@@ -125,6 +134,27 @@ export function AssistantSwitches({
             value={switches?.small === "at_once" ? "at_once" : "ask"}
             disabled={waiting || !switches.on}
             onChange={(next) => onSmall(next === "at_once")}
+          />
+        )}
+      </SettingRow>
+      <SettingRow
+        label="Answers in Focus"
+        spacing="none"
+        emphasis="strong"
+        description={
+          <span className="text-sm text-ink2">
+            One at a time under the box, or all of them above it, like messages.
+          </span>
+        }
+      >
+        {(a11y) => (
+          <SegmentedControl
+            {...a11y}
+            className="shrink-0 whitespace-nowrap"
+            options={REPLIES}
+            value={replies}
+            disabled={waiting || !switches.on}
+            onChange={writeFocusReplies}
           />
         )}
       </SettingRow>

@@ -7,12 +7,14 @@ import { announceSettingSaved, isSettingWrite } from "./settingsSaved";
 import { pushLanding } from "./documentFeed";
 import { vaultStill, type VaultChange } from "./vaultChange";
 import type {
+  AssistantAppTalk,
   AssistantChange,
   AssistantEntry,
   AssistantLog,
   AssistantMode,
   AssistantOutcome,
   AssistantPart,
+  AssistantDraft,
   AssistantProposed,
   AssistantSwitches,
   ChatAccessRule,
@@ -26,7 +28,20 @@ import type {
   TimeZoneSetting,
   VaultFault,
   ComparedPlan,
+  DictationBegun,
+  DictationEvent,
   DayPlanState,
+  MailAccount,
+  MailAfter,
+  MailExpected,
+  MailFiled,
+  MailLook,
+  MailPage,
+  MailReady,
+  MailScope,
+  MailToFile,
+  Meeting,
+  OpenedMail,
 } from "./types";
 import type {
   Catalogue,
@@ -55,8 +70,10 @@ import type {
   ModsSafetyStatus,
   NotesPlan,
   NoteSaved,
+  ModCalendarSyncView,
   Reloaded,
   Repaired,
+  RepeatingEvent,
   TestModStatus,
   UninstallPreview,
 } from "./modsTypes";
@@ -81,6 +98,9 @@ import type {
   Attendee,
   CalendarEvent,
   CalendarOverlay,
+  FocusLineOpened,
+  FocusModPanel,
+  FocusStripLine,
   CalendarOverview,
   ChatEvent,
   ChunkSpan,
@@ -145,7 +165,10 @@ import type {
   Entity,
   Flag,
   FlightEvidence,
+  FocusExchange,
+  FocusOrdered,
   FocusRoute,
+  FocusTalk,
   ForgotContactsLinks,
   GoogleDisconnect,
   LinkedContacts,
@@ -208,6 +231,9 @@ import type {
   ImportResult,
   DupesReport,
   EventGuests,
+  CreatedEvent,
+  DueEventReminder,
+  EventKept,
   EventProject,
   EventProjectReach,
   InteractionDraft,
@@ -236,6 +262,7 @@ import type {
   PersonOrder,
   PersonLabel,
   PersonRow,
+  PmGuide,
   PersonSaved,
   Task,
   TaskInput,
@@ -282,7 +309,13 @@ import type {
   TagSummary,
   MilestoneMention,
   WebChoice,
+  VoiceBy,
+  VoiceCloudModel,
+  VoiceStatus,
   WebSearchState,
+  WatchedEntry,
+  Watching,
+  WorkLog,
   WipeReport,
   WipeSelection,
   CalendarWriteLanded,
@@ -1441,6 +1474,30 @@ export const calendarOverlays = () => invoke<CalendarOverlay[]>("calendar_overla
 export const onCalendarOverlaysChanged = (handler: () => void): Promise<UnlistenFn> =>
   listen("calendar://overlays-changed", () => handler());
 
+/** The panels mods put on Focus. Read-only, and no mod runs for it. */
+export const focusPanels = () => invoke<FocusModPanel[]>("focus_panels");
+
+/** The one line along the top of Focus today, a mod's or PM's own, or null. */
+export const focusStrip = () => invoke<FocusStripLine | null>("focus_strip");
+
+/** Send the line `key` away for a week (`later`) or for good, or bring it back. Another may take its place:
+ *  {@link onFocusPanelsChanged} says so. */
+export const sendFocusLineAway = (key: string, going: "later" | "for_good" | "back") =>
+  invoke<void>("send_focus_line_away", { key, going });
+
+/** Suggest PM's line of the day as a task. Nothing is added before the person's yes. */
+export const focusPickTask = (key: string) => invoke<AssistantProposed>("focus_pick_task", { key });
+
+/** Fires in the main window when {@link focusPanels} or {@link focusStrip} may answer differently: a mod sent its lines, or was
+ *  installed, removed, paused or resumed. */
+export const onFocusPanelsChanged = (handler: () => void): Promise<UnlistenFn> =>
+  listen("focus://panels-changed", () => handler());
+
+/** Open what a line of a mod's panel stands for. `agreed` is the address of the `ask` the person said yes
+ *  to. */
+export const openFocusLine = (modId: string, lineId: string, agreed: string | null) =>
+  invoke<FocusLineOpened>("open_focus_line", { modId, lineId, agreed });
+
 /** Add a milestone to a project. A non-null `eventUid` makes it calendar-linked. */
 export const addMilestone = (
   project: string,
@@ -1871,6 +1928,20 @@ export const enableCalendarEditing = (email: string) =>
 export const setCalendarEditingPaused = (email: string, paused: boolean) =>
   invoke<EditingStatus>("set_calendar_editing_paused", { email, paused });
 
+/** {@link enableCalendarEditing} for a connected Outlook calendar account: Microsoft's sign-in.
+ *  Resolves to `"off"` when Microsoft held the permission to change events back. Main window only. */
+export const enableOutlookEditing = (email: string) =>
+  invoke<EditingStatus>("enable_outlook_editing", { email });
+
+/** {@link setCalendarEditingPaused} for an Outlook calendar account. Main window only. */
+export const setOutlookEditingPaused = (email: string, paused: boolean) =>
+  invoke<EditingStatus>("set_outlook_editing_paused", { email, paused });
+
+/** Turn editing on or off for an Apple account's calendars. Apple asks for nothing more: the
+ *  app-specific password PM has can change them already. Main window only. */
+export const setIcloudCalendarEditing = (appleId: string, on: boolean) =>
+  invoke<EditingStatus>("set_icloud_calendar_editing", { appleId, on });
+
 // Google Contacts accounts. Every command is the main window's, and the ones that sign in or out are
 // the vault owner's. The sync itself runs in Rust; the user's answers and the counts of changes
 // waiting come through the wrappers further down.
@@ -1914,7 +1985,7 @@ export const stopContactsSyncing = (email: string) =>
 export const forgetContactsLinks = (email: string) =>
   invoke<ForgotContactsLinks>("forget_contacts_links", { email });
 
-/** Turn an account's Sync to Paused or back On, for either provider. Paused: nothing is read or
+/** Turn an account's Sync to Paused or back On, for any provider. Paused: nothing is read or
  *  sent, and everything stays. On: read at once. `holdSending` leaves sending Paused on the way back
  *  (changes waited and the user said "Not now"). */
 export const pauseContactsSyncing = (
@@ -1924,7 +1995,7 @@ export const pauseContactsSyncing = (
   holdSending = false,
 ) => invoke<ContactsAccount>("pause_contacts_syncing", { provider, email, paused, holdSending });
 
-/** What an account does with its lists, for either provider. Choosing `"once"` again copies them
+/** What an account does with its lists, for any provider. Choosing `"once"` again copies them
  *  again. A Copy once contacts account takes `"keep"` (copy the lists too) or `"off"`. `holdSending`
  *  leaves sending Paused (`"keep"` would send label changes, and the user said "Not now"). */
 export const chooseContactsLists = (
@@ -1944,15 +2015,17 @@ export const chooseContactsLists = (
  *  new one. Reads the store and the keychain; no network. */
 export const icloudAccountsStatus = () => invoke<AppleAccount[]>("icloud_accounts_status");
 
-/** Link an Apple account for Contacts (in the chosen mode), Calendar (`calendar`), or both; `mode`
- *  null leaves Contacts out. Apple is asked first; nothing is saved unless it accepts the Apple ID and
+/** Link an Apple account for Contacts (in the chosen mode), Calendar (`calendar`), Mail (`mail`, with
+ *  its address when the Apple ID isn't an iCloud Mail address itself), or several; `mode` null leaves
+ *  Contacts out, `mail` null Mail. Apple is asked first; nothing is saved unless it accepts the Apple ID and
  *  app-specific password. */
 export const linkIcloudAccount = (
   appleId: string,
   appSecret: string,
   mode: ContactsMode | null,
   calendar = false,
-) => invoke<LinkedApple>("link_icloud_account", { appleId, appSecret, mode, calendar });
+  mail: { address: string | null } | null = null,
+) => invoke<LinkedApple>("link_icloud_account", { appleId, appSecret, mode, calendar, mail });
 
 /** Reconnect an Apple account that PM already has a row for (a restored vault, a revoked password):
  *  a new app-specific password for the same Apple ID. */
@@ -1963,6 +2036,100 @@ export const relinkIcloudAccount = (appleId: string, appSecret: string) =>
  *  are listed, ticked; follow with `syncCalendar` for their events. */
 export const turnOnIcloudCalendar = (appleId: string) =>
   invoke<WithHeld<{ apple: AppleAccount }>>("turn_on_icloud_calendar", { appleId });
+
+/** Turn Mail on for an Apple account already linked, with the password PM holds. `address` is its iCloud
+ *  Mail address when the Apple ID isn't one. PM starts reading it by itself. */
+export const turnOnIcloudMail = (appleId: string, address: string | null) =>
+  invoke<WithHeld<{ apple: AppleAccount }>>("turn_on_icloud_mail", { appleId, address });
+
+/** Take PM's copy of an Apple account's mail away. Nothing in the mailbox changes. */
+export const removeIcloudMail = (appleId: string) =>
+  invoke<AppleRelease>("remove_icloud_mail", { appleId });
+
+/** Read a Google account's mail, after its sign-in in the browser. `reconnect` names an account PM knows,
+ *  so signing in as another is refused; a Client ID and secret, or `projectOf` (an account whose own
+ *  project is saved), sign in through that account's own project. `filing` asks Google to let PM move the
+ *  mail of `reconnect` too. Answers with the address. */
+export const linkGoogleMail = (o: {
+  reconnect?: string;
+  clientId?: string;
+  clientSecret?: string;
+  projectOf?: string;
+  filing?: boolean;
+}) => invoke<string>("link_google_mail", o);
+
+/** Take PM's copy of a Google account's mail away, and its sign-in. Nothing in the mailbox changes. */
+export const unlinkGoogleMail = (email: string) =>
+  invoke<GoogleDisconnect>("unlink_google_mail", { email });
+
+/** Read a Microsoft account's mail, after its sign-in in the browser. `reconnect` names an account PM
+ *  knows, so signing in as another is refused. Answers with the address. */
+export const linkOutlookMail = (reconnect: string | null) =>
+  invoke<string>("link_outlook_mail", { reconnect });
+
+/** Take PM's copy of a Microsoft account's mail away, and its sign-in. Nothing in the mailbox changes. */
+export const unlinkOutlookMail = (email: string) => invoke<void>("unlink_outlook_mail", { email });
+
+// Mail. The main window's and the vault owner's. Only the three under "Filing" change a mailbox.
+
+/** The linked mailboxes with their folders, and what PM is doing with each. No network. */
+export const mailOverview = () => invoke<MailAccount[]>("mail_overview");
+
+/** A page of mail, newest first. `words` are looked for on this computer only. */
+export const listMail = (wanted: {
+  scope: MailScope;
+  words?: string;
+  unread_only?: boolean;
+  after?: MailAfter | null;
+}) => invoke<MailPage>("list_mail", { wanted });
+
+/** Open a mail: PM remembers that it was. A text PM doesn't keep is asked of the server. */
+export const openMail = (id: number) => invoke<OpenedMail>("open_mail", { id });
+
+/** How a mail looks, made safe, with the pictures that came in it. Null for one that is only words. */
+export const mailPage = (id: number) => invoke<MailLook | null>("mail_page", { id });
+
+/** One of its pictures from the web, by its number. Only once the person asked to see them. Null when it
+ *  can't be had. */
+export const mailWebPicture = (id: number, number: number) =>
+  invoke<string | null>("mail_web_picture", { id, number });
+
+/** Always show the web pictures of whoever sent this mail, or ask again from now on. */
+export const showPicturesFrom = (id: number, always: boolean) =>
+  invoke<void>("show_pictures_from", { id, always });
+
+/** Mark a mail as opened in PM, or not. The mailbox isn't told. */
+export const markMailOpened = (id: number, opened: boolean) =>
+  invoke<void>("mark_mail_opened", { id, opened });
+
+// Filing: each is a press of the person's.
+
+/** Move mails to folders of their account. A mail read in PM is marked read on the way. */
+export const fileMail = (mails: MailToFile[]) => invoke<MailFiled>("file_mail", { mails });
+
+/** Put back what one press moved. */
+export const undoMailFiling = (press: number) => invoke<MailFiled>("undo_mail_filing", { press });
+
+/** Make a folder in an account, or find the one that is called this. Gives back its id. */
+export const makeMailFolder = (sourceId: string, name: string) =>
+  invoke<number>("make_mail_folder", { sourceId, name });
+
+/** The folder PM expects each of these mails in, by id. Counted on this computer. */
+export const expectedMailFolders = (ids: number[]) =>
+  invoke<Record<number, MailExpected>>("expected_mail_folders", { ids });
+
+/** The mail in the inboxes that was read and has a folder PM expects, newest first. */
+export const mailReadyToFile = () => invoke<MailReady[]>("mail_ready_to_file");
+
+/** Look for new mail now, in the background. */
+export const syncMailNow = () => invoke<void>("sync_mail_now");
+
+/** The Mail tab opened or the window came back: look for new mail, at most once a minute. */
+export const syncMailIfDue = () => invoke<void>("sync_mail_if_due");
+
+/** Fires when PM's copy of the mail, or what PM is doing with it, changed. */
+export const onMailChanged = (handler: () => void): Promise<UnlistenFn> =>
+  listen("mail://changed", () => handler());
 
 /** Add Contacts, in the chosen mode, to an Apple account whose password PM already holds. */
 export const addIcloudContacts = (appleId: string, mode: ContactsMode) =>
@@ -1997,6 +2164,33 @@ export const switchIcloudContactsSending = (appleId: string, on: boolean) =>
 /** Read one Apple account's contacts now, and answer with the sync state it left. */
 export const syncIcloudContactsNow = (appleId: string) =>
   invoke<ContactsSyncStatus[]>("sync_icloud_contacts_now", { appleId });
+
+// Outlook contacts (Microsoft 365 and personal Microsoft accounts). PM only reads them, so there is
+// nothing here that sends. Pausing and the categories choice are the shared `pauseContactsSyncing` and
+// `chooseContactsLists`. Microsoft has no call that takes a permission back: letting go deletes PM's copy
+// of the sign-in, and the page says where to remove PM at Microsoft.
+
+/** Link a Microsoft account for Contacts, in the chosen mode: opens the browser for Microsoft's sign-in
+ *  (reading only). `email` is the account being reconnected, so signing in as another is refused. */
+export const linkOutlookContacts = (mode: ContactsMode, email?: string) =>
+  invoke<ContactsAccount>("link_outlook_contacts", { email, mode });
+
+/** Switch an Outlook account from Keep in sync to Copy once: the sign-in goes, every link stays. */
+export const switchOutlookContactsToCopyOnce = (email: string) =>
+  invoke<void>("switch_outlook_contacts_to_copy_once", { email });
+
+/** Stop syncing an Outlook account: the sign-in goes and every link stays ("Not syncing"). */
+export const stopOutlookContacts = (email: string) =>
+  invoke<void>("stop_outlook_contacts", { email });
+
+/** Forget an Outlook account's links: it stops syncing first, then the links go. Nobody is deleted.
+ *  Resolves to how many links went. */
+export const forgetOutlookContactsLinks = (email: string) =>
+  invoke<{ people: number; labels: number }>("forget_outlook_contacts_links", { email });
+
+/** Read one Outlook account's contacts now, and answer with the sync state it left. */
+export const syncOutlookContactsNow = (email: string) =>
+  invoke<ContactsSyncStatus[]>("sync_outlook_contacts_now", { email });
 
 /** Every account's sync state: mode, last synced, signed out, changes to check, offline or backing
  *  off. Reads the store and what the sync remembers; no network. Main window only. */
@@ -2232,6 +2426,39 @@ export const projectMeetings = (project: string) =>
 export const onEventProjectsChanged = (handler: () => void): Promise<UnlistenFn> =>
   listen("calendar://projects-changed", () => handler());
 
+// Who is coming to an event, and when PM reminds of it. Kept in PM: nobody is invited, and nothing is
+// read from or written to the calendar's provider. Main window or the pop-out Calendar.
+
+/** Who is on the event, and its reminder. `eventId` is PM's own id for the row. */
+export const eventKept = (eventId: string) => invoke<EventKept>("event_kept", { eventId });
+
+/** Put someone on an event, or take them off (`coming` false). Resolves to how it reads now. */
+export const putPersonOnEvent = (
+  eventId: string,
+  person: number,
+  coming: boolean,
+  reach: EventProjectReach,
+) => invoke<EventKept>("put_person_on_event", { eventId, person, coming, reach });
+
+/** Remind of an event so many days before it (0: on the day), or not (null). */
+export const remindOfEvent = (eventId: string, days: number | null, reach: EventProjectReach) =>
+  invoke<EventKept>("remind_of_event", { eventId, days, reach });
+
+/** Keep what a new event was made with: `made` is the permanent ID its create answered with. */
+export const keepForNewEvent = (made: string, people: number[], days: number | null) =>
+  invoke<void>("keep_for_new_event", { made, people, days });
+
+/** The reminders due today, soonest first. */
+export const dueEventReminders = () => invoke<DueEventReminder[]>("due_event_reminders");
+
+/** "Got it": quiet until the event's next time, if it has one. */
+export const dismissEventReminder = (eventId: string) =>
+  invoke<void>("dismiss_event_reminder", { eventId });
+
+/** Fire when who is on an event, or its reminder, may read differently, in any window. */
+export const onEventKeptChanged = (handler: () => void): Promise<UnlistenFn> =>
+  listen("calendar://kept-changed", () => handler());
+
 // Repeat rules (#884, C11): pure reads for the editor's Repeat row. They change nothing.
 
 /** The repeat menu's ready-made rules for an event starting on `day` (YYYY-MM-DD); none when the day
@@ -2309,7 +2536,7 @@ export const createCalendarEvent = (
   notify: Notify | null = null,
   asked: GuestNotice | null = null,
 ) =>
-  invoke<WriteOutcome>("create_calendar_event", { calendarId, draft, retryToken, notify, asked });
+  invoke<CreatedEvent>("create_calendar_event", { calendarId, draft, retryToken, notify, asked });
 
 /** Delete a mirrored event after an Undo window held by the backend. It goes to Google when the
  *  window ends, only if Google still holds what the user saw (`seen`); `onCalendarDeleteSettled`
@@ -2345,6 +2572,33 @@ export const getSeriesSummary = (eventId: string) =>
  *  or a `pending` row): look again, remove the new part, or finish the change. */
 export const settleSeriesSplit = (token: string, action: SplitAction) =>
   invoke<WriteOutcome>("settle_series_split", { token, action });
+
+/** What PM's window shows of the sync of `modId`'s list with Google Calendar (#1405). `calendarId`: the one
+ *  being looked at, for the person's own events that are in it already. */
+export const modCalendarSyncView = (modId: string, calendarId: string | null) =>
+  invoke<ModCalendarSyncView>("mod_calendar_sync_view", { modId, calendarId });
+
+/** Turn it on and write the list, which must still be the one with the `digest` that was shown; `own` are
+ *  the keys that go into the person's own events. False when the list changed since. */
+export const turnOnModCalendarSync = (
+  modId: string,
+  calendarId: string,
+  digest: string,
+  own: string[],
+) => invoke<boolean>("turn_on_mod_calendar_sync", { modId, calendarId, shown: digest, own });
+
+/** Bring the lists that are on and Google Calendar together: `modId`'s or, with null, every one's. `yes`: the
+ *  deletes that waited may go. True when something was sent. */
+export const runModCalendarSync = (modId: string | null, yes: boolean) =>
+  invoke<boolean>("run_mod_calendar_sync", { modId, yes });
+
+/** Turn it off. `remove`: take PM's events out of the calendar too. False while some are still there. */
+export const turnOffModCalendarSync = (modId: string, remove: boolean) =>
+  invoke<boolean>("turn_off_mod_calendar_sync", { modId, remove });
+
+/** Fires in the main window when a mod left another list, or answered a change made in Google. */
+export const onModCalendarSyncDue = (handler: () => void): Promise<UnlistenFn> =>
+  listen("mods://calendar-sync-due", () => handler());
 
 /** A held delete went to Google, and this is what came of it (none for an undone one). */
 export const onCalendarDeleteSettled = (
@@ -2632,6 +2886,83 @@ export const promoteIndexOnly = (docId: number) =>
 /** Whether the optional photo-OCR component (rapidocr + pi-heif) is installed. */
 export const optionalOcrStatus = () => invoke<OcrStatus>("optional_ocr_status");
 
+// ---- Settings → Voice: the speech engine on this computer. Each returns how things stand after it; what
+// takes long goes on by itself, and `voiceStatus` says how far it is. ----
+
+export const voiceStatus = () => invoke<VoiceStatus>("voice_status");
+
+/** Download the speech engine and this model, or what of them is missing. */
+export const installVoice = (model: string) => invoke<VoiceStatus>("install_voice", { model });
+
+/** Delete this model from this computer, and the engine with the last one. */
+export const removeVoice = (model: string) => invoke<VoiceStatus>("remove_voice", { model });
+
+/** Let the chosen model listen to its own recording and see whether this computer keeps up. */
+export const tryVoice = () => invoke<VoiceStatus>("try_voice");
+
+/** Stop the download or the try. */
+export const stopVoice = () => invoke<VoiceStatus>("stop_voice");
+
+export const setVoiceModel = (model: string) => invoke<VoiceStatus>("set_voice_model", { model });
+
+export const setVoiceLanguage = (language: string) =>
+  invoke<VoiceStatus>("set_voice_language", { language });
+
+/** Who turns speech into words. Refused for a company there is no key for. */
+export const setVoiceBy = (by: VoiceBy) => invoke<VoiceStatus>("set_voice_by", { by });
+
+/** OpenRouter's speech models that keep nothing of what they are sent. */
+export const voiceCloudModels = () => invoke<VoiceCloudModel[]>("voice_cloud_models");
+
+export const setVoiceCloudModel = (model: string) =>
+  invoke<VoiceStatus>("set_voice_cloud_model", { model });
+
+// ---- Speaking into PM's text boxes (Rust `commands/voice.rs`, `speech/dictation.rs`). The microphone and
+// the sound stay in Rust; the page gets words. ----
+
+/** Whether text boxes have a microphone: the Voice mod runs. */
+export const voiceInputOn = () => invoke<boolean>("voice_input_on");
+/** Fires in every window when {@link voiceInputOn} may answer differently. */
+export const onVoiceInputChanged = (handler: () => void): Promise<UnlistenFn> =>
+  listen("voice://changed", () => handler());
+/** Opens the microphone. `onEvent` ends with `over`. */
+export const startDictation = (onEvent: (event: DictationEvent) => void) => {
+  const channel = new Channel<DictationEvent>();
+  channel.onmessage = onEvent;
+  return invoke<DictationBegun>("start_dictation", { onEvent: channel });
+};
+/** Asks once more for the words of what `over` said PM still has. The microphone stays closed. */
+export const retryDictation = (id: number, onEvent: (event: DictationEvent) => void) => {
+  const channel = new Channel<DictationEvent>();
+  channel.onmessage = onEvent;
+  return invoke<DictationBegun>("retry_dictation", { id, onEvent: channel });
+};
+/** Closes the microphone. The last words still come. */
+export const stopDictation = (id: number) => invoke<void>("stop_dictation", { id });
+/** Closes the microphone, and nothing more comes. What PM still has of it goes too. */
+export const dropDictation = (id: number) => invoke<void>("drop_dictation", { id });
+
+// ---- Meetings (Rust `commands/meetings.rs`, `speech/recorder.rs`). The microphone and the sound stay in
+// Rust. Each returns how the recording goes after it. ----
+
+/** Whether there is a Meetings tab: the Meetings mod runs. `onVoiceInputChanged` says when to ask again. */
+export const meetingsOn = () => invoke<boolean>("meetings_on");
+export const meetingStatus = () => invoke<Meeting>("meeting_status");
+/** Fires in every window, a few times a second while PM records. */
+export const onMeeting = (handler: (meeting: Meeting) => void): Promise<UnlistenFn> =>
+  listen<Meeting>("meeting://status", (e) => handler(e.payload));
+/** Opens the microphone. An empty name becomes the date and time. */
+export const startMeeting = (name: string, keepSound: boolean, summary: boolean) =>
+  invoke<Meeting>("start_meeting", { name, keepSound, summary });
+/** Closes the microphone. The document comes later. */
+export const stopMeeting = () => invoke<Meeting>("stop_meeting");
+/** Tries again to write it down. */
+export const writeMeeting = () => invoke<Meeting>("write_meeting");
+export const deleteMeeting = () => invoke<Meeting>("delete_meeting");
+/** Saves the sound as `path`, and deletes PM's own copy. */
+export const saveMeetingSound = (path: string) => invoke<Meeting>("save_meeting_sound", { path });
+export const deleteMeetingSound = () => invoke<Meeting>("delete_meeting_sound");
+
 /** Install the optional photo-OCR component into the managed venv (a one-time download). Progress
  *  rides the `ocr://install` event (see `onOcrInstall`); removal is via `removeStorageComponent`. */
 export const installOptionalOcr = () => invoke<void>("install_optional_ocr");
@@ -2904,6 +3235,69 @@ export const resolveFlag = (flagId: number, artifactSourceId?: string) =>
  *  capture a durable preference, ask a flag-grounded question, or edit a project. One background
  *  classification call over the visible flags; the frontend acts on the returned route. */
 export const routeFocusInput = (text: string) => invoke<FocusRoute>("route_focus_input", { text });
+
+/** What was asked in the Focus box and answered under it (#1446), and the question PM is on. */
+export const focusTalk = () => invoke<FocusTalk>("focus_talk");
+
+/** Have the assistant answer one line. `onWords` gets the words as they come; the answer that is kept has
+ *  PM's links in it. Null when it was stopped. */
+export function askInFocus(
+  text: string,
+  onWords: (words: string) => void,
+): Promise<FocusExchange | null> {
+  const channel = new Channel<string>();
+  channel.onmessage = onWords;
+  return invoke<FocusExchange | null>("ask_in_focus", { text, onWords: channel });
+}
+
+/** Have one line about PM itself answered (#1478). `guide` is what PM says about itself (`lib/pmGuide`), `idea`
+ *  whether the line asks for something new. Null when it was stopped. */
+export const askAboutPm = (text: string, guide: PmGuide, idea: boolean) =>
+  invoke<FocusExchange | null>("ask_about_pm", { text, guide, idea });
+
+/** Stop the answer that is being written, whichever window asked for it. */
+export const stopFocusAnswer = () => invoke<void>("stop_focus_answer");
+
+/** Fold the last answer away: the next line starts afresh. */
+export const putFocusAnswerAway = () => invoke<FocusTalk>("put_focus_answer_away");
+
+/** Forget every question and answer. */
+export const clearFocusTalk = () => invoke<FocusTalk>("clear_focus_talk");
+
+/** A new chat that begins with this exchange. Answers with its id. */
+export const continueFocusInChat = (exchange: number) =>
+  invoke<number>("continue_focus_in_chat", { exchange });
+
+/** Have a chat look one line up on the web. `words` are what the assistant wrote for it and the person read.
+ *  Without a press (`pressed`) it needs their yes to searches PM decides on. */
+export const lookUp = (text: string, words: string | null, pressed: boolean) =>
+  invoke<FocusTalk>("look_up", { text, words, pressed });
+
+/** Stop a lookup, or put a failed one away. */
+export const stopLookup = (id: number) => invoke<FocusTalk>("stop_lookup", { id });
+
+/** Try a failed one again. A search that was paid for is used again. */
+export const retryLookup = (id: number) => invoke<FocusTalk>("retry_lookup", { id });
+
+/** What the assistant would search for, for a line that needs the web and something PM knows. Nothing is
+ *  sent to the web. Null when PM can answer it alone. */
+export const wordsToLookUp = (text: string) => invoke<string | null>("words_to_look_up", { text });
+
+/** Turn a line into changes, which wait for a yes unless the person lets small ones happen at once. */
+export const changeFromFocus = (text: string, flag: number | null) =>
+  invoke<FocusOrdered>("change_from_focus", { text, flag });
+
+/** The one the person meant, where a line fitted several. */
+export const pickFocusChange = (text: string, draft: AssistantDraft) =>
+  invoke<FocusOrdered>("pick_focus_change", { text, draft });
+
+/** Fires when a lookup has ended by itself, with an answer or without one. */
+export const onLookedUp = (handler: () => void): Promise<UnlistenFn> =>
+  listen("assistant://looked-up", () => handler());
+
+/** Fires when a question is asked, answered, stopped or cleared, in any window. */
+export const onFocusTalk = (handler: () => void): Promise<UnlistenFn> =>
+  listen("assistant://talk", () => handler());
 
 // --- Data folder: reveal + export ---
 
@@ -3381,6 +3775,15 @@ export const modThemeChanged = (session: string, theme: unknown) =>
 export const modShowPlace = (session: string, place: PlaceKeys) =>
   invoke<void>("mod_show_place", { session, place });
 
+/** The repeating events of a calendar PM keeps, for PM's own list to tick from (PickEventsWindow.tsx). */
+export const modRepeatingEvents = (calendarId: string) =>
+  invoke<RepeatingEvent[]>("mod_repeating_events", { calendarId });
+
+/** Hand the events of that list by those ids to `session`'s frame, which asked for it (`calendar.picked`).
+ *  False when the frame wasn't told: it is gone, or its mod is off by now. */
+export const modHandEvents = (session: string, calendarId: string, ids: string[]) =>
+  invoke<boolean>("mod_hand_events", { session, calendarId, ids });
+
 /** End a frame's session: on unmount, and when the frame navigates (its second `load`). Closing an
  *  ended session is fine. */
 export const modFrameClose = (session: string) => invoke<void>("mod_frame_close", { session });
@@ -3542,6 +3945,12 @@ export const setAssistantSmall = (atOnce: boolean) =>
 /** What waits for a yes. */
 export const assistantWaiting = () => invoke<AssistantEntry[]>("assistant_waiting");
 
+/** What other apps on this computer asked the assistant and were told, the newest first. */
+export const assistantAppTalk = () => invoke<AssistantAppTalk[]>("assistant_app_talk");
+
+/** Forget all of it. */
+export const clearAssistantAppTalk = () => invoke<void>("clear_assistant_app_talk");
+
 /** What the assistant changed, the newest first: `most` after the first `skip`. */
 export const assistantLog = (skip: number, most: number) =>
   invoke<AssistantLog>("assistant_log", { skip, most });
@@ -3561,6 +3970,32 @@ export const undoAssistantChanges = (ids: number[], anyway = false) =>
 /** Undo the newest change that stands; again, the one before it. Empty when there is none. */
 export const undoLastAssistantChange = () =>
   invoke<AssistantOutcome[]>("undo_last_assistant_change");
+
+/** The Developer tab's trial: the document that says what other AI apps are doing, as PM last read it; null
+ *  while none is chosen. */
+export const workLogState = () => invoke<WorkLog | null>("work_log_state");
+/** Read the Google document at `link` from now on. PM has to have it already. */
+export const chooseWorkLog = (link: string) => invoke<WorkLog | null>("choose_work_log", { link });
+export const readWorkLog = () => invoke<WorkLog | null>("read_work_log");
+/** Stop reading it, and forget what was read. The document stays where it is. */
+export const stopWorkLog = () => invoke<WorkLog | null>("stop_work_log");
+
+/** The documents and folders PM watches for additions (#1513). */
+export const watchList = () => invoke<Watching>("watch_list");
+/** Watch a document: PM reads it at its source and keeps its entries, encrypted. */
+export const watchDocument = (document: number) => invoke<Watching>("watch_document", { document });
+/** Watch the documents directly in a connected folder (`source_parent_folder_id`), now and later. */
+export const watchFolder = (folder: string) => invoke<Watching>("watch_folder", { folder });
+/** Stop, and delete the entries. The document or folder stays. */
+export const stopWatching = (watch: number) => invoke<Watching>("stop_watching", { watch });
+/** Read one of them again now. */
+export const readWatched = (watch: number) => invoke<Watching>("read_watched", { watch });
+/** What is in one of them, the entries found last first. */
+export const watchedEntries = (watch: number) =>
+  invoke<WatchedEntry[]>("watched_entries", { watch });
+/** Fires after what is watched, or what was found in it, changed. */
+export const onWatchChanged = (handler: () => void): Promise<UnlistenFn> =>
+  listen("watch://changed", () => handler());
 
 /** Developer mode: suggest `task` as if it was asked for, or with null a few changes to what is in PM. */
 export const assistantTry = (task: string | null) =>

@@ -65,7 +65,7 @@ describe("permissionWords", () => {
     expect(may).toEqual(["storage", "ui.tab", "map.tiles"]);
     // Everything else is one line, an id that is a property of every object included.
     const noted = PERMISSION_IDS.filter((id) => permissionNote(id) !== null);
-    expect(noted).toEqual(["map.tiles", "people.places"]);
+    expect(noted).toEqual(["map.tiles", "people.places", "calendar.pick", "calendar.sync"]);
     expect(permissionNote("constructor")).toBeNull();
   });
 
@@ -129,6 +129,9 @@ describe("wideningWords", () => {
     expect(wideningWords("contribution:calendar overlay")).toBe(
       "Add something of its own to PM: calendar overlay",
     );
+    expect(wideningWords("contribution:focus.panel")).toBe("Have a panel of its own on Focus");
+    expect(wideningWords("contribution:voice.input")).toBe("Put a microphone on PM's text boxes");
+    expect(wideningWords("contribution:voice.meetings")).toBe("Add a Meetings tab that records");
   });
 
   it("shows one it doesn't know as it is, never hidden", () => {

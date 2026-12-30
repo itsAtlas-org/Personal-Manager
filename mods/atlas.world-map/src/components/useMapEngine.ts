@@ -13,6 +13,7 @@ import type { Spot } from "../lib/people";
 import { palette } from "../map/colors";
 import type { MapEngine, StartEngine } from "../map/engine";
 import { Pins, type Pin } from "../map/pins";
+import { streetPalette } from "../map/streetColors";
 import type { Scene } from "../map/style";
 import { giveKeyboard, holdsKeyboard } from "./keyboard";
 
@@ -57,7 +58,7 @@ export function useMapEngine(
   startEngine: StartEngine,
   { spots, chosen, onPicked }: People,
 ) {
-  const { isReady, status, showAreas, round } = useMapState(store);
+  const { isReady, status, showAreas, look: drawnAs, round } = useMapState(store);
   const look = useSyncExternalStore(theme.subscribe, theme.snapshot);
   const isSystemCalm = useSyncExternalStore(systemCalm.subscribe, systemCalm.get);
   // PM's setting from PM's theme, not from the mark the kit leaves on the page (`prefersReducedMotion`): the
@@ -86,16 +87,23 @@ export function useMapEngine(
   const textScale = look?.textScale ?? 1;
   const pins = useMemo(() => new Pins(spots, textScale), [spots, textScale]);
 
+  const colors = useMemo(
+    () =>
+      drawnAs === "streets"
+        ? streetPalette(look?.vars ?? {})
+        : { colors: palette(look?.vars ?? {}), streets: null },
+    [look, drawnAs],
+  );
   const scene = useMemo<Scene>(
     () => ({
-      colors: palette(look?.vars ?? {}),
+      ...colors,
       textScale,
       hasData: status !== null,
       areas: status && showAreas ? downloaded(status) : [],
       pins: pins.at(step),
       chosen,
     }),
-    [look, textScale, status, showAreas, pins, step, chosen],
+    [colors, textScale, status, showAreas, pins, step, chosen],
   );
   const latest = useRef(scene);
 

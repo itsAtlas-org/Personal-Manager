@@ -38,6 +38,7 @@ import {
 import { problemText } from "../../../lib/calendarEdit/editReasons";
 import type { GuestDraft, GuestPerms } from "../../../lib/calendarEdit/eventDraft";
 import { IconButton, Input } from "../../ui";
+import { useService } from "./service";
 
 interface Props {
   guests: GuestDraft[];
@@ -92,6 +93,7 @@ export function GuestField({
   onPerms,
   onReject,
 }: Props) {
+  const { outlook, icloud, say } = useService();
   const id = useId();
   const listId = `${id}-suggestions`;
   const rejectId = `${id}-refused`;
@@ -500,50 +502,53 @@ export function GuestField({
           })}
         </ul>
       )}
-      <fieldset className="flex flex-col gap-1">
-        <legend className="text-xs text-ink3">Guest permissions</legend>
-        <span className="flex items-center gap-2 text-xs text-ink2">
-          <input
-            id={permId("modify")}
-            type="checkbox"
-            checked={perms.modify}
-            disabled={locked}
-            // As Google's: guests who may change the event may also invite others and see the list.
-            onChange={(e) =>
-              onPerms(
-                e.target.checked
-                  ? { modify: true, invite_others: true, see_others: true }
-                  : { ...perms, modify: false },
-              )
-            }
-          />
-          <label htmlFor={permId("modify")}>Modify event</label>
-        </span>
-        {/* With Modify event on, the other two are on as far as guests go, whatever Google stored
+      {/* Outlook and iCloud have none an app can set, one by one. */}
+      {!outlook && !icloud && (
+        <fieldset className="flex flex-col gap-1">
+          <legend className="text-xs text-ink3">Guest permissions</legend>
+          <span className="flex items-center gap-2 text-xs text-ink2">
+            <input
+              id={permId("modify")}
+              type="checkbox"
+              checked={perms.modify}
+              disabled={locked}
+              // As Google's: guests who may change the event may also invite others and see the list.
+              onChange={(e) =>
+                onPerms(
+                  e.target.checked
+                    ? { modify: true, invite_others: true, see_others: true }
+                    : { ...perms, modify: false },
+                )
+              }
+            />
+            <label htmlFor={permId("modify")}>Modify event</label>
+          </span>
+          {/* With Modify event on, the other two are on as far as guests go, whatever Google stored
             for them (a merge after a conflict, or a list set through Google's API, can hold them
             off): drawn checked, never as a locked, unchecked box. */}
-        <span className="flex items-center gap-2 text-xs text-ink2">
-          <input
-            id={permId("invite_others")}
-            type="checkbox"
-            checked={perms.modify || perms.invite_others}
-            disabled={locked || perms.modify}
-            onChange={(e) => onPerms({ ...perms, invite_others: e.target.checked })}
-          />
-          <label htmlFor={permId("invite_others")}>Invite others</label>
-        </span>
-        <span className="flex items-center gap-2 text-xs text-ink2">
-          <input
-            id={permId("see_others")}
-            type="checkbox"
-            checked={perms.modify || perms.see_others}
-            disabled={locked || perms.modify}
-            onChange={(e) => onPerms({ ...perms, see_others: e.target.checked })}
-          />
-          <label htmlFor={permId("see_others")}>See guest list</label>
-        </span>
-      </fieldset>
-      {omitted && <p className="text-xs text-ink3">{CUT_SHORT}</p>}
+          <span className="flex items-center gap-2 text-xs text-ink2">
+            <input
+              id={permId("invite_others")}
+              type="checkbox"
+              checked={perms.modify || perms.invite_others}
+              disabled={locked || perms.modify}
+              onChange={(e) => onPerms({ ...perms, invite_others: e.target.checked })}
+            />
+            <label htmlFor={permId("invite_others")}>Invite others</label>
+          </span>
+          <span className="flex items-center gap-2 text-xs text-ink2">
+            <input
+              id={permId("see_others")}
+              type="checkbox"
+              checked={perms.modify || perms.see_others}
+              disabled={locked || perms.modify}
+              onChange={(e) => onPerms({ ...perms, see_others: e.target.checked })}
+            />
+            <label htmlFor={permId("see_others")}>See guest list</label>
+          </span>
+        </fieldset>
+      )}
+      {omitted && <p className="text-xs text-ink3">{say(CUT_SHORT)}</p>}
     </fieldset>
   );
 }

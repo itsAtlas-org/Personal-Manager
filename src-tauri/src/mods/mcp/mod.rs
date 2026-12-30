@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The read-only MCP server (Mods spec 1.16, PR C3): everything that decides what a connected app may
-//! ask and be told, and the local socket that carries it. A connection ([`serve`]) feeds
+//! The MCP server (Mods spec 1.16, PR C3): everything that decides what a connected app may ask and be
+//! told, and the local socket that carries it. An app reads, asks the assistant and leaves suggestions, and
+//! with a tick of its own it adds and changes tasks and milestones. A connection ([`serve`]) feeds
 //! [`jsonrpc::handle`] one line at a time, bound to the app that authenticated and the store it
 //! authenticated against ([`Bound`]).
 //!
@@ -13,7 +14,9 @@
 //!   paired (a file, never the store: a restore or a shared vault can never switch it on).
 //! - [`clients`]: minting, listing, revoking and verifying an app.
 //! - [`commands`]: what Settings > Data & Security calls (the switch, connecting, revoking).
-//! - [`tools`]: the five read tools and the scope each needs.
+//! - [`tools`]: the tools and the scope each needs: five that read, and the assistant's two.
+//! - [`to_assistant`]: asking the assistant, and leaving a suggestion that waits for the person.
+//! - [`writes`]: the four that add or change a task or a milestone (#1276).
 //! - [`limits`]: the per-app limiter and its words.
 //! - [`jsonrpc`]: the protocol's messages.
 //!
@@ -67,8 +70,10 @@ pub mod jsonrpc;
 pub mod limits;
 pub mod serve;
 pub mod supervisor;
+pub(crate) mod to_assistant;
 pub mod tools;
 pub mod transport;
+pub mod writes;
 
 #[cfg(test)]
 mod clients_tests;
@@ -87,18 +92,37 @@ mod serve_tests;
 #[cfg(test)]
 pub(crate) mod test_support;
 #[cfg(test)]
+mod to_assistant_tests;
+#[cfg(test)]
 mod transport_tests;
+#[cfg(test)]
+mod writes_tests;
 
 use clients::{LastUsed, VerifiedClient};
 
 /// The scopes an app may be given: permission ids, frozen by API 1.0 like the tool names.
 /// `calendar.details` is never offered.
-pub const SCOPES: [&str; 4] = [
+pub const SCOPES: [&str; 8] = [
+    "documents.text",
+    "tasks.read",
+    "calendar.read",
+    "projects.read",
+    ASK,
+    SUGGEST,
+    writes::TASKS,
+    writes::MILESTONES,
+];
+/// Those of them that let an app read a kind of the person's data.
+pub const READS: [&str; 4] = [
     "documents.text",
     "tasks.read",
     "calendar.read",
     "projects.read",
 ];
+/// Asking the assistant, which answers from what [`READS`] the app holds and nothing else.
+pub const ASK: &str = "assistant.ask";
+/// Leaving a suggestion that waits for the person's yes.
+pub const SUGGEST: &str = "assistant.suggest";
 
 /// The most one request's arguments may weigh, in bytes of JSON (the frame's own cap).
 pub const MAX_ARGS_BYTES: usize = 1 << 20;
@@ -150,6 +174,7 @@ pub struct Supervisor {
     limits: limits::McpLimits,
     last_used: LastUsed,
     life: supervisor::Lifecycle,
+    asking: to_assistant::Asking,
 }
 
 impl Supervisor {
@@ -159,6 +184,7 @@ impl Supervisor {
             limits: limits::McpLimits::default(),
             last_used: LastUsed::default(),
             life: supervisor::Lifecycle::default(),
+            asking: to_assistant::Asking::default(),
         }
     }
 
@@ -177,6 +203,10 @@ impl Supervisor {
 
     pub fn last_used(&self) -> &LastUsed {
         &self.last_used
+    }
+
+    pub fn asking(&self) -> &to_assistant::Asking {
+        &self.asking
     }
 }
 
@@ -316,7 +346,7 @@ pub(crate) async fn dispatch<H: Host>(
     };
     // 4. The tool exists and the app holds its scope: both read the same way to the app.
     let tool = tools::find(tool)
-        .filter(|t| verified.holds(t.scope))
+        .filter(|t| tools::allows(&verified, t))
         .ok_or_else(no_such_tool)?;
     // 5. The tool's own family, held with the rest until the answer is made.
     let _held = host.mcp().limits().in_family(held, client, tool.family)?;
@@ -326,16 +356,23 @@ pub(crate) async fn dispatch<H: Host>(
     }
     let args = tools::args_object(args)?;
     // 7. The tool.
-    let value = if tool.name == "search" {
-        search(host, bound, &args).await?
-    } else {
-        let host = host.clone();
-        blocking(move || {
-            guarded(&host, bound, |conn, client| {
-                tools::run_read(tool, conn, &tools::projection_of(client), &args)
+    let value = match tool.name {
+        "search" => search(host, bound, &args).await?,
+        "ask_assistant" => to_assistant::ask(host, bound, &args).await?,
+        "suggest" => {
+            let host = host.clone();
+            blocking(move || to_assistant::suggest(&host, bound, &args)).await?
+        }
+        _ if writes::is(tool) => change(host, bound, tool, &args).await?,
+        _ => {
+            let host = host.clone();
+            blocking(move || {
+                guarded(&host, bound, |conn, client| {
+                    tools::run_read(tool, conn, &tools::projection_of(client), &args)
+                })
             })
-        })
-        .await?
+            .await?
+        }
     };
     // 8. Still allowed, now that the answer exists.
     {
@@ -346,6 +383,30 @@ pub(crate) async fn dispatch<H: Host>(
         return Err(too_large_answer());
     }
     Ok(Reply::value(value))
+}
+
+/// A tool that changes something. Its permission is asked again under the very guard that makes the change,
+/// so one taken away while the request waited changes nothing. Then PM's own screens hear of it. Should the
+/// app be revoked right after, the change stands, is in the log like any other, and the app gets no answer.
+async fn change<H: Host>(
+    host: &H,
+    bound: Bound,
+    tool: &'static tools::Tool,
+    args: &Value,
+) -> Result<Value, ModError> {
+    let (host, args) = (host.clone(), args.clone());
+    blocking(move || {
+        let (told, after) = guarded(&host, bound, |conn, client| {
+            if !tools::allows(client, tool) {
+                return Err(no_such_tool());
+            }
+            writes::run(tool, conn, client, &args)
+        })?;
+        host.settle(after);
+        to_assistant::AssistantEdge::assistant_changed(host.model());
+        Ok(told)
+    })
+    .await
 }
 
 /// The `search` tool: the same core as `documents.search`, under the call timeout, with the app's

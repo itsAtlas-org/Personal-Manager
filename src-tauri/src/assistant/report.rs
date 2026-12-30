@@ -17,14 +17,17 @@
 
 use std::collections::HashSet;
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
 use super::bundle::{data_line, Gathered, Item, Kind};
+use super::changes::Draft;
 use super::cite::{self, Cited, Target};
+use super::drafts;
+use crate::context_budget::est_tokens_upper;
 use crate::error::{Error, Result};
 use crate::openrouter::{background_user_message, ChatMessage};
 use crate::reply_shape::{list_of, object, ReplyShape, DAY_NOTES, DAY_PLAN};
@@ -107,28 +110,43 @@ impl Lists {
 
 // --- what is asked ---
 
-const HOW: &str = "\
+const HOW_BEFORE: &str = "\
 You are the user's assistant. Once a day you look over their whole personal manager and plan their day. \
 Every line about one thing starts with its id in brackets, like [T1]. In \"about\", give the ids of the lines \
 a point rests on, exactly as written, the most important first. Never make up an id, and never write one in \
 the words themselves.\n\
-Write three lists, the most important first:\n\
+Write four lists, the most important first:\n\
 - focus: what to do today, 5 at most, each about one thing. \"action\" is what to do, starting with a verb. \
 \"why\" is one sentence on why it should be today.\n\
 - findings: what they may have missed, 6 at most. The kinds: clash (two things are at the same time, or \
 disagree, like a task planned after its deadline), quiet (a project or person nothing has happened with for long), gap (something is missing or not \
 prepared), overload (too much on one day), resolved (a worry that is over).\n\
+- changes: what you would change in their tasks to make the plan and the findings work out, 5 at most. They \
+say yes or no to each. The kinds: ";
+
+const HOW_AFTER: &str = ". \"why\" is one sentence. What is no use for a kind stays \"\".\n\
 - questions: what only they can answer and you need for the plan, 3 at most.\n\
 Say only what the lines say, with the names and dates that matter, and make each point once. A list with \
 nothing worth saying stays empty. Speak to them as \"you\", plainly, in the language of their own lines. \
 \"check\" is \"yes\" when a finding rests on a fact about the world that no line states, such as opening hours \
 or a price.";
 
-const FORM: &str = "\
-Reply with only this JSON: {\"focus\":[{\"about\":[\"T1\"],\"action\":\"<what to do>\",\
+const FORM_BEFORE: &str = "\
+Reply with only JSON in this form, with as many entries in each list as there are points: \
+{\"focus\":[{\"about\":[\"T1\"],\"action\":\"<what to do>\",\
 \"why\":\"<why today>\"}],\"findings\":[{\"about\":[\"E1\",\"E2\"],\
 \"kind\":\"clash\"|\"quiet\"|\"gap\"|\"overload\"|\"resolved\",\"text\":\"<what you found>\",\
-\"check\":\"no\"|\"yes\"}],\"questions\":[{\"about\":[\"P1\"],\"text\":\"<the question>\"}]}.";
+\"check\":\"no\"|\"yes\"}],\"changes\":[";
+
+const FORM_AFTER: &str = "],\"questions\":[{\"about\":[\"P1\"],\"text\":\"<the question>\"}]";
+
+/// Asked only when there are lines to pick from ([`super::pick`]).
+const HOW_PICK: &str = "\n\
+Besides the lists, \"pick\" is the id of the one line under \"Lines for the top of their screen\" that suits today \
+best. On a full day that is a quote or a reminder, on a quiet day an idea they could start. When none does, \
+it is \"\". Those lines are for this only: they are no part of the plan.";
+
+const FORM_PICK: &str = ",\"pick\":\"L1\"";
 
 const HOW_ONE: &str = "\
 You are the user's assistant, getting to know one of their projects before you plan their day. Every line \
@@ -149,9 +167,21 @@ fn ask(how: &str, bundle: &str, form: &str) -> Vec<ChatMessage> {
     ]
 }
 
-/// The one request of a day: the plan, from the text of a bundle.
-pub fn ask_for_the_day(bundle: &str) -> Vec<ChatMessage> {
-    ask(HOW, bundle, FORM)
+/// The one request of a day: the plan, from the text of a bundle, and with `lines` ([`super::pick::written`])
+/// also which one of them is the line of the day.
+pub fn ask_for_the_day(bundle: &str, lines: Option<&str>) -> Vec<ChatMessage> {
+    let (how_pick, form_pick) = lines.map_or(("", ""), |_| (HOW_PICK, FORM_PICK));
+    let how = format!("{HOW_BEFORE}{}{HOW_AFTER}{how_pick}", drafts::HOW);
+    let form = format!("{FORM_BEFORE}{}{FORM_AFTER}{form_pick}}}.", drafts::FORM);
+    match lines {
+        Some(lines) => ask(&how, &format!("{bundle}\n{lines}"), &form),
+        None => ask(&how, bundle, &form),
+    }
+}
+
+/// What [`ask_for_the_day`] says more with `lines` than without, in tokens.
+pub fn pick_tokens(lines: &str) -> i64 {
+    est_tokens_upper(&format!("{HOW_PICK}{FORM_PICK}{lines}\n"))
 }
 
 /// The request of a first look: one project.
@@ -163,34 +193,40 @@ fn ids() -> serde_json::Value {
     list_of(json!({ "type": "string" }))
 }
 
-pub fn day_shape() -> ReplyShape {
+/// The shape of a day's reply; `with_pick` as [`ask_for_the_day`] was given lines.
+pub fn day_shape(with_pick: bool) -> ReplyShape {
     let words = || json!({ "type": "string" });
     let kinds: Vec<&str> = Finding::ALL.iter().map(|(word, _)| *word).collect();
+    let mut parts = vec![
+        (
+            "focus",
+            list_of(object(&[
+                ("about", ids()),
+                ("action", words()),
+                ("why", words()),
+            ])),
+        ),
+        (
+            "findings",
+            list_of(object(&[
+                ("about", ids()),
+                ("kind", json!({ "enum": kinds })),
+                ("text", words()),
+                ("check", json!({ "enum": ["no", "yes"] })),
+            ])),
+        ),
+        ("changes", list_of(drafts::shape(ids()))),
+        (
+            "questions",
+            list_of(object(&[("about", ids()), ("text", words())])),
+        ),
+    ];
+    if with_pick {
+        parts.push(("pick", words()));
+    }
     ReplyShape {
         name: DAY_PLAN,
-        schema: object(&[
-            (
-                "focus",
-                list_of(object(&[
-                    ("about", ids()),
-                    ("action", words()),
-                    ("why", words()),
-                ])),
-            ),
-            (
-                "findings",
-                list_of(object(&[
-                    ("about", ids()),
-                    ("kind", json!({ "enum": kinds })),
-                    ("text", words()),
-                    ("check", json!({ "enum": ["no", "yes"] })),
-                ])),
-            ),
-            (
-                "questions",
-                list_of(object(&[("about", ids()), ("text", words())])),
-            ),
-        ]),
+        schema: object(&parts),
     }
 }
 
@@ -228,6 +264,8 @@ struct WrittenDay {
     #[serde(default)]
     findings: Vec<Written>,
     #[serde(default)]
+    changes: Vec<serde_json::Value>,
+    #[serde(default)]
     questions: Vec<Written>,
 }
 
@@ -248,7 +286,11 @@ const NAME_LEAST: usize = 4;
 
 /// What the row says it is about, as things PM has: each once, the unknown ones gone. A small model often
 /// leaves the ids out and writes the names in full, so then it is what `text` names, in its order.
-fn about(written: &serde_json::Value, text: &serde_json::Value, refs: &[Cited]) -> Vec<Cited> {
+pub(super) fn about(
+    written: &serde_json::Value,
+    text: &serde_json::Value,
+    refs: &[Cited],
+) -> Vec<Cited> {
     let each: Vec<&str> = match written {
         serde_json::Value::Array(all) => all.iter().filter_map(|v| v.as_str()).collect(),
         serde_json::Value::String(one) => one.split([',', ';']).collect(),
@@ -292,7 +334,7 @@ fn named_in(text: &str, refs: &[Cited]) -> Vec<Cited> {
 
 /// The words of a row on one line, without ids: one in brackets goes, and one of the row's own that was
 /// used as a name ("T3 is late") becomes the name.
-fn words(written: &serde_json::Value, about: &[Cited]) -> String {
+pub(super) fn words(written: &serde_json::Value, about: &[Cited]) -> String {
     let text = cite::strip(written.as_str().unwrap_or_default());
     let mut out = String::with_capacity(text.len());
     for piece in text.split_inclusive(|c: char| !c.is_ascii_alphanumeric()) {
@@ -384,8 +426,9 @@ fn rows(
     out
 }
 
-/// The plan in `reply`, or why it isn't one.
-pub fn read(reply: &str, refs: &[Cited]) -> Result<Lists> {
+/// The plan in `reply` and what it would change, or why it isn't one. `today` is the user's day. A change that
+/// can't be read is left out, and a reply with nothing but changes is no plan.
+pub fn read(reply: &str, refs: &[Cited], today: NaiveDate) -> Result<(Lists, Vec<Draft>)> {
     let day: WrittenDay = json_in(reply).ok_or_else(|| {
         Error::Other(
             "The model's reply wasn't in the form PM asked for, so it can't be used.".into(),
@@ -401,7 +444,19 @@ pub fn read(reply: &str, refs: &[Cited]) -> Result<Lists> {
             "The model's reply named nothing in PM, so it can't be used.".into(),
         ));
     }
-    Ok(lists)
+    // Each by itself, so an odd one doesn't take the plan or the others with it.
+    let changes: Vec<drafts::Written> = day
+        .changes
+        .into_iter()
+        .filter_map(|c| serde_json::from_value(c).ok())
+        .collect();
+    Ok((lists, drafts::drafts(&changes, refs, today)))
+}
+
+/// The line of the day that a reply names, in its own word for it.
+pub fn read_pick(reply: &str) -> Option<String> {
+    let all: serde_json::Value = json_in(reply)?;
+    Some(all.get("pick")?.as_str()?.to_owned())
 }
 
 /// The notes of a first look at one project, as lines of the bundle that follows. A reply that can't be read

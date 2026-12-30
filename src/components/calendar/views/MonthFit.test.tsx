@@ -6,12 +6,11 @@
 // Both Months draw only what a day has room for (`parts/monthRoom`), count the rest in "+N more",
 // keep the new event's ghost, and follow the pane and the Text size.
 
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CalendarEvent } from "../../../lib/types";
 import { DRAFT_EVENT_ID } from "../../../lib/calendar-layout";
 import { longDay } from "../parts/useMonthGrid";
-import { TerminalMonthTable } from "../terminal/TerminalMonthTable";
 
 let depth = "standard";
 let paneH = 600;
@@ -139,7 +138,14 @@ describe("MonthView shows what fits", () => {
     expect(button.previousElementSibling?.textContent).toBe("13");
     resize(720);
     expect(document.querySelectorAll("[data-draft-event]")).toHaveLength(1);
-    expect([chips(), more()]).toEqual([2, "+3 more"]);
+    expect([chips(), more()]).toEqual([3, "+2 more"]);
+  });
+
+  it("draws every event of a busy day in a row with the room for them", () => {
+    paneH = 1000;
+    shared(five);
+    expect(chips()).toBe(5);
+    expect(screen.queryByRole("button", { name: new RegExp(`more on ${TUE}$`) })).toBeNull();
   });
 
   it("follows the Text size while it is open", () => {
@@ -176,74 +182,25 @@ describe("MonthView shows what fits", () => {
   });
 });
 
-describe("TerminalMonthTable shows what fits", () => {
-  const table = (events: CalendarEvent[]) =>
+describe("MonthView as text", () => {
+  it("is the same stream, with the same count of what a week has no room for", () => {
+    paneH = 540;
+    shared(five);
+    const [fit, rest] = [chips(), more()];
+    const tall = document.querySelector<HTMLElement>(".overflow-y-auto > div")!.style.height;
+    cleanup();
     render(
-      <TerminalMonthTable
+      <MonthView
+        text
         cursor={new Date(2026, 9, 1)}
-        events={events}
+        events={five}
         colorOf={() => "#336699"}
+        onFocusDate={() => {}}
       />,
     );
-  const weeks = () => document.querySelector<HTMLElement>(".overflow-y-auto")!;
-
-  it("counts what a week has no room for, follows the pane, and keeps the ghost", () => {
-    paneH = 450; // five weeks of 90 px
-    table([...five, draft]);
-    expect([chips(), more()]).toEqual([1, "+4 more"]);
-    expect(document.querySelectorAll(`[data-piece-of="${DRAFT_EVENT_ID}"]`)).toHaveLength(1);
-    resize(200);
-    expect([chips(), more()]).toEqual([0, "+5 more"]);
-    expect(document.querySelectorAll(`[data-piece-of="${DRAFT_EVENT_ID}"]`)).toHaveLength(1);
-    expect((weeks().firstElementChild as HTMLElement).style.minHeight).toBe("61px");
-    expect((weeks().previousElementSibling as HTMLElement).style.paddingRight).toBe("15px");
-  });
-
-  it("puts the count beside the day number while the ghost takes a full day's room", () => {
-    paneH = 200;
-    table([...five, ...trips.slice(0, 1), draft]);
-    // A lane of bands in the least row: no chip fits under it.
-    const button = screen.getByRole("button", { name: `5 more on ${TUE}` });
-    expect(button.textContent).toBe("+5");
-    expect(button.previousElementSibling?.textContent).toBe("13");
-  });
-
-  it("counts bands past the lanes it has room for", () => {
-    paneH = 200;
-    table([...five, ...trips]);
-    expect(more()).toBe("+8 more");
-  });
-
-  it("starts another month at its top, or with today's week in view", () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date(2026, 9, 28, 12)); // October's fifth week
-    paneH = 200; // rows of 61
-    const month = (m: number) => (
-      <TerminalMonthTable cursor={new Date(2026, m, 1)} events={five} colorOf={() => "#336699"} />
-    );
-    const { rerender } = render(month(9));
-    expect(weeks().scrollTop).toBe(5 * 61 - 200);
-    weeks().scrollTop = 40;
-    resize(330); // rows of 66: the user's scroll stays
-    expect(weeks().scrollTop).toBe(40);
-    resize(201);
-    rerender(month(0));
-    expect(weeks().scrollTop).toBe(0);
-    weeks().scrollTop = 40;
-    rerender(month(9));
-    expect(weeks().scrollTop).toBe(5 * 61 - 201);
-  });
-
-  it("closes a day's list once its week is scrolled out of sight", () => {
-    paneH = 200; // rows of 61: the 13th's is the third, from 122
-    table(five);
-    const open = () => fireEvent.click(screen.getByRole("button", { name: `4 more on ${TUE}` }));
-    open();
-    weeks().scrollTop = 100;
-    fireEvent.scroll(weeks());
-    expect(screen.queryByRole("dialog", { name: TUE })).not.toBeNull();
-    weeks().scrollTop = 183;
-    fireEvent.scroll(weeks());
-    expect(screen.queryByRole("dialog", { name: TUE })).toBeNull();
+    expect([chips(), more()]).toEqual([fit, rest]);
+    expect(document.querySelector<HTMLElement>(".overflow-y-auto > div")!.style.height).toBe(tall);
+    // Flat, and out of reach of the looks' own rules for the grid.
+    expect(document.querySelector("[class*='pm-cal-'], .pm-ev")).toBeNull();
   });
 });

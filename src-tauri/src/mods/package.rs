@@ -64,7 +64,8 @@ pub const SIGNATURE: &str = "pmmod/signature.minisig";
 pub const LICENCE: &str = "AGPL-3.0-or-later";
 
 /// The permission ids a manifest may declare (spec §1.5): API 1.0's sixteen, then first party's own
-/// two. `api::permissions::POLICIES` says what each comes to, and a test there pins this list to it.
+/// two, then 1.6's `calendar.pick` and `calendar.sync` (first party's as well).
+/// `api::permissions::POLICIES` says what each comes to, and a test there pins this list to it.
 pub const PERMISSIONS: &[&str] = &[
     "storage",
     "ui.tab",
@@ -84,6 +85,8 @@ pub const PERMISSIONS: &[&str] = &[
     "links",
     "map.tiles",
     "people.places",
+    "calendar.pick",
+    "calendar.sync",
 ];
 
 /// Whether `s` is shaped like a permission id: one word, or two joined by a dot, each of 1 to 32
@@ -102,7 +105,7 @@ pub fn is_permission_id(s: &str) -> bool {
 /// one is ever a mod here (#1269). `scripts/pack-mod.mjs` mirrors this list and the next two, its test
 /// and `scripts/check-mods.mjs` hold them equal, and `tests/mod-permission-rules.json` is read by both
 /// sides' tests.
-pub const FIRST_PARTY_PERMISSIONS: &[&str] = &["map.tiles", "people.places"];
+pub const FIRST_PARTY_PERMISSIONS: &[&str] = &["map.tiles", "people.places", "calendar.sync"];
 
 /// Where the people in the address book live. A mod that may know that must have no way to pass it on.
 pub const PEOPLE_PLACES: &str = "people.places";
@@ -114,8 +117,16 @@ pub const BESIDE_PEOPLE_PLACES: &[&str] = &["storage", "ui.tab", "map.tiles"];
 /// The contributions such a manifest may have, by the same rule: a tab and help pages, whose words are
 /// fixed in its package. `calendar.overlay` isn't one. It puts words the mod writes while it runs into
 /// PM's own Calendar, under `storage` alone (`calendar.overlay.set`), so no permission would give it
-/// away.
+/// away. Nor is `focus.panel`, for the same reason: its lines stand on Focus, and one may open an address.
+/// `voice.input` and `voice.meetings` give the mod nothing at all; they have no business beside people's
+/// homes, so they aren't either.
 pub const CONTRIBUTIONS_BESIDE_PEOPLE_PLACES: &[&str] = &["nav.tab", "help"];
+
+/// The contribution that makes a mod the switch for PM's voice input. Only a first-party manifest may have
+/// it: what it turns on is PM's microphone.
+pub const VOICE_INPUT: &str = "voice.input";
+/// The same for PM's meeting recorder.
+pub const VOICE_MEETINGS: &str = "voice.meetings";
 
 /// What may not stand beside [`PEOPLE_PLACES`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -371,6 +382,13 @@ pub struct Contributions {
     pub nav_tab: Option<String>,
     /// The overlay's label in the calendar's source list.
     pub calendar_overlay: Option<String>,
+    /// The heading of the panel PM draws for it on Focus.
+    pub focus_panel: Option<String>,
+    /// The mod is the switch for PM's own voice input (#1268). It is given nothing for it: no sound and no
+    /// words. An Atlas mod only.
+    pub voice_input: bool,
+    /// The same for PM's meeting recorder (#1271).
+    pub voice_meetings: bool,
     pub help: Vec<HelpEntry>,
 }
 
@@ -382,11 +400,17 @@ impl Contributions {
         let Self {
             nav_tab,
             calendar_overlay,
+            focus_panel,
+            voice_input,
+            voice_meetings,
             help,
         } = self;
         [
             ("nav.tab", nav_tab.is_some()),
             ("calendar.overlay", calendar_overlay.is_some()),
+            ("focus.panel", focus_panel.is_some()),
+            (VOICE_INPUT, *voice_input),
+            (VOICE_MEETINGS, *voice_meetings),
             ("help", !help.is_empty()),
         ]
         .into_iter()
@@ -519,14 +543,45 @@ struct RawContributions {
     nav_tab: Option<RawLabel>,
     #[serde(rename = "calendar.overlay", default, deserialize_with = "present")]
     calendar_overlay: Option<RawLabel>,
+    #[serde(rename = "focus.panel", default, deserialize_with = "present")]
+    focus_panel: Option<RawFocusPanel>,
+    #[serde(rename = "voice.input", default, deserialize_with = "present")]
+    voice_input: Option<RawVoiceInput>,
+    #[serde(rename = "voice.meetings", default, deserialize_with = "present")]
+    voice_meetings: Option<RawVoiceInput>,
     #[serde(default)]
     help: Vec<HelpEntry>,
 }
+
+/// `{}`: there is nothing to say about it yet.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawVoiceInput {}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawLabel {
     label: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawFocusPanel {
+    label: String,
+    /// How PM draws it. It is read here only to be refused when PM doesn't know it: what draws the lines
+    /// asks the stored manifest (`mods::focus::is_strip`).
+    #[serde(default, rename = "shape", deserialize_with = "present")]
+    _shape: Option<FocusShape>,
+}
+
+/// The shapes a `focus.panel` may have.
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum FocusShape {
+    /// A panel with every line. What no `shape` means.
+    Panel,
+    /// One line a day along the top.
+    Strip,
 }
 
 #[derive(Deserialize)]
@@ -1400,6 +1455,10 @@ fn permission_fault(tier: Tier, asked: &BTreeSet<&str>, contributions: &[&str]) 
         if let Some(p) = FIRST_PARTY_PERMISSIONS.iter().find(|p| asked.contains(*p)) {
             return Some(format!("only an Atlas mod may ask for {}", quote(p)));
         }
+        let switches = [VOICE_INPUT, VOICE_MEETINGS];
+        if let Some(switch) = switches.iter().find(|s| contributions.contains(*s)) {
+            return Some(format!("only an Atlas mod may have a {switch}"));
+        }
     }
     if !asked.contains(PEOPLE_PLACES) {
         return None;
@@ -1738,6 +1797,9 @@ fn parse_contributions(
     if let Some(overlay) = &raw.calendar_overlay {
         plain_text("calendar.overlay's label", &overlay.label, 40, false, false)?;
     }
+    if let Some(panel) = &raw.focus_panel {
+        plain_text("focus.panel's label", &panel.label, 40, false, false)?;
+    }
     if raw.help.len() > 64 {
         return Err(manifest_error("too many help entries"));
     }
@@ -1753,6 +1815,9 @@ fn parse_contributions(
     Ok(Contributions {
         nav_tab: raw.nav_tab.map(|t| t.label),
         calendar_overlay: raw.calendar_overlay.map(|o| o.label),
+        focus_panel: raw.focus_panel.map(|p| p.label),
+        voice_input: raw.voice_input.is_some(),
+        voice_meetings: raw.voice_meetings.is_some(),
         help: raw.help,
     })
 }
@@ -3206,6 +3271,12 @@ pub(crate) mod tests {
         refused_manifest("no why", Refusal::Manifest, |m| {
             m["permissions"][0]["why"] = json!("")
         });
+        for shape in [json!("banner"), json!("Strip"), json!(null), json!(1)] {
+            let what = format!("focus.panel shaped {shape}");
+            refused_manifest(&what, Refusal::Manifest, |m| {
+                m["contributions"]["focus.panel"] = json!({"label": "Lines", "shape": shape})
+            });
+        }
         refused_manifest("nav.tab without ui.tab", Refusal::Manifest, |m| {
             m["permissions"].as_array_mut().unwrap().remove(1);
         });
@@ -3227,6 +3298,7 @@ pub(crate) mod tests {
         for c in contributions {
             m["contributions"][*c] = match *c {
                 "help" => json!([{"id": "dates", "title": "Dates", "body": "What it shows."}]),
+                VOICE_INPUT | VOICE_MEETINGS => json!({}),
                 _ => json!({"label": "Dates"}),
             };
         }
@@ -3436,13 +3508,26 @@ pub(crate) mod tests {
         let all = Contributions {
             nav_tab: Some("Map".into()),
             calendar_overlay: Some("Dates".into()),
+            focus_panel: Some("Lines".into()),
+            voice_input: true,
+            voice_meetings: true,
             help: vec![HelpEntry {
                 id: "a".into(),
                 title: "A".into(),
                 body: "a".into(),
             }],
         };
-        assert_eq!(all.names(), ["nav.tab", "calendar.overlay", "help"]);
+        assert_eq!(
+            all.names(),
+            [
+                "nav.tab",
+                "calendar.overlay",
+                "focus.panel",
+                "voice.input",
+                "voice.meetings",
+                "help"
+            ]
+        );
         assert!(Contributions::default().names().is_empty());
         let mut stay = Vec::new();
         for c in all.names() {

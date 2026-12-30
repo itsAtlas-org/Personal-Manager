@@ -1,0 +1,258 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! A change asked for in the Focus box (#1446): [`crate::assistant::orders`] says what a line asks for, and
+//! this asks the assistant's model and hands the drafts to [`changes::propose`], which shows them, or makes a
+//! small one at once where the person said so. What the page shows then is `assistant_changes.rs`'s.
+
+use chrono::{DateTime, Utc};
+use chrono_tz::Tz;
+use rusqlite::Connection;
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Manager};
+
+use crate::assistant::changes::{self, Change, Draft, From, Now, Origin, Proposed};
+use crate::assistant::events::{self, At};
+use crate::assistant::focus;
+use crate::assistant::orders::{self, Asked, Before, Outcome};
+use crate::assistant::{Small, Switches};
+use crate::blocking::spawn_blocking_result;
+use crate::calendar::CalendarEvent;
+use crate::error::{Error, Result};
+use crate::llm_gateway::{self, LlmOutcome, Role};
+use crate::openrouter::ChatMessage;
+use crate::reply_shape::ReplyShape;
+use crate::{clock, flags, AppState};
+
+use super::assistant_changes::{require_changes_window, require_on, ASSISTANT_CHANGED};
+use super::assistant_focus::before_it;
+use super::shared::resolve_zone;
+use super::spend::log_usage;
+
+/// What came of a line that asks for a change.
+#[derive(Serialize)]
+#[serde(tag = "result", rename_all = "snake_case")]
+pub enum Ordered {
+    /// Waiting for a yes, or made already.
+    Proposed { proposed: Proposed },
+    /// The line fits several things. The person picks one ([`pick_focus_change`]).
+    Which { options: Vec<Pick> },
+    /// A new event, for the Calendar tab's own form. Nothing is saved before the person does that there.
+    NewEvent { title: String, at: At },
+    /// An event at another time, or each the line may mean. The Calendar tab moves it after the person's yes.
+    MoveEvent { events: Vec<CalendarEvent>, at: At },
+    /// Nothing was changed, and why.
+    Nothing { why: String },
+}
+
+#[derive(Serialize)]
+pub struct Pick {
+    pub label: String,
+    pub draft: Draft,
+}
+
+/// Turn one line into changes. `flag` is a reminder the router found done, which needs no model
+/// where the line has its words.
+#[tauri::command]
+pub async fn change_from_focus(
+    window: tauri::Window,
+    text: String,
+    flag: Option<i64>,
+) -> Result<Ordered> {
+    require_changes_window(&window)?;
+    let app = window.app_handle().clone();
+    let typed = focus::typed(&text)?;
+    let state = app.state::<AppState>();
+    state.mark_user_activity();
+    state.in_one_vault(Box::pin(order(&app, typed, flag))).await
+}
+
+/// The person picked which one they meant.
+#[tauri::command]
+pub async fn pick_focus_change(
+    window: tauri::Window,
+    text: String,
+    draft: Draft,
+) -> Result<Ordered> {
+    require_changes_window(&window)?;
+    let app = window.app_handle().clone();
+    let typed = focus::typed(&text)?;
+    let plain = {
+        let state = app.state::<AppState>();
+        let conn = state.conn()?;
+        !focus::leans(&typed, clock::today_in_at(resolve_zone(&conn), Utc::now()))
+    };
+    propose(&app, typed, vec![draft], plain).await
+}
+
+async fn order(app: &AppHandle, typed: String, flag: Option<i64>) -> Result<Ordered> {
+    let flag = match flag {
+        Some(id) => {
+            let state = app.state::<AppState>();
+            let conn = state.conn()?;
+            let zone = resolve_zone(&conn);
+            let all = flags::describe_active(&conn, &clock::today_sql_in(zone), zone)?;
+            let label = all.iter().find(|f| f.id == id).map(|f| f.label.as_str());
+            match label {
+                Some(l) if orders::means_reminder(&conn, &typed, l, Utc::now(), zone)? => Some(id),
+                _ => None,
+            }
+        }
+        None => None,
+    };
+    if let Some(id) = flag {
+        let draft = Draft {
+            change: Change::ResolveFlag { id },
+            reason: String::new(),
+            based_on: Vec::new(),
+        };
+        return propose(app, typed, vec![draft], true).await;
+    }
+    // It leaves this function only as something to show: no calendar is changed from here (I-22).
+    if events::plainly_calendar(&typed) {
+        return for_the_calendar(app, typed).await;
+    }
+    let asked = {
+        let typed = typed.clone();
+        read(app, move |conn, now, zone| {
+            Asked::read(conn, &typed, before(conn)?, now, zone)
+        })
+        .await?
+    };
+    let reply = ask(app, &asked.messages(), &orders::shape()).await?;
+    let outcome = reply.and_then(|t| asked.outcome(&t)).ok_or_else(unusable)?;
+    match outcome {
+        Outcome::Changes(drafts) => propose(app, typed, drafts, asked.plain()).await,
+        Outcome::Which(options) => Ok(Ordered::Which {
+            options: options
+                .into_iter()
+                .map(|(label, draft)| Pick { label, draft })
+                .collect(),
+        }),
+        Outcome::Calendar => for_the_calendar(app, typed).await,
+        Outcome::Nothing => Ok(Ordered::Nothing {
+            why: "PM didn't find what to change. Name the task or milestone as it is called in PM."
+                .into(),
+        }),
+    }
+}
+
+/// A line about the calendar: what it asks for, to be shown.
+async fn for_the_calendar(app: &AppHandle, typed: String) -> Result<Ordered> {
+    let asked = read(app, move |conn, now, zone| {
+        events::Asked::read(conn, &typed, now, zone)
+    })
+    .await?;
+    let reply = ask(app, &asked.messages(), &events::shape()).await?;
+    let nothing = |why: &str| Ordered::Nothing { why: why.into() };
+    Ok(
+        match reply.and_then(|t| asked.outcome(&t)).ok_or_else(unusable)? {
+            events::Outcome::New { title, at } => Ordered::NewEvent { title, at },
+            events::Outcome::Move { events, at } => Ordered::MoveEvent { events, at },
+            events::Outcome::Other => nothing(
+                "From this box PM can add an event or move one. For anything else, open it in the Calendar.",
+            ),
+            events::Outcome::Nothing => nothing(
+                "PM didn't find which event you mean, or when. Name it as it is called in your calendar, with the new \
+                 day or time.",
+            ),
+        },
+    )
+}
+
+/// Read the vault for a line, off the main thread.
+async fn read<T: Send + 'static>(
+    app: &AppHandle,
+    find: impl FnOnce(&Connection, DateTime<Utc>, Tz) -> Result<T> + Send + 'static,
+) -> Result<T> {
+    let device = crate::location::commands::this_device(app)?;
+    let app = app.clone();
+    spawn_blocking_result("the Focus box", move || {
+        let state = app.state::<AppState>();
+        let conn = state.conn()?;
+        require_on(Switches::read(&conn, &device)?)?;
+        find(&conn, Utc::now(), resolve_zone(&conn))
+    })
+    .await
+}
+
+/// Ask the assistant's model. `None` where the reply stopped halfway: it may have left out the half that
+/// matters.
+async fn ask(
+    app: &AppHandle,
+    messages: &[ChatMessage],
+    shape: &ReplyShape,
+) -> Result<Option<String>> {
+    let plan = llm_gateway::resolve_plan(app, Role::Assistant)?
+        .ok_or_else(|| Error::Other(llm_gateway::no_provider_message_for(app, Role::Assistant)))?
+        .while_somebody_waits();
+    let LlmOutcome { completion, meta } =
+        llm_gateway::complete(app, &plan, messages, false, Some(shape)).await?;
+    let model = completion
+        .model
+        .as_deref()
+        .or(Some(plan.primary_model_id()));
+    log_usage(
+        &*app.state::<AppState>().conn()?,
+        "background",
+        model,
+        &completion.usage,
+        &meta,
+    );
+    Ok(completion.usable_text().map(str::to_owned))
+}
+
+fn unusable() -> Error {
+    Error::Other("The assistant's reply can't be used, so nothing was changed. Try again.".into())
+}
+
+/// What the line may go on from: the last change asked for here, or the last answer, whichever came later.
+fn before(conn: &Connection) -> Result<Option<Before>> {
+    let answered = before_it(conn)?;
+    let changed = orders::before(conn, Utc::now())?.filter(|b| b.is_later_than(answered.as_ref()));
+    Ok(changed.or_else(|| answered.as_ref().map(Before::answered)))
+}
+
+/// The line the last change here was asked with, where that came after `answered`: for the router.
+pub(super) fn last_order(
+    conn: &Connection,
+    answered: Option<&focus::Exchange>,
+) -> Result<Option<String>> {
+    let last = orders::before(conn, Utc::now())?;
+    Ok(last.filter(|b| b.is_later_than(answered)).map(|b| b.said))
+}
+
+async fn propose(
+    app: &AppHandle,
+    typed: String,
+    drafts: Vec<Draft>,
+    plain: bool,
+) -> Result<Ordered> {
+    let device = crate::location::commands::this_device(app)?;
+    let mut proposed = {
+        let app = app.clone();
+        spawn_blocking_result("the assistant", move || {
+            let state = app.state::<AppState>();
+            let conn = state.conn()?;
+            let switches = Switches::read(&conn, &device)?;
+            require_on(switches)?;
+            let zone = resolve_zone(&conn);
+            let now = Now {
+                today: clock::today_sql_in(zone),
+                zone,
+            };
+            let choice = if plain { switches.small } else { Small::Ask };
+            changes::propose(&conn, Origin::of(From::Focus), &typed, drafts, choice, &now)
+        })
+        .await?
+    };
+    std::mem::take(&mut proposed.after).finish(&app.state::<AppState>(), app);
+    let _ = app.emit(ASSISTANT_CHANGED, ());
+    Ok(if proposed.entries.is_empty() {
+        Ordered::Nothing {
+            why: "It is like that already, or it can't be done. Nothing was changed.".into(),
+        }
+    } else {
+        Ordered::Proposed { proposed }
+    })
+}

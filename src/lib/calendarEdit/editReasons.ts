@@ -26,6 +26,7 @@ import type {
 } from "../types";
 import type { DraftProblem, EditorField } from "./eventDraft";
 import { rsvpLabel } from "./rsvp";
+import { isEditableProvider, sayFor } from "./serviceWords";
 import { placedForThisWindow, settingsPlace } from "./settingsPlace";
 
 function unreachable(value: never): never {
@@ -33,6 +34,10 @@ function unreachable(value: never): never {
 }
 
 const NOT_ORGANISER = "Someone else organises this event.";
+
+/** A new event is there, and PM couldn't keep its people or reminder beside it. */
+export const notKeptText = (title: string) =>
+  `PM couldn't keep the people and reminder of “${title.trim() || "(no title)"}”. Open the event to add them again.`;
 
 /** What stays the organiser's on an event they haven't let guests change (C14c), its video call
  *  (C18) and its calendar (C18d) among it. */
@@ -58,7 +63,7 @@ export const A11_NOTE =
 export function reasonText(reason: ReadOnlyReason): string {
   switch (reason) {
     case "not_google":
-      return "This event comes from a calendar PM can only read: a subscription, an Outlook calendar or an iCloud calendar.";
+      return "This event comes from a calendar subscription, which PM can only read.";
     case "editing_off":
       // The backend says this sentence too, and a Rust test looks for it here as one literal.
       return placedForThisWindow(
@@ -107,6 +112,15 @@ export function reasonText(reason: ReadOnlyReason): string {
     // Another service's, Google's old Hangouts, or a bare link (C18 critique C2-L2).
     case "other_call":
       return "This event's video call is a kind PM can't change, so PM leaves it as it is. Change it in Google Calendar.";
+    // What only Google Calendar has. The editor hides those fields, so it never shows this there.
+    case "not_on_outlook":
+      return "PM can't change an Outlook event's colour, video call or calendar.";
+    case "not_on_icloud":
+      return "PM can't change an iCloud event's colour, visibility, guests, video call or calendar.";
+    case "guests_on_icloud":
+      return "PM doesn't change iCloud events that have guests yet, because Apple may email them. Change it in Apple's Calendar.";
+    case "meeting_text":
+      return "Outlook keeps this online meeting's joining details in its description, so PM leaves it as it is.";
     default:
       return unreachable(reason);
   }
@@ -142,15 +156,17 @@ export interface EventRights {
  *  drag (C16a), so none offers what the others refuse; the backend checks again on Google's copy at
  *  every write. */
 export function eventRights(ev: CalendarEvent, overview: CalendarOverview | null): EventRights {
+  const say = sayFor(ev.calendar_id);
   const none = (reason: string | null): EventRights => ({
     canEdit: false,
     canDelete: false,
     removes: false,
     canRetime: false,
-    reason,
+    reason: reason && say(reason),
   });
   const cal = overview?.calendars.find((c) => c.id === ev.calendar_id);
-  const on = cal?.provider === "google" && overview?.editing[cal.source_id] === "on";
+  const editable = isEditableProvider(cal?.provider);
+  const on = editable && cal !== undefined && overview?.editing[cal.source_id] === "on";
   // Someone else's event says what the user may still do from this copy: reply when it's on the
   // guest list, which the strip above the line offers, their own settings, and how when editing is
   // off (C14b, C14c). A special kind is never "someone else's": Google's list for its kind replaces
@@ -161,7 +177,7 @@ export function eventRights(ev: CalendarEvent, overview: CalendarOverview | null
     return none(notOrganizerText(ev.can_respond === true, on));
   }
   if (ev.edit_block) return none(reasonText(ev.edit_block));
-  if (cal?.provider !== "google") return none(null);
+  if (!editable) return none(null);
   if (!on) {
     return none(
       theirs ? notOrganizerText(ev.can_respond === true, false) : reasonText("editing_off"),
@@ -192,7 +208,7 @@ export function eventRights(ev: CalendarEvent, overview: CalendarOverview | null
     canDelete,
     removes: canDelete && removesCopy(ev),
     canRetime: ev.can_retime === true,
-    reason,
+    reason: reason && say(reason),
   };
 }
 
@@ -312,13 +328,14 @@ const READABLE_ROLES: readonly string[] = [
   "reader",
 ];
 
-/** Whether PM can copy `ev` (Duplicate, C18c): a Google event of the ordinary kind on a calendar
+/** Whether PM can copy `ev` (Duplicate, C18c): an account's event of the ordinary kind on a calendar
  *  whose details the account can read, editing on or not, since the copy is read afresh and made on
  *  a calendar of the user's choosing. Birthdays and Gmail events aren't copied (C20 makes their own
  *  fields editable, not copyable). The view also needs a calendar to put the copy on. */
 export function duplicable(ev: CalendarEvent, calendar: Calendar | undefined | null): boolean {
   return (
-    calendar?.provider === "google" &&
+    !!calendar &&
+    isEditableProvider(calendar.provider) &&
     READABLE_ROLES.includes(calendar.access_role ?? "") &&
     (ev.event_type ?? "default") === "default"
   );
@@ -507,7 +524,7 @@ export function writeWarningText(
       return `On ${calendar || "its new calendar"} it became a new event in Google, so the milestone or reminder to prepare linked to it stays with the old one.`;
     // Raised only when the event was in a project (#1333); the earlier part still is.
     case "project_link_not_carried":
-      return "PM couldn't link the new part to its project. Open it to link it.";
+      return "PM couldn't bring the event's project, people or reminder to its new part. Open it to add them.";
     default:
       return unreachable(warning);
   }

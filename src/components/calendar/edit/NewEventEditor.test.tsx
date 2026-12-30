@@ -72,6 +72,7 @@ vi.mock("./useEventWrites", () => ({
 // The repeat menu's two reads, answered as the test says.
 vi.mock("../../../lib/ipc", async (importOriginal) => ({
   ...(await importOriginal<object>()),
+  searchPeople: async () => [{ id: 4, display_name: "Sam Okafor", is_me: false }],
   recurrencePresets: (day: string) => recurrencePresets(day),
   describeRecurrence: (rule: RepeatRule, start: RepeatStart) => describeRecurrence(rule, start),
 }));
@@ -369,6 +370,28 @@ describe("NewEventEditor", () => {
   it("puts focus on the title when it opens", () => {
     open();
     expect(document.activeElement).toBe(title());
+  });
+
+  it("people and PM's reminder go beside the event, never in it, and are asked about on closing", async () => {
+    createEvent.mockResolvedValue(saved);
+    const { onClose } = open();
+    fireEvent.click(screen.getByRole("button", { name: "Add a person" }));
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "sam" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Sam Okafor" }));
+    fireEvent.change(screen.getByRole("combobox", { name: "Remind me in PM" }), {
+      target: { value: "7" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole("button", { name: "Keep editing" }));
+    fireEvent.change(title(), { target: { value: "Concert" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(JSON.stringify(createEvent.mock.calls)).not.toMatch(/Okafor|kept/);
+    expect(noteCreateResult.mock.calls[0][0].kept).toEqual({
+      people: [{ id: 4, name: "Sam Okafor" }],
+      days: 7,
+    });
   });
 
   it("Save creates and closes on saved, remembering the calendar", async () => {
@@ -2720,5 +2743,51 @@ describe("NewEventEditor's description (C19d)", () => {
       expect((button as HTMLButtonElement).disabled).toBe(true);
     }
     await act(async () => answer.answer(saved));
+  });
+});
+
+describe("a new event on an iCloud calendar (#1491)", () => {
+  const APPLE = "icloudcal:me@x.com";
+  const HOME = `${APPLE}:/1/home/`;
+  const withApple: CalendarOverview = {
+    ...overview,
+    accounts: [...overview.accounts, { ...account(ME), id: APPLE, provider: "icloud" }],
+    calendars: [
+      ...overview.calendars,
+      calendar(APPLE, "/1/home/", { name: "Home", provider: "icloud" }),
+    ],
+    editing: { ...overview.editing, [APPLE]: "on" },
+  };
+
+  it("has no guests, colour, visibility or formatting, and saves the rest", async () => {
+    createEvent.mockResolvedValue(saved);
+    open({ overview: withApple, calendarId: HOME });
+    expect(screen.getByText(/can.t add guests to iCloud events yet/)).toBeTruthy();
+    expect(screen.queryByLabelText(/Visibility/)).toBeNull();
+    expect(screen.queryByRole("toolbar", { name: "Description formatting" })).toBeNull();
+    expect(document.body.textContent).not.toContain("Google");
+    typeOver(title(), "Dentist");
+    await ctrlS();
+    const [calendarId, draft] = createEvent.mock.calls[0];
+    expect(calendarId).toBe(HOME);
+    expect(draft).toEqual(sentFor("Dentist").draft);
+  });
+
+  it("a copy says what it left behind, and its words can be edited", () => {
+    const fields: EditorFields = {
+      ...seed,
+      summary: "Lunch",
+      visibility: "private",
+      description: "Bring <b>the form</b>",
+    };
+    open({ overview: withApple, calendarId: HOME, handover: handed(fields, { calendarId: HOME }) });
+    expect(
+      screen.getByText(
+        "Left out, since PM can't put it on an iCloud event: visibility, the description's formatting.",
+      ),
+    ).toBeTruthy();
+    const box = screen.getByRole("textbox", { name: "Description" });
+    expect(box.textContent).toBe("Bring the form");
+    expect(box.querySelector("b")).toBeNull();
   });
 });

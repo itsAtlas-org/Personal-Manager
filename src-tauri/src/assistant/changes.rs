@@ -17,6 +17,8 @@
 //! **Things move on.** A row keeps how its thing was `before` and `after`. If the thing isn't as it was,
 //! [`decide`] and [`undo`] say what is different and do nothing, until the person says to go ahead.
 //!
+//! **Another app's suggestion** comes in by [`left_by_app`] and always waits.
+//!
 //! **Who may skip the question.** A lone small change ([`Change::is_small`]) from a line typed in the Focus
 //! box, whose texts are the person's own words, once they said so ([`super::Small`]). The caller says where a
 //! batch comes from, never the model, and whether the words are theirs is worked out here from the line
@@ -42,6 +44,8 @@ const MOST: usize = 50;
 const REASON_MAX: usize = 300;
 const SOURCE_MAX: usize = 160;
 const SOURCES_MAX: usize = 6;
+/// The most suggestions of other apps that wait at once.
+const FROM_APPS_MOST: usize = 20;
 
 /// Where a batch comes from: `assistant_batches.came_from`. No CHECK holds these, so another kind needs no
 /// migration; a word this build doesn't know reads as [`From::Elsewhere`], which always asks.
@@ -56,11 +60,23 @@ pub enum From {
     Notice,
     /// Taken from an answer in a chat.
     Chat,
+    /// Another app on this computer, through PM's own server for them (`mods::mcp`). `said` is its name. What it
+    /// suggests waits ([`left_by_app`]); what it was allowed to change is made at once ([`record`]).
+    App,
+    /// "Make it a task" on the line of the day.
+    Pick,
     Elsewhere,
 }
 
 impl From {
-    const KNOWN: [From; 4] = [From::Focus, From::Report, From::Notice, From::Chat];
+    const KNOWN: [From; 6] = [
+        From::Focus,
+        From::Report,
+        From::Notice,
+        From::Chat,
+        From::App,
+        From::Pick,
+    ];
 
     fn word(self) -> &'static str {
         match self {
@@ -68,6 +84,8 @@ impl From {
             From::Report => "report",
             From::Notice => "notice",
             From::Chat => "chat",
+            From::App => "app",
+            From::Pick => "pick",
             From::Elsewhere => "elsewhere",
         }
     }
@@ -77,9 +95,9 @@ impl From {
         known.unwrap_or(From::Elsewhere)
     }
 
-    /// The assistant thought of it by itself, with nobody asking.
+    /// Nobody asked for it: the assistant thought of it by itself, or another app did.
     fn unasked(self) -> bool {
-        matches!(self, From::Report | From::Notice)
+        matches!(self, From::Report | From::Notice | From::App)
     }
 }
 
@@ -105,7 +123,7 @@ impl Origin {
 /// `assistant_changes.state`: the whole set, held to the table's CHECK by a test.
 #[cfg(test)]
 const STATES: [&str; 4] = [PROPOSED, APPLIED, UNDONE, REJECTED];
-const PROPOSED: &str = "proposed";
+pub(super) const PROPOSED: &str = "proposed";
 const APPLIED: &str = "applied";
 const UNDONE: &str = "undone";
 const REJECTED: &str = "rejected";
@@ -164,6 +182,17 @@ pub enum Change {
     },
     DeleteTask {
         id: i64,
+    },
+    /// Only in a project that is there: PM makes none from a name somebody else wrote.
+    AddMilestone {
+        label: String,
+        project: String,
+        #[serde(default)]
+        date: Option<String>,
+    },
+    MilestoneLabel {
+        id: i64,
+        label: String,
     },
     MilestoneStatus {
         id: i64,
@@ -229,7 +258,9 @@ impl Change {
             Change::EditTask { id, .. }
             | Change::TaskStatus { id, .. }
             | Change::DeleteTask { id } => (Thing::Task, Some(*id)),
-            Change::MilestoneStatus { id, .. }
+            Change::AddMilestone { .. } => (Thing::Milestone, None),
+            Change::MilestoneLabel { id, .. }
+            | Change::MilestoneStatus { id, .. }
             | Change::MilestoneDate { id, .. }
             | Change::QuietMilestone { id } => (Thing::Milestone, Some(*id)),
             Change::ResolveFlag { id } | Change::QuietFlag { id } => (Thing::Flag, Some(*id)),
@@ -238,7 +269,7 @@ impl Change {
 }
 
 /// A change as a caller hands it in, with why and what it is based on.
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Draft {
     pub change: Change,
     #[serde(default)]
@@ -287,6 +318,20 @@ pub struct Entry {
     /// When it was decided, or suggested while it waits; and when it was undone.
     pub at: String,
     pub undone_at: Option<String>,
+    /// The id of its task or milestone, once there is one.
+    #[serde(skip)]
+    target: Option<i64>,
+}
+
+impl Entry {
+    /// The task (`true`) or milestone it is about, once there is one.
+    pub(crate) fn target(&self) -> Option<(bool, i64)> {
+        match self.change.target().0 {
+            Thing::Task => Some((true, self.target?)),
+            Thing::Milestone => Some((false, self.target?)),
+            Thing::Flag => None,
+        }
+    }
 }
 
 /// How one row of a [`decide`] or an [`undo`] went.
@@ -343,8 +388,9 @@ fn seen(conn: &Connection, thing: Thing, id: i64) -> Result<Option<Value>> {
 
 /// What the person is shown of a change, in this order, and what counts as the thing having moved on. The
 /// rest of a row (its place in the list, when it was finished) follows from these.
-const SHOWN: [&str; 14] = [
+const SHOWN: [&str; 15] = [
     "title",
+    "label",
     "status",
     "project",
     "milestone_id",
@@ -399,7 +445,8 @@ fn shown(conn: &Connection, from: Option<&Value>, to: Option<&Value>) -> Result<
     let mut fields = difference(from, to);
     fields.retain(|f| {
         let value = f.from.as_deref().or(f.to.as_deref()).unwrap_or_default();
-        !(whole && (f.name == "title" || PLAIN.contains(&(f.name.as_str(), value))))
+        !(whole
+            && (matches!(&*f.name, "title" | "label") || PLAIN.contains(&(f.name.as_str(), value))))
     });
     for f in fields.iter_mut().filter(|f| f.name == "milestone_id") {
         for side in [&mut f.from, &mut f.to] {
@@ -421,6 +468,22 @@ fn line(text: &str, max: usize) -> String {
     let folded = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let cut: String = tidy_user_line(&folded).chars().take(max).collect();
     cut.trim_end().to_owned()
+}
+
+/// A milestone's name as PM keeps it. Without one PM would call it "deadline", which nobody asked for.
+fn milestone_name(label: &str) -> Result<String> {
+    let label = line(label, milestones::MOD_LABEL_MAX);
+    if label.is_empty() {
+        return Err(Error::Other("A milestone needs a name.".into()));
+    }
+    Ok(label)
+}
+
+/// A milestone's date, a real day within the years the Calendar takes one in.
+fn milestone_date(date: &str) -> Result<String> {
+    tasks::validate_date("milestone date", Some(date.to_owned()))?
+        .filter(|d| crate::mods::api::real_overlay_date(d))
+        .ok_or_else(|| Error::Other("That isn't a date PM can use.".into()))
 }
 
 /// The change in the terms PM works in, its texts cleaned, or why there is none.
@@ -462,6 +525,19 @@ fn settle(conn: &Connection, change: Change) -> Result<Change> {
             do_end,
             deadline,
             clear,
+        },
+        Change::AddMilestone {
+            label,
+            project,
+            date,
+        } => Change::AddMilestone {
+            label: milestone_name(&label)?,
+            project,
+            date,
+        },
+        Change::MilestoneLabel { id, label } => Change::MilestoneLabel {
+            id,
+            label: milestone_name(&label)?,
         },
         Change::ResolveFlag { id } | Change::QuietFlag { id } => {
             let flag = flags::get(conn, id)?
@@ -564,6 +640,8 @@ const TASKS: Aftermath = Aftermath {
     briefing: false, // `tasks::announce_changed` nudges it
     tasks: true,
     overlays: false,
+    calendar_sync: false,
+    focus: false,
 };
 
 /// Make `change` in the caller's transaction, with everything the person's own edit does. Answers the id of
@@ -653,16 +731,23 @@ fn make(tx: &Connection, change: &Change, now: &Now) -> Result<(i64, Aftermath)>
             touch(project.as_deref())?;
             TASKS
         }
+        Change::AddMilestone {
+            label,
+            project,
+            date,
+        } => {
+            let project = tasks::resolve_existing_project(tx, project)?;
+            let date = date.as_deref().map(milestone_date).transpose()?;
+            return ops::add_in(tx, &project, label, date, None);
+        }
+        Change::MilestoneLabel { label, .. } => ops::update(tx, id, label, None)?,
         Change::MilestoneStatus { status, .. } => ops::set_status(tx, id, status)?,
         Change::MilestoneDate { date, .. } => {
             let was = milestones::stored(tx, id)?.ok_or_else(|| gone(thing))?;
             if was.event_uid.is_some() {
                 return Err(Error::Other("Its date comes from a calendar event.".into()));
             }
-            let date = tasks::validate_date("milestone date", Some(date.clone()))?
-                .filter(|d| crate::mods::api::real_overlay_date(d))
-                .ok_or_else(|| Error::Other("That isn't a date PM can use.".into()))?;
-            ops::update(tx, id, &was.label, Some(Some(date)))?
+            ops::update(tx, id, &was.label, Some(Some(milestone_date(date)?)))?
         }
         Change::QuietMilestone { .. } => ops::quiet_in_progress(tx, id, &now.today)?,
         Change::ResolveFlag { .. } => {
@@ -848,6 +933,7 @@ impl Row {
             since,
             at: self.at,
             undone_at: self.undone_at,
+            target: self.target,
         })
     }
 }
@@ -867,16 +953,154 @@ fn tidy(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
-/// Whether the person already said no to exactly this, with the thing as it is now.
-fn said_no(conn: &Connection, change: &str, before: Option<&Value>) -> Result<bool> {
+/// Whether the person already said no to this point, with the thing as it is now. Another day for the same
+/// thing is the same point: a plan made every day would ask it again with every day's date.
+fn said_no(conn: &Connection, change: &Change, before: Option<&Value>) -> Result<bool> {
     let noes = rows(
         conn,
-        "WHERE c.state = ?1 AND c.change = ?2",
-        params![REJECTED, change],
+        "WHERE c.state = ?1 AND c.target_id IS ?2",
+        params![REJECTED, change.target().1],
     )?;
-    Ok(noes
-        .iter()
-        .any(|no| difference(no.before.as_ref(), before).is_empty()))
+    Ok(noes.iter().any(|no| {
+        same_point(&no.change, change) && difference(no.before.as_ref(), before).is_empty()
+    }))
+}
+
+/// Whether two changes of one thing would change the same of it. A new task is known by its title.
+fn same_point(a: &Change, b: &Change) -> bool {
+    let set = |c: &Change| -> Option<Vec<String>> {
+        let value = serde_json::to_value(c).ok()?;
+        let given = |v: &Value| !v.is_null() && v.as_array().is_none_or(|a| !a.is_empty());
+        let each = value.as_object()?.iter().filter(|(_, v)| given(v));
+        let but_the_day = each.map(|(key, v)| match key.as_str() {
+            "do_start" | "do_end" | "deadline" | "date" => key.clone(),
+            _ => format!("{key}={v}"),
+        });
+        Some(but_the_day.collect())
+    };
+    let title = |c: &Change| match c {
+        Change::AddTask { title, .. } => Some(title.to_lowercase()),
+        _ => None,
+    };
+    let kind = std::mem::discriminant::<Change>;
+    match (title(a), title(b)) {
+        (Some(a), Some(b)) => a == b,
+        _ => kind(a) == kind(b) && set(a) == set(b),
+    }
+}
+
+/// A draft that can be put before the person.
+struct Kept {
+    change: Change,
+    /// The change as its row has it.
+    written: String,
+    plan: Planned,
+    draft: Draft,
+}
+
+/// `draft` in PM's terms with what it would do, or `None` where it names something that isn't there, can't be
+/// done, or would change nothing.
+fn checked(conn: &Connection, draft: Draft, now: &Now) -> Result<Option<Kept>> {
+    let Ok(change) = settle(conn, draft.change.clone()) else {
+        return Ok(None);
+    };
+    let Ok(Some(plan)) = preview(conn, &change, now) else {
+        return Ok(None);
+    };
+    Ok(Some(Kept {
+        written: serde_json::to_string(&change).map_err(unreadable)?,
+        change,
+        plan,
+        draft,
+    }))
+}
+
+/// Write `kept` as one batch that waits, in the caller's transaction. Answers the ids of its rows.
+fn put_down(tx: &Connection, origin: Origin, said: &str, kept: &[Kept]) -> Result<Vec<i64>> {
+    if kept.is_empty() {
+        return Ok(Vec::new());
+    }
+    tx.execute(
+        "INSERT INTO assistant_batches(came_from, conversation_id, message_id, said) \
+         VALUES (?1, ?2, ?3, ?4)",
+        params![
+            origin.from.word(),
+            origin.conversation,
+            origin.message,
+            line(said, REASON_MAX)
+        ],
+    )?;
+    let batch = tx.last_insert_rowid();
+    let mut ids = Vec::new();
+    for k in kept {
+        let based_on: Vec<String> = k
+            .draft
+            .based_on
+            .iter()
+            .map(|s| line(s, SOURCE_MAX))
+            .filter(|s| !s.is_empty())
+            .take(SOURCES_MAX)
+            .collect();
+        tx.execute(
+            "INSERT INTO assistant_changes(batch_id, change, target_id, about, before, after, \
+                                           reason, based_on) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                batch,
+                k.written,
+                k.change.target().1,
+                k.plan.about,
+                text(&k.plan.before),
+                text(&k.plan.after),
+                line(&k.draft.reason, REASON_MAX),
+                serde_json::to_string(&based_on).map_err(unreadable)?
+            ],
+        )?;
+        ids.push(tx.last_insert_rowid());
+    }
+    Ok(ids)
+}
+
+/// What became of an app's suggestion.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Left {
+    Waits,
+    /// It names something that isn't there, can't be done, or is like that already.
+    Nothing,
+    /// The person said no to it before.
+    SaidNo,
+    TooMany,
+}
+
+/// Put one change of another app before the person, called `app` in PM. It always waits, whatever they chose
+/// for small things, and it adds to what waits: only this app's own suggestion on the same point goes.
+pub fn left_by_app(conn: &Connection, app: &str, draft: Draft, now: &Now) -> Result<Left> {
+    let Some(new) = checked(conn, draft, now)? else {
+        return Ok(Left::Nothing);
+    };
+    if said_no(conn, &new.change, new.plan.before.as_ref())? {
+        return Ok(Left::SaidNo);
+    }
+    let app = line(app, REASON_MAX);
+    let waiting = rows(
+        conn,
+        "WHERE c.state = ?1 AND b.came_from = ?2",
+        params![PROPOSED, From::App.word()],
+    )?;
+    let (same, others): (Vec<_>, Vec<_>) = waiting.iter().partition(|w| {
+        w.said == app && w.target == new.change.target().1 && same_point(&w.change, &new.change)
+    });
+    if others.len() >= FROM_APPS_MOST {
+        return Ok(Left::TooMany);
+    }
+    let tx = conn.unchecked_transaction()?;
+    for old in same {
+        tx.execute("DELETE FROM assistant_changes WHERE id = ?1", [old.id])?;
+    }
+    tidy(&tx)?;
+    put_down(&tx, Origin::of(From::App), &app, &[new])?;
+    tx.commit()?;
+    Ok(Left::Waits)
 }
 
 /// Put changes before the person: a new batch, which takes the place of what still waited from the same
@@ -894,26 +1118,20 @@ pub fn propose(
     now: &Now,
 ) -> Result<Proposed> {
     let given = drafts.len();
-    let mut kept: Vec<(Change, String, Planned, Draft)> = Vec::new();
+    let mut kept: Vec<Kept> = Vec::new();
     for draft in drafts.into_iter().take(MOST) {
-        let Ok(change) = settle(conn, draft.change.clone()) else {
+        let Some(new) = checked(conn, draft, now)? else {
             continue;
         };
-        let Ok(Some(plan)) = preview(conn, &change, now) else {
-            continue;
-        };
-        let written = serde_json::to_string(&change).map_err(unreadable)?;
-        let again = kept.iter().any(|(_, other, ..)| *other == written);
-        let refused = origin.from.unasked() && said_no(conn, &written, plan.before.as_ref())?;
+        let again = kept.iter().any(|k| k.written == new.written);
+        let refused =
+            origin.from.unasked() && said_no(conn, &new.change, new.plan.before.as_ref())?;
         if !again && !refused {
-            kept.push((change, written, plan, draft));
+            kept.push(new);
         }
     }
 
-    let small = given == 1
-        && kept
-            .first()
-            .is_some_and(|(change, ..)| skips(change, origin, said));
+    let small = given == 1 && kept.first().is_some_and(|k| skips(&k.change, origin, said));
     let tx = conn.unchecked_transaction()?;
     tx.execute(
         "DELETE FROM assistant_changes WHERE state = ?1 \
@@ -921,45 +1139,7 @@ pub fn propose(
         params![PROPOSED, origin.from.word()],
     )?;
     tidy(&tx)?;
-    let mut ids = Vec::new();
-    if !kept.is_empty() {
-        tx.execute(
-            "INSERT INTO assistant_batches(came_from, conversation_id, message_id, said) \
-             VALUES (?1, ?2, ?3, ?4)",
-            params![
-                origin.from.word(),
-                origin.conversation,
-                origin.message,
-                line(said, REASON_MAX)
-            ],
-        )?;
-        let batch = tx.last_insert_rowid();
-        for (change, written, plan, draft) in &kept {
-            let based_on: Vec<String> = draft
-                .based_on
-                .iter()
-                .map(|s| line(s, SOURCE_MAX))
-                .filter(|s| !s.is_empty())
-                .take(SOURCES_MAX)
-                .collect();
-            tx.execute(
-                "INSERT INTO assistant_changes(batch_id, change, target_id, about, before, after, \
-                                               reason, based_on) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                params![
-                    batch,
-                    written,
-                    change.target().1,
-                    plan.about,
-                    text(&plan.before),
-                    text(&plan.after),
-                    line(&draft.reason, REASON_MAX),
-                    serde_json::to_string(&based_on).map_err(unreadable)?
-                ],
-            )?;
-            ids.push(tx.last_insert_rowid());
-        }
-    }
+    let ids = put_down(&tx, origin, said, &kept)?;
     tx.commit()?;
 
     let mut after = Aftermath::default();
@@ -972,6 +1152,76 @@ pub fn propose(
         entries: entries(conn, &ids)?,
         after,
     })
+}
+
+/// Make what a connected app asks, at once and in the log, for an app the person lets change things
+/// (#1276): the permission is their yes. All of it or nothing: when one of the changes can't be made, none
+/// is, and the refusal says why in PM's own words. One that would change nothing is left out. It takes the
+/// place of nothing that waits. Must be called with no transaction open.
+pub fn record(
+    conn: &Connection,
+    app: &str,
+    changes: Vec<Change>,
+    now: &Now,
+) -> Result<(Vec<Entry>, Aftermath)> {
+    if changes
+        .iter()
+        .any(|c| matches!(c, Change::DeleteTask { .. }))
+    {
+        return Err(Error::Other(
+            "A connected app can't delete anything.".into(),
+        ));
+    }
+    let origin = Origin::of(From::App);
+    let mut kept: Vec<Kept> = Vec::new();
+    for change in changes {
+        let change = settle(conn, change)?;
+        if let Some(plan) = preview(conn, &change, now)? {
+            kept.push(Kept {
+                written: serde_json::to_string(&change).map_err(unreadable)?,
+                draft: Draft {
+                    change: change.clone(),
+                    reason: String::new(),
+                    based_on: Vec::new(),
+                },
+                change,
+                plan,
+            });
+        }
+    }
+    let tx = conn.unchecked_transaction()?;
+    let ids = put_down(&tx, origin, app, &kept)?;
+    let mut all = Aftermath::default();
+    for (Kept { change, .. }, id) in kept.iter().zip(&ids) {
+        let thing = change.target().0;
+        let before = match change.target().1 {
+            Some(target) => seen(&tx, thing, target)?,
+            None => None,
+        };
+        let (target, after) = make(&tx, change, now)?;
+        applied(&tx, *id, target, &before, &seen(&tx, thing, target)?)?;
+        all = all.and(after);
+    }
+    tx.commit()?;
+    Ok((entries(conn, &ids)?, all))
+}
+
+/// Mark a row as made.
+fn applied(
+    tx: &Connection,
+    id: i64,
+    target: i64,
+    before: &Option<Value>,
+    after: &Option<Value>,
+) -> Result<()> {
+    tx.execute(
+        "UPDATE assistant_changes \
+            SET state = ?2, target_id = ?3, before = ?4, after = ?5, \
+                decided_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') \
+          WHERE id = ?1",
+        params![id, APPLIED, target, text(before), text(after)],
+    )?;
+    Ok(())
 }
 
 /// These rows, in this order.
@@ -1000,6 +1250,21 @@ pub fn waiting(conn: &Connection) -> Result<Vec<Entry>> {
     Ok(found)
 }
 
+/// The last batch asked for in the Focus box since `since`, of which something waits or was made: what a line
+/// there may go on from ("make it Friday").
+pub(super) fn last_from_focus(conn: &Connection, since: &str) -> Result<Vec<Entry>> {
+    rows(
+        conn,
+        "WHERE c.batch_id = (SELECT max(id) FROM assistant_batches \
+                              WHERE came_from = ?1 AND created_at >= ?2) \
+            AND c.state IN (?3, ?4) ORDER BY c.id",
+        params![From::Focus.word(), since, PROPOSED, APPLIED],
+    )?
+    .into_iter()
+    .map(|row| row.entry(conn))
+    .collect()
+}
+
 /// What the assistant changed, the newest first, undone or not: `most` rows after the first `skip`.
 pub fn log(conn: &Connection, skip: i64, most: i64) -> Result<Vec<Entry>> {
     rows(
@@ -1017,6 +1282,17 @@ pub fn standing(conn: &Connection) -> Result<i64> {
     Ok(conn.query_row(
         "SELECT COUNT(*) FROM assistant_changes WHERE state = ?1",
         [APPLIED],
+        |r| r.get(0),
+    )?)
+}
+
+/// How many changes the connected app `app` made in the last day, undone ones too.
+pub fn made_lately(conn: &Connection, app: &str) -> Result<i64> {
+    Ok(conn.query_row(
+        "SELECT COUNT(*) FROM assistant_changes c JOIN assistant_batches b ON b.id = c.batch_id \
+          WHERE b.came_from = ?1 AND b.said = ?2 AND c.state IN (?3, ?4) \
+            AND c.decided_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day')",
+        params![From::App.word(), line(app, REASON_MAX), APPLIED, UNDONE],
         |r| r.get(0),
     )?)
 }
@@ -1057,6 +1333,8 @@ const NOTHING: Aftermath = Aftermath {
     briefing: false,
     tasks: false,
     overlays: false,
+    calendar_sync: false,
+    focus: false,
 };
 
 fn refused(id: i64, why: impl Into<String>) -> (Outcome, Aftermath) {
@@ -1090,13 +1368,7 @@ fn approve(conn: &Connection, id: i64, anyway: bool, now: &Now) -> Result<(Outco
         Err(e) => return Ok(refused(id, e.to_string())),
     };
     let became = seen(&tx, thing, target)?;
-    tx.execute(
-        "UPDATE assistant_changes \
-            SET state = ?2, target_id = ?3, before = ?4, after = ?5, \
-                decided_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') \
-          WHERE id = ?1",
-        params![id, APPLIED, target, text(&is), text(&became)],
-    )?;
+    applied(&tx, id, target, &is, &became)?;
     tx.commit()?;
 
     // What else waits for the same thing was worked out from how it was. The person's own yes is no
@@ -1182,6 +1454,23 @@ pub fn undo(conn: &Connection, ids: &[i64], anyway: bool) -> Result<(Vec<Outcome
     Ok((outcomes, all))
 }
 
+/// The tasks that belong to a milestone by now: with it gone they lose it, so the person hears of them first.
+fn followers(conn: &Connection, thing: Thing, id: i64) -> Result<Option<Field>> {
+    if thing != Thing::Milestone {
+        return Ok(None);
+    }
+    let tasks: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM tasks WHERE milestone_id = ?1",
+        [id],
+        |r| r.get(0),
+    )?;
+    Ok((tasks > 0).then(|| Field {
+        name: "tasks".into(),
+        from: None,
+        to: Some(tasks.to_string()),
+    }))
+}
+
 /// The columns a change moved.
 fn moved(before: &Value, after: &Value) -> Vec<String> {
     let empty = Map::new();
@@ -1205,16 +1494,21 @@ fn take_back(conn: &Connection, row: &Row, anyway: bool) -> Result<(Outcome, Aft
         // It was added. If it is gone already there is nothing left to take back.
         (None, _, None) => NOTHING,
         (None, was, Some(_)) => {
-            let since = shown(conn, was.as_ref(), is.as_ref())?;
+            let mut since = shown(conn, was.as_ref(), is.as_ref())?;
+            since.extend(followers(conn, thing, target)?);
             if !since.is_empty() && !anyway {
                 return Ok((Outcome::Changed { id, since }, NOTHING));
             }
-            let project = tasks::project_of(&tx, target)?;
-            tasks::remove(&tx, target)?;
-            if let Some(project) = project {
-                projects::touch(&tx, &project)?;
+            if thing == Thing::Milestone {
+                ops::remove_in(&tx, target)?
+            } else {
+                let project = tasks::project_of(&tx, target)?;
+                tasks::remove(&tx, target)?;
+                if let Some(project) = project {
+                    projects::touch(&tx, &project)?;
+                }
+                TASKS
             }
-            TASKS
         }
         // It was deleted, and ids aren't given out twice, so nothing can be in its place.
         (Some(before), None, None) => put_back(&tx, thing, target, before)?,

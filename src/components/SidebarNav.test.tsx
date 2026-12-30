@@ -12,7 +12,17 @@ import { closeContextMenu } from "../lib/contextMenu";
 
 const gates = vi.hoisted(() => ({ depth: "standard", devMode: false }));
 
-vi.mock("../lib/ipc", () => ({ openUrl: vi.fn(() => Promise.resolve()) }));
+const lookedUp = vi.hoisted(() => new Set<() => void>());
+const waiting = vi.hoisted(() => vi.fn(async (): Promise<unknown[]> => []));
+vi.mock("../lib/ipc", () => ({
+  openUrl: vi.fn(() => Promise.resolve()),
+  onLookedUp: async (heard: () => void) => {
+    lookedUp.add(heard);
+    return () => lookedUp.delete(heard);
+  },
+  assistantWaiting: () => waiting(),
+  onAssistantChanged: async () => () => {},
+}));
 vi.mock("../kit/theme", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useTheme: () => ({ system: "daybook", mode: "dark", accent: "ink", depth: gates.depth }),
@@ -76,6 +86,7 @@ describe("SidebarNav", () => {
       "chat",
       "assistant",
       "calendar",
+      "mail",
       "people",
       "documents",
       "review",
@@ -91,6 +102,26 @@ describe("SidebarNav", () => {
     fireEvent.click(screen.getByRole("button", { name: "New conversation" }));
     expect(onNew).toHaveBeenCalledOnce();
     expect(screen.getByRole("button", { name: /Review/ }).textContent).toContain("3");
+  });
+
+  it("marks Focus when a lookup comes back while another tab is open", async () => {
+    const dot = () => screen.queryByLabelText(/waiting in Focus/);
+    const back = () => act(async () => lookedUp.forEach((heard) => heard()));
+    renderNav({ view: "focus" });
+    await back();
+    expect(dot()).toBeNull();
+    cleanup();
+    renderNav({ view: "chat" });
+    expect(dot()).toBeNull();
+    await back();
+    expect(screen.getByRole("button", { name: /^Focus/ }).contains(dot())).toBe(true);
+  });
+
+  it("marks Assistant while another app's suggestion waits", async () => {
+    waiting.mockResolvedValueOnce([{ origin: { from: "app" } }]);
+    renderNav({ view: "chat" });
+    const dot = await screen.findByLabelText(/suggestion is waiting/);
+    expect(screen.getByRole("button", { name: /^Assistant/ }).contains(dot)).toBe(true);
   });
 
   it("counts the meetings waiting for an answer on the People row, and only there", () => {
@@ -123,8 +154,36 @@ describe("SidebarNav", () => {
     expect(tabs()).not.toContain("documents");
 
     rightClick(screen.getByRole("button", { name: "Focus" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Show Documents" }));
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Documents" }));
     expect(tabs()).toContain("documents");
+  });
+
+  it("lists every tab with a tick, and stays open while several are changed", () => {
+    renderNav();
+    rightClick(screen.getByRole("button", { name: "Documents" }));
+    const box = (name: string) => screen.getByRole("menuitemcheckbox", { name });
+    const ticked = () =>
+      screen
+        .getAllByRole("menuitemcheckbox")
+        .filter((el) => el.getAttribute("aria-checked") === "true").length;
+    const all = ticked();
+    expect(all).toBe(screen.getAllByRole("menuitemcheckbox").length);
+    // Focus can't go.
+    expect(box("Focus").getAttribute("aria-disabled")).toBe("true");
+    const rows = screen.getByRole("menu").querySelectorAll("[role^=menuitem]").length;
+    fireEvent.click(box("Documents"));
+    fireEvent.click(box("Calendar"));
+    expect(tabs()).not.toContain("documents");
+    expect(tabs()).not.toContain("calendar");
+    expect(ticked()).toBe(all - 2);
+    // The hidden tab's own rows stay, greyed, so nothing moved under the pointer.
+    expect(screen.getByRole("menu").querySelectorAll("[role^=menuitem]")).toHaveLength(rows);
+    expect(screen.getByRole("menuitem", { name: "Hide" }).getAttribute("aria-disabled")).toBe(
+      "true",
+    );
+    fireEvent.click(box("Documents"));
+    expect(tabs()).toContain("documents");
+    expect(box("Documents").getAttribute("aria-checked")).toBe("true");
   });
 
   it("pins a tab to the top, and unpins it", () => {
@@ -136,11 +195,12 @@ describe("SidebarNav", () => {
     rightClick(screen.getByRole("button", { name: "Documents" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Unpin" }));
     // Back in its own place, after People and before the learning tools.
-    expect(tabs().slice(0, 7)).toEqual([
+    expect(tabs().slice(0, 8)).toEqual([
       "focus",
       "chat",
       "assistant",
       "calendar",
+      "mail",
       "people",
       "documents",
       "review",
@@ -183,7 +243,7 @@ describe("SidebarNav", () => {
         .map((i) => i.textContent),
     ).toEqual(["Pin to the top", "Move up", "Move down", "Hide"]);
     fireEvent.click(within(menu).getByRole("menuitem", { name: "Move up" }));
-    expect(tabs().slice(3, 6)).toEqual(["calendar", "documents", "people"]);
+    expect(tabs().slice(4, 7)).toEqual(["mail", "documents", "people"]);
     await act(() => new Promise((r) => setTimeout(r, 0)));
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Documents" }));
 
@@ -220,12 +280,13 @@ describe("SidebarNav", () => {
       "chat",
       "assistant",
       "calendar",
+      "mail",
       "people",
       "documents",
       "mods",
     ]);
     rightClick(screen.getByRole("button", { name: "Focus" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Show Review and Teach" }));
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Review and Teach" }));
     expect(tabs().slice(0, 2)).toEqual(["review", "teach"]);
   });
 
@@ -255,6 +316,7 @@ describe("SidebarNav: mod tabs", () => {
     "chat",
     "assistant",
     "calendar",
+    "mail",
     "people",
     "documents",
     "review",
@@ -314,7 +376,7 @@ describe("SidebarNav: mod tabs", () => {
 
     rightClick(screen.getByRole("button", { name: "Focus" }));
     // Named as a mod's tab (quoted and marked), so it can't pass for one of PM's own.
-    fireEvent.click(screen.getByRole("menuitem", { name: "Show “Acme Tool” (mod)" }));
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "“Acme Tool” (mod)" }));
     expect(tabs()).toContain("mod:acme.tool");
   });
 
@@ -422,6 +484,7 @@ describe("SidebarNav: hold and drag to reorder", () => {
     "chat",
     "assistant",
     "calendar",
+    "mail",
     "people",
     "documents",
     "review",
@@ -509,7 +572,7 @@ describe("SidebarNav: hold and drag to reorder", () => {
       [0, NAV_SLIP_PX],
     ]) {
       wait(150);
-      moveTo(mid(5) + dy, 20 + dx);
+      moveTo(mid(6) + dy, 20 + dx);
     }
     wait(NAV_HOLD_MS);
     expect(said()).toMatch(/^Documents picked up\./);
@@ -520,15 +583,16 @@ describe("SidebarNav: hold and drag to reorder", () => {
 
   it("lands a tab dropped on Review and Teach at whichever end of the pair is nearer, never between", () => {
     renderDrag();
-    // Review is row 6 (204 to 234), Teach row 7 (238 to 268): the pair's middle is 236.
+    // Review is row 7 (238 to 268), Teach row 8 (272 to 302): the pair's middle is 270.
     press("Chats");
     wait(NAV_HOLD_MS);
-    moveTo(232);
-    release(232);
+    moveTo(266);
+    release(266);
     expect(tabs()).toEqual([
       "focus",
       "assistant",
       "calendar",
+      "mail",
       "people",
       "documents",
       "chat",
@@ -540,12 +604,13 @@ describe("SidebarNav: hold and drag to reorder", () => {
 
     press("Calendar");
     wait(NAV_HOLD_MS);
-    moveTo(240);
+    moveTo(274);
     const line = parseFloat(dropLine()!.style.top);
-    release(240);
+    release(274);
     expect(tabs()).toEqual([
       "focus",
       "assistant",
+      "mail",
       "people",
       "documents",
       "chat",
@@ -555,7 +620,7 @@ describe("SidebarNav: hold and drag to reorder", () => {
       "mods",
     ]);
     // The line showed it under Teach, not between the two.
-    expect(line).toBeGreaterThan(7 * ROW + 30 - 2);
+    expect(line).toBeGreaterThan(8 * ROW + 30 - 2);
   });
 
   it("drops a held tab where the line shows, keeps the order, and swallows the release's click", () => {
@@ -573,12 +638,13 @@ describe("SidebarNav: hold and drag to reorder", () => {
       "chat",
       "assistant",
       "calendar",
+      "mail",
       "people",
       "review",
       "teach",
       "mods",
     ]);
-    expect(said()).toBe("Documents moved to position 2 of 9.");
+    expect(said()).toBe("Documents moved to position 2 of 10.");
     expect(dropLine()).toBeNull();
     expect(JSON.parse(stored()!).order.slice(0, 3)).toEqual(["focus", "documents", "chat"]);
     // The click that follows the release is the drop's, not a navigation.
@@ -638,8 +704,8 @@ describe("SidebarNav: hold and drag to reorder", () => {
     const { onNavigate } = renderDrag();
     press("Documents");
     wait(NAV_HOLD_MS);
-    moveTo(mid(5) + 1);
-    release(mid(5) + 1);
+    moveTo(mid(6) + 1);
+    release(mid(6) + 1);
     fireEvent.click(tab("Documents"));
     expect(onNavigate).toHaveBeenCalledWith("documents");
     expect(stored()).toBeNull();
@@ -844,7 +910,7 @@ describe("SidebarNav: hold and drag to reorder", () => {
     release(mid(2) - 8);
     expect(JSON.parse(stored()!).pinned).toEqual(["documents"]);
     expect(tabs().slice(0, 3)).toEqual(["documents", "calendar", "focus"]);
-    expect(said()).toBe("Calendar moved to position 2 of 9, unpinned.");
+    expect(said()).toBe("Calendar moved to position 2 of 10, unpinned.");
   });
 
   it("says a drop into the pinned group pinned the tab", () => {
@@ -854,7 +920,7 @@ describe("SidebarNav: hold and drag to reorder", () => {
     wait(NAV_HOLD_MS);
     moveTo(mid(0) + 12);
     release(mid(0) + 12);
-    expect(said()).toBe("Documents moved to position 2 of 9, pinned.");
+    expect(said()).toBe("Documents moved to position 2 of 10, pinned.");
   });
 
   it("swallows only the drop's own click, not the one after it", () => {

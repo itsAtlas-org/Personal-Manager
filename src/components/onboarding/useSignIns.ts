@@ -19,18 +19,27 @@ import {
   driveStatus,
   icloudAccountsStatus,
   linkGoogleContacts,
+  linkGoogleMail,
+  linkOutlookContacts,
   linkIcloudAccount,
+  linkOutlookMail,
+  mailOverview,
   oneDriveStatus,
+  onMailChanged,
   setGoogleClient,
   setMicrosoftClient,
   syncCalendar,
   turnOnIcloudCalendar,
+  turnOnIcloudMail,
 } from "../../lib/ipc";
+import { isIcloudAddress } from "../../lib/contactsWords";
+import { subscribeUntilCleanup } from "../../lib/subscribe";
 import type {
   AppleAccount,
   CalendarOverview,
   ContactsMode,
   DriveStatus,
+  MailAccount,
   OneDriveStatus,
 } from "../../lib/types";
 import { useContactsState } from "../people/useContactsState";
@@ -42,6 +51,8 @@ export interface Typed {
   microsoftId: string;
   appleId: string;
   appleSecret: string;
+  /** The iCloud Mail address, where the Apple Account's own isn't one. */
+  mailAddress: string;
 }
 const NOTHING_TYPED: Typed = {
   googleId: "",
@@ -49,6 +60,7 @@ const NOTHING_TYPED: Typed = {
   microsoftId: "",
   appleId: "",
   appleSecret: "",
+  mailAddress: "",
 };
 
 /** What is running: a one-time part being saved, or a service being linked. */
@@ -60,6 +72,8 @@ export function useSignIns() {
   const [apples, setApples] = useState<AppleAccount[]>([]);
   const [drive, setDrive] = useState<DriveStatus | null>(null);
   const [oneDrive, setOneDrive] = useState<OneDriveStatus | null>(null);
+  const [mailboxes, setMailboxes] = useState<MailAccount[]>([]);
+  const [googleAccounts, setGoogleAccounts] = useState<SignInState["googleAccounts"]>(null);
   const [read, setRead] = useState(false);
   const [typed, setTyped] = useState<Typed>(NOTHING_TYPED);
   // Steps done at the provider's own site, which PM can't see: ticked by the person, once per provider
@@ -78,22 +92,36 @@ export function useSignIns() {
   const reads = useRef(0);
   const refresh = useCallback(async () => {
     const n = ++reads.current;
-    const [o, a, d, od] = await Promise.allSettled([
+    const [o, a, d, od, m] = await Promise.allSettled([
       calendarOverview(),
       icloudAccountsStatus(),
       driveStatus(),
       oneDriveStatus(),
+      mailOverview(),
     ]);
     if (n !== reads.current) return;
     if (o.status === "fulfilled" && o.value) setOverview(o.value);
     if (a.status === "fulfilled" && Array.isArray(a.value)) setApples(a.value);
     if (d.status === "fulfilled" && d.value) setDrive(d.value);
     if (od.status === "fulfilled" && od.value) setOneDrive(od.value);
+    if (m.status === "fulfilled" && Array.isArray(m.value)) setMailboxes(m.value);
     setRead(true);
   }, []);
   useEffect(() => {
     void refresh();
   }, [refresh]);
+  // The first read of a mailbox runs on after the sign-in, and tells here when Google's API is off.
+  useEffect(
+    () =>
+      subscribeUntilCleanup(() =>
+        onMailChanged(() => {
+          mailOverview()
+            .then((m) => Array.isArray(m) && setMailboxes(m))
+            .catch(() => {});
+        }),
+      ),
+    [],
+  );
 
   const { accounts: people } = contacts;
   const state = useMemo<SignInState>(() => {
@@ -109,6 +137,10 @@ export function useSignIns() {
         .map((a) => ({ name: a.email, ok: !a.needs_reconnect }));
     const files = (s: DriveStatus | OneDriveStatus | null): LinkedAccount[] =>
       (s?.accounts ?? []).map((a) => ({ name: a.email, ok: a.state !== "unreachable" }));
+    const mail = (provider: MailAccount["provider"]): LinkedAccount[] =>
+      mailboxes
+        .filter((m) => m.provider === provider)
+        .map((m) => ({ name: m.address, ok: !m.needs_reconnect }));
     const known = (service: Service, accounts: LinkedAccount[]): LinkedAccount[] => {
       const name = fresh[service];
       return accounts.length === 0 && name !== undefined ? [{ name, ok: true }] : accounts;
@@ -119,21 +151,27 @@ export function useSignIns() {
       microsoftReady: !!(
         overview?.microsoft_client_configured || oneDrive?.oauth_client_configured
       ),
+      googleAccounts,
       linked: {
         "google-calendar": known("google-calendar", calendars("gcal:")),
         "outlook-calendar": known("outlook-calendar", calendars("outlook:")),
         "apple-calendar": known("apple-calendar", calendars("icloudcal:")),
         "google-contacts": known("google-contacts", linkedPeople("google")),
+        "outlook-contacts": known("outlook-contacts", linkedPeople("microsoft")),
         "apple-contacts": known("apple-contacts", linkedPeople("icloud")),
+        "google-mail": known("google-mail", mail("gmail")),
+        "outlook-mail": known("outlook-mail", mail("outlook")),
+        "apple-mail": known("apple-mail", mail("icloud")),
         "google-drive": known("google-drive", files(drive)),
         onedrive: known("onedrive", files(oneDrive)),
       },
       appleHeld: {
         calendar: usable.find((a) => !a.calendar)?.apple_id ?? null,
         contacts: usable.find((a) => !a.contacts)?.apple_id ?? null,
+        mail: usable.find((a) => !a.mail)?.apple_id ?? null,
       },
     };
-  }, [overview, apples, drive, oneDrive, people, fresh]);
+  }, [overview, apples, drive, oneDrive, mailboxes, googleAccounts, people, fresh]);
 
   async function run(from: Busy, fn: () => Promise<void>) {
     setBusy(from);
@@ -181,12 +219,19 @@ export function useSignIns() {
       }
       case "google-contacts":
         return (await linkGoogleContacts(mode)).account.email;
+      case "outlook-contacts":
+        return (await linkOutlookContacts(mode)).email;
+      case "google-mail":
+        return linkGoogleMail({});
+      case "outlook-mail":
+        return linkOutlookMail(null);
       case "google-drive":
         return (await connectDrive()).email;
       case "onedrive":
         return (await connectOneDrive()).email;
       case "apple-calendar":
       case "apple-contacts":
+      case "apple-mail":
         return linkApple(service);
     }
   }
@@ -196,11 +241,20 @@ export function useSignIns() {
   const forgetPasswordMade = () =>
     setTicked((t) => new Set([...t].filter((key) => key !== "apple:password")));
 
-  async function linkApple(service: "apple-calendar" | "apple-contacts"): Promise<string> {
-    const calendar = service === "apple-calendar";
+  async function linkApple(
+    service: "apple-calendar" | "apple-contacts" | "apple-mail",
+  ): Promise<string> {
+    /** What Apple's servers call the mailbox, where the Apple Account's own address isn't it. */
+    const mailbox = (appleId: string) =>
+      isIcloudAddress(appleId) ? null : typed.mailAddress.trim();
     const held = askApple ? null : heldFor(service, state);
     if (held !== null) {
-      const out = calendar ? await turnOnIcloudCalendar(held) : await addIcloudContacts(held, mode);
+      const out =
+        service === "apple-calendar"
+          ? await turnOnIcloudCalendar(held)
+          : service === "apple-mail"
+            ? await turnOnIcloudMail(held, mailbox(held))
+            : await addIcloudContacts(held, mode);
       if (out.outcome !== "needs_password") return held;
       setAskApple(true);
       forgetPasswordMade();
@@ -217,8 +271,9 @@ export function useSignIns() {
     const out = await linkIcloudAccount(
       appleId.trim(),
       appleSecret,
-      calendar ? null : mode,
-      calendar,
+      service === "apple-contacts" ? mode : null,
+      service === "apple-calendar",
+      service === "apple-mail" ? { address: mailbox(appleId.trim()) } : null,
     );
     setAskApple(false);
     forgetPasswordMade();
@@ -232,6 +287,8 @@ export function useSignIns() {
     /** Linked on this run of setup, by service. */
     fresh,
     contactStatuses: contacts.statuses,
+    mailboxes,
+    setGoogleAccounts,
     refresh,
     typed,
     type: (part: Partial<Typed>) => setTyped((t) => ({ ...t, ...part })),

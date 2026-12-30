@@ -1,9 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// How much of a Month day fits in its row, shared by the two Months (`MonthView` and the text table's
-// `TerminalMonthTable`). Everything in a row is drawn in rem, so it grows with Text size: the heights
-// are worked out from the root font size, in px, rounded up (and the room there is rounded down), so
+// How much of a Month day fits in its row, for Month as a grid and as text.
+// Everything in a row is drawn in rem, so it grows with Text size: the heights are worked out from the root font size, in px, rounded up (and the room there is rounded down), so
 // nothing is ever cut.
 
 import { MONTH_MAX_BAND_LANES } from "./useMonthGrid";
@@ -98,7 +97,7 @@ export function chipsThatFit({
   rem,
   lanes,
   count,
-  max,
+  max = Infinity,
   othersHidden,
   chipPad = 2,
 }: {
@@ -106,7 +105,8 @@ export function chipsThatFit({
   rem: number;
   lanes: number;
   count: number;
-  max: number;
+  /** A cap below what fits; left out, a day draws all it has room for. */
+  max?: number;
   othersHidden: boolean;
   chipPad?: number;
 }): number {

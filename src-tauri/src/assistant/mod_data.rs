@@ -3,12 +3,14 @@
 
 //! What the installed mods keep in PM, as short lines. Each mod stores what it likes in the shape it likes
 //! (News its saved stories and briefings, the Map a table of coordinates), so PM doesn't read any one
-//! mod's format: it takes the words a person could read out of the JSON and nothing else. A mod that is
+//! mod's format: it takes the words a person could read out of the JSON and nothing else. The one exception
+//! is [`saved_news`], for the line of the day (#1514), which needs a story's address too. A mod that is
 //! switched off is left out, as on the Calendar, and its secrets are never read.
 
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::Value;
 
+use super::entries::{plain, web_link};
 use crate::error::Result;
 use crate::mods::overlay::{self, Overlay};
 use crate::mods::refs::is_wrong_type;
@@ -24,6 +26,7 @@ pub const LINES_MOST: usize = 12;
 pub const LINES_SEARCHED: usize = 400;
 /// The deepest nesting followed.
 const DEPTH_MOST: usize = 8;
+const STORY_CHARS: usize = 200;
 
 /// One line of a mod's, with whether the person made it (`content`) or the mod could fetch it again.
 pub struct Said {
@@ -49,6 +52,10 @@ pub fn names(conn: &Connection) -> Result<Vec<String>> {
     Ok(names.collect::<std::result::Result<_, _>>()?)
 }
 
+/// How a storage key begins that a mod keeps from the assistant, such as Finances's bank payments: what is
+/// read here may go to an AI model in the cloud.
+const PRIVATE_KEY: &str = "private-";
+
 /// The words in what each mod has stored, at most `lines` of each value. The Pinboard's board has a section
 /// of its own, so it isn't here.
 pub fn stored(conn: &Connection, lines: usize) -> Result<Vec<Said>> {
@@ -56,6 +63,7 @@ pub fn stored(conn: &Connection, lines: usize) -> Result<Vec<Said>> {
         "SELECT substr(m.name, 1, 40), kv.class = 'content', kv.value \
            FROM mod_kv kv JOIN mods m ON m.id = kv.mod_id \
           WHERE m.id <> ?1 AND m.state NOT IN (?2, ?3) AND length(CAST(kv.value AS BLOB)) <= ?4 \
+            AND substr(kv.key, 1, length(?6)) <> ?6 \
           ORDER BY kv.class = 'content' DESC, kv.updated_at DESC, kv.mod_id, kv.key LIMIT ?5",
     )?;
     let rows = stmt.query_map(
@@ -64,7 +72,8 @@ pub fn stored(conn: &Connection, lines: usize) -> Result<Vec<Said>> {
             STATE_PAUSED,
             STATE_INSTALLING,
             VALUE_MAX_BYTES,
-            VALUES_MOST
+            VALUES_MOST,
+            PRIVATE_KEY
         ],
         |r| {
             Ok((
@@ -88,6 +97,47 @@ pub fn stored(conn: &Connection, lines: usize) -> Result<Vec<Said>> {
         }));
     }
     Ok(out)
+}
+
+/// A story the person saved in the News mod.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Story {
+    pub title: String,
+    pub link: String,
+    pub source: String,
+}
+
+/// Atlas's News mod (`mods/atlas.news`, `src/news/stored.ts`). Only Atlas can sign a mod with this name.
+const NEWS: (&str, &str) = ("atlas.news", "saved");
+
+/// The stories the person saved in News, while it runs. What isn't in the form News writes is left out.
+pub fn saved_news(conn: &Connection) -> Result<Vec<Story>> {
+    let (id, key) = NEWS;
+    let found = conn
+        .query_row(
+            "SELECT kv.value FROM mod_kv kv JOIN mods m ON m.id = kv.mod_id \
+              WHERE m.id = ?1 AND kv.key = ?2 AND m.state NOT IN (?3, ?4) \
+                AND length(CAST(kv.value AS BLOB)) <= ?5",
+            params![id, key, STATE_PAUSED, STATE_INSTALLING, VALUE_MAX_BYTES],
+            |r| r.get::<_, String>(0),
+        )
+        .optional();
+    let raw = match found {
+        Ok(raw) => raw.unwrap_or_default(),
+        Err(e) if is_wrong_type(&e) => String::new(),
+        Err(e) => return Err(e.into()),
+    };
+    let value: Value = serde_json::from_str(&raw).unwrap_or_default();
+    let stories = value["stories"].as_array().into_iter().flatten();
+    let read = |s: &Value| {
+        let words = |name: &str| plain(s[name].as_str().unwrap_or_default(), STORY_CHARS);
+        Some(Story {
+            title: Some(words("title")).filter(|t| !t.is_empty())?,
+            link: web_link(s["url"].as_str()?)?,
+            source: words("sourceName"),
+        })
+    };
+    Ok(stories.filter_map(read).collect())
 }
 
 /// The readable words in a stored value: one line for each object that has some, its strings joined.
@@ -183,13 +233,31 @@ mod tests {
         store("acme.notes", "content", r#"["Written by the person"]"#);
         store("acme.off", "content", r#"["Should not be read"]"#);
         store(PINBOARD_MOD_ID, "content", r#"["Has its own section"]"#);
+        for (key, value) in [
+            ("private-payments", r#"["Kept from the assistant"]"#),
+            ("privately", r#"["Only begins alike"]"#),
+        ] {
+            conn.execute(
+                "INSERT INTO mod_kv(mod_id, key, class, value) \
+                 VALUES ('atlas.news', ?1, 'cache', ?2)",
+                params![key, value],
+            )
+            .unwrap();
+        }
+        // The newest is read first, and these were all written within a moment.
+        conn.execute("UPDATE mod_kv SET updated_at = '2026-06-01'", [])
+            .unwrap();
         conn.execute("UPDATE mods SET state = 'paused' WHERE id = 'acme.off'", [])
             .unwrap();
         let said = stored(&conn, LINES_MOST).unwrap();
         let lines: Vec<&str> = said.iter().map(|s| s.text.as_str()).collect();
         assert_eq!(
             lines,
-            ["Test: Written by the person", "Test: Fetched from a site"]
+            [
+                "Test: Written by the person",
+                "Test: Fetched from a site",
+                "Test: Only begins alike"
+            ]
         );
         assert!(said[0].own && !said[1].own);
     }

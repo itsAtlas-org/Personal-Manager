@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
+import { globalChats } from "./lib/chatNav";
 import { CONNECTOR_POLL_MS, shouldIncludeSharedWithMe } from "./lib/connectorPoll";
 import { useCalendarChangeCheck } from "./lib/useCalendarChangeCheck";
 import { isTypingTarget } from "./lib/calendarNavKey";
@@ -31,6 +32,8 @@ import { CommandPalette } from "./components/CommandPalette";
 import { TaskEditor } from "./components/tasks/TaskEditor";
 import { newTaskDefaults } from "./components/calendar/views/runwayLogic";
 import { AssistantView } from "./components/assistant/AssistantView";
+import { MeetingsView } from "./components/meetings/MeetingsView";
+import { MailView } from "./components/mail/MailView";
 import { PeopleView } from "./components/people/PeopleView";
 import { MeetingDialog } from "./components/people/MeetingDialog";
 import { peopleBadgeCount, useContactsAttention } from "./components/people/useContactsAttention";
@@ -44,6 +47,7 @@ import { RetrievalExplainPanel } from "./components/RetrievalExplainPanel";
 import { DevView } from "./components/DevView";
 import { DocumentsView } from "./components/DocumentsView";
 import { FocusView } from "./components/FocusView";
+import type { CalendarAsk } from "./lib/calendarAsk";
 import { HelpOverlay } from "./components/HelpOverlay";
 import { OpenTargets } from "./components/OpenTargets";
 import { LockScreen } from "./components/LockScreen";
@@ -73,6 +77,7 @@ import { ListNotice } from "./components/ListNotice";
 import { HelpContext } from "./lib/help";
 import type { Target } from "./lib/targets";
 import { ReaderProvider } from "./lib/reader";
+import { useModCalendarSyncRuns } from "./components/mods/useModCalendarSync";
 import { ModPageHooksHost } from "./components/mods/ModPageHooksHost";
 import { ModTabHost } from "./components/mods/ModTabHost";
 import { BriefingProvider } from "./lib/briefing";
@@ -91,6 +96,8 @@ import { useProjectChat } from "./lib/useProjectChat";
 import { useLocalLlmStatus } from "./lib/useLocalLlmStatus";
 import { aiReady as deriveAiReady } from "./lib/aiGate";
 import { answering, whileAnswering } from "./lib/chatAnswering";
+import { offerVoiceSettings } from "./lib/dictation/controller";
+import { offerMeetingsTab } from "./lib/recording";
 import { isNewChatTrigger } from "./lib/chatSession";
 import { useUpdater } from "./lib/useUpdater";
 import { useSettingsOnRouteChange } from "./lib/useSettingsOnRouteChange";
@@ -122,6 +129,7 @@ import {
   getSettings,
   aiProviderStatus,
   listConversations,
+  onFocusTalk,
   listSharedVaults,
   markActivity,
   onBriefingWindowClosed,
@@ -155,6 +163,7 @@ import {
 } from "./lib/ipc";
 import type {
   CalendarEvent,
+  EventAt,
   Conversation,
   OwedMeeting,
   Settings,
@@ -248,11 +257,15 @@ export default function App() {
     setShowSettings(true);
   };
   useEffect(() => readPreviewFontsWhenQuiet(), []);
+  // Voice input in a text box, without a speech model yet: the way to where one is downloaded.
+  useEffect(() => offerVoiceSettings(() => openSettings("voice")), []);
   const closeSetupAgain = () => {
     setRunningSetup(false);
     refreshSettings();
   };
   const [view, setView] = useState<View>("focus");
+  // The recording sign in the title bar, on any screen: the way to its tab.
+  useEffect(() => offerMeetingsTab(() => setView("meetings")), []);
   const [selectedProject, setSelectedProject] = useState<string | null>(null);
   /** A file to highlight when the project opens (set by the command palette). */
   const [selectedDocId, setSelectedDocId] = useState<number | null>(null);
@@ -278,7 +291,15 @@ export default function App() {
   // What the palette's "Do" rows asked for, each taken once by what draws it: a new task's title,
   // and a new event's and a new person's for their tabs.
   const [newTask, setNewTask] = useState<string | null>(null);
-  const [eventAdd, setEventAdd] = useState<{ title: string; nonce: number } | null>(null);
+  const [eventAdd, setEventAdd] = useState<{ title: string; at?: EventAt; nonce: number } | null>(
+    null,
+  );
+  // An event the Focus box moves after a yes there (#1447): the Calendar tab does it, once.
+  const [eventMove, setEventMove] = useState<{
+    event: CalendarEvent;
+    at: EventAt;
+    nonce: number;
+  } | null>(null);
   const [personAdd, setPersonAdd] = useState<{ name: string; nonce: number } | null>(null);
   // An event not yet opened (the calendars were still being read) goes with the Calendar: it must
   // not open on a later visit, when nobody asked.
@@ -720,7 +741,7 @@ export default function App() {
     // Auto-select a GLOBAL chat: the Chats tab's Global-chats section lists only unscoped chats, so
     // selecting a project-scoped one would open a conversation with no visible row to match it.
     // Falls back to the newest of anything when there are no global chats at all.
-    const first = list.find((c) => c.project == null || c.project === "") ?? list[0];
+    const first = globalChats(list)[0] ?? list[0];
     if (selectFirst && first) {
       if (deferMessages) {
         // Prime the selection (so the title header renders) but skip the getMessages round-trip; the
@@ -783,7 +804,13 @@ export default function App() {
   // entry fixes every such path at once rather than just the one we happen to have found, and the
   // counts are only rendered on this tab, so there is nowhere else for them to be wrong.
   useEffect(() => {
-    if (aiReady && view === "chat") void refreshConversations();
+    if (!aiReady || view !== "chat") return;
+    void refreshConversations();
+    // And when the Focus box's lookups start a chat, or take an empty one away.
+    const listening = onFocusTalk(() => void refreshConversations());
+    return () => {
+      void listening.then((stop) => stop()).catch(() => {});
+    };
     // `refreshConversations` is redeclared every render, so listing it here would re-fire the effect
     // on every render rather than on arrival. Keyed on the tab, which is the actual trigger.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -929,6 +956,8 @@ export default function App() {
   // coming back into view or into focus checks at once. The views re-read on `calendar://synced`.
   // (A hook of its own now: the pop-out Calendar runs the same check.)
   useCalendarChangeCheck(aiReady, onTeardown);
+  // A mod's list the person keeps in Google Calendar (#1405): this window asks PM to send what changed.
+  useModCalendarSyncRuns(aiReady, onTeardown);
 
   // Load the boot-primed conversation's messages the first time the user opens chat (F-09): cold
   // start primes the selection but defers this fetch off the first-paint path. Fires at most once.
@@ -1069,6 +1098,14 @@ export default function App() {
 
   function revealEvent(event: CalendarEvent) {
     setCalendarReveal({ event, nonce: Date.now() });
+    setView("calendar");
+  }
+
+  /** What a line in the Focus box asks of the calendar, after the person's yes there. */
+  function toCalendar(ask: CalendarAsk) {
+    const nonce = Date.now();
+    if (ask.kind === "add") setEventAdd({ title: ask.title, at: ask.at, nonce });
+    else setEventMove({ event: ask.event, at: ask.at, nonce });
     setView("calendar");
   }
 
@@ -1522,7 +1559,9 @@ export default function App() {
                     <FocusView
                       onOpenProject={openProject}
                       onAsk={askInChat}
+                      onCalendar={toCalendar}
                       onOpenDocuments={() => setView("documents")}
+                      onOpenMod={setView}
                       onConnectCalendar={() => openSettings("connectors")}
                       onOpenTimeZoneSettings={() => openSettings("general", "sec-general-timezone")}
                       owed={owedMeetings.meetings}
@@ -1555,6 +1594,8 @@ export default function App() {
                       onRevealTaken={() => setCalendarReveal(null)}
                       add={eventAdd}
                       onAddTaken={() => setEventAdd(null)}
+                      move={eventMove}
+                      onMoveTaken={() => setEventMove(null)}
                       onOpenPerson={openPerson}
                       onOpenTimeZoneSettings={() => openSettings("general", "sec-general-timezone")}
                     />
@@ -1563,6 +1604,28 @@ export default function App() {
                   <main className="flex h-full min-w-0 flex-1 flex-col">
                     <AssistantView
                       onOpenModels={() => openSettings("ai", "sec-ai-route-assistant")}
+                    />
+                  </main>
+                ) : view === "meetings" ? (
+                  <main className="flex h-full min-w-0 flex-1 flex-col">
+                    <MeetingsView
+                      backgroundModel={footerRow(settings, "background").id}
+                      onOpenVoice={() => openSettings("voice")}
+                    />
+                  </main>
+                ) : view === "mail" ? (
+                  <main className="flex h-full min-w-0 flex-1 flex-col">
+                    <MailView
+                      onLinkAccount={(provider) => {
+                        // Unfold its group first, or the link lands on a group folded to nothing.
+                        const [group, anchor] = {
+                          gmail: ["Google", CONNECTOR_ANCHORS.googleMail],
+                          icloud: ["Apple", CONNECTOR_ANCHORS.appleContacts],
+                          outlook: ["Microsoft", CONNECTOR_ANCHORS.microsoftMail],
+                        }[provider];
+                        writeFold(connectorFoldKey(group), true);
+                        openSettings("connectors", anchor);
+                      }}
                     />
                   </main>
                 ) : view === "people" ? (
@@ -1581,7 +1644,12 @@ export default function App() {
                         // Unfold the provider's group first, or the link lands on a group folded to
                         // nothing. Settings mounts on open, so the group reads the fold then.
                         const group =
-                          anchor === CONNECTOR_ANCHORS.appleContacts ? "Apple" : "Google";
+                          anchor === CONNECTOR_ANCHORS.appleContacts
+                            ? "Apple"
+                            : anchor === CONNECTOR_ANCHORS.outlookContacts ||
+                                anchor === CONNECTOR_ANCHORS.microsoft
+                              ? "Microsoft"
+                              : "Google";
                         writeFold(connectorFoldKey(group), true);
                         openSettings("connectors", anchor);
                       }}
@@ -1887,6 +1955,11 @@ export default function App() {
               onOpenEvent={revealEvent}
               onOpenChat={openChat}
               onOpenPerson={openPerson}
+              onOpenPlace={(place) => {
+                if (place.kind === "settings") return openSettings(place.tab, place.section);
+                setShowSettings(false);
+                setView(place.view);
+              }}
             />
 
             <HelpOverlay />

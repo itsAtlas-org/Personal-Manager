@@ -3,14 +3,15 @@
 
 import { useState } from "react";
 import { clearMicrosoftClient, setMicrosoftClient } from "../lib/ipc";
-import { MICROSOFT_REGISTER_URL } from "../lib/providerPages";
+import { AZURE_FREE_URL, MICROSOFT_REGISTER_URL } from "../lib/providerPages";
 import { useBusyRun } from "../lib/useBusyRun";
-import { Button, Callout, ConfirmDialog, Explain, Input } from "./ui";
+import { PageLink, SetupStep, SetupSteps, SignInSetup } from "./connectors/SignInSetup";
+import { Button, ConfirmDialog, Input, SectionInfo } from "./ui";
 
 /**
  * The shared **BYO Microsoft OAuth client** credential block — one Microsoft Entra "Mobile & desktop"
- * app registration the user pastes once and that OneDrive and Outlook Calendar (and any future
- * Microsoft service) reuse.
+ * app registration the user pastes once and that OneDrive, Outlook Calendar, Outlook Contacts and
+ * Outlook Mail reuse.
  * Unlike Google's block this is a **public client**: there is no secret to copy — just the
  * Application (client) ID. It is **provider-level**: `microsoft::has_client()` is a single global
  * flag, so clearing it signs every Microsoft service out.
@@ -28,7 +29,6 @@ export function MicrosoftCredentialBlock({
   onChange: () => void | Promise<void>;
 }) {
   const [clientId, setClientId] = useState("");
-  const [showSetup, setShowSetup] = useState(false);
   const { busy, error, run } = useBusyRun();
   const [confirmClear, setConfirmClear] = useState(false);
 
@@ -53,71 +53,41 @@ export function MicrosoftCredentialBlock({
 
   return (
     <div data-help="connectors-microsoft-client">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1">
-          <h4 className="text-sm font-semibold text-ink">Microsoft sign-in (one-time setup)</h4>
-          <Explain title="What is the Microsoft sign-in?">
+      <SignInSetup
+        company="Microsoft"
+        about={
+          <>
             <p>
               An app registration that you make in your own Microsoft Entra account. You paste it
-              once and OneDrive and Outlook Calendar both use it.
+              once and OneDrive, Outlook Calendar, Outlook Contacts and Outlook Mail all use it.
             </p>
             <p>
               It is a desktop app, so there is no secret, only the client ID, which stays in your
               keychain. Setting it up connects nothing on its own.
             </p>
-          </Explain>
-        </div>
-        {configured && (
-          <span className="inline-flex shrink-0 items-center gap-1.5 text-xs text-st-quick">
-            <span aria-hidden>✓</span> Configured
-          </span>
-        )}
-      </div>
-
-      {!configured ? (
-        <>
-          <p className="mt-1 text-xs text-ink3">
-            You’ll register your own app with Microsoft: a few steps, some of them technical.
-          </p>
-          <button
-            aria-expanded={showSetup}
-            onClick={() => setShowSetup((s) => !s)}
-            className="mt-1 text-xs text-accent-text hover:brightness-110"
-          >
-            {showSetup ? "Hide setup steps" : "How do I create this? →"}
-          </button>
-          {showSetup && <ClientSetupGuide />}
-          <div className="mt-2 space-y-2">
-            <Input
-              type="text"
-              autoComplete="off"
-              value={clientId}
-              onChange={(e) => setClientId(e.target.value)}
-              placeholder="Application (client) ID"
-            />
-            <Button onClick={saveCreds} disabled={busy != null || !clientId.trim()}>
-              {busy === "save" ? "Saving…" : "Save client ID"}
-            </Button>
-          </div>
-        </>
-      ) : (
-        <div className="mt-2">
-          <Button
-            variant="tertiary"
-            size="sm"
-            onClick={() => setConfirmClear(true)}
-            disabled={busy != null}
-          >
-            Clear client ID
-          </Button>
-        </div>
-      )}
-
-      {error && (
-        <Callout as="p" className="mt-2">
-          {error}
-        </Callout>
-      )}
+          </>
+        }
+        effort="You’ll register your own app with Microsoft: a few steps, some of them technical."
+        steps={<ClientSetupGuide />}
+        configured={configured}
+        clearLabel="Clear client ID"
+        busy={busy != null}
+        error={error}
+        onClear={() => setConfirmClear(true)}
+      >
+        <Input
+          data-dictation="off"
+          type="text"
+          autoComplete="off"
+          aria-label="Application (client) ID"
+          value={clientId}
+          onChange={(e) => setClientId(e.target.value)}
+          placeholder="Application (client) ID"
+        />
+        <Button variant="primary" onClick={saveCreds} disabled={busy != null || !clientId.trim()}>
+          {busy === "save" ? "Saving…" : "Save client ID"}
+        </Button>
+      </SignInSetup>
 
       <ConfirmDialog
         open={confirmClear}
@@ -130,10 +100,11 @@ export function MicrosoftCredentialBlock({
         }}
         onClose={() => setConfirmClear(false)}
       >
-        This forgets your Microsoft client ID and signs out every connected OneDrive and Outlook
-        Calendar account — they all sign in through it. OneDrive&rsquo;s indexed items are kept and
-        stay findable; Outlook&rsquo;s mirrored events are cleared. You can re-enter the client ID
-        anytime and reconnect.
+        This forgets your Microsoft client ID and signs out every connected OneDrive, Outlook
+        Calendar, Outlook Contacts and Outlook Mail account, because they all sign in through it.
+        OneDrive&rsquo;s indexed items stay findable, and people from Outlook stay in PM. PM&rsquo;s
+        copies of your Outlook events and mail are deleted; your calendar and mailbox stay as they
+        are. You can enter the client ID again anytime and reconnect.
       </ConfirmDialog>
     </div>
   );
@@ -141,52 +112,73 @@ export function MicrosoftCredentialBlock({
 
 /** Step-by-step for creating a BYO Microsoft Entra "Mobile & desktop" public OAuth client. */
 function ClientSetupGuide() {
-  const link = "text-accent-text underline hover:brightness-110";
+  const said = "text-ink2";
+  const mono = "font-mono text-[0.6875rem] text-ink2";
   return (
-    <div className="mt-2 space-y-2 rounded-[var(--radius)] bg-surface px-3 py-2 text-xs text-ink3">
-      <ol className="list-decimal space-y-1.5 pl-5">
-        <li>
-          Open{" "}
-          <a href={MICROSOFT_REGISTER_URL} target="_blank" rel="noreferrer" className={link}>
-            Entra ID → App registrations
-          </a>{" "}
-          and choose <span className="text-ink2">New registration</span>.
-        </li>
-        <li>
-          Name it anything (e.g. “PM”). Under{" "}
-          <span className="text-ink2">Supported account types</span> choose{" "}
-          <span className="text-ink2">
+    <>
+      <SetupSteps>
+        <SetupStep name="Get a free Azure account">
+          With a personal Microsoft account, make a{" "}
+          <PageLink href={AZURE_FREE_URL}>free Azure account</PageLink> first: Microsoft no longer
+          lets you register an app without one. Azure asks for a phone number and a bank card to
+          check who you are. A work or school account doesn’t need this, but its admin may have to
+          let you register apps.
+        </SetupStep>
+        <SetupStep name="Register an app">
+          Open <PageLink href={MICROSOFT_REGISTER_URL}>Entra ID → App registrations</PageLink> and
+          choose <span className={said}>New registration</span>. Name it anything, “PM” for example.
+        </SetupStep>
+        <SetupStep name="Say who may sign in">
+          Under <span className={said}>Supported account types</span> choose{" "}
+          <span className={said}>
             Accounts in any organizational directory and personal Microsoft accounts
           </span>
-          . That is what lets both work/school and personal Microsoft accounts sign in to OneDrive
-          and Outlook Calendar.
-        </li>
-        <li>
-          Under <span className="text-ink2">Redirect URI</span>, pick platform{" "}
-          <span className="text-ink2">Public client/native (mobile &amp; desktop)</span> and enter{" "}
-          <span className="font-mono text-[0.6875rem] text-ink2">http://127.0.0.1</span>. (You can
-          also do this later under{" "}
-          <span className="text-ink2">
+          . That lets both work or school and personal accounts sign in.
+        </SetupStep>
+        <SetupStep name="Tell Microsoft where PM is">
+          Under <span className={said}>Redirect URI</span>, pick{" "}
+          <span className={said}>Public client/native (mobile &amp; desktop)</span> and enter{" "}
+          <span className={mono}>http://127.0.0.1</span>, then register. (You can also do this
+          later, under{" "}
+          <span className={said}>
             Authentication → Add a platform → Mobile and desktop applications
           </span>
-          .) Register.
-        </li>
-        <li>
-          On the app’s <span className="text-ink2">Overview</span>, copy the{" "}
-          <span className="text-ink2">Application (client) ID</span> and paste it below. There is no
+          .)
+        </SetupStep>
+        <SetupStep name="Paste the ID here">
+          On the app’s <span className={said}>Overview</span>, copy the{" "}
+          <span className={said}>Application (client) ID</span> into the field below. There is no
           secret to create: leave it as a public client.
-        </li>
-      </ol>
-      <p>
-        If a sign-in fails: <span className="text-ink2">“need admin approval / AADSTS65001”</span>{" "}
-        means a work/school tenant requires an admin to approve the permission:{" "}
-        <span className="text-ink2">Files.Read</span> for OneDrive,{" "}
-        <span className="text-ink2">Calendars.Read</span> for Outlook Calendar. Ask your admin, or
-        use a personal Microsoft account instead. The “unverified app” notice is expected: continue
-        past it. If the browser can’t reach the sign-in page, double-check the redirect URI is
-        exactly <span className="font-mono text-[0.6875rem] text-ink2">http://127.0.0.1</span> under
-        Mobile &amp; desktop.
-      </p>
-    </div>
+        </SetupStep>
+      </SetupSteps>
+      <SectionInfo title="Rather not make an Azure account?">
+        <p>
+          Add your Outlook calendar by its published link, under{" "}
+          <span className={said}>Calendar subscriptions</span>, or let the OneDrive app keep your
+          files on this computer and add that folder under{" "}
+          <span className={said}>Folders on this computer</span>.
+        </p>
+      </SectionInfo>
+      <SectionInfo title="A sign-in failed?">
+        <p>
+          <span className={said}>“need admin approval / AADSTS65001”</span>: a work or school
+          account whose admin has to approve the permission:{" "}
+          <span className={said}>Files.Read</span> for OneDrive,{" "}
+          <span className={said}>Calendars.Read</span> for Outlook Calendar,{" "}
+          <span className={said}>Contacts.Read</span> for Outlook Contacts,{" "}
+          <span className={said}>Mail.Read</span> for Outlook Mail. Ask your admin, or use a
+          personal Microsoft account instead.
+        </p>
+        <p>
+          <span className={said}>“Unverified app”</span>: expected with your own app. Continue past
+          it.
+        </p>
+        <p>
+          <span className={said}>The browser can’t reach the sign-in page</span>: check that the
+          redirect URI is exactly <span className={mono}>http://127.0.0.1</span> under Mobile &amp;
+          desktop.
+        </p>
+      </SectionInfo>
+    </>
   );
 }

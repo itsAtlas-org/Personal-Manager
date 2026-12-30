@@ -49,6 +49,10 @@ export interface Notice {
   tone: NoticeTone;
 }
 
+/** The most events one press in PM's list of repeating events hands to a mod (the backend's `PICK_MAX`, held
+ *  equal by a test). */
+export const PICK_MAX = 200;
+
 /** What `ui.openTaskEditor` opens: an existing task by id, or a new one starting from text the mod
  *  prefilled (title, project, date) that the editor shows as the value of its own fields. */
 export type TaskEditorRequest =
@@ -70,6 +74,13 @@ export interface ModPageHooks {
    *  An area only fills in the window's form: downloading it is the person's own press there. `country`
    *  opens it on that country's list of postcodes instead (ISO 3166-1, two capitals). */
   openMapData?: (from: ModSource, area: AreaRequest | undefined, country?: string) => boolean;
+  /** Open PM's own list of a calendar's repeating events for `from`, whose frame is `session`'s. What the
+   *  person ticks there goes from PM's backend to that frame. Returns false while another of PM's dialogs is
+   *  open, or the list is open for another frame. */
+  pickCalendarEvents?: (from: ModSource, session: string) => boolean;
+  /** Open PM's own window for keeping `from`'s list in the person's Google Calendar, where they turn it on or
+   *  off. Returns false while another of PM's dialogs is open. */
+  openCalendarSync?: (from: ModSource) => boolean;
   /** Show PM's own People tab on the person by that uid. A uid that names nobody opens the tab with nobody
    *  selected, and the mod isn't told which it was. */
   openPerson?: (uid: string) => void;

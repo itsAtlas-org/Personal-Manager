@@ -2,28 +2,39 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // The sidebar's tab list, drawn from lib/nav: the entries, their order and which ones show all come
-// from there, so this file only says how a tab LOOKS. Two tabs carry something extra: Chats has its
-// "+ New" beside it, Review its count of documents waiting, and People its count of meetings
-// waiting for a "who did you meet?" answer.
+// from there, so this file only says how a tab LOOKS. Some tabs carry something extra: Chats has its
+// "+ New" beside it, Review its count of documents waiting, People its count of meetings
+// waiting for a "who did you meet?" answer, Focus a dot when something its box looked up on the web
+// came back while another tab was open, and Assistant one while another app's suggestion waits.
 //
-// Right-click a tab for Pin / Unpin, Move up / Move down, Hide, and a Show for each tab that isn't
-// there; Focus can't be hidden, so there is always a tab to right-click. One handler on the list,
+// Right-click a tab for Pin / Unpin, Move up / Move down, Hide, and every tab with a tick box, so one
+// that is hidden can come back; the sidebar's empty parts give the ticks alone. One handler on the list,
 // not one per tab: the tab under the pointer is found from `data-nav-id`, which also covers Chats'
 // "+ New", a button of its own beside the tab. Holding a tab for a second picks it up to drag
 // somewhere else (`useNavDrag`), through one handler on the list the same way.
 
-import { useRef, type CSSProperties, type MouseEvent as ReactMouseEvent } from "react";
+import {
+  useImperativeHandle,
+  useRef,
+  type CSSProperties,
+  type MouseEvent as ReactMouseEvent,
+  type RefObject,
+} from "react";
+import { useAppSuggested } from "../lib/appSuggestions";
 import { openContextMenu, wantsAppMenu } from "../lib/contextMenu";
+import { useLookedUpElsewhere } from "../lib/focusTalk";
 import { useModRows } from "../lib/modRows";
 import {
   isActiveEntry,
   navMenuItems,
   navMovesBlocked,
+  readNavPlacement,
   useNav,
   writeNavPlacement,
   type NavPlacement,
   type View,
 } from "../lib/nav";
+import { AttentionDot } from "./AttentionDot";
 import { cn, NavItem, VisuallyHidden } from "./ui";
 import { NAV_HOLD_HINT_MS, NAV_HOLD_MS, useNavDrag } from "./useNavDrag";
 
@@ -39,6 +50,8 @@ interface Props {
   peopleCount?: number;
   /** Start a new GLOBAL conversation (see Sidebar's `onNew`). */
   onNew: () => void;
+  /** Set to what opens the list of tabs, for a right-click on the sidebar's empty parts. */
+  menuRef?: RefObject<((e: ReactMouseEvent) => void) | null>;
 }
 
 /** The tab's own button in the list, by its id. */
@@ -49,8 +62,10 @@ function tabButton(nav: HTMLElement | null, id: string): HTMLElement | null {
   return row?.querySelector<HTMLElement>("button") ?? null;
 }
 
-export function SidebarNav({ view, onNavigate, reviewCount, peopleCount, onNew }: Props) {
+export function SidebarNav({ view, onNavigate, reviewCount, peopleCount, onNew, menuRef }: Props) {
   const { entries, placement, ctx, resolved } = useNav();
+  const lookedUp = useLookedUpElsewhere(view === "focus");
+  const appSuggested = useAppSuggested();
   const { loaded: modsKnown, problem } = useModRows();
   const navRef = useRef<HTMLElement>(null);
   // Moving waits for the mods to be read; when the read failed, say so rather than wait in silence.
@@ -77,14 +92,17 @@ export function SidebarNav({ view, onNavigate, reviewCount, peopleCount, onNew }
   function onMenu(e: ReactMouseEvent) {
     if (!wantsAppMenu(e)) return;
     const row = e.target instanceof Element ? e.target.closest<HTMLElement>("[data-nav-id]") : null;
-    const id = row?.dataset.navId ?? null;
-    const entry = resolved.shown.find((x) => x.id === id);
+    const entry = resolved.shown.find((x) => x.id === row?.dataset.navId);
     openContextMenu(
       e,
       entry ? `${entry.label} tab` : "Sidebar tabs",
-      navMenuItems(id, entries, placement, ctx, apply, blocked),
+      // The placement as it is stored: read again after a tick, which has just changed it.
+      () =>
+        navMenuItems(entry?.id ?? null, entries, readNavPlacement(ctx.depth), ctx, apply, blocked),
+      { withFallback: !entry },
     );
   }
+  useImperativeHandle(menuRef, () => onMenu);
 
   return (
     <nav
@@ -110,6 +128,10 @@ export function SidebarNav({ view, onNavigate, reviewCount, peopleCount, onNew }
                 <CountBadge count={reviewCount} />
               ) : entry.id === "people" ? (
                 <CountBadge count={peopleCount} />
+              ) : entry.id === "focus" && lookedUp ? (
+                <AttentionDot label="Something PM looked up is waiting in Focus" />
+              ) : entry.id === "assistant" && appSuggested ? (
+                <AttentionDot label="An app's suggestion is waiting for your yes" />
               ) : entry.source === "mod" ? (
                 // A mod chose its own tab's name, so PM marks the row: a mod can't pass its tab
                 // off as one of PM's by calling it "Settings".

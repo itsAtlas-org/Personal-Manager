@@ -140,7 +140,7 @@ export function LookSettings({ onOpenAccessibility }: { onOpenAccessibility?: ()
         </SectionLabel>
         <div className="set-look-room mt-4">
           <div className="set-look">
-            <div className="min-w-0">
+            <div className="set-look-picks min-w-0">
               <LookPicker />
               <LookAbout className="mt-3" />
               <div className="pm-set-rows mt-5">
@@ -231,6 +231,7 @@ export function LookSettings({ onOpenAccessibility }: { onOpenAccessibility?: ()
                       </span>
                       <div className="flex items-center gap-2">
                         <Input
+                          data-dictation="off"
                           value={autoLocation}
                           onChange={(e) => setAutoLocation(e.target.value)}
                           placeholder={

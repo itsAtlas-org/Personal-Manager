@@ -71,6 +71,7 @@ pub mod devmode;
 pub mod disk;
 pub mod engine;
 pub mod fetch;
+pub mod focus;
 pub mod folder;
 pub mod folder_watch;
 pub mod headers;
@@ -96,6 +97,7 @@ pub mod store;
 pub mod suspend;
 pub mod tab;
 pub mod updater;
+pub mod voice;
 pub mod watchdog;
 
 use std::path::Path;
@@ -104,6 +106,7 @@ use std::sync::{Mutex, MutexGuard};
 
 use tauri::http::{Request, StatusCode};
 use tauri::webview::PageLoadEvent;
+use tauri::Emitter;
 use tauri::{
     AppHandle, Manager, State, UriSchemeContext, UriSchemeResponder, Url, Webview, WebviewWindow,
     WebviewWindowBuilder, Wry,
@@ -517,6 +520,12 @@ fn build_window_with(
         builder.on_page_load(move |_, payload| {
             if payload.event() == PageLoadEvent::Started {
                 crate::unsaved::page_started(&reload_app);
+                // Nobody is left to show that PM listens, or to take the words.
+                if let Some(dictation) =
+                    reload_app.try_state::<crate::speech::dictation::Dictation>()
+                {
+                    dictation.drop_any();
+                }
                 if let Some(runtime) = reload_app.try_state::<ModRuntime>() {
                     runtime.close_all();
                 }
@@ -686,6 +695,64 @@ pub async fn mod_show_place(
     let app = webview.app_handle().clone();
     tauri::async_runtime::spawn_blocking(move || {
         api::show_place(&app, &session, &place);
+    })
+    .await
+    .map_err(|e| Error::Other(e.to_string()))
+}
+
+/// Sent to the main window when a mod's list for the person's Google Calendar may have something to send: the
+/// window that asks PM to send it, so a sync has one driver.
+pub const CALENDAR_SYNC_DUE: &str = "mods://calendar-sync-due";
+
+pub fn announce_calendar_sync_due(app: &tauri::AppHandle) {
+    let _ = app.emit_to(MAIN_LABEL, CALENDAR_SYNC_DUE, ());
+}
+
+/// Tell `mod_id`'s own frames that its sync came to something else, off the runtime and with no guard held.
+pub fn announce_calendar_sync(app: &tauri::AppHandle, mod_id: &str) {
+    let Ok(id) = ids::ModId::parse(mod_id) else {
+        return;
+    };
+    let app = app.clone();
+    drop(tauri::async_runtime::spawn_blocking(move || {
+        let _ = api::calendar_sync_changed(&app, id);
+    }));
+}
+
+/// The repeating events of a calendar PM keeps, for PM's own list to tick from (`ui.pickCalendarEvents`).
+/// Async and off the runtime: it reads some years of the calendar.
+#[tauri::command]
+pub async fn mod_repeating_events(
+    webview: Webview,
+    calendar_id: String,
+) -> Result<Vec<crate::calendar_repeats::RepeatingEvent>> {
+    main_only(&webview)?;
+    let app = webview.app_handle().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<crate::AppState>();
+        let conn = state.conn()?;
+        let zone = crate::commands::resolve_zone(&conn);
+        let today = crate::clock::today_in_at(zone, chrono::Utc::now());
+        crate::calendar_repeats::repeating(&conn, &calendar_id, zone, today)
+    })
+    .await
+    .map_err(|e| Error::Other(e.to_string()))?
+}
+
+/// The person ticked `ids` in that list and pressed the button: hand them to `session`'s frame, which asked
+/// for the list (`calendar.picked`). Answers whether it was told, so that the list can say when the mod
+/// wasn't there any more; it says nothing of why.
+#[tauri::command]
+pub async fn mod_hand_events(
+    webview: Webview,
+    session: String,
+    calendar_id: String,
+    ids: Vec<String>,
+) -> Result<bool> {
+    main_only(&webview)?;
+    let app = webview.app_handle().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        api::hand_events(&app, &session, &calendar_id, &ids).sent > 0
     })
     .await
     .map_err(|e| Error::Other(e.to_string()))

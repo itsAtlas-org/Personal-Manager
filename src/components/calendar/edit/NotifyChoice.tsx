@@ -6,17 +6,22 @@
 // One component for the one-off prompt (`NotifyPrompt`), the delete and the which-occurrences dialog
 // (`SaveChoicesDialog`); the caller keeps the answer and decides when it's needed. Where it differs
 // from Google's (C12 spec §0.5): two radios with the counts and what each does, not three buttons.
+// Outlook emails the guests whatever an app asks, so there it says who hears and offers no choice:
+// the dialog's own button is the yes, and Cancel or Back the no (#1490).
 
-import { useId } from "react";
+import { useEffect, useId } from "react";
 import {
   dontSendDetail,
   guestLines,
   notifyQuestion,
+  outlookEmailsDetail,
+  outlookTells,
   sendDetail,
   type NotifyKind,
 } from "../../../lib/calendarEdit/guests";
 import type { GuestNotice, Notify, SeriesScope } from "../../../lib/types";
 import { RadioChoice } from "../../ui";
+import { useService } from "./service";
 
 interface Props {
   /** Who Google would email with Send. */
@@ -47,12 +52,16 @@ export function NotifyChoice({
   // Its own radio group: two of these mounted at once never share a name or an id (C12 critique
   // C1, C2-L4).
   const id = useId();
-  const lines = guestLines(notice, scope, kind);
+  const { outlook, say } = useService();
+  const lines = guestLines(notice, scope, kind).map(say);
+  useEffect(() => {
+    if (outlook && value === null) onChange("all");
+  }, [outlook, value, onChange]);
   const linesId = `${id}-lines`;
   return (
     <fieldset className="mt-3" aria-describedby={lines.length > 0 ? linesId : undefined}>
       <legend className={legend === "shown" ? "text-sm text-ink2" : "sr-only"}>
-        {notifyQuestion(notice, kind)}
+        {outlook ? outlookTells(notice, kind) : notifyQuestion(notice, kind)}
       </legend>
       {lines.length > 0 && (
         <div id={linesId}>
@@ -63,26 +72,30 @@ export function NotifyChoice({
           ))}
         </div>
       )}
-      <div className="mt-1">
-        <RadioChoice
-          name={`guest-notify-${id}`}
-          value="all"
-          current={value}
-          onSelect={onChange}
-          label="Send"
-          detail={sendDetail(from)}
-          disabled={disabled}
-        />
-        <RadioChoice
-          name={`guest-notify-${id}`}
-          value="none"
-          current={value}
-          onSelect={onChange}
-          label="Don't send"
-          detail={dontSendDetail(kind)}
-          disabled={disabled}
-        />
-      </div>
+      {outlook ? (
+        <p className="mt-1 text-xs text-ink3">{outlookEmailsDetail(from)}</p>
+      ) : (
+        <div className="mt-1">
+          <RadioChoice
+            name={`guest-notify-${id}`}
+            value="all"
+            current={value}
+            onSelect={onChange}
+            label="Send"
+            detail={sendDetail(from)}
+            disabled={disabled}
+          />
+          <RadioChoice
+            name={`guest-notify-${id}`}
+            value="none"
+            current={value}
+            onSelect={onChange}
+            label="Don't send"
+            detail={dontSendDetail(kind)}
+            disabled={disabled}
+          />
+        </div>
+      )}
     </fieldset>
   );
 }

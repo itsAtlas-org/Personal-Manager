@@ -18,6 +18,7 @@ fn entry(id: &str, date: &str, label: &str) -> Entry {
         id: id.into(),
         date: date.into(),
         label: label.into(),
+        twin: None,
     }
 }
 

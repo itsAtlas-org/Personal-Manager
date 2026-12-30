@@ -35,6 +35,7 @@ import {
   LookIcon,
   SearchIcon,
   StorageIcon,
+  VoiceIcon,
 } from "./tabIcons";
 
 /** The Connected apps section's anchor id, on the page of that name. */
@@ -43,12 +44,15 @@ export const MCP_SECTION_ID = "sec-data-apps";
 /** Anchors on the Connectors page: its sections, and each provider's Contacts block, which is only a place
  *  a deep link lands (People's Import… lands
  *  on Google Contacts, or on the Google group while its sign-in isn't set up; on Apple Contacts for
- *  Apple). Microsoft has its group's ready for the day it has a contacts connector. */
+ *  Apple; on Outlook Contacts or the Microsoft group as for Google). */
 export const CONNECTOR_ANCHORS = {
   device: "sec-connectors-device",
   google: "sec-connectors-google",
   googleContacts: "sec-connectors-contacts",
+  googleMail: "sec-connectors-gmail",
   microsoft: "sec-connectors-microsoft",
+  outlookContacts: "sec-connectors-outlook-contacts",
+  microsoftMail: "sec-connectors-outlook-mail",
   apple: "sec-connectors-apple",
   appleContacts: "sec-connectors-apple-contacts",
   links: "sec-connectors-links",
@@ -98,6 +102,7 @@ export type SettingsTab =
   | "ai"
   | "localai"
   | "search"
+  | "voice"
   | "connectors"
   | "apps"
   | "data"
@@ -357,6 +362,33 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
           },
         ],
       },
+      {
+        id: "voice",
+        label: "Voice",
+        Icon: VoiceIcon,
+        hint: "Turning speech into words",
+        keywords: "speech dictation dictate microphone talk speak transcribe",
+        sections: [
+          {
+            id: "sec-voice-by",
+            label: "Who writes down what you say",
+            hint: "This computer, OpenRouter or OpenAI",
+            keywords: "cloud private local openrouter openai key language",
+          },
+          {
+            id: "sec-voice-model",
+            label: "Speech model on this computer",
+            hint: "The model that turns speech into words",
+            keywords: "download nemotron nvidia offline private remove",
+          },
+          {
+            id: "sec-voice-try",
+            label: "Try it on this computer",
+            hint: "Whether this computer keeps up",
+            keywords: "test speed slow fast delay memory processor",
+          },
+        ],
+      },
     ],
   },
   {
@@ -372,20 +404,23 @@ export const SETTINGS_GROUPS: readonly SettingsGroupDef[] = [
           {
             id: CONNECTOR_ANCHORS.google,
             label: "Google",
-            hint: "Calendar, Contacts and Drive",
-            keywords: "google gmail calendar drive sheets docs contacts account sign in link sync",
+            hint: "Calendar, Contacts, Drive and Gmail",
+            keywords:
+              "google gmail mail email inbox calendar drive sheets docs contacts account sign in link sync",
           },
           {
             id: CONNECTOR_ANCHORS.microsoft,
             label: "Microsoft",
-            hint: "OneDrive and Outlook Calendar",
-            keywords: "microsoft outlook onedrive office calendar account sign in link sync",
+            hint: "Calendar, Contacts, OneDrive and Mail",
+            keywords:
+              "microsoft outlook hotmail live office 365 mail email inbox onedrive calendar contacts people account sign in link sync",
           },
           {
             id: CONNECTOR_ANCHORS.apple,
             label: "Apple (iCloud)",
-            hint: "Calendar, Contacts and iCloud Drive",
-            keywords: "apple icloud drive files calendar contacts app password account link sync",
+            hint: "Calendar, Contacts, Mail and iCloud Drive",
+            keywords:
+              "apple icloud drive files calendar contacts mail email inbox app password account link sync",
           },
           {
             id: CONNECTOR_ANCHORS.device,
@@ -603,12 +638,15 @@ export interface SettingsFeatures {
   localAi: boolean;
   /** Whether PM offers connected apps on this computer (`mcpOffered`, decided in Rust). */
   apps: boolean;
+  /** Voice input is on: the Voice mod runs. */
+  voice: boolean;
 }
 
 /** Whether a tab is on the rail with these features. */
 export function tabShown(id: SettingsTab, features: SettingsFeatures): boolean {
   if (id === "localai") return features.localAi;
   if (id === "apps") return features.apps;
+  if (id === "voice") return features.voice;
   return true;
 }
 

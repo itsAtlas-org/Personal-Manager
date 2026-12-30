@@ -170,6 +170,15 @@ fn every_kind_is_suggested_without_a_trace_made_on_a_yes_and_undone_whole() {
             id: 1,
             date: "2027-01-20".into(),
         },
+        Change::AddMilestone {
+            label: "Beds dug".into(),
+            project: "Garden".into(),
+            date: Some("2027-02-01".into()),
+        },
+        Change::MilestoneLabel {
+            id: 2,
+            label: "Units fitted".into(),
+        },
         Change::QuietMilestone { id: 1 },
         Change::ResolveFlag { id: 3 },
     ];
@@ -250,6 +259,23 @@ fn every_kind_can_be_refused_and_is_not_suggested_again() {
     conn.execute("UPDATE tasks SET deadline = '2027-02-01' WHERE id = 2", [])
         .unwrap();
     assert_eq!(suggest(&conn, all()).entries.len(), 1);
+}
+
+/// A plan is made every day, so a no to one day for a thing holds for the next day's date as well, until the
+/// thing itself is different. Another change of the same thing is another question.
+#[test]
+fn a_no_holds_for_another_day_too() {
+    let (_dir, conn) = store();
+    let to = |day: &str| edit(2, serde_json::json!({ "do_start": day }));
+    let kept = |change: Change| suggest(&conn, vec![change]).entries;
+    let id = kept(to("2027-01-02"))[0].id;
+    let _ = decide(&conn, &[id], false, false, &now()).unwrap();
+    assert!(kept(to("2027-01-03")).is_empty());
+    let deadline = serde_json::json!({ "deadline": "2027-01-03" });
+    assert_eq!(kept(edit(2, deadline)).len(), 1);
+    conn.execute("UPDATE tasks SET deadline = '2027-02-01' WHERE id = 2", [])
+        .unwrap();
+    assert_eq!(kept(to("2027-01-03")).len(), 1);
 }
 
 #[test]
@@ -817,4 +843,200 @@ fn a_project_that_is_renamed_keeps_its_undo() {
     assert_eq!(project(1).as_deref(), Some("House"));
     assert_eq!(back(&conn, &[moved]), [Outcome::Done { id: moved }]);
     assert_eq!(project(1).as_deref(), Some("Allotment"));
+}
+
+// --- another app's suggestions -------------------------------------------------------------------
+
+fn left(conn: &Connection, app: &str, change: Change) -> Left {
+    left_by_app(conn, app, draft(change), &now()).unwrap()
+}
+
+fn done(id: i64) -> Change {
+    Change::TaskStatus {
+        id,
+        status: "done".into(),
+    }
+}
+
+#[test]
+fn an_apps_suggestion_waits_and_changes_nothing() {
+    let (_dir, conn) = store();
+    assert_eq!(left(&conn, "Desk", done(2)), Left::Waits);
+    let open = |conn: &Connection| tasks::stored(conn, 2).unwrap().unwrap().status;
+    assert_eq!(open(&conn), "todo");
+    let waits = waiting(&conn).unwrap();
+    assert_eq!(waits.len(), 1);
+    assert_eq!(waits[0].origin.from, From::App);
+    assert_eq!(waits[0].said, "Desk");
+    // Never one of the small things that skip the question.
+    assert!(!waits[0].small);
+    let _ = decide(&conn, &[waits[0].id], true, false, &now()).unwrap();
+    assert_eq!(open(&conn), "done");
+    // Done already, or not there at all.
+    assert_eq!(left(&conn, "Desk", done(2)), Left::Nothing);
+    assert_eq!(left(&conn, "Desk", done(99)), Left::Nothing);
+}
+
+/// The plan of the day clears what waited from the last one. An app only ever adds to what waits, and takes
+/// back nothing but its own word on the same point.
+#[test]
+fn one_app_never_clears_what_another_or_the_assistant_suggested() {
+    let (_dir, conn) = store();
+    propose(
+        &conn,
+        REPORT,
+        "",
+        vec![draft(edit(
+            1,
+            serde_json::json!({"deadline": "2027-01-20"}),
+        ))],
+        Small::Ask,
+        &now(),
+    )
+    .unwrap();
+    assert_eq!(left(&conn, "Desk", done(1)), Left::Waits);
+    assert_eq!(left(&conn, "Other", done(1)), Left::Waits);
+    assert_eq!(left(&conn, "Desk", add("Buy string")), Left::Waits);
+    assert_eq!(waiting(&conn).unwrap().len(), 4);
+    let day = |d: &str| edit(2, serde_json::json!({ "do_start": d }));
+    left(&conn, "Desk", day("2026-12-30"));
+    left(&conn, "Desk", day("2026-12-31"));
+    let waits = waiting(&conn).unwrap();
+    assert_eq!(waits.len(), 5);
+    let planned = waits.iter().filter(|w| w.target == Some(2));
+    let days: Vec<_> = planned.map(|w| w.fields[0].to.clone()).collect();
+    assert_eq!(days, [Some("2026-12-31".to_owned())]);
+    // And a new plan of the day leaves the apps' alone.
+    propose(&conn, REPORT, "", Vec::new(), Small::Ask, &now()).unwrap();
+    assert_eq!(waiting(&conn).unwrap().len(), 4);
+}
+
+#[test]
+fn an_app_is_told_of_a_no_and_can_only_leave_so_many() {
+    let (_dir, conn) = store();
+    left(&conn, "Desk", add("Buy string"));
+    let id = waiting(&conn).unwrap()[0].id;
+    let _ = decide(&conn, &[id], false, false, &now()).unwrap();
+    assert_eq!(left(&conn, "Desk", add("buy string")), Left::SaidNo);
+    for n in 0..FROM_APPS_MOST {
+        assert_eq!(left(&conn, "Desk", add(&format!("Task {n}"))), Left::Waits);
+    }
+    assert_eq!(left(&conn, "Desk", add("One more")), Left::TooMany);
+    assert_eq!(left(&conn, "Other", add("One more")), Left::TooMany);
+    // The same one again takes its own place.
+    assert_eq!(left(&conn, "Desk", add("Task 3")), Left::Waits);
+    assert_eq!(waiting(&conn).unwrap().len(), FROM_APPS_MOST);
+}
+
+/// What `app` asks for, made at once.
+fn asked(conn: &Connection, changes: Vec<Change>) -> Result<Vec<Entry>> {
+    record(conn, "Example App", changes, &now()).map(|(entries, _)| entries)
+}
+
+#[test]
+fn an_apps_change_is_made_at_once_logged_under_its_name_and_undone() {
+    let (_dir, conn) = store();
+    let start = picture(&conn);
+    let waits = suggest(&conn, vec![Change::DeleteTask { id: 3 }]).entries[0].id;
+    let made = asked(
+        &conn,
+        vec![
+            edit(2, serde_json::json!({ "title": "Call the bank back" })),
+            Change::TaskStatus {
+                id: 2,
+                status: "doing".into(),
+            },
+        ],
+    )
+    .unwrap();
+    assert_eq!(made.len(), 2);
+    for entry in &made {
+        assert_eq!(
+            (entry.state.as_str(), entry.said.as_str()),
+            (APPLIED, "Example App")
+        );
+        assert_eq!(entry.origin.from, From::App);
+        assert!(!entry.small);
+    }
+    assert_eq!(field(&made[1], "status"), (some("todo"), some("doing")));
+    // It takes the place of nothing that waits for the person.
+    assert_eq!(waiting(&conn).unwrap()[0].id, waits);
+
+    let ids: Vec<i64> = made.iter().map(|e| e.id).collect();
+    assert_eq!(back(&conn, &ids).len(), 2);
+    assert_eq!(picture(&conn), start);
+}
+
+#[test]
+fn an_app_gets_all_of_what_it_asks_or_nothing_and_never_a_delete() {
+    let (_dir, conn) = store();
+    let start = picture(&conn);
+    let milestone = |project: &str, label: &str, date: Option<&str>| Change::AddMilestone {
+        label: label.into(),
+        project: project.into(),
+        date: date.map(str::to_owned),
+    };
+    for refused in [
+        // No such task, project, day or name; a calendar's own date; a delete.
+        edit(99, serde_json::json!({ "title": "x" })),
+        milestone("Attic", "Cleared", None),
+        milestone("Garden", "Cleared", Some("2027-02-30")),
+        milestone("Garden", " \u{202e} ", None),
+        Change::MilestoneDate {
+            id: 2,
+            date: "2027-03-01".into(),
+        },
+        Change::DeleteTask { id: 3 },
+    ] {
+        let name = serde_json::to_string(&refused).unwrap();
+        assert!(
+            asked(&conn, vec![add("Buy a rake"), refused]).is_err(),
+            "{name}"
+        );
+        assert_eq!(picture(&conn), start, "{name}");
+        assert!(log(&conn, 0, 10).unwrap().is_empty(), "{name}");
+    }
+    // What is so already is no change, and no row.
+    let same = Change::MilestoneLabel {
+        id: 1,
+        label: "Plan ready".into(),
+    };
+    assert!(asked(&conn, vec![same]).unwrap().is_empty());
+    assert_eq!(picture(&conn), start);
+}
+
+#[test]
+fn a_milestone_that_has_tasks_by_now_is_not_undone_unseen() {
+    let (_dir, conn) = store();
+    let made = asked(
+        &conn,
+        vec![Change::AddMilestone {
+            label: "Beds dug".into(),
+            project: "Garden".into(),
+            date: None,
+        }],
+    )
+    .unwrap();
+    let (id, target) = (made[0].id, made[0].target.unwrap());
+    conn.execute("UPDATE tasks SET milestone_id = ?1 WHERE id = 1", [target])
+        .unwrap();
+    let told = back(&conn, &[id]);
+    let [Outcome::Changed { since, .. }] = &told[..] else {
+        panic!("undone unseen: {told:?}");
+    };
+    assert_eq!(
+        (since[0].name.as_str(), &since[0].to),
+        ("tasks", &some("1"))
+    );
+    let (gone, _) = undo(&conn, &[id], true).unwrap();
+    assert_eq!(gone, [Outcome::Done { id }]);
+    assert!(milestones::stored(&conn, target).unwrap().is_none());
+    assert_eq!(
+        tasks::stored(&conn, 1)
+            .unwrap()
+            .unwrap()
+            .fields()
+            .milestone_id,
+        None
+    );
 }

@@ -18,13 +18,41 @@ use super::bundle::Gathered;
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Target {
-    Task { id: i64 },
-    Project { name: String },
-    Event { id: String },
-    Milestone { id: i64, project: String },
-    Document { id: i64 },
-    Chat { id: i64 },
-    Person { uid: String },
+    Task {
+        id: i64,
+    },
+    Project {
+        name: String,
+    },
+    Event {
+        id: String,
+    },
+    Milestone {
+        id: i64,
+        project: String,
+    },
+    Document {
+        id: i64,
+    },
+    Chat {
+        id: i64,
+    },
+    Person {
+        uid: String,
+    },
+    /// A part of PM itself: a tab, or a page of Settings (`src/lib/pmGuide.ts`).
+    Place {
+        at: String,
+    },
+    /// An entry of PM's public list on GitHub (`crate::pm_public`).
+    Public {
+        number: i64,
+    },
+    /// One line of the log of another AI app's work ([`super::work_log`]); it opens the log's document.
+    Work {
+        document: i64,
+        line: String,
+    },
 }
 
 impl Target {
@@ -37,6 +65,9 @@ impl Target {
             Target::Document { .. } => 'D',
             Target::Chat { .. } => 'C',
             Target::Person { .. } => 'H',
+            Target::Place { .. } => 'S',
+            Target::Public { .. } => 'G',
+            Target::Work { .. } => 'W',
         }
     }
 
@@ -51,6 +82,9 @@ impl Target {
             Target::Document { id } => format!("document/{id}"),
             Target::Chat { id } => format!("chat/{id}"),
             Target::Person { uid } => format!("person/{}", encoded(uid)),
+            Target::Place { at } => format!("place/{}", encoded(at)),
+            Target::Public { number } => format!("public/{number}"),
+            Target::Work { document, line } => format!("work/{document}/{}", encoded(line)),
         };
         format!("{SCHEME}{rest}")
     }
@@ -67,7 +101,7 @@ fn encoded(text: &str) -> String {
     each.collect()
 }
 
-const LETTERS: &str = "TPEMDCH";
+const LETTERS: &str = "TPEMDCHSGW";
 
 /// One id, what it stands for and what that is called. A label can be a contact's name, so no `Debug`.
 #[derive(Clone)]
@@ -164,6 +198,18 @@ pub fn defuse(text: &str) -> String {
     each.collect()
 }
 
+/// Those of `refs` that `text` cites, each once, in the order it does.
+pub fn cited_in<'a>(text: &str, refs: &'a [Cited]) -> Vec<&'a Cited> {
+    let mut said: HashSet<&str> = HashSet::new();
+    let ids = pieces(text).into_iter().flat_map(|p| match p {
+        Piece::Words(_) => Vec::new(),
+        Piece::Ids(_, ids) => ids,
+    });
+    ids.filter_map(|id| refs.iter().find(|r| r.id == id))
+        .filter(|r| said.insert(&r.id))
+        .collect()
+}
+
 /// `text` without its ids, and without the space each one took.
 pub fn strip(text: &str) -> String {
     linked(text, |_| None)
@@ -180,6 +226,28 @@ pub fn link(text: &str, refs: &[Cited]) -> String {
         said.insert(cited.id.clone())
             .then(|| markdown_link(&cited.label, &cited.target))
     })
+}
+
+/// What [`link`] made, without its links. They stand behind the words that name the thing, so nothing is
+/// lost.
+pub fn unlinked(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    let middle = format!("]({SCHEME}");
+    while let Some(at) = rest.find(&middle) {
+        // Neither a label nor an address PM writes holds a bracket.
+        let open = rest[..at].rfind('[').unwrap_or(at);
+        let Some(end) = rest[at..].find("\")").map(|i| at + i + 2) else {
+            break;
+        };
+        out.push_str(rest[..open].trim_end_matches(' '));
+        rest = &rest[end..];
+        if !(rest.is_empty() || rest.starts_with([' ', '\n', '.', ',', ';', ':', '!', '?', ')'])) {
+            out.push(' ');
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 /// The link's words are what it opens, and so is its hover text: PM draws it as a small mark.
@@ -328,6 +396,24 @@ mod tests {
         }
         // Said again, it is only words.
         assert_eq!(link("[T1] and [T1]").matches("#pm-open/").count(), 1);
+    }
+
+    #[test]
+    fn a_text_without_its_links_is_what_was_written() {
+        for (written, plain) in [
+            ("Renew it [T1] today.", "Renew it today."),
+            ("See the project [P1].", "See the project."),
+            ("- Call [T1]\n- Go [P1]", "- Call\n- Go"),
+            ("[T1] first", " first"),
+            ("Both [T1, P1], yes", "Both, yes"),
+            ("no links, a [draft] (x)", "no links, a [draft] (x)"),
+        ] {
+            assert_eq!(unlinked(&link(written, &refs())), plain, "{written}");
+        }
+        assert_eq!(
+            unlinked("cut [x](#pm-open/task/1"),
+            "cut [x](#pm-open/task/1"
+        );
     }
 
     #[test]

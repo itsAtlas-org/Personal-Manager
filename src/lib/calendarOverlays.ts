@@ -15,8 +15,9 @@ import {
   MODS_MORE_CALENDAR_ID,
   PINBOARD_CALENDAR_ID,
 } from "../kit/lib/calendar-layout";
-import { calendarOverlays, onCalendarOverlaysChanged } from "./ipc";
+import { calendarOverlays, onCalendarOverlaysChanged, onCalendarSynced } from "./ipc";
 import { modTabLabel, PINBOARD_VIEW, type ModView } from "./nav";
+import { keepSame } from "./keepSame";
 import { subscribeUntilCleanup } from "./subscribe";
 import type { CalendarEvent, CalendarOverlay } from "./types";
 
@@ -44,8 +45,8 @@ export function useCalendarOverlays(active = true): CalendarOverlay[] {
           tab: o.tab === null ? null : modTabLabel(o.tab, o.label),
         }));
         if (!alive) return;
-        cached = clean;
-        setOverlays(clean);
+        cached = keepSame(cached, clean);
+        setOverlays(cached);
       } catch {
         // Transient, and the overlays are not the calendar: keep what is drawn.
       }
@@ -63,10 +64,13 @@ export function useCalendarOverlays(active = true): CalendarOverlay[] {
     const refresh = () => void load();
     refresh();
     const stop = subscribeUntilCleanup(() => onCalendarOverlaysChanged(refresh));
+    // Which days a calendar shows already is read with them.
+    const stopSynced = subscribeUntilCleanup(() => onCalendarSynced(refresh));
     window.addEventListener("focus", refresh);
     return () => {
       alive = false;
       stop();
+      stopSynced();
       window.removeEventListener("focus", refresh);
     };
   }, [active]);
@@ -122,6 +126,8 @@ export function modOverlayEvents(
   for (const mod of overlays) {
     if (hidden.has(mod.source)) continue;
     for (const e of mod.entries) {
+      // PM keeps it in a calendar that is drawn (#1405): it shows once, as that event.
+      if (e.twin !== undefined && !hidden.has(e.twin)) continue;
       if (mod.source === PINBOARD_CALENDAR_ID) {
         add(`pinboard:${e.id}`, mod.source, e.label, e.date, !opens || mod.tab === null);
         continue;

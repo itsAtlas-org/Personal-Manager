@@ -398,8 +398,16 @@ pub fn fields_missing_vs_master(master_json: &Value, instances: &[Value]) -> Vec
 /// The private notes PM itself puts on a series: which series a new one was split off, at which
 /// occurrence and by what plan, and the fence a "Remove the new series" writes (C9). Bookkeeping, not
 /// a change anyone made: an occurrence holding a copy from before one was written isn't changed on its
-/// own.
-pub const PM_NOTES: &[&str] = &["pmSplitOf", "pmSplitAt", "pmSplitPlan", "pmFence"];
+/// own. The last three say which mod's item an event stands for (`mod_calendar_sync`).
+pub const PM_NOTES: &[&str] = &[
+    "pmSplitOf",
+    "pmSplitAt",
+    "pmSplitPlan",
+    "pmFence",
+    crate::mod_calendar_sync::MOD_PROPERTY,
+    crate::mod_calendar_sync::KEY_PROPERTY,
+    crate::mod_calendar_sync::MADE_PROPERTY,
+];
 
 /// A point as PM writes it down (a split's `pmSplitAt` note, the journal): a day as `YYYY-MM-DD`, an
 /// instant as RFC 3339 in UTC.
@@ -697,6 +705,16 @@ pub enum SeriesRefusal {
     /// One year of a birthday, moved on its own in Google, put back on its day: "All events" has
     /// nothing to move and "This event" won't change one year, so only Google Calendar can.
     SpecialYearAlone,
+    /// "This and following" past an Outlook series' first occurrence.
+    FollowingOnOutlook,
+    /// A new time or repeat for an Outlook series with occurrences changed or removed on their own.
+    OwnChangesOnOutlook,
+    /// "This and following" past an iCloud series' first occurrence.
+    FollowingOnIcloud,
+    /// A new time or repeat for an iCloud series with occurrences changed or removed on their own.
+    OwnChangesOnIcloud,
+    /// The same, where PM couldn't read whether there are any.
+    OwnChangesUnread,
     /// A birthday deleted for one year, or from one year on: it goes for every year at once (C20
     /// §5.4).
     SpecialDeleteEveryYear,
@@ -918,6 +936,31 @@ impl fmt::Display for SeriesRefusal {
                 f,
                 "This year was moved on its own, and PM can't put one year back on its day. Change \
                  it in Google Calendar."
+            ),
+            SeriesRefusal::FollowingOnOutlook => write!(
+                f,
+                "PM can't change an Outlook event from one occurrence on yet. Change this one or all \
+                 of them, or do it in Outlook."
+            ),
+            SeriesRefusal::OwnChangesOnOutlook => write!(
+                f,
+                "Some occurrences of this event were changed or removed on their own, and Outlook \
+                 could undo that. Change every occurrence's time or repeat in Outlook."
+            ),
+            SeriesRefusal::FollowingOnIcloud => write!(
+                f,
+                "PM can't change an iCloud event from one occurrence on yet. Change this one or all of \
+                 them, or do it in Apple's Calendar."
+            ),
+            SeriesRefusal::OwnChangesOnIcloud => write!(
+                f,
+                "Some occurrences of this event were changed or removed on their own, and would lose \
+                 their place in it. Change every occurrence's time or repeat in Apple's Calendar."
+            ),
+            SeriesRefusal::OwnChangesUnread => write!(
+                f,
+                "PM couldn't check whether occurrences of this event were changed on their own. Try \
+                 again in a moment."
             ),
             SeriesRefusal::SpecialDeleteEveryYear => write!(
                 f,

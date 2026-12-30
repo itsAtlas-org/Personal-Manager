@@ -16,6 +16,8 @@
 //! needs another PM) is not off by anyone's choice, and what is drawn is the person's own dates, so
 //! those stay, as its tab does.
 
+use std::collections::HashSet;
+
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
@@ -37,7 +39,7 @@ pub const OVERLAYS_CHANGED: &str = "calendar://overlays-changed";
 /// no more than that.
 pub(crate) const READ_LIMIT: usize = OVERLAY_MAX_ENTRIES * 5;
 
-/// The most mods drawn beside the Pinboard, in id order. Far more than anybody keeps, and a bound on
+/// The most mods drawn in one place, in id order. Far more than anybody keeps, and a bound on
 /// what a store somebody else wrote can hand the page.
 const MAX_MODS: usize = 20;
 
@@ -91,6 +93,7 @@ pub(crate) fn rows_of(conn: &Connection, mod_id: &str) -> Result<Vec<Entry>> {
                 id: r.get(0)?,
                 date: r.get(1)?,
                 label: r.get(2)?,
+                twin: None,
             })
         },
     )?;
@@ -113,15 +116,49 @@ pub(crate) fn rows_of(conn: &Connection, mod_id: &str) -> Result<Vec<Entry>> {
 pub fn overlays(conn: &Connection) -> Result<Vec<Overlay>> {
     let mut out = Vec::new();
     out.extend(pinboard(conn)?);
-    for m in declaring(conn)? {
+    for m in declaring(
+        conn,
+        "calendar.overlay",
+        Which::NotPaused {
+            but: PINBOARD_MOD_ID,
+        },
+    )? {
         out.push(Overlay {
             source: overlay_source(&m.id),
-            entries: rows_of(conn, m.id.as_str())?,
+            entries: with_twins(conn, m.id.as_str(), rows_of(conn, m.id.as_str())?)?,
             label: m.label,
             tab: m.tab,
         });
     }
     Ok(out)
+}
+
+/// `entries` of `mod_id`, each that its own Google Calendar event shows on the same day marked with that
+/// event's calendar (#1405). An entry stands for the item it is named after: `<key>:<day>`.
+fn with_twins(conn: &Connection, mod_id: &str, mut entries: Vec<Entry>) -> Result<Vec<Entry>> {
+    let Some(state) = crate::mod_calendar_sync::state(conn, mod_id)? else {
+        return Ok(entries);
+    };
+    let mut stmt = conn.prepare(
+        "SELECT series_id, substr(start, 1, 10) FROM calendar_events \
+         WHERE calendar_id = ?1 AND series_id IS NOT NULL",
+    )?;
+    let shown: HashSet<(String, String)> = stmt
+        .query_map([&state.calendar], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .filter_map(std::result::Result::ok)
+        .collect();
+    for entry in &mut entries {
+        let Some((key, _)) = entry.id.rsplit_once(':') else {
+            continue;
+        };
+        let Some(link) = state.links.get(key) else {
+            continue;
+        };
+        if shown.contains(&(link.event.clone(), entry.date.clone())) {
+            entry.twin = Some(state.calendar.clone());
+        }
+    }
+    Ok(entries)
 }
 
 /// The Pinboard's group: while the mod is installed and not paused, or while its board is still in
@@ -152,39 +189,57 @@ fn pinboard(conn: &Connection) -> Result<Option<Overlay>> {
     }))
 }
 
-struct Declaring {
-    id: ModId,
-    label: String,
-    tab: Option<String>,
+pub(super) struct Declaring {
+    pub id: ModId,
+    pub label: String,
+    pub tab: Option<String>,
 }
 
-/// The installed mods other than the Pinboard that declare `calendar.overlay` and aren't paused. The
+/// Which installed mods [`declaring`] reads.
+pub(super) enum Which {
+    /// All but the paused ones and the one named, which has a group of its own.
+    NotPaused { but: &'static str },
+    /// Only those that run now.
+    Running,
+}
+
+/// The installed mods that declare `contribution` (one with a label), by id: what PM draws for them. The
 /// labels are cut out of the manifest in SQL, so a hand-edited one never brings its bulk along, and a
 /// manifest that isn't JSON declares nothing.
-fn declaring(conn: &Connection) -> Result<Vec<Declaring>> {
+pub(super) fn declaring(
+    conn: &Connection,
+    contribution: &str,
+    which: Which,
+) -> Result<Vec<Declaring>> {
+    let (but, only_running) = match which {
+        Which::NotPaused { but } => (Some(but), false),
+        Which::Running => (None, true),
+    };
     let mut stmt = conn.prepare(
         "WITH installed AS (
              SELECT id, name, state = ?2 AND consented_at IS NOT NULL AS running,
                     CASE WHEN typeof(manifest) = 'text' AND length(manifest) <= ?5
                          THEN CASE WHEN json_valid(manifest) THEN manifest END END AS m
-             FROM mods WHERE id <> ?1 AND state NOT IN (?3, ?4))
+             FROM mods WHERE id IS NOT ?1 AND state NOT IN (?3, ?4))
          SELECT id, running, substr(name, 1, ?6),
-                substr(json_extract(m, '$.contributions.\"calendar.overlay\".label'), 1, ?6),
+                substr(json_extract(m, ?8), 1, ?6),
                 CASE WHEN json_type(m, '$.contributions.\"nav.tab\".label') = 'text'
                      THEN substr(json_extract(m, '$.contributions.\"nav.tab\".label'), 1, ?6) END
          FROM installed
-         WHERE json_type(m, '$.contributions.\"calendar.overlay\".label') = 'text'
+         WHERE json_type(m, ?8) = 'text' AND (running OR NOT ?9)
          ORDER BY id LIMIT ?7",
     )?;
     let rows = stmt.query_map(
         params![
-            PINBOARD_MOD_ID,
+            but,
             store::STATE_ACTIVE,
             store::STATE_PAUSED,
             store::STATE_INSTALLING,
             MANIFEST_CAP as i64,
             NAME_MAX_CHARS as i64,
-            MAX_MODS as i64
+            MAX_MODS as i64,
+            format!("$.contributions.\"{contribution}\".label"),
+            only_running
         ],
         |r| {
             Ok((

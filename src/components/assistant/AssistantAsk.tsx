@@ -19,9 +19,15 @@ type Held = { action: "yes" | "undo"; outcome: AssistantOutcome };
 
 export function AssistantAsk({
   proposed,
+  onYes,
+  onNow,
   onDone,
 }: {
   proposed: AssistantProposed;
+  /** How it stands after each press, for a host that has to show it again later. */
+  onNow?: (now: AssistantProposed) => void;
+  /** The person says yes. Called first, for a host that lists what waits: these stop waiting. */
+  onYes?: () => void;
   /** The person said no, or put away what is done: the strip can go. */
   onDone: () => void;
 }) {
@@ -30,6 +36,11 @@ export function AssistantAsk({
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const stands = (entries: AssistantEntry[], offer: boolean) => {
+    setEntries(entries);
+    setOffer(offer);
+    onNow?.({ ...proposed, entries, offer });
+  };
   /** What didn't go through, by the change's id. */
   const [held, setHeld] = useState<Record<number, Held>>({});
 
@@ -47,13 +58,17 @@ export function AssistantAsk({
 
   const act = (action: Held["action"], ids: number[], anyway = false) =>
     run(async () => {
+      if (action === "yes") onYes?.();
       const outcomes =
         action === "yes"
           ? await decideAssistantChanges(ids, true, anyway)
           : await undoAssistantChanges(ids, anyway);
       const state = action === "yes" ? "applied" : "undone";
       const done = new Set(outcomes.filter((o) => o.result === "done").map((o) => o.id));
-      setEntries((all) => all.map((e) => (done.has(e.id) ? { ...e, state } : e)));
+      stands(
+        entries.map((e) => (done.has(e.id) ? { ...e, state } : e)),
+        offer,
+      );
       setHeld(
         Object.fromEntries(
           outcomes.filter((o) => o.result !== "done").map((o) => [o.id, { action, outcome: o }]),
@@ -67,7 +82,13 @@ export function AssistantAsk({
   if (entries.length === 0) return null;
 
   return (
-    <div className="mt-2" role="group" aria-label="The assistant's change" aria-busy={busy}>
+    <div
+      className="mt-2"
+      role="group"
+      // With its name: several can stand in one list, each with the same buttons.
+      aria-label={`The assistant's change: ${entries.map((e) => e.about).join(", ")}`}
+      aria-busy={busy}
+    >
       <ul className="flex flex-col gap-2" role="status">
         {entries.map((entry) => {
           const stop = held[entry.id];
@@ -96,7 +117,7 @@ export function AssistantAsk({
           entry={entries[0]}
           onCancel={() => setEditing(false)}
           onSaved={(entry) => {
-            setEntries([entry]);
+            stands([entry], offer);
             setHeld({});
             setEditing(false);
           }}
@@ -160,7 +181,7 @@ export function AssistantAsk({
               onClick={() =>
                 void run(async () => {
                   await setAssistantSmall(atOnce);
-                  setOffer(false);
+                  stands(entries, false);
                 })
               }
             >

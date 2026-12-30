@@ -18,8 +18,8 @@
 // hidden and `defaultShown(depth)` is true; pinned entries come first, in pinned order. The rest
 // follow in the user's `order` where they gave one (a drag), else in canonical order. Two things
 // sit outside it on purpose:
-//   - `requires` is a capability, not a default. Dev exists only in developer mode, and no pin can
-//     bring back a tab whose capability is off.
+//   - `requires` is a capability, not a default. Dev exists only in developer mode and Meetings only
+//     while its mod runs, and no pin can bring back a tab whose capability is off.
 //   - A HIDDEN tab stays reachable from Ctrl K, but a tab its Depth leaves out by default does not.
 //     That is today's Glance: no Teach, Review or Map anywhere until you ask for them, and asking
 //     ("Show" in the right-click menu) pins them, the only thing the rule lets override a default.
@@ -46,8 +46,10 @@ export type CoreView =
   | "chat"
   | "assistant"
   | "calendar"
+  | "mail"
   | "people"
   | "documents"
+  | "meetings"
   | "review"
   | "teach"
   | "mods"
@@ -79,7 +81,7 @@ export interface NavEntryDef {
   /** Shown at this Depth when the user has said nothing. */
   defaultShown: (depth: Depth) => boolean;
   /** A capability the entry needs to exist at all. Off means nowhere: sidebar, Ctrl K and menus. */
-  requires?: "devMode";
+  requires?: "devMode" | "meetings";
   /** A mod whose files aren't on this computer: nowhere to be seen, like a capability that is off,
    *  but still counted when an order is written, so its place is there when it comes back. */
   absent?: boolean;
@@ -105,14 +107,16 @@ export interface NavPlacement {
 export interface NavContext {
   depth: Depth;
   devMode: boolean;
+  /** The Meetings mod runs. */
+  meetings?: boolean;
 }
 
 export interface ResolvedNav {
   /** In the sidebar, in order. */
   shown: NavEntryDef[];
-  /** Hidden by the user: not in the sidebar, still in Ctrl K and the menu's "Show". */
+  /** Hidden by the user: not in the sidebar, still in Ctrl K and the menu's tick list. */
   hidden: NavEntryDef[];
-  /** Left out by default at this Depth: only the menu's "Show" (which pins) brings one back. */
+  /** Left out by default at this Depth: only the menu's tick (which pins) brings one back. */
   dormant: NavEntryDef[];
 }
 
@@ -160,6 +164,15 @@ export const CORE_NAV: readonly NavEntryDef[] = [
     hideable: true,
     defaultShown: always,
   },
+  // Mail (#1450), at every Depth and whether an account is linked or not: the tab says how to link one.
+  {
+    id: "mail",
+    label: "Mail",
+    source: "core",
+    helpId: "nav-mail",
+    hideable: true,
+    defaultShown: always,
+  },
   // The address book (Contacts, PR A): a core tab at every Depth, pin- and hide-able like the rest.
   {
     id: "people",
@@ -176,6 +189,16 @@ export const CORE_NAV: readonly NavEntryDef[] = [
     helpId: "nav-documents",
     hideable: true,
     defaultShown: always,
+  },
+  // PM's own tab, switched on by a mod (#1271): the recorder is PM's, and the mod only says that it is wanted.
+  {
+    id: "meetings",
+    label: "Meetings",
+    source: "core",
+    helpId: "nav-meetings",
+    hideable: true,
+    defaultShown: always,
+    requires: "meetings",
   },
   {
     id: "review",
@@ -281,7 +304,7 @@ export function modNavEntries(
 // --- the resolver (pure) -------------------------------------------------------------------------
 
 function available(entry: NavEntryDef, ctx: NavContext): boolean {
-  return !entry.absent && (entry.requires === undefined || ctx[entry.requires]);
+  return !entry.absent && (entry.requires === undefined || ctx[entry.requires] === true);
 }
 
 /** `entries` in the user's `order`: the ones it lists first, as it lists them, then the rest in the
@@ -674,8 +697,9 @@ export function navMovesBlocked(modsKnown: boolean, readFailed: boolean): string
 }
 
 /** The right-click menu over the sidebar's tabs: Pin / Unpin, Move up, Move down and Hide for the
- *  tab under the pointer (`targetId`, null on the empty part of the list), then a Show for every tab
- *  you can't see there. `apply` receives the new placement, and with a Move the id of the tab that
+ *  tab under the pointer (`targetId`, null on the empty part of the list), then every tab with a tick
+ *  box: ticked is in the sidebar. The menu stays open while ticking, so a tab hidden from it keeps its
+ *  own rows, greyed, and nothing moves under the pointer. `apply` receives the new placement, and with a Move the id of the tab that
  *  moved (so the caller can give it back the keyboard focus a reorder takes away); the caller
  *  persists it. `movesBlocked` (the reason, in words) greys the Moves and is shown under them, so a
  *  greyed item says why: until the installed mods are read, an order written would keep no slot
@@ -691,26 +715,38 @@ export function navMenuItems(
   const canMove = movesBlocked === null;
   const resolved = resolveNav(entries, placement, ctx);
   const items: MenuItem[] = [];
-  const target = resolved.shown.find((e) => e.id === targetId);
+  const usable = entries.filter((e) => available(e, ctx));
+  const isShown = (e: NavEntryDef) => resolved.shown.includes(e);
+  const target = usable.find((e) => e.id === targetId);
   if (target) {
+    const gone = !isShown(target);
     // Only the mates that exist here: a group never names a tab the user can't have.
     const unit = unitOf(entries, target.id).filter((e) => available(e, ctx));
     const both = unit.length > 1 ? ` ${names(unit)}` : "";
     if (placement.pinned.includes(target.id)) {
       items.push({
         label: `Unpin${both}`,
+        disabled: gone,
         onSelect: () => apply(unpinEntry(placement, target.id, entries)),
       });
     } else {
       items.push({
         label: `Pin${both} to the top`,
+        disabled: gone,
         onSelect: () => apply(pinEntry(placement, target.id, entries)),
       });
     }
     // The way to reorder without holding and dragging: a step within the tab's own group, so they
     // never pin or unpin (Pin and Unpin above do that). Greyed at either end of the group.
     const frame = navMoveFrame(entries, placement, ctx, target.id);
-    if (frame) {
+    if (!frame) {
+      const row = (way: string) => ({
+        label: `Move${both} ${way}`,
+        disabled: true,
+        onSelect: () => {},
+      });
+      items.push(row("up"), row("down"));
+    } else {
       const { pinned, index } = frame.from;
       const size = (pinned ? frame.pinned : frame.rest).length;
       const step = (by: number) => () =>
@@ -722,33 +758,41 @@ export function navMenuItems(
         { label: `Move${both} up`, disabled: !canMove || index === 0, onSelect: step(-1) },
         { label: `Move${both} down`, disabled: !canMove || index >= size, onSelect: step(1) },
       );
-      // A greyed Move with no word on why reads as broken: say what it waits for.
-      if (movesBlocked !== null)
-        items.push({ label: movesBlocked, disabled: true, onSelect: () => {} });
     }
+    // A greyed Move with no word on why reads as broken: say what it waits for.
+    if (movesBlocked !== null)
+      items.push({ label: movesBlocked, disabled: true, onSelect: () => {} });
     if (target.hideable) {
       items.push({
         label: `Hide${both}`,
+        disabled: gone,
         onSelect: () => apply(hideEntry(placement, target.id, entries)),
       });
     }
   }
-  // One Show per unit, in canonical order, so the learning tools come back as one line.
-  const away = new Set([...resolved.hidden, ...resolved.dormant]);
-  const offered = new Set<string>();
-  const shows: MenuItem[] = [];
-  for (const entry of entries) {
-    if (!away.has(entry)) continue;
+  // One row per unit, so the learning tools go and come back together. In the user's order without the
+  // pins, which a tick can change: a row must not move while its neighbours are ticked.
+  const listed = new Set<string>();
+  items.push({ kind: "separator" });
+  for (const entry of inOrder(usable, placement.order)) {
     const key = entry.group ?? entry.id;
-    if (offered.has(key)) continue;
-    offered.add(key);
-    const unit = unitOf(entries, entry.id).filter((e) => away.has(e));
-    shows.push({
-      label: `Show ${names(unit)}`,
-      onSelect: () => apply(showEntry(placement, entry.id, entries, ctx)),
+    if (listed.has(key)) continue;
+    listed.add(key);
+    const unit = unitOf(entries, entry.id).filter((e) => available(e, ctx));
+    const on = unit.every(isShown);
+    items.push({
+      label: names(unit),
+      toggle: true,
+      checked: on,
+      disabled: on && !entry.hideable,
+      onSelect: () =>
+        apply(
+          on
+            ? hideEntry(placement, entry.id, entries)
+            : showEntry(placement, entry.id, entries, ctx),
+        ),
     });
   }
-  if (shows.length > 0) items.push({ kind: "separator" }, ...shows);
   return items;
 }
 
@@ -766,7 +810,7 @@ const EMPTY: NavPlacement = Object.freeze({ hidden: Object.freeze([]), pinned: O
 const MAX_IDS = 64;
 // The mod id grammar (spec §1.2). Rust is the authority over ids; this only decides which stored
 // strings are worth keeping for a mod that may be installed later.
-const MOD_ID = /^[a-z][a-z0-9-]{0,30}(\.[a-z][a-z0-9-]{0,30}){1,4}$/;
+export const MOD_ID = /^[a-z][a-z0-9-]{0,30}(\.[a-z][a-z0-9-]{0,30}){1,4}$/;
 const CORE_IDS: ReadonlySet<string> = new Set(CORE_NAV.map((e) => e.id));
 
 /** Whether a stored string could name a tab: one of PM's, or a well-formed `mod:<id>`. */
@@ -1071,7 +1115,8 @@ export function useNav(entries?: readonly NavEntryDef[]) {
   const placement = useNavPlacement();
   const { rows } = useModRows();
   const all = useMemo(() => entries ?? [...CORE_NAV, ...modNavEntries(rows)], [entries, rows]);
-  const ctx = useMemo<NavContext>(() => ({ depth, devMode }), [depth, devMode]);
+  const meetings = rows.some((mod) => mod.voiceMeetings && mod.state.running);
+  const ctx = useMemo<NavContext>(() => ({ depth, devMode, meetings }), [depth, devMode, meetings]);
   const resolved = useMemo(() => resolveNav(all, placement, ctx), [all, placement, ctx]);
   return { entries: all, placement, ctx, resolved };
 }

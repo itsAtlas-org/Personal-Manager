@@ -51,9 +51,9 @@ use serde::Serialize;
 
 use super::unsigned::{held, read_origin, reinstall};
 use super::{
-    file_records_json, project_refs_json, prune_calendar_hidden, read_current, read_granted,
-    time_text, write_row, Committed, Current, Installed, Ledger, LedgerError, LedgerStore, Mint,
-    Row, RowWrite, ServeCheck, UnsignedOptions,
+    file_records_json, forget_calendar_sync, project_refs_json, prune_calendar_hidden,
+    read_current, read_granted, time_text, write_row, Committed, Current, Installed, Ledger,
+    LedgerError, LedgerStore, Mint, Row, RowWrite, ServeCheck, UnsignedOptions,
 };
 use crate::mods::devmode;
 use crate::mods::disk::{self, Step};
@@ -372,6 +372,7 @@ impl<S: LedgerStore> Ledger<'_, S> {
                 return Err(LedgerError::NotInstalled);
             }
             prune_calendar_hidden(&tx, id)?;
+            forget_calendar_sync(&tx, id)?;
             disk::failpoint(Step::Commit).map_err(LedgerError::Disk)?;
             tx.commit()?;
             Ok(())
@@ -487,6 +488,7 @@ pub(super) fn purge_rows(conn: &mut Connection) -> Result<Vec<String>, LedgerErr
     )?;
     for id in ids.iter().filter_map(|i| ModId::parse(i).ok()) {
         prune_calendar_hidden(&tx, &id)?;
+        forget_calendar_sync(&tx, &id)?;
     }
     disk::failpoint(Step::Commit).map_err(LedgerError::Disk)?;
     tx.commit()?;

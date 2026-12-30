@@ -301,8 +301,8 @@ fn apply_under<'a>(
 
 /// `notes::save_as`, from where it has the engine.
 fn note(state: &AppState, key: &str, text: &str) -> Result<Document> {
-    let gateway = gateway(state);
     let hold = state.hold_vault(HeldFor::AMoment)?;
+    let gateway = gateway(state);
     let (whose, arrival) = (Namespace::Legacy, Arrival::Review);
     ingest_note_document(&hold, &gateway, &whose, arrival, key, "Note", text)
 }
@@ -597,7 +597,7 @@ fn what_was_begun_in_one_vault_does_not_end_in_another() {
     for (source, function, waits, asks) in [
         (
             include_str!("../commands/conversations.rs"),
-            "pub async fn send_message(",
+            "pub(super) async fn send(",
             "llm_gateway::stream_chat(",
             "hold_same_vault_async(epoch)",
         ),
@@ -681,6 +681,18 @@ fn what_was_begun_in_one_vault_does_not_end_in_another() {
         ),
         (
             include_str!("../commands/calendars.rs"),
+            "pub async fn enable_outlook_editing(",
+            "microsoft::run_consent(",
+            "store_unchanged(&state, epoch",
+        ),
+        (
+            include_str!("../commands/calendars.rs"),
+            "pub async fn disconnect_outlook_calendar(",
+            "refresh_lock(",
+            "check_same_vault(epoch)",
+        ),
+        (
+            include_str!("../commands/calendars.rs"),
             "pub async fn add_ics_feed(",
             "calendar::sync_feed(",
             "check_same_vault(epoch)",
@@ -717,7 +729,7 @@ fn what_was_begun_in_one_vault_does_not_end_in_another() {
         ),
         (
             include_str!("../commands/calendars.rs"),
-            "async fn sync_every_calendar(",
+            "fn bring_histories_up_to_date(",
         ),
         (
             include_str!("../commands/calendars.rs"),
@@ -933,7 +945,7 @@ fn a_message_and_its_reply_are_each_saved_under_a_hold() {
     assert!(gather.contains(message));
     assert_eq!(source.matches(message).count(), 1);
     assert_eq!(source.matches("gather_turn(&").count(), 1);
-    let body = &source[source.find("pub async fn send_message(").unwrap()..];
+    let body = &source[source.find("pub(super) async fn send(").unwrap()..];
     let body = &body[..body.find("\n}\n").unwrap()];
     let at = |text: &str| body.find(text).unwrap_or_else(|| panic!("{text}"));
     let asking = at("state.hold_vault_async().await");
@@ -2692,7 +2704,13 @@ fn stop_a_move(world: &World, to: &Path) {
     vault::EACH_MOMENT.set(Some(Box::new(move || {
         let moved = vault::pointer::load(&pointer).unwrap().is_some();
         if there.exists() && !moved && !copy.exists() {
-            migrate::copy_tree_verified(&from, &copy).unwrap();
+            // PM renews its lock meanwhile, through a file that can be gone between the listing and the copy.
+            let mut tries = 0;
+            while let Err(e) = migrate::copy_tree_verified(&from, &copy) {
+                tries += 1;
+                assert!(tries < 20, "{e}");
+                std::fs::remove_dir_all(&copy).unwrap();
+            }
         }
     })));
     move_to(world, to).unwrap();

@@ -13,6 +13,8 @@ import type { CalendarOverview, EditingStatus } from "../lib/types";
 const calendarOverview = vi.fn();
 const enableCalendarEditing = vi.fn();
 const setCalendarEditingPaused = vi.fn();
+const enableOutlookEditing = vi.fn();
+const setOutlookEditingPaused = vi.fn();
 const connectGoogleCalendarAccount = vi.fn();
 const disconnectGoogleCalendarAccount = vi.fn();
 const syncCalendar = vi.fn();
@@ -22,6 +24,8 @@ vi.mock("../lib/ipc", () => ({
   calendarOverview: () => calendarOverview(),
   enableCalendarEditing: (...a: unknown[]) => enableCalendarEditing(...a),
   setCalendarEditingPaused: (...a: unknown[]) => setCalendarEditingPaused(...a),
+  enableOutlookEditing: (...a: unknown[]) => enableOutlookEditing(...a),
+  setOutlookEditingPaused: (...a: unknown[]) => setOutlookEditingPaused(...a),
   connectGoogleCalendarAccount: (...a: unknown[]) => connectGoogleCalendarAccount(...a),
   disconnectGoogleCalendarAccount: (...a: unknown[]) => disconnectGoogleCalendarAccount(...a),
   connectOutlookCalendar: vi.fn(),
@@ -103,6 +107,18 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+// An open explanation keeps its place as its text changes size.
+if (!("ResizeObserver" in globalThis)) {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+}
+
 describe("CalendarConnection editing switch", () => {
   it("offers to turn editing on, through Google, when it's off", async () => {
     calendarOverview.mockResolvedValueOnce(overview("off")).mockResolvedValue(overview("on"));
@@ -118,6 +134,8 @@ describe("CalendarConnection editing switch", () => {
   it("says what editing lets PM do, as the rest of #884 built it", async () => {
     calendarOverview.mockResolvedValue(overview("on"));
     render(<CalendarConnection provider="google" />);
+    expect(await screen.findByText("PM can add, change and delete events.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "What does editing do?" }));
     expect(
       await screen.findByText(
         "Editing on: PM can create events on this account’s calendars, change, move and delete the events you can edit there, and reply to invitations or remove them.",
@@ -148,7 +166,7 @@ describe("CalendarConnection editing switch", () => {
     calendarOverview.mockResolvedValue(overview("needs_consent"));
     enableCalendarEditing.mockResolvedValue("on");
     render(<CalendarConnection provider="google" />);
-    expect(await screen.findByText(/Google no longer gives PM permission/)).toBeTruthy();
+    expect(await screen.findByText(/Google no longer lets PM change events/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Ask Google again…" }));
     await waitFor(() => expect(enableCalendarEditing).toHaveBeenCalledWith(EMAIL));
   });
@@ -208,18 +226,34 @@ describe("CalendarConnection editing switch", () => {
     expect((rest[0] as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it("shows no editing switch on Outlook accounts", async () => {
-    calendarOverview.mockResolvedValue({
-      ...overview("off"),
-      microsoft_client_configured: true,
-      accounts: [
-        { ...overview("off").accounts[0], id: "outlook:me@example.com", provider: "microsoft" },
-      ],
-      editing: {},
-    });
+  const outlook = (editing: EditingStatus): CalendarOverview => ({
+    ...overview("off"),
+    microsoft_client_configured: true,
+    accounts: [{ ...overview("off").accounts[0], id: `outlook:${EMAIL}`, provider: "microsoft" }],
+    editing: { [`outlook:${EMAIL}`]: editing },
+  });
+
+  it("turns an Outlook account's editing on through Microsoft, and off in PM", async () => {
+    calendarOverview.mockResolvedValueOnce(outlook("off")).mockResolvedValue(outlook("on"));
+    enableOutlookEditing.mockResolvedValue("on");
+    setOutlookEditingPaused.mockResolvedValue("paused");
     render(<CalendarConnection provider="microsoft" />);
-    await screen.findByText(EMAIL);
-    expect(screen.queryByRole("button", { name: /editing/ })).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: "Turn on editing…" }));
+    await waitFor(() => expect(enableOutlookEditing).toHaveBeenCalledWith(EMAIL));
+    fireEvent.click(await screen.findByRole("button", { name: "Turn off editing" }));
+    await waitFor(() => expect(setOutlookEditingPaused).toHaveBeenCalledWith(EMAIL, true));
+    expect(enableCalendarEditing).not.toHaveBeenCalled();
+    expect(setCalendarEditingPaused).not.toHaveBeenCalled();
+  });
+
+  it("says an Outlook account stays read-only when Microsoft gave no permission", async () => {
+    calendarOverview.mockResolvedValue(outlook("off"));
+    enableOutlookEditing.mockResolvedValue("off");
+    render(<CalendarConnection provider="microsoft" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Turn on editing…" }));
+    expect(
+      await screen.findByText(new RegExp(`Microsoft didn't.*${EMAIL} stays read-only`)),
+    ).toBeTruthy();
   });
 });
 

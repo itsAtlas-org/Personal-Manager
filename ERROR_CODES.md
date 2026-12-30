@@ -33,6 +33,7 @@ Ranges: `1xxx` cross-platform · `2xxx` Windows · `3xxx` macOS · `4xxx` Linux.
 | `SBX-2103` | Windows: couldn't grant the worker access to the sidecar-script folder. |
 | `SBX-2104` | Windows: couldn't grant the worker access to the model-cache folder. |
 | `SBX-2105` | Windows: couldn't grant the worker access to the Python / virtual-environment folders. |
+| `SBX-2106` | Windows: the sandboxed speech engine couldn't load its libraries in the container, so it was re-run unconfined. |
 | `SBX-3101` | macOS: `sandbox-exec` isn't present, so the worker couldn't be confined (it runs unconfined). |
 | `SBX-3106` | macOS: the sandboxed worker couldn't load its libraries or read its model cache under the profile, so it was re-run unconfined. |
 | `SBX-4101` | Linux: couldn't build the Landlock filesystem ruleset on a kernel that supports it. |
@@ -55,11 +56,15 @@ itself: quote it, with the mod's name, when you report a problem with a mod.
 Ranges: `1xxx` the call itself · `2xxx` permission · `3xxx` limits · `4xxx` the data · `5xxx` the
 state of PM or the mod · `6xxx` the network · `9xxx` PM's own failure.
 
-Sixteen surfaces are experimental: the AI, network and key calls (`ai.complete`, `net.fetch`,
+Twenty-four surfaces are experimental: the AI, network and key calls (`ai.complete`, `net.fetch`,
 `secrets.set`, `notify`), the document search (`documents.search`), the calendar's agenda
 (`calendar.agenda`) and its sync event (`calendar.synced`), the map's calls (`map.status`,
 `map.tile`, `ui.openMapData`) and its event (`map.changed`), and the calls for the people on it
-(`people.places`, `people.done`, `ui.openPerson`) and their events (`people.changed`, `map.showPlace`). They are outside the mod API's stability
+(`people.places`, `people.done`, `ui.openPerson`) and their events (`people.changed`, `map.showPlace`),
+the lines on Focus (`focus.panel.set`),
+the pick of repeating calendar events (`ui.pickCalendarEvents`) and its event (`calendar.picked`), and a
+mod's list in Google Calendar (`calendar.sync.set`, `calendar.sync.get`, `calendar.sync.keep`,
+`ui.openCalendarSync`) and its event (`calendar.syncChanged`). They are outside the mod API's stability
 promise, and their codes below, `MOD-3004`, `MOD-3005`, `MOD-5004` to `MOD-5006` and the `6xxx`
 range, may still change before PM's first release that includes them. A message never carries what a
 website or an AI provider said, or the address asked for: only PM's own sentence.

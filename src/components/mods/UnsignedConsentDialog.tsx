@@ -308,6 +308,23 @@ export function UnsignedConsentDialog({
           )}
         </div>
 
+        {screen.focusPanel !== null && (
+          <p className="break-words text-xs text-ink3">
+            Its panel on Focus: &ldquo;{modText(screen.focusPanel)}&rdquo;
+          </p>
+        )}
+        {screen.voiceInput && (
+          <p className="text-xs text-ink3">
+            It puts a microphone on PM&rsquo;s text boxes. PM listens only when you press it, and
+            the mod gets neither the sound nor the words.
+          </p>
+        )}
+        {screen.voiceMeetings && (
+          <p className="text-xs text-ink3">
+            It adds a Meetings tab, where PM records a meeting when you press Record. The mod gets
+            neither the sound nor the words.
+          </p>
+        )}
         {screen.internetHosts.length > 0 && (
           <p className="break-words text-xs text-ink3">
             Sites the file says it may reach: {screen.internetHosts.map(modText).join(", ")}
@@ -325,6 +342,7 @@ export function UnsignedConsentDialog({
             To go on, type the mod&apos;s id: <code className="font-mono">{stark.confirmId}</code>
           </label>
           <Input
+            data-dictation="off"
             id={typedId}
             value={typed}
             onChange={(e) => setTyped(e.currentTarget.value)}
