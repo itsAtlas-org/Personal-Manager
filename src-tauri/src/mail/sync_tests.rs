@@ -40,6 +40,7 @@ fn sign_in(address: &str) -> SignIn {
         login: "sam".into(),
         files: false,
         sends: false,
+        rules: false,
         name: String::new(),
     }
 }
@@ -469,4 +470,57 @@ fn a_mail_that_arrives_while_the_folder_is_read_is_not_taken_for_one_that_left()
     let (changed, missing) = store::reconcile(&store.conn, folder, &marks).unwrap();
     assert!(!changed);
     assert_eq!(missing, [9, 4, 2], "newest first");
+}
+
+#[tokio::test]
+async fn a_conversation_goes_by_the_ids_in_its_mails() {
+    let answer = |uid: u32, before: &str| {
+        let day = format!("{:02}-Dec-2026 09:00:00 +0000", uid);
+        let mut l = Letter::new(uid, "Tom <tom@pier4.example>", "The room", &day, "Fine.");
+        l.headers = l.headers.replace(
+            "\r\n\r\n",
+            &format!("\r\nReferences: {before}\r\nList-Unsubscribe: <mailto:x@y.example>\r\n\r\n"),
+        );
+        l
+    };
+    let first = Letter::new(
+        1,
+        "Tom <tom@pier4.example>",
+        "The room",
+        "01-Dec-2026 09:00:00 +0000",
+        "Hi.",
+    );
+    let mailbox = Mailbox::with(vec![
+        Drawer::new(
+            "INBOX",
+            vec![first, answer(3, "<1@example.org> <2@example.org>")],
+        ),
+        Drawer::new("Sent Messages", vec![answer(2, "<1@example.org>")]),
+    ]);
+    let store = a_store();
+    read(&store, &mailbox).await.unwrap();
+    let together = "SELECT COUNT(*) FROM mail_messages WHERE thread = '1@example.org'";
+    assert_eq!(count(&store, together), 3);
+    assert_eq!(
+        count(
+            &store,
+            "SELECT COUNT(*) FROM mail_messages WHERE list_id = 'tom@pier4.example'"
+        ),
+        2
+    );
+
+    // Mail from before PM kept that is asked for its ids, and that once.
+    store
+        .conn
+        .execute("UPDATE mail_messages SET thread = NULL", [])
+        .unwrap();
+    assert!(read(&store, &mailbox).await.unwrap().changed);
+    assert_eq!(count(&store, together), 3);
+    let asked = || {
+        let heard = mailbox.heard();
+        heard.iter().filter(|l| l.contains("(REPLY-TO")).count()
+    };
+    assert_eq!(asked(), 2);
+    assert!(!read(&store, &mailbox).await.unwrap().changed);
+    assert_eq!(asked(), 2);
 }

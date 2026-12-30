@@ -16,10 +16,10 @@
 //! Every connect asks for **read-only** scopes (`Files.Read`, `Calendars.Read`, `Contacts.Read`,
 //! `Mail.Read`); PM never writes to OneDrive (spec non-goal #4). Each service signs in for itself and keeps
 //! its own token, so allowing one never allows another. The two scopes that do more,
-//! [`CALENDAR_EDIT_SCOPE`] and [`MAIL_SEND_SCOPE`], are asked for only when the user turns on editing for an
-//! Outlook calendar account, or sending for an Outlook mailbox. [`calendar_request`] and
-//! [`authorized_send_mail`] are the only functions that can send Graph anything but a GET (INVARIANTS.md
-//! I-22, I-47).
+//! [`CALENDAR_EDIT_SCOPE`] and [`mail_scope_for`], are asked for only when the user turns on editing for an
+//! Outlook calendar account, or lets PM send or make rules in an Outlook mailbox. [`calendar_request`],
+//! [`authorized_send_mail`] and [`authorized_rules`] are the only functions that can send Graph anything but a
+//! GET (INVARIANTS.md I-22, I-47).
 
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
@@ -48,6 +48,11 @@ const GRAPH_HOSTS: &[&str] = &["graph.microsoft.com"];
 /// expects. `Files.Read` covers reading file metadata AND content (index-only needs each body to
 /// embed it).
 pub const ONEDRIVE_SCOPE: &str = "Files.Read offline_access User.Read";
+/// What the first Edit of a file in a OneDrive account asks for instead of [`ONEDRIVE_SCOPE`]: reading and
+/// changing the account's own files (`crate::connected_edit`).
+pub const ONEDRIVE_EDIT_SCOPE: &str = "Files.ReadWrite offline_access User.Read";
+/// The write permission's own name, as a token's granted scopes list it.
+pub const ONEDRIVE_WRITE_PERMISSION: &str = "Files.ReadWrite";
 /// Read-only Outlook/Microsoft 365 calendar scope (card 6A) + `offline_access` (refresh token) +
 /// `User.Read` (to learn which account the token grants, via `/me`). `Calendars.Read` reads events
 /// from every calendar the account owns or is shared on. A connect asks for nothing more.
@@ -57,13 +62,20 @@ pub const CALENDAR_SCOPE: &str = "Calendars.Read offline_access User.Read";
 pub const CALENDAR_EDIT_SCOPE: &str = "Calendars.ReadWrite offline_access User.Read";
 /// The write permission's own name, as a token's granted scopes list it.
 pub const CALENDAR_WRITE_PERMISSION: &str = "Calendars.ReadWrite";
-/// Reading mail, for the Mail tab, and nothing that changes, sends or deletes one, + `offline_access`
-/// (refresh token) + `User.Read` (which account the token grants).
-pub const MAIL_SCOPE: &str = "Mail.Read offline_access User.Read";
-
-/// What "Turn on sending" asks for instead of [`MAIL_SCOPE`]: `Mail.Send` sends a mail and does nothing
-/// else. Asked for only then, per account.
-pub const MAIL_SEND_SCOPE: &str = "Mail.Read Mail.Send offline_access User.Read";
+/// What the Mail tab asks for: to read mail, and nothing that changes, sends or deletes one, +
+/// `offline_access` (refresh token) + `User.Read` (which account the token grants). Once the person lets PM do
+/// more, for that account: `Mail.Send` sends a mail and does nothing else, and
+/// `MailboxSettings.ReadWrite` is the least that Microsoft takes for rules that run in Outlook. That one opens
+/// the mailbox's other settings too, so PM uses it in [`authorized_rules`] alone.
+pub fn mail_scope_for(sends: bool, rules: bool) -> String {
+    let send = if sends { " Mail.Send" } else { "" };
+    let settings = if rules {
+        " MailboxSettings.ReadWrite"
+    } else {
+        ""
+    };
+    format!("Mail.Read{send}{settings} offline_access User.Read")
+}
 
 /// Read-only Outlook/Microsoft 365 contacts scope + `offline_access` (refresh token) + `User.Read`
 /// (to learn which account the token grants, via `/me`). It works for personal and for work or school
@@ -194,6 +206,10 @@ pub async fn authorized_get_bytes(token_key: &str, url: &str, max_bytes: usize) 
 
 /// The most bytes [`authorized_read`] takes of one answer.
 const MOST_READ: usize = 24 * 1024 * 1024;
+/// And [`authorized_read_file`], which gets a file as letters, a third larger than it is.
+const MOST_FILE: usize = 72 * 1024 * 1024;
+const READ_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+const FILE_WAIT: std::time::Duration = std::time::Duration::from_secs(600);
 
 /// What Graph answered to a read, whatever the status.
 pub struct GraphReply {
@@ -209,24 +225,57 @@ pub struct GraphReply {
 /// refusal in fixed words of its own. An address that isn't Graph's is refused, not asked without the
 /// sign-in. A 429 is handed back at once. Refreshes as [`authorized_get`] does.
 pub async fn authorized_read(token_key: &str, url: &str, prefer: &[&str]) -> Result<GraphReply> {
+    read_within(token_key, url, prefer, READ_WAIT, MOST_READ).await
+}
+
+/// [`authorized_read`] for a whole file, which is larger and may take minutes on a slow line.
+pub async fn authorized_read_file(
+    token_key: &str,
+    url: &str,
+    prefer: &[&str],
+) -> Result<GraphReply> {
+    read_within(token_key, url, prefer, FILE_WAIT, MOST_FILE).await
+}
+
+async fn read_within(
+    token_key: &str,
+    url: &str,
+    prefer: &[&str],
+    wait: std::time::Duration,
+    most: usize,
+) -> Result<GraphReply> {
     only_graph(url)?;
     let client_id = client_id()?;
     let mut token = load_token(token_key)?;
     if token.expiry <= oauth_loopback::now_unix() + 60 {
         token = do_refresh(&client_id, token_key, false).await?;
     }
-    let reply = read_with_token(&token, url, prefer).await?;
+    let reply = say_get(&token, url, prefer, wait, most).await?;
     if reply.status != 401 {
         return Ok(reply);
     }
     token = do_refresh(&client_id, token_key, true).await?;
-    read_with_token(&token, url, prefer).await
+    say_get(&token, url, prefer, wait, most).await
 }
 
 /// [`authorized_read`] with a token in hand, right after a consent and before it is saved.
 pub async fn read_with_token(token: &Token, url: &str, prefer: &[&str]) -> Result<GraphReply> {
+    say_get(token, url, prefer, READ_WAIT, MOST_READ).await
+}
+
+/// The one way every read of [`GraphReply`] goes out.
+async fn say_get(
+    token: &Token,
+    url: &str,
+    prefer: &[&str],
+    wait: std::time::Duration,
+    most: usize,
+) -> Result<GraphReply> {
     only_graph(url)?;
-    let mut request = http()?.get(url).bearer_auth(token.access_token.expose());
+    let mut request = http()?
+        .get(url)
+        .timeout(wait)
+        .bearer_auth(token.access_token.expose());
     if !prefer.is_empty() {
         request = request.header("Prefer", prefer.join(", "));
     }
@@ -237,12 +286,10 @@ pub async fn read_with_token(token: &Token, url: &str, prefer: &[&str]) -> Resul
         .get(reqwest::header::RETRY_AFTER)
         .and_then(|v| v.to_str().ok())
         .and_then(|s| s.trim().parse().ok());
-    let body = read_capped_bytes(resp, MOST_READ)
-        .await
-        .map_err(|e| match e {
-            Error::Http(e) => Error::Http(e),
-            _ => Error::Other("Microsoft's answer was too large to read.".into()),
-        })?;
+    let body = read_capped_bytes(resp, most).await.map_err(|e| match e {
+        Error::Http(e) => Error::Http(e),
+        _ => Error::Other("Microsoft's answer was too large to read.".into()),
+    })?;
     Ok(GraphReply {
         status,
         body: String::from_utf8_lossy(&body).into_owned(),
@@ -262,6 +309,7 @@ pub async fn authorized_send_mail(token_key: &str, mail: String) -> Result<Graph
     let say = |token: Token, mail: String| async move {
         let resp = http()?
             .post(format!("{GRAPH_API}/me/sendMail"))
+            .timeout(FILE_WAIT)
             .bearer_auth(token.access_token.expose())
             .header(reqwest::header::CONTENT_TYPE, "text/plain")
             .body(mail)
@@ -282,6 +330,56 @@ pub async fn authorized_send_mail(token_key: &str, mail: String) -> Result<Graph
     }
     token = do_refresh(&client_id, token_key, true).await?;
     say(token, mail).await
+}
+
+/// A change of the rules that run in the person's inbox at Outlook.
+#[derive(Debug, Clone, Copy)]
+pub enum RuleChange<'a> {
+    Make(&'a serde_json::Value),
+    /// By its id.
+    Delete(&'a str),
+}
+
+/// Make or delete one of the inbox's rules, with the token under `token_key`. The address isn't the caller's
+/// to choose: this sign-in opens the mailbox's other settings too. Said again only after a 401, when
+/// Microsoft did nothing with it.
+pub async fn authorized_rules(token_key: &str, change: RuleChange<'_>) -> Result<GraphReply> {
+    let mut steps = vec!["mailFolders", "inbox", "messageRules"];
+    if let RuleChange::Delete(id) = change {
+        steps.push(id);
+    }
+    let url = me_address(&steps, &[])
+        .ok_or_else(|| Error::Other("That isn't one of Outlook's rules.".into()))?;
+    let client_id = client_id()?;
+    let mut token = load_token(token_key)?;
+    if token.expiry <= oauth_loopback::now_unix() + 60 {
+        token = do_refresh(&client_id, token_key, false).await?;
+    }
+    let mut again = true;
+    loop {
+        let client = http()?;
+        let request = match change {
+            RuleChange::Make(rule) => client.post(&url).json(rule),
+            RuleChange::Delete(_) => client.delete(&url),
+        };
+        let resp = request
+            .timeout(READ_WAIT)
+            .bearer_auth(token.access_token.expose())
+            .send()
+            .await?;
+        let status = resp.status().as_u16();
+        if status == 401 && again {
+            again = false;
+            token = do_refresh(&client_id, token_key, true).await?;
+            continue;
+        }
+        let body = read_capped_bytes(resp, MOST_READ).await?;
+        return Ok(GraphReply {
+            status,
+            body: String::from_utf8_lossy(&body).into_owned(),
+            retry_after: None,
+        });
+    }
 }
 
 /// `<Graph>/me/<steps>?<query>`. Every id is one step, whatever is in it. `None` for a step that would be
@@ -431,16 +529,45 @@ async fn authorized_send(token_key: &str, url: &str) -> Result<reqwest::Response
     Ok(resp)
 }
 
-/// Send one request of a calendar edit, built by `build`: the Graph counterpart of
-/// `google::authorized_send_with`, with its promise about errors. Every error but an [`Error::Http`]
-/// comes from getting or renewing the token, before the request was built or after Graph answered it
-/// 401 or 429, so none of them went with a request Graph applied.
-///
-/// The one function here that can send anything but a GET. Only the calendar write commands may name
-/// it (`scripts/check-calendar-write-fence.mjs`, I-22). `url` is what `build` will ask for: an address
-/// that isn't Graph's own is refused rather than sent without the sign-in, since `url` may be a page
-/// link out of an answer.
+/// Send one request of a calendar edit, built by `build` ([`changing_request`]). Only the calendar write
+/// commands may name it (`scripts/check-calendar-write-fence.mjs`, I-22).
 pub(crate) async fn calendar_request<F>(
+    client: &reqwest::Client,
+    token_key: &str,
+    policy: crate::google::SendPolicy,
+    url: &str,
+    build: F,
+) -> Result<reqwest::Response>
+where
+    F: Fn(&reqwest::Client, &str) -> reqwest::RequestBuilder,
+{
+    changing_request(client, token_key, policy, url, build).await
+}
+
+/// Send one request of an edit of a file in OneDrive, built by `build` ([`changing_request`]). Only
+/// `connected_edit::onedrive_io` may name it (`scripts/check-document-write-fence.mjs`, I-43).
+pub(crate) async fn file_request<F>(
+    client: &reqwest::Client,
+    token_key: &str,
+    policy: crate::google::SendPolicy,
+    url: &str,
+    build: F,
+) -> Result<reqwest::Response>
+where
+    F: Fn(&reqwest::Client, &str) -> reqwest::RequestBuilder,
+{
+    changing_request(client, token_key, policy, url, build).await
+}
+
+/// The Graph counterpart of `google::authorized_send_with`, with its promise about errors. Every error but
+/// an [`Error::Http`] comes from getting or renewing the token, before the request was built or after Graph
+/// answered it 401 or 429, so none of them went with a request Graph applied.
+///
+/// The one function here that can send anything but a GET, and private for that: each use of it has a name
+/// of its own above, which a fence script holds to one caller. `url` is what `build` will ask for: an
+/// address that isn't Graph's own is refused rather than sent without the sign-in, since `url` may be a page
+/// link out of an answer.
+async fn changing_request<F>(
     client: &reqwest::Client,
     token_key: &str,
     policy: crate::google::SendPolicy,
@@ -452,7 +579,7 @@ where
 {
     if !is_graph_url(url) {
         return Err(Error::Other(
-            "Outlook sent PM to an address that isn't Microsoft's, so PM stopped.".into(),
+            "Microsoft sent PM to an address that isn't its own, so PM stopped.".into(),
         ));
     }
     let client_id = client_id()?;

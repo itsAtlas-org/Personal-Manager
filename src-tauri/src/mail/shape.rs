@@ -41,7 +41,8 @@ impl TextPart {
     }
 }
 
-/// A file that came with a message. PM shows its name and size, and never fetches it.
+/// A file that came with a message. PM shows its name and size, and fetches it only when asked to
+/// ([`super::files`]).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MailFile {
     pub name: String,
@@ -62,8 +63,25 @@ pub fn shape(structure: &Value) -> Shape {
     }
     Shape {
         text: choose(found.plain, found.html),
-        files: found.files,
+        files: found.files.into_iter().map(|f| f.file).collect(),
     }
+}
+
+/// A file and where in its message it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Placed {
+    pub file: MailFile,
+    pub part: String,
+    pub encoding: String,
+}
+
+/// The same files as [`shape`] names, in the same order, with where each is.
+pub fn files(structure: &Value) -> Vec<Placed> {
+    let mut found = Found::default();
+    if let Some(items) = structure.list() {
+        walk(items, "", 0, &mut found);
+    }
+    found.files
 }
 
 /// Which of a mail's two texts to show.
@@ -119,7 +137,7 @@ pub fn look(structure: &Value) -> Look {
 struct Found {
     plain: Option<TextPart>,
     html: Option<TextPart>,
-    files: Vec<MailFile>,
+    files: Vec<Placed>,
     pictures: Vec<Sent>,
 }
 
@@ -205,7 +223,11 @@ fn walk(items: &[Value], at: &str, depth: usize, found: &mut Found) {
         } else {
             size
         };
-        found.files.push(file(name.as_deref(), size));
+        found.files.push(Placed {
+            file: file(name.as_deref(), size),
+            part: if at.is_empty() { "1".into() } else { at.into() },
+            encoding: word(5),
+        });
     }
 }
 

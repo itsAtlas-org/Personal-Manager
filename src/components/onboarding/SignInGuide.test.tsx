@@ -335,7 +335,7 @@ describe("Google", () => {
     expect(steps().slice(0, 3)).toEqual([
       "✓How many Google accounts will you link?",
       "✓Make a Google project",
-      "Turn on the Drive and Sheets APIs",
+      "Turn on the Drive, Sheets and Docs APIs",
     ]);
   });
 
@@ -463,7 +463,11 @@ describe("Microsoft", () => {
     expect(screen.getByText(/asked for admin approval/)).toBeTruthy();
     fireEvent.click(signIn());
     await settle();
-    expect(called("link_outlook_mail")[1].args).toEqual({ reconnect: null, sending: false });
+    expect(called("link_outlook_mail")[1].args).toEqual({
+      reconnect: null,
+      sending: false,
+      rules: false,
+    });
     expect(screen.getByText(/sam@outlook.example is linked/)).toBeTruthy();
     expect(screen.getByText(/copying your mail now/)).toBeTruthy();
   });

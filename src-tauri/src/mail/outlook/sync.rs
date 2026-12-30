@@ -24,6 +24,8 @@ use crate::mail::KEEP_TEXT_DAYS;
 
 /// How many texts are asked for before PM looks again which are the newest.
 const TEXTS_AT_ONCE: usize = 10;
+/// Up to so many mails are asked one by one which conversation they are in. For more, PM reads the list.
+const FEW: usize = 20;
 /// Mails PM couldn't read before it takes the trouble to be Outlook's and not theirs.
 const MOST_ODD: usize = 5;
 
@@ -83,6 +85,9 @@ pub(super) async fn pass_until<S: Store, A: Ask>(
         if run.report.more {
             break;
         }
+    }
+    if !run.report.more {
+        run.conversations(source_id).await?;
     }
     Ok(run.report)
 }
@@ -217,6 +222,39 @@ impl<S: Store, A: Ask> Run<'_, S, A> {
                 (None, _) => {}
             }
         }
+        Ok(())
+    }
+
+    /// The conversation of each mail that came without it: what PM had before it kept that, and old mail
+    /// that a list from back then names.
+    async fn conversations(&mut self, source_id: &str) -> Step<()> {
+        let unnamed = self.store.with(|c| store::unnamed(c, source_id))?;
+        if unnamed.is_empty() {
+            return Ok(());
+        }
+        let said = if unnamed.len() > FEW {
+            match self.client.conversations().await {
+                Ok(said) => said,
+                // The mail is there all the same, and the next pass asks again.
+                Err(MailError::Failed(_)) => return Ok(()),
+                Err(e) => return Err(e),
+            }
+        } else {
+            let mut said = HashMap::new();
+            for id in &unnamed {
+                match self.client.conversation(id).await {
+                    Ok(Some(name)) => {
+                        said.insert(id.clone(), name);
+                    }
+                    Ok(None) | Err(MailError::Gone | MailError::Failed(_)) => {}
+                    Err(e) => return Err(e),
+                }
+            }
+            said
+        };
+        self.store
+            .with(|c| store::name_threads(c, source_id, &unnamed, &said))?;
+        self.changed();
         Ok(())
     }
 

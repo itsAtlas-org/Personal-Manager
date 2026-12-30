@@ -266,8 +266,16 @@ pub fn put_outlook_whole(
 ) -> Result<()> {
     let tx = conn.unchecked_transaction()?;
     tx.execute(
-        "UPDATE mail_messages SET files = ?2, list_id = COALESCE(?3, list_id) WHERE id = ?1",
-        params![id, json(&mail.files())?, mail.list()],
+        "UPDATE mail_messages SET files = ?2, thread = COALESCE(thread, ?5), \
+                list_id = COALESCE(?3, list_id, CASE WHEN ?4 THEN NULLIF(from_address, '') END) \
+          WHERE id = ?1",
+        params![
+            id,
+            json(&mail.files())?,
+            mail.list(),
+            mail.can_be_stopped(),
+            mail.conversation_id
+        ],
     )?;
     if let Some(text) = text {
         put_words(&tx, id, text)?;

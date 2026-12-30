@@ -32,6 +32,13 @@ pub struct Quote {
     pub forwarded: bool,
 }
 
+/// A file that goes with a mail.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Along {
+    pub name: String,
+    pub bytes: Vec<u8>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Letter {
     pub from: Party,
@@ -41,6 +48,7 @@ pub struct Letter {
     pub subject: String,
     pub text: String,
     pub quote: Option<Quote>,
+    pub files: Vec<Along>,
     /// The mail's own id, without its brackets.
     pub message_id: String,
     /// The id of the mail this answers, and those of the conversation before it.
@@ -89,10 +97,18 @@ impl Letter {
         line("MIME-Version", "1.0".into());
         // Of the mail's own id, which stands in no text: neither part can hold it.
         let edge = format!("pm-{}", plain_id(&self.message_id));
-        line(
-            "Content-Type",
-            format!("multipart/alternative;\r\n boundary=\"{edge}\""),
-        );
+        let around = format!("{edge}-all");
+        let kind = |kind: &str, edge: &str| format!("multipart/{kind};\r\n boundary=\"{edge}\"");
+        if self.files.is_empty() {
+            line("Content-Type", kind("alternative", &edge));
+        } else {
+            line("Content-Type", kind("mixed", &around));
+            let _ = write!(
+                out,
+                "\r\n--{around}\r\nContent-Type: {}\r\n",
+                kind("alternative", &edge)
+            );
+        }
         out.push_str("\r\n");
         for (kind, body) in [
             ("plain", words(&self.text, self.quote.as_ref())),
@@ -106,7 +122,82 @@ impl Letter {
             );
         }
         let _ = write!(out, "--{edge}--\r\n");
+        for file in &self.files {
+            let _ = write!(out, "\r\n--{around}\r\n");
+            attach(&mut out, file);
+        }
+        if !self.files.is_empty() {
+            let _ = write!(out, "\r\n--{around}--\r\n");
+        }
         out
+    }
+}
+
+/// A file as a part of its own. A name that isn't in plain letters stands there twice: as it is, first, and
+/// in plain letters for old programs.
+fn attach(out: &mut String, file: &Along) {
+    let plain: String = file
+        .name
+        .chars()
+        .map(|c| match c {
+            '"' | '\\' => '_',
+            c if c.is_ascii_graphic() || c == ' ' => c,
+            _ => '_',
+        })
+        .collect();
+    let mut whole = String::new();
+    if plain != file.name {
+        whole.push_str(" filename*=utf-8''");
+    }
+    for b in file.name.bytes().filter(|_| plain != file.name) {
+        if b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_') {
+            whole.push(b as char);
+        } else {
+            let _ = write!(whole, "%{b:02X}");
+        }
+    }
+    if plain != file.name {
+        whole.push_str(";\r\n");
+    }
+    let _ = write!(
+        out,
+        "Content-Type: {}\r\nContent-Transfer-Encoding: base64\r\n\
+         Content-Disposition: attachment;\r\n{whole} filename=\"{plain}\"\r\n\r\n",
+        kind_of(&file.name)
+    );
+    // Whole groups of three, so that only the last line can need filling up.
+    for piece in file.bytes.chunks(LONGEST / 4 * 3) {
+        STANDARD.encode_string(piece, out);
+        out.push_str("\r\n");
+    }
+}
+
+/// What a file is, by what its name ends in: so that a phone shows a picture as one. Anything PM doesn't
+/// know is only a file.
+fn kind_of(name: &str) -> &'static str {
+    let end = name.rsplit_once('.').map_or("", |(_, end)| end);
+    match end.to_ascii_lowercase().as_str() {
+        "pdf" => "application/pdf",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "heic" => "image/heic",
+        "txt" | "md" => "text/plain; charset=\"utf-8\"",
+        "csv" => "text/csv; charset=\"utf-8\"",
+        "ics" => "text/calendar; charset=\"utf-8\"",
+        "zip" => "application/zip",
+        "mp3" => "audio/mpeg",
+        "m4a" => "audio/mp4",
+        "mp4" => "video/mp4",
+        "mov" => "video/quicktime",
+        "doc" => "application/msword",
+        "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "xls" => "application/vnd.ms-excel",
+        "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "ppt" => "application/vnd.ms-powerpoint",
+        "pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        _ => "application/octet-stream",
     }
 }
 
@@ -371,6 +462,7 @@ mod tests {
             subject: "Saturday".into(),
             text: "Six is fine.".into(),
             quote: None,
+            files: Vec::new(),
             message_id: "1f0c@example.org".into(),
             answers: None,
             before: Vec::new(),
@@ -401,6 +493,7 @@ mod tests {
             subject: m.subject().unwrap_or_default().to_string(),
             text: m.body_text(0).unwrap().replace("\r\n", "\n"),
             quote: None,
+            files: Vec::new(),
             message_id: m.message_id().unwrap().to_string(),
             answers: None,
             before: Vec::new(),
@@ -408,6 +501,35 @@ mod tests {
         };
         let html = m.body_html(0).unwrap().replace("\r\n", "\n");
         (read, html)
+    }
+
+    #[test]
+    fn files_go_with_it_whole_and_by_their_names() {
+        let mut l = letter();
+        let all: Vec<u8> = (0..=255).cycle().take(1_000).collect();
+        l.files = [
+            ("plan.pdf", &all[..]),
+            ("Caf\u{e9} \"six\"; 100%.txt", b"four"),
+            ("empty", b""),
+        ]
+        .map(|(name, bytes)| Along {
+            name: name.into(),
+            bytes: bytes.to_vec(),
+        })
+        .to_vec();
+        let raw = l.written(true);
+        assert!(raw.is_ascii() && raw.split("\r\n").all(|line| line.len() <= 200));
+        let m = MessageParser::new().parse(raw.as_bytes()).unwrap();
+        assert_eq!(m.body_text(0).unwrap(), "Six is fine.");
+        let back: Vec<Along> = m
+            .attachments()
+            .map(|a| Along {
+                name: a.attachment_name().unwrap().to_string(),
+                bytes: a.decoded().into_owned(),
+            })
+            .collect();
+        assert_eq!(back, l.files);
+        assert!(raw.contains("Content-Type: application/pdf\r\n"));
     }
 
     #[test]

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The mails the person is writing: the only code that reads or writes `mail_drafts`. What an answer starts
+//! The mails the person is writing: the only code that reads or writes `mail_drafts` and `mail_draft_files`. What an answer starts
 //! with, what the person is shown before a mail goes out, and what became of it. No network.
 //!
 //! **A mail goes out once.** [`claim`] turns a draft into one that is being sent, in one step that only one
@@ -21,8 +21,8 @@ use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use super::letter::{is_address, words, Letter, Quote};
-use super::store::{self, Account, Mail};
+use super::letter::{is_address, words, Along, Letter, Quote};
+use super::store::{self, Account, Mail, Provider};
 use super::text::{Answering, Party, MAX_PEOPLE};
 use crate::error::{Error, Result};
 
@@ -32,6 +32,20 @@ const MOST_PEOPLE: usize = 100;
 const MOST_TEXT: usize = 200_000;
 const MOST_QUOTE: usize = 60_000;
 const MOST_SUBJECT: usize = 500;
+/// The most files a mail takes along.
+const MOST_FILES: usize = 50;
+
+/// What the files of one mail may weigh together, by who sends it, and that in words. As letters they are over
+/// a third larger. Google takes 25 MB of files. Apple takes a mail of 20 MB. Microsoft Graph takes a request
+/// of 4 MB, in which PM's mail is written as letters a second time.
+pub fn most_of_files(provider: Provider) -> (u64, &'static str) {
+    const MB: u64 = 1_000_000;
+    match provider {
+        Provider::Gmail => (25 * MB, "Gmail takes 25 MB of files with one mail."),
+        Provider::Icloud => (14 * MB, "iCloud Mail takes 14 MB of files with one mail."),
+        Provider::Outlook => (2 * MB, "PM can send 2 MB of files with one Outlook mail."),
+    }
+}
 
 /// What a mail is to another one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -106,8 +120,18 @@ struct Origin {
     from: Option<String>,
     /// Everybody who had that mail, its sender too.
     had_it: Vec<String>,
-    /// How many files that mail has. PM can't send them along yet.
+    /// How many files that mail has that PM hasn't fetched for this one.
     files: usize,
+}
+
+/// A file that goes along, as the page shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DraftFile {
+    pub id: i64,
+    pub name: String,
+    pub size: u64,
+    /// The person added it. Otherwise it came with the mail they hand on.
+    pub own: bool,
 }
 
 /// A mail being written, as the page shows it.
@@ -129,7 +153,8 @@ pub struct Draft {
     pub said: Option<String>,
     /// The address the answered mail came from, when an answer doesn't go there.
     pub came_from: Option<String>,
-    /// How many files of a mail that is handed on don't go along.
+    pub files: Vec<DraftFile>,
+    /// How many files of a mail that is handed on PM hasn't fetched yet: they don't go along.
     pub files_left: usize,
     pub changed_at: String,
 }
@@ -159,6 +184,7 @@ pub struct Look {
     pub subject: String,
     /// All of it, with what is quoted.
     pub words: String,
+    pub files: Vec<DraftFile>,
     /// What this look is worth: sending asks for it, and one changed letter makes another.
     pub seal: String,
 }
@@ -402,6 +428,7 @@ fn row(r: &Row<'_>) -> rusqlite::Result<(Draft, Origin)> {
             .unwrap_or(State::Unsure),
         said: r.get(10)?,
         came_from: None,
+        files: Vec::new(),
         files_left: 0,
         changed_at: r.get(11)?,
     };
@@ -422,13 +449,35 @@ fn row(r: &Row<'_>) -> rusqlite::Result<(Draft, Origin)> {
 pub fn drafts(conn: &Connection) -> Result<Vec<Draft>> {
     let mut stmt = conn.prepare(&format!("{ROW} ORDER BY changed_at DESC, id DESC"))?;
     let rows = stmt.query_map([], |r| Ok(row(r)?.0))?;
-    Ok(rows.collect::<std::result::Result<_, _>>()?)
+    let mut all = rows.collect::<std::result::Result<Vec<_>, _>>()?;
+    for draft in &mut all {
+        draft.files = files(conn, draft.id)?;
+    }
+    Ok(all)
 }
 
 fn read(conn: &Connection, id: i64) -> Result<(Draft, Origin)> {
-    conn.query_row(&format!("{ROW} WHERE id = ?1"), [id], row)
+    let (mut draft, origin) = conn
+        .query_row(&format!("{ROW} WHERE id = ?1"), [id], row)
         .optional()?
-        .ok_or_else(gone)
+        .ok_or_else(gone)?;
+    draft.files = files(conn, id)?;
+    Ok((draft, origin))
+}
+
+fn files(conn: &Connection, id: i64) -> Result<Vec<DraftFile>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, name, size, own FROM mail_draft_files WHERE draft_id = ?1 ORDER BY id",
+    )?;
+    let rows = stmt.query_map([id], |r| {
+        Ok(DraftFile {
+            id: r.get(0)?,
+            name: r.get(1)?,
+            size: r.get::<_, i64>(2)?.unsigned_abs(),
+            own: r.get(3)?,
+        })
+    })?;
+    Ok(rows.collect::<std::result::Result<_, _>>()?)
 }
 
 pub fn draft(conn: &Connection, id: i64) -> Result<Draft> {
@@ -468,11 +517,95 @@ pub fn save(conn: &Connection, id: i64, edit: &Edit) -> Result<Draft> {
         ],
     )?;
     if changed == 0 {
-        return Err(said(
-            "This mail is on its way, so it can't be changed any more.",
-        ));
+        return Err(said(ON_ITS_WAY));
     }
     draft(conn, id)
+}
+
+/// Take files along: the person's `own`, or those of the mail that is handed on, which come all at once.
+/// Copies: what happens to a file on the disk later changes nothing here.
+pub fn add_files(conn: &Connection, id: i64, new: &[Along], own: bool) -> Result<Draft> {
+    let tx = conn.unchecked_transaction()?;
+    let (draft, mut origin) = read(&tx, id)?;
+    still_a_draft(&draft)?;
+    if !own && origin.files == 0 {
+        // They are here already: two presses, or two windows.
+        return Ok(draft);
+    }
+    if draft.files.len() + new.len() > MOST_FILES {
+        return Err(said("PM sends at most 50 files with one mail."));
+    }
+    // What the account takes is asked when the mail goes out, since the person may still change the account.
+    let (most, _) = most_of_files(Provider::Gmail);
+    let all = draft.files.iter().map(|f| f.size);
+    if all
+        .chain(new.iter().map(|f| f.bytes.len() as u64))
+        .sum::<u64>()
+        > most
+    {
+        return Err(said(
+            "These files are too large for a mail. 25 MB together is the most.",
+        ));
+    }
+    for file in new {
+        tx.execute(
+            "INSERT INTO mail_draft_files(draft_id, name, size, own, sum, bytes) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                id,
+                super::files::plain_name(&file.name),
+                file.bytes.len() as i64,
+                own,
+                sum(&file.bytes),
+                file.bytes
+            ],
+        )?;
+    }
+    if !own {
+        origin.files = 0;
+        tx.execute(
+            "UPDATE mail_drafts SET origin = ?2 WHERE id = ?1",
+            params![id, json(&origin)?],
+        )?;
+    }
+    touch(&tx, id)?;
+    let draft = read(&tx, id)?.0;
+    tx.commit()?;
+    Ok(draft)
+}
+
+/// Leave one file out again.
+pub fn drop_file(conn: &Connection, id: i64, file: i64) -> Result<Draft> {
+    still_a_draft(&draft(conn, id)?)?;
+    conn.execute(
+        "DELETE FROM mail_draft_files WHERE id = ?1 AND draft_id = ?2",
+        [file, id],
+    )?;
+    touch(conn, id)?;
+    draft(conn, id)
+}
+
+fn touch(conn: &Connection, id: i64) -> Result<()> {
+    conn.execute(
+        "UPDATE mail_drafts SET said = NULL, changed_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') \
+          WHERE id = ?1",
+        [id],
+    )?;
+    Ok(())
+}
+
+fn still_a_draft(draft: &Draft) -> Result<()> {
+    if draft.state != State::Draft {
+        return Err(said(ON_ITS_WAY));
+    }
+    Ok(())
+}
+
+const ON_ITS_WAY: &str = "This mail is on its way, so it can't be changed any more.";
+
+fn sum(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    digest.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// Throw a draft away. Not one that is on its way.
@@ -509,6 +642,12 @@ pub fn look(conn: &Connection, id: i64) -> Result<Look> {
             }
         )));
     }
+    let (most, words_for_it) = most_of_files(account.provider);
+    if draft.files.iter().map(|f| f.size).sum::<u64>() > most {
+        return Err(Error::Other(format!(
+            "{words_for_it} Leave one out, or send it from another account."
+        )));
+    }
     let added = if draft.kind.answers() {
         people
             .all()
@@ -532,9 +671,10 @@ pub fn look(conn: &Connection, id: i64) -> Result<Look> {
         added,
         subject,
         words,
+        files: draft.files,
         seal: String::new(),
     };
-    look.seal = seal(&draft.source_id, &look)?;
+    look.seal = seal(&draft.source_id, &look, &sums(conn, id)?)?;
     Ok(look)
 }
 
@@ -552,7 +692,15 @@ fn sender(conn: &Connection, draft: &Draft) -> Result<Account> {
     Ok(account)
 }
 
-fn seal(source_id: &str, look: &Look) -> Result<String> {
+/// What is in each file, as a number that no other file has.
+fn sums(conn: &Connection, id: i64) -> Result<Vec<(String, String)>> {
+    let mut stmt =
+        conn.prepare("SELECT name, sum FROM mail_draft_files WHERE draft_id = ?1 ORDER BY id")?;
+    let rows = stmt.query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok(rows.collect::<std::result::Result<_, _>>()?)
+}
+
+fn seal(source_id: &str, look: &Look, files: &[(String, String)]) -> Result<String> {
     let all = json(&(
         source_id,
         &look.from,
@@ -561,9 +709,9 @@ fn seal(source_id: &str, look: &Look) -> Result<String> {
         &look.bcc,
         &look.subject,
         &look.words,
+        files,
     ))?;
-    let digest = Sha256::digest(all.as_bytes());
-    Ok(digest.iter().map(|b| format!("{b:02x}")).collect())
+    Ok(sum(all.as_bytes()))
 }
 
 /// A mail that is on its way.
@@ -603,6 +751,7 @@ pub fn claim(
         return Err(said("This mail is on its way already."));
     }
     store::put_name(&tx, &account.source_id, &look.from.name)?;
+    let files = whole_files(&tx, id)?;
     tx.commit()?;
     let answers = origin.id.filter(|_| draft.kind.answers());
     Ok(Claimed {
@@ -615,6 +764,7 @@ pub fn claim(
             subject: look.subject,
             text: draft.text,
             quote: draft.quote,
+            files,
             message_id,
             before: if answers.is_some() {
                 origin.before
@@ -626,6 +776,18 @@ pub fn claim(
         },
         thread: origin.thread,
     })
+}
+
+fn whole_files(conn: &Connection, id: i64) -> Result<Vec<Along>> {
+    let mut stmt =
+        conn.prepare("SELECT name, bytes FROM mail_draft_files WHERE draft_id = ?1 ORDER BY id")?;
+    let rows = stmt.query_map([id], |r| {
+        Ok(Along {
+            name: r.get(0)?,
+            bytes: r.get(1)?,
+        })
+    })?;
+    Ok(rows.collect::<std::result::Result<_, _>>()?)
 }
 
 /// What became of a mail that was on its way: gone out, a draft again with why, or nobody knows.

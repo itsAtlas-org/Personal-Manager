@@ -20,6 +20,7 @@
 pub mod parse;
 
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::time::Duration;
 
 use tokio::io::{
@@ -51,6 +52,9 @@ const MAX_ANSWERS: usize = 48 * 1024 * 1024;
 /// How much of a message's text PM reads: the start of it, far more than anybody wrote by hand.
 pub const TEXT_LIMIT: usize = 256 * 1024;
 
+/// How much of a file PM asks for at a time. Smaller in the tests, whose files are small.
+const PIECE: usize = if cfg!(test) { 1024 } else { 4 * 1024 * 1024 };
+
 /// Why mail couldn't be read. Fixed words, at most with a code of PM's own: nothing a server said is in them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MailError {
@@ -73,6 +77,10 @@ pub enum MailError {
 
 pub const DIDNT_UNDERSTAND: MailError =
     MailError::Failed("iCloud Mail answered in a way PM didn't understand.");
+
+/// A file of a mail that PM doesn't fetch.
+pub const TOO_LARGE: MailError =
+    MailError::Failed("This file is too large for PM. Open it in your mail provider's own app.");
 
 /// The folder a mail was to go to went away.
 pub const NO_FOLDER: MailError =
@@ -157,16 +165,17 @@ pub enum Command<'a> {
     Heads {
         uids: &'a [u32],
     },
-    /// The start of one part of each message.
+    /// A piece of one part of each message.
     Texts {
         uids: &'a [u32],
         part: &'a str,
-        /// How much of it.
+        /// Where in it to begin, and how much.
+        from: usize,
         most: usize,
     },
     /// Where answers to a message go, and the conversation before it.
     Answering {
-        uid: u32,
+        uids: &'a [u32],
     },
     /// Which messages of the open folder have this id of their own.
     Called {
@@ -225,20 +234,27 @@ impl Command<'_> {
             Command::MakeFolder { folder } => format!("CREATE {}", quoted(folder)?.as_str()),
             Command::Heads { uids } => format!(
                 "UID FETCH {} (UID FLAGS INTERNALDATE RFC822.SIZE BODYSTRUCTURE \
-                 BODY.PEEK[HEADER.FIELDS (FROM TO CC SUBJECT DATE MESSAGE-ID LIST-ID)])",
+                 BODY.PEEK[HEADER.FIELDS (FROM TO CC SUBJECT DATE MESSAGE-ID LIST-ID LIST-UNSUBSCRIBE \
+                 REFERENCES IN-REPLY-TO)])",
                 set_of(uids)
             ),
-            Command::Texts { uids, part, most } => {
+            Command::Texts {
+                uids,
+                part,
+                from,
+                most,
+            } => {
                 if part.is_empty() || !part.bytes().all(|b| b.is_ascii_digit() || b == b'.') {
                     return Err(DIDNT_UNDERSTAND);
                 }
                 format!(
-                    "UID FETCH {} (UID BODY.PEEK[{part}]<0.{most}>)",
+                    "UID FETCH {} (UID BODY.PEEK[{part}]<{from}.{most}>)",
                     set_of(uids)
                 )
             }
-            Command::Answering { uid } => format!(
-                "UID FETCH {uid} (UID BODY.PEEK[HEADER.FIELDS (REPLY-TO REFERENCES IN-REPLY-TO)])"
+            Command::Answering { uids } => format!(
+                "UID FETCH {} (UID BODY.PEEK[HEADER.FIELDS (REPLY-TO REFERENCES IN-REPLY-TO)])",
+                set_of(uids)
             ),
             Command::Called { id } => {
                 format!(
@@ -603,13 +619,53 @@ impl<S: Wire> Client<S> {
 
     pub async fn texts(&mut self, uids: &[u32], part: &str) -> Answer<Vec<Fetched>> {
         let most = TEXT_LIMIT;
-        self.fetch(&Command::Texts { uids, part, most }).await
+        self.fetch(&Command::Texts {
+            uids,
+            part,
+            from: 0,
+            most,
+        })
+        .await
     }
 
     /// One part of one message, up to `most` bytes of it.
     pub async fn part(&mut self, uid: u32, part: &str, most: usize) -> Answer<Option<Vec<u8>>> {
-        let uids = &[uid];
-        let answers = self.fetch(&Command::Texts { uids, part, most }).await?;
+        self.piece(uid, part, 0, most).await
+    }
+
+    /// All of one part, a piece at a time: a file may be larger than one answer. `most` is the most of it
+    /// there may be.
+    pub async fn whole(&mut self, uid: u32, part: &str, most: usize) -> Answer<Vec<u8>> {
+        let mut all = Vec::new();
+        loop {
+            let piece = self.piece(uid, part, all.len(), PIECE).await?;
+            let piece = piece.unwrap_or_default();
+            let last = piece.len() < PIECE;
+            all.extend(piece);
+            if all.len() > most {
+                return Err(TOO_LARGE);
+            }
+            if last {
+                return Ok(all);
+            }
+        }
+    }
+
+    async fn piece(
+        &mut self,
+        uid: u32,
+        part: &str,
+        from: usize,
+        most: usize,
+    ) -> Answer<Option<Vec<u8>>> {
+        let answers = self
+            .fetch(&Command::Texts {
+                uids: &[uid],
+                part,
+                from,
+                most,
+            })
+            .await?;
         Ok(answers
             .iter()
             .find(|f| f.uid() == Some(uid))
@@ -630,12 +686,19 @@ impl<S: Wire> Client<S> {
 
     /// What an answer to a message of the open folder needs of it.
     pub async fn answering(&mut self, uid: u32) -> Answer<Option<Answering>> {
-        let answers = self.fetch(&Command::Answering { uid }).await?;
+        Ok(self.all_answering(&[uid]).await?.remove(&uid))
+    }
+
+    /// The same for several. One the server says nothing of is left out.
+    pub async fn all_answering(&mut self, uids: &[u32]) -> Answer<HashMap<u32, Answering>> {
+        let answers = self.fetch(&Command::Answering { uids }).await?;
         Ok(answers
             .iter()
-            .find(|f| f.uid() == Some(uid))
-            .and_then(|f| f.section().and_then(Value::bytes))
-            .map(text::answering))
+            .filter_map(|f| {
+                let bytes = f.section().and_then(Value::bytes)?;
+                Some((f.uid()?, text::answering(bytes)))
+            })
+            .collect())
     }
 
     /// Put a copy of a mail that went out in `folder`, unless the server did that itself.
@@ -707,13 +770,8 @@ impl<S: Wire> Client<S> {
                 Response::Status { code, .. } => said.push(Said::Status(code)),
                 Response::Data(values) => said.push(Said::Data(values)),
                 Response::More if !then.is_empty() => {
-                    let stream = self.stream.get_mut();
-                    wait(async {
-                        stream.write_all(then).await?;
-                        stream.write_all(b"\r\n").await?;
-                        stream.flush().await
-                    })
-                    .await?;
+                    put(self.stream.get_mut(), then).await?;
+                    put(self.stream.get_mut(), b"\r\n").await?;
                     then = &[];
                 }
                 Response::Done { .. } | Response::More => return Err(DIDNT_UNDERSTAND.into()),
@@ -790,6 +848,18 @@ async fn wait<T>(read: impl std::future::Future<Output = std::io::Result<T>>) ->
     }
 }
 
+/// Send bytes on their way, however many: a slow line gets the time it needs as long as they move.
+pub(super) async fn put<S: AsyncWrite + Unpin>(stream: &mut S, bytes: &[u8]) -> Answer<()> {
+    for piece in bytes.chunks(64 * 1024) {
+        wait(async {
+            stream.write_all(piece).await?;
+            stream.flush().await
+        })
+        .await?;
+    }
+    Ok(())
+}
+
 /// Add the next line to `out`, its end included, and no more of one than PM reads.
 async fn line<R: AsyncBufRead + Unpin>(stream: &mut R, out: &mut Vec<u8>) -> Answer<()> {
     let start = out.len();
@@ -841,10 +911,11 @@ mod tests {
             Command::Texts {
                 uids: &uids,
                 part: "1.2",
+                from: 0,
                 most: TEXT_LIMIT,
             },
             Command::Present { uids: &uids },
-            Command::Answering { uid: 9 },
+            Command::Answering { uids: &uids },
             Command::Called {
                 id: "9@example.org",
             },
@@ -963,7 +1034,8 @@ mod tests {
     #[test]
     fn no_command_that_reads_can_change_a_mailbox() {
         for line in lines() {
-            let upper = line.to_ascii_uppercase();
+            // The name of a header, which PM only reads.
+            let upper = line.to_ascii_uppercase().replace("LIST-UNSUBSCRIBE", "");
             for word in upper.split(|c: char| !c.is_ascii_alphanumeric()) {
                 assert!(
                     ![
@@ -1014,6 +1086,7 @@ mod tests {
             assert!(Command::Texts {
                 uids: &[1],
                 part,
+                from: 0,
                 most: 9
             }
             .line()

@@ -2601,6 +2601,123 @@ const MIGRATIONS: &[&str] = &[
         project TEXT                             -- NULL = the person said it is none of them
     );
     "#,
+    // v90: the files that go with a mail being written (`mail/outbox.rs`, as v88's table). Whole copies, so
+    // that what goes out is what the person saw there; each goes with its draft, so with the mail once that
+    // went out. In no backup. One new table, no backfill.
+    //
+    // To renumber: as v88.
+    r#"
+    CREATE TABLE mail_draft_files (
+        id       INTEGER PRIMARY KEY AUTOINCREMENT,
+        draft_id INTEGER NOT NULL REFERENCES mail_drafts(id) ON DELETE CASCADE,
+        name     TEXT NOT NULL,
+        size     INTEGER NOT NULL,
+        own      INTEGER NOT NULL,  -- 1 = the person added it, 0 = it came with the mail that is handed on
+        sum      TEXT NOT NULL,     -- SHA-256 of `bytes`
+        bytes    BLOB NOT NULL
+    );
+    "#,
+    // v91: which mails belong to one conversation (`mail/store/threads.rs`), and the conversations the person
+    // said nobody waits in (`mail/store/waiting.rs`, I-47). `thread` is NULL for mail from before this: the
+    // next look at the mailbox asks for it. One new column, one index, one new table, no backfill.
+    //
+    // To renumber: as v88.
+    r#"
+    ALTER TABLE mail_messages ADD COLUMN thread TEXT;
+    CREATE INDEX idx_mail_messages_thread ON mail_messages(thread) WHERE thread <> '';
+    CREATE TABLE mail_not_waiting (
+        source_id TEXT NOT NULL REFERENCES connector_sources(id) ON DELETE CASCADE,
+        thread    TEXT NOT NULL,
+        up_to     TEXT NOT NULL,  -- when the last mail they saw there came: a newer one counts again
+        PRIMARY KEY (source_id, thread)
+    ) WITHOUT ROWID;
+    "#,
+    // v92: the person's own tags on mail (`mail/store/tags.rs`, I-47). A mail is named by its own id and not by
+    // its row, which is a new one once it moves or is read again. Two new tables and an index, no backfill.
+    //
+    // To renumber: as v88.
+    r#"
+    CREATE TABLE mail_tags (
+        id   INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL COLLATE NOCASE UNIQUE
+    );
+    CREATE TABLE mail_tagged (
+        source_id TEXT NOT NULL REFERENCES connector_sources(id) ON DELETE CASCADE,
+        mail      TEXT NOT NULL,  -- tags::KEY
+        tag_id    INTEGER NOT NULL REFERENCES mail_tags(id) ON DELETE CASCADE,
+        PRIMARY KEY (source_id, mail, tag_id)
+    ) WITHOUT ROWID;
+    CREATE INDEX idx_mail_tagged_tag ON mail_tagged(tag_id);
+    "#,
+    // v93: the rules a person made for their mail (`mail/store/rules.rs`, I-47), and what each did already, so
+    // that a mail they put back stays there. `mail_filings.by_rule` keeps PM from learning from a rule as
+    // from the person's own press; every filing from before was one. Two new tables and a column, no backfill.
+    //
+    // To renumber: as v88.
+    r#"
+    CREATE TABLE mail_rules (
+        id        INTEGER PRIMARY KEY AUTOINCREMENT,
+        source_id TEXT NOT NULL REFERENCES connector_sources(id) ON DELETE CASCADE,
+        said      TEXT NOT NULL,              -- what the person typed, '' = they filled it in by hand
+        looks_for TEXT NOT NULL,              -- JSON rules::When
+        folder_id INTEGER REFERENCES mail_folders(id) ON DELETE SET NULL,
+        moves     INTEGER NOT NULL,           -- 1 with no folder_id: its folder is gone
+        reads     INTEGER NOT NULL,           -- marks the mail read
+        tag_id    INTEGER REFERENCES mail_tags(id) ON DELETE SET NULL,
+        tags      INTEGER NOT NULL,           -- as `moves`
+        is_on     INTEGER NOT NULL DEFAULT 1,
+        since     TEXT NOT NULL,              -- it is for mail that came after this
+        caught    INTEGER NOT NULL DEFAULT 0,
+        last_at   TEXT,
+        trouble   TEXT                        -- why it couldn't do its work, in PM's own words
+    );
+    CREATE TABLE mail_ruled (
+        rule_id INTEGER NOT NULL REFERENCES mail_rules(id) ON DELETE CASCADE,
+        mail    TEXT NOT NULL,                -- tags::KEY
+        at      TEXT NOT NULL,
+        PRIMARY KEY (rule_id, mail)
+    ) WITHOUT ROWID;
+    ALTER TABLE mail_filings ADD COLUMN by_rule INTEGER NOT NULL DEFAULT 0;
+    "#,
+    // v94: rules that run in Gmail or Outlook itself (`mail/provider_rules.rs`, I-47). Every rule from before
+    // runs in PM, which is what the first column's default says. Two new columns, no backfill.
+    //
+    // To renumber: as v88.
+    r#"
+    ALTER TABLE mail_rules ADD COLUMN at_provider INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE mail_rules ADD COLUMN there TEXT;  -- the provider's id for it, NULL = off, or it runs in PM
+    "#,
+    // v95: tidying up a large inbox (`mail/store/tidy.rs`, I-47): the piles the person said yes to, the mails
+    // of each that are still to go, and the piles they left alone. A mail that goes from PM's copy goes from
+    // its pile. Three new tables and an index, no backfill.
+    //
+    // To renumber: as v88.
+    r#"
+    CREATE TABLE mail_tidying (
+        id        INTEGER PRIMARY KEY AUTOINCREMENT,
+        source_id TEXT NOT NULL REFERENCES connector_sources(id) ON DELETE CASCADE,
+        who       TEXT NOT NULL,              -- piles::Pile::who
+        name      TEXT NOT NULL,              -- what the pile was called
+        folder_id INTEGER NOT NULL REFERENCES mail_folders(id) ON DELETE CASCADE,
+        press     INTEGER NOT NULL,           -- mail_filings.press of all of it
+        state     TEXT NOT NULL,              -- tidy::State
+        mails     INTEGER NOT NULL,           -- how many it was for
+        tries     INTEGER NOT NULL DEFAULT 0, -- how often in a row it couldn't go on
+        trouble   TEXT,                       -- why, in PM's own words
+        at        TEXT NOT NULL               -- when it began, or was done
+    );
+    CREATE TABLE mail_tidying_mails (
+        move INTEGER NOT NULL REFERENCES mail_tidying(id) ON DELETE CASCADE,
+        mail INTEGER NOT NULL REFERENCES mail_messages(id) ON DELETE CASCADE,
+        PRIMARY KEY (move, mail)
+    ) WITHOUT ROWID;
+    CREATE INDEX idx_mail_tidying_mails_mail ON mail_tidying_mails(mail);
+    CREATE TABLE mail_tidy_left (
+        source_id TEXT NOT NULL REFERENCES connector_sources(id) ON DELETE CASCADE,
+        who       TEXT NOT NULL,
+        PRIMARY KEY (source_id, who)
+    ) WITHOUT ROWID;
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -2704,6 +2821,18 @@ mod tests {
              ALTER TABLE documents DROP COLUMN replaced_by;
              ALTER TABLE preferences DROP COLUMN ends_on;
              DROP TABLE event_projects;
+             DROP TABLE mail_tidying_mails;
+             DROP TABLE mail_tidying;
+             DROP TABLE mail_tidy_left;
+             DROP TABLE mail_ruled;
+             DROP TABLE mail_rules;
+             ALTER TABLE mail_filings DROP COLUMN by_rule;
+             DROP TABLE mail_tagged;
+             DROP TABLE mail_tags;
+             DROP TABLE mail_not_waiting;
+             DROP INDEX idx_mail_messages_thread;
+             ALTER TABLE mail_messages DROP COLUMN thread;
+             DROP TABLE mail_draft_files;
              DROP TABLE mail_drafts;
              DROP TABLE event_people;
              DROP TABLE event_reminders;
@@ -3031,7 +3160,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 89,
+            version, 95,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -3083,7 +3212,9 @@ mod tests {
              what the person watches is v83, which lines Focus showed is v84, \
              who a relation is is v85, usage_log's speech kind is v86, \
              who is coming to an event is v87, mails being written are v88, \
-             where new entries of a watched document go is v89)"
+             where new entries of a watched document go is v89, the files of a mail being written are v90, \
+             which mails are one conversation is v91, the person's tags on mail are v92, \
+             their rules for it are v93, those that run at the provider v94, and tidying an inbox v95)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).
@@ -6479,16 +6610,142 @@ mod tests {
         }
     }
 
-    /// The mails being written: one new table that goes with its account, and nothing else is touched.
+    /// The mails being written and their files: two new tables that go with their account, and nothing else
+    /// is touched.
     #[test]
-    fn the_mail_drafts_step_only_creates_its_table() {
+    fn the_mail_drafts_steps_only_create_their_tables() {
+        for (table, goes_with) in [
+            ("mail_drafts", "CONNECTOR_SOURCES(ID) ON DELETE CASCADE"),
+            ("mail_draft_files", "MAIL_DRAFTS(ID) ON DELETE CASCADE"),
+        ] {
+            let sql = super::MIGRATIONS
+                .iter()
+                .find(|sql| sql.contains(&format!("CREATE TABLE {table} (")))
+                .expect("the step is there")
+                .to_uppercase();
+            assert_eq!(sql.matches("CREATE ").count(), 1);
+            assert!(sql.contains(goes_with));
+            for forbidden in [
+                "UPDATE ",
+                "ALTER ",
+                "DELETE FROM",
+                "DROP ",
+                "RENAME ",
+                "INSERT ",
+                "GUARD:ALLOW",
+            ] {
+                assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+            }
+        }
+    }
+
+    /// Conversations: a column more on the mail, empty for what is there, and a table that goes with the account.
+    #[test]
+    fn the_conversations_step_only_adds_and_asks_about_the_mail_there_is() {
+        const DB_KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+        let step = super::MIGRATIONS
+            .iter()
+            .position(|sql| sql.contains("CREATE TABLE mail_not_waiting"))
+            .expect("the step is there");
+        let sql = super::MIGRATIONS[step].to_uppercase();
+        assert_eq!(sql.matches("ALTER TABLE").count(), 1);
+        assert!(sql.contains("ALTER TABLE MAIL_MESSAGES ADD COLUMN THREAD TEXT;"));
+        for forbidden in [
+            "UPDATE ",
+            "DELETE FROM",
+            "DROP ",
+            "RENAME ",
+            "INSERT ",
+            "GUARD:ALLOW",
+        ] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("pm.sqlite");
+        {
+            let conn = crate::db::open_keyed(&path, DB_KEY).unwrap();
+            apply_through(&conn, step);
+            conn.execute_batch(
+                "INSERT INTO connector_sources(id, provider, service, label, account_email) \
+                     VALUES ('m', 'icloud', 'mail', 'a', 'mia@example.org'); \
+                 INSERT INTO mail_folders(id, source_id, path, name, role) \
+                     VALUES (1, 'm', 'INBOX', 'Inbox', 'inbox'); \
+                 INSERT INTO mail_messages(folder_id, uid, from_name, from_address, recipients, subject, \
+                     received_at, seen, flagged, answered, files) \
+                     VALUES (1, 5, 'Tom', 'tom@example.org', '{}', 'Hi', '2026-12-29T09:00:00Z', 0, 0, 0, '[]');",
+            )
+            .unwrap();
+        }
+        let conn = crate::db::open(&path, DB_KEY).unwrap();
+        let unasked = "SELECT COUNT(*) FROM mail_messages WHERE thread IS NULL";
+        assert_eq!(count(&conn, unasked), 1);
+        conn.execute_batch(
+            "INSERT INTO mail_not_waiting VALUES ('m', 'a', '2026-12-29T09:00:00Z'); \
+             DELETE FROM connector_sources WHERE id = 'm';",
+        )
+        .unwrap();
+        assert_eq!(count(&conn, "SELECT COUNT(*) FROM mail_not_waiting"), 0);
+    }
+
+    /// Tags on mail: two new tables, and nothing that exists is touched.
+    #[test]
+    fn the_mail_rules_step_only_adds() {
         let sql = super::MIGRATIONS
             .iter()
-            .find(|sql| sql.contains("CREATE TABLE mail_drafts"))
+            .find(|sql| sql.contains("CREATE TABLE mail_rules"))
             .expect("the step is there")
             .to_uppercase();
-        assert_eq!(sql.matches("CREATE ").count(), 1);
-        assert!(sql.contains("CONNECTOR_SOURCES(ID) ON DELETE CASCADE"));
+        assert_eq!(sql.matches("CREATE TABLE").count(), 2);
+        assert_eq!(sql.matches("ALTER TABLE").count(), 1);
+        assert!(sql.contains("ALTER TABLE MAIL_FILINGS ADD COLUMN BY_RULE"));
+        for forbidden in [
+            "UPDATE ",
+            "DELETE FROM",
+            "DROP ",
+            "RENAME ",
+            "INSERT ",
+            "GUARD:ALLOW",
+        ] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
+    }
+
+    /// Rules at a provider: two new columns, and every rule from before runs in PM.
+    #[test]
+    fn the_provider_rules_step_only_adds_columns() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("ADD COLUMN at_provider"))
+            .expect("the step is there")
+            .to_uppercase();
+        assert_eq!(sql.matches("ALTER TABLE MAIL_RULES ADD COLUMN").count(), 2);
+        assert_eq!(sql.matches(';').count(), 2);
+        assert!(sql.contains("AT_PROVIDER INTEGER NOT NULL DEFAULT 0"));
+    }
+
+    #[test]
+    fn the_tidying_step_only_creates_its_tables() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("CREATE TABLE mail_tidying "))
+            .expect("the step is there")
+            .to_uppercase();
+        assert_eq!(sql.matches("CREATE TABLE").count(), 3);
+        assert_eq!(sql.matches("CREATE INDEX").count(), 1);
+        for forbidden in ["UPDATE ", "ALTER ", "DROP ", "RENAME ", "INSERT "] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
+    }
+
+    #[test]
+    fn the_mail_tags_step_only_creates_its_tables() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("CREATE TABLE mail_tags"))
+            .expect("the step is there")
+            .to_uppercase();
+        assert_eq!(sql.matches("CREATE TABLE").count(), 2);
+        assert_eq!(sql.matches("CREATE INDEX").count(), 1);
         for forbidden in [
             "UPDATE ",
             "ALTER ",

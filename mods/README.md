@@ -24,6 +24,11 @@ PM reads the folder where it is and never copies or changes it. A test mod is ma
 until PM restarts or developer mode goes off, and is left out of backups. A packed `.pmmod` file is
 installed from the Mods tab instead (developer mode also allows an unsigned one).
 
+PM's own mods, when you work on PM itself: `PM_DATA_DIR=/path/to/a/copy npm run dev:mods` starts the
+dev build with every mod in this checkout in its Mods tab, installed with a click like a published one
+and still there after a restart. The list is made for that run and never leaves your computer
+([`scripts/dev-mods.mjs`](../scripts/dev-mods.mjs)).
+
 Ids starting `atlas.` belong to PM's own mods. A test folder with one loads only in a development
 build of PM, so your own id must not start with it. In a debug build running on a data folder of its
 own (`PM_DATA_DIR`), the same guard as the test signing key's, PM judges such a folder as one of its own
@@ -178,7 +183,7 @@ its own fonts, so name a fallback after `--head` and `--ui`.
 
 ### The API version and its window
 
-This PM serves mod API 1.10.
+This PM serves mod API 1.11.
 
 - **1.1** added `reduceMotion` to the theme (`theme.get` and `theme.changed`): `true` while PM's own
   Reduced motion setting is on. An older PM sends no such field, so read a missing one as `false`, and
@@ -206,6 +211,8 @@ This PM serves mod API 1.10.
   PM's own mods. The mod is given the words, never the sound. Nothing changed for any other mod.
 - **1.10** added an answer that waits for your mod (`keep` on `ai.complete`, and `ai.kept`,
   [below](#an-answer-that-waits-for-your-mod)), for any mod that may use AI.
+- **1.11** added having spoken words tidied up (`tidy` on `voice.stop`, and the tidied-up text in
+  `voice.heard`), for PM's own mods. A mod that doesn't send `tidy` gets the words as they were said.
 
 A mod built for an older major version that is still in the window runs, marked "built for an older
 PM"; one built only for a major before the window is parked until it is updated. Calls marked

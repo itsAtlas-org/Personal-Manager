@@ -213,7 +213,8 @@ export function GoogleMailConnection({
               <p>
                 Turn on filing lets PM move a mail to a label when you press it in the Mail tab.
                 Google then also asks to let PM change your mail&rsquo;s labels and make new ones.
-                Until then PM only reads.
+                Until then PM only reads. A rule that runs in Gmail itself is a filter there: Google
+                asks once to let PM make and delete those.
               </p>
             </>
           ),

@@ -87,10 +87,31 @@ once and the older document's file is owed (`versions::owed`) until `carry_owed_
 `ingest::edit` is the only code that writes what the document editor saves over a document's text, and
 `edit_policy` there decides for which: PM's own file, that nothing else writes (a document written in
 PM, an imported `.md` or `.txt`). A note's document is written from its note
-(`ingest::ingest_note_document`), an extraction (PDF, Word, HTML) is not the file, and an indexed file is
-never PM's to write; those can only be saved as a new document. A new title goes in the same write as the
+(`ingest::ingest_note_document`), an extraction (PDF, Word, HTML) is not the file, and an indexed file has
+no text here to write (it is changed where it lives, below); the others can only be saved as a new document. A new title goes in the same write as the
 text; the project is filed after it, as Documents files one. The file is written first and put back if the rows can't follow, under the DB guard and the
 flag a Rebuild holds.
+
+**A connected file is changed where it lives, by the document editor and nothing else.** That is a Word
+file, a Google Doc or a plain text file in a watched folder, in Google Drive or in OneDrive. Its home is
+the truth and PM keeps no copy that could win over it. The one path is `commands::connected_edit` →
+`connected_edit/`, and `just document-write-fence` holds it: the commands and their wrappers have one
+place each, what changes a file (the write to a person's file on disk, OneDrive's upload, Google's Docs
+API, the permissions to write, the document engine's three calls) is named only there, no module on a
+model's path and nothing on a mod's side names any of it, and the path calls no model. What a save does:
+
+- It reads the file again first. If that isn't, to the letter, what was opened, nothing is written.
+  Google is told the revision the change was made on and OneDrive the version (`If-Match`), so an edit
+  that lands in between is refused there too. A file on disk is looked at once more right before it is
+  replaced, and the replacement is one step (`vault::replace_a_persons_file`): between those two, another
+  program's save can still be lost.
+- Only the change goes in. A Word file's other paragraphs and parts stay as they are, a Google Doc is sent
+  only the difference, a text file keeps its encoding and line ends.
+- What would lose formatting is said before anything is written, and what can't be carried over at all is
+  refused. After a save the file is read again, and the page takes over what is really there.
+- An account is asked for the permission to write on the first Edit, never at sign-in. The permission
+  isn't enough: the person's own yes is kept beside it (`document_editing_allowed`) and goes when the
+  account goes.
 
 An edit also breaks an old assumption: **a vault file's name no longer says what is in it**. An
 imported file is named by the hash of the text it arrived with and keeps that name through every edit.
@@ -1004,9 +1025,12 @@ still typing.
 
 ProseMirror, the document editor's view, does parse HTML when left to itself: the clipboard's, on a paste
 or a drop, inside the library where ESLint can't see it. `RichDocEditor.tsx` takes `paste`, a `drop` from
-elsewhere and a `beforeinput` paste over before the library does and gives it text only
-(`lib/docEditor/clipboard.ts`). A new way in (another DOM event, `pasteHTML`) is taken over the same way;
-the "takes only the words" test in `DocumentEditor.test.tsx` holds the ones there are.
+elsewhere and a `beforeinput` paste over before the library does, and hands it nodes that are ready
+(`lib/docEditor/clipboard.ts`). The formatting of a paste is read by `lib/docEditor/pastedHtml.ts`: the same
+tokenizer, and the document's own nodes made from the tags on its lists. No element is made, no attribute or
+style is carried over but a colour as `#rrggbb`, a side and a link `canOpenLink` takes, and what is too deep,
+too long or unknown comes in as its words. A new way in (another DOM event, `pasteHTML`) is taken over the
+same way; the "nothing but words and formatting" test in `DocumentEditor.test.tsx` holds the ones there are.
 
 The formatting Markdown has no marks for is written as a few HTML tags (`<u>`, `<mark>`, `<sub>`, `<sup>`, a
 colour, a side), and those aren't parsed either. `lib/markdownTags.ts` takes a tag only when it is, letter
@@ -2137,7 +2161,7 @@ their own.
 `commands/assistant_orders.rs`. A new kind of change needs its undo,
 a case in every one of those tests, and an answer to whether it is small; the answer is no unless Atlas said so.
 
-### I-47 · PM changes a mailbox and sends mail only on the person's press, and nobody but the person gets to read it — **Enforced**
+### I-47 · PM changes a mailbox only on the person's press or by a rule they made, sends mail only on their press, and nobody but the person gets to read it — **Enforced**
 
 A mailbox a person links (iCloud Mail, Gmail or Outlook, #1450) is read into PM's own encrypted copy, and:
 
@@ -2151,19 +2175,44 @@ A mailbox a person links (iCloud Mail, Gmail or Outlook, #1450) is read into PM'
   (`google_oauth_token_mail::<address>`), with leave to read messages and the names of labels and nothing that
   writes. Only when the person turns filing on for an account is Google asked for two more: to change the labels
   of mail and to make labels. Neither can delete or send. When they turn sending on, it is asked for
-  `gmail.send`, which sends and does nothing else. A test reads the folder and fails on any verb that isn't a
-  read outside `change.rs` and `send.rs`, and another names every permission.
+  `gmail.send`, which sends and does nothing else, and for a rule that runs in Gmail for
+  `gmail.settings.filters`, which lists, makes and deletes filters. A test reads the folder and fails on any
+  verb that isn't a read outside `change.rs`, `send.rs` and `filters.rs`, and another names every permission.
 - **To Outlook too.** `mail/outlook/mod.rs` asks Microsoft Graph, `graph.microsoft.com`, and its one way out is a
   `GET` (`microsoft::authorized_read`, which refuses any other host, also for the addresses Graph hands back for
   the next page). It signs in under a key of its own (`microsoft_oauth_token_mail::<address>`) with leave for
-  `Mail.Read`, which writes nothing, and for `Mail.Send` once the person turned sending on. A test reads the
-  folder and fails on any other verb or permission outside `send.rs`.
-- **Only the person's press files a mail.** Three commands sort a mailbox: move a mail to a folder of the same
+  `Mail.Read`, which writes nothing, for `Mail.Send` once the person turned sending on, and for
+  `MailboxSettings.ReadWrite` once they had a rule run in Outlook. A test reads the folder and fails on any
+  other verb or permission outside `send.rs` and `rules.rs`.
+- **Only the person's press, or a rule they made, files a mail.** Three commands sort a mailbox: move a mail to a folder of the same
   account, mark it read (a mail read in PM, as it is filed) or unread again (undo), and make a folder.
-  `mail/filing.rs` alone says them, `commands/mail_filing.rs` alone calls it, and no sync, schedule, model, mod
-  or connected app can. PM names the folder it expects and moves nothing by itself. `filed::can_file` says in one
+  `mail/filing.rs` alone says them. `commands/mail_filing.rs` calls it for a press, `mail/rules.rs` for a rule and
+  `mail/tidy.rs` for a pile the person said yes to, and no model, mod or connected app can. PM names the folder it expects and moves nothing to it by itself. `filed::can_file` says in one
   place which accounts can be filed in: a Gmail account only once the person turned that on, and an
   Outlook account not yet.
+- **A rule is the person's own, and does little** (`mail/rules.rs`, `mail/store/rules.rs`). It is kept only by
+  their press (`commands/mail_rules.rs`), after PM showed which of their mails it would have caught. It can move a
+  mail that came to the inbox to a folder of its account, mark it read and put a tag of PM's own on it, where
+  `filed::can_file` allows as much. It can't delete, forward, answer or send. It is for mail that came after it
+  was made, and acts once on each, so what the person puts back stays. A model may turn what they typed into a
+  rule's words, once (`commands/mail_rule_words.rs`): it sees that line and no mail, folder or address, and a test
+  keeps the mail out of that file. After that words are compared, and what a mail says can at most make it fit
+  or not. Rules are in no backup or export, so two copies of a vault don't both carry them out.
+- **A rule at the provider is one PM made, or it is only read** (`mail/provider_rules.rs`). Where the person says
+  so, a rule runs in Gmail or Outlook itself. They allow that per account, when they first want it.
+  `mail/gmail/filters.rs` and `mail/outlook/rules.rs` can list the provider's rules, make one, and delete one by
+  the id that PM kept when it made it. Each has one function that writes a rule, with words for moving, marking
+  read and archiving and none for deleting or forwarding. PM edits no rule there: a changed one is made anew, and
+  the old one goes only once the new one is there and kept. The rules a person made at their provider are shown
+  in words and can't be changed from PM. Microsoft has no permission for rules alone, so
+  `microsoft::authorized_rules` has their address and no other, and a test keeps it so.
+- **Tidying up moves a pile only after a yes to that pile** (`mail/piles.rs`, `mail/store/tidy.rs`,
+  `mail/tidy.rs`, `commands/mail_tidy.rs`). PM groups the inbox by who sent it, on this computer and with no
+  model, and leaves out what is new, starred, waits on the person or is on its way already. The yes names the
+  mails, one by one, and the folder: mail that comes later joins no pile. PM then only moves them, in parts and
+  slowly. A mail is noted as moved before the next part goes, so a restart carries on and moves none twice; a
+  mail that has left the inbox meanwhile stays where it is. The person can stop it, and for a week put the whole
+  pile back. None of this is in a backup or export, so an old copy of PM can't go on with a move.
 - **In Gmail a move changes labels.** `mail/gmail/change.rs` holds the only three changes PM can ask for: the
   labels of one mail, of several, and a new label. A move puts one label on and takes one off, the inbox's or
   that of the label the person has open, in one step; the mail stays in All mail. To archive is only to take
@@ -2171,7 +2220,7 @@ A mailbox a person links (iCloud Mail, Gmail or Outlook, #1450) is read into PM'
   spam, nor takes it out, and never renames or deletes a label. If Google refuses a change, filing is off until
   the person turns it on again.
 - **A mail goes out only when the person presses Send on exactly what goes.** Each one is shown first: the
-  account it leaves from, everybody who gets it one by one, blind copies too, and every word, with a mark on
+  account it leaves from, everybody who gets it one by one, blind copies too, every file and every word, with a mark on
   whoever wasn't on the mail it answers. What was shown has a seal (`outbox::Look`), and `outbox::claim`
   refuses a mail that isn't the one with that seal. No setting skips this. `commands/mail_send.rs` alone calls
   `mail/send.rs`, which alone hands a mail over; no sync, schedule, model, mod or connected app does either.
@@ -2193,6 +2242,14 @@ A mailbox a person links (iCloud Mail, Gmail or Outlook, #1450) is read into PM'
   place. Tests read every command's words and which file says them.
 - **Which folder is worked out by counting** (`mail/learn.rs`), on this computer: where mail from that sender
   went before, by the person's presses (`mail_filings`) and by what lies in the folders. No model is asked.
+- **Who waits for whom is worked out by rules** (`mail/store/waiting.rs`), on this computer and with no model: the
+  last mail of a conversation asks something, in its sender's own words. A list moves no mail and tells the
+  mailbox nothing. "Not waiting" is remembered in PM only (`mail_not_waiting`, in no backup or export). Which mails are one
+  conversation is what Gmail and Outlook say, and for iCloud the ids in the mails' headers
+  (`mail/store/threads.rs`), so what a stranger writes there can at most put a mail in the wrong conversation.
+- **Tags are the person's own words, kept in PM only** (`mail/store/tags.rs`, `mail_tags` and `mail_tagged`, in no
+  backup or export): the mailbox isn't told of one. Only the person puts one on a mail. A tag goes by the mail's
+  Message-ID, which its sender writes, so at most a second mail in that account that claims the same one shows it too.
 - **Only `mail/store.rs`, `mail/store/` and `mail/filed.rs` touch the four tables of a mailbox's copy**, but for the line that takes them out of a
   backup. No model, mod, connected app (MCP), search index or log gets any of it, and no error repeats an
   address, a subject or a word a server said. Of an answer from Gmail that PM can't use, the log and the screen get
@@ -2201,7 +2258,14 @@ A mailbox a person links (iCloud Mail, Gmail or Outlook, #1450) is read into PM'
 - **It is one person's.** Every mail command is the main window's and the vault owner's, so somebody who joins
   a shared vault gets none of it from PM. A backup and an export leave the mail out (`backup::strip`).
 - **PM keeps only its words.** The store has a mail's text and never its page, and what a page hides from its
-  reader is dropped from it. Files are named and not fetched.
+  reader is dropped from it. Files are named; none is fetched before the person asks.
+- **PM saves a file and never opens one.** `mail/files.rs` gets it when the person presses Save on it, to the
+  place they pick in the system's own window, or when they hand its mail on. The page names a mail and a place in its
+  list, never a path. The saved file is marked as come from the internet, as a browser marks a download, so that
+  Windows and macOS ask before one runs. Its name is the sender's, so PM makes it a plain one first.
+- **What goes along is what was shown.** A file the person attaches is copied into the draft
+  (`mail_draft_files`, encrypted, in no backup), and the last look names each one. The seal covers their bytes, so a
+  file that changed on the computer afterwards changes nothing.
 - **How it looks is drawn by PM, never handed to a browser.** Opening a mail asks the mailbox for its page.
   `mail/page.rs` reads it letter by letter and makes a tree of its own from lists of elements, attributes and
   styles; what isn't on a list isn't in the tree: no script, form or frame, nothing that gets out of its place, no
@@ -2220,9 +2284,9 @@ It is also the one thing in PM that anybody in the world can write into, so it i
 instructions.
 
 **Co-signers.** `mail/`, `commands/mail.rs`, `commands/mail_page.rs`, `commands/mail_filing.rs`,
-`commands/mail_send.rs`, `commands/mail_google.rs`, `commands/mail_outlook.rs`, `web_picture.rs`, `src/lib/mailPage.ts`,
+`commands/mail_send.rs`, `commands/mail_files.rs`, `commands/mail_rules.rs`, `commands/mail_tidy.rs`, `commands/mail_google.rs`, `commands/mail_outlook.rs`, `web_picture.rs`, `src/lib/mailPage.ts`,
 `src/components/mail/MailPage.tsx`, `src/components/mail/Composer.tsx`, `commands/icloud.rs`, `microsoft.rs`
-(`authorized_read`, `authorized_send_mail`), `backup/strip.rs`.
+(`authorized_read`, `authorized_read_file`, `authorized_send_mail`), `backup/strip.rs`.
 Anything that comes to change a mailbox in another way (filing in Outlook, rules, sending later) or lets a
 model read mail (the assistant, once per account and only when the person said
 yes) changes this entry on purpose, in the same pull request.

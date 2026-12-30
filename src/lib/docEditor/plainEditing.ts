@@ -248,7 +248,7 @@ function marked(
 }
 
 /** Nothing but other marks and space: no words to carry one. */
-const isBare = (words: string) => /^[*_~`\s]*$/.test(words.replace(/<[^<>]*>/g, ""));
+const isBare = (words: string) => /^(?:[*_~`\s]|<[^<>]*>)*$/.test(words);
 
 /** Whether all of `from` to `to` of the line carries the mark. */
 const carrier = (spans: Span[], from: number, to: number): Span | undefined =>

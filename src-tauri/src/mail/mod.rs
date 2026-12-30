@@ -15,15 +15,19 @@
 //!   [`outlook::send`] and [`smtp`] (iCloud's) are its three ways, each only once the person turned sending
 //!   on for the account.
 //! - [`shape`] and [`text`]: which part of a mail is its text, and that text as plain words. Pure.
+//! - [`files`]: a file that came with a mail, fetched when the person asks for it.
 //! - [`store`]: the tables, and the only code that touches them.
 //! - [`sync`]: one iCloud account's pass.
 //! - [`filing`]: moving a mail to a folder, on the person's press: the one place that changes a mailbox.
 //!   In a Gmail account only once the person turned it on ([`filed::can_file`]).
+//! - [`rules`]: what the person's own rules do with mail that comes.
+//! - [`provider_rules`]: the ones that run in Gmail or Outlook itself.
 //! - [`filed`] and [`learn`]: what was filed where, and which folder a mail most likely belongs in.
 //! - [`copying`]: how far the first copy of a mailbox is.
 //! - Here: when a pass runs, and what PM remembers of an account between two.
 //!
-//! **What it never does** (INVARIANTS.md I-47). By itself it changes nothing in a mailbox: a mail opened in
+//! **What it never does** (INVARIANTS.md I-47). But for the rules a person made, it changes nothing in a
+//! mailbox by itself: a mail opened in
 //! PM is still unread at its provider until the person files it, and PM remembers for itself that it was
 //! opened. It deletes nothing, and sends only what the person
 //! was shown and said yes to. It loads no picture and no
@@ -38,6 +42,7 @@
 
 pub mod copying;
 pub mod filed;
+pub mod files;
 pub mod filing;
 pub mod gmail;
 pub mod imap;
@@ -46,6 +51,9 @@ pub mod letter;
 pub mod outbox;
 pub mod outlook;
 pub mod page;
+pub mod piles;
+pub mod provider_rules;
+pub mod rules;
 pub mod send;
 pub mod shape;
 pub mod shown;
@@ -53,6 +61,7 @@ pub mod smtp;
 pub mod store;
 pub mod sync;
 pub mod text;
+pub mod tidy;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
@@ -140,6 +149,7 @@ pub async fn opens_mail(address: &str, password: &Secret) -> Result<Option<SignI
                     login: login.to_string(),
                     files: false,
                     sends: false,
+                    rules: false,
                     name: String::new(),
                 }));
             }
@@ -245,6 +255,10 @@ pub struct Runtime {
     accounts: Mutex<HashMap<String, (u64, AccountRun)>>,
     /// Filing goes one press at a time, over a connection that is kept between two.
     filing: tokio::sync::Mutex<Option<filing::Kept>>,
+    /// The rules at a provider change one at a time.
+    ruling: tokio::sync::Mutex<()>,
+    /// The piles a person said yes to are moved one after the other.
+    tidying: tidy::Working,
     /// The drafts that are being sent, by their rows' ids.
     sending: Mutex<Vec<i64>>,
     /// The pages of the mails opened last.
@@ -545,7 +559,7 @@ async fn read_one(app: &AppHandle, epoch: u64, account: Account, trigger: Trigge
             // Fixed words, no address.
             eprintln!("mail: a pass stopped: {}", e.words());
         }
-        let more = end.as_ref().is_ok_and(|report| report.more);
+        let (went_well, more) = (end.is_ok(), end.as_ref().is_ok_and(|report| report.more));
         if !more {
             runtime.done_copying(source);
         }
@@ -560,6 +574,9 @@ async fn read_one(app: &AppHandle, epoch: u64, account: Account, trigger: Trigge
         if settled == Err(MailError::StoreChanged) {
             runtime.done_copying(source);
             break;
+        }
+        if went_well {
+            rules::run(app, source).await;
         }
         runtime.put_run(source, epoch, run.clone());
         if !more {
@@ -659,6 +676,7 @@ pub fn spawn_scheduler(app: AppHandle) {
         loop {
             tokio::time::sleep(wait).await;
             filing::let_go(&app).await;
+            tidy::go(&app);
             // With no store open yet, look again soon.
             if look(&app, Trigger::Tick).is_some() {
                 wait = TICK;
@@ -737,6 +755,7 @@ pub(crate) fn sources() -> Vec<(&'static str, &'static str)> {
         ("mod.rs", shipped(include_str!("mod.rs"))),
         ("copying.rs", shipped(include_str!("copying.rs"))),
         ("filed.rs", shipped(include_str!("filed.rs"))),
+        ("files.rs", include_str!("files.rs")),
         ("filing.rs", shipped(include_str!("filing.rs"))),
         ("learn.rs", shipped(include_str!("learn.rs"))),
         ("letter.rs", shipped(include_str!("letter.rs"))),
@@ -749,6 +768,10 @@ pub(crate) fn sources() -> Vec<(&'static str, &'static str)> {
         ("imap/parse.rs", shipped(include_str!("imap/parse.rs"))),
         ("gmail/mod.rs", shipped(include_str!("gmail/mod.rs"))),
         ("gmail/change.rs", shipped(include_str!("gmail/change.rs"))),
+        (
+            "gmail/filters.rs",
+            shipped(include_str!("gmail/filters.rs")),
+        ),
         ("gmail/odd.rs", shipped(include_str!("gmail/odd.rs"))),
         ("gmail/parse.rs", shipped(include_str!("gmail/parse.rs"))),
         ("gmail/sync.rs", shipped(include_str!("gmail/sync.rs"))),
@@ -757,12 +780,28 @@ pub(crate) fn sources() -> Vec<(&'static str, &'static str)> {
             "outlook/parse.rs",
             shipped(include_str!("outlook/parse.rs")),
         ),
+        (
+            "outlook/rules.rs",
+            shipped(include_str!("outlook/rules.rs")),
+        ),
         ("outlook/sync.rs", shipped(include_str!("outlook/sync.rs"))),
         ("page.rs", shipped(include_str!("page.rs"))),
+        ("provider_rules.rs", include_str!("provider_rules.rs")),
+        ("rules.rs", shipped(include_str!("rules.rs"))),
         ("shape.rs", shipped(include_str!("shape.rs"))),
         ("shown.rs", shipped(include_str!("shown.rs"))),
         ("store.rs", shipped(include_str!("store.rs"))),
         ("store/gmail.rs", shipped(include_str!("store/gmail.rs"))),
+        ("store/rules.rs", shipped(include_str!("store/rules.rs"))),
+        ("store/tags.rs", shipped(include_str!("store/tags.rs"))),
+        (
+            "store/threads.rs",
+            shipped(include_str!("store/threads.rs")),
+        ),
+        (
+            "store/waiting.rs",
+            shipped(include_str!("store/waiting.rs")),
+        ),
         (
             "store/outlook.rs",
             shipped(include_str!("store/outlook.rs")),
@@ -894,7 +933,7 @@ mod tests {
     /// show it, link its account and take it out of a backup. A new one is a decision, not an accident.
     #[test]
     fn nothing_else_in_pm_can_reach_the_mail() {
-        const MAY: [&str; 14] = [
+        const MAY: [&str; 17] = [
             "mail/",
             "commands/calendars.rs",
             "commands/mail.rs",
@@ -902,8 +941,11 @@ mod tests {
             "commands/mail_google.rs",
             "commands/mail_outlook.rs",
             "commands/mail_send.rs",
+            "commands/mail_files.rs",
             "commands/connectors.rs",
             "commands/mail_page.rs",
+            "commands/mail_rules.rs",
+            "commands/mail_tidy.rs",
             "commands/icloud.rs",
             "commands/mod.rs",
             "backup/strip.rs",
@@ -925,7 +967,7 @@ mod tests {
         walk(&root, &mut files);
         assert!(files.len() > 200, "the tree was read");
         let names = regex::Regex::new(
-            r"\bmail_messages\b|\bmail_folders\b|\bmail_labels\b|\bmail_filings\b|\bmail_drafts\b|\bmail_google\b|\bmail_outlook\b|\bmail::|\bcommands::mail\b|\.mail\b\s*\.",
+            r"\bmail_messages\b|\bmail_folders\b|\bmail_labels\b|\bmail_filings\b|\bmail_drafts\b|\bmail_draft_files\b|\bmail_not_waiting\b|\bmail_tags\b|\bmail_tagged\b|\bmail_rules\b|\bmail_ruled\b|\bmail_tidying\b|\bmail_tidying_mails\b|\bmail_tidy_left\b|\bmail_google\b|\bmail_outlook\b|\bmail::|\bcommands::mail\b|\.mail\b\s*\.",
         )
         .unwrap();
         let mut seen = 0;
@@ -938,11 +980,22 @@ mod tests {
             let mut source = std::fs::read_to_string(&path).unwrap();
             if name == "db/mod.rs" {
                 // Its tests take a store back to before mail, which is all it may say of it.
+                source = source.replace("DROP TABLE mail_ruled;", "");
+                source = source.replace("DROP TABLE mail_tidying_mails;", "");
+                source = source.replace("DROP TABLE mail_tidying;", "");
+                source = source.replace("DROP TABLE mail_tidy_left;", "");
+                source = source.replace("DROP TABLE mail_rules;", "");
+                source = source.replace("ALTER TABLE mail_filings DROP COLUMN by_rule;", "");
                 source = source.replace("DROP TABLE mail_labels;", "");
+                source = source.replace("DROP TABLE mail_not_waiting;", "");
+                source = source.replace("DROP TABLE mail_tagged;", "");
+                source = source.replace("DROP TABLE mail_tags;", "");
+                source = source.replace("ALTER TABLE mail_messages DROP COLUMN thread;", "");
                 source = source.replace("DROP TABLE mail_messages;", "");
                 source = source.replace("DROP TABLE mail_folders;", "");
                 source = source.replace("DROP TABLE mail_filings;", "");
                 source = source.replace("DROP TABLE mail_drafts;", "");
+                source = source.replace("DROP TABLE mail_draft_files;", "");
             }
             if names.is_match(&source) {
                 seen += 1;

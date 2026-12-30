@@ -8,7 +8,7 @@
 
 import { useState, type ReactNode } from "react";
 import { openContextMenu } from "../../lib/contextMenu";
-import { formatBytes, formatWhen } from "../../lib/format";
+import { formatWhen } from "../../lib/format";
 import {
   labelsToShow,
   MAIL_PROVIDER,
@@ -19,7 +19,7 @@ import {
 } from "../../lib/mail";
 import { folderEnd, starWord } from "../../lib/mailFolders";
 import { personCircleBackground, personInitials } from "../../lib/people";
-import type { MailAccount, MailDraftKind, MailParty, OpenedMail } from "../../lib/types";
+import type { MailAccount, MailDraftKind, MailParty, MailTag, OpenedMail } from "../../lib/types";
 import { Button, Callout, IconButton } from "../ui";
 import {
   FormattedIcon,
@@ -30,6 +30,7 @@ import {
   WordsIcon,
 } from "../ui/ActionIcons";
 import { AccountDot } from "./MailBoxes";
+import { MailFiles } from "./MailFiles";
 import { MailPage } from "./MailPage";
 import { useMailPage } from "./useMailPage";
 
@@ -57,6 +58,25 @@ const FolderChip = ({ name }: { name: string }) => {
   const end = folderEnd(name);
   return <Chip title={end === name ? undefined : name}>{end}</Chip>;
 };
+
+/** A tag of the person's, filled in where a folder is only drawn round. */
+const TagChip = ({ tag, onOff }: { tag: MailTag; onOff: () => void }) => (
+  <span className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-full bg-accent-soft py-0.5 pl-2 pr-1 text-xs text-ink">
+    <span className="min-w-0 truncate">
+      <span className="sr-only">Tag: </span>
+      {tag.name}
+    </span>
+    <button
+      type="button"
+      aria-label={`Take the tag ${tag.name} off`}
+      title="Take it off"
+      onClick={onOff}
+      className="grid h-4 w-4 shrink-0 place-items-center rounded-full text-ink3 hover:bg-surface hover:text-ink"
+    >
+      <span aria-hidden>×</span>
+    </button>
+  </span>
+);
 
 /** What to do with the mail's pictures from the web. Fetching them can tell the sender it was opened.
  *  Nothing once they always show: the way back is in the mail's ⋯ menu. */
@@ -112,6 +132,8 @@ interface Props {
   onWrite?: (kind: MailDraftKind) => void;
   /** It has more people on it than the person and its sender. */
   others: boolean;
+  /** Take a tag off it. */
+  onUntag: (tag: MailTag) => void;
   /** The buttons that file it, on the row of what it is. */
   actions?: ReactNode;
   /** Show the words alone, and change that. */
@@ -128,6 +150,7 @@ export function MailReader({
   color,
   onWrite,
   others,
+  onUntag,
   actions,
   wordsOnly,
   onWordsOnly,
@@ -164,6 +187,9 @@ export function MailReader({
             </span>
             {labelsToShow(row, true, null).map((label) => (
               <FolderChip key={label} name={label} />
+            ))}
+            {row.tags.map((tag) => (
+              <TagChip key={tag.id} tag={tag} onOff={() => onUntag(tag)} />
             ))}
             {row.flagged && <Chip>{starWord(account?.provider)}</Chip>}
             {row.answered && <Chip>Replied</Chip>}
@@ -282,19 +308,7 @@ export function MailReader({
           This mail is very long, so PM shows only its start. The rest is in {there}.
         </p>
       )}
-      {mail.files.length > 0 && (
-        <section aria-label="Attached files" className="flex flex-col gap-1">
-          <h3 className="text-xs font-semibold text-ink3">Attached files</h3>
-          <ul className="m-0 flex list-none flex-col gap-1 p-0 text-sm text-ink2">
-            {mail.files.map((f, i) => (
-              <li key={i} className="break-all">
-                {f.name} <span className="text-xs text-ink3">{formatBytes(f.size)}</span>
-              </li>
-            ))}
-          </ul>
-          <p className="text-xs text-ink3">Open them in {there} for now.</p>
-        </section>
-      )}
+      {mail.files.length > 0 && <MailFiles key={row.id} mail={row.id} files={mail.files} />}
       {/* In the page, each link says where it goes when it is pointed at. */}
       {!look && mail.links.length > 0 && (
         <details>

@@ -1,27 +1,34 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The Mail tab's first column, in two parts. The inboxes: all of them together, and under that each
-// one, which the arrow folds away. Then the folders and labels: those of the one inbox being looked at,
+// The Mail tab's first column, in parts. The inboxes: all of them together, and under that each
+// one, which the arrow folds away. Then the lists PM makes itself and the person's tags, and then the folders and labels: those of the one inbox being looked at,
 // or of every account, each under its address with an arrow of its own, after the ones they all have, for
 // all of them together. A folder in a folder stands under
 // it, folded until its arrow is pressed. Entries hide and come back as
 // PM's own sidebar's do: right-click one to hide it, right-click the empty space (or All inboxes) for
 // the list of all of them.
 
-import { useRef, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { openContextMenu, wantsAppMenu, type MenuItem } from "../../lib/contextMenu";
 import {
   allNodes,
   flat,
   folderNodes,
+  OWN_LISTS,
   sameScope,
   unreadIn,
   type FolderNode,
 } from "../../lib/mailFolders";
-import { ALL_FOLDERS, foldersEntry, inboxEntry, type MailPrefs } from "../../lib/mailPrefs";
-import type { MailAccount, MailScope } from "../../lib/types";
-import { cn } from "../ui";
+import {
+  ALL_FOLDERS,
+  foldersEntry,
+  inboxEntry,
+  tagEntry,
+  type MailPrefs,
+} from "../../lib/mailPrefs";
+import type { MailAccount, MailLists, MailScope, MailTag } from "../../lib/types";
+import { cn, Input } from "../ui";
 
 /** The account's colour, beside its address wherever a mail of it is named. */
 export const AccountDot = ({ color }: { color: string }) => (
@@ -71,9 +78,44 @@ function Fold(o: {
   );
 }
 
+/** A tag's new name, where the tag stood. Enter or going elsewhere keeps it, Escape doesn't. */
+function Rename({ tag, onDone }: { tag: MailTag; onDone: (name: string | null) => void }) {
+  const field = useRef<HTMLInputElement>(null);
+  const done = useRef(false);
+  const end = (name: string | null) => {
+    if (done.current) return;
+    done.current = true;
+    onDone(name?.trim() && name.trim() !== tag.name ? name.trim() : null);
+  };
+  useEffect(() => {
+    // After the menu it came from gave the focus back.
+    const timer = window.setTimeout(() => field.current?.select(), 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+  return (
+    <Input
+      ref={field}
+      aria-label={`New name for ${tag.name}`}
+      defaultValue={tag.name}
+      maxLength={40}
+      onKeyDown={(e) => {
+        if (e.nativeEvent.isComposing) return;
+        if (e.key === "Enter") end(e.currentTarget.value);
+        if (e.key === "Escape") {
+          e.stopPropagation();
+          end(null);
+        }
+      }}
+      onBlur={(e) => end(e.currentTarget.value)}
+    />
+  );
+}
+
 interface Props {
   accounts: readonly MailAccount[];
   colors: ReadonlyMap<string, string>;
+  /** Null until PM has counted. */
+  lists: MailLists | null;
   /** Null while a search is showing: it looks through everything, so no entry is the one shown. */
   scope: MailScope | null;
   /** The one account whose folders to show, or null for every account's. */
@@ -84,17 +126,23 @@ interface Props {
   onFoldFolders: (entry: string, closed: boolean) => void;
   onFoldOne: (entry: string, open: boolean) => void;
   onShow: (entry: string, shown: boolean) => void;
+  onRenameTag: (tag: MailTag, name: string) => void;
+  onDeleteTag: (tag: MailTag) => void;
 }
 
 export function MailBoxes(props: Props) {
-  const { accounts, colors, scope, only, prefs, onPick, onFold, onShow } = props;
+  const { accounts, colors, lists, scope, only, prefs, onPick, onFold, onShow } = props;
   const nav = useRef<HTMLElement>(null);
   const shown = (entry: string) => !prefs.hidden.has(entry);
+  const [renaming, setRenaming] = useState<number | null>(null);
+  const tags = lists?.tags ?? [];
 
   // Every entry that can be hidden, as the column draws them. What stands under a hidden one isn't
   // offered until that is back.
   const entries = (hidden: ReadonlySet<string>): Entry[] => [
     ...accounts.map((a) => ({ id: inboxEntry(a), label: a.address })),
+    ...OWN_LISTS.map((l) => ({ id: l.entry, label: l.name })),
+    ...tags.map((t) => ({ id: tagEntry(t), label: `${t.name} (tag)` })),
     ...(accounts.length > 1 ? [{ id: ALL_FOLDERS, label: "All emails" }] : []),
     ...(hidden.has(ALL_FOLDERS) ? [] : allNodes(accounts)).map((n) => ({
       id: n.entry,
@@ -127,8 +175,15 @@ export function MailBoxes(props: Props) {
       e.target instanceof Element ? e.target.closest<HTMLElement>("[data-mail-entry]") : null;
     const entry = entries(prefs.hidden).find((x) => x.id === row?.dataset.mailEntry);
     if (entry) {
+      const tag = tags.find((t) => tagEntry(t) === entry.id);
       openContextMenu(e, entry.label, [
         { label: `Hide ${entry.label}`, onSelect: () => hide(entry.id) },
+        ...(tag
+          ? [
+              { label: "Rename", onSelect: () => setRenaming(tag.id) },
+              { label: "Delete the tag…", onSelect: () => props.onDeleteTag(tag) },
+            ]
+          : []),
       ]);
       return;
     }
@@ -160,6 +215,8 @@ export function MailBoxes(props: Props) {
     /** Its whole name, where the label is a part. */
     title?: string;
     count: number;
+    /** What the number counts, when that isn't the unread. */
+    counts?: string;
     on: boolean;
     lead?: ReactNode;
     entry?: string;
@@ -184,7 +241,7 @@ export function MailBoxes(props: Props) {
       {o.count > 0 && (
         <span className="shrink-0 text-xs text-ink3">
           {o.count}
-          <span className="sr-only"> unread</span>
+          <span className="sr-only"> {o.counts ?? "unread"}</span>
         </span>
       )}
     </button>
@@ -295,6 +352,69 @@ export function MailBoxes(props: Props) {
               );
             })}
         </ul>
+      )}
+      {OWN_LISTS.some((l) => shown(l.entry)) && (
+        <ul
+          aria-label="Lists PM makes"
+          data-help="mail-lists"
+          className="m-0 mt-3 flex list-none flex-col gap-0.5 border-t border-border p-0 pt-3"
+        >
+          {OWN_LISTS.filter((l) => shown(l.entry)).map((l) => (
+            <li key={l.entry} data-mail-entry={l.entry}>
+              {row({
+                key: l.entry,
+                label: l.name,
+                count: lists ? l.of(lists) : 0,
+                counts: l.counts,
+                on: isOn(l.scope),
+                entry: l.entry,
+                className: "pl-2",
+                onClick: () => onPick(l.scope),
+              })}
+            </li>
+          ))}
+        </ul>
+      )}
+      {tags.some((t) => shown(tagEntry(t))) && (
+        <>
+          <h2
+            id="mail-tags-title"
+            className="mt-3 border-t border-border px-2 pb-1 pt-3 text-xs font-medium text-ink3"
+          >
+            Tags
+          </h2>
+          <ul
+            aria-labelledby="mail-tags-title"
+            data-help="mail-tags"
+            className="m-0 flex list-none flex-col gap-0.5 p-0"
+          >
+            {tags
+              .filter((t) => shown(tagEntry(t)))
+              .map((t) => (
+                <li key={t.id} data-mail-entry={tagEntry(t)}>
+                  {renaming === t.id ? (
+                    <Rename
+                      tag={t}
+                      onDone={(name) => {
+                        setRenaming(null);
+                        if (name) props.onRenameTag(t, name);
+                      }}
+                    />
+                  ) : (
+                    row({
+                      key: tagEntry(t),
+                      label: t.name,
+                      count: t.unread,
+                      on: isOn({ kind: "tag", id: t.id }),
+                      entry: tagEntry(t),
+                      className: "pl-2",
+                      onClick: () => onPick({ kind: "tag", id: t.id }),
+                    })
+                  )}
+                </li>
+              ))}
+          </ul>
+        </>
       )}
       {groups.length > 0 && (
         <h2 className="mt-3 border-t border-border px-2 pb-1 pt-3 text-xs font-medium text-ink3">

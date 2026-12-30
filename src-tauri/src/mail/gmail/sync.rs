@@ -93,6 +93,7 @@ pub(super) async fn pass_until<S: Store, A: Ask>(
     };
     run.try_again()?;
     run.catch_up().await?;
+    run.conversations().await?;
     if !run.standing.whole && !run.report.more {
         run.the_rest().await?;
     }
@@ -260,6 +261,24 @@ impl<S: Store, A: Ask> Run<'_, S, A> {
         let mut ids = self.client.ids(Which::Label("SPAM")).await?;
         ids.extend(self.client.ids(Which::Label("TRASH")).await?);
         Ok(ids)
+    }
+
+    /// The conversation of each mail PM had before it kept that.
+    async fn conversations(&mut self) -> Step<()> {
+        let unnamed = self.store.with(|c| store::unnamed(c, self.source_id))?;
+        if unnamed.is_empty() {
+            return Ok(());
+        }
+        let said = match self.client.conversations().await {
+            Ok(said) => said,
+            // Mail is read all the same, and the next pass asks again.
+            Err(MailError::Odd(_)) => return Ok(()),
+            Err(e) => return Err(e),
+        };
+        self.store
+            .with(|c| store::name_threads(c, self.source_id, &unnamed, &said))?;
+        self.changed();
+        Ok(())
     }
 
     /// The mails PM hasn't got yet.

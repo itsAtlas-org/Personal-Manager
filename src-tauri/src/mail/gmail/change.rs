@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 use super::odd::log_line;
 use super::{
     cost, message_path, no_answer, odd, refusal, segment, Answer, Ask, Asked, Client, Google, How,
-    API, MOST,
+    API, MOST, WAIT,
 };
 use crate::google;
 use crate::mail::imap::MailError;
@@ -62,7 +62,7 @@ pub trait Change: Ask {
 impl Change for Google {
     async fn change(&self, what: What<'_>, body: &Value) -> Answer<(u16, String)> {
         let url = format!("{API}{}", what.path()?);
-        google::authorized_post_text(&self.token_key, &url, body, MOST)
+        google::authorized_post_text(&self.token_key, &url, body, MOST, WAIT)
             .await
             .map_err(no_answer)
     }
