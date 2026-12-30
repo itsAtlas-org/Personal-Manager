@@ -565,6 +565,10 @@ export const HELP: Record<string, HelpEntry> = {
     title: "Find and replace",
     body: "Shows every place the words are in this document. Enter goes to the next, Shift+Enter to the one before. Replace changes the one you are on, Replace all every one; Undo takes it back. Ctrl+F (⌘F) opens this, Escape closes it.",
   },
+  "document-editor-zoom": {
+    title: "Zoom",
+    body: "Shows the text larger or smaller: − and +, Ctrl (⌘) with + or −, Ctrl (⌘) and scroll, or a pinch on a trackpad. Press the number, or Ctrl+0 (⌘0), for 100%. It changes only how you see the document, not the document.",
+  },
   "document-editor-markdown": {
     title: "Markdown",
     body: "Shows the document as plain text with Markdown marks, such as # for a heading. You can edit here with the same buttons and shortcuts, and switch back. Very long documents, or ones PM can't format without changing them, only show this way.",

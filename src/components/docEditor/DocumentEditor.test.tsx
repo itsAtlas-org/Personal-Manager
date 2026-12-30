@@ -411,6 +411,32 @@ describe("the text", () => {
     expect(parse).not.toHaveBeenCalled();
   });
 
+  it("is shown larger and smaller, in both views, with nothing changed in it", async () => {
+    await openDocument();
+    const shown = () => screen.getByTitle("Back to 100%").textContent;
+    const size = () =>
+      page().closest<HTMLElement>("[data-help]")!.style.getPropertyValue("--pm-zoom");
+    fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+    expect([shown(), size()]).toEqual(["125%", "1.25"]);
+    fireEvent.keyDown(page(), { key: "+", ctrlKey: true });
+    expect(size()).toBe("1.5");
+    fireEvent.click(screen.getByRole("switch", { name: "Markdown" }));
+    const box = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Notes, as Markdown" });
+    expect(box.style.fontSize).toBe(`${0.875 * 1.5}rem`);
+    const wheel = new WheelEvent("wheel", {
+      deltaY: 100,
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => void box.dispatchEvent(wheel));
+    expect(wheel.defaultPrevented).toBe(true);
+    expect(shown()).toBe("136%");
+    fireEvent.keyDown(box, { key: "0", ctrlKey: true });
+    expect(shown()).toBe("100%");
+    expect(session().dirty()).toBe(false);
+  });
+
   it("takes a middle-click's text from the browser, which the paste event doesn't have", async () => {
     await openDocument({ body: "Hello" });
     fireEvent.mouseDown(page(), { button: 1 });

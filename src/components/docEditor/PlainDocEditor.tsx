@@ -54,6 +54,8 @@ interface Props {
   onLink: () => void;
   /** The cursor or the selection is somewhere else. */
   onSelect: (from: number, to: number) => void;
+  /** How large the text is shown, 1 being its own size. */
+  zoom: number;
   /** What Find has found in the text, and which of it is chosen (-1: none). */
   found: { text: string; spots: readonly Spot[]; now: number } | null;
   ref?: Ref<PlainDocHandle>;
@@ -106,7 +108,12 @@ function heightAt(box: HTMLTextAreaElement, at: number): number {
 
 /** The marks on what was found: the same words behind the box's own, seen through. A box can't mark words,
  *  and shows no selection while focus is in the find line. */
-function FoundMarks({ box, found }: { box: HTMLTextAreaElement; found: Props["found"] & {} }) {
+function FoundMarks(props: {
+  box: HTMLTextAreaElement;
+  found: Props["found"] & {};
+  fontSize: string;
+}) {
+  const { box, found, fontSize } = props;
   const under = useRef<HTMLDivElement>(null);
   const { text, spots, now } = found;
   // The box's lines are as wide as it is without its scroll bar.
@@ -125,14 +132,14 @@ function FoundMarks({ box, found }: { box: HTMLTextAreaElement; found: Props["fo
       box.removeEventListener("scroll", follow);
       sizes.disconnect();
     };
-  }, [box, text]);
+  }, [box, text, fontSize]);
   const shown = spots.length > MOST_MARKED ? spots.slice(Math.max(now, 0), now + 1) : spots;
   return (
     <div
       ref={under}
       aria-hidden="true"
       className="pointer-events-none absolute inset-y-px left-px overflow-hidden whitespace-pre-wrap px-3 py-2 font-mono text-sm break-words text-transparent"
-      style={{ width }}
+      style={{ width, fontSize }}
     >
       {shown.map((s, i) => (
         <Fragment key={s.from}>
@@ -149,7 +156,8 @@ function FoundMarks({ box, found }: { box: HTMLTextAreaElement; found: Props["fo
 }
 
 export function PlainDocEditor(props: Props) {
-  const { session, label, autoFocus, onToolbar, onLink, onSelect, found, ref } = props;
+  const { session, label, autoFocus, onToolbar, onLink, onSelect, zoom, found, ref } = props;
+  const fontSize = `${0.875 * zoom}rem`;
   const box = useRef<HTMLTextAreaElement>(null);
   /** The paste to come is Ctrl+Shift+V. */
   const shift = useRef(false);
@@ -294,13 +302,15 @@ export function PlainDocEditor(props: Props) {
         autoFocus={autoFocus}
         spellCheck
         className="h-full font-mono"
+        style={{ fontSize }}
+        data-zoom-scroll
         value={session.plain}
         onKeyDown={onKeyDown}
         onPaste={onPaste}
         onSelect={(e) => onSelect(e.currentTarget.selectionStart, e.currentTarget.selectionEnd)}
         onChange={(e) => session.setPlain(e.target.value)}
       />
-      {found && shownBox && <FoundMarks box={shownBox} found={found} />}
+      {found && shownBox && <FoundMarks box={shownBox} found={found} fontSize={fontSize} />}
     </div>
   );
 }

@@ -359,24 +359,54 @@ const notShown = ({ name, style, attrs }: El): boolean =>
   !!style.get("mso-element")?.startsWith("comment") ||
   /\bMsoCommentReference\b/.test(attrs.get("class") ?? "");
 
-/** Word's lists are paragraphs that say how deep they are, with the bullet as words in front. */
-const wordLevel = (n: El | string): number => {
-  if (!isEl(n) || (n.name !== "p" && n.name !== "div")) return 0;
-  return Number(/\blevel([1-9])\b/.exec(n.style.get("mso-list") ?? "")?.[1] ?? 0);
-};
-const isMarker = (el: El) => el.style.get("mso-list") === "ignore";
-
 const allText = (el: El): string =>
   el.kids.map((k) => (isEl(k) ? (notShown(k) ? "" : allText(k)) : k)).join("");
 
-/** The bullet or number in front of one of Word's items. */
-function markerOf(el: El): string {
+/** One of Word's list items, which are paragraphs with the bullet or number as words in front. */
+interface WordItem {
+  el: El;
+  level: number;
+  marker: string;
+  kids: readonly (El | string)[];
+}
+
+const isMarker = (el: El) => el.style.get("mso-list") === "ignore";
+/** The gap after a marker, which Word sets in tiny spaces. */
+const isGap = (el: El): boolean =>
+  /\b7(?:\.0)?pt\b/.test(el.style.get("font-size") ?? el.style.get("font") ?? "") &&
+  !/\S/.test(allText(el));
+const within = (el: El, found: (el: El) => boolean): El | undefined => {
   for (const kid of el.kids) {
-    if (!isEl(kid)) continue;
-    const found = isMarker(kid) ? allText(kid).replace(/[\s\xa0]+/g, "") : markerOf(kid);
-    if (found) return found;
+    const hit = isEl(kid) ? (found(kid) ? kid : within(kid, found)) : undefined;
+    if (hit) return hit;
   }
-  return "";
+  return undefined;
+};
+
+const POINTS: Record<string, number> = { pt: 1, px: 0.75, in: 72, cm: 28.35, mm: 2.835 };
+/** How far in from the left a paragraph is, in points. */
+function indentOf({ style }: El): number {
+  const sides = style.get("margin")?.split(/\s+/) ?? [];
+  const left = style.get("margin-left") ?? sides[3] ?? sides[1] ?? sides[0] ?? "";
+  const size = /^(-?[\d.]+)(pt|px|in|cm|mm)$/.exec(left);
+  return size ? Number(size[1]) * POINTS[size[2]] : 0;
+}
+
+function wordItem(el: El | string): WordItem | null {
+  if (!isEl(el) || (el.name !== "p" && el.name !== "div")) return null;
+  const words = (marker: El | undefined) => (marker ? allText(marker).replace(/\s+/g, "") : "");
+  const level = /\blevel([1-9])\b/.exec(el.style.get("mso-list") ?? "")?.[1];
+  if (level)
+    return { el, level: Number(level), marker: words(within(el, isMarker)), kids: el.kids };
+  // The engine PM has on a Mac and on Linux can take Word's own words out of a paste. What is left is
+  // the class, how far in it is, and the gap.
+  if (!/\bMsoList/.test(el.attrs.get("class") ?? "")) return null;
+  const first = el.kids.findIndex((k) => (isEl(k) ? /\S/.test(allText(k)) : /\S/.test(k)));
+  const marker = el.kids[first];
+  if (marker === undefined || !isEl(marker) || !within(marker, isGap)) return null;
+  if (words(marker).length > 8) return null;
+  const deep = Math.min(Math.max(Math.round(indentOf(el) / 36), 1), 9);
+  return { el, level: deep, marker: words(marker), kids: el.kids.slice(first + 1) };
 }
 
 /** The items as a list, or nothing when there is nothing in them. An item with only a list in it is a
@@ -427,15 +457,16 @@ class Reader {
           continue;
         }
         if (notShown(el) || (isMarker(el) && !out_.heading)) continue;
-        if (wordLevel(el)) {
+        if (wordItem(el)) {
           flush(out_);
           // The paragraphs of one list, with nothing but white space between them.
-          const items: El[] = [];
+          const items: WordItem[] = [];
           let to = i;
           for (; to < nodes.length; to++) {
             const next = nodes[to];
-            if (wordLevel(next)) items.push(next as El);
-            else if (isEl(next) || /[^\s\xa0]/.test(next)) break;
+            const item = wordItem(next);
+            if (item) items.push(item);
+            else if (isEl(next) || /\S/.test(next)) break;
           }
           out.push(...this.wordList(items, out_));
           i = to - 1;
@@ -498,7 +529,7 @@ class Reader {
     const out: PMNode[] = [];
     for (const kid of el.kids) {
       if (!isEl(kid)) {
-        if (/[^\s\xa0]/.test(kid)) out.push(this.item([kid], look, null));
+        if (/\S/.test(kid)) out.push(this.item([kid], look, null));
         continue;
       }
       if (notShown(kid)) continue;
@@ -519,29 +550,29 @@ class Reader {
   }
 
   /** Word's paragraphs as the lists they are. */
-  private wordList(items: readonly El[], look: Look): PMNode[] {
+  private wordList(items: readonly WordItem[], look: Look): PMNode[] {
     const out: PMNode[] = [];
     let at = 0;
     const read = (level: number): PMNode[] => {
-      const marker = markerOf(items[at]);
+      const { marker } = items[at];
       const ordered = isNumber(marker);
       const start = startOf(/\d+/.exec(marker)?.[0]);
       const made: PMNode[] = [];
-      while (at < items.length && wordLevel(items[at]) >= level) {
-        const deep = wordLevel(items[at]);
+      while (at < items.length && items[at].level >= level) {
+        const { el, level: deep, marker: now, kids } = items[at];
         if (deep > level && made.length) {
           const last = made[made.length - 1];
           made[made.length - 1] = last.copy(last.content.append(Fragment.from(read(deep))));
           continue;
         }
         // Another kind of bullet at the same depth is another list.
-        if (made.length && isNumber(markerOf(items[at])) !== ordered) break;
-        const el = items[at++];
-        made.push(this.item(el.kids, { ...lookIn(el, look, this.app), side: null }, null));
+        if (made.length && isNumber(now) !== ordered) break;
+        at++;
+        made.push(this.item(kids, { ...lookIn(el, look, this.app), side: null }, null));
       }
       return list(ordered, start, made);
     };
-    while (at < items.length) out.push(...read(wordLevel(items[at])));
+    while (at < items.length) out.push(...read(items[at].level));
     return out;
   }
 

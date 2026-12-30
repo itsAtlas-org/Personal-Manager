@@ -116,6 +116,17 @@ words</b> and <span style='color:red'>red</span>, <span style='background:yellow
     ).toBe("Before\n\n- One\n  - Under one\n- Two\n\nBetween\n\n3. Third\n4. Fourth");
   });
 
+  it("reads its lists where the engine took Word's own words out of the paste, as WebKit does", () => {
+    const webkit = (left: number, marker: string, text: string) =>
+      `<p class="MsoListParagraphCxSpMiddle" style="margin: 0cm 0cm 8pt ${left}pt; color: rgb(0, 0, 0); text-indent: -18pt;"><span style="font-family: Symbol;"><span>${marker}<span style="font-weight: normal; font-size: 7pt; line-height: normal;">  <span class="Apple-converted-space"> </span></span></span></span>${text}<o:p></o:p></p>`;
+    expect(
+      md(
+        `<h2 style="color: rgb(47, 84, 150)">Tools</h2>${webkit(36, "·", "Rake")}${webkit(72, "o", "Small")}${webkit(36, "·", "Spade")}` +
+          `<p class="MsoListParagraph" style="margin: 0cm 0cm 8pt 36pt;">Only further in</p>${webkit(36, "1.", "Dig")}${webkit(36, "2.", "Rest")}`,
+      ),
+    ).toBe("## Tools\n\n- Rake\n  - Small\n- Spade\n\nOnly further in\n\n1. Dig\n2. Rest");
+  });
+
   it("reads Word on the web, one list for each item", () => {
     const li = (level: number, text: string) =>
       `<div class="ListContainerWrapper SCXW1"><ul class="BulletListStyle1 SCXW1" role="list"><li aria-level="${level}" class="OutlineElement SCXW1"><p class="Paragraph SCXW1"><span class="TextRun SCXW1" style="font-weight:bold">${text}</span></p></li></ul></div>`;
