@@ -32,6 +32,16 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
+    version: "3.338.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "New document has everything in one window. Click its title to change it, choose the project beside it, and press Save. There is no second window to go through.",
+      "The top of a document says who wrote it, when it was made and when it was last edited. What you write in PM is by You, where it used to say Unknown.",
+      "The buttons are at the bottom, beside Close and Save: undo and redo, headings, bold, lists, checklists, links, tables and the rest.",
+      "The Markdown view has the same buttons and shortcuts. Enter goes on with a list, Tab moves an item in, and Table lets you choose its size.",
+    ],
+  },
+  {
     version: "3.337.0-alpha",
     date: "2026-12-30",
     highlights: [

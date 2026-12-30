@@ -8,10 +8,10 @@
 // them: the duplicate compare cards (which is what prompted the ask — two copies of one file have to
 // be tellable apart before anyone is asked to delete one), the Documents table, and the reader.
 //
-// **`null` means the provider did not say, and that renders as "Unknown".** Never blank, and never
-// "you": a document's author reading as the person looking at it is worse than no answer, and a
-// filesystem genuinely has no author to report. That decision is the reason this is a shared
-// function rather than three `?? "—"` fallbacks that would drift apart.
+// **`null` means nobody said, and that renders as "Unknown".** Never blank, and never a guess that a file
+// from somewhere else is the reader's own: a filesystem genuinely has no author to report. "You" is only
+// said of what was written in PM (`knownFacts`). That decision is the reason this is a shared function
+// rather than three `?? "—"` fallbacks that would drift apart.
 
 import { formatBytes, formatDateOnly } from "./format";
 import type { Document } from "./types";
@@ -57,44 +57,75 @@ export interface SourceFact {
   known: boolean;
 }
 
+/** The same facts before they are words: `null` is what nobody knows. What the table sorts by. */
+export interface KnownFacts {
+  author: string | null;
+  modifiedBy: string | null;
+  created: string | null;
+  updated: string | null;
+  size: number | null;
+}
+
+/** Who a document written in PM is by. PM has no name for the person using it. */
+export const YOU = "You";
+
+/** What is known about `doc`. A source's own word comes first. Where there is no source because the
+ *  document was made in PM, PM was there and knows: a document written in the editor (`doc:`) and a
+ *  Pinboard note (`note:`) are the person's own, and anything a chat or a mod saved has its dates, though
+ *  not an author. An added file edited here since has a newer date than the file it came from. */
+export function knownFacts(doc: Document): KnownFacts {
+  const facts: KnownFacts = {
+    author: doc.source_author,
+    modifiedBy: doc.source_last_modified_by,
+    created: doc.source_created_at,
+    updated: doc.source_modified_at,
+    size: doc.source_size_bytes,
+  };
+  if (doc.source_type !== "vault") return facts;
+  // Moves with a save in the editor, and with nothing else that can happen to a document in the vault.
+  const saved = doc.pm_refreshed_at ?? doc.ingested_at;
+  const id = doc.source_id;
+  if (!id) {
+    if (saved <= doc.ingested_at) return facts;
+    return { ...facts, modifiedBy: YOU, updated: saved };
+  }
+  const written = id.startsWith("doc:");
+  const note = id.startsWith("note:");
+  if (!written && !note && !id.startsWith("mod:")) return facts;
+  const mine = written || (note && !id.startsWith("note:chat-")) ? YOU : null;
+  return {
+    author: facts.author ?? mine,
+    modifiedBy: facts.modifiedBy ?? mine,
+    created: facts.created ?? doc.created_at ?? doc.ingested_at,
+    // A note or a mod's document is taken in again each time it changes.
+    updated: facts.updated ?? saved,
+    size: facts.size ?? doc.byte_size,
+  };
+}
+
 /** The rendered value of one fact, or {@link UNKNOWN}. Dates go through `formatDateOnly`, so they
- *  read DD-MM-YYYY like every other date in the app (and drop the year inside the current one). */
+ *  read DD-MM-YYYY like every other date in the app (and drop the year inside the current one).
+ *
+ *  "Updated" is distinct from "Last synced", which is about PM rather than the file. `formatBytes`
+ *  renders null as "—"; this surface says Unknown instead, because a missing size means the same thing
+ *  here as a missing author: a Google-native Doc has no byte size at all. */
 export function sourceFactValue(doc: Document, key: SourceFactKey): string {
+  const facts = knownFacts(doc);
   switch (key) {
     case "author":
-      return doc.source_author ?? UNKNOWN;
     case "modifiedBy":
-      return doc.source_last_modified_by ?? UNKNOWN;
+      return facts[key] ?? UNKNOWN;
     case "created":
-      return doc.source_created_at ? formatDateOnly(doc.source_created_at) : UNKNOWN;
     case "updated":
-      // When the SOURCE last changed, which PM has stored since v11 and refreshes on every sync —
-      // it simply had no way of reaching a screen until #707. Distinct from "Last synced", which is
-      // about PM rather than the file.
-      return doc.source_modified_at ? formatDateOnly(doc.source_modified_at) : UNKNOWN;
+      return facts[key] ? formatDateOnly(facts[key]) : UNKNOWN;
     case "size":
-      // `formatBytes` renders null as "—"; this surface says Unknown instead, because a missing size
-      // means the same thing here as a missing author — the source didn't say. A Google-native Doc
-      // has no byte size at all, which is exactly that case.
-      return doc.source_size_bytes == null ? UNKNOWN : formatBytes(doc.source_size_bytes);
+      return facts.size == null ? UNKNOWN : formatBytes(facts.size);
   }
 }
 
-/** Whether the source actually reported this fact. */
-export function sourceFactKnown(doc: Document, key: SourceFactKey): boolean {
-  switch (key) {
-    case "author":
-      return doc.source_author != null;
-    case "modifiedBy":
-      return doc.source_last_modified_by != null;
-    case "created":
-      return doc.source_created_at != null;
-    case "updated":
-      return doc.source_modified_at != null;
-    case "size":
-      return doc.source_size_bytes != null;
-  }
-}
+/** Whether the fact is known. */
+export const sourceFactKnown = (doc: Document, key: SourceFactKey): boolean =>
+  knownFacts(doc)[key] != null;
 
 /** Every fact, always — an absent one reads "Unknown" rather than vanishing.
  *

@@ -13,6 +13,8 @@ const ipc = vi.hoisted(() => ({
   saveDocumentText: vi.fn(),
   createDocument: vi.fn(),
   documentEditText: vi.fn(),
+  getDocument: vi.fn(),
+  setDocumentMetadata: vi.fn(),
   sidecarStatus: vi.fn(),
   ensureSidecar: vi.fn(),
 }));
@@ -560,6 +562,103 @@ describe("opening", () => {
     beforeLosingText("restart", go);
     answerUnsavedAsk(true);
     expect(go).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("the title and the project", () => {
+  const filed = (over: Partial<Document> = {}) =>
+    row({ tags: ["a"], importance: "high", linked_projects: ["Attic", "Garden"], ...over });
+
+  it("go with a save of the text, the title in the same write", async () => {
+    ipc.saveDocumentText.mockResolvedValue({ ...saved(), document: filed({ title: "Plans" }) });
+    ipc.setDocumentMetadata.mockResolvedValue(filed({ title: "Plans", project: "Attic" }));
+    const heard: string[] = [];
+    const stop = onDocumentWritten((d) => heard.push(`${d.title} in ${d.project}`));
+    const s = DocumentSession.of(edit(), "Kitchen", row());
+    s.setTitle(" Plans ");
+    s.setProject("Attic");
+    type(s, "A");
+    await s.save();
+    stop();
+    expect(ipc.saveDocumentText).toHaveBeenCalledWith(7, "h1", "AHello\n\n* one", "Plans");
+    // Its tags, its importance and its other projects stay, and none is named twice.
+    expect(ipc.setDocumentMetadata).toHaveBeenCalledWith(7, "Attic", ["Garden"], ["a"], "high");
+    expect(heard).toEqual(["Plans in Kitchen", "Plans in Attic"]);
+    expect([s.title, s.typedTitle, s.project, s.dirty()]).toEqual([
+      "Plans",
+      "Plans",
+      "Attic",
+      false,
+    ]);
+    expect(s.notice).toEqual({ kind: "saved", text: "Saved" });
+  });
+
+  it("say so when only the filing failed, and keep the name to try again", async () => {
+    ipc.getDocument.mockResolvedValue(filed());
+    ipc.setDocumentMetadata.mockRejectedValue("No room.");
+    const s = DocumentSession.of(edit(), "Kitchen", row());
+    s.setProject("Attic");
+    await s.save();
+    expect(ipc.saveDocumentText).not.toHaveBeenCalled();
+    expect(s.notice?.kind).toBe("failed");
+    expect(s.notice?.text).toContain("“Attic” (No room.)");
+    expect([s.project, s.dirty()]).toEqual(["Attic", true]);
+  });
+
+  it("aren't filed anywhere when the text was refused", async () => {
+    ipc.saveDocumentText.mockResolvedValue({ status: "refused", because: "stale", message: "No." });
+    const s = DocumentSession.of(edit(), "Kitchen", row());
+    s.setProject("Attic");
+    type(s, "A");
+    await s.save();
+    expect(ipc.setDocumentMetadata).not.toHaveBeenCalled();
+    expect(s.dirty()).toBe(true);
+  });
+
+  it("take Unsorted, in any capitals, for an empty box", async () => {
+    ipc.getDocument.mockResolvedValue(filed());
+    ipc.setDocumentMetadata.mockResolvedValue(filed({ project: "Unsorted" }));
+    const s = DocumentSession.of(edit(), "", row());
+    s.setProject("unsorted");
+    expect(s.dirty()).toBe(false);
+    const t = DocumentSession.of(edit(), "Kitchen", row());
+    t.setProject("");
+    expect(t.dirty()).toBe(true);
+    await t.save();
+    expect(ipc.setDocumentMetadata.mock.calls[0].slice(0, 2)).toEqual([7, "Unsorted"]);
+    expect([t.project, t.dirty()]).toEqual(["", false]);
+  });
+
+  it("typed on during a save stay unsaved", async () => {
+    const write = held<DocumentWrite>();
+    ipc.saveDocumentText.mockReturnValue(write.promise);
+    const s = DocumentSession.of(edit(), "Kitchen", row());
+    s.setTitle("Plans");
+    const first = s.save();
+    s.setTitle("Plans for May");
+    write.give(saved({ title: "Plans" }));
+    await first;
+    expect([s.title, s.typedTitle, s.dirty()]).toEqual(["Plans", "Plans for May", true]);
+  });
+
+  it("make a new document without asking again, and an emptied title changes nothing", async () => {
+    ipc.createDocument.mockResolvedValue(saved({ id: 9, title: "Hello", project: "Garden" }));
+    const s = DocumentSession.blank("Garden");
+    type(s, "Hello");
+    await s.save();
+    expect(ipc.createDocument).toHaveBeenCalledWith("", "Garden", "Hello", null);
+    expect([s.id, s.typedTitle, s.project, s.dirty()]).toEqual([9, "Hello", "Garden", false]);
+    s.setTitle("  ");
+    expect(s.dirty()).toBe(false);
+  });
+
+  it("go with the text when a reload drops it", async () => {
+    ipc.documentEditText.mockResolvedValue(edit({ title: "Newer" }));
+    const s = DocumentSession.of(edit(), "Kitchen", row());
+    s.setTitle("Plans");
+    s.setProject("Attic");
+    await s.reload();
+    expect([s.typedTitle, s.project, s.dirty()]).toEqual(["Newer", "Kitchen", false]);
   });
 });
 
