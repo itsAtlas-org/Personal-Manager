@@ -53,7 +53,6 @@ import {
   deleteSelectedTable,
   enterInTable,
   headerRow,
-  insertTable,
   leaveBlock,
   lineAboveTable,
   shiftTabInTable,
@@ -760,5 +759,3 @@ export function editorState(doc: PMNode): EditorState {
     ],
   });
 }
-
-export const newTable = insertTable(3, 3);
