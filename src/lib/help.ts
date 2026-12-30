@@ -537,6 +537,14 @@ export const HELP: Record<string, HelpEntry> = {
     title: "Edit",
     body: "Edit changes PM's copy of a file you added; the file on your computer isn't changed. Edit a copy appears for PDFs, chats and notes, and saves your changes as a new document. Files in Google Drive, OneDrive or watched folders are edited there.",
   },
+  "document-view": {
+    title: "How the document is shown",
+    body: "Formatted shows Word, PDF, PowerPoint and spreadsheet files, photos and Google files much as their own app does. Text is what PM searches and chats with. Zoom with − and +, or with Ctrl (⌘) and the wheel, + or -; the percentage goes back to 100%. A file you added is shown from where it was on your computer; if it has moved or changed, you see its text.",
+  },
+  "document-info": {
+    title: "Information about this document",
+    body: "Shows who wrote it, its dates, where the file is and why PM can or can't edit it. Press again to hide it. The button beside it opens the document in a large window; press it again, or Escape, to put it back at the side.",
+  },
   "document-editor": {
     title: "The document",
     body: "Write as in any document. Shortcuts: # space for a heading, - for a list, [ ] for a checkbox, > for a quote. Tab indents a list item or moves to the next table cell. Ctrl+Enter (⌘Enter) ticks a box. F10 goes to the buttons under the text, Escape comes back. Ctrl-click (⌘-click) opens a link. Right-click a table for rows and columns. What you don't touch is saved exactly as it was.",
