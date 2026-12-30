@@ -120,7 +120,7 @@ class Session {
       case "words":
         this.heard = true;
         if (this.live) {
-          if (!this.writer.write(event.done, event.text)) this.end("drop");
+          if (!this.writer.take(event.done, event.text)) this.end("drop");
         } else this.put(event.done);
         break;
       case "over":
@@ -136,7 +136,7 @@ class Session {
     if (here && this.kept.length === 0) {
       // What was typed in the meantime stays, and the words come after it.
       if (!this.writer.wrote) this.writer = new Writer(this.field);
-      if (this.writer.write(done, "")) return;
+      if (this.writer.take(done, "")) return;
     }
     this.kept.push(...done);
   }
