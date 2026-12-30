@@ -16,7 +16,17 @@ import type { CalendarOverview, EventKind, FeedDuplicate, IcsFeedInfo } from "..
 import { formatWhen } from "../lib/format";
 import { subscribeUntilCleanup } from "../lib/subscribe";
 import { useBusyRun } from "../lib/useBusyRun";
-import { Button, Callout, ConfirmDialog, Explain, Input, Select, tintedBadge } from "./ui";
+import { PageLink, SetupStep, SetupSteps } from "./connectors/SignInSetup";
+import {
+  Button,
+  Callout,
+  ConfirmDialog,
+  Explain,
+  Input,
+  SectionInfo,
+  Select,
+  tintedBadge,
+} from "./ui";
 import { newest, useConnectorSummary } from "./connectorSummary";
 
 /**
@@ -36,6 +46,7 @@ export function IcsFeedSubscription({ provider }: { provider?: "apple" } = {}) {
   const [feedLabel, setFeedLabel] = useState("");
   const [feedUrl, setFeedUrl] = useState("");
   const [showGuide, setShowGuide] = useState(false);
+  const [adding, setAdding] = useState(false);
   const { busy, error, setError, run: runBusy } = useBusyRun();
   const [note, setNote] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<{ id: string; label: string } | null>(null);
@@ -79,6 +90,7 @@ export function IcsFeedSubscription({ provider }: { provider?: "apple" } = {}) {
       await addIcsFeed(feedLabel.trim(), feedUrl.trim(), provider ?? "other");
       setFeedLabel("");
       setFeedUrl("");
+      setAdding(false);
       findDuplicates();
       await refresh();
       setNote("Calendar feed added and synced.");
@@ -125,6 +137,8 @@ export function IcsFeedSubscription({ provider }: { provider?: "apple" } = {}) {
     : feeds.filter((f) => f.provider !== "apple");
 
   const read = overview !== null;
+  // On its own page the first link's form is open; under an account's cards it waits to be asked for.
+  const showForm = adding || (!scoped && (read || error !== null) && shown.length === 0);
   // These feeds' own time: `overview.last_sync` can be another source's.
   const lastSync = newest(
     shown.map((f) => overview?.accounts.find((a) => a.id === f.id)?.last_synced_at),
@@ -153,7 +167,7 @@ export function IcsFeedSubscription({ provider }: { provider?: "apple" } = {}) {
     <div data-help={scoped ? `connectors-ics-${provider}` : "connectors-ics"}>
       <div className="flex items-center gap-2">
         <h4 className="text-sm font-semibold text-ink">
-          {scoped ? "Apple Calendar" : "Calendar subscription (iCal)"}
+          {scoped ? "Apple calendar by link" : "Calendar subscription (iCal)"}
         </h4>
         <Explain title={scoped ? "What is an Apple calendar link?" : "What is a calendar link?"}>
           {scoped ? (
@@ -180,14 +194,6 @@ export function IcsFeedSubscription({ provider }: { provider?: "apple" } = {}) {
           no sign-in
         </span>
       </div>
-      <button
-        onClick={() => setShowGuide((s) => !s)}
-        className="mt-1 text-xs text-accent-text hover:brightness-110"
-      >
-        {showGuide ? "Hide" : "Where do I find this? →"}
-      </button>
-      {showGuide && <FeedGuide only={provider} />}
-
       {shown.length > 0 && (
         <ul className="mt-2 divide-y divide-rule">
           {shown.map((f) => {
@@ -263,25 +269,6 @@ export function IcsFeedSubscription({ provider }: { provider?: "apple" } = {}) {
         </ul>
       )}
 
-      <div className="mt-2 space-y-2">
-        <Input
-          type="text"
-          value={feedLabel}
-          onChange={(e) => setFeedLabel(e.target.value)}
-          placeholder="Label (optional, e.g. Work)"
-        />
-        <Input
-          type="text"
-          autoComplete="off"
-          value={feedUrl}
-          onChange={(e) => setFeedUrl(e.target.value)}
-          placeholder="Paste the calendar’s iCal/ICS URL (https://…)"
-        />
-        <Button onClick={addFeed} disabled={busy != null || !feedUrl.trim()}>
-          {busy === "add-feed" ? "Adding…" : "Add feed"}
-        </Button>
-      </div>
-
       {shown.length > 0 && (
         <div className="mt-3 flex items-center justify-between">
           <p className="text-xs text-ink4">
@@ -290,6 +277,57 @@ export function IcsFeedSubscription({ provider }: { provider?: "apple" } = {}) {
           <Button size="sm" onClick={sync} disabled={busy != null}>
             {busy === "sync" ? "Syncing…" : "Sync now"}
           </Button>
+        </div>
+      )}
+
+      {(read || error) && !showForm && (
+        <Button className="mt-2" onClick={() => setAdding(true)}>
+          {shown.length > 0 ? "Add another calendar link" : "Add a calendar link"}
+        </Button>
+      )}
+      {showForm && (
+        <div className="conn-card mt-2">
+          <p className="conn-card-name">Add a calendar by its private link</p>
+          <Button
+            size="sm"
+            className="mt-2"
+            aria-expanded={showGuide}
+            onClick={() => setShowGuide((s) => !s)}
+          >
+            {showGuide ? "Hide the steps" : "Where do I find this?"}
+          </Button>
+          {showGuide && <FeedGuide only={provider} />}
+          <div className="conn-fields">
+            <Input
+              type="text"
+              aria-label="Label"
+              value={feedLabel}
+              onChange={(e) => setFeedLabel(e.target.value)}
+              placeholder="Label (optional, e.g. Work)"
+            />
+            <Input
+              type="text"
+              autoComplete="off"
+              aria-label="The calendar’s link"
+              value={feedUrl}
+              onChange={(e) => setFeedUrl(e.target.value)}
+              placeholder="Paste the calendar’s iCal/ICS URL (https://…)"
+            />
+            <span className="col-span-full flex gap-2">
+              <Button
+                variant="primary"
+                onClick={addFeed}
+                disabled={busy != null || !feedUrl.trim()}
+              >
+                {busy === "add-feed" ? "Adding…" : "Add feed"}
+              </Button>
+              {adding && (
+                <Button variant="tertiary" onClick={() => setAdding(false)}>
+                  Cancel
+                </Button>
+              )}
+            </span>
+          </div>
         </div>
       )}
 
@@ -322,98 +360,69 @@ export function IcsFeedSubscription({ provider }: { provider?: "apple" } = {}) {
 /** How to find a calendar's private iCal/ICS address. `only` narrows it to one provider (the Apple
  *  group shows just the iCloud steps); otherwise every common provider is listed. */
 function FeedGuide({ only }: { only?: "apple" }) {
-  const link = "text-accent-text underline hover:brightness-110";
+  const said = "text-ink2";
+  const apple = (
+    <SetupSteps>
+      <SetupStep name="Open iCloud Calendar">
+        Go to <PageLink href="https://www.icloud.com/calendar/">iCloud Calendar</PageLink> on the
+        web, or the Calendar app on a Mac.
+      </SetupStep>
+      <SetupStep name="Share the calendar">
+        Click the share icon next to it and turn on <span className={said}>Public Calendar</span>.
+      </SetupStep>
+      <SetupStep name="Copy the link">
+        <span className={said}>Copy Link</span>. If it starts with{" "}
+        <span className="font-mono text-[0.6875rem] text-ink2">webcal://</span>, change it to{" "}
+        <span className="font-mono text-[0.6875rem] text-ink2">https://</span>.
+      </SetupStep>
+    </SetupSteps>
+  );
   return (
-    <div className="mt-2 space-y-2.5 rounded-[var(--radius)] bg-surface px-3 py-2 text-xs text-ink3">
-      <p className="text-ink4">
-        Find the calendar’s private link below, then paste it in. Keep it private: anyone with the
-        link can read that calendar.
+    <div className="mt-2">
+      <p className="text-xs text-ink3">
+        Keep the link private: anyone who has it can read that calendar.
       </p>
-
-      {!only && (
-        <div>
-          <div className="font-medium text-ink2">Google Calendar</div>
-          <ol className="mt-1 space-y-0.5">
-            <li>
-              1. Open{" "}
-              <a
-                href="https://calendar.google.com/"
-                target="_blank"
-                rel="noreferrer"
-                className={link}
-              >
-                Google Calendar
-              </a>{" "}
-              on the web.
-            </li>
-            <li>
-              2. Hover the calendar in the left list → ⋮ →{" "}
-              <span className="text-ink2">Settings and sharing</span>.
-            </li>
-            <li>
-              3. Under <span className="text-ink2">Integrate calendar</span>, copy the{" "}
-              <span className="text-ink2">Secret address in iCal format</span>.
-            </li>
-          </ol>
-        </div>
+      {only ? (
+        <div className="mt-3">{apple}</div>
+      ) : (
+        <>
+          <SectionInfo title="Google Calendar">
+            <SetupSteps>
+              <SetupStep name="Open Google Calendar">
+                Go to <PageLink href="https://calendar.google.com/">Google Calendar</PageLink> on
+                the web.
+              </SetupStep>
+              <SetupStep name="Open the calendar’s settings">
+                Hover it in the left list → ⋮ → <span className={said}>Settings and sharing</span>.
+              </SetupStep>
+              <SetupStep name="Copy the link">
+                Under <span className={said}>Integrate calendar</span>, copy the{" "}
+                <span className={said}>Secret address in iCal format</span>.
+              </SetupStep>
+            </SetupSteps>
+          </SectionInfo>
+          <SectionInfo title="Outlook (outlook.com or Microsoft 365)">
+            <SetupSteps>
+              <SetupStep name="Open Outlook’s calendar settings">
+                Go to{" "}
+                <PageLink href="https://outlook.office.com/calendar/">Outlook Calendar</PageLink> on
+                the web → <span className={said}>Settings</span> (gear) →{" "}
+                <span className={said}>Calendar → Shared calendars</span>.
+              </SetupStep>
+              <SetupStep name="Publish the calendar">
+                Under <span className={said}>Publish a calendar</span>, pick it and{" "}
+                <span className={said}>Can view all details</span>, then{" "}
+                <span className={said}>Publish</span>.
+              </SetupStep>
+              <SetupStep name="Copy the link">
+                Copy the <span className={said}>ICS</span> link, not the HTML one. Or connect
+                Outlook under Microsoft for an automatic sign-in instead.
+              </SetupStep>
+            </SetupSteps>
+          </SectionInfo>
+          <SectionInfo title="Apple iCloud">{apple}</SectionInfo>
+        </>
       )}
-
-      {!only && (
-        <div>
-          <div className="font-medium text-ink2">Outlook (outlook.com / Microsoft 365)</div>
-          <ol className="mt-1 space-y-0.5">
-            <li>
-              1. Open{" "}
-              <a
-                href="https://outlook.office.com/calendar/"
-                target="_blank"
-                rel="noreferrer"
-                className={link}
-              >
-                Outlook Calendar
-              </a>{" "}
-              on the web → <span className="text-ink2">Settings</span> (gear) →{" "}
-              <span className="text-ink2">Calendar → Shared calendars</span>.
-            </li>
-            <li>
-              2. Under <span className="text-ink2">Publish a calendar</span>, pick the calendar and{" "}
-              <span className="text-ink2">Can view all details</span>, then{" "}
-              <span className="text-ink2">Publish</span>.
-            </li>
-            <li>
-              3. Copy the <span className="text-ink2">ICS</span> link (not the HTML one). Or connect
-              Outlook above for an automatic sign-in instead.
-            </li>
-          </ol>
-        </div>
-      )}
-
-      <div>
-        <div className="font-medium text-ink2">Apple iCloud</div>
-        <ol className="mt-1 space-y-0.5">
-          <li>
-            1. Open{" "}
-            <a
-              href="https://www.icloud.com/calendar/"
-              target="_blank"
-              rel="noreferrer"
-              className={link}
-            >
-              iCloud Calendar
-            </a>{" "}
-            on the web (or the Calendar app on Mac).
-          </li>
-          <li>
-            2. Click the share icon next to the calendar → turn on{" "}
-            <span className="text-ink2">Public Calendar</span>.
-          </li>
-          <li>
-            3. <span className="text-ink2">Copy Link</span>. If it starts with{" "}
-            <span className="font-mono text-[0.6875rem] text-ink2">webcal://</span>, change it to{" "}
-            <span className="font-mono text-[0.6875rem] text-ink2">https://</span>.
-          </li>
-        </ol>
-      </div>
     </div>
   );
 }
