@@ -44,12 +44,36 @@ export interface Waiting {
   repeat: { every: number; unit: Unit } | null;
 }
 
+/** What somebody changed in Google Calendar in the event of one subscription. Null is what stayed. */
+export interface GoogleChange {
+  /** The subscription's id. */
+  key: string;
+  /** The event isn't there any more. */
+  gone: boolean;
+  title: string | null;
+  start: Day | null;
+  /** `ends`: it has a last day now. `other`: some way Finances has no words for. */
+  repeat: { every: number; unit: Unit } | "ends" | "other" | null;
+  lines: readonly string[] | null;
+}
+
+/** What PM says of keeping the dates in Google Calendar. */
+export interface GoogleState {
+  on: boolean;
+  /** Something is in the way, which PM's own window explains. */
+  problem: boolean;
+  changes: readonly GoogleChange[];
+}
+
 export interface MoneyState {
   /** What is kept has been read. */
   ready: boolean;
   subscriptions: readonly Subscription[];
   /** Brought in from a calendar, with something still to fill in. */
   waiting: readonly Waiting[];
+  google: GoogleState;
+  /** The amounts go to Google Calendar too, once that is on. */
+  amounts: boolean;
   /** What is kept can't be read, so it is left alone and nothing can be changed. */
   locked: boolean;
   /** What went wrong, in words, until it is dismissed. */
@@ -73,6 +97,15 @@ export interface MoneyStore {
   finish(id: string, draft: SubscriptionDraft): void;
   /** One that waited isn't a subscription. */
   leaveOut(id: string): void;
+  /** Open PM's window where the dates are put in Google Calendar, or taken out again. */
+  openGoogle(): void;
+  /** PM says that something is different there. */
+  googleChanged(): void;
+  setAmounts(amounts: boolean): void;
+  /** Take over what was changed in Google Calendar: `draft` is the subscription with it. */
+  takeChange(id: string, draft: SubscriptionDraft): void;
+  /** Have PM write the subscription over what was changed there. */
+  keepMine(id: string): void;
   dismissNotice(): void;
   /** Resolves when nothing is on its way to PM any more. */
   idle(): Promise<void>;

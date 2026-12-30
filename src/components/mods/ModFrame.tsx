@@ -326,6 +326,19 @@ function performPageAction(
       ctx.hooks.openPerson(person);
       return { opened: true };
     }
+    case "ui.openCalendarSync": {
+      // PM's own window too. The mod isn't told what is chosen there but by `calendar.sync.get`.
+      if (!ctx.hooks.openCalendarSync) {
+        throw new Error("ui.openCalendarSync: nothing to open the window with");
+      }
+      if (!ctx.hooks.openCalendarSync(ctx.source)) {
+        throw new PageRefusal(
+          "rateLimited",
+          "PM can't open the Google Calendar window now: something else is open.",
+        );
+      }
+      return { opened: true };
+    }
     case "ui.pickCalendarEvents": {
       // PM's own list. What is ticked in it goes from the backend to this session's frame, so nothing of the
       // calendar passes through here.

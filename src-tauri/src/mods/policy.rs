@@ -20,7 +20,8 @@ use super::store;
 /// 1.1 added `reduceMotion` to the theme, 1.2 the map (`map.status`, `map.tile`, `ui.openMapData` and
 /// `map.changed`), 1.3 the people on it (`people.places`, `people.done`, `ui.openPerson` and
 /// `people.changed`), 1.4 the way from somebody's record to their pin (`map.showPlace`),
-/// 1.6 the person's own pick of repeating events (`ui.pickCalendarEvents` and `calendar.picked`).
+/// 1.6 the person's own pick of repeating events (`ui.pickCalendarEvents` and `calendar.picked`) and a list
+/// kept in their Google Calendar (`calendar.sync.*`, `ui.openCalendarSync` and `calendar.syncChanged`).
 pub const MOD_API_VERSION: (u16, u16) = (1, 6);
 /// The API that brought `map.showPlace`: a mod built for an older one doesn't know it, so nothing is
 /// offered to show in it.

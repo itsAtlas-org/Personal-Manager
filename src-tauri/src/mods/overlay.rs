@@ -16,6 +16,8 @@
 //! needs another PM) is not off by anyone's choice, and what is drawn is the person's own dates, so
 //! those stay, as its tab does.
 
+use std::collections::HashSet;
+
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
@@ -91,6 +93,7 @@ pub(crate) fn rows_of(conn: &Connection, mod_id: &str) -> Result<Vec<Entry>> {
                 id: r.get(0)?,
                 date: r.get(1)?,
                 label: r.get(2)?,
+                twin: None,
             })
         },
     )?;
@@ -116,12 +119,40 @@ pub fn overlays(conn: &Connection) -> Result<Vec<Overlay>> {
     for m in declaring(conn)? {
         out.push(Overlay {
             source: overlay_source(&m.id),
-            entries: rows_of(conn, m.id.as_str())?,
+            entries: with_twins(conn, m.id.as_str(), rows_of(conn, m.id.as_str())?)?,
             label: m.label,
             tab: m.tab,
         });
     }
     Ok(out)
+}
+
+/// `entries` of `mod_id`, each that its own Google Calendar event shows on the same day marked with that
+/// event's calendar (#1405). An entry stands for the item it is named after: `<key>:<day>`.
+fn with_twins(conn: &Connection, mod_id: &str, mut entries: Vec<Entry>) -> Result<Vec<Entry>> {
+    let Some(state) = crate::mod_calendar_sync::state(conn, mod_id)? else {
+        return Ok(entries);
+    };
+    let mut stmt = conn.prepare(
+        "SELECT series_id, substr(start, 1, 10) FROM calendar_events \
+         WHERE calendar_id = ?1 AND series_id IS NOT NULL",
+    )?;
+    let shown: HashSet<(String, String)> = stmt
+        .query_map([&state.calendar], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .filter_map(std::result::Result::ok)
+        .collect();
+    for entry in &mut entries {
+        let Some((key, _)) = entry.id.rsplit_once(':') else {
+            continue;
+        };
+        let Some(link) = state.links.get(key) else {
+            continue;
+        };
+        if shown.contains(&(link.event.clone(), entry.date.clone())) {
+            entry.twin = Some(state.calendar.clone());
+        }
+    }
+    Ok(entries)
 }
 
 /// The Pinboard's group: while the mod is installed and not paused, or while its board is still in

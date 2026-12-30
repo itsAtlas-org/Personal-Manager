@@ -12,7 +12,14 @@ import { dirname, join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { DEV_COMMANDS, scan, WRITE_COMMANDS } from "./check-calendar-write-fence.mjs";
+import {
+  DEV_COMMANDS,
+  MOD_SYNC_COMMANDS,
+  scan,
+  WRITE_COMMANDS,
+} from "./check-calendar-write-fence.mjs";
+
+const ALL = [...WRITE_COMMANDS, ...MOD_SYNC_COMMANDS];
 
 const roots = [];
 afterEach(() => {
@@ -22,11 +29,11 @@ afterEach(() => {
 /** A tree that passes: the write module, its registration, the wrappers, the hook, and enough
  *  model-path modules for the floor. `extra` adds or replaces files. */
 function fixture(extra = {}) {
-  const commands = WRITE_COMMANDS.map(([c]) => `#[tauri::command]\npub async fn ${c}() {}\n`);
+  const commands = ALL.map(([c]) => `#[tauri::command]\npub async fn ${c}() {}\n`);
   const devCommands = DEV_COMMANDS.map(
     (c) => `#[cfg(debug_assertions)]\n#[tauri::command]\npub async fn ${c}() {}\n`,
   );
-  const wrappers = WRITE_COMMANDS.map(
+  const wrappers = ALL.map(
     ([c, w]) => `export const ${w} = (id: string) =>\n  invoke<WriteOutcome>("${c}", { id });\n`,
   );
   const files = {
@@ -48,7 +55,7 @@ function fixture(extra = {}) {
     "src/lib/ipc.ts": `export const syncCalendar = () => invoke<number>("sync_calendar");\n${wrappers.join("")}export const last = 1;\n`,
     "src/components/calendar/edit/useEventWrites.ts": `import { updateCalendarEvent } from "../../../lib/ipc";`,
     "src/components/calendar/CalendarView.tsx": `import { listAllCalendarEvents } from "../../lib/ipc";`,
-    "eslint.config.js": `const CALENDAR_WRITES = {\n  regex: "(^|/)ipc$",\n  importNames: [${WRITE_COMMANDS.map(([, w]) => `"${w}"`).join(", ")}],\n};`,
+    "eslint.config.js": `const CALENDAR_WRITES = {\n  regex: "(^|/)ipc$",\n  importNames: [${ALL.map(([, w]) => `"${w}"`).join(", ")}],\n};`,
   };
   for (let i = 0; i < 10; i++) {
     files[`src-tauri/src/model_${i}.rs`] =
@@ -92,6 +99,31 @@ describe("calendar write fence", () => {
         "src/components/chat/ChatView.tsx": `import * as ipc from "../../lib/ipc";\nipc.updateCalendarEvent();`,
       }),
     ).toMatch(/ChatView\.tsx:2 names the calendar write wrapper `updateCalendarEvent`/);
+  });
+
+  it("keeps a mod's list in Google Calendar to its own hook, and the editor's writes out of that hook", () => {
+    const hook = "src/components/mods/useModCalendarSync.ts";
+    const both = MOD_SYNC_COMMANDS.map(([, wrapper]) => `${wrapper}();`).join("\n");
+    expect(problems({ [hook]: both })).toBe("");
+    expect(problems({ [hook]: `updateCalendarEvent();` })).toMatch(
+      /useModCalendarSync\.ts:1 names the calendar write wrapper `updateCalendarEvent`/,
+    );
+    for (const path of [
+      "src/components/calendar/edit/useEventWrites.ts",
+      "src/components/mods/ModFrame.tsx",
+    ]) {
+      expect(problems({ [path]: `runModCalendarSync(null, true);` })).toMatch(
+        /names the calendar write wrapper `runModCalendarSync`.*useModCalendarSync\.ts/,
+      );
+    }
+  });
+
+  it("refuses a mod's call that names the write commands or the sending half of a sync", () => {
+    const from = (body) => problems({ "src-tauri/src/mods/api/sync_calls.rs": body });
+    expect(from(`use crate::mod_calendar_sync::set_items;`)).toBe("");
+    expect(from(`crate::commands::calendar_edit::run();`)).toMatch(/a mod's side of PM/);
+    expect(from(`mod_sync::run(&ctx, true).await;`)).toMatch(/a mod's side of PM/);
+    expect(from(`run_mod_calendar_sync(app);`)).toMatch(/names the calendar write command/);
   });
 
   it("lets tests name the wrappers and commands", () => {
@@ -203,10 +235,9 @@ describe("calendar write fence", () => {
     expect(
       problems({
         "src/lib/ipc.ts":
-          WRITE_COMMANDS.map(
-            ([c, w]) => `export const ${w} = () => invoke<WriteOutcome>("${c}");\n`,
-          ).join("") +
-          `export const dismissEvent = () => invoke<WriteOutcome>("delete_calendar_event");\n`,
+          ALL.map(([c, w]) => `export const ${w} = () => invoke<WriteOutcome>("${c}");\n`).join(
+            "",
+          ) + `export const dismissEvent = () => invoke<WriteOutcome>("delete_calendar_event");\n`,
       }),
     ).toMatch(/invokes "delete_calendar_event" 2 times/);
   });
@@ -214,7 +245,7 @@ describe("calendar write fence", () => {
   it("keeps a dev command to dev builds, with no wrapper", () => {
     const module = (dev) =>
       `use crate::calendar_write::plan;\n` +
-      WRITE_COMMANDS.map(([c]) => `#[tauri::command]\npub async fn ${c}() {}\n`).join("") +
+      ALL.map(([c]) => `#[tauri::command]\npub async fn ${c}() {}\n`).join("") +
       dev +
       `mod google_io {}`;
     // Built into release builds too.
@@ -235,9 +266,9 @@ describe("calendar write fence", () => {
     expect(
       problems({
         "src/lib/ipc.ts":
-          WRITE_COMMANDS.map(
-            ([c, w]) => `export const ${w} = () => invoke<WriteOutcome>("${c}");\n`,
-          ).join("") + `export const devSeriesReport = () => invoke("dev_series_report");\n`,
+          ALL.map(([c, w]) => `export const ${w} = () => invoke<WriteOutcome>("${c}");\n`).join(
+            "",
+          ) + `export const devSeriesReport = () => invoke("dev_series_report");\n`,
       }),
     ).toMatch(/ipc\.ts:\d+ names the dev-build calendar command `dev_series_report`/);
     expect(
@@ -253,7 +284,7 @@ describe("calendar write fence", () => {
     expect(
       problems({
         "src-tauri/src/commands/calendar_edit.rs":
-          WRITE_COMMANDS.map(([c]) => `#[tauri::command]\npub async fn ${c}() {}\n`).join("") +
+          ALL.map(([c]) => `#[tauri::command]\npub async fn ${c}() {}\n`).join("") +
           `#[tauri::command]\npub async fn send_raw_calendar_write() {}\nmod google_io {}`,
       }),
     ).toMatch(/defines the commands .*send_raw_calendar_write.* but this fence lists/);
@@ -262,15 +293,15 @@ describe("calendar write fence", () => {
     expect(
       problems({
         "src-tauri/src/commands/calendar_edit.rs":
-          WRITE_COMMANDS.map(([c]) => `#[tauri::command]\npub async fn ${c}() {}\n`).join("") +
-          `#[tauri::command]\npub async fn ${WRITE_COMMANDS[0][0]}() {}\nmod google_io {}`,
+          ALL.map(([c]) => `#[tauri::command]\npub async fn ${c}() {}\n`).join("") +
+          `#[tauri::command]\npub async fn ${ALL[0][0]}() {}\nmod google_io {}`,
       }),
     ).toMatch(/defines the commands .* but this fence lists .*dev_series_report/);
     // A plain `pub fn` the commands glob would re-export.
     expect(
       problems({
         "src-tauri/src/commands/calendar_edit.rs":
-          WRITE_COMMANDS.map(([c]) => `#[tauri::command]\npub async fn ${c}() {}\n`).join("") +
+          ALL.map(([c]) => `#[tauri::command]\npub async fn ${c}() {}\n`).join("") +
           `pub fn send_raw() {}\nmod google_io {}`,
       }),
     ).toMatch(/has a plain `pub fn send_raw`/);

@@ -66,6 +66,7 @@ export async function boot(env: BootEnv): Promise<Running | null> {
   const store = createMoneyStore(realEnv(win));
   host.onEvent((event) => {
     if (event.name === "calendar.picked") store.bringIn(readPicked(event.payload));
+    if (event.name === "calendar.syncChanged") store.googleChanged();
     // PM is about to take the frame down: it waits for `flushed`, so what is being stored gets there.
     if (event.name === "lifecycle.suspend") void store.idle().then(() => host.flushed());
   });

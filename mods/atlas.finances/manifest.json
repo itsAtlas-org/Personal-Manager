@@ -2,7 +2,7 @@
   "id": "atlas.finances",
   "name": "Finances",
   "description": "Keep track of your subscriptions: what they cost, when each is charged next, and the last day to cancel, on PM's Calendar.",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "apiVersion": { "min": "1.6", "target": "1.6" },
   "publisher": {
     "tier": "first",
@@ -21,6 +21,10 @@
     {
       "id": "calendar.pick",
       "why": "Brings in the subscriptions you already have in a calendar. PM shows you the list, and Finances gets only what you tick."
+    },
+    {
+      "id": "calendar.sync",
+      "why": "Lets PM keep your subscriptions in your Google Calendar, once you turn that on. PM asks first and does the writing."
     }
   ],
   "contributions": {
@@ -44,15 +48,21 @@
       },
       {
         "id": "finances-calendar",
-        "title": "On the Calendar",
-        "body": "The coming charges, and the last days to cancel, are on PM's Calendar for the next two years. They show in PM only, not in Google Calendar or on your phone.\nFinances counts on each time you open this tab. To hide the dates, untick Finances under Mods in the Calendar's list."
+        "title": "On PM's Calendar",
+        "body": "The coming charges, and the last days to cancel, are on PM's Calendar for the next two years. A day that is in Google Calendar too shows once.\nFinances counts on each time you open this tab. To hide the dates, untick Finances under Mods in the Calendar's list."
+      },
+      {
+        "id": "finances-google",
+        "title": "In Google Calendar",
+        "body": "PM can keep your subscriptions in a Google calendar of yours, so they are on your phone. It is off until you turn it on. PM opens a window of its own, where you pick the calendar and see every event before anything is written. Each subscription becomes one repeating event, with the amount, the days to cancel and your note in its description. Turn on Leave the amounts out there and the amount stays in PM.\nPM writes, never Finances, and Finances isn't told which calendar you chose. PM changes and deletes only the events it made. If a subscription came from an event of your own, you can have PM add its words to that one; it leaves the rest of it alone and never deletes it.\nWhen somebody changes one of these events in Google, it shows here under Changed in Google Calendar. Use this takes the change over, Keep mine writes yours back. Nothing changes until you choose.\nMark a subscription stopped, or delete it, and its event goes from Google Calendar, the past days of it too. To stop altogether, open the window and turn it off: the events can stay or go."
       }
     ]
   },
   "data": {
     "keys": [
       { "key": "subscriptions", "class": "content" },
-      { "key": "waiting", "class": "content" }
+      { "key": "waiting", "class": "content" },
+      { "key": "settings", "class": "content" }
     ]
   },
   "entry": { "page": "app/index.html" },

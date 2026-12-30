@@ -263,6 +263,37 @@ export interface RepeatingEvent {
   repeat: { every: number; unit: "week" | "month" | "year" } | null;
 }
 
+/** One event as PM will write it in Google Calendar for a mod (#1405). */
+export interface ModCalendarSyncItem {
+  key: string;
+  title: string;
+  /** The day it is counted from (`YYYY-MM-DD`). */
+  start: string;
+  repeat: { every: number; unit: "week" | "month" | "year" };
+  /** What its description will say. */
+  text: string;
+  /** The title of the person's own event it came from, when that is in the calendar asked about. */
+  own: string | null;
+}
+
+/** What PM's window shows of a mod's sync with Google Calendar. */
+export interface ModCalendarSyncView {
+  /** The calendar it goes to, while it is on. */
+  on: string | null;
+  /** It is being taken out of the calendar, and isn't all gone yet. */
+  leaving: boolean;
+  calendars: { id: string; name: string; account: string; blocked: string | null }[];
+  items: ModCalendarSyncItem[];
+  digest: string;
+  events: number;
+  /** How many events were changed in Google and wait for an answer in the mod. */
+  changed: number;
+  /** How many deletes wait for a yes. */
+  asks: number;
+  problem: string | null;
+  last: string | null;
+}
+
 /** The kind of route a mod's AI call would take now (`mod_ai_prompt_info`). */
 export type AiPromptRoute = "none" | "local" | "cloud" | "local-then-cloud" | "cloud-for-power";
 

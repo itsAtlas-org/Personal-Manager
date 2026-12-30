@@ -257,7 +257,8 @@ release remain the open post-v1 work.
     UID and never written to a calendar, the guess from a title, and the one order between them);
     `calendar_write/` + `commands/calendar_edit.rs` (Google and Outlook event writes, fenced off from
     every model path: INVARIANTS.md I-22; the rules are written once, against Google's event shape,
-    and `calendar_write/outlook/` translates Outlook events to it and changes back);
+    and `calendar_write/outlook/` translates Outlook events to it and changes back;
+    `calendar_edit/mod_sync.rs` keeps a mod's list in Google Calendar once the user turned that on);
     `outlook_editing.rs` (each Outlook account's editing choice); `windows_zones.rs` (Windows' names
     for time zones, as Outlook gives them); Google Contacts has its own entry above. Everything fetched is
     untrusted DATA (rule #6).
@@ -323,7 +324,9 @@ release remain the open post-v1 work.
     `embeddings.documentVectors` (the Document Map's input) reads. `calendar.pick` lets a mod ask for
     repeating calendar events without reading the calendar: PM lists them itself
     (`calendar_repeats.rs`, `src/components/mods/PickEventsWindow.tsx`), and `api/pick_calls.rs` reads
-    the ticked ones again and tells the one frame that asked. `map.tiles` and `people.places` are
+    the ticked ones again and tells the one frame that asked. `calendar.sync` lets a mod
+    hand PM a list to keep in Google Calendar: `mod_calendar_sync.rs` has the rules, `api/sync_calls.rs` the
+    calls, and only `commands/calendar_edit/mod_sync.rs` sends (I-22). It, `map.tiles` and `people.places` are
     first party's alone, and what may stand beside `people.places` (permissions and contributions) is
     an allow-list; both rules are held alike by `package.rs`, `scripts/pack-mod.mjs` and
     `scripts/check-mods.mjs` (`tests/mod-permission-rules.json`) and by the grant model

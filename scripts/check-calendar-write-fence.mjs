@@ -16,8 +16,9 @@
 // So the write path has a fixed shape, checked here as text:
 //   1. The Rust command names appear only where they are defined and registered, and in ipc.ts,
 //      where each is invoked exactly once, by its own wrapper.
-//   2. The frontend write wrappers are named only in ipc.ts, the editor's hook and tests (ESLint
-//      enforces the imports; this also sees namespace access and dynamic imports).
+//   2. The frontend write wrappers are named only in ipc.ts, the one hook each belongs to (the editor's,
+//      or for a mod's list in Google Calendar (#1405) that window's) and tests (ESLint enforces the
+//      imports; this also sees namespace access and dynamic imports).
 //   3. `google_io` and `outlook_io`, the only code that sends a calendar write, are named only in the
 //      write commands, and `microsoft::calendar_request`, the one function that can change anything at
 //      Microsoft, only in `outlook_io`.
@@ -27,6 +28,8 @@
 //      Google or Outlook calendar API URL.
 //   6. The write path calls no model.
 //   7. No other module both holds such a URL and can send something other than a read.
+//   8. A mod's own calls (`mods/`) name neither the write commands' module nor the sending half of a sync:
+//      a mod leaves a list with PM, and only the person's window and PM's main window have it sent.
 // And the gate checks its own lists against the code, so a new or renamed write command can't
 // quietly fall outside it: the commands calendar_edit.rs defines, the wrappers ipc.ts declares, and
 // the names eslint.config.js restricts must all be the ones listed here.
@@ -58,8 +61,17 @@ export const WRITE_COMMANDS = [
   ["get_series_summary", "getSeriesSummary"],
   ["settle_series_split", "settleSeriesSplit"],
 ];
-export const COMMANDS = WRITE_COMMANDS.map(([command]) => command);
-export const WRAPPERS = WRITE_COMMANDS.map(([, wrapper]) => wrapper);
+/** The four that keep a mod's list in Google Calendar (#1405). They are write commands like the others, on
+ *  the same path; what differs is who may ask in the page: PM's own window for it, through its own hook. */
+export const MOD_SYNC_COMMANDS = [
+  ["mod_calendar_sync_view", "modCalendarSyncView"],
+  ["turn_on_mod_calendar_sync", "turnOnModCalendarSync"],
+  ["run_mod_calendar_sync", "runModCalendarSync"],
+  ["turn_off_mod_calendar_sync", "turnOffModCalendarSync"],
+];
+const ALL_COMMANDS = [...WRITE_COMMANDS, ...MOD_SYNC_COMMANDS];
+export const COMMANDS = ALL_COMMANDS.map(([command]) => command);
+export const WRAPPERS = ALL_COMMANDS.map(([, wrapper]) => wrapper);
 
 /** Dev-build commands in the write module, run from the devtools console for live tests (#884's C9a
  *  probes). They exist only under `#[cfg(debug_assertions)]`, in the module and in their lib.rs
@@ -76,6 +88,13 @@ const LIB_RS = "src-tauri/src/lib.rs";
 const IPC_TS = "src/lib/ipc.ts";
 const ESLINT_CONFIG = "eslint.config.js";
 const WRITES_HOOK = "src/components/calendar/edit/useEventWrites.ts";
+const MOD_SYNC_HOOK = "src/components/mods/useModCalendarSync.ts";
+/** The one file that may name each wrapper beside ipc.ts and the tests. */
+const HOOK_OF = new Map([
+  ...WRITE_COMMANDS.map(([, wrapper]) => [wrapper, WRITES_HOOK]),
+  ...MOD_SYNC_COMMANDS.map(([, wrapper]) => [wrapper, MOD_SYNC_HOOK]),
+]);
+const MODS_DIR = "src-tauri/src/mods/";
 const WRITE_CORE_DIR = "src-tauri/src/calendar_write/";
 const CALENDAR_SYNC_RS = "src-tauri/src/commands/calendars.rs";
 
@@ -182,13 +201,14 @@ export function scan(root) {
   // 2. Wrapper names: ipc.ts defines them, the editor's hook calls them, tests drive them.
   for (const wrapper of WRAPPERS) {
     const re = new RegExp(`\\b${wrapper}\\b`);
+    const hook = HOOK_OF.get(wrapper);
     for (const [path, text] of web) {
-      if (path === IPC_TS || path === WRITES_HOOK || isTest(path)) continue;
+      if (path === IPC_TS || path === hook || isTest(path)) continue;
       const at = where(path, text, re);
       if (at) {
         problems.push(
           `${at} names the calendar write wrapper \`${wrapper}\`; calendar edits go only through ` +
-            `${WRITES_HOOK}`,
+            `${hook}`,
         );
       }
     }
@@ -267,6 +287,13 @@ export function scan(root) {
     }
   }
 
+  // 8. A mod's calls leave a list and never send it.
+  for (const [path, text] of rust) {
+    if (!path.startsWith(MODS_DIR)) continue;
+    const at = where(path, text, /\bcalendar_edit\b|\bmod_sync\b/);
+    if (at) problems.push(`${at} is a mod's side of PM and names the calendar write commands`);
+  }
+
   // The gate's own lists are the code's: what calendar_edit.rs defines, ipc.ts declares and ESLint
   // restricts. Otherwise a new or renamed command would simply fall outside every rule above.
   const sources = new Map([...rust, ...web]);
@@ -322,7 +349,7 @@ export function scan(root) {
     }
   }
   const ipc = sources.get(IPC_TS) ?? "";
-  for (const [command, wrapper] of WRITE_COMMANDS) {
+  for (const [command, wrapper] of ALL_COMMANDS) {
     const literal = `"${command}"`;
     const uses = ipc.split(literal).length - 1;
     const declared = ipc.indexOf(`export const ${wrapper} =`);

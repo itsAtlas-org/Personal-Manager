@@ -63,6 +63,7 @@ import type {
   ModsSafetyStatus,
   NotesPlan,
   NoteSaved,
+  ModCalendarSyncView,
   Reloaded,
   Repaired,
   RepeatingEvent,
@@ -2476,6 +2477,33 @@ export const getSeriesSummary = (eventId: string) =>
  *  or a `pending` row): look again, remove the new part, or finish the change. */
 export const settleSeriesSplit = (token: string, action: SplitAction) =>
   invoke<WriteOutcome>("settle_series_split", { token, action });
+
+/** What PM's window shows of the sync of `modId`'s list with Google Calendar (#1405). `calendarId`: the one
+ *  being looked at, for the person's own events that are in it already. */
+export const modCalendarSyncView = (modId: string, calendarId: string | null) =>
+  invoke<ModCalendarSyncView>("mod_calendar_sync_view", { modId, calendarId });
+
+/** Turn it on and write the list, which must still be the one with the `digest` that was shown; `own` are
+ *  the keys that go into the person's own events. False when the list changed since. */
+export const turnOnModCalendarSync = (
+  modId: string,
+  calendarId: string,
+  digest: string,
+  own: string[],
+) => invoke<boolean>("turn_on_mod_calendar_sync", { modId, calendarId, shown: digest, own });
+
+/** Bring the lists that are on and Google Calendar together: `modId`'s or, with null, every one's. `yes`: the
+ *  deletes that waited may go. True when something was sent. */
+export const runModCalendarSync = (modId: string | null, yes: boolean) =>
+  invoke<boolean>("run_mod_calendar_sync", { modId, yes });
+
+/** Turn it off. `remove`: take PM's events out of the calendar too. False while some are still there. */
+export const turnOffModCalendarSync = (modId: string, remove: boolean) =>
+  invoke<boolean>("turn_off_mod_calendar_sync", { modId, remove });
+
+/** Fires in the main window when a mod left another list, or answered a change made in Google. */
+export const onModCalendarSyncDue = (handler: () => void): Promise<UnlistenFn> =>
+  listen("mods://calendar-sync-due", () => handler());
 
 /** A held delete went to Google, and this is what came of it (none for an undone one). */
 export const onCalendarDeleteSettled = (

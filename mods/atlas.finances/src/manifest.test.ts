@@ -63,7 +63,8 @@ const namedEvents = named(eventRows.keys());
 
 // ---- what the page does ---------------------------------------------------------------------------
 
-/** Every call of a run through the page: it opens on a subscription, which is stopped, and an event is
+/** Every call of a run through the page: it opens on a subscription whose event was deleted in Google
+ *  Calendar. That is put back, the amounts are left out there, the subscription is stopped, and an event is
  *  brought in from a calendar. */
 let run: MemoryPm;
 
@@ -74,10 +75,27 @@ beforeAll(async () => {
     answers: {
       "theme.get": { vars: {}, mode: "dark" },
       "ui.pickCalendarEvents": { opened: true },
+      "ui.openCalendarSync": { opened: true },
+      "calendar.sync.keep": { kept: true },
+      "calendar.sync.get": {
+        on: true,
+        problem: false,
+        changes: [{ key: "a1", gone: true, title: null, start: null, repeat: null, lines: null }],
+      },
     },
   });
   await act(async () => {
     await boot({ doc: document, win: window, connect: async () => run.host });
+    await run.quiet();
+  });
+  for (const name of ["Google Calendar", "Put Example Music back"]) {
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name }));
+      await run.quiet();
+    });
+  }
+  await act(async () => {
+    fireEvent.click(screen.getByRole("switch", { name: "Leave the amounts out there" }));
     await run.quiet();
   });
   await act(async () => {
@@ -104,19 +122,28 @@ const given = (method: string, name: string): string[] =>
 describe("what the page does is covered by what the manifest asks for", () => {
   const declared = manifest.permissions.map((p) => p.id);
 
-  it("the calls the source names are the calls a run makes, and these five", () => {
+  it("the calls the source names are the calls a run makes, and these nine", () => {
     expect(namedCalls).toEqual([
       "calendar.overlay.set",
+      "calendar.sync.get",
+      "calendar.sync.keep",
+      "calendar.sync.set",
       "storage.get",
       "storage.set",
       "theme.get",
+      "ui.openCalendarSync",
       "ui.pickCalendarEvents",
     ]);
     expect(run.methods().sort()).toEqual(namedCalls);
   });
 
-  it("the events the source names are what was picked, PM's word before it takes the page down, and a new theme", () => {
-    expect(namedEvents).toEqual(["calendar.picked", "lifecycle.suspend", "theme.changed"]);
+  it("the events the source names are what was picked, a change in Google Calendar, PM's word before it takes the page down, and a new theme", () => {
+    expect(namedEvents).toEqual([
+      "calendar.picked",
+      "calendar.syncChanged",
+      "lifecycle.suspend",
+      "theme.changed",
+    ]);
     // PM waits for the last save only when the manifest says that the page answers.
     expect(manifest.answersSuspend).toBe(true);
   });
@@ -145,9 +172,10 @@ it("the storage keys are the ones the page reads and writes, and are kept", () =
   expect(keys).toEqual([
     { key: "subscriptions", class: "content" },
     { key: "waiting", class: "content" },
+    { key: "settings", class: "content" },
   ]);
-  expect(given("storage.get", "key")).toEqual(keys.map((k) => k.key));
-  expect(given("storage.set", "key")).toEqual(keys.map((k) => k.key));
+  expect(given("storage.get", "key")).toEqual(keys.map((k) => k.key).sort());
+  expect(given("storage.set", "key")).toEqual(keys.map((k) => k.key).sort());
 });
 
 it("there is a help entry for every part of the page that points at one, and no other", () => {

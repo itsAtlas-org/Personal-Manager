@@ -122,6 +122,9 @@ mod storage;
 mod surface;
 #[cfg(test)]
 mod surface_tests;
+mod sync_calls;
+#[cfg(test)]
+mod sync_tests;
 pub mod table;
 pub(crate) mod task_calls;
 #[cfg(test)]
@@ -144,6 +147,7 @@ pub use error::{Code, ModError};
 pub use limits::Calls;
 pub use pick_calls::hand_events;
 pub use place_calls::show_place;
+pub use sync_calls::{calendar_sync_changed, may_sync_calendar};
 
 #[cfg(test)]
 pub(crate) use ai::PromptRoute;
@@ -403,11 +407,15 @@ pub enum PageAction {
     /// (`ui.pickCalendarEvents`). The page answers at once; what was ticked comes as `calendar.picked`.
     #[serde(rename = "ui.pickCalendarEvents")]
     UiPickCalendarEvents,
+    /// PM's own window where the person turns the sync with Google Calendar on or off
+    /// (`ui.openCalendarSync`).
+    #[serde(rename = "ui.openCalendarSync")]
+    UiOpenCalendarSync,
 }
 
 impl PageAction {
     #[cfg_attr(not(test), allow(dead_code))]
-    pub const ALL: [PageAction; 8] = [
+    pub const ALL: [PageAction; 9] = [
         Self::ThemeGet,
         Self::UiOpenDocument,
         Self::SecretsSet,
@@ -416,6 +424,7 @@ impl PageAction {
         Self::UiOpenMapData,
         Self::UiOpenPerson,
         Self::UiPickCalendarEvents,
+        Self::UiOpenCalendarSync,
     ];
 
     #[cfg_attr(not(test), allow(dead_code))]
@@ -429,6 +438,7 @@ impl PageAction {
             Self::UiOpenMapData => "ui.openMapData",
             Self::UiOpenPerson => "ui.openPerson",
             Self::UiPickCalendarEvents => "ui.pickCalendarEvents",
+            Self::UiOpenCalendarSync => "ui.openCalendarSync",
         }
     }
 }

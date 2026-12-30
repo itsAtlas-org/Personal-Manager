@@ -104,6 +104,7 @@ use std::sync::{Mutex, MutexGuard};
 
 use tauri::http::{Request, StatusCode};
 use tauri::webview::PageLoadEvent;
+use tauri::Emitter;
 use tauri::{
     AppHandle, Manager, State, UriSchemeContext, UriSchemeResponder, Url, Webview, WebviewWindow,
     WebviewWindowBuilder, Wry,
@@ -689,6 +690,25 @@ pub async fn mod_show_place(
     })
     .await
     .map_err(|e| Error::Other(e.to_string()))
+}
+
+/// Sent to the main window when a mod's list for the person's Google Calendar may have something to send: the
+/// window that asks PM to send it, so a sync has one driver.
+pub const CALENDAR_SYNC_DUE: &str = "mods://calendar-sync-due";
+
+pub fn announce_calendar_sync_due(app: &tauri::AppHandle) {
+    let _ = app.emit_to(MAIN_LABEL, CALENDAR_SYNC_DUE, ());
+}
+
+/// Tell `mod_id`'s own frames that its sync came to something else, off the runtime and with no guard held.
+pub fn announce_calendar_sync(app: &tauri::AppHandle, mod_id: &str) {
+    let Ok(id) = ids::ModId::parse(mod_id) else {
+        return;
+    };
+    let app = app.clone();
+    drop(tauri::async_runtime::spawn_blocking(move || {
+        let _ = api::calendar_sync_changed(&app, id);
+    }));
 }
 
 /// The repeating events of a calendar PM keeps, for PM's own list to tick from (`ui.pickCalendarEvents`).

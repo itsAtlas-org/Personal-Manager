@@ -10,10 +10,12 @@ import { todayIso } from "../../../../src/kit/lib/dateField";
 import { formatDateOnly } from "../../../../src/kit/lib/format";
 import { useNowTick } from "../../../../src/kit/lib/useNowTick";
 import { currencyText, homeCurrency, moneyText } from "../money/amount";
+import { offersOf } from "../money/google";
 import { nextCancelBy, nextCharge } from "../money/recur";
 import { totals } from "../money/totals";
 import type { Day, MoneyStore, Subscription, Waiting } from "../money/types";
 import { FromCalendar } from "./FromCalendar";
+import { Changed, WhereTheyAre } from "./InGoogle";
 import { SubscriptionForm } from "./SubscriptionForm";
 import { useMoney } from "./useMoney";
 import { dayText, rhythmText } from "./words";
@@ -22,7 +24,7 @@ const LOCKED =
   "Finances couldn't read your subscriptions, so it has left them as they are. Open this tab again, or update Finances, to try again.";
 
 export function FinancesView({ store }: { store: MoneyStore }) {
-  const { ready, subscriptions, waiting, locked } = useMoney(store);
+  const { ready, subscriptions, waiting, locked, google } = useMoney(store);
   const today = todayIso(useNowTick());
   /** The form is open: on one of them, or on a new one. */
   const [editing, setEditing] = useState<Subscription | "new" | null>(null);
@@ -37,6 +39,7 @@ export function FinancesView({ store }: { store: MoneyStore }) {
   const stopped = subscriptions
     .filter((s) => s.stopped !== null)
     .sort((a, b) => ((a.stopped ?? "") < (b.stopped ?? "") ? 1 : -1));
+  const offers = offersOf(subscriptions, google.changes);
   const newest = subscriptions[subscriptions.length - 1];
   const currency = newest?.currency ?? homeCurrency(navigator.languages);
 
@@ -92,6 +95,13 @@ export function FinancesView({ store }: { store: MoneyStore }) {
             ))}
           </Group>
         )}
+        {offers.length > 0 && (
+          <Group title="Changed in Google Calendar" help="finances-google">
+            {offers.map((offer) => (
+              <Changed key={offer.sub.id} offer={offer} store={store} />
+            ))}
+          </Group>
+        )}
         {going.length > 0 && (
           <Group title="Coming up" help="finances-subscriptions">
             {going.map(({ sub, next }) => (
@@ -117,10 +127,10 @@ export function FinancesView({ store }: { store: MoneyStore }) {
             ))}
           </Group>
         )}
-        {subscriptions.length > 0 && (
-          <p data-help="finances-calendar" className="text-xs text-ink3">
-            These dates are on PM's Calendar, not in Google Calendar or on your phone.
-          </p>
+        {going.length > 0 && (
+          <div data-help="finances-calendar">
+            <WhereTheyAre store={store} />
+          </div>
         )}
         {stopped.length > 0 && (
           <Group title="Stopped" help="finances-subscriptions">
@@ -233,7 +243,7 @@ function Group({
   children,
 }: {
   title: string;
-  help: "finances-subscriptions" | "finances-import";
+  help: "finances-subscriptions" | "finances-import" | "finances-google";
   children: ReactNode;
 }) {
   const id = useId();

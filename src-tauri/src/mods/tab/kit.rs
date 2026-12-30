@@ -404,7 +404,8 @@ mod tests {
         assert!(info.api.window.contains("1.6") && info.api.window.contains("older"));
         // The live table's experimental surfaces, in its order: PR B's four calls, PR C3's two calls,
         // the map's three and its people's three, the pick from the
-        // calendar, then PR C3's event, the map's, the people's two and what was picked.
+        // calendar, the four of a list kept in one, then PR C3's event, the map's, the people's two, what was
+        // picked and the list's.
         assert_eq!(
             info.api.experimental,
             [
@@ -421,11 +422,16 @@ mod tests {
                 "people.done",
                 "ui.openPerson",
                 "ui.pickCalendarEvents",
+                "calendar.sync.set",
+                "calendar.sync.get",
+                "calendar.sync.keep",
+                "ui.openCalendarSync",
                 "calendar.synced",
                 "map.changed",
                 "people.changed",
                 "map.showPlace",
-                "calendar.picked"
+                "calendar.picked",
+                "calendar.syncChanged"
             ]
         );
         let l = &info.limits;

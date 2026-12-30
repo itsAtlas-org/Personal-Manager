@@ -18,7 +18,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use chrono::{Datelike, Days, NaiveDate};
 use chrono_tz::Tz;
 use rusqlite::{params, Connection};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::error::Result;
 use crate::{calendar_recur::wire::parse_date, clock};
@@ -30,7 +30,7 @@ const RHYTHM_DAYS: usize = 24;
 /// The largest step a rhythm may have, as PM's own repeat editor has it.
 const MAX_EVERY: u32 = crate::calendar_recur::spec::MAX_INTERVAL as u32;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Unit {
     Week,
@@ -39,7 +39,7 @@ pub enum Unit {
 }
 
 /// "Every 3 months".
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct Rhythm {
     pub every: u32,
     pub unit: Unit,
