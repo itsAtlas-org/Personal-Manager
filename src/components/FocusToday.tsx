@@ -33,7 +33,15 @@ import { Button, Callout, cn } from "./ui";
 /** The task the editor is open on, or a new one's starting values (from + New task). */
 type Editing = { task: Task } | { defaults: Partial<TaskInput> } | null;
 
-export function FocusToday({ onOpenProject }: { onOpenProject?: (project: string) => void }) {
+export function FocusToday({
+  onOpenProject,
+  onOpenTask,
+}: {
+  onOpenProject?: (project: string) => void;
+  /** Opens a task somewhere else. For the small always-on-top window, which has no task editor: there a new
+   *  one is asked for in the Focus box. */
+  onOpenTask?: (id: number) => void;
+}) {
   const { data, failed, today, reload } = useTodayTasks();
   const [editing, setEditing] = useState<Editing>(null);
   const [error, setError] = useState<string | null>(null);
@@ -78,7 +86,7 @@ export function FocusToday({ onOpenProject }: { onOpenProject?: (project: string
         stack={card.task.stack_id === null ? undefined : stackById.get(card.task.stack_id)}
         today={today}
         onStatus={(next) => setStatus(card.task, next)}
-        onEdit={() => setEditing({ task: card.task })}
+        onEdit={() => (onOpenTask ? onOpenTask(card.task.id) : setEditing({ task: card.task }))}
         onOpenProject={onOpenProject}
       />
     );
@@ -92,14 +100,16 @@ export function FocusToday({ onOpenProject }: { onOpenProject?: (project: string
     <section className="pm-sec pm-today mb-6" data-help="focus-today">
       <div className="mb-2 flex items-center justify-between gap-2">
         <h2 className="pm-h2">Today's tasks</h2>
-        <Button
-          variant="tertiary"
-          size="sm"
-          onClick={() => setEditing({ defaults: newTaskDefaults(today) })}
-          title="Add a task planned for today"
-        >
-          + New task
-        </Button>
+        {!onOpenTask && (
+          <Button
+            variant="tertiary"
+            size="sm"
+            onClick={() => setEditing({ defaults: newTaskDefaults(today) })}
+            title="Add a task planned for today"
+          >
+            + New task
+          </Button>
+        )}
       </div>
       {error && (
         <Callout as="p" className="mb-2">
@@ -118,7 +128,7 @@ export function FocusToday({ onOpenProject }: { onOpenProject?: (project: string
       {empty && cards.hidden === 0 && (
         <>
           <p className="text-sm text-ink2">Nothing planned for today.</p>
-          <p className="text-sm text-ink3">Use + New task to add one.</p>
+          {!onOpenTask && <p className="text-sm text-ink3">Use + New task to add one.</p>}
         </>
       )}
       {cards && cards.foreground.length > 0 && (

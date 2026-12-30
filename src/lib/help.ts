@@ -504,7 +504,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-open-anywhere": {
     title: "Open PM from anywhere",
-    body: "A keyboard shortcut that brings up PM from any program, to a place you choose. It works while PM is running. A locked PM stays locked; your choice opens if you unlock within five minutes. With a dialog open, a tab or new document won't replace it. On Linux, KDE Plasma (and GNOME from version 48) can set the key if PM is installed as a package; otherwise, or to start PM, put the command shown into your system's shortcut settings. Kept on this computer and not backed up.",
+    body: "A keyboard shortcut that brings up PM from any program, to a place you choose. The small window stays on top and shows what you tick: today's briefing, today's tasks, Upcoming, the assistant, or any of them together. It can come up where it is, on the desktop you are on, or at the mouse pointer, as far as your system lets PM choose. The shortcut works while PM is running. A locked PM stays locked; your choice opens if you unlock within five minutes. With a dialog open, a tab or new document won't replace it. On Linux, KDE Plasma (and GNOME from version 48) can set the key if PM is installed as a package; otherwise, or to start PM, put the command shown into your system's shortcut settings. Kept on this computer and not backed up.",
   },
   "settings-focus": {
     title: "Focus",

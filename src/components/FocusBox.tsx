@@ -19,7 +19,7 @@ import {
   wordsToLookUp,
 } from "../lib/ipc";
 import { ask, startLookup, useFocusTalk, withOurDates } from "../lib/focusTalk";
-import { useFocusReplies } from "../lib/focusPrefs";
+import { useFocusReplies, type FocusReplies } from "../lib/focusPrefs";
 import type { AssistantProposed, FocusOrdered, FocusRoute } from "../lib/types";
 import { formatDateOnly } from "../lib/format";
 import { announceWebSearchChanged } from "../lib/webSearch";
@@ -116,6 +116,8 @@ export function FocusBox({
   onCalendar,
   className = "",
   compact = false,
+  replies,
+  fill = false,
 }: {
   onAsk: (text: string) => void | Promise<void>;
   onOpenProject: (project: string) => void | Promise<void>;
@@ -125,11 +127,16 @@ export function FocusBox({
   className?: string;
   /** For a narrow window: a shorter hint, and a question's buttons under it, not beside it. */
   compact?: boolean;
+  /** How answers show, where it isn't as chosen for Focus. */
+  replies?: FocusReplies;
+  /** The host has nothing else in it: the answers take all the room it has. */
+  fill?: boolean;
 }) {
   const { text, pending, note, busy } = useSyncExternalStore(subscribe, () => draft);
   const talk = useFocusTalk();
   const answering = talk.running !== null;
-  const texting = useFocusReplies() === "texting";
+  const asOnFocus = useFocusReplies();
+  const texting = (replies ?? asOnFocus) === "texting";
   const { depth } = useTheme();
 
   /** Do something with the line, and say what went wrong where it did. */
@@ -272,10 +279,13 @@ export function FocusBox({
   // In the small window what PM asks takes the room of what it said before.
   const asks = ["choose", "words", "which", "changes", "calendar"].includes(pending?.kind ?? "");
   const answers = !(compact && asks) && (
-    <FocusAnswer talk={talk} compact={compact} texting={texting} />
+    <FocusAnswer talk={talk} compact={compact} texting={texting} fill={fill} />
   );
   return (
-    <div className={`pm-box ${className}`} data-help="focus-box">
+    <div
+      className={`pm-box ${fill ? `flex h-full min-h-0 flex-col ${texting ? "justify-end" : ""}` : ""} ${className}`}
+      data-help="focus-box"
+    >
       {texting && answers}
       <div className="pm-box-field flex items-center gap-2">
         <Input

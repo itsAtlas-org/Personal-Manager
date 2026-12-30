@@ -3174,6 +3174,7 @@ pub fn run() {
             commands::get_open_anywhere,
             commands::set_open_anywhere,
             commands::change_open_anywhere_key,
+            commands::get_briefing_panel,
             commands::take_open_request,
             commands::get_map_data,
             commands::set_map_streaming,

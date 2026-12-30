@@ -6310,20 +6310,25 @@ export interface PeopleExportDone {
   files: string[];
 }
 
+export type OpenPlace = "there" | "here" | "pointer";
+
 /** What was chosen for opening PM from anywhere (Rust `open_anywhere::store::Saved`). */
 export interface OpenAnywhereChoice {
   enabled: boolean;
-  /** What it opens: `last`, a tab's id, `calendar-window`, `briefing-window` or `new-document`. */
+  /** What it opens: `last`, a tab's id, `calendar-window`, `new-document`, or the small
+   *  window with some pieces in it (`panel:<pieces>`, `lib/panelParts`). */
   target: string;
-  /** Where a window on another desktop comes up. */
-  go: "there" | "here";
+  /** Where PM comes up: where its window is, on the desktop in front, or (the small window only) at the
+   *  mouse pointer. */
+  go: OpenPlace;
   /** The key PM recorded (Windows and macOS). */
   accelerator: string | null;
 }
 
 /** The same, with how it is doing (Rust `open_anywhere::OpenAnywhereStatus`). */
 export interface OpenAnywhereStatus extends OpenAnywhereChoice {
-  can_choose_desktop: boolean;
+  /** Where PM can come up on this system. */
+  places: OpenPlace[];
   /** Who has the key: the desktop, PM itself, or nobody (only the command works). */
   method: "desktop" | "keys" | "command";
   state: "off" | "waiting" | "ready" | "no_key" | "failed";
