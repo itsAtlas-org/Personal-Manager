@@ -670,7 +670,8 @@ impl Ask<'_> {
             "Where it asks what is due on some days, every line marked \"Due on those days\" is an answer, tasks and \
              milestones alike, and one without that mark is not."
         } else {
-            "Where it asks what is on, every line marked for those days is an answer, whatever stands in the mark."
+            "Where it asks what is on, every line with \"on those days\" in its mark is an answer: also a task that is only \
+             planned then."
         };
         vec![
             message("system", HOW.to_owned()),
