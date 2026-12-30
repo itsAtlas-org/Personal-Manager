@@ -317,7 +317,9 @@ describe("ask before deleting", () => {
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Delete" })));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.querySelector("[data-widget-id=n1]")).toBeNull();
-    expect(saved).toEqual([{ confirmDelete: false, showPast: true, showCompleted: true }]);
+    expect(saved).toEqual([
+      { confirmDelete: false, showPast: true, showCompleted: true, standardColours: true },
+    ]);
   });
 
   it("'Don't ask again' in the pop-up turns the header's switch off too", async () => {

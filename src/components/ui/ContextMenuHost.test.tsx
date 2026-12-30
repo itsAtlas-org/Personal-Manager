@@ -65,6 +65,46 @@ describe("ContextMenuHost", () => {
     expect(document.activeElement).toBe(before);
   });
 
+  it("finds an entry by typing, where the surface asked for that", () => {
+    const onPick = vi.fn();
+    const items = ["Trips", "Work/2026", "Work/Bills"].map((label) => ({
+      label,
+      onSelect: () => onPick(label),
+    }));
+    render(
+      <>
+        <div
+          onContextMenu={(e) => openContextMenu(e, "Folders", items, { search: "Find a folder" })}
+        >
+          Here
+        </div>
+        <ContextMenuHost />
+      </>,
+    );
+    fireEvent.contextMenu(screen.getByText("Here"));
+    const field = screen.getByRole("searchbox", { name: "Find a folder" });
+    const names = () => screen.queryAllByRole("menuitem").map((x) => x.textContent);
+    expect(document.activeElement).toBe(field);
+    expect(names()).toEqual(["Trips", "Work/2026", "Work/Bills"]);
+    fireEvent.change(field, { target: { value: "nothing" } });
+    expect(names()).toEqual([]);
+    expect(screen.getByText("Nothing with that name.")).toBeTruthy();
+    fireEvent.change(field, { target: { value: "bi WORK" } });
+    expect(names()).toEqual(["Work/Bills"]);
+    // Enter goes to what was found, a letter or Up goes back to the field.
+    fireEvent.keyDown(field, { key: "Enter" });
+    const found = screen.getByRole("menuitem", { name: "Work/Bills" });
+    expect(document.activeElement).toBe(found);
+    fireEvent.keyDown(found, { key: "x" });
+    expect(document.activeElement).toBe(field);
+    fireEvent.keyDown(field, { key: "ArrowDown" });
+    fireEvent.keyDown(found, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(field);
+    fireEvent.click(found);
+    expect(onPick).toHaveBeenCalledExactlyOnceWith("Work/Bills");
+    expect(screen.queryByRole("searchbox")).toBeNull();
+  });
+
   it("closes on a press outside it", () => {
     render(<ContextMenuHost />);
     act(() => openContextMenu(at, "Board", [{ label: "One", onSelect: () => {} }]));

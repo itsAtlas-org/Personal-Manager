@@ -248,8 +248,9 @@ function dayDate(day: string): Date {
   return new Date(y, m - 1, d);
 }
 
-const shiftDay = (day: string, n: number) => dayKey(addDays(dayDate(day), n));
-const daysBetween = (a: string, b: string) => dayDiff(dayDate(a), dayDate(b));
+/** The day key `n` days from `day`. */
+export const shiftDay = (day: string, n: number) => dayKey(addDays(dayDate(day), n));
+export const daysBetween = (a: string, b: string) => dayDiff(dayDate(a), dayDate(b));
 
 /** Wall minutes from `a` to `b`. */
 export function wallDiff(a: WallPoint, b: WallPoint): number {

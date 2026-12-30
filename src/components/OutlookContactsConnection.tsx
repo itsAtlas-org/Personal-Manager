@@ -15,18 +15,18 @@ import {
   linkOutlookContacts,
   stopOutlookContacts,
   switchOutlookContactsToCopyOnce,
-  syncOutlookContactsNow,
 } from "../lib/ipc";
 import { contactsWaiting, needsReconnect, OUTLOOK_BLURB } from "../lib/contactsWords";
 import { MICROSOFT_APPS_URL } from "../lib/providerPages";
 import type { ContactsAccount, ContactsMode } from "../lib/types";
 import { useBusyRun } from "../lib/useBusyRun";
+import { useSyncEnd } from "../lib/syncQueue";
 import { AccountBlock, ContactsModeChoice } from "./ContactsConnection";
 import { ContactsRemoveDialog } from "./ContactsRemoveDialog";
 import { newest, useConnectorSummary } from "./connectorSummary";
 import { statusOf as statusIn, useContactsState } from "./people/useContactsState";
 import { CONNECTOR_ANCHORS } from "./settings/registry";
-import { contactsTile } from "./connectors/tiles";
+import { contactsSync, contactsTile } from "./connectors/tiles";
 import { useOnBoard } from "./connectors/board";
 import {
   AddByBrowser,
@@ -103,11 +103,7 @@ export function OutlookContactsConnection({
       contacts.reload();
     });
 
-  const syncNow = (email: string) =>
-    run(`sync:${email}`, async () => {
-      await syncOutlookContactsNow(email);
-      contacts.reloadSettling();
-    });
+  useSyncEnd("outlook-contacts", contacts.reloadSettling);
 
   const asks = useContactsAsks({
     provider: "microsoft",
@@ -138,6 +134,7 @@ export function OutlookContactsConnection({
               .join(". ") || null,
           lastSync: newest(linked.map((a) => statusOf(a)?.last_synced_at)),
           syncing: statuses.some((s) => s.syncing),
+          syncs: configured ? linked.flatMap((a) => contactsSync(a, statusOf(a)) ?? []) : [],
         },
   );
 
@@ -145,7 +142,8 @@ export function OutlookContactsConnection({
     loaded || error
       ? accounts.map((a) => ({
           account: a.email,
-          ...contactsTile(a, statusOf(a), busy),
+          ...contactsTile(a, statusOf(a)),
+          sync: configured ? contactsSync(a, statusOf(a)) : undefined,
           body: (
             <AccountBlock
               account={a}
@@ -157,7 +155,6 @@ export function OutlookContactsConnection({
                 void (mode === "once" ? switchToCopyOnce(a.email) : link(mode, a.email))
               }
               onLink={(mode) => void link(mode, a.email)}
-              onSync={() => void syncNow(a.email)}
               onPause={(paused) => asks.setPaused(a, paused)}
               onLists={(mode) => asks.listsChosen(a, mode)}
               onRemove={() => setRemoving(a)}

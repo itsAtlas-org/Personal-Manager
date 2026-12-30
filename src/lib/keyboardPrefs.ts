@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Bobby Yu
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Whether PM's single-key shortcuts (the Calendar's t, c, Shift+C, j, k, n and p) are on. WCAG 2.2
+// Whether PM's single-key shortcuts (the Calendar's t, c and Shift+C) are on. WCAG 2.2
 // SC 2.1.4 (Character Key Shortcuts) asks for a way to turn such shortcuts off, since speech input
 // can fire them from ordinary words and a stray key press can too. Bobby: "yes lets add a settings
 // where reasonable to comply with wcga".

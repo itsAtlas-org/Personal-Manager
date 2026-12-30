@@ -6,9 +6,34 @@
 
 import { changesWords, needsReconnect } from "../../lib/contactsWords";
 import type { ContactsAccount, ContactsSyncStatus, MailAccount } from "../../lib/types";
+import { syncItem, type SyncItem } from "../../lib/syncQueue";
 import type { ServiceTile } from "./AccountCard";
 
 export type TileState = Pick<ServiceTile, "status" | "tone">;
+
+const MAIL_NAMES = { gmail: "Gmail", outlook: "Outlook Mail", icloud: "iCloud Mail" } as const;
+
+/** A mailbox's "Sync now": none while PM can't sign in. */
+export const mailSync = (a: MailAccount): SyncItem | undefined =>
+  a.needs_reconnect
+    ? undefined
+    : syncItem("mail", a.source_id, `${MAIL_NAMES[a.provider]} (${a.address})`);
+
+const CONTACTS = {
+  google: ["google-contacts", "Google Contacts"],
+  microsoft: ["outlook-contacts", "Outlook Contacts"],
+  icloud: ["icloud-contacts", "iCloud Contacts"],
+} as const;
+
+/** A contacts account's "Sync now": none for one that was copied once, is paused or is signed out. */
+export function contactsSync(
+  a: ContactsAccount,
+  s: ContactsSyncStatus | undefined,
+): SyncItem | undefined {
+  if (a.mode !== "live" || a.paused_since !== null || needsReconnect(a, s)) return undefined;
+  const [service, name] = CONTACTS[a.provider as keyof typeof CONTACTS];
+  return syncItem(service, a.email, `${name} (${a.email})`);
+}
 
 export function mailTile(a: MailAccount): TileState {
   if (a.needs_reconnect) return { status: "Signed out", tone: "attention" };
@@ -20,12 +45,7 @@ export function mailTile(a: MailAccount): TileState {
     : { status: "Not read yet", tone: "quiet" };
 }
 
-/** `busy` is what the block around it is doing, as `sync:<address>`. */
-export function contactsTile(
-  a: ContactsAccount,
-  s: ContactsSyncStatus | undefined,
-  busy: string | null,
-): TileState {
+export function contactsTile(a: ContactsAccount, s: ContactsSyncStatus | undefined): TileState {
   const changes = s?.changes_to_check ?? 0;
   if (needsReconnect(a, s)) return { status: "Signed out", tone: "attention" };
   if (a.mode === null) return { status: "Not syncing", tone: "quiet" };
@@ -33,7 +53,7 @@ export function contactsTile(
   if (a.sending === "needs_consent" && a.paused_since === null)
     return { status: "Needs permission", tone: "attention" };
   if (changes > 0) return { status: changesWords(changes), tone: "attention" };
-  if (busy === `sync:${a.email}` || s?.syncing) return { status: "Syncing…", tone: "busy" };
+  if (s?.syncing) return { status: "Syncing…", tone: "busy" };
   if (a.mode === "once") return { status: "Copied once", tone: "ok" };
   return a.paused_since !== null
     ? { status: "Paused", tone: "quiet" }

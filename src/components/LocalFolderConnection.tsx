@@ -11,13 +11,15 @@ import {
   onLocalChanged,
   onLocalSync,
   removeLocalFolder,
+  setLocalDownload,
   setLocalExcludes,
   stopLocalFolderSync,
   syncLocalFolder,
 } from "../lib/ipc";
 import type { LocalFolder } from "../lib/types";
-import { useDetachedSync } from "../lib/useDetachedSync";
-import { formatWhen } from "../lib/format";
+import { enqueueSync, syncItem } from "../lib/syncQueue";
+import { useQueuedSync } from "../lib/useQueuedSync";
+import { formatBytes, formatWhen } from "../lib/format";
 import { Button, Callout, ConfirmDialog, Explain } from "./ui";
 import { newest, useConnectorSummary } from "./connectorSummary";
 import { FolderPicker } from "./FolderPicker";
@@ -67,6 +69,50 @@ function InTwiceNote({ outer, all }: { outer: LocalFolder; all: LocalFolder[] })
   );
 }
 
+const filesIn = ({ files }: LocalFolder["cloud_only"]) =>
+  `${files.toLocaleString()} file${files === 1 ? "" : "s"}`;
+
+/** The files of a folder that are only in the cloud, and whether PM downloads them to read them. Nothing
+ *  to say of a folder that has none and was never asked about. */
+function OnlyInCloudNote({
+  folder: f,
+  disabled,
+  onDownload,
+  onStop,
+}: {
+  folder: LocalFolder;
+  disabled: boolean;
+  onDownload: () => void;
+  onStop: () => void;
+}) {
+  const { files, bytes } = f.cloud_only;
+  const where = f.icloud ? "iCloud" : "the cloud";
+  const link = "underline hover:text-ink disabled:cursor-not-allowed disabled:opacity-60";
+  if (f.download === false) {
+    if (files === 0) return null;
+    return (
+      <p className="mt-1 text-xs text-ink3">
+        {filesIn(f.cloud_only)} {files === 1 ? "is" : "are"} only in {where}, so PM hasn’t read{" "}
+        {files === 1 ? "it" : "them"}.{" "}
+        <button type="button" className={link} disabled={disabled} onClick={onDownload}>
+          Download {files === 1 ? "it" : "them"} ({formatBytes(bytes)})
+        </button>
+      </p>
+    );
+  }
+  if (files === 0 && f.download === null) return null;
+  return (
+    <p className="mt-1 text-xs text-ink3">
+      {files > 0
+        ? `${filesIn(f.cloud_only)} couldn’t be downloaded from ${where}. PM tries again at the next sync. `
+        : `PM downloads files that are only in ${where}, to read them. `}
+      <button type="button" className={link} disabled={disabled} onClick={onStop}>
+        Stop downloading
+      </button>
+    </p>
+  );
+}
+
 /**
  * **Local folders** (index-only) — the filesystem connector (board card 6), under the Connectors tab.
  * Unlike the cloud connectors it has no provider and no sign-in: you point PM at a folder on this
@@ -88,19 +134,26 @@ export function LocalFolderConnection() {
   const [listed, setListed] = useState<LocalFolder[] | null>(null);
   const folders = listed ?? [];
   const [confirmRemove, setConfirmRemove] = useState<LocalFolder | null>(null);
+  const [confirmDownload, setConfirmDownload] = useState<LocalFolder | null>(null);
   // Which folder's subfolder picker is expanded (one at a time), keyed by folder key.
   const [pickerKey, setPickerKey] = useState<string | null>(null);
 
   const refreshRef = useRef<() => void>(() => {});
-  const ds = useDetachedSync<Awaited<ReturnType<typeof localFolderSyncStatus>>>({
-    subscribe: onLocalSync,
-    fetchStatus: localFolderSyncStatus,
-    targetOf: (s) => s.folder,
-    start: syncLocalFolder,
-    stop: stopLocalFolderSync,
-    onSettled: () => refreshRef.current(),
-    watch: onLocalChanged,
-  });
+  const nameOf = (key: string) => folders.find((f) => f.key === key)?.label ?? "Folder";
+  const ds = useQueuedSync<Awaited<ReturnType<typeof localFolderSyncStatus>>>(
+    "folder",
+    nameOf,
+    folders.map((f) => f.key),
+    {
+      subscribe: onLocalSync,
+      fetchStatus: localFolderSyncStatus,
+      targetOf: (s) => s.folder,
+      start: syncLocalFolder,
+      stop: stopLocalFolderSync,
+      onSettled: () => refreshRef.current(),
+      watch: onLocalChanged,
+    },
+  );
   const { busy, error, setError, syncing, target: syncKey, queued, report, progress } = ds;
 
   // Answers can come back out of order (one waiting on a share, a later one not), and only the newest
@@ -123,6 +176,12 @@ export function LocalFolderConnection() {
     void refresh();
   }, [refresh]);
 
+  // iCloud Drive is added from the Apple row, so a sync can be for a folder this list hasn't heard of.
+  const unheardOf = syncKey != null && listed != null && !listed.some((f) => f.key === syncKey);
+  useEffect(() => {
+    if (unheardOf) void refresh();
+  }, [unheardOf, refresh]);
+
   // Native folder picker → register → index it right away. There's no scope to choose (unlike Drive's
   // My-Drive-vs-folders), so adding a folder means "index this" — we kick off its first sync at once.
   const add = () =>
@@ -131,13 +190,22 @@ export function LocalFolderConnection() {
       if (!selected) return;
       const key = await addLocalFolder(selected as string);
       await refresh();
-      ds.sync(key);
+      ds.dismissReport();
+      const name = (selected as string).split(/[\\/]/).filter(Boolean).pop() ?? "Folder";
+      enqueueSync([syncItem("folder", key, name)]);
     });
 
   const remove = (key: string) =>
     ds.run("remove", async () => {
       await removeLocalFolder(key);
       await refresh();
+    });
+
+  const setDownload = (key: string, download: boolean) =>
+    ds.run("download", async () => {
+      await setLocalDownload(key, download);
+      await refresh();
+      if (download) ds.sync(key);
     });
 
   const anyBusy = busy != null || syncing;
@@ -156,6 +224,9 @@ export function LocalFolderConnection() {
           attention: needs.join(". ") || null,
           lastSync: newest(folders.map((f) => f.last_synced_at)),
           syncing,
+          syncs: folders
+            .filter((f) => f.present)
+            .map((f) => syncItem("folder", f.key, nameIn(folders, f))),
         },
   );
 
@@ -175,9 +246,9 @@ export function LocalFolderConnection() {
       <p className="text-xs text-ink3">Your files stay on your disk.</p>
 
       {folders.length > 0 && (
-        <ul className="mt-2 divide-y divide-rule">
+        <ul className="conn-list">
           {folders.map((f) => (
-            <li key={f.key} className="py-2">
+            <li key={f.key} className="conn-card">
               <ConnectorItemRow
                 title={f.label}
                 // "unreachable" is the registry state (a failed sync / removed root); `present:false` is
@@ -198,10 +269,10 @@ export function LocalFolderConnection() {
                   </>
                 }
                 syncingThis={syncKey === f.key}
-                queued={syncing && queued.has(f.key)}
+                queued={queued.has(f.key)}
                 // Sync stays clickable for folders *not* currently syncing, so one can be queued
                 // mid-index; only the syncing row and in-flight add/remove block it.
-                syncDisabled={syncKey === f.key || busy != null}
+                syncDisabled={syncKey === f.key || queued.has(f.key) || busy != null}
                 onSync={() => ds.sync(f.key)}
                 actionLabel="Remove"
                 actionDisabled={anyBusy}
@@ -212,6 +283,12 @@ export function LocalFolderConnection() {
                   .map((outer) => (
                     <InTwiceNote key={outer.key} outer={outer} all={folders} />
                   ))}
+                <OnlyInCloudNote
+                  folder={f}
+                  disabled={busy != null}
+                  onDownload={() => setConfirmDownload(f)}
+                  onStop={() => void setDownload(f.key, false)}
+                />
               </ConnectorItemRow>
               {offersSubfolders(f) && (
                 <div className="mt-1">
@@ -288,6 +365,24 @@ export function LocalFolderConnection() {
           {error}
         </Callout>
       )}
+
+      <ConfirmDialog
+        open={confirmDownload != null}
+        title={`Download files from ${confirmDownload?.icloud ? "iCloud" : "the cloud"}?`}
+        confirmLabel="Download"
+        onConfirm={() => {
+          const key = confirmDownload?.key;
+          setConfirmDownload(null);
+          if (key) void setDownload(key, true);
+        }}
+        onClose={() => setConfirmDownload(null)}
+      >
+        {confirmDownload &&
+          `${filesIn(confirmDownload.cloud_only)}, ${formatBytes(confirmDownload.cloud_only.bytes)} in all, `}
+        will take up space on this computer. From then on PM also downloads new and changed files in
+        this folder. You can stop that at any time, and once PM has read a file you can free its
+        space again: it stays findable.
+      </ConfirmDialog>
 
       <ConfirmDialog
         open={confirmRemove != null}

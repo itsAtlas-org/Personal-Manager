@@ -65,12 +65,17 @@ const ipc = vi.hoisted(() => ({
   seriesChoices: vi.fn(),
   settleSeriesSplit: vi.fn(),
   updateCalendarEvent: vi.fn(),
+  rescheduleCalendarEvent: vi.fn(),
   respondToCalendarEvent: vi.fn(),
   getSeriesSummary: vi.fn(),
   eventFlags: vi.fn(),
   eventProject: vi.fn(),
   setEventProject: vi.fn(),
   onEventProjectsChanged: vi.fn(),
+  // Who is on it in PM (PeopleOnEvent.test.tsx): no answer, so nothing shows.
+  eventKept: () => new Promise(() => {}),
+  onEventKeptChanged: async () => () => {},
+  onPeopleChanged: async () => () => {},
   eventGuests: vi.fn(),
   owedMeetings: vi.fn(),
   answerMeeting: vi.fn(),
@@ -2665,8 +2670,8 @@ describe("CalendarView: tasks", () => {
   });
 });
 
-// The keys that page the calendar: ← → and Google's j n k p everywhere, ↑ ↓ too where the periods
-// run down the screen (Month and Year). They stand down behind anything open over the grid.
+// The keys that page the calendar: ← → everywhere, ↑ ↓ too where the periods run down the screen
+// (Month and Year). Elsewhere ↑ ↓ scroll. They stand down behind anything open over the grid.
 describe("CalendarView: the paging keys", () => {
   async function mountIn(view: string) {
     localStorage.setItem("pm.calendar.view", view);
@@ -2704,14 +2709,13 @@ describe("CalendarView: the paging keys", () => {
   it("takes the press it pages with, and leaves one it stands down for", async () => {
     await mountIn("month");
     // fireEvent returns false when the handler called preventDefault.
-    for (const key of ["ArrowDown", "ArrowUp", "j", "n", "k", "p", "ArrowRight", "ArrowLeft"]) {
+    for (const key of ["ArrowDown", "ArrowUp", "ArrowRight", "ArrowLeft"]) {
       expect(fireEvent.keyDown(document.body, { key }), key).toBe(false);
     }
     const field = document.createElement("input");
     document.body.appendChild(field);
     try {
       expect(fireEvent.keyDown(field, { key: "ArrowDown" })).toBe(true);
-      expect(fireEvent.keyDown(field, { key: "j" })).toBe(true);
     } finally {
       field.remove();
     }
@@ -2725,26 +2729,56 @@ describe("CalendarView: the paging keys", () => {
     }
   });
 
-  it("pages with Google's j n and k p in Month", async () => {
+  // Atlas: they moved the calendar under stray key presses, and the arrows do the same.
+  it("does nothing on j, n, k and p", async () => {
     await mountIn("month");
-    press("j");
-    expect(label()).toContain(monthName(1));
-    press("n");
-    expect(label()).toContain(monthName(2));
-    press("k");
-    expect(label()).toContain(monthName(1));
-    press("p");
-    expect(label()).toContain(monthName(0));
+    for (const key of ["j", "n", "k", "p", "J", "N", "K", "P"]) {
+      expect(fireEvent.keyDown(document.body, { key }), key).toBe(true);
+      expect(label(), key).toContain(monthName(0));
+    }
+  });
+
+  it("scrolls the hours with ↑ and ↓ in Day and Week, wherever focus is", async () => {
+    for (const view of ["day", "week"]) {
+      const { container, unmount } = await mountIn(view);
+      const was = label();
+      const body = container.querySelector<HTMLElement>("[data-key-scroll]")!;
+      const hour = Number(body.dataset.keyScroll);
+      expect(hour).toBeGreaterThan(0);
+      body.scrollTop = hour * 3;
+      expect(fireEvent.keyDown(document.body, { key: "ArrowDown" })).toBe(false);
+      expect(body.scrollTop).toBe(hour * 4);
+      press("ArrowUp");
+      press("ArrowUp");
+      expect(body.scrollTop).toBe(hour * 2);
+      // Nothing was paged, and a field keeps its own arrows.
+      expect(label()).toBe(was);
+      const field = document.createElement("input");
+      document.body.appendChild(field);
+      expect(fireEvent.keyDown(field, { key: "ArrowDown" })).toBe(true);
+      field.remove();
+      expect(body.scrollTop).toBe(hour * 2);
+      unmount();
+    }
+  });
+
+  it("scrolls the list with ↑ and ↓ in Agenda", async () => {
+    localStorage.setItem("pm.calendar.agendaMode", "list");
+    const { container } = await mountIn("agenda");
+    const body = container.querySelector<HTMLElement>("[data-key-scroll]");
+    if (!body) throw new Error("no list");
+    press("ArrowDown");
+    expect(body.scrollTop).toBeGreaterThan(0);
   });
 
   // WCAG 2.2 SC 2.1.4: Settings → Accessibility → Keyboard turns the single-letter shortcuts off. The
   // switch is read at the press, so it takes effect without a remount, and the arrows stay.
-  it("with single-key shortcuts off, t c Shift+C j k n p do nothing and the arrows still page", async () => {
+  it("with single-key shortcuts off, t, c and Shift+C do nothing and the arrows still page", async () => {
     await mountIn("month");
     act(() => writeCharacterShortcuts(false));
     press("ArrowRight");
     expect(label()).toContain(monthName(1));
-    for (const key of ["j", "n", "k", "p", "t", "c"]) {
+    for (const key of ["t", "c"]) {
       // Not taken: a press that does something is `preventDefault`ed (`t` is the one that isn't).
       expect(fireEvent.keyDown(document.body, { key }), key).toBe(true);
       expect(label(), key).toContain(monthName(1));
@@ -2759,8 +2793,6 @@ describe("CalendarView: the paging keys", () => {
     act(() => resetKeyboardPrefs());
     press("t");
     expect(label()).toContain(monthName(0));
-    press("j");
-    expect(label()).toContain(monthName(1));
     press("c");
     expect(screen.getByRole("dialog", { name: "New event" })).toBeTruthy();
   });
@@ -2787,32 +2819,15 @@ describe("CalendarView: the paging keys", () => {
     press("ArrowUp");
     press("ArrowUp");
     expect(label()).toContain(String(year - 1));
-    press("n");
+    press("ArrowDown");
     expect(label()).toContain(String(year));
   });
 
-  it("leaves ↑ and ↓ to the hours in Week, which j and → still page", async () => {
-    await mountIn("week");
-    const was = label();
-    press("ArrowDown");
-    press("ArrowUp");
-    expect(label()).toBe(was);
-    press("ArrowRight");
-    const next = label();
-    expect(next).not.toBe(was);
-    press("j");
-    expect(label()).not.toBe(next);
-    press("k");
-    expect(label()).toBe(next);
-  });
-
-  it("leaves ↑ and ↓ alone in the Agenda list, and pages the table of text's Month", async () => {
+  it("keeps ↑ and ↓ from paging the Agenda list, and pages the table of text's Month", async () => {
     await mountIn("agenda");
     const was = label();
     press("ArrowDown");
     expect(label()).toBe(was);
-    press("j");
-    expect(label()).toContain(monthName(1));
     cleanup();
     localStorage.setItem("pm.calendar.textTable", "true");
     await mountIn("month");
@@ -2825,7 +2840,7 @@ describe("CalendarView: the paging keys", () => {
     // The mini-calendar: a Popover, which is no dialog.
     fireEvent.click(screen.getByTitle("Pick a date"));
     expect(document.querySelector("[data-popover-panel]")).not.toBeNull();
-    for (const k of ["ArrowRight", "ArrowDown", "j", "n", "k", "p", "ArrowLeft", "ArrowUp"]) {
+    for (const k of ["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp"]) {
       press(k);
       expect(label()).toContain(monthName(0));
     }
@@ -2839,7 +2854,6 @@ describe("CalendarView: the paging keys", () => {
     document.body.appendChild(menu);
     try {
       press("ArrowDown");
-      press("j");
       press("t");
       expect(label()).toContain(monthName(1));
     } finally {
@@ -2855,13 +2869,12 @@ describe("CalendarView: the paging keys", () => {
     document.body.appendChild(field);
     try {
       act(() => void fireEvent.keyDown(field, { key: "ArrowDown" }));
-      act(() => void fireEvent.keyDown(field, { key: "j" }));
       expect(label()).toContain(monthName(0));
     } finally {
       field.remove();
     }
     act(() => void fireEvent.keyDown(document.body, { key: "ArrowDown", ctrlKey: true }));
-    act(() => void fireEvent.keyDown(document.body, { key: "n", metaKey: true }));
+    act(() => void fireEvent.keyDown(document.body, { key: "ArrowRight", metaKey: true }));
     expect(label()).toContain(monthName(0));
     // Quick create is a dialog.
     press("C", true);
@@ -4435,6 +4448,64 @@ describe("Add an event, asked for from the palette", () => {
     const editor = await screen.findByRole("dialog", { name: "New event" });
     expect(within(editor).getByDisplayValue("Dentist")).toBeTruthy();
     expect(taken).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("An event the Focus box asks for (#1447)", () => {
+  const at = { day: today, start: "10:00", end: null };
+  const movable = row({ can_retime: true });
+  beforeEach(() => {
+    rows = [movable];
+  });
+  const mount = async (props: object) => {
+    const { CalendarView } = await import("./CalendarView");
+    render(<CalendarView {...props} />);
+    await act(async () => {});
+    await act(async () => {});
+  };
+
+  it("moves it as a drop would, once, from the row the Calendar holds", async () => {
+    ipc.rescheduleCalendarEvent.mockResolvedValue(saved);
+    const taken = vi.fn();
+    await mount({ move: { event: movable, at, nonce: 1 }, onMoveTaken: taken });
+    await waitFor(() => expect(ipc.rescheduleCalendarEvent).toHaveBeenCalledTimes(1));
+    expect(ipc.rescheduleCalendarEvent.mock.calls[0][0]).toMatchObject({
+      event_id: "e1",
+      seen: { start: movable.start, end: movable.end },
+      to: { kind: "timed", start_date: today, start_time: "10:00", end_time: "10:30" },
+    });
+    expect(taken).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks which ones first when the event repeats", async () => {
+    rows = [row({ can_retime: true, recurring: true, series_id: "s1" })];
+    ipc.seriesChoices.mockReturnValue(new Promise(() => {}));
+    await mount({ move: { event: rows[0], at, nonce: 1 } });
+    await screen.findByRole("dialog");
+    expect(ipc.rescheduleCalendarEvent).not.toHaveBeenCalled();
+  });
+
+  it("moves nothing where the event has another time by now, or may not be moved", async () => {
+    await mount({ move: { event: { ...movable, start: `${today}T06:00:00` }, at, nonce: 1 } });
+    expect(await screen.findByText(/has another time by now/)).toBeTruthy();
+    cleanup();
+    rows = [row({ can_retime: false, edit_block: "not_google" })];
+    await mount({ move: { event: rows[0], at, nonce: 2 } });
+    await act(async () => {});
+    expect(ipc.rescheduleCalendarEvent).not.toHaveBeenCalled();
+  });
+
+  it("opens a new one in the editor at the time asked for", async () => {
+    await mount({
+      add: { title: "Lunch", at: { ...at, day: "2031-01-03", end: "11:30" }, nonce: 1 },
+    });
+    const editor = await screen.findByRole("dialog", { name: "New event" });
+    expect(within(editor).getByDisplayValue("Lunch")).toBeTruthy();
+    expect(within(editor).getAllByDisplayValue(/03-01-2031|2031-01-03/).length).toBeGreaterThan(0);
+    expect(within(editor).getByDisplayValue("10:00")).toBeTruthy();
+    const ends = within(editor).getByLabelText("End time") as HTMLSelectElement;
+    expect(ends.selectedOptions[0].textContent).toMatch(/^11:30/);
+    expect(ipc.createCalendarEvent).not.toHaveBeenCalled();
   });
 });
 

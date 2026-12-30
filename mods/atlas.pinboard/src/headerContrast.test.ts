@@ -37,15 +37,44 @@ const rules = [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}
 /** The share of the tint in the wash the rule with exactly this selector paints. */
 function share(selector: string): number {
   const body = rules.find((r) => r.selector === selector)?.body ?? "";
-  const hit = /var\(--pin-tint\) (\d+)%|var\(--pin-tint\) (\d+)\)/.exec(body);
+  const hit = /var\(--pin-(?:tint|hue)\) (\d+)%/.exec(body);
   if (!hit) throw new Error(`no wash in ${selector}`);
-  return Number(hit[1] ?? hit[2]) / 100;
+  return Number(hit[1]) / 100;
+}
+
+/** The standard colours the sheet sets on the page, by name without `--pin-`, as the cascade has them. */
+function standard(mode: "light" | "dark", blind: boolean, contrast: "aa" | "high") {
+  const on = [
+    ":root",
+    contrast === "high" && ':root[data-contrast="high"]',
+    blind && ":root[data-pin-cvd]",
+    mode === "dark" && ':root[data-mode="dark"]',
+    mode === "dark" && contrast === "high" && ':root[data-mode="dark"][data-contrast="high"]',
+    mode === "dark" && blind && ':root[data-mode="dark"][data-pin-cvd]',
+  ];
+  const out: Record<string, string> = {};
+  for (const selector of on) {
+    for (const rule of rules.filter((r) => r.selector === selector)) {
+      for (const [, name, L, C, H] of rule.body.matchAll(
+        /--pin-([a-z0-9-]+): oklch\(([\d.]+) ([\d.]+) ([\d.]+)\)/g,
+      )) {
+        out[name] = lchHex([Number(L), Number(C), Number(H)]);
+      }
+    }
+  }
+  return out;
 }
 
 const root = (look: Look) => `:root[data-system="${look}"]`;
 
 /** The ground under a card's header: the sheet's rules for this look, kind and tint. */
-function ground(look: Look, vars: ThemeVars, note: boolean, tint?: string): string {
+function ground(
+  look: Look,
+  vars: ThemeVars,
+  hues: Record<string, string>,
+  note: boolean,
+  tint?: string,
+): string {
   const v = (name: string) => (vars as Record<string, string>)[`--${name}`];
   const own = look === "margin" && note ? "mn-" : "pp-";
   if (!tint) {
@@ -62,7 +91,7 @@ function ground(look: Look, vars: ThemeVars, note: boolean, tint?: string): stri
     case "strip":
       return v("pp-panel");
     case "sky":
-      return mix(colour, share(`${root(look)} .pm-pin-card[data-tint]`), v("pp-bg"));
+      return mix(hues[tint], share(`${root(look)} .pm-pin-card[data-tint]`), v("pp-bg"));
     case "plain":
       return v("pp-bg");
     case "poster":
@@ -104,10 +133,11 @@ describe("a card's header can be read on every note colour in every look", () =>
             [false, "high"],
           ] as const) {
             const vars = themeVars(look, mode, accent, blind, contrast);
+            const hues = standard(mode, blind, contrast);
             for (const note of [true, false]) {
               for (const tint of [undefined, ...NOTE_COLORS]) {
                 const set = look === "margin" && note ? "mn-" : "pp-";
-                const bg = ground(look, vars, note, tint);
+                const bg = ground(look, vars, hues, note, tint);
                 for (const role of words(look, tint)) {
                   // The blocks are the page's own; a card hands over no set of them.
                   const prefix = role.startsWith("block") ? "" : set;
@@ -119,6 +149,34 @@ describe("a card's header can be read on every note colour in every look", () =>
                     );
                 }
               }
+            }
+          }
+        }
+      }
+    }
+    expect([...new Set(failures)]).toEqual([]);
+  });
+});
+
+describe("a card's words can be read in the standard colours", () => {
+  it("holds 4.5:1, and no two notes come out the same", () => {
+    const card = ':root[data-pin-cards="standard"][data-system] .pm-pin-card[data-kind][data-kind]';
+    const failures: string[] = [];
+    for (const mode of ["light", "dark"] as const) {
+      for (const blind of [false, true]) {
+        for (const contrast of ["aa", "high"] as const) {
+          const own = standard(mode, blind, contrast);
+          const grounds = NOTE_COLORS.map((t) =>
+            mix(own[t], share(`${card}[data-tint]`), own["panel"]),
+          );
+          expect(new Set([own["panel"], ...grounds]).size).toBe(NOTE_COLORS.length + 1);
+          for (const [i, bg] of [own["panel"], ...grounds].entries()) {
+            for (const role of ["ink", "ink2", "accent", i === 0 ? "ink4" : quiet()]) {
+              const ratio = hexContrast(own[role], bg);
+              if (ratio < 4.5)
+                failures.push(
+                  `${mode} ${blind} ${contrast} ${i && NOTE_COLORS[i - 1]} ${role} ${ratio.toFixed(2)}`,
+                );
             }
           }
         }
