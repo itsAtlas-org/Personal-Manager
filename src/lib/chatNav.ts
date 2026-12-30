@@ -18,9 +18,17 @@ export interface ProjectChats {
   chats: Conversation[];
 }
 
-/** Conversations with no project — the "Global chats" section, in the order the backend returned. */
+const hasNoProject = (c: Conversation) => c.project == null || c.project === "";
+
+/** Conversations with no project — the "Global chats" section, in the order the backend returned. Those the
+ *  Focus box started to look something up have a section of their own. */
 export function globalChats(conversations: Conversation[]): Conversation[] {
-  return conversations.filter((c) => c.project == null || c.project === "");
+  return conversations.filter((c) => hasNoProject(c) && !c.from_focus);
+}
+
+/** The chats the Focus box started, but for those moved to a project since. */
+export function chatsFromFocus(conversations: Conversation[]): Conversation[] {
+  return conversations.filter((c) => hasNoProject(c) && c.from_focus);
 }
 
 /**

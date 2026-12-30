@@ -6,21 +6,42 @@
 // app, so this file may only bring along what the window has already (PM's own commands and the shared
 // controls). It opens nothing itself. Where a question or a project goes is its host's to say.
 
-import { useSyncExternalStore } from "react";
-import { addPreference, askAboutPm, devModeState, resolveFlag, routeFocusInput } from "../lib/ipc";
-import { ask, useFocusTalk } from "../lib/focusTalk";
+import { useState, useSyncExternalStore } from "react";
+import {
+  addPreference,
+  askAboutPm,
+  changeFromFocus,
+  devModeState,
+  pickFocusChange,
+  resolveFlag,
+  routeFocusInput,
+  setWebSearchAuto,
+  wordsToLookUp,
+} from "../lib/ipc";
+import { ask, startLookup, useFocusTalk, withOurDates } from "../lib/focusTalk";
 import { useFocusReplies } from "../lib/focusPrefs";
-import type { FocusRoute } from "../lib/types";
+import type { AssistantProposed, FocusOrdered, FocusRoute } from "../lib/types";
 import { formatDateOnly } from "../lib/format";
+import { announceWebSearchChanged } from "../lib/webSearch";
 import { useTheme } from "../theme";
+import { AssistantAsk } from "./assistant/AssistantAsk";
 import { ConfirmRow } from "./ConfirmRow";
 import { FocusAnswer } from "./FocusAnswer";
-import { Button, Input } from "./ui";
+import { Button, Input, Textarea } from "./ui";
+
+/** A line that fits several things, to pick from. */
+type Which = {
+  kind: "which";
+  text: string;
+  options: Extract<FocusOrdered, { result: "which" }>["options"];
+};
+/** Changes that wait for a yes, or were made and can be undone here. */
+type Changes = { kind: "changes"; proposed: AssistantProposed };
 
 interface Draft {
   text: string;
-  /** What PM asks before it goes on. */
-  pending: FocusRoute | null;
+  /** What PM asks before it goes on. "words": what the assistant would search for, to be read first. */
+  pending: FocusRoute | { kind: "words"; text: string; words: string } | Which | Changes | null;
   note: string | null;
   /** PM is placing the line, or doing what was confirmed. */
   busy: boolean;
@@ -64,7 +85,12 @@ async function answer(line: string, send?: Parameters<typeof ask>[1]) {
  *
  *  A question goes to a fresh chat. With the assistant on (#1446) one about the user's own things is
  *  answered under the box, and where PM can't tell, or the question is about the world, it asks: nothing
- *  goes to a chat, which can search the web, before a press.
+ *  goes to a chat, which can search the web, before a press or the person's yes to searches PM decides on.
+ *  The chat looks it up while the box is free again, and its answer comes back under it. What the assistant
+ *  writes for a search is always read first.
+ *
+ *  With the assistant on, a line that asks for a change gets it shown under the box, with Yes, Edit and No,
+ *  and Undo after. Where it fits several things the person picks one.
  *
  *  A line about PM itself (#1478) is answered under the box too, from what the page knows of PM.
  *
@@ -115,6 +141,16 @@ export function FocusBox({
         case "choose":
           set({ pending: route }); // stage it — the strip below goes on with it
           break;
+        case "look_up":
+          await startLookup(route.text, null, false);
+          set({ text: "" });
+          break;
+        case "both": {
+          const words = await wordsToLookUp(route.text);
+          if (words) set({ pending: { kind: "words", text: route.text, words } });
+          else mine = () => answer(route.text);
+          break;
+        }
         case "answer":
           mine = () => answer(route.text);
           break;
@@ -143,7 +179,7 @@ export function FocusBox({
           }
           break;
         case "change":
-          set({ note: "PM can't add or change things from this box yet." });
+          show(route.text, await changeFromFocus(route.text, route.flag));
           break;
         case "unclear":
           set({ note: "Not sure what to do with that — try rephrasing, or ask it as a question." });
@@ -151,6 +187,31 @@ export function FocusBox({
       }
     });
     await (mine as (() => Promise<void>) | null)?.();
+  }
+
+  /** What came of a line that asks for a change. The line stays where nothing did. */
+  function show(line: string, ordered: FocusOrdered) {
+    switch (ordered.result) {
+      case "proposed": {
+        const { proposed } = ordered;
+        const left = proposed.dropped;
+        set({
+          text: "",
+          pending: { kind: "changes", proposed },
+          note:
+            left > 0
+              ? `PM left out ${left === 1 ? "one change" : `${left} changes`}: not possible, or like that already.`
+              : null,
+        });
+        break;
+      }
+      case "which":
+        set({ pending: { kind: "which", text: line, options: ordered.options } });
+        break;
+      case "nothing":
+        set({ pending: null, note: ordered.why });
+        break;
+    }
   }
 
   const confirmPending = () =>
@@ -173,7 +234,22 @@ export function FocusBox({
       set({ pending: null, text: "" });
     });
 
-  const answers = <FocusAnswer talk={talk} compact={compact} texting={texting} />;
+  /** Send a chat to the web. `always`: and from now on without asking, in chats too. */
+  const search = (line: string, words: string | null, always = false) =>
+    run(async () => {
+      if (always) {
+        await setWebSearchAuto(true);
+        announceWebSearchChanged();
+      }
+      await startLookup(line, words, true);
+      set({ pending: null, text: "" });
+    });
+
+  // In the small window what PM asks takes the room of what it said before.
+  const asks = ["choose", "words", "which", "changes"].includes(pending?.kind ?? "");
+  const answers = !(compact && asks) && (
+    <FocusAnswer talk={talk} compact={compact} texting={texting} />
+  );
   return (
     <div className={`pm-box ${className}`} data-help="focus-box">
       {texting && answers}
@@ -184,7 +260,9 @@ export function FocusBox({
             set({
               text: e.target.value,
               // Where to look was asked about the line as it was.
-              ...(pending?.kind === "choose" && { pending: null }),
+              ...((pending?.kind === "choose" ||
+                pending?.kind === "words" ||
+                pending?.kind === "which") && { pending: null }),
             })
           }
           onKeyDown={(e) => {
@@ -243,11 +321,104 @@ export function FocusBox({
           compact={compact}
         />
       )}
-      {pending?.kind === "choose" && (
+      {pending?.kind === "which" && (
+        <div className="mt-2 text-sm text-ink3" role="group" aria-label="Which one do you mean?">
+          <p role="status">Which one do you mean?</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {pending.options.map((option, at) => (
+              <Button
+                key={at}
+                size="sm"
+                disabled={busy}
+                className="max-w-full text-left [overflow-wrap:anywhere] whitespace-normal"
+                onClick={() =>
+                  void run(async () =>
+                    show(pending.text, await pickFocusChange(pending.text, option.draft)),
+                  )
+                }
+              >
+                {withOurDates(option.label)}
+              </Button>
+            ))}
+            <Button
+              variant="tertiary"
+              size="sm"
+              disabled={busy}
+              onClick={() => set({ pending: null })}
+            >
+              None of these
+            </Button>
+          </div>
+        </div>
+      )}
+      {pending?.kind === "changes" && (
+        <AssistantAsk
+          key={pending.proposed.entries[0].batch}
+          proposed={pending.proposed}
+          onNow={(proposed) => set({ pending: { kind: "changes", proposed } })}
+          onDone={() => set({ pending: null, note: null })}
+        />
+      )}
+      {pending?.kind === "choose" && pending.web !== "no" && (
+        <SearchFirst
+          prompt={
+            pending.web === "goes_on"
+              ? "Go on searching the web? The search is made from this line and the ones before it, and nothing else."
+              : pending.world
+                ? "Search the web for exactly this line?"
+                : "Where should PM look? The web gets exactly this line."
+          }
+          onSearch={(always) => void search(pending.text, null, always)}
+          onPm={() => void answer(pending.text)}
+          busy={busy}
+          answering={answering}
+          compact={compact}
+        />
+      )}
+      {pending?.kind === "words" && (
+        <div className="mt-2 text-sm text-ink3">
+          <label>
+            PM would search the web for exactly this. Change it if you like.
+            <Textarea
+              value={pending.words}
+              rows={2}
+              onChange={(e) => set({ pending: { ...pending, words: e.target.value } })}
+              className="mt-1"
+              readOnly={busy}
+            />
+          </label>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={busy || !pending.words.trim()}
+              onClick={() => void search(pending.text, pending.words)}
+            >
+              Search
+            </Button>
+            <Button
+              size="sm"
+              disabled={busy || answering}
+              onClick={() => void answer(pending.text)}
+            >
+              Answer from PM
+            </Button>
+            <Button
+              variant="tertiary"
+              size="sm"
+              disabled={busy}
+              onClick={() => set({ pending: null })}
+            >
+              Cancel
+            </Button>
+          </div>
+        </div>
+      )}
+      {pending?.kind === "choose" && pending.web === "no" && (
         <ConfirmRow
           prompt={
             pending.world
-              ? "This looks like one for the web. A chat gets exactly this line."
+              ? "This looks like one for the web. A chat gets exactly this line. With a Brave key in Settings, Search, PM can look it up here."
               : "Where should PM look? A chat gets exactly this line."
           }
           yes={{ label: "Ask in Chat" }}
@@ -258,12 +429,55 @@ export function FocusBox({
           compact={compact}
         />
       )}
-      {note && !pending && (
+      {note && (!pending || pending.kind === "changes") && (
         <p role="status" className="mt-2 text-sm text-ink2 [overflow-wrap:anywhere]">
           {note}
         </p>
       )}
       {!texting && answers}
     </div>
+  );
+}
+
+/** Before a line goes to the web: yes or no, and whether to be asked again. */
+function SearchFirst({
+  prompt,
+  onSearch,
+  onPm,
+  busy,
+  answering,
+  compact,
+}: {
+  prompt: string;
+  onSearch: (always: boolean) => void;
+  onPm: () => void;
+  busy: boolean;
+  /** The assistant is on another line. A search doesn't wait for it. */
+  answering: boolean;
+  compact: boolean;
+}) {
+  const [always, setAlways] = useState(false);
+  return (
+    <>
+      <ConfirmRow
+        prompt={prompt}
+        yes={{ label: "Search the web" }}
+        no={{ label: "Answer from PM", equal: true, disabled: answering }}
+        onYes={() => onSearch(always)}
+        onNo={onPm}
+        busy={busy}
+        compact={compact}
+      />
+      <label className="mt-1 flex min-h-6 cursor-pointer items-center gap-2 text-xs text-ink3">
+        <input
+          type="checkbox"
+          className="shrink-0 accent-[var(--accent)]"
+          checked={always}
+          disabled={busy}
+          onChange={(e) => setAlways(e.target.checked)}
+        />
+        From now on, let PM search without asking, in chats too.
+      </label>
+    </>
   );
 }

@@ -772,7 +772,21 @@ local-only list never falls back to a cloud model. The only links that work in a
 for the ids a model cited (`cite.rs`, `<Markdown links="pm">`): any other address is drawn as its text, or a
 line in a document could have the person carry their own data out with a click. The model that sorts a typed
 line only picks a kind: the line that goes on is the person's own text, never the model's copy of it. And
-with the assistant on, no line goes to a chat, which can search the web, before the person presses for it.
+with the assistant on, no line goes to a chat, which can search the web, before the person presses for it or
+has let PM decide when to search.
+
+**Where a line from Focus is looked up on the web, a chat does it, and the two share only text the person can
+read** (#1446; `assistant/lookup.rs`, `commands/assistant_lookup.rs`). The assistant sees all of PM and never
+the web; the chat has the web and a "no" for every `Area` (`lookup::start`), which counts for more than an
+"always" the person gave their chats. **Out** goes the person's own line. Where the question needs something
+of theirs as well, the assistant writes the words, and those are shown exactly and go only after a press
+(`may_go`: letting PM decide doesn't cover them). **Back** comes the beginning of the chat's answer as text:
+`lookup::gist` takes every link out, and the pages under it have the addresses the search returned, by the
+numbers the answer cites. One more call may read the whole of it beside PM's own data, fenced (`beside`); like
+every answer in Focus it returns words and can start nothing. After that no model is shown it again: a later
+line learns only that there was an answer from the web, it picks nothing in PM (`focus::look_up`), it goes
+into no other chat, and the chat itself is left out of the assistant's bundle and of the files a Focus answer
+is given. A line goes on in the same chat only while that chat is as Focus left it (`is_as_left`).
 
 **A chat sees nothing of PM until the person allows it** (#1442; Atlas, 29-12-2026: "the chat does not get
 access to pm unless you allow it from a prompt which it asks"). A chat can search the web and its model may
@@ -780,7 +794,7 @@ be in the cloud, so what it may see is a matter of its own, whatever the assista
 keeps the answers, one for each kind of data: calendar, tasks and projects, files and past chats, contacts,
 notes and mods, and what PM learned. `assistant/for_chat.rs` takes them as a value and reads no kind that
 isn't in it, and so do the file search and the learned profile in `commands/conversations.rs`: the check is
-in Rust, not on the screen. `send_message` asks before it calls any model or the web, and only PM's main
+in Rust, not on the screen. A send asks before it calls any model or the web, and only PM's main
 window can answer. "Never" for every chat beats what a single chat was allowed; an answer PM can't read counts
 as not given. What is looked up goes between two `SOURCE_FENCE`s in the one context message, for the user
 role, as above. Nothing gathered becomes a web search by itself: a query is made of typed words
@@ -799,8 +813,9 @@ clean first. They become `RetrievedChunk`s and reach the model only through `gro
 and labelled like a document, never through a second path into the prompt. PM never opens a page a result
 names. It holds the other way round too, because a search is also something PM **sends**: the query is the
 message as the person typed it, or its beginning, and nothing PM knows, retrieved or worked out is ever
-added to it. `Search::run` takes only that text, `websearch::for_message` is the only way to a `Search`, and
-`send_message` is its only caller. The tests that plant a file, a summary, a profile line and an earlier
+added to it (but for the words the assistant writes for a line from Focus, which the person reads first).
+`Search::run` takes only that text, `websearch::for_message` is the only way to a `Search`, and
+`conversations::send` is its only caller, for `send_message` and for a line from Focus. The tests that plant a file, a summary, a profile line and an earlier
 message (`commands/conversations.rs`), and the one that reads the source tree for another caller
 (`websearch_tests.rs`), fail when that changes. A query written by a model would be a new decision.
 Nor is what Brave gave ever stored, since its terms allow transient storage alone: `messages.citations`
@@ -2018,6 +2033,10 @@ their own edit calls (`tasks`, `milestones::ops`, `flags`), in one transaction w
   never the model, and the words are checked in Rust. Deleting, several at once, milestones, reminders, and anything
   from the report, a chat, a document, a mail or the web always ask (Atlas, 29-12-2026). So does "Make it a task" on
   the line of the day, whose words are a document's (`commands/focus_line.rs`).
+- **A line in the Focus box is an order; what it may mean is data.** `assistant/orders.rs` sends the model the line and the
+  tasks, milestones and projects it could be about, each with an id. A change is only ever about one of those ids.
+  Where the line fits another task as well as the one the model took, the person picks. A line that goes on from an
+  earlier one ("make it Friday", "add that as a task") always asks: its words may be an answer's (#1446).
 - **A no is a no.** The same change of the same thing isn't suggested again, with another date either, until the
   thing itself is different. A plan's suggestions replace what still waited from the plan before, and a plan never
   suggests deleting (`assistant/drafts.rs`).
@@ -2030,7 +2049,8 @@ their own edit calls (`tasks`, `milestones::ops`, `flags`), in one transaction w
 yes is what stands between those words and the person's data, so the one way round it takes nobody's words but
 their own.
 
-**Co-signers.** `assistant/changes_tests.rs`, `commands/assistant_changes.rs`. A new kind of change needs its undo,
+**Co-signers.** `assistant/changes_tests.rs`, `assistant/orders_tests.rs`, `commands/assistant_changes.rs`,
+`commands/assistant_orders.rs`. A new kind of change needs its undo,
 a case in every one of those tests, and an answer to whether it is small; the answer is no unless Atlas said so.
 
 ### I-47 · PM changes a mailbox only on the person's press, and nobody but the person gets to read it — **Enforced**
