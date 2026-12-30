@@ -125,7 +125,7 @@ fn mailbox() -> Mailbox {
             vec![letter(
                 1,
                 "x@example.org",
-                "Never here",
+                "Out of the way",
                 "28-Dec-2026 10:00:00 +0000",
                 "no",
             )],
@@ -162,7 +162,7 @@ async fn a_first_pass_brings_in_who_what_and_when_and_the_recent_text() {
         }
     );
     assert!(store.told.get() > 0);
-    // Junk, deleted mail and drafts are left alone; the inbox leads.
+    // The inbox leads; drafts, junk and deleted mail come last.
     let folders = store::folder_rows(&store.conn)
         .unwrap()
         .remove(SOURCE)
@@ -171,11 +171,27 @@ async fn a_first_pass_brings_in_who_what_and_when_and_the_recent_text() {
         .iter()
         .map(|f| (f.name.as_str(), f.unread))
         .collect();
-    assert_eq!(names, [("Inbox", 2), ("Sent", 1), ("GitHub", 1)]);
+    assert_eq!(
+        names,
+        [
+            ("Inbox", 2),
+            ("Sent", 1),
+            ("GitHub", 1),
+            ("Drafts", 1),
+            ("Spam", 1),
+            ("Bin", 1)
+        ]
+    );
+    // They are in no list but their own.
+    let wanted = store::Wanted {
+        scope: store::Scope::Everything,
+        words: String::new(),
+        unread_only: false,
+        after: None,
+    };
+    let all = store::list(&store.conn, &wanted).unwrap().rows;
+    assert!(all.len() == 5 && all.iter().all(|r| r.subject != "Out of the way"));
     let heard = mailbox.heard();
-    assert!(!heard
-        .iter()
-        .any(|h| h.contains("Junk") || h.contains("Drafts")));
     let first = heard.iter().find(|h| h.starts_with("EXAMINE")).unwrap();
     assert_eq!(first, "EXAMINE \"INBOX\"");
 
@@ -246,7 +262,7 @@ async fn what_leaves_the_mailbox_leaves_pm_and_a_folder_too() {
     // A list with no inbox in it isn't one PM believes.
     let mut client = Mailbox::default().open().await;
     pass(&store, &mut client, SOURCE, now()).await.unwrap();
-    assert_eq!(count(&store, "SELECT COUNT(*) FROM mail_folders"), 2);
+    assert_eq!(count(&store, "SELECT COUNT(*) FROM mail_folders"), 5);
 }
 
 #[tokio::test]

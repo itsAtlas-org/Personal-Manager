@@ -66,11 +66,11 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "mail-boxes": {
     title: "Inboxes and folders",
-    body: "All inboxes shows the mail of every account together. The arrow beside it folds the separate inboxes away, and only those. Pick one inbox to see its folders alone, or All inboxes for the folders of every account, each with an arrow of its own. PM remembers what you fold. Right-click an entry to hide it, or empty space to choose what shows. Hiding an entry hides no mail: All inboxes and the search still have it. A Gmail account shows its labels as folders, and All mail has everything in it.",
+    body: "All inboxes shows the mail of every account together. The arrow beside it folds the separate inboxes away, and only those. Pick one inbox to see its folders alone, or All inboxes for the folders of every account, each with an arrow of its own. PM remembers what you fold. Right-click an entry to hide it, or empty space to choose what shows. Hiding an entry hides no mail: All inboxes and the search still have it. A folder or label with others inside has an arrow that opens them. Gmail's labels are its folders, and All mail has everything but Spam, Bin and Drafts, which show only in their own.",
   },
   "mail-list": {
     title: "The mail list",
-    body: "Newest first. The coloured dot and the address say which inbox a mail came to. The search looks for every word you type in the sender, the subject and the text, in all folders; it runs on this computer. PM keeps the text of the last 90 days, so older mail is found by its sender and subject.",
+    body: "Newest first. The coloured dot and the address say which inbox a mail came to. The search looks for every word you type in the sender, the subject and the text, in all folders but Spam, Bin and Drafts; it runs on this computer. PM keeps the text of the last 90 days, so older mail is found by its sender and subject.",
   },
   "mail-file": {
     title: "Filing a mail",

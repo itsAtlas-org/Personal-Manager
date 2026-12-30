@@ -249,7 +249,7 @@ impl<A: Ask> Client<A> {
         Ok(found.labels)
     }
 
-    /// The ids of the mails asked for, newest first. Without spam and deleted mail.
+    /// The ids of the mails asked for, newest first. Without spam and deleted mail, but for a label's.
     pub async fn ids(&mut self, which: Which<'_>) -> Answer<Vec<String>> {
         let since;
         let mut query = vec![
@@ -258,7 +258,9 @@ impl<A: Ask> Client<A> {
         ];
         match which {
             Which::All => {}
-            Which::Label(id) => query.push(("labelIds", id)),
+            Which::Label(id) => {
+                query.extend([("labelIds", id), ("includeSpamTrash", "true")]);
+            }
             Which::Since(at) => {
                 since = format!("after:{at}");
                 query.push(("q", &since));

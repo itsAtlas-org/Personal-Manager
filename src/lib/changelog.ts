@@ -24,6 +24,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.305.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "The Mail tab has Spam, Bin and Drafts, and Starred for Gmail (Flagged for iCloud), beside Sent and All mail. What lies in Spam, Bin or Drafts shows only there: not in All inboxes, not in the search. PM copies them the next time it looks for mail.",
+      "Labels sit under each other as in Gmail: one with others inside has an arrow that opens them, and PM remembers which you left open. iCloud's folders do the same.",
+    ],
+  },
+  {
     version: "3.293.1-alpha",
     date: "2026-12-30",
     highlights: [

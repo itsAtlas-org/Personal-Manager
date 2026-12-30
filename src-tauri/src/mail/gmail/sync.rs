@@ -6,7 +6,7 @@
 //!
 //! Gmail keeps a mail once and puts labels on it, so PM does too: every mail stands in the account's one
 //! `All mail` folder, and Inbox, Sent and the person's own labels are memberships beside it. Spam,
-//! deleted mail and drafts are left alone.
+//! deleted mail and drafts stand in folders of their own ([`crate::mail::store`]).
 //!
 //! **What a pass does.** First what happened since the last one, from Gmail's own history: a few small
 //! questions however large the mailbox is. Then, as long as PM hasn't the whole mailbox, the mails it
@@ -33,7 +33,7 @@ const ODD_IN_A_ROW: usize = 25;
 /// How many mails of an account PM goes past at most.
 const MOST_LEFT_OUT: usize = 500;
 /// Labels whose mail PM leaves alone.
-const LEFT: [&str; 4] = ["SPAM", "TRASH", "DRAFT", "CHAT"];
+const LEFT: [&str; 1] = ["CHAT"];
 
 /// Where PM's copy stands, kept with the account's `All mail` folder.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -43,6 +43,8 @@ pub struct Standing {
     pub history: Option<String>,
     /// PM has every mail there was.
     pub whole: bool,
+    /// And its spam, deleted mail and drafts, which PM left alone at first.
+    pub away: bool,
     /// The mails PM couldn't make sense of and went past, by Gmail's id, so that one of them doesn't
     /// keep the others from coming.
     pub left_out: Vec<String>,
@@ -131,6 +133,10 @@ impl<S: Store, A: Ask> Run<'_, S, A> {
 
     /// An update may read what the last version couldn't.
     fn try_again(&mut self) -> Step<()> {
+        if !self.standing.away {
+            // An account from before PM read these: only they are missing.
+            self.standing.whole = false;
+        }
         let version = env!("CARGO_PKG_VERSION");
         if self.standing.left_out.is_empty() || self.standing.left_by == version {
             return Ok(());
@@ -167,10 +173,9 @@ impl<S: Store, A: Ask> Run<'_, S, A> {
                 .flatten()
                 .collect();
             self.know(&named).await?;
-            let home = self.labels.home;
             let (changed, missing) = self
                 .store
-                .with(|c| store::follow(c, home, &self.labels, &events, &LEFT))?;
+                .with(|c| store::follow(c, &self.labels, &events))?;
             if changed {
                 self.changed();
             }
@@ -201,8 +206,7 @@ impl<S: Store, A: Ask> Run<'_, S, A> {
         // Before the lists, so that what happens while they are read is in the history after it.
         let at = self.client.standing().await?;
         let there = self.mails().await?;
-        let home = self.labels.home;
-        let known = self.store.with(|c| store::known(c, home))?;
+        let known = self.store.with(|c| store::known(c, &self.labels))?;
         if !known.is_empty() {
             let mut lists: HashMap<String, HashSet<String>> = HashMap::new();
             let marks = ["UNREAD", "STARRED"].map(str::to_string);
@@ -217,7 +221,7 @@ impl<S: Store, A: Ask> Run<'_, S, A> {
             let there: HashSet<String> = there.into_iter().collect();
             let changed = self
                 .store
-                .with(|c| store::compare(c, home, &self.labels, &there, &lists))?;
+                .with(|c| store::compare(c, &self.labels, &there, &lists))?;
             if changed {
                 self.changed();
             }
@@ -230,16 +234,13 @@ impl<S: Store, A: Ask> Run<'_, S, A> {
         })
     }
 
-    /// Every mail PM keeps, newest first.
+    /// Every mail there is, newest first, and after that spam and deleted mail, which Gmail's own list
+    /// leaves out.
     async fn mails(&mut self) -> Step<Vec<String>> {
-        let drafts: HashSet<String> = self
-            .client
-            .ids(Which::Label("DRAFT"))
-            .await?
-            .into_iter()
-            .collect();
         let mut all = self.client.ids(Which::All).await?;
-        all.retain(|id| !drafts.contains(id));
+        for label in ["SPAM", "TRASH"] {
+            all.extend(self.client.ids(Which::Label(label)).await?);
+        }
         Ok(all)
     }
 
@@ -258,8 +259,7 @@ impl<S: Store, A: Ask> Run<'_, S, A> {
             .await?
             .into_iter()
             .collect();
-        let home = self.labels.home;
-        let known = self.store.with(|c| store::known(c, home))?;
+        let known = self.store.with(|c| store::known(c, &self.labels))?;
         let mut missing: Vec<(String, Much)> = there
             .into_iter()
             .filter(|id| !known.contains(id) && !self.standing.left_out.contains(id))
@@ -278,6 +278,7 @@ impl<S: Store, A: Ask> Run<'_, S, A> {
         if !self.report.more {
             let standing = Standing {
                 whole: true,
+                away: true,
                 ..self.standing.clone()
             };
             self.stand(standing)?;
@@ -369,9 +370,8 @@ impl<S: Store, A: Ask> Run<'_, S, A> {
             .iter()
             .map(|(m, much)| gmail_mail(m, *much, self.since))
             .collect();
-        let home = self.labels.home;
         self.store
-            .with(|c| store::put_gmail(c, home, &self.labels, mails))?;
+            .with(|c| store::put_gmail(c, &self.labels, mails))?;
         self.changed();
         Ok(())
     }

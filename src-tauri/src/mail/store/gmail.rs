@@ -6,6 +6,10 @@
 //! A Gmail mail stands once, in its account's `All mail` folder (`folder_id`), under Gmail's own id
 //! (`remote_id`). Its labels, Inbox and Sent among them, are rows of `mail_labels` that point at the
 //! account's other folders. So a folder's id means the same for every account: `list` looks in both.
+//!
+//! Spam, deleted mail and drafts ([`AWAY`]) stand in those folders instead, and wear no labels in PM: so
+//! whatever asks for a label's mail, the inbox's or all of it doesn't meet them. One that comes back out is
+//! asked for again, with its labels.
 
 use std::collections::{HashMap, HashSet};
 
@@ -19,6 +23,8 @@ use crate::mail::text::{clean_line, snippet, Head, Text};
 
 /// The `path` of the folder that holds all of an account's mail. No label's id is empty.
 const HOME: &str = "";
+/// Gmail's labels for mail that is out of the way. A deleted spam mail is in the bin.
+const AWAY: [&str; 3] = ["TRASH", "SPAM", "DRAFT"];
 
 /// The account's labels as PM keeps them.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,6 +49,18 @@ impl Labels {
     fn folder(&self, id: &str) -> Option<i64> {
         self.folders.get(id).copied()
     }
+
+    /// The label that keeps a mail out of the way, where that is its folder.
+    fn away(&self, folder: i64) -> Option<&'static str> {
+        AWAY.into_iter().find(|l| self.folder(l) == Some(folder))
+    }
+
+    /// The folders mail stands in, for a query.
+    fn places(&self) -> String {
+        let away = AWAY.iter().filter_map(|l| self.folder(l));
+        let ids: Vec<String> = away.chain([self.home]).map(|id| id.to_string()).collect();
+        ids.join(", ")
+    }
 }
 
 /// What PM calls a label, and what it is for. `None` for the ones that are marks (unread, starred), and
@@ -51,6 +69,9 @@ fn role_of(label: &Label) -> Option<(String, Role)> {
     match label.id.as_str() {
         "INBOX" => Some(("Inbox".into(), Role::Inbox)),
         "SENT" => Some(("Sent".into(), Role::Sent)),
+        "DRAFT" => Some(("Drafts".into(), Role::Drafts)),
+        "SPAM" => Some(("Spam".into(), Role::Junk)),
+        "TRASH" => Some(("Bin".into(), Role::Trash)),
         _ if label.kind == "system" => None,
         _ => Some((clean_line(&label.name), Role::Other)),
     }
@@ -113,12 +134,13 @@ pub fn put_standing(conn: &Connection, home: i64, standing: &Standing) -> Result
 }
 
 /// Gmail's ids of the mails PM has.
-pub fn known(conn: &Connection, home: i64) -> Result<HashSet<String>> {
+pub fn known(conn: &Connection, labels: &Labels) -> Result<HashSet<String>> {
     Ok(conn
-        .prepare(
-            "SELECT remote_id FROM mail_messages WHERE folder_id = ?1 AND remote_id IS NOT NULL",
-        )?
-        .query_map([home], |r| r.get(0))?
+        .prepare(&format!(
+            "SELECT remote_id FROM mail_messages WHERE folder_id IN ({}) AND remote_id IS NOT NULL",
+            labels.places()
+        ))?
+        .query_map([], |r| r.get(0))?
         .collect::<std::result::Result<_, _>>()?)
 }
 
@@ -134,35 +156,32 @@ pub struct GmailMail {
 }
 
 /// Save mails PM hasn't got. One it has stays as it is.
-pub fn put_gmail(
-    conn: &Connection,
-    home: i64,
-    labels: &Labels,
-    mails: Vec<GmailMail>,
-) -> Result<()> {
+pub fn put_gmail(conn: &Connection, labels: &Labels, mails: Vec<GmailMail>) -> Result<()> {
     let tx = conn.unchecked_transaction()?;
-    // Gmail numbers nothing, and the column wants a number of its own for each.
-    let mut uid: u32 = tx.query_row(
-        "SELECT COALESCE(MAX(uid), 0) FROM mail_messages WHERE folder_id = ?1",
-        [home],
-        |r| r.get(0),
-    )?;
     for m in mails {
-        if find(&tx, home, &m.id)?.is_some() {
+        if find(&tx, labels, &m.id)?.is_some() {
             continue;
         }
-        uid += 1;
         let has = |label: &str| m.labels.iter().any(|l| l == label);
-        let folders: Vec<i64> = m.labels.iter().filter_map(|l| labels.folder(l)).collect();
+        let (stands, folders) = match AWAY.into_iter().find(|l| has(l)) {
+            Some(away) => match labels.folder(away) {
+                Some(folder) => (folder, Vec::new()),
+                None => continue,
+            },
+            None => (
+                labels.home,
+                m.labels.iter().filter_map(|l| labels.folder(l)).collect(),
+            ),
+        };
         let shape = m.shape.unwrap_or_else(|| Shape {
             text: Some(TextPart::unknown()),
             files: Vec::new(),
         });
         insert(
             &tx,
-            home,
+            stands,
             NewMessage {
-                uid,
+                uid: next_uid(&tx, stands)?,
                 remote_id: Some(m.id.clone()),
                 received_at: m.received_at,
                 seen: !has("UNREAD"),
@@ -216,14 +235,34 @@ pub fn put_opened_gmail(
     Ok(())
 }
 
-fn find(conn: &Connection, home: i64, remote_id: &str) -> Result<Option<i64>> {
+/// A mail PM has, and the folder it stands in.
+fn find(conn: &Connection, labels: &Labels, remote_id: &str) -> Result<Option<(i64, i64)>> {
     Ok(conn
-        .query_row(
-            "SELECT id FROM mail_messages WHERE folder_id = ?1 AND remote_id = ?2",
-            params![home, remote_id],
-            |r| r.get(0),
-        )
+        .prepare_cached(&format!(
+            "SELECT id, folder_id FROM mail_messages WHERE folder_id IN ({}) AND remote_id = ?1",
+            labels.places()
+        ))?
+        .query_row([remote_id], |r| Ok((r.get(0)?, r.get(1)?)))
         .optional()?)
+}
+
+/// Gmail numbers nothing, and the column wants a number of its own for each.
+fn next_uid(conn: &Connection, folder: i64) -> Result<u32> {
+    Ok(conn.query_row(
+        "SELECT COALESCE(MAX(uid), 0) + 1 FROM mail_messages WHERE folder_id = ?1",
+        [folder],
+        |r| r.get(0),
+    )?)
+}
+
+/// It was deleted, or called spam: from now on it stands there.
+fn put_away(conn: &Connection, id: i64, folder: i64) -> Result<()> {
+    conn.execute("DELETE FROM mail_labels WHERE message_id = ?1", [id])?;
+    conn.execute(
+        "UPDATE mail_messages SET folder_id = ?2, uid = ?3 WHERE id = ?1",
+        params![id, folder, next_uid(conn, folder)?],
+    )?;
+    Ok(())
 }
 
 fn wear(conn: &Connection, id: i64, folder: i64) -> Result<bool> {
@@ -266,62 +305,49 @@ fn drop_mail(conn: &Connection, id: i64) -> Result<()> {
     Ok(())
 }
 
-/// Do to the mails PM has what happened to them at Gmail, in order. `left` are the labels whose mail PM
-/// doesn't keep. Returns whether anything changed, and the ids of the mails PM lacks, newest first.
-pub fn follow(
-    conn: &Connection,
-    home: i64,
-    labels: &Labels,
-    events: &[Event],
-    left: &[&str],
-) -> Result<(bool, Vec<String>)> {
+/// Do to the mails PM has what happened to them at Gmail, in order. Returns whether anything changed, and
+/// the ids of the mails PM lacks, newest first.
+pub fn follow(conn: &Connection, labels: &Labels, events: &[Event]) -> Result<(bool, Vec<String>)> {
     let tx = conn.unchecked_transaction()?;
     let mut changed = false;
     let mut missing: Vec<&str> = Vec::new();
-    // Now in the bin or among the spam: nothing to ask for until it comes out again.
-    let mut put_away: HashSet<&str> = HashSet::new();
-    let leaves = |list: &[String]| list.iter().any(|l| left.contains(&l.as_str()));
     for event in events {
-        let (id, had) = match event {
-            Event::Added(id) | Event::Deleted(id) | Event::Labels { id, .. } => {
-                (id.as_str(), find(&tx, home, id)?)
-            }
-        };
-        match (event, had) {
+        let (Event::Added(id) | Event::Deleted(id) | Event::Labels { id, .. }) = event;
+        match (event, find(&tx, labels, id)?) {
             (Event::Added(_), Some(_)) => {}
             (Event::Deleted(_), had) => {
                 missing.retain(|m| *m != id);
-                if let Some(had) = had {
+                if let Some((had, _)) = had {
                     drop_mail(&tx, had)?;
                     changed = true;
                 }
             }
-            (Event::Labels { added, .. }, had) if leaves(added) => {
-                missing.retain(|m| *m != id);
-                put_away.insert(id);
-                if let Some(had) = had {
+            (Event::Labels { added, removed, .. }, Some((had, stands))) => {
+                let is_in = |list: &[String], label: &str| list.iter().any(|l| l == label);
+                let away = labels.away(stands);
+                let to = AWAY.into_iter().find(|l| is_in(added, l));
+                if let Some(folder) = to.and_then(|l| labels.folder(l)) {
+                    if folder != stands {
+                        put_away(&tx, had, folder)?;
+                        changed = true;
+                    }
+                } else if away.is_some_and(|l| is_in(removed, l)) {
+                    // Asked for as it is now: PM hasn't kept its labels.
                     drop_mail(&tx, had)?;
                     changed = true;
+                    missing.push(id);
+                    continue;
                 }
-            }
-            (Event::Labels { added, removed, .. }, Some(had)) => {
+                let at_home = away.is_none() && to.is_none();
                 for (list, on) in [(added, true), (removed, false)] {
                     for label in list {
-                        changed |= match (label.as_str(), labels.folder(label)) {
-                            ("UNREAD", _) => put_seen(&tx, had, !on)?,
-                            ("STARRED", _) => put_flagged(&tx, had, on)?,
-                            (_, Some(folder)) if on => wear(&tx, had, folder)?,
-                            (_, Some(folder)) => take_off(&tx, had, folder)?,
-                            _ => false,
-                        };
+                        changed |= mark(&tx, labels, had, label, on, at_home)?;
                     }
                 }
             }
-            (Event::Labels { removed, .. }, None) if put_away.contains(id) && !leaves(removed) => {}
             // Asked for as it is now, whatever happened to it on the way.
             (_, None) => {
-                put_away.remove(id);
-                if !missing.contains(&id) {
+                if !missing.contains(&id.as_str()) {
                     missing.push(id);
                 }
             }
@@ -332,35 +358,63 @@ pub fn follow(
     Ok((changed, missing))
 }
 
+/// One label of a mail, on or off: a mark, or for a mail `at_home` a folder.
+fn mark(
+    conn: &Connection,
+    labels: &Labels,
+    id: i64,
+    label: &str,
+    on: bool,
+    at_home: bool,
+) -> Result<bool> {
+    match (label, labels.folder(label)) {
+        ("UNREAD", _) => put_seen(conn, id, !on),
+        ("STARRED", _) => put_flagged(conn, id, on),
+        (label, _) if !at_home || AWAY.contains(&label) => Ok(false),
+        (_, Some(folder)) if on => wear(conn, id, folder),
+        (_, Some(folder)) => take_off(conn, id, folder),
+        _ => Ok(false),
+    }
+}
+
 /// Bring what PM has to Gmail's own lists: the mails that are `there`, and which of them wear each label.
 pub fn compare(
     conn: &Connection,
-    home: i64,
     labels: &Labels,
     there: &HashSet<String>,
     lists: &HashMap<String, HashSet<String>>,
 ) -> Result<bool> {
     let tx = conn.unchecked_transaction()?;
-    let had: Vec<(i64, String)> = tx
-        .prepare("SELECT id, remote_id FROM mail_messages WHERE folder_id = ?1 AND remote_id IS NOT NULL")?
-        .query_map([home], |r| Ok((r.get(0)?, r.get(1)?)))?
+    let had: Vec<(i64, String, i64)> = tx
+        .prepare(&format!(
+            "SELECT id, remote_id, folder_id FROM mail_messages \
+              WHERE folder_id IN ({}) AND remote_id IS NOT NULL",
+            labels.places()
+        ))?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
         .collect::<std::result::Result<_, _>>()?;
     let mut changed = false;
-    for (id, remote_id) in had {
-        if !there.contains(&remote_id) {
+    for (id, remote_id, stands) in had {
+        let was = labels.away(stands);
+        // Where Gmail's list couldn't be read, a mail is where it was.
+        let away = AWAY.into_iter().find(|l| {
+            lists
+                .get(*l)
+                .map_or(was == Some(*l), |list| list.contains(&remote_id))
+        });
+        if !there.contains(&remote_id) || (was.is_some() && away.is_none()) {
+            // Gone, or back out of the bin: then it is asked for again, with its labels.
             drop_mail(&tx, id)?;
             changed = true;
             continue;
         }
+        if let Some(folder) = away.filter(|_| away != was).and_then(|l| labels.folder(l)) {
+            put_away(&tx, id, folder)?;
+            changed = true;
+        }
         for (label, wearing) in lists {
             let on = wearing.contains(&remote_id);
-            changed |= match (label.as_str(), labels.folder(label)) {
-                ("UNREAD", _) => put_seen(&tx, id, !on)?,
-                ("STARRED", _) => put_flagged(&tx, id, on)?,
-                (_, Some(folder)) if on => wear(&tx, id, folder)?,
-                (_, Some(folder)) => take_off(&tx, id, folder)?,
-                _ => false,
-            };
+            changed |= mark(&tx, labels, id, label, on, away.is_none())?;
         }
     }
     tx.commit()?;

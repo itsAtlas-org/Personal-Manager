@@ -62,7 +62,9 @@ impl Asked {
 }
 
 /// Gmail's own labels, as far as PM asks for them.
-const OWN: [&str; 5] = ["INBOX", "SENT", "DRAFT", "UNREAD", "STARRED"];
+const OWN: [&str; 7] = [
+    "INBOX", "SENT", "DRAFT", "UNREAD", "STARRED", "SPAM", "TRASH",
+];
 
 /// The line PM's log gets of an answer that is no answer: which question, the status, and Google's reason
 /// codes. Nothing else of what Gmail said.
