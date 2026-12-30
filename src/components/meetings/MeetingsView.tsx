@@ -176,7 +176,7 @@ function Begin({ busy, run, backgroundModel, onOpenVoice }: { busy: boolean; run
       <div>
         <SettingRow
           label="Record what this computer plays too"
-          description="For an online call: PM then hears the others as well as you."
+          description={`For an online call: PM then hears the others as well as you.${onMac() ? "" : " The call has to use the same loudspeakers or headphones as this computer."}`}
         >
           {(a11y) => <Toggle {...a11y} checked={computer} onChange={setComputer} />}
         </SettingRow>
@@ -266,16 +266,22 @@ function Heard({ computer }: { computer: Meeting["computer"] }) {
   return (
     <p role="status" className="text-xs text-ink3">
       {computer.is === "off" && "PM records your microphone."}
-      {computer.is === "heard" && "PM records your microphone and what this computer plays."}
+      {computer.is === "heard" &&
+        (onMac()
+          ? "PM records your microphone and what this computer plays."
+          : "PM records your microphone and what plays on the loudspeakers or headphones this computer uses. A call on other ones is missing.")}
       {computer.is === "quiet" && (
         <>
           PM records your microphone. This computer hasn’t played anything yet.
-          {` ${/mac/i.test(navigator.platform) ? ALLOW_ON_MAC : SAME_OUTPUT}`}
+          {` ${onMac() ? ALLOW_ON_MAC : SAME_OUTPUT}`}
         </>
       )}
     </p>
   );
 }
+
+/** There PM hears what goes to any output. */
+const onMac = () => /mac/i.test(navigator.platform);
 
 /** A Mac that was told no gives PM silence, and doesn't say so. */
 const ALLOW_ON_MAC =

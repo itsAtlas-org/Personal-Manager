@@ -557,7 +557,10 @@ describe("ModFrame", () => {
     modCall.mockResolvedValue({ kind: "page", action: "voice.start", args: { again: null } });
     startModDictation.mockResolvedValueOnce({ id: 3, company: null, live: true });
     mount("first");
-    const { port } = connect(await theFrame());
+    const frame = await theFrame();
+    const { port } = connect(frame);
+    // Where the press was.
+    frame.focus();
     expect(await ask(port, { id: 1, method: "voice.start", args: {} })).toEqual({
       id: 1,
       ok: true,
@@ -580,6 +583,7 @@ describe("ModFrame", () => {
     const { unmount } = mount("first");
     const frame = await theFrame();
     const { port } = connect(frame);
+    frame.focus();
     await ask(port, { id: 1, method: "voice.start", args: {} });
     // The keyboard going into the frame is no reason.
     fireEvent.focusIn(frame);
@@ -594,6 +598,23 @@ describe("ModFrame", () => {
     // Before the session, or they would find nobody.
     const [leaves, closes] = [leaveDictation, modFrameClose].map((f) => f.mock.invocationCallOrder);
     expect(leaves[0]).toBeLessThan(closes[closes.length - 1]);
+    vi.unstubAllGlobals();
+  });
+
+  it("hands over what a company still writes down before the frame is taken down", async () => {
+    vi.stubGlobal("navigator", { userActivation: { isActive: true } });
+    modCall.mockResolvedValue({ kind: "page", action: "voice.start", args: { again: null } });
+    startModDictation.mockResolvedValueOnce({ id: 3, company: "OpenRouter", live: false });
+    mount("first");
+    const frame = await theFrame();
+    const { port } = connect(frame);
+    frame.focus();
+    await ask(port, { id: 1, method: "voice.start", args: {} });
+    const channel = modFrameOpen.mock.calls[modFrameOpen.mock.calls.length - 1][1] as (
+      message: unknown,
+    ) => void;
+    channel({ seq: 1, name: "lifecycle.suspend", payload: { reason: "hidden" } });
+    expect(leaveDictation.mock.calls).toEqual([[3]]);
     vi.unstubAllGlobals();
   });
 

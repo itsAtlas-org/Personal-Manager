@@ -28,13 +28,24 @@ const isNumber = (v: unknown): v is number => typeof v === "number" && Number.is
 /** For how long a press counts as fresh, in every webview PM has. */
 const FRESH_MS = 5000;
 
+interface Last {
+  id: number;
+  live: boolean;
+  late: Late;
+  ended: boolean;
+  /** All words are in the box, and a model is asked for a clean text of them. */
+  tidying?: boolean;
+  /** Whether its last words come to PM's own page, once that was asked. */
+  handed?: Promise<boolean>;
+}
+
 export class FrameVoice {
   /** The numbers this frame was given: it can end these, and have these tried again, and no others. */
   private readonly own = new Set<number>();
   /** The one begun last. */
-  private last: { id: number; live: boolean; late: Late; ended: boolean } | null = null;
-  /** When the user last did something in PM's own page. */
-  private outside = -Infinity;
+  private last: Last | null = null;
+  /** When the user last did something in PM's own page. Opening the frame's tab was that. */
+  private outside = performance.now();
   private closed = false;
 
   constructor(
@@ -85,24 +96,39 @@ export class FrameVoice {
   private end(): void {
     if (!this.last || this.last.ended) return;
     this.last.ended = true;
-    const { id, live } = this.last;
+    const { id, live, tidying } = this.last;
     // Without live words, all that was said is still to come.
-    void (live ? dropDictation(id) : stopDictation(id)).catch(() => {});
+    void (live || tidying ? dropDictation(id) : stopDictation(id)).catch(() => {});
   }
 
-  /** The frame is gone, or about to go. */
+  /** The frame is about to go, and nobody sees what still comes into it. It may come back into view all the
+   *  same: for it this one is over then, which the backend tells it. */
+  goes(): void {
+    if (this.last?.live) this.end();
+    else if (this.last) void this.handOver(this.last);
+  }
+
+  /** The frame is gone. */
   close(): void {
     this.closed = true;
     const { last } = this;
     if (!last) return;
     this.last = null;
-    if (last.live) void dropDictation(last.id).catch(() => {});
-    else {
-      const begin = (toCome: boolean) => {
+    const drop = () => void dropDictation(last.id).catch(() => {});
+    if (last.live) drop();
+    // Sound that waited in the frame to be tried again goes with it.
+    else void this.handOver(last).then((toCome) => toCome || drop());
+  }
+
+  private handOver(last: Last): Promise<boolean> {
+    last.handed ??= leaveDictation(last.id).then(
+      (toCome) => {
         if (toCome) last.late.begin();
-      };
-      void leaveDictation(last.id).then(begin, () => {});
-    }
+        return toCome;
+      },
+      () => false,
+    );
+    return last.handed;
   }
 
   stop(args: unknown): null {
@@ -111,6 +137,7 @@ export class FrameVoice {
       throw new PageRefusal("badArgs", "PM isn't listening for this mod by that number.");
     }
     // It may have ended by itself in the meantime.
+    if (tidy === true && this.last?.id === id) this.last.tidying = true;
     const tell = drop === true ? dropDictation : tidy === true ? tidyDictation : stopDictation;
     void tell(id).catch(() => {});
     return null;

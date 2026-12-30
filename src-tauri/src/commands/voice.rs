@@ -6,6 +6,7 @@
 //! asks [`voice_status`] again until it has ended. Then speaking into a text box: [`start_dictation`],
 //! and [`start_mod_dictation`] for one in a mod's page, open the microphone, and only while the Voice mod runs.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use serde::Serialize;
@@ -525,12 +526,18 @@ pub async fn start_mod_dictation(
     crate::blocking::spawn_blocking_result("voice", move || {
         // What is told says whose it is, and nothing is told before that is known.
         let number = Arc::new(OnceLock::new());
+        let left = AtomicBool::new(false);
         let tell = {
             let (app, number) = (app.clone(), number.clone());
             move |event| {
                 at_work(&app, &event);
                 let id = *number.wait();
                 if app.state::<Dictation>().was_left(id) {
+                    // The frame may come back into view before it goes. For it this one is over.
+                    if !left.swap(true, Ordering::SeqCst) {
+                        let (why, again) = (None, None);
+                        mods::api::tell_heard(&app, &session, id, &Event::Over { why, again });
+                    }
                     return on_left.send(event).is_ok();
                 }
                 mods::api::tell_heard(&app, &session, id, &event)
@@ -579,7 +586,7 @@ pub fn tidy_dictation(app: AppHandle, id: u64) {
 }
 
 /// The user left the tab of the mod it was for. The microphone closes, and the last words go to PM's own page,
-/// which shows them to copy. What waited to be tried again goes. Whether anything is still to come.
+/// which shows them to copy. Whether anything is still to come.
 #[tauri::command]
 pub fn leave_dictation(app: AppHandle, id: u64) -> bool {
     app.state::<Dictation>().leave(id)

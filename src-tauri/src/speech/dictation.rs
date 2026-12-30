@@ -302,17 +302,20 @@ impl Dictation {
             .take_if(|(whose, _)| *whose == id);
     }
 
-    /// Its page is gone, and the user wants the last words all the same: they come to whoever asks
-    /// [`Self::was_left`]. Sound that waited there to be tried again goes. Whether there is anything to come.
+    /// Its page is gone, or about to go, and the user wants the last words all the same: they come to whoever
+    /// asks [`Self::was_left`]. Whether there is anything to come.
     pub fn leave(&self, id: u64) -> bool {
-        self.ask(Some(id), STOP);
         let mut running = self.0.lock().unwrap();
-        let _ = running.unsent.take_if(|(whose, _)| *whose == id);
-        let at_work = running.now.as_ref().is_some_and(|(now, _)| *now == id);
-        if at_work {
-            running.left = Some(id);
+        let Some((_, asked)) = running.now.as_ref().filter(|(now, _)| *now == id) else {
+            return false;
+        };
+        if asked.fetch_max(STOP, Ordering::SeqCst) >= ASKED {
+            // Every word is told by then, and a clean text of them has no box to go into any more.
+            asked.store(DROP, Ordering::SeqCst);
+            return false;
         }
-        at_work
+        running.left = Some(id);
+        true
     }
 
     pub fn was_left(&self, id: u64) -> bool {
@@ -939,11 +942,14 @@ mod tests {
         let dictation = Dictation::default();
         let asks = || {
             let (sends, sent) = mpsc::channel();
+            let (go, wait) = mpsc::channel();
             let (id, told) = tidied(&dictation, move |_, mut waiting| {
+                wait.recv().unwrap();
                 sends.send(now(waiting.show(Some("OpenAI")))).unwrap();
             });
             // Too early is no answer.
             dictation.tidy(id);
+            go.send(()).unwrap();
             assert!(matches!(next(&told), Event::Tidying { .. }));
             (id, told, sent)
         };
@@ -975,6 +981,15 @@ mod tests {
 
     #[test]
     fn nobody_waits_for_a_clean_text_once_the_user_goes_on() {
+        gone_while_it_tidies(false);
+    }
+
+    #[test]
+    fn nor_once_its_page_is_gone() {
+        gone_while_it_tidies(true);
+    }
+
+    fn gone_while_it_tidies(leaves: bool) {
         let (speak, mic) = Microphone::scripted();
         let (tell, told) = telling();
         let (give, wait) = mpsc::channel::<()>();
@@ -996,7 +1011,12 @@ mod tests {
         dictation.tidy(id);
         assert!(wait.recv_timeout(LOOK * 3).is_err());
         assert!(dictation.is_on());
-        dictation.drop_it(id);
+        if leaves {
+            assert!(!dictation.leave(id), "there are no words to come");
+            assert!(!dictation.was_left(id));
+        } else {
+            dictation.drop_it(id);
+        }
         assert_eq!(next(&told), over(None));
         wait.recv().unwrap();
         assert!(told.recv().is_err());
@@ -1040,7 +1060,7 @@ mod tests {
         panic!("it goes on for nobody");
     }
 
-    /// Its page is gone, but not the wish: the last words are told, and what waited to be tried again goes.
+    /// Its page is gone, but not the wish: the last words are told.
     #[test]
     fn the_last_words_of_one_whose_page_is_gone_still_come() {
         let (speak, mic) = Microphone::scripted();
@@ -1058,6 +1078,14 @@ mod tests {
         // Nothing is at work any more.
         assert!(!dictation.leave(id));
 
+        // Nor is there anything to come of one that nobody wants, whether its thread has seen that or not.
+        let (_speak, mic) = Microphone::scripted();
+        let (tell, _told) = telling();
+        let id = dictation.begin(|| Ok(mic), echo, None, tell);
+        dictation.drop_it(id);
+        assert!(!dictation.leave(id));
+        assert!(!dictation.was_left(id));
+
         let (speak, mic) = Microphone::scripted();
         let (tell, told) = telling();
         let id = dictation.begin(|| Ok(mic), || Ok(Cut(Vec::new())), None, tell);
@@ -1066,9 +1094,10 @@ mod tests {
         say(&speak, 3);
         dictation.stop(id);
         assert!(matches!(next(&told), Event::Over { again: Some(_), .. }));
+        // Its page may still be there to try that again.
         assert!(!dictation.leave(id));
         assert!(!dictation.was_left(id));
-        assert!(dictation.again(id, echo, None, |_| true).is_none());
+        assert!(dictation.again(id, echo, None, |_| true).is_some());
     }
 
     #[test]
