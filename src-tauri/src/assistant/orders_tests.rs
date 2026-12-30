@@ -89,6 +89,11 @@ fn a_new_task_gets_the_day_the_line_names() {
     assert_eq!(made[0]["do_start"], "2026-12-30");
     assert_eq!(made[0]["deadline"], Value::Null);
 
+    // Today is a Tuesday, so that is the next one.
+    let on = asked(&conn, "add a task to renew the insurance on Tuesday", None);
+    let made = changes(&on, written("2027-01-12", ""));
+    assert_eq!(made[0]["do_start"], "2027-01-05");
+
     let of = asked(&conn, "add a task to water the garden", None);
     let garden = id(&of, "Garden");
     let made = changes(

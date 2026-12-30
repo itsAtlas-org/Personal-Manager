@@ -10,7 +10,15 @@
 // The password is typed into an uncontrolled-feeling field that is cleared the moment it is sent, and
 // nothing here keeps it: the backend saves it in the keychain and never gives it back.
 
-import { useCallback, useContext, useEffect, useRef, useState, type SetStateAction } from "react";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type SetStateAction,
+} from "react";
 import {
   addIcloudContacts,
   calendarOverview,
@@ -26,8 +34,6 @@ import {
   setIcloudCalendarEditing,
   stopIcloudContacts,
   switchIcloudContactsToCopyOnce,
-  syncCalendar,
-  syncIcloudContactsNow,
   turnOnIcloudCalendar,
   turnOnIcloudMail,
   unlinkIcloudAccount,
@@ -55,6 +61,7 @@ import type {
   ContactsMode,
   MailAccount,
 } from "../lib/types";
+import { syncItem, useSyncEnd, useSyncFailure } from "../lib/syncQueue";
 import { useBusyRun } from "../lib/useBusyRun";
 import { AppleCalendarPart } from "./AppleCalendarPart";
 import { AppleMailPart } from "./AppleMailPart";
@@ -67,7 +74,8 @@ import { CONNECTOR_ANCHORS } from "./settings/registry";
 import { Button, Callout, ConfirmDialog, Explain, Input, Skeleton } from "./ui";
 import { AccountCard, type ServiceTile } from "./connectors/AccountCard";
 import { CalendarGlyph, MailGlyph, PeopleGlyph } from "./connectors/serviceIcons";
-import { contactsTile, mailTile } from "./connectors/tiles";
+import { PartBar, ServiceParts, type AccountPart } from "./connectors/ServiceParts";
+import { contactsSync, contactsTile, mailSync, mailTile } from "./connectors/tiles";
 import { PageLink, SetupStep, SetupSteps } from "./connectors/SignInSetup";
 import { ConnectorSummaryContext, newest, useConnectorSummary } from "./connectorSummary";
 
@@ -91,6 +99,11 @@ type Part = "menu" | "calendar" | "mail";
 /** The tiles of an account's card. */
 type AppleTile = "calendar" | "mail" | "contacts";
 
+/** The "Sync now" of an Apple account's calendars, once they are read. */
+const calendarSync = (source: CalendarAccount | undefined) =>
+  source &&
+  syncItem("calendar", source.id, `iCloud Calendar (${source.id.slice("icloudcal:".length)})`);
+
 /** How each part of an Apple account stands, in the few words a tile has room for. */
 function appleTiles({
   read,
@@ -109,7 +122,7 @@ function appleTiles({
   syncing: boolean;
   mailbox: MailAccount | undefined;
   /** Null when the account has no contacts in PM. */
-  contacts: Pick<ServiceTile, "status" | "tone"> | null;
+  contacts: Pick<ServiceTile, "status" | "tone" | "sync"> | null;
 }): ServiceTile[] {
   const off = read
     ? ({ status: "Add", tone: "none" } as const)
@@ -140,9 +153,17 @@ function appleTiles({
       name: "Calendar",
       icon: <CalendarGlyph />,
       helpId: "settings-apple-calendar",
+      sync: !apple?.calendar || calendar === signedOut ? undefined : calendarSync(source),
       ...calendar,
     },
-    { key: "mail", name: "Mail", icon: <MailGlyph />, helpId: "settings-apple-mail", ...mail },
+    {
+      key: "mail",
+      name: "Mail",
+      icon: <MailGlyph />,
+      helpId: "settings-apple-mail",
+      sync: apple?.mail && !noPassword && mailbox ? mailSync(mailbox) : undefined,
+      ...mail,
+    },
     {
       key: "contacts",
       name: "Contacts",
@@ -203,7 +224,23 @@ const usesWords = (parts: Parts) => {
   return `PM ${does.length ? `${does.join(", ")}, and ` : ""}${last}.`;
 };
 
-export function AppleAccountConnection() {
+/** Told to the other blocks here about the same accounts: where the page is sorted by kind, each kind has
+ *  one of its own. */
+const CHANGED_EVENT = "pm:apple-accounts-changed";
+
+const KIND_TITLES: Record<AppleTile, string> = {
+  calendar: "iCloud Calendar",
+  mail: "iCloud Mail",
+  contacts: "iCloud Contacts",
+};
+
+export function AppleAccountConnection({
+  only,
+}: {
+  /** One kind of thing from every Apple account, drawn into the page's board like Google's and Outlook's.
+   *  Left out, a card for each account with everything it has. */
+  only?: AppleTile;
+} = {}) {
   const contacts = useContactsState();
   const { busy, error, setError, run: runBusy } = useBusyRun();
   // The Apple accounts' rows, with the contacts read they were asked after: `null` until the first
@@ -346,9 +383,22 @@ export function AppleAccountConnection() {
     return runBusy(label, fn);
   }
 
+  const self = useId();
   const after = () => {
     contacts.reloadSettling();
+    window.dispatchEvent(new CustomEvent(CHANGED_EVENT, { detail: self }));
   };
+  const { reload: reloadContacts } = contacts;
+  useEffect(() => {
+    const read = (e: Event) => {
+      if ((e as CustomEvent<string>).detail === self) return;
+      reloadContacts();
+      void refreshCalendars();
+      void refreshMail();
+    };
+    window.addEventListener(CHANGED_EVENT, read);
+    return () => window.removeEventListener(CHANGED_EVENT, read);
+  }, [self, reloadContacts, refreshCalendars, refreshMail]);
 
   const picks = useCalendarPicks({
     setOverview: changeOverview,
@@ -504,17 +554,13 @@ export function AppleAccountConnection() {
     else openStep({ kind: "link", appleId, mode });
   };
 
-  const syncCalendars = (appleId: string) =>
-    run(`calsync:${appleId}`, async () => {
-      try {
-        const n = await syncCalendar();
-        setNote(`Synced ${n} event${n === 1 ? "" : "s"}.`);
-      } finally {
-        // A refused password marks the account on the way out: read it either way.
-        await refreshCalendars();
-        contacts.reload();
-      }
-    });
+  // "Sync now" goes through the queue. A refused password marks the account on the way out: read it
+  // however the sync went.
+  useSyncEnd("calendar", () => {
+    void refreshCalendars();
+    contacts.reload();
+  });
+  useSyncEnd("icloud-contacts", after);
 
   const removeCalendars = (appleId: string) =>
     run(`calendar-off:${appleId}`, async () => {
@@ -580,12 +626,6 @@ export function AppleAccountConnection() {
     });
   };
 
-  const syncNow = (appleId: string) =>
-    run(`sync:${appleId}`, async () => {
-      await syncIcloudContactsNow(appleId);
-      after();
-    });
-
   const asks = useContactsAsks({
     provider: "icloud",
     run,
@@ -605,46 +645,232 @@ export function AppleAccountConnection() {
     }),
   );
 
+  /** All of one account: how each part stands, the settings of each, and what goes under them. */
+  const blockOf = (id: string) => {
+    const apple = apples.find((a) => a.apple_id === id);
+    // Contacts is there to show: its row, or links kept from before. A calendar-only account
+    // has neither.
+    const hasContacts = apple?.contacts === true || accounts.some((c) => c.email === id);
+    // An account the contacts read hasn't caught up with yet is drawn from its row alone.
+    const a: ContactsAccount = accounts.find((c) => c.email === id) ?? {
+      provider: "icloud",
+      email: id,
+      mode: null,
+      signed_in: apple?.has_password === true,
+      needs_reconnect: apple?.needs_reconnect === true,
+      sending: "off",
+      links: 0,
+      label_links: 0,
+      paused_since: null,
+      lists: { mode: "keep", copied: null },
+    };
+    const status = statusOf(contacts.statuses, a);
+    const sourceId = `icloudcal:${id}`;
+    const calendarSource = overview?.accounts?.find((s) => s.id === sourceId);
+    // Rows that couldn't be read don't say Calendar is off.
+    const parts = {
+      calendar: read !== null && (
+        <AppleCalendarPart
+          untitled={only !== undefined}
+          apple={apple}
+          source={calendarSource}
+          editing={overview?.editing[sourceId] ?? "off"}
+          unread={overviewError !== null}
+          calendars={calendarsOf(overview, sourceId)}
+          busy={busy}
+          syncing={picks.syncing}
+          contactsOffersReconnect={hasContacts && needsReconnect(a, status)}
+          partRef={(part) => {
+            calendarParts.current.set(id, part);
+          }}
+          onTurnOn={() => {
+            if (apple && !apple.needs_reconnect) void turnOn(id);
+            else openStep({ kind: "calendar", appleId: id });
+          }}
+          onReconnect={() => openStep({ kind: "reconnect", appleId: id }, "calendar")}
+          sync={calendarSync(calendarSource)}
+          onRemove={() => setRemovingCalendars(id)}
+          onEditing={(on) => void setEditing(id, on)}
+          onToggle={picks.toggle}
+          onToggleQuiet={picks.toggleQuiet}
+          onSetKind={picks.setKind}
+        />
+      ),
+      mail: read !== null && (
+        <AppleMailPart
+          untitled={only !== undefined}
+          on={apple?.mail === true}
+          signedOut={apple !== undefined && (!apple.has_password || apple.needs_reconnect)}
+          mailbox={mailboxes.find((m) => m.owner === id)}
+          busy={anyBusy}
+          offersReconnect={!(hasContacts && needsReconnect(a, status)) && apple?.calendar !== true}
+          partRef={(part) => {
+            mailParts.current.set(id, part);
+          }}
+          onTurnOn={() => {
+            const held = apple && apple.has_password && !apple.needs_reconnect;
+            if (held && isIcloudAddress(id)) void turnOnMail(id, null);
+            else openStep({ kind: "mail", appleId: id, ask: !held });
+          }}
+          onReconnect={() => openStep({ kind: "reconnect", appleId: id }, "mail")}
+          onRemove={() => setRemovingMail(id)}
+        />
+      ),
+      contacts: hasContacts ? (
+        <AccountBlock
+          account={a}
+          title={only ? undefined : "Contacts"}
+          passwordHeld={holdsPassword(id)}
+          status={status}
+          busy={busy}
+          configured
+          switchingToLive={false}
+          newMode="once"
+          onSwitchMode={(mode) => switchMode(a, mode)}
+          onLink={(mode) => {
+            if (a.mode !== null && (a.needs_reconnect || status?.signed_out))
+              openStep({ kind: "reconnect", appleId: id });
+            else linkContacts(a, mode);
+          }}
+          onSendOn={() => asks.turnOn(a, a.sending === "paused")}
+          onAskAgain={() => asks.turnOn(a, false)}
+          onSendOff={() => asks.sendOff(a.email)}
+          onPause={(paused) => asks.setPaused(a, paused)}
+          onLists={(mode) => asks.listsChosen(a, mode)}
+          onRemove={() => setRemoving(a)}
+          menuRef={(button) => {
+            menuButtons.current.set(id, button);
+          }}
+        />
+      ) : (
+        <>
+          {!only && <h4 className="text-sm font-semibold text-ink">Contacts</h4>}
+          <PartBar status="PM can keep this account’s contacts with your people.">
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={anyBusy}
+              onClick={() => openStep({ kind: "contacts", appleId: id })}
+            >
+              Add contacts
+            </Button>
+          </PartBar>
+        </>
+      ),
+    };
+    const foot = (
+      <>
+        {/* A finished copy deleted PM's password; Apple has to be told by hand. Only once
+                      the copy has a date and the rows were read after it, so a password PM still
+                      holds is never said to be gone. (Not twice for the account the note is about.) */}
+        {fresh &&
+          a.mode === "once" &&
+          !apple &&
+          status?.last_synced_at &&
+          note !== applePasswordDeletedFor(id) && (
+            <p className="mt-1 text-xs text-ink4">{APPLE_PASSWORD_DELETED}</p>
+          )}
+        {apple && (
+          <Button
+            className="mt-1"
+            variant="tertiary"
+            size="xs"
+            disabled={anyBusy}
+            onClick={() => setUnlinking(id)}
+          >
+            Unlink this Apple account
+          </Button>
+        )}
+      </>
+    );
+    const cardRef = (card: HTMLDivElement | null) => {
+      accountGroups.current.set(id, card);
+    };
+    const tiles = appleTiles({
+      read: read !== null,
+      apple,
+      source: calendarSource,
+      calendars: calendarsOf(overview, sourceId),
+      syncing: picks.syncing,
+      mailbox: mailboxes.find((m) => m.owner === id),
+      contacts: hasContacts ? { ...contactsTile(a, status), sync: contactsSync(a, status) } : null,
+    });
+    return { id, tiles, parts, foot, cardRef };
+  };
+  const blocks = ids.map(blockOf);
+
   const appleSources = overview?.accounts?.filter((s) => s.id.startsWith("icloudcal:")) ?? [];
+  const syncFailure = useSyncFailure(
+    "calendar",
+    only && only !== "calendar" ? [] : appleSources.map((s) => s.id),
+  );
+  const mine = blocks.flatMap((b) => b.tiles).filter((t) => !only || t.key === only);
   useConnectorSummary(
-    "apple-accounts",
+    only ? `apple-${only}` : "apple-accounts",
     !loaded
       ? null
-      : {
-          // An account kept only for its person links is not connected.
-          names: ids.filter(
-            (id) =>
-              apples.some((a) => a.apple_id === id) ||
-              accounts.some((a) => a.email === id && a.mode !== null),
-          ),
-          attention:
-            [
-              apples.some((a) => a.needs_reconnect) ||
-              accounts.some((a) => needsReconnect(a, statusOf(contacts.statuses, a)))
-                ? "Apple needs a new app-specific password"
-                : null,
-              appleSources.some((s) => s.state !== "ok") ? "An iCloud calendar didn’t sync" : null,
-              mailboxes.some((m) => !m.needs_reconnect && m.live.error)
-                ? "iCloud Mail didn’t sync"
-                : null,
-              contacts.statuses.some((s) => s.provider === "icloud" && s.error)
-                ? "Contacts has an error"
-                : null,
-              ...contactsWaiting(
-                accounts.filter((a) => a.mode !== null),
-                contacts.statuses.filter((s) => s.provider === "icloud"),
-              ),
-              error || readError || overviewError ? "Apple has an error" : null,
-            ]
-              .filter(Boolean)
-              .join(". ") || null,
-          lastSync: newest([
-            ...appleSources.map((s) => s.last_synced_at),
-            ...mailboxes.map((m) => m.last_synced_at),
-            ...accounts.map((a) => statusOf(contacts.statuses, a)?.last_synced_at),
-          ]),
-          syncing: picks.syncing,
-        },
+      : only
+        ? {
+            names: blocks
+              .filter((b) => b.tiles.some((t) => t.key === only && t.tone !== "none"))
+              .map((b) => b.id),
+            attention:
+              [
+                ...mine
+                  .filter((t) => t.tone === "attention")
+                  .map((t) => `${KIND_TITLES[only]}: ${t.status}`),
+                error || readError ? "Apple has an error" : null,
+              ]
+                .filter(Boolean)
+                .join(". ") || null,
+            lastSync: newest(
+              only === "calendar"
+                ? appleSources.map((s) => s.last_synced_at)
+                : only === "mail"
+                  ? mailboxes.map((m) => m.last_synced_at)
+                  : accounts.map((a) => statusOf(contacts.statuses, a)?.last_synced_at),
+            ),
+            syncing: only === "calendar" && picks.syncing,
+            syncs: mine.flatMap((t) => t.sync ?? []),
+          }
+        : {
+            // An account kept only for its person links is not connected.
+            names: ids.filter(
+              (id) =>
+                apples.some((a) => a.apple_id === id) ||
+                accounts.some((a) => a.email === id && a.mode !== null),
+            ),
+            attention:
+              [
+                apples.some((a) => a.needs_reconnect) ||
+                accounts.some((a) => needsReconnect(a, statusOf(contacts.statuses, a)))
+                  ? "Apple needs a new app-specific password"
+                  : null,
+                appleSources.some((s) => s.state !== "ok")
+                  ? "An iCloud calendar didn’t sync"
+                  : null,
+                mailboxes.some((m) => !m.needs_reconnect && m.live.error)
+                  ? "iCloud Mail didn’t sync"
+                  : null,
+                contacts.statuses.some((s) => s.provider === "icloud" && s.error)
+                  ? "Contacts has an error"
+                  : null,
+                ...contactsWaiting(
+                  accounts.filter((a) => a.mode !== null),
+                  contacts.statuses.filter((s) => s.provider === "icloud"),
+                ),
+                error || readError || overviewError ? "Apple has an error" : null,
+              ]
+                .filter(Boolean)
+                .join(". ") || null,
+            lastSync: newest([
+              ...appleSources.map((s) => s.last_synced_at),
+              ...mailboxes.map((m) => m.last_synced_at),
+              ...accounts.map((a) => statusOf(contacts.statuses, a)?.last_synced_at),
+            ]),
+            syncing: picks.syncing,
+            syncs: mine.flatMap((t) => t.sync ?? []),
+          },
   );
 
   function openStep(next: Step, part: Part = "menu", from: HTMLElement | null = focused()) {
@@ -667,262 +893,51 @@ export function AppleAccountConnection() {
     setStep(null);
   }
 
-  return (
-    <div
-      ref={root}
-      id={CONNECTOR_ANCHORS.appleContacts}
-      data-settings-section
-      data-help="settings-apple-contacts"
-    >
-      <div className="flex items-center gap-1">
-        <h4 className="text-sm font-semibold text-ink">Apple accounts</h4>
-        <Explain title="What can PM do with an Apple account?">
-          <p>{APPLE_BLURB}</p>
-        </Explain>
-      </div>
-
-      {/* Nothing is drawn from half a read: a Copy once account would say its password is gone, or an
-          account its people aren't linked, before PM knows. */}
-      {!loaded && (
-        <div className="mt-3 flex flex-col gap-1.5">
-          <Skeleton className="h-7 w-full" />
-        </div>
-      )}
-
-      {loaded && ids.length > 0 && (
-        <ul className={onPage ? "conn-cards mt-2" : "mt-2 divide-y divide-rule"}>
-          {ids.map((id) => {
-            const apple = apples.find((a) => a.apple_id === id);
-            // Contacts is there to show: its row, or links kept from before. A calendar-only account
-            // has neither.
-            const hasContacts = apple?.contacts === true || accounts.some((c) => c.email === id);
-            // An account the contacts read hasn't caught up with yet is drawn from its row alone.
-            const a: ContactsAccount = accounts.find((c) => c.email === id) ?? {
-              provider: "icloud",
-              email: id,
-              mode: null,
-              signed_in: apple?.has_password === true,
-              needs_reconnect: apple?.needs_reconnect === true,
-              sending: "off",
-              links: 0,
-              label_links: 0,
-              paused_since: null,
-              lists: { mode: "keep", copied: null },
-            };
-            const status = statusOf(contacts.statuses, a);
-            const sourceId = `icloudcal:${id}`;
-            const calendarSource = overview?.accounts?.find((s) => s.id === sourceId);
-            // Rows that couldn't be read don't say Calendar is off.
-            const parts = {
-              calendar: read !== null && (
-                <AppleCalendarPart
-                  apple={apple}
-                  source={calendarSource}
-                  editing={overview?.editing[sourceId] ?? "off"}
-                  unread={overviewError !== null}
-                  calendars={calendarsOf(overview, sourceId)}
-                  busy={busy}
-                  syncing={picks.syncing}
-                  contactsOffersReconnect={hasContacts && needsReconnect(a, status)}
-                  partRef={(part) => {
-                    calendarParts.current.set(id, part);
-                  }}
-                  onTurnOn={() => {
-                    if (apple && !apple.needs_reconnect) void turnOn(id);
-                    else openStep({ kind: "calendar", appleId: id });
-                  }}
-                  onReconnect={() => openStep({ kind: "reconnect", appleId: id }, "calendar")}
-                  onSync={() => void syncCalendars(id)}
-                  onRemove={() => setRemovingCalendars(id)}
-                  onEditing={(on) => void setEditing(id, on)}
-                  onToggle={picks.toggle}
-                  onToggleQuiet={picks.toggleQuiet}
-                  onSetKind={picks.setKind}
-                />
-              ),
-              mail: read !== null && (
-                <AppleMailPart
-                  on={apple?.mail === true}
-                  signedOut={apple !== undefined && (!apple.has_password || apple.needs_reconnect)}
-                  mailbox={mailboxes.find((m) => m.owner === id)}
-                  busy={anyBusy}
-                  offersReconnect={
-                    !(hasContacts && needsReconnect(a, status)) && apple?.calendar !== true
-                  }
-                  partRef={(part) => {
-                    mailParts.current.set(id, part);
-                  }}
-                  onTurnOn={() => {
-                    const held = apple && apple.has_password && !apple.needs_reconnect;
-                    if (held && isIcloudAddress(id)) void turnOnMail(id, null);
-                    else openStep({ kind: "mail", appleId: id, ask: !held });
-                  }}
-                  onReconnect={() => openStep({ kind: "reconnect", appleId: id }, "mail")}
-                  onRemove={() => setRemovingMail(id)}
-                />
-              ),
-              contacts: hasContacts ? (
-                <AccountBlock
-                  account={a}
-                  title="Contacts"
-                  passwordHeld={holdsPassword(id)}
-                  status={status}
-                  busy={busy}
-                  configured
-                  switchingToLive={false}
-                  newMode="once"
-                  onSwitchMode={(mode) => switchMode(a, mode)}
-                  onLink={(mode) => {
-                    if (a.mode !== null && (a.needs_reconnect || status?.signed_out))
-                      openStep({ kind: "reconnect", appleId: id });
-                    else linkContacts(a, mode);
-                  }}
-                  onSendOn={() => asks.turnOn(a, a.sending === "paused")}
-                  onAskAgain={() => asks.turnOn(a, false)}
-                  onSendOff={() => asks.sendOff(a.email)}
-                  onSync={() => syncNow(id)}
-                  onPause={(paused) => asks.setPaused(a, paused)}
-                  onLists={(mode) => asks.listsChosen(a, mode)}
-                  onRemove={() => setRemoving(a)}
-                  menuRef={(button) => {
-                    menuButtons.current.set(id, button);
-                  }}
-                />
-              ) : (
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-sm text-ink2">Contacts</span>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    disabled={anyBusy}
-                    onClick={() => openStep({ kind: "contacts", appleId: id })}
-                  >
-                    Add contacts
-                  </Button>
-                </div>
-              ),
-            };
-            const foot = (
-              <>
-                {/* A finished copy deleted PM's password; Apple has to be told by hand. Only once
-                      the copy has a date and the rows were read after it, so a password PM still
-                      holds is never said to be gone. (Not twice for the account the note is about.) */}
-                {fresh &&
-                  a.mode === "once" &&
-                  !apple &&
-                  status?.last_synced_at &&
-                  note !== applePasswordDeletedFor(id) && (
-                    <p className="mt-1 text-xs text-ink4">{APPLE_PASSWORD_DELETED}</p>
-                  )}
-                {apple && (
-                  <Button
-                    className="mt-1"
-                    variant="tertiary"
-                    size="xs"
-                    disabled={anyBusy}
-                    onClick={() => setUnlinking(id)}
-                  >
-                    Unlink this Apple account
-                  </Button>
-                )}
-              </>
-            );
-            const cardRef = (card: HTMLDivElement | null) => {
-              accountGroups.current.set(id, card);
-            };
-            if (!onPage) {
-              return (
-                <li key={id} className="py-2">
-                  {/* Named by the address, so two accounts' buttons are told apart. */}
-                  <div ref={cardRef} role="group" aria-label={id} tabIndex={-1}>
-                    <span className="block truncate text-sm font-medium text-ink">{id}</span>
-                    {parts.calendar}
-                    {parts.mail}
-                    <div className="mt-3 border-t border-rule pt-2">{parts.contacts}</div>
-                    {foot}
-                  </div>
-                </li>
-              );
-            }
-            const tiles = appleTiles({
-              read: read !== null,
-              apple,
-              source: calendarSource,
-              calendars: calendarsOf(overview, sourceId),
-              syncing: picks.syncing,
-              mailbox: mailboxes.find((m) => m.owner === id),
-              contacts: hasContacts ? contactsTile(a, status, busy) : null,
-            });
-            // A link to this block is about whatever needs something, or else the contacts.
-            const landing =
-              landed && id === (ids.find((i) => signedOut.has(i)) ?? ids[0])
-                ? (tiles.find((t) => t.tone === "attention")?.key ?? "contacts")
-                : null;
-            const open = opened ? (opened.appleId === id ? opened.part : null) : landing;
-            return (
-              <li key={id}>
-                <AccountCard
-                  name={id}
-                  cardRef={cardRef}
-                  tiles={tiles}
-                  open={open}
-                  onOpen={(part) => {
-                    setOpened({ appleId: id, part: part as AppleTile | null });
-                  }}
-                  foot={foot}
-                >
-                  {open !== null && parts[open as AppleTile]}
-                </AccountCard>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-
-      {step ? (
-        <PasswordStep
-          key={stepKey(step)}
-          step={step}
-          apple={step.kind === "new" ? undefined : apples.find((a) => a.apple_id === step.appleId)}
-          held={
-            step.kind === "mail"
-              ? !step.ask
-              : (step.kind === "link" || step.kind === "contacts") &&
-                !step.ask &&
-                holdsPassword(step.appleId)
-          }
-          busy={anyBusy}
-          asking={busy?.startsWith("link:") === true}
-          onSubmit={submit}
-          onAdd={(appleId, mode) => {
-            const retry: Step =
-              step.kind === "link"
-                ? { kind: "link", appleId, mode, ask: true }
-                : { kind: "contacts", appleId, mode, ask: true };
-            void addContacts(appleId, mode, retry);
-          }}
-          onAddMail={(appleId, address) => void turnOnMail(appleId, address)}
-          onCancel={() => {
-            // A refusal belongs to the step that got it.
-            setError(null);
-            closeStep();
-          }}
-        />
-      ) : (
-        loaded && (
-          <div className="mt-3" data-help="settings-apple-link">
-            <Button
-              ref={linkButton}
-              variant={ids.length === 0 ? "primary" : "secondary"}
-              disabled={anyBusy}
-              onClick={() => openStep({ kind: "new" })}
-            >
-              {ids.length === 0 ? "Link an Apple account" : "Link another Apple account"}
-            </Button>
-          </div>
-        )
-      )}
-
+  const stepForm = step && (
+    <PasswordStep
+      key={stepKey(step)}
+      step={step}
+      first={only}
+      apple={step.kind === "new" ? undefined : apples.find((a) => a.apple_id === step.appleId)}
+      held={
+        step.kind === "mail"
+          ? !step.ask
+          : (step.kind === "link" || step.kind === "contacts") &&
+            !step.ask &&
+            holdsPassword(step.appleId)
+      }
+      busy={anyBusy}
+      asking={busy?.startsWith("link:") === true}
+      onSubmit={submit}
+      onAdd={(appleId, mode) => {
+        const retry: Step =
+          step.kind === "link"
+            ? { kind: "link", appleId, mode, ask: true }
+            : { kind: "contacts", appleId, mode, ask: true };
+        void addContacts(appleId, mode, retry);
+      }}
+      onAddMail={(appleId, address) => void turnOnMail(appleId, address)}
+      onCancel={() => {
+        // A refusal belongs to the step that got it.
+        setError(null);
+        closeStep();
+      }}
+    />
+  );
+  const linkIn = loaded && !step && (
+    <div className="mt-3" data-help="settings-apple-link">
+      <Button
+        ref={linkButton}
+        variant={ids.length === 0 ? "primary" : "secondary"}
+        disabled={anyBusy}
+        onClick={() => openStep({ kind: "new" })}
+      >
+        {ids.length === 0 ? "Link an Apple account" : "Link another Apple account"}
+      </Button>
+    </div>
+  );
+  const says = (
+    <>
       {note && <p className="mt-2 text-xs text-st-quick">{note}</p>}
       {readError && (
         <Callout as="p" className="mt-2">
@@ -934,12 +949,15 @@ export function AppleAccountConnection() {
           PM couldn&rsquo;t read your calendars: {overviewError}
         </Callout>
       )}
-      {error && (
+      {(error ?? syncFailure) && (
         <Callout as="p" className="mt-2">
-          {error}
+          {error ?? syncFailure}
         </Callout>
       )}
-
+    </>
+  );
+  const dialogs = (
+    <>
       {removing && (
         <ContactsRemoveDialog
           account={removing}
@@ -1011,6 +1029,133 @@ export function AppleAccountConnection() {
           applePartsWords({ ...apples.find((a) => a.apple_id === removingMail), mail: false }),
         )}
       </ConfirmDialog>
+    </>
+  );
+
+  if (only) {
+    const has = (b: (typeof blocks)[number]) =>
+      b.tiles.some((t) => t.key === only && t.tone !== "none");
+    const parts: AccountPart[] | null = !loaded
+      ? null
+      : blocks.filter(has).map((b) => {
+          const { status, tone, sync } = b.tiles.find((t) => t.key === only)!;
+          return {
+            account: b.id,
+            status,
+            tone,
+            sync,
+            body: (
+              <div ref={b.cardRef} role="group" aria-label={b.id} tabIndex={-1}>
+                {b.parts[only]}
+                {b.foot}
+              </div>
+            ),
+          };
+        });
+    return (
+      <div data-help={`settings-apple-${only}`}>
+        <ServiceParts
+          service={only}
+          title={KIND_TITLES[only]}
+          about={{ title: "What can PM do with an Apple account?", body: <p>{APPLE_BLURB}</p> }}
+          parts={parts}
+          add={() => (
+            <>
+              {/* An account PM has already may only need this switched on. */}
+              {blocks
+                .filter((b) => !has(b))
+                .map((b) => (
+                  <div key={b.id} ref={b.cardRef} role="group" aria-label={b.id} tabIndex={-1}>
+                    <p className="conn-card-name mt-2">{b.id}</p>
+                    {b.parts[only]}
+                  </div>
+                ))}
+              {linkIn}
+            </>
+          )}
+          notes={
+            <>
+              {stepForm}
+              {says}
+            </>
+          }
+        />
+        {dialogs}
+      </div>
+    );
+  }
+
+  return (
+    <div
+      ref={root}
+      id={CONNECTOR_ANCHORS.appleContacts}
+      data-settings-section
+      data-help="settings-apple-contacts"
+    >
+      <div className="flex items-center gap-1">
+        <h4 className="text-sm font-semibold text-ink">Apple accounts</h4>
+        <Explain title="What can PM do with an Apple account?">
+          <p>{APPLE_BLURB}</p>
+        </Explain>
+      </div>
+
+      {/* Nothing is drawn from half a read: a Copy once account would say its password is gone, or an
+          account its people aren't linked, before PM knows. */}
+      {!loaded && (
+        <div className="mt-3 flex flex-col gap-1.5">
+          <Skeleton className="h-7 w-full" />
+        </div>
+      )}
+
+      {loaded && ids.length > 0 && (
+        <ul className={onPage ? "conn-cards mt-2" : "mt-2 divide-y divide-rule"}>
+          {blocks.map(({ id, tiles, parts, foot, cardRef }) => {
+            if (!onPage) {
+              return (
+                <li key={id} className="py-2">
+                  {/* Named by the address, so two accounts' buttons are told apart. */}
+                  <div ref={cardRef} role="group" aria-label={id} tabIndex={-1}>
+                    <span className="block truncate text-sm font-medium text-ink">{id}</span>
+                    {parts.calendar}
+                    {parts.mail}
+                    <div className="mt-3 border-t border-rule pt-2">{parts.contacts}</div>
+                    {foot}
+                  </div>
+                </li>
+              );
+            }
+            // A link to this block is about whatever needs something, or else the contacts.
+            const landing =
+              landed && id === (ids.find((i) => signedOut.has(i)) ?? ids[0])
+                ? (tiles.find((t) => t.tone === "attention")?.key ?? "contacts")
+                : null;
+            const open = opened ? (opened.appleId === id ? opened.part : null) : landing;
+            return (
+              <li key={id}>
+                <AccountCard
+                  name={id}
+                  cardRef={cardRef}
+                  tiles={tiles}
+                  open={open}
+                  onOpen={(part) => {
+                    setOpened({ appleId: id, part: part as AppleTile | null });
+                  }}
+                  foot={foot}
+                >
+                  {open !== null && parts[open as AppleTile]}
+                </AccountCard>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {stepForm}
+      {linkIn}
+
+      {says}
+
+      {dialogs}
     </div>
   );
 }
@@ -1019,6 +1164,7 @@ export function AppleAccountConnection() {
  *  to use it for, and adding contacts or mail beside another part asks for none. */
 function PasswordStep({
   step,
+  first,
   apple,
   held,
   busy,
@@ -1029,6 +1175,8 @@ function PasswordStep({
   onCancel,
 }: {
   step: Step;
+  /** What a new account is ticked for: everything, unless the page is about one kind. */
+  first?: AppleTile;
   /** The row of the account the step is about, if it has one. */
   apple: AppleAccount | undefined;
   /** PM holds the password already: only the contacts choice, or the mail address, is asked. */
@@ -1048,9 +1196,9 @@ function PasswordStep({
   const [mode, setMode] = useState<ContactsMode>(
     (step.kind === "link" || step.kind === "contacts" ? step.mode : undefined) ?? "once",
   );
-  const [useCalendar, setUseCalendar] = useState(true);
-  const [useMail, setUseMail] = useState(true);
-  const [useContacts, setUseContacts] = useState(true);
+  const [useCalendar, setUseCalendar] = useState(!first || first === "calendar");
+  const [useMail, setUseMail] = useState(!first || first === "mail");
+  const [useContacts, setUseContacts] = useState(!first || first === "contacts");
   const [address, setAddress] = useState((step.kind === "mail" && step.address) || "");
   // An Apple ID can be any address: then its iCloud Mail address is asked for.
   const wantsMail = step.kind === "mail" || (step.kind === "new" && useMail);

@@ -397,8 +397,9 @@ async fn run_consent_inner(
     // Wait for Google to redirect back with the code (blocking accept, off-runtime).
     let expected_state = state.clone();
     let label = success_label.to_string();
+    let stopped = shown.stopped();
     let code = tokio::task::spawn_blocking(move || {
-        oauth_loopback::wait_for_redirect(listener, &expected_state, "Google", &label)
+        oauth_loopback::wait_for_redirect(listener, &expected_state, "Google", &label, &stopped)
     })
     .await
     .map_err(|e| Error::Other(format!("sign-in task panicked: {e}")))??;

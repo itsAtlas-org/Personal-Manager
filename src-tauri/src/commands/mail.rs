@@ -148,6 +148,15 @@ pub fn sync_mail_now(window: tauri::Window, app: AppHandle) -> Result<()> {
     Ok(())
 }
 
+/// Look for new mail in one mailbox, and answer when that is done: old mail that is still being copied
+/// isn't waited for. What came of it is in [`mail_overview`].
+#[tauri::command]
+pub async fn sync_mailbox(window: tauri::Window, app: AppHandle, source_id: String) -> Result<()> {
+    require_own_mail(&window, &app)?;
+    mail::look_now(&app, source_id).await;
+    Ok(())
+}
+
 /// The Mail tab opened or the window came back: look for new mail, at most once a minute.
 #[tauri::command]
 pub fn sync_mail_if_due(window: tauri::Window, app: AppHandle) -> Result<()> {
@@ -177,7 +186,7 @@ mod tests {
             );
             found += 1;
         }
-        assert_eq!(found, 6);
+        assert_eq!(found, 7);
         let guard = shipped.split("fn require_own_mail").nth(1).unwrap();
         let guard = guard.split("\n}\n").next().unwrap();
         assert!(

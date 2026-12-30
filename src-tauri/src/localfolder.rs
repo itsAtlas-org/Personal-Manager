@@ -35,6 +35,11 @@
 //! per-file decision — a save re-embeds within seconds without a full walk — and the watch set is kept
 //! in step with the registry by [`diff_watch_set`]. Both paths converge on the shared `react`/
 //! `apply_actions` semantics; nothing here duplicates them.
+//!
+//! **Files that are only in the cloud.** A folder iCloud Drive or another sync program keeps can list
+//! files whose contents aren't on this computer ([`crate::cloud_files`]). Reading one downloads it, so
+//! PM leaves them alone, and says how many there are, until the person tells it to download them
+//! ([`LocalScope::download`]). One that is known already keeps what PM read of it.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -50,7 +55,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use crate::connector_sync::StartedBy;
 use crate::error::{Error, Result};
 use crate::vault::hold::spawn_blocking;
-use crate::{connector_sync, db, index_only, ingest, AppState};
+use crate::{cloud_files, connector_sync, db, index_only, ingest, AppState};
 
 /// The `connector_sources.provider` / `.service` for a tracked local folder (the pair the v14 schema
 /// reserved for exactly this — free TEXT, so no constraint change).
@@ -859,6 +864,20 @@ pub struct LocalFolder {
     pub twice: bool,
     /// The key of a tracked folder inside this one.
     pub contains: Option<String>,
+    /// Whether this is iCloud Drive's own folder.
+    pub icloud: bool,
+    /// [`LocalScope::download`].
+    pub download: Option<bool>,
+    /// [`LocalScope::cloud_only`].
+    pub cloud_only: CloudOnly,
+}
+
+/// The files a walk left unread because they are only in the cloud: how many, and how much there is to
+/// download.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CloudOnly {
+    pub files: u64,
+    pub bytes: u64,
 }
 
 /// What a tracked local folder indexes, persisted as JSON in `connector_sources.folder_ids`: the
@@ -871,10 +890,26 @@ pub struct LocalScope {
     /// Root-relative subfolders excluded from indexing (each skips that folder and its subtree).
     #[serde(default)]
     pub exclude: Vec<String>,
+    /// Whether PM may download the files that are only in the cloud, to read them. `None` for a folder
+    /// added before PM asked: it goes on downloading them, as it always has. A new one says no.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub download: Option<bool>,
+    /// What the last whole walk left unread for that reason.
+    #[serde(default)]
+    pub cloud_only: CloudOnly,
+}
+
+impl LocalScope {
+    fn may_download(&self) -> bool {
+        self.download.unwrap_or(true)
+    }
 }
 
 /// What a tracked folder is called: its own name, or its path when it has none (the root of a drive).
 fn folder_label(canonical: &Path) -> String {
+    if cloud_files::is_icloud_drive(canonical) {
+        return "iCloud Drive".to_string();
+    }
     match canonical.file_name() {
         Some(name) => name.to_string_lossy().to_string(),
         None => shown_path(&canonical.to_string_lossy()),
@@ -905,7 +940,7 @@ fn parse_scope(raw: &str) -> LocalScope {
     }
     LocalScope {
         root: raw.to_string(),
-        exclude: Vec::new(),
+        ..LocalScope::default()
     }
 }
 
@@ -1077,7 +1112,8 @@ fn add_folder(conn: &Connection, canonical: &Path) -> Result<String> {
     let label = folder_label(canonical);
     let scope_json = serde_json::to_string(&LocalScope {
         root: path,
-        exclude: Vec::new(),
+        download: Some(false),
+        ..LocalScope::default()
     })
     .map_err(|e| Error::Other(format!("encode local scope: {e}")))?;
     conn.execute(
@@ -1106,10 +1142,29 @@ pub fn get_scope(conn: &Connection, key: &str) -> Result<Option<LocalScope>> {
 /// apply the change (soft-remove now-excluded files, re-index any un-excluded ones). A no-op if the key
 /// isn't registered.
 pub fn set_excludes(conn: &Connection, key: &str, exclude: &[String]) -> Result<()> {
+    change_scope(conn, key, |scope| scope.exclude = exclude.to_vec())
+}
+
+/// Say whether PM may download a folder's files that are only in the cloud. A yes takes effect at the
+/// folder's next sync, which the UI starts. A no-op if the key isn't registered.
+pub fn set_download(conn: &Connection, key: &str, download: bool) -> Result<()> {
+    change_scope(conn, key, |scope| scope.download = Some(download))
+}
+
+/// Keep what a whole walk left unread because it is only in the cloud.
+fn set_cloud_only(conn: &Connection, key: &str, cloud_only: CloudOnly) -> Result<()> {
+    if get_scope(conn, key)?.is_some_and(|scope| scope.cloud_only == cloud_only) {
+        return Ok(());
+    }
+    change_scope(conn, key, |scope| scope.cloud_only = cloud_only)
+}
+
+/// Read a folder's scope, change it and write it back, under the caller's hold of the store.
+fn change_scope(conn: &Connection, key: &str, change: impl FnOnce(&mut LocalScope)) -> Result<()> {
     let Some(mut scope) = get_scope(conn, key)? else {
         return Ok(());
     };
-    scope.exclude = exclude.to_vec();
+    change(&mut scope);
     let json = serde_json::to_string(&scope)
         .map_err(|e| Error::Other(format!("encode local scope: {e}")))?;
     conn.execute(
@@ -1183,6 +1238,9 @@ fn stored_folders(conn: &Connection) -> Result<Vec<LocalFolder>> {
         let key = id.strip_prefix("local:").unwrap_or(&id).to_string();
         out.push(LocalFolder {
             key,
+            icloud: cloud_files::is_icloud_drive(Path::new(&scope.root)),
+            download: scope.download,
+            cloud_only: scope.cloud_only,
             path: scope.root,
             // A whole drive added before [`folder_label`] minded has Windows' prefix in its name.
             label: shown_path(&label),
@@ -1888,7 +1946,10 @@ fn allowed_moves<'a>(
                 if stop_asked(state) {
                     return None;
                 }
-                let bytes = std::fs::read(&f.abs_path).ok();
+                // Reading one that is only in the cloud would download it, for a comparison.
+                let bytes = (!cloud_files::only_in_cloud(&f.abs_path))
+                    .then(|| std::fs::read(&f.abs_path).ok())
+                    .flatten();
                 e.insert(bytes.map(|b| ingest::hex_digest(&b)))
             }
         };
@@ -2368,6 +2429,10 @@ fn keep_unchanged_index(
     let Some(before) = adopted.source_content_hash.as_deref() else {
         return Ok(());
     };
+    // Left to the reconcile, which asks whether it may be downloaded.
+    if cloud_files::only_in_cloud(&file.abs_path) {
+        return Ok(());
+    }
     if ingest::hex_digest(&std::fs::read(&file.abs_path)?) != before {
         return Ok(());
     }
@@ -2626,6 +2691,8 @@ struct FolderWork {
     /// The walk did not provably see everything — it hit `MAX_COLLECTED_FILES`, or a directory/entry
     /// it could not read. An incomplete enumeration; don't infer deletions from it.
     truncated: bool,
+    /// The system wouldn't let PM open the folder at all ([`refused_reason`]).
+    refused: bool,
     /// What the pre-pass moved, by new id: the files whose documents it adopted (#1211).
     adopted: HashMap<String, Adopted>,
     /// What phase 2 skips and the sweep marks missing ([`plan_walk`]).
@@ -2712,12 +2779,14 @@ fn gather_folder(state: &AppState, key: &str, walker: &WalkWith<'_>) -> Result<O
             known,
             missing: true,
             truncated: false,
+            refused: false,
             adopted: HashMap::new(),
             plan: WalkPlan::default(),
         }));
     }
     let before: std::collections::HashSet<String> = known.keys().cloned().collect();
     let (files, truncated) = walker(&root, &scope.exclude);
+    let refused = truncated && files.is_empty() && is_refused(&root);
     let files = one_path_per_file(files, &known);
     // Path continuity (#1211): a file replaced since the last pass, or while PM was closed, is its
     // document's file under a new id. Before the total is counted and the reconcile runs, so the old
@@ -2733,9 +2802,28 @@ fn gather_folder(state: &AppState, key: &str, walker: &WalkWith<'_>) -> Result<O
         known: pass.known,
         missing: false,
         truncated,
+        refused,
         adopted: pass.adopted,
         plan,
     }))
+}
+
+/// Whether the system keeps PM out of `root` itself.
+fn is_refused(root: &Path) -> bool {
+    std::fs::read_dir(root).is_err_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied)
+}
+
+/// What to do about a folder PM isn't let into. macOS asks the person once, the first time PM reads
+/// iCloud Drive, Documents, a USB drive and so on, and a no there can only be changed in its settings.
+fn refused_reason() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "macOS isn't letting PM read this folder. In System Settings, open Privacy & Security, then \
+         Files & Folders, and allow PM. If PM isn't listed there, add it under Full Disk Access. Then \
+         sync again."
+    } else {
+        "This computer isn't letting PM open this folder. Check that your account may read it, then \
+         sync again."
+    }
 }
 
 /// One sync pass: walk each folder off the lock, then reconcile it against the known set. Split out so
@@ -2841,7 +2929,9 @@ async fn run_local_sync(app: &AppHandle, folder: Option<String>) -> Result<usize
 
         // Per-folder failure gate (mirrors the cloud connectors, F-29): any failed item flags this
         // folder 'error' at finalize instead of a misleading 'ok', so the item retries next sync.
-        let mut folder_failed = false;
+        let mut folder_failed = w.refused;
+        let mut downloads = cloud_files::Downloads::default();
+        let mut cloud_only = CloudOnly::default();
         // A truncated walk (the file cap, or a directory/entry it could not read) is an INCOMPLETE
         // enumeration: surface it and, below, skip inferring deletions from absence so unseen files
         // aren't soft-deleted every sync. The note stays cause-agnostic because the user's next step is
@@ -2852,10 +2942,14 @@ async fn run_local_sync(app: &AppHandle, folder: Option<String>) -> Result<usize
         if w.truncated {
             issues.push(LocalSyncIssue {
                 name: w.root.to_string_lossy().to_string(),
-                reason: "Some of this folder couldn't be listed this sync (too many files, or a \
-                         subfolder PM couldn't read). Nothing was removed — PM tries again on the \
-                         next sync."
-                    .to_string(),
+                reason: if w.refused {
+                    refused_reason()
+                } else {
+                    "Some of this folder couldn't be listed this sync (too many files, or a \
+                     subfolder PM couldn't read). Nothing was removed — PM tries again on the \
+                     next sync."
+                }
+                .to_string(),
             });
         }
 
@@ -2886,8 +2980,19 @@ async fn run_local_sync(app: &AppHandle, folder: Option<String>) -> Result<usize
             };
             let outcome = match entry {
                 Some(known) => {
-                    reconcile_present_file(app, &w.root, f, known.as_ref(), &mut manifest_flush)
-                        .await?
+                    let mut cloud = CloudReads {
+                        downloads: &mut downloads,
+                        stopped: &|| local_sync_cancelled(app),
+                    };
+                    reconcile_present_file(
+                        app,
+                        &w.root,
+                        f,
+                        known.as_ref(),
+                        &mut manifest_flush,
+                        &mut cloud,
+                    )
+                    .await?
                 }
                 None => PresentOutcome::NoChange,
             };
@@ -2895,6 +3000,10 @@ async fn run_local_sync(app: &AppHandle, folder: Option<String>) -> Result<usize
                 PresentOutcome::Indexed => indexed += 1,
                 PresentOutcome::Updated => updated += 1,
                 PresentOutcome::NoChange => {}
+                PresentOutcome::OnlyInCloud => {
+                    cloud_only.files += 1;
+                    cloud_only.bytes += f.size;
+                }
                 PresentOutcome::NoText => {
                     skipped += 1;
                     record_local_issue(
@@ -2962,6 +3071,7 @@ async fn run_local_sync(app: &AppHandle, folder: Option<String>) -> Result<usize
         {
             let state = app.state::<AppState>();
             let conn = state.conn()?;
+            set_cloud_only(&conn, &w.key, cloud_only)?;
             finalize_or_flag(&conn, &w.key, folder_failed)?;
         }
     }
@@ -3018,8 +3128,46 @@ enum PresentOutcome {
     NoChange,
     /// The file rendered to no extractable text — kept out of the index; caller records an issue.
     NoText,
+    /// The file is new or changed, and only in the cloud: PM may not download it, or couldn't. What PM
+    /// already has of it stands, its stored modified time included, so the next pass asks again.
+    OnlyInCloud,
     /// The file couldn't be read/converted — caller records the reason + counts it failed.
     Failed(String),
+}
+
+/// What a reconcile needs for a file that is only in the cloud: the pass's downloads, and whether the
+/// person has pressed Stop meanwhile.
+struct CloudReads<'a> {
+    downloads: &'a mut cloud_files::Downloads,
+    stopped: &'a (dyn Fn() -> bool + Send + Sync),
+}
+
+/// Whether the file, which the reconcile wants to read, can be read here now: it is on this computer, or
+/// its folder lets PM download it and that worked.
+async fn is_here(app: &AppHandle, file: &LocalFile, cloud: &mut CloudReads<'_>) -> Result<bool> {
+    let path = file.abs_path.clone();
+    let away = spawn_blocking(move || cloud_files::only_in_cloud(&path))
+        .await
+        .map_err(|e| Error::Other(format!("local stat task panicked: {e}")))?;
+    if !away {
+        return Ok(true);
+    }
+    let may = {
+        let state = app.state::<AppState>();
+        let conn = state.conn()?;
+        may_download(&conn, &file.source_id)?
+    };
+    Ok(may && cloud.downloads.fetch(&file.abs_path, cloud.stopped).await)
+}
+
+/// Whether the tracked folder a file is in lets PM download it ([`LocalScope::download`]). No, once the
+/// folder isn't tracked any more.
+pub(crate) fn may_download(conn: &Connection, source_id: &str) -> Result<bool> {
+    let key = source_id
+        .strip_prefix("local:")
+        .and_then(|rest| rest.split_once(':'))
+        .map_or("", |(key, _)| key);
+    Ok(get_scope(conn, key)?.is_some_and(|scope| scope.may_download()))
 }
 
 /// Reconcile ONE present local file against its persisted state: came-back → rename → mtime→hash
@@ -3035,6 +3183,7 @@ async fn reconcile_present_file(
     file: &LocalFile,
     known: Option<&KnownItem>,
     flusher: &mut connector_sync::ManifestFlusher,
+    cloud: &mut CloudReads<'_>,
 ) -> Result<PresentOutcome> {
     let path_str = file.abs_path.to_string_lossy().to_string();
 
@@ -3123,6 +3272,11 @@ async fn reconcile_present_file(
         return Ok(PresentOutcome::NoChange);
     }
 
+    // From here the file is read, which would download one that is only in the cloud.
+    if !is_here(app, file, cloud).await? {
+        return Ok(unread_in_cloud(known, current_iso.as_deref()));
+    }
+
     // The mtime moved (or the file is new) → hash off the lock → Add / ReEmbed / touch.
     let path = file.abs_path.clone();
     let hashed =
@@ -3198,6 +3352,15 @@ async fn reconcile_present_file(
         let conn = state.conn()?;
         touch_modified_at(&conn, &file.source_id, current_iso.as_deref())?;
         Ok(PresentOutcome::NoChange)
+    }
+}
+
+/// The outcome for a file left unread in the cloud. One PM read before, and that hasn't changed since,
+/// is not waiting for anything: PM wanted it only to index it better (a summary's upgrade, a new id).
+fn unread_in_cloud(known: Option<&KnownItem>, modified_at: Option<&str>) -> PresentOutcome {
+    match known {
+        Some(k) if k.modified_at.as_deref() == modified_at => PresentOutcome::NoChange,
+        _ => PresentOutcome::OnlyInCloud,
     }
 }
 
@@ -3846,6 +4009,7 @@ async fn process_local_watch_batch(
         presence: presence.clone(),
         at: handed_over,
         flusher: connector_sync::ManifestFlusher::new(app),
+        downloads: cloud_files::Downloads::default(),
         owed: Vec::new(),
     };
     let mut touched = false;
@@ -3943,7 +4107,25 @@ struct WatchBatch {
     /// When the debouncer handed the batch over: set once, the same for every change of it.
     at: Instant,
     flusher: connector_sync::ManifestFlusher,
+    downloads: cloud_files::Downloads,
     owed: Vec<String>,
+}
+
+impl WatchBatch {
+    /// Reconcile one present file. Nobody can stop the watcher, so nothing ends a download early.
+    async fn reconcile(
+        &mut self,
+        app: &AppHandle,
+        root: &Path,
+        file: &LocalFile,
+        known: Option<&KnownItem>,
+    ) -> Result<PresentOutcome> {
+        let mut cloud = CloudReads {
+            downloads: &mut self.downloads,
+            stopped: &|| false,
+        };
+        reconcile_present_file(app, root, file, known, &mut self.flusher, &mut cloud).await
+    }
 }
 
 /// An [`FsChange::Arrived`] whose path no longer exists becomes a [`FsChange::Removed`]; every other
@@ -4094,8 +4276,9 @@ async fn reconcile_arrival(
             &file.abs_path.to_string_lossy(),
             None,
         ));
-    let outcome =
-        reconcile_present_file(app, &folder.root, &file, known.as_ref(), &mut batch.flusher).await;
+    let outcome = batch
+        .reconcile(app, &folder.root, &file, known.as_ref())
+        .await;
     settle(changed, outcome)
 }
 
@@ -4218,7 +4401,7 @@ async fn rename_local_dir(
         // A volume with no stable file id keys items by PATH, so the move produced a NEW id: hand the
         // reconcile no prior state and let it ingest a fresh item (the old one is soft-deleted below).
         let known = (file.source_id == source_id).then_some(known);
-        reconcile_present_file(app, &root, &file, known.as_ref(), &mut batch.flusher).await?;
+        batch.reconcile(app, &root, &file, known.as_ref()).await?;
         changed = true; // a repoint IS a row change even when the content outcome is NoChange
     }
     // Ordering is load-bearing: this re-reads the refs under `from` AFTER the repoint loop, so an item
@@ -5091,6 +5274,106 @@ mod tests {
             &["Archive/2020".to_string()]
         ));
         assert!(!is_excluded(Path::new("Work"), &["Archive".to_string()]));
+    }
+
+    #[test]
+    fn a_new_folder_downloads_nothing_until_it_is_told_to_and_an_old_one_goes_on() {
+        let store = tempfile::tempdir().unwrap();
+        let state = route_state(store.path());
+        let conn = state.conn().unwrap();
+        let key = add_folder(&conn, Path::new("/invented/new")).unwrap();
+        let file = source_id_for(&key, "f1-2");
+        assert!(!may_download(&conn, &file).unwrap());
+
+        // Excluding a subfolder and counting what is in the cloud leave the answer as it is.
+        set_download(&conn, &key, true).unwrap();
+        set_excludes(&conn, &key, &["Private".to_string()]).unwrap();
+        let waiting = CloudOnly {
+            files: 2,
+            bytes: 40,
+        };
+        set_cloud_only(&conn, &key, waiting).unwrap();
+        assert!(may_download(&conn, &file).unwrap());
+        let listed = stored_folders(&conn).unwrap().remove(0);
+        assert_eq!(
+            (listed.exclude, listed.download, listed.cloud_only),
+            (vec!["Private".to_string()], Some(true), waiting)
+        );
+        // Added again, to reconnect it: its answer stands.
+        add_folder(&conn, Path::new("/invented/new")).unwrap();
+        assert!(may_download(&conn, &file).unwrap());
+
+        // The two shapes from before PM asked.
+        for raw in [r#"{"root":"/invented/new","exclude":[]}"#, "/invented/new"] {
+            conn.execute(
+                "UPDATE connector_sources SET folder_ids = ?2 WHERE id = ?1",
+                params![folder_source_id(&key), raw],
+            )
+            .unwrap();
+            assert!(may_download(&conn, &file).unwrap());
+            assert_eq!(stored_folders(&conn).unwrap()[0].download, None);
+        }
+
+        remove_folder(&conn, &key).unwrap();
+        assert!(!may_download(&conn, &file).unwrap());
+    }
+
+    #[test]
+    fn a_file_in_the_cloud_waits_only_if_pm_lacks_what_it_says_now() {
+        let known = |modified_at: &str| KnownItem {
+            external_ref: Some("/w/a.md".into()),
+            modified_at: Some(modified_at.into()),
+            content_hash: None,
+            source_state: "ok".into(),
+            summary_indexed: true,
+        };
+        let waits = |known: Option<&KnownItem>| {
+            matches!(
+                unread_in_cloud(known, Some("2026-12-01T00:00:00.000Z")),
+                PresentOutcome::OnlyInCloud
+            )
+        };
+        assert!(waits(None));
+        assert!(waits(Some(&known("2026-11-01T00:00:00.000Z"))));
+        assert!(!waits(Some(&known("2026-12-01T00:00:00.000Z"))));
+    }
+
+    /// A walk lists a file that is only in the cloud, since it is there, and doesn't read it to keep an
+    /// adopted document's index.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_walk_never_reads_a_file_that_is_only_in_the_cloud() {
+        let name = format!("{}.md", cloud_files::tests::MARK);
+        let (_store, state, tracked, path, id, _doc) = filed_file(&name);
+        assert!(cloud_files::only_in_cloud(&path));
+        let (files, truncated) = walk(tracked.path(), &[]);
+        assert_eq!((files.len(), truncated), (1, false));
+
+        let adopted = Adopted {
+            document_id: 1,
+            from: id,
+            source_content_hash: Some(ingest::hex_digest(TEXT.as_bytes())),
+            content_hash: String::new(),
+        };
+        // The same bytes, which it would have gone on to convert had it read them.
+        let convert = |_: &Path| -> Result<String> { panic!("read a file in the cloud") };
+        keep_unchanged_index(&state, &files[0], &adopted, &convert).unwrap();
+    }
+
+    /// Nor to compare it with a document read when its drive had another number. The file here is, and is
+    /// recognised by its bytes; the one in the cloud keeps its document where it was.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_file_in_the_cloud_is_not_read_to_recognise_its_drive() {
+        let (_store, state, tracked, key) = drive();
+        let went_on = |name: &str| {
+            let path = tracked.path().join(name);
+            std::fs::write(&path, format!("{name}. Invented.")).unwrap();
+            let doc = read_on(&state, tracked.path(), &path, "i999");
+            continued(&state, &sync_from(&state, &key, false), &path) == Some(doc)
+        };
+        assert!(went_on("here.md"));
+        assert!(!went_on(&format!("{}.md", cloud_files::tests::MARK)));
     }
 
     #[test]
@@ -6552,6 +6835,7 @@ mod tests {
         let scope = serde_json::to_string(&LocalScope {
             root: root.to_string_lossy().to_string(),
             exclude: Vec::new(),
+            ..LocalScope::default()
         })
         .unwrap();
         conn.execute(
@@ -7622,6 +7906,7 @@ mod tests {
             let scope = serde_json::to_string(&LocalScope {
                 root: root.to_string_lossy().to_string(),
                 exclude: vec!["skip".to_string()],
+                ..LocalScope::default()
             })
             .unwrap();
             conn.execute(

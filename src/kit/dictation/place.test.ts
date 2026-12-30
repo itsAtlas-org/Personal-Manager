@@ -5,7 +5,7 @@
 
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { spotFor } from "./place";
+import { keepClear, spotFor } from "./place";
 
 const SIZE = 24;
 const box = (left: number, top: number, width: number, height: number) =>
@@ -49,4 +49,27 @@ it("leaves a grip in that corner alone", () => {
 
 it("goes beside a button that has the corner", () => {
   expect(spotFor(card(box(390, 290, 28, 28)), SIZE, null)).toMatchObject({ left: 364, top: 292 });
+});
+
+/** An editor of that width, as jsdom lays nothing out. */
+function editor(width: number) {
+  document.body.innerHTML = "<div></div>";
+  const field = document.querySelector("div")!;
+  Object.defineProperty(field, "isContentEditable", { value: true });
+  Object.defineProperty(field, "clientWidth", { value: width });
+  return field;
+}
+
+it("keeps the words of a small note clear of the button, and puts it back", () => {
+  const field = editor(160);
+  const back = keepClear(field, 32);
+  expect(field.style.paddingRight).toBe("32px");
+  back();
+  expect(field.style.paddingRight).toBe("");
+});
+
+it("doesn't move the lines of a page of text", () => {
+  const field = editor(900);
+  keepClear(field, 32);
+  expect(field.style.paddingRight).toBe("");
 });
