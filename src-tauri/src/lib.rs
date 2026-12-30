@@ -2369,10 +2369,7 @@ pub fn run() {
                     .unwrap_or_else(|_| PathBuf::from("sidecar"))
             });
             // Only a place to ask: nothing of the speech engine is started, or even looked at, here.
-            app.manage(speech::Speech::new(
-                source_dir.clone(),
-                paths::data_dir(handle)?,
-            ));
+            app.manage(speech::Speech::new(source_dir.clone(), data_dir.clone()));
             let venv_dir = paths::venv_dir(handle)?;
             let sidecar = SidecarManager::new(SidecarPaths {
                 source_dir,
