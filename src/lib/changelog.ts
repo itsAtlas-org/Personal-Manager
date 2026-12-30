@@ -24,6 +24,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.297.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "File your Gmail with one press too. Open a mail and press Turn on filing: Google asks once for each account to let PM change your mail's labels. After that, Move to puts the label PM expects on a mail and takes it out of the inbox.",
+      "PM learns from the labels your mail already has, so it often knows the folder from the first day. Sort what you've read now covers all your inboxes at once.",
+      "Other folder finds a label or makes a new one, and Undo puts everything back as it was, a label the mail already had included.",
+      "PM changes a mailbox only when you press, and never deletes or sends anything. A Gmail account you don't turn this on for is only read, as before, and so is Outlook.",
+    ],
+  },
+  {
     version: "3.296.0-alpha",
     date: "2026-12-30",
     highlights: [
