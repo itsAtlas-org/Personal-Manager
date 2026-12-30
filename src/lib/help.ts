@@ -543,7 +543,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "document-editor": {
     title: "The document",
-    body: "Write as in any document. Shortcuts: # space for a heading, - for a list, [ ] for a checkbox, > for a quote. Tab indents a list item or moves to the next table cell. Ctrl+Enter (⌘Enter) ticks a box. F10 goes to the buttons under the text, Escape comes back. Ctrl-click (⌘-click) opens a link. Right-click a table for rows and columns. What you don't touch is saved exactly as it was.",
+    body: "Write as in any document. Shortcuts: # space for a heading, - for a list, [ ] for a checkbox, > for a quote. Tab indents a list item or moves to the next table cell. Ctrl+Enter (⌘Enter) ticks a box. F10 goes to the buttons under the text, Escape comes back. Ctrl-click (⌘-click) opens a link. Right-click a table for rows and columns. Text pasted from Google Docs, Word or a web page keeps its formatting, without pictures; Ctrl+Shift+V (⌘⇧V) pastes the words alone. What you don't touch is saved exactly as it was.",
   },
   "document-editor-title": {
     title: "Title, project and dates",

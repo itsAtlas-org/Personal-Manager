@@ -1003,9 +1003,12 @@ still typing.
 
 ProseMirror, the document editor's view, does parse HTML when left to itself: the clipboard's, on a paste
 or a drop, inside the library where ESLint can't see it. `RichDocEditor.tsx` takes `paste`, a `drop` from
-elsewhere and a `beforeinput` paste over before the library does and gives it text only
-(`lib/docEditor/clipboard.ts`). A new way in (another DOM event, `pasteHTML`) is taken over the same way;
-the "takes only the words" test in `DocumentEditor.test.tsx` holds the ones there are.
+elsewhere and a `beforeinput` paste over before the library does, and hands it nodes that are ready
+(`lib/docEditor/clipboard.ts`). The formatting of a paste is read by `lib/docEditor/pastedHtml.ts`: the same
+tokenizer, and the document's own nodes made from the tags on its lists. No element is made, no attribute or
+style is carried over but a colour as `#rrggbb`, a side and a link `canOpenLink` takes, and what is too deep,
+too long or unknown comes in as its words. A new way in (another DOM event, `pasteHTML`) is taken over the
+same way; the "nothing but words and formatting" test in `DocumentEditor.test.tsx` holds the ones there are.
 
 The formatting Markdown has no marks for is written as a few HTML tags (`<u>`, `<mark>`, `<sub>`, `<sup>`, a
 colour, a side), and those aren't parsed either. `lib/markdownTags.ts` takes a tag only when it is, letter

@@ -367,9 +367,10 @@ describe("the text", () => {
     expect(event.defaultPrevented).toBe(false);
   });
 
-  it("takes only the words of a paste, a drop and a middle-click", async () => {
+  it("takes nothing but words and formatting from a paste, a drop and a middle-click", async () => {
     await openDocument({ body: "Hello" });
     const data = {
+      types: ["text/plain", "text/html"],
       getData: (kind: string) =>
         kind === "text/html" ? '<img src=x onerror="alert(1)">' : "pasted ",
     };
@@ -383,6 +384,30 @@ describe("the text", () => {
     expect(session().text()).toBe("pasted pasted Hello");
     fireEvent.drop(page(), { dataTransfer: data });
     expect(page().innerHTML).not.toContain("onerror");
+    expect(parse).not.toHaveBeenCalled();
+  });
+
+  it("keeps the formatting of a paste, here and as Markdown, unless Shift is held", async () => {
+    await openDocument({ body: "Hello" });
+    const parse = vi.spyOn(DOMParser.prototype, "parseFromString");
+    const data = (types: string[]) => ({
+      types,
+      getData: (kind: string) =>
+        kind === "text/html" ? "<h2>Head</h2><ul><li><b>bold</b></li></ul>" : "Head\nbold",
+    });
+    const both = { clipboardData: data(["text/plain", "text/html"]) };
+    fireEvent.paste(page(), both);
+    expect(session().text()).toBe("## Head\n\n- **bold**Hello");
+    // A code editor's copy is its text.
+    fireEvent.click(screen.getByRole("switch", { name: "Markdown" }));
+    const box = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Notes, as Markdown" });
+    box.setSelectionRange(0, box.value.length);
+    fireEvent.paste(box, both);
+    expect(box.value).toBe("## Head\n\n- **bold**");
+    expect(fireEvent.paste(box, { clipboardData: data(["vscode-editor-data"]) })).toBe(true);
+    fireEvent.keyDown(box, { key: "V", ctrlKey: true, shiftKey: true });
+    expect(fireEvent.paste(box, both)).toBe(true);
+    expect(fireEvent.paste(box, both)).toBe(false);
     expect(parse).not.toHaveBeenCalled();
   });
 

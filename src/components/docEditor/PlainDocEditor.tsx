@@ -7,6 +7,7 @@
 
 import {
   Fragment,
+  type ClipboardEvent as ReactClipboardEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type Ref,
   useImperativeHandle,
@@ -17,6 +18,7 @@ import {
 import { keydownHandler } from "prosemirror-keymap";
 import type { EditorView } from "prosemirror-view";
 
+import { pasted, pastedMarkdown } from "../../lib/docEditor/clipboard";
 import type { FormatKey } from "../../lib/docEditor/editing";
 import {
   type PlainEdit,
@@ -149,6 +151,8 @@ function FoundMarks({ box, found }: { box: HTMLTextAreaElement; found: Props["fo
 export function PlainDocEditor(props: Props) {
   const { session, label, autoFocus, onToolbar, onLink, onSelect, found, ref } = props;
   const box = useRef<HTMLTextAreaElement>(null);
+  /** The paste to come is Ctrl+Shift+V. */
+  const shift = useRef(false);
   const [shownBox, setShownBox] = useState<HTMLTextAreaElement | null>(null);
 
   // The box starts with the cursor at the end of the text; the page starts at its beginning.
@@ -218,10 +222,25 @@ export function PlainDocEditor(props: Props) {
     return bullet || number || checkbox;
   };
 
+  /** Formatting comes in as the Markdown for it, unless the words alone were asked for. */
+  function onPaste(e: ReactClipboardEvent<HTMLTextAreaElement>) {
+    const wordsOnly = shift.current;
+    shift.current = false;
+    const { html } = pasted(e.clipboardData);
+    const words = wordsOnly ? null : pastedMarkdown(html);
+    if (words == null) return;
+    e.preventDefault();
+    run((_text, from, to) => {
+      const end = from + words.length;
+      return { from, to, insert: words, select: [end, end] };
+    });
+  }
+
   function onKeyDown(e: ReactKeyboardEvent<HTMLTextAreaElement>) {
     // The Enter that ends an input method's composition picks the words, nothing more.
     if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
     const mod = IS_MAC ? e.metaKey : e.ctrlKey;
+    shift.current = e.shiftKey && mod && e.key.toLowerCase() === "v";
     if (e.key === "F10" && !e.shiftKey && !mod) {
       e.preventDefault();
       onToolbar();
@@ -277,6 +296,7 @@ export function PlainDocEditor(props: Props) {
         className="h-full font-mono"
         value={session.plain}
         onKeyDown={onKeyDown}
+        onPaste={onPaste}
         onSelect={(e) => onSelect(e.currentTarget.selectionStart, e.currentTarget.selectionEnd)}
         onChange={(e) => session.setPlain(e.target.value)}
       />

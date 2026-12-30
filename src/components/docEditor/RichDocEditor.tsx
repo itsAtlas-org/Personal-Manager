@@ -6,8 +6,8 @@
 // (lib/docEditor/session.ts), so this can be unmounted and mounted again without losing a key press.
 //
 // The clipboard's HTML never reaches ProseMirror (INVARIANTS.md I-23): `paste`, a `drop` from
-// elsewhere, and any `beforeinput` that brings one without the other are all taken over here and
-// brought in as text (lib/docEditor/clipboard.ts).
+// elsewhere, and any `beforeinput` that brings one without the other are all taken over here, and
+// lib/docEditor/clipboard.ts says what they put in the document.
 
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, type Ref } from "react";
 import type { Node as PMNode } from "prosemirror-model";
@@ -19,6 +19,7 @@ import { openContextMenu, type MenuItem } from "../../lib/contextMenu";
 import {
   copiedText,
   copySerializer,
+  pasted,
   pastedSlice,
   rememberCopy,
 } from "../../lib/docEditor/clipboard";
@@ -234,20 +235,21 @@ export function RichDocEditor(props: Props) {
     // Where the middle button was last pressed, until something else is.
     let middle: { left: number; top: number } | null = null;
 
-    const paste = (view: EditorView, text: string, e: Event) => {
+    const paste = (view: EditorView, from: DataTransfer | string | null, e: Event) => {
       const plain = shift;
       shift = false;
+      const { text, html } = typeof from === "string" ? { text: from, html: "" } : pasted(from);
       if (!text) return;
       const { $from } = view.state.selection;
       if (isCode($from.parent)) {
         view.dispatch(view.state.tr.insertText(text.replace(/\r\n?/g, "\n")).scrollIntoView());
         return;
       }
-      pasting = { plain, cell: isInTable(view.state), among: $from.parent.content.size > 0 };
+      pasting = { plain, cell: isInTable(view.state), among: $from.parent.content.size > 0, html };
       // With text and nothing else, ProseMirror asks `clipboardTextParser` below and never its parser.
       view.pasteText(text, e as ClipboardEvent);
     };
-    let pasting = { plain: false, cell: false, among: false };
+    let pasting = { plain: false, cell: false, among: false, html: "" };
 
     const view = new EditorView(host.current!, {
       state: session.rich.state,
@@ -274,7 +276,7 @@ export function RichDocEditor(props: Props) {
         spellcheck: "true",
         tabindex: "0",
       }),
-      clipboardTextParser: (text) => pastedSlice(text, pasting),
+      clipboardTextParser: (text) => pastedSlice(text, pasting, pasting.html),
       clipboardTextSerializer: copiedText,
       clipboardSerializer: copySerializer,
       handleKeyDown: (_view, e) => {
@@ -319,15 +321,14 @@ export function RichDocEditor(props: Props) {
             return true;
           }
           e.preventDefault();
-          paste(v, e.clipboardData?.getData("text/plain") ?? "", e);
+          paste(v, e.clipboardData, e);
           return true;
         },
         beforeinput: (v, e) => {
           // A paste or a drop that made no event of its own.
           if (!/^insertFrom(Paste|PasteAsQuotation|Yank|Drop)$/.test(e.inputType)) return false;
           e.preventDefault();
-          const text = e.dataTransfer?.getData("text/plain") ?? "";
-          if (e.inputType !== "insertFromDrop") paste(v, text, e);
+          if (e.inputType !== "insertFromDrop") paste(v, e.dataTransfer, e);
           return true;
         },
         drop: (v, e) => {
@@ -335,10 +336,9 @@ export function RichDocEditor(props: Props) {
           if ((v as { dragging?: unknown }).dragging) return false;
           e.preventDefault();
           const hit = v.posAtCoords({ left: e.clientX, top: e.clientY });
-          const text = e.dataTransfer?.getData("text/plain") ?? "";
-          if (!hit || !text) return true;
+          if (!hit || !pasted(e.dataTransfer).text) return true;
           v.dispatch(v.state.tr.setSelection(Selection.near(v.state.doc.resolve(hit.pos))));
-          paste(v, text, e);
+          paste(v, e.dataTransfer, e);
           v.focus();
           return true;
         },
