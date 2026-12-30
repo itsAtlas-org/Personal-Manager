@@ -1,0 +1,60 @@
+// SPDX-FileCopyrightText: 2026 Bobby Yu
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// What the page works with.
+
+/** A day, as `YYYY-MM-DD`. */
+export type Day = string;
+
+export type Unit = "week" | "month" | "year";
+
+/** What a person fills in. */
+export interface SubscriptionDraft {
+  name: string;
+  /** In the currency's smallest unit (pence, cents, whole yen), so sums are exact. */
+  amount: number;
+  /** An ISO 4217 code. */
+  currency: string;
+  /** "Every 3 months" is 3 and `month`. */
+  every: number;
+  unit: Unit;
+  /** A day it is charged. Every later charge is counted from it, never from the one before: from the
+   *  31st, February's is the 28th and March's the 31st again. */
+  from: Day;
+  /** How many days before a charge is the last day to cancel, or null when that doesn't matter. */
+  cancelDays: number | null;
+  note: string;
+}
+
+export interface Subscription extends SubscriptionDraft {
+  id: string;
+  /** The day the person said they had stopped it, or null while it goes on. */
+  stopped: Day | null;
+}
+
+export interface MoneyState {
+  /** What is kept has been read. */
+  ready: boolean;
+  subscriptions: readonly Subscription[];
+  /** What is kept can't be read, so it is left alone and nothing can be changed. */
+  locked: boolean;
+  /** What went wrong, in words, until it is dismissed. */
+  notice: string | null;
+}
+
+export interface MoneyStore {
+  get(): MoneyState;
+  subscribe(listener: () => void): () => void;
+  /** Read what is kept and put the dates on the Calendar. */
+  start(): Promise<void>;
+  add(draft: SubscriptionDraft): void;
+  /** Change one. One that was stopped goes on again. */
+  change(id: string, draft: SubscriptionDraft): void;
+  stop(id: string): void;
+  remove(id: string): void;
+  dismissNotice(): void;
+  /** Resolves when nothing is on its way to PM any more. */
+  idle(): Promise<void>;
+  /** The page is going. */
+  close(): void;
+}
