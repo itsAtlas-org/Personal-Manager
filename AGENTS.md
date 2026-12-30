@@ -165,6 +165,10 @@ release remain the open post-v1 work.
     of the day on top of Focus (#1514) and keeps which one it is, never its words; the plan's one request picks,
     or PM does. `focus_shown.rs` knows, by a hash, what was shown and what was sent away. `assistant/watch_lines.rs`
     gives a question in the Focus box the entries that fit it, in the request it makes anyway; no chat gets them.
+    `assistant/entry_filing.rs` files new entries in projects, as the Archivist does documents: `commands/entry_filing.rs`
+    asks the background model a few at a time, only when one is new, and they wait in Review
+    (`src/components/EntriesToFile.tsx`) unless the person lets that watch file by itself. It also knows which
+    project a name in the work log is, with no model.
     Both are looked at by one schedule, `commands/read_at_source.rs`, about once an hour while the assistant is
     on and before a plan is made: it asks the source for its word for the text (a checksum or a time), and
     fetches the text only when that changed. No model is asked. Another document to read again and again joins it there, named by

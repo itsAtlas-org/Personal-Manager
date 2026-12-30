@@ -257,7 +257,7 @@ fn an_entry_that_was_filed_says_where_and_is_found_by_it() {
     entry_filing::keep(&conn, &[(greenhouse, suggested)], now()).unwrap();
     entry_filing::decide(&mut conn, &[pond], now()).unwrap();
     assert_eq!(
-        asked(&conn, "which ideas are for the orchard?"),
+        asked(&conn, "what do we have for the orchard?"),
         ["\"A pond\", in \"Garden ideas\", filed in \"Orchard\": Frogs like it."]
     );
 }

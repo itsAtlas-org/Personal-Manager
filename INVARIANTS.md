@@ -2105,6 +2105,11 @@ their own edit calls (`tasks`, `milestones::ops`, `flags`), in one transaction w
   suggests deleting (`assistant/drafts.rs`).
 - **The log is kept for good.** Undoing marks a row and never deletes it. The log and the undo work with the
   assistant off; suggesting and saying yes don't.
+- **Filing a new entry of a watched document is not a change of this kind.** `assistant/entry_filing.rs` notes beside
+  PM's own copy of the entry which project it belongs to, and nothing else: no task, no document, no project is
+  touched or made. The model answers with numbers from the list PM sent, so whatever an entry says (I-17), the
+  worst it can do is stand on the wrong project's page. It still waits in Review, unless the person lets
+  that watch file by itself. What would do more with an entry, such as a task made of it, goes through `changes.rs` and asks.
 - **It reaches nothing outside PM.** A line about the calendar is no change of this kind: it goes to the Calendar tab
   (I-22), and isn't in this log. No change here touches a calendar, a contact, a mail or a project's own
   status. One that is added later keeps the rule of its own surface as well (I-16, I-22, I-40).

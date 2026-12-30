@@ -272,7 +272,9 @@ pub fn read_reply(raw: &str, n: usize, projects: &[String]) -> Vec<Option<Place>
         };
         let slot = item.entry.checked_sub(1).and_then(|at| out.get_mut(at));
         let Some(slot @ None) = slot else { continue };
-        let at = item.project.and_then(|p| usize::try_from(p - 1).ok());
+        let at = item
+            .project
+            .and_then(|p| usize::try_from(p.checked_sub(1)?).ok());
         *slot = Some(Place {
             project: at.and_then(|at| projects.get(at)).cloned(),
             why: plain(&item.why.unwrap_or_default(), REASON_CHARS),

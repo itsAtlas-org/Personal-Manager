@@ -319,14 +319,15 @@ fn a_reply_is_read_by_numbers_only() {
         {\"entry\": 1, \"why\": \"unsure\", \"project\": 0},\
         {\"entry\": 2, \"why\": \"again\", \"project\": 1},\
         {\"entry\": 3, \"why\": \"made up\", \"project\": 7},\
-        {\"entry\": 9, \"project\": 1}, {\"entry\": 0, \"project\": 1}, {\"entry\": \"x\"}]}\n```";
-    let read = read_reply(raw, 4, &projects);
+        {\"entry\": 9, \"project\": 1}, {\"entry\": 4, \"project\": -9223372036854775808}, {\"entry\": 0, \"project\": 1}, {\"entry\": \"x\"}]}\n```";
+    let read = read_reply(raw, 5, &projects);
     assert_eq!(read[0].as_ref().unwrap().project, None);
     let second = read[1].as_ref().unwrap();
     assert_eq!(second.project.as_deref(), Some("Garden"));
     assert_eq!(second.why, "plants and soil");
     assert_eq!(read[2].as_ref().unwrap().project, None);
-    assert_eq!(read[3], None);
+    assert_eq!(read[3].as_ref().unwrap().project, None);
+    assert_eq!(read[4], None);
     for unreadable in ["", "no", "}{", "{\"places\": 3}"] {
         assert_eq!(read_reply(unreadable, 2, &projects), [None, None]);
     }

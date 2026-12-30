@@ -24,6 +24,17 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.349.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "New entries in a document you watch can be filed in your projects. PM suggests a project for each one, and it waits in Review until you say yes, choose another, or leave it out. PM learns from where you put them.",
+      "Trust it with a document? Under Watching you can let PM file that one's entries by itself. Only an entry that fits none of your projects waits then. Documents you already watch aren't filed until you choose one of the two there.",
+      "A project's page shows the entries filed in it, with a way to move or remove each.",
+      "If PM reads a work log of your other AI apps, what the log says about a project is on that project's page too. PM asks once about a name it doesn't know.",
+      "Ask about a project in the Focus box and PM looks at the entries filed in it.",
+    ],
+  },
+  {
     version: "3.333.0-alpha",
     date: "2026-12-30",
     highlights: [
