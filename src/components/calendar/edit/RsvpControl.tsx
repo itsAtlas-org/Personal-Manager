@@ -29,6 +29,7 @@ import {
 } from "../../../lib/calendarEdit/rsvp";
 import { replyText, type Tone } from "../../../lib/calendarEdit/editReasons";
 import { Button, SegmentedControl, Textarea, VisuallyHidden } from "../../ui";
+import { useService } from "./service";
 import { noteReply } from "./useEventWrites";
 
 interface Props {
@@ -71,6 +72,7 @@ export function RsvpControl({
   disabled = false,
   onReply,
 }: Props) {
+  const { outlook, say } = useService();
   const labelId = useId();
   const stepId = useId();
   const noteId = useId();
@@ -145,11 +147,12 @@ export function RsvpControl({
     }
     const success = outcome.outcome === "saved" || outcome.outcome === "no_change";
     if (!mounted.current) {
-      noteReply(title, outcome, choice, scope);
+      noteReply(title, outcome, choice, scope, say);
       return;
     }
     setSending(false);
-    setSaid(replyText(outcome, choice, scope));
+    const came = replyText(outcome, choice, scope);
+    setSaid({ ...came, text: say(came.text) });
     if (outcome.outcome === "needs_choice") {
       // The row became an occurrence of a repeating event: ask which ones, and send nothing yet.
       if (focused()) focusNext.current = "back";
@@ -164,7 +167,7 @@ export function RsvpControl({
       setShown({ reply: choice, over: against });
       if (text !== null) setSentNote({ text: tidyNote(text), over: noteAgainst });
     } else if (!success) {
-      noteReply(title, outcome, choice, scope);
+      noteReply(title, outcome, choice, scope, say);
     }
     // Sent from the occurrence question (nothing closes it while the reply is on its way): back to
     // the reply buttons, focus on the one chosen if it was on the question.
@@ -322,7 +325,11 @@ export function RsvpControl({
               onChange={(e) => setDraft(e.target.value)}
             />
             <div id={hintId} className="text-xs">
-              <p className="text-ink3">Everyone invited can see it.</p>
+              <p className="text-ink3">
+                {outlook
+                  ? "It goes to the organiser with your reply."
+                  : "Everyone invited can see it."}
+              </p>
               {tooLong ? (
                 <p className="text-st-due">A note can be up to 1,000 characters.</p>
               ) : reply === null ? (

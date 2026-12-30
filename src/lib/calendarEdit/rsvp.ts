@@ -27,6 +27,7 @@ import type {
   WriteOutcome,
 } from "../types";
 import { addressKey, replyOf, trimmed, type Reply } from "./guests";
+import { isEditableProvider } from "./serviceWords";
 
 /** The three replies, in Google's order. */
 export const RSVP_CHOICES: readonly { value: Rsvp; label: string }[] = [
@@ -221,7 +222,7 @@ export function replyCopies(
     const calendar = calendars.find((c) => c.id === event.calendar_id);
     return event.can_respond === true &&
       calendar !== undefined &&
-      calendar.provider === "google" &&
+      isEditableProvider(calendar.provider) &&
       canWrite(calendar)
       ? [{ event, calendar }]
       : [];
@@ -238,16 +239,16 @@ export function replyCopies(
 }
 
 /** The account a reply from `calendar` goes out as, when "Going?" must say so: with more than one
- *  Google account connected, an invitation one sends the other shows as a single event, and which
+ *  account connected, an invitation one sends the other shows as a single event, and which
  *  account the reply comes from isn't something to guess. Null with one account (nobody else it could
  *  be), or a calendar on none of them. */
 export function replyingAs(
   accounts: readonly CalendarAccount[],
   calendar: Calendar | null | undefined,
 ): string | null {
-  const google = accounts.filter((a) => a.provider === "google");
-  if (google.length < 2 || !calendar) return null;
-  const account = google.find((a) => a.id === calendar.source_id);
+  const able = accounts.filter((a) => isEditableProvider(a.provider));
+  if (able.length < 2 || !calendar) return null;
+  const account = able.find((a) => a.id === calendar.source_id);
   return account ? account.email || account.label : null;
 }
 

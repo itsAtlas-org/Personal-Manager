@@ -98,8 +98,10 @@ mod tests {
                 "{chunk}"
             );
         }
-        let changes =
-            regex::Regex::new(r"\bfiling::(file|undo|make_folder|make|move_group)\b").unwrap();
+        let changes = regex::Regex::new(
+            r"\bfiling::(file|undo|make_folder|make|make_label|move_group|relabel_group)\b",
+        )
+        .unwrap();
         fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
             for entry in std::fs::read_dir(dir).unwrap() {
                 let path = entry.unwrap().path();

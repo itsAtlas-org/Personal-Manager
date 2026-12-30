@@ -17,6 +17,9 @@ pub enum Asked {
     Mail,
     Headers,
     LongText,
+    /// Changing the labels of one mail or several, and making a label.
+    Change,
+    NewLabel,
 }
 
 /// What was wrong with it.
@@ -52,6 +55,8 @@ impl Asked {
             Asked::Mail => "a mail",
             Asked::Headers => "a mail's headers",
             Asked::LongText => "a long text",
+            Asked::Change => "a change of labels",
+            Asked::NewLabel => "a new label",
         };
         match query.iter().find(|(name, _)| *name == "labelIds") {
             Some((_, label)) if OWN.contains(label) => format!("{words} (label {label})"),
@@ -131,6 +136,8 @@ impl Odd {
             Asked::Mail => "mail",
             Asked::Headers => "headers",
             Asked::LongText => "longtext",
+            Asked::Change => "change",
+            Asked::NewLabel => "newlabel",
         };
         match self.how {
             How::Status(status, None) => format!("{asked}-{status}"),

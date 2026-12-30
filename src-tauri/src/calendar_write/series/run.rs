@@ -1052,6 +1052,7 @@ fn refused(verdict: &Verdict) -> bool {
     matches!(
         verdict,
         Verdict::BadRequest(_)
+            | Verdict::HeldBack(_)
             | Verdict::ReadOnly
             | Verdict::NotOrganizer
             | Verdict::InsufficientScope

@@ -976,6 +976,10 @@ pub const MICROSOFT_TOKEN_ONEDRIVE_PREFIX: &str = "microsoft_oauth_token_onedriv
 /// `Calendars.Read` OAuth path (card 6A). Mirrors the OneDrive prefix: the same provider-level client
 /// id (shared with OneDrive — no new client setup), one token blob per connected account.
 pub const MICROSOFT_TOKEN_CALENDAR_PREFIX: &str = "microsoft_oauth_token_calendar::";
+/// Per-account Microsoft (Outlook) Contacts token key prefix (`<prefix><email>`), the Graph
+/// `Contacts.Read` sign-in. Its own item, so connecting or removing Contacts never touches the
+/// account's OneDrive or Calendar sign-in.
+pub const MICROSOFT_TOKEN_CONTACTS_PREFIX: &str = "microsoft_oauth_token_contacts::";
 /// Per-account Outlook mail token key prefix (`<prefix><email>`): `Mail.Read`, for the Mail tab.
 pub const MICROSOFT_TOKEN_MAIL_PREFIX: &str = "microsoft_oauth_token_mail::";
 
@@ -1005,6 +1009,7 @@ pub fn token_key_for(provider: &str, service: &str, email: &str) -> Option<Strin
         ("google", "mail") => GOOGLE_TOKEN_MAIL_PREFIX,
         ("microsoft", "onedrive") => MICROSOFT_TOKEN_ONEDRIVE_PREFIX,
         ("microsoft", "calendar") => MICROSOFT_TOKEN_CALENDAR_PREFIX,
+        ("microsoft", "contacts") => MICROSOFT_TOKEN_CONTACTS_PREFIX,
         ("microsoft", "mail") => MICROSOFT_TOKEN_MAIL_PREFIX,
         ("icloud", "calendar" | "contacts" | "mail") => ICLOUD_APP_PASSWORD_PREFIX,
         _ => return None,
@@ -1383,9 +1388,10 @@ mod tests {
             Some(key.clone()),
             token_key_for("google", "drive", "me@example.com")
         );
+        // Microsoft's is one of its own as well: no two services of an account share a sign-in.
         assert_eq!(
-            token_key_for("microsoft", "contacts", "me@example.com"),
-            None
+            token_key_for("microsoft", "contacts", "me@example.com").as_deref(),
+            Some("microsoft_oauth_token_contacts::me@example.com")
         );
         // That the wipe takes it is pinned in wipe::tests, through the connector row.
     }
@@ -2119,8 +2125,19 @@ mod tests {
         );
         let calendars = include_str!("commands/calendars.rs");
         assert!(calendars.contains("microsoft::save_consented_token("));
-        assert!(!calendars.contains("microsoft::save_token("));
-        // OneDrive takes the lock itself, to make the save and the account's row one step.
+        // Turning on editing takes the lock itself, to make the save and the choice one step.
+        in_order(
+            body(calendars, "pub async fn enable_outlook_editing("),
+            &[
+                "let _refresh = crate::oauth_loopback::refresh_lock(",
+                "let conn = state.conn()?;",
+                "store_unchanged(",
+                "microsoft::save_token(",
+                "outlook_editing::set_choice(",
+            ],
+        );
+        assert_eq!(calendars.matches("microsoft::save_token(").count(), 1);
+        // OneDrive too, for the save and the account's row.
         let connectors = include_str!("commands/connectors.rs");
         in_order(
             body(connectors, "pub async fn connect_onedrive("),

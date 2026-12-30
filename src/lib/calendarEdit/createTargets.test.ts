@@ -101,7 +101,7 @@ const names = (o: CalendarOverview) =>
 describe("createTargets", () => {
   it("lists only writable, selected calendars grouped by account", () => {
     // Primary first, then by name; readers, free/busy, unknown roles, unsynced, editing-off
-    // accounts, subscriptions and Outlook are all left out.
+    // accounts and subscriptions are all left out.
     expect(names(overview())).toEqual([[ME, ["Me", "Alpha", "Team", "Zeta"]]]);
     const team = createTargets(overview()).groups[0].targets.find(
       (t) => t.calendar.name === "Team",
@@ -110,24 +110,38 @@ describe("createTargets", () => {
     expect(createTargets(overview()).groups[0].targets[0].noPrivate).toBe(false);
   });
 
+  it("lists an Outlook account's calendars once its editing is on", () => {
+    const id = "outlook:me@y.com";
+    const on = overview({
+      calendars: [
+        calendar(id, "cal", { provider: "microsoft", name: "Calendar", is_primary: true }),
+        calendar(id, "shared", { provider: "microsoft", name: "Theirs", access_role: "reader" }),
+      ],
+      editing: { [id]: "on" },
+    });
+    expect(names(on)).toEqual([[id, ["Calendar"]]]);
+  });
+
   it("names editing-off accounts by status", () => {
     expect(createTargets(overview()).off.map((o) => [o.account.id, o.status])).toEqual([
       [OFF, "off"],
       [PAUSED, "paused"],
       [CONSENT, "needs_consent"],
+      ["outlook:me@y.com", "off"],
     ]);
   });
 
   it("offers nothing when no account has editing on", () => {
     const t = createTargets(overview({ editing: {} }));
     expect(t.groups).toEqual([]);
-    expect(t.off).toHaveLength(4);
+    expect(t.off).toHaveLength(5);
   });
 });
 
 describe("createReasonFor", () => {
   const reason = (o: CalendarOverview) => createReasonFor(o, createTargets(o));
-  const TURN_ON = "Turn on editing for a Google account in Settings › Connectors to create events.";
+  const turnOn = (account: string) =>
+    `Turn on editing for ${account} in Settings › Connectors to create events.`;
   const NONE = "None of your calendars can take new events.";
 
   it("says nothing while a calendar can take an event", () => {
@@ -135,10 +149,11 @@ describe("createReasonFor", () => {
   });
 
   it("points to the switch when editing is on nowhere, paused or not", () => {
-    expect(reason(overview({ editing: {} }))).toBe(TURN_ON);
-    expect(reason(overview({ editing: { [ME]: "paused", [OFF]: "needs_consent" } }))).toBe(TURN_ON);
-    // A non-Google account's entry never counts as editing on.
-    expect(reason(overview({ editing: { "outlook:me@y.com": "on" } }))).toBe(TURN_ON);
+    const either = turnOn("an account");
+    expect(reason(overview({ editing: {} }))).toBe(either);
+    expect(reason(overview({ editing: { [ME]: "paused", [OFF]: "needs_consent" } }))).toBe(either);
+    // A subscription's entry never counts as editing on.
+    expect(reason(overview({ editing: { "ics:abc": "on" } }))).toBe(either);
   });
 
   it("says none can when editing is on but no calendar there takes events", () => {
@@ -155,12 +170,14 @@ describe("createReasonFor", () => {
     expect(reason(unticked)).toBe(NONE);
   });
 
-  it("without a Google account (no button at all), would point to the switch", () => {
-    const none = overview({
-      accounts: overview().accounts.filter((a) => a.provider !== "google"),
-      editing: {},
-    });
-    expect(reason(none)).toBe(TURN_ON);
+  it("names the service when there's only one to turn on", () => {
+    const only = (provider: string) =>
+      overview({
+        accounts: overview().accounts.filter((a) => a.provider === provider),
+        editing: {},
+      });
+    expect(reason(only("google"))).toBe(turnOn("a Google account"));
+    expect(reason(only("microsoft"))).toBe(turnOn("an Outlook account"));
   });
 });
 

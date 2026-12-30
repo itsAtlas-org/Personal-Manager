@@ -32,6 +32,35 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
+    version: "3.297.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "File your Gmail with one press too. Open a mail and press Turn on filing: Google asks once for each account to let PM change your mail's labels. After that, Move to puts the label PM expects on a mail and takes it out of the inbox.",
+      "PM learns from the labels your mail already has, so it often knows the folder from the first day. Sort what you've read now covers all your inboxes at once.",
+      "Other folder finds a label or makes a new one, and Undo puts everything back as it was, a label the mail already had included.",
+      "PM changes a mailbox only when you press, and never deletes or sends anything. A Gmail account you don't turn this on for is only read, as before, and so is Outlook.",
+    ],
+  },
+  {
+    version: "3.296.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "PM can change Outlook calendars too, not only Google's. It stays off until you turn it on for each account, in Settings › Connectors, and Microsoft asks for your permission. Then create, change, drag, repeat and delete events, and answer invitations, with the same Undo as before.",
+      "Outlook emails a meeting's guests by itself when you change it, and PM can't turn that off. So before you save, PM says who will be emailed.",
+      "What Outlook has no place for isn't offered on its events: colours, Google Meet calls and what guests may do. Changing this and the following events, and moving an event to another calendar, aren't there for Outlook yet. Calendars somebody shared with you stay read-only.",
+      "Fixed: an all-day event in an Outlook calendar could show on the day before or after, depending on your time zone. And the events of one repeating Outlook meeting now count as one series. If you had linked a single one of them to a project, link it again.",
+    ],
+  },
+  {
+    version: "3.295.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "People can read your Outlook contacts, from a personal Microsoft account or a work or school one. Link an account in Settings › Connectors › Microsoft, to copy them once or keep them in sync.",
+      "PM only reads Outlook: what you change in PM stays in PM. If you and Outlook change the same detail, PM asks which to keep.",
+      "Outlook's categories come in as labels, if you want them. Contacts in folders of your own come in too, without the folders.",
+    ],
+  },
+  {
     version: "3.294.0-alpha",
     date: "2026-12-29",
     highlights: [
