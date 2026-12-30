@@ -230,7 +230,8 @@ describe("constants agree with package.rs", () => {
 
   it("who may ask for first party's own permissions, and what may stand beside people.places", () => {
     const list = (name) => {
-      const body = rust(new RegExp(`pub const ${name}: &\\[&str\\] = &\\[([^\\]]*)\\]`));
+      // rustfmt puts a list that is a little too long on the line below.
+      const body = rust(new RegExp(`pub const ${name}: &\\[&str\\] =\\s+&\\[([^\\]]*)\\]`));
       return [...body.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
     };
     expect(list("FIRST_PARTY_PERMISSIONS")).toEqual(pack.FIRST_PARTY_PERMISSIONS);

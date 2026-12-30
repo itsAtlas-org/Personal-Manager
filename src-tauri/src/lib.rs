@@ -2652,6 +2652,7 @@ pub fn run() {
             commands::save_meeting_sound,
             commands::delete_meeting_sound,
             commands::start_dictation,
+            commands::start_mod_dictation,
             commands::retry_dictation,
             commands::stop_dictation,
             commands::drop_dictation,

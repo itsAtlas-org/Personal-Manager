@@ -751,12 +751,18 @@ mod tests {
     #[test]
     fn no_grant_of_a_first_party_permission_is_written_or_honoured_for_anyone_else() {
         let (_dir, conn) = store();
-        let both = ["storage", "map.tiles", "people.places", "calendar.sync"];
+        let both = [
+            "storage",
+            "map.tiles",
+            "people.places",
+            "calendar.sync",
+            "voice.words",
+        ];
         insert_mod(&conn, &ModRow::signed("acme.second", "second", &both));
         insert_mod(&conn, &ModRow::unsigned("acme.free", &both));
         // `people.places` stands beside a short list only, so no one mod may hold all of them.
         let map_asks = ["storage", "map.tiles", "people.places"];
-        let list_asks = ["storage", "calendar.sync"];
+        let list_asks = ["storage", "calendar.sync", "voice.words"];
         insert_mod(
             &conn,
             &ModRow::signed("atlas.world-map", "first", &map_asks),
