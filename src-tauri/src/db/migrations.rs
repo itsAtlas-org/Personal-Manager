@@ -2416,6 +2416,16 @@ const MIGRATIONS: &[&str] = &[
     CREATE INDEX idx_mail_messages_list ON mail_messages(list_id, received_at DESC, folder_id, subject)
         WHERE list_id IS NOT NULL;
     "#,
+    // v81: filing in Gmail (`mail/filed.rs`), where a press puts a label on a mail that stays where it is.
+    // `remote_id` finds the mail again to take the press back, and `had_it` says that it wore that label
+    // before, so taking it back leaves the label on. Two new columns, no backfill: every row there is is
+    // iCloud's.
+    //
+    // To renumber: this heading and the count pin in `connector_sources_lands_with_defaults`.
+    r#"
+    ALTER TABLE mail_filings ADD COLUMN remote_id TEXT;
+    ALTER TABLE mail_filings ADD COLUMN had_it INTEGER NOT NULL DEFAULT 0;
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -2836,7 +2846,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 80,
+            version, 81,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \

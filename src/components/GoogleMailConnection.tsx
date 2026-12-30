@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Settings → Connectors → Google → Gmail: which accounts' mail PM reads. The mail itself is in the Mail
-// tab, and PM only reads the mailbox, so an account has nothing to choose here: link, reconnect, remove.
+// tab. PM only reads the mailbox until "Turn on filing", which asks Google to let it change labels.
 
 import { useCallback, useEffect, useState } from "react";
 import { linkGoogleMail, mailOverview, onMailChanged, unlinkGoogleMail } from "../lib/ipc";
@@ -73,6 +73,10 @@ export function GoogleMailConnection({
     run(reconnect ?? "link", async () => {
       await linkGoogleMail({ reconnect });
     });
+  const turnOnFiling = (email: string) =>
+    run(`filing:${email}`, async () => {
+      await linkGoogleMail({ reconnect: email, filing: true });
+    });
   const remove = (email: string) =>
     run(`remove:${email}`, async () => {
       const out = await unlinkGoogleMail(email);
@@ -108,11 +112,16 @@ export function GoogleMailConnection({
         <Explain title="How Gmail works">
           <p>
             PM reads your mail into the Mail tab: who wrote, the subject and the date of all of it,
-            and the text of the last 90 days, encrypted on this computer and in no backup. It
-            changes, moves, deletes and sends nothing.
+            and the text of the last 90 days, encrypted on this computer and in no backup. It never
+            deletes or sends anything.
           </p>
           <p>
             Google asks you to let PM view your messages and see your labels. Leave both ticked.
+          </p>
+          <p>
+            Turn on filing lets PM move a mail to a label when you press it in the Mail tab. Google
+            then also asks to let PM change your mail&rsquo;s labels and make new ones. Until then
+            PM only reads.
           </p>
         </Explain>
       </div>
@@ -149,6 +158,16 @@ export function GoogleMailConnection({
                     onClick={() => void link(a.owner)}
                   >
                     {busy === a.owner ? "Waiting for Google…" : "Reconnect"}
+                  </Button>
+                )}
+                {!a.needs_reconnect && !a.can_file && (
+                  <Button
+                    size="sm"
+                    disabled={busy !== null}
+                    aria-label={`Turn on filing for ${a.address}`}
+                    onClick={() => void turnOnFiling(a.owner)}
+                  >
+                    {busy === `filing:${a.owner}` ? "Waiting for Google…" : "Turn on filing"}
                   </Button>
                 )}
                 <Button

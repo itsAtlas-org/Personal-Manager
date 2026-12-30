@@ -76,6 +76,11 @@ pub const GMAIL_READ_SCOPE: &str = "https://www.googleapis.com/auth/gmail.messag
 pub const MAIL_SERVICE: &str = "mail";
 /// The names of the labels: [`GMAIL_READ_SCOPE`] gives only their ids.
 pub const GMAIL_LABELS_SCOPE: &str = "https://www.googleapis.com/auth/gmail.labels.readonly";
+/// Changing which labels a mail wears, for filing it: add one, take the inbox's off. It deletes nothing and
+/// sends nothing, and doesn't read either. Asked for only when the person turns filing on.
+pub const GMAIL_MODIFY_SCOPE: &str = "https://www.googleapis.com/auth/gmail.messages.modify";
+/// Making a new label. Changing or deleting one takes another permission, which PM doesn't ask for.
+pub const GMAIL_NEW_LABEL_SCOPE: &str = "https://www.googleapis.com/auth/gmail.labels.create";
 /// The keychain key for the Calendar service's token — passed into the per-service token
 /// helpers below (the connector-generic flow takes a key so Drive accounts get their own).
 pub const CALENDAR_TOKEN_KEY: &str = secrets::GOOGLE_TOKEN_CALENDAR;
@@ -104,6 +109,15 @@ pub fn contacts_sending_scopes() -> String {
 /// ([`merges_granted_scopes`]), so this token opens the mail and nothing else.
 pub fn mail_scopes() -> String {
     format!("{GMAIL_READ_SCOPE} {GMAIL_LABELS_SCOPE} {USERINFO_EMAIL_SCOPE} {OPENID_SCOPE}")
+}
+
+/// The scope set of "Turn on filing": what [`mail_scopes`] asks, and to put labels on mail and make new
+/// ones, stated in full as every mail consent is.
+pub fn mail_filing_scopes() -> String {
+    format!(
+        "{} {GMAIL_MODIFY_SCOPE} {GMAIL_NEW_LABEL_SCOPE}",
+        mail_scopes()
+    )
 }
 
 /// Whether the space-separated scope set `scopes` (a token's granted `scope`, or a consent request)
@@ -424,6 +438,23 @@ pub async fn authorized_get_text(
 ) -> Result<(u16, String)> {
     let resp = authorized_send_with(&http()?, token_key, SendPolicy::CHECK, |c, bearer| {
         c.get(url).query(query).bearer_auth(bearer)
+    })
+    .await?;
+    let status = resp.status().as_u16();
+    let body = read_capped_bytes(resp, max_bytes).await?;
+    Ok((status, String::from_utf8_lossy(&body).into_owned()))
+}
+
+/// [`authorized_get_text`] for a `POST` of `body`, for the one part of PM that changes a Gmail mailbox.
+/// Sent again only after a 401, when Google did nothing with it.
+pub async fn authorized_post_text(
+    token_key: &str,
+    url: &str,
+    body: &serde_json::Value,
+    max_bytes: usize,
+) -> Result<(u16, String)> {
+    let resp = authorized_send_with(&http()?, token_key, SendPolicy::CHECK, |c, bearer| {
+        c.post(url).json(body).bearer_auth(bearer)
     })
     .await?;
     let status = resp.status().as_u16();

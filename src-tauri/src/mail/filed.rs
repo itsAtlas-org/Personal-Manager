@@ -8,6 +8,9 @@
 //! A row is one mail that one press moved. It says the sender, the list and how the subject began, so
 //! PM knows next time, and the numbers the mail had and has, so a press can be undone and a sync that
 //! began before it can't bring the mail back.
+//!
+//! In Gmail a folder is a label, and a mail stays where it is ("All mail"). To move it is to put the new
+//! label on and take one off: the inbox's, or that of the label the person was looking at.
 
 use std::collections::{HashMap, HashSet};
 
@@ -16,7 +19,7 @@ use serde::{Deserialize, Serialize};
 
 use super::imap::Moved;
 use super::learn::{self, Guess, Like, Past};
-use super::store::{Role, ICLOUD_ID_PREFIX};
+use super::store::{self, Account, Provider, Role, GMAIL_ID_PREFIX};
 use super::text::Party;
 use crate::error::{Error, Result};
 
@@ -30,19 +33,41 @@ const LOOKED_THROUGH: usize = 2000;
 /// with what was sent.
 const CAN_HOLD: &str = "('other', 'archive')";
 
-/// Whether PM can file mail of this account: only where [`filing`](super::filing) knows how to move it.
-/// The one place that says so. Elsewhere PM expects no folder, shows no button and refuses a press.
-pub fn can_file(source_id: &str) -> bool {
-    source_id.starts_with(ICLOUD_ID_PREFIX)
+/// Whether PM can file mail of this account: where [`filing`](super::filing) knows how to move it, and
+/// for Gmail only once the person turned that on. The one place that says so. Elsewhere PM expects no
+/// folder and refuses a press.
+pub fn can_file(account: &Account) -> bool {
+    match account.provider {
+        Provider::Icloud => true,
+        Provider::Gmail => account.sign_in.files,
+    }
 }
 
-pub fn must_file(source_id: &str) -> Result<()> {
-    if can_file(source_id) {
+/// The accounts [`can_file`] says yes to, by their rows' ids.
+fn that_can_file(conn: &Connection) -> Result<HashSet<String>> {
+    Ok(store::accounts(conn)?
+        .into_iter()
+        .filter(can_file)
+        .map(|a| a.source_id)
+        .collect())
+}
+
+fn must_be(can: bool) -> Result<()> {
+    if can {
         return Ok(());
     }
     Err(Error::Other(
-        "PM can't move mail in this account yet.".into(),
+        "PM may not move mail in this account. Turn on filing for it first.".into(),
     ))
+}
+
+pub fn must_file(conn: &Connection, source_id: &str) -> Result<()> {
+    must_be(that_can_file(conn)?.contains(source_id))
+}
+
+/// Whether the account's mail wears labels, instead of lying in one folder.
+fn has_labels(source_id: &str) -> bool {
+    source_id.starts_with(GMAIL_ID_PREFIX)
 }
 
 // --- which mails, and where to ---------------------------------------------------------------------------
@@ -52,11 +77,16 @@ pub fn must_file(source_id: &str) -> Result<()> {
 pub struct Wanted {
     pub id: i64,
     pub folder: i64,
+    /// The folder it is taken from, where it can be in several: the one the person is looking at. Without
+    /// one it is taken from the inbox.
+    #[serde(default)]
+    pub from: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Place {
     pub id: i64,
+    /// Its path, or its label's id at Gmail. Empty for Gmail's "All mail", which is no label.
     pub path: String,
     pub validity: Option<u64>,
 }
@@ -67,11 +97,23 @@ pub struct Item {
     /// Its row in PM's copy. A mail that is moved back may have none yet.
     pub mail: Option<i64>,
     pub uid: u32,
+    /// Gmail's own id of the mail: then its number says nothing.
+    pub remote_id: Option<String>,
+    /// It wore the label a press put it in before that press, so taking the press back leaves it on.
+    pub had_it: bool,
     /// The read mark to set on the way: a mail read in PM is read once it is filed, and undoing that
     /// makes it unread again.
     pub mark: Option<bool>,
     /// The filing this takes back.
     pub undoes: Option<i64>,
+}
+
+impl Item {
+    /// Whether the label of the folder it comes from goes off. "All mail" is none, and one that was there
+    /// before the press this takes back stays.
+    pub fn leaves(&self, group: &Group) -> bool {
+        !group.from.path.is_empty() && !(self.undoes.is_some() && self.had_it)
+    }
 }
 
 /// Mails that go from one folder to one other: what the server is asked in one go.
@@ -122,23 +164,24 @@ fn place(conn: &Connection, id: i64) -> Result<Option<(String, Role, Place)>> {
 /// What the server has to be asked for a press. A mail that isn't in PM any more, or is in that folder
 /// already, is left out.
 pub fn groups(conn: &Connection, wanted: &[Wanted]) -> Result<Vec<Group>> {
+    let can_file = that_can_file(conn)?;
     let mut out = Vec::new();
     let mut taken = HashSet::new();
     for w in wanted {
-        let found: Option<(i64, u32, bool)> = conn
+        let found: Option<(i64, u32, bool, Option<String>)> = conn
             .query_row(
-                "SELECT folder_id, uid, seen = 0 AND opened_at IS NOT NULL FROM mail_messages \
-                  WHERE id = ?1",
+                "SELECT folder_id, uid, seen = 0 AND opened_at IS NOT NULL, remote_id \
+                   FROM mail_messages WHERE id = ?1",
                 [w.id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             )
             .optional()?;
-        let Some((folder, uid, read_here)) = found else {
+        let Some((folder, uid, read_here, remote_id)) = found else {
             continue;
         };
         let (to_source, role, to) = place(conn, w.folder)?
             .ok_or_else(|| Error::Other("That folder isn't in PM any more.".into()))?;
-        let Some((source_id, _, from)) = place(conn, folder)? else {
+        let Some((source_id, _, mut from)) = place(conn, folder)? else {
             continue;
         };
         if source_id != to_source {
@@ -146,14 +189,26 @@ pub fn groups(conn: &Connection, wanted: &[Wanted]) -> Result<Vec<Group>> {
                 "A mail can only go to a folder of its own account.".into(),
             ));
         }
-        must_file(&source_id)?;
-        if role == Role::Sent {
-            return Err(Error::Other("PM doesn't file mail in Sent.".into()));
+        must_be(can_file.contains(&source_id))?;
+        if matches!(role, Role::Sent | Role::All) {
+            return Err(Error::Other("PM doesn't file mail in that folder.".into()));
+        }
+        let mut had_it = false;
+        if remote_id.is_some() {
+            had_it = wears(conn, w.id, to.id)?;
+            match taken_from(conn, w.id, w.from)? {
+                Some(label) => from = label,
+                // In no folder it could leave, and in this one already.
+                None if had_it => continue,
+                None => {}
+            }
         }
         if from.id != to.id && taken.insert(w.id) {
             let item = Item {
                 mail: Some(w.id),
                 uid,
+                remote_id,
+                had_it,
                 mark: read_here.then_some(true),
                 undoes: None,
             };
@@ -163,53 +218,132 @@ pub fn groups(conn: &Connection, wanted: &[Wanted]) -> Result<Vec<Group>> {
     Ok(out)
 }
 
-/// A row of a press: its id, the folder it put the mail in and took it from, the mail's number there, and
-/// whether filing marked it read.
-type Row = (i64, i64, Option<i64>, Option<u32>, bool);
+fn wears(conn: &Connection, mail: i64, label: i64) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM mail_labels WHERE message_id = ?1 AND folder_id = ?2)",
+        [mail, label],
+        |r| r.get(0),
+    )?)
+}
 
-/// The way back of a press: what is still where it put it. Also how many mails PM can't take back,
-/// because it doesn't know what they are called there.
-pub fn groups_back(conn: &Connection, press: i64) -> Result<(Vec<Group>, usize)> {
+/// The label a Gmail mail leaves when it is filed: the one the person is `looking` at, or the inbox's.
+/// `None` when it wears neither: then it only gets the new one.
+fn taken_from(conn: &Connection, mail: i64, looking: Option<i64>) -> Result<Option<Place>> {
+    let label: Option<i64> = conn
+        .query_row(
+            &format!(
+                "SELECT f.id FROM mail_labels l JOIN mail_folders f ON f.id = l.folder_id \
+                  WHERE l.message_id = ?1 AND (f.role = 'inbox' OR (f.id = ?2 AND f.role IN {CAN_HOLD})) \
+                  ORDER BY f.id = ?2 DESC LIMIT 1"
+            ),
+            params![mail, looking.unwrap_or_default()],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(match label {
+        Some(id) => place(conn, id)?.map(|(_, _, place)| place),
+        None => None,
+    })
+}
+
+/// A row of a press, as [`groups_back`] reads it.
+struct Row {
+    filing: i64,
+    there: i64,
+    back: Option<i64>,
+    uid: Option<u32>,
+    marked: bool,
+    remote_id: Option<String>,
+    had_it: bool,
+}
+
+/// The way back of a press.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Back {
+    /// What is still where it put it.
+    pub groups: Vec<Group>,
+    /// How many PM can't take back, because it doesn't know what they are called there, or the folder
+    /// they came from is gone.
+    pub stuck: usize,
+    /// How many don't wear the label any more that it put on: taken off somewhere else, or deleted.
+    pub gone: usize,
+}
+
+pub fn groups_back(conn: &Connection, press: i64) -> Result<Back> {
     let rows: Vec<Row> = conn
         .prepare(
             "SELECT f.id, f.folder_id, f.from_folder_id, \
                     COALESCE(f.uid, (SELECT MAX(m.uid) FROM mail_messages m \
                                       WHERE m.folder_id = f.folder_id AND m.message_id = f.message_id)), \
-                    f.marked_seen \
+                    f.marked_seen, f.remote_id, f.had_it \
                FROM mail_filings f WHERE f.press = ?1 AND f.undone = 0 ORDER BY f.id",
         )?
         .query_map([press], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+            Ok(Row {
+                filing: r.get(0)?,
+                there: r.get(1)?,
+                back: r.get(2)?,
+                uid: r.get(3)?,
+                marked: r.get(4)?,
+                remote_id: r.get(5)?,
+                had_it: r.get(6)?,
+            })
         })?
         .collect::<std::result::Result<_, _>>()?;
-    let (mut out, mut stuck) = (Vec::new(), 0);
-    for (filing, there, back, uid, marked) in rows {
-        let (Some(back), Some(uid)) = (back, uid) else {
-            stuck += 1;
+    let mut out = Back::default();
+    for row in rows {
+        let there = row.there;
+        // A Gmail mail is found by its own id, and is in the folder if it wears the label.
+        let (mail, uid) = match &row.remote_id {
+            Some(remote_id) => {
+                let found: Option<(i64, u32)> = conn
+                    .query_row(
+                        "SELECT m.id, m.uid FROM mail_messages m \
+                           JOIN mail_labels l ON l.message_id = m.id AND l.folder_id = ?1 \
+                          WHERE m.remote_id = ?2",
+                        params![there, remote_id],
+                        |r| Ok((r.get(0)?, r.get(1)?)),
+                    )
+                    .optional()?;
+                let Some((mail, uid)) = found else {
+                    out.gone += 1;
+                    continue;
+                };
+                (Some(mail), Some(uid))
+            }
+            None => (None, row.uid),
+        };
+        let (Some(back), Some(uid)) = (row.back, uid) else {
+            out.stuck += 1;
             continue;
         };
         let (Some((source_id, _, from)), Some((_, _, to))) =
             (place(conn, there)?, place(conn, back)?)
         else {
-            stuck += 1;
+            out.stuck += 1;
             continue;
         };
-        let mail = conn
-            .query_row(
-                "SELECT id FROM mail_messages WHERE folder_id = ?1 AND uid = ?2",
-                params![there, uid],
-                |r| r.get(0),
-            )
-            .optional()?;
+        let mail = match mail {
+            Some(mail) => Some(mail),
+            None => conn
+                .query_row(
+                    "SELECT id FROM mail_messages WHERE folder_id = ?1 AND uid = ?2",
+                    params![there, uid],
+                    |r| r.get(0),
+                )
+                .optional()?,
+        };
         let item = Item {
             mail,
             uid,
-            mark: marked.then_some(false),
-            undoes: Some(filing),
+            remote_id: row.remote_id,
+            had_it: row.had_it,
+            mark: row.marked.then_some(false),
+            undoes: Some(row.filing),
         };
-        add(&mut out, &source_id, from, to, item);
+        add(&mut out.groups, &source_id, from, to, item);
     }
-    Ok((out, stuck))
+    Ok(out)
 }
 
 // --- once the server has moved them -----------------------------------------------------------------------
@@ -283,6 +417,43 @@ pub fn settle(
     Ok(())
 }
 
+/// The same for a Gmail account, once Gmail changed the labels of `items`: each wears the group's other
+/// label now, and not the first one, unless that was there before the press this takes back.
+pub fn relabelled(conn: &Connection, press: i64, group: &Group, items: &[Item]) -> Result<()> {
+    let tx = conn.unchecked_transaction()?;
+    for item in items {
+        match item.undoes {
+            Some(filing) => {
+                tx.execute("UPDATE mail_filings SET undone = 1 WHERE id = ?1", [filing])?;
+            }
+            None => note(&tx, press, group, item, None)?,
+        }
+        // Gone from PM's copy meanwhile: a label needs its mail.
+        let Some(mail) = item.mail.filter(|m| has_row(&tx, *m)) else {
+            continue;
+        };
+        if item.leaves(group) {
+            store::take_off(&tx, mail, group.from.id)?;
+        }
+        if !group.to.path.is_empty() {
+            store::wear(&tx, mail, group.to.id)?;
+        }
+        tx.execute(
+            "UPDATE mail_messages SET seen = COALESCE(?2, seen) WHERE id = ?1",
+            params![mail, item.mark],
+        )?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+fn has_row(conn: &Connection, mail: i64) -> bool {
+    conn.query_row("SELECT 1 FROM mail_messages WHERE id = ?1", [mail], |_| {
+        Ok(())
+    })
+    .is_ok()
+}
+
 fn note(conn: &Connection, press: i64, group: &Group, item: &Item, uid: Option<u32>) -> Result<()> {
     let known = item
         .mail
@@ -309,18 +480,22 @@ fn note(conn: &Connection, press: i64, group: &Group, item: &Item, uid: Option<u
     };
     conn.execute(
         "INSERT INTO mail_filings(press, folder_id, uid, from_folder_id, from_uid, message_id, sender, \
-             list_id, subject_key, marked_seen) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+             list_id, subject_key, marked_seen, remote_id, had_it) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
         params![
             press,
             group.to.id,
             uid,
             group.from.id,
-            item.uid,
+            // PM's own number for a Gmail mail, which another mail can get later.
+            item.remote_id.is_none().then_some(item.uid),
             message_id,
             sender,
             list,
             learn::subject_key(&subject),
             item.mark == Some(true),
+            item.remote_id,
+            item.had_it,
         ],
     )?;
     Ok(())
@@ -364,6 +539,9 @@ struct Known {
     list: Option<String>,
     key: String,
 }
+
+/// How an earlier mail was found: as the person's own press or not, its row there, and its folder.
+type FoundAs = (bool, i64, i64);
 
 /// Where a company's mail lies: the folder, how much of it, and when the newest came.
 type Lies = Vec<(i64, usize, String)>;
@@ -433,7 +611,21 @@ impl<'c> Expecting<'c> {
             }
         };
         // By its id, since a mail of this sender on this list is found twice.
-        let mut past: HashMap<(bool, i64), (String, Past)> = HashMap::new();
+        // With its folder, since a Gmail mail can be in two.
+        let mut past: HashMap<FoundAs, (String, Past)> = HashMap::new();
+        // The folders of a mail: the one it lies in, or its labels.
+        let (folder, its_folders) = if has_labels(&mail.source_id) {
+            (
+                "l.folder_id",
+                "CROSS JOIN mail_labels l ON l.message_id = m.id \
+                 CROSS JOIN mail_folders d ON d.id = l.folder_id",
+            )
+        } else {
+            (
+                "m.folder_id",
+                "CROSS JOIN mail_folders d ON d.id = m.folder_id",
+            )
+        };
         for (column, who) in [
             ("sender", Some(&mail.sender)),
             ("list_id", mail.list.as_ref()),
@@ -460,8 +652,8 @@ impl<'c> Expecting<'c> {
                     false,
                     // CROSS: by date from the index, whatever the planner thinks of the folders.
                     format!(
-                        "SELECT m.id, m.received_at, m.folder_id, m.subject FROM mail_messages m \
-                          CROSS JOIN mail_folders d ON d.id = m.folder_id \
+                        "SELECT m.id, m.received_at, {folder}, m.subject FROM mail_messages m \
+                          {its_folders} \
                           WHERE m.{of_the_mail} = ?1 AND d.source_id = ?2 AND d.role IN {CAN_HOLD} \
                           ORDER BY m.received_at DESC LIMIT ?3"
                     ),
@@ -477,11 +669,11 @@ impl<'c> Expecting<'c> {
                     } else {
                         like(&learn::subject_key(&words))
                     };
-                    past.insert((own, id), (r.get(1)?, Past { folder, like, own }));
+                    past.insert((own, id, folder), (r.get(1)?, Past { folder, like, own }));
                 }
             }
         }
-        let mut past: Vec<((bool, i64), (String, Past))> = past.into_iter().collect();
+        let mut past: Vec<(FoundAs, (String, Past))> = past.into_iter().collect();
         past.sort_by(|(a_id, a), (b_id, b)| b.0.cmp(&a.0).then(b_id.cmp(a_id)));
         Ok(past.into_iter().map(|(_, (_, p))| p).collect())
     }
@@ -515,12 +707,24 @@ impl<'c> Expecting<'c> {
 
     fn companies_of(&self, source_id: &str) -> Result<HashMap<String, Lies>> {
         let mut out: HashMap<String, Lies> = HashMap::new();
-        let mut stmt = self.conn.prepare(&format!(
-            "SELECT m.from_address, m.folder_id, COUNT(*), MAX(m.received_at) \
-               FROM mail_messages m INDEXED BY idx_mail_messages_sender \
-              CROSS JOIN mail_folders d ON d.id = m.folder_id \
-              WHERE d.source_id = ?1 AND d.role IN {CAN_HOLD} GROUP BY m.from_address, m.folder_id"
-        ))?;
+        let mut stmt = self.conn.prepare(&if has_labels(source_id) {
+            format!(
+                "SELECT m.from_address, l.folder_id, COUNT(*), MAX(m.received_at) \
+                   FROM mail_messages m INDEXED BY idx_mail_messages_sender \
+                  CROSS JOIN mail_labels l ON l.message_id = m.id \
+                  CROSS JOIN mail_folders d ON d.id = l.folder_id \
+                  WHERE d.source_id = ?1 AND d.role IN {CAN_HOLD} \
+                  GROUP BY m.from_address, l.folder_id"
+            )
+        } else {
+            format!(
+                "SELECT m.from_address, m.folder_id, COUNT(*), MAX(m.received_at) \
+                   FROM mail_messages m INDEXED BY idx_mail_messages_sender \
+                  CROSS JOIN mail_folders d ON d.id = m.folder_id \
+                  WHERE d.source_id = ?1 AND d.role IN {CAN_HOLD} \
+                  GROUP BY m.from_address, m.folder_id"
+            )
+        })?;
         let rows = stmt.query_map([source_id], |r| {
             Ok((
                 r.get::<_, String>(0)?,
@@ -546,6 +750,7 @@ impl<'c> Expecting<'c> {
 
 /// What PM expects of each of these mails, by its id.
 pub fn expected(conn: &Connection, ids: &[i64]) -> Result<HashMap<i64, Expected>> {
+    let can_file = that_can_file(conn)?;
     let mut expecting = Expecting::new(conn);
     let mut out = HashMap::new();
     for id in ids {
@@ -563,7 +768,7 @@ pub fn expected(conn: &Connection, ids: &[i64]) -> Result<HashMap<i64, Expected>
                 })
             })
             .optional()?;
-        if let Some(known) = known.filter(|k| can_file(&k.source_id)) {
+        if let Some(known) = known.filter(|k| can_file.contains(&k.source_id)) {
             out.insert(*id, expecting.of(known)?);
         }
     }
@@ -577,14 +782,21 @@ pub fn ready(conn: &Connection) -> Result<Vec<Ready>> {
         .prepare("SELECT id, source_id FROM mail_folders WHERE role = 'inbox'")?
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<std::result::Result<_, _>>()?;
-    // Each inbox by itself, so the index gives the newest and the rest of a large one isn't read.
-    let mut stmt = conn.prepare(
-        "SELECT id, from_name, from_address, subject, received_at, list_id FROM mail_messages \
-          WHERE folder_id = ?1 AND (seen = 1 OR opened_at IS NOT NULL) \
-          ORDER BY received_at DESC, id DESC LIMIT ?2",
-    )?;
+    const READ: &str = "(m.seen = 1 OR m.opened_at IS NOT NULL) \
+                        ORDER BY m.received_at DESC, m.id DESC LIMIT ?2";
+    const SAID: &str = "m.id, m.from_name, m.from_address, m.subject, m.received_at, m.list_id";
+    let can_file = that_can_file(conn)?;
     let mut out = Vec::new();
-    for (inbox, source_id) in inboxes.into_iter().filter(|(_, s)| can_file(s)) {
+    for (inbox, source_id) in inboxes.into_iter().filter(|(_, s)| can_file.contains(s)) {
+        // Each inbox by itself, so the index gives the newest and the rest of a large one isn't read.
+        let mut stmt = conn.prepare_cached(&if has_labels(&source_id) {
+            format!(
+                "SELECT {SAID} FROM mail_labels l CROSS JOIN mail_messages m ON m.id = l.message_id \
+                  WHERE l.folder_id = ?1 AND {READ}"
+            )
+        } else {
+            format!("SELECT {SAID} FROM mail_messages m WHERE m.folder_id = ?1 AND {READ}")
+        })?;
         let mut rows = stmt.query(params![inbox, LOOKED_THROUGH as i64])?;
         let mut found = 0;
         while let Some(r) = rows.next()? {

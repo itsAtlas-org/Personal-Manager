@@ -72,7 +72,7 @@ pub async fn mail_overview(window: tauri::Window, app: AppHandle) -> Result<Vec<
             // The keychain after the guard is released: it can wait on an unlock prompt.
             needs_reconnect: a.refused || !mail::may_sign_in(&a),
             live: state.mail.live(&a.source_id, epoch),
-            can_file: filed::can_file(&a.source_id),
+            can_file: filed::can_file(&a),
             address: a.sign_in.address,
             source_id: a.source_id,
             provider: a.provider,

@@ -320,4 +320,4 @@ pub(crate) fn gmail_mail(m: &RawMail, much: Much, since: DateTime<Utc>) -> Gmail
 
 #[cfg(test)]
 #[path = "sync_tests.rs"]
-mod tests;
+pub(in crate::mail) mod tests;

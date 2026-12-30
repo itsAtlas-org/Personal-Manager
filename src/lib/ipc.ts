@@ -34,6 +34,7 @@ import type {
   MailPage,
   MailReady,
   MailScope,
+  MailToFile,
   OpenedMail,
 } from "./types";
 import type {
@@ -1988,12 +1989,14 @@ export const removeIcloudMail = (appleId: string) =>
 
 /** Read a Google account's mail, after its sign-in in the browser. `reconnect` names an account PM knows,
  *  so signing in as another is refused; a Client ID and secret, or `projectOf` (an account whose own
- *  project is saved), sign in through that account's own project. Answers with the address. */
+ *  project is saved), sign in through that account's own project. `filing` asks Google to let PM move the
+ *  mail of `reconnect` too. Answers with the address. */
 export const linkGoogleMail = (o: {
   reconnect?: string;
   clientId?: string;
   clientSecret?: string;
   projectOf?: string;
+  filing?: boolean;
 }) => invoke<string>("link_google_mail", o);
 
 /** Take PM's copy of a Google account's mail away, and its sign-in. Nothing in the mailbox changes. */
@@ -2023,8 +2026,7 @@ export const markMailOpened = (id: number, opened: boolean) =>
 // Filing: each is a press of the person's.
 
 /** Move mails to folders of their account. A mail read in PM is marked read on the way. */
-export const fileMail = (mails: { id: number; folder: number }[]) =>
-  invoke<MailFiled>("file_mail", { mails });
+export const fileMail = (mails: MailToFile[]) => invoke<MailFiled>("file_mail", { mails });
 
 /** Put back what one press moved. */
 export const undoMailFiling = (press: number) => invoke<MailFiled>("undo_mail_filing", { press });

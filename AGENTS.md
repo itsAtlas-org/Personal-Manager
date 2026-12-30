@@ -219,10 +219,11 @@ release remain the open post-v1 work.
     (INVARIANTS.md I-40, I-42; the same fence). The merge, the matching and the answers are Google's
     code, by provider. A dev build changes only people in the iCloud list `PM_CONTACTS_WRITE_ALLOW` names.
   - **Mail** — `mail/`: `imap/` (PM's own client: a list of commands, none of which deletes or sends),
-    `gmail/` (Google's side: a client that can only ask, and its own pass, by history), `shape.rs` and
-    `text.rs` (which part is the text, and that as plain words; pure), `store.rs` with `store/gmail.rs` (the
-    mail, its folders and labels), `sync.rs` (one iCloud account's pass) and the scheduler in `mod.rs`. Filing,
-    iCloud only for now (`filed::can_file`): `filing.rs` (the only code that changes a mailbox, called by
+    `gmail/` (Google's side: a client that only asks, its own pass, by history, and `change.rs`, the three
+    changes filing can make), `shape.rs` and `text.rs` (which part is the text, and that as plain words;
+    pure), `store.rs` with `store/gmail.rs` (the mail, its folders and labels), `sync.rs` (one iCloud
+    account's pass) and the scheduler in `mod.rs`. Filing, in iCloud, and in a Gmail account once the person
+    turned it on (`filed::can_file`): `filing.rs` (the only code that changes a mailbox, called by
     `commands/mail_filing.rs` alone), `filed.rs` (what was filed where) and `learn.rs` (which folder a mail
     belongs in, by counting; pure). Its account is an Apple account's (`commands/icloud.rs`) or a Google
     one's (`commands/mail_google.rs`). Nothing of it may reach a model, a

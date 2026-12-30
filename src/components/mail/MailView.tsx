@@ -19,6 +19,7 @@ import { MailBoxes } from "./MailBoxes";
 import { MailList } from "./MailList";
 import { MailReader } from "./MailReader";
 import { SortRead } from "./SortRead";
+import { TurnOnFiling } from "./TurnOnFiling";
 import { useFiling } from "./useFiling";
 import { useMailData } from "./useMailData";
 
@@ -162,7 +163,10 @@ export function MailView({
       if (next) void open(next.id);
       else close();
     }
-    void filing.file([{ id: row.id, folder: folder.id }], folder.name);
+    // A Gmail mail can wear several labels: it leaves the one that is open.
+    const from =
+      !searching && scope.kind === "folder" && scope.id !== folder.id ? scope.id : undefined;
+    void filing.file([{ id: row.id, folder: folder.id, from }], folder.name);
   }
 
   const status = accounts ? statusLine(accounts) : "";
@@ -185,7 +189,12 @@ export function MailView({
 
   const filingButtons = (row: MailRow) => {
     // What was sent stays with what was sent.
-    if (placeOf(row)?.role === "sent" || !accountOf(row.source_id)?.can_file) return null;
+    const account = accountOf(row.source_id);
+    if (!account || placeOf(row)?.role === "sent") return null;
+    if (!account.can_file)
+      return account.provider === "gmail" && !account.needs_reconnect ? (
+        <TurnOnFiling key={account.source_id} account={account} />
+      ) : null;
     const folder = folderFor(row);
     return (
       <div className="flex flex-wrap items-center gap-2" data-help="mail-file">
@@ -203,7 +212,7 @@ export function MailView({
         <FolderPick
           key={row.id}
           label={folder ? "Other folder" : "Move to a folder"}
-          folders={filingFolders(accountOf(row.source_id)).filter((f) => f.name !== row.folder)}
+          folders={filingFolders(account).filter((f) => f.name !== row.folder)}
           likely={filing.expected[row.id]?.likely}
           onPick={(to) => fileOne(row, to)}
           onMake={(name) => filing.make(row.source_id, name)}
@@ -219,8 +228,8 @@ export function MailView({
         <Explain title="What does PM do with mail?">
           <p>
             PM copies your mail to this computer, encrypted, and never deletes or sends anything. A
-            mail you open here stays unread there. In iCloud, a press on a folder moves the mail
-            there and marks it read if you read it here. Gmail is only read for now.
+            mail you open here stays unread there. A press on a folder moves the mail there, in your
+            mailbox too, and marks it read if you read it here. For Gmail you turn that on first.
           </p>
         </Explain>
       </div>
@@ -283,9 +292,8 @@ export function MailView({
             <>
               <h2 className="pm-h2">Read your mail here</h2>
               <p className="text-sm text-ink2">
-                Every inbox in one list, copied to this computer and encrypted. For iCloud Mail, PM
-                learns which folder your mail goes to and moves it there when you say so. Gmail is
-                only read for now, and Outlook comes later.
+                Every inbox in one list, copied to this computer and encrypted. PM learns which
+                folder your mail goes to and moves it there when you say so. Outlook comes later.
               </p>
               <div className="flex flex-wrap gap-2">
                 <Button variant="primary" onClick={() => onLinkAccount("gmail")}>

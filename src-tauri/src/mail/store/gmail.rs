@@ -226,7 +226,7 @@ fn find(conn: &Connection, home: i64, remote_id: &str) -> Result<Option<i64>> {
         .optional()?)
 }
 
-fn wear(conn: &Connection, id: i64, folder: i64) -> Result<bool> {
+pub fn wear(conn: &Connection, id: i64, folder: i64) -> Result<bool> {
     let n = conn.execute(
         "INSERT INTO mail_labels(message_id, folder_id) VALUES (?1, ?2) ON CONFLICT DO NOTHING",
         [id, folder],
@@ -234,7 +234,7 @@ fn wear(conn: &Connection, id: i64, folder: i64) -> Result<bool> {
     Ok(n > 0)
 }
 
-fn take_off(conn: &Connection, id: i64, folder: i64) -> Result<bool> {
+pub fn take_off(conn: &Connection, id: i64, folder: i64) -> Result<bool> {
     let n = conn.execute(
         "DELETE FROM mail_labels WHERE message_id = ?1 AND folder_id = ?2",
         [id, folder],

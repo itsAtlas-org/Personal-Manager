@@ -63,6 +63,10 @@ pub struct SignIn {
     /// The name Apple's mail server took: the address, or the part before the `@`. Gmail's is empty: PM
     /// signs in there with Google's own sign-in.
     pub login: String,
+    /// The person turned filing on, and Google lets PM change this Gmail account's labels. Nothing asks
+    /// it of an iCloud account, whose password allows it from the start.
+    #[serde(default)]
+    pub files: bool,
 }
 
 /// A mail account's row.
@@ -105,6 +109,7 @@ pub fn accounts(conn: &Connection) -> Result<Vec<Account>> {
                     .unwrap_or_else(|| SignIn {
                         address: owner.clone(),
                         login: owner.clone(),
+                        files: false,
                     });
                 Account {
                     source_id,
@@ -139,14 +144,26 @@ pub fn link(conn: &Connection, apple_id: &str, sign_in: &SignIn) -> Result<()> {
     put_row(conn, &id, crate::icloud_accounts::PROVIDER, &email, sign_in)
 }
 
-/// The same for Gmail, whose address is the account itself. Linked again, what is here stays.
-pub fn link_gmail(conn: &Connection, email: &str) -> Result<()> {
+/// The same for Gmail, whose address is the account itself. Linked again, what is here stays. `files`:
+/// this sign-in may change labels too.
+pub fn link_gmail(conn: &Connection, email: &str, files: bool) -> Result<()> {
     let (id, email) = (gmail_source_id(email), key_of(email));
     let sign_in = SignIn {
         address: email.clone(),
         login: String::new(),
+        files,
     };
     put_row(conn, &id, GOOGLE, &email, &sign_in)
+}
+
+/// Google doesn't let PM change this account's labels any more: filing is off until it is turned on again.
+pub fn stop_filing(conn: &Connection, source_id: &str) -> Result<()> {
+    conn.execute(
+        "UPDATE connector_sources SET cursor = json_set(cursor, '$.files', json('false')) \
+          WHERE id = ?1 AND json_valid(cursor)",
+        [source_id],
+    )?;
+    Ok(())
 }
 
 fn put_row(
