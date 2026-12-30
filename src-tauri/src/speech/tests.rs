@@ -302,12 +302,12 @@ fn the_real_engine_installs_runs_confined_and_keeps_to_itself() {
     speech.end_everything();
 }
 
-/// From a microphone to words, as a text box gets them: speak for some seconds once it says "Open". By hand,
-/// on a data folder that has the engine and the model (`the_real_engine…` above makes one):
-///   PM_SPEECH_SMOKE_DATA=/that/folder cargo test … spoken_into_a_microphone -- --ignored --nocapture
+/// From a microphone to words, as a text box gets them: speak for some seconds once it says "Open". By hand
+/// (`rust-os.yml` leaves out what is called so), on a data folder that has the engine and the model (`the_real_engine…` above makes one):
+///   PM_SPEECH_SMOKE_DATA=/that/folder cargo test … by_hand_spoken -- --ignored --nocapture
 #[test]
 #[ignore = "needs a microphone, somebody who speaks, and the real engine"]
-fn spoken_into_a_microphone_becomes_words() {
+fn by_hand_spoken_into_a_microphone_becomes_words() {
     use super::dictation::{Dictation, Event};
     let data =
         PathBuf::from(std::env::var("PM_SPEECH_SMOKE_DATA").expect("set PM_SPEECH_SMOKE_DATA"));
