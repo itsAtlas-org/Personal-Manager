@@ -36,6 +36,8 @@ pub(crate) struct Protocol {
     pub model: &'static str,
     /// Samples a second it takes.
     pub rate: u32,
+    /// How many seconds a passage may last before PM looks for a place to end it.
+    pub longest: usize,
     /// The request that opens the line, with the key, in the language named or whichever it hears.
     pub call: fn(&reqwest::Client, &str, Option<&str>) -> RequestBuilder,
     /// Said first, once the line is open.
@@ -207,6 +209,14 @@ impl Line {
         self.say(&(self.protocol.close)())
     }
 
+    /// One that goes nowhere: what is sent on it is there to be read.
+    #[cfg(test)]
+    pub fn to_nobody(protocol: &'static Protocol) -> (Self, mpsc::Receiver<String>) {
+        let (to, sent) = mpsc::channel(WAITING);
+        let (_, news) = std::sync::mpsc::channel();
+        (Self { protocol, to, news }, sent)
+    }
+
     /// One whose other end has hung up, and the way to say why it did.
     #[cfg(test)]
     pub fn broken(protocol: &'static Protocol) -> (Self, std::sync::mpsc::Sender<News>) {
@@ -262,10 +272,12 @@ pub(crate) fn in_text(sound: &[i16]) -> String {
     base64::engine::general_purpose::STANDARD.encode(bytes)
 }
 
-/// A client with no limit on silence: somebody may think for a while.
-static HTTP: std::sync::LazyLock<reqwest::Client> = std::sync::LazyLock::new(|| {
+/// A client with no limit on silence: somebody may think for a while. It follows no redirect: a key in a header
+/// of the company's own would go along to whatever host that names.
+pub(crate) static HTTP: std::sync::LazyLock<reqwest::Client> = std::sync::LazyLock::new(|| {
     reqwest::Client::builder()
         .connect_timeout(CONNECT)
+        .redirect(reqwest::redirect::Policy::none())
         .http1_only()
         .build()
         .expect("reqwest client with static timeouts should build")

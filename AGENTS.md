@@ -477,8 +477,9 @@ release remain the open post-v1 work.
   WebSocket on PM's own HTTP client (`speech/line.rs`), with the user's own key, to OpenAI (`openai_speech.rs`) or
   ElevenLabs (`elevenlabs_speech.rs`). Both go through `llm_gateway::speech_call`, which asks the daily limit, and
   book a `speech` usage row. A further service is one more `By` and, for live words, one more `Protocol`: what
-  its messages look like, and nothing about when they are sent. ElevenLabs answers no chat, so its key is kept
-  from Settings → Voice (`commands/voice.rs`) and `CloudProvider::ElevenLabs` is in no list of models.
+  its messages look like and how long a passage may last, and nothing else about when they are sent. ElevenLabs
+  answers no chat, so its key is kept from Settings → Voice (`commands/voice.rs`) and
+  `CloudProvider::ElevenLabs` is in no list of models.
   **Tidying up, when the user turned it on:** once the last words are in the box, the Background model is asked
   once for a clean text of them (`speech/tidy.rs` has what it is asked and which answers PM takes, `tidier` in
   `commands/voice.rs` sends it), and that takes their place. Rust says who would read them (`Event::Tidying`) and

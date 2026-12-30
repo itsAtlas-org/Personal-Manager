@@ -42,7 +42,8 @@ pub(crate) fn http(status: &str, body: &str) -> String {
     )
 }
 
-/// One that takes a line, says `hello`, writes down what it is told and answers each message.
+/// One that takes a line, says `hello`, writes down what it is told and answers each message. `null` in an
+/// answer is that it hangs up.
 pub(crate) async fn line(
     hello: Vec<Value>,
     answer: impl Fn(&Value) -> Vec<Value> + Send + 'static,
@@ -63,6 +64,12 @@ pub(crate) async fn line(
             // Before the answer: a test may read what was told as soon as it has that.
             let _ = give.send(told);
             for reply in replies {
+                if reply.is_null() {
+                    let _ = socket.close(None).await;
+                    // What was under way still comes, until the other end has hung up too.
+                    while let Some(Ok(_)) = socket.next().await {}
+                    return;
+                }
                 socket.send(Message::text(reply.to_string())).await.unwrap();
             }
         }

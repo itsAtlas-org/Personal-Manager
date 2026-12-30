@@ -87,7 +87,7 @@ async fn transcribe_at(
     ];
     settings.extend(language.map(|l| ("language_code", l)));
     let (kind, body) = line::form(&settings, wav);
-    let request = cloud_openai::http()
+    let request = line::HTTP
         .post(url)
         .timeout(std::time::Duration::from_secs(120))
         .header(reqwest::header::CONTENT_TYPE, kind)
@@ -119,6 +119,9 @@ pub(crate) static LIVE: Protocol = Protocol {
     by: CloudProvider::ElevenLabs,
     model: LIVE_MODEL,
     rate: 16_000,
+    // It ends a passage by itself when PM hasn't for a while, at least once a minute, and nothing tells that
+    // from the answer to PM's own. So PM is always first.
+    longest: 25,
     call: |http, key, language| call_at(http, LIVE_ENDPOINT, key, language),
     greeting: None,
     says_ready: true,
@@ -167,7 +170,9 @@ fn read(text: &str) -> Result<Option<Event>> {
                 seconds: 0.0,
                 tokens: (None, None),
             },
-            // Too little in the passage to be one, or a message it couldn't use: the line goes on.
+            // Nothing came of what PM sent. After a message it couldn't use the line goes on. After a passage
+            // with too little in it to be one, it hangs up, and that ends the line. If that was the last
+            // passage, every word is there and nothing went wrong.
             "commit_throttled" | "input_error" => Event::Empty,
             kind => match event["error"].as_str() {
                 Some(told) => return Err(failure(None, kind, told)),

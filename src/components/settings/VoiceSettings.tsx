@@ -108,6 +108,8 @@ export function VoiceSettings() {
   const [key, loadKey] = useVoiceKey();
   /** ElevenLabs was pressed and its key is missing. */
   const [keyWanted, setKeyWanted] = useState(false);
+  /** Its key was removed on this visit. The form stays, because the focus is in it and it says so. */
+  const [keyRemoved, setKeyRemoved] = useState(false);
   /** Until PM has the choice: OpenRouter's list may take a while. */
   const [choosing, setChoosing] = useState(false);
 
@@ -187,7 +189,10 @@ export function VoiceSettings() {
             onChoose={(id) => run(() => setVoiceCloudModel(id))}
           />
         )}
-        {(status.by === "elevenlabs" || keyWanted || (key && key.key !== "absent")) && (
+        {(status.by === "elevenlabs" ||
+          keyWanted ||
+          keyRemoved ||
+          (key && key.key !== "absent")) && (
           <VoiceKey
             state={key}
             wanted={keyWanted}
@@ -198,6 +203,7 @@ export function VoiceSettings() {
             }}
             onRemoved={(now) => {
               setKeyWanted(false);
+              setKeyRemoved(true);
               setStatus(now);
             }}
           />

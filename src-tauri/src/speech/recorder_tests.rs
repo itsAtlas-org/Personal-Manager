@@ -4,7 +4,7 @@
 //! Whole meetings, with a made-up microphone and a made-up PM around the recorder.
 
 use std::collections::VecDeque;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::sync::mpsc::Sender;
 
 use super::*;
@@ -14,10 +14,12 @@ const SECOND: usize = SAMPLE_RATE;
 /// The microphone alone.
 const ALONE: Option<fn() -> SystemSound> = None;
 
-/// Says how many seconds it was given, one passage for each two, and fails where the desk says so.
+/// Says how many seconds it was given, one passage for each two until the words end, and fails where the
+/// desk says so.
 struct Ear {
     heard: usize,
     told: usize,
+    ends: usize,
     fails: Option<(usize, Trouble)>,
 }
 
@@ -28,6 +30,9 @@ impl Listener for Ear {
             if self.heard >= *at {
                 return Err(trouble.clone());
             }
+        }
+        if self.heard > self.ends {
+            return Ok(Heard::default());
         }
         let mut heard = Heard::saying("and so on");
         while self.heard >= (self.told + 1) * 2 * SECOND {
@@ -62,6 +67,8 @@ struct Pm {
     /// How each listener in turn fails, if it does. After the last one they all go well.
     fails: Mutex<VecDeque<(usize, Trouble)>>,
     paid: bool,
+    /// After how many samples nobody says anything any more.
+    ends: AtomicUsize,
     listeners: Mutex<usize>,
     summary: Mutex<Result<String, String>>,
     cannot_save: AtomicBool,
@@ -80,6 +87,7 @@ impl Pm {
             kept: Mutex::default(),
             fails: Mutex::new(fails.iter().cloned().collect()),
             paid,
+            ends: AtomicUsize::new(usize::MAX),
             listeners: Mutex::default(),
             summary: Mutex::new(Ok("It went well.".into())),
             cannot_save: AtomicBool::new(false),
@@ -97,6 +105,7 @@ impl Desk for Pm {
             listener: Box::new(Ear {
                 heard: 0,
                 told: 0,
+                ends: self.ends.load(Ordering::SeqCst),
                 fails: self.fails.lock().unwrap().pop_front(),
             }),
             paid: self.paid,
@@ -542,6 +551,122 @@ fn what_the_computer_plays_goes_into_the_recording() {
         .collect();
     let at = |seconds: f64| sound[(seconds * SECOND as f64) as usize];
     assert_eq!((at(2.4), at(2.9), at(3.9)), (0, 4200, 1000));
+}
+
+/// Whether PM still records after 17 minutes in which the computer plays and the microphone hears nobody.
+/// The words end after `ends` samples.
+fn goes_on_without_the_user(ends: usize) -> bool {
+    let room = Room::new(Pm::new());
+    room.pm.ends.store(ends, Ordering::SeqCst);
+    let (play, computer) = SystemSound::scripted();
+    let mic = room.begin_with(room.kept(false, false), Some(|| computer));
+    for minute in 1..=17 {
+        play(Ok(&vec![4000; SECOND / 2]));
+        for _ in 0..60 {
+            // It closes when PM stops.
+            let _ = mic.send(Sound::Piece(vec![3; SECOND]));
+        }
+        let view = room.until(|v| {
+            let all_heard = v.seconds == f64::from(minute * 60) && v.behind == 0.0;
+            v.stage != Stage::Recording || all_heard
+        });
+        if view.stage != Stage::Recording {
+            assert!(minute >= 16, "after {minute} minutes");
+            let why = room.at(Stage::Done).why.unwrap();
+            assert_eq!(why, "PM stopped recording: nobody spoke for 15 minutes.");
+            return false;
+        }
+    }
+    room.recorder.delete().unwrap();
+    true
+}
+
+/// Music on the computer isn't quiet, but there are no words in it.
+#[test]
+fn a_forgotten_recording_ends_though_the_computer_plays() {
+    assert!(!goes_on_without_the_user(10 * SECOND));
+}
+
+#[test]
+fn a_call_in_which_the_user_only_listens_goes_on() {
+    assert!(goes_on_without_the_user(usize::MAX));
+}
+
+/// A wrong end costs a meeting, so it takes words that came, are up to date and have stopped.
+#[test]
+fn words_that_say_nothing_about_now_end_no_meeting() {
+    let room = Room::new(Pm::new());
+    let kept = room.kept(false, false);
+    let tape = Tape::begin(room.dir.path(), &kept.id, kept.key().unwrap()).unwrap();
+    let meeting = Meeting::new(kept, tape, room.pm.clone(), Stage::Recording, None);
+    let minutes = |n: usize| n * 60 * SECOND;
+    let words = |at, paid| meeting.heard(Heard::saying("Good morning"), 0, minutes(at), paid);
+    let nothing = |at| meeting.heard(Heard::default(), 0, minutes(at), false);
+    let over = |all| meeting.state.lock().unwrap().no_words(minutes(all));
+
+    nothing(20);
+    assert!(!over(20), "there never were any");
+    words(1, false);
+    nothing(15);
+    assert!(!over(15), "not long enough");
+    nothing(16);
+    assert!(over(16));
+    assert!(!over(17), "they are a minute behind");
+    words(17, false);
+    nothing(18);
+    assert!(!over(18), "they came again");
+    words(18, true);
+    nothing(40);
+    assert!(!over(40), "a company gives them minutes later");
+}
+
+/// It is there to show a microphone that hears nothing.
+#[test]
+fn the_loudness_is_that_of_the_microphone_alone() {
+    let room = Room::new(Pm::new());
+    let (play, computer) = SystemSound::scripted();
+    let mic = room.begin_with(room.kept(false, false), Some(|| computer));
+    play(Ok(&vec![4000; SECOND / 2]));
+    mic.send(Sound::Piece(vec![0; SECOND / 10])).unwrap();
+    let view = room.until(|v| v.computer == Computer::Heard);
+    assert_eq!(view.level, 0.0);
+    mic.send(Sound::Piece(vec![2_000; SECOND / 10])).unwrap();
+    room.until(|v| v.level > 0.0);
+    room.recorder.delete().unwrap();
+}
+
+/// While there is no microphone the computer plays on, and none of that is said late afterwards.
+#[test]
+fn a_new_microphone_begins_with_what_is_played_now() {
+    let room = Room::new(Pm::new());
+    let (play, computer) = SystemSound::scripted();
+    let (first, one) = Microphone::scripted();
+    let (second, two) = Microphone::scripted();
+    let mics = Mutex::new(vec![two, one]);
+    room.recorder
+        .begin(
+            room.dir.path(),
+            room.kept(true, false),
+            room.pm.clone(),
+            move || mics.lock().unwrap().pop().ok_or(Deaf::None),
+            Some(|| computer),
+        )
+        .unwrap();
+    let quiet = |mic: &Sender<Sound>| mic.send(Sound::Piece(vec![0; SECOND / 10])).unwrap();
+    quiet(&first);
+    room.until(|v| v.seconds == 0.1);
+    play(Ok(&vec![1000; SECOND / 2]));
+    play(Ok(&vec![2000; SECOND / 5]));
+    first.send(Sound::Lost).unwrap();
+    quiet(&second);
+    room.until(|v| v.seconds == 0.2);
+    room.recorder.stop();
+    room.at(Stage::Done);
+    let wav = room.dir.path().join("sound.wav");
+    room.recorder.save_sound(&wav).unwrap();
+    let wav = std::fs::read(wav).unwrap();
+    let last = &wav[wav.len() - SECOND / 5..];
+    assert!(last.chunks(2).all(|s| s == 2000_i16.to_le_bytes()));
 }
 
 #[test]

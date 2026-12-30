@@ -797,6 +797,13 @@ pub fn get_brave_search_key() -> Result<Option<Secret>> {
     Ok(present(get(BRAVE_SEARCH_KEY)?))
 }
 
+/// Whether `candidate` is that key, for a box that would send it to another company. A keychain that can't be
+/// read says no.
+pub fn is_the_web_search_key(candidate: &str) -> bool {
+    let held = get_brave_search_key().ok().flatten();
+    held.is_some_and(|held| held.expose().trim() == candidate.trim())
+}
+
 pub fn set_brave_search_key(value: &str) -> Result<()> {
     set(BRAVE_SEARCH_KEY, value)
 }

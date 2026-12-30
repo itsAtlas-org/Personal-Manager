@@ -382,6 +382,12 @@ describe("Settings → Voice", () => {
     ipc.voiceKey.mockResolvedValue(noKey);
     await press("Remove ElevenLabs key");
     expect(screen.getByLabelText<HTMLInputElement>(/^This computer/).checked).toBe(true);
+    expect(screen.queryByTestId("daily-limit-elevenlabs")).toBeNull();
+    // The field stays for this visit: the focus is in it, and beside it is that the key is gone.
+    expect(document.activeElement).toBe(screen.getByLabelText("ElevenLabs API key"));
+    expect(screen.getByText("Key removed").getAttribute("role")).toBe("status");
+    cleanup();
+    await open(nothing);
     expect(screen.queryByLabelText("ElevenLabs API key")).toBeNull();
   });
 

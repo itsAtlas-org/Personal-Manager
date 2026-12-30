@@ -73,7 +73,8 @@ export function MeetingsView({ backgroundModel, onOpenVoice }: Props) {
             </p>
             <p>
               It goes on when you use the rest of PM, and stops when nobody has spoken for 15
-              minutes.
+              minutes. A video, or anything else with speech in it, counts as somebody speaking, and
+              music may too, so press Stop when the meeting is over.
             </p>
             <p>
               The sound is kept encrypted on this computer until the document is there, then deleted
@@ -269,7 +270,7 @@ function Heard({ computer }: { computer: Meeting["computer"] }) {
       {computer.is === "quiet" && (
         <>
           PM records your microphone. This computer hasn’t played anything yet.
-          {/mac/i.test(navigator.platform) && ` ${ALLOW_ON_MAC}`}
+          {` ${/mac/i.test(navigator.platform) ? ALLOW_ON_MAC : SAME_OUTPUT}`}
         </>
       )}
     </p>
@@ -279,6 +280,10 @@ function Heard({ computer }: { computer: Meeting["computer"] }) {
 /** A Mac that was told no gives PM silence, and doesn't say so. */
 const ALLOW_ON_MAC =
   "If you can hear the others, allow PM in System Settings, under Privacy & Security, Screen & System Audio Recording.";
+
+/** On Windows and Linux PM hears the one output the system uses, and a call can use another. */
+const SAME_OUTPUT =
+  "PM hears only what plays on the loudspeakers or headphones this computer uses. If you can hear the others, the call uses different ones: choose the same in the call and in your sound settings.";
 
 const DOING = {
   writing: "Writing down the rest…",
