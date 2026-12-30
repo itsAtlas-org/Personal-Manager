@@ -17,6 +17,7 @@ const setSmall = vi.fn<(atOnce: boolean) => Promise<AssistantSwitches>>();
 const waiting = vi.fn<() => Promise<AssistantEntry[]>>();
 const routes = vi.fn();
 vi.mock("../../lib/ipc", () => ({
+  assistantAppTalk: async () => [],
   assistantState: () => state(),
   setAssistantOn: (on: boolean) => setOn(on),
   setAssistantContacts: (on: boolean) => setContacts(on),
