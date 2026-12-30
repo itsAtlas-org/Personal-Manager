@@ -224,6 +224,7 @@ pub(super) fn draft_of(p: &Person) -> PersonDraft {
                 from_date: d.from_date.clone(),
                 to_date: d.to_date.clone(),
                 is_current: d.is_current,
+                linked: d.linked.map(|l| l.id),
             })
             .collect(),
     }

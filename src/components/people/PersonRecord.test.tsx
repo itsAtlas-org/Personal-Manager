@@ -885,3 +885,50 @@ describe("This is me (#1307)", () => {
     expect(onSetMe).toHaveBeenCalledWith(false);
   });
 });
+
+describe("relations that are people", () => {
+  const linked = (in_trash: boolean) =>
+    bare({
+      details: [
+        detail("relation", "Bea Example", { label: "Sister", linked: { id: 3, in_trash } }),
+        detail("relation", "Cy Sample", { label: "Uncle", position: 1 }),
+      ],
+    });
+
+  it("opens who is linked, and leaves a typed name as words", async () => {
+    const onOpenPerson = vi.fn();
+    await show(linked(false), { onOpenPerson });
+    const at = within(region("Their relations")!);
+    fireEvent.click(at.getByRole("button", { name: "Bea Example" }));
+    expect(onOpenPerson).toHaveBeenCalledWith(3);
+    expect(at.getByText("Cy Sample")).toBeTruthy();
+    expect(at.queryByRole("button", { name: "Cy Sample" })).toBeNull();
+  });
+
+  it("shows who is in Trash as a name", async () => {
+    await show(linked(true), { onOpenPerson: vi.fn() });
+    const at = within(region("Their relations")!);
+    expect(at.getByText("Bea Example")).toBeTruthy();
+    expect(at.queryByRole("button", { name: "Bea Example" })).toBeNull();
+  });
+
+  it("says whose relation they are, and still offers to add their own", async () => {
+    const onOpenPerson = vi.fn();
+    const related_to = [
+      { id: 4, name: "Ben Example", label: "sister", is_me: false },
+      { id: 5, name: "Cy Sample", label: "", is_me: false },
+      { id: 6, name: "Myself", label: "Friend", is_me: true },
+    ];
+    await show(bare({ related_to }), { onOpenPerson });
+    const rows = within(region("Their relations")!).getAllByRole("listitem");
+    expect(rows.map((r) => r.textContent)).toEqual([
+      "Sister ofBen Example",
+      "Related toCy Sample",
+      "Friend ofYou",
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: "Ben Example" }));
+    expect(onOpenPerson).toHaveBeenCalledWith(4);
+    fireEvent.click(screen.getByRole("button", { name: "Add details" }));
+    expect(screen.getAllByRole("button", { name: "Their relations" }).length).toBeGreaterThan(1);
+  });
+});
