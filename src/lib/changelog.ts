@@ -24,6 +24,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.293.3-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Settings › Connectors is easier to read. Google, Microsoft and Apple show one card for each account, with a tile for each service: Calendar, Contacts, Drive or Mail. The tile says how it stands, and a press opens just its settings.",
+      "A service an account doesn't have yet is a dashed Add tile on its card, so you connect it for that account. To connect a new account, press Add a Google account or Add a Microsoft account.",
+      "Shorter words throughout. The full explanations are still there, behind the ? beside each heading, and the steps for setting up a sign-in are numbered and named.",
+    ],
+  },
+  {
     version: "3.293.2-alpha",
     date: "2026-12-30",
     highlights: [

@@ -103,6 +103,18 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+// An open explanation keeps its place as its text changes size.
+if (!("ResizeObserver" in globalThis)) {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+}
+
 describe("CalendarConnection editing switch", () => {
   it("offers to turn editing on, through Google, when it's off", async () => {
     calendarOverview.mockResolvedValueOnce(overview("off")).mockResolvedValue(overview("on"));
@@ -118,6 +130,8 @@ describe("CalendarConnection editing switch", () => {
   it("says what editing lets PM do, as the rest of #884 built it", async () => {
     calendarOverview.mockResolvedValue(overview("on"));
     render(<CalendarConnection provider="google" />);
+    expect(await screen.findByText("PM can add, change and delete events.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "What does editing do?" }));
     expect(
       await screen.findByText(
         "Editing on: PM can create events on this account’s calendars, change, move and delete the events you can edit there, and reply to invitations or remove them.",
@@ -148,7 +162,7 @@ describe("CalendarConnection editing switch", () => {
     calendarOverview.mockResolvedValue(overview("needs_consent"));
     enableCalendarEditing.mockResolvedValue("on");
     render(<CalendarConnection provider="google" />);
-    expect(await screen.findByText(/Google no longer gives PM permission/)).toBeTruthy();
+    expect(await screen.findByText(/Google no longer lets PM change events/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Ask Google again…" }));
     await waitFor(() => expect(enableCalendarEditing).toHaveBeenCalledWith(EMAIL));
   });

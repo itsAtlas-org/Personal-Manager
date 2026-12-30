@@ -57,6 +57,12 @@ export const MODE_WORDS = {
   },
 } as const;
 
+/** The same two for the page itself; their full words are behind the ? beside the choice. */
+export const MODE_SHORT = {
+  once: "One copy now. Later changes stay apart.",
+  live: "PM keeps checking for changes.",
+} as const;
+
 /** Under "Keep in sync" on an account that was copied once. PM let go of that sign-in after the
  *  copy, so choosing it opens Google's sign-in in the browser: said before the click, since a radio
  *  that opens a browser page by itself is a surprise. */
@@ -77,6 +83,14 @@ export const APPLE_CONSENT_NOTE =
 /** The note beside the sending switch, for a provider. */
 export const consentNote = (provider: string) =>
   provider === "icloud" ? APPLE_CONSENT_NOTE : CONSENT_NOTE;
+
+/** What it says in short, always showing beside the switch: what goes, what never does, what is deleted. */
+export const consentShort = (provider: string) =>
+  `PM sends what you add or change. How you know someone, your timeline and your projects never leave PM. It deletes a contact in ${providerName(provider)} only when you tick the box for it.`;
+
+/** What Google will ask when the switch is turned on. */
+export const GOOGLE_WILL_ASK =
+  "Google will ask to let PM see, edit, download and permanently delete your contacts.";
 
 /** The sending switch's name. */
 export const sendSwitchWords = (provider: string) =>
@@ -417,6 +431,20 @@ export const listsWords = (provider: string) => {
     },
   } as const;
 };
+
+/** The list choices for the page itself; their full words are behind the ? beside them. */
+export const LISTS_SHORT = {
+  live: {
+    keep: "Your lists are labels in PM and stay up to date.",
+    once: "Your lists become labels now, then stay apart.",
+    off: "PM doesn’t read or change them.",
+  },
+  once: { keep: "Each list becomes a label in PM.", off: "Only the contacts are copied." },
+} as const;
+
+/** Beside "Keep lists in sync" while changes are being sent. */
+export const listsSentWords = (provider: string) =>
+  `While PM is sending, your labels go to ${providerName(provider)} too.`;
 
 /** The two choices on a Copy once contacts account. */
 export const COPY_LISTS_WORDS = {
