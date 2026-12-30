@@ -5,7 +5,7 @@ Finances's own history. Its version is the one in `manifest.json`, separate from
 ## 1.3.1
 
 - Add to Finances, on a repeating event in PM's Calendar, opens this tab with that event waiting for its
-  amount, also when the tab wasn't open yet. Needs PM VERSION_HERE.
+  amount, also when the tab wasn't open yet. Needs PM 3.337.0.
 
 ## 1.3.0
 
