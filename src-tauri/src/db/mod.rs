@@ -1645,6 +1645,7 @@ mod tests {
              DROP TABLE mod_doc_data; \
              DROP TABLE mod_secrets; \
              DROP TABLE mod_overlay; \
+             DROP TABLE mod_focus_lines; \
              DROP TABLE ai_reservations; \
              DROP TABLE mods; \
              DROP TABLE mcp_clients; \
@@ -1897,6 +1898,7 @@ mod tests {
              DROP TABLE mod_doc_data; \
              DROP TABLE mod_secrets; \
              DROP TABLE mod_overlay; \
+             DROP TABLE mod_focus_lines; \
              DROP TABLE ai_reservations; \
              DROP TABLE mods; \
              DROP TABLE mcp_clients; \

@@ -208,6 +208,14 @@ pub const OVERLAY_MAX_ENTRIES: usize = 2000;
 pub const OVERLAY_ID_MAX_CHARS: usize = 200;
 /// An overlay entry's label, in characters.
 pub const OVERLAY_LABEL_MAX_CHARS: usize = 140;
+/// Lines one `focus.panel.set` publishes: the whole panel of the mod.
+pub const FOCUS_MAX_LINES: usize = 10;
+/// A line's id, in characters.
+pub const FOCUS_ID_MAX_CHARS: usize = 200;
+/// A line's text, in characters.
+pub const FOCUS_TEXT_MAX_CHARS: usize = 200;
+/// The small words beside it (a source, a time), in characters.
+pub const FOCUS_DETAIL_MAX_CHARS: usize = 80;
 /// The first and last year an overlay entry may fall in.
 pub const OVERLAY_YEARS: std::ops::RangeInclusive<i32> = 1900..=2200;
 

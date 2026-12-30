@@ -564,6 +564,7 @@ const TASKS: Aftermath = Aftermath {
     briefing: false, // `tasks::announce_changed` nudges it
     tasks: true,
     overlays: false,
+    focus: false,
 };
 
 /// Make `change` in the caller's transaction, with everything the person's own edit does. Answers the id of
@@ -1081,6 +1082,7 @@ const NOTHING: Aftermath = Aftermath {
     briefing: false,
     tasks: false,
     overlays: false,
+    focus: false,
 };
 
 fn refused(id: i64, why: impl Into<String>) -> (Outcome, Aftermath) {

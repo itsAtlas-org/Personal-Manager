@@ -48,6 +48,7 @@ const preview = (extra: Partial<UninstallPreview> = {}): UninstallPreview => ({
     filesBytes: 1024 * 1024,
     navTab: "Acme Tool",
     calendarOverlay: null,
+    focusPanel: null,
   },
   stays: { tasks: 0, milestones: 0, documents: 0, keptDocuments: 0 },
   removedBySafetyList: false,
@@ -147,6 +148,7 @@ describe("the preview", () => {
           filesBytes: 0,
           navTab: null,
           calendarOverlay: null,
+          focusPanel: null,
         },
       }),
     );

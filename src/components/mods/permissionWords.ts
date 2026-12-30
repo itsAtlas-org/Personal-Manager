@@ -49,6 +49,7 @@ export function wideningWords(w: string): string {
     case "secret":
       return `Keep a saved key called “${modText(rest)}”`;
     case "contribution":
+      if (rest === "focus.panel") return "Have a panel of its own on Focus";
       return `Add something of its own to PM: ${modText(rest)}`;
     default:
       return modText(w);

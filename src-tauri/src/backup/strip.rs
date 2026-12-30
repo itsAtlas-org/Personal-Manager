@@ -104,12 +104,13 @@ pub const BACKUP_MOD_DATA_KEY: &str = "backup_mod_data";
 /// mod's rows in each go before the mod's own row, so the strip never depends on the cascade
 /// firing on a fresh connection; the guard test checks this list against the schema, so a future
 /// table that references `mods` can't be missed.
-pub(crate) const MOD_CHILD_TABLES: [&str; 6] = [
+pub(crate) const MOD_CHILD_TABLES: [&str; 7] = [
     "mod_grants",
     "mod_kv",
     "mod_doc_data",
     "mod_secrets",
     "mod_overlay",
+    "mod_focus_lines",
     "ai_reservations",
 ];
 

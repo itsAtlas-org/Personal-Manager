@@ -114,7 +114,7 @@ pub const BESIDE_PEOPLE_PLACES: &[&str] = &["storage", "ui.tab", "map.tiles"];
 /// The contributions such a manifest may have, by the same rule: a tab and help pages, whose words are
 /// fixed in its package. `calendar.overlay` isn't one. It puts words the mod writes while it runs into
 /// PM's own Calendar, under `storage` alone (`calendar.overlay.set`), so no permission would give it
-/// away.
+/// away. Nor is `focus.panel`, for the same reason: its lines stand on Focus, and one may open an address.
 pub const CONTRIBUTIONS_BESIDE_PEOPLE_PLACES: &[&str] = &["nav.tab", "help"];
 
 /// What may not stand beside [`PEOPLE_PLACES`].
@@ -371,6 +371,8 @@ pub struct Contributions {
     pub nav_tab: Option<String>,
     /// The overlay's label in the calendar's source list.
     pub calendar_overlay: Option<String>,
+    /// The heading of the panel PM draws for it on Focus.
+    pub focus_panel: Option<String>,
     pub help: Vec<HelpEntry>,
 }
 
@@ -382,11 +384,13 @@ impl Contributions {
         let Self {
             nav_tab,
             calendar_overlay,
+            focus_panel,
             help,
         } = self;
         [
             ("nav.tab", nav_tab.is_some()),
             ("calendar.overlay", calendar_overlay.is_some()),
+            ("focus.panel", focus_panel.is_some()),
             ("help", !help.is_empty()),
         ]
         .into_iter()
@@ -519,6 +523,8 @@ struct RawContributions {
     nav_tab: Option<RawLabel>,
     #[serde(rename = "calendar.overlay", default, deserialize_with = "present")]
     calendar_overlay: Option<RawLabel>,
+    #[serde(rename = "focus.panel", default, deserialize_with = "present")]
+    focus_panel: Option<RawLabel>,
     #[serde(default)]
     help: Vec<HelpEntry>,
 }
@@ -1738,6 +1744,9 @@ fn parse_contributions(
     if let Some(overlay) = &raw.calendar_overlay {
         plain_text("calendar.overlay's label", &overlay.label, 40, false, false)?;
     }
+    if let Some(panel) = &raw.focus_panel {
+        plain_text("focus.panel's label", &panel.label, 40, false, false)?;
+    }
     if raw.help.len() > 64 {
         return Err(manifest_error("too many help entries"));
     }
@@ -1753,6 +1762,7 @@ fn parse_contributions(
     Ok(Contributions {
         nav_tab: raw.nav_tab.map(|t| t.label),
         calendar_overlay: raw.calendar_overlay.map(|o| o.label),
+        focus_panel: raw.focus_panel.map(|p| p.label),
         help: raw.help,
     })
 }
@@ -3436,13 +3446,17 @@ pub(crate) mod tests {
         let all = Contributions {
             nav_tab: Some("Map".into()),
             calendar_overlay: Some("Dates".into()),
+            focus_panel: Some("Lines".into()),
             help: vec![HelpEntry {
                 id: "a".into(),
                 title: "A".into(),
                 body: "a".into(),
             }],
         };
-        assert_eq!(all.names(), ["nav.tab", "calendar.overlay", "help"]);
+        assert_eq!(
+            all.names(),
+            ["nav.tab", "calendar.overlay", "focus.panel", "help"]
+        );
         assert!(Contributions::default().names().is_empty());
         let mut stay = Vec::new();
         for c in all.names() {
