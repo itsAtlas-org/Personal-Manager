@@ -958,6 +958,13 @@ has another time by then. A new event only opens New event's form, filled in: no
 line never deletes, invites, or changes a series' rule, and the briefing window doesn't offer it. Neither is ever
 "small": "Don't ask again" doesn't cover them (I-46).
 
+**What came of it stands in the assistant's list, and its Undo there goes the same way.** Once such a change has
+landed, the editor's hook tells the list (`note_event_change`, for the main window; a row, no write to a calendar).
+Undo in the list changes nothing itself: `changes::undo` answers which event goes back to which time, and the
+Calendar tab moves it back as a drop, or asks its own delete question for a new one. An event that has another
+time by then is left as it is, with no way round, and the row is marked undone only once the calendar's change
+has landed. `changes.rs` refuses such a change from anywhere else: suggested, revised, or by a connected app.
+
 **Outlook calendars are read-only until the user turns editing on**, per account, as Google's are.
 Linking asks Microsoft for `Calendars.Read`; only the account's own "Turn on editing" asks for
 `Calendars.ReadWrite`, and PM writes only while the user's choice is on *and* the stored sign-in holds
@@ -2118,8 +2125,8 @@ their own edit calls (`tasks`, `milestones::ops`, `flags`), in one transaction w
   touched or made. The model answers with numbers from the list PM sent, so whatever an entry says (I-17), the
   worst it can do is stand on the wrong project's page. It still waits in Review, unless the person lets
   that watch file by itself. What would do more with an entry, such as a task made of it, goes through `changes.rs` and asks.
-- **It reaches nothing outside PM.** A line about the calendar is no change of this kind: it goes to the Calendar tab
-  (I-22), and isn't in this log. No change here touches a calendar, a contact, a mail or a project's own
+- **It reaches nothing outside PM.** A line about the calendar goes to the Calendar tab (I-22), which makes the change
+  and has it written down in this log afterwards (`note_event`). No change made here touches a calendar, a contact, a mail or a project's own
   status. One that is added later keeps the rule of its own surface as well (I-16, I-22, I-40).
 
 **Why.** Whatever a document, a mail or a web page says can come out of the model again as a change (I-17). The

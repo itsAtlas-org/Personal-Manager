@@ -20,6 +20,7 @@ import {
   setAssistantSmall,
 } from "../../lib/ipc";
 import { useDevMode } from "../../lib/capabilities";
+import type { CalendarAsk } from "../../lib/calendarAsk";
 import type { AssistantSwitches as Switches } from "../../lib/types";
 import { Callout, Explain, SectionLabel } from "../ui";
 import { AssistantApps } from "./AssistantApps";
@@ -34,7 +35,13 @@ import { ChatsMaySee } from "./ChatsMaySee";
 import { DailyPlan } from "./DailyPlan";
 import { SOURCES, SourceIcon } from "./sources";
 
-export function AssistantSettings({ onOpenModels }: { onOpenModels?: () => void }) {
+export function AssistantSettings({
+  onOpenModels,
+  onCalendar,
+}: {
+  onOpenModels?: () => void;
+  onCalendar?: (ask: CalendarAsk) => void;
+}) {
   const { devMode } = useDevMode();
   const [switches, setSwitches] = useState<Switches | null>(null);
   const [busy, setBusy] = useState(false);
@@ -101,7 +108,7 @@ export function AssistantSettings({ onOpenModels }: { onOpenModels?: () => void 
       </section>
       {switches?.on && <AssistantWaiting />}
       {switches?.on && <DailyPlan onOpenModels={onOpenModels} />}
-      <AssistantLog />
+      <AssistantLog onCalendar={onCalendar} />
       <AssistantApps />
       <AssistantWatching />
       <ChatsMaySee />

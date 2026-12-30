@@ -3,7 +3,8 @@
 
 // What the assistant changed (#1445), the newest first, kept for good. "Undo last" takes back the newest one
 // that stands, and pressed again the one before it; ticking some undoes just those. It is here whether the
-// assistant is on or off: what it did stays the person's to take back.
+// assistant is on or off: what it did stays the person's to take back. An event goes back through the Calendar
+// tab (#1447), one at a time, as only that may change a calendar.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -13,16 +14,17 @@ import {
   undoLastAssistantChange,
 } from "../../lib/ipc";
 import { formatDateTime } from "../../lib/format";
+import type { CalendarAsk } from "../../lib/calendarAsk";
 import type { AssistantEntry, AssistantLog as Log, AssistantOutcome } from "../../lib/types";
 import { Button, Callout, SectionLabel } from "../ui";
 import { ChangeText, MovedOn } from "./ChangeText";
-import { origin, verb } from "./changeWords";
+import { isEvent, origin, verb } from "./changeWords";
 
 const PAGE = 20;
 /** The most the backend gives in one read. */
 const MOST = 100;
 
-export function AssistantLog() {
+export function AssistantLog({ onCalendar }: { onCalendar?: (ask: CalendarAsk) => void }) {
   const [log, setLog] = useState<Log | null>(null);
   const [picked, setPicked] = useState<ReadonlySet<number>>(new Set());
   const [held, setHeld] = useState<Record<number, AssistantOutcome>>({});
@@ -65,6 +67,14 @@ export function AssistantLog() {
     setBusy(true);
     try {
       const outcomes = await work;
+      for (const o of outcomes) {
+        if (o.result !== "in_calendar") continue;
+        const { id: log, event, back } = o;
+        onCalendar?.(
+          back ? { kind: "back", event, to: back, log } : { kind: "remove", event, log },
+        );
+        return;
+      }
       setHeld(Object.fromEntries(outcomes.map((o) => [o.id, o])));
       setPicked(new Set());
       await read(outcomes.map((o) => o.id));
@@ -136,10 +146,11 @@ export function AssistantLog() {
                   <div className="flex items-start gap-3">
                     <input
                       type="checkbox"
-                      className="mt-1 accent-accent"
+                      // An event goes back by itself, so it can't be ticked with others.
+                      className={`mt-1 accent-accent ${isEvent(entry) ? "invisible" : ""}`}
                       aria-label={`Select: ${verb(entry)} ${entry.about}`}
                       checked={stands && picked.has(entry.id)}
-                      disabled={!stands || busy}
+                      disabled={!stands || busy || isEvent(entry)}
                       onChange={(e) => pick(entry.id, e.target.checked)}
                     />
                     <div className="min-w-0 flex-1">
@@ -161,10 +172,10 @@ export function AssistantLog() {
                         size="sm"
                         variant="tertiary"
                         disabled={busy}
-                        aria-label={`Undo: ${verb(entry)} ${entry.about}`}
+                        aria-label={`${isEvent(entry) ? "Undo in the Calendar" : "Undo"}: ${verb(entry)} ${entry.about}`}
                         onClick={() => void undo(undoAssistantChanges([entry.id]))}
                       >
-                        Undo
+                        {isEvent(entry) ? "Undo in the Calendar" : "Undo"}
                       </Button>
                     )}
                   </div>

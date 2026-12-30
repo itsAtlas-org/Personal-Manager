@@ -10,6 +10,7 @@ import { vaultStill, type VaultChange } from "./vaultChange";
 import type {
   AssistantAppTalk,
   AssistantChange,
+  EventChange,
   AssistantEntry,
   AssistantLog,
   AssistantMode,
@@ -4055,6 +4056,15 @@ export const undoAssistantChanges = (ids: number[], anyway = false) =>
 /** Undo the newest change that stands; again, the one before it. Empty when there is none. */
 export const undoLastAssistantChange = () =>
   invoke<AssistantOutcome[]>("undo_last_assistant_change");
+
+/** Write down in that list what the Calendar tab did for a line `said` in the Focus box. Changes no calendar.
+ *  Answers the row, for `setEventUndone`. */
+export const noteEventChange = (said: string, title: string, change: EventChange) =>
+  invoke<number>("note_event_change", { said, title, change });
+
+/** The Calendar tab took that change back, or put it on again. */
+export const setEventUndone = (id: number, undone: boolean) =>
+  invoke<void>("set_event_undone", { id, undone });
 
 /** The Developer tab's trial: the document that says what other AI apps are doing, as PM last read it; null
  *  while none is chosen. */

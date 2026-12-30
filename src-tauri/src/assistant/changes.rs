@@ -19,6 +19,10 @@
 //!
 //! **Another app's suggestion** comes in by [`left_by_app`] and always waits.
 //!
+//! **An event of the calendar is only written down here** (#1447). The Calendar tab changes it (INVARIANTS.md
+//! I-22) and then says so ([`note_event`]); an undo answers which event goes back where
+//! ([`Outcome::InCalendar`]), the Calendar tab does that too, and then says so ([`event_undone`]).
+//!
 //! **Who may skip the question.** A lone small change ([`Change::is_small`]) from a line typed in the Focus
 //! box, whose texts are the person's own words, once they said so ([`super::Small`]). The caller says where a
 //! batch comes from, never the model, and whether the words are theirs is worked out here from the line
@@ -32,6 +36,7 @@ use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use crate::calendar::{self, CalendarEvent};
 use crate::error::{Error, Result};
 use crate::milestones::ops::{self, Aftermath};
 use crate::mods::package::tidy_user_line;
@@ -215,6 +220,72 @@ pub enum Change {
     QuietFlag {
         id: i64,
     },
+    /// The Calendar tab moved an event a line in the Focus box asked it to. Never suggested or made here.
+    MoveEvent {
+        /// PM's row of it.
+        event: String,
+        from: When,
+        to: When,
+        /// Which of a repeating event, where that isn't only this one.
+        #[serde(default)]
+        scope: Option<Scope>,
+    },
+    /// The Calendar tab saved a new event that began with a line in the Focus box. Never suggested or made here.
+    AddEvent {
+        /// Its iCal UID, where the service told one: its row in PM comes with the next sync.
+        uid: Option<String>,
+        /// PM's id of the calendar it is on: a guest of the user's own may have a copy on another.
+        calendar: String,
+        at: When,
+    },
+}
+
+/// When an event is, as PM's copy of the calendar writes it: UTC instants, or days with the end not in it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct When {
+    pub start: String,
+    pub end: Option<String>,
+    pub all_day: bool,
+}
+
+impl When {
+    fn of(event: &CalendarEvent) -> Self {
+        Self {
+            start: event.start.clone(),
+            end: event.end.clone(),
+            all_day: event.all_day,
+        }
+    }
+
+    /// The same time, however each is written.
+    fn is(&self, other: &When) -> bool {
+        let same = |a: &str, b: &str| {
+            let at = |s: &str| chrono::DateTime::parse_from_rfc3339(s).ok();
+            a == b || at(a).is_some_and(|a| at(b) == Some(a))
+        };
+        let ends = match (&self.end, &other.end) {
+            (Some(a), Some(b)) => same(a, b),
+            (a, b) => a == b,
+        };
+        self.all_day == other.all_day && same(&self.start, &other.start) && ends
+    }
+
+    /// Days or instants, and nothing else.
+    fn is_real(&self) -> bool {
+        let real = |s: &String| match self.all_day {
+            true => chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").is_ok(),
+            false => chrono::DateTime::parse_from_rfc3339(s).is_ok(),
+        };
+        real(&self.start) && self.end.iter().all(real)
+    }
+}
+
+/// Which of a repeating event a move was for, beside "only this one".
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Scope {
+    Following,
+    All,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -222,6 +293,7 @@ enum Thing {
     Task,
     Milestone,
     Flag,
+    Event,
 }
 
 impl Change {
@@ -264,6 +336,7 @@ impl Change {
             | Change::MilestoneDate { id, .. }
             | Change::QuietMilestone { id } => (Thing::Milestone, Some(*id)),
             Change::ResolveFlag { id } | Change::QuietFlag { id } => (Thing::Flag, Some(*id)),
+            Change::MoveEvent { .. } | Change::AddEvent { .. } => (Thing::Event, None),
         }
     }
 }
@@ -329,7 +402,7 @@ impl Entry {
         match self.change.target().0 {
             Thing::Task => Some((true, self.target?)),
             Thing::Milestone => Some((false, self.target?)),
-            Thing::Flag => None,
+            Thing::Flag | Thing::Event => None,
         }
     }
 }
@@ -350,6 +423,13 @@ pub enum Outcome {
     Refused {
         id: i64,
         why: String,
+    },
+    /// Nothing was done here: the Calendar tab puts `event`, as it is now, `back` to that time, or asks whether
+    /// to delete it where it was a new one.
+    InCalendar {
+        id: i64,
+        event: Box<CalendarEvent>,
+        back: Option<When>,
     },
 }
 
@@ -382,6 +462,8 @@ fn seen(conn: &Connection, thing: Thing, id: i64) -> Result<Option<Value>> {
         Thing::Flag => {
             flags::get(conn, id)?.map(|f| Ok(serde_json::json!({ "reminder": f.state })))
         }
+        // It has no number of PM's ([`Change::target`]).
+        Thing::Event => None,
     };
     value.transpose().map_err(unreadable)
 }
@@ -559,6 +641,7 @@ fn settle(conn: &Connection, change: Change) -> Result<Change> {
                 _ => return Err(Error::Other("PM can't put that reminder off.".into())),
             }
         }
+        Change::MoveEvent { .. } | Change::AddEvent { .. } => return Err(only_the_calendar()),
         same => same,
     })
 }
@@ -625,12 +708,18 @@ fn edited(
     Ok(f)
 }
 
+/// No model, app or page gets an event changed by way of a suggestion (I-22).
+fn only_the_calendar() -> Error {
+    Error::Other("Only the Calendar can change an event.".into())
+}
+
 fn gone(thing: Thing) -> Error {
     Error::Other(
         match thing {
             Thing::Task => "That task no longer exists.",
             Thing::Milestone => "That milestone no longer exists.",
             Thing::Flag => "That reminder is gone.",
+            Thing::Event => "PM doesn't find that event in your calendar.",
         }
         .into(),
     )
@@ -761,6 +850,7 @@ fn make(tx: &Connection, change: &Change, now: &Now) -> Result<(i64, Aftermath)>
         Change::QuietFlag { .. } => {
             return Err(Error::Other("PM can't put that reminder off.".into()))
         }
+        Change::MoveEvent { .. } | Change::AddEvent { .. } => return Err(only_the_calendar()),
     };
     Ok((id, after))
 }
@@ -1206,6 +1296,91 @@ pub fn record(
     Ok((entries(conn, &ids)?, all))
 }
 
+/// Write down what the Calendar tab did with an event because a line in the Focus box asked for it (#1447),
+/// `said` being that line and `title` the event's. The change is made already: this makes none, and an event's
+/// is the only kind it takes. Answers the row's id.
+pub fn note_event(conn: &Connection, said: &str, title: &str, change: &Change) -> Result<i64> {
+    let real = match change {
+        Change::MoveEvent { from, to, .. } => from.is_real() && to.is_real(),
+        Change::AddEvent { at, .. } => at.is_real(),
+        _ => false,
+    };
+    if !real {
+        return Err(Error::Other("That isn't a change to an event.".into()));
+    }
+    let title = match line(title, SOURCE_MAX) {
+        t if t.is_empty() => "(no title)".to_owned(),
+        t => t,
+    };
+    let tx = conn.unchecked_transaction()?;
+    tx.execute(
+        "INSERT INTO assistant_batches(came_from, said) VALUES (?1, ?2)",
+        params![From::Focus.word(), line(said, REASON_MAX)],
+    )?;
+    tx.execute(
+        "INSERT INTO assistant_changes(batch_id, state, change, about, decided_at) \
+         VALUES (?1, ?2, ?3, ?4, strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
+        params![
+            tx.last_insert_rowid(),
+            APPLIED,
+            serde_json::to_string(change).map_err(unreadable)?,
+            title
+        ],
+    )?;
+    let id = tx.last_insert_rowid();
+    tx.commit()?;
+    Ok(id)
+}
+
+/// The Calendar tab took the change to an event back, or (`undone` false) took that back in its turn.
+pub fn event_undone(conn: &Connection, id: i64, undone: bool) -> Result<()> {
+    let (is, becomes) = match undone {
+        true => (APPLIED, UNDONE),
+        false => (UNDONE, APPLIED),
+    };
+    let Some(row) = row(conn, id, is)?.filter(|row| row.thing() == Thing::Event) else {
+        return Ok(());
+    };
+    conn.execute(
+        "UPDATE assistant_changes SET state = ?2, \
+                undone_at = CASE WHEN ?3 THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') END \
+          WHERE id = ?1",
+        params![row.id, becomes, undone],
+    )?;
+    Ok(())
+}
+
+/// Where the Calendar tab puts an event back, or why it can't. An event that has another time by now was moved
+/// since, here or elsewhere, and is left as it is.
+fn event_back(conn: &Connection, id: i64, change: &Change) -> Result<Outcome> {
+    let (event, back) = match change {
+        Change::MoveEvent { event, from, .. } => (calendar::event_by_id(conn, event)?, Some(from)),
+        Change::AddEvent {
+            uid: Some(uid),
+            calendar,
+            ..
+        } => (calendar::first_with_uid(conn, calendar, uid)?, None),
+        _ => (None, None),
+    };
+    let Some(event) = event else {
+        return Ok(refused(id, gone(Thing::Event).to_string()).0);
+    };
+    if let Change::MoveEvent { to, .. } = change {
+        if !to.is(&When::of(&event)) {
+            return Ok(refused(
+                id,
+                "It has another time by now, so PM leaves it as it is. You can move it in the Calendar.",
+            )
+            .0);
+        }
+    }
+    Ok(Outcome::InCalendar {
+        id,
+        event: Box::new(event),
+        back: back.cloned(),
+    })
+}
+
 /// Mark a row as made.
 fn applied(
     tx: &Connection,
@@ -1485,6 +1660,9 @@ fn moved(before: &Value, after: &Value) -> Vec<String> {
 fn take_back(conn: &Connection, row: &Row, anyway: bool) -> Result<(Outcome, Aftermath)> {
     let id = row.id;
     let thing = row.thing();
+    if thing == Thing::Event {
+        return Ok((event_back(conn, id, &row.change)?, NOTHING));
+    }
     let Some(target) = row.target else {
         return Ok(refused(id, gone(thing).to_string()));
     };
@@ -1570,6 +1748,7 @@ fn put_back(tx: &Connection, thing: Thing, id: i64, was: &Value) -> Result<After
                 ..Aftermath::default()
             })
         }
+        Thing::Event => Err(only_the_calendar()),
     }
 }
 
