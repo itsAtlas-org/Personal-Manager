@@ -9,6 +9,7 @@
 
 import type { CSSProperties } from "react";
 import type { CalendarEvent } from "../../../lib/types";
+import { drawnTitle } from "../../../lib/ownEvents";
 import { DRAFT_EVENT_CLASS } from "../../../lib/calendar-layout";
 import { eventColour, eventFill, inkOn } from "../../../theme/eventPalette";
 import { cn } from "../../ui";
@@ -62,7 +63,7 @@ export function DragGhost({
     ...(continuesBefore ? { borderTopLeftRadius: 0, borderTopRightRadius: 0 } : {}),
     ...(continuesAfter ? { borderBottomLeftRadius: 0, borderBottomRightRadius: 0 } : {}),
   };
-  const title = ghost.event.summary.trim() || "(no title)";
+  const title = drawnTitle(ghost.event).trim() || "(no title)";
   return (
     <div
       aria-hidden="true"

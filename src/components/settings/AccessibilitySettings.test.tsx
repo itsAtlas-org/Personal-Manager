@@ -86,7 +86,7 @@ describe("Settings → Accessibility → Keyboard", () => {
   it("says which keys it covers, in the row", () => {
     render(<AccessibilitySettings />);
     const description = document.getElementById(keys().getAttribute("aria-describedby") ?? "");
-    expect(description?.textContent).toContain("t, c, Shift+C, j, k, n and p");
+    expect(description?.textContent).toContain("t, c and Shift+C");
     expect(description?.textContent).toContain("speech input");
     expect(description?.textContent).toContain("arrow keys and every button still work");
   });

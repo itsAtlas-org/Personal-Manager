@@ -11,9 +11,11 @@
 // file. The `raw` mark and the `raw_block` node are Markdown the editor shows as its own text instead of
 // drawing it (images, HTML, footnotes, reference links): what you see is what the file says.
 
-import { Schema, type Node as PMNode } from "prosemirror-model";
+import { Schema, type Mark, type Node as PMNode } from "prosemirror-model";
 import { tableNodes } from "prosemirror-tables";
 
+import { sideTags, tagsFor, type Side, type TextTagName } from "../markdownTags";
+import { highlightVars, textColourVars } from "../textColour";
 import { canOpenLink } from "./links";
 
 const tables = tableNodes({ tableGroup: "block", cellContent: "inline*", cellAttributes: {} });
@@ -24,14 +26,30 @@ export type RawKind = "image" | "html" | "ref" | "note";
 /** How a link was written: `[text](address)`, `<address>`, or the bare address in the text. */
 export type LinkKind = "inline" | "angle" | "literal";
 
+/** The side a paragraph or a heading is set to. Null is the left, where text starts. */
+const ALIGN = { align: { default: null } };
+const side = (n: PMNode) => (n.attrs.align ? { align: n.attrs.align as Side } : {});
+
+/** An element with these variables on it. Set one by one: a `style` in the markup is what PM's content
+ *  security policy refuses. */
+function coloured(dom: HTMLElement, className: string, vars: Record<string, string>) {
+  dom.className = className;
+  for (const [name, value] of Object.entries(vars)) dom.style.setProperty(name, value);
+  return { dom, contentDOM: dom };
+}
+
+/** `open` and `close` are the tags as the file has them; null for formatting put on here. */
+const TAGGED = { open: { default: null }, close: { default: null }, depth: { default: 9 } };
+
 export const docSchema = new Schema({
   nodes: {
     doc: { content: "block+" },
     paragraph: {
       group: "block",
       content: "inline*",
+      attrs: ALIGN,
       parseDOM: [{ tag: "p" }],
-      toDOM: () => ["p", 0],
+      toDOM: (n) => ["p", side(n), 0],
     },
     heading: {
       group: "block",
@@ -44,9 +62,10 @@ export const docSchema = new Schema({
         under: { default: null },
         gap: { default: " " },
         close: { default: "" },
+        ...ALIGN,
       },
       parseDOM: [1, 2, 3, 4, 5, 6].map((level) => ({ tag: `h${level}`, attrs: { level } })),
-      toDOM: (n) => [`h${n.attrs.level as number}`, 0],
+      toDOM: (n) => [`h${n.attrs.level as number}`, side(n), 0],
     },
     blockquote: {
       group: "block",
@@ -134,6 +153,17 @@ export const docSchema = new Schema({
     },
   },
   marks: {
+    // In front of the rest, so it is round them: what is on it takes its ink from it. `colour` is
+    // `#rrggbb`, null for the usual yellow.
+    highlight: {
+      attrs: { colour: { default: null }, ...TAGGED },
+      toDOM: (m) =>
+        coloured(
+          document.createElement("mark"),
+          "pm-highlight",
+          highlightVars(m.attrs.colour as string | null),
+        ),
+    },
     link: {
       // `tail` is everything after the text as it was written, `](address "title")`; null for a link
       // made here.
@@ -160,6 +190,32 @@ export const docSchema = new Schema({
         canOpenLink(m.attrs.href as string)
           ? ["span", { class: "pm-doc-link", "data-href": m.attrs.href, title: m.attrs.href }, 0]
           : ["span", { title: m.attrs.href }, 0],
+    },
+    colour: {
+      attrs: { colour: {}, ...TAGGED },
+      toDOM: (m) =>
+        coloured(
+          document.createElement("span"),
+          "pm-text-colour",
+          textColourVars(m.attrs.colour as string),
+        ),
+    },
+    underline: {
+      attrs: TAGGED,
+      parseDOM: [{ tag: "u" }],
+      toDOM: () => ["u", 0],
+    },
+    sub: {
+      attrs: TAGGED,
+      excludes: "sub sup",
+      parseDOM: [{ tag: "sub" }],
+      toDOM: () => ["sub", 0],
+    },
+    sup: {
+      attrs: TAGGED,
+      excludes: "sub sup",
+      parseDOM: [{ tag: "sup" }],
+      toDOM: () => ["sup", 0],
     },
     // `depth` is how deep the mark sat when it was read, so `**[a](b)**` isn't turned inside out.
     strong: {
@@ -200,3 +256,37 @@ export const docSchema = new Schema({
 
 /** Whether a node's text is Markdown source, or code: no formatting, and Enter is a new line. */
 export const isCode = (n: PMNode): boolean => !!n.type.spec.code;
+
+/** The marks Markdown has no signs for, which are written as tags (markdownTags.ts). */
+const TAG_OF: Record<string, TextTagName> = {
+  highlight: "mark",
+  colour: "span",
+  underline: "u",
+  sub: "sub",
+  sup: "sup",
+};
+export const MARK_OF = Object.fromEntries(
+  Object.entries(TAG_OF).map(([mark, tag]) => [tag, docSchema.marks[mark]]),
+) as Record<TextTagName, (typeof docSchema.marks)[string]>;
+
+export const isTagged = (m: Mark): boolean => m.type.name in TAG_OF;
+
+/** The two tags round words with this mark, as the file has them or as PM writes them. */
+export function tagsOf(m: Mark): readonly [string, string] {
+  const { open, close, colour = null } = m.attrs as Record<string, string | null>;
+  const [first, last] = tagsFor({ tag: TAG_OF[m.type.name], colour });
+  return [open ?? first, close ?? last];
+}
+
+/** What makes two of them the same formatting. */
+export const markName = (m: Mark): string =>
+  m.attrs.colour === undefined ? m.type.name : `${m.type.name}:${m.attrs.colour ?? "usual"}`;
+
+/** A paragraph or heading's text between the tags of its side, if it has one. */
+export function onSide(block: PMNode, prefix: string, text: string): string {
+  const align = block.attrs.align as Side | null;
+  if (!align || !text) return text;
+  const [open, close] = sideTags(align);
+  const blank = `\n${prefix.trimEnd()}\n${prefix}`;
+  return open + blank + text + blank + close;
+}

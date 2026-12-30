@@ -17,6 +17,7 @@ import {
   type TaskPlan,
 } from "../../../lib/runway";
 import type { CalendarEvent, Task } from "../../../lib/types";
+import { drawnSource, drawnTitle } from "../../../lib/ownEvents";
 import { DateField } from "../../DateField";
 import { DeleteTaskDialog } from "../../tasks/DeleteTaskDialog";
 import { Button, Callout, ConfirmDialog, Dialog, Input, Popover, cn } from "../../ui";
@@ -60,7 +61,7 @@ export function EventsStrip({
       <ul className={cn("flex flex-col", terminal ? "pl-3" : "gap-0.5")}>
         {strip.events.map((ev) => {
           const when = stripWhen(ev, column);
-          const color = colorOf?.(ev.calendar_id);
+          const color = colorOf?.(drawnSource(ev));
           const look = cn(
             "flex w-full min-w-0 items-baseline gap-1.5 text-left text-xs text-ink2",
             !ev.inert && "hover:text-ink",
@@ -80,19 +81,19 @@ export function EventsStrip({
                 />
               )}
               <span className="shrink-0 font-num text-[0.6875rem] text-ink3">{when}</span>
-              <span className="min-w-0 truncate">{ev.summary}</span>
+              <span className="min-w-0 truncate">{drawnTitle(ev)}</span>
             </>
           );
           return (
             <li key={ev.id} className="min-w-0">
               {ev.inert ? (
-                <div title={ev.summary} data-piece-of={ev.id} className={look}>
+                <div title={drawnTitle(ev)} data-piece-of={ev.id} className={look}>
                   {words}
                 </div>
               ) : (
                 <button
                   type="button"
-                  title={ev.summary}
+                  title={drawnTitle(ev)}
                   data-piece-of={ev.id}
                   onClick={(e) => onEventClick?.(ev, e.currentTarget.getBoundingClientRect())}
                   className={look}

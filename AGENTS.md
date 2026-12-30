@@ -92,12 +92,15 @@ release remain the open post-v1 work.
     `RetrievalExplainPanel`), `DocumentsView` + `DocumentReader`, `ReviewView`,
     `calendar/` (the unified calendar view, incl. the text table, `terminal/`), `people/` (the People tab: list,
     record, editor, duplicates and merge, import and export, the timeline and the meeting prompt),
-    `assistant/` (the Assistant tab: its switches, what waits for a yes, what it changed, what chats can see
+    `assistant/` (the Assistant page in Settings: its switches, what waits for a yes, what it changed, what chats can see
     and what it reads),
     `ChatAccessCard` (PM asking what a chat may see) and `ChatAccessButton` ("PM data", by the message box),
     `mail/` (the Mail tab: the inboxes, the list, one mail, and filing it: `useFiling`, `FolderPick`, `SortRead`),
     `docEditor/` (the document editor, over `src/lib/docEditor/`: the Markdown codec, the commands and
     the session that holds unsaved text; ProseMirror, loaded when a document is opened),
+    `docView/` (a document with its formatting, in the reader: `useDocumentView` asks for it, one view per
+    kind of file draws it, and `src/lib/docView.ts` has the shapes and checks every colour, link and picture
+    a file names before it is used),
     `TeachView` / `TeachPreferences` (entities + preferences), `DevView`
     (read-only inspectors), `ConnectorsSettings` + per-provider connection components,
     `SettingsView` (tabbed: keys/model, appearance, storage, backup, security, developer…),
@@ -352,7 +355,7 @@ release remain the open post-v1 work.
     (`calendar_repeats.rs`, `src/components/mods/PickEventsWindow.tsx`), and `api/pick_calls.rs` reads
     the ticked ones again and tells the one frame that asked. `calendar.sync` lets a mod
     hand PM a list to keep in Google Calendar: `mod_calendar_sync.rs` has the rules, `api/sync_calls.rs` the
-    calls, and only `commands/calendar_edit/mod_sync.rs` sends (I-22). It, `map.tiles` and `people.places` are
+    calls, and only `commands/calendar_edit/mod_sync.rs` sends (I-22). It, `map.tiles`, `people.places` and `voice.words` are
     first party's alone, and what may stand beside `people.places` (permissions and contributions) is
     an allow-list; both rules are held alike by `package.rs`, `scripts/pack-mod.mjs` and
     `scripts/check-mods.mjs` (`tests/mod-permission-rules.json`) and by the grant model
@@ -443,6 +446,11 @@ release remain the open post-v1 work.
   (`sidecar.rs` `OptionalComponent`), installed on demand. The Document Map mod works out its
   own layout, so the sidecar no longer projects vectors; `retire_tsne` removes the libraries
   the old downloadable layout left on a machine. The venv and downloaded models are runtime artifacts, never committed.
+  `sidecar/pm_view.py` (`view`, `view_pages`) reads a file once more with its formatting, for the reader
+  only: a Word file's paragraphs, a PDF's pages, a deck's slides, a workbook's cells or a photo, as text,
+  numbers and pictures and never as HTML. `commands/document_view.rs` finds the file (on disk, or fetched
+  from Drive or OneDrive; a Google Doc comes as Word, a Sheet as Excel, Slides as a PDF) and stores nothing.
+  What PM indexes stays the text of `convert`: changing that would index every document again.
 - **Speech** — `sidecar/pm_voice.py` + `requirements-voice.txt` (#1268): a second worker beside the
   document engine, with a venv, a sandbox and a log of its own, that turns 16 kHz sound into words with
   sherpa-onnx. `sidecar_engine.rs` says what differs between the two; `sidecar.rs` runs both.
@@ -452,9 +460,11 @@ release remain the open post-v1 work.
   Download in Settings → Voice, and nothing starts it at launch. A model joins the list only after it
   passes the test on #1334. `cargo test … the_real_engine -- --ignored` runs it for real.
   **Speaking into a text box:** `speech/microphone.rs` (cpal) and `speech/dictation.rs` have the microphone
-  and the words, one at a time for the app (I-48). `components/DictationHost.tsx` puts one microphone button on
-  whichever text box has the cursor, in every window, and `src/lib/dictation/` writes the words in as typing
-  does. A new text box has it without a line of code; one for a key, an id or a number, or that is typed into to
+  and the words, one at a time for the app (I-48). `src/kit/dictation/` puts one microphone button on
+  whichever text box has the cursor and writes the words in as typing does: `components/DictationHost.tsx`
+  mounts it in every window of PM's (`src/lib/dictation/`), and `ModDictation` in a page of a mod that may ask for
+  `voice.words` (first party only; `mods/api/voice_calls.rs`, and `components/mods/frameVoice.ts`, which starts
+  nothing without the person's own press). A mod gets the words, never the sound. A new text box has it without a line of code; one for a key, an id or a number, or that is typed into to
   confirm something, says `data-dictation="off"`. The switch is the mod `mods/atlas.voice/`, which declares
   `voice.input` and does nothing itself (`mods/voice.rs`): Settings → Voice is there only while it runs. In
   development, load its built folder (`just build-mods`, then `mods/atlas.voice/dist`) as a test mod.
@@ -519,7 +529,8 @@ code, keys, paths and ids. The only documented hex exceptions are the
 Document Map mod's categorical node palette (`mods/atlas.map/src/palette.ts`; categorical hues the token
 system can't express), the calendar's per-calendar
 colours (`src/theme/sourcePalette.ts`), the colours Google lets you give one event
-and the text colour each carries (`src/theme/eventPalette.ts`), and the fixed modal scrim tint.
+and the text colour each carries (`src/theme/eventPalette.ts`), the white paper a file is shown on in the
+reader (`src/styles/doc-view.css`; its own colours were chosen for that), and the fixed modal scrim tint.
 
 **Fonts are self-hosted** (`src/theme/fonts.ts` has the list) — bundled, never a font CDN (privacy + offline + CSP `default-src 'self'`).
 

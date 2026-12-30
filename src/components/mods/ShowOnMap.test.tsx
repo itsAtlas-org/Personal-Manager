@@ -76,7 +76,7 @@ function People({ open }: { open: boolean }) {
         onOpenMods={() => {}}
         onOpenSettings={() => {}}
         held={held}
-        onPlaceTaken={taken}
+        onHeldTaken={taken}
       />
     </>
   );

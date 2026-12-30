@@ -32,6 +32,27 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
+    version: "3.345.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Documents have the formatting you know from Google Docs and Word: underline, highlight, text colour, sub and superscript, alignment, and headings from 1 to 6. The buttons are at the bottom of the document, and Clear formatting takes it all off again.",
+      "Colours can be read in every look PM has. Copy the text to another app and it takes the exact colours along.",
+      "Find and replace: press Ctrl+F (⌘F) in a document. Undo takes a replace back.",
+      "The top of a document says how many words it has, and how many you selected.",
+      "All of it works in the Markdown view too.",
+    ],
+  },
+  {
+    version: "3.344.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Documents open looking like the file they are. Word files and Google Docs keep their headings, lists, tables and pictures, PDFs show their pages, presentations their slides, spreadsheets their cells, and photos are shown as photos. Text is one press away.",
+      "Zoom with − and + above the document, or hold Ctrl (⌘ on a Mac) and scroll. The window button beside the title opens the document in a large window.",
+      "The author, the dates and everything else PM knows about a document are now behind the ⓘ button, so the document has the whole height.",
+      "PM reads the file again each time you open it, from this computer, Google Drive or OneDrive, and keeps no copy of it.",
+    ],
+  },
+  {
     version: "3.343.0-alpha",
     date: "2026-12-30",
     highlights: [
@@ -45,6 +66,79 @@ export const CHANGELOG: ChangelogEntry[] = [
     highlights: [
       "Watching a document costs less. PM still asks once an hour, but only whether the document changed, and downloads it when it did. For a document that changes once a day, that is one download a day instead of 24. The AI model never took part in these checks.",
       "The work log on the Dev tab is read the same way.",
+    ],
+  },
+  {
+    version: "3.341.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "The Assistant tab moved into Settings, under AI: its switches, the daily plan, what waits for your yes, what it changed and what apps asked it. You still talk to it in the box on Focus.",
+    ],
+  },
+  {
+    version: "3.340.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "PM's assistant gives one finished answer when another app asks it something: no corrections in the middle, no missing names, planned days as a range, and only what was asked for.",
+      "Ask a chat or the Focus box what is on this week, and events that are over stay out. The next question no longer takes back what PM just told you.",
+      "“What is the most important thing I have to get done” now looks at every open task.",
+      "With web on Auto, a chat searches for trains, flights and the weather, and tells you how to have it search when it didn't.",
+    ],
+  },
+  {
+    version: "3.339.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Speak instead of typing on the Pinboard too: with Voice on, the microphone is on its notes, titles, lists and timelines, and Ctrl+Shift+D (⌘⇧D on a Mac) works there. PM listens and hands the Pinboard the words, never the sound.",
+      "In a small note the text now makes room for the microphone instead of running under it.",
+    ],
+  },
+  {
+    version: "3.338.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "New document has everything in one window. Click its title to change it, choose the project beside it, and press Save. There is no second window to go through.",
+      "The top of a document says who wrote it, when it was made and when it was last edited. What you write in PM is by You, where it used to say Unknown.",
+      "The buttons are at the bottom, beside Close and Save: undo and redo, headings, bold, lists, checklists, links, tables and the rest.",
+      "The Markdown view has the same buttons and shortcuts. Enter goes on with a list, Tab moves an item in, and Table lets you choose its size.",
+    ],
+  },
+  {
+    version: "3.337.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "A calendar event that belongs to Finances now looks like it: it shows what it costs, the name Finances and its colour, and its details open Finances. It stays your own event.",
+      "Turn a repeating event into a subscription: press it, or right-click it, and choose Add to Finances. Finances opens with it and asks only what it costs.",
+    ],
+  },
+  {
+    version: "3.336.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "“Sync everything” at the top right of Settings › Connectors asks every calendar, address book, mailbox, drive and folder you connected. A line under it shows what runs, what waits and what didn't work, with “Try again”.",
+      "Every connected thing has its own “Sync now” too. Calendars, contacts, email and files sync side by side, and it goes on when you leave Settings.",
+      "Sort Connectors by company (Google, Microsoft, Apple) or by kind: Calendar, Contacts, Cloud storage and Email. By kind, the folders on this computer are under Cloud storage and calendar links under Calendar.",
+      "Every connector is laid out the same way over the full width, so Google Calendar no longer leaves half of it empty.",
+    ],
+  },
+  {
+    version: "3.335.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Mail shows how far it is with copying your mail: a bar, how many mails, and about how long it still takes.",
+      "All your mail accounts are copied at the same time, and Spam, Bin and Drafts come before the old mail. An empty Bin now says so instead of saying that PM is copying.",
+      "Refresh in Mail's top corner, the round arrow the Calendar has, looks for new mail in every account at once.",
+      "“All emails” above your folders holds Starred, Drafts, Sent, Archive, Spam, Bin and All mail of every account together. Fold it with the arrow, or right-click to hide it.",
+    ],
+  },
+  {
+    version: "3.334.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Upcoming on Focus shows your tasks, milestones and the dates your mods add beside your events, in the list and in the days, as the Calendar does. Click a task to edit it, or a milestone to open its project. What you switch off in the Calendar's list is off here too.",
+      "Pinboard cards wear the same colours in every look again, light and dark: the ones they had before the looks came. Turn “Standard colours” off at the top of the Pinboard for each look's own.",
+      "The message that waits for a sign-in in your browser has a ✕. It also stops the sign-in, so you can press Connect again at once.",
+      "In the Calendar, ↑ and ↓ scroll the hours in Day and Week, and the Agenda's list. J, N, K and P no longer move the Calendar: the arrows do.",
     ],
   },
   {

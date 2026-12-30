@@ -14,6 +14,7 @@
 
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CalendarEvent } from "../../../lib/types";
+import { drawnSource, drawnTitle } from "../../../lib/ownEvents";
 import { formatClock, formatDateLocal } from "../../../lib/format";
 import {
   addDays,
@@ -87,7 +88,7 @@ export function TerminalAgenda({
     );
   }
   return (
-    <div className="flex-1 overflow-y-auto px-4 py-2 font-mono">
+    <div className="flex-1 overflow-y-auto px-4 py-2 font-mono" data-key-scroll="">
       <DayRows rows={rows} {...row} />
     </div>
   );
@@ -214,6 +215,7 @@ export function TerminalDays({
       // Its place is kept by hand (`hold`), which not every engine does by itself.
       className="relative min-h-0 flex-1 overflow-y-auto px-4 font-mono pm-no-scrollbar"
       style={{ overflowAnchor: "none" }}
+      data-key-scroll=""
     >
       {Array.from({ length: range.to - range.from + 1 }, (_, i) => {
         const index = range.from + i;
@@ -293,7 +295,7 @@ function DayRows({ rows, colorOf, now, onEventClick }: RowProps & { rows: DayRow
                       <span
                         aria-hidden
                         style={{
-                          color: eventColour(ev.color_id)?.hex ?? colorOf(ev.calendar_id),
+                          color: eventColour(ev.color_id)?.hex ?? colorOf(drawnSource(ev)),
                         }}
                       >
                         ●
@@ -304,7 +306,7 @@ function DayRows({ rows, colorOf, now, onEventClick }: RowProps & { rows: DayRow
                         {/* Struck through when the user declined it, as Google draws it; the
                             words say so to a screen reader. */}
                         <span className={cn("break-words text-ink", declined && "line-through")}>
-                          {ev.summary}
+                          {drawnTitle(ev)}
                         </span>
                         {declined && <span className="sr-only">, declined</span>}
                         {showPower && ev.location && (

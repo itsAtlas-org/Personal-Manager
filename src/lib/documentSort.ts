@@ -20,6 +20,7 @@
 
 import { DOC_COLUMN_KEYS, type DocColumnKey } from "./documentColumns";
 import { rankImportance } from "./importance";
+import { knownFacts } from "./sourceFacts";
 import { sourceRank } from "./sourceLabel";
 import type { Document } from "./types";
 
@@ -90,6 +91,8 @@ function unknownsLast<T>(a: T | null, b: T | null): number | null {
 export function sortDocuments(documents: Document[], sort: DocSort | null): Document[] {
   if (!sort) return documents;
   const factor = sort.dir === "asc" ? 1 : -1;
+  // The words the columns show (`knownFacts`), worked out once for each row.
+  const known = new Map(documents.map((d) => [d, knownFacts(d)]));
   return [...documents].sort((a, b) => {
     let c = 0;
     switch (sort.key) {
@@ -124,40 +127,17 @@ export function sortDocuments(documents: Document[], sort: DocSort | null): Docu
         }
         break;
       case "author":
-        {
-          const u = unknownsLast(a.source_author, b.source_author);
-          if (u !== null) return u;
-          c = (a.source_author ?? "").localeCompare(b.source_author ?? "");
-        }
-        break;
       case "modifiedBy":
-        {
-          const u = unknownsLast(a.source_last_modified_by, b.source_last_modified_by);
-          if (u !== null) return u;
-          c = (a.source_last_modified_by ?? "").localeCompare(b.source_last_modified_by ?? "");
-        }
-        break;
       case "created":
-        // ISO-8601 sorts lexicographically, which is why these compare as strings rather than
-        // being parsed into Dates for every comparison of every pair.
-        {
-          const u = unknownsLast(a.source_created_at, b.source_created_at);
-          if (u !== null) return u;
-          c = (a.source_created_at ?? "").localeCompare(b.source_created_at ?? "");
-        }
-        break;
       case "updated":
-        {
-          const u = unknownsLast(a.source_modified_at, b.source_modified_at);
-          if (u !== null) return u;
-          c = (a.source_modified_at ?? "").localeCompare(b.source_modified_at ?? "");
-        }
-        break;
       case "size":
+        // ISO-8601 sorts as text, which is why the dates aren't parsed for every comparison.
         {
-          const u = unknownsLast(a.source_size_bytes, b.source_size_bytes);
+          const [x, y] = [known.get(a)![sort.key], known.get(b)![sort.key]];
+          const u = unknownsLast(x, y);
           if (u !== null) return u;
-          c = (a.source_size_bytes ?? 0) - (b.source_size_bytes ?? 0);
+          c =
+            typeof x === "number" ? x - Number(y) : String(x ?? "").localeCompare(String(y ?? ""));
         }
         break;
     }

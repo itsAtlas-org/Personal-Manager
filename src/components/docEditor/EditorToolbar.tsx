@@ -9,32 +9,50 @@ import {
   type ReactNode,
   type Ref,
   useImperativeHandle,
-  useMemo,
   useRef,
   useState,
 } from "react";
-import type { EditorState } from "prosemirror-state";
 
-import { type FormatKey, formatState } from "../../lib/docEditor/editing";
+import type { FormatKey, FormatState } from "../../lib/docEditor/editing";
 import { IS_MAC, MOD, SHIFT } from "../../lib/setupGuide";
-import { BulletIcon, IconButton, LinkIcon, NumberIcon, Tooltip } from "../ui";
+import { HIGHLIGHT, shownColour } from "../../lib/textColour";
+import {
+  BulletIcon,
+  ClearFormatIcon,
+  IconButton,
+  LinkIcon,
+  NumberIcon,
+  Popover,
+  Tooltip,
+} from "../ui";
 import {
   CheckboxIcon,
   CodeBlockIcon,
   CodeIcon,
+  FindIcon,
+  HighlightIcon,
+  IndentIcon,
+  OutdentIcon,
   QuoteIcon,
   RedoIcon,
   RuleIcon,
+  SideIcon,
   TableIcon,
+  TextColourIcon,
   UndoIcon,
 } from "./icons";
+import { TableSize } from "./TableSize";
 
-export type ToolbarKey = FormatKey | "link" | "table";
+/** The buttons that open a menu of choices. */
+export type ToolbarMenu = "styles" | "colour" | "highlight" | "side";
+export type ToolbarKey = FormatKey | ToolbarMenu | "link" | "table" | "find";
+const MENUS = new Set<ToolbarKey>(["styles", "colour", "highlight", "side"]);
 
 interface ToolbarButton {
   key: ToolbarKey;
   label: string;
-  icon: ReactNode;
+  /** One that shows what is chosen is drawn from it. */
+  icon: ReactNode | ((now: FormatState) => ReactNode);
   /** As shown ("Ctrl+B") and as `aria-keyshortcuts` says it ("Control+B"). */
   hint?: string;
   keys?: string;
@@ -54,6 +72,17 @@ const modAlt = (key: string) => ({ hint: `${MOD}${ALT}${key}`, keys: `${ARIA}+Al
 const letter = (text: string, className: string) => (
   <span className={`text-[0.75rem] leading-none ${className}`}>{text}</span>
 );
+
+const small = (text: string, beside: string, Where: "sub" | "sup") => (
+  <span className="text-[0.75rem] leading-none">
+    {text}
+    <Where className="text-[0.5rem]">{beside}</Where>
+  </span>
+);
+
+/** The colour of the words there, as the page draws it. */
+const wordsBar = (colour: string | null): string =>
+  (colour && colour !== "none" && shownColour(colour)) || "currentColor";
 
 const GROUPS: readonly (readonly ToolbarButton[])[] = [
   [
@@ -82,6 +111,14 @@ const GROUPS: readonly (readonly ToolbarButton[])[] = [
       toggle: true,
       ...modAlt("3"),
     },
+    {
+      key: "styles",
+      label: "More text styles",
+      icon: ({ pressed }) => {
+        const level = (["h4", "h5", "h6"] as const).find((k) => pressed[k]);
+        return letter(level ? `${level.toUpperCase()} ▾` : "▾", "font-semibold");
+      },
+    },
   ],
   [
     { key: "bold", label: "Bold", icon: letter("B", "font-bold"), toggle: true, ...mod("B") },
@@ -93,16 +130,47 @@ const GROUPS: readonly (readonly ToolbarButton[])[] = [
       ...mod("I"),
     },
     {
+      key: "underline",
+      label: "Underline",
+      icon: letter("U", "underline underline-offset-2"),
+      toggle: true,
+      ...mod("U"),
+    },
+    {
       key: "strike",
       label: "Strikethrough",
       icon: letter("S", "line-through"),
       toggle: true,
       ...modShift("X"),
     },
+    {
+      key: "colour",
+      label: "Text colour",
+      icon: ({ colour }) => <TextColourIcon colour={wordsBar(colour)} />,
+    },
+    {
+      key: "highlight",
+      label: "Highlight",
+      icon: ({ highlight }) => (
+        <HighlightIcon colour={highlight === "none" ? "currentColor" : (highlight ?? HIGHLIGHT)} />
+      ),
+    },
+    { key: "sub", label: "Subscript", icon: small("x", "2", "sub"), toggle: true, ...mod(",") },
+    { key: "sup", label: "Superscript", icon: small("x", "2", "sup"), toggle: true, ...mod(".") },
     { key: "code", label: "Code", icon: <CodeIcon />, toggle: true, ...mod("E") },
     { key: "link", label: "Link", icon: <LinkIcon />, ...mod("K") },
+    { key: "clear", label: "Clear formatting", icon: <ClearFormatIcon />, ...mod("\\") },
   ],
   [
+    {
+      key: "side",
+      label: "Align",
+      icon: ({ pressed }) => (
+        <SideIcon
+          side={(["center", "right", "justify"] as const).find((k) => pressed[k]) ?? "left"}
+        />
+      ),
+    },
     {
       key: "bullet",
       label: "Bulleted list",
@@ -124,6 +192,8 @@ const GROUPS: readonly (readonly ToolbarButton[])[] = [
       toggle: true,
       ...modShift("9"),
     },
+    { key: "outdent", label: "Move item out", icon: <OutdentIcon />, ...mod("[") },
+    { key: "indent", label: "Move item in", icon: <IndentIcon />, ...mod("]") },
   ],
   [
     { key: "quote", label: "Quote", icon: <QuoteIcon />, toggle: true },
@@ -131,7 +201,15 @@ const GROUPS: readonly (readonly ToolbarButton[])[] = [
     { key: "table", label: "Table", icon: <TableIcon /> },
     { key: "rule", label: "Line across", icon: <RuleIcon /> },
   ],
+  [{ key: "find", label: "Find and replace", icon: <FindIcon />, ...mod("F") }],
 ];
+/** A menu can be opened where this can be done. */
+const CAN: Record<ToolbarMenu, FormatKey> = {
+  styles: "h1",
+  colour: "underline",
+  highlight: "underline",
+  side: "left",
+};
 const ORDER = GROUPS.flat().map((b) => b.key);
 
 export interface ToolbarHandle {
@@ -139,23 +217,30 @@ export interface ToolbarHandle {
 }
 
 interface Props {
-  state: EditorState;
+  /** What the place the cursor is in has, and what can be done there. */
+  now: FormatState;
   /** The link panel is open. */
   linking: boolean;
+  /** Find and replace is open. */
+  finding: boolean;
+  /** (Table is only pressed inside one: anywhere else it asks for a size.) */
   onPress: (key: ToolbarKey, button: HTMLElement) => void;
+  onTable: (cols: number, rows: number) => void;
   /** Escape: back to the text. */
   onLeave: () => void;
   ref?: Ref<ToolbarHandle>;
 }
 
-export function EditorToolbar({ state, linking, onPress, onLeave, ref }: Props) {
-  const now = useMemo(() => formatState(state), [state]);
+export function EditorToolbar({ now, linking, finding, onPress, onTable, onLeave, ref }: Props) {
+  const [sizing, setSizing] = useState(false);
   const [stop, setStop] = useState<ToolbarKey>("undo");
   const buttons = useRef(new Map<ToolbarKey, HTMLButtonElement>());
 
   useImperativeHandle(ref, () => ({ focus: () => buttons.current.get(stop)?.focus() }));
 
   function onKeyDown(e: ReactKeyboardEvent<HTMLDivElement>) {
+    // The table's squares are drawn elsewhere on the page and have keys of their own.
+    if (!e.currentTarget.contains(e.target as Node)) return;
     if (e.key === "Escape") {
       // Out of the toolbar, not out of the document.
       e.preventDefault();
@@ -187,26 +272,32 @@ export function EditorToolbar({ state, linking, onPress, onLeave, ref }: Props) 
           key={group[0].key}
           className={
             g === 0
-              ? "flex items-center gap-0.5"
-              : "ml-1.5 flex items-center gap-0.5 border-l border-border2 pl-1.5"
+              ? "flex items-center gap-px"
+              : "ml-1 flex items-center gap-px border-l border-border2 pl-1"
           }
         >
           {group.map((b) => {
             const isTable = b.key === "table";
             const isLink = b.key === "link";
+            const isFind = b.key === "find";
+            const isMenu = MENUS.has(b.key);
             const on = isLink
               ? linking || now.link
               : isTable
                 ? now.inTable
-                : now.pressed[b.key as FormatKey];
+                : isFind
+                  ? finding
+                  : b.key === "styles"
+                    ? now.pressed.h4 || now.pressed.h5 || now.pressed.h6
+                    : !isMenu && now.pressed[b.key as FormatKey];
             // An open link panel can be put away wherever the cursor is.
             const off = isLink
               ? !now.canLink && !linking
-              : isTable
+              : isTable || isFind
                 ? false
-                : !now.enabled[b.key as FormatKey];
+                : !now.enabled[CAN[b.key as ToolbarMenu] ?? (b.key as FormatKey)];
             const label = isTable && now.inTable ? "Table: rows and columns" : b.label;
-            return (
+            const button = (
               <Tooltip key={b.key} label={b.hint ? `${label} · ${b.hint}` : label}>
                 <IconButton
                   ref={(el) => {
@@ -218,8 +309,16 @@ export function EditorToolbar({ state, linking, onPress, onLeave, ref }: Props) 
                   title=""
                   variant={on ? "pressed" : "ghost"}
                   aria-pressed={b.toggle ? on : undefined}
-                  aria-expanded={isLink ? linking : undefined}
-                  aria-haspopup={isTable && now.inTable ? "menu" : undefined}
+                  aria-expanded={
+                    isLink
+                      ? linking
+                      : isFind
+                        ? finding
+                        : isTable && !now.inTable
+                          ? sizing
+                          : undefined
+                  }
+                  aria-haspopup={isMenu || (isTable && now.inTable) ? "menu" : undefined}
                   aria-keyshortcuts={b.keys}
                   // Not `disabled`: the arrow keys must be able to stop on it and move on.
                   aria-disabled={off || undefined}
@@ -231,12 +330,36 @@ export function EditorToolbar({ state, linking, onPress, onLeave, ref }: Props) 
                   onMouseDown={(e) => e.preventDefault()}
                   onFocus={() => setStop(b.key)}
                   onClick={(e) => {
-                    if (!off) onPress(b.key, e.currentTarget);
+                    if (off) return;
+                    if (isTable && !now.inTable) setSizing(!sizing);
+                    else onPress(b.key, e.currentTarget);
                   }}
                 >
-                  {b.icon}
+                  {typeof b.icon === "function" ? b.icon(now) : b.icon}
                 </IconButton>
               </Tooltip>
+            );
+            if (!isTable) return button;
+            return (
+              <Popover
+                key={b.key}
+                open={sizing && !now.inTable}
+                onOpenChange={setSizing}
+                side="top"
+                escapeClipping
+                withinDialog
+                rootClassName="flex"
+                panelClassName="min-w-0 p-2"
+                ariaLabel="Add a table"
+                trigger={() => button}
+              >
+                <TableSize
+                  onPick={(cols, rows) => {
+                    setSizing(false);
+                    onTable(cols, rows);
+                  }}
+                />
+              </Popover>
             );
           })}
         </div>

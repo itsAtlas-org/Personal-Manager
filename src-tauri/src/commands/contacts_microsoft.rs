@@ -264,7 +264,8 @@ pub async fn forget_outlook_contacts_links(
     Ok(forgotten)
 }
 
-/// Read one account now, and answer with every account's state.
+/// Read one account now, and answer with every account's state. Waits its turn behind a pass that is
+/// already running.
 #[tauri::command]
 pub async fn sync_outlook_contacts_now(
     window: tauri::Window,
@@ -274,7 +275,7 @@ pub async fn sync_outlook_contacts_now(
     require_people_main_window(&window)?;
     let email = contacts_accounts::key_of(&email);
     let only = Some(outlook(&email));
-    contacts_sync::run_accounts(&app, only, contacts_sync::Trigger::Manual).await;
+    contacts_sync::read_now(&app, only).await;
     read_sync_status(&app)
 }
 

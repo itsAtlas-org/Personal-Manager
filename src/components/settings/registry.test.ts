@@ -29,7 +29,7 @@ describe("the Settings rail and the Local AI switch", () => {
     const off = visibleGroups(SETTINGS_GROUPS, { localAi: false, apps: true, voice: true });
     expect(ids(off)).toEqual(SETTINGS_TABS.map((t) => t.id).filter((id) => id !== "localai"));
     const ai = off.find((g) => g.header === "AI");
-    expect(ai?.tabs.map((t) => t.id)).toEqual(["ai", "search", "voice"]);
+    expect(ai?.tabs.map((t) => t.id)).toEqual(["ai", "assistant", "search", "voice"]);
     expect(off).toHaveLength(SETTINGS_GROUPS.length);
   });
 
@@ -95,6 +95,15 @@ describe("Settings search", () => {
     expect(found("dictation", none)).toEqual([]);
     expect(found("ollama")).toContain("sec-localai-start");
     expect(found("dictation")).toEqual(["voice"]);
+  });
+
+  it("offers the Connectors sections of the grouping in force, not the other's", () => {
+    const byKind = { ...all, connectorsBy: "kind" as const };
+    expect(found("google")).not.toContain("sec-connectors-mail");
+    expect(found("gmail", byKind)).toContain("sec-connectors-mail");
+    expect(found("google", byKind)).not.toContain("sec-connectors-google");
+    expect(found("folder", byKind)).toContain("sec-connectors-files");
+    expect(found("indexing", byKind)).toContain("sec-connectors-speed");
   });
 
   it("offers nothing for words no setting answers to, or for nothing typed", () => {

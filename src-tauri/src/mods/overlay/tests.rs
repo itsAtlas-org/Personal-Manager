@@ -103,18 +103,21 @@ fn the_pinboard_then_every_mod_that_declares_an_overlay_each_with_its_own_rows()
                 label: "Pinboard".into(),
                 tab: Some("Pinboard".into()),
                 entries: vec![entry("w1:i1", "2026-12-01", "ship")],
+                events: vec![],
             },
             Overlay {
                 source: "mod:acme.birthdays".into(),
                 label: "Birthdays".into(),
                 tab: Some("Party".into()),
                 entries: vec![entry("h1", "2026-12-03", "Ramit")],
+                events: vec![],
             },
             Overlay {
                 source: "mod:acme.habits".into(),
                 label: "Habits".into(),
                 tab: None,
                 entries: vec![entry("h1", "2026-12-02", "Run")],
+                events: vec![],
             },
         ]
     );
@@ -389,4 +392,95 @@ fn a_day_the_synced_calendar_shows_is_marked_with_it() {
     };
     set_sync(&conn, "atlas.finances", &state).unwrap();
     assert_eq!(twins(&conn), [true, false, false, false]);
+}
+
+/// An event that an item was brought in from is the mod's too, on every day it falls on, and an entry on one
+/// of those days is marked with its calendar (#1405). Google gives the part split off a series by "this and
+/// following" a uid of its own.
+#[test]
+fn an_event_an_item_was_brought_in_from_is_the_mods() {
+    use crate::calendar_repeats::{Rhythm, Unit};
+    use crate::mod_calendar_sync::{set_items, Item};
+    const CAL: &str = "gcal:me@example.com:bills";
+    let (_dir, conn) = store();
+    install(&conn, "atlas.finances", drawing("Finances"));
+    crate::calendar::upsert_source(&conn, "gcal:me", "google", Some("me"), "me").unwrap();
+    conn.execute(
+        "INSERT INTO calendars(id, source_id, provider, remote_id, name) \
+         VALUES (?1, 'gcal:me', 'google', 'bills', 'Bills')",
+        [CAL],
+    )
+    .unwrap();
+    for (id, uid, start, recurring) in [
+        ("f1", "film@google.com", "2027-01-15", true),
+        ("f2", "film@google.com", "2027-02-15", true),
+        (
+            "f3",
+            "film_R20270315@google.com",
+            "2027-03-15T09:00:00Z",
+            true,
+        ),
+        ("x1", "filmed@google.com", "2027-01-15", true),
+        ("x2", "gym@example.com", "2027-01-15", true),
+        ("x3", "once@example.com", "2027-01-15", false),
+    ] {
+        conn.execute(
+            "INSERT INTO calendar_events(id, calendar_id, summary, start, uid, series_id, recurring) \
+             VALUES (?1, ?2, 'Example', ?3, ?4, ?1, ?5)",
+            params![id, CAL, start, uid, recurring],
+        )
+        .unwrap();
+    }
+    let item = |key: &str, title: &str, uid: Option<&str>| Item {
+        key: key.into(),
+        title: title.into(),
+        start: "2027-01-15".into(),
+        repeat: Rhythm {
+            every: 1,
+            unit: Unit::Month,
+        },
+        lines: vec![],
+        uid: uid.map(str::to_owned),
+    };
+    for day in ["2027-01-15", "2027-03-15", "2027-04-15"] {
+        publish(&conn, "atlas.finances", &format!("a1:{day}"), day, "Film");
+    }
+    let read = |conn: &Connection| {
+        let all = overlays(conn).unwrap();
+        let mine = all.into_iter().find(|o| o.label == "Finances").unwrap();
+        let twins: Vec<bool> = mine.entries.iter().map(|e| e.twin.is_some()).collect();
+        let events: Vec<(String, String, String)> = mine
+            .events
+            .into_iter()
+            .map(|e| (e.uid, e.key, e.title))
+            .collect();
+        (twins, events)
+    };
+    assert_eq!(read(&conn), (vec![false; 3], vec![]));
+    let own = |uid: &str| (uid.to_owned(), "a1".to_owned(), "Film box".to_owned());
+    let both = vec![own("film@google.com"), own("film_R20270315@google.com")];
+    // Whichever part it was brought in from.
+    for from in ["film@google.com", "film_R20270315@google.com"] {
+        let items = [
+            item("a1", "Film box", Some(from)),
+            item("b2", "Typed", None),
+            item("c3", "Gone", Some("gone@example.com")),
+            item("d4", "Once", Some("once@example.com")),
+        ];
+        set_items(&conn, "atlas.finances", &items).unwrap();
+        assert_eq!(read(&conn), (vec![true, true, false], both.clone()));
+    }
+    // Another provider's uid is itself and nothing more.
+    set_items(
+        &conn,
+        "atlas.finances",
+        &[item("a1", "Gym", Some("gym@example.com"))],
+    )
+    .unwrap();
+    let gym = (
+        "gym@example.com".to_owned(),
+        "a1".to_owned(),
+        "Gym".to_owned(),
+    );
+    assert_eq!(read(&conn), (vec![true, false, false], vec![gym]));
 }

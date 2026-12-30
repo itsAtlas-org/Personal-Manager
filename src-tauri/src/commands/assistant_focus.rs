@@ -230,7 +230,8 @@ async fn look(app: &AppHandle, typed: &str) -> Result<Looked> {
         let conn = state.conn()?;
         if !Switches::read(&conn, &device)?.on {
             return Err(Error::Other(
-                "The assistant is off on this computer. Turn it on in the Assistant tab.".into(),
+                "The assistant is off on this computer. Turn it on in Settings, under Assistant."
+                    .into(),
             ));
         }
         tags::resolve_mentions(&conn, &tags::parse_mentions(typed))?

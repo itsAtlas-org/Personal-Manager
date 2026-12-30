@@ -47,6 +47,7 @@ interface Props {
   onOpenAppleAccounts?: () => void;
   /** Settings → General, at Open PM from anywhere. */
   onOpenAnywhereSettings?: () => void;
+  onOpenAssistant?: () => void;
   /** Open the document editor on a new document. */
   onNewDocument?: () => void;
   /** What the "Do" rows can do (`lib/actions`), beside New document above. */
@@ -142,6 +143,7 @@ export function CommandPalette({
   onOpenSettings,
   onOpenAppleAccounts,
   onOpenAnywhereSettings,
+  onOpenAssistant,
   onNewDocument,
   actions,
 }: Props) {
@@ -186,6 +188,7 @@ export function CommandPalette({
     onOpenSettings,
     onOpenAppleAccounts,
     onOpenAnywhereSettings,
+    onOpenAssistant,
     onNewDocument,
   });
   cbRef.current = {
@@ -198,6 +201,7 @@ export function CommandPalette({
     onOpenSettings,
     onOpenAppleAccounts,
     onOpenAnywhereSettings,
+    onOpenAssistant,
     onNewDocument,
   };
   const actionHost: ActionHost = { ...actions, newDocument: onNewDocument };
@@ -344,6 +348,17 @@ export function CommandPalette({
         search: "settings go to",
         activate: () => {
           cbRef.current.onOpenSettings();
+          cbRef.current.onClose();
+        },
+      },
+      {
+        id: "goto:assistant",
+        kind: "goto",
+        label: "Assistant",
+        sublabel: "Settings",
+        search: "assistant settings go to",
+        activate: () => {
+          cbRef.current.onOpenAssistant?.();
           cbRef.current.onClose();
         },
       },

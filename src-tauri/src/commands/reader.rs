@@ -100,6 +100,12 @@ pub async fn open_url(url: String) -> Result<()> {
     spawn_blocking_result("open link", move || open_external_url(&url)).await
 }
 
+/// The X on a browser sign-in PM is waiting on (`SignInStrip`): stop waiting for it.
+#[tauri::command]
+pub fn cancel_sign_in(id: u64) {
+    crate::oauth_loopback::stop_sign_in(id);
+}
+
 // --- Document reader (Documents tab): read-only views onto already-indexed state ---
 //
 // The reader renders a document's on-disk body and, for power users, paints the chunk boundaries the

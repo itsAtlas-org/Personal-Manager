@@ -27,6 +27,7 @@ import {
   TONE_CLASS,
 } from "../../../lib/tasks";
 import type { CalendarEvent, Task, TaskLane, TaskStatus } from "../../../lib/types";
+import { drawnTitle } from "../../../lib/ownEvents";
 import { useDepth } from "../../../theme";
 import { DeadlineChip, MadeByChip } from "../../../kit/tasks/TaskBits";
 import { TaskEditor } from "../../tasks/TaskEditor";
@@ -407,8 +408,8 @@ function TaskRow({
           <button
             type="button"
             className="text-ink3 hover:text-ink"
-            title={ev.summary}
-            aria-label={`Open the event ${ev.summary}`}
+            title={drawnTitle(ev)}
+            aria-label={`Open the event ${drawnTitle(ev)}`}
             onClick={(e) => ctx.onEventClick?.(ev, e.currentTarget.getBoundingClientRect())}
           >
             @ {eventWhen(ev)}

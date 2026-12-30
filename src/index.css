@@ -13,6 +13,7 @@
 @import "./styles/setup.css";
 @import "./styles/chat.css";
 @import "./styles/shell.css";
+@import "./styles/doc-view.css";
 @import "./styles/ruled.css";
 
 /* ── Design tokens (bootstrap) ───────────────────────────────────────────────
@@ -393,6 +394,41 @@ body {
 .pm-markdown em {
   font-style: italic;
 }
+/* Highlighted and coloured words (lib/textColour.ts). The colour is mixed with the page's own ink, so it can
+   be read on a light page and a dark one; inside a highlight the ink is what can be read on that. */
+.pm-highlight {
+  --ink: var(--pm-on);
+  background: var(--pm-behind);
+  color: var(--pm-on);
+  border-radius: 2px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+.pm-highlight :is(strong, em, s, a, .pm-doc-link) {
+  color: inherit;
+}
+.pm-text-colour {
+  color: color-mix(in oklab, var(--pm-words) 60%, var(--ink));
+}
+:root[data-contrast="high"] .pm-text-colour {
+  color: color-mix(in oklab, var(--pm-words) 35%, var(--ink));
+}
+.pm-text-colour :is(strong, em, s) {
+  color: inherit;
+}
+.pm-markdown :is(sub, sup) {
+  font-size: 0.75em;
+  line-height: 0;
+}
+.pm-markdown [align="center"] {
+  text-align: center;
+}
+.pm-markdown [align="right"] {
+  text-align: right;
+}
+.pm-markdown [align="justify"] {
+  text-align: justify;
+}
 .pm-markdown blockquote {
   margin: 0.5rem 0;
   padding-left: 0.75rem;
@@ -494,6 +530,15 @@ body {
 /* What the link panel is about, while focus is in the panel. */
 .pm-doc-linking {
   background: var(--accent-soft);
+}
+/* Every place Find has the words, and the one it is on. */
+.pm-doc-found {
+  background: color-mix(in oklab, var(--accent) 22%, transparent);
+  border-radius: 2px;
+}
+.pm-doc-found-now {
+  background: color-mix(in oklab, var(--accent) 30%, transparent);
+  outline: 2px solid var(--accent-text);
 }
 .pm-doc-page :is(ul, ol) {
   padding-left: 1.75rem;

@@ -12,11 +12,9 @@ export function AssistantModel({ onOpenModels }: { onOpenModels?: () => void }) 
   const first = assistant?.entries[0];
   if (!assistant || !first) return null;
   return (
-    <section aria-labelledby="assistant-model" className="text-sm text-ink2">
-      <h2 id="assistant-model" className="pm-h2">
-        The model it uses
-      </h2>
-      <p className="mt-2 break-words">
+    <div className="mt-6 border-t border-rule pt-4 text-sm text-ink2">
+      <h3 className="font-semibold text-ink">The model it uses</h3>
+      <p className="mt-1 break-words">
         {rowName(first)}
         {assistant.entries.length > 1 && `, then ${assistant.entries.length - 1} more`}
         {!assistantOwn && ", the same as Background"}
@@ -31,6 +29,6 @@ export function AssistantModel({ onOpenModels }: { onOpenModels?: () => void }) 
           Change it in AI &amp; Models <span aria-hidden="true">→</span>
         </button>
       )}
-    </section>
+    </div>
   );
 }

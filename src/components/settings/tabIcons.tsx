@@ -54,6 +54,16 @@ export function LookIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+/** Assistant — a speech bubble with a spark in it: you talk to it, in Focus. */
+export function AssistantIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <path d="M21 11.500a8.500 8.500 0 0 1-12.300 7.600L3 21l1.900-5.700A8.500 8.500 0 1 1 21 11.500z" />
+      <path d="M12.500 7.500l1.100 2.900 2.900 1.100-2.900 1.100-1.100 2.900-1.100-2.900-2.900-1.100 2.900-1.100z" />
+    </Icon>
+  );
+}
+
 /** Voice — a microphone. */
 export function VoiceIcon(props: SVGProps<SVGSVGElement>) {
   return (

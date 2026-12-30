@@ -408,7 +408,7 @@ describe("segmented controls use the measured edge and rim", () => {
   const RAW = import.meta.glob(
     [
       "../kit/ui/SegmentedControl.tsx",
-      "../components/ui/IconButton.tsx",
+      "../kit/ui/IconButton.tsx",
       "../components/calendar/RangeControl.tsx",
       "../components/calendar/edit/CustomRecurrenceDialog.tsx",
       "../components/calendar/edit/GuestField.tsx",
@@ -437,7 +437,9 @@ describe("segmented controls use the measured edge and rim", () => {
   });
 
   it("IconButton: the pressed variant is rimmed", () => {
-    expect(src("ui/IconButton.tsx")).toContain(`"bg-accent text-accent-ink ${RIM} enabled:hover`);
+    expect(src("kit/ui/IconButton.tsx")).toContain(
+      `"bg-accent text-accent-ink ${RIM} enabled:hover`,
+    );
   });
 
   it("Custom repeat's weekday buttons: the rim is there on and off", () => {

@@ -4,6 +4,7 @@
 import { invoke as tauriInvoke, Channel } from "@tauri-apps/api/core";
 import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { announceSettingSaved, isSettingWrite } from "./settingsSaved";
+import type { DocumentView, PageDrawn } from "./docView";
 import { pushLanding } from "./documentFeed";
 import { vaultStill, type VaultChange } from "./vaultChange";
 import type {
@@ -1098,9 +1099,13 @@ export const documentEditText = (docId: number) =>
   invoke<DocumentEdit>("document_edit_text", { docId });
 
 /** Save over the document's own vault file. `baseHash` is the one the text was opened with, or the one
- *  the last save answered with. */
-export const saveDocumentText = (docId: number, baseHash: string, text: string) =>
-  invoke<DocumentWrite>("save_document_text", { docId, baseHash, text });
+ *  the last save answered with. `title` renames it; null leaves the title it has. */
+export const saveDocumentText = (
+  docId: number,
+  baseHash: string,
+  text: string,
+  title: string | null = null,
+) => invoke<DocumentWrite>("save_document_text", { docId, baseHash, text, title });
 
 /** New document, or Save as when `copyOf` is the document the text was opened from (the copy takes its
  *  tags and importance). An empty `project` leaves it Unsorted, where Review proposes a filing. An empty
@@ -2124,6 +2129,9 @@ export const mailReadyToFile = () => invoke<MailReady[]>("mail_ready_to_file");
 /** Look for new mail now, in the background. */
 export const syncMailNow = () => invoke<void>("sync_mail_now");
 
+/** Look for new mail in one mailbox, and answer when that is done. How it went is in `mailOverview`. */
+export const syncMailbox = (sourceId: string) => invoke<void>("sync_mailbox", { sourceId });
+
 /** The Mail tab opened or the window came back: look for new mail, at most once a minute. */
 export const syncMailIfDue = () => invoke<void>("sync_mail_if_due");
 
@@ -2196,8 +2204,8 @@ export const syncOutlookContactsNow = (email: string) =>
  *  off. Reads the store and what the sync remembers; no network. Main window only. */
 export const contactsSyncStatus = () => invoke<ContactsSyncStatus[]>("contacts_sync_status");
 
-/** Read from Google now (one account, or every one), and answer with the state it left. A pass
- *  already running isn't started twice. Main window only. */
+/** Read from Google now (one account, or every one), and answer with the state it left, after a
+ *  pass that is already running. Main window only. */
 export const syncContactsNow = (email?: string) =>
   invoke<ContactsSyncStatus[]>("sync_contacts_now", { email });
 
@@ -2346,8 +2354,10 @@ export const clearGoogleClient = () => invoke<void>("clear_google_client");
  *  Google service can connect them without the project being pasted again. Emails only. */
 export const googleSavedProjects = () => invoke<string[]>("google_saved_projects");
 
-/** Pull events from every selected calendar (all providers) into the local mirror; returns the count. */
-export const syncCalendar = () => invoke<number>("sync_calendar");
+/** Pull events from every selected calendar (all providers) into the local mirror; returns the count.
+ *  With `sources` (accounts and calendar links, by source id), only from those. */
+export const syncCalendar = (sources?: string[]) =>
+  invoke<number>("sync_calendar", { sources: sources ?? null });
 
 /** Ask Google which of PM's Google calendars changed since the last look, and fetch only those
  *  again: the cheap check run every ~30 s while PM is on screen. Skips (returns at once) while a
@@ -2937,6 +2947,10 @@ export const retryDictation = (id: number, onEvent: (event: DictationEvent) => v
   channel.onmessage = onEvent;
   return invoke<DictationBegun>("retry_dictation", { id, onEvent: channel });
 };
+/** The same for a text box in the page of a mod: the words go from the backend to `session`'s frame
+ *  (`voice.heard`), and none of them comes through here. `again` is the number of one to ask for once more. */
+export const startModDictation = (session: string, again: number | null) =>
+  invoke<DictationBegun>("start_mod_dictation", { session, again });
 /** Closes the microphone. The last words still come. */
 export const stopDictation = (id: number) => invoke<void>("stop_dictation", { id });
 /** Closes the microphone, and nothing more comes. What PM still has of it goes too. */
@@ -3014,9 +3028,24 @@ export const documentLocations = (docId: number) =>
 export const readDocumentImage = (docId: number) =>
   invoke<ImageData | null>("read_document_image", { docId });
 
+/** A document with its formatting, read from its file: on this computer, in Google Drive or in OneDrive.
+ *  No view when it has no file, or one PM only takes the text of. */
+export const viewDocument = (docId: number) => invoke<DocumentView>("view_document", { docId });
+
+/** Pages of the PDF that `viewDocument` opened, drawn `width` pixels wide. */
+export const viewDocumentPages = (docId: number, pages: number[], width: number) =>
+  invoke<{ pages: PageDrawn[] }>("view_document_pages", { docId, pages, width });
+
+/** Let go of the file `viewDocument` opened: the reader was closed. */
+export const closeDocumentView = () => invoke<void>("close_document_view");
+
 /** Open an arbitrary http(s) URL in the system browser. Used by the app-wide external-link handler
  *  (the webview can't open `target="_blank"` itself); the backend guards the scheme to http/https. */
 export const openUrl = (url: string) => invoke<void>("open_url", { url });
+
+/** Stop waiting for a browser sign-in (`SignInPage.id`): the page's link no longer works, and whatever
+ *  started it ends as cancelled. */
+export const cancelSignIn = (id: number) => invoke<void>("cancel_sign_in", { id });
 
 /** A browser sign-in started (Google, Microsoft or Proton): PM opened, or couldn't open, the default
  *  browser on its page, and offers the link while it waits. */
