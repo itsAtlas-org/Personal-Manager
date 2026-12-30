@@ -420,6 +420,9 @@ interface CalendarViewProps {
  *  (its months still loading, or a view that draws no piece of it, like the Year view). */
 const REVEAL_WAIT_MS = 1500;
 
+/** How far ↑ and ↓ scroll a list of days, in px: about two of its rows. */
+const KEY_SCROLL_PX = 56;
+
 /** How long an event the Focus box asked to move may take to be read. */
 const ASKED_MOVE_WAIT_MS = 8000;
 
@@ -1269,8 +1272,8 @@ export function CalendarView({
     [gridRef],
   );
 
-  // Keyboard nav while the tab is mounted: ← / → (and Google's k or p back, j or n forward) step the
-  // period, ↑ / ↓ too in Month and Year, whose periods run down the screen, `t` jumps to today, `c`
+  // Keyboard nav while the tab is mounted: ← / → step the period, ↑ / ↓ too in Month and Year, whose
+  // periods run down the screen, and scroll the hours or the list elsewhere. `t` jumps to today, `c`
   // starts a new event in the full editor and Shift+C in quick create. Ignored while a field is
   // focused, a modifier is held (so app shortcuts and text entry are untouched), or anything is open
   // over the tab that a click on the grid would only close: a dialog (quick create included), the
@@ -1298,6 +1301,18 @@ export function CalendarView({
         pagesVertically,
         readCharacterShortcuts(),
       );
+      if (nav === "scroll-up" || nav === "scroll-down") {
+        // Something nearer the key has used it (a list, a row being moved).
+        const body = e.defaultPrevented
+          ? null
+          : gridWrapperRef.current?.querySelector<HTMLElement>("[data-key-scroll]");
+        if (!body) return;
+        e.preventDefault();
+        // An hour at a time in a day grid, which says how tall its hours are.
+        const step = Number(body.dataset.keyScroll) || KEY_SCROLL_PX;
+        body.scrollTop += nav === "scroll-up" ? -step : step;
+        return;
+      }
       // The Runway runs from today: ←, → and t would move a cursor nothing on screen follows.
       if (runwayShown && (nav === "prev" || nav === "next" || nav === "today")) return;
       if (nav === "prev") {

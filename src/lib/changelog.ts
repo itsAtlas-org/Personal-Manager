@@ -24,6 +24,26 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.335.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Mail shows how far it is with copying your mail: a bar, how many mails, and about how long it still takes.",
+      "All your mail accounts are copied at the same time, and Spam, Bin and Drafts come before the old mail. An empty Bin now says so instead of saying that PM is copying.",
+      "Refresh in Mail's top corner, the round arrow the Calendar has, looks for new mail in every account at once.",
+      "“All emails” above your folders holds Starred, Drafts, Sent, Archive, Spam, Bin and All mail of every account together. Fold it with the arrow, or right-click to hide it.",
+    ],
+  },
+  {
+    version: "3.334.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Upcoming on Focus shows your tasks, milestones and the dates your mods add beside your events, in the list and in the days, as the Calendar does. Click a task to edit it, or a milestone to open its project. What you switch off in the Calendar's list is off here too.",
+      "Pinboard cards wear the same colours in every look again, light and dark: the ones they had before the looks came. Turn “Standard colours” off at the top of the Pinboard for each look's own.",
+      "The message that waits for a sign-in in your browser has a ✕. It also stops the sign-in, so you can press Connect again at once.",
+      "In the Calendar, ↑ and ↓ scroll the hours in Day and Week, and the Agenda's list. J, N, K and P no longer move the Calendar: the arrows do.",
+    ],
+  },
+  {
     version: "3.333.0-alpha",
     date: "2026-12-30",
     highlights: [

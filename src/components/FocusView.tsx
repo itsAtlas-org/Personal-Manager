@@ -112,6 +112,7 @@ import {
   type FocusPanel,
   type FocusStep,
 } from "../lib/focusPrefs";
+import { upcomingRows, useUpcomingOverlays } from "../lib/upcoming";
 import { useDepth, useTheme } from "../theme";
 import { useBriefing } from "../lib/briefing";
 
@@ -213,6 +214,12 @@ export function FocusView({
    *  them, needs `quiet` to honour the same exclusion the agenda feed applies, and the event detail
    *  popover names the owning calendar. */
   const [calendars, setCalendars] = useState<Calendar[]>([]);
+  // What Upcoming shows beside them: tasks, milestones and mods' dates.
+  const overlays = useUpcomingOverlays(!!onOpenMod);
+  const hasUpcoming = useMemo(
+    () => upcomingRows(events, overlays.events, overlays.today).length > 0,
+    [events, overlays],
+  );
   // The briefing is owned by the app-scope provider (it has up to three surfaces mounted at once);
   // this view only needs to re-trigger it when a flag is resolved.
   const { refresh: regenerateBriefing } = useBriefing();
@@ -798,23 +805,29 @@ export function FocusView({
       />
     ),
     actions: !minimal && focusBox,
-    upcoming:
-      events.length > 0 ? (
-        <FocusUpcoming listEvents={events} calendars={calendars} onOpenProject={onOpenProject} />
-      ) : (
-        noCalendar &&
-        onConnectCalendar && (
-          <section className="pm-sec mb-6">
-            <h2 className="pm-h2">Upcoming</h2>
-            <p className="mb-2 mt-1 text-sm text-ink3">
-              Connect a calendar to see what is coming up.
-            </p>
-            <Button variant="secondary" size="sm" onClick={onConnectCalendar}>
-              Connect a calendar
-            </Button>
-          </section>
-        )
-      ),
+    upcoming: hasUpcoming ? (
+      <FocusUpcoming
+        listEvents={events}
+        calendars={calendars}
+        overlays={overlays}
+        onOpenProject={onOpenProject}
+        onOpenMod={onOpenMod}
+        onConnectCalendar={noCalendar ? onConnectCalendar : undefined}
+      />
+    ) : (
+      noCalendar &&
+      onConnectCalendar && (
+        <section className="pm-sec mb-6">
+          <h2 className="pm-h2">Upcoming</h2>
+          <p className="mb-2 mt-1 text-sm text-ink3">
+            Connect a calendar to see what is coming up.
+          </p>
+          <Button variant="secondary" size="sm" onClick={onConnectCalendar}>
+            Connect a calendar
+          </Button>
+        </section>
+      )
+    ),
     projects: projectList,
   };
   for (const p of modPanels) {

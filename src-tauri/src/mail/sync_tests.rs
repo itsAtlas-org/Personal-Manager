@@ -4,7 +4,7 @@
 //! The sync and the store together, against the made-up server (`imap::fake`), which panics on anything
 //! that would change a mailbox.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 use super::store::{Marks, Scope, SignIn, Wanted};
 use super::*;
@@ -18,6 +18,7 @@ pub(in crate::mail) const SOURCE: &str = "icloudmail:sam@icloud.com";
 pub(in crate::mail) struct TestStore {
     pub(in crate::mail) conn: Connection,
     told: Cell<u32>,
+    copied: RefCell<Vec<Progress>>,
     _dir: tempfile::TempDir,
 }
 
@@ -27,6 +28,9 @@ impl Store for TestStore {
     }
     fn announce(&self) {
         self.told.set(self.told.get() + 1);
+    }
+    fn copied(&self, now: Progress) {
+        self.copied.borrow_mut().push(now);
     }
 }
 
@@ -45,6 +49,7 @@ pub(in crate::mail) fn a_store() -> TestStore {
     TestStore {
         conn,
         told: Cell::new(0),
+        copied: RefCell::default(),
         _dir: dir,
     }
 }
@@ -183,7 +188,16 @@ async fn a_first_pass_brings_in_who_what_and_when_and_the_recent_text() {
             ("Bin", 1)
         ]
     );
+    // PM said how far it was, and has all of it.
+    let said = store.copied.borrow().clone();
+    assert_eq!((said[0].have, said[0].of), (0, 8));
+    assert_eq!(said.last().map(|p| (p.have, p.work)), Some((8, 0)));
+    assert!(folders.iter().all(|f| !f.coming));
     // They are in no list but their own.
+    for (role, mails) in [(Role::Junk, 1), (Role::Sent, 1), (Role::Archive, 0)] {
+        let page = store::list(&store.conn, &wanted(Scope::Role { role })).unwrap();
+        assert_eq!(page.rows.len(), mails, "{role:?}");
+    }
     let wanted = store::Wanted {
         scope: store::Scope::Everything,
         words: String::new(),

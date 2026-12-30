@@ -15,6 +15,7 @@
 //! - [`filing`]: moving a mail to a folder, on the person's press: the one place that changes a mailbox.
 //!   In a Gmail account only once the person turned it on ([`filed::can_file`]).
 //! - [`filed`] and [`learn`]: what was filed where, and which folder a mail most likely belongs in.
+//! - [`copying`]: how far the first copy of a mailbox is.
 //! - Here: when a pass runs, and what PM remembers of an account between two.
 //!
 //! **What it never does** (INVARIANTS.md I-47). By itself it changes nothing in a mailbox: a mail opened in
@@ -24,9 +25,12 @@
 //! of a mail reaches an error or a log.
 //!
 //! **When it runs.** Every five minutes while PM is open, when the Mail tab opens or the window comes
-//! back (at most once a minute), and when the person asks. One pass at a time; no store guard is held
-//! while a server answers, and nothing is written once the vault has changed.
+//! back (at most once a minute), and when the person asks. Whatever is on screen, PM goes on with it. The
+//! accounts are read side by side, each by one pass at a time: every provider counts what PM asks for each
+//! account by itself. An account PM hasn't all of is read on without a pause. No store guard is held while
+//! a server answers, and nothing is written once the vault has changed.
 
+pub mod copying;
 pub mod filed;
 pub mod filing;
 pub mod gmail;
@@ -40,8 +44,7 @@ pub mod store;
 pub mod sync;
 pub mod text;
 
-use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -54,6 +57,7 @@ use crate::error::{Error, Result};
 use crate::icloud_accounts;
 use crate::secret::Secret;
 use crate::AppState;
+use copying::{Copying, Progress};
 use imap::MailError;
 use store::{Account, Provider, SignIn};
 
@@ -203,10 +207,10 @@ impl AccountRun {
 /// The runtime's state, one per app (in `AppState`).
 #[derive(Default)]
 pub struct Runtime {
-    /// A pass is running: one at a time, whoever asked.
-    running: AtomicBool,
-    /// The account being read right now.
-    reading: Mutex<Option<String>>,
+    /// The accounts being read right now: one pass at a time for each, whoever asked.
+    reading: Mutex<HashSet<String>>,
+    /// How far the first copy of an account is, by its row's id.
+    copying: Mutex<HashMap<String, Copying>>,
     poked: Mutex<Option<Instant>>,
     /// Each account's state by its row's id, with the store epoch it was learned in.
     accounts: Mutex<HashMap<String, (u64, AccountRun)>>,
@@ -222,6 +226,9 @@ pub struct Live {
     pub reading: bool,
     /// PM hasn't all of the account yet.
     pub more: bool,
+    /// How far it is, while it copies what is there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub copying: Option<copying::Shown>,
     pub offline: bool,
     pub error: Option<String>,
     /// Only where there are any.
@@ -230,11 +237,13 @@ pub struct Live {
 }
 
 impl Runtime {
-    fn claim(&self) -> Option<Claim<'_>> {
-        self.running
-            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-            .ok()
-            .map(|_| Claim(self))
+    /// The right to read an account, unless a pass does already.
+    fn claim(&self, source_id: &str) -> Option<Claim<'_>> {
+        let mut reading = self.reading.lock().ok()?;
+        reading.insert(source_id.to_string()).then(|| Claim {
+            runtime: self,
+            source_id: source_id.to_string(),
+        })
     }
 
     fn run_of(&self, source_id: &str, epoch: u64) -> AccountRun {
@@ -254,8 +263,22 @@ impl Runtime {
         }
     }
 
+    /// Whether any account is being read.
     fn is_running(&self) -> bool {
-        self.running.load(Ordering::SeqCst)
+        self.reading.lock().is_ok_and(|r| !r.is_empty())
+    }
+
+    fn copied(&self, source_id: &str, now: Progress) {
+        if let Ok(mut all) = self.copying.lock() {
+            let next = Copying::next(all.get(source_id).copied(), now, Instant::now());
+            all.insert(source_id.to_string(), next);
+        }
+    }
+
+    fn done_copying(&self, source_id: &str) {
+        if let Ok(mut all) = self.copying.lock() {
+            all.remove(source_id);
+        }
     }
 
     /// Forget what is known of an account: it was linked again, or taken out.
@@ -263,16 +286,19 @@ impl Runtime {
         if let Ok(mut all) = self.accounts.lock() {
             all.remove(source_id);
         }
+        self.done_copying(source_id);
     }
 
     pub fn live(&self, source_id: &str, epoch: u64) -> Live {
         let run = self.run_of(source_id, epoch);
         Live {
-            reading: self
-                .reading
-                .lock()
-                .is_ok_and(|r| r.as_deref() == Some(source_id)),
+            reading: self.reading.lock().is_ok_and(|r| r.contains(source_id)),
             more: run.more,
+            copying: self
+                .copying
+                .lock()
+                .ok()
+                .and_then(|all| all.get(source_id).map(Copying::shown)),
             offline: run.stopped == Some(MailError::Offline),
             error: run
                 .stopped
@@ -294,21 +320,17 @@ impl Runtime {
     }
 }
 
-/// Holds [`Runtime`]'s one-pass-at-a-time claim; released on drop.
-struct Claim<'a>(&'a Runtime);
-
-impl Claim<'_> {
-    fn reads(&self, source_id: Option<&str>) {
-        if let Ok(mut reading) = self.0.reading.lock() {
-            *reading = source_id.map(str::to_string);
-        }
-    }
+/// Holds the right to read an account; released on drop.
+struct Claim<'a> {
+    runtime: &'a Runtime,
+    source_id: String,
 }
 
 impl Drop for Claim<'_> {
     fn drop(&mut self) {
-        self.reads(None);
-        self.0.running.store(false, Ordering::SeqCst);
+        if let Ok(mut reading) = self.runtime.reading.lock() {
+            reading.remove(&self.source_id);
+        }
     }
 }
 
@@ -346,6 +368,11 @@ impl sync::Store for AppStore<'_> {
 
     fn announce(&self) {
         announce(self.app);
+    }
+
+    fn copied(&self, now: Progress) {
+        let state = self.app.state::<AppState>();
+        state.mail.copied(&self.account.source_id, now);
     }
 }
 
@@ -404,74 +431,109 @@ async fn read_account(store: &AppStore<'_>) -> std::result::Result<sync::Report,
     }
 }
 
-/// Read the accounts that are due (or the one asked for), one after another. `None` when it couldn't
-/// start: no store is open, or a pass is running.
-pub async fn run_accounts(app: &AppHandle, only: Option<&str>, trigger: Trigger) -> Option<()> {
+/// How reading an account came out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Read {
+    Done,
+    /// A pass was reading it already.
+    Busy,
+}
+
+/// Read one account if it is due, and go on for as long as there is more of it.
+async fn read_one(app: &AppHandle, epoch: u64, account: Account, trigger: Trigger) -> Read {
     let state = app.state::<AppState>();
     let runtime = &state.mail;
-    let claim = runtime.claim()?;
-    let (epoch, accounts) = {
-        let conn = state.conn().ok()?;
-        (state.store_epoch(), store::accounts(&conn).ok()?)
+    let source = &account.source_id;
+    let mut run = runtime.run_of(source, epoch);
+    // With no sign-in here (a restored vault, or one that somebody else shares) there is nothing to ask:
+    // the page says to reconnect.
+    if account.refused || !run.may_run(Utc::now(), trigger) || !may_sign_in(&account) {
+        return Read::Done;
+    }
+    let Some(claim) = runtime.claim(source) else {
+        return Read::Busy;
     };
-    for account in accounts {
-        if state.store_epoch() != epoch {
-            break;
-        }
-        if account.refused || only.is_some_and(|o| o != account.source_id) {
-            continue;
-        }
+    announce(app);
+    let store = AppStore {
+        app,
+        epoch,
+        account: &account,
+    };
+    loop {
         let now = Utc::now();
-        let mut run = runtime.run_of(&account.source_id, epoch);
-        // With no sign-in here (a restored vault, or one that somebody else shares) there is nothing to
-        // ask: the page says to reconnect.
-        if !run.may_run(now, trigger) || !may_sign_in(&account) {
-            continue;
-        }
-        let store = AppStore {
-            app,
-            epoch,
-            account: &account,
-        };
-        claim.reads(Some(&account.source_id));
-        announce(app);
         let end = read_account(&store).await;
-        claim.reads(None);
         run.record(end.clone(), now);
         if let Err(e) = end {
             // Fixed words, no address.
             eprintln!("mail: a pass stopped: {}", e.words());
         }
+        let more = end.as_ref().is_ok_and(|report| report.more);
+        if !more {
+            runtime.done_copying(source);
+        }
         let settled = {
             use sync::Store as _;
             store.with(|c| match end {
-                Ok(_) => store::mark_synced(c, &account.source_id),
-                Err(MailError::SignedOut) => store::mark_refused(c, &account.source_id),
+                Ok(_) => store::mark_synced(c, source),
+                Err(MailError::SignedOut) => store::mark_refused(c, source),
                 Err(_) => Ok(()),
             })
         };
-        if settled != Err(MailError::StoreChanged) {
-            runtime.put_run(&account.source_id, epoch, run);
+        if settled == Err(MailError::StoreChanged) {
+            runtime.done_copying(source);
+            break;
         }
+        runtime.put_run(source, epoch, run.clone());
+        if !more {
+            break;
+        }
+        // What came meanwhile is looked at first, and then the copying goes on.
         announce(app);
+    }
+    drop(claim);
+    announce(app);
+    Read::Done
+}
+
+/// The accounts there are, with the epoch of the store they are in. `None` when none is open.
+fn accounts_now(app: &AppHandle) -> Option<(u64, Vec<Account>)> {
+    let state = app.state::<AppState>();
+    let conn = state.conn().ok()?;
+    Some((state.store_epoch(), store::accounts(&conn).ok()?))
+}
+
+/// Read every account that is due, each by itself in the background. `None` when no store is open.
+fn look(app: &AppHandle, trigger: Trigger) -> Option<()> {
+    let (epoch, accounts) = accounts_now(app)?;
+    for account in accounts {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move { read_one(&app, epoch, account, trigger).await });
     }
     Some(())
 }
 
-/// Read one account now, in the background: after it was linked, or because the person asked. Waits its
-/// turn while another pass runs.
-pub fn start(app: &AppHandle, source_id: Option<String>) {
+/// Read one account now, in the background, or every one: after it was linked, or because the person asked.
+/// Where a pass reads it already, waits its turn.
+pub fn start(app: &AppHandle, only: Option<String>) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        for _ in 0..150 {
-            if run_accounts(&app, source_id.as_deref(), Trigger::Manual)
-                .await
-                .is_some()
-            {
-                return;
+        let Some((epoch, accounts)) = accounts_now(&app) else {
+            return;
+        };
+        let wanted = |a: &Account| only.as_ref().is_none_or(|only| *only == a.source_id);
+        let reads = accounts.into_iter().filter(wanted).map(|account| {
+            let app = &app;
+            async move {
+                for _ in 0..150 {
+                    let read = read_one(app, epoch, account.clone(), Trigger::Manual).await;
+                    if read == Read::Done {
+                        return;
+                    }
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                }
             }
-            tokio::time::sleep(Duration::from_secs(2)).await;
-        }
+        });
+        futures_util::future::join_all(reads).await;
     });
 }
 
@@ -479,9 +541,7 @@ pub fn start(app: &AppHandle, source_id: Option<String>) {
 pub fn poke(app: &AppHandle) {
     if app.state::<AppState>().mail.poke_allowed() {
         let app = app.clone();
-        tauri::async_runtime::spawn(async move {
-            run_accounts(&app, None, Trigger::Poke).await;
-        });
+        tauri::async_runtime::spawn(async move { look(&app, Trigger::Poke) });
     }
 }
 
@@ -492,7 +552,7 @@ pub fn spawn_scheduler(app: AppHandle) {
             tokio::time::sleep(wait).await;
             filing::let_go(&app).await;
             // With no store open yet, look again soon.
-            if run_accounts(&app, None, Trigger::Tick).await.is_some() {
+            if look(&app, Trigger::Tick).is_some() {
                 wait = TICK;
             }
         }
@@ -567,6 +627,7 @@ pub(crate) fn sources() -> Vec<(&'static str, &'static str)> {
     let shipped = |s: &'static str| s.split("#[cfg(test)]\nmod tests {").next().unwrap_or(s);
     vec![
         ("mod.rs", shipped(include_str!("mod.rs"))),
+        ("copying.rs", shipped(include_str!("copying.rs"))),
         ("filed.rs", shipped(include_str!("filed.rs"))),
         ("filing.rs", shipped(include_str!("filing.rs"))),
         ("learn.rs", shipped(include_str!("learn.rs"))),
@@ -673,12 +734,36 @@ mod tests {
         runtime.put_run("icloudmail:a", 1, failed);
         assert!(runtime.live("icloudmail:a", 1).error.is_some());
         assert_eq!(runtime.live("icloudmail:a", 2), Live::default());
-        let claim = runtime.claim().unwrap();
-        assert!(runtime.claim().is_none());
-        claim.reads(Some("icloudmail:a"));
-        assert!(runtime.live("icloudmail:a", 2).reading);
-        drop(claim);
-        assert!(!runtime.live("icloudmail:a", 2).reading && runtime.claim().is_some());
+    }
+
+    #[test]
+    fn each_account_is_read_by_one_pass_and_not_by_turns() {
+        let runtime = Runtime::default();
+        let first = runtime.claim("icloudmail:a").unwrap();
+        assert!(runtime.claim("icloudmail:a").is_none());
+        let other = runtime.claim("gmail:b").unwrap();
+        assert!(runtime.live("icloudmail:a", 1).reading && runtime.live("gmail:b", 1).reading);
+        drop(first);
+        assert!(!runtime.live("icloudmail:a", 1).reading && runtime.is_running());
+        assert!(runtime.claim("icloudmail:a").is_some());
+        drop(other);
+        assert!(!runtime.is_running());
+    }
+
+    #[test]
+    fn how_far_the_copy_is_goes_with_the_account() {
+        let runtime = Runtime::default();
+        let now = Progress {
+            have: 20,
+            of: 90,
+            work: 70,
+        };
+        runtime.copied("gmail:b", now);
+        let said = runtime.live("gmail:b", 1).copying.unwrap();
+        assert_eq!((said.have, said.of), (20, 90));
+        assert!(runtime.live("icloudmail:a", 1).copying.is_none());
+        runtime.forget("gmail:b");
+        assert!(runtime.live("gmail:b", 1).copying.is_none());
     }
 
     /// Mail is for the person who reads it (I-47): the only files that name it are the ones that store it,
