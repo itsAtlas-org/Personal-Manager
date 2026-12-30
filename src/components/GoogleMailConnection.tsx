@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Settings → Connectors → Google → Gmail: which accounts' mail PM reads. The mail itself is in the Mail
-// tab, and PM only reads the mailbox, so an account has nothing to choose here: link, reconnect, remove.
+// tab. PM only reads the mailbox until "Turn on filing", which asks Google to let it change labels.
 
 import { useCallback, useEffect, useState } from "react";
 import { linkGoogleMail, mailOverview, onMailChanged, unlinkGoogleMail } from "../lib/ipc";
@@ -83,6 +83,10 @@ export function GoogleMailConnection({
     run(reconnect ?? "link", async () => {
       await linkGoogleMail({ reconnect });
     });
+  const turnOnFiling = (email: string) =>
+    run(`filing:${email}`, async () => {
+      await linkGoogleMail({ reconnect: email, filing: true });
+    });
   const remove = (email: string) =>
     run(`remove:${email}`, async () => {
       const out = await unlinkGoogleMail(email);
@@ -120,41 +124,61 @@ export function GoogleMailConnection({
           account: a.address,
           ...mailTile(a),
           body: (
-            <PartFoot
-              status={
-                <span className={a.needs_reconnect ? "text-st-due" : undefined}>
-                  {a.needs_reconnect
-                    ? "PM is signed out. The mail already here is kept."
-                    : mailboxState(a)}
-                  {!a.needs_reconnect && gmailApiOff(a.live.error) && (
-                    <>
-                      {" "}
-                      <GmailApiLink />
-                    </>
-                  )}
-                </span>
-              }
-            >
-              {a.needs_reconnect && (
+            <>
+              {!a.needs_reconnect && !a.can_file && (
+                <div className="conn-row">
+                  <div className="min-w-0 flex-1 basis-56">
+                    <span className="text-sm text-ink2">Filing</span>
+                    <p className="text-xs text-ink3">
+                      PM only reads this mail. Google asks you to let it change labels.
+                    </p>
+                  </div>
+                  <Button
+                    size="sm"
+                    disabled={busy !== null}
+                    aria-label={`Turn on filing for ${a.address}`}
+                    onClick={() => void turnOnFiling(a.owner)}
+                  >
+                    {busy === `filing:${a.owner}` ? "Waiting for Google…" : "Turn on filing"}
+                  </Button>
+                </div>
+              )}
+              <PartFoot
+                status={
+                  <span className={a.needs_reconnect ? "text-st-due" : undefined}>
+                    {a.needs_reconnect
+                      ? "PM is signed out. The mail already here is kept."
+                      : mailboxState(a)}
+                    {!a.needs_reconnect && gmailApiOff(a.live.error) && (
+                      <>
+                        {" "}
+                        <GmailApiLink />
+                      </>
+                    )}
+                  </span>
+                }
+              >
+                {a.needs_reconnect && (
+                  <Button
+                    size="sm"
+                    disabled={busy !== null}
+                    aria-label={`Reconnect ${a.address}`}
+                    onClick={() => void link(a.owner)}
+                  >
+                    {busy === a.owner ? "Waiting for Google…" : "Reconnect"}
+                  </Button>
+                )}
                 <Button
+                  variant="tertiary"
                   size="sm"
                   disabled={busy !== null}
-                  aria-label={`Reconnect ${a.address}`}
-                  onClick={() => void link(a.owner)}
+                  aria-label={`Remove the mail of ${a.address}`}
+                  onClick={() => setRemoving(a.owner)}
                 >
-                  {busy === a.owner ? "Waiting for Google…" : "Reconnect"}
+                  Remove
                 </Button>
-              )}
-              <Button
-                variant="tertiary"
-                size="sm"
-                disabled={busy !== null}
-                aria-label={`Remove the mail of ${a.address}`}
-                onClick={() => setRemoving(a.owner)}
-              >
-                Remove
-              </Button>
-            </PartFoot>
+              </PartFoot>
+            </>
           ),
         }));
 
@@ -174,10 +198,15 @@ export function GoogleMailConnection({
               <p>
                 PM reads your mail into the Mail tab: who wrote, the subject and the date of all of
                 it, and the text of the last 90 days, encrypted on this computer and in no backup.
-                It changes, moves, deletes and sends nothing.
+                It never deletes or sends anything.
               </p>
               <p>
                 Google asks you to let PM view your messages and see your labels. Leave both ticked.
+              </p>
+              <p>
+                Turn on filing lets PM move a mail to a label when you press it in the Mail tab.
+                Google then also asks to let PM change your mail&rsquo;s labels and make new ones.
+                Until then PM only reads.
               </p>
             </>
           ),

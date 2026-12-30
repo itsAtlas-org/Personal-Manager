@@ -21,12 +21,12 @@ import {
   dayDiff,
   dayKey,
   eventDaySpan,
-  groupEventsFromDay,
   isEventPast,
   PAST_EVENT_CLASS,
   startOfDay,
   weekdayShort,
 } from "../../../lib/calendar-layout";
+import { groupEventsEachDay } from "../../../lib/agendaDays";
 import { isDeclined } from "../../../lib/calendarEdit/rsvp";
 import { useDepth } from "../../../theme";
 import { eventColour } from "../../../theme/eventPalette";
@@ -64,18 +64,21 @@ function rowTime(ev: CalendarEvent, day: Date): string {
 export function TerminalAgenda({
   events,
   fromDay,
+  until,
   emptyText,
   ...row
 }: RowProps & {
   /** Already filtered to visible (non-hidden) calendars. */
   events: CalendarEvent[];
   fromDay: Date;
+  /** Where an event of many days stops being listed again on each day (exclusive). */
+  until?: Date;
   /** What an empty list says, when a filter is why it is empty (Show done unticked, All-day).
    *  Defaults to "No events in view." */
   emptyText?: string;
 }) {
-  // The shared grouping, which keeps an in-progress multi-day event on the anchor day.
-  const rows = useMemo(() => groupEventsFromDay(events, fromDay), [events, fromDay]);
+  // The shared grouping, which puts an event of several days on each of them.
+  const rows = useMemo(() => groupEventsEachDay(events, fromDay, until), [events, fromDay, until]);
   if (!rows.some((r) => r.items.length > 0)) {
     return (
       <div className="flex flex-1 items-center justify-center p-8 font-mono">
