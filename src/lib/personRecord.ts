@@ -191,6 +191,8 @@ export function sectionHasContent(person: Person, id: SectionId): boolean {
       return person.notes.trim() !== "";
     case "dates":
       return !!person.birthday || detailsOfKinds(person, SECTION_KINDS.dates).length > 0;
+    case "relations":
+      return detailsOfSection(person, id).length > 0 || !!person.related_to?.length;
     default:
       return detailsOfSection(person, id).length > 0;
   }
@@ -200,8 +202,10 @@ export function sectionHasContent(person: Person, id: SectionId): boolean {
 export function emptySections(person: Person): SectionId[] {
   const order: SectionId[] = ["you", ...recordOrder(person.order).sections];
   // You have no relation to yourself, and did not meet yourself.
+  // Being a relation of somebody else is no relation of their own.
+  const own: Person = { ...person, related_to: [] };
   const out = order.filter(
-    (id) => !(person.is_me && (id === "you" || id === "met")) && !sectionHasContent(person, id),
+    (id) => !(person.is_me && (id === "you" || id === "met")) && !sectionHasContent(own, id),
   );
   // Nicknames and former names show in the name block, so they are offered here, not as a section.
   if (!sectionHasContent(person, "name")) out.push("name");

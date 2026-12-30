@@ -5200,6 +5200,8 @@ export interface PersonDetail {
   to_date: string | null;
   is_current: boolean;
   position: number;
+  /** The person a relation is, when the user linked one (`people::links`); `value` is their name. */
+  linked?: { id: number; in_trash: boolean } | null;
   /** Where an address or a "where they are now" row is on the map; only the record's own read fills
    *  it (a sync or an export never reads it), and it is PM's alone: Google and Apple never get it. */
   place?: PlacePin | null;
@@ -5337,6 +5339,8 @@ export interface Person {
   sources: PersonSource[];
   /** The names of the projects they are linked to. */
   projects: string[];
+  /** Whose record has them as a relation, by name (`people::links`). Read only: it is written there. */
+  related_to?: RelatedTo[];
   /** Where on the clock they are (`people::zone_hint`); null with no address or place. */
   zone_hint?: ZoneHint | null;
   /** The ids of the details a map of Atlas's own shows (`people.places`): each address that holds today,
@@ -5344,6 +5348,16 @@ export interface Person {
   on_map?: number[];
   /** Their own order of the record (`people::order`); absent or null is the usual one. */
   order?: PersonOrder | null;
+}
+
+/** Someone who has this person as a relation. `label` is what this person is to them ("Sister"), or
+ *  empty. */
+export interface RelatedTo {
+  id: number;
+  name: string;
+  label: string;
+  /** The user's own record. */
+  is_me: boolean;
 }
 
 /** A person's own order of the record's sections and of the groups inside them. Kept in PM only;
@@ -5462,6 +5476,8 @@ export interface PersonDetailDraft {
   from_date: string | null;
   to_date: string | null;
   is_current: boolean;
+  /** The person a relation is. Left out reads as nobody, so a save sends it every time. */
+  linked: number | null;
 }
 
 /** One person to create or save (`people::PersonDraft`): the whole record. Every field is
