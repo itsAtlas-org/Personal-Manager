@@ -117,7 +117,7 @@ export async function boot(env: BootEnv): Promise<Running | null> {
   await theme.ready;
   mount.replaceChildren();
   const root = createRoot(mount);
-  root.render(<App theme={theme} tasks={tasks} />);
+  root.render(<App host={host} theme={theme} tasks={tasks} />);
   // A tab switch removes the frame.
   win.addEventListener("pagehide", () => root.unmount(), { once: true });
   return { root, host };

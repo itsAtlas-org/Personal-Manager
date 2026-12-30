@@ -2179,8 +2179,8 @@ mod tests {
         ));
         assert!(matches!(
             refused(pkg("1.0.0", |m| m["apiVersion"] =
-                serde_json::json!({"min": "1.9", "target": "1.9"}))),
-            LedgerError::Refused(Refusal::NeedsNewerPm { min: (1, 9) })
+                serde_json::json!({"min": "1.99", "target": "1.99"}))),
+            LedgerError::Refused(Refusal::NeedsNewerPm { min: (1, 99) })
         ));
         let unsigned = signed_package(|_, _| {});
         assert!(matches!(
@@ -3076,7 +3076,7 @@ mod tests {
         // A row that needs a newer PM: nothing copied, nothing removed.
         let original: String = b.sql("SELECT manifest FROM mods");
         let mut newer: Value = serde_json::from_str(&original).unwrap();
-        newer["apiVersion"] = serde_json::json!({"min": "1.9", "target": "1.9"});
+        newer["apiVersion"] = serde_json::json!({"min": "1.99", "target": "1.99"});
         set_manifest(&newer.to_string());
         let report = remove().unwrap();
         assert!(report.recovered.is_empty(), "{report:?}");
@@ -3499,7 +3499,7 @@ mod tests {
         // A newer API than this PM's parks too (a store written by a newer PM's install).
         let mut manifest: Value =
             serde_json::from_str(&w.sql::<String>("SELECT manifest FROM mods")).unwrap();
-        manifest["apiVersion"] = serde_json::json!({"min": "1.9", "target": "1.9"});
+        manifest["apiVersion"] = serde_json::json!({"min": "1.99", "target": "1.99"});
         w.store
             .conn
             .lock()

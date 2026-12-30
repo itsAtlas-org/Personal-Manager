@@ -136,6 +136,9 @@ mod task_tests;
 pub(crate) mod test_support;
 #[cfg(test)]
 mod tests;
+mod voice_calls;
+#[cfg(test)]
+mod voice_tests;
 
 use std::io;
 use std::time::Instant;
@@ -151,6 +154,7 @@ pub use limits::Calls;
 pub use pick_calls::hand_events;
 pub use place_calls::show_place;
 pub use sync_calls::{calendar_sync_changed, may_sync_calendar};
+pub use voice_calls::{tell_heard, voice_changed};
 
 #[cfg(test)]
 pub(crate) use ai::PromptRoute;
@@ -415,11 +419,18 @@ pub enum PageAction {
     /// (`ui.openCalendarSync`).
     #[serde(rename = "ui.openCalendarSync")]
     UiOpenCalendarSync,
+    /// PM listens to what the person says into a text box of the mod's page (`voice.start`). Only the page
+    /// knows whether the person has just pressed something, which is when it may begin.
+    #[serde(rename = "voice.start")]
+    VoiceStart,
+    /// It stops (`voice.stop`): the page knows which one is this frame's.
+    #[serde(rename = "voice.stop")]
+    VoiceStop,
 }
 
 impl PageAction {
     #[cfg_attr(not(test), allow(dead_code))]
-    pub const ALL: [PageAction; 9] = [
+    pub const ALL: [PageAction; 11] = [
         Self::ThemeGet,
         Self::UiOpenDocument,
         Self::SecretsSet,
@@ -429,6 +440,8 @@ impl PageAction {
         Self::UiOpenPerson,
         Self::UiPickCalendarEvents,
         Self::UiOpenCalendarSync,
+        Self::VoiceStart,
+        Self::VoiceStop,
     ];
 
     #[cfg_attr(not(test), allow(dead_code))]
@@ -443,6 +456,8 @@ impl PageAction {
             Self::UiOpenPerson => "ui.openPerson",
             Self::UiPickCalendarEvents => "ui.pickCalendarEvents",
             Self::UiOpenCalendarSync => "ui.openCalendarSync",
+            Self::VoiceStart => "voice.start",
+            Self::VoiceStop => "voice.stop",
         }
     }
 }
