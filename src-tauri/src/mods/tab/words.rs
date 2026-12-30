@@ -330,7 +330,7 @@ mod tests {
                 None,
             )
         };
-        let newer = needs((1, 9), (1, 9));
+        let newer = needs((1, 99), (1, 99));
         assert_eq!(
             (newer.kind, newer.fix),
             (Kind::ApiUnsupported, Fix::UpdatePm)

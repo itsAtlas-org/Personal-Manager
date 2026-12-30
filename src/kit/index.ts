@@ -51,6 +51,9 @@ export { DateField } from "./ui/DateField";
 export { MonthPicker } from "./ui/MonthPicker";
 export { ContextMenuHost } from "./ui/ContextMenuHost";
 
+// --- spoken words (src/kit/dictation), for a mod that asks for `voice.words` ---
+export { ModDictation } from "./dictation/ModDictation";
+
 // --- tasks (src/kit/tasks, src/kit/taskData.ts): the list reads and writes through a TaskData ---
 export { TaskList, type TaskListProps } from "./tasks/TaskList";
 export { DeadlineChip, ProjectChip, StackChip, TaskStatusButton } from "./tasks/TaskBits";

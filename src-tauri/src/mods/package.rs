@@ -64,7 +64,8 @@ pub const SIGNATURE: &str = "pmmod/signature.minisig";
 pub const LICENCE: &str = "AGPL-3.0-or-later";
 
 /// The permission ids a manifest may declare (spec §1.5): API 1.0's sixteen, then first party's own
-/// two, then 1.6's `calendar.pick` and `calendar.sync` (first party's as well).
+/// two, then 1.6's `calendar.pick` and `calendar.sync` (first party's as well), and 1.9's `voice.words`
+/// (first party's too).
 /// `api::permissions::POLICIES` says what each comes to, and a test there pins this list to it.
 pub const PERMISSIONS: &[&str] = &[
     "storage",
@@ -87,6 +88,7 @@ pub const PERMISSIONS: &[&str] = &[
     "people.places",
     "calendar.pick",
     "calendar.sync",
+    "voice.words",
 ];
 
 /// Whether `s` is shaped like a permission id: one word, or two joined by a dot, each of 1 to 32
@@ -105,7 +107,8 @@ pub fn is_permission_id(s: &str) -> bool {
 /// one is ever a mod here (#1269). `scripts/pack-mod.mjs` mirrors this list and the next two, its test
 /// and `scripts/check-mods.mjs` hold them equal, and `tests/mod-permission-rules.json` is read by both
 /// sides' tests.
-pub const FIRST_PARTY_PERMISSIONS: &[&str] = &["map.tiles", "people.places", "calendar.sync"];
+pub const FIRST_PARTY_PERMISSIONS: &[&str] =
+    &["map.tiles", "people.places", "calendar.sync", "voice.words"];
 
 /// Where the people in the address book live. A mod that may know that must have no way to pass it on.
 pub const PEOPLE_PLACES: &str = "people.places";

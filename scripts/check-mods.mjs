@@ -145,7 +145,8 @@ export function rustConstants(root) {
   const pkg = readText(root, PACKAGE_RS);
   const policy = readText(root, POLICY_RS);
   const list = (name) => {
-    const found = new RegExp(`pub const ${name}: &\\[&str\\] = &\\[([^\\]]*)\\];`).exec(pkg);
+    // rustfmt puts a list that is a little too long on the line below.
+    const found = new RegExp(`pub const ${name}: &\\[&str\\] =\\s+&\\[([^\\]]*)\\];`).exec(pkg);
     if (!found) return null;
     const ids = [...found[1].replace(/\/\/[^\n]*/g, "").matchAll(/"([^"]*)"/g)].map((m) => m[1]);
     if (ids.length === 0) throw new Error(`${PACKAGE_RS} ${name} read as empty`);
