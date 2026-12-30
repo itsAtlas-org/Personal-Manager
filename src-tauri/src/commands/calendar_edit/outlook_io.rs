@@ -144,7 +144,7 @@ pub(super) fn request(c: &reqwest::Client, ask: &Ask, bearer: &str) -> reqwest::
 
 /// What the commands' request is for, read off its address ([`crate::calendar_write::plan`]).
 #[derive(Debug, PartialEq)]
-enum Asked {
+pub(super) enum Asked {
     Event(String),
     /// The events stored under an iCal id: a series and its exceptions.
     Stored {
@@ -165,7 +165,7 @@ enum Asked {
 
 impl Asked {
     /// The calendar and what is asked of it.
-    fn of(plan: &RequestPlan) -> Option<(String, Asked)> {
+    pub(super) fn of(plan: &RequestPlan) -> Option<(String, Asked)> {
         let url = reqwest::Url::parse(&plan.url).ok()?;
         let path: Vec<String> = url.path_segments()?.map(decoded).collect::<Option<_>>()?;
         let query: HashMap<String, String> = url.query_pairs().into_owned().collect();
@@ -215,7 +215,7 @@ fn decoded(segment: &str) -> Option<String> {
 
 /// An id PM chose for a new event ([`crate::calendar_write::plan::client_event_id`]). Graph's own are
 /// far longer.
-fn is_pm_id(id: &str) -> bool {
+pub(super) fn is_pm_id(id: &str) -> bool {
     id.len() == 32
         && id
             .bytes()
@@ -895,7 +895,7 @@ fn emails_guests(raw: &Value, me: &str) -> bool {
             .any(|address| !crate::outlook_calendar::same_address(address, me))
 }
 
-fn listing(items: Vec<Value>, next: Option<String>) -> Value {
+pub(super) fn listing(items: Vec<Value>, next: Option<String>) -> Value {
     let mut out = json!({ "items": items });
     if let Some(next) = next {
         out["nextPageToken"] = json!(next);
@@ -903,7 +903,7 @@ fn listing(items: Vec<Value>, next: Option<String>) -> Value {
     out
 }
 
-fn answer(verdict: Verdict, body: String, date: Option<DateTime<Utc>>) -> Reply {
+pub(super) fn answer(verdict: Verdict, body: String, date: Option<DateTime<Utc>>) -> Reply {
     Reply {
         verdict,
         body,
@@ -912,17 +912,17 @@ fn answer(verdict: Verdict, body: String, date: Option<DateTime<Utc>>) -> Reply 
     }
 }
 
-fn done(body: Value, date: Option<DateTime<Utc>>) -> Sent {
+pub(super) fn done(body: Value, date: Option<DateTime<Utc>>) -> Sent {
     Ok(answer(Verdict::Ok, body.to_string(), date))
 }
 
 /// A page PM can't have: the listing it ends reads as cut short.
-fn unread() -> Sent {
+pub(super) fn unread() -> Sent {
     held_back("")
 }
 
 /// Not sent, and why in words for the user.
-fn held_back(why: &str) -> Sent {
+pub(super) fn held_back(why: &str) -> Sent {
     Ok(answer(Verdict::HeldBack(why.into()), String::new(), None))
 }
 

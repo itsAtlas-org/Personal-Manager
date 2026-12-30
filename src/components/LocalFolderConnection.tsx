@@ -172,7 +172,7 @@ export function LocalFolderConnection() {
           <p>PM watches the folder and keeps up as files change, so you needn’t sync again.</p>
         </Explain>
       </div>
-      <p className="mt-1 text-xs text-ink3">Your files stay on your disk.</p>
+      <p className="text-xs text-ink3">Your files stay on your disk.</p>
 
       {folders.length > 0 && (
         <ul className="mt-2 divide-y divide-rule">
@@ -214,7 +214,7 @@ export function LocalFolderConnection() {
                   ))}
               </ConnectorItemRow>
               {offersSubfolders(f) && (
-                <div className="mt-1 pl-8">
+                <div className="mt-1">
                   <button
                     type="button"
                     className="text-xs text-ink3 underline hover:text-ink"

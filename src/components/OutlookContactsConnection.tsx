@@ -17,16 +17,24 @@ import {
   switchOutlookContactsToCopyOnce,
   syncOutlookContactsNow,
 } from "../lib/ipc";
-import { contactsWaiting, modeWords, needsReconnect, OUTLOOK_BLURB } from "../lib/contactsWords";
+import { contactsWaiting, needsReconnect, OUTLOOK_BLURB } from "../lib/contactsWords";
 import { MICROSOFT_APPS_URL } from "../lib/providerPages";
 import type { ContactsAccount, ContactsMode } from "../lib/types";
 import { useBusyRun } from "../lib/useBusyRun";
-import { AccountBlock } from "./ContactsConnection";
+import { AccountBlock, ContactsModeChoice } from "./ContactsConnection";
 import { ContactsRemoveDialog } from "./ContactsRemoveDialog";
 import { newest, useConnectorSummary } from "./connectorSummary";
 import { statusOf as statusIn, useContactsState } from "./people/useContactsState";
 import { CONNECTOR_ANCHORS } from "./settings/registry";
-import { Button, Callout, Explain, RadioChoice, Skeleton } from "./ui";
+import { contactsTile } from "./connectors/tiles";
+import { useOnBoard } from "./connectors/board";
+import {
+  AddByBrowser,
+  ServiceParts,
+  SignInFirst,
+  type AccountPart,
+} from "./connectors/ServiceParts";
+import { Callout } from "./ui";
 import { useContactsAsks } from "./useContactsAsks";
 
 const HELP = "settings-outlook-contacts";
@@ -40,6 +48,7 @@ export function OutlookContactsConnection({
   refreshSignal?: number;
 }) {
   const contacts = useContactsState(refreshSignal);
+  const onBoard = useOnBoard();
   const { busy, error, setError, run: runBusy } = useBusyRun();
   const [note, setNote] = useState<string | null>(null);
   // The mode a NEW link is made in. Copy once first: it leaves no standing access.
@@ -52,7 +61,6 @@ export function OutlookContactsConnection({
   const accounts = contacts.accounts.filter((a) => a.provider === "microsoft");
   const statuses = contacts.statuses.filter((s) => s.provider === "microsoft");
   const statusOf = (a: ContactsAccount) => statusIn(statuses, a);
-  const words = modeWords("microsoft");
   const anyBusy = busy != null;
 
   function run(label: string, fn: () => Promise<void>) {
@@ -133,108 +141,105 @@ export function OutlookContactsConnection({
         },
   );
 
+  const parts: AccountPart[] | null =
+    loaded || error
+      ? accounts.map((a) => ({
+          account: a.email,
+          ...contactsTile(a, statusOf(a), busy),
+          body: (
+            <AccountBlock
+              account={a}
+              status={statusOf(a)}
+              busy={busy}
+              configured={configured}
+              switchingToLive={busy === `link:${a.email}` && linkingMode === "live"}
+              onSwitchMode={(mode) =>
+                void (mode === "once" ? switchToCopyOnce(a.email) : link(mode, a.email))
+              }
+              onLink={(mode) => void link(mode, a.email)}
+              onSync={() => void syncNow(a.email)}
+              onPause={(paused) => asks.setPaused(a, paused)}
+              onLists={(mode) => asks.listsChosen(a, mode)}
+              onRemove={() => setRemoving(a)}
+              newMode={newMode}
+            />
+          ),
+        }))
+      : null;
+
   return (
     // The anchor People's Import… lands on (through App's `openSettings`).
-    <div id={CONNECTOR_ANCHORS.outlookContacts} data-settings-section data-help={HELP}>
-      <div className="flex items-center gap-1">
-        <h4 className="text-sm font-semibold text-ink">Outlook Contacts</h4>
-        <Explain title="What does Outlook Contacts do?">
-          <p>{OUTLOOK_BLURB}</p>
-          <p>
-            Contacts in folders you made come in too, but the folders themselves don&rsquo;t.
-            Categories can come in as labels.
-          </p>
-        </Explain>
-      </div>
-
-      {!configured && (
-        <p className="mt-2 text-xs text-ink4">
-          Set up <span className="text-ink2">Microsoft sign-in</span> above to link your contacts.
-        </p>
-      )}
-
-      {configured && !loaded && (
-        <div className="mt-3 flex flex-col gap-1.5">
-          <Skeleton className="h-7 w-full" />
-        </div>
-      )}
-
-      {accounts.length > 0 && (
-        <ul className="mt-2 divide-y divide-rule">
-          {accounts.map((a) => (
-            <li key={a.email} className="py-2">
-              <AccountBlock
-                account={a}
-                status={statusOf(a)}
-                busy={busy}
-                configured={configured}
-                switchingToLive={busy === `link:${a.email}` && linkingMode === "live"}
-                onSwitchMode={(mode) =>
-                  void (mode === "once" ? switchToCopyOnce(a.email) : link(mode, a.email))
-                }
-                onLink={(mode) => void link(mode, a.email)}
-                onSync={() => void syncNow(a.email)}
-                onPause={(paused) => asks.setPaused(a, paused)}
-                onLists={(mode) => asks.listsChosen(a, mode)}
-                onRemove={() => setRemoving(a)}
-                newMode={newMode}
-              />
-            </li>
-          ))}
-        </ul>
-      )}
-
-      {configured && (
-        <div className="mt-3 flex flex-col gap-1">
-          <p className="px-2 text-xs text-ink4">How should PM link the next account?</p>
-          {(["once", "live"] as const).map((mode) => (
-            <RadioChoice
-              key={mode}
-              name="outlook-contacts-new-mode"
-              value={mode}
-              current={newMode}
-              onSelect={setNewMode}
-              label={words[mode].label}
-              detail={words[mode].detail}
-              disabled={anyBusy}
-            />
-          ))}
-          <div className="mt-1">
-            <Button
-              variant={accounts.length === 0 ? "primary" : "secondary"}
-              onClick={() => void link(newMode)}
-              disabled={anyBusy}
-            >
-              {busy === "link:new"
-                ? "Waiting for Microsoft…"
-                : accounts.length === 0
+    <div
+      id={onBoard ? undefined : CONNECTOR_ANCHORS.outlookContacts}
+      data-settings-section={onBoard ? undefined : true}
+      data-help={HELP}
+    >
+      <ServiceParts
+        service="contacts"
+        title="Outlook Contacts"
+        about={{
+          title: "What does Outlook Contacts do?",
+          body: (
+            <>
+              <p>{OUTLOOK_BLURB}</p>
+              <p>
+                Contacts in folders you made come in too, but the folders themselves don&rsquo;t.
+                Categories can come in as labels.
+              </p>
+              <p>
+                To take PM off Microsoft&rsquo;s own list of apps, go to{" "}
+                <a
+                  href={MICROSOFT_APPS_URL}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="underline hover:text-ink2"
+                >
+                  account.live.com
+                </a>
+                .
+              </p>
+            </>
+          ),
+        }}
+        parts={parts}
+        add={(account) =>
+          !configured ? (
+            <SignInFirst company="Microsoft" to="link your contacts" />
+          ) : (
+            <AddByBrowser
+              account={account}
+              company="Microsoft"
+              label={
+                accounts.length === 0 || account !== null
                   ? "Link a Microsoft account"
-                  : "Link another account"}
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {note && <p className="mt-2 text-xs text-st-quick">{note}</p>}
-      {accounts.length > 0 && (
-        <p className="mt-2 text-xs text-ink4">
-          To take PM off Microsoft&rsquo;s own list of apps, go to{" "}
-          <a
-            href={MICROSOFT_APPS_URL}
-            target="_blank"
-            rel="noreferrer"
-            className="underline hover:text-ink2"
-          >
-            account.live.com
-          </a>
-          .
-        </p>
-      )}
-      {error && (
-        <Callout as="p" className="mt-2">
-          {error}
-        </Callout>
-      )}
+                  : "Link another account"
+              }
+              waiting={busy === `link:${account ?? "new"}`}
+              disabled={anyBusy}
+              onAdd={() => void link(newMode, account ?? undefined)}
+            >
+              <ContactsModeChoice
+                name="outlook-contacts-new-mode"
+                provider="microsoft"
+                legend="How should PM use these contacts?"
+                current={newMode}
+                onSelect={setNewMode}
+                disabled={anyBusy}
+              />
+            </AddByBrowser>
+          )
+        }
+        notes={
+          <>
+            {note && <p className="mt-2 text-xs text-st-quick">{note}</p>}
+            {error && (
+              <Callout as="p" className="mt-2">
+                {error}
+              </Callout>
+            )}
+          </>
+        }
+      />
 
       {removing && (
         <ContactsRemoveDialog

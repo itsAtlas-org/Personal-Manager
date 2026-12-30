@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! A scripted iCloud calendar server for tests: discovery, the calendar list, sync-collection with a
-//! change log, calendar-multiget and GET, with iCloud's quirks (a calendar lists itself among its
-//! own items) and the ways a server can let PM down, as knobs.
+//! change log, calendar-multiget, GET, and PUT and DELETE under their conditions, with iCloud's quirks
+//! (a calendar lists itself among its own items) and the ways a server can let PM down, as knobs.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex};
 
 use chrono::{Duration, Utc};
@@ -30,8 +30,24 @@ pub struct Cal {
     changes: Vec<(u64, String)>,
 }
 
+/// What the next change meets instead of a plain answer.
+#[derive(Clone, Copy)]
+pub enum Fault {
+    /// Made, and then this status, or no answer when [`SILENT`].
+    MadeThen(u16),
+    /// This status, or no answer, and nothing done.
+    Refuse(u16),
+}
+
 #[derive(Default)]
 pub struct Knobs {
+    /// For the next changes, in order.
+    pub faults: VecDeque<Fault>,
+    /// Calendars the user may only read.
+    pub read_only: Vec<&'static str>,
+    /// A change that was made isn't told its new version, as when a server changed the file.
+    pub untold_versions: bool,
+
     /// The next token is refused.
     pub refuse_token: bool,
     /// A change list carries at most this many entries and says it was cut short.
@@ -111,6 +127,58 @@ fn status_only(status: u16) -> Result<HopReply, DavError> {
     }
 }
 
+impl State {
+    fn set(&mut self, seq: u64, calendar: &str, name: &str, text: Option<&str>) {
+        let cal = self.calendars.get_mut(calendar).expect("a calendar");
+        match text {
+            Some(text) => cal
+                .objects
+                .insert(name.to_string(), (seq, text.to_string())),
+            None => cal.objects.remove(name),
+        };
+        cal.changes.push((seq, name.to_string()));
+    }
+
+    /// A PUT or DELETE of `name`, as iCloud answers one: only under its condition.
+    fn change(&mut self, seen: &Seen, calendar: &str, name: &str) -> Result<HopReply, DavError> {
+        let fault = self.knobs.faults.pop_front();
+        if let Some(Fault::Refuse(status)) = fault {
+            return status_only(status);
+        }
+        if self.knobs.read_only.contains(&calendar) {
+            return status_only(403);
+        }
+        let held = self.calendars[calendar].objects.get(name).map(|o| o.0);
+        let fits = match (seen.header("if-match"), seen.header("if-none-match")) {
+            (Some(tag), None) => held.is_some_and(|v| tag == format!("\"{v}\"")),
+            (None, Some("*")) => held.is_none(),
+            other => panic!("a change under {other:?}"),
+        };
+        if !fits {
+            return status_only(412);
+        }
+        self.seq += 1;
+        let (seq, delete) = (self.seq, seen.method == "DELETE");
+        self.set(
+            seq,
+            calendar,
+            name,
+            seen.body.as_deref().filter(|_| !delete),
+        );
+        if let Some(Fault::MadeThen(status)) = fault {
+            return status_only(status);
+        }
+        let tag = format!("\"{seq}\"");
+        let told = [("ETag", tag.as_str())];
+        let headers = if delete || self.knobs.untold_versions {
+            &[][..]
+        } else {
+            &told[..]
+        };
+        Ok(reply(if held.is_some() { 204 } else { 201 }, headers, ""))
+    }
+}
+
 impl Server {
     /// A server with one event calendar, "Home", and a list of reminders.
     pub fn usual() -> Server {
@@ -135,19 +203,21 @@ impl Server {
         let mut s = self.state.lock().unwrap();
         s.seq += 1;
         let seq = s.seq;
-        let cal = s.calendars.get_mut(calendar).expect("a calendar");
-        cal.objects
-            .insert(name.to_string(), (seq, text.to_string()));
-        cal.changes.push((seq, name.to_string()));
+        s.set(seq, calendar, name, Some(text));
     }
 
     pub fn delete(&self, calendar: &str, name: &str) {
         let mut s = self.state.lock().unwrap();
         s.seq += 1;
         let seq = s.seq;
-        let cal = s.calendars.get_mut(calendar).expect("a calendar");
-        cal.objects.remove(name);
-        cal.changes.push((seq, name.to_string()));
+        s.set(seq, calendar, name, None);
+    }
+
+    /// The file `name` as it is now.
+    pub fn text(&self, calendar: &str, name: &str) -> Option<String> {
+        let s = self.state.lock().unwrap();
+        let (_, text) = s.calendars[calendar].objects.get(name)?;
+        Some(text.clone())
     }
 
     pub fn knob(&self, f: impl FnOnce(&mut Knobs)) {
@@ -224,8 +294,15 @@ impl Server {
                              <D:sync-token>t{at}</D:sync-token><CS:getctag>c{at}</CS:getctag>\
                              <C:supported-calendar-component-set>{comps}\
                              </C:supported-calendar-component-set>\
-                             <A:calendar-color>#FF2968FF</A:calendar-color>",
-                            cal.name
+                             <A:calendar-color>#FF2968FF</A:calendar-color>\
+                             <D:current-user-privilege-set><D:privilege><D:read/></D:privilege>{}\
+                             </D:current-user-privilege-set>",
+                            cal.name,
+                            if s.knobs.read_only.contains(&id.as_str()) {
+                                ""
+                            } else {
+                                "<D:privilege><D:write/></D:privilege>"
+                            },
                         ),
                     ));
                 }
@@ -245,6 +322,10 @@ impl Server {
                 let (id, name) = rest.split_once('/').unwrap_or((rest, ""));
                 if let Some(status) = s.knobs.failing.get(id) {
                     return status_only(*status);
+                }
+                if matches!(method, "PUT" | "DELETE") {
+                    let (id, name) = (id.to_string(), name.to_string());
+                    return s.change(seen, &id, &name);
                 }
                 if body.contains("calendar-multiget") {
                     match &mut s.knobs.multigets {
