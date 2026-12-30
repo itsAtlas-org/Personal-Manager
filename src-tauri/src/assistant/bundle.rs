@@ -188,7 +188,7 @@ impl Gathered {
 pub struct Room(i64);
 
 /// Kept free of a model's window for PM's own instructions, which go with the bundle.
-const INSTRUCTIONS_TOKENS: i64 = 700;
+const INSTRUCTIONS_TOKENS: i64 = 900;
 /// The most a bundle takes however large the window is: past this a cheap model stops using what it reads.
 const MOST_TOKENS: i64 = 12_000;
 

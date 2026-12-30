@@ -24,6 +24,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.287.0-alpha",
+    date: "2026-12-29",
+    highlights: [
+      "The assistant's daily plan can suggest changes: another day for a task that is late, a task to tick off because something else shows it is done, a next step nobody wrote down, a new deadline. They stand with the plan on the Focus tab and in the small briefing window, and in the Assistant tab under Waiting for your yes.",
+      "Nothing changes until you say yes, and Undo stays in sight. Say no, and the plan doesn't ask about that again until the task changes. A plan never suggests deleting anything.",
+      "The plan itself says more: with a small model it often stopped after one line for each part.",
+    ],
+  },
+  {
     version: "3.286.0-alpha",
     date: "2026-12-29",
     highlights: [
