@@ -282,7 +282,7 @@ can move a mail to another folder of the same account (and marks it read there i
 and make a folder. In Gmail a folder is a label, and the mail stays in All mail. PM has no command that deletes, empties or sends. Which folder it offers is worked out on your
 computer by counting where mail like it went before, and nothing moves until you press. It keeps who
 wrote, the subject and the date of all of it, and the text for about 90 days; older text is fetched when you open
-the mail. Junk, deleted mail and drafts are left alone. A mail is shown as plain text: no picture or page is loaded,
+the mail. Spam, deleted mail and drafts are in folders of their own, and in no other list or search. A mail is shown as plain text: no picture or page is loaded,
 so a sender can't tell that you read it, what a page hides from its reader is dropped, each link shows the address
 it really goes to, and files are only named. Mail is in no backup and no export, and no model, mod or connected app
 gets any of it. In a shared vault PM shows it to the vault's owner alone, but whoever can open a shared vault holds

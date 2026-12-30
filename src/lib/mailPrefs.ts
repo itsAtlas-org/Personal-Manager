@@ -21,6 +21,10 @@ export const inboxEntry = (account: Pick<MailAccount, "address">) =>
 export const foldersEntry = (account: Pick<MailAccount, "address">) =>
   `folders:${account.address.toLowerCase()}`;
 
+/** The name an account's starred mail is hidden by. */
+export const starredEntry = (account: Pick<MailAccount, "address">) =>
+  `starred:${account.address.toLowerCase()}`;
+
 /** The name PM's line about mails it couldn't read is put away by. With more of them it is back. */
 export const leftOutEntry = ({ address, live }: Pick<MailAccount, "address" | "live">) =>
   `left:${address.toLowerCase()}/${live.left_out?.mails}/${live.left_out?.code}`;
@@ -36,6 +40,8 @@ export interface MailPrefs {
   accountsClosed: boolean;
   /** The accounts whose folders are folded away, by `foldersEntry`. */
   foldersClosed: ReadonlySet<string>;
+  /** The folders whose own folders are to be seen, by `folderEntry`. The others are folded. */
+  foldersOpen: ReadonlySet<string>;
   hidden: ReadonlySet<string>;
 }
 
@@ -47,6 +53,7 @@ export function readMailPrefs(): MailPrefs {
   return {
     accountsClosed: blob.accountsClosed === true,
     foldersClosed: names(blob.foldersClosed),
+    foldersOpen: names(blob.foldersOpen),
     hidden: names(blob.hidden),
   };
 }
@@ -63,14 +70,17 @@ export function useMailPrefs() {
     writeStored(PREF_KEY, { accountsClosed });
     setPrefs((p) => ({ ...p, accountsClosed }));
   }, []);
-  const put = useCallback((list: "hidden" | "foldersClosed", entry: string, on: boolean) => {
-    // From the store and not from what was drawn, so two quick choices both stay.
-    const now = new Set(readMailPrefs()[list]);
-    if (on) now.add(entry);
-    else now.delete(entry);
-    writeStored(PREF_KEY, { [list]: [...now].sort() });
-    setPrefs((p) => ({ ...p, [list]: now }));
-  }, []);
+  const put = useCallback(
+    (list: "hidden" | "foldersClosed" | "foldersOpen", entry: string, on: boolean) => {
+      // From the store and not from what was drawn, so two quick choices both stay.
+      const now = new Set(readMailPrefs()[list]);
+      if (on) now.add(entry);
+      else now.delete(entry);
+      writeStored(PREF_KEY, { [list]: [...now].sort() });
+      setPrefs((p) => ({ ...p, [list]: now }));
+    },
+    [],
+  );
   const setShown = useCallback(
     (entry: string, shown: boolean) => put("hidden", entry, !shown),
     [put],
@@ -79,5 +89,9 @@ export function useMailPrefs() {
     (entry: string, closed: boolean) => put("foldersClosed", entry, closed),
     [put],
   );
-  return { ...prefs, setAccountsClosed, setFoldersClosed, setShown };
+  const setFolderOpen = useCallback(
+    (entry: string, open: boolean) => put("foldersOpen", entry, open),
+    [put],
+  );
+  return { ...prefs, setAccountsClosed, setFoldersClosed, setFolderOpen, setShown };
 }

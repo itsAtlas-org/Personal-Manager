@@ -570,6 +570,7 @@ pub(crate) fn sources() -> Vec<(&'static str, &'static str)> {
         ("imap/parse.rs", shipped(include_str!("imap/parse.rs"))),
         ("gmail/mod.rs", shipped(include_str!("gmail/mod.rs"))),
         ("gmail/change.rs", shipped(include_str!("gmail/change.rs"))),
+        ("gmail/odd.rs", shipped(include_str!("gmail/odd.rs"))),
         ("gmail/parse.rs", shipped(include_str!("gmail/parse.rs"))),
         ("gmail/sync.rs", shipped(include_str!("gmail/sync.rs"))),
         ("outlook/mod.rs", shipped(include_str!("outlook/mod.rs"))),

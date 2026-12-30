@@ -19,7 +19,7 @@
 pub mod parse;
 pub mod sync;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use serde::de::DeserializeOwned;
@@ -176,16 +176,17 @@ pub enum Change {
     Left(String),
 }
 
-/// Folders whose mail PM leaves alone, by the names Microsoft knows them by in every language.
-const LEFT: [&str; 7] = [
-    "drafts",
-    "deleteditems",
-    "junkemail",
-    "outbox",
-    "conversationhistory",
-    "syncissues",
-    "scheduled",
+/// Folders PM calls by its own names, by the names Microsoft knows them by in every language.
+const KNOWN: [(&str, &str, Role); 5] = [
+    ("sentitems", "Sent", Role::Sent),
+    ("archive", "Archive", Role::Archive),
+    ("drafts", "Drafts", Role::Drafts),
+    ("junkemail", "Spam", Role::Junk),
+    ("deleteditems", "Bin", Role::Trash),
 ];
+
+/// Folders whose mail PM leaves alone, by the names Microsoft knows them by in every language.
+const LEFT: [&str; 4] = ["outbox", "conversationhistory", "syncissues", "scheduled"];
 
 pub struct Client<A> {
     ask: A,
@@ -231,8 +232,12 @@ impl<A: Ask> Client<A> {
     pub async fn folders(&self) -> Answer<Vec<Listed>> {
         // Without an inbox there is no mailbox.
         let inbox = self.known("inbox").await?.ok_or(NO_MAILBOX)?;
-        let sent = self.known("sentitems").await?;
-        let archive = self.known("archive").await?;
+        let mut ours = HashMap::from([(inbox, ("Inbox", Role::Inbox))]);
+        for (name, called, role) in KNOWN {
+            if let Some(id) = self.known(name).await? {
+                ours.insert(id, (called, role));
+            }
+        }
         let mut left = HashSet::new();
         for name in LEFT {
             left.extend(self.known(name).await?);
@@ -262,16 +267,13 @@ impl<A: Ask> Client<A> {
                     continue;
                 }
                 let own = clean_line(f.display_name.as_deref().unwrap_or_default());
-                let (name, role) = if f.id == inbox {
-                    ("Inbox".to_string(), Role::Inbox)
-                } else if Some(&f.id) == sent.as_ref() {
-                    ("Sent".to_string(), Role::Sent)
-                } else if Some(&f.id) == archive.as_ref() {
-                    ("Archive".to_string(), Role::Archive)
-                } else {
-                    (format!("{above}{own}"), Role::Other)
+                let (name, role) = match ours.get(&f.id) {
+                    Some((called, role)) => (called.to_string(), *role),
+                    None => (format!("{above}{own}"), Role::Other),
                 };
-                if f.child_folder_count.unwrap_or(0) > 0 && depth < DEEPEST {
+                // A folder that was thrown away isn't one of the account's any more.
+                let away = matches!(role, Role::Trash | Role::Junk | Role::Drafts);
+                if f.child_folder_count.unwrap_or(0) > 0 && depth < DEEPEST && !away {
                     into.push((Some(f.id.clone()), format!("{name}/"), depth + 1));
                 }
                 out.push(Listed {

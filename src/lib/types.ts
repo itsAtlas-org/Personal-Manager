@@ -1780,7 +1780,7 @@ export interface MailParty {
 export interface MailFolder {
   id: number;
   name: string;
-  role: "inbox" | "sent" | "archive" | "all" | "other";
+  role: "inbox" | "sent" | "archive" | "other" | "all" | "drafts" | "junk" | "trash";
   unread: number;
 }
 
@@ -1812,7 +1812,11 @@ export interface MailAccount {
 
 /** Which mail to list. */
 export type MailScope =
-  { kind: "inboxes" } | { kind: "everything" } | { kind: "folder"; id: number };
+  | { kind: "inboxes" }
+  | { kind: "everything" }
+  | { kind: "folder"; id: number }
+  /** An account's mail with a star. */
+  | { kind: "flagged"; source_id: string };
 
 /** Where a page of the list ended. */
 export interface MailAfter {

@@ -13,15 +13,16 @@ import {
   subjectWords,
   whereWords,
 } from "../../lib/mail";
+import { starWord } from "../../lib/mailFolders";
 import { personCircleBackground, personInitials } from "../../lib/people";
 import type { MailAccount, MailRow } from "../../lib/types";
 import { Button } from "../ui";
 import { AccountDot } from "./MailBoxes";
 
 /** What is worth knowing of a mail before it is open. */
-const marksOf = (m: MailRow) =>
+const marksOf = (m: MailRow, account?: MailAccount) =>
   [
-    m.flagged ? "Flagged" : "",
+    m.flagged ? starWord(account?.provider) : "",
     m.answered ? "Replied" : "",
     m.files > 0 ? `${m.files} ${m.files === 1 ? "file" : "files"}` : "",
   ]
@@ -80,7 +81,10 @@ export function MailList(p: Props) {
         const where = whereWords(m, p.oneAccount ? [] : p.accounts, p.withFolder);
         const mixed = !p.oneAccount && p.accounts.length > 1;
         const color = p.colors.get(m.source_id);
-        const marks = marksOf(m);
+        const marks = marksOf(
+          m,
+          p.accounts.find((a) => a.source_id === m.source_id),
+        );
         // Read, so dealt with: what is left is to put it away.
         const folder = m.unread ? null : p.folderFor(m);
         const labels = labelsToShow(m, p.withFolder, p.openLabel);

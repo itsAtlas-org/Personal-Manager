@@ -8,13 +8,8 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { markMailOpened, openMail, syncMailNow } from "../../lib/ipc";
 import { filingFolders, gmailApiOff, guessWords, leftOutWords, statusLine } from "../../lib/mail";
-import {
-  folderEntry,
-  foldersEntry,
-  inboxEntry,
-  leftOutEntry,
-  useMailPrefs,
-} from "../../lib/mailPrefs";
+import { flat, folderNodes, sameScope } from "../../lib/mailFolders";
+import { foldersEntry, inboxEntry, leftOutEntry, useMailPrefs } from "../../lib/mailPrefs";
 import { GOOGLE_PAGES } from "../../lib/providerPages";
 import type { MailAccount, MailFolder, MailRow, MailScope, OpenedMail } from "../../lib/types";
 import { useTheme } from "../../theme";
@@ -94,16 +89,17 @@ export function MailView({
   // The entry being read can go: hidden, an inbox folded away, or its account removed. All inboxes
   // stays. Folders folded away under their address are still there.
   const gone =
-    scope.kind === "folder" &&
+    scope.kind !== "inboxes" &&
     accounts !== null &&
-    !accounts.some((a) =>
-      a.folders.some(
-        (f) =>
-          f.id === scope.id &&
-          (f.role === "inbox"
-            ? !prefs.accountsClosed && !prefs.hidden.has(inboxEntry(a))
-            : !prefs.hidden.has(foldersEntry(a)) && !prefs.hidden.has(folderEntry(a, f))),
-      ),
+    !accounts.some(
+      (a) =>
+        (!prefs.accountsClosed &&
+          !prefs.hidden.has(inboxEntry(a)) &&
+          a.folders.some(
+            (f) => f.role === "inbox" && scope.kind === "folder" && f.id === scope.id,
+          )) ||
+        (!prefs.hidden.has(foldersEntry(a)) &&
+          flat(folderNodes(a, prefs.hidden)).some((n) => sameScope(n.scope, scope))),
     );
   // One inbox is looked at only while it is in the column.
   const one = accounts?.find((a) => a.source_id === only);
@@ -414,6 +410,7 @@ export function MailView({
             onPick={pick}
             onFold={prefs.setAccountsClosed}
             onFoldFolders={prefs.setFoldersClosed}
+            onFoldOne={prefs.setFolderOpen}
             onShow={prefs.setShown}
           />
         </aside>
@@ -459,7 +456,7 @@ export function MailView({
               colors={colors}
               openId={openId}
               withFolder={searching}
-              oneAccount={!searching && scope.kind === "folder"}
+              oneAccount={!searching && scope.kind !== "inboxes"}
               openLabel={searching ? null : (openFolder?.name ?? null)}
               more={data.more}
               loadingMore={data.loadingMore}
