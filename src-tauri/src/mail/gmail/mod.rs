@@ -262,7 +262,7 @@ impl<A: Ask> Client<A> {
         Ok(found.labels)
     }
 
-    /// The ids of the mails asked for, newest first. Without spam and deleted mail.
+    /// The ids of the mails asked for, newest first. Without spam and deleted mail, but for a label's.
     pub async fn ids(&mut self, which: Which<'_>) -> Answer<Vec<String>> {
         let since;
         let mut query = vec![
@@ -271,7 +271,9 @@ impl<A: Ask> Client<A> {
         ];
         match which {
             Which::All => {}
-            Which::Label(id) => query.push(("labelIds", id)),
+            Which::Label(id) => {
+                query.extend([("labelIds", id), ("includeSpamTrash", "true")]);
+            }
             Which::Since(at) => {
                 since = format!("after:{at}");
                 query.push(("q", &since));
@@ -402,26 +404,30 @@ impl<A: Ask> Client<A> {
         }
         // Gmail keeps a very long text apart from its mail.
         if let Some(attached) = mail.text_apart() {
-            #[derive(Default, Deserialize)]
-            #[serde(default)]
-            struct Body {
-                data: String,
-            }
-            let path = format!(
-                "{path}/attachments/{}",
-                segment(Asked::LongText, &attached)?
-            );
-            let body: Body = self
-                .get(Asked::LongText, cost::ATTACHED, &path, &[])
+            let text = self.kept_apart(Asked::LongText, id, &attached).await?;
+            mail.put_text(text);
+        }
+        Ok(mail)
+    }
+
+    /// What Gmail keeps apart from its mail, as it writes it: a long text, a picture.
+    pub async fn kept_apart(&mut self, asked: Asked, id: &str, piece: &str) -> Answer<String> {
+        #[derive(Default, Deserialize)]
+        #[serde(default)]
+        struct Body {
+            data: String,
+        }
+        let mail = message_path(asked, id)?;
+        let path = format!("{mail}/attachments/{}", segment(asked, piece)?);
+        let body: Body =
+            self.get(asked, cost::ATTACHED, &path, &[])
                 .await
                 .map_err(|e| match e {
                     // The mail itself is there.
-                    MailError::Gone => odd(Asked::LongText, How::Status(404, None)),
+                    MailError::Gone => odd(asked, How::Status(404, None)),
                     e => e,
                 })?;
-            mail.put_text(body.data);
-        }
-        Ok(mail)
+        Ok(body.data)
     }
 }
 

@@ -231,6 +231,10 @@ pub fn unlink_outlook(conn: &Connection, email: &str) -> Result<()> {
 
 fn drop_row(conn: &Connection, source_id: &str) -> Result<()> {
     conn.execute("DELETE FROM connector_sources WHERE id = ?1", [source_id])?;
+    if accounts(conn)?.is_empty() {
+        // The last mailbox takes with it what PM knows of who writes to it.
+        crate::db::delete_setting(conn, super::shown::PICTURES_FROM)?;
+    }
     Ok(())
 }
 
@@ -263,15 +267,27 @@ pub enum Role {
     Other,
     /// Gmail's All mail: every mail of the account stands here, whatever else it is in.
     All,
+    Drafts,
+    /// Spam, which iCloud calls Junk.
+    Junk,
+    /// The bin.
+    Trash,
 }
 
+/// The folders whose mail is out of the way: it is in none of the lists but its folder's own, and the
+/// search leaves it out.
+const AWAY: &str = "('drafts', 'junk', 'trash')";
+
 impl Role {
-    pub const EVERY: [Role; 5] = [
+    pub const EVERY: [Role; 8] = [
         Role::Inbox,
         Role::Sent,
         Role::Archive,
         Role::Other,
         Role::All,
+        Role::Drafts,
+        Role::Junk,
+        Role::Trash,
     ];
 
     pub fn word(self) -> &'static str {
@@ -281,6 +297,9 @@ impl Role {
             Role::Archive => "archive",
             Role::Other => "other",
             Role::All => "all",
+            Role::Drafts => "drafts",
+            Role::Junk => "junk",
+            Role::Trash => "trash",
         }
     }
 
@@ -292,31 +311,30 @@ impl Role {
     }
 
     /// What a folder on the server is for, by what the server says of it, else by the names iCloud uses.
-    /// `None` for one PM leaves alone: junk, deleted mail and drafts, and what can't be opened.
+    /// `None` for one that can't be opened, or that only repeats the others.
     fn of(listed: &Listed) -> Option<Role> {
         let marked = |m: &str| listed.marks.iter().any(|x| x.eq_ignore_ascii_case(m));
-        let left = [
-            "\\Junk",
-            "\\Trash",
-            "\\Drafts",
-            "\\Noselect",
-            "\\NonExistent",
-            "\\All",
-        ];
+        let left = ["\\Noselect", "\\NonExistent", "\\All"];
         if left.iter().any(|m| marked(m)) {
             return None;
         }
         if listed.path.eq_ignore_ascii_case("INBOX") {
             return Some(Role::Inbox);
         }
-        if marked("\\Sent") {
-            return Some(Role::Sent);
-        }
-        if marked("\\Archive") {
-            return Some(Role::Archive);
+        let by_mark = [
+            ("\\Sent", Role::Sent),
+            ("\\Archive", Role::Archive),
+            ("\\Drafts", Role::Drafts),
+            ("\\Junk", Role::Junk),
+            ("\\Trash", Role::Trash),
+        ];
+        if let Some((_, role)) = by_mark.into_iter().find(|(m, _)| marked(m)) {
+            return Some(role);
         }
         match listed.path.to_ascii_lowercase().as_str() {
-            "junk" | "deleted messages" | "trash" | "drafts" => None,
+            "junk" => Some(Role::Junk),
+            "deleted messages" | "trash" => Some(Role::Trash),
+            "drafts" => Some(Role::Drafts),
             "sent messages" => Some(Role::Sent),
             "archive" => Some(Role::Archive),
             _ => Some(Role::Other),
@@ -340,6 +358,9 @@ fn shown_name(listed: &Listed, role: Role) -> String {
         Role::Inbox => "Inbox".into(),
         Role::Sent => "Sent".into(),
         Role::Archive => "Archive".into(),
+        Role::Drafts => "Drafts".into(),
+        Role::Junk => "Spam".into(),
+        Role::Trash => "Bin".into(),
         // IMAP's own folders are never this one.
         Role::Other | Role::All => {
             let name = super::imap::parse::folder_name(&listed.path);
@@ -674,8 +695,12 @@ pub fn folder_rows(conn: &Connection) -> Result<HashMap<String, Vec<FolderRow>>>
 pub enum Scope {
     /// Every account's inbox, together.
     Inboxes,
-    /// Every folder of every account.
+    /// Every folder of every account, but for spam, the bin and drafts.
     Everything,
+    /// An account's mail with a star, or a flag as iCloud calls it.
+    Flagged {
+        source_id: String,
+    },
     Folder {
         id: i64,
     },
@@ -781,7 +806,13 @@ pub fn list(conn: &Connection, wanted: &Wanted) -> Result<Page> {
             sql.push_str(&stands_in("SELECT id FROM mail_folders WHERE role = ?"));
             with.extend((0..2).map(|_| Role::Inbox.word().to_string().into()));
         }
-        Scope::Everything => sql.push('1'),
+        Scope::Everything => sql.push_str(&format!("f.role NOT IN {AWAY}")),
+        Scope::Flagged { source_id } => {
+            sql.push_str(&format!(
+                "m.flagged = 1 AND f.source_id = ? AND f.role NOT IN {AWAY}"
+            ));
+            with.push(source_id.clone().into());
+        }
         Scope::Folder { id } => {
             sql.push_str(&stands_in("?"));
             with.extend((0..2).map(|_| rusqlite::types::Value::from(*id)));
@@ -909,6 +940,16 @@ pub fn mail(conn: &Connection, id: i64) -> Result<Option<(Mail, Option<AtServer>
 }
 
 /// Remember that a mail was opened in PM, or (`false`) that it wasn't.
+/// Whether a mail lies in Spam.
+pub fn in_spam(conn: &Connection, id: i64) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM mail_messages m JOIN mail_folders f ON f.id = m.folder_id \
+          WHERE m.id = ?1 AND f.role = 'junk')",
+        [id],
+        |r| r.get(0),
+    )?)
+}
+
 pub fn put_opened(conn: &Connection, id: i64, opened: bool) -> Result<()> {
     conn.execute(
         "UPDATE mail_messages SET opened_at = \

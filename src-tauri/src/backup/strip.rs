@@ -597,10 +597,11 @@ fn leftover(conn: &Connection, keep_content: bool, blanked: &Blanked) -> Result<
          + (SELECT count(*) FROM mail_filings) + (SELECT count(*) FROM mail_labels) \
          + (SELECT count(*) FROM watched_entries) + (SELECT count(*) FROM watched_documents) \
          + (SELECT count(*) FROM mod_doc_data) \
-         + (SELECT count(*) FROM settings WHERE key = '{}') \
+         + (SELECT count(*) FROM settings WHERE key IN ('{}', '{}')) \
          + (SELECT count(*) FROM mods WHERE installed_from = '{}') \
          + (SELECT count(*) FROM mod_kv WHERE class = '{}')",
         crate::map_data::cache::KEY,
+        crate::mail::shown::PICTURES_FROM,
         store::FROM_FOLDER,
         store::KV_CACHE
     );
@@ -744,6 +745,11 @@ fn strip(conn: &Connection, keep_content: bool) -> Result<Blanked> {
     tx.execute("DELETE FROM mail_labels", [])?;
     tx.execute("DELETE FROM mail_messages", [])?;
     tx.execute("DELETE FROM mail_folders", [])?;
+    // And whose pictures the person wants to see, which are addresses out of it.
+    tx.execute(
+        "DELETE FROM settings WHERE key = ?1",
+        [crate::mail::shown::PICTURES_FROM],
+    )?;
     // The entries of watched documents: the documents have them, and stopping has to be the end of them. What
     // is watched stays, and a restored PM begins it again.
     tx.execute("DELETE FROM watched_entries", [])?;
