@@ -17,7 +17,7 @@ const GROUPS: { title: string; has: (e: AssistantEntry) => boolean }[] = [
     title: "Tasks",
     has: ({ change }) => change.kind.endsWith("_task") || change.kind === "task_status",
   },
-  { title: "Milestones", has: ({ change }) => change.kind.startsWith("milestone_") },
+  { title: "Milestones", has: ({ change }) => /^(add_)?milestone/.test(change.kind) },
   { title: "Reminders", has: ({ change }) => /^(quiet_|resolve_)/.test(change.kind) },
 ];
 

@@ -715,13 +715,13 @@ pub fn stored(conn: &Connection, id: i64) -> Result<Option<StoredMilestone>> {
         .optional()?)
 }
 
-/// Give a milestone back the date and the progress `was` holds, one that never had any included. The date
+/// Give a milestone back the name, the date and the progress `was` holds, one that never had any included. The date
 /// stays the calendar's where an event gives it.
 pub fn put_back(conn: &Connection, id: i64, was: &StoredMilestone) -> Result<()> {
     conn.execute(
         "UPDATE project_milestones \
          SET due_date = CASE WHEN event_uid IS NULL THEN ?2 ELSE due_date END, \
-             state = ?3, status = ?4, status_changed_at = ?5, in_progress_quiet_until = ?6, \
+             state = ?3, status = ?4, status_changed_at = ?5, in_progress_quiet_until = ?6, label = ?7, \
              updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') \
          WHERE id = ?1",
         params![
@@ -730,7 +730,8 @@ pub fn put_back(conn: &Connection, id: i64, was: &StoredMilestone) -> Result<()>
             was.met,
             was.status,
             was.status_changed_at,
-            was.quiet_until
+            was.quiet_until,
+            was.label
         ],
     )?;
     Ok(())
