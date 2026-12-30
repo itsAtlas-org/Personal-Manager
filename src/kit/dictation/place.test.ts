@@ -16,8 +16,8 @@ const within = (r: DOMRect, x: number, y: number) =>
 /** A card with a text box that fills it, and what else lies on the card. */
 function card(other: DOMRect | null) {
   document.body.innerHTML = '<div id="card"><textarea></textarea><i></i></div>';
-  const [around, field, grip] = ["#card", "textarea", "i"].map(
-    (s) => document.querySelector<HTMLElement>(s)!,
+  const [around, field, grip] = ["#card", "textarea", "i"].map((s) =>
+    document.querySelector<HTMLElement>(s)!,
   );
   const at = new Map([
     [grip, other],
