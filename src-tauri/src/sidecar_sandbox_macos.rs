@@ -128,8 +128,8 @@ impl Sandbox {
     /// five `-D` path bindings. Returns `Err(SbxError)` — caller runs unconfined — only on a hard
     /// failure (staging dir, or a missing `sandbox-exec`).
     ///
-    /// `base_python_home` is the base interpreter's `bin` dir (from `pyvenv.cfg` `home =`); its parent
-    /// (the install root, holding `bin` + `lib`) is what we grant, so `lib/pythonX.Y` is reachable. PM
+    /// `base_python_home` is the base interpreter's `bin` dir (from `pyvenv.cfg` `home =`), and
+    /// [`python_root`] the install root that is granted, so `lib/pythonX.Y` is reachable. PM
     /// ships its standalone interpreter under the `runtime/` dir, so this root is never `$HOME`.
     pub fn ensure(
         venv_dir: &Path,
@@ -161,27 +161,21 @@ impl Sandbox {
             ));
         }
 
-        // The base interpreter's install root: `pyvenv.cfg home=` is its `bin` dir, so grant the parent
-        // (which holds `bin` + `lib/pythonX.Y`). Never the grandparent — same over-broad-grant caution
-        // as the Linux arm — though PM's bundled interpreter lives under `runtime/`, well away from the
-        // vault regardless.
-        let pyroot = base_python_home
-            .parent()
-            .unwrap_or(base_python_home)
-            .to_path_buf();
-
+        // Each as the disk has it: the profile is matched against the real path of what is opened, so a
+        // folder named through a link would grant nothing.
+        let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
         let params = vec![
-            ("VENV", venv_dir.to_path_buf()),
-            ("PYROOT", pyroot),
-            ("SCRIPTS", script_dir.to_path_buf()),
-            ("MODELS", models_dir.to_path_buf()),
-            ("STAGING", staging_dir.clone()),
+            ("VENV", real(venv_dir)),
+            ("PYROOT", python_root(venv_dir, base_python_home)),
+            ("SCRIPTS", real(script_dir)),
+            ("MODELS", real(models_dir)),
+            ("STAGING", real(&staging_dir)),
         ];
 
         // The concise "what the worker can see" set for the readout (system trees omitted for legibility).
         let granted = vec![
             venv_dir.to_path_buf(),
-            base_python_home.to_path_buf(),
+            python_root(venv_dir, base_python_home),
             models_dir.to_path_buf(),
             script_dir.to_path_buf(),
             staging_dir.clone(),
@@ -246,6 +240,23 @@ impl Sandbox {
         }
         command
     }
+}
+
+/// The install root of the interpreter a venv runs: the folder that holds its `bin` and `lib`. Read from
+/// where the venv's own `python` link ends, because `pyvenv.cfg` can name a folder of links, as it does
+/// for Homebrew's (`/opt/homebrew/opt/python@3.14/bin`, for a file under `Cellar`). The folder above
+/// `home` is used only when the link can't be followed. Never the one above that, the same
+/// over-broad-grant caution as the Linux arm.
+fn python_root(venv_dir: &Path, base_python_home: &Path) -> PathBuf {
+    std::fs::canonicalize(venv_dir.join("bin/python"))
+        .ok()
+        .and_then(|exe| Some(exe.parent()?.parent()?.to_path_buf()))
+        .unwrap_or_else(|| {
+            base_python_home
+                .parent()
+                .unwrap_or(base_python_home)
+                .to_path_buf()
+        })
 }
 
 /// Post-fork, pre-exec: mark every inherited fd ≥ 3 close-on-exec so a leaked vault-DB handle or open
