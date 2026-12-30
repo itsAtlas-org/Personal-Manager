@@ -66,8 +66,8 @@ export function WorkLogPanel() {
         <Explain title="How does this work?">
           <p>
             Have a scheduled task in the other app write a Google document in a Drive you connected
-            to PM. While the assistant is on, PM reads it about once an hour, and before it plans
-            your day.
+            to PM. While the assistant is on, PM asks about once an hour whether it changed, and
+            before it plans your day, and reads it when it did. No AI model is used for that.
           </p>
           <p>
             PM remembers the lines and since when they are there. The model your assistant uses gets
@@ -142,7 +142,7 @@ function Shown({ log }: { log: WorkLog }) {
           )}
           {log.read_at && (
             <>
-              Read <span className="font-num">{formatDateTime(log.read_at)}</span>.{" "}
+              Checked <span className="font-num">{formatDateTime(log.read_at)}</span>.{" "}
             </>
           )}
           {log.remembered_since && (

@@ -24,6 +24,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.342.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Watching a document costs less. PM still asks once an hour, but only whether the document changed, and downloads it when it did. For a document that changes once a day, that is one download a day instead of 24. The AI model never took part in these checks.",
+      "The work log on the Dev tab is read the same way.",
+    ],
+  },
+  {
     version: "3.341.0-alpha",
     date: "2026-12-30",
     highlights: [
