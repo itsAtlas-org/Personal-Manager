@@ -14,6 +14,7 @@
 
 mod gmail;
 mod outlook;
+mod rules;
 mod tags;
 mod threads;
 mod waiting;
@@ -32,6 +33,7 @@ use crate::contacts_accounts::key_of;
 use crate::error::Result;
 pub use gmail::*;
 pub use outlook::*;
+pub use rules::*;
 pub use tags::*;
 pub use threads::*;
 pub use waiting::*;

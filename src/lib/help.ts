@@ -100,6 +100,10 @@ export const HELP: Record<string, HelpEntry> = {
     title: "Tags",
     body: "Your own words on a mail, the same for all your accounts. Press the label button on an open mail, type a few letters and press Enter: that puts a tag on, takes it off, or makes a new one. A tag stays on when the mail moves to another folder. Tags are in PM only: your mailbox doesn't know them and they are in no backup. Right-click a tag in the first column to hide, rename or delete it.",
   },
+  "mail-rules": {
+    title: "Rules",
+    body: "What should happen to mail as it comes in: go to a folder, be archived, be marked as read or get a tag. Type it as you would say it and PM fills in the rule, using your AI provider, which sees only those words and none of your mail. Before you say yes, PM shows which of your mails it would have caught. A rule runs in PM while PM is open, once for each new mail, so a mail you put back stays there. It never deletes, forwards or answers mail.",
+  },
   "mail-list": {
     title: "The mail list",
     body: "Newest first. The coloured dot and the address say which inbox a mail came to. The search looks for every word you type in the sender, the subject and the text, in all folders but Spam, Bin and Drafts; it runs on this computer. PM keeps the text of the last 90 days, so older mail is found by its sender and subject.",

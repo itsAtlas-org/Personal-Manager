@@ -46,6 +46,11 @@ import type {
   MailParty,
   MailReady,
   MailScope,
+  MailRule,
+  MailRuleCaught,
+  MailRuleDraft,
+  MailRuleWhen,
+  MailRuleWords,
   MailTag,
   MailSendOutcome,
   MailToFile,
@@ -2144,6 +2149,25 @@ export const renameMailTag = (tag: number, name: string) =>
 
 /** Take a tag off every mail and forget it. The mail stays. */
 export const deleteMailTag = (tag: number) => invoke<void>("delete_mail_tag", { tag });
+
+export const mailRules = () => invoke<MailRule[]>("mail_rules");
+
+/** Read a rule out of the person's words. A model sees the words, and no mail. */
+export const mailRuleFromWords = (words: string) =>
+  invoke<MailRuleWords>("mail_rule_from_words", { words });
+
+/** Which mail that is here now a rule would have caught. No network. */
+export const mailRuleWouldCatch = (sourceId: string, when: MailRuleWhen) =>
+  invoke<MailRuleCaught>("mail_rule_would_catch", { sourceId, when });
+
+/** Keep a rule the person said yes to. `now` also carries it out on the mail in the inbox. */
+export const saveMailRule = (id: number | null, rule: MailRuleDraft, now: boolean) =>
+  invoke<{ id: number; filed: MailFiled | null }>("save_mail_rule", { id, rule, now });
+
+export const turnMailRule = (id: number, on: boolean) => invoke<void>("turn_mail_rule", { id, on });
+
+/** Forget a rule. The mail it moved stays where it is. */
+export const deleteMailRule = (id: number) => invoke<void>("delete_mail_rule", { id });
 
 /** Mark a mail as opened in PM, or not. The mailbox isn't told. */
 export const markMailOpened = (id: number, opened: boolean) =>

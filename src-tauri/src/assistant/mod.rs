@@ -43,6 +43,7 @@ pub mod orders;
 pub mod pick;
 pub mod question;
 pub mod report;
+pub mod rule_words;
 pub mod source;
 pub mod watch;
 pub mod watch_lines;

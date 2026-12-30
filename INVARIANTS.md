@@ -2130,7 +2130,7 @@ their own.
 `commands/assistant_orders.rs`. A new kind of change needs its undo,
 a case in every one of those tests, and an answer to whether it is small; the answer is no unless Atlas said so.
 
-### I-47 · PM changes a mailbox and sends mail only on the person's press, and nobody but the person gets to read it — **Enforced**
+### I-47 · PM changes a mailbox only on the person's press or by a rule they made, sends mail only on their press, and nobody but the person gets to read it — **Enforced**
 
 A mailbox a person links (iCloud Mail, Gmail or Outlook, #1450) is read into PM's own encrypted copy, and:
 
@@ -2151,12 +2151,20 @@ A mailbox a person links (iCloud Mail, Gmail or Outlook, #1450) is read into PM'
   the next page). It signs in under a key of its own (`microsoft_oauth_token_mail::<address>`) with leave for
   `Mail.Read`, which writes nothing, and for `Mail.Send` once the person turned sending on. A test reads the
   folder and fails on any other verb or permission outside `send.rs`.
-- **Only the person's press files a mail.** Three commands sort a mailbox: move a mail to a folder of the same
+- **Only the person's press, or a rule they made, files a mail.** Three commands sort a mailbox: move a mail to a folder of the same
   account, mark it read (a mail read in PM, as it is filed) or unread again (undo), and make a folder.
-  `mail/filing.rs` alone says them, `commands/mail_filing.rs` alone calls it, and no sync, schedule, model, mod
-  or connected app can. PM names the folder it expects and moves nothing by itself. `filed::can_file` says in one
+  `mail/filing.rs` alone says them. `commands/mail_filing.rs` calls it for a press and `mail/rules.rs` for a rule,
+  and no model, mod or connected app can. PM names the folder it expects and moves nothing to it by itself. `filed::can_file` says in one
   place which accounts can be filed in: a Gmail account only once the person turned that on, and an
   Outlook account not yet.
+- **A rule is the person's own, and does little** (`mail/rules.rs`, `mail/store/rules.rs`). It is kept only by
+  their press (`commands/mail_rules.rs`), after PM showed which of their mails it would have caught. It can move a
+  mail that came to the inbox to a folder of its account, mark it read and put a tag of PM's own on it, where
+  `filed::can_file` allows as much. It can't delete, forward, answer or send. It is for mail that came after it
+  was made, and acts once on each, so what the person puts back stays. A model may turn what they typed into a
+  rule's words, once (`commands/mail_rule_words.rs`): it sees that line and no mail, folder or address, and a test
+  keeps the mail out of that file. After that words are compared, and what a mail says can at most make it fit
+  or not. Rules are in no backup or export, so two copies of a vault don't both carry them out.
 - **In Gmail a move changes labels.** `mail/gmail/change.rs` holds the only three changes PM can ask for: the
   labels of one mail, of several, and a new label. A move puts one label on and takes one off, the inbox's or
   that of the label the person has open, in one step; the mail stays in All mail. To archive is only to take

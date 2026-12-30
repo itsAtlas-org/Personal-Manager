@@ -1986,6 +1986,56 @@ export interface MailTag {
   name: string;
 }
 
+/** Which mail a rule is for. Of one list any entry will do, and each that has something must fit. */
+export interface MailRuleWhen {
+  from: string[];
+  to: string[];
+  subject: string[];
+  files: boolean;
+  newsletters: boolean;
+}
+
+export interface MailRuleDraft {
+  source_id: string;
+  /** What the person typed, "" when they filled it in by hand. */
+  said: string;
+  when: MailRuleWhen;
+  does: { folder: number | null; read: boolean; tag: number | null };
+}
+
+export interface MailRule extends MailRuleDraft {
+  id: number;
+  on: boolean;
+  /** How many mails it did something with, and when it last did. */
+  caught: number;
+  last_at: string | null;
+  /** Why it can't do its work, in PM's words. */
+  trouble: string | null;
+  /** Its folder or its tag is gone, so it does nothing. */
+  lost: boolean;
+}
+
+/** The person's words as the lines of a rule, read by a model that sees nothing else. */
+export interface MailRuleWords {
+  from: string[];
+  to: string[];
+  subject: string[];
+  files: boolean;
+  newsletters: boolean;
+  folder: string;
+  archive: boolean;
+  read: boolean;
+  tag: string;
+  left_out: string;
+}
+
+/** What a rule would have caught of the mail that is here. */
+export interface MailRuleCaught {
+  count: number;
+  inbox: number;
+  some: MailRow[];
+}
+
 /** The lists PM keeps itself: how much is in each, and the person's tags. */
 export interface MailLists {
   you: number;

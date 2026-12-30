@@ -512,6 +512,65 @@ fn note(conn: &Connection, press: i64, group: &Group, item: &Item, uid: Option<u
     Ok(())
 }
 
+/// A rule moved these, and not the person by hand.
+pub fn was_a_rule(conn: &Connection, press: i64) -> Result<()> {
+    conn.execute(
+        "UPDATE mail_filings SET by_rule = 1 WHERE press = ?1",
+        [press],
+    )?;
+    Ok(())
+}
+
+/// Of these mails of an account the ones the server has as unread, by the folder they are in.
+pub fn unread_of(
+    conn: &Connection,
+    source_id: &str,
+    mails: &[i64],
+) -> Result<Vec<(Place, Vec<Item>)>> {
+    let mut out: Vec<(Place, Vec<Item>)> = Vec::new();
+    for mail in mails {
+        let found: Option<(i64, u32, Option<String>)> = conn
+            .query_row(
+                "SELECT folder_id, uid, remote_id FROM mail_messages WHERE id = ?1 AND seen = 0",
+                [mail],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?;
+        let Some((folder, uid, remote_id)) = found else {
+            continue;
+        };
+        let item = Item {
+            mail: Some(*mail),
+            uid,
+            remote_id,
+            had_it: false,
+            mark: Some(true),
+            undoes: None,
+        };
+        if let Some((_, items)) = out.iter_mut().find(|(p, _)| p.id == folder) {
+            items.push(item);
+            continue;
+        }
+        if let Some((its, _, place)) = place(conn, folder)? {
+            if its == source_id {
+                out.push((place, vec![item]));
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// The server has these as read now.
+pub fn now_read(conn: &Connection, items: &[Item]) -> Result<()> {
+    for item in items {
+        conn.execute(
+            "UPDATE mail_messages SET seen = 1 WHERE id = ?1",
+            [item.mail],
+        )?;
+    }
+    Ok(())
+}
+
 /// Let go of mails the server doesn't have in their folder any more.
 pub fn forget(conn: &Connection, items: &[&Item]) -> Result<()> {
     for item in items {
@@ -655,7 +714,7 @@ impl<'c> Expecting<'c> {
                     format!(
                         "SELECT f.id, f.filed_at, f.folder_id, f.subject_key FROM mail_filings f \
                            JOIN mail_folders d ON d.id = f.folder_id \
-                          WHERE f.{column} = ?1 AND d.source_id = ?2 AND f.undone = 0 \
+                          WHERE f.{column} = ?1 AND d.source_id = ?2 AND f.undone = 0 AND f.by_rule = 0 \
                           ORDER BY f.filed_at DESC LIMIT ?3"
                     ),
                 ),

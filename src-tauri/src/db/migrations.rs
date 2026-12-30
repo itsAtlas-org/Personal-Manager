@@ -2649,6 +2649,36 @@ const MIGRATIONS: &[&str] = &[
     ) WITHOUT ROWID;
     CREATE INDEX idx_mail_tagged_tag ON mail_tagged(tag_id);
     "#,
+    // v93: the rules a person made for their mail (`mail/store/rules.rs`, I-47), and what each did already, so
+    // that a mail they put back stays there. `mail_filings.by_rule` keeps PM from learning from a rule as
+    // from the person's own press; every filing from before was one. Two new tables and a column, no backfill.
+    //
+    // To renumber: as v88.
+    r#"
+    CREATE TABLE mail_rules (
+        id        INTEGER PRIMARY KEY AUTOINCREMENT,
+        source_id TEXT NOT NULL REFERENCES connector_sources(id) ON DELETE CASCADE,
+        said      TEXT NOT NULL,              -- what the person typed, '' = they filled it in by hand
+        looks_for TEXT NOT NULL,              -- JSON rules::When
+        folder_id INTEGER REFERENCES mail_folders(id) ON DELETE SET NULL,
+        moves     INTEGER NOT NULL,           -- 1 with no folder_id: its folder is gone
+        reads     INTEGER NOT NULL,           -- marks the mail read
+        tag_id    INTEGER REFERENCES mail_tags(id) ON DELETE SET NULL,
+        tags      INTEGER NOT NULL,           -- as `moves`
+        is_on     INTEGER NOT NULL DEFAULT 1,
+        since     TEXT NOT NULL,              -- it is for mail that came after this
+        caught    INTEGER NOT NULL DEFAULT 0,
+        last_at   TEXT,
+        trouble   TEXT                        -- why it couldn't do its work, in PM's own words
+    );
+    CREATE TABLE mail_ruled (
+        rule_id INTEGER NOT NULL REFERENCES mail_rules(id) ON DELETE CASCADE,
+        mail    TEXT NOT NULL,                -- tags::KEY
+        at      TEXT NOT NULL,
+        PRIMARY KEY (rule_id, mail)
+    ) WITHOUT ROWID;
+    ALTER TABLE mail_filings ADD COLUMN by_rule INTEGER NOT NULL DEFAULT 0;
+    "#,
 ];
 
 /// The newest store this build can open, which is also what it makes of any store it opens.
@@ -2752,6 +2782,9 @@ mod tests {
              ALTER TABLE documents DROP COLUMN replaced_by;
              ALTER TABLE preferences DROP COLUMN ends_on;
              DROP TABLE event_projects;
+             DROP TABLE mail_ruled;
+             DROP TABLE mail_rules;
+             ALTER TABLE mail_filings DROP COLUMN by_rule;
              DROP TABLE mail_tagged;
              DROP TABLE mail_tags;
              DROP TABLE mail_not_waiting;
@@ -3085,7 +3118,7 @@ mod tests {
             "every migration applied"
         );
         assert_eq!(
-            version, 92,
+            version, 93,
             "migration count pin (connector registry is v14; usage cost_usd is v15; \
              semantic-map doc_layout is v16; importance 'archive' level is v17; \
              multi-provider calendar foundation is v18; shared-drive access relation is v19; \
@@ -3138,7 +3171,8 @@ mod tests {
              who a relation is is v85, usage_log's speech kind is v86, \
              who is coming to an event is v87, mails being written are v88, \
              where new entries of a watched document go is v89, the files of a mail being written are v90, \
-             which mails are one conversation is v91, and the person's tags on mail are v92)"
+             which mails are one conversation is v91, the person's tags on mail are v92, \
+             and their rules for it v93)"
         );
 
         // A minimal insert takes the additive defaults (index_only mode, ok state, NULL cursor).
@@ -6612,6 +6646,28 @@ mod tests {
     }
 
     /// Tags on mail: two new tables, and nothing that exists is touched.
+    #[test]
+    fn the_mail_rules_step_only_adds() {
+        let sql = super::MIGRATIONS
+            .iter()
+            .find(|sql| sql.contains("CREATE TABLE mail_rules"))
+            .expect("the step is there")
+            .to_uppercase();
+        assert_eq!(sql.matches("CREATE TABLE").count(), 2);
+        assert_eq!(sql.matches("ALTER TABLE").count(), 1);
+        assert!(sql.contains("ALTER TABLE MAIL_FILINGS ADD COLUMN BY_RULE"));
+        for forbidden in [
+            "UPDATE ",
+            "DELETE FROM",
+            "DROP ",
+            "RENAME ",
+            "INSERT ",
+            "GUARD:ALLOW",
+        ] {
+            assert!(!sql.contains(forbidden), "it must not contain {forbidden}");
+        }
+    }
+
     #[test]
     fn the_mail_tags_step_only_creates_its_tables() {
         let sql = super::MIGRATIONS

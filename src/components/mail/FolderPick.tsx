@@ -44,6 +44,7 @@ export const FolderPick = (p: Props) => (
     onMake={p.onMake}
     trigger={({ open, toggle }) => (
       <Button
+        type="button"
         size={p.size ?? "sm"}
         disabled={p.disabled}
         aria-expanded={open}

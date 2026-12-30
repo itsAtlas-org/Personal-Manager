@@ -129,6 +129,7 @@ export function NamePick<T extends Named>(p: Props<T>) {
     <Popover
       align="left"
       escapeClipping
+      withinDialog
       ariaLabel={p.words.panel}
       open={open}
       onOpenChange={change}
