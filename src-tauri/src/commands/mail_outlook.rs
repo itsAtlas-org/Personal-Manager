@@ -206,7 +206,7 @@ mod tests {
         let (_dir, conn) = super::super::shared::temp_db();
         store::link_outlook(&conn, "Mia@Example.org").unwrap();
         store::link_outlook(&conn, "ann@example.org").unwrap();
-        store::link_gmail(&conn, "mia@example.org").unwrap();
+        store::link_gmail(&conn, "mia@example.org", false).unwrap();
         crate::calendar::upsert_source(
             &conn,
             "outlook:mia@example.org",

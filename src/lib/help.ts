@@ -62,7 +62,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "nav-mail": {
     title: "Mail",
-    body: "Your Gmail, Outlook and iCloud Mail, all inboxes together or one at a time, copied to this computer and encrypted. A mail you open here stays unread on your phone. In iCloud, PM moves a mail when you press a folder, and marks it read then; Gmail and Outlook it only reads for now. It never deletes or sends any. Link an account in Settings, Connectors, under Google, Microsoft or Apple. Right-click the tab to pin or hide it.",
+    body: "Your Gmail, Outlook and iCloud Mail, all inboxes together or one at a time, copied to this computer and encrypted. A mail you open here stays unread on your phone. PM moves a mail when you press a folder, and marks it read then; for a Gmail account you turn that on first, and Outlook it only reads for now. It never deletes or sends any. Link an account in Settings, Connectors, under Google, Microsoft or Apple. Right-click the tab to pin or hide it.",
   },
   "mail-boxes": {
     title: "Inboxes and folders",
@@ -74,7 +74,11 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "mail-file": {
     title: "Filing a mail",
-    body: "Move to puts the mail in the folder PM expects, in iCloud too, and opens the next one. PM learns it by counting, on this computer: where mail from the same sender with a similar subject went before, by your presses here and by what is already in your folders. One press for another folder is enough to change its mind. Other folder finds one by a few letters, or makes a new one. A mail you read in PM is marked read when you file it. Undo puts it back.",
+    body: "Move to puts the mail in the folder PM expects, in your mailbox too, and opens the next one. PM learns it by counting, on this computer: where mail from the same sender with a similar subject went before, by your presses here and by what is already in your folders. One press for another folder is enough to change its mind. Other folder finds one by a few letters, or makes a new one. In Gmail a folder is a label: the mail gets it and leaves the inbox, or the label you have open, and stays in All mail. A mail you read in PM is marked read when you file it. Undo puts it back.",
+  },
+  "mail-file-gmail": {
+    title: "Turn on filing for Gmail",
+    body: "PM only reads a Gmail account until you turn this on. Google then asks, in your browser, to let PM change your mail's labels and make new ones; leave every box ticked. After that PM names the label it expects for each mail and moves it there when you press, and never by itself. It can't delete or send mail.",
   },
   "mail-sort": {
     title: "Sort what you've read",
@@ -170,7 +174,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-gmail": {
     title: "Gmail",
-    body: "Reads a Google account's mail into the Mail tab. PM never changes, moves, deletes or sends anything there. It copies who wrote, the subject, the date and the labels of all your mail and the text of the last 90 days, encrypted on this computer and in no backup. Google's Gmail API must be on in your Cloud project. Reconnect means Google signed PM out; the mail already here is kept. Remove takes PM's copy and its Gmail sign-in away; your mailbox stays as it is.",
+    body: "Reads a Google account's mail into the Mail tab. PM only reads it until you press Turn on filing: then it moves a mail to a label, or makes one, when you press it in the Mail tab. It never deletes or sends anything. It copies who wrote, the subject, the date and the labels of all your mail and the text of the last 90 days, encrypted on this computer and in no backup. Google's Gmail API must be on in your Cloud project. Reconnect means Google signed PM out; the mail already here is kept. Remove takes PM's copy and its Gmail sign-in away; your mailbox stays as it is.",
   },
   "settings-outlook-mail": {
     title: "Outlook Mail",
@@ -178,7 +182,7 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "settings-apple-contacts": {
     title: "Apple (iCloud) accounts",
-    body: "Shows your iCloud calendars and iCloud Mail (read-only) and brings iCloud contacts into People. Copy once copies contacts and deletes PM's copy of the password, unless your iCloud calendars or mail use it. Keep in sync checks every 15 minutes while PM is open. Contact changes go to iCloud only while Send my PM changes to iCloud is on. Remove… never removes anyone from PM; if you forget the links, linking again brings everyone in as new people. Unlink removes the account and PM's copy of the password; delete the password itself at account.apple.com. Reconnect means you need a new app-specific password.",
+    body: "Shows your iCloud calendars (read-only) and iCloud Mail and brings iCloud contacts into People. Copy once copies contacts and deletes PM's copy of the password, unless your iCloud calendars or mail use it. Keep in sync checks every 15 minutes while PM is open. Contact changes go to iCloud only while Send my PM changes to iCloud is on. Remove… never removes anyone from PM; if you forget the links, linking again brings everyone in as new people. Unlink removes the account and PM's copy of the password; delete the password itself at account.apple.com. Reconnect means you need a new app-specific password.",
   },
   "settings-apple-calendar": {
     title: "Apple (iCloud) Calendar",

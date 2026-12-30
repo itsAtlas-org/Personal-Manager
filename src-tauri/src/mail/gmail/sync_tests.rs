@@ -12,14 +12,15 @@ use serde_json::{json, Value};
 
 use super::*;
 use crate::error::Result;
+use crate::mail::gmail::change::{Change, What};
 use crate::mail::gmail::Answer;
 use crate::mail::store::{MailRow, Scope, Wanted};
 
 const DB_KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
-const SOURCE: &str = "gmail:mia@example.org";
+pub(in crate::mail) const SOURCE: &str = "gmail:mia@example.org";
 
-struct TestStore {
-    conn: Connection,
+pub(in crate::mail) struct TestStore {
+    pub(in crate::mail) conn: Connection,
     told: Cell<u32>,
     _dir: tempfile::TempDir,
 }
@@ -33,10 +34,10 @@ impl Store for TestStore {
     }
 }
 
-fn a_store() -> TestStore {
+pub(in crate::mail) fn a_store() -> TestStore {
     let dir = tempfile::tempdir().unwrap();
     let conn = crate::db::open(&dir.path().join("pm.sqlite"), DB_KEY).unwrap();
-    store::link_gmail(&conn, "mia@example.org").unwrap();
+    store::link_gmail(&conn, "mia@example.org", false).unwrap();
     TestStore {
         conn,
         told: Cell::new(0),
@@ -44,28 +45,31 @@ fn a_store() -> TestStore {
     }
 }
 
-fn now() -> DateTime<Utc> {
+pub(in crate::mail) fn now() -> DateTime<Utc> {
     "2026-12-29T12:00:00Z".parse().unwrap()
 }
 
 #[derive(Clone)]
-struct Letter {
+pub(in crate::mail) struct Letter {
     id: String,
     labels: Vec<String>,
     at: i64,
+    from: String,
     subject: String,
     words: String,
 }
 
-/// A mailbox at Gmail. Every change goes through [`Gmail::change`], which writes its history.
+/// A mailbox at Gmail. Every change goes through [`Gmail::happen`], which writes its history.
 #[derive(Default)]
-struct Gmail {
-    labels: RefCell<Vec<(String, String)>>,
+pub(in crate::mail) struct Gmail {
+    pub(in crate::mail) labels: RefCell<Vec<(String, String)>>,
     letters: RefCell<Vec<Letter>>,
     history: RefCell<Vec<Value>>,
     /// History before this is forgotten.
     forgotten: Cell<usize>,
-    asked: RefCell<Vec<String>>,
+    pub(in crate::mail) asked: RefCell<Vec<String>>,
+    /// Refuse to change anything, with this status and these words.
+    pub(in crate::mail) no_changes: Cell<Option<(u16, &'static str)>>,
     /// What to answer instead, where the question holds these words.
     odd: RefCell<Vec<(String, u16, String)>>,
     /// Refuse everything after so many questions, with this status.
@@ -73,12 +77,24 @@ struct Gmail {
 }
 
 impl Gmail {
-    fn letter(&self, id: &str, day: &str, subject: &str, labels: &[&str]) {
+    pub(in crate::mail) fn letter(&self, id: &str, day: &str, subject: &str, labels: &[&str]) {
+        self.letter_from("Ann <ann@example.org>", id, day, subject, labels);
+    }
+
+    pub(in crate::mail) fn letter_from(
+        &self,
+        from: &str,
+        id: &str,
+        day: &str,
+        subject: &str,
+        labels: &[&str],
+    ) {
         let at: DateTime<Utc> = format!("{day}T09:00:00Z").parse().unwrap();
         self.letters.borrow_mut().push(Letter {
             id: id.into(),
             labels: labels.iter().map(|l| l.to_string()).collect(),
             at: at.timestamp(),
+            from: from.into(),
             subject: subject.into(),
             words: format!("The words of {subject}."),
         });
@@ -87,7 +103,7 @@ impl Gmail {
             .push(json!({"messagesAdded": [{"message": {"id": id}}]}));
     }
 
-    fn change(&self, id: &str, on: &[&str], off: &[&str]) {
+    pub(in crate::mail) fn happen(&self, id: &str, on: &[&str], off: &[&str]) {
         let mut letters = self.letters.borrow_mut();
         let letter = letters.iter_mut().find(|l| l.id == id).unwrap();
         letter.labels.retain(|l| !off.contains(&l.as_str()));
@@ -101,14 +117,14 @@ impl Gmail {
         self.history.borrow_mut().push(happened);
     }
 
-    fn delete(&self, id: &str) {
+    pub(in crate::mail) fn delete(&self, id: &str) {
         self.letters.borrow_mut().retain(|l| l.id != id);
         self.history
             .borrow_mut()
             .push(json!({"messagesDeleted": [{"message": {"id": id}}]}));
     }
 
-    fn asked_for(&self, part: &str) -> usize {
+    pub(in crate::mail) fn asked_for(&self, part: &str) -> usize {
         let asked = self.asked.borrow();
         asked.iter().filter(|a| a.contains(part)).count()
     }
@@ -178,7 +194,7 @@ impl Gmail {
                     "id": l.id, "labelIds": l.labels, "internalDate": (l.at * 1000).to_string(),
                     "historyId": self.history.borrow().len().to_string(),
                     "payload": {"mimeType": "text/plain", "headers": [
-                        {"name": "From", "value": "Ann <ann@example.org>"},
+                        {"name": "From", "value": l.from},
                         {"name": "Subject", "value": l.subject},
                     ]}
                 });
@@ -189,6 +205,96 @@ impl Gmail {
                 (200, out)
             }
         }
+    }
+}
+
+impl Gmail {
+    /// The labels a mail wears, or none when it isn't there.
+    pub(in crate::mail) fn worn(&self, id: &str) -> Vec<String> {
+        let letters = self.letters.borrow();
+        let mut worn = letters
+            .iter()
+            .find(|l| l.id == id)
+            .map(|l| l.labels.clone())
+            .unwrap_or_default();
+        worn.sort();
+        worn
+    }
+
+    fn relabel(&self, ids: &[&str], body: &Value) -> (u16, &'static str) {
+        let list = |key: &str| -> Vec<String> {
+            let ids = body[key].as_array().unwrap();
+            ids.iter()
+                .map(|l| l.as_str().unwrap().to_string())
+                .collect()
+        };
+        let (on, off) = (list("addLabelIds"), list("removeLabelIds"));
+        let known = |l: &String| {
+            ["INBOX", "UNREAD"].contains(&l.as_str())
+                || self.labels.borrow().iter().any(|(id, _)| id == l)
+        };
+        if !on.iter().chain(&off).all(known) {
+            return (400, r#"{"error":{"message":"labelId not found"}}"#);
+        }
+        let there = |id: &&str| self.letters.borrow().iter().any(|l| l.id == **id);
+        if !ids.iter().all(there) {
+            return (404, "");
+        }
+        for id in ids {
+            // Only what changes anything is history.
+            let worn = self.worn(id);
+            let on: Vec<&str> = on.iter().map(String::as_str).collect();
+            let off: Vec<&str> = off.iter().map(String::as_str).collect();
+            let has = |l: &&str| worn.iter().any(|w| w == l);
+            let on: Vec<&str> = on.into_iter().filter(|l| !has(l)).collect();
+            let off: Vec<&str> = off.into_iter().filter(has).collect();
+            if !on.is_empty() || !off.is_empty() {
+                self.happen(id, &on, &off);
+            }
+        }
+        // Empty, as the answer to a change of many is.
+        (200, "")
+    }
+}
+
+impl Change for &Gmail {
+    async fn change(&self, what: What<'_>, body: &Value) -> Answer<(u16, String)> {
+        self.asked.borrow_mut().push(format!("{what:?} {body}"));
+        if let Some((status, words)) = self.no_changes.get() {
+            return Ok((status, words.into()));
+        }
+        Ok(match what {
+            What::One(id) => match self.relabel(&[id], body) {
+                (200, _) => (
+                    200,
+                    json!({"id": id, "labelIds": self.worn(id)}).to_string(),
+                ),
+                (status, words) => (status, words.into()),
+            },
+            What::Many => {
+                let ids: Vec<&str> = body["ids"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|id| id.as_str().unwrap())
+                    .collect();
+                let (status, words) = self.relabel(&ids, body);
+                (if status == 200 { 204 } else { status }, words.into())
+            }
+            What::NewLabel => {
+                let name = body["name"].as_str().unwrap().to_string();
+                let mut labels = self.labels.borrow_mut();
+                if ["spam", "drafts"].contains(&name.as_str()) {
+                    (400, json!({}).to_string())
+                } else if labels.iter().any(|(_, n)| *n == name) {
+                    (409, json!({}).to_string())
+                } else {
+                    let id = format!("Label_{}", labels.len() + 1);
+                    labels.push((id.clone(), name));
+                    (200, json!({"id": id}).to_string())
+                }
+            }
+        })
     }
 }
 
@@ -219,12 +325,12 @@ impl Ask for &Gmail {
     }
 }
 
-async fn read(store: &TestStore, gmail: &Gmail) -> Step<Report> {
+pub(in crate::mail) async fn read(store: &TestStore, gmail: &Gmail) -> Step<Report> {
     gmail.asked.borrow_mut().clear();
     pass(store, &mut Client::new(gmail), SOURCE, now()).await
 }
 
-fn rows(store: &TestStore, scope: Scope) -> Vec<MailRow> {
+pub(in crate::mail) fn rows(store: &TestStore, scope: Scope) -> Vec<MailRow> {
     let wanted = Wanted {
         scope,
         words: String::new(),
@@ -234,18 +340,18 @@ fn rows(store: &TestStore, scope: Scope) -> Vec<MailRow> {
     store::list(&store.conn, &wanted).unwrap().rows
 }
 
-fn subjects(store: &TestStore, scope: Scope) -> Vec<String> {
+pub(in crate::mail) fn subjects(store: &TestStore, scope: Scope) -> Vec<String> {
     rows(store, scope).into_iter().map(|r| r.subject).collect()
 }
 
 /// The folder a label became, by its name.
-fn folder(store: &TestStore, name: &str) -> Scope {
+pub(in crate::mail) fn folder(store: &TestStore, name: &str) -> Scope {
     let folders = store::folder_rows(&store.conn).unwrap();
     let id = folders[SOURCE].iter().find(|f| f.name == name).unwrap().id;
     Scope::Folder { id }
 }
 
-fn a_mailbox() -> Gmail {
+pub(in crate::mail) fn a_mailbox() -> Gmail {
     let gmail = Gmail::default();
     gmail
         .labels
@@ -319,9 +425,9 @@ async fn what_happens_at_gmail_happens_here() {
     read(&store, &gmail).await.unwrap();
 
     gmail.letter("b1", "2026-12-29", "Tickets", &["INBOX", "UNREAD"]);
-    gmail.change("a4", &["Label_1"], &["INBOX", "UNREAD", "STARRED"]);
-    gmail.change("a2", &["TRASH"], &["INBOX"]);
-    gmail.change("a6", &["INBOX"], &["SPAM"]);
+    gmail.happen("a4", &["Label_1"], &["INBOX", "UNREAD", "STARRED"]);
+    gmail.happen("a2", &["TRASH"], &["INBOX"]);
+    gmail.happen("a6", &["INBOX"], &["SPAM"]);
     gmail.delete("a3");
     // New, and gone again before PM looked.
     gmail.letter("b2", "2026-12-29", "Never mind", &["INBOX"]);
@@ -340,14 +446,14 @@ async fn what_happens_at_gmail_happens_here() {
     // Read in PM, then marked unread at Gmail: unread again.
     let id = rows(&store, Scope::Inboxes)[0].id;
     store::put_opened(&store.conn, id, true).unwrap();
-    gmail.change("b1", &[], &["UNREAD"]);
+    gmail.happen("b1", &[], &["UNREAD"]);
     read(&store, &gmail).await.unwrap();
-    gmail.change("b1", &["UNREAD"], &[]);
+    gmail.happen("b1", &["UNREAD"], &[]);
     read(&store, &gmail).await.unwrap();
     assert!(rows(&store, Scope::Inboxes)[0].unread);
 
     // Out of the bin: back.
-    gmail.change("a2", &["INBOX"], &["TRASH"]);
+    gmail.happen("a2", &["INBOX"], &["TRASH"]);
     read(&store, &gmail).await.unwrap();
     assert_eq!(subjects(&store, Scope::Inboxes).len(), 3);
 }
@@ -384,8 +490,8 @@ async fn where_the_history_was_forgotten_the_lists_are_compared() {
     let (store, gmail) = (a_store(), a_mailbox());
     read(&store, &gmail).await.unwrap();
     gmail.delete("a2");
-    gmail.change("a4", &["Label_1"], &["UNREAD", "INBOX"]);
-    gmail.change("a3", &["STARRED"], &[]);
+    gmail.happen("a4", &["Label_1"], &["UNREAD", "INBOX"]);
+    gmail.happen("a3", &["STARRED"], &[]);
     gmail.letter("b1", "2026-12-29", "Tickets", &["INBOX"]);
     gmail.forgotten.set(gmail.history.borrow().len());
     read(&store, &gmail).await.unwrap();
@@ -462,6 +568,7 @@ async fn an_account_goes_with_all_that_was_its_own() {
     let sign_in = store::SignIn {
         address: "mia@icloud.com".into(),
         login: "mia".into(),
+        files: false,
     };
     store::link(&store.conn, "mia@icloud.com", &sign_in).unwrap();
     let accounts = store::accounts(&store.conn).unwrap();
@@ -469,7 +576,7 @@ async fn an_account_goes_with_all_that_was_its_own() {
     assert_eq!(providers, [store::Provider::Gmail, store::Provider::Icloud]);
 
     // Linked again, everything is still there.
-    store::link_gmail(&store.conn, "Mia@Example.org").unwrap();
+    store::link_gmail(&store.conn, "Mia@Example.org", false).unwrap();
     assert_eq!(rows(&store, Scope::Everything).len(), 4);
     let count = |table: &str| -> i64 {
         let sql = format!("SELECT COUNT(*) FROM {table}");
@@ -594,7 +701,7 @@ async fn a_history_or_a_label_pm_cant_read_is_gone_around() {
     let (store, gmail) = (a_store(), a_mailbox());
     read(&store, &gmail).await.unwrap();
     gmail.letter("b1", "2026-12-29", "Tickets", &["INBOX"]);
-    gmail.change("a3", &["STARRED"], &[]);
+    gmail.happen("a3", &["STARRED"], &[]);
     gmail.answers_oddly("history?", 400, "");
     gmail.answers_oddly("labelIds=Label_1", 400, "");
     // The newest mail doesn't say where the history stands, the next one does.
