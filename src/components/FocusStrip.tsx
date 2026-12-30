@@ -15,8 +15,14 @@ import type { AssistantProposed, FocusStripLine } from "../lib/types";
 import { AssistantAsk } from "./assistant/AssistantAsk";
 import { ModName } from "./mods/ModName";
 import { UndoStrip, useUndoNotices } from "./people/UndoStrip";
-import { Button, Callout, cn } from "./ui";
+import { Button, Callout } from "./ui";
 import { useOpenFocusLine } from "./useOpenFocusLine";
+
+type Going = "later" | "for_good";
+const AWAY: { going: Going; label: string }[] = [
+  { going: "later", label: "Later" },
+  { going: "for_good", label: "Don't show again" },
+];
 
 export function FocusStrip({
   shown,
@@ -28,7 +34,7 @@ export function FocusStrip({
   const undo = useUndoNotices();
   const [error, setError] = useState<string | null>(null);
 
-  async function goAway(key: string, going: "later" | "for_good") {
+  async function goAway(key: string, going: Going) {
     setError(null);
     try {
       await sendFocusLineAway(key, going);
@@ -59,7 +65,7 @@ function Strip({
 }: {
   shown: FocusStripLine;
   onOpenMod?: (view: ModView) => void;
-  onAway: (key: string, going: "later" | "for_good") => Promise<void>;
+  onAway: (key: string, going: Going) => Promise<void>;
 }) {
   const row = useModRows().rows.find((r) => r.id === from?.mod_id);
   const opener = useOpenFocusLine(from?.mod_id ?? null, from?.tab ?? null, onOpenMod);
@@ -108,6 +114,17 @@ function Strip({
       {line.detail && <span className="ml-2 inline-block text-xs text-ink3">{line.detail}</span>}
     </>
   );
+  const away = AWAY.map(({ going, label }) => (
+    <Button
+      key={going}
+      size="sm"
+      variant="tertiary"
+      disabled={busy}
+      onClick={() => void run(() => onAway(key, going))}
+    >
+      {label}
+    </Button>
+  ));
   return (
     <section className="pm-focus-strip group" aria-label="Line of the day" data-help="focus-strip">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
@@ -130,44 +147,31 @@ function Strip({
             From <ModName name={row?.name ?? from.mod_id} />
           </span>
         )}
+        {/* A mod's line stays calm until it is pointed at. */}
+        {!pick && (
+          <div className="ml-auto flex gap-1 opacity-0 transition focus-within:opacity-100 group-hover:opacity-100">
+            {away}
+          </div>
+        )}
       </div>
       {facts.length > 0 && (
         <p className="mt-1 text-xs text-ink3 [overflow-wrap:anywhere]">{facts.join(" · ")}</p>
       )}
-      <div
-        className={cn(
-          "-ml-2 mt-1 flex flex-wrap gap-1",
-          // A line of a mod's stays calm until it is pointed at.
-          !pick && "opacity-0 transition focus-within:opacity-100 group-hover:opacity-100",
-        )}
-      >
-        {pick && press && (
-          <Button size="sm" variant="tertiary" title={press.title} onClick={press.act}>
-            Open
-          </Button>
-        )}
-        {pick && !asked && (
-          <Button size="sm" variant="tertiary" disabled={busy} onClick={() => void makeTask()}>
-            Make it a task
-          </Button>
-        )}
-        <Button
-          size="sm"
-          variant="tertiary"
-          disabled={busy}
-          onClick={() => void run(() => onAway(key, "later"))}
-        >
-          Later
-        </Button>
-        <Button
-          size="sm"
-          variant="tertiary"
-          disabled={busy}
-          onClick={() => void run(() => onAway(key, "for_good"))}
-        >
-          Don&apos;t show again
-        </Button>
-      </div>
+      {pick && (
+        <div className="-ml-2 mt-1 flex flex-wrap gap-1">
+          {press && (
+            <Button size="sm" variant="tertiary" title={press.title} onClick={press.act}>
+              Open
+            </Button>
+          )}
+          {!asked && (
+            <Button size="sm" variant="tertiary" disabled={busy} onClick={() => void makeTask()}>
+              Make it a task
+            </Button>
+          )}
+          {away}
+        </div>
+      )}
       {asked && (
         <AssistantAsk key={asked.entries[0].id} proposed={asked} onDone={() => setAsked(null)} />
       )}
