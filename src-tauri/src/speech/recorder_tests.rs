@@ -517,10 +517,10 @@ fn a_meeting_nobody_spoke_in_makes_no_document() {
 
 /// A real meeting: speak for some seconds once it says "Recording". By hand, on a data folder that has the
 /// engine and the model (`the_real_engine…` in `tests.rs` makes one):
-///   PM_SPEECH_SMOKE_DATA=/that/folder cargo test … a_real_meeting -- --ignored --nocapture
+///   PM_SPEECH_SMOKE_DATA=/that/folder cargo test … by_hand_a_real -- --ignored --nocapture
 #[test]
 #[ignore = "needs a microphone, somebody who speaks, and the real engine"]
-fn a_real_meeting_is_written_down() {
+fn by_hand_a_real_meeting_is_written_down() {
     struct Real {
         speech: crate::speech::Speech,
         text: Mutex<Option<String>>,
