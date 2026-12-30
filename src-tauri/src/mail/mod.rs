@@ -15,6 +15,7 @@
 //!   [`outlook::send`] and [`smtp`] (iCloud's) are its three ways, each only once the person turned sending
 //!   on for the account.
 //! - [`shape`] and [`text`]: which part of a mail is its text, and that text as plain words. Pure.
+//! - [`files`]: a file that came with a mail, fetched when the person asks for it.
 //! - [`store`]: the tables, and the only code that touches them.
 //! - [`sync`]: one iCloud account's pass.
 //! - [`filing`]: moving a mail to a folder, on the person's press: the one place that changes a mailbox.
@@ -38,6 +39,7 @@
 
 pub mod copying;
 pub mod filed;
+pub mod files;
 pub mod filing;
 pub mod gmail;
 pub mod imap;
@@ -737,6 +739,7 @@ pub(crate) fn sources() -> Vec<(&'static str, &'static str)> {
         ("mod.rs", shipped(include_str!("mod.rs"))),
         ("copying.rs", shipped(include_str!("copying.rs"))),
         ("filed.rs", shipped(include_str!("filed.rs"))),
+        ("files.rs", include_str!("files.rs")),
         ("filing.rs", shipped(include_str!("filing.rs"))),
         ("learn.rs", shipped(include_str!("learn.rs"))),
         ("letter.rs", shipped(include_str!("letter.rs"))),
@@ -894,7 +897,7 @@ mod tests {
     /// show it, link its account and take it out of a backup. A new one is a decision, not an accident.
     #[test]
     fn nothing_else_in_pm_can_reach_the_mail() {
-        const MAY: [&str; 14] = [
+        const MAY: [&str; 15] = [
             "mail/",
             "commands/calendars.rs",
             "commands/mail.rs",
@@ -902,6 +905,7 @@ mod tests {
             "commands/mail_google.rs",
             "commands/mail_outlook.rs",
             "commands/mail_send.rs",
+            "commands/mail_files.rs",
             "commands/connectors.rs",
             "commands/mail_page.rs",
             "commands/icloud.rs",
@@ -925,7 +929,7 @@ mod tests {
         walk(&root, &mut files);
         assert!(files.len() > 200, "the tree was read");
         let names = regex::Regex::new(
-            r"\bmail_messages\b|\bmail_folders\b|\bmail_labels\b|\bmail_filings\b|\bmail_drafts\b|\bmail_google\b|\bmail_outlook\b|\bmail::|\bcommands::mail\b|\.mail\b\s*\.",
+            r"\bmail_messages\b|\bmail_folders\b|\bmail_labels\b|\bmail_filings\b|\bmail_drafts\b|\bmail_draft_files\b|\bmail_google\b|\bmail_outlook\b|\bmail::|\bcommands::mail\b|\.mail\b\s*\.",
         )
         .unwrap();
         let mut seen = 0;
@@ -943,6 +947,7 @@ mod tests {
                 source = source.replace("DROP TABLE mail_folders;", "");
                 source = source.replace("DROP TABLE mail_filings;", "");
                 source = source.replace("DROP TABLE mail_drafts;", "");
+                source = source.replace("DROP TABLE mail_draft_files;", "");
             }
             if names.is_match(&source) {
                 seen += 1;

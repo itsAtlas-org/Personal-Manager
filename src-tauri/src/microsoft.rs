@@ -199,6 +199,10 @@ pub async fn authorized_get_bytes(token_key: &str, url: &str, max_bytes: usize) 
 
 /// The most bytes [`authorized_read`] takes of one answer.
 const MOST_READ: usize = 24 * 1024 * 1024;
+/// And [`authorized_read_file`], which gets a file as letters, a third larger than it is.
+const MOST_FILE: usize = 72 * 1024 * 1024;
+const READ_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+const FILE_WAIT: std::time::Duration = std::time::Duration::from_secs(600);
 
 /// What Graph answered to a read, whatever the status.
 pub struct GraphReply {
@@ -214,24 +218,57 @@ pub struct GraphReply {
 /// refusal in fixed words of its own. An address that isn't Graph's is refused, not asked without the
 /// sign-in. A 429 is handed back at once. Refreshes as [`authorized_get`] does.
 pub async fn authorized_read(token_key: &str, url: &str, prefer: &[&str]) -> Result<GraphReply> {
+    read_within(token_key, url, prefer, READ_WAIT, MOST_READ).await
+}
+
+/// [`authorized_read`] for a whole file, which is larger and may take minutes on a slow line.
+pub async fn authorized_read_file(
+    token_key: &str,
+    url: &str,
+    prefer: &[&str],
+) -> Result<GraphReply> {
+    read_within(token_key, url, prefer, FILE_WAIT, MOST_FILE).await
+}
+
+async fn read_within(
+    token_key: &str,
+    url: &str,
+    prefer: &[&str],
+    wait: std::time::Duration,
+    most: usize,
+) -> Result<GraphReply> {
     only_graph(url)?;
     let client_id = client_id()?;
     let mut token = load_token(token_key)?;
     if token.expiry <= oauth_loopback::now_unix() + 60 {
         token = do_refresh(&client_id, token_key, false).await?;
     }
-    let reply = read_with_token(&token, url, prefer).await?;
+    let reply = say_get(&token, url, prefer, wait, most).await?;
     if reply.status != 401 {
         return Ok(reply);
     }
     token = do_refresh(&client_id, token_key, true).await?;
-    read_with_token(&token, url, prefer).await
+    say_get(&token, url, prefer, wait, most).await
 }
 
 /// [`authorized_read`] with a token in hand, right after a consent and before it is saved.
 pub async fn read_with_token(token: &Token, url: &str, prefer: &[&str]) -> Result<GraphReply> {
+    say_get(token, url, prefer, READ_WAIT, MOST_READ).await
+}
+
+/// The one way every read of [`GraphReply`] goes out.
+async fn say_get(
+    token: &Token,
+    url: &str,
+    prefer: &[&str],
+    wait: std::time::Duration,
+    most: usize,
+) -> Result<GraphReply> {
     only_graph(url)?;
-    let mut request = http()?.get(url).bearer_auth(token.access_token.expose());
+    let mut request = http()?
+        .get(url)
+        .timeout(wait)
+        .bearer_auth(token.access_token.expose());
     if !prefer.is_empty() {
         request = request.header("Prefer", prefer.join(", "));
     }
@@ -242,12 +279,10 @@ pub async fn read_with_token(token: &Token, url: &str, prefer: &[&str]) -> Resul
         .get(reqwest::header::RETRY_AFTER)
         .and_then(|v| v.to_str().ok())
         .and_then(|s| s.trim().parse().ok());
-    let body = read_capped_bytes(resp, MOST_READ)
-        .await
-        .map_err(|e| match e {
-            Error::Http(e) => Error::Http(e),
-            _ => Error::Other("Microsoft's answer was too large to read.".into()),
-        })?;
+    let body = read_capped_bytes(resp, most).await.map_err(|e| match e {
+        Error::Http(e) => Error::Http(e),
+        _ => Error::Other("Microsoft's answer was too large to read.".into()),
+    })?;
     Ok(GraphReply {
         status,
         body: String::from_utf8_lossy(&body).into_owned(),
@@ -267,6 +302,7 @@ pub async fn authorized_send_mail(token_key: &str, mail: String) -> Result<Graph
     let say = |token: Token, mail: String| async move {
         let resp = http()?
             .post(format!("{GRAPH_API}/me/sendMail"))
+            .timeout(FILE_WAIT)
             .bearer_auth(token.access_token.expose())
             .header(reqwest::header::CONTENT_TYPE, "text/plain")
             .body(mail)

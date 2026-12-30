@@ -15,6 +15,9 @@ const ipc = vi.hoisted(() => ({
   lookAtMailDraft: vi.fn(),
   sendMailDraft: vi.fn(),
   decideMailDraft: vi.fn(async () => {}),
+  attachToMailDraft: vi.fn(),
+  bringMailFiles: vi.fn(),
+  dropMailDraftFile: vi.fn(),
   mailDrafts: vi.fn(async (): Promise<unknown[]> => []),
   mailPeople: vi.fn(async (): Promise<unknown[]> => []),
   peopleGuestMatches: vi.fn(async (): Promise<unknown[]> => []),
@@ -55,6 +58,7 @@ const draft = (over: Partial<MailDraft> = {}): MailDraft => ({
   state: "draft",
   said: null,
   came_from: null,
+  files: [],
   files_left: 0,
   changed_at: "2026-12-30T10:00:00Z",
   ...over,
@@ -67,6 +71,7 @@ const look = (over: Partial<MailLookOver> = {}): MailLookOver => ({
   added: [],
   subject: "The room",
   words: "Yes, from two.",
+  files: [],
   seal: "s1",
   ...over,
 });
@@ -225,13 +230,10 @@ describe("a draft", () => {
     expect(ipc.discardMailDraft).toHaveBeenCalledWith(6);
   });
 
-  it("says where an answer goes when that isn't where the mail came from, and what stays behind", () => {
+  it("says where an answer goes when that isn't where the mail came from", () => {
     const quote = { head: "On 28 December, Tom wrote:", text: "Is it free?", forwarded: false };
     show(draft({ kind: "reply", came_from: "tom@pier4.example", quote }));
     expect(screen.getByText(/The mail came from tom@pier4.example/)).toBeTruthy();
-    cleanup();
-    show(draft({ kind: "forward", files_left: 2 }));
-    expect(screen.getByText(/2 files don’t go along/)).toBeTruthy();
   });
 
   it("goes without the quoted mail when that is left out", async () => {
@@ -241,6 +243,83 @@ describe("a draft", () => {
     await later(900);
     expect(saved().quoted).toBe(false);
     expect(screen.queryByText(/Is it free/)).toBeNull();
+  });
+});
+
+describe("files", () => {
+  const PLAN = { id: 1, name: "plan.pdf", size: 2048, own: true };
+  const MAP = { id: 2, name: "map.png", size: 1024, own: false };
+  const handed = draft({ kind: "forward", about: 9, to: [TOM], files_left: 2 });
+
+  it("are picked, left out again, and named before the mail goes", async () => {
+    ipc.attachToMailDraft.mockResolvedValue(draft({ files: [PLAN, { ...PLAN, id: 3 }] }));
+    ipc.dropMailDraftFile.mockResolvedValue(draft({ files: [PLAN] }));
+    ipc.lookAtMailDraft.mockResolvedValue(look({ files: [PLAN] }));
+    show(draft({ to: [TOM] }));
+    await press("Attach files");
+    expect(ipc.attachToMailDraft).toHaveBeenCalledWith(5);
+    const list = within(screen.getByRole("list", { name: "Files" }));
+    fireEvent.click(list.getAllByRole("button", { name: "Leave out plan.pdf" })[1]);
+    await act(async () => {});
+    expect(ipc.dropMailDraftFile).toHaveBeenCalledWith(5, 3);
+    expect(list.getAllByRole("listitem")).toHaveLength(1);
+    await press("Check and send");
+    const last = within(screen.getByRole("region", { name: "Before it goes" }));
+    expect(last.getByText("plan.pdf")).toBeTruthy();
+  });
+
+  it("stay as they are when picking is broken off, and say why one doesn't fit", async () => {
+    ipc.attachToMailDraft.mockResolvedValueOnce(null).mockRejectedValueOnce("Too large.");
+    show(draft({ files: [PLAN] }));
+    await press("Attach files");
+    expect(screen.getByText("plan.pdf")).toBeTruthy();
+    await press("Attach files");
+    expect(screen.getByText("Too large.")).toBeTruthy();
+  });
+
+  it("keep a mail with no word in it", async () => {
+    ipc.attachToMailDraft.mockResolvedValue(draft({ files: [PLAN] }));
+    const one = show(draft());
+    await press("Attach files");
+    one.unmount();
+    await later(10);
+    expect(ipc.discardMailDraft).not.toHaveBeenCalled();
+    // Those of a mail that is handed on came by themselves: nobody wrote anything yet.
+    const two = show(draft({ id: 6, kind: "forward", files: [MAP] }));
+    two.unmount();
+    await later(10);
+    expect(ipc.discardMailDraft).toHaveBeenCalledWith(6);
+  });
+
+  it("of a mail that is handed on come by themselves, and the last look waits for them", async () => {
+    let come: (d: MailDraft) => void = () => {};
+    ipc.bringMailFiles.mockReturnValue(new Promise<MailDraft>((r) => (come = r)));
+    show(handed);
+    expect(ipc.bringMailFiles).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(/Getting its 2 files/)).toBeTruthy();
+    await press("Check and send");
+    expect(ipc.lookAtMailDraft).not.toHaveBeenCalled();
+    ipc.lookAtMailDraft.mockResolvedValue(look({ files: [MAP] }));
+    await act(async () => come({ ...handed, files: [MAP], files_left: 0 }));
+    expect(ipc.lookAtMailDraft).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("map.png")).toBeTruthy();
+    expect(screen.queryByText(/go along/)).toBeNull();
+  });
+
+  it("that don't come are said, tried again, and marked in the last look", async () => {
+    let fail: (why: string) => void = () => {};
+    ipc.bringMailFiles.mockReturnValueOnce(new Promise((_, no) => (fail = no)));
+    ipc.bringMailFiles.mockRejectedValueOnce("You're offline.");
+    show(handed);
+    // Pressed while they were on their way: it stops at what happened.
+    await press("Check and send");
+    await act(async () => fail("You're offline."));
+    expect(ipc.lookAtMailDraft).not.toHaveBeenCalled();
+    expect(screen.getByText(/couldn’t get its 2 files/).textContent).toContain("You're offline.");
+    await press("Try again");
+    expect(ipc.bringMailFiles).toHaveBeenCalledTimes(2);
+    await press("Check and send");
+    expect(screen.getByText(/2 files don’t go along/)).toBeTruthy();
   });
 });
 

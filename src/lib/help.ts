@@ -110,15 +110,23 @@ export const HELP: Record<string, HelpEntry> = {
   },
   "mail-open": {
     title: "Reading a mail",
-    body: "The mail as its sender made it, drawn by PM on white paper: nothing in it can run, and point at a link to see where it really goes. The words are there at once, and the formatting follows from your mailbox. The small buttons beside the folders mark the mail unread and switch to Words only: just the text, for every mail, until you press Show formatting. Attached files are only named here: open them in Gmail, Outlook or iCloud Mail for now.",
+    body: "The mail as its sender made it, drawn by PM on white paper: nothing in it can run, and point at a link to see where it really goes. The words are there at once, and the formatting follows from your mailbox. The small buttons beside the folders mark the mail unread and switch to Words only: just the text, for every mail, until you press Show formatting.",
   },
   "mail-write": {
     title: "Writing and answering",
-    body: "New mail starts one; the arrows on an open mail answer its sender, answer everybody, or hand it on. PM names people from People and people you wrote to before. What you write is kept as a draft in PM on this computer while you type, not in your mailbox and in no backup, and waits under Not sent if you close it. Your text goes out as plain words. PM can't attach files yet, and a mail you hand on goes without its files.",
+    body: "New mail starts one; the arrows on an open mail answer its sender, answer everybody, or hand it on. PM names people from People and people you wrote to before. What you write is kept as a draft in PM on this computer while you type, not in your mailbox and in no backup, and waits under Not sent if you close it. Your text goes out as plain words.",
+  },
+  "mail-attach": {
+    title: "Files that go along",
+    body: "Attach files takes a copy of each into the draft, so changing the file afterwards doesn't change the mail. A mail you hand on brings its own files; the × leaves one out. Together they can be 25 MB from Gmail, 14 MB from iCloud and 2 MB from Outlook.",
+  },
+  "mail-files": {
+    title: "Files in a mail",
+    body: "Save fetches the file from your mailbox and puts it where you say. PM doesn't open it: it is marked as downloaded from the internet, so your computer can warn you before a program in it runs. Saved files aren't in PM's encrypted store.",
   },
   "mail-send-check": {
     title: "Before it goes",
-    body: "Exactly what goes out: from whom, everybody who gets it, blind copies too, and every word. On an answer, PM marks whoever wasn't on the mail you answer. Nothing goes until you press Send here, and no setting skips this. If it can't go, it stays a draft and says why; PM never sends it later by itself.",
+    body: "Exactly what goes out: from whom, everybody who gets it, blind copies too, every word and every file. On an answer, PM marks whoever wasn't on the mail you answer. Nothing goes until you press Send here, and no setting skips this. If it can't go, it stays a draft and says why; PM never sends it later by itself.",
   },
   "mail-send-on": {
     title: "Turn on sending",

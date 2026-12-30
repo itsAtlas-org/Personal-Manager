@@ -8,7 +8,7 @@
 
 import { useState, type ReactNode } from "react";
 import { openContextMenu } from "../../lib/contextMenu";
-import { formatBytes, formatWhen } from "../../lib/format";
+import { formatWhen } from "../../lib/format";
 import {
   labelsToShow,
   MAIL_PROVIDER,
@@ -30,6 +30,7 @@ import {
   WordsIcon,
 } from "../ui/ActionIcons";
 import { AccountDot } from "./MailBoxes";
+import { MailFiles } from "./MailFiles";
 import { MailPage } from "./MailPage";
 import { useMailPage } from "./useMailPage";
 
@@ -282,19 +283,7 @@ export function MailReader({
           This mail is very long, so PM shows only its start. The rest is in {there}.
         </p>
       )}
-      {mail.files.length > 0 && (
-        <section aria-label="Attached files" className="flex flex-col gap-1">
-          <h3 className="text-xs font-semibold text-ink3">Attached files</h3>
-          <ul className="m-0 flex list-none flex-col gap-1 p-0 text-sm text-ink2">
-            {mail.files.map((f, i) => (
-              <li key={i} className="break-all">
-                {f.name} <span className="text-xs text-ink3">{formatBytes(f.size)}</span>
-              </li>
-            ))}
-          </ul>
-          <p className="text-xs text-ink3">Open them in {there} for now.</p>
-        </section>
-      )}
+      {mail.files.length > 0 && <MailFiles key={row.id} mail={row.id} files={mail.files} />}
       {/* In the page, each link says where it goes when it is pointed at. */}
       {!look && mail.links.length > 0 && (
         <details>

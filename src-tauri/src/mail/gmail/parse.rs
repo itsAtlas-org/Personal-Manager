@@ -13,7 +13,7 @@ use serde::Deserialize;
 
 use crate::mail::imap::TEXT_LIMIT;
 use crate::mail::shape::{
-    choose, file, sent_name, MailFile, Shape, TextPart, MAX_DEPTH, MAX_FILES,
+    choose, file as as_named, sent_name, MailFile, Shape, TextPart, MAX_DEPTH, MAX_FILES,
 };
 use crate::mail::text::{self, Answering, Head, Text};
 
@@ -140,8 +140,18 @@ impl RawMail {
         walk(&self.payload, 0, &mut plain, &mut html, &mut files);
         Shape {
             text: choose(plain, html),
-            files,
+            files: files.into_iter().map(|(file, _)| file).collect(),
         }
+    }
+
+    /// The same files as [`RawMail::shape`] names, in the same order, each with what is in it.
+    pub fn files(&self) -> Vec<(MailFile, Option<Piece>)> {
+        let mut files = Vec::new();
+        walk(&self.payload, 0, &mut None, &mut None, &mut files);
+        files
+            .into_iter()
+            .map(|(file, p)| (file, p.piece()))
+            .collect()
     }
 
     /// The text as PM keeps it.
@@ -245,17 +255,22 @@ fn is_utf8(bytes: &[u8], cut: bool) -> bool {
 
 /// Gmail's base64, with or without the padding. What can't be read is no text.
 pub fn decoded(data: &str) -> Vec<u8> {
-    base64::engine::general_purpose::URL_SAFE_NO_PAD
-        .decode(data.trim_end_matches('='))
-        .unwrap_or_default()
+    file(data).unwrap_or_default()
 }
 
-fn walk(
-    part: &Part,
+/// The same for a file, where half of one is none.
+pub fn file(data: &str) -> Option<Vec<u8>> {
+    base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(data.trim_end_matches('='))
+        .ok()
+}
+
+fn walk<'a>(
+    part: &'a Part,
     depth: usize,
     plain: &mut Option<TextPart>,
     html: &mut Option<TextPart>,
-    files: &mut Vec<MailFile>,
+    files: &mut Vec<(MailFile, &'a Part)>,
 ) {
     if depth > MAX_DEPTH {
         return;
@@ -282,7 +297,7 @@ fn walk(
     }
     if attached || named {
         if files.len() < MAX_FILES {
-            files.push(file(Some(&part.filename), part.body.size));
+            files.push((as_named(Some(&part.filename), part.body.size), part));
         }
         // What a forwarded mail holds is that mail's, not this one's.
         return;

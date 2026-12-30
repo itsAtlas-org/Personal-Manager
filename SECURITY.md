@@ -219,13 +219,17 @@ is. Removing the account deletes the copy and the sign-in here. Microsoft gives 
 access, so PM links to the page where you do. An error shows PM's own words and never quotes Microsoft's reply.
 
 **Sending mail.** PM sends from an account only after you turned that on for it, and each mail only when you press
-Send on a page that shows who gets it and every word. No setting skips that page, and the assistant, mods and
+Send on a page that shows who gets it, every word and the name of every file. No setting skips that page, and the assistant, mods and
 connected apps can't send. A stolen sign-in with sending on could send mail as you. Gmail and Outlook mail
 goes through the services above; iCloud mail goes to `smtp.mail.me.com` over an encrypted line with the same app-specific
 password. A mail names no program, and nothing in it reports back when it is read. Mails you
-haven't sent are in the encrypted database only, not in your mailbox, a backup or an export. **Turn off sending**
+haven't sent, with a copy of the files you attach, are in the encrypted database only, not in your mailbox, a backup or an export. **Turn off sending**
 in Settings stops PM from sending; Google's or Microsoft's permission itself ends when you remove the account
 there.
+
+**Files in mail.** PM fetches a file that came with a mail only when you press Save on it, or when you hand that
+mail on. It never opens one. A saved file lies unencrypted where you put it, and is marked as downloaded from the
+internet, so that Windows and macOS warn before a program in it runs.
 
 **Google Contacts.** Linking an account for People asks Google for `contacts.readonly`, to read its
 contacts, and two non-sensitive sign-in scopes, `userinfo.email` and `openid`, with which PM asks

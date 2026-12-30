@@ -24,6 +24,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "3.354.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Save the files of a mail. PM never opens one itself, and marks it as downloaded, so your computer warns before a program in it runs.",
+      "Attach files to a mail. A forwarded mail brings its own, and you can leave one out. The last look before sending names every file.",
+    ],
+  },
+  {
     version: "3.353.0-alpha",
     date: "2026-12-30",
     highlights: [

@@ -464,3 +464,97 @@ fn a_mail_pm_has_only_the_start_of_says_so_when_it_is_handed_on() {
     let text = quoted(&about(&v.conn, Kind::Forward, &got, &plain()));
     assert_eq!(text.chars().count(), MOST_QUOTE + 6);
 }
+
+fn along(name: &str, bytes: &[u8]) -> Along {
+    Along {
+        name: name.into(),
+        bytes: bytes.to_vec(),
+    }
+}
+
+#[test]
+fn files_go_along_as_they_were_seen_and_change_what_was_seen() {
+    let v = vault();
+    let id = ready(&v.conn);
+    let bare = look(&v.conn, id).unwrap();
+    let new = [along("plan.pdf", b"four"), along("../n\u{f6}tes.txt", b"")];
+    let d = add_files(&v.conn, id, &new, true).unwrap();
+    let names: Vec<_> = d
+        .files
+        .iter()
+        .map(|f| (f.name.as_str(), f.size, f.own))
+        .collect();
+    assert_eq!(names, [("plan.pdf", 4, true), ("_n\u{f6}tes.txt", 0, true)]);
+    let seen = look(&v.conn, id).unwrap();
+    assert_eq!(seen.files, d.files);
+    assert_ne!(seen.seal, bare.seal);
+
+    // Another file of the same name and size isn't the one that was seen.
+    let d = drop_file(&v.conn, id, d.files[0].id).unwrap();
+    assert_eq!(d.files.len(), 1);
+    drop_file(&v.conn, id, d.files[0].id).unwrap();
+    add_files(
+        &v.conn,
+        id,
+        &[along("plan.pdf", b"f0ur"), new[1].clone()],
+        true,
+    )
+    .unwrap();
+    assert!(claim(&v.conn, id, &seen.seal, now()).is_err());
+    let seen = look(&v.conn, id).unwrap();
+    let claimed = claim(&v.conn, id, &seen.seal, now()).unwrap();
+    assert_eq!(claimed.letter.files[0], along("plan.pdf", b"f0ur"));
+    // On its way it takes no more, and loses none.
+    assert!(add_files(&v.conn, id, &new, true).is_err());
+    assert!(drop_file(&v.conn, id, seen.files[0].id).is_err());
+
+    settle(&v.conn, id, crate::mail::send::Fate::Sent).unwrap();
+    let left: i64 = v
+        .conn
+        .query_row("SELECT count(*) FROM mail_draft_files", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(left, 0, "a mail that went takes its files with it");
+}
+
+#[test]
+fn the_files_of_a_mail_that_is_handed_on_come_along_once() {
+    let v = vault();
+    let mut got = mail(&v.conn, &tom(), &[mia()], &[]);
+    got.files = vec![crate::mail::shape::MailFile {
+        name: "plan.pdf".into(),
+        size: 9,
+    }];
+    let d = about(&v.conn, Kind::Forward, &got, &plain());
+    assert_eq!(d.files_left, 1);
+    let d = add_files(&v.conn, d.id, &[along("plan.pdf", b"four")], false).unwrap();
+    assert_eq!((d.files_left, d.files.len(), d.files[0].own), (0, 1, false));
+    let d = add_files(&v.conn, d.id, &[along("plan.pdf", b"four")], false).unwrap();
+    assert_eq!(d.files.len(), 1, "a second press brings nothing twice");
+    // One that is left out stays out.
+    let d = drop_file(&v.conn, d.id, d.files[0].id).unwrap();
+    assert_eq!((d.files_left, d.files.len()), (0, 0));
+}
+
+#[test]
+fn a_mail_takes_no_more_than_who_sends_it_does() {
+    let v = vault();
+    let id = ready(&v.conn);
+    let many: Vec<Along> = (0..=MOST_FILES).map(|_| along("a", b"")).collect();
+    assert!(add_files(&v.conn, id, &many, true).is_err());
+    let half = along("half.zip", &vec![0; 13_000_000]);
+    add_files(&v.conn, id, std::slice::from_ref(&half), true).unwrap();
+    look(&v.conn, id).unwrap();
+    assert!(add_files(&v.conn, id, &[half], true).is_err());
+    assert_eq!(draft(&v.conn, id).unwrap().files.len(), 1);
+    let takes = |p| most_of_files(p).0;
+    assert!(takes(Provider::Outlook) < takes(Provider::Icloud));
+    // Written as letters, once and for Microsoft twice, it still fits what each of them takes.
+    for (provider, most) in [
+        (Provider::Gmail, 36_700_160.0),
+        (Provider::Icloud, 20_000_000.0),
+        (Provider::Outlook, 4_000_000.0 * 3.0 / 4.0),
+    ] {
+        let written = takes(provider) as f64 * 4.0 / 3.0 * 78.0 / 76.0;
+        assert!(written + 100_000.0 < most, "{provider:?}");
+    }
+}
