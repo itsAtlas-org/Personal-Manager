@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // What the main window adds to the page hooks a mod's page actions use (`modPageHooks.ts`; PR C, K5): PM's
-// own task editor for `ui.openTaskEditor`, the "Map data" window for `ui.openMapData`, the way to the People
-// tab for `ui.openPerson`, and to the document engine's setup for MOD-5007's "Set it up". It sits in App beside the document reader, which is
+// own task editor for `ui.openTaskEditor`, the "Map data" window for `ui.openMapData`, the list of
+// repeating events for `ui.pickCalendarEvents`, the way to the People tab for `ui.openPerson`, and to the document engine's setup for MOD-5007's "Set it up". It sits in App beside the document reader, which is
 // where every surface a frame can be on already reaches PM's own views from, so what is opened here stays
 // when the mod's tab is left.
 //
@@ -24,6 +24,7 @@ import type { Task, TaskInput } from "../../lib/types";
 import { isAnyDialogOpen } from "../../lib/useDialogLayer";
 import { MapDataWindow } from "../mapData/MapDataWindow";
 import { TaskEditor } from "../tasks/TaskEditor";
+import { PickEventsWindow } from "./PickEventsWindow";
 import {
   ModPageHooksContext,
   type AreaRequest,
@@ -104,15 +105,31 @@ export function ModPageHooksHost({
     setMapData(null);
   }, []);
 
+  // One list at a time, and what is ticked goes to the frame it opened for: another frame is refused.
+  const [picking, setPicking] = useState<{ from: ModSource; session: string } | null>(null);
+  const pickingFor = useRef<string | null>(null);
+  const pickCalendarEvents = useCallback((from: ModSource, session: string): boolean => {
+    if (pickingFor.current !== null) return pickingFor.current === session;
+    if (isAnyDialogOpen()) return false;
+    pickingFor.current = session;
+    setPicking({ from, session });
+    return true;
+  }, []);
+  const closePicking = useCallback(() => {
+    pickingFor.current = null;
+    setPicking(null);
+  }, []);
+
   const hooks = useMemo<ModPageHooks>(
     () => ({
       ...outer,
       openTaskEditor: open,
       openEngineSetup: onOpenEngineSetup,
       openMapData,
+      pickCalendarEvents,
       openPerson: onOpenPerson,
     }),
-    [outer, open, onOpenEngineSetup, openMapData, onOpenPerson],
+    [outer, open, onOpenEngineSetup, openMapData, pickCalendarEvents, onOpenPerson],
   );
 
   return (
@@ -126,6 +143,9 @@ export function ModPageHooksHost({
       />
       {mapData && (
         <MapDataWindow area={mapData.area} country={mapData.country} onClose={closeMapData} />
+      )}
+      {picking && (
+        <PickEventsWindow from={picking.from} session={picking.session} onClose={closePicking} />
       )}
     </ModPageHooksContext.Provider>
   );

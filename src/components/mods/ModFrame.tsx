@@ -257,7 +257,12 @@ interface PageContext {
 
 /** What the page answers for an action the backend authorised. The arguments are the backend's (it
  *  checked them), but they cross IPC as JSON, so each action reads its own as untrusted. */
-function performPageAction(action: PageAction, args: unknown, ctx: PageContext): unknown {
+function performPageAction(
+  action: PageAction,
+  args: unknown,
+  ctx: PageContext,
+  session: string,
+): unknown {
   switch (action) {
     case "theme.get":
       return themeSnapshot(document.documentElement, ctx.theme);
@@ -321,6 +326,20 @@ function performPageAction(action: PageAction, args: unknown, ctx: PageContext):
       ctx.hooks.openPerson(person);
       return { opened: true };
     }
+    case "ui.pickCalendarEvents": {
+      // PM's own list. What is ticked in it goes from the backend to this session's frame, so nothing of the
+      // calendar passes through here.
+      if (!ctx.hooks.pickCalendarEvents) {
+        throw new Error("ui.pickCalendarEvents: nothing to open the list with");
+      }
+      if (!ctx.hooks.pickCalendarEvents(ctx.source, session)) {
+        throw new PageRefusal(
+          "rateLimited",
+          "PM can't open the list of repeating events now: something else is open.",
+        );
+      }
+      return { opened: true };
+    }
   }
 }
 
@@ -349,7 +368,7 @@ function answerCall(live: Live, id: number, backend: BackendReply, ctx: PageCont
     case "page": {
       let result: unknown;
       try {
-        result = performPageAction(backend.action, backend.args, ctx);
+        result = performPageAction(backend.action, backend.args, ctx, live.session);
       } catch (e) {
         // A refusal the page itself makes (an editor already open) is the frame's to read; anything
         // else is PM's own failure.

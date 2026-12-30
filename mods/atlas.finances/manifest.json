@@ -2,8 +2,8 @@
   "id": "atlas.finances",
   "name": "Finances",
   "description": "Keep track of your subscriptions: what they cost, when each is charged next, and the last day to cancel, on PM's Calendar.",
-  "version": "1.0.0",
-  "apiVersion": { "min": "1.0", "target": "1.0" },
+  "version": "1.1.0",
+  "apiVersion": { "min": "1.6", "target": "1.6" },
   "publisher": {
     "tier": "first",
     "author": "Atlas",
@@ -17,7 +17,11 @@
       "id": "storage",
       "why": "Keeps your subscriptions in your vault, and puts their dates on PM's Calendar."
     },
-    { "id": "ui.tab", "why": "Shows your subscriptions in a tab of their own." }
+    { "id": "ui.tab", "why": "Shows your subscriptions in a tab of their own." },
+    {
+      "id": "calendar.pick",
+      "why": "Brings in the subscriptions you already have in a calendar. PM shows you the list, and Finances gets only what you tick."
+    }
   ],
   "contributions": {
     "nav.tab": { "label": "Finances" },
@@ -31,7 +35,12 @@
       {
         "id": "finances-subscriptions",
         "title": "Your subscriptions",
-        "body": "You type these in yourself: a name, what it costs, how often, and the day of the next charge. Finances works out the days after that. One charged on the 31st is charged on the last day of a shorter month.\nIf you have to cancel some days ahead, say how many, and the last day to cancel is shown too.\nPress Mark stopped when you have cancelled one. It is kept in a list of its own and no longer counted, and you can start it again.\nFinances never talks to a bank, a shop or any website. What you type stays in your vault and travels with a backup."
+        "body": "Each has a name, what it costs, how often, and the day of the next charge. You type them in, or bring them in from a calendar. Finances works out the days after that. One charged on the 31st is charged on the last day of a shorter month.\nIf you have to cancel some days ahead, say how many, and the last day to cancel is shown too.\nPress Mark stopped when you have cancelled one. It is kept in a list of its own and no longer counted, and you can start it again.\nFinances never talks to a bank, a shop or any website. What you type stays in your vault and travels with a backup."
+      },
+      {
+        "id": "finances-import",
+        "title": "From a calendar",
+        "body": "If you already keep subscriptions in a calendar, press Bring in from a calendar. PM opens a list of its own: pick the calendar, tick the events that are subscriptions and hand them over. Yearly ones are in it too.\nFinances gets only the ticked ones: the title, the day of the next one and how often it repeats. It never sees the rest of your calendar.\nA calendar doesn't say what something costs, so what you brought in waits at the top until you have typed the amount. Nothing changes in the calendar itself."
       },
       {
         "id": "finances-calendar",
@@ -41,7 +50,10 @@
     ]
   },
   "data": {
-    "keys": [{ "key": "subscriptions", "class": "content" }]
+    "keys": [
+      { "key": "subscriptions", "class": "content" },
+      { "key": "waiting", "class": "content" }
+    ]
   },
   "entry": { "page": "app/index.html" },
   "answersSuspend": true,

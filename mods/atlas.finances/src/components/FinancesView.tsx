@@ -12,7 +12,8 @@ import { useNowTick } from "../../../../src/kit/lib/useNowTick";
 import { currencyText, homeCurrency, moneyText } from "../money/amount";
 import { nextCancelBy, nextCharge } from "../money/recur";
 import { totals } from "../money/totals";
-import type { Day, MoneyStore, Subscription } from "../money/types";
+import type { Day, MoneyStore, Subscription, Waiting } from "../money/types";
+import { FromCalendar } from "./FromCalendar";
 import { SubscriptionForm } from "./SubscriptionForm";
 import { useMoney } from "./useMoney";
 import { dayText, rhythmText } from "./words";
@@ -21,10 +22,12 @@ const LOCKED =
   "Finances couldn't read your subscriptions, so it has left them as they are. Open this tab again, or update Finances, to try again.";
 
 export function FinancesView({ store }: { store: MoneyStore }) {
-  const { ready, subscriptions, locked } = useMoney(store);
+  const { ready, subscriptions, waiting, locked } = useMoney(store);
   const today = todayIso(useNowTick());
   /** The form is open: on one of them, or on a new one. */
   const [editing, setEditing] = useState<Subscription | "new" | null>(null);
+  /** The form is open on an event that was brought in. */
+  const [finishing, setFinishing] = useState<Waiting | null>(null);
   const [deleting, setDeleting] = useState<Subscription | null>(null);
 
   const going = subscriptions
@@ -35,6 +38,7 @@ export function FinancesView({ store }: { store: MoneyStore }) {
     .filter((s) => s.stopped !== null)
     .sort((a, b) => ((a.stopped ?? "") < (b.stopped ?? "") ? 1 : -1));
   const newest = subscriptions[subscriptions.length - 1];
+  const currency = newest?.currency ?? homeCurrency(navigator.languages);
 
   const page = () => {
     if (!ready) return <p className="text-sm text-ink3">Opening your subscriptions…</p>;
@@ -46,17 +50,22 @@ export function FinancesView({ store }: { store: MoneyStore }) {
       );
     }
     const add = (
-      <Button variant="primary" onClick={() => setEditing("new")}>
-        Add a subscription
-      </Button>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="primary" onClick={() => setEditing("new")}>
+          Add a subscription
+        </Button>
+        <Button data-help="finances-import" onClick={() => store.pick()}>
+          Bring in from a calendar
+        </Button>
+      </div>
     );
-    if (subscriptions.length === 0) {
+    if (subscriptions.length === 0 && waiting.length === 0) {
       return (
         <div data-help="finances-subscriptions" className="space-y-4">
           <h2 className="pm-h2 font-head text-xl font-semibold text-ink">No subscriptions yet</h2>
           <p className="max-w-prose text-sm leading-relaxed text-ink3">
-            Add what you pay for again and again. Finances adds it up and puts the next charges on
-            PM's Calendar.
+            Add what you pay for again and again, or bring it in from a calendar that has it.
+            Finances adds it up and puts the next charges on PM's Calendar.
           </p>
           {add}
         </div>
@@ -68,6 +77,21 @@ export function FinancesView({ store }: { store: MoneyStore }) {
           <Totals subscriptions={subscriptions} />
           {add}
         </div>
+        {waiting.length > 0 && (
+          <Group title="From your calendar" help="finances-import">
+            {waiting.map((w) => (
+              <FromCalendar
+                key={w.id}
+                waiting={w}
+                today={today}
+                currency={currency}
+                onAdd={(draft) => store.finish(w.id, draft)}
+                onEdit={() => setFinishing(w)}
+                onLeaveOut={() => store.leaveOut(w.id)}
+              />
+            ))}
+          </Group>
+        )}
         {going.length > 0 && (
           <Group title="Coming up" help="finances-subscriptions">
             {going.map(({ sub, next }) => (
@@ -93,9 +117,11 @@ export function FinancesView({ store }: { store: MoneyStore }) {
             ))}
           </Group>
         )}
-        <p data-help="finances-calendar" className="text-xs text-ink3">
-          These dates are on PM's Calendar, not in Google Calendar or on your phone.
-        </p>
+        {subscriptions.length > 0 && (
+          <p data-help="finances-calendar" className="text-xs text-ink3">
+            These dates are on PM's Calendar, not in Google Calendar or on your phone.
+          </p>
+        )}
         {stopped.length > 0 && (
           <Group title="Stopped" help="finances-subscriptions">
             {stopped.map((sub) => (
@@ -133,12 +159,25 @@ export function FinancesView({ store }: { store: MoneyStore }) {
         <SubscriptionForm
           sub={editing === "new" ? null : editing}
           today={today}
-          currency={newest?.currency ?? homeCurrency(navigator.languages)}
+          currency={currency}
           onClose={() => setEditing(null)}
           onSave={(draft) => {
             if (editing === "new") store.add(draft);
             else store.change(editing.id, draft);
             setEditing(null);
+          }}
+        />
+      )}
+      {finishing !== null && (
+        <SubscriptionForm
+          sub={null}
+          waiting={finishing}
+          today={today}
+          currency={currency}
+          onClose={() => setFinishing(null)}
+          onSave={(draft) => {
+            store.finish(finishing.id, draft);
+            setFinishing(null);
           }}
         />
       )}
@@ -194,7 +233,7 @@ function Group({
   children,
 }: {
   title: string;
-  help: "finances-subscriptions";
+  help: "finances-subscriptions" | "finances-import";
   children: ReactNode;
 }) {
   const id = useId();

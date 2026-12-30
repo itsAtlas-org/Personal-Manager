@@ -255,6 +255,16 @@ export interface ModInfo {
   updatedAt: string;
 }
 
+/** A repeating event of one calendar, in PM's own list to tick from (`mod_repeating_events`). */
+export interface RepeatingEvent {
+  id: string;
+  title: string;
+  /** The day of its next occurrence (`YYYY-MM-DD`), today included. */
+  next: string;
+  /** Null when PM can't tell from the days. */
+  repeat: { every: number; unit: "week" | "month" | "year" } | null;
+}
+
 /** The kind of route a mod's AI call would take now (`mod_ai_prompt_info`). */
 export type AiPromptRoute = "none" | "local" | "cloud" | "local-then-cloud" | "cloud-for-power";
 

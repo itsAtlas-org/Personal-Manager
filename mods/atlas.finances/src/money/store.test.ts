@@ -9,7 +9,7 @@ import { connectPm } from "../lib/pm";
 import { memoryPm, refuse, sub, type MemoryPm } from "../testing";
 import type { Entry } from "./calendar";
 import { createMoneyStore } from "./store";
-import type { MoneyStore, Subscription, SubscriptionDraft } from "./types";
+import type { MoneyStore, Subscription, SubscriptionDraft, Waiting } from "./types";
 
 let store: MoneyStore;
 let today: string;
@@ -46,6 +46,7 @@ const draftOf = (change: Partial<Subscription> = {}): SubscriptionDraft => {
   const draft: Partial<Subscription> = sub(change);
   delete draft.id;
   delete draft.stopped;
+  delete draft.source;
   return draft as SubscriptionDraft;
 };
 
@@ -60,6 +61,7 @@ describe("the store", () => {
     expect(store.get()).toEqual({
       ready: true,
       subscriptions: [sub()],
+      waiting: [],
       locked: false,
       notice: null,
     });
@@ -169,5 +171,90 @@ describe("the store", () => {
     await settled(pm);
     expect(sets(pm)).toHaveLength(2);
     expect(sets(pm)[1][0].date).toBe("2027-01-15");
+  });
+});
+
+describe("what is brought in from a calendar", () => {
+  const event = (change: Partial<Omit<Waiting, "id">> = {}): Omit<Waiting, "id"> => ({
+    source: "film@example.com",
+    name: "Example Film",
+    next: "2027-05-09",
+    repeat: { every: 1, unit: "year" },
+    ...change,
+  });
+  const waiting = (pm: MemoryPm) => pm.storage.get("waiting")?.value;
+
+  it("waits, stored, until it has an amount, and is a subscription then", async () => {
+    const pm = await open();
+    store.bringIn([event()]);
+    await settled(pm);
+    expect(waiting(pm)).toEqual({ v: 1, items: [{ id: "new1", ...event() }] });
+    expect(store.get().subscriptions).toEqual([]);
+    store.finish("new1", draftOf({ name: "Example Film", from: "2027-05-09", unit: "year" }));
+    await settled(pm);
+    expect(waiting(pm)).toEqual({ v: 1, items: [] });
+    expect(kept(pm)).toMatchObject({
+      items: [{ id: "new2", name: "Example Film", source: "film@example.com" }],
+    });
+    expect(last(pm)[0].date).toBe("2027-05-09");
+    // Changed later, it still knows where it came from.
+    store.change("new2", draftOf({ name: "Films" }));
+    await settled(pm);
+    expect(kept(pm)).toMatchObject({ items: [{ name: "Films", source: "film@example.com" }] });
+  });
+
+  it("is there once, whether it waits or is a subscription, and says so", async () => {
+    const pm = await open({ v: 1, items: [sub({ source: "music@example.com" })] });
+    store.bringIn([event(), event({ source: "music@example.com" }), event({ source: null })]);
+    store.bringIn([event(), event({ source: null }), event({ source: null, next: "2027-06-09" })]);
+    await settled(pm);
+    expect(store.get().waiting.map((w) => [w.source, w.next])).toEqual([
+      ["film@example.com", "2027-05-09"],
+      [null, "2027-05-09"],
+      [null, "2027-06-09"],
+    ]);
+    expect(store.get().notice).toBe("2 were here already.");
+  });
+
+  it("keeps one whose draft can't be kept, and drops one that is left out", async () => {
+    const pm = await open();
+    store.bringIn([event()]);
+    store.finish("new1", draftOf({ name: " " }));
+    expect(store.get().waiting).toHaveLength(1);
+    store.leaveOut("new1");
+    await settled(pm);
+    expect(waiting(pm)).toEqual({ v: 1, items: [] });
+    expect(kept(pm)).toBeUndefined();
+  });
+
+  it("never writes over waiting ones it can't read", async () => {
+    const pm = await memoryPm({ seed: { waiting: { v: 9 } } });
+    store = createMoneyStore({
+      today: () => "2026-12-20",
+      newId: () => "x",
+      setTimer: () => 0,
+      clearTimer: () => {},
+    });
+    void store.start();
+    await settled(pm);
+    store.bringIn([event()]);
+    await settled(pm);
+    expect(waiting(pm)).toEqual({ v: 9 });
+    expect(store.get().notice).toMatch(/couldn't be kept/);
+  });
+
+  it("says why PM's list doesn't open", async () => {
+    const pm = await open(undefined, {
+      "ui.pickCalendarEvents": refuse("MOD-3001", "Something else is open."),
+    });
+    store.pick();
+    await settled(pm);
+    expect(store.get().notice).toBe("Something else is open.");
+    pm.answer("ui.pickCalendarEvents", { opened: true });
+    store.dismissNotice();
+    store.pick();
+    await settled(pm);
+    expect(pm.of("ui.pickCalendarEvents").slice(-1)[0].args).toEqual({});
+    expect(store.get().notice).toBeNull();
   });
 });

@@ -85,6 +85,12 @@ export async function setStored(key: string, value: unknown): Promise<void> {
   revisions.set(key, reply.revision);
 }
 
+/** Open PM's own list of a calendar's repeating events. What the person ticks comes later, as
+ *  `calendar.picked`; nothing comes when they close it. */
+export async function askForEvents(): Promise<void> {
+  await call("ui.pickCalendarEvents", {});
+}
+
 /** Put these dates on PM's Calendar, in place of the ones sent before. */
 export async function setCalendar(entries: readonly Entry[]): Promise<void> {
   const reply = await call("calendar.overlay.set", { entries });

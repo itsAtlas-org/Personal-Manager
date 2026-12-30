@@ -4,11 +4,19 @@
 // The page's one source of truth: what is kept, with what the person just did to it, and the dates that
 // puts on PM's Calendar. The Calendar gets the whole set each time, after what it is made of is stored.
 
-import { setCalendar } from "../lib/pm";
+import { askForEvents, setCalendar } from "../lib/pm";
 import { reasonOf, shelf, type Change, type Queue } from "../lib/shelf";
 import { calendarEntries } from "./calendar";
 import { readDraft, readSubscriptions, SUBSCRIPTIONS_MOST, writeSubscriptions } from "./stored";
-import type { Day, MoneyState, MoneyStore, Subscription, SubscriptionDraft } from "./types";
+import type {
+  Day,
+  MoneyState,
+  MoneyStore,
+  Subscription,
+  SubscriptionDraft,
+  Waiting,
+} from "./types";
+import { newOnes, readWaiting, WAITING_MOST, writeWaiting } from "./waiting";
 
 export interface StoreEnv {
   today(): Day;
@@ -24,10 +32,19 @@ const NOT_SAVED = "Your change wasn't saved.";
 const NOT_ON_CALENDAR = "The dates on PM's Calendar couldn't be brought up to date.";
 const NOT_VALID = "That subscription can't be kept as it is.";
 const FULL = `You have ${SUBSCRIPTIONS_MOST} subscriptions, which is as many as Finances keeps. Delete one to add another.`;
+const NOT_BROUGHT =
+  "What you brought in couldn't be kept. Open this tab again, or update Finances, to try again.";
+const WAITING_FULL = `Finances keeps ${WAITING_MOST} events waiting at most, so not all of them came in. Finish some first.`;
 
 export function createMoneyStore(env: StoreEnv): MoneyStore {
   const listeners = new Set<() => void>();
-  let state: MoneyState = { ready: false, subscriptions: [], locked: false, notice: null };
+  let state: MoneyState = {
+    ready: false,
+    subscriptions: [],
+    waiting: [],
+    locked: false,
+    notice: null,
+  };
   let closed = false;
   let timer: unknown = null;
   /** The day the Calendar's dates were last worked out for. */
@@ -81,6 +98,24 @@ export function createMoneyStore(env: StoreEnv): MoneyStore {
     queue,
   });
 
+  let waitsUnread = false;
+  const waits = shelf<readonly Waiting[]>({
+    key: "waiting",
+    empty: [],
+    read: readWaiting,
+    write: writeWaiting,
+    show: (waiting, problem) => {
+      waitsUnread = waiting === null;
+      set({
+        waiting: waiting ?? [],
+        ...(problem === null ? {} : { notice: `${NOT_SAVED} ${problem}` }),
+      });
+    },
+    queue,
+  });
+
+  const dropWaiting = (id: string) => waits.change((all) => all.filter((w) => w.id !== id));
+
   function change(make: Change<readonly Subscription[]>) {
     kept.change(make);
     sendDates();
@@ -94,6 +129,19 @@ export function createMoneyStore(env: StoreEnv): MoneyStore {
     const good = readDraft(draft);
     if (!good) set({ notice: NOT_VALID });
     return good;
+  };
+
+  /** Whether it was added. */
+  const addOne = (draft: SubscriptionDraft, source: string | null): boolean => {
+    const good = checked(draft);
+    if (!good) return false;
+    if (state.subscriptions.length >= SUBSCRIPTIONS_MOST) {
+      set({ notice: FULL });
+      return false;
+    }
+    const id = env.newId();
+    change((subs) => [...subs, { id, ...good, stopped: null, source }]);
+    return true;
   };
 
   const look = () => {
@@ -110,20 +158,15 @@ export function createMoneyStore(env: StoreEnv): MoneyStore {
     },
     async start() {
       await kept.open();
+      await waits.open();
       set({ ready: true });
       if (closed || state.locked) return;
       look();
     },
-    add(draft) {
-      const good = checked(draft);
-      if (!good) return;
-      if (state.subscriptions.length >= SUBSCRIPTIONS_MOST) return set({ notice: FULL });
-      const id = env.newId();
-      change((subs) => [...subs, { id, ...good, stopped: null }]);
-    },
+    add: (draft) => void addOne(draft, null),
     change(id, draft) {
       const good = checked(draft);
-      if (good) each(id, () => ({ id, ...good, stopped: null }));
+      if (good) each(id, ({ source }) => ({ id, ...good, stopped: null, source }));
     },
     stop(id) {
       const stopped = env.today();
@@ -132,6 +175,28 @@ export function createMoneyStore(env: StoreEnv): MoneyStore {
     remove(id) {
       change((subs) => subs.filter((sub) => sub.id !== id));
     },
+    pick() {
+      askForEvents().catch((error: unknown) => set({ notice: reasonOf(error) }));
+    },
+    bringIn(picked) {
+      if (state.locked || waitsUnread) return set({ notice: NOT_BROUGHT });
+      const fresh = newOnes(picked, state.subscriptions, state.waiting);
+      const here = picked.length - fresh.length;
+      const room = Math.max(0, WAITING_MOST - state.waiting.length);
+      const coming = fresh.slice(0, room).map((w) => ({ id: env.newId(), ...w }));
+      if (coming.length > 0) waits.change((all) => [...all, ...coming]);
+      if (coming.length < fresh.length) set({ notice: WAITING_FULL });
+      else if (here > 0) {
+        set({
+          notice: here === 1 ? "One of them was here already." : `${here} were here already.`,
+        });
+      }
+    },
+    finish(id, draft) {
+      const one = state.waiting.find((w) => w.id === id);
+      if (one && addOne(draft, one.source)) dropWaiting(id);
+    },
+    leaveOut: dropWaiting,
     dismissNotice: () => set({ notice: null }),
     async idle() {
       let last: unknown;

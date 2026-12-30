@@ -10,6 +10,7 @@ import { HostError, type ModHost } from "../../../../src/kit/host";
 import { todayIso } from "../../../../src/kit/lib/dateField";
 import { connectPm } from "../lib/pm";
 import { createMoneyStore, type StoreEnv } from "../money/store";
+import { readPicked } from "../money/waiting";
 import { App } from "./App";
 import { frameThemeStore } from "./theme";
 
@@ -63,8 +64,9 @@ export async function boot(env: BootEnv): Promise<Running | null> {
   connectPm(host);
   const theme = frameThemeStore(host);
   const store = createMoneyStore(realEnv(win));
-  // PM is about to take the frame down: it waits for `flushed`, so what is being stored gets there.
   host.onEvent((event) => {
+    if (event.name === "calendar.picked") store.bringIn(readPicked(event.payload));
+    // PM is about to take the frame down: it waits for `flushed`, so what is being stored gets there.
     if (event.name === "lifecycle.suspend") void store.idle().then(() => host.flushed());
   });
   await theme.ready;

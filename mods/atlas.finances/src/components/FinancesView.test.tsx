@@ -11,6 +11,7 @@ import { App } from "../frame/App";
 import { connectPm } from "../lib/pm";
 import { createMoneyStore } from "../money/store";
 import type { MoneyStore, Subscription } from "../money/types";
+import { readPicked } from "../money/waiting";
 import { memoryPm, sub, type MemoryPm } from "../testing";
 
 const TODAY = "2026-12-20";
@@ -186,5 +187,82 @@ describe("the page", () => {
     expect(screen.getByRole("status").textContent).toContain("There is no room.");
     await press("Dismiss");
     expect(screen.queryByRole("status")).toBeNull();
+  });
+});
+
+describe("bringing in from a calendar", () => {
+  const FILM = {
+    uid: "film@example.com",
+    title: "Example Film",
+    next: "2027-05-09",
+    repeat: { every: 1, unit: "year" },
+  };
+  const bring = async (...events: object[]) => {
+    store.bringIn(readPicked({ events }));
+    await settle();
+  };
+
+  it("asks PM for its list, and types only what the calendar doesn't say", async () => {
+    await show();
+    pm.answer("ui.pickCalendarEvents", { opened: true });
+    await press("Bring in from a calendar");
+    expect(pm.of("ui.pickCalendarEvents")).toHaveLength(1);
+    await bring(FILM);
+    expect(rows("From your calendar")[0]).toContain("Every year · 09-05-2027");
+    await press("Add Example Film");
+    expect(screen.getByText(/^Type an amount/)).toBeTruthy();
+    expect(keptItems()).toBeUndefined();
+    type("What Example Film costs", "49");
+    await press("Add Example Film");
+    expect(keptItems()).toEqual([
+      sub({
+        id: "new2",
+        name: "Example Film",
+        amount: 4900,
+        currency: "USD",
+        unit: "year",
+        from: "2027-05-09",
+        source: "film@example.com",
+      }),
+    ]);
+    expect(screen.queryByRole("region", { name: "From your calendar" })).toBeNull();
+    expect(rows("Coming up")).toHaveLength(1);
+  });
+
+  it("asks how often when PM can't tell, and never picks for them", async () => {
+    await show();
+    await bring({ ...FILM, repeat: null });
+    expect(rows("From your calendar")[0]).toContain("PM can't tell how often");
+    await press("Fill in more of Example Film");
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Example Film");
+    type("Amount", "5");
+    await press("Add");
+    expect(screen.getByText("Choose how often.")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("How often"), { target: { value: "3-month" } });
+    await press("Add");
+    expect(keptItems()).toEqual([
+      expect.objectContaining({ every: 3, unit: "month", from: "2027-05-09" }),
+    ]);
+    expect(screen.queryByRole("region", { name: "From your calendar" })).toBeNull();
+  });
+
+  it("adds nothing when an amount is typed and More or Leave out is pressed", async () => {
+    await show();
+    await bring(FILM);
+    type("What Example Film costs", "49");
+    await press("Fill in more of Example Film");
+    expect(screen.getByLabelText("Name")).toBeTruthy();
+    expect(keptItems()).toBeUndefined();
+    await press("Cancel");
+    await press("Leave out Example Film");
+    expect(keptItems()).toBeUndefined();
+  });
+
+  it("leaves one out", async () => {
+    await show([sub()]);
+    await bring(FILM);
+    await press("Leave out Example Film");
+    expect(screen.queryByRole("region", { name: "From your calendar" })).toBeNull();
+    expect(keptItems()).toEqual([sub()]);
   });
 });

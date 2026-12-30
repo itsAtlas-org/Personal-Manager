@@ -103,6 +103,7 @@ export const PERMISSIONS = [
   "links",
   "map.tiles",
   "people.places",
+  "calendar.pick",
 ];
 /** The permissions only a first-party manifest may declare. */
 export const FIRST_PARTY_PERMISSIONS = ["map.tiles", "people.places"];
