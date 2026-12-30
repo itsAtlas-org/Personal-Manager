@@ -61,6 +61,17 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
+    version: "3.314.0-alpha",
+    date: "2026-12-30",
+    highlights: [
+      "Claude Code, or another AI app on this computer, can now ask PM's assistant a question and get its answer. In Settings › Connected apps, tick Ask the assistant when you connect it.",
+      "The assistant answers an app only from what you ticked for that app. It never tells one about your mail, contacts or chats, and an app's question can't start a web search.",
+      "An app can also leave a suggestion, such as a new task or “this is finished”. It waits in the Assistant tab for your yes, and a dot on the tab says so.",
+      "The Assistant tab lists what apps asked and what they were told.",
+      "Both ticks are off until you choose them. To give them to an app you connected before, revoke it and connect it again.",
+    ],
+  },
+  {
     version: "3.313.0-alpha",
     date: "2026-12-30",
     highlights: [
