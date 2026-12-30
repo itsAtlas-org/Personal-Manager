@@ -136,6 +136,27 @@ pub fn split_parts(calendar: &str, series: &str, page_token: Option<&str>) -> Re
     }
 }
 
+/// The repeating events that stand for something of the mod `mod_id` (its private `pmMod` note), as
+/// stored (`singleEvents=false`). A page of up to 250; `page_token` is the previous page's
+/// `nextPageToken`.
+pub fn events_of_mod(calendar: &str, mod_id: &str, page_token: Option<&str>) -> RequestPlan {
+    let note = format!("{}={mod_id}", crate::mod_calendar_sync::MOD_PROPERTY);
+    let mut query = vec![
+        ("privateExtendedProperty", note.as_str()),
+        ("singleEvents", "false"),
+        ("maxResults", "250"),
+    ];
+    if let Some(token) = page_token {
+        query.push(("pageToken", token));
+    }
+    RequestPlan {
+        method: Method::Get,
+        url: url(&["calendars", calendar, "events"], &query),
+        if_match: None,
+        body: None,
+    }
+}
+
 /// Change the fields in `body`, only if the event is still at `etag`.
 pub fn patch_event(
     calendar: &str,

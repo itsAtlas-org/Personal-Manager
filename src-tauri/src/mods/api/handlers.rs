@@ -15,8 +15,8 @@ use serde_json::Value;
 use super::{
     ai, calendar_calls, doc_storage, documents, embeddings, focus_calls, limits, link_calls,
     map_calls, milestone_calls, net_fetch, note_calls, overlay_calls, pick_calls, place_calls,
-    project_calls, search_calls, storage, surface, task_calls, Authorised, Host, ModError,
-    PageAction, Reply,
+    project_calls, search_calls, storage, surface, sync_calls, task_calls, Authorised, Host,
+    ModError, PageAction, Reply,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,6 +67,11 @@ pub enum Method {
     FocusPanelSet,
     // The person's own pick of their calendar's repeating events, API 1.6.
     UiPickCalendarEvents,
+    // A list for the person's Google Calendar, API 1.6 too.
+    CalendarSyncSet,
+    CalendarSyncGet,
+    CalendarSyncKeep,
+    UiOpenCalendarSync,
     /// The second-READ table test's own write call (`second_read::probe`): in no `ALL`, no dispatch
     /// table of PM's, and no build but a test's.
     #[cfg(test)]
@@ -74,7 +79,7 @@ pub enum Method {
 }
 
 impl Method {
-    pub const ALL: [Method; 41] = [
+    pub const ALL: [Method; 45] = [
         Self::ThemeGet,
         Self::StorageGet,
         Self::StorageSet,
@@ -116,6 +121,10 @@ impl Method {
         Self::UiOpenPerson,
         Self::FocusPanelSet,
         Self::UiPickCalendarEvents,
+        Self::CalendarSyncSet,
+        Self::CalendarSyncGet,
+        Self::CalendarSyncKeep,
+        Self::UiOpenCalendarSync,
     ];
 
     pub fn name(self) -> &'static str {
@@ -161,6 +170,10 @@ impl Method {
             Self::PeopleDone => "people.done",
             Self::UiOpenPerson => "ui.openPerson",
             Self::UiPickCalendarEvents => "ui.pickCalendarEvents",
+            Self::CalendarSyncSet => "calendar.sync.set",
+            Self::CalendarSyncGet => "calendar.sync.get",
+            Self::CalendarSyncKeep => "calendar.sync.keep",
+            Self::UiOpenCalendarSync => "ui.openCalendarSync",
             #[cfg(test)]
             Self::SecondReadProbe => super::second_read::PROBE_CALL,
         }
@@ -230,6 +243,10 @@ pub(super) async fn run<H: Host>(
         Method::UiOpenPerson => place_calls::open_person(args),
         Method::FocusPanelSet => focus_calls::set(host, auth, args).await,
         Method::UiPickCalendarEvents => pick_calls::pick(args),
+        Method::CalendarSyncSet => sync_calls::set(host, auth, args).await,
+        Method::CalendarSyncGet => sync_calls::get(host, auth, args).await,
+        Method::CalendarSyncKeep => sync_calls::keep(host, auth, args).await,
+        Method::UiOpenCalendarSync => sync_calls::open(args),
         #[cfg(test)]
         Method::SecondReadProbe => super::second_read::probe(host, auth, args).await,
     }

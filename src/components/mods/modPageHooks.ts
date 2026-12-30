@@ -78,6 +78,9 @@ export interface ModPageHooks {
    *  person ticks there goes from PM's backend to that frame. Returns false while another of PM's dialogs is
    *  open, or the list is open for another frame. */
   pickCalendarEvents?: (from: ModSource, session: string) => boolean;
+  /** Open PM's own window for keeping `from`'s list in the person's Google Calendar, where they turn it on or
+   *  off. Returns false while another of PM's dialogs is open. */
+  openCalendarSync?: (from: ModSource) => boolean;
   /** Show PM's own People tab on the person by that uid. A uid that names nobody opens the tab with nobody
    *  selected, and the mod isn't told which it was. */
   openPerson?: (uid: string) => void;

@@ -17,7 +17,9 @@
 //! four of the people on it (`people.places`, `people.done`, `ui.openPerson`, and the event
 //! `people.changed`), API 1.4 the event that says which of their places to show (`map.showPlace`), and API
 //! 1.5 the lines a mod has on Focus (`focus.panel.set`). API 1.6 adds the person's own pick of their
-//! calendar's repeating events (`ui.pickCalendarEvents`, and the event `calendar.picked`).
+//! calendar's repeating events (`ui.pickCalendarEvents`, and the event `calendar.picked`), and the list a mod
+//! keeps in their Google Calendar through PM (`calendar.sync.set`, `.get` and `.keep`,
+//! `ui.openCalendarSync`, and the event `calendar.syncChanged`).
 
 use super::limits::Family;
 use super::permissions::Class;
@@ -132,8 +134,8 @@ const fn since(added: (u16, u16), row: Row) -> Row {
 
 /// Every row. PR B adds the experimental calls; PR C the Pinboard's calls and events, and PR C3 two
 /// more experimental calls and an experimental event; API 1.2 the map's four, 1.3 its people's four and
-/// 1.4 one event more, 1.5 `focus.panel.set`, and 1.6 a call and an event for a pick from the calendar, all
-/// experimental.
+/// 1.4 one event more, 1.5 `focus.panel.set`, and 1.6 a call and an event for a pick from the calendar and
+/// five rows for a list kept in one, all experimental.
 pub const ROWS: &[Row] = &[
     // The spec's table gives `theme.get` to `storage` and `ui.tab` alike, and its events table
     // gives `theme.changed` to `storage`; the call takes the event's permission, so a mod that may
@@ -279,6 +281,43 @@ pub const ROWS: &[Row] = &[
             Family::General,
         ),
     ),
+    // A list a mod leaves with PM, which keeps it in the person's Google Calendar once they said so.
+    since(
+        (1, 6),
+        experimental_call(
+            "calendar.sync.set",
+            "calendar.sync",
+            Class::Write,
+            Family::General,
+        ),
+    ),
+    since(
+        (1, 6),
+        experimental_call(
+            "calendar.sync.get",
+            "calendar.sync",
+            Class::Write,
+            Family::General,
+        ),
+    ),
+    since(
+        (1, 6),
+        experimental_call(
+            "calendar.sync.keep",
+            "calendar.sync",
+            Class::Write,
+            Family::General,
+        ),
+    ),
+    since(
+        (1, 6),
+        experimental_call(
+            "ui.openCalendarSync",
+            "calendar.sync",
+            Class::Write,
+            Family::General,
+        ),
+    ),
     // Events. Each carries the same narrow shape as the call it matches, or ids only (events.rs).
     // A document that landed, as `documents.list`'s DTO with every field.
     event("documents.added", Some("documents.meta"), Class::Read),
@@ -327,6 +366,11 @@ pub const ROWS: &[Row] = &[
     since(
         (1, 6),
         experimental_event("calendar.picked", Some("calendar.pick"), Class::Read),
+    ),
+    // What `calendar.sync.get` answers changed.
+    since(
+        (1, 6),
+        experimental_event("calendar.syncChanged", Some("calendar.sync"), Class::Write),
     ),
     // PM's word to one frame before it takes it down: no permission, `{reason}`, answered `{flushed}`.
     event("lifecycle.suspend", None, Class::Local),
@@ -566,7 +610,8 @@ mod tests {
 
     /// The only experimental rows the live table may ever carry are PR B's four calls, PR C3's two
     /// calls and one event, the map's three calls and one event, the three calls and two events of the
-    /// people on it, and the call and the event of a pick from the calendar, each under the family its limits are written for; every other row is
+    /// people on it, the call and the event of a pick from the calendar, and the four calls and the event of a
+    /// list kept in one, each under the family its limits are written for; every other row is
     /// general, or (a call only) under one of PR C's families, the ones a call that writes the lists
     /// or waits on the outside uses.
     #[test]
@@ -591,8 +636,12 @@ mod tests {
                     "people.changed" | "map.showPlace" => (Family::General, Kind::Event),
                     "focus.panel.set" => (Family::General, Kind::Call),
                     "ui.pickCalendarEvents" => (Family::General, Kind::Call),
-                    "calendar.picked" => (Family::General, Kind::Event),
-                    other => panic!("{other} is experimental but isn't one of the nineteen"),
+                    "calendar.picked" | "calendar.syncChanged" => (Family::General, Kind::Event),
+                    "calendar.sync.set"
+                    | "calendar.sync.get"
+                    | "calendar.sync.keep"
+                    | "ui.openCalendarSync" => (Family::General, Kind::Call),
+                    other => panic!("{other} is experimental but isn't one of the twenty-four"),
                 };
                 // The map came with API 1.2, the people on it with 1.3 and the way to one of their pins with
                 // 1.4, the panel on Focus with 1.5 and the pick from the calendar with 1.6; the others were
@@ -602,7 +651,7 @@ mod tests {
                     ("focus.panel.set", _) => (1, 5),
                     (_, Some("map.tiles")) => (1, 2),
                     (_, Some("people.places")) => (1, 3),
-                    (_, Some("calendar.pick")) => (1, 6),
+                    (_, Some("calendar.pick" | "calendar.sync")) => (1, 6),
                     _ => (1, 0),
                 };
                 assert_eq!(row.added, came, "{}", row.name);
@@ -617,7 +666,7 @@ mod tests {
                 );
             }
         }
-        // Exactly these nineteen, in table order (the Developer tab lists them so).
+        // Exactly these twenty-four, in table order (the Developer tab lists them so).
         assert_eq!(
             seen,
             [
@@ -634,12 +683,17 @@ mod tests {
                 "people.done",
                 "ui.openPerson",
                 "ui.pickCalendarEvents",
+                "calendar.sync.set",
+                "calendar.sync.get",
+                "calendar.sync.keep",
+                "ui.openCalendarSync",
                 "calendar.synced",
                 "map.changed",
                 "people.changed",
                 "map.showPlace",
                 "focus.panel.set",
-                "calendar.picked"
+                "calendar.picked",
+                "calendar.syncChanged"
             ]
         );
     }

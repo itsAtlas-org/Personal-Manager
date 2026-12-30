@@ -12,6 +12,7 @@ import type { CalendarOverlay } from "./types";
 const ipc = vi.hoisted(() => ({
   calendarOverlays: vi.fn(),
   onCalendarOverlaysChanged: vi.fn(),
+  onCalendarSynced: vi.fn(async () => () => {}),
 }));
 vi.mock("./ipc", async (importOriginal) => ({ ...(await importOriginal<object>()), ...ipc }));
 
@@ -51,6 +52,20 @@ describe("the entries as events", () => {
       // Never dragged, never counted as a synced event.
       expect(isOverlayEvent(e)).toBe(true);
     }
+  });
+
+  it("are left out where a calendar that is drawn shows the same day (#1405)", () => {
+    const synced = group("mod:atlas.finances", {
+      label: "Finances",
+      entries: [
+        { id: "a1:2026-12-02", date: "2026-12-02", label: "Example: 9.99", twin: "gcal:me:bills" },
+        { id: "b2:2026-12-02", date: "2026-12-02", label: "Other: 5.00" },
+      ],
+    });
+    const drawn = (hidden: string[]) =>
+      modOverlayEvents([synced], true, new Set(hidden)).map((e) => e.summary);
+    expect(drawn([])).toEqual(["Other: 5.00 · Finances"]);
+    expect(drawn(["gcal:me:bills"])).toHaveLength(2);
   });
 
   it("go nowhere on a Calendar that can't open a tab", () => {

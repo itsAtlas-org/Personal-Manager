@@ -11,6 +11,8 @@
 
 import { ModCallError, type ModHost } from "../../../../src/kit/host";
 import type { Entry } from "../money/calendar";
+import { readGoogle, type SyncItem } from "../money/google";
+import type { GoogleState } from "../money/types";
 
 /** PM refused or failed a call. Its text is PM's own sentence, never the call's arguments. */
 export class PmError extends Error {
@@ -95,4 +97,27 @@ export async function askForEvents(): Promise<void> {
 export async function setCalendar(entries: readonly Entry[]): Promise<void> {
   const reply = await call("calendar.overlay.set", { entries });
   if (!isRecord(reply) || !isWhole(reply.count)) throw new PmAnswerError("calendar.overlay.set");
+}
+
+/** Leave PM the list it may keep in Google Calendar. PM sends none of it until the person turned that on. */
+export async function setGoogle(items: readonly SyncItem[]): Promise<void> {
+  const reply = await call("calendar.sync.set", { items });
+  if (!isRecord(reply) || !isWhole(reply.count)) throw new PmAnswerError("calendar.sync.set");
+}
+
+/** Whether PM keeps the list in Google Calendar, and what was changed there. */
+export async function getGoogle(): Promise<GoogleState> {
+  const google = readGoogle(await call("calendar.sync.get", {}));
+  if (!google) throw new PmAnswerError("calendar.sync.get");
+  return google;
+}
+
+/** The person chose what Finances says over what was changed there. */
+export async function keepInGoogle(key: string): Promise<void> {
+  await call("calendar.sync.keep", { key });
+}
+
+/** Open PM's own window, where the person turns it on or off. */
+export async function openGoogleWindow(): Promise<void> {
+  await call("ui.openCalendarSync", {});
 }

@@ -266,3 +266,60 @@ describe("bringing in from a calendar", () => {
     expect(keptItems()).toEqual([sub()]);
   });
 });
+
+describe("Google Calendar", () => {
+  const changed = (over: object) => ({
+    on: true,
+    problem: false,
+    changes: [
+      { key: "a1", gone: false, title: null, start: null, repeat: null, lines: null, ...over },
+    ],
+  });
+  const hear = async (answer: object) => {
+    pm.answer("calendar.sync.get", answer);
+    pm.answer("calendar.sync.keep", { kept: true });
+    pm.answer("ui.openCalendarSync", { opened: true });
+    store.googleChanged();
+    await settle();
+  };
+
+  it("is offered in PM's own window, and the amounts can stay out", async () => {
+    await show([sub()]);
+    expect(screen.getByText(/on PM's Calendar only/)).toBeTruthy();
+    await hear({ on: false, problem: false, changes: [] });
+    await press("Set up Google Calendar");
+    expect(pm.of("ui.openCalendarSync")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("switch", { name: "Leave the amounts out there" }));
+    await settle();
+    expect(JSON.stringify(pm.of("calendar.sync.set").slice(-1))).not.toContain("10.99");
+    await hear({ on: true, problem: true, changes: [] });
+    expect(screen.getByText(/isn't up to date/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Google Calendar" })).toBeTruthy();
+  });
+
+  it("a change there is said, and taken over only when the person says so", async () => {
+    await show([sub()]);
+    await hear(changed({ title: "Music for all", lines: ["Amount: 12.99 GBP"] }));
+    const group = screen.getByRole("region", { name: "Changed in Google Calendar" });
+    expect(group.textContent).toContain("It is called Music for all.");
+    expect(group.textContent).toContain("12.99");
+    expect(store.get().subscriptions).toEqual([sub()]);
+    pm.answer("calendar.sync.get", { on: true, problem: false, changes: [] });
+    await press("Use this for Example Music");
+    expect(store.get().subscriptions).toEqual([sub({ name: "Music for all", amount: 1299 })]);
+    expect(screen.queryByRole("region", { name: "Changed in Google Calendar" })).toBeNull();
+  });
+
+  it("one that was deleted there can be marked stopped or put back", async () => {
+    await show([sub()]);
+    await hear(changed({ gone: true }));
+    expect(screen.getByText("Its event was deleted there.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Use this/ })).toBeNull();
+    await press("Put Example Music back");
+    expect(pm.of("calendar.sync.keep")).toHaveLength(1);
+    await hear(changed({ repeat: "ends" }));
+    await press("Mark Example Music as stopped too");
+    expect(store.get().subscriptions[0].stopped).toBe(TODAY);
+    expect(screen.queryByRole("region", { name: "Changed in Google Calendar" })).toBeNull();
+  });
+});

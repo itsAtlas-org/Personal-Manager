@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { connectPm } from "../lib/pm";
 import { memoryPm, refuse, sub, type MemoryPm } from "../testing";
 import type { Entry } from "./calendar";
+import type { SyncItem } from "./google";
 import { createMoneyStore } from "./store";
 import type { MoneyStore, Subscription, SubscriptionDraft, Waiting } from "./types";
 
@@ -62,6 +63,8 @@ describe("the store", () => {
       ready: true,
       subscriptions: [sub()],
       waiting: [],
+      google: { on: false, problem: false, changes: [] },
+      amounts: true,
       locked: false,
       notice: null,
     });
@@ -256,5 +259,97 @@ describe("what is brought in from a calendar", () => {
     await settled(pm);
     expect(pm.of("ui.pickCalendarEvents").slice(-1)[0].args).toEqual({});
     expect(store.get().notice).toBeNull();
+  });
+});
+
+describe("Google Calendar", () => {
+  const lists = (pm: MemoryPm) =>
+    pm.of("calendar.sync.set").map((c) => (c.args as { items: SyncItem[] }).items);
+  const renamed = {
+    key: "a1",
+    gone: false,
+    title: "Music for all",
+    start: null,
+    repeat: null,
+    lines: null,
+  };
+  const on = { on: true, problem: false, changes: [renamed] };
+
+  it("PM gets the list after every change, without the amounts when they are left out", async () => {
+    const pm = await open({ v: 1, items: [sub(), sub({ id: "b2", stopped: "2026-10-01" })] });
+    expect(lists(pm)).toHaveLength(1);
+    expect(lists(pm)[0].map((i) => i.key)).toEqual(["a1"]);
+    expect(lists(pm)[0][0].lines).toEqual(["Amount: 10.99 GBP"]);
+    store.setAmounts(false);
+    await settled(pm);
+    expect(lists(pm)[1][0].lines).toEqual([]);
+    expect(pm.storage.get("settings")?.value).toEqual({ v: 1, amounts: false });
+    // Opened again, it is still so.
+    store.stop("a1");
+    await settled(pm);
+    expect(lists(pm)[2]).toEqual([]);
+  });
+
+  it("a setting that can't be read sends no list, so no amount slips out", async () => {
+    const pm = await memoryPm({
+      seed: { subscriptions: { v: 1, items: [sub()] }, settings: { v: 9 } },
+    });
+    store = createMoneyStore({
+      today: () => "2026-12-20",
+      newId: () => "new",
+      setTimer: () => 0,
+      clearTimer: () => {},
+    });
+    void store.start();
+    await settled(pm);
+    expect(sets(pm)).toHaveLength(1);
+    expect(lists(pm)).toEqual([]);
+  });
+
+  it("a change made there is only shown, until it is taken over", async () => {
+    const pm = await open(
+      { v: 1, items: [sub()] },
+      { "calendar.sync.get": on, "calendar.sync.keep": { kept: true } },
+    );
+    expect(store.get().google).toEqual(on);
+    expect(store.get().subscriptions).toEqual([sub()]);
+    pm.answer("calendar.sync.get", { ...on, changes: [] });
+    store.takeChange("a1", draftOf({ name: "Music for all" }));
+    expect(store.get().google.changes).toEqual([]);
+    await settled(pm);
+    expect(store.get().subscriptions).toEqual([sub({ name: "Music for all" })]);
+    // The new list is there before PM is told to write it.
+    const order = pm.calls.map((c) => c.method).filter((m) => m.startsWith("calendar.sync."));
+    expect(order.slice(-3)).toEqual([
+      "calendar.sync.set",
+      "calendar.sync.keep",
+      "calendar.sync.get",
+    ]);
+    expect(pm.of("calendar.sync.keep")[0].args).toEqual({ key: "a1" });
+  });
+
+  it("keeping mine changes nothing here, and PM's word of a change is asked about", async () => {
+    const pm = await open(
+      { v: 1, items: [sub()] },
+      { "calendar.sync.keep": { kept: true }, "ui.openCalendarSync": { opened: true } },
+    );
+    expect(store.get().google.changes).toEqual([]);
+    pm.answer("calendar.sync.get", on);
+    store.googleChanged();
+    await settled(pm);
+    expect(store.get().google.changes).toHaveLength(1);
+    pm.answer("calendar.sync.get", { ...on, changes: [] });
+    store.keepMine("a1");
+    await settled(pm);
+    expect(store.get().subscriptions).toEqual([sub()]);
+    expect(pm.of("calendar.sync.keep")).toHaveLength(1);
+    store.openGoogle();
+    await settled(pm);
+    expect(pm.of("ui.openCalendarSync")).toHaveLength(1);
+    // An answer that isn't one leaves what is shown.
+    pm.answer("calendar.sync.get", { on: "yes" });
+    store.googleChanged();
+    await settled(pm);
+    expect(store.get().google.on).toBe(true);
   });
 });

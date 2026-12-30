@@ -157,6 +157,7 @@ mod microsoft;
 mod milestones;
 mod model_gateway;
 // Mods (spec docs/mods-spec-2026-11-04.md): so far the sealed webview engine every window is built with.
+mod mod_calendar_sync;
 mod mods;
 // The public-internet screen: calendar feeds now, a mod's `net.fetch` later.
 mod net_screen;
@@ -2971,6 +2972,10 @@ pub fn run() {
             commands::series_choices,
             commands::get_series_summary,
             commands::settle_series_split,
+            commands::mod_calendar_sync_view,
+            commands::turn_on_mod_calendar_sync,
+            commands::run_mod_calendar_sync,
+            commands::turn_off_mod_calendar_sync,
             commands::recurrence_presets,
             commands::describe_recurrence,
             #[cfg(debug_assertions)]

@@ -824,6 +824,7 @@ impl<'a, S: LedgerStore> Ledger<'a, S> {
                 return Err(LedgerError::NotInstalled);
             }
             prune_calendar_hidden(&tx, id)?;
+            forget_calendar_sync(&tx, id)?;
             disk::failpoint(Step::Commit).map_err(LedgerError::Disk)?;
             tx.commit()?;
             Ok(())
@@ -1385,6 +1386,12 @@ pub(crate) fn prune_calendar_hidden(conn: &Connection, id: &ModId) -> rusqlite::
         )?;
     }
     Ok(())
+}
+
+/// The mod's list for the person's Google Calendar and what PM remembers of that sync, which go with it.
+/// The events stay: they are in the person's own calendar. For every caller of [`prune_calendar_hidden`].
+pub(crate) fn forget_calendar_sync(conn: &Connection, id: &ModId) -> rusqlite::Result<()> {
+    crate::mod_calendar_sync::forget(conn, id.as_str())
 }
 
 /// The `calendar_ui` blob without the mod's overlay in its `hidden` list, or `None` when it has none.

@@ -91,6 +91,7 @@ A mod can only do what its manifest asks for and the person allows. The ids are 
 | `calendar.read` | Read calendar events' time, title and place. |
 | `calendar.details` | Reserved. No call in API 1.0 uses it. |
 | `calendar.pick` | Ask the person to pick repeating events in a list PM shows them, and get only the ones they tick. |
+| `calendar.sync` | Hand PM a list to keep in the person's Google Calendar, once they turn it on in PM's own window. For PM's own mods. |
 | `tasks.write`, `milestones.write`, `documents.write` | Change tasks, milestones, or save notes. |
 | `ai` | Ask an AI model to do things, which can cost money. |
 | `internet` | Send and fetch things from named sites. |
@@ -193,6 +194,8 @@ This PM serves mod API 1.6.
   mod. An older PM refuses a manifest that names `focus.panel`, so such a mod says `"min": "1.5"`.
 - **1.6** added the person's own pick of repeating calendar events (`ui.pickCalendarEvents` and
   `calendar.picked`, below), for any mod, with a permission of its own (`calendar.pick`).
+  And, for PM's own mods, a list PM keeps in Google Calendar (`calendar.sync.*`, `ui.openCalendarSync` and
+  `calendar.syncChanged`, below).
 
 A mod built for an older major version that is still in the window runs, marked "built for an older
 PM"; one built only for a major before the window is parked until it is updated. Calls marked
@@ -281,7 +284,7 @@ at once.
 
 ## Experimental surfaces
 
-Nineteen surfaces are outside the API's stability promise. They may change in any minor version, and
+Twenty-four surfaces are outside the API's stability promise. They may change in any minor version, and
 their error codes may change before PM's first release that includes them, so do not build anything
 lasting on them yet:
 
@@ -306,6 +309,11 @@ lasting on them yet:
 | `focus.panel.set` | `storage` | Put lines on your panel on Focus ([above](#putting-lines-on-focus)). |
 | `ui.pickCalendarEvents` | `calendar.pick` | Open PM's own list of a calendar's repeating events, for the person to tick some. |
 | `calendar.picked` (event) | `calendar.pick` | The events the person ticked there. |
+| `calendar.sync.set` | `calendar.sync` | Hand PM the whole list it may keep in Google Calendar. |
+| `calendar.sync.get` | `calendar.sync` | Whether it is on, and what was changed in Google. |
+| `calendar.sync.keep` | `calendar.sync` | Say that the mod's own version of one entry stands. |
+| `ui.openCalendarSync` | `calendar.sync` | Open PM's own window, where the person turns it on or off. |
+| `calendar.syncChanged` (event) | `calendar.sync` | Something of that changed; ask `calendar.sync.get` again. |
 
 A key a mod needs is never typed into the mod, and the mod never sees it. The manifest names the slot,
 the one site it goes to and the one header it goes in, and the person types the key into PM's own field (the Mods tab for an installed mod; Settings >
@@ -379,6 +387,29 @@ What they ticked comes to the page that asked as `calendar.picked`, in one or mo
 - You are told nothing of the calendar's name, of the events that weren't ticked, or that the person closed
   the list. A page that is gone by then is told nothing either, and PM tells the person so.
 - Titles are cut at 200 characters and are untrusted, as above.
+
+### A list in Google Calendar
+
+For PM's own mods. The mod says what should be there and PM writes it: the mod names no calendar, sees no
+event and can't start a sync. The person turns it on in PM's window, which shows every event first.
+
+`calendar.sync.set({ items })` hands over the whole list each time, up to 300 entries; an entry that is no
+longer in it loses its event:
+
+```
+{ key, title, start, repeat: { every, unit }, lines }
+```
+
+- `key` is the mod's own name for the entry and never changes. `start` is a day (`YYYY-MM-DD`), `repeat` as
+  in `calendar.picked`, and `lines` a few short lines of text PM puts in the event's description.
+- Hand it over whether it is on or not. PM keeps it on this computer, and sends it only once it is on.
+- What the person shouldn't have in Google is left out of `lines` by the mod: PM sends what it is given.
+
+`calendar.sync.get()` answers `{ on, problem, changes }`. A change is an event that was edited or deleted in
+Google Calendar: `{ key, gone, title, start, repeat, lines }`, with `null` for what wasn't touched and
+`repeat: "ends"` when the event was given an end. Offer it to the person and never apply it by yourself. If they take
+it, change your list and hand it over; if they don't, call `calendar.sync.keep({ key })`, and PM writes your
+version again. Everything in a change is the person's text: untrusted, as above.
 
 ### The map
 

@@ -4,9 +4,17 @@
 // The page's one source of truth: what is kept, with what the person just did to it, and the dates that
 // puts on PM's Calendar. The Calendar gets the whole set each time, after what it is made of is stored.
 
-import { askForEvents, setCalendar } from "../lib/pm";
+import {
+  askForEvents,
+  getGoogle,
+  keepInGoogle,
+  openGoogleWindow,
+  setCalendar,
+  setGoogle,
+} from "../lib/pm";
 import { reasonOf, shelf, type Change, type Queue } from "../lib/shelf";
 import { calendarEntries } from "./calendar";
+import { NO_SETTINGS, readSettings, syncItems, writeSettings, type Settings } from "./google";
 import { readDraft, readSubscriptions, SUBSCRIPTIONS_MOST, writeSubscriptions } from "./stored";
 import type {
   Day,
@@ -42,6 +50,8 @@ export function createMoneyStore(env: StoreEnv): MoneyStore {
     ready: false,
     subscriptions: [],
     waiting: [],
+    google: { on: false, problem: false, changes: [] },
+    amounts: NO_SETTINGS.amounts,
     locked: false,
     notice: null,
   };
@@ -75,6 +85,9 @@ export function createMoneyStore(env: StoreEnv): MoneyStore {
       try {
         await setCalendar(calendarEntries(state.subscriptions, today));
         sentOn = today;
+        // PM keeps the list and sends nothing until the person turned that on in PM's own window. Which
+        // amounts may go isn't known when the setting can't be read, so then the last list stays.
+        if (!settingsUnread) await setGoogle(syncItems(state.subscriptions, state.amounts));
       } catch (error) {
         set({ notice: `${NOT_ON_CALENDAR} ${reasonOf(error)}` });
       }
@@ -113,6 +126,44 @@ export function createMoneyStore(env: StoreEnv): MoneyStore {
     },
     queue,
   });
+
+  let settingsUnread = false;
+  const settings = shelf<Settings>({
+    key: "settings",
+    empty: NO_SETTINGS,
+    read: readSettings,
+    write: writeSettings,
+    show: (value, problem) => {
+      settingsUnread = value === null;
+      set({
+        amounts: (value ?? NO_SETTINGS).amounts,
+        ...(problem === null ? {} : { notice: `${NOT_SAVED} ${problem}` }),
+      });
+      if (problem !== null) sendDates();
+    },
+    queue,
+  });
+
+  /** What PM says of Google Calendar now. A failure keeps what is shown. */
+  const lookAtGoogle = () =>
+    queue(async () => {
+      const google = await getGoogle();
+      if (!closed) set({ google });
+    });
+
+  /** The offer is answered: it goes from the page at once, and PM says the rest. */
+  const answered = (id: string) => {
+    const { google } = state;
+    set({ google: { ...google, changes: google.changes.filter((c) => c.key !== id) } });
+    void queue(async () => {
+      try {
+        await keepInGoogle(id);
+      } catch (error) {
+        set({ notice: reasonOf(error) });
+      }
+    });
+    void lookAtGoogle();
+  };
 
   const dropWaiting = (id: string) => waits.change((all) => all.filter((w) => w.id !== id));
 
@@ -159,9 +210,11 @@ export function createMoneyStore(env: StoreEnv): MoneyStore {
     async start() {
       await kept.open();
       await waits.open();
+      await settings.open();
       set({ ready: true });
       if (closed || state.locked) return;
       look();
+      void lookAtGoogle();
     },
     add: (draft) => void addOne(draft, null),
     change(id, draft) {
@@ -197,6 +250,22 @@ export function createMoneyStore(env: StoreEnv): MoneyStore {
       if (one && addOne(draft, one.source)) dropWaiting(id);
     },
     leaveOut: dropWaiting,
+    openGoogle() {
+      openGoogleWindow().catch((error: unknown) => set({ notice: reasonOf(error) }));
+    },
+    googleChanged: () => void lookAtGoogle(),
+    setAmounts(amounts) {
+      settings.change(() => ({ amounts }));
+      sendDates();
+    },
+    takeChange(id, draft) {
+      const good = checked(draft);
+      if (!good) return;
+      each(id, (sub) => ({ ...sub, ...good }));
+      // After the list with it: PM then writes it the way it writes everything else.
+      answered(id);
+    },
+    keepMine: answered,
     dismissNotice: () => set({ notice: null }),
     async idle() {
       let last: unknown;

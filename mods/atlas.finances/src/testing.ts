@@ -88,6 +88,10 @@ export async function memoryPm(
       }
     } else if (method === "calendar.overlay.set" && !(method in table)) {
       result = { count: (args as { entries: unknown[] }).entries.length };
+    } else if (method === "calendar.sync.set" && !(method in table)) {
+      result = { count: (args as { items: unknown[] }).items.length };
+    } else if (method === "calendar.sync.get" && !(method in table)) {
+      result = { on: false, problem: false, changes: [] };
     } else if (method in table) {
       const answer = table[method];
       result = typeof answer === "function" ? await answer(args) : answer;
