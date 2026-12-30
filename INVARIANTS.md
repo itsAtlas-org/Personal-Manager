@@ -1670,7 +1670,7 @@ scope, so they are never in it, and the request says which kinds weren't ticked.
 combination of ticks and reads what the model was sent. The question is another program's text: it goes in
 the user message, starts no web search and no change, and no other model is shown it. An app's next question
 may go on from its own last ones, for an hour, and only from answers made while it was allowed no more than now.
-The person sees every question and answer in the Assistant tab. It asks as `Role::Assistant`, one question at a time and
+The person sees every question and answer in the Assistant page in Settings. It asks as `Role::Assistant`, one question at a time and
 60 an hour for all apps together, and the assistant's own switch turns it off.
 
 **An app's suggestion always waits** (`changes::left_by_app`, I-46): never made at once, whatever the

@@ -323,7 +323,7 @@ pub fn over_limit(limit: Option<f64>, spent: &Spent, estimate: Option<f64>) -> O
     (spent.usd >= limit || after > limit).then(|| {
         format!(
             "This would pass your monthly limit of ${limit:.2} for the assistant's plans. They have \
-             cost about ${:.2} this month. You can change the limit in the Assistant tab.",
+             cost about ${:.2} this month. You can change the limit in Settings, under Assistant.",
             spent.usd
         )
     })

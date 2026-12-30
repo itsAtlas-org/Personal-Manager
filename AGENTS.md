@@ -92,7 +92,7 @@ release remain the open post-v1 work.
     `RetrievalExplainPanel`), `DocumentsView` + `DocumentReader`, `ReviewView`,
     `calendar/` (the unified calendar view, incl. the text table, `terminal/`), `people/` (the People tab: list,
     record, editor, duplicates and merge, import and export, the timeline and the meeting prompt),
-    `assistant/` (the Assistant tab: its switches, what waits for a yes, what it changed, what chats can see
+    `assistant/` (the Assistant page in Settings: its switches, what waits for a yes, what it changed, what chats can see
     and what it reads),
     `ChatAccessCard` (PM asking what a chat may see) and `ChatAccessButton` ("PM data", by the message box),
     `mail/` (the Mail tab: the inboxes, the list, one mail, and filing it: `useFiling`, `FolderPick`, `SortRead`),
