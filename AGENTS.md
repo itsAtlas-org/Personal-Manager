@@ -287,6 +287,8 @@ release remain the open post-v1 work.
     `event_kept.rs` (who is coming to an event, who isn't invited by it, and PM's own reminder: kept the
     same way, by person id alone; `people/on_events.rs` joins the names on for the user's own screens,
     `commands/event_people.rs` is the commands, and no model path reads either);
+    `people/expected.rs` (who a new meeting would have, for the guest field and Google Meet: worked out from
+    the year's calendars and People, no model; it only offers, and invites nobody);
     `calendar_write/` + `commands/calendar_edit.rs` (Google, Outlook and iCloud event writes, fenced off from
     every model path: INVARIANTS.md I-22; the rules are written once, against Google's event shape,
     and `calendar_write/outlook/` and `calendar_write/icloud/` translate each service's events to it

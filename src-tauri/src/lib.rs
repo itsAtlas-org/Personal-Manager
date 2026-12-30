@@ -2945,6 +2945,7 @@ pub fn run() {
             commands::remind_of_event,
             commands::keep_for_new_event,
             commands::due_event_reminders,
+            commands::expected_guests,
             commands::dismiss_event_reminder,
             commands::contacts_google_status,
             commands::link_google_contacts,

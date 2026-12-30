@@ -266,6 +266,8 @@ import type {
   OwedMeeting,
   PeopleCountry,
   PeopleGuestMatch,
+  ExpectedGuest,
+  MeetingToFill,
   PersonRef,
   TimelineCursor,
   TimelinePage,
@@ -1814,6 +1816,12 @@ export const searchPeople = (query: string, limit: number) =>
  *  pop-out Calendar. */
 export const peopleGuestMatches = (query: string, limit: number) =>
   invoke<PeopleGuestMatch[]>("people_guest_matches", { query, limit });
+
+/** Who to offer as guests of a meeting before anything is typed: those expected at it, then those the
+ *  user meets most. Worked out from PM's calendars and People, with no model; invites nobody. Main window
+ *  or the pop-out Calendar. */
+export const expectedGuests = (meeting: MeetingToFill) =>
+  invoke<ExpectedGuest[]>("expected_guests", { meeting });
 
 /** The text an address's parts make, the way its country writes it (Rust composes it: the page never
  *  writes an address). Reads and writes nothing. */
